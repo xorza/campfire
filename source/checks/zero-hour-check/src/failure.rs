@@ -9,17 +9,18 @@ use derive_more::Display;
 
 use crate::decal_ground::DecalGround;
 use crate::pins::{
-    AvengerSteps, BikeSteps, BotBase, BotMatchEnd, BountySteps, CaptureSteps, CombatSteps,
-    ConstructSteps, ContainedCounts, CrateCounts, CrushSteps, DefenseTicks, DemolitionsSteps,
-    DeploySteps, DisableSteps, DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EntrySteps,
-    FactorySteps, FightSteps, Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps,
-    HealCounts, HelicopterSteps, HijackSteps, JetTicks, LineSteps, LookCounts, MapCounts,
-    MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PilotSteps, PlanSteps, PowerSteps,
-    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
-    ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SoundCounts, SpawnSteps, SpySteps,
-    StealSteps, StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps,
-    TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
-    WorkerSteps,
+    AircraftTicks, AllianceEnd, AvengerSteps, BikeSteps, BotBase, BotMatchEnd, BountySteps,
+    BridgeCounts, CaptureSteps, CombatSteps, ConstructSteps, ContainedCounts, CrateCounts,
+    CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DrivenCounts,
+    DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FightSteps,
+    Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps, HealCounts,
+    HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps, LookCounts, MapCounts,
+    MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PathSteps, PilotSteps, PlanSteps,
+    PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
+    SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShellCounts, ShieldSteps, SoundCounts,
+    SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps, SuperweaponSteps,
+    SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
+    UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -44,6 +45,10 @@ pub(crate) enum CheckFailure {
     /// Decal vertices of its terrain stand off the ground plus the float.
     #[display("{} of its decal vertices stand off the ground, by up to {}", _0.off, _0.most)]
     OffGround(DecalGround),
+    /// The maps' bridges, their decks, their towers or the drawn bridges dropped by cause differ
+    /// from the pinned.
+    #[display("its maps' bridges hold {_0}")]
+    Bridges(Box<Differs<BridgeCounts>>),
     /// Road segments of its maps are of no type.
     #[display("{_0} road segments of its maps are of no type")]
     UntypedRoads(usize),
@@ -88,6 +93,12 @@ pub(crate) enum CheckFailure {
     /// The import's panel: its icons, keys, places, commands and drops by cause.
     #[display("it converted the panel as {_0}")]
     Panel(Box<Differs<PanelCounts>>),
+    /// The import's end's screens: its layouts, windows, labels, rows, icons and drops by cause.
+    #[display("it converted the end's screens as {_0}")]
+    End(Box<Differs<EndCounts>>),
+    /// The import's shell: its layouts, windows, labels, drop-downs and buttons.
+    #[display("it converted the shell as {_0}")]
+    Shell(Box<Differs<ShellCounts>>),
     /// The import's sounds: its events, what names them, its files, its music and its drops by
     /// cause.
     #[display("it converted the sounds as {_0}")]
@@ -215,6 +226,12 @@ pub(crate) enum CheckFailure {
     /// The jet play's ticks or the target's life differ from the pinned.
     #[display("it flew a sortie as {_0}")]
     Jet(Box<Differs<JetTicks>>),
+    /// An aircraft of the aircraft play died before this step.
+    #[display("an aircraft died before {_0}")]
+    AircraftDown(&'static str),
+    /// The aircraft play's ticks, speeds or lives differ from the pinned.
+    #[display("it played the aircraft as {_0}")]
+    Aircraft(Box<Differs<AircraftTicks>>),
     /// The Chinook brought no load home within the limit.
     #[display("the Chinook brought no load home within the limit")]
     NoLoad,
@@ -269,6 +286,15 @@ pub(crate) enum CheckFailure {
     /// The capture play's refusal or capture differ from the expected.
     #[display("it played the capture as {_0}")]
     CapturePlay(Box<Differs<CaptureSteps>>),
+    /// The pathfinder play's flattened ground or drives past the gap differ from the expected.
+    #[display("it played the pathfinder as {_0}")]
+    PathPlay(Box<Differs<PathSteps>>),
+    /// The pathfinder play found no point on its line whose ground rises under the war factory.
+    #[display("the map has no slope for the pathfinder play")]
+    NoSlope,
+    /// The hole play's hole, rebuild or cost differ from the expected.
+    #[display("it played the hole as {_0}")]
+    HolePlay(Box<Differs<HoleSteps>>),
     /// The Avenger play's lasers differ from the expected.
     #[display("it played the Avenger as {_0}")]
     AvengerPlay(Box<Differs<AvengerSteps>>),
@@ -410,6 +436,9 @@ pub(crate) enum CheckFailure {
     /// The attack play's match stood otherwise than the pinned at its end or its limit.
     #[display("the attacker and the builder ended as {_0}")]
     Attack(Box<Differs<BotMatchEnd>>),
+    /// The alliance play's match stood otherwise than the pinned at its end or its limit.
+    #[display("the allies ended as {_0}")]
+    Alliance(Box<Differs<AllianceEnd>>),
     /// A play's probe that its match refuses.
     #[display("{_0}")]
     Probe(ProbeRefusal),

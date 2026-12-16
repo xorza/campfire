@@ -39,7 +39,7 @@ pub(crate) fn steering(c: &mut Criterion) {
             team: None,
             gait: Gait::Step,
             walks: collider.walking,
-            gathers: false,
+            passes: false,
             idle: !collider.walking,
             arrived: None,
             tags: TagSet::NONE,
@@ -62,7 +62,7 @@ pub(crate) fn steering(c: &mut Criterion) {
         })
         .collect();
     let mut steering = Steering::default();
-    let mut planner = RoutePlanner::new(&cells);
+    let mut planner = RoutePlanner::new(&cells, 1);
     let mut budget = RouteBudget::new(planner.limit());
 
     let mut group = Kind::Atomic.group(c, "steering", Scale::Sample);
@@ -83,11 +83,12 @@ pub(crate) fn steering(c: &mut Criterion) {
                     step: Num::QUARTER,
                     walker,
                     stuck: false,
-                    gathering: false,
+                    passing: false,
                     goal,
                     ignores: None,
                     depth: AsideDepth::default(),
                     crush: None,
+                    on_layer: usize::MAX,
                 };
                 budget.begin_tick();
                 let ahead = [goal];
@@ -95,7 +96,7 @@ pub(crate) fn steering(c: &mut Criterion) {
                 black_box(steering.steer(
                     routes,
                     (&grid, &index, &Relations::default()),
-                    steered,
+                    &steered,
                     &ahead,
                 ));
             }

@@ -1,5 +1,5 @@
 use campfire_common::{Tick, Ticks};
-use campfire_math::{Num, Vec3};
+use campfire_math::{Num, Rounding, Vec3};
 use campfire_units::{Facing, FlightGoal, ForcedStep};
 
 use crate::sortie::{Home, RunwayAsk, Sortie, SortieInputs, SortieStep, Taxi};
@@ -23,6 +23,9 @@ fn spec() -> SortieSpec {
         taxi_step: step(2),
         idle: Some(Ticks::new(10)),
         stranded: None,
+        attack_drive: None,
+        home_drive: false,
+        aim_offset: None,
     }
 }
 
@@ -58,6 +61,7 @@ fn inputs(home: Home) -> SortieInputs {
         moving: false,
         aims: false,
         going: None,
+        docks: false,
         empty: false,
         move_step: Some(step(4)),
         reload: Ticks::ZERO,
@@ -162,14 +166,18 @@ fn a_sortie_steps_by_its_state_and_what_its_unit_and_its_airfield_hold() {
     };
     let aloft = Vec3::new(Num::int(3), Num::int(7), Num::int(4));
     let below = point(3, 4);
-    let strand = SortieStep {
+    // Its airfield stood at (−20, 0, 6): one stranded circles there, and one of a producer of no
+    // runways where it stands.
+    let stood = point(-20, 6);
+    let strand_at = |at: Vec3| SortieStep {
         drop_target: true,
-        route_to: Some(below),
-        ..to(Sortie::Stranded { at: below })
+        route_to: Some(at),
+        ..to(Sortie::Stranded { at })
     };
+    let strand = strand_at(stood);
     let gone = SortieInputs {
         at: aloft,
-        ..inputs(Home::Gone)
+        ..inputs(Home::Gone { stood })
     };
     let no_runways = SortieInputs {
         at: aloft,
@@ -385,6 +393,25 @@ fn a_sortie_steps_by_its_state_and_what_its_unit_and_its_airfield_hold() {
             go_home,
         ),
         (
+            "flying, ordered to dock",
+            Sortie::FLYING,
+            SortieInputs {
+                docks: true,
+                ..still
+            },
+            go_home,
+        ),
+        (
+            "home, ordered to dock where its walk ended",
+            Sortie::Home,
+            SortieInputs {
+                docks: true,
+                going: None,
+                ..still
+            },
+            go_home,
+        ),
+        (
             "stranded, with a home again",
             Sortie::Stranded { at: below },
             still,
@@ -471,6 +498,37 @@ fn a_sortie_steps_by_its_state_and_what_its_unit_and_its_airfield_hold() {
             Sortie::Approach,
             inputs(held_runway),
             to(Sortie::Approach),
+        ),
+        (
+            "approach, its runway free, above the approach's height",
+            Sortie::Approach,
+            SortieInputs {
+                at: Vec3::new(Num::int(30), Num::int(8) + Num::EPSILON, Num::ZERO),
+                ..still
+            },
+            to(Sortie::Approach),
+        ),
+        (
+            "approach, its runway free, at the approach's height",
+            Sortie::Approach,
+            SortieInputs {
+                at: Vec3::new(Num::int(30), Num::int(8), Num::ZERO),
+                ..still
+            },
+            SortieStep {
+                runway: Some(RunwayAsk::Take),
+                // 8 m over the 20 m to the runway's end at 1 m a tick: 0.4 m a tick, up to the bit.
+                goal: sinking(
+                    Num::int(8)
+                        .checked_mul_div(Num::ONE, Num::int(20), Rounding::Ceiling)
+                        .unwrap(),
+                ),
+                dash: Some(Taxi {
+                    to: END,
+                    step: step(4),
+                }),
+                ..to(Sortie::Descent)
+            },
         ),
         (
             "approach, with no step",
@@ -576,14 +634,14 @@ fn a_sortie_steps_by_its_state_and_what_its_unit_and_its_airfield_hold() {
             at_tick(5, still),
             to(Sortie::Parked),
         ),
-        // With no airfield: one that goes home circles where it stands, and a producer of no
-        // runways strands only one already on its way home.
+        // With no airfield: one that goes home circles where its airfield stood, and a producer
+        // of no runways strands only one already on its way home, where it stands.
         ("home, its airfield gone", Sortie::Home, gone, strand),
         (
             "home, a producer of no runways",
             Sortie::Home,
             no_runways,
-            strand,
+            strand_at(below),
         ),
         (
             "flying, empty, its airfield gone",
@@ -668,4 +726,38 @@ fn a_sortie_steps_by_its_state_and_what_its_unit_and_its_airfield_hold() {
     for (name, sortie, inputs, step) in cases {
         assert_eq!(sortie.next(&spec, &inputs), step, "{name}");
     }
+    // Its afterburners burn through its pause and its roll, the sixth and seventh states, and
+    // in no other.
+    let states = [
+        Sortie::FLYING,
+        Sortie::Parked,
+        Sortie::Waiting,
+        Sortie::ToPrep,
+        Sortie::ToStart,
+        Sortie::Pause {
+            until: Tick::new(3),
+        },
+        Sortie::Roll { step: step(4) },
+        Sortie::Home,
+        Sortie::Approach,
+        Sortie::Descent,
+        Sortie::Landing,
+        Sortie::BackToPrep,
+        Sortie::BackToPlace,
+        reloading,
+        Sortie::Stranded { at: away },
+    ];
+    let burning = states.map(Sortie::burns);
+    let mut expected = [false; 15];
+    expected[5] = true;
+    expected[6] = true;
+    assert_eq!(burning, expected);
+    // It goes home on its way to the approach, circling there and stranded, the eighth, ninth and
+    // last, and in no other.
+    let home = states.map(Sortie::goes_home);
+    let mut expected = [false; 15];
+    expected[7] = true;
+    expected[8] = true;
+    expected[14] = true;
+    assert_eq!(home, expected);
 }

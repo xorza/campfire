@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::zero_hour::loss::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
+use crate::zero_hour::loss::bridge_drop_cause::BridgeDropCause;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::contain_drop_cause::ContainDropCause;
 use crate::zero_hour::loss::crate_drop_cause::CrateDropCause;
@@ -15,6 +16,7 @@ use crate::zero_hour::loss::dropped_states::DroppedStates;
 use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
+use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
@@ -26,6 +28,7 @@ use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
+use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
 
 /// What the import does not hold of the install as the original holds it, each with what it is
 /// and why (09-zero-hour.md, Losses).
@@ -49,6 +52,15 @@ pub enum ImportLoss {
     /// A map's road segments of a type the import does not draw (09-zero-hour.md, A road's type is
     /// `Roads.ini`'s).
     Road { map: MapName, dropped: DroppedRoads },
+    /// A map's drawn bridge, by its template, the import lays no deck of and does not draw
+    /// (09-zero-hour.md, A drawn bridge is a map's deck and a map's model).
+    Bridge {
+        map: MapName,
+        dropped: Dropped<BridgeDropCause>,
+    },
+    /// A map's drawn bridges, by their count, which stand as decks and no unit, so a force-fire at
+    /// one fires at the ground beneath it (09-zero-hour.md, A drawn bridge is no unit).
+    UnitlessBridges { map: MapName, bridges: usize },
     /// A command button the import does not convert (09-zero-hour.md, Every command set's
     /// trains and builds are imported).
     Button(Dropped<ButtonDropCause>),
@@ -136,9 +148,15 @@ pub enum ImportLoss {
     /// An object's pilot ejection, by the object's name, the import does not convert
     /// (09-zero-hour.md, An ejection is a death action).
     Eject(Dropped<EjectDropCause>),
+    /// An object's hole, or a part of it, by the object's name, the import does not convert
+    /// (09-zero-hour.md, A hole is its building's death).
+    Hole(Dropped<HoleDropCause>),
     /// An object's `SlavedUpdate` or `UpgradeDie`, by the object's name, the import does not
     /// convert (09-zero-hour.md, A `SlavedUpdate` is a follow).
     Slave(Dropped<SlaveDropCause>),
+    /// A window of a layout, or a part of one, by the window's name, the import does not convert
+    /// (09-zero-hour.md, A layout converts what the client draws).
+    Window(Dropped<WindowDropCause>),
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -176,6 +194,12 @@ impl Display for ImportLoss {
             ),
             Self::Road { map, dropped } => {
                 write!(f, "a map's road segments are not drawn: {map}, {dropped}")
+            }
+            Self::Bridge { map, dropped } => {
+                write!(f, "a map's drawn bridge lays no deck: {map}, {dropped}")
+            }
+            Self::UnitlessBridges { map, bridges } => {
+                write!(f, "a map's drawn bridges are no unit: {map}, {bridges}")
             }
             Self::Button(button) => {
                 write!(f, "a command button is not imported: {button}")
@@ -271,12 +295,14 @@ impl Display for ImportLoss {
             Self::Eject(dropped) => {
                 write!(f, "an object's pilot ejection is not imported: {dropped}")
             }
+            Self::Hole(dropped) => write!(f, "an object's hole is not imported whole: {dropped}"),
             Self::Slave(dropped) => {
                 write!(
                     f,
                     "an object's slave or upgrade death is not imported: {dropped}"
                 )
             }
+            Self::Window(dropped) => write!(f, "a window is not drawn whole: {dropped}"),
         }
     }
 }
@@ -310,7 +336,9 @@ dropped_losses!(
     Stealth(StealthDropCause),
     Decoys(DecoyDropCause),
     Eject(EjectDropCause),
+    Hole(HoleDropCause),
     Slave(SlaveDropCause),
+    Window(WindowDropCause),
 );
 
 impl From<SkippedModel> for ImportLoss {

@@ -1,0 +1,26 @@
+# The name players see.
+name = "mode-name"
+
+scripts = ["scripts/mode.rhai"]
+
+# Walkers of a life of health; the span has none, and dies by a kill alone.
+[combat]
+damage_kinds = ["true"]
+life = "health"
+
+[stats]
+health = {}
+move_speed = {}
+
+[pools.health]
+max = "health"
+
+# The name players see of each team.
+[teams.one]
+name = "team-one"
+
+# Walkers walk the ground and step onto the decks' layer at their entries; a deck less than 2 m
+# above the ground walls the ground under it.
+[navigation]
+layers = ["ground", "deck"]
+deck = { layer = "deck", over = "ground", clearance = "2" }

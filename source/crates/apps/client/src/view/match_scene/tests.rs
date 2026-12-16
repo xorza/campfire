@@ -4,21 +4,10 @@ use bevy::math::Vec3A;
 use campfire_common::Tick;
 use campfire_geometry::Bounds;
 use campfire_math::Num;
+use campfire_mode::MatchResult;
 
 use super::*;
 use crate::test_app;
-
-#[test]
-fn the_result_stands_by_the_clients_team() {
-    let [a, b] = [0, 1].map(Team::new);
-    let won = MatchResult::Won(a);
-    assert_eq!(Standing::of(won, Some(a)), Some(Standing::Victory));
-    assert_eq!(Standing::of(won, Some(b)), Some(Standing::Defeat));
-    assert_eq!(Standing::of(won, None), None);
-    for own in [Some(a), None] {
-        assert_eq!(Standing::of(MatchResult::Draw, own), Some(Standing::Draw));
-    }
-}
 
 #[test]
 fn a_map_of_no_terrain_is_drawn_on_a_plane_over_its_bounds() {

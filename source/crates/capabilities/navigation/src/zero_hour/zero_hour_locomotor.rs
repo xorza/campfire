@@ -11,9 +11,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// a wheel backs toward a goal behind it, its `CanMoveBackwards`; the meters past which its goal
 /// along its route makes it turn in three points, five major radii; the share of its sideways
 /// velocity it loses each tick, its `LateralFriction`, 0.15 with none; the meters from its route's
-/// end within which it has arrived, its `CloseEnoughDist`, 1 with none; and whether, in a cell it
+/// end within which it has arrived, its `CloseEnoughDist`, 1 with none; whether, in a cell it
 /// may not stand in, it pushes itself out, as `fixInvalidPosition` does for every mover but a
-/// dozer, true with none.
+/// dozer, true with none; and the sets it drives by as its attack's and its way home's, none for
+/// its own (04-capabilities/navigation.md, A mover may drive by its sortie's locomotor).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ZeroHourLocomotor {
     pub appearance: LocomotorAppearance,
@@ -26,10 +27,24 @@ pub struct ZeroHourLocomotor {
     pub lateral_friction: Num,
     pub close_enough: Num,
     pub corrects: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attack: Option<LocomotorSet>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home: Option<LocomotorSet>,
+}
+
+/// What a Zero Hour locomotor's set drives by in place of its own, of what its unit's stats do not
+/// hold: its braking, its least speed and its turning speed, each as its locomotor's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocomotorSet {
+    pub braking: Num,
+    pub min_speed: Num,
+    pub min_turn_speed: Num,
 }
 
 /// How a Zero Hour locomotor drives, as its `Appearance` names it: on treads, on two legs, on four
-/// wheels or on a motorcycle's two.
+/// wheels, on a motorcycle's two, hovering or on wings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LocomotorAppearance {
@@ -37,6 +52,8 @@ pub enum LocomotorAppearance {
     TwoLegs,
     FourWheels,
     Motorcycle,
+    Hover,
+    Wings,
 }
 
 impl ZeroHourLocomotor {
@@ -58,21 +75,37 @@ impl ZeroHourLocomotor {
             lateral_friction: Self::LATERAL_FRICTION,
             close_enough: Num::ONE,
             corrects: true,
+            attack: None,
+            home: None,
         }
     }
 
     /// Whether its numbers hold: a braking above 0, speeds and distances at least 0, each within
-    /// the world's bound, a pivot within it either way, and a friction from 0 to 1.
+    /// the world's bound, its sets' alike, a pivot within it either way, and a friction from 0 to
+    /// 1.
     pub fn holds(&self) -> bool {
         let bounded = |value: Num| (Num::ZERO..=Vec3::BOUND).contains(&value);
-        self.braking > Num::ZERO
-            && bounded(self.braking)
-            && bounded(self.min_speed)
-            && bounded(self.min_turn_speed)
+        let set = |set: LocomotorSet| {
+            set.braking > Num::ZERO
+                && bounded(set.braking)
+                && bounded(set.min_speed)
+                && bounded(set.min_turn_speed)
+        };
+        set(self.own())
+            && [self.attack, self.home].into_iter().flatten().all(set)
             && bounded(self.three_point)
             && bounded(self.close_enough)
             && (-Vec3::BOUND..=Vec3::BOUND).contains(&self.pivot)
             && (Num::ZERO..=Num::ONE).contains(&self.lateral_friction)
+    }
+
+    /// Its own set: its braking and its speeds.
+    pub const fn own(&self) -> LocomotorSet {
+        LocomotorSet {
+            braking: self.braking,
+            min_speed: self.min_speed,
+            min_turn_speed: self.min_turn_speed,
+        }
     }
 }
 
@@ -98,6 +131,8 @@ impl<'de> Deserialize<'de> for ZeroHourLocomotor {
             lateral_friction: Option<Num>,
             close_enough: Option<Num>,
             corrects: Option<bool>,
+            attack: Option<LocomotorSet>,
+            home: Option<LocomotorSet>,
         }
         let fields = Fields::deserialize(deserializer)?;
         let defaults = Self::of(fields.appearance, fields.braking);
@@ -110,6 +145,8 @@ impl<'de> Deserialize<'de> for ZeroHourLocomotor {
             lateral_friction: fields.lateral_friction.unwrap_or(defaults.lateral_friction),
             close_enough: fields.close_enough.unwrap_or(defaults.close_enough),
             corrects: fields.corrects.unwrap_or(defaults.corrects),
+            attack: fields.attack,
+            home: fields.home,
             ..defaults
         };
         locomotor.holds().then_some(locomotor).ok_or_else(|| {

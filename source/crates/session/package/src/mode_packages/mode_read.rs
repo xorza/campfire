@@ -3,11 +3,15 @@ use std::sync::Arc;
 use campfire_common::{MapName, PackageFingerprint};
 use campfire_package_format::{ContentError, FileIndex, PackageFiles, PackageFinder, PackagePlace};
 
+use campfire_mode::ModeData;
+
 use crate::error::load_problem::LoadProblem;
 use crate::error::{LoadError, PackageRef, StoreError};
 use crate::files::manifest::Manifest;
+use crate::files::mode_manifest::ModeManifest;
 use crate::mode_packages::ModePackages;
 use crate::mode_packages::mode_base::ModeBase;
+use crate::package_view::PackageView;
 
 /// A mode and each package its manifest names, each read, parsed and compiled once: what loads
 /// the mode on any of its maps, as an import checks each map it wrote.
@@ -18,6 +22,11 @@ pub struct ModeRead {
 }
 
 impl ModeRead {
+    /// The mode of `base`.
+    pub(crate) const fn of(base: Arc<ModeBase>) -> Self {
+        Self { base }
+    }
+
     /// The mode at `place` and each package its manifest names at its path from there, each
     /// read once.
     pub fn at(place: &impl PackagePlace) -> Result<Self, LoadError> {
@@ -72,6 +81,25 @@ impl ModeRead {
         Ok(Self {
             base: Arc::new(base),
         })
+    }
+
+    /// The mode's own package.
+    pub fn mode(&self) -> PackageView<'_> {
+        self.base.mode()
+    }
+
+    /// Every one of its packages, the mode's first, then each it depends on, in the order of
+    /// their names in its manifest.
+    pub fn packages(&self) -> impl Iterator<Item = PackageView<'_>> {
+        self.base.packages()
+    }
+
+    pub fn manifest(&self) -> &ModeManifest {
+        &self.base.manifest
+    }
+
+    pub fn data(&self) -> &ModeData {
+        &self.base.data
     }
 
     /// The mode on its map `map`, or its only map when `map` names none: its map's files read,

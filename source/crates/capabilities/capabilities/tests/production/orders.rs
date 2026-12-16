@@ -91,7 +91,9 @@ fn a_cancel_refunds_what_its_entry_paid_and_a_cancelled_head_starts_the_next() {
     );
     game.insert_parts(producer, queue);
     let mut resources = game.player_resources_mut(player).unwrap();
-    resources.add(gold, i64::MAX - 35).unwrap();
+    resources
+        .try_gain(gold, i64::MAX - 35, GainKind::Script)
+        .unwrap();
     Production::tick_ordering(&mut game, 0, producer, cancel(0));
     assert_eq!(held(&mut game), (i64::MAX - 5, 1, 1));
     let no_room = [(Some(producer), ProductionDropCause::NoRoom, true)];
@@ -641,7 +643,7 @@ fn a_sale_refunds_its_queue_at_once_then_its_refund_at_its_end_and_removes_it_wi
         queue,
     );
     let mut resources = game.player_resources_mut(player).unwrap();
-    resources.gain(gold, i64::MAX - 10 - 130);
+    resources.gain(gold, i64::MAX - 10 - 130, GainKind::Script);
     assert_eq!(held(&game), i64::MAX - 10);
     Production::tick_ordering(&mut game, 0, rich, ProductionDirective::Sell);
     assert!(game.try_part::<Sold>(rich).is_some());
@@ -661,7 +663,7 @@ fn a_queue_s_money_follows_its_producer_out_of_the_match() {
     let player = PlayerSlot::new(0);
     let train = Production::add_train(&mut game, shop.grunt, Ticks::new(100), None);
     let mut resources = game.player_resources_mut(player).unwrap();
-    resources.gain(shop.gold, 40);
+    resources.gain(shop.gold, 40, GainKind::Script);
     let corpse = |game: &mut Match, x: i64, paid: &[i64], decays: Option<u64>| {
         let id = Production::allocate_id(game);
         let queue = paid_queue(train, 100, paid);
@@ -696,7 +698,7 @@ fn a_queue_s_money_follows_its_producer_out_of_the_match() {
     // A gain stops at the most an amount holds: `i64::MAX` − 10 and an entry of 30 make
     // `i64::MAX`.
     let mut resources = game.player_resources_mut(player).unwrap();
-    resources.gain(shop.gold, i64::MAX - 10 - 150);
+    resources.gain(shop.gold, i64::MAX - 10 - 150, GainKind::Script);
     let last = corpse(&mut game, 50, &[30], Some(5));
     game.step();
     assert_eq!((shop.gold(&game), entries(&game, last)), (i64::MAX, None));

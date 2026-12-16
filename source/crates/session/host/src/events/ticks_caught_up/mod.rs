@@ -4,8 +4,7 @@ use serde::Deserialize;
 use tracing::debug;
 
 /// The server ran the ticks from `first` to `last`, more than one, in one frame, as it caught up
-/// with its clock after a stall. It reads inputs once a frame, before the frame's ticks, so an
-/// input stamped within them that it read only after them takes effect in the tick after `last`.
+/// with its clock after a stall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct TicksCaughtUp {
     pub first: Tick,
@@ -23,14 +22,6 @@ impl TicksCaughtUp {
             first: next,
             last: Tick::new(after.get() - 1),
         })
-    }
-
-    /// Whether an input stamped `stamp` that took effect in `tick` did so only because it waited
-    /// for these ticks.
-    pub const fn delayed(&self, stamp: Tick, tick: Tick) -> bool {
-        self.first.get() <= stamp.get()
-            && stamp.get() <= self.last.get()
-            && tick.get() == self.last.get() + 1
     }
 }
 

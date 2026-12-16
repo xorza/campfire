@@ -794,6 +794,25 @@ impl<'p> MatchPlay<'p> {
         })
     }
 
+    /// The living unit player `player_slot` owns of the type `name` nearest `to` on the ground,
+    /// of those as near the first; a failure as `first_owned` gives. A play that walks a unit out
+    /// of a base start takes this one, as the first stands amid the start's crowd.
+    pub(crate) fn nearest_owned(
+        &self,
+        name: &'static str,
+        player_slot: u32,
+        to: GroundPoint,
+    ) -> Result<StableId, CheckFailure> {
+        let units = MatchUnits::of(self.game());
+        let to = Vec3::new(to.x, Num::ZERO, to.z);
+        let off = |id: &StableId| (units.position(*id) - to).ground().length();
+        let owned = self.owned(name, player_slot)?;
+        (owned.into_iter().min_by_key(off)).ok_or(CheckFailure::NoStartUnit {
+            player_slot,
+            unit: name,
+        })
+    }
+
     /// The ticks it runs until `done` holds, at most `STEP_LIMIT`; none past it.
     pub(crate) fn run_until(&mut self, done: impl Fn(&Self) -> bool) -> Option<u64> {
         for ticks in 1..=STEP_LIMIT {

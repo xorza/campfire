@@ -437,5 +437,6 @@ mod restore;
 mod roles;
 mod rules_scripts;
 mod start;
+mod tallies;
 mod timers;
 mod unit_state;

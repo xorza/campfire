@@ -14,8 +14,10 @@ use crate::zero_hour::types::import_names::ImportNames;
 /// `Upgrade_GLAJunkRepair` is held, but while `Upgrade_Gone`, which no file defines, is; a mine
 /// that heals 2 each 5 s from 15 s after its last damage until its maker goes; a unit that heals 2
 /// a second from 1 s after its last damage and 6 a second about it within 50, whose delay a radius
-/// ignores; and the heals the import drops: a hospital's of its whole player, that unit's second of
-/// another start delay, one that never starts, one of two kinds, and one of no file's trigger; a
+/// ignores; a hospital that heals its whole player's infantry 2 a second; a warehouse that heals 5
+/// each 500 ms from 3 s after its last damage; a hole that heals 0.5 % of its most life a second;
+/// and the heals the import drops: a warehouse's of 2.5, a hole's of a share no number holds,
+/// that unit's second of another start delay, one that never starts, one of two kinds, and one of no file's trigger; a
 /// marker's single burst, the power's; a dozer that repairs 2 % a second and searches within 150
 /// after 5,000 ms idle, a worker that repairs 3 % and does not search, and a dozer whose repair of
 /// 150 % the import drops; a war factory whose dock heals a vehicle whole in 5 s at its model's
@@ -98,6 +100,32 @@ Object Twice
     StartHealingDelay = 3000
     Radius = 50.0
     KindOf = INFANTRY
+  End
+End
+Object Warehouse
+  KindOf = STRUCTURE
+  Behavior = SupplyWarehouseCripplingBehavior ModuleTag_01
+    SelfHealSupression = 3000
+    SelfHealDelay = 500
+    SelfHealAmount = 5
+  End
+End
+Object Halfway
+  KindOf = STRUCTURE
+  Behavior = SupplyWarehouseCripplingBehavior ModuleTag_01
+    SelfHealAmount = 2.5
+  End
+End
+Object Hole
+  KindOf = STRUCTURE
+  Behavior = RebuildHoleBehavior ModuleTag_01
+    HoleHealthRegen%PerSecond = 0.5%
+  End
+End
+Object Pit
+  KindOf = STRUCTURE
+  Behavior = RebuildHoleBehavior ModuleTag_01
+    HoleHealthRegen%PerSecond = 1e30%
   End
 End
 Object Idle
@@ -240,6 +268,10 @@ fn heals(share: f32, delay_ms: f32) -> Result<Heals, ZeroHourError> {
         "Hospital",
         "Mine",
         "Twice",
+        "Warehouse",
+        "Halfway",
+        "Hole",
+        "Pit",
         "Idle",
         "Wide",
         "Lost",
@@ -335,6 +367,11 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
             ),
             (TypeName::named("barracks"), vec![base]),
             (
+                TypeName::named("hospital"),
+                vec![entry(&[], "hospital_heal_1")]
+            ),
+            (TypeName::named("hole"), vec![entry(&[], "regen_hole")]),
+            (
                 TypeName::named("mine"),
                 vec![UpgradeData {
                     conflicts: vec![declared("struck_15000")],
@@ -345,6 +382,13 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
             (
                 TypeName::named("technical"),
                 vec![entry(&["upgrade_glajunkrepair"], "heal_2_per_1000")]
+            ),
+            (
+                TypeName::named("warehouse"),
+                vec![UpgradeData {
+                    conflicts: vec![declared("struck_3000")],
+                    ..entry(&[], "heal_5_per_500")
+                }]
             ),
             (
                 TypeName::named("twice"),
@@ -359,15 +403,21 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         ])
     );
     // The mine's struck modifier holds 15,000 ms, 450 frames, after each damage that takes its
-    // life, and the twice-healing unit's 1,000 ms, 30 frames; no other type holds one.
+    // life, the twice-healing unit's 1,000 ms, 30 frames, and the warehouse's 3,000 ms, 90 frames;
+    // no other type holds one.
     assert_eq!(
         struck,
         BTreeMap::from([
             (TypeName::named("mine"), declared("struck_15000")),
             (TypeName::named("twice"), declared("struck_1000")),
+            (TypeName::named("warehouse"), declared("struck_3000")),
         ])
     );
-    for (name, ms) in [("struck_15000", 15_000), ("struck_1000", 1000)] {
+    for (name, ms) in [
+        ("struck_15000", 15_000),
+        ("struck_1000", 1000),
+        ("struck_3000", 3000),
+    ] {
         assert_eq!(
             modifiers.of(name),
             &ImportedModifier {
@@ -418,9 +468,18 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
         ("heal_4_per_1000", 4),
         ("heal_5_per_1000", 5),
         ("heal_6_per_1000", 6),
+        // The warehouse's 5 each 500 ms is 10 a second.
+        ("heal_5_per_500", 10),
     ] {
         assert_eq!(modifiers.of(name), &heal(amount), "{name}");
     }
+    // The hole regains 0.5 % of its most life a second, the game's `f32` of it, whatever its
+    // damage.
+    let share = game_float::to_num(0.005).unwrap();
+    assert_eq!(
+        modifiers.of("regen_hole"),
+        &ImportedModifier::adding([(names.life_regen_share.clone(), Number::from(share))])
+    );
     // The base regains 0.3 % of its most life a second, the game's `f32` of it, and a damage
     // holds it off for 3,000 ms, 90 frames, which the mode's combat names.
     let share = game_float::to_num(0.003).unwrap();
@@ -451,7 +510,23 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
             )])
         }
     );
-    assert_eq!(modifiers.iter().len(), 13);
+    // The hospital gives its player the heal of 2 a second on its infantry, from each hospital
+    // (09-zero-hour.md, The whole player's heal is a given modifier).
+    assert_eq!(
+        modifiers.of("hospital_heal_1"),
+        &ImportedModifier {
+            player: Some(declared("hospital_heal_1_player")),
+            ..ImportedModifier::default()
+        }
+    );
+    assert_eq!(
+        modifiers.of("hospital_heal_1_player"),
+        &ImportedModifier {
+            affects: Some(FilterData::parse("allies:infantry").unwrap()),
+            ..ImportedModifier::adding([(names.life_regen.clone(), Number::from(Num::int(2)))])
+        }
+    );
+    assert_eq!(modifiers.iter().len(), 18);
     // A dozer repairs 2 % of its target's most life a second, an allied or a neutral structure,
     // from 10 m: the game's `f32` of 0.02, 0.0199999995…, is 20,000,000 billionths to the
     // nearest. Idle, it searches within 150 m from the end of the 151st frame, past its 150
@@ -513,14 +588,16 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
     assert!(exit_points::frame(FACTORY_DOCK).is_some());
     assert!(exit_points::frame([40.0, -5.0]).is_some());
     assert!(exit_points::frame([12.0, -16.0]).is_some());
-    // The heals of the whole player, of a second start delay, of no start, of two kinds and of no
-    // file's trigger drop, as the repair of more than the whole life a second and the dock of a
+    // The heals of a whole number's half, of a second start delay, of no start, of two kinds and
+    // of no file's trigger drop, and the warehouse's that heals from its spawn is a loss, as the repair of more than the whole life a second and the dock of a
     // time below 0 do; the marker's burst is the power's, and no loss.
     let dropped = |object: &str, cause| ImportLoss::Heal(Dropped::of(object, cause));
     let mut losses = losses;
     losses.sort();
     let mut expected = vec![
-        dropped("Hospital", HealDropCause::WholePlayer),
+        dropped("Warehouse", HealDropCause::SelfHealStart),
+        dropped("Halfway", HealDropCause::BadNumber),
+        dropped("Pit", HealDropCause::BadNumber),
         dropped("Twice", HealDropCause::StartDelays),
         dropped("Idle", HealDropCause::Inactive),
         dropped("Wide", HealDropCause::Kinds),
@@ -535,7 +612,7 @@ fn each_heal_over_time_is_regen_by_an_upgrade_of_its_type_and_a_base_waits_while
 #[test]
 fn a_game_of_no_base_regeneration_gives_no_struck_modifier_and_a_bad_number_fails() {
     // A share of 0 regenerates no building, so the mode's combat names no struck modifier, and
-    // the other heals stand as they are.
+    // the other heals, the hospital's two and the hole's among them, stand as they are.
     let Heals {
         upgrades,
         modifiers,
@@ -545,7 +622,7 @@ fn a_game_of_no_base_regeneration_gives_no_struck_modifier_and_a_bad_number_fail
     assert_eq!(import.struck, None);
     assert!(!upgrades.contains_key(&TypeName::named("barracks")));
     assert!(upgrades.contains_key(&TypeName::named("ambulance")));
-    assert_eq!(modifiers.iter().len(), 11);
+    assert_eq!(modifiers.iter().len(), 16);
     // A share past what a `Num` holds, or a delay below 0, fails the import.
     for (share, delay) in [(f32::INFINITY, 3000.0), (0.003, -1.0)] {
         assert!(matches!(heals(share, delay), Err(ZeroHourError::BaseRegen)));

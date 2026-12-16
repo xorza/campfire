@@ -4,7 +4,7 @@ use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num, Rounding};
 use campfire_production::{DockData, FramePoint, RepairData, RepairIdleData};
 use campfire_stats::{HeldSources, UpgradeData};
-use campfire_values::{FilterData, Number, RelationSet, TagFilterData};
+use campfire_values::{FilterData, Number, RelationSet, Stat, TagFilterData};
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
@@ -13,7 +13,10 @@ use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
-use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
+use crate::zero_hour::format::ini::object_ini::ini_supply::SelfHeal;
+use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
+    IniUpgradeModule, UpgradeEffect,
+};
 use crate::zero_hour::format::ini::object_ini::object_kinds::KindMask;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
@@ -91,8 +94,29 @@ impl HealImport {
                 .minefield()
                 .is_some_and(|field| field.regenerates && field.stops_regen);
             let first = object.auto_heals().next().map(|(module, _)| module);
+            let self_heal = object.supply().crippling.map(Self::self_heal);
+            let self_heal = match self_heal.transpose() {
+                Ok(self_heal) => self_heal,
+                Err(cause) => {
+                    stores.losses.drop(Dropped::of(&object.name, cause));
+                    None
+                }
+            };
+            let self_heal = self_heal.map(|heal| {
+                let start = HealDropCause::SelfHealStart;
+                stores.losses.drop(Dropped::of(&object.name, start));
+                let module = IniUpgradeModule {
+                    effect: UpgradeEffect::AutoHeal(heal.clone()),
+                    triggers: Vec::new(),
+                    conflicts: Vec::new(),
+                    removes: Vec::new(),
+                    all: false,
+                };
+                (module, heal)
+            });
+            let self_heal = self_heal.as_ref().map(|(module, heal)| (module, heal));
             let heals = object.auto_heals().filter(|(_, heal)| !heal.single_burst);
-            for (at, (module, heal)) in heals.enumerate() {
+            for (at, (module, heal)) in heals.chain(self_heal).enumerate() {
                 let stopped = stops && first.is_some_and(|first| std::ptr::eq(first, module));
                 let when = stopped.then_some(&rules.names.unorphaned);
                 let own = stores
@@ -120,6 +144,21 @@ impl HealImport {
                         for upgrade in upgrades {
                             let nothing = ImportedModifier::default();
                             (stores.modifiers).insert(ModifierSource::Upgrade, upgrade, nothing)?;
+                        }
+                        entries.push(entry);
+                    }
+                    Err(cause) => stores.losses.drop(Dropped::of(&object.name, cause)),
+                }
+            }
+            // A hole heals a share of its most life a second (09-zero-hour.md, A hole heals
+            // itself).
+            if let Some(rebuild) = object.rebuild_hole() {
+                match Self::hole_regen(rebuild.regen_share, name, &rules.names) {
+                    Ok(ConvertedHeal {
+                        entry, modifiers, ..
+                    }) => {
+                        for (modifier, given) in modifiers {
+                            (stores.modifiers).insert(ModifierSource::Heal, modifier, given)?;
                         }
                         entries.push(entry);
                     }
@@ -158,6 +197,61 @@ impl HealImport {
         }
         Ok(Self {
             struck: Some(rules.names.struck.clone()),
+        })
+    }
+
+    /// The heal of a `SupplyWarehouseCripplingBehavior`, `heal`, as the `AutoHealBehavior` it is:
+    /// its amount each of its delay, on from its start, from its suppression after its last
+    /// damage, as `SupplyWarehouseCripplingBehavior::update` heals its object till whole once its
+    /// suppression passes (09-zero-hour.md, A warehouse heals itself); `BadNumber` for an amount
+    /// of no whole number.
+    fn self_heal(heal: SelfHeal) -> Result<IniAutoHeal, HealDropCause> {
+        let amount = heal.amount;
+        let whole = amount.fract() == 0.0 && amount.abs() <= 1e9;
+        if !whole {
+            return Err(HealDropCause::BadNumber);
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a whole number of at most a billion, which an `i32` holds"
+        )]
+        let amount = amount as i32;
+        Ok(IniAutoHeal {
+            amount,
+            delay_ms: heal.delay_ms,
+            start_delay_ms: heal.suppression_ms,
+            starts_active: true,
+            ..IniAutoHeal::default()
+        })
+    }
+
+    /// The heal of a `RebuildHoleBehavior` of the type `name`, `share` of its most life a second,
+    /// as `RebuildHoleBehavior::update` heals its hole each frame: its entry, of no trigger and no
+    /// test, and its modifier, `regen_<name>`, of the regeneration's share; `BadNumber` for a share
+    /// no `Num` holds, and `LongName` for a modifier's name past the bytes a declared name holds.
+    fn hole_regen(
+        share: f32,
+        name: &TypeName,
+        names: &RulesNames,
+    ) -> Result<ConvertedHeal, HealDropCause> {
+        let share = game_float::to_num(share).map_err(|_| HealDropCause::BadNumber)?;
+        let id = name.id("regen").map_err(|_| HealDropCause::LongName)?;
+        let heal =
+            ImportedModifier::adding([(names.life_regen_share.clone(), Number::from(share))]);
+        Ok(ConvertedHeal {
+            entry: UpgradeData {
+                triggers: Vec::new(),
+                all: false,
+                sources: NonZeroU32::MIN,
+                conflicts: Vec::new(),
+                when: None,
+                below: None,
+                stays: false,
+                modifier: id.clone(),
+            },
+            modifiers: vec![(id, heal)],
+            upgrades: Vec::new(),
+            struck: None,
         })
     }
 
@@ -296,10 +390,14 @@ impl HealImport {
 
     /// The heal `heal` of `module`, the `at`th of the type of `name` that is no single burst:
     /// its entry, of its triggers and its conflicts, of no trigger for one that starts active,
-    /// held while its unit passes `when`, and its modifiers, its heal of its amount over its
-    /// delay's frames a second, held from one source, named of the two, and for a radius above 0
-    /// its aura on the allies of its kind, within it, but those of its forbidden kinds, and but
-    /// itself when it skips itself, named of its type; and for a start delay of no radius, the
+    /// held while its unit passes `when`, and its modifiers: for one of its whole player, its
+    /// modifier, named of its type, that gives its player the heal of its amount over its delay's
+    /// frames a second on the units of its kind but those of its forbidden kinds, from each
+    /// healer, as `attemptHealing` takes no sole benefactor (09-zero-hour.md, The whole player's
+    /// heal is a given modifier); else its heal, held from one source, named of the two, and for a
+    /// radius above 0 its aura on the allies of its kind, within it, but those of its forbidden
+    /// kinds, and but itself when it skips itself, named of its type; and for a start delay of no
+    /// radius, the
     /// struck modifier `struck_<ms>` of that time, its type's, which it conflicts with, as
     /// `AutoHealBehavior::onDamage` sleeps it after each damage and ignores the delay of a radius
     /// (04-capabilities/combat.md, A type may hold its own struck modifier); why the import drops
@@ -312,9 +410,6 @@ impl HealImport {
         when: Option<&TagFilterData>,
     ) -> Result<ConvertedHeal, HealDropCause> {
         let names = &rules.names;
-        if heal.whole_player {
-            return Err(HealDropCause::WholePlayer);
-        }
         if module.triggers.is_empty() && !heal.starts_active {
             return Err(HealDropCause::Inactive);
         }
@@ -343,32 +438,51 @@ impl HealImport {
             .filter(|_| amount > 0)
             .and_then(|amount| amount.checked_mul_div_int(1000, delay_ms, Rounding::NearestEven))
             .ok_or(HealDropCause::BadNumber)?;
-        let heal_name = ImportName::of(format!("heal_{amount}_per_{delay_ms}").as_bytes())
-            .declared()
-            .map_err(|_| HealDropCause::LongName)?;
-        let healing = ImportedModifier {
-            held_sources: Some(HeldSources::One),
-            ..ImportedModifier::adding([(names.life_regen.clone(), Number::from(per_second))])
+        let heal_name = || {
+            ImportName::of(format!("heal_{amount}_per_{delay_ms}").as_bytes())
+                .declared()
+                .map_err(|_| HealDropCause::LongName)
         };
-        let mut modifiers = vec![(heal_name.clone(), healing)];
-        let modifier = if heal.radius > 0.0 {
+        let regen = [(names.life_regen.clone(), Number::from(per_second))];
+        let mut modifiers = Vec::new();
+        let type_heal = |suffix: &str| {
+            ImportName::of(name.declared().as_str().as_bytes())
+                .suffixed(&format!("heal_{}{suffix}", at + 1))
+                .map_err(|_| HealDropCause::LongName)
+        };
+        let modifier = if heal.whole_player {
+            let affects = Self::affects(heal.kinds, heal.forbidden, names)?;
+            let (giver, given) = (type_heal("")?, type_heal("_player")?);
+            let healing = ImportedModifier {
+                affects: Some(affects),
+                ..ImportedModifier::adding(regen)
+            };
+            let giving = ImportedModifier {
+                player: Some(given.clone()),
+                ..ImportedModifier::default()
+            };
+            modifiers.extend([(given, healing), (giver.clone(), giving)]);
+            giver
+        } else if heal.radius > 0.0 {
             let radius = game_float::to_num(heal.radius).map_err(|_| HealDropCause::BadNumber)?;
             let affects = Self::affects(heal.kinds, heal.forbidden, names)?;
-            let aura_name = ImportName::of(name.declared().as_str().as_bytes())
-                .suffixed(&format!("heal_{}", at + 1))
-                .map_err(|_| HealDropCause::LongName)?;
+            let aura_name = type_heal("")?;
+            let heal_name = heal_name()?;
             let aura = ImportedModifier {
                 aura: Some(ImportedAura {
                     radius: Number::from(radius),
                     affects,
                     spares_source: heal.skips_self,
-                    modifier: heal_name,
+                    modifier: heal_name.clone(),
                 }),
                 ..ImportedModifier::default()
             };
+            modifiers.push((heal_name, Self::healing(regen)));
             modifiers.push((aura_name.clone(), aura));
             aura_name
         } else {
+            let heal_name = heal_name()?;
+            modifiers.push((heal_name.clone(), Self::healing(regen)));
             heal_name
         };
         let upgrades = triggers.iter().chain(&conflicts).cloned().collect();
@@ -404,6 +518,15 @@ impl HealImport {
             upgrades,
             struck,
         })
+    }
+
+    /// The heal of `regen`, held from one source, as `attemptHealingFromSoleBenefactor` takes one
+    /// healer.
+    fn healing(regen: [(Stat, Number); 1]) -> ImportedModifier {
+        ImportedModifier {
+            held_sources: Some(HeldSources::One),
+            ..ImportedModifier::adding(regen)
+        }
     }
 
     /// The allies of the one kind of `kinds` and none of `forbidden`, by the tags of `names`;

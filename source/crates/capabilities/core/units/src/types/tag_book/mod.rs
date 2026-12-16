@@ -68,7 +68,7 @@ impl TagBook {
         for (properties, immune) in tags {
             if immune != TagSet::NONE {
                 let at = book.properties.len();
-                let tag = Tag::new(u8::try_from(at).expect("tags fit u8"));
+                let tag = Tag::new(u16::try_from(at).expect("tags fit u16"));
                 book.granting = book.granting.with(tag);
             }
             book.properties.push(properties);

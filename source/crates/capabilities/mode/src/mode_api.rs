@@ -1,16 +1,17 @@
 use campfire_actions::{ActionSlots, ActionsColumn, SlotKind, SlotKindData};
 use campfire_common::PlayerSlot;
-use campfire_geometry::{GridReach, GridSearch};
+use campfire_geometry::{GridReach, GridSearch, RingSearch, Rings};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{
     IndexedBody, NavigationColumn, PathEnd, RoomAsk, RoomSearch, SpawningBody,
 };
-use campfire_players::{PlayerResources, PlayerSlotHolder, PlayersCall};
+use campfire_players::{PlayerResources, PlayerSlotHolder, PlayersCall, ResourceAmount};
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, ArgCtx, CapabilityRefusal, Checked, Ctx,
     DataTable, Frame, IdName, IdNames, ListPlace, Listing, MaybeName, MemberDecl,
-    PlannedCapability, PlayerHandle, RoleSet, ScriptHandle, ScriptList, ScriptPosition, ScriptText,
-    ScriptTicks, ScriptValue, StateField, StateType, StateValue, Status, TextArg, Unit, UnitAt,
+    PlannedCapability, PlayerHandle, RoleSet, ScriptCall, ScriptHandle, ScriptList, ScriptPosition,
+    ScriptText, ScriptTicks, ScriptValue, StateField, StateType, StateValue, Status, TextArg, Unit,
+    UnitAt,
 };
 use campfire_sim::{Capability, StableId};
 use campfire_units::{Body, SpawnAt, Units};
@@ -49,6 +50,17 @@ use crate::victory_data::VictoryData;
 /// choices and resources, spawns, grants, timers and the match's end.
 #[derive(Debug)]
 pub(crate) struct ModeApi;
+
+/// A unit a script spawns: of `unit_type` on `team` at `position`, owned by `owner` if it names
+/// one, who plays on `team`, facing `angle` degrees from `+x`.
+#[derive(Debug, Clone, Copy)]
+struct ScriptSpawn {
+    unit_type: UnitType,
+    team: Team,
+    position: Vec3,
+    owner: Option<PlayerSlot>,
+    angle: Num,
+}
 
 /// Whether a timer fires once, or again each period after.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,11 +309,13 @@ impl ModeApi {
             &[
                 &["type", "team", "position"],
                 &["type", "team", "position", "player"],
+                &["type", "team", "position", "player", "angle"],
             ],
             "spawns a unit of `type` on `team` at `position`, within the map's bounds, owned by \
-             `player` if given, who plays on `team`, when the call ends, refused where its body \
-             would overlap a wall, a body that stands or one the call spawns; the new unit, for \
-             `grant` and its `.state`",
+             `player` if given, who plays on `team`, facing `angle` degrees from +x as a facing \
+             turns, 0 if not given, when the call ends, refused where its body would overlap a \
+             wall, a body that stands or one the call spawns; the new unit, for `grant` and its \
+             `.state`",
         );
         let room_near = MemberDecl::mode_call(
             "room_near",
@@ -309,6 +323,15 @@ impl ModeApi {
             "the nearest point to `position`, of the grid of `gap` round it, within `steps` gaps, \
              at most 128, where a unit of `type` spawns `gap` clear of each body and wall; by \
              distance, then by angle from +x as a facing turns; `()` with none",
+        );
+        let room_around = MemberDecl::mode_call(
+            "room_around",
+            &[&["type", "position", "radii", "gap"]],
+            "the first point of rings about `position`, from the first of `radii` through the \
+             second, `gap` apart, where a unit of `type` spawns, as Zero Hour's \
+             `findPositionAround` takes it: the inner ring at an angle drawn from the secret \
+             stream alone, then each ring at angles `gap` × 60° over its radius plus 1 apart, \
+             from that angle each way in turn, at most 4096 a ring; `()` with none",
         );
         let grant = MemberDecl::mode_call(
             "grant",
@@ -320,7 +343,14 @@ impl ModeApi {
         api.call(
             spawn_unit,
             |ctx: &mut Ctx, unit_type: UnitType, team: Team, position: ScriptPosition| {
-                Self::spawn_unit(ctx, unit_type, team, position.get(), None)
+                let spawn = ScriptSpawn {
+                    unit_type,
+                    team,
+                    position: position.get(),
+                    owner: None,
+                    angle: Num::ZERO,
+                };
+                Self::spawn_unit(ctx, spawn)
             },
         )
         .call(
@@ -330,13 +360,59 @@ impl ModeApi {
              team: Team,
              position: ScriptPosition,
              player: PlayerSlot| {
-                Self::spawn_unit(ctx, unit_type, team, position.get(), Some(player))
+                let spawn = ScriptSpawn {
+                    unit_type,
+                    team,
+                    position: position.get(),
+                    owner: Some(player),
+                    angle: Num::ZERO,
+                };
+                Self::spawn_unit(ctx, spawn)
+            },
+        )
+        .call(
+            spawn_unit,
+            |ctx: &mut Ctx,
+             unit_type: UnitType,
+             team: Team,
+             position: ScriptPosition,
+             player: PlayerSlot,
+             angle: Num| {
+                let spawn = ScriptSpawn {
+                    unit_type,
+                    team,
+                    position: position.get(),
+                    owner: Some(player),
+                    angle,
+                };
+                Self::spawn_unit(ctx, spawn)
             },
         )
         .call(
             room_near,
             |ctx: &mut Ctx, unit_type: UnitType, position: ScriptPosition, gap: Num, steps: i64| {
                 Self::room_near(ctx, unit_type, position.get(), gap, steps)
+            },
+        )
+        .call(
+            room_around,
+            |ctx: &mut Ctx,
+             unit_type: UnitType,
+             position: ScriptPosition,
+             radii: ScriptList,
+             gap: Num| {
+                let radius = |value: &ScriptValue| match value.as_int() {
+                    Some(int) => Num::from_int(int),
+                    None => value.clone().try_cast::<Num>(),
+                };
+                let rings = match &*radii {
+                    [inner, outer] => radius(inner)
+                        .zip(radius(outer))
+                        .and_then(|(inner, outer)| Rings::new(inner, outer, gap).ok()),
+                    _ => None,
+                };
+                let rings = rings.ok_or_else(|| ModeRefusal::RingSearch.fail())?;
+                Self::room_around(ctx, unit_type, position.get(), rings)
             },
         )
         .call(
@@ -658,21 +734,21 @@ impl ModeApi {
         Ok(unit_type)
     }
 
-    /// Queues the spawn of a unit of `unit_type` on `team` at `position`, owned by `owner` if it
-    /// names one, who plays on `team`: the new unit, with the id the call takes for it.
-    fn spawn_unit(
-        ctx: &Ctx,
-        unit_type: UnitType,
-        team: Team,
-        position: Vec3,
-        owner: Option<PlayerSlot>,
-    ) -> Checked<Unit> {
+    /// Queues `spawn`: the new unit, with the id the call takes for it.
+    fn spawn_unit(ctx: &Ctx, spawn: ScriptSpawn) -> Checked<Unit> {
+        let ScriptSpawn {
+            unit_type,
+            team,
+            position,
+            owner,
+            angle,
+        } = spawn;
         let book = ctx.mode_spec_or_fail()?;
         if !ctx.view().bounds().contains(position) {
             return Err(ModeRefusal::OutOfBounds.fail().into());
         }
         let unit_type = Self::spawnable(&book, unit_type)?;
-        let body = book.body(unit_type).map(|form| form.at(Num::ZERO));
+        let body = book.body(unit_type).map(|form| form.at(angle));
         if let Some(body) = body {
             let ask = RoomAsk {
                 position,
@@ -704,7 +780,7 @@ impl ModeApi {
             unit_type,
             side: Allegiance { team, owner },
             position,
-            angle: Num::ZERO,
+            angle,
             variation: None,
         };
         ctx.queue(ModeEffect::SpawnUnit {
@@ -741,6 +817,49 @@ impl ModeApi {
         let call = ModeCall::of(&frame);
         let order = &call.search_order;
         let found = NavigationColumn::room_near(ctx.view(), order, search, &call.bodies);
+        Ok(found.map_or(ScriptValue::UNIT, ScriptValue::of))
+    }
+
+    /// The first point of `rings` about `position` where a unit of `unit_type` has room, as
+    /// `spawn_unit` then spawns it there, its rings started at an angle drawn on the call's
+    /// sequence, as `findPositionAround` draws its start; `()` with none. A unit with no body
+    /// takes the room of a point (09-zero-hour.md, A start is turned and ringed).
+    fn room_around(
+        ctx: &Ctx,
+        unit_type: UnitType,
+        position: Vec3,
+        rings: Rings,
+    ) -> Checked<ScriptValue> {
+        let book = ctx.mode_spec_or_fail()?;
+        let unit_type = Self::spawnable(&book, unit_type)?;
+        let body = book.body(unit_type).map(|form| form.at(Num::ZERO));
+        let (shape, layer) = (Body::shape_of(body.as_ref()), Body::layer_of(body.as_ref()));
+        let start = {
+            let mut frame = ctx.write()?;
+            let draws = frame
+                .extension_mut::<ScriptCall>()
+                .expect("every match with scripts draws");
+            draws
+                .fraction()
+                .checked_mul_int(360)
+                .expect("a fraction below 1 of a turn")
+        };
+        let search = RingSearch {
+            center: position,
+            rings,
+            start,
+        };
+        let frame = ctx.frame();
+        let bodies = &ModeCall::of(&frame).bodies;
+        let found = search.first(|position| {
+            let ask = RoomAsk {
+                position,
+                shape,
+                layer,
+                gap: Num::ZERO,
+            };
+            NavigationColumn::room_for(ctx.view(), ask, bodies)
+        });
         Ok(found.map_or(ScriptValue::UNIT, ScriptValue::of))
     }
 
@@ -975,9 +1094,7 @@ impl ModeApi {
         if resources.amount(resource) < amount {
             return Err(ModeRefusal::ResourceShort.fail().into());
         }
-        resources
-            .add(resource, -amount)
-            .expect("a take of what the player holds");
+        resources.pay(&[ResourceAmount { resource, amount }]);
         Ok(())
     }
 

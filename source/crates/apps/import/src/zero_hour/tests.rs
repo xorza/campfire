@@ -14,8 +14,9 @@ use campfire_client_files::{
     PanelPlace, Press, StateAnimation, StateBone, StateClip, StatePlay, StateSystem, SystemBones,
 };
 use campfire_client_files::{
-    CameraFile, Chord, ClientUnits, HitMark, HudFile, IdleWorkers, KeyModifiers, KeysFile,
-    PanelPlaces, PerkPage, PerkPlace, PerksFile, PlaceOrder, RadarShown, ShownBars, TeamColors,
+    CameraFile, Chord, ClientUnits, EndFile, HitMark, HudFile, IdleWorkers, KeyModifiers, KeysFile,
+    LayoutFile, PanelPlaces, PerkPage, PerkPlace, PerksFile, PlaceOrder, RadarShown, ShellFile,
+    ShownBars, TeamColors,
 };
 use campfire_codec::Toml;
 use campfire_combat::{
@@ -38,7 +39,8 @@ use campfire_production::{
 use campfire_projectiles::{ProjectileData, ProjectileDeliveryData};
 use campfire_sim::Capability;
 use campfire_stats::{
-    ModeStatsData, ModifiersData, StatOp, StatsData, TypePoolsData, UpgradeData, UpgradesData,
+    ModeStatsData, ModifierData, ModifiersData, StatOp, StatsData, TypePoolsData, UpgradeData,
+    UpgradesData,
 };
 use campfire_store::internals::PinnedFile;
 use campfire_store::internals::TestDir;
@@ -89,6 +91,7 @@ use crate::zero_hour::loss::skipped_model::SkippedModel;
 use crate::zero_hour::loss::state_drop_cause::StateDropCause;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
+use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::terrain_atlas::PackageTexture;
@@ -348,8 +351,20 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
                 ModeParam::Name(declared("americacommandcenter"))
             ),
             (
+                declared("start_angle_america"),
+                ModeParam::Value(Scalar::Decimal(Num::int(-135)))
+            ),
+            (
                 declared("start_offset_america"),
                 ModeParam::Value(Scalar::Decimal(Num::int(25) / Num::int(2)))
+            ),
+            (
+                declared("start_inner_america"),
+                ModeParam::Value(Scalar::Decimal(Num::int(35) / Num::int(2)))
+            ),
+            (
+                declared("start_outer_america"),
+                ModeParam::Value(Scalar::Decimal(Num::int(65) / Num::int(2)))
             ),
             (
                 declared("start_units_america"),
@@ -718,7 +733,8 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     assert_eq!(format!("{actions:#?}"), format!("{expected:#?}"));
     // The names, of the string table's labels, their hotkeys' markers dropped and `&&` an
     // `&`, braces escaped as Fluent reads them; the power plant's, the ranger's and the
-    // pathfinder's labels the table lacks, so their objects' names.
+    // pathfinder's labels the table lacks, so their objects' names; then the labels the end's
+    // windows show.
     assert_eq!(
         test_dir.read_text("one/game/locale/en.ftl"),
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
@@ -732,7 +748,9 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          action-research-upgrade-americarangerflashbang = Upgrade_AmericaRangerFlashBang\n\
          action-train-americainfantrypathfinder = AmericaInfantryPathfinder\n\
          action-train-americainfantryranger = AmericaInfantryRanger\n\
-         action-train-americavehicledozer = Dozer\n"
+         action-train-americavehicledozer = Dozer\n\
+         label-gui-mainmenu = Main Menu\n\
+         label-gui-unitsbuilt = Units Built\n"
     );
     // The buttons dropped, each by its cause, in the order the sets are read: the dozer's, then
     // the barracks', which the dozer's set makes, the research of no upgrade last.
@@ -1092,9 +1110,12 @@ fn an_imported_type_takes_its_upgrades_by_their_modifiers() {
     );
     assert_eq!(upgrades("americavehicledozer"), None);
     // The modifiers: each upgrade's, of nothing of its own, and each effect's: the tags of the
-    // armor set's and the weapon set's flag, the bonus's 125 % less 1, and the life added.
+    // armor set's and the weapon set's flag, the bonus's 125 % less 1, and the life added; and
+    // America's faction's, of nothing, which its rules script gives its players (09-zero-hour.md,
+    // A faction is a player modifier).
     let modifiers = &mode.content().section::<ModifiersData>().unwrap().0;
     let modifier = |name: &str| &modifiers[&declared(name)];
+    assert_eq!(modifier("faction_america"), &ModifierData::default());
     let added = |name: &str, stat: &str| {
         let change = &modifier(name).stats[&Stat::named(stat).unwrap()];
         (change.op, change.value.clone())
@@ -1219,6 +1240,8 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         textures: &textures,
         roads: &roads,
         road_textures: &[],
+        bridge_models: &BridgeModels::default(),
+        bridge_look: &DeclaredName::new("bridges_0").unwrap(),
     };
     let expected = MapImport::new(&file, sources).unwrap();
     assert_eq!(
@@ -1366,13 +1389,45 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     let mut slots = [gold, red].repeat(4);
     slots.push([255; 3]);
     assert_eq!(colors.colors(), slots);
-    // Each texture a model or the terrain draws with once, at its path in the archives, as its
-    // conversion gives it: the model's rock and the terrain's sand, whose TGA is the sign's; the
-    // sign's own TGA, which nothing draws, is not converted.
+    // The end's screens: its three layouts, and its file, which names them, its one row and its
+    // faction's icon; and the shell's main menu, and its file.
+    assert_eq!(
+        test_dir.names("one/game/client/layouts"),
+        [
+            "defeat.toml",
+            "main_menu.toml",
+            "score_screen.toml",
+            "victorious.toml"
+        ]
+    );
+    for layout in test_dir.names("one/game/client/layouts") {
+        Toml::parse::<LayoutFile>(&test_dir.read_text(format!("one/game/client/layouts/{layout}")))
+            .unwrap();
+    }
+    let end = Toml::parse::<EndFile>(&test_dir.read_text("one/game/client/end.toml")).unwrap();
+    assert_eq!(end.banners.shown_ms, 4000);
+    assert_eq!(end.score.rows().len(), 1);
+    assert_eq!(end.score.icons().unwrap().icons.len(), 1);
+    let shell =
+        Toml::parse::<ShellFile>(&test_dir.read_text("one/game/client/shell.toml")).unwrap();
+    assert_eq!(shell.main_menu.buttons().len(), 8);
+    // Each texture a model, the terrain or a window draws with once, at its path in the
+    // archives, as its conversion gives it: the model's rock, the terrain's sand, whose TGA is
+    // the sign's, and the sign, which the end's windows draw, whose bytes the package stores
+    // once with the sand's.
     let [rock, sign] = ktx2();
     assert_eq!(
         test_dir.names("one/game/client/textures/art/textures"),
         ["rock.ktx2"]
+    );
+    let index = test_dir.read_text("one/game/package.index");
+    let hash = |path: &str| {
+        let line = index.lines().find(|line| line.ends_with(path)).unwrap();
+        line.split(' ').next().unwrap().to_owned()
+    };
+    assert_eq!(
+        hash(" client/textures/art/textures/sign.ktx2"),
+        hash(" client/textures/art/terrain/tsand.ktx2")
     );
     assert_eq!(
         test_dir.read("one/game/client/textures/art/textures/rock.ktx2"),
@@ -1479,9 +1534,11 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         })
         .collect();
     assert_eq!(textures, ["gone.tga"]);
+    // The rocks, a fence 10 m long at a scale of 2, draw the rock moved 5 m back from the middle
+    // of their line, 2.5 at their scale (09-zero-hour.md, A fence is a line).
     assert_eq!(
         test_dir.names("one/game/client/models"),
-        ["rock01.glb", "tank.glb"]
+        ["rock01.glb", "rock01@x-2.5.glb", "tank.glb"]
     );
     let install = Install::open(&test_dir.path("zh")).unwrap();
     let mut assets = ModelAssets::new(&install);
@@ -1492,6 +1549,15 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         test_dir.read("one/game/client/models/tank.glb"),
         tank.glb.encode()
     );
+    let Ok(Converted::Model(mut rock)) = ModelImport::convert("rock01", &mut assets) else {
+        panic!("the rock converts");
+    };
+    rock.glb.moved([-2.5, 0.0, 0.0]);
+    assert_eq!(
+        test_dir.read("one/game/client/models/rock01@x-2.5.glb"),
+        rock.glb.encode()
+    );
+
     // Only a unit type's look is written (09-zero-hour.md, A look is a unit type's): the 12 of
     // the fixture's objects that no map places, no start makes, no command set builds and no
     // weapon fires go, the tank's among them, and with it the one animation its states name, its
@@ -1569,6 +1635,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
     // 8 whole, and 4 of its turret and flash hidden. The rock's triangle is 1 m tall.
     let scaled = |name: &str, scale: f32, hide: &[&str]| ClientModel {
         rounds: Vec::new(),
+        stock: Vec::new(),
         model: PackagePath::parse(&format!("client/models/{name}.glb")).unwrap(),
         scale: ModelScale::new(scale).unwrap(),
         hide: hide.iter().map(|&node| node.to_owned()).collect(),
@@ -1845,7 +1912,13 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             ),
             ("rock", rock()),
             ("rockred", rock()),
-            ("rocks1", empty()),
+            (
+                "rocks1",
+                unit(vec![ClientModel {
+                    model: PackagePath::parse("client/models/rock01@x-2.5.glb").unwrap(),
+                    ..scaled("rock01", 2.0, &[])
+                }]),
+            ),
             ("stump", empty()),
             ("tank", tank()),
             ("tankcamo", tank()),
@@ -2064,11 +2137,14 @@ fn a_portable_structures_model_is_drawn_at_its_carriers_bone_while_its_upgrades_
     // holds the upgrade's tag (02-engine-core.md, A model may be drawn at another's bone).
     // The turret's first slot flashes the tank's `MuzzleFX`, which its model hides as the turret's
     // state does, and which waits, of the turret's own slot, for the slots its weapons take
-    // (02-engine-core.md, A carried model's barrels are its carrier's). It launches from that bone
-    // too: in the turret's model, `MUZZLEFX01` stands 1 up the `TURRET` pivot's `y`, which a half
-    // turn about `z` at (1, 2, 3) takes to (1, 1, 3); drawn at the carrier's `TURRET`, the same
-    // pose, it stands at (1, 2, 3) + (−1, −1, 3) = (0, 1, 6), its two half turns none, so along
-    // `x`: on glTF's axes (0, 6, −1). Its state's steam is not drawn with its carrier.
+    // (02-engine-core.md, A carried model's barrels are its carrier's). It launches from the bone
+    // of its state drawn as it fires, its `FIRING_A`'s `TURRET`, numbered for none of that
+    // state's bones, as `getProjectileLaunchOffset`
+    // takes it: a half turn about `z` at (1, 2, 3); drawn at the carrier's `TURRET`, the same
+    // pose, it stands at (1, 2, 3) + (−1, −2, 3) = (0, 0, 6), its two half turns none, so along
+    // `x`: on glTF's axes (0, 6, 0), where its default state's `MUZZLEFX01`, 1 up the `TURRET`
+    // pivot's `y`, stands at (0, 1, 6), (0, 6, −1). Its state's steam is not drawn with its
+    // carrier.
     let FixtureInstall {
         test_dir: _held,
         install,
@@ -2095,12 +2171,16 @@ Object Turret
       WeaponLaunchBone = PRIMARY MuzzleFX
       ParticleSysBone = MuzzleFX01 Steam
     End
+    ConditionState = FIRING_A
+      WeaponMuzzleFlash = PRIMARY Turret
+      WeaponLaunchBone = PRIMARY Turret
+    End
   End
 End
 ";
     // Two carriers more, of a scale: the turret's barrel stands at the carrier's bone at that
-    // scale and 3 past it, `(s − 1, 2s − 1, 3s + 3)`, so within the unit frame's 2048 at 681,
-    // `(680, 1361, 2046)`, and past it at 682, where the carrier drops what it carries.
+    // scale and 3 past it, `(s − 1, 2s − 2, 3s + 3)`, so within the unit frame's 2048 at 681,
+    // `(680, 1360, 2046)`, and past it at 682, where the carrier drops what it carries.
     let scaled = |name: &str, scale: u32| {
         let carrier = carried.split("Object Turret").next().unwrap();
         carrier.replace(
@@ -2164,8 +2244,8 @@ End
         let added = stores.additions.get(&TypeName::named(unit));
         added.map_or(&[][..], |added| added.carried.as_slice())
     };
-    assert_eq!(carried("carrier"), [turret([0, 6, -1])]);
-    assert_eq!(carried("hauler"), [turret([680, 2046, -1361])]);
+    assert_eq!(carried("carrier"), [turret([0, 6, 0])]);
+    assert_eq!(carried("hauler"), [turret([680, 2046, -1360])]);
     assert_eq!(carried("heavy"), []);
     assert!(
         looks

@@ -2,6 +2,7 @@ use campfire_math::Num;
 
 use super::*;
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     BoneSystem, DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
 };
@@ -20,15 +21,19 @@ use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
 use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::{IniExperience, IniStart};
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
+use crate::zero_hour::format::ini::object_ini::ini_locomotor_set::IniLocomotorSet;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
-use crate::zero_hour::format::ini::object_ini::ini_object::{PlacedAs, RadarPriority};
+use crate::zero_hour::format::ini::object_ini::ini_object::{IniFence, PlacedAs, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::ini_power_module::{IniPowerModule, PowerFields};
+use crate::zero_hour::format::ini::object_ini::ini_rebuild_hole::IniRebuildHole;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_spy_vision::IniSpyVision;
+use crate::zero_hour::format::ini::object_ini::ini_steering::IniSteering;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{
-    GathererClass, IniSpawn, OverTime, SupplyBoost, SupplyDock, SupplyGatherer,
+    FactionList, GathererClass, IniSpawn, OverTime, SelfHeal, SupplyBoost, SupplyDock,
+    SupplyGatherer,
 };
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
@@ -46,6 +51,13 @@ use crate::zero_hour::format::look_conditions::LookConditions;
 /// Objects of each kind a placed object can be, their reskins, and lists of each form.
 const PLACED: &str = "Object Oak
   KindOf = OPTIMIZED_TREE SHRUBBERY
+End
+Object Abutment
+  KindOf = UNATTACKABLE STRUCTURE IMMOBILE BRIDGE_TOWER
+End
+Object Landmark
+  KindOf = STRUCTURE IMMOBILE BRIDGE
+  IsBridge = Yes
 End
 Object Bench
   KindOf = prop
@@ -65,11 +77,21 @@ End
 Object Fence
   KindOf = CLEARED_BY_BUILD
   FenceWidth = 10.0
+  FenceXOffset = 2.5
 End
 ObjectReskin FenceDown Fence
   FenceWidth = 0.0
 End
 ObjectReskin FenceRed Fence
+End
+ObjectReskin FenceLong Fence
+  FenceWidth = 30.0
+  FenceXOffset = 0.0
+End
+Object Rampart
+  KindOf = STRUCTURE DEFENSIVE_WALL
+  FenceWidth = 40.0
+  FenceXOffset = 15.0
 End
 Object Tank
   KindOf = VEHICLE
@@ -241,6 +263,14 @@ fn objects_give_their_default_models_and_looks_with_reskins_copied_as_read() {
         draws_of(&ini, "Rock"),
         [model("rock01", StateLook::default())]
     );
+    // A supply draw names the prefix of its boxes' bones; any other draw names none.
+    let mut supply = ObjectFiles::default();
+    let dock = "Object Dock\nDraw = W3DSupplyDraw ModuleTag_01\n  SupplyBonePrefix = SUP\n\
+        DefaultConditionState\n  Model = DOCK\nEnd\nEnd\nEnd\n";
+    supply.read(dock.as_bytes()).unwrap();
+    let stock = |ini: &ObjectFiles, name| ini.named(name).unwrap().draws()[0].stock.clone();
+    assert_eq!(stock(&supply, "Dock"), Some("SUP".to_owned()));
+    assert_eq!(stock(&ini, "Tank"), None);
     // A name finds its object of its case alone, as `findTemplate` does.
     assert_eq!(
         ini.named("Tank").map(|tank| tank.name.as_str()),
@@ -275,11 +305,24 @@ fn kinds_fences_and_scales_place_objects_as_a_multiplayer_game_does() {
     assert_eq!(placed("Gravel"), PlacedAs::Prop);
     assert_eq!(placed("Fence"), PlacedAs::Unit);
     assert_eq!(placed("Tank"), PlacedAs::Unit);
+    // A bridge's tower is a prop, a landmark bridge the sim's before every other.
+    assert_eq!(placed("Abutment"), PlacedAs::Prop);
+    assert_eq!(placed("Landmark"), PlacedAs::Bridge);
     // A reskin keeps its base's kinds and scale, whatever its own lines give, and its own
     // fence's width, or its base's: a fence of width 0 is fluff, a fence's reskin a fence.
     assert_eq!(placed("BenchRed"), PlacedAs::Prop);
     assert_eq!(placed("FenceDown"), PlacedAs::Prop);
     assert_eq!(placed("FenceRed"), PlacedAs::Unit);
+    // A fence's line is its own width and offset, or its base's; a defensive wall's, and an
+    // object's of no fence, are none.
+    let fence = |name: &str| ini.named(name).unwrap().fence();
+    let line = |width, x_offset| Some(IniFence { width, x_offset });
+    assert_eq!(fence("Fence"), line(10.0, 2.5));
+    assert_eq!(fence("FenceRed"), line(10.0, 2.5));
+    assert_eq!(fence("FenceLong"), line(30.0, 0.0));
+    assert_eq!(fence("FenceDown"), None);
+    assert_eq!(fence("Rampart"), None);
+    assert_eq!(fence("Tank"), None);
     assert_eq!((scale("Bench"), scale("BenchRed")), (1.5, 1.5));
     assert_eq!(scale("Oak"), 1.0);
     // A plain list clears the kinds before it sets its own; `+` and `-` keep the others;
@@ -612,8 +655,11 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
                  Behavior = SpawnBehavior M4\n  SpawnNumber = 2\n  SpawnTemplateName = Guard\n End\n\
                 End\n\
                 Object Dock\n Behavior = SupplyWarehouseDockUpdate M1\n  StartingBoxes = 400\n\
-                  DeleteWhenEmpty = Yes\n End\nEnd\n\
-                Object Pile\n Behavior = SupplyWarehouseDockUpdate M1\n End\nEnd\n\
+                  DeleteWhenEmpty = Yes\n End\n\
+                 Behavior = SupplyWarehouseCripplingBehavior M2\n  SelfHealSupression = 3000\n\
+                  SelfHealDelay = 500\n  SelfHealAmount = 5\n End\nEnd\n\
+                Object Pile\n Behavior = SupplyWarehouseDockUpdate M1\n\
+                  NumberApproachPositions = -1\n End\nEnd\n\
                 Object Truck\n Behavior = SupplyTruckAIUpdate M1\n  MaxBoxes = 4\n\
                   SupplyCenterActionDelay = 400\n  SupplyWarehouseActionDelay = 1000\n\
                   SupplyWarehouseScanDistance = 700\n  UpgradedSupplyBoost = 5\n\
@@ -675,16 +721,27 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     assert_eq!(kept("Rabble"), guards(10, 0, true, true));
     let leads = ["Center", "Mob", "Rabble"].map(|name| kept(name).leads());
     assert_eq!(leads, [false, true, false]);
-    // A dock of its boxes, which goes when empty; one of no field holds 1 box and stays.
-    let dock = |boxes, delete_when_empty| {
+    // A dock of its boxes, which goes when empty, and of no approach count, which reads as 0; one
+    // of no other field holds 1 box and stays, its −1 approaches read as they stand.
+    let dock = |boxes, delete_when_empty, approaches| {
         Some(SupplyDock {
             boxes,
             delete_when_empty,
+            approaches,
         })
     };
-    assert_eq!(supply("Dock").dock, dock(400, true));
-    assert_eq!(supply("Pile").dock, dock(1, false));
+    assert_eq!(supply("Dock").dock, dock(400, true, 0));
+    assert_eq!(supply("Pile").dock, dock(1, false, -1));
     assert!(!supply("Dock").center);
+    // The dock's crippling heals 5 each 500 ms from 3000 ms after its last damage; the pile has
+    // none.
+    let heal = SelfHeal {
+        amount: 5.0,
+        delay_ms: 500.0,
+        suppression_ms: 3000.0,
+    };
+    assert_eq!(supply("Dock").crippling, Some(heal));
+    assert_eq!(supply("Pile").crippling, None);
     // A truck's numbers; a worker's past its boxes the game's defaults: no delay, 100 of scan,
     // and its boost; a truck's class names no upgrade, so its boost is none.
     let gatherer = |class, max_boxes, center_delay_ms, warehouse_delay_ms, scan_distance, boost| {
@@ -717,7 +774,10 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
         ..OverTime::default()
     };
     let faction = OverTime {
-        faction_lists: true,
+        faction_lists: vec![FactionList {
+            side: "America".to_owned(),
+            list: "OCL_Pad".to_owned(),
+        }],
         faction_triggered: true,
         ..OverTime::default()
     };
@@ -835,7 +895,10 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
         b"Object Field\n Behavior = ParkingPlaceBehavior M\n  NumRows = 2\n  NumCols = 3\n  \
           ParkInHangars = Yes\n  HealAmountPerSecond = 10\n  ApproachHeight = 50\n End\nEnd\n\
           Object Jet\n Behavior = JetAIUpdate M\n  TakeoffPause = 500\n  \
-          ReturnToBaseIdleTime = 10000\n  OutOfAmmoDamagePerSecond = 10%\n End\nEnd\n\
+          ReturnToBaseIdleTime = 10000\n  OutOfAmmoDamagePerSecond = 10%\n  \
+          AttackLocomotorType = SET_SUPERSONIC\n  AttackLocomotorPersistTime = 100\n  \
+          ReturnForAmmoLocomotorType = SET_SLUGGISH\n  SneakyOffsetWhenAttacking = -20.0\n  \
+          AttackersMissPersistTime = 2000\n End\nEnd\n\
           Object Bomber\n Behavior = DeliverPayloadAIUpdate M\n  DoorDelay = 500\n End\nEnd\n\
           Object Glider\n Behavior = DeliverPayloadAIUpdate M\n End\nEnd\n\
           Object Bomb\n Behavior = PhysicsBehavior P\n  AerodynamicFriction = 1\n End\n\
@@ -1012,6 +1075,11 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
             takeoff_pause_ms: 500,
             idle_ms: 10_000,
             out_of_ammo_damage: 10.0 / 100.0,
+            attack_set: IniLocomotorSet::Supersonic,
+            attack_persist_ms: 100,
+            home_set: IniLocomotorSet::Sluggish,
+            sneaky_offset: -20.0,
+            attackers_miss_ms: 2000,
         })
     );
     // A reskin keeps its base's, as its table sets none of them; a second `Prerequisites` block
@@ -1720,4 +1788,116 @@ fn crate_templates_and_crate_modules_read_as_the_crate_system_reads_them() {
     );
     assert_eq!(read("CrateData A\n"), Err(IniError::Unclosed));
     assert_eq!(read("CrateData\nEnd\n"), Err(IniError::NoName { line: 1 }));
+}
+
+#[test]
+fn a_building_leaves_a_hole_of_its_body_that_rebuilds_it() {
+    // A hole of a worker it makes 20,000 ms after it spawns and a heal of 0.5 % of its most life
+    // a second, and its reskin, which a barracks leaves of 500 life; a narrowed module, of a hole
+    // of no object, no transfer and no crushing, which a `SOLD` it requires narrows and an
+    // `ExemptStatus` of none does not; a hole of the module's defaults; and an object of neither.
+    let mut ini = ObjectFiles::default();
+    ini.read(
+        b"Object Hole\n KindOf = STRUCTURE REBUILD_HOLE\n Body = StructureBody B\n  \
+          MaxHealth = 9999999.9\n  InitialHealth = 9999999.9\n End\n \
+          Behavior = RebuildHoleBehavior R\n  WorkerObjectName = Worker\n  \
+          WorkerRespawnDelay = 20000\n  HoleHealthRegen%PerSecond = 0.5%\n End\n \
+          Geometry = CYLINDER\n GeometryMajorRadius = 25.0\nEnd\n\
+          ObjectReskin HoleBarracks Hole\nEnd\n\
+          Object Barracks\n Behavior = RebuildHoleExposeDie E\n  HoleName = HoleBarracks\n  \
+          HoleMaxHealth = 500.0\n End\n Geometry = BOX\n GeometryMajorRadius = 12\n \
+          GeometryMinorRadius = 9\n GeometryHeight = 40\nEnd\n\
+          Object Narrow\n Behavior = RebuildHoleExposeDie E\n  HoleName = Missing\n  \
+          HoleMaxHealth = 10\n  TransferAttackers = No\n  DeathTypes = ALL -CRUSHED\n  \
+          ExemptStatus = NONE\n  RequiredStatus = SOLD\n End\nEnd\n\
+          Object Spared\n Behavior = RebuildHoleExposeDie E\n  ExemptStatus = NONE\n End\nEnd\n\
+          Object Bare\n Behavior = RebuildHoleBehavior R\n End\nEnd\n\
+          Object Plain\nEnd\n",
+    )
+    .unwrap();
+    let named = |name| ini.named(name).unwrap();
+    let rebuild = IniRebuildHole {
+        worker: Some("Worker".to_owned()),
+        worker_delay_ms: 20_000.0,
+        regen_share: 0.005,
+    };
+    assert_eq!(named("Hole").rebuild_hole(), Some(&rebuild));
+    assert_eq!(named("HoleBarracks").rebuild_hole(), Some(&rebuild));
+    assert_eq!(
+        named("Bare").rebuild_hole(),
+        Some(&IniRebuildHole {
+            worker: None,
+            worker_delay_ms: 0.0,
+            regen_share: 0.1,
+        })
+    );
+    assert_eq!(named("Plain").rebuild_hole(), None);
+    let barracks = IniHoleExpose {
+        hole: Some("HoleBarracks".to_owned()),
+        life: 500.0,
+        transfers: true,
+        deaths: DeathTypes::ALL,
+        narrowed: false,
+    };
+    assert_eq!(named("Barracks").hole_expose(), Some(&barracks));
+    let narrow = named("Narrow").hole_expose().unwrap();
+    assert_eq!(
+        (
+            narrow.hole.as_deref(),
+            narrow.life,
+            narrow.transfers,
+            narrow.narrowed
+        ),
+        (Some("Missing"), 10.0, false, true)
+    );
+    let deaths: Vec<DeathType> = narrow.deaths.iter().collect();
+    let kept: Vec<DeathType> = (DeathType::ALL.into_iter())
+        .filter(|&death| death != DeathType::Crushed)
+        .collect();
+    assert_eq!(deaths, kept);
+    assert_eq!(
+        named("Spared").hole_expose(),
+        Some(&IniHoleExpose::default())
+    );
+    assert_eq!(named("Plain").hole_expose(), None);
+    // Finished, the barracks' hole is the reskin's, of its kinds and its rebuild, of the barracks'
+    // box and of 500 life, most and first, where the reskin's is 9,999,999.9, which an `f32`
+    // holds as 10,000,000; a hole of no object, and a module of no hole, leave none.
+    let ini = ini.finish();
+    let hole = ini.named("Barracks_Hole").unwrap();
+    let base = ini.named("HoleBarracks").unwrap();
+    assert_eq!(hole.geometry(), ini.named("Barracks").unwrap().geometry());
+    assert_ne!(hole.geometry(), base.geometry());
+    let body = hole.living_body().unwrap();
+    assert_eq!((body.max, body.initial), (500.0, 500.0));
+    assert_eq!(base.living_body().unwrap().max, 10_000_000.0);
+    assert_eq!(hole.kinds(), base.kinds());
+    assert_eq!(hole.rebuild_hole(), Some(&rebuild));
+    assert_eq!(hole.hole_expose(), None);
+    for leaves in ["Narrow", "Spared", "Plain"] {
+        assert!(
+            ini.named(&IniHoleExpose::hole_of(leaves)).is_none(),
+            "{leaves}"
+        );
+    }
+}
+
+#[test]
+fn a_steering_update_reads_its_hold_and_an_object_of_none_has_none() {
+    let objects = ObjectIni::of(&[
+        "Object Bike\n  Behavior = AnimationSteeringUpdate M1\n    MinTransitionTime = 300\n  \
+         End\nEnd\nObject Bare\n  Behavior = AnimationSteeringUpdate M1\n  End\nEnd\n\
+         Object Tank\nEnd\n",
+    ]);
+    let steering = |name| objects.named(name).unwrap().steering();
+    assert_eq!(
+        [steering("Bike"), steering("Bare"), steering("Tank")],
+        [
+            Some(IniSteering {
+                transition_ms: 300.0
+            }),
+            Some(IniSteering { transition_ms: 0.0 }),
+            None,
+        ]
+    );
 }

@@ -30,6 +30,9 @@ pub enum ConditionTest {
     /// `ATTACKING` holds from its attack state's start to its end (`AIAttackState::onEnter`,
     /// `onExit`).
     Attacking,
+    /// The unit has an owner, as Zero Hour's `CAPTURED` holds while a playable player holds a
+    /// tech building (`TechBuildingBehavior::update`); a unit of no owner is the engine's neutral.
+    Owned,
     /// The unit is dead, as a type that keeps its dead holds it for its time
     /// (04-capabilities/combat.md, A death keeps its unit for its animation).
     Dead,
@@ -40,6 +43,10 @@ pub enum ConditionTest {
     /// The unit's deploy is at `stage`, as Zero Hour's `UNPACKING`, `DEPLOYED` and `PACKING`
     /// hold (02-engine-core.md, A door may follow its action's cooldown).
     Deploy { stage: DoorStage },
+    /// The unit's steer is at `stage`, as Zero Hour's `CENTER_TO_LEFT`, `LEFT_TO_CENTER`,
+    /// `CENTER_TO_RIGHT` and `RIGHT_TO_CENTER` hold, of a look that steers (02-engine-core.md, A
+    /// look may steer).
+    Steer { stage: SteerStage },
 }
 
 /// A stage of a door or a deploy that is not closed: opening, open, or closing.
@@ -61,6 +68,17 @@ pub enum AttackPhase {
     Firing,
     Between,
     Reloading,
+}
+
+/// A stage of a steer, which its unit's turn moves through, as `AnimationSteeringUpdate::update`
+/// names each: into a turn to its left, back from it, into a turn to its right, back from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SteerStage {
+    CenterToLeft,
+    LeftToCenter,
+    CenterToRight,
+    RightToCenter,
 }
 
 /// A stage of a site's build: before any builder built it, as Zero Hour's `AWAITING_CONSTRUCTION`,

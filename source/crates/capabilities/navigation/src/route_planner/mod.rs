@@ -5,11 +5,15 @@ use bevy_ecs::world::World;
 use campfire_declarations::Cache;
 use campfire_geometry::Grid;
 use campfire_math::{Distance, Num, Vec3};
+use campfire_sim::StableId;
 
 use crate::body_index::{BodyIndex, IndexedBody};
 use crate::crowd_costs::CrowdPrice;
+use crate::deck_joins::LayerSide;
 use crate::pathing_grid::Clearance;
-use crate::regions::NearestScratch;
+use crate::pathing_grid::Twin;
+use crate::planned_legs::PlannedLegs;
+use crate::regions::{NearestScratch, Reachable};
 use crate::route::RouteFound;
 use crate::route_planner::open_cells::OpenCells;
 use crate::segment::Segment;
@@ -22,17 +26,19 @@ mod yield_place;
 
 /// Plans routes by A* on a clearance of the pathing grid: eight neighbors, a straight step costing
 /// 10 and a diagonal 14, a long route's step into a cell a unit stands in more by the crowd's
-/// price, and no diagonal past a blocked cell, so a route never cuts a blocked corner. The estimate is the octile distance, which never overestimates those costs, so the route
-/// is a cheapest one; among equal totals the cell with the lower estimate goes first, then the
-/// lower cell number, so every run plans the same route. A goal a walker cannot stand on gives way
-/// to the open cell nearest it, and a goal no route reaches to the nearest cell the walker reaches,
-/// which the clearance's regions find before the search; a short route, which they do not serve,
-/// ends on the reached cell nearest it. The route then keeps only the cells where the straight line
-/// from the waypoint before would overlap a body, touch a cell the walls block or a priced one,
-/// each tested exactly, so a route that goes round a crowd stays round it. The buffers stay between routes, and a route touches only the cells it reaches. Its
-/// work, long routes and short, counts against one limit a tick, as many units as the grid has
-/// cells: a cell expanded, a cell scanned for the nearest one, a line tested against the bodies,
-/// and a cell a line's test against the walls visits.
+/// price, and no diagonal past a blocked cell, so a route never cuts a blocked corner. The estimate
+/// is the octile distance, which never overestimates those costs, so the route is a cheapest one;
+/// among equal totals the cell with the lower estimate goes first, then the lower cell number, so
+/// every run plans the same route. A goal a walker cannot stand on gives way to the open cell
+/// nearest it, and a goal no route reaches to the nearest cell the walker reaches, which the
+/// clearance's regions find before the search; a short route, which they do not serve, ends on the
+/// reached cell nearest it. The route then keeps only the cells where the straight line from the
+/// waypoint before would overlap a body, touch a cell the walls block or a priced one, each tested
+/// exactly, so a route that goes round a crowd stays round it. The buffers stay between routes, and
+/// a route touches only the cells it reaches. Its work, long routes and short, counts against one
+/// limit a tick, as many units as the grid has cells: a cell expanded, a cell scanned for the
+/// nearest one, a line tested against the bodies, and a cell a line's test against the walls
+/// visits.
 #[derive(Resource, Debug)]
 pub struct RoutePlanner {
     /// The route each cell was last reached in, as twice its number, plus one once expanded.
@@ -49,8 +55,14 @@ pub struct RoutePlanner {
     expanded: Vec<u32>,
     /// A short route's window cells its blockers block, one bit a cell, row by row.
     overlay: Vec<u64>,
+    /// The cells of its layer the unit a walker walks into alone blocks it from, one bit a cell,
+    /// row by row, which it may pass, and the runs marked, which the next route clears.
+    excused: Vec<u64>,
+    excused_runs: Vec<Range<usize>>,
     /// The buffers of the search for the nearest reachable cell to a goal.
     nearest: NearestScratch,
+    /// The cells of a layer; a search across the decks numbers the twin's cells after them.
+    cells_count: usize,
 }
 
 /// What a scan of the planner found, and the work it did, which its caller counts against the
@@ -64,13 +76,17 @@ pub(crate) struct Scan<T> {
 
 /// Where a route may go: the clearance of its walker with the static bodies it was marked from;
 /// on a short route, its window and blockers, all of the walker's layer; and on a long route, what
-/// the units that stand cost it.
+/// the units that stand cost it, and the walker's twin across the decks, which it may step to at
+/// an entry; and the unit the walker walks into, whose static body blocks none of its lines. A
+/// short route has no twin: it stays on its walker's layer.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Walkable<'a> {
     pub(crate) clearance: Clearance<'a>,
     pub(crate) statics: &'a BodyIndex,
     pub(crate) short: Option<Short<'a>>,
     pub(crate) crowd: Option<CrowdPrice<'a>>,
+    pub(crate) twin: Option<Twin<'a>>,
+    pub(crate) ignores: Option<StableId>,
 }
 
 /// A short route's window of cells, which it stays in, and the units that block it there.
@@ -169,7 +185,61 @@ impl<'a> Walkable<'a> {
             statics,
             short: None,
             crowd: None,
+            twin: None,
+            ignores: None,
         }
+    }
+
+    /// It, for a walker that walks into `unit`, whose static body it passes through, as Zero
+    /// Hour's `ignoreObstacle` lets a dozer through the building it builds
+    /// (04-capabilities/navigation.md, A walker passes through the building it walks into).
+    pub(crate) const fn ignoring(self, unit: Option<StableId>) -> Self {
+        Self {
+            ignores: unit,
+            ..self
+        }
+    }
+
+    /// It, with the walker's twin across the decks, which a long route may step to
+    /// (04-capabilities/navigation.md, A route crosses at an entry).
+    pub(crate) const fn across(self, twin: Option<Twin<'a>>) -> Self {
+        Self { twin, ..self }
+    }
+
+    /// What a route may cross on `side`: itself, or on its twin's layer, past the same static
+    /// bodies, with no price and no twin.
+    fn on(self, side: LayerSide) -> Self {
+        match side {
+            LayerSide::Own => self,
+            LayerSide::Twin => {
+                let twin = self.twin.expect("a route on the twin's side has a twin");
+                Self::of(twin.other(), self.statics).ignoring(self.ignores)
+            }
+        }
+    }
+
+    /// The reachable sets of `cell` on `side`, joined with the twin's across the entries when
+    /// the walker has a twin.
+    fn reach(&self, side: LayerSide, cell: usize) -> Reachable {
+        let clearance = self.on(side).clearance;
+        let reach = clearance.regions().reach(cell);
+        self.twin.map_or(reach, |twin| twin.joined(reach, side))
+    }
+
+    /// The cell of `side` nearest `goal` in the reachable sets `leaves`, as `reach` gives them.
+    fn nearest(
+        &self,
+        side: LayerSide,
+        leaves: Reachable,
+        goal: Vec3,
+        (scratch, work): (&mut NearestScratch, &mut u32),
+    ) -> Option<usize> {
+        let clearance = self.on(side).clearance;
+        let groups = self.twin.map(|twin| twin.groups(side));
+        let grid = clearance.grid();
+        clearance
+            .regions()
+            .nearest(grid, leaves, groups, goal, scratch, work)
     }
 
     /// It, priced by `crowd`, as a long route is (04-capabilities/navigation.md, A route prices the
@@ -189,7 +259,10 @@ impl<'a> Walkable<'a> {
     /// adds to `work`.
     fn blocks_counting(&self, segment: Segment, work: &mut u32) -> bool {
         let walker = self.clearance.walker();
-        let statics = self.statics.blocks_where(segment, walker, |_| true);
+        let statics =
+            (self.statics).blocks_where(segment, self.clearance.statics_walker(), |body| {
+                self.ignores != Some(body.id)
+            });
         *work = work.saturating_add(statics.work);
         statics.blocked
             || self.clearance.is_walled(segment, self.crowd, work)
@@ -222,28 +295,51 @@ impl RoutePlanner {
     const STRAIGHT: u32 = 10;
     const DIAGONAL: u32 = 14;
 
-    /// A planner for routes on `grid`'s cells.
-    pub fn new(grid: &Grid) -> Self {
-        Self::of_cells(grid.cells())
+    /// A planner for routes on `grid`'s cells, whose searches span `layers` layers: one, or two,
+    /// a walker's and its twin's across the decks.
+    pub fn new(grid: &Grid, layers: usize) -> Self {
+        assert!((1..=2).contains(&layers), "a search spans one layer or two");
+        Self::of_cells(grid.cells(), layers)
     }
 
-    fn of_cells(cells: usize) -> Self {
+    fn of_cells(cells: usize, layers: usize) -> Self {
+        let nodes = layers * cells;
         Self {
-            marks: vec![0; cells],
-            costs: vec![0; cells],
-            came_from: vec![0; cells],
+            marks: vec![0; nodes],
+            costs: vec![0; nodes],
+            came_from: vec![0; nodes],
             routes: 0,
             open: OpenCells::new(),
             cells: Vec::new(),
             expanded: Vec::new(),
             overlay: Vec::new(),
+            excused: vec![0; cells.div_ceil(64)],
+            excused_runs: Vec::new(),
             nearest: NearestScratch::default(),
+            cells_count: cells,
         }
     }
 
     /// The work a tick's routes on its grid may do: a unit a cell.
     pub(crate) fn limit(&self) -> u64 {
-        u64::try_from(self.marks.len()).expect("a grid has at most 2²² cells")
+        u64::try_from(self.cells_count).expect("a grid has at most 2²² cells")
+    }
+
+    /// The node of `cell` on `side`: the cell's number, past the layer's cells on the twin's.
+    const fn node(&self, side: LayerSide, cell: usize) -> usize {
+        match side {
+            LayerSide::Own => cell,
+            LayerSide::Twin => self.cells_count + cell,
+        }
+    }
+
+    /// The side and the cell of `node`.
+    const fn of_node(&self, node: usize) -> (LayerSide, usize) {
+        if node < self.cells_count {
+            (LayerSide::Own, node)
+        } else {
+            (LayerSide::Twin, node - self.cells_count)
+        }
     }
 
     /// Plans the route from `start` to `goal`, both taken to the nearest point of the bounds, on
@@ -251,32 +347,71 @@ impl RoutePlanner {
     /// walker may stand there, even in a cell whose center it may not, and a route reaches it.
     /// Otherwise it ends on the center of the open cell nearest the goal, or of the cell nearest it
     /// the walker reaches, ties to the lower number, or on a short route to the cheaper, then to
-    /// the lower number; with no open cell, it is empty. A start in a blocked cell may leave it for
-    /// an open one beside it, and a long route's start with none beside it leaves from the open
-    /// cell nearest it. A short route's goal is in its window. Its caller counts its work against
-    /// the tick's.
+    /// the lower number; with no open cell, it is empty. A walker that walks into a unit passes
+    /// the cells its static body alone blocks on the walker's layer, so a goal in them is
+    /// reached through them, or the walker's region floods for it. A start in a blocked cell may
+    /// leave it for an open one beside it, and a long route's start with none beside it leaves from
+    /// the open cell nearest it. A short route's goal is in its window. With a twin across the
+    /// decks, a goal on the twin's layer is the twin's, the search steps between the two at an
+    /// entry open to both at no cost, and the route keeps a waypoint at each entry it steps at,
+    /// each waypoint with its leg's layer (04-capabilities/navigation.md, A route crosses at an
+    /// entry). Its caller counts its work against the tick's.
     pub(crate) fn plan(
         &mut self,
         walkable: Walkable<'_>,
         start: Vec3,
         goal: Vec3,
-        waypoints: &mut Vec<Vec3>,
+        waypoints: &mut PlannedLegs,
     ) -> Planned {
+        if let Some(unit) = walkable.ignores {
+            let (cells, runs) = (&mut self.excused, &mut self.excused_runs);
+            (walkable.clearance).excuse(walkable.statics, (unit, goal), cells, runs);
+        }
+        let planned = self.plan_excused(walkable, start, goal, waypoints);
+        for run in self.excused_runs.drain(..) {
+            for cell in run {
+                self.excused[cell / 64] &= !(1 << (cell % 64));
+            }
+        }
+        planned
+    }
+
+    /// Plans the route, as `plan` says, with the cells the walker passes marked.
+    fn plan_excused(
+        &mut self,
+        walkable: Walkable<'_>,
+        start: Vec3,
+        goal: Vec3,
+        waypoints: &mut PlannedLegs,
+    ) -> Planned {
+        debug_assert!(walkable.short.is_none() || walkable.twin.is_none());
+        if walkable.twin.is_some() {
+            assert_eq!(
+                self.marks.len(),
+                2 * self.cells_count,
+                "a planner across the decks numbers two layers' cells"
+            );
+        }
         waypoints.clear();
         let grid = walkable.clearance.grid();
         let goal = grid.clamp(goal);
         self.mark_blockers(walkable);
         let mut work = 1;
-        let clear = !walkable.blocks_counting(Segment::new(goal, goal), &mut work);
+        let side = match walkable.twin {
+            Some(twin) if twin.takes(goal) => LayerSide::Twin,
+            _ => LayerSide::Own,
+        };
+        let at_goal = walkable.on(side);
+        let clear = !at_goal.blocks_counting(Segment::new(goal, goal), &mut work);
         let mut from = grid.nearest_cell(start);
         // A goal the walker sees, by the test a route's smoothing makes of a line, is the route,
         // with no search of cells, so a walker in a gap no open cell holds walks to it
         // (04-capabilities/navigation.md, A route in sight is a line).
-        if clear && {
+        if side == LayerSide::Own && clear && {
             work += 1;
             !walkable.blocks_counting(Segment::new(start, goal), &mut work)
         } {
-            waypoints.push(goal);
+            waypoints.push(goal, walkable.clearance.walker().layer);
             return Planned {
                 #[cfg(test)]
                 cost: Self::estimate(
@@ -291,8 +426,7 @@ impl RoutePlanner {
         }
         // A short route stays in its window, where the regions, made over the whole grid, do not
         // tell what it reaches; a start with no open cell beside it reaches nothing they hold.
-        let regions = walkable.clearance.regions();
-        let mut leaves = regions.reach(from);
+        let mut leaves = walkable.reach(LayerSide::Own, from);
         // A long route from deep in blocked cells, as a walker pushed into a gap narrower than its
         // clearance stands, leaves from the open cell nearest it, as it does from one beside it
         // (04-capabilities/navigation.md, A route leaves a blocked start).
@@ -301,15 +435,27 @@ impl RoutePlanner {
             && let Some(open) = self.nearest_open_where(walkable, start, &mut work, |_| true)
         {
             from = open;
-            leaves = regions.reach(open);
+            leaves = walkable.reach(LayerSide::Own, open);
         }
         let long = walkable.short.is_none() && !leaves.is_empty();
+        // The nearest reached cell on the goal's side, or on the walker's own when the twin's
+        // reaches none.
+        let nearest = |planner: &mut Self, work: &mut u32| {
+            let on_side = walkable.nearest(side, leaves, goal, (&mut planner.nearest, &mut *work));
+            on_side.map(|cell| (side, cell)).or_else(|| {
+                let own = (side == LayerSide::Twin).then(|| {
+                    walkable.nearest(LayerSide::Own, leaves, goal, (&mut planner.nearest, work))
+                });
+                own.flatten().map(|cell| (LayerSide::Own, cell))
+            })
+        };
         let target = if clear {
-            Some(grid.nearest_cell(goal))
+            Some((side, grid.nearest_cell(goal)))
         } else if long {
-            regions.nearest(grid, leaves, goal, &mut self.nearest, &mut work)
+            nearest(self, &mut work)
         } else {
-            self.nearest_open_where(walkable, goal, &mut work, |_| true)
+            let open = self.nearest_open_where(walkable, goal, &mut work, |_| true);
+            open.map(|cell| (LayerSide::Own, cell))
         };
         let Some(mut target) = target else {
             return Planned {
@@ -321,16 +467,18 @@ impl RoutePlanner {
                 through: false,
             };
         };
-        let replaced = long && !leaves.meets(regions.reach(target));
+        let replaced = long
+            && !(target.0 == LayerSide::Own && Self::is_set(&self.excused, target.1))
+            && !leaves.meets(walkable.reach(target.0, target.1));
         if replaced {
-            target = regions
-                .nearest(grid, leaves, goal, &mut self.nearest, &mut work)
-                .expect("a start with a reachable set has a cell in it");
+            target =
+                nearest(self, &mut work).expect("a start with a reachable set has a cell in it");
         }
+        let to = self.node(target.0, target.1);
         self.routes += 1;
         let search = Search {
-            to: Some(target),
-            at: Some(Self::place(grid, target)),
+            to: Some(to),
+            at: Some(Self::place(grid, target.1)),
             seen: 2 * self.routes,
             done: 2 * self.routes + 1,
         };
@@ -338,18 +486,18 @@ impl RoutePlanner {
         self.marks[from] = search.seen;
         self.costs[from] = 0;
         self.came_from[from] = Self::number(from);
-        let estimate = Self::estimate(Self::place(grid, from), Self::place(grid, target));
+        let estimate = Self::estimate(Self::place(grid, from), Self::place(grid, target.1));
         self.open.push(estimate, estimate, Self::number(from));
         self.expanded.clear();
         let mut found = false;
-        while let Some(cell) = self.open.pop() {
-            let at = cell as usize;
+        while let Some(node) = self.open.pop() {
+            let at = node as usize;
             if self.marks[at] == search.done {
                 continue;
             }
             self.marks[at] = search.done;
-            self.expanded.push(cell);
-            if at == target {
+            self.expanded.push(node);
+            if at == to {
                 found = true;
                 break;
             }
@@ -358,14 +506,18 @@ impl RoutePlanner {
         // A search that fails ends on the expanded cell nearest the goal, by its center's
         // distance, then its cost, then its number: a cell's cost is final once it is expanded.
         let end = if found {
-            target
+            to
         } else {
-            let key = |cell: u32| {
-                let at = cell as usize;
-                (grid.center_distance(at, goal), self.costs[at], cell)
+            let key = |node: u32| {
+                let at = node as usize;
+                (
+                    grid.center_distance(self.of_node(at).1, goal),
+                    self.costs[at],
+                    node,
+                )
             };
-            let nearest = self.expanded.iter().copied().min_by_key(|&cell| key(cell));
-            nearest.map_or(from, |cell| cell as usize)
+            let nearest = self.expanded.iter().copied().min_by_key(|&node| key(node));
+            nearest.map_or(from, |node| node as usize)
         };
         self.cells.clear();
         let mut at = end;
@@ -375,13 +527,15 @@ impl RoutePlanner {
             self.cells.push(Self::number(at));
         }
         let reached = found && clear && !replaced;
-        let through = walkable
-            .crowd
-            .is_some_and(|crowd| self.cells.iter().any(|&cell| crowd.of(cell as usize) > 0));
+        let through = walkable.crowd.is_some_and(|crowd| {
+            let own = self.cells.iter().map(|&node| node as usize);
+            own.filter(|&node| node < self.cells_count)
+                .any(|cell| crowd.of(cell) > 0)
+        });
         let last = if reached {
             goal
         } else {
-            grid.center(end, goal.y)
+            grid.center(self.of_node(end).1, goal.y)
         };
         work += self.smooth(walkable, start, last, waypoints);
         let expanded = Self::number(self.expanded.len());
@@ -407,38 +561,60 @@ impl RoutePlanner {
     }
 
     /// Writes into `waypoints` the route's cells from `start` to `last`, at its height, keeping
-    /// only those where the straight line on from the waypoint before would be blocked; its work,
-    /// a line tested and each cell the walls' test visited.
+    /// only those where the straight line on from the waypoint before would be blocked, each run
+    /// of one layer's cells tested on its layer, and the cell of each step between layers, where
+    /// the leg of one layer ends; its work, a line tested and each cell the walls' test visited.
     fn smooth(
         &self,
         walkable: Walkable<'_>,
         start: Vec3,
         last: Vec3,
-        waypoints: &mut Vec<Vec3>,
+        waypoints: &mut PlannedLegs,
     ) -> u32 {
         let grid = walkable.clearance.grid();
         let y = last.y;
+        let side = |index: usize| self.of_node(self.cells[index] as usize).0;
         let point = |index: usize| match index {
             0 => last,
-            _ => grid.center(self.cells[index] as usize, y),
+            _ => grid.center(self.of_node(self.cells[index] as usize).1, y),
         };
         let mut tests = 0;
         let mut anchor = self.cells.len() - 1;
         let mut from = start;
         while anchor > 0 {
-            let mut next = anchor - 1;
-            while next > 0 && {
-                tests += 1;
-                !walkable.blocks_counting(Segment::new(from, point(next - 1)), &mut tests)
-            } {
-                next -= 1;
+            let on = side(anchor);
+            let walk = walkable.on(on);
+            let layer = walk.clearance.walker().layer;
+            // The run of this layer's cells ends at the first cell before a step to the other.
+            let mut end = anchor;
+            while end > 0 && side(end - 1) == on {
+                end -= 1;
             }
-            from = point(next);
-            waypoints.push(from);
-            anchor = next;
+            let pushed = waypoints.points().len();
+            while anchor > end {
+                let mut next = anchor - 1;
+                while next > end && {
+                    tests += 1;
+                    !walk.blocks_counting(Segment::new(from, point(next - 1)), &mut tests)
+                } {
+                    next -= 1;
+                }
+                from = point(next);
+                waypoints.push(from, layer);
+                anchor = next;
+            }
+            if end > 0 {
+                // A step to the other layer: the leg on this one ends on the step's cell.
+                if waypoints.points().len() == pushed {
+                    from = point(end);
+                    waypoints.push(from, layer);
+                }
+                anchor = end - 1;
+            }
         }
         if waypoints.is_empty() {
-            waypoints.push(last);
+            let layer = walkable.on(side(0)).clearance.walker().layer;
+            waypoints.push(last, layer);
         }
         tests
     }
@@ -479,7 +655,12 @@ impl RoutePlanner {
     /// Whether a walker on `walkable` may stand in the cell at `column` and `row`: one of the grid,
     /// and of a short route's window, that neither a static body, a blocker nor a unit hemmed in
     /// its price walls blocks.
-    fn passable(overlay: &[u64], walkable: Walkable<'_>, column: usize, row: usize) -> bool {
+    fn passable(
+        (overlay, excused): (&[u64], Option<&[u64]>),
+        walkable: Walkable<'_>,
+        column: usize,
+        row: usize,
+    ) -> bool {
         let grid = walkable.clearance.grid();
         if column >= grid.columns() || row >= grid.rows() {
             return false;
@@ -494,27 +675,37 @@ impl RoutePlanner {
             }
         }
         let cell = row * grid.columns() + column;
-        walkable.clearance.open(cell) && !walkable.crowd.is_some_and(|crowd| crowd.walls(cell))
+        (walkable.clearance.open(cell) || excused.is_some_and(|cells| Self::is_set(cells, cell)))
+            && !walkable.crowd.is_some_and(|crowd| crowd.walls(cell))
     }
 
-    /// Reaches the cells around `at` a walker may stand in, and the search's target whether it
-    /// may or not, more cheaply than before, in a fixed order.
+    const fn is_set(cells: &[u64], cell: usize) -> bool {
+        cells[cell / 64] & (1 << (cell % 64)) != 0
+    }
+
+    /// Reaches the cells around the node `at` a walker may stand in on its layer, and the search's
+    /// target whether it may or not, and at an entry open to both the walker and its twin the
+    /// same cell on the other's, more cheaply than before, in a fixed order.
     fn expand(&mut self, walkable: Walkable<'_>, at: usize, search: Search) {
-        let grid = walkable.clearance.grid();
+        let (side, cell) = self.of_node(at);
+        let walk = walkable.on(side);
+        let grid = walk.clearance.grid();
         let columns = grid.columns();
-        let (column, row) = (at % columns, at / columns);
-        let open = |column: usize, row: usize| Self::passable(&self.overlay, walkable, column, row);
+        let (column, row) = (cell % columns, cell / columns);
+        let excused = (side == LayerSide::Own).then_some(&*self.excused);
+        let open =
+            |column: usize, row: usize| Self::passable((&self.overlay, excused), walk, column, row);
         // Each straight cell is tested once: a diagonal step needs the two beside it open too.
         let straight = [(0, -1), (-1, 0), (1, 0), (0, 1)]
             .map(|(dx, dz)| open(column.wrapping_add_signed(dx), row.wrapping_add_signed(dz)));
-        let side = |dx: isize, dz: isize| match (dx, dz) {
+        let side_open = |dx: isize, dz: isize| match (dx, dz) {
             (0, -1) => straight[0],
             (-1, 0) => straight[1],
             (1, 0) => straight[2],
             (0, 1) => straight[3],
             _ => unreachable!("a straight step"),
         };
-        let mut reached = [None; 8];
+        let mut reached = [None; 9];
         for (slot, (dx, dz)) in [
             (-1, -1),
             (0, -1),
@@ -529,23 +720,44 @@ impl RoutePlanner {
         .enumerate()
         {
             let (x, z) = (column.wrapping_add_signed(dx), row.wrapping_add_signed(dz));
-            let entered = x < columns && z < grid.rows() && Some(z * columns + x) == search.to;
+            let inside = x < columns && z < grid.rows();
+            let entered = inside && Some(self.node(side, z * columns + x)) == search.to;
             let diagonal = dx != 0 && dz != 0;
-            if !entered && !(if diagonal { open(x, z) } else { side(dx, dz) }) {
+            if !entered
+                && !(if diagonal {
+                    open(x, z)
+                } else {
+                    side_open(dx, dz)
+                })
+            {
                 continue;
             }
             let step = if diagonal {
-                if !side(dx, 0) || !side(0, dz) {
+                if !side_open(dx, 0) || !side_open(0, dz) {
                     continue;
                 }
                 Self::DIAGONAL
             } else {
                 Self::STRAIGHT
             };
-            reached[slot] = Some((z * columns + x, [x, z], step));
+            reached[slot] = Some((self.node(side, z * columns + x), [x, z], step));
+        }
+        if let Some(twin) = walkable.twin
+            && twin.steps(cell)
+        {
+            let other = match side {
+                LayerSide::Own => LayerSide::Twin,
+                LayerSide::Twin => LayerSide::Own,
+            };
+            if walkable.on(other).clearance.open(cell) {
+                reached[8] = Some((self.node(other, cell), [column, row], 0));
+            }
         }
         for (next, place, step) in reached.into_iter().flatten() {
-            let price = walkable.crowd.map_or(0, |crowd| crowd.of(next));
+            let price = match self.of_node(next) {
+                (LayerSide::Own, cell) => walkable.crowd.map_or(0, |crowd| crowd.of(cell)),
+                (LayerSide::Twin, _) => 0,
+            };
             let cost = self.costs[at] + step + price;
             let mark = self.marks[next];
             if mark == search.done || (mark == search.seen && self.costs[next] <= cost) {
@@ -586,7 +798,7 @@ impl Cache for RoutePlanner {
     }
 
     fn clear(&mut self) {
-        *self = Self::of_cells(self.marks.len());
+        *self = Self::of_cells(self.cells_count, self.marks.len() / self.cells_count);
     }
 }
 

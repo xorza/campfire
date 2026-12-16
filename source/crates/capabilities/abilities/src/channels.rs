@@ -13,7 +13,7 @@ use campfire_actions::{
     ProgressDues, ProgressIndexes, UseGroup,
 };
 use campfire_common::Tick;
-use campfire_players::PlayersWorld;
+use campfire_players::{GainKind, PlayersWorld};
 use campfire_script::{
     ActionCast, CallStart, Ctx, Hook, HookDecl, ScriptBatch, ScriptRole, ScriptValue, ScriptsWorld,
     Unit,
@@ -195,7 +195,7 @@ impl Channeling {
             return;
         };
         if let Some(mut resources) = world.player_resources_mut(player_slot) {
-            resources.gain(resource, amount);
+            resources.gain(resource, amount, GainKind::Channel);
         }
     }
 

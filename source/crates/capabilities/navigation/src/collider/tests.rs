@@ -55,9 +55,10 @@ fn row(at: &[(Num, Num, bool)]) -> Vec<Staged> {
                 entity: world.spawn_empty().id(),
                 point: Vec3::new(x, Num::int(2), z),
                 radius: Num::ONE,
+                room: Num::ONE,
                 layer: Layer::FIRST,
                 walking: movable,
-                gathering: false,
+                passing: false,
                 weight: Num::ONE,
                 way: None,
                 team: None,
@@ -296,8 +297,8 @@ fn parted_bodies_lie_the_sum_of_their_radii_apart_rounded_up_to_a_bit() {
 }
 
 #[test]
-fn two_gatherers_or_a_walker_and_the_unit_it_walks_into_pass_through_each_other() {
-    // Three walkers 1.5 m apart along x, of radius 1: overlaps of 0.5. The first two gather, and
+fn two_that_pass_or_a_walker_and_the_unit_it_walks_into_pass_through_each_other() {
+    // Three walkers 1.5 m apart along x, of radius 1: overlaps of 0.5. The first two pass, and
     // stay where they stand; the third, which does not, parts from the second by a quarter
     // meter each way.
     let half = Num::HALF;
@@ -306,8 +307,8 @@ fn two_gatherers_or_a_walker_and_the_unit_it_walks_into_pass_through_each_other(
         (Num::ONE + half, Num::ZERO, true),
         (Num::int(3), Num::ZERO, true),
     ]);
-    colliders[0].gathering = true;
-    colliders[1].gathering = true;
+    colliders[0].passing = true;
+    colliders[1].passing = true;
     assert!(!colliders[0].overlaps(&colliders[1]));
     assert!(colliders[1].overlaps(&colliders[2]));
     resolve(&mut colliders);
@@ -482,6 +483,15 @@ fn a_walker_parts_from_a_body_that_stands_and_takes_the_whole_overlap() {
     assert_eq!(walker.point, Vec3::new(out, Num::int(2), Num::ZERO));
     assert!(walker.pinned && !walker.overlaps_fixed(&boxed));
     assert!(!walker.part(Other::Fixed(&boxed), Pass::Last));
+    // A body that stands keeps a walker's room's reach from it, not its radius: of a reach of
+    // 0.25 m the walker overlaps it by none, and of 0.75 m it parts to x = 0.5 − 0.75 less a bit.
+    let mut narrow = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
+    narrow.room = Num::QUARTER;
+    assert!(!narrow.overlaps_fixed(&boxed) && !narrow.part(Other::Fixed(&boxed), Pass::Last));
+    let mut wide = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
+    wide.room = Num::HALF + Num::QUARTER;
+    assert!(wide.part(Other::Fixed(&boxed), Pass::Last));
+    assert_eq!(wide.point.x, -Num::QUARTER - Num::EPSILON);
     // One of another layer, or that walks into the box, has no contact with it.
     let mut above = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
     above.layer = Layer::new(1);

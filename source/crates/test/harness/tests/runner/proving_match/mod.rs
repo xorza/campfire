@@ -361,11 +361,11 @@ mod scripted_match {
         // As tick sums: of the projectiles in flight, the areas laid and the heroes modified.
         assert_eq!(
             [seen.projectiles, seen.areas, seen.modified_heroes],
-            [185, 76, 654]
+            [251, 76, 654]
         );
-        // Deaths that act: each creep a tower killed, 1 of the 10 creeps that died, dropped a coin
+        // Deaths that act: each creep a tower killed, 2 of the 10 creeps that died, dropped a coin
         // of the camps where it died, in the tick it died, and the creeps creeps killed dropped
-        // none; the boulder the lancer felled in tick 282 dropped one too, by an action that aims
+        // none; the boulder the lancer felled in tick 281 dropped one too, by an action that aims
         // at nothing, which no creep passes the `when` of. Each coin lay a life drawn from 2000 to
         // 3000 ms, 40 to 60 ticks at 20 a second, to go as the tick before its end ended, as the
         // ward does.
@@ -376,7 +376,7 @@ mod scripted_match {
             .collect();
         assert_eq!(dropped, seen.drops);
         let ticks: Vec<u64> = dropped.iter().map(|&(tick, _)| tick).collect();
-        assert_eq!(ticks, [178, 282]);
+        assert_eq!(ticks, [183, 281, 381]);
         assert_eq!(seen.creep_deaths, 10);
         assert!(seen.coins.iter().all(|coin| coin.team == Team::new(2)));
         let lives: Vec<u64> = seen
@@ -384,14 +384,15 @@ mod scripted_match {
             .iter()
             .map(|coin| coin.ends.get() - coin.first)
             .collect();
-        assert_eq!(lives, [44, 56]);
-        // Pickups: the sage, of a player, came within 2 m of the first coin in tick 179, and took
-        // it, so it last stood after tick 178, 42 ticks short of its end; the list's `first` gave
+        assert_eq!(lives, [43, 56, 55]);
+        // Pickups: the sage, of a player, came within 2 m of the first coin in tick 184, and took
+        // it, so it last stood after tick 183, 41 ticks short of its end; the list's `first` gave
         // her, an avatar, its first case, a level by `xp.levels`, and the script's `add_levels`
         // one more, so she went from level 1 to 3 in that tick: 1 + 1 + 1. No unit of a player
-        // came near the boulder's coin, which lay its life and went as tick 336, 338 - 2, ended.
+        // came near the boulder's coin, which lay its life and went as tick 335, 337 - 2, ended,
+        // nor the last, which went as tick 434, 436 - 2, ended.
         let lasts: Vec<u64> = seen.coins.iter().map(|coin| coin.last).collect();
-        assert_eq!(lasts, [178, 336]);
+        assert_eq!(lasts, [183, 335, 434]);
         let sage_type = Units::type_named(world, "hero-sage").unwrap();
         let (sage, _) = (world.resource::<EntityIndex>().iter())
             .find(|&(_, entity)| world.entity(entity).get::<UnitType>() == Some(&sage_type))
@@ -400,7 +401,7 @@ mod scripted_match {
             .filter(|&&(_, id, _)| id == sage)
             .map(|&(tick, _, level)| (tick, level))
             .collect();
-        assert_eq!(sage_levels, [(0, 1), (179, 3)]);
+        assert_eq!(sage_levels, [(0, 1), (184, 3)]);
         // Progression: the lancer gained a level from the kills near it, to 2, and the sage two by
         // the coin, to 3.
         let levels: Vec<u32> = world
@@ -451,12 +452,13 @@ mod scripted_match {
         // A save is due after tick 0, whose first wave asked for one, and at each 12 s of 20 Hz,
         // every 240 ticks, from the start.
         assert_eq!(seen.saves, [1, 240, 480]);
-        // The boulder is a box: the lancer, sent off its long side to (-3, 4) and back at it in tick
-        // 150, walked 0.25 m a tick into reach. The least circle that holds the box, 1.34 m round its
-        // center, came into its weapon's 4 m after tick 157; the long side, 0.6 m from the center,
-        // 0.74 m nearer, three steps later, after tick 160; and the lancer stopped there and wound up
-        // in tick 161. So the reach measured the box, not its bound. No walker stood inside the box
-        // after any tick.
+        // The boulder is a box: the lancer, sent off its long side to (-3, 4) and back at it in
+        // tick 150, walked 0.25 m a tick into reach, into the boulder, which stood in no way of it
+        // (04-capabilities/combat.md, An attack walks into its unit). The least circle that holds
+        // the box, 1.34 m round its center, came into its weapon's 4 m after tick 156; the long
+        // side, 0.6 m from the center, 0.74 m nearer, three steps later, after tick 159; and the
+        // lancer stopped there and wound up in tick 160. So the reach measured the box, not its
+        // bound. No walker stood inside the box after any tick.
         let reach_from = |pick: fn(&(u64, bool, bool)) -> bool| {
             let after_order = seen.lancer_reach.iter().filter(|&&(tick, ..)| tick >= 150);
             after_order
@@ -464,9 +466,9 @@ mod scripted_match {
                 .map(|&(tick, ..)| tick)
                 .next()
         };
-        assert_eq!(reach_from(|&(_, _, bound)| bound), Some(157));
-        assert_eq!(reach_from(|&(_, boxed, _)| boxed), Some(160));
-        assert_eq!(seen.first_strike, Some(161));
+        assert_eq!(reach_from(|&(_, _, bound)| bound), Some(156));
+        assert_eq!(reach_from(|&(_, boxed, _)| boxed), Some(159));
+        assert_eq!(seen.first_strike, Some(160));
         assert_eq!(seen.sunk, []);
     }
 }

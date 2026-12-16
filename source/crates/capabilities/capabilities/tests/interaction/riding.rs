@@ -28,11 +28,11 @@ use campfire_interaction::{
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters, MatchNames, Teams};
 use campfire_navigation::{
-    FlightData, Gait, Navigation, Progress, RoutePlanner, UnitNavigationData, Walker,
+    FlightData, FlightRise, Gait, Navigation, Progress, RoutePlanner, UnitNavigationData, Walker,
 };
 use campfire_orders::Orders;
 use campfire_orders::{OrderDropCause, OrdersDirective};
-use campfire_players::{DroppedOrders, Players, PlayersWorld, ResourceAmount};
+use campfire_players::{DroppedOrders, GainKind, Players, PlayersWorld, ResourceAmount};
 use campfire_production::{
     ProducerSpec, Production, ProductionDirective, QueuePace, Queued, TrainQueue,
 };
@@ -664,7 +664,7 @@ fn a_free_building_s_queue_refunds_the_player_it_leaves() {
     queue.push(queued, &[paid], now, QueuePace::Own, &mut UnitDues::loose());
     game.insert_parts(bunker, queue);
     let mut resources = game.player_resources_mut(PlayerSlot::new(0)).unwrap();
-    resources.gain(gold, 70);
+    resources.gain(gold, 70, GainKind::Script);
     order(&mut game, 0, bunker, OrdersDirective::Evacuate);
     assert_eq!(owner(&game), None);
     assert_eq!((held(&game, 0), entries(&game)), (100, 0));
@@ -1736,7 +1736,7 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     for name in ["zero", "one", "free"] {
         names.add(name);
     }
-    let teams = Teams::new(Arc::new(names), [2, 0, 0], 2).unwrap();
+    let teams = Teams::new(Arc::new(names), [2, 0, 0], vec![Team::new(0); 2]);
     MatchNames::amend(&mut game, |_, names| names.set_teams(Arc::new(teams)));
     let release = ActionData {
         on_resolve: vec![EffectData {
@@ -1873,11 +1873,11 @@ fn a_spawn_inside_a_parachute_sinks_to_its_point_and_lets_its_rider_out_as_it_la
         };
         Units::give_type(&mut game, chute, spec);
         Units::give_type(&mut game, chute, MoveStep::new(Num::ONE).unwrap());
-        let sinks = FlightData::new(Num::ZERO, hz, Num::ZERO).unwrap();
+        let sinks = FlightData::new(Num::ZERO, FlightRise::Climb(hz), Num::ZERO).unwrap();
         Navigation::load_flight(&mut game, chute, sinks);
         let plane = Units::load_type(&mut game, TypeScope::Mode, "plane", &core);
         Abilities::give_combatant(&mut game, plane);
-        let flies = FlightData::new(Num::int(8), hz, Num::ZERO).unwrap();
+        let flies = FlightData::new(Num::int(8), FlightRise::Climb(hz), Num::ZERO).unwrap();
         Navigation::load_flight(&mut game, plane, flies);
         let trooper = Units::load_type(&mut game, TypeScope::Mode, "trooper", &core);
         Abilities::give_combatant(&mut game, trooper);
@@ -1899,6 +1899,7 @@ fn a_spawn_inside_a_parachute_sinks_to_its_point_and_lets_its_rider_out_as_it_la
                 to_reached,
             }),
             open_within: None,
+            turned: false,
         };
         let data = ActionData {
             on_resolve: vec![EffectData {
@@ -2205,7 +2206,8 @@ fn a_flier_lands_for_its_riders_and_climbs_once_none_waits() {
         Abilities::give_combatant(&mut game, chinook);
         Units::give_type(&mut game, chinook, spec);
         let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
-        let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+        let flight =
+            FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
         Navigation::load_flight(&mut game, chinook, flight);
         (game, chinook)
     };
@@ -2340,7 +2342,8 @@ fn a_flier_over_a_static_body_lands_where_zero_hours_transport_lands() {
     let walking = Units::type_named(&game, "walking caster").unwrap();
     Units::give_type(&mut game, walking, circle(Layer::FIRST));
     let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
-    let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+    let flight =
+        FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
     Navigation::load_flight(&mut game, chinook, flight);
     let mut walkers = ByIdBuilder::default();
     for (unit_type, layer) in [(walking, Layer::FIRST), (chinook, air)] {

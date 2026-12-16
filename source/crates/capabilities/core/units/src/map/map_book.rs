@@ -3,7 +3,7 @@ use campfire_declarations::{
     Book, BookAt, BookCx, BookError, BookPlace, Section, SectionTable, Sections,
 };
 use campfire_geometry::{Bounds, Metric};
-use campfire_math::{Num, Vec3};
+use campfire_math::Vec3;
 use campfire_script::{ApiVersion, Status};
 use serde::{Deserialize, Serialize};
 
@@ -14,9 +14,11 @@ use crate::map::height_grid::HeightGrid;
 use crate::map::map_point::MapPoint;
 use crate::map::map_space::MapSpace;
 
-/// The map's space, its ground among it on a planar map, its bounds, and the play area within
-/// them, its bounds where it names none; the world's bounds and a flat ground before a map names
-/// its own. Package data, not state.
+/// The map's space, its ground among it on a planar map, as the map gives it, its bounds, and the
+/// play area within them, its bounds where it names none; the world's bounds and a flat ground
+/// before a map names its own. Package data, not state: the match reads the ground as it stands
+/// through `MatchGround`, which a building may lower (04-capabilities/00-overview.md, A building
+/// flattens the ground under it).
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
 #[component(immutable)]
 pub struct MapBook {
@@ -45,49 +47,6 @@ impl MapBook {
     /// within its bounds.
     pub fn checked_position(&self, point: MapPoint) -> Result<Vec3, MapPointError> {
         point.place(self.metric(), self.bounds)
-    }
-
-    /// The point in space of the position `position`: on a planar map, its ground's height at it
-    /// raised by the position's height above the ground (04-capabilities/00-overview.md, The sim's
-    /// ground is the map's height grid); on a spatial map, the position itself.
-    pub fn point(&self, position: Vec3) -> Vec3 {
-        match &self.space {
-            MapSpace::Planar(ground) => Vec3::new(
-                position.x,
-                ground.height(position.x, position.z) + position.y,
-                position.z,
-            ),
-            MapSpace::Spatial => position,
-        }
-    }
-
-    /// The position of the point in space `point`, as `point` gives it back.
-    pub fn position(&self, point: Vec3) -> Vec3 {
-        match &self.space {
-            MapSpace::Planar(ground) => {
-                let height = ground.height(point.x, point.z);
-                Vec3::new(point.x, point.y - height, point.z)
-            }
-            MapSpace::Spatial => point,
-        }
-    }
-
-    /// The highest of the ground's coarse cells the line from `a` to `b` crosses on the ground
-    /// plane, as `Ground::highest_along` finds it; none on a spatial map, which has no ground.
-    pub fn highest_along(&self, a: Vec3, b: Vec3) -> Option<Num> {
-        match &self.space {
-            MapSpace::Planar(ground) => ground.highest_along([a.x, a.z], [b.x, b.z]),
-            MapSpace::Spatial => None,
-        }
-    }
-
-    /// Whether the line in space from `from` to `to` clears the ground by `slack`, as
-    /// `Ground::clear_line` tests it; always on a spatial map, which has no ground.
-    pub fn clear_line(&self, from: Vec3, to: Vec3, slack: Num) -> bool {
-        match &self.space {
-            MapSpace::Planar(ground) => ground.clear_line(from, to, slack),
-            MapSpace::Spatial => true,
-        }
     }
 }
 
@@ -180,6 +139,8 @@ impl Section for PlayData {
 
 #[cfg(test)]
 mod tests {
+    use campfire_math::Num;
+
     use super::*;
     use crate::map::ground::CellSplit;
 
@@ -215,7 +176,7 @@ mod tests {
         assert_eq!(planar.space, MapSpace::Planar(built));
         // The planar map's point stands 4 m up its ground; the spatial map's is its position.
         let position = Vec3::new(Num::int(5), Num::ONE, Num::int(5));
-        assert_eq!(planar.point(position).y, Num::int(5));
-        assert_eq!(spatial.point(position), position);
+        assert_eq!(planar.space.point(position).y, Num::int(5));
+        assert_eq!(spatial.space.point(position), position);
     }
 }

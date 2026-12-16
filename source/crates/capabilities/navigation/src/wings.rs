@@ -7,15 +7,19 @@ use campfire_declarations::ById;
 use campfire_math::{Num, SinCos, Vec3};
 use campfire_sim::{MatchRate, Position};
 use campfire_units::{
-    Dead, Destination, Facing, FliesOff, ForcedMove, MoveStep, OnWings, StatusTags, TurnStep,
+    AccelStep, Dead, Destination, DriveSet, Facing, FliesOff, ForcedMove, MoveStep, OnWings,
+    StatusTags, TurnStep,
 };
 use campfire_values::{Block, Motion, UnitTags, UnitType};
 
 use crate::arrived_at::ArrivedAt;
 use crate::flight_data::FlightData;
 use crate::held_place::HeldPlace;
+use crate::movement_model::MovementModel;
 use crate::progress::Progress;
 use crate::route::RouteMut;
+use crate::zero_hour::zero_hour_drive::ZeroHourDrive;
+use crate::zero_hour::zero_hour_mover::{Stance, Steer};
 
 /// Navigation's winged fliers in the air, which never stand (04-capabilities/navigation.md, A jet
 /// flies on wings).
@@ -36,20 +40,37 @@ impl Wings {
     /// planner has yet to give, it flies on along its facing. One that flies off flies on along its
     /// facing at its speed, with no walk, which the bounds' clamp after the moves stops at their
     /// edge (04-capabilities/airfields.md, A run flies straight and leaves past the map's bounds).
+    /// A flier of a Zero Hour locomotor flies by it toward that goal and speed, gaining and losing
+    /// speed by its forces and sliding through its turns, slowing to its least speed within its
+    /// slow-down distance of its route's end (04-capabilities/navigation.md, Wings drive as Zero
+    /// Hour's `WINGS`).
     #[expect(
         clippy::type_complexity,
         reason = "a system takes each part it reads and writes"
     )]
     pub(crate) fn fly(
-        (rate, book): (Res<'_, MatchRate>, Res<'_, ById<UnitType, FlightData>>),
+        (rate, book, models): (
+            Res<'_, MatchRate>,
+            Res<'_, ById<UnitType, FlightData>>,
+            Res<'_, ById<UnitType, MovementModel>>,
+        ),
         mut fliers: Query<
             '_,
             '_,
             (
                 (&UnitType, &mut Position, &mut Facing, &mut HeldPlace),
                 (&mut Destination, RouteMut, &mut ArrivedAt, &mut Progress),
-                (&MoveStep, Option<&TurnStep>, Has<FliesOff>),
-                (Option<&StatusTags>, Option<&UnitTags>),
+                (
+                    &MoveStep,
+                    Option<&TurnStep>,
+                    Option<&AccelStep>,
+                    Has<FliesOff>,
+                ),
+                (
+                    Option<&StatusTags>,
+                    Option<&UnitTags>,
+                    Option<&mut ZeroHourDrive>,
+                ),
             ),
             (Without<Dead>, Without<ForcedMove>),
         >,
@@ -58,8 +79,8 @@ impl Wings {
         for (
             (&unit_type, mut position, mut facing, mut held),
             (mut destination, mut route, mut arrived, mut progress),
-            (step, turn, flies_off),
-            (status, tags),
+            (step, turn, accel, flies_off),
+            (status, tags, drive),
         ) in &mut fliers
         {
             if !OnWings::holds(status) {
@@ -84,12 +105,42 @@ impl Wings {
                     wings.least_speed / hz,
                 ),
             };
-            let way = goal.and_then(|goal| Facing::along([goal.x - at.x, goal.z - at.z]));
-            if let Some(way) = way {
-                facing.set_if_neq(facing.toward(way, turn.copied()).facing);
-            }
-            let [x, z] = facing.way();
-            let moved = Vec3::new(at.x + x * speed, at.y, at.z + z * speed);
+            let moved = if let (MovementModel::ZeroHour(mover), Some(mut drive)) =
+                (MovementModel::of(&models, unit_type), drive)
+            {
+                // Its route's length left, none round its circle, where it slows to its least
+                // speed, as `maintainCurrentPositionWings` drives at a goal 0 away.
+                let on_path = match goal {
+                    Some(_) if walks => Self::on_path(at, route.read().ahead()),
+                    Some(_) => Num::ZERO,
+                    None => Vec3::BOUND,
+                };
+                let steer = Steer {
+                    speed,
+                    top: step.get(),
+                    turn: turn.map_or(Num::int(180), |turn| turn.get()),
+                    accel: accel.map_or(speed, |accel| accel.get()),
+                    goal: goal.unwrap_or(at),
+                    on_path,
+                };
+                let mut stance = Stance {
+                    at,
+                    facing: *facing,
+                };
+                let mut state = *drive;
+                let mover = mover.by(DriveSet::of(status));
+                mover.fly(steer, goal.is_some(), &mut stance, &mut state);
+                drive.set_if_neq(state);
+                facing.set_if_neq(stance.facing);
+                stance.at
+            } else {
+                let way = goal.and_then(|goal| Facing::along([goal.x - at.x, goal.z - at.z]));
+                if let Some(way) = way {
+                    facing.set_if_neq(facing.toward(way, turn.copied()).facing);
+                }
+                let [x, z] = facing.way();
+                Vec3::new(at.x + x * speed, at.y, at.z + z * speed)
+            };
             position.set_if_neq(Position::from(moved));
             if !walks {
                 continue;
@@ -107,6 +158,16 @@ impl Wings {
                 held.set_if_neq(HeldPlace::new(goal));
             }
         }
+    }
+
+    /// The meters along `ahead`'s waypoints from `at` to the last, on the ground plane.
+    fn on_path(at: Vec3, ahead: &[Vec3]) -> Num {
+        let first = ahead
+            .first()
+            .map_or(Num::ZERO, |next| at.ground().distance(next.ground()));
+        ahead.windows(2).fold(first, |length, leg| {
+            length + leg[0].ground().distance(leg[1].ground())
+        })
     }
 
     /// The point a winged flier at `at` flies toward to circle `center` at `radius`: the point of

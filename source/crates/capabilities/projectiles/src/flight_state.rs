@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::heading::Heading;
 use crate::projectile::{Flight, Projectile};
-use crate::projectile_spec::ProjectileSpec;
+use crate::projectile_spec::{ProjectileSpec, SteerTurnSpec};
 
 /// What changes of a projectile in flight, one case for each case of its `Flight`
 /// (04-capabilities/actions.md, One state case for each flight). No client reads it. A snapshot is
@@ -50,18 +50,37 @@ pub struct CurveState {
     pub end: Vec3,
 }
 
-/// A steered flight's state: the meters it flew, the ticks it flew, its speed a tick, its
-/// heading, whether it lost the unit it tracks, and the point in space it started to fall at,
-/// once its fuel ran out, from which its fall is computed (04-capabilities/actions.md, A falling
+/// A steered flight's state: the meters it flew, the ticks it flew, its motion, its heading,
+/// whether it lost the unit it tracks, and the point in space it started to fall at, once its
+/// fuel ran out, from which its fall is computed (04-capabilities/actions.md, A falling
 /// projectile is a closed form).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SteeredState {
     pub flown: Distance,
     pub steps: u32,
-    pub speed: Num,
+    pub motion: SteeredMotion,
     pub heading: Heading,
     pub lost: bool,
     pub fell_from: Option<Vec3>,
+}
+
+/// How a steered flight moves: at its speed a tick along its heading, or, of a steer that
+/// thrusts, by its velocity a tick, which its thrust changes and its heading turns toward
+/// (04-capabilities/actions.md, A missile thrusts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SteeredMotion {
+    Speed(Num),
+    Velocity(Vec3),
+}
+
+impl SteeredMotion {
+    /// Its step a tick along `heading`.
+    pub(crate) fn velocity(self, heading: Heading) -> Vec3 {
+        match self {
+            Self::Speed(speed) => heading.get() * speed,
+            Self::Velocity(velocity) => velocity,
+        }
+    }
 }
 
 /// A fall's state: the ticks it fell, from which its drop is computed
@@ -88,7 +107,15 @@ impl FlightState {
             Flight::Steered { heading, .. } => Self::Steered(SteeredState {
                 flown: Distance::ZERO,
                 steps: 0,
-                speed: spec.steer().expect("a steered type has a steer").launch,
+                motion: {
+                    let steer = spec.steer().expect("a steered type has a steer");
+                    match steer.turn {
+                        SteerTurnSpec::Thrust(_) => {
+                            SteeredMotion::Velocity(heading.get() * steer.launch)
+                        }
+                        SteerTurnSpec::Rate(_) => SteeredMotion::Speed(steer.launch),
+                    }
+                },
                 heading,
                 lost: false,
                 fell_from: None,
@@ -114,8 +141,9 @@ impl SimComponent for FlightState {
 
     // Its projectile's kind: a line's flown within its range, a curve's at most at its last
     // point, its end within the world's bound, and a steered one's of a speed from 0 to its
-    // type's, lost only when it tracks a unit, and falling only by a steer that falls, from a
-    // point within the world's bound.
+    // type's, or of a velocity within the world's bound by a steer that thrusts, lost only when
+    // it tracks a unit, and falling only by a steer that falls, from a point within the world's
+    // bound.
     fn check(&self, world: &World, entity: Entity) -> bool {
         world.get::<Projectile>(entity).is_some_and(|projectile| {
             match (projectile.flight(), *self) {
@@ -130,10 +158,20 @@ impl SimComponent for FlightState {
                             .resource::<ById<UnitType, ProjectileSpec>>()
                             .get(unit_type)
                     });
-                    let falls = spec
-                        .and_then(ProjectileSpec::steer)
-                        .is_some_and(|steer| steer.fall.is_some());
-                    spec.is_some_and(|spec| (Num::ZERO..=spec.speed).contains(&steered.speed))
+                    let steer = spec.and_then(ProjectileSpec::steer);
+                    let falls = steer.is_some_and(|steer| steer.fall.is_some());
+                    let moves = spec.is_some_and(|spec| {
+                        let thrusts = spec
+                            .steer()
+                            .is_some_and(|steer| matches!(steer.turn, SteerTurnSpec::Thrust(_)));
+                        match steered.motion {
+                            SteeredMotion::Speed(speed) => {
+                                !thrusts && (Num::ZERO..=spec.speed).contains(&speed)
+                            }
+                            SteeredMotion::Velocity(velocity) => thrusts && velocity.within_bound(),
+                        }
+                    });
+                    moves
                         && (tracks || !steered.lost)
                         && (!tracks || aimed.is_some())
                         && steered

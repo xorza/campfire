@@ -86,11 +86,11 @@ impl CheckedAction<'_> {
     /// target; beyond it for a unit that lives no more. A kind tests its own bounds of reach past
     /// it, as a weapon its pitch. The reach counts only when an action starts.
     pub fn reach(&self, from: Vec3, body: Option<&Body>, targets: &Targets<'_, '_>) -> RangeFit {
-        let map = targets.map();
-        let from = Body::volume(body, from, map);
+        let ground = targets.ground();
+        let from = Body::volume(body, from, ground);
         let to = match (&self.action.aim, self.target) {
             (Aim::Unit { .. }, ActionTarget::Unit(target)) => targets.volume_of(target),
-            (Aim::Point { .. }, ActionTarget::Point(at)) => Some(Body::volume(None, at, map)),
+            (Aim::Point { .. }, ActionTarget::Point(at)) => Some(Body::volume(None, at, ground)),
             _ => return RangeFit::Within,
         };
         to.map_or(RangeFit::Far, |to| targets.reach(from, &self.values, to))

@@ -263,7 +263,11 @@ mod tests {
     fn the_teams_join_the_build_once_and_only_of_its_declared_table() {
         let declared = Arc::new(Names::<Team>::unique(["north", "south"]));
         let names = built(&declared);
-        let teams = Arc::new(Teams::new(Arc::clone(&declared), [1, 1], 2).unwrap());
+        let teams = Arc::new(Teams::new(
+            Arc::clone(&declared),
+            [1, 1],
+            vec![Team::new(0), Team::new(1)],
+        ));
         let seated = names.with_teams(Arc::clone(&teams));
         // The seated names share the build's tables and are other names than the build's, which
         // a copy of them is not; of the 2 teams, team 1 is one and team 2 is not.
@@ -275,7 +279,7 @@ mod tests {
         assert!(!seated.has_team(Team::new(2)));
         // A table of the same names that another build made, and a second set, each panic.
         let other = Arc::new(Names::<Team>::unique(["north", "south"]));
-        let foreign = Arc::new(Teams::new(other, [1, 1], 2).unwrap());
+        let foreign = Arc::new(Teams::new(other, [1, 1], vec![Team::new(0), Team::new(1)]));
         assert_eq!(
             panic_of(|| names.with_teams(foreign)),
             "the teams' names are the declared table of teams"

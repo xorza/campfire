@@ -9,7 +9,7 @@ use campfire_common::SegmentSeed;
 use campfire_declarations::internals::BookLoad;
 use campfire_declarations::{Book, ById, Role};
 use campfire_math::Num;
-use campfire_mode::{ChoiceId, MarkerTag, TimerId};
+use campfire_mode::{ChoiceId, MarkerTag, TallyId, TimerId};
 use campfire_orders::Ai;
 use campfire_script::{BudgetSetup, ScriptLimits};
 use campfire_sim::{Capability, SimWorld};
@@ -122,6 +122,7 @@ fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
         TypeId::of::<MarkerTag>(),
         TypeId::of::<Team>(),
         TypeId::of::<TimerId>(),
+        TypeId::of::<TallyId>(),
         TypeId::of::<DamageKind>(),
         TypeId::of::<DeathKind>(),
         TypeId::of::<Layer>(),
@@ -132,7 +133,7 @@ fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
         TypeId::of::<PoolId>(),
         TypeId::of::<StatId>(),
     ]);
-    assert_eq!(declared.len(), 18);
+    assert_eq!(declared.len(), 19);
     assert_eq!(held, declared);
     assert_eq!(books.names.count::<DamageKind>(), 0);
 }

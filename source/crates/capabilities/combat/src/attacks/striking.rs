@@ -10,7 +10,9 @@ use campfire_math::Num;
 use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut};
 use campfire_sim::{EntityIndex, Position, SimRng, TickClock};
 use campfire_stats::{PoolBook, UnitPools, UnitStats};
-use campfire_units::{Acting, Body, BreakTicks, Dead, Due, ForcedMove, MapBook, Owner};
+use campfire_units::{
+    Acting, AimOffset, Body, BreakTicks, Dead, Due, Facing, ForcedMove, MatchGround, Owner,
+};
 use campfire_values::{ActionId, Allegiance, Motion, TagSet, Team, UnitTags, UnitType};
 
 use crate::attacks::Attacks;
@@ -27,6 +29,16 @@ use crate::volley::{GoingOff, Volley};
 use crate::weapon::{PeriodAsk, Weapon};
 use crate::wielded::Wielded;
 use crate::{PATTERN_STREAM, PERIOD_STREAM, ROLL_STREAM, SCATTER_STREAM};
+
+/// The parts of a unit a strike aims at: its place, its tags, its body, and where shots at it
+/// aim, behind it while they miss it.
+type AimedUnit = (
+    &'static Position,
+    Option<&'static UnitTags>,
+    Option<&'static Body>,
+    Option<&'static Facing>,
+    Option<&'static AimOffset>,
+);
 
 /// The strike of each attack whose windup ended, in Hit, after its attacker's toggles took their
 /// pay.
@@ -140,11 +152,11 @@ impl Striking {
             ),
             (Without<Dead>, Acting),
         >,
-        (index, aims, dead, map, mut held): (
+        (index, aims, dead, ground, mut held): (
             Res<'_, EntityIndex>,
-            Query<'_, '_, (&Position, Option<&UnitTags>, Option<&Body>), Without<Dead>>,
+            Query<'_, '_, AimedUnit, Without<Dead>>,
             Query<'_, '_, (), With<Dead>>,
-            Res<'_, MapBook>,
+            Res<'_, MatchGround>,
             Option<ResMut<'_, HeldHits>>,
         ),
         (mut going, mut indexes, mut streaks, mut fired_units, (mut splashes, mut ends)): (
@@ -269,15 +281,29 @@ impl Striking {
             }
             let amount = weapon.damage(stats, rank);
             let roll = rng.open(ROLL_STREAM, source).fraction();
+            // A shot at a unit whose shots miss aims at its point along its facing, 0° for one of
+            // none, at the ground's point, as Zero Hour's shot drops its victim for that point
+            // (04-capabilities/combat.md, A shot at an attacking jet aims behind it).
+            let shot = match target {
+                AttackAim::Enemy(unit) | AttackAim::Forced(unit) => index
+                    .get(unit)
+                    .and_then(|unit| aims.get(unit).ok())
+                    .and_then(|(position, .., facing, offset)| {
+                        let facing = facing.copied().unwrap_or(Facing::of(Num::ZERO));
+                        offset?.aim(position.get(), facing)
+                    })
+                    .map_or(target, AttackAim::Ground),
+                AttackAim::Ground(_) => target,
+            };
             if let Some(unit_type) = wielded.projectile {
                 // Where the shot aims and the tags its scatter reads: its unit's, while it lives,
                 // or the ground's point, of no tags.
-                let aimed = match target {
+                let aimed = match shot {
                     AttackAim::Ground(at) => Some((at, TagSet::NONE)),
                     AttackAim::Enemy(unit) | AttackAim::Forced(unit) => index
                         .get(unit)
                         .and_then(|unit| aims.get(unit).ok())
-                        .map(|(position, tags, _)| {
+                        .map(|(position, tags, ..)| {
                             let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
                             (position.get(), tags)
                         }),
@@ -296,7 +322,7 @@ impl Striking {
                     });
                     shot.map(|shot| shot.point)
                 });
-                let target = match (scattered.or(patterned), target) {
+                let target = match (scattered.or(patterned), shot) {
                     (Some(at), _) | (None, AttackAim::Ground(at)) => ActionTarget::Point(at),
                     (None, AttackAim::Enemy(unit) | AttackAim::Forced(unit)) => {
                         ActionTarget::Unit(unit)
@@ -324,12 +350,12 @@ impl Striking {
                 };
                 // Where the hit aims, the body there and the tags its scatter reads: its target's,
                 // while it stands, or the ground's point, of no tags.
-                let aimed = match target {
+                let aimed = match shot {
                     AttackAim::Ground(at) => Some((at, None, TagSet::NONE)),
                     AttackAim::Enemy(unit) | AttackAim::Forced(unit) => index
                         .get(unit)
                         .and_then(|unit| aims.get(unit).ok())
-                        .map(|(position, tags, body)| {
+                        .map(|(position, tags, body, ..)| {
                             let tags = tags.map_or_else(TagSet::default, |tags| tags.tags);
                             (position.get(), body, tags)
                         }),
@@ -343,12 +369,13 @@ impl Striking {
                     .map_or(Num::ZERO, |splash| splash.reach().get());
                 let missed = weapon.scatter().zip(aimed).and_then(|(scatter, aimed)| {
                     let (position, _, tags) = aimed;
-                    let shot = scatter.shot(position, tags, || {
+                    let scattered = scatter.shot(position, tags, || {
                         let mut draws = rng.open(SCATTER_STREAM, source);
                         [draws.fraction(), draws.fraction()]
                     });
-                    shot.filter(|shot| target.unit().is_none() || shot.miss > reach)
-                        .map(|shot| shot.point)
+                    scattered
+                        .filter(|scattered| shot.unit().is_none() || scattered.miss > reach)
+                        .map(|scattered| scattered.point)
                 });
                 // Where the hit strikes, and the body there. A weapon of no projectile and no
                 // splash at the ground strikes no unit (04-capabilities/combat.md, A shot at the
@@ -357,7 +384,7 @@ impl Striking {
                     Some(at) => Some((at, None)),
                     None => aimed.map(|(position, body, _)| (position, body)),
                 };
-                let unit = target.unit().filter(|_| missed.is_none());
+                let unit = shot.unit().filter(|_| missed.is_none());
                 // A slow weapon's hit lands later, as far from its target as it shot; a splash at
                 // its source goes off about its attacker at once, whatever its target
                 // (04-capabilities/combat.md, A splash may go off at its source).
@@ -365,8 +392,8 @@ impl Striking {
                 let delay = struck
                     .filter(|_| !at_source)
                     .and_then(|(position, aimed_body)| {
-                        let at = Body::center(aimed_body, position, &map);
-                        let distance = (at - Body::center(body, from.get(), &map)).length();
+                        let at = Body::center(aimed_body, position, &ground);
+                        let distance = (at - Body::center(body, from.get(), &ground)).length();
                         weapon.delay(distance, clock.rate().hz().get())
                     });
                 let struck = if at_source {

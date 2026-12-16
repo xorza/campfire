@@ -588,6 +588,7 @@ mod tests {
             visibility: Visibility::DEFAULT.encode(),
             options: Vec::new(),
             player_slot_picks: Vec::new(),
+            teams: Vec::new(),
         };
         let private = SessionPrivate { seed_chain };
         let id = terms.session_id();

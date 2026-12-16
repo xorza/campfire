@@ -30,6 +30,12 @@ pub enum AirfieldDataError {
     /// Its sortie's stranded loss is no share of a life above 0 to 1 a second.
     #[error("its sortie's stranded loss lies above 0 to its whole life a second")]
     StrandedShare,
+    /// Its airfield docks units it heals no life.
+    #[error("its airfield docks units but heals no life")]
+    Docks,
+    /// Its sortie's aim offset lies past the world's bound.
+    #[error("its sortie's aim offset lies past the world's bound")]
+    AimOffset,
 }
 
 /// Why a `run` breaks a rule of airfields. Packages are untrusted, so each is an expected failure.

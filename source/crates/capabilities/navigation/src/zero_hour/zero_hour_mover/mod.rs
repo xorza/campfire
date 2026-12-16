@@ -2,10 +2,10 @@ use std::num::NonZeroI64;
 
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_sim::MatchRate;
-use campfire_units::Facing;
+use campfire_units::{DriveSet, Facing, TurnPivot};
 
 use crate::zero_hour::zero_hour_drive::ZeroHourDrive;
-use crate::zero_hour::zero_hour_locomotor::{LocomotorAppearance, ZeroHourLocomotor};
+use crate::zero_hour::zero_hour_locomotor::{LocomotorAppearance, LocomotorSet, ZeroHourLocomotor};
 
 /// A Zero Hour locomotor as a match drives it, each number at the match's rate: its appearance;
 /// its braking in meters a tick each tick; its least and its turning speed in meters a tick; its
@@ -13,8 +13,9 @@ use crate::zero_hour::zero_hour_locomotor::{LocomotorAppearance, ZeroHourLocomot
 /// points; its lateral friction; the meters within which it has arrived; whether it pushes
 /// itself out of a cell it may not stand in; the speed at which a
 /// braking mover lands, at least, `MIN_VEL`, and below which a velocity's axis stops, the
-/// physics' `THRESH`, each in meters a tick; and the ticks a wheel looks ahead in a turn,
-/// `PROJECT_FRAMES`, and waits near its goal before it brakes, `DONUT_TIME_DELAY_SECONDS`.
+/// physics' `THRESH`, each in meters a tick; the ticks a wheel looks ahead in a turn,
+/// `PROJECT_FRAMES`, and waits near its goal before it brakes, `DONUT_TIME_DELAY_SECONDS`; and
+/// its attack's and its way home's sets at the match's rate, none for its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ZeroHourMover {
     appearance: LocomotorAppearance,
@@ -31,6 +32,17 @@ pub(crate) struct ZeroHourMover {
     still: Num,
     projected: i64,
     donut: u32,
+    attack: Option<MoverSet>,
+    home: Option<MoverSet>,
+}
+
+/// A locomotor's set at the match's rate: its braking in meters a tick each tick, and its least
+/// and its turning speed in meters a tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MoverSet {
+    braking: Num,
+    min_speed: Num,
+    min_turn_speed: Num,
 }
 
 /// What a mover drives toward this tick: the speed its brake lets it, and the speed, the turn and
@@ -108,13 +120,19 @@ impl ZeroHourMover {
                 .expect("a bounded value a tick fits")
         };
         let ticks = |ms| u32::try_from(rate.cut(ms).get()).expect("a wait of seconds fits u32");
-        Self {
-            appearance: locomotor.appearance,
+        let set = |set: LocomotorSet| MoverSet {
             // A braking that rounds to 0 a tick brakes the least a `Num` holds, which every
             // slow-down distance divides by.
-            braking: per_tick(locomotor.braking, hz * hz).max(Num::EPSILON),
-            min_speed: per_tick(locomotor.min_speed, hz),
-            min_turn_speed: per_tick(locomotor.min_turn_speed, hz),
+            braking: per_tick(set.braking, hz * hz).max(Num::EPSILON),
+            min_speed: per_tick(set.min_speed, hz),
+            min_turn_speed: per_tick(set.min_turn_speed, hz),
+        };
+        let own = set(locomotor.own());
+        Self {
+            appearance: locomotor.appearance,
+            braking: own.braking,
+            min_speed: own.min_speed,
+            min_turn_speed: own.min_turn_speed,
             pivot: locomotor.pivot,
             backwards: locomotor.backwards,
             three_point: locomotor.three_point,
@@ -127,7 +145,38 @@ impl ZeroHourMover {
                 .expect("a hundredth of a meter fits"),
             projected: i64::from(ticks(500)),
             donut: ticks(2500),
+            attack: locomotor.attack.map(set),
+            home: locomotor.home.map(set),
         }
+    }
+
+    /// It as it drives by `set`: its braking and its speeds its set's, its own for a set it does
+    /// not have, as Zero Hour's `chooseLocomotorSet` keeps the set it has for one it lacks
+    /// (04-capabilities/navigation.md, A mover may drive by its sortie's locomotor).
+    pub(crate) const fn by(&self, set: DriveSet) -> Self {
+        let by = match set {
+            DriveSet::Normal => None,
+            DriveSet::Attack => self.attack,
+            DriveSet::Home => self.home,
+        };
+        match by {
+            Some(MoverSet {
+                braking,
+                min_speed,
+                min_turn_speed,
+            }) => Self {
+                braking,
+                min_speed,
+                min_turn_speed,
+                ..*self
+            },
+            None => *self,
+        }
+    }
+
+    /// The meters ahead of its center it turns about.
+    pub(crate) const fn pivot(&self) -> Num {
+        self.pivot
     }
 
     /// The meters from its route's end within which it has arrived.
@@ -181,6 +230,13 @@ impl ZeroHourMover {
             LocomotorAppearance::FourWheels | LocomotorAppearance::Motorcycle => {
                 self.wheels(steer, stance, drive, &open)
             }
+            LocomotorAppearance::Hover => self.hover(steer, stance, drive),
+            // A wing never brakes onto its goal, as `locoUpdate_moveTowardsPosition` clears its
+            // `IS_BRAKING` (04-capabilities/navigation.md, Wings drive as Zero Hour's `WINGS`).
+            LocomotorAppearance::Wings => {
+                drive.braking = false;
+                self.hover(steer, stance, drive)
+            }
         };
         drive.braked = drive.braking;
         if braked {
@@ -194,6 +250,29 @@ impl ZeroHourMover {
                 stance.at += landed - before.ground();
             }
         }
+        let [cos, minus_sin] = stance.facing.way();
+        self.integrate(stance, drive, [push * cos, push * minus_sin]);
+    }
+
+    /// Holds a mover with no goal a tick, gaining speed by at most `accel` meters a tick each tick,
+    /// as `locoUpdate_maintainCurrentPosition` does: its locomotor stops braking and its donut wait
+    /// begins again, and its braked mark stays. A hover drifts on by its velocity, pushed along its
+    /// facing toward its least speed once its forward speed lies more than that from it, as
+    /// `maintainCurrentPositionHover` (04-capabilities/navigation.md, A hover drives as Zero Hour's
+    /// `HOVER`); any other stops where it stands.
+    pub(crate) fn maintain(&self, accel: Num, stance: &mut Stance, drive: &mut ZeroHourDrive) {
+        let velocity = drive.velocity;
+        *drive = drive.stopped();
+        if self.appearance != LocomotorAppearance::Hover {
+            return;
+        }
+        drive.velocity = velocity;
+        let lacks = self.min_speed - Self::forward(velocity, stance.facing);
+        let push = if lacks.abs() > self.min_speed {
+            Self::push(lacks, accel, -self.braking)
+        } else {
+            Num::ZERO
+        };
         let [cos, minus_sin] = stance.facing.way();
         self.integrate(stance, drive, [push * cos, push * minus_sin]);
     }
@@ -319,6 +398,38 @@ impl ZeroHourMover {
             self.min_speed
         } else {
             (Num::ONE - Self::share(turn)) * steer.speed
+        };
+        Self::push(goal - actual, steer.accel, -self.braking)
+    }
+
+    /// Flies a wing in the air a tick by `steer`, turning toward its goal when it `aims`, as
+    /// `moveTowardsPositionWings` drives it as `moveTowardsPositionOther` does a hover, never
+    /// braking onto its goal (04-capabilities/navigation.md, Wings drive as Zero Hour's `WINGS`).
+    pub(crate) fn fly(
+        &self,
+        steer: Steer,
+        aims: bool,
+        stance: &mut Stance,
+        drive: &mut ZeroHourDrive,
+    ) {
+        drive.braking = false;
+        drive.braked = false;
+        let turn = if aims { steer.turn } else { Num::ZERO };
+        let push = self.hover(Steer { turn, ..steer }, stance, drive);
+        let [cos, minus_sin] = stance.facing.way();
+        self.integrate(stance, drive, [push * cos, push * minus_sin]);
+    }
+
+    /// The hover's turn and push, as `moveTowardsPositionOther`: it turns toward its goal, slows
+    /// to its least speed within its slow-down distance, and pushes along its facing toward its
+    /// speed (04-capabilities/navigation.md, A hover drives as Zero Hour's `HOVER`).
+    fn hover(&self, steer: Steer, stance: &mut Stance, drive: &ZeroHourDrive) -> Num {
+        let actual = Self::forward(drive.velocity, stance.facing);
+        self.rotate(stance, steer.goal, steer.turn, drive.braking);
+        let goal = if steer.on_path < self.slow_down(actual) {
+            self.min_speed
+        } else {
+            steer.speed
         };
         Self::push(goal - actual, steer.accel, -self.braking)
     }
@@ -452,21 +563,16 @@ impl ZeroHourMover {
     /// the target it read, `None` for a target within the twitch of its pivot, where it does not
     /// turn.
     fn rotate(&self, stance: &mut Stance, target: Vec3, most: Num, braking: bool) -> Option<Num> {
-        let pivot = if braking { Num::ZERO } else { self.pivot };
-        let [cos, minus_sin] = stance.facing.way();
-        let from = stance.at + Vec3::new(cos * pivot, Num::ZERO, minus_sin * pivot);
+        let meters = if braking { Num::ZERO } else { self.pivot };
+        let pivot = TurnPivot::new(meters);
+        let from = pivot.at(stance.at, stance.facing);
         let offset = from.ground_offset(target);
-        if pivot != Num::ZERO && offset.x.abs() < TWITCH && offset.z.abs() < TWITCH {
+        if meters != Num::ZERO && offset.x.abs() < TWITCH && offset.z.abs() < TWITCH {
             return None;
         }
         let turn = stance.facing.turn_to(Self::toward(from, target));
         let turned = Facing::of(stance.facing.degrees() + turn.clamp(-most, most));
-        let [turned_cos, turned_minus_sin] = turned.way();
-        stance.at += Vec3::new(
-            (cos - turned_cos) * pivot,
-            Num::ZERO,
-            (minus_sin - turned_minus_sin) * pivot,
-        );
+        stance.at = pivot.turned(stance.at, stance.facing, turned);
         stance.facing = turned;
         Some(turn)
     }

@@ -16,7 +16,7 @@ use campfire_host::ServerSetup;
 use campfire_host::SessionTimes;
 use campfire_host::{ClientLayout, PlannedBot, ServerBots};
 use campfire_host::{Publisher, SessionDir};
-use campfire_mode::{OptionValue, PlayerSlotPick};
+use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
 use campfire_package::ModePackages;
 use campfire_protocol::SessionLog;
 use campfire_runner::SessionRules;
@@ -86,6 +86,8 @@ pub struct LocalLobby {
     pub options: Vec<OptionValue>,
     /// The values the player picks of each player slot's choices of values, the others none.
     pub player_slot_picks: Vec<PlayerSlotPick>,
+    /// The teams the player picks of player slots, the others filling the teams in order.
+    pub teams: Vec<TeamPick>,
 }
 
 /// A player's report on a local server (08-sessions.md, The client opens a report): its log,
@@ -187,6 +189,7 @@ impl LocalServer {
             role,
             options,
             player_slot_picks,
+            teams,
         } = lobby;
         let bots = ServerBots::new(bots, None, packages).map_err(LocalServerError::Bots)?;
         let player_slots =
@@ -218,6 +221,7 @@ impl LocalServer {
             host,
             options,
             player_slot_picks,
+            teams,
             server: server.clone(),
             start,
         };

@@ -970,7 +970,7 @@ fn a_spawn_refuses_a_side_the_match_has_not() {
     for name in ["north", "south"] {
         names.add(name);
     }
-    let teams = Teams::new(Arc::new(names), [1, 1], 2).unwrap();
+    let teams = Teams::new(Arc::new(names), [1, 1], vec![Team::new(0), Team::new(1)]);
     MatchNames::amend(&mut game, |_, names| names.set_teams(Arc::new(teams)));
     let spawn = |game: &mut Match, team, owner: Option<u32>| {
         let spawn = Spawn::named(game, "unit", (0, 0, 0)).team(Team::new(team));

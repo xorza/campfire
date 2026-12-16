@@ -65,6 +65,16 @@ fn a_walker_goes_back_to_its_path_after_a_chase() {
     ProgressDues::change_unit(&mut game, chaser, |progress, dues| {
         progress.set_attack_target(Some(AttackTarget::ordered(AttackAim::Enemy(prey))), dues);
     });
+    // It walks into the prey, which stands in no way of it (04-capabilities/combat.md, An attack
+    // walks into its unit).
+    game.step_with(&[]);
+    assert_eq!(
+        game.part::<Destination>(chaser).goal(),
+        Some(WalkGoal::Into {
+            unit: prey,
+            at: Vec3::from((1, 0, 3))
+        })
+    );
     game.run_until(4);
     assert_eq!(game.part::<Position>(chaser).get(), Vec3::from((1, 0, 2)));
     assert_eq!(game.part::<Destination>(chaser).get(), None);

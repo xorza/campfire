@@ -17,7 +17,7 @@ const PLAYER: u32 = 0;
 
 /// How far from its start toward the other's a play places its power, on open ground past its
 /// base.
-const AIM_M: i64 = 300;
+const AIM_M: i64 = 400;
 
 /// GLA's Sneak Attack on Tournament Desert from a start at rank 5 (04-capabilities/production.md, A
 /// power that constructs is a build; 04-capabilities/production.md, A start becomes its tunnel):

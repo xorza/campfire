@@ -13,7 +13,7 @@ use campfire_combat::{Combat, Rate, WeaponDamage};
 use campfire_geometry::{Bounds, Polygon};
 use campfire_math::SinCos;
 use campfire_names::{Filter, MatchNames};
-use campfire_navigation::{FlightData, Navigation, Walker, WingsData};
+use campfire_navigation::{FlightData, FlightRise, Navigation, Walker, WingsData};
 use campfire_orders::{OrderDropCause, OrdersDirective};
 use campfire_projectiles::{
     FreeFallData, ProjectileData, ProjectileDeliveryData, ProjectileFlightData, ProjectileHits,
@@ -114,7 +114,7 @@ fn cast_armed_run(
     Units::give_type(&mut game, hawk, MoveStep::new(Num::int(4)).unwrap());
     let hz = Num::int(NonZeroI64::from(game.resource::<MatchRate>().hz()).get());
     let wings = WingsData::new(hz, Num::int(10)).unwrap();
-    let flight = FlightData::new(Num::int(8), hz, Num::int(3)).unwrap();
+    let flight = FlightData::new(Num::int(8), FlightRise::Climb(hz), Num::int(3)).unwrap();
     Navigation::load_flight(&mut game, hawk, flight.winged(wings));
     Units::load_type(
         &mut game,
@@ -137,6 +137,7 @@ fn cast_armed_run(
         inherits: None,
         inside: None,
         open_within: None,
+        turned: false,
     };
     let bomb = ActionData {
         section: Box::new(DropActionData::default()),

@@ -5,7 +5,7 @@ use bevy_ecs::system::{Local, Query, Res};
 use bevy_ecs::world::World;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_declarations::ById;
-use campfire_players::{PlayerResources, PlayerRowsMut};
+use campfire_players::{GainKind, PlayerResources, PlayerRowsMut};
 use campfire_sim::{SimComponent, SimTick, StableId};
 use campfire_states::{NotSent, Replication};
 use campfire_stats::UnitStats;
@@ -165,7 +165,7 @@ impl IncomeClock {
         for income in &*incomes {
             let owner = Owner::new(income.player_slot);
             if let Some(mut held) = resources.of_mut(Some(&owner)) {
-                held.gain(income.resource, income.amount);
+                held.gain(income.resource, income.amount, GainKind::Income);
             }
         }
     }

@@ -1,6 +1,5 @@
 use std::cell::LazyCell;
 
-use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Has, QueryEntityError, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
@@ -14,7 +13,8 @@ use campfire_players::{PlayerResources, PlayerRows};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::{PoolBook, UnitPoolsReadOnly, UnitStats};
 use campfire_units::{
-    Acting, Body, Dead, Destination, Facing, ForcedMove, OnWings, Owner, StatusTags, TurnStep,
+    Acting, Body, Dead, Destination, FaceGoals, Facing, ForcedMove, OnWings, Owner, StatusTags,
+    TurnPivot,
 };
 use campfire_values::{ActionId, Block, Motion, Team, UnitTags, UnitType};
 
@@ -44,12 +44,13 @@ impl Starts {
     /// the unit's tags keep it from attacking, or it lives no more, and such a unit starts none. A
     /// target that is no living enemy any more is dropped, with the attack on it.
     pub(crate) fn start_attacks(
-        (tick, (book, weapons), (turrets, deploys), bonuses): (
+        (tick, (book, weapons), (turrets, deploys, pivots), bonuses): (
             Res<'_, SimTick>,
             (Res<'_, ActionBook>, Res<'_, ById<ActionId, Weapon>>),
             (
                 Res<'_, ById<UnitType, Turret>>,
                 Res<'_, ById<UnitType, Deploy>>,
+                Option<Res<'_, ById<UnitType, TurnPivot>>>,
             ),
             Option<Res<'_, ById<ActionId, RangeBonus>>>,
         ),
@@ -70,8 +71,7 @@ impl Starts {
                 Has<ForcedMove>,
                 (
                     &UnitType,
-                    Option<&mut Facing>,
-                    Option<&TurnStep>,
+                    Option<&Facing>,
                     Option<&TurretAim>,
                     &ClipShots,
                     Option<&StatusTags>,
@@ -81,10 +81,11 @@ impl Starts {
             ),
             (Without<Dead>, Acting),
         >,
-        (mut indexes, mut deploying, mut held): (
+        (mut indexes, mut deploying, mut held, mut faces): (
             ProgressIndexes<'_>,
             ResMut<'_, DueIndex<Deployment>>,
             Local<'_, Vec<DueUnit>>,
+            ResMut<'_, FaceGoals>,
         ),
     ) {
         let now = tick.start();
@@ -102,7 +103,7 @@ impl Starts {
                 body,
                 tags,
                 forced,
-                (&unit_type, mut facing, turn, turret_aim, clips, status, stats),
+                (&unit_type, facing, turret_aim, clips, status, stats),
                 (deployment, destination),
             )) = units.get_mut(entity).map_err(|error| {
                 if matches!(error, QueryEntityError::NotSpawned(_)) {
@@ -157,7 +158,7 @@ impl Starts {
                         let values = stretch
                             .values_of(held_slot, &book)
                             .expect("a held weapon's values");
-                        let from = Body::volume(body, position.get(), targets.map());
+                        let from = Body::volume(body, position.get(), targets.ground());
                         targets
                             .aimed_volume(unit)
                             .map_or(RangeFit::Far, |to| targets.reach(from, &values, to))
@@ -185,7 +186,7 @@ impl Starts {
                     // past the range (04-capabilities/combat.md, An attack may bound its pitch).
                     let pitched = LazyCell::new(|| {
                         pitch.is_none_or(|pitch| {
-                            let center = Body::center(body, position.get(), targets.map());
+                            let center = Body::center(body, position.get(), targets.ground());
                             let aimed = targets.aimed_volume(unit);
                             aimed.is_some_and(|aimed| pitch.reaches(center, &aimed))
                         })
@@ -207,34 +208,35 @@ impl Starts {
                             continue;
                         }
                     }
-                    if let (Some(turret), Some(&facing), Some(&aim)) =
-                        (turret, facing.as_deref(), turret_aim)
+                    if let (Some(turret), Some(&facing), Some(&aim)) = (turret, facing, turret_aim)
                     {
-                        let map = targets.map();
-                        let top = Body::volume(body, position.get(), map).top();
+                        let ground = targets.ground();
+                        let top = Body::volume(body, position.get(), ground).top();
                         let toward =
-                            TurretAim::toward(turret, facing, top, map.point(unit.position));
+                            TurretAim::toward(turret, facing, top, ground.point(unit.position));
                         if !toward.is_some_and(|toward| aim.within(toward, turret.tolerance)) {
                             progress.end_pre_attack();
                             continue;
                         }
-                    } else if let (Some(aim), Some(facing)) = (body_aim, facing.as_mut()) {
-                        // A weapon no turret carries turns its attacker toward its target in its
-                        // reach (04-capabilities/combat.md, An attacker aims its body).
+                    } else if let (Some(aim), Some(&facing)) = (body_aim, facing) {
+                        // A weapon no turret carries asks its attacker to face its target in its
+                        // reach, and starts once it faces it, as the units turn it after the acts,
+                        // its bearing taken from its pivot, which the turn keeps in place
+                        // (04-capabilities/combat.md, An attacker aims its body;
+                        // 04-capabilities/combat.md, An attacker turns to aim about its pivot).
                         let fit = *held_fit;
-                        let from = position.get();
+                        let at = position.get();
+                        let pivot = pivots.as_ref().and_then(|pivots| pivots.get(unit_type));
+                        let from = pivot.map_or(at, |pivot| pivot.at(at, facing));
                         let way =
                             Facing::along([unit.position.x - from.x, unit.position.z - from.z]);
                         if let Some(way) = way.filter(|_| fit == RangeFit::Within) {
                             // A unit on wings turns by its flight alone, at its target
                             // (04-capabilities/combat.md, A jet aims by flying).
-                            let turned = if OnWings::holds(status) {
-                                **facing
-                            } else {
-                                facing.toward(way, turn.copied()).facing
-                            };
-                            facing.set_if_neq(turned);
-                            if turned.apart(way) > aim {
+                            if !OnWings::holds(status) {
+                                faces.ask(entity, way);
+                            }
+                            if facing.apart(way) > aim {
                                 progress.end_pre_attack();
                                 continue;
                             }

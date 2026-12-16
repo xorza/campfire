@@ -25,7 +25,8 @@ fn jet_type(game: &mut Match, weapon: TestWeapon) -> UnitType {
     let jet = wielder(game, slots, &[]);
     let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
     let wings = WingsData::new(Num::int(hz), Num::int(4)).unwrap();
-    let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+    let flight =
+        FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
     Navigation::load_flight(game, jet, flight.winged(wings));
     jet
 }

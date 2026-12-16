@@ -7,19 +7,30 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::Navigation;
+use crate::flight_lift::FlightLift;
 
-/// A unit type's `flight` section: the height above the ground its units fly at, the meters a
-/// second they climb or sink toward it, and the height above the ground past which they are
-/// airborne, each in meters, and its `wings` for a type that never stands in the air
-/// (04-capabilities/navigation.md, A flier holds a height; 04-capabilities/stats.md, Airborne is a
-/// tag of height; 04-capabilities/navigation.md, A jet flies on wings).
+/// A unit type's `flight` section: the height above the ground its units fly at, how they climb or
+/// sink toward it, and the height above the ground past which they are airborne, each in meters,
+/// and its `wings` for a type that never stands in the air (04-capabilities/navigation.md, A flier
+/// holds a height; 04-capabilities/navigation.md, A flier may climb by lift;
+/// 04-capabilities/stats.md, Airborne is a tag of height; 04-capabilities/navigation.md, A jet
+/// flies on wings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct FlightData {
     pub(crate) height: Num,
-    pub(crate) climb: Num,
+    #[serde(flatten)]
+    pub(crate) rise: FlightRise,
     pub(crate) airborne: Num,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) wings: Option<WingsData>,
+}
+
+/// How a flight climbs and sinks: by `climb` meters a second, or by its `lift` against gravity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlightRise {
+    Climb(Num),
+    Lift(FlightLift),
 }
 
 /// A flight's `wings`: the meters a second its units fly at, at least, with no goal, and the
@@ -31,18 +42,19 @@ pub struct WingsData {
 }
 
 impl FlightData {
-    /// A flight at `height` that climbs `climb` a second and is airborne past `airborne`; `None`
-    /// for a height or an airborne height below 0 or past the world's bound, or a climb not
-    /// above 0 or past it.
-    pub fn new(height: Num, climb: Num, airborne: Num) -> Option<Self> {
+    /// A flight at `height` that rises by `rise` and is airborne past `airborne`; `None` for a
+    /// height or an airborne height below 0 or past the world's bound, or a climb not above 0 or
+    /// past it.
+    pub fn new(height: Num, rise: FlightRise, airborne: Num) -> Option<Self> {
         let height_holds = |value: Num| (Num::ZERO..=Vec3::BOUND).contains(&value);
-        let holds = height_holds(height)
-            && height_holds(airborne)
-            && climb > Num::ZERO
-            && climb <= Vec3::BOUND;
+        let rise_holds = match rise {
+            FlightRise::Climb(climb) => climb > Num::ZERO && climb <= Vec3::BOUND,
+            FlightRise::Lift(_) => true,
+        };
+        let holds = height_holds(height) && height_holds(airborne) && rise_holds;
         holds.then_some(Self {
             height,
-            climb,
+            rise,
             airborne,
             wings: None,
         })
@@ -62,9 +74,18 @@ impl FlightData {
         self.height
     }
 
-    /// The meters a second its units climb or sink toward their height.
-    pub const fn climb(&self) -> Num {
-        self.climb
+    /// How its units climb and sink.
+    pub const fn rise(&self) -> FlightRise {
+        self.rise
+    }
+
+    /// The meters a second its units climb or sink toward their height: its climb, or a lift's
+    /// mean over its height.
+    pub fn climb(&self) -> Num {
+        match self.rise {
+            FlightRise::Climb(climb) => climb,
+            FlightRise::Lift(lift) => lift.climb(self.height),
+        }
     }
 
     /// Its wings, none for a flight that hovers.
@@ -106,7 +127,10 @@ impl<'de> Deserialize<'de> for FlightData {
         #[serde(deny_unknown_fields)]
         struct Fields {
             height: Num,
-            climb: Num,
+            #[serde(default)]
+            climb: Option<Num>,
+            #[serde(default)]
+            lift: Option<FlightLift>,
             airborne: Num,
             #[serde(default)]
             wings: Option<WingsData>,
@@ -114,10 +138,20 @@ impl<'de> Deserialize<'de> for FlightData {
         let Fields {
             height,
             climb,
+            lift,
             airborne,
             wings,
         } = Fields::deserialize(deserializer)?;
-        let flight = Self::new(height, climb, airborne).ok_or_else(|| {
+        let rise = match (climb, lift) {
+            (Some(climb), None) => FlightRise::Climb(climb),
+            (None, Some(lift)) => FlightRise::Lift(lift),
+            _ => {
+                return Err(D::Error::custom(
+                    "a flight names its climb or its lift, one of them",
+                ));
+            }
+        };
+        let flight = Self::new(height, rise, airborne).ok_or_else(|| {
             D::Error::custom(
                 "a flight's height and airborne height lie from 0 to the world's bound, its climb \
                  above 0 to it",
@@ -180,18 +214,21 @@ impl Section for FlightData {
 
 #[cfg(test)]
 mod tests {
+    use campfire_codec::Toml;
+
     use super::*;
 
     #[test]
     fn a_flight_reads_its_numbers_and_refuses_those_out_of_range() {
         let flight = |height, climb, airborne| {
-            FlightData::new(Num::int(height), Num::int(climb), Num::int(airborne))
+            let climb = FlightRise::Climb(Num::int(climb));
+            FlightData::new(Num::int(height), climb, Num::int(airborne))
         };
         assert_eq!(
             flight(100, 55, 30),
             Some(FlightData {
                 height: Num::int(100),
-                climb: Num::int(55),
+                rise: FlightRise::Climb(Num::int(55)),
                 airborne: Num::int(30),
                 wings: None,
             })
@@ -201,7 +238,23 @@ mod tests {
             assert_eq!(flight(height, climb, airborne), None);
         }
         let past = Vec3::BOUND + Num::ONE;
-        assert_eq!(FlightData::new(past, Num::ONE, Num::ZERO), None);
+        let climb = FlightRise::Climb(Num::ONE);
+        assert_eq!(FlightData::new(past, climb, Num::ZERO), None);
+        // A flight reads its climb or its lift, one of them, and climbs by a lift's mean.
+        let read = |text: &str| Toml::parse::<FlightData>(text);
+        let lift = FlightLift::new(Num::int(9), Num::int(6)).unwrap();
+        let lifted = read("height = 9\nairborne = 3\nlift = { lift = 9, gravity = 6 }").unwrap();
+        assert_eq!(lifted.rise(), FlightRise::Lift(lift));
+        assert_eq!(lifted.climb(), Num::int(3));
+        assert_eq!(
+            read("height = 9\nairborne = 3\nclimb = 2").unwrap().climb(),
+            Num::int(2)
+        );
+        assert!(read("height = 9\nairborne = 3").is_err());
+        assert!(
+            read("height = 9\nairborne = 3\nclimb = 2\nlift = { lift = 9, gravity = 6 }").is_err()
+        );
+        assert_eq!(read(&Toml::write(&lifted)).unwrap(), lifted);
         // Wings fly and circle at more than 0, within the bound.
         let wings = |least, circling| WingsData::new(Num::int(least), Num::int(circling));
         assert!(wings(60, 100).is_some());

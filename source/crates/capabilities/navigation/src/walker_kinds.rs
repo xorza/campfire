@@ -1,35 +1,62 @@
 use std::slice;
 
+use campfire_geometry::Grid;
+
+use crate::kind_room::KindRoom;
+use crate::room_rule::RoomRule;
 use crate::walker::Walker;
 
 /// The kinds of walker of a match: each once, by layer, then by radius, as the pathing grid keeps
-/// one clearance for each.
+/// one clearance for each; and the mode's rule of their rooms.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct WalkerKinds(Vec<Walker>);
+pub struct WalkerKinds {
+    kinds: Vec<Walker>,
+    rule: RoomRule,
+}
 
 impl WalkerKinds {
     pub fn iter(&self) -> slice::Iter<'_, Walker> {
-        self.0.iter()
+        self.kinds.iter()
     }
 
     pub const fn len(&self) -> usize {
-        self.0.len()
+        self.kinds.len()
     }
 
     pub const fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.kinds.is_empty()
+    }
+
+    /// The same kinds, their rooms by `rule`.
+    #[must_use]
+    pub fn ruled(self, rule: RoomRule) -> Self {
+        Self { rule, ..self }
     }
 
     /// The place of `walker` among the kinds, when it is one.
     pub(crate) fn position(&self, walker: Walker) -> Option<usize> {
-        self.0.binary_search(&walker).ok()
+        self.kinds.binary_search(&walker).ok()
     }
 
-    /// The widest kind of each layer, by layer.
-    pub(crate) fn widest(&self) -> impl Iterator<Item = Walker> + '_ {
-        self.0
+    /// These kinds and `more`, their rooms by the same rule.
+    #[must_use]
+    pub(crate) fn joined(&self, more: impl IntoIterator<Item = Walker>) -> Self {
+        let kinds = self.kinds.iter().copied().chain(more);
+        kinds.collect::<Self>().ruled(self.rule.clone())
+    }
+
+    /// The widest kind of each layer, by layer, their rooms by the same rule.
+    pub(crate) fn widest(&self) -> Self {
+        let widest = self
+            .kinds
             .chunk_by(|a, b| a.layer == b.layer)
-            .map(|layer| *layer.last().expect("a chunk is never empty"))
+            .map(|layer| *layer.last().expect("a chunk is never empty"));
+        widest.collect::<Self>().ruled(self.rule.clone())
+    }
+
+    /// The room of `walker`, of the mode's rule, on `grid`, the map's pathing cells.
+    pub(crate) fn room(&self, grid: Grid, walker: Walker) -> KindRoom {
+        KindRoom::new(grid, &self.rule, walker)
     }
 }
 
@@ -38,7 +65,10 @@ impl FromIterator<Walker> for WalkerKinds {
         let mut kinds: Vec<Walker> = walkers.into_iter().collect();
         kinds.sort_unstable();
         kinds.dedup();
-        Self(kinds)
+        Self {
+            kinds,
+            rule: RoomRule::Radius,
+        }
     }
 }
 
@@ -76,7 +106,7 @@ mod tests {
         assert_eq!(kinds.iter().size_hint(), (3, Some(3)));
         assert_eq!(kinds.position(walker(0, 3)), Some(1));
         assert_eq!(kinds.position(walker(1, 1)), None);
-        let widest: Vec<Walker> = kinds.widest().collect();
+        let widest: Vec<Walker> = kinds.widest().iter().copied().collect();
         assert_eq!(widest, [walker(0, 3), walker(1, 2)]);
     }
 }

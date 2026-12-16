@@ -4,7 +4,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use campfire_common::MapName;
 use campfire_host::{Publisher, RestoredSession, ServerBots, ServerDir, ServerSetup, SessionDir};
-use campfire_mode::{OptionPicks, OptionValue, PlayerSlotPick, PlayerSlotPicks};
+use campfire_mode::{
+    OptionPicks, OptionValue, PlayerSlotPick, PlayerSlotPicks, SlotTeams, TeamManifest, TeamPick,
+};
 use campfire_net::{
     Lobby, LobbyOpening, LobbyStart, PendingRestore, SessionOpening, UncheckedRestore,
 };
@@ -40,6 +42,9 @@ pub(crate) struct OpeningSetup<'a> {
     /// The values the host picks of a new session's player slots' choices; a restored session keeps
     /// its own.
     pub(crate) player_slot_picks: Vec<PlayerSlotPick>,
+    /// The teams the host picks of a new session's player slots; a restored session keeps its
+    /// own.
+    pub(crate) teams: Vec<TeamPick>,
 }
 
 /// How long a session waits to restore, and the time of the start that asks, `now` in Unix
@@ -73,6 +78,11 @@ impl Opening {
             let terms = restore.session.terms();
             Self::picks(rules, &terms.options, &setup.options)?;
             Self::player_slot_picks(rules, terms, &setup.player_slot_picks)?;
+            Self::teams(
+                &restore.packages.manifest().teams,
+                &terms.teams,
+                &setup.teams,
+            )?;
             Self::visibility(rules, &visibility, &setup.host)?;
             (SessionOpening::Restored(Box::new(restore)), visibility)
         } else {
@@ -171,6 +181,24 @@ impl Opening {
         Ok(())
     }
 
+    /// An error when the host `asked` teams of the player slots, among `teams`, and they are not
+    /// those `journal`, a waiting session's terms, hold for each of its player slots, which it
+    /// restores with, as its other picks are checked.
+    fn teams(
+        teams: &[TeamManifest],
+        journal: &[u8],
+        asked: &[TeamPick],
+    ) -> Result<(), OpeningError> {
+        if asked.is_empty() {
+            return Ok(());
+        }
+        let asked = SlotTeams::named(teams, journal.len(), asked).map_err(OpeningError::Teams)?;
+        if asked.places() != journal {
+            return Err(OpeningError::OtherPicks);
+        }
+        Ok(())
+    }
+
     /// An error when the host `asked` settings of the visibility the mode leaves it, or a most of
     /// spectators, and they do not give `journal`, the visibility a waiting session's terms hold,
     /// which it restores with, as its picks are checked.
@@ -219,6 +247,7 @@ impl Opening {
             host: setup.host,
             options: setup.options,
             player_slot_picks: setup.player_slot_picks,
+            teams: setup.teams,
             server: setup.server,
             start: LobbyStart::Players,
         };
@@ -303,6 +332,28 @@ mod tests {
         assert!(matches!(
             Opening::picks(rules, &[1], &asked(&["start_money=7"])),
             Err(OpeningError::Options(_))
+        ));
+    }
+
+    #[test]
+    fn a_waiting_sessions_teams_are_kept_and_others_asked_are_refused() {
+        let packages = TestMode::Skirmish.packages();
+        let teams = &packages.manifest().teams;
+        let asked = |picks: &[&str]| -> Vec<TeamPick> {
+            picks.iter().map(|pick| pick.parse().unwrap()).collect()
+        };
+        // A session of 3 player slots waits, player slot 0 on `player_2`: no team asked, and its
+        // own, restore it; player slot 1 on `player_2`, and a team the mode lacks, are refused.
+        let journal = [1, SlotTeams::NONE, SlotTeams::NONE];
+        assert!(Opening::teams(teams, &journal, &[]).is_ok());
+        assert!(Opening::teams(teams, &journal, &asked(&["0=player_2"])).is_ok());
+        assert!(matches!(
+            Opening::teams(teams, &journal, &asked(&["1=player_2"])),
+            Err(OpeningError::OtherPicks)
+        ));
+        assert!(matches!(
+            Opening::teams(teams, &journal, &asked(&["0=player_9"])),
+            Err(OpeningError::Teams(_))
         ));
     }
 

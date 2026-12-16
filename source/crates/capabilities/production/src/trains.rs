@@ -20,6 +20,7 @@ use crate::doors::Doors;
 use crate::held_places::{HeldPlaces, ProducerPlaces};
 use crate::holdings::{Holdings, OwnedUnits};
 use crate::made_at::MadeAt;
+use crate::made_units::MadeUnits;
 use crate::player_power::PlayerPower;
 use crate::power_book::PowerBook;
 use crate::prices::Prices;
@@ -322,6 +323,8 @@ impl Trains {
             producer: trainer,
         };
         world.resource_mut::<TrainedUnits>().0.extend([trained]);
+        let now = world.resource::<SimTick>().start();
+        world.resource_mut::<MadeUnits>().push(now, unit);
         None
     }
 

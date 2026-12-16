@@ -61,6 +61,7 @@ base = "90"
 turn_rate = "180"
 
 [units.fortresswall]
+flattens = true
 tags = ["structure"]
 
 [units.fortresswall.collision]
@@ -69,6 +70,10 @@ height = "1"
 
 [units.rocks1]
 tags = ["wall"]
+
+[units.rocks1.collision]
+box = ["10", "2"]
+height = "1"
 "#;
 
 /// The fixture install's objects.
@@ -134,6 +139,8 @@ impl MapFixture {
             textures: &vec![None; file.terrain.fields().classes.len()],
             roads: &roads,
             road_textures: &road_textures,
+            bridge_models: &BridgeModels::default(),
+            bridge_look: &DeclaredName::new("bridges_0").unwrap(),
         };
         MapImport::new(file, sources)
     }
@@ -186,8 +193,45 @@ fn a_placed_variation_stands_as_its_parents_type_of_its_place_and_its_own_body()
     let map = read_map(&fixture.import(&file, &mut names, 3).unwrap().map);
     let jeep = &map.units[1];
     assert_eq!((jeep.unit_type.as_str(), jeep.variation), ("jeep", Some(1)));
-    let bounds = Toml::parse("min = [-10, -15]\nmax = [35, 10]").unwrap();
+    let bounds = Toml::parse("min = [\"-10.9998477\", \"-15.0174521\"]\nmax = [35, 10]").unwrap();
     assert_eq!(map.bounds(), bounds);
+}
+
+#[test]
+fn a_fence_stands_at_its_lines_middle() {
+    // The tank's place, (30, 5), holds a railing 20 m long from 4 m behind it: at no turn it
+    // stands 10 − 4 = 6 ahead, at x 36, z −5, its box of 20 × 2 reaching x 46; at π/2 the line
+    // runs along the original's y, toward −z, which an offset of 10 makes start at the place.
+    let mut fixture = MapFixture::new();
+    let railing = "Object Railing\n KindOf = IMMOBILE\n FenceWidth = 20.0\n FenceXOffset = 4.0\nEnd\n\
+                   ObjectReskin Plank Railing\n FenceXOffset = 10.0\nEnd\n";
+    (fixture.rules).set_objects(ObjectIni::of(&[
+        DEFAULT_OBJECTS,
+        MORE_OBJECTS,
+        OBJECTS,
+        railing,
+    ]));
+    let mut file = ZeroHourMap::read(&map(8)).unwrap();
+    let tank = (file.objects.iter())
+        .position(|object| object.template == "AmericaTankCrusader")
+        .unwrap();
+    file.objects[tank].template = "Railing".to_owned();
+    file.objects[tank].angle = 0.0;
+    let imported = |file: &ZeroHourMap| {
+        let mut names = ImportNames::default();
+        read_map(&fixture.import(file, &mut names, 3).unwrap().map)
+    };
+    let placed = |file: &ZeroHourMap| {
+        let units = imported(file).units.into_iter();
+        let mut fences = units.filter(|unit| unit.unit_type.as_str() != "fortresswall");
+        fences.next().unwrap().position
+    };
+    let at = |x: i64, z: i64| MapPoint::Ground([Num::int(x), Num::int(z)]);
+    assert_eq!(placed(&file), at(36, -5));
+    assert_eq!(imported(&file).bounds().max(), [Num::int(46), Num::int(10)]);
+    // A line whose middle is its place stands there.
+    file.objects[tank].template = "Plank".to_owned();
+    assert_eq!(placed(&file), at(30, -5));
 }
 
 #[test]
@@ -303,7 +347,8 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     // The tank at the original's (30, 5) stands at x 30, z −5, turned π/2 in `f32`,
     // 1,509,949,482 steps of 2⁻²⁴ degrees. The rock at (−10, 15), 4.5 below the ground,
     // turned 4.729842 − 2π = −1.5533433 in `f32`, −1,493,172,475.64 steps, so
-    // −1,493,172,476. The wall at (10, 0), which the map lists after both, comes first, as the
+    // −1,493,172,476, a fence 10 m long, stands at its line's middle 5 m along its facing of
+    // −89.000015°, (−10 + 5 cos, 15 + 5 sin) = (−9.9127393, 10.0007615). The wall at (10, 0), which the map lists after both, comes first, as the
     // game spawns bridge-like objects before the others. The waypoint at (12.5, 7.5) is marker
     // `w3`. The road's start and end are none.
     let map = read_map(&imported.map);
@@ -331,7 +376,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
             ),
             unit(
                 "rocks1",
-                ground("-10", "-15"),
+                ground("-9.9127394", "-10.00076145"),
                 -1_493_172_476,
                 Num::int(-9) / Num::int(2)
             ),
@@ -352,10 +397,12 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
             .into(),
         }]
     );
-    // The bounds hold the heights, the rock's z of −15, and the tank's body, of radius 5 at
-    // x 30, to x 35; the wall's box, of reach 10 and 2.5 from (10, 0), lies within; not the
-    // tree's x of 50, which the sim does not hold.
-    let bounds = Toml::parse("min = [-10, -15]\nmax = [35, 10]").unwrap();
+    // The bounds hold the heights, the rock's line, its half edges (0.0872607, 4.9992385) and
+    // (−0.9998477, 0.0174521), so reaching 1.0871084 and 5.0166906 from its place, to x
+    // −10.9998477 and z −15.0174521, and the tank's body, of radius 5 at x 30, to x 35; the wall's
+    // box, of reach 10 and 2.5 from (10, 0), lies within; not the tree's x of 50, which the sim
+    // does not hold.
+    let bounds = Toml::parse("min = [\"-10.9998477\", \"-15.0174521\"]\nmax = [35, 10]").unwrap();
     assert_eq!(map.bounds(), bounds);
     // The play area is the boundary's 2 × 1 cells from the world's corner, x 0 to 20 and z −10
     // to 0; one of 9 × 1 cells, to x 90, is held to the bounds' x of 35.
@@ -434,7 +481,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     // samples spans z from −10 + 20 − 10 (y + 1) = −10 y to 10 − 10 y, as the heights' north
     // west is (−10, −10), and column `x` x from −10 + 10 x. In the bounds, the walls are x
     // −10 to 10 by z 0 to 10, x −10 to 30 by z −10 to 0, and x 10 to 30 by z −20 to −10 cut
-    // at the bounds' z −15.
+    // at the bounds' z −15.0174521.
     let navigation = map.section::<MapNavigationData>().unwrap();
     assert_eq!(navigation.cell, Num::int(10));
     // Its grid's cells are the partition's, of 40 m, with no brush, shrouded.
@@ -456,15 +503,24 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         [
             square([-10, 0, 10, 10]),
             square([-10, -10, 30, 0]),
-            square([10, -15, 30, -10]),
+            [[10, -15], [30, -15], [30, -10], [10, -10]]
+                .map(|[x, z]| {
+                    let z = if z == -15 {
+                        "-15.0174521".parse().unwrap()
+                    } else {
+                        Num::int(z)
+                    };
+                    MapPoint::Ground([Num::int(x), z])
+                })
+                .to_vec(),
         ]
     );
-    // The tank, a vehicle, drives on its treads, 30.5 m and 90° a second, a circle of
-    // √(4² + 3²) = 5 m, lives by its active body, 400, in a soldier's armor and a building's once
-    // its upgrade sets its armor set's flag, and turns its gun on a turret of 180° a second within
-    // 33,644,228 · 2⁻²⁴°; the wall is a structure, a box of 2 · 10 by 2 · 2.5
-    // m, whose inactive body gives it no life; the fence is a wall of no body. Each body
-    // has the game's default height, 1 m, as no geometry names its own.
+    // The tank, a vehicle, drives on its treads, 30.5 m and 90° a second, a circle of √(4² + 3²) =
+    // 5 m, lives by its active body, 400, in a soldier's armor and a building's once its upgrade
+    // sets its armor set's flag, and turns its gun on a turret of 180° a second within 33,644,228 ·
+    // 2⁻²⁴°; the wall is a structure, a box of 2 · 10 by 2 · 2.5 m, which flattens the ground it is
+    // built on, whose inactive body gives it no life; the fence is a wall, a box of its line, 10 by
+    // 2 m. Each body has the game's default height, 1 m, as no geometry names its own.
     let units = mem::take(&mut names)
         .into_production()
         .into_projectiles()

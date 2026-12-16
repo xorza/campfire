@@ -1,23 +1,24 @@
 use bevy_ecs::entity::Entity;
-use campfire_abilities::Abilities;
+use campfire_abilities::{Abilities, CastData};
 use campfire_actions::{
-    ActionData, EffectTo, LaunchLists, ListedEffect, SpawnBorder, SpawnClearData, SpawnEffectData,
-    Targeting,
+    ActionData, ActionKeys, ActionRange, ActionTarget, Actions, EffectTo, LaunchLists,
+    ListedEffect, RangeField, SpawnBorder, SpawnClearData, SpawnEffectData, Targeting,
 };
 use campfire_areas::{AreaData, AreaInsideData, Areas, LandEffectData};
 use campfire_capabilities::Match;
-use campfire_capabilities::internals::AbilitiesFixtures;
+use campfire_capabilities::internals::{AbilitiesFixtures, ActionsFixtures};
 use campfire_combat::internals::Armed;
 use campfire_combat::{DeathActionData, DeathActions, KillEffectData};
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_projectiles::*;
+use campfire_script::ScriptLimits;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimComponent, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{BodyForm, BodyShape, Deaths, Layer, UnitTypeCore, Units};
-use campfire_values::{FilterData, PackageIndex, Team, TypeScope, UnitType};
+use campfire_values::{FilterData, PackageIndex, Ranked, RelationSet, Team, TypeScope, UnitType};
 
 use crate::abilities::effect;
 use crate::projectiles::{target, volley_match, volley_match_of};
@@ -87,14 +88,43 @@ fn a_bomb_falls_toward_its_speed_and_ends_below_its_height_on_the_ground_or_on_a
     // Aimed at an enemy far off, of no hit, it ends below 1 m, in its fifth tick, and strikes
     // nothing.
     let at_one = FreeFallData::new(Num::int(450), Num::ONE).unwrap();
-    let (mut game, enemy) = drop(at_one, ProjectileHits::Nothing, (10, 0, 0));
+    let (mut game, enemy) = drop(at_one.clone(), ProjectileHits::Nothing, (10, 0, 0));
     let mut want = some(&fallen[..4]);
     want.push(None);
     assert_eq!(heights(&mut game, 5), want);
     assert_eq!(Stats::health(&game, enemy), 100);
+    // Over an ally 2 m tall about (1, 0, 0), one that ends over its allies ends as it meets the
+    // ally's volume at 1.9375 m in its fourth tick, striking nothing, as Zero Hour's bomb dies over
+    // the structures under it; one that ends over its enemies alone passes the ally and ends below
+    // 1 m in its fifth (04-capabilities/actions.md, A fall may end over the structures under it).
+    for (relations, ends) in [(RelationSet::Allies, 3), (RelationSet::Enemies, 4)] {
+        let over = FilterData {
+            relations,
+            tags: Vec::new(),
+        };
+        let (mut game, enemy) = drop(
+            at_one.clone().over(over),
+            ProjectileHits::Nothing,
+            (10, 0, 0),
+        );
+        let tall = *game.part::<UnitType>(enemy);
+        let ally = Spawn::of(tall, (1, 0, 0)).place(&mut game);
+        let mut want = some(&fallen[..ends]);
+        want.push(None);
+        assert_eq!(heights(&mut game, ends + 1), want);
+        assert_eq!(Stats::health(&game, ally), 100);
+    }
+    // With no drag, by its ½ m a tick squared alone, it falls ½, 1½ and 3 m in its first 3
+    // ticks, `v ← v + ½` summed, and 5 m in its fourth, to the ground.
+    let free = at_one.clone().drag(FallDrag::None);
+    let (mut game, _) = drop(free, ProjectileHits::Nothing, (10, 0, 0));
+    let free_fallen = ["4.5", "3.5", "2"].map(|text| text.parse().unwrap());
+    let mut want = some(&free_fallen);
+    want.push(None);
+    assert_eq!(heights(&mut game, 4), want);
     // A restored fall's state holds on a falling projectile, of any count of ticks, whose drop
     // past what its flight reaches ends it, and the state of another flight does not.
-    let (mut game, _) = drop(at_one, ProjectileHits::Nothing, (10, 0, 0));
+    let (mut game, _) = drop(at_one.clone(), ProjectileHits::Nothing, (10, 0, 0));
     game.step();
     let (entity, _) = game
         .query::<(Entity, &FlightState)>()
@@ -113,7 +143,7 @@ fn a_bomb_falls_toward_its_speed_and_ends_below_its_height_on_the_ground_or_on_a
     assert_eq!(Projectiles::projectiles(&game), []);
     // A bomb of life dies at its end in its fifth tick, with no killer, as `HeightDieUpdate` kills
     // it, and stands dead where its last step put it, flying no more, until its decay.
-    let (mut game, bomb) = bombs(at_one, ProjectileHits::Nothing);
+    let (mut game, bomb) = bombs(at_one.clone(), ProjectileHits::Nothing);
     Armed::unarmed(Num::int(10)).give(&mut game, bomb);
     fire(&mut game, bomb, (10, 0, 0));
     game.steps(5);
@@ -132,7 +162,7 @@ fn a_bomb_falls_toward_its_speed_and_ends_below_its_height_on_the_ground_or_on_a
     // as the tick it dies ends, and the fall goes from there to the ground under it, ½ m in the
     // next tick, then 1¼ m, past the ground, where it ends, as a `CreateObjectDie` makes its
     // gas `LIKE_EXISTING` and the gas falls.
-    let (mut game, bomb) = bombs(at_one, ProjectileHits::Nothing);
+    let (mut game, bomb) = bombs(at_one.clone(), ProjectileHits::Nothing);
     Armed::unarmed(Num::int(10)).give(&mut game, bomb);
     let gas = Units::load_type(&mut game, TypeScope::Mode, "gas", &UnitTypeCore::default());
     let at_ground = FreeFallData::new(Num::int(450), Num::ZERO).unwrap();
@@ -171,6 +201,58 @@ fn a_bomb_falls_toward_its_speed_and_ends_below_its_height_on_the_ground_or_on_a
     assert_eq!(Stats::health(&game, enemy), 90);
 }
 
+#[test]
+fn a_cast_drops_its_falling_delivery_from_where_its_caster_stands() {
+    // A caster 5 m up at (0, 5, 0), as a flier hovers, casts anywhere at a point 2 m off a bomb of
+    // no drag, by 450 m/s², ½ m a tick squared: its bomb launches at rest where the caster
+    // stands, not at the point, and falls straight down by ½, 1½ and 3 m in its first 3 ticks,
+    // as Zero Hour's Helix drops its napalm bomb from where it hovers (09-zero-hour.md, A flier may
+    // drop a bomb).
+    let mut game = Abilities::match_of(
+        ScriptLimits::ROOMY,
+        &[
+            Capability::Stats,
+            Capability::Combat,
+            Capability::Abilities,
+            Capability::Projectiles,
+        ],
+    );
+    Abilities::load_stats(&mut game);
+    let bomb = Units::load_type(&mut game, TypeScope::Mode, "bomb", &UnitTypeCore::default());
+    let fall = FreeFallData::new(Num::int(450), Num::ONE).unwrap();
+    let flight = ProjectileFlightData::Fall(fall.drag(FallDrag::None));
+    let data = ProjectileData::flying_as(Num::int(30), flight);
+    Projectiles::load_type(&mut game, bomb, &data.hitting(ProjectileHits::Nothing));
+    let drop = ActionData {
+        delivery: Some(Box::new(ProjectileDeliveryData::one(
+            DeclaredName::new("bomb").unwrap(),
+        ))),
+        ..ActionData::of(Targeting::Point, CastData::default())
+    };
+    let drop = ActionData {
+        keys: ActionKeys {
+            range: Some(Ranked::One(RangeField::Range(ActionRange::Global))),
+            ..drop.keys
+        },
+        ..drop
+    };
+    let action = Actions::load(&mut game, PackageIndex::MODE, "drop", &drop, None, 1).unwrap();
+    let caster = Abilities::caster(&mut game, action, 1);
+    *game.part_mut::<Position>(caster) = Position::from(Vec3::from((0, 5, 0)));
+    Abilities::cast(
+        &mut game,
+        caster,
+        ActionTarget::Point(Vec3::from((2, 0, 0))),
+    );
+    let mut fallen = vec![Projectiles::projectiles(&game)];
+    for _ in 0..3 {
+        game.step();
+        fallen.push(Projectiles::projectiles(&game));
+    }
+    let at = |y: &str| vec![Vec3::new(Num::ZERO, y.parse().unwrap(), Num::ZERO)];
+    assert_eq!(fallen, [at("5"), at("4.5"), at("3.5"), at("2")]);
+}
+
 /// A bomb of life whose death action lays a centered border of mines, 2 m apart out to 3 m, clear
 /// of projectiles within ½ m, where it dies over the origin, lays it on the ground under it, as the
 /// cluster mines' bomb lays its mines (04-capabilities/actions.md, A minefield may ring a point):
@@ -205,6 +287,7 @@ fn a_bomb_whose_death_lays_a_border_lays_it_on_the_ground_under_it() {
         inherits: None,
         inside: None,
         open_within: None,
+        turned: false,
     };
     let lay = ActionData {
         on_resolve: vec![effect(Box::new(field), EffectTo::Source)],

@@ -11,7 +11,9 @@ use campfire_host::ServerBots;
 use campfire_host::ServerDir;
 use campfire_host::ServerSetup;
 use campfire_host::{SessionDir, SessionFiles};
-use campfire_mode::{HostPicks, OptionPicks, OptionValue, PlayerSlotPick, PlayerSlotPicks};
+use campfire_mode::{
+    HostPicks, OptionPicks, OptionValue, PlayerSlotPick, PlayerSlotPicks, SlotTeams, TeamPick,
+};
 use campfire_package::ModePackages;
 use campfire_protocol::{
     Delegation, InputRules, PlayerSlotPlan, PlayerSlotStart, SeedChain, SegmentCount, ServerSeeds,
@@ -67,6 +69,8 @@ pub struct LobbyOpening {
     pub options: Vec<OptionValue>,
     /// The values the host picks of each player slot's choices of values, the others none.
     pub player_slot_picks: Vec<PlayerSlotPick>,
+    /// The teams the host picks of player slots, the others filling the teams in order.
+    pub teams: Vec<TeamPick>,
     pub server: ServerSetup,
     pub start: LobbyStart,
 }
@@ -133,8 +137,8 @@ impl Lobby {
     /// not run at the setup's tick rate or has not as many player slots, when a bot or an open
     /// player_slot names a player slot the session does not have or one already named, when no
     /// player slot is left to a player, when the host sets a visibility the mode does not leave it,
-    /// when it picks a value of no option of the mode's, and when it picks a player slot's value no
-    /// choice of the mode's lists.
+    /// when it picks a value of no option of the mode's, when it picks a player slot's value no
+    /// choice of the mode's lists, and when it picks a team the mode lacks or one past its most.
     pub fn new(setup: LobbySetup) -> Result<Self, LobbyError> {
         let LobbySetup {
             opening:
@@ -145,6 +149,7 @@ impl Lobby {
                     host,
                     options,
                     player_slot_picks,
+                    teams,
                     server,
                     start,
                 },
@@ -188,9 +193,12 @@ impl Lobby {
         let choices = &packages.data().choices;
         let player_slot_picks = PlayerSlotPicks::named(choices, player_slots, &player_slot_picks)
             .map_err(LobbyError::PlayerSlotPicks)?;
+        let teams = SlotTeams::named(&packages.manifest().teams, player_slots, &teams)
+            .map_err(LobbyError::Teams)?;
         let picks = HostPicks {
             options,
             player_slots: player_slot_picks,
+            teams,
         };
         let OfferedTerms { terms, checked } = session_rules
             .terms(HostChoices {

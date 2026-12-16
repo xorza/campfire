@@ -81,6 +81,7 @@ fn two_fields() -> Match {
     let goes = NodeSpec {
         resource: gold,
         empty: EmptyNode::Goes,
+        cripple: None,
     };
     book.nodes.set(node_type, goes);
     book.drop_offs.set(drop_off_type, ResourceSet::from([gold]));
@@ -93,6 +94,7 @@ fn two_fields() -> Match {
         bounce: Distance::new(Num::int(4)).unwrap(),
         deliver: Ticks::ZERO,
         bonus: None,
+        regroup: Box::default(),
     };
     let all = Filter::of_match_relations(&world, RelationSet::All);
     let action = Production::add_gather(&mut world, spec, all, Num::int(16), Ticks::new(3));

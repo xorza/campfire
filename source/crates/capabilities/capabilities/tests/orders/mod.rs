@@ -40,7 +40,7 @@ use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, Dead, Destination, GroundPoint, Layer, Life, MoveStep, Owner, SeenBy,
-    UnitTypeCore, Units, UnitsWorld,
+    UnitTypeCore, Units, UnitsWorld, WalkGoal,
 };
 use campfire_values::{PackagePath, PathId, Rank, Scalar, ScriptSource, Team, TeamSet, UnitType};
 use campfire_visibility::{OutView, SettingValue};
@@ -55,6 +55,7 @@ mod player_orders;
 mod retaliation;
 mod think;
 mod walks;
+mod wander;
 
 const fn raw(x: i64, y: i64, z: i64) -> Vec3 {
     Vec3::new(Num::from_bits(x), Num::from_bits(y), Num::from_bits(z))

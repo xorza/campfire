@@ -4,15 +4,18 @@ use bevy_ecs::system::Query;
 use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
 use campfire_declarations::Cache;
+use campfire_sim::StableId;
 use campfire_units::{Dead, Owner};
 use campfire_values::ModifierId;
 
 use crate::modifier_book::ModifierBook;
 use crate::modifier_carriers::ModifierCarriers;
+use crate::modifier_data::HeldSources;
 use crate::modifiers::Modifiers;
 
 /// The player modifiers each player holds from its units: each modifier's `player` that a living
-/// unit of the player carries an instance of, each once, by player, then modifier
+/// unit of the player carries an instance of, from each such carrier, or from the lowest alone of
+/// a given modifier of `held_sources = "one"`, by player, then modifier, then carrier
 /// (04-capabilities/stats.md, A unit's modifier may give its player one). A cache of the units'
 /// modifiers, kept by the player grants, which visit the units of each player whose given
 /// modifiers changed.
@@ -22,11 +25,19 @@ pub(crate) struct PlayerGiven {
     scratch: Vec<Given>,
 }
 
-/// A player modifier a player holds from its units.
+/// A player modifier a player holds from one of its units, its giver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Given {
     player: PlayerSlot,
     modifier: ModifierId,
+    giver: StableId,
+}
+
+/// A modifier a player's units hold from a giver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GivenModifier {
+    pub(crate) modifier: ModifierId,
+    pub(crate) giver: StableId,
 }
 
 impl Cache for PlayerGiven {
@@ -46,23 +57,32 @@ impl PlayerGiven {
         &mut self,
         book: &ModifierBook,
         carriers: &ModifierCarriers,
-        units: &Query<'_, '_, (Option<&Owner>, &Modifiers, Has<Dead>)>,
+        units: &Query<'_, '_, (&StableId, Option<&Owner>, &Modifiers, Has<Dead>)>,
         changed: &mut Vec<PlayerSlot>,
     ) {
         self.scratch.clear();
         for entity in carriers.givers() {
-            let Ok((Some(owner), modifiers, false)) = units.get(entity) else {
+            let Ok((&giver, Some(owner), modifiers, false)) = units.get(entity) else {
                 continue;
             };
             let player = owner.player_slot();
             let given = modifiers
                 .iter()
                 .filter_map(|carried| book.get(carried.instance.id).spec.player);
-            self.scratch
-                .extend(given.map(|modifier| Given { player, modifier }));
+            self.scratch.extend(given.map(|modifier| Given {
+                player,
+                modifier,
+                giver,
+            }));
         }
         self.scratch.sort_unstable();
         self.scratch.dedup();
+        // The sort puts a player's lowest giver of a modifier first.
+        self.scratch.dedup_by(|later, first| {
+            later.player == first.player
+                && later.modifier == first.modifier
+                && book.get(later.modifier).spec.held_sources == HeldSources::One
+        });
         let (mut old, mut new) = (self.given.iter().peekable(), self.scratch.iter().peekable());
         loop {
             let differs = match (old.peek(), new.peek()) {
@@ -83,12 +103,15 @@ impl PlayerGiven {
         std::mem::swap(&mut self.given, &mut self.scratch);
     }
 
-    /// The player modifiers `player` holds from its units, in order.
-    pub(crate) fn of(&self, player: PlayerSlot) -> impl Iterator<Item = ModifierId> + '_ {
+    /// The player modifiers `player` holds from its units, by modifier, then giver.
+    pub(crate) fn of(&self, player: PlayerSlot) -> impl Iterator<Item = GivenModifier> + '_ {
         let from = self.given.partition_point(|given| given.player < player);
         self.given[from..]
             .iter()
             .take_while(move |given| given.player == player)
-            .map(|given| given.modifier)
+            .map(|given| GivenModifier {
+                modifier: given.modifier,
+                giver: given.giver,
+            })
     }
 }

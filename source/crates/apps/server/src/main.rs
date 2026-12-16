@@ -98,6 +98,7 @@ fn run(tap: &LogTap, process: Option<Box<ProcessVitals>>) -> Result<ExitCode, La
         host,
         options,
         player_slot_picks,
+        teams,
         address,
         port_map,
         ..
@@ -133,6 +134,7 @@ fn run(tap: &LogTap, process: Option<Box<ProcessVitals>>) -> Result<ExitCode, La
         host,
         options,
         player_slot_picks,
+        teams,
     };
     let opening = open(waiting, setup).map_err(no_session)?;
     let local = socket.local_address();

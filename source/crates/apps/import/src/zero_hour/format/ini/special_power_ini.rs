@@ -57,6 +57,9 @@ pub(crate) enum SpecialPowerKind {
     BoobyTrap,
     /// `SPECIAL_DISGUISE_AS_VEHICLE`: its unit disguises itself as the vehicle it targets.
     DisguiseAsVehicle,
+    /// `SPECIAL_HELIX_NAPALM_BOMB`: its unit drops its special object, a bomb, from where it
+    /// stands, near the point it targets.
+    HelixNapalmBomb,
     /// Any other.
     #[default]
     Other,
@@ -64,7 +67,7 @@ pub(crate) enum SpecialPowerKind {
 
 impl SpecialPowerKind {
     /// Each kind the import converts by its names.
-    const NAMED: [(&'static str, Self); 11] = [
+    const NAMED: [(&'static str, Self); 12] = [
         ("SPECIAL_INFANTRY_CAPTURE_BUILDING", Self::CaptureBuilding),
         ("SPECIAL_BLACKLOTUS_CAPTURE_BUILDING", Self::CaptureBuilding),
         ("SPECIAL_HACKER_DISABLE_BUILDING", Self::DisableBuilding),
@@ -82,6 +85,7 @@ impl SpecialPowerKind {
         ("SPECIAL_TANKHUNTER_TNT_ATTACK", Self::TankHunterTnt),
         ("SPECIAL_BOOBY_TRAP", Self::BoobyTrap),
         ("SPECIAL_DISGUISE_AS_VEHICLE", Self::DisguiseAsVehicle),
+        ("SPECIAL_HELIX_NAPALM_BOMB", Self::HelixNapalmBomb),
     ];
 
     /// The weapon slot it locks while its unit attacks its target, as `triggerAbilityEffect`
@@ -98,6 +102,7 @@ impl SpecialPowerKind {
             | Self::TankHunterTnt
             | Self::BoobyTrap
             | Self::DisguiseAsVehicle
+            | Self::HelixNapalmBomb
             | Self::Other => None,
         }
     }

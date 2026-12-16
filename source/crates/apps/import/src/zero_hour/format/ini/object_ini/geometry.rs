@@ -41,6 +41,14 @@ impl Geometry {
         }
     }
 
+    /// Its minor radius, as `GeometryInfo::set` takes it: a box's own, else its major radius.
+    pub(crate) const fn minor_radius(&self) -> f32 {
+        match self.shape {
+            GeometryShape::Sphere | GeometryShape::Cylinder => self.major,
+            GeometryShape::Box => self.minor,
+        }
+    }
+
     /// The radius of the circle round it on the ground, as `calcBoundingStuff` computes it: a
     /// box's `√(major² + minor²)`, each step in the game's `f32`, else its major radius.
     #[expect(

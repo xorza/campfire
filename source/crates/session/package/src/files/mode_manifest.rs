@@ -50,12 +50,19 @@ impl ModeManifest<Vec<Capability>> {
 }
 
 impl ModeManifest {
-    /// How many player slots its teams have together.
+    /// How many player slots its teams have together, which a session opens unless its host
+    /// plans another count.
     pub fn player_slots(&self) -> u64 {
         self.teams
             .iter()
             .map(|team| u64::from(team.player_slots))
             .sum()
+    }
+
+    /// The most players its teams hold together, each at most its most (04-capabilities/games.md, A
+    /// team holds at most its most).
+    pub fn most_players(&self) -> u64 {
+        self.teams.iter().map(|team| u64::from(team.most())).sum()
     }
 
     /// The team of `name`, by its place among the teams; none for a name no team has.

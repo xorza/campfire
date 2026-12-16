@@ -108,6 +108,7 @@ fn a_body_is_a_volume_on_its_ground_and_its_center_lies_halfway_up_it() {
         space: MapSpace::Spatial,
         ..MapBook::default()
     };
+    let [planar, spatial] = [&planar, &spatial].map(MatchGround::of);
     let tall = Body::new(Num::ONE).unwrap().raised(Num::int(2)).unwrap();
     let position = Vec3::new(Num::int(5), Num::HALF, Num::int(5));
     let at = |y: Num| Vec3::new(position.x, y, position.z);

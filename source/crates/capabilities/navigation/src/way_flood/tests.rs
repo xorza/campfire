@@ -1,35 +1,10 @@
-use campfire_geometry::{Bounds, Radius, Shape};
+use campfire_geometry::{Bounds, Grid, Radius, Shape};
 use campfire_math::Distance;
 use campfire_units::Layer;
 
 use super::*;
+use crate::room_rule::RoomRule;
 use crate::walker::Walker;
-
-impl WayFlood {
-    /// Whether the walker reaches the cell `position` stands in; not one past the window.
-    fn reaches(&self, position: Vec3) -> bool {
-        let window = self.window.unwrap();
-        window
-            .at(position)
-            .is_some_and(|at| self.reached[at / 64] & (1 << (at % 64)) != 0)
-    }
-}
-
-impl Window {
-    /// The place in the window of the cell `position` stands in; none past the window.
-    fn at(&self, position: Vec3) -> Option<usize> {
-        let cell = self.grid.cell_of(position)?;
-        let columns = self.grid.columns();
-        let [column, row] = [cell % columns, cell / columns];
-        let column = column
-            .checked_sub(self.low[0])
-            .filter(|&at| at < self.size[0])?;
-        let row = row
-            .checked_sub(self.low[1])
-            .filter(|&at| at < self.size[1])?;
-        Some(row * self.size[0] + column)
-    }
-}
 
 /// The 10 × 10 grid of 1 m cells over (−5, −5) to (5, 5).
 fn grid() -> Grid {
@@ -75,15 +50,17 @@ fn body(column: usize, row: usize) -> Placed {
 
 /// A flood of the whole grid for a walker of `radius` among `rows`' walls.
 fn flood(radius: Num, walls: &[u64]) -> WayFlood {
+    let walker = Walker {
+        layer: Layer::FIRST,
+        radius: Distance::new(radius).unwrap(),
+    };
+    let room = KindRoom::new(grid(), &RoomRule::Radius, walker);
     let walker = WalkerWalls {
-        walker: Walker {
-            layer: Layer::FIRST,
-            radius: Distance::new(radius).unwrap(),
-        },
+        room,
         walled: walls,
     };
     let mut flood = WayFlood::default();
-    flood.begin(grid(), walker, Vec3::ZERO, Num::int(10));
+    flood.begin(walker, Vec3::ZERO, Num::int(10));
     flood.settle();
     flood
 }
@@ -93,9 +70,11 @@ fn a_body_keeps_a_way_unless_it_shuts_cells_the_walker_reached() {
     let walls = walled(POCKET);
     let mut flood = flood(Num::HALF, &walls);
     let window = flood.window.unwrap();
-    // The window is the whole grid: its middle cell (5, 5), and 10 + 1 cells each way, clamped.
+    // The window is the whole grid: its middle cell (5, 5), and 10 + 1 cells each way, clamped;
+    // no side lies within the map, so the flood starts from all four.
     assert_eq!(window.low, [0, 0]);
     assert_eq!(window.size, [10, 10]);
+    assert_eq!(window.sides, [true; 4]);
     let center = |column, row| body(column, row).position;
     // The pocket's cells are reached through its mouth, a wall's are not.
     assert!(flood.reaches(center(4, 4)));
@@ -123,21 +102,24 @@ fn a_body_keeps_a_way_unless_it_shuts_cells_the_walker_reached() {
 #[test]
 fn a_window_round_a_point_is_clamped_to_the_grid_and_walks_from_its_own_edge() {
     let open = vec![0; 2];
+    let walker = Walker {
+        layer: Layer::FIRST,
+        radius: Distance::new(Num::HALF).unwrap(),
+    };
     let walker = WalkerWalls {
-        walker: Walker {
-            layer: Layer::FIRST,
-            radius: Distance::new(Num::HALF).unwrap(),
-        },
+        room: KindRoom::new(grid(), &RoomRule::Radius, walker),
         walled: &open,
     };
     let mut flood = WayFlood::default();
     // Round (−4.5, −4.5), the center of cell (0, 0), 1.5 m: two cells and one more each way,
-    // clamped at the grid's low edge, so columns and rows 0 to 3.
+    // clamped at the grid's low edge, so columns and rows 0 to 3, its sides within the map those
+    // of high x and high z alone.
     let corner = grid().center(0, Num::ZERO);
-    flood.begin(grid(), walker, corner, Num::int(1) + Num::HALF);
+    flood.begin(walker, corner, Num::int(1) + Num::HALF);
     let window = flood.window.unwrap();
     assert_eq!(window.low, [0, 0]);
     assert_eq!(window.size, [4, 4]);
+    assert_eq!(window.sides, [false, true, false, true]);
     // A ring of bodies round cell (1, 1) inside the window encloses it; cell (5, 5) lies past it.
     for (column, row) in [(0, 1), (2, 1), (1, 0), (1, 2)] {
         flood.block(body(column, row));
@@ -145,5 +127,9 @@ fn a_window_round_a_point_is_clamped_to_the_grid_and_walks_from_its_own_edge() {
     flood.settle();
     assert!(!flood.reaches(body(1, 1).position));
     assert!(flood.reaches(body(3, 3).position));
+    // The corner cell (0, 0), on the map's edge, which no flood starts from, lies shut off behind
+    // the ring's cells (1, 0) and (0, 1); cell (3, 0), on the window's high side of x, is reached.
+    assert!(!flood.reaches(body(0, 0).position));
+    assert!(flood.reaches(body(3, 0).position));
     assert!(!flood.reaches(body(5, 5).position));
 }

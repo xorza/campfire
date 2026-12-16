@@ -6,3 +6,7 @@ pub(crate) mod map_dict;
 pub(crate) mod map_file;
 pub(crate) mod map_object;
 pub(crate) mod terrain;
+
+/// A cell of the pathfinder, 10 units wide (`PATHFIND_CELL_SIZE`), which the navigation's cells
+/// take (09-zero-hour.md, Cliffs are walls).
+pub(crate) const PATHFIND_CELL: i64 = 10;

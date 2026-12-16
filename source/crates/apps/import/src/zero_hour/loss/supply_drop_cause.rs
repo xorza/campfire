@@ -19,9 +19,8 @@ pub enum SupplyDropCause {
     /// A gatherer whose gather's name, of its kind and its type's, passes the bytes a declared
     /// name holds.
     LongName,
-    /// An `OCLUpdate` the import does not convert to a drop zone: of a faction's lists or one
-    /// that waits for a player to take it, as the reinforcement pad's, or that makes its list at
-    /// its own place (09-zero-hour.md, A drop zone's run is an interval).
+    /// An `OCLUpdate` the import does not convert to a drop zone: one that makes its list at its
+    /// own place, or of no list (09-zero-hour.md, A drop zone's run is an interval).
     ObjectsOverTime,
     /// An `OCLUpdate` whose `MaxDelay` is not its `MinDelay`, as a modifier's interval is one
     /// time.
@@ -29,6 +28,10 @@ pub enum SupplyDropCause {
     /// An `OCLUpdate`'s wait pushed back while its object is disabled, as
     /// `OCLUpdate::update` does each frame it is: the interval runs on.
     OverTimeDisabled,
+    /// An `OCLUpdate` that waits for a player to take it, whose wait runs on through a capture by
+    /// a player of the same faction, where `OCLUpdate::update` starts it again for each new
+    /// player's color (09-zero-hour.md, A pad delivers by its owner's faction).
+    OverTimeCapture,
     /// A hack's cash at a veterancy past regular that is not its regular cash, as the import
     /// gives no unit a veterancy.
     HackVeterancy,

@@ -150,7 +150,7 @@ fn check(grid: &Grid, blocked: &[u64], regions: &Regions) {
             .min_by_key(|&other| (grid.center_distance(other, goal), other));
         let mut work = 0;
         assert_eq!(
-            regions.nearest(grid, reach, goal, &mut scratch, &mut work),
+            regions.nearest(grid, reach, None, goal, &mut scratch, &mut work),
             brute
         );
         assert_eq!((brute, work), nearest_by_sort(regions, grid, reach, goal));

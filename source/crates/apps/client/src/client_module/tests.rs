@@ -80,6 +80,8 @@ fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
         ClientModule::ControlGroups,
         ClientModule::SelectionKeys,
         ClientModule::Orders,
+        ClientModule::WindowLayouts,
+        ClientModule::EndScreens,
     ];
     assert_eq!(of(remote, &[]), core);
     // A local one adds its keys and the report chord, and a remote one that keeps a data

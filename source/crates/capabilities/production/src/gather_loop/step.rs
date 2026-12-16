@@ -31,8 +31,19 @@ pub(crate) enum Step {
     Choose(StableId),
     /// It stands at this drop-off, which it reached, until its load joins its player's.
     Unload(StableId),
-    /// Its load joins its player's resources: then on to the node, or none to stop.
-    Deliver(Option<NodeAt>),
+    /// Its load joins its player's resources, and it goes on as given.
+    Deliver(Onward),
+    /// It regroups at the unit of this id, none until it chooses one.
+    Regroup(Option<StableId>),
+}
+
+/// Where a worker goes once its load joins its player's: on to a node, to regroup, or nowhere, as
+/// its loop ends.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Onward {
+    To(NodeAt),
+    Regroup,
+    End,
 }
 
 impl Step {
@@ -40,7 +51,11 @@ impl Step {
     pub(super) const fn goes_on(self) -> bool {
         matches!(
             self,
-            Self::Retarget(_) | Self::Collect(_) | Self::Choose(_) | Self::Deliver(_)
+            Self::Retarget(_)
+                | Self::Collect(_)
+                | Self::Choose(_)
+                | Self::Deliver(_)
+                | Self::Regroup(_)
         )
     }
 }

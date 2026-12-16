@@ -258,7 +258,7 @@ fn a_slots_barrels_launch_from_their_launch_bones_or_the_models_place() {
             launch: Some("Rail".to_owned()),
             ..WeaponBones::default()
         };
-        tank.launches(&bones, pristine)
+        tank.launches(&bones, pristine, HostNode::OWN)
     };
     let barrels = rail(Some("fire"), &rest);
     assert_eq!(barrels.len(), 2);
@@ -295,7 +295,7 @@ fn a_slots_barrels_launch_from_their_launch_bones_or_the_models_place() {
         launch: Some("Rail".to_owned()),
         ..WeaponBones::default()
     };
-    let carried = tank.launches_on(&railed, &rest, host);
+    let carried = tank.launches(&railed, &rest, host);
     let near = |got: Vec3, want: Vec3| got.abs_diff_eq(want, 1.0 / 262_144.0);
     assert_eq!(carried.len(), 2);
     assert!(
@@ -313,7 +313,7 @@ fn a_slots_barrels_launch_from_their_launch_bones_or_the_models_place() {
         launch: Some("missing".to_owned()),
         ..WeaponBones::default()
     };
-    assert!(tank.launches(&missing, &rest).is_empty());
+    assert!(tank.launches(&missing, &rest, HostNode::OWN).is_empty());
     // The turret's pivot, 3 m up; none for a name of no pivot.
     assert_eq!(
         tank.pivot_point("TURRET", &rest),
@@ -405,4 +405,46 @@ fn a_slots_rounds_are_its_hide_show_bone_or_its_numbered_launch_bones() {
     );
     assert!(rack.rounds(&launch("rocket"), &bare).is_empty());
     assert!(rack.rounds(&WeaponBones::default(), &bare).is_empty());
+}
+
+#[test]
+fn a_docks_boxes_are_its_numbered_bones_up_to_the_first_it_lacks() {
+    // Its pivots `sup01`, `sup02` with a crate on a child pivot, and `sup04`: two boxes, the
+    // second with its crate, and none from 03, the first it lacks, as `getPristineBonePositions`
+    // counts them; a prefix it lacks, none.
+    let pivot = |name: &str, parent| PivotName {
+        name: name.to_owned(),
+        parent,
+        pose: RigidPose::IDENTITY,
+    };
+    let sub_object = |name: &str, pivot| LookSubObject {
+        name: name.to_owned(),
+        pivot,
+        drawn: true,
+        hidden: false,
+    };
+    let dock = ModelNodes {
+        sub_objects: vec![
+            sub_object("dock.sup01", 1),
+            sub_object("dock.sup02", 2),
+            sub_object("dock.crate", 3),
+            sub_object("dock.sup04", 4),
+        ],
+        pivots: vec![
+            pivot("root", None),
+            pivot("SUP01", Some(0)),
+            pivot("SUP02", Some(0)),
+            pivot("crate", Some(2)),
+            pivot("SUP04", Some(0)),
+        ],
+    };
+    let bare = StateLook::default();
+    assert_eq!(
+        dock.stock("sup", &bare),
+        [
+            vec!["dock.sup01".to_owned()],
+            vec!["dock.sup02".to_owned(), "dock.crate".to_owned()]
+        ]
+    );
+    assert!(dock.stock("box", &bare).is_empty());
 }

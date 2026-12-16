@@ -6,9 +6,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// A model, a `.glb` of the package, the scale it is drawn at, the names of its nodes its
 /// default look hides, as the glTF names them, the top of what it draws, the nodes each
 /// condition of an upgrade shows and hides over those, in order, the nodes that show the rounds of
-/// a weapon slot's clip, and the node of its state's first model it is drawn at, none for one
-/// drawn at its unit, as a portable structure is drawn at its container's bone
-/// (02-engine-core.md, A model may be drawn at another's bone).
+/// a weapon slot's clip, the nodes that show its unit's node's stock, and the node of its state's
+/// first model it is drawn at, none for one drawn at its unit, as a portable structure is drawn at
+/// its container's bone (02-engine-core.md, A model may be drawn at another's bone).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientModel {
@@ -25,6 +25,11 @@ pub struct ClientModel {
     pub upgrades: Vec<NodeUpgrade>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rounds: Vec<ClipRounds>,
+    /// The nodes of each box of its unit's node, in order: the client shows the first
+    /// `⌈n × left / most⌉` of the `n` boxes and hides the rest, over what its state and its
+    /// upgrades hide (02-engine-core.md, A model shows its node's stock).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stock: Vec<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bone: Option<String>,
 }
@@ -70,6 +75,7 @@ impl ClientModel {
             top: _,
             upgrades: _,
             rounds: _,
+            stock: _,
             bone: _,
         } = self;
         model

@@ -21,6 +21,8 @@ use crate::bodies::turn_step::TurnStep;
 use crate::contracts::arrived_short::ArrivedShort;
 use crate::contracts::destination::Destination;
 use crate::contracts::disguise::Disguise;
+use crate::contracts::face_goals::FaceGoals;
+use crate::contracts::facings::Facings;
 use crate::contracts::forced_move::ForcedMove;
 use crate::contracts::leave_callbacks::LeaveCallbacks;
 use crate::contracts::leaving::Leaving;
@@ -42,7 +44,9 @@ use crate::kind::unit_entity::body_unit::BodyUnit;
 use crate::kind::unit_entity::delivery_entity::DeliveryEntity;
 use crate::kind::working_rider::WorkingRider;
 use crate::map::ground_data::GroundData;
+use crate::map::lowered_samples::LoweredSamples;
 use crate::map::map_book::{BoundsData, MapBook, MetricData, PlayData};
+use crate::map::match_ground::MatchGround;
 use crate::script::script_book::ScriptBook;
 use crate::script::units_api::UnitsApi;
 use crate::script::units_call::UnitsCall;
@@ -72,9 +76,15 @@ use crate::unit_ticks::UnitTicks;
 /// the tick sit at.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
 pub enum UnitsSystems {
+    /// The tick's ground: the match's ground follows its lowered samples before any step reads it
+    /// (04-capabilities/00-overview.md, A building flattens the ground under it).
+    Ground,
     /// The tick begins, before any input: the steps that start each tick, the scripts' among
     /// them.
     Begin,
+    /// The units asked to face a way this tick turn toward it, after the stage that acts
+    /// (04-capabilities/combat.md, An attacker turns to aim about its pivot).
+    Face,
     /// The units stuck to a host stand at its place, after the moves and the collisions moved it
     /// (04-capabilities/actions.md, A charge is a unit stuck to its target).
     Follow,
@@ -97,7 +107,9 @@ impl ModuleSystems for UnitsSystems {
 
     fn place(self) -> SetPlace {
         match self {
+            Self::Ground => SetPlace::stage(SimSystems::Inputs).before(Self::Begin),
             Self::Begin => SetPlace::stage(SimSystems::Inputs),
+            Self::Face => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)),
             Self::Follow => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide)),
             Self::Expire => SetPlace::stage(SimSystems::Resolve),
             Self::End => SetPlace::stage(SimSystems::Vision),
@@ -178,6 +190,7 @@ impl Module for Units {
         d.component::<Relations>();
         d.scratch::<NewUnitStates>();
         d.scratch::<Cargoes>();
+        d.scratch::<FaceGoals>();
         d.on_insert::<UnitType>(TagBook::give_tags);
         d.cache::<UnitGrid>();
         d.cache::<UnitTracker<GridUnits>>();
@@ -210,7 +223,10 @@ impl Module for Units {
         d.book::<TypeOriginBook>(UnitTypes::build_origin_book);
         d.book::<TagBook>(UnitTypes::build_tag_book);
         d.rule(Self::rule);
+        d.on_insert::<MapBook>(MatchGround::map_replaced);
         d.book::<MapBook>(MapBook::build);
+        d.component::<LoweredSamples>();
+        d.cache::<MatchGround>();
         d.book::<ScriptBook>(ScriptBook::build);
         d.column::<UnitsColumn, StateRowReads>(UnitsColumn::fill_state);
         d.call_extension::<UnitsCall>();
@@ -247,11 +263,13 @@ impl Module for Units {
         d.part::<BodyUnit, WalkPace>(|at| at.of_type::<MoveStep>().map(|_| WalkPace::NONE));
     }
 
-    /// Adds the core to a match: after the moves, the stuck units follow their hosts; after the
-    /// damage, the timed deaths due die; after the tick's end, the units whose lifespan ended
-    /// leave, then those whose host or maker is gone; and as it closes its writes to units that
-    /// never spawned drop.
+    /// Adds the core to a match: before the tick begins, the ground follows the match's lowered
+    /// samples; after the moves, the stuck units follow their hosts; after the damage, the timed
+    /// deaths due die; after the tick's end, the units whose lifespan ended leave, then those whose
+    /// host or maker is gone; and as it closes its writes to units that never spawned drop.
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
+        cx.add(UnitsSystems::Ground, MatchGround::follow);
+        cx.add(UnitsSystems::Face, Facings::face);
         cx.server(UnitsSystems::Follow, UnitTicks::follow_hosts);
         cx.server(UnitsSystems::Expire, UnitTicks::expire);
         cx.server(

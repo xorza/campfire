@@ -5,7 +5,7 @@ use bevy_ecs::query::Has;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_sim::{Removals, StableId};
-use campfire_stats::{GrantFrom, Grants, Hold, Modifiers};
+use campfire_stats::{GrantFrom, Grants, Hold, Modifiers, Wanted};
 use campfire_units::Dead;
 use campfire_values::{ModifierId, UnitType};
 
@@ -42,7 +42,11 @@ pub(crate) trait PartHold: Component + Sized {
             ),
         >,
         mut revived: Removals<'_, '_, Dead>,
-        (mut lived, mut wanted): (Local<'_, Vec<Entity>>, Local<'_, Vec<ModifierId>>),
+        (mut lived, mut wanted, mut wants): (
+            Local<'_, Vec<Entity>>,
+            Local<'_, Vec<ModifierId>>,
+            Local<'_, Vec<Wanted>>,
+        ),
     ) {
         lived.clear();
         lived.extend(revived.read());
@@ -56,12 +60,11 @@ pub(crate) trait PartHold: Component + Sized {
             if !dead {
                 part.wanted(&book, unit_type, &mut wanted);
             }
-            grants.of(entity, id).hold_exactly(
-                Self::HOLD,
-                GrantFrom::Itself,
-                &wanted,
-                Some(&modifiers),
-            );
+            wants.clear();
+            wants.extend(Wanted::each_from(GrantFrom::Itself, wanted.iter().copied()));
+            grants
+                .of(entity, id)
+                .hold_exactly(Self::HOLD, &wants, Some(&modifiers));
         }
     }
 }

@@ -22,7 +22,8 @@ pub enum PowerDropCause {
     /// no flier of the import, beside visible items, or of the transport's velocity; or its
     /// parachute's rider is of no unit type, or a projectile.
     Payload,
-    /// Its delivery's payload is of no file, or no bomb the engine drops: of a locomotor, of no
+    /// Its delivery's payload, or its ability's `SpecialObject` it drops, is of no file, or no
+    /// bomb the engine drops: of a locomotor, of no
     /// `HeightDieUpdate`, of no `AerodynamicFriction`, of a fall the engine does not hold, of no
     /// death weapon, nor a gas its `CreateObjectDie` makes where it dies that falls and fires one,
     /// nor an EMP it makes there, nor a field it lays as it dies, nor its leaflets, of another
@@ -56,9 +57,6 @@ pub enum PowerDropCause {
     /// ground, where the original's reaches each bounding sphere within it in three dimensions,
     /// and shows no particles where it disables.
     DisableReach,
-    /// Its bomb's `TargetHeightIncludesStructures`: it falls to its height over the ground
-    /// alone.
-    StructureHeight,
     /// Its parachute's `ParachuteOpenDist`, which it falls by before it opens: it sinks at its
     /// canopy's speed from the transport.
     FreeFall,
@@ -108,6 +106,9 @@ pub enum PowerDropCause {
     /// Its unit packs after its ability triggers once, a wait its cast does not hold
     /// (09-zero-hour.md, The pack is the channel's wind-down).
     AbilityPack,
+    /// Its bomb's `PersistenceRequiresRecharge` persistence, which drops a bomb again each time
+    /// its power recharges while the order holds: it drops one an order.
+    BombRepeat,
     /// Its `SABOTAGE_BUILDING` producer holds no `Sabotage*CrateCollide`, or one that takes a
     /// time below 0 or past what the game counts, or cash below 0.
     Sabotage,

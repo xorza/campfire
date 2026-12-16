@@ -14,12 +14,12 @@ use bevy::shape::{Plane3d, Sphere};
 use bevy::transform::components::Transform;
 use bevy::window::Window;
 use campfire_host::JoinState;
-use campfire_mode::{MatchEnd, MatchResult};
+use campfire_mode::MatchEnd;
 use campfire_sim::Unpredicted;
 use campfire_units::MapBook;
-use campfire_values::Team;
 
 use crate::engine_text::{EngineMessage, EngineText};
+use crate::own_result::OwnResult;
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num::FloatNum;
 use crate::view::match_colors::MatchColors;
@@ -36,14 +36,6 @@ pub(crate) struct MatchScene;
 /// The ground the match is drawn on, which shows the match's result once it ends.
 #[derive(Component, Debug)]
 pub(super) struct SceneGround;
-
-/// How the match ended for the client's team.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Standing {
-    Victory,
-    Defeat,
-    Draw,
-}
 
 impl MatchScene {
     /// Sets the background, the map's lights or one plain sun, the view's own ground over the
@@ -112,11 +104,11 @@ impl MatchScene {
         mut materials: ResMut<'_, Assets<StandardMaterial>>,
     ) {
         let end = ends.get(added.entity).expect("the match's end it reached");
-        let standing = Standing::of(end.result(), state.team());
-        let (title, color) = match standing {
-            Some(Standing::Victory) => (EngineMessage::Victory, Color::srgb(0.75, 0.6, 0.15)),
-            Some(Standing::Defeat) => (EngineMessage::Defeat, Color::srgb(0.4, 0.08, 0.06)),
-            Some(Standing::Draw) | None => {
+        let own = OwnResult::of(end.result(), state.team());
+        let (title, color) = match own {
+            Some(OwnResult::Victory) => (EngineMessage::Victory, Color::srgb(0.75, 0.6, 0.15)),
+            Some(OwnResult::Defeat) => (EngineMessage::Defeat, Color::srgb(0.4, 0.08, 0.06)),
+            Some(OwnResult::Draw) | None => {
                 (EngineMessage::MatchEnded, Color::srgb(0.35, 0.35, 0.35))
             }
         };
@@ -126,19 +118,6 @@ impl MatchScene {
         }
         for mut window in &mut windows {
             window.title.clone_from(&title);
-        }
-    }
-}
-
-impl Standing {
-    /// How `result` stands for the team `own`; `None` for a match someone won when the team is
-    /// not known.
-    fn of(result: MatchResult, own: Option<Team>) -> Option<Self> {
-        match (result, own) {
-            (MatchResult::Draw, _) => Some(Self::Draw),
-            (MatchResult::Won(winner), Some(own)) if winner == own => Some(Self::Victory),
-            (MatchResult::Won(_), Some(_)) => Some(Self::Defeat),
-            (MatchResult::Won(_), None) => None,
         }
     }
 }

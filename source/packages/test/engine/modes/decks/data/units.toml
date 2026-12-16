@@ -1,0 +1,12 @@
+# A walker of 0.5 m and 100 health that walks 3 m a second, a tenth of a meter a tick at 30
+# ticks a second.
+[units.walker]
+pools = ["health"]
+stats = { health = { base = 100 }, move_speed = { base = "3" } }
+combat = {}
+collision = { radius = "0.5" }
+
+# A span 6 m long and 2 m wide whose box is a deck at the height it stands at while it stands.
+[units.span]
+deck = true
+collision = { box = ["6", "2"], height = "0.5" }

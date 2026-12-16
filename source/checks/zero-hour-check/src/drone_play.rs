@@ -34,6 +34,11 @@ const OTHER: u32 = 1;
 const SHOOTER_OFF: i64 = 120;
 const RANGER_OFF: i64 = 250;
 
+/// How far from the middle the Missile Defender walks once the drone falls, so far past its
+/// range that it fires at nothing more, as its missiles, curving by their thrust, would strike
+/// the next drone on their way to the Crusader.
+const DEFENDER_AWAY: i64 = 2 * RANGER_OFF;
+
 /// How far from its vehicle on the ground a guarding drone stays: its guard's 35 and the 15 it
 /// settles within.
 const GUARDED: i64 = 35 + 15;
@@ -47,7 +52,7 @@ const GUARDED: i64 = 35 + 15;
 /// it below 60 %, and the drone welds it whole. Player 2's Ranger then walks up, and the Crusader
 /// attacks it, the drone firing beside it; the Crusader drives back, and player 2's Missile
 /// Defender walks where the Ranger stood, sees the drone and shoots it down, which frees the
-/// Crusader to buy another; the other Crusader then kills the first, and its new drone falls with
+/// Crusader to buy another, and walks away; the other Crusader then kills the first, and its new drone falls with
 /// it.
 #[derive(Debug)]
 pub(crate) struct DronePlay;
@@ -159,6 +164,10 @@ impl DronePlay {
         let down = OrdersDirective::Attack { target: drone };
         play.order_as(OTHER, &[Order::one(defender, down)]);
         let downed = play.step_until("the drone's fall", |play| play.dead(drone))?;
+        let away = OrdersDirective::Move {
+            to: off(DEFENDER_AWAY),
+        };
+        play.order_as(OTHER, &[Order::one(defender, away)]);
 
         let relaunched = play.until(crusader, buy, |play| {
             Ok(Self::drone_of(play, crusader)?.is_some_and(|again| again != drone))

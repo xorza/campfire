@@ -14,6 +14,7 @@ use crate::crush_spec::CrushSide;
 use crate::gait::Gait;
 use crate::moves::Moves;
 use crate::pathing_grid::PathingGrid;
+use crate::planned_legs::PlannedLegs;
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Short, Walkable, Window};
 use crate::segment::Segment;
@@ -30,14 +31,15 @@ pub(crate) struct Steering {
     /// The units that stand as a crusher reads them, by stable id: a crusher's short route passes
     /// through those it crushes.
     still_sides: Vec<(StableId, CrushSide)>,
-    /// The units in a gather loop, by stable id, which a walker in one passes through.
-    gatherers: Vec<StableId>,
+    /// The units that pass, by stable id, which a walker that passes passes through: those in a
+    /// gather loop and those of a passing layer.
+    passers: Vec<StableId>,
     /// The units that stand idle, by stable id, with their teams and the goals they arrived at:
     /// those a walker that may move them moves aside, and those a walker bound for the same goal
     /// stops against.
     idle: Vec<Idle>,
-    /// The index of the units that stand and do not gather, for a walker that gathers, as the
-    /// last tick with a unit that gathers left it.
+    /// The index of the units that stand and do not pass, for a walker that passes, as the last
+    /// tick with a unit that passes left it.
     apart: BodyIndex,
     still_apart: Vec<IndexedBody>,
     /// The bodies of the units that walk, by layer, which a stuck walker searches for those it
@@ -56,16 +58,17 @@ pub(crate) struct Steering {
     /// point reaches past.
     widest: Num,
     /// The short route of the walker that steers now.
-    short: Vec<Vec3>,
+    short: PlannedLegs,
     /// Which units a walker of a team may move, the mode's as the tick read it.
     moves: Moves,
 }
 
 /// A walker that may steer this tick: its unit, where it stands, its team, if any, its gait and
 /// whether its route goes through its team's units, which say which idle friends it moves aside,
-/// its step, its kind, whether walkers keep it back, whether it gathers, which passes through the
-/// others that do, its route's goal, the unit it passes through, if any, the one its walk goes into
-/// or the container that let it out, how deep its walk is in a chain of steps aside, and the crush of its type, if any.
+/// its step, its kind, whether walkers keep it back, whether it passes through the others that
+/// pass, its route's goal, the unit it passes through, if any, the one its walk goes into
+/// or the container that let it out, how deep its walk is in a chain of steps aside, the crush of
+/// its type, if any, and how many waypoints ahead keep its layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Steered {
     pub id: StableId,
@@ -76,11 +79,13 @@ pub(crate) struct Steered {
     pub(crate) step: Num,
     pub(crate) walker: Walker,
     pub(crate) stuck: bool,
-    pub(crate) gathering: bool,
+    pub(crate) passing: bool,
     pub(crate) goal: Vec3,
     pub(crate) ignores: Option<StableId>,
     pub(crate) depth: AsideDepth,
     pub(crate) crush: Option<Filter>,
+    /// How many of the waypoints ahead end legs on its layer: a short route stays on it.
+    pub(crate) on_layer: usize,
 }
 
 /// A unit that stands idle, of a team: its stable id, its team, its gait and the goal it arrived
@@ -132,7 +137,7 @@ pub(crate) struct MovedBy {
 }
 
 /// A body of this tick as steering reads it: the unit's body where it stands, its team, its gait,
-/// whether the unit walks this tick, whether it is in a gather loop, the goal it arrived at, its
+/// whether the unit walks this tick, whether it passes, the goal it arrived at, its
 /// tags, as a crusher reads them, and whether it stands idle: a unit that walks by a destination,
 /// with none, nothing under way, no target and no work that holds it, which a destination may
 /// move aside.
@@ -142,7 +147,7 @@ pub(crate) struct TickBody {
     pub(crate) team: Option<Team>,
     pub(crate) gait: Gait,
     pub(crate) walks: bool,
-    pub(crate) gathers: bool,
+    pub(crate) passes: bool,
     pub(crate) idle: bool,
     pub(crate) arrived: Option<Vec3>,
     pub(crate) tags: TagSet,
@@ -202,14 +207,14 @@ impl Steering {
     }
 
     /// Reads this tick's `bodies`, in one pass: those of the units that stand into an index, and
-    /// those of the units that walk into a grid; the units in a gather loop, whose standing
-    /// bodies a second index leaves out.
+    /// those of the units that walk into a grid; the units that pass, whose standing bodies a
+    /// second index leaves out.
     pub(crate) fn read(&mut self, moves: Moves, bodies: impl IntoIterator<Item = TickBody>) {
         self.moves = moves;
         self.still.clear();
         self.still_sides.clear();
         self.moving.clear();
-        self.gatherers.clear();
+        self.passers.clear();
         self.idle.clear();
         self.widest = Num::ZERO;
         for TickBody {
@@ -217,7 +222,7 @@ impl Steering {
             team,
             gait,
             walks,
-            gathers,
+            passes,
             idle,
             arrived,
             tags,
@@ -235,10 +240,10 @@ impl Steering {
                 self.still_sides
                     .push((body.id, CrushSide::crushed(team, tags)));
             }
-            if gathers {
-                self.gatherers.push(body.id);
+            if passes {
+                self.passers.push(body.id);
             }
-            if let Some(team) = team.filter(|_| idle && !walks && !gathers) {
+            if let Some(team) = team.filter(|_| idle && !walks && !passes) {
                 self.idle.push(Idle {
                     id: body.id,
                     team,
@@ -252,16 +257,16 @@ impl Steering {
         self.still_sides.sort_unstable_by_key(|&(id, _)| id);
         self.standing.update(&self.still);
         self.walking.rebuild(self.moving.iter().copied());
-        self.gatherers.sort_unstable();
-        if self.gatherers.is_empty() {
+        self.passers.sort_unstable();
+        if self.passers.is_empty() {
             return;
         }
-        let gatherers = &self.gatherers;
+        let passers = &self.passers;
         self.still_apart.clear();
         self.still_apart.extend(
             self.still
                 .iter()
-                .filter(|body| gatherers.binary_search(&body.id).is_err()),
+                .filter(|body| passers.binary_search(&body.id).is_err()),
         );
         self.apart.update(&self.still_apart);
     }
@@ -271,7 +276,7 @@ impl Steering {
     /// past them, the point `reach` along the leg that leaves the window.
     pub(crate) fn passage(
         grid: &PathingGrid,
-        steered: Steered,
+        steered: &Steered,
         ahead: &[Vec3],
         passages: &mut Vec<Vec3>,
     ) {
@@ -305,7 +310,7 @@ impl Steering {
     /// (04-capabilities/navigation.md, A walker passes through the unit it walks into).
     pub(crate) fn asides(
         &self,
-        steered: Steered,
+        steered: &Steered,
         (ahead, reach): (Vec3, Num),
         passage: &Range<u32>,
         asides: &mut Vec<Aside>,
@@ -315,7 +320,7 @@ impl Steering {
             walker,
             depth,
             ..
-        } = steered;
+        } = *steered;
         if !depth.clears() {
             return;
         }
@@ -369,7 +374,7 @@ impl Steering {
     /// the goal than it: one of the crowd there, so it has arrived too, as the A* Pathfinding
     /// Project stops a unit whose crowded goal it cannot reach (04-capabilities/navigation.md, A
     /// crowded goal ends the walk).
-    pub(crate) fn packed(&self, steered: Steered) -> bool {
+    pub(crate) fn packed(&self, steered: &Steered) -> bool {
         let Steered {
             position: at,
             team: Some(team),
@@ -377,7 +382,7 @@ impl Steering {
             walker,
             goal,
             ..
-        } = steered
+        } = *steered
         else {
             return false;
         };
@@ -408,14 +413,14 @@ impl Steering {
     /// goal has arrived; 04-capabilities/navigation.md, No personal space between walkers). The
     /// unit the walk goes into crowds nothing, as the walker passes through it
     /// (04-capabilities/navigation.md, A walker passes through the unit it walks into).
-    pub(crate) fn crowded(&self, steered: Steered, waypoint: Vec3) -> bool {
+    pub(crate) fn crowded(&self, steered: &Steered, waypoint: Vec3) -> bool {
         let Steered {
             position: at,
             walker,
             step,
             ignores,
             ..
-        } = steered;
+        } = *steered;
         let standing = &self.standing;
         let own = walker.radius.get() + step;
         let mut crowded = false;
@@ -447,7 +452,7 @@ impl Steering {
         &mut self,
         (planner, budget): (&mut RoutePlanner, &mut RouteBudget),
         (grid, statics, relations): (&PathingGrid, &BodyIndex, &Relations),
-        steered: Steered,
+        steered: &Steered,
         ahead: &[Vec3],
     ) -> Option<Detour> {
         let Steered {
@@ -456,11 +461,11 @@ impl Steering {
             step,
             walker,
             stuck,
-            gathering,
+            passing,
             ignores,
             ..
-        } = steered;
-        let standing = if gathering && !self.gatherers.is_empty() {
+        } = *steered;
+        let standing = if passing && !self.passers.is_empty() {
             &self.apart
         } else {
             &self.standing
@@ -503,7 +508,11 @@ impl Steering {
             let cell = cells.nearest_cell(*position);
             window.contains(cell % cells.columns(), cell / cells.columns())
         };
-        let within = ahead.iter().take_while(|position| inside(position)).count();
+        let within = ahead
+            .iter()
+            .take(steered.on_layer)
+            .take_while(|position| inside(position))
+            .count();
         let (goal, skipped) = match within {
             0 => (look, 0),
             _ => (ahead[within - 1], within),
@@ -523,12 +532,12 @@ impl Steering {
             // A walker that keeps this one back blocks its short route where it stands; one that
             // meets it head on steps aside, which its brake sees (04-capabilities/navigation.md, A
             // head-on block steps the lower priority aside).
-            let gatherers = &self.gatherers;
+            let passers = &self.passers;
             self.walking
                 .visit_near(at, walker.radius.get() + step, |other| {
                     let reach = walker.radius.get() + other.body.shape.bound();
                     let touching = other.body.position.within_ground(at, reach + step);
-                    let passes = gathering && gatherers.binary_search(&other.id).is_ok();
+                    let passes = passing && passers.binary_search(&other.id).is_ok();
                     if other.id == id
                         || ignores == Some(other.id)
                         || !touching
@@ -554,6 +563,8 @@ impl Steering {
                 blockers: &self.blockers,
             }),
             crowd: None,
+            twin: None,
+            ignores,
         };
         let outcome = planner.plan(walkable, at, goal, &mut self.short);
         budget.planned(outcome);
@@ -642,7 +653,7 @@ impl Steering {
 
     /// The short route of the last detour.
     pub(crate) fn short(&self) -> &[Vec3] {
-        &self.short
+        self.short.points()
     }
 }
 

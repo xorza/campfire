@@ -92,7 +92,7 @@ fn a_frames_fade_lists_the_units_that_take_a_marked_tag_until_each_mark_faded_ou
     let units = [(); 3].map(|()| world.spawn(UnitTags::default()).id());
     let roots = units.map(|unit| world.spawn(DrawingOf(unit)).id());
     let models = roots.map(|root| world.spawn((Paint::default(), ChildOf(root))).id());
-    let tag = |world: &mut World, unit: Entity, tags: &[u8]| {
+    let tag = |world: &mut World, unit: Entity, tags: &[u16]| {
         let tags = tags.iter().map(|&tag| Tag::new(tag)).collect();
         world.get_mut::<UnitTags>(unit).unwrap().tags = tags;
     };

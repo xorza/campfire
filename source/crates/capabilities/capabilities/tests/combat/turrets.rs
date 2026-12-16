@@ -1,5 +1,6 @@
+use campfire_navigation::{LocomotorAppearance, ZeroHourLocomotor};
 use campfire_sim::DueIndex;
-use campfire_units::{Facing, TurnStep};
+use campfire_units::{Destination, Facing, MoveStep, TurnStep};
 
 use super::*;
 
@@ -127,8 +128,10 @@ fn a_restored_turret_aim_is_within_a_turn_level_bounds_and_of_a_type_with_a_turr
 #[test]
 fn an_attacker_of_no_turret_turns_toward_its_target_and_attacks_within_its_aim() {
     // A gunner facing 0° that turns 6° a tick and aims within 2°, its target 5 m along −z, 90°
-    // round: after n ticks it faces 6n°, 84° after 14, and 90° in tick 14, where the attack
-    // starts. A turret that carries no place of its weapon's leaves the body to aim it alike.
+    // round: it asks to face its target each tick, and the units turn it after the acts, so after
+    // n ticks it faces 6n°, 84° after 14, which tick 14's start reads, and 90° in tick 14, which
+    // tick 15's start reads and starts the attack. A turret that carries no place of its weapon's
+    // leaves the body to aim it alike.
     for turret in [None, Some(vec![1])] {
         let mut game = fight_match();
         let [gunner, target] = load_types(
@@ -154,6 +157,93 @@ fn an_attacker_of_no_turret_turns_toward_its_target_and_attacks_within_its_aim()
         assert_eq!(Attack::of(&game, gunner).started(), None);
         game.step();
         assert_eq!(facing(&game), Num::int(90));
-        assert_eq!(Attack::of(&game, gunner).started(), Some(Tick::new(14)));
+        assert_eq!(Attack::of(&game, gunner).started(), None);
+        game.step();
+        assert_eq!(Attack::of(&game, gunner).started(), Some(Tick::new(15)));
     }
+}
+
+#[test]
+fn an_attacker_turns_to_aim_about_its_types_pivot() {
+    // A gunner facing 0° at the origin, of no turn step, so it turns at once, and its target 5 m
+    // behind it, at 180°: on a locomotor of a pivot 2 m behind its center, at (−2, 0, 0), it
+    // turns about the pivot and its center swings to (−4, 0, 0), 1 m from the target; on one of
+    // a pivot of 0, or on none, it turns where it stands. Each faces 180° once tick 0 ends and
+    // starts its attack in tick 1.
+    for (pivot, at) in [
+        (Some(-2), (-4, 0, 0)),
+        (Some(0), (0, 0, 0)),
+        (None, (0, 0, 0)),
+    ] {
+        let mut game = Match::builder(&[
+            Capability::Stats,
+            Capability::Combat,
+            Capability::Navigation,
+        ])
+        .build();
+        Combat::load_weapon_stats(&mut game);
+        let [gunner, target] = load_types(
+            &mut game,
+            [combatant(100, 8, 2, 5, 30).aiming(Num::int(2)), dummy()],
+        );
+        if let Some(pivot) = pivot {
+            let wheels = ZeroHourLocomotor::of(LocomotorAppearance::FourWheels, Num::int(10));
+            let locomotor = ZeroHourLocomotor {
+                pivot: Num::int(pivot),
+                ..wheels
+            };
+            Navigation::load_locomotor(&mut game, gunner, locomotor);
+        }
+        let gunner = Spawn::of(gunner, (0, 0, 0)).place(&mut game);
+        let target = Spawn::of(target, (-5, 0, 0))
+            .team(Team::new(1))
+            .place(&mut game);
+        Combat::attack(&mut game, gunner, target);
+        game.step();
+        assert_eq!(game.part::<Facing>(gunner).degrees(), Num::int(180));
+        assert_eq!(game.part::<Position>(gunner).get(), Vec3::from(at));
+        assert_eq!(Attack::of(&game, gunner).started(), None);
+        game.step();
+        assert_eq!(Attack::of(&game, gunner).started(), Some(Tick::new(1)));
+    }
+}
+
+#[test]
+fn an_attacker_that_walks_is_turned_by_its_walk_alone() {
+    // A gunner on wheels of a pivot 2 m behind its center, facing 0° and walking 50 m along 0°,
+    // its target 5 m behind it, in its reach: its attack asks it to face 180°, which the turn
+    // passes as it walks, so its walk drives it straight on, facing 0° on the line z = 0, and
+    // its attack does not start.
+    let mut game = Match::builder(&[
+        Capability::Stats,
+        Capability::Combat,
+        Capability::Navigation,
+    ])
+    .build();
+    Combat::load_weapon_stats(&mut game);
+    let [gunner, target] = load_types(
+        &mut game,
+        [combatant(100, 8, 2, 5, 30).aiming(Num::int(2)), dummy()],
+    );
+    let wheels = ZeroHourLocomotor::of(LocomotorAppearance::FourWheels, Num::int(10));
+    let locomotor = ZeroHourLocomotor {
+        pivot: Num::int(-2),
+        ..wheels
+    };
+    Navigation::load_locomotor(&mut game, gunner, locomotor);
+    Units::give_type(&mut game, gunner, MoveStep::new(Num::ONE).unwrap());
+    let gunner = Spawn::of(gunner, (0, 0, 0)).place(&mut game);
+    let target = Spawn::of(target, (-5, 0, 0))
+        .team(Team::new(1))
+        .place(&mut game);
+    *game.part_mut::<Destination>(gunner) = Destination::to(Some(Vec3::from((50, 0, 0))));
+    Combat::attack(&mut game, gunner, target);
+    game.steps(3);
+    assert_eq!(game.part::<Facing>(gunner).degrees(), Num::ZERO);
+    assert_eq!(game.part::<Position>(gunner).get().z, Num::ZERO);
+    assert_eq!(
+        game.part::<Destination>(gunner).get(),
+        Some(Vec3::from((50, 0, 0)))
+    );
+    assert_eq!(Attack::of(&game, gunner).started(), None);
 }

@@ -1,17 +1,20 @@
 use std::collections::BTreeSet;
 
 use crate::gltf::glb_builder::GlbBuilder;
+use crate::pose::RigidPose;
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::{ModelError, ZeroHourError};
 use crate::zero_hour::format::w3d::hierarchy::Hierarchy;
 use crate::zero_hour::format::w3d::hlod::{Hlod, SubObject};
 use crate::zero_hour::format::w3d::w3d_file::W3dFile;
 use crate::zero_hour::format::w3d::w3d_mesh::W3dMesh;
+use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::model_assets::ModelAssets;
 use crate::zero_hour::looks::model_import::model_builder::ModelBuilder;
 use crate::zero_hour::looks::model_import::model_textures::ModelTextures;
 use crate::zero_hour::looks::model_nodes::ModelNodes;
 
+pub(crate) mod laid_model;
 mod model_builder;
 mod model_textures;
 mod w3d_material;
@@ -43,10 +46,21 @@ pub(crate) enum Converted {
 /// The render object `Find_Prototype` always has, which draws nothing.
 const NULL: &str = "null";
 
+/// What a render object's name finds, as `WW3DAssetManager::Create_Render_Obj` finds it: a
+/// render object; a collision box, which draws nothing; a particle emitter; or nothing, as no
+/// file holds it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Found<'a> {
+    Object(RenderObject<'a>),
+    Nothing,
+    Emitter,
+    Missing,
+}
+
 /// The render object a model's name finds in its file: an HLOD on its hierarchy, with the file
 /// that holds its meshes, or a mesh alone.
 #[derive(Debug, Clone, Copy)]
-enum RenderObject<'a> {
+pub(crate) enum RenderObject<'a> {
     Hlod {
         hlod: &'a Hlod,
         hierarchy: &'a Hierarchy,
@@ -68,44 +82,16 @@ impl ModelImport {
         if name == NULL {
             return Ok(Converted::Nothing);
         }
-        let stem = name
-            .split('.')
-            .next()
-            .expect("split gives one part at least");
-        assets.load(stem)?;
-        let other = assets.file(stem).and_then(|file| {
-            let hlod = file.hlods.iter().find(|hlod| hlod.name == name)?;
-            let own = file.hierarchy(&hlod.hierarchy).is_some();
-            (!own).then(|| hlod.hierarchy.clone())
-        });
-        if let Some(other) = &other {
-            assets.load(other)?;
-        }
+        RenderObject::load(&name, assets)?;
         let error = |error| ZeroHourError::Model {
             model: name.clone(),
             error,
         };
-        let Some(file) = assets.file(stem) else {
-            return Ok(Converted::Missing);
-        };
-        let object = if let Some(hlod) = file.hlods.iter().find(|hlod| hlod.name == name) {
-            let hierarchy = file
-                .hierarchy(&hlod.hierarchy)
-                .or_else(|| assets.file(&hlod.hierarchy)?.hierarchy(&hlod.hierarchy))
-                .ok_or_else(|| error(ModelError::NoHierarchy(hlod.hierarchy.clone())))?;
-            RenderObject::Hlod {
-                hlod,
-                hierarchy,
-                file,
-            }
-        } else if let Some(mesh) = file.meshes.iter().find(|mesh| mesh.name == name) {
-            RenderObject::Mesh(mesh)
-        } else if file.boxes.contains(&name) {
-            return Ok(Converted::Nothing);
-        } else if file.emitters.contains(&name) {
-            return Ok(Converted::Emitter);
-        } else {
-            return Ok(Converted::Missing);
+        let object = match RenderObject::find(&name, assets).map_err(error)? {
+            Found::Object(object) => object,
+            Found::Nothing => return Ok(Converted::Nothing),
+            Found::Emitter => return Ok(Converted::Emitter),
+            Found::Missing => return Ok(Converted::Missing),
         };
         let textures = ModelTextures::of(object.meshes(), assets);
         let model = Self::of(&name, object, &textures).map_err(error)?;
@@ -118,7 +104,7 @@ impl ModelImport {
         object: RenderObject<'_>,
         textures: &ModelTextures,
     ) -> Result<Self, ModelError> {
-        let mut builder = ModelBuilder::new(name);
+        let mut builder = ModelBuilder::new(name, game_path::model(name)?);
         let (nodes, aggregates) = match object {
             RenderObject::Hlod {
                 hlod,
@@ -147,6 +133,81 @@ impl ModelImport {
 }
 
 impl<'a> RenderObject<'a> {
+    /// Reads into `assets` the files the render object `name`, in lowercase, is found in: the
+    /// file of its part before its first `.`, and the file of its HLOD's hierarchy where that
+    /// file holds none of it.
+    pub(crate) fn load(name: &str, assets: &mut ModelAssets<'_>) -> Result<(), ZeroHourError> {
+        let stem = Self::stem(name);
+        assets.load(stem)?;
+        let other = assets.file(stem).and_then(|file| {
+            let hlod = file.hlods.iter().find(|hlod| hlod.name == name)?;
+            let own = file.hierarchy(&hlod.hierarchy).is_some();
+            (!own).then(|| hlod.hierarchy.clone())
+        });
+        if let Some(other) = &other {
+            assets.load(other)?;
+        }
+        Ok(())
+    }
+
+    /// What the render object `name`, in lowercase, finds of `assets`, which `load` read its
+    /// files into: an HLOD of that name, on its hierarchy, a mesh, a box or an emitter of it, in
+    /// that order; an error for an HLOD whose hierarchy no file holds.
+    pub(crate) fn find(name: &str, assets: &'a ModelAssets<'_>) -> Result<Found<'a>, ModelError> {
+        let Some(file) = assets.file(Self::stem(name)) else {
+            return Ok(Found::Missing);
+        };
+        Ok(
+            if let Some(hlod) = file.hlods.iter().find(|hlod| hlod.name == name) {
+                let hierarchy = file
+                    .hierarchy(&hlod.hierarchy)
+                    .or_else(|| assets.file(&hlod.hierarchy)?.hierarchy(&hlod.hierarchy))
+                    .ok_or_else(|| ModelError::NoHierarchy(hlod.hierarchy.clone()))?;
+                Found::Object(Self::Hlod {
+                    hlod,
+                    hierarchy,
+                    file,
+                })
+            } else if let Some(mesh) = file.meshes.iter().find(|mesh| mesh.name == name) {
+                Found::Object(Self::Mesh(mesh))
+            } else if file.boxes.iter().any(|held| held == name) {
+                Found::Nothing
+            } else if file.emitters.iter().any(|held| held == name) {
+                Found::Emitter
+            } else {
+                Found::Missing
+            },
+        )
+    }
+
+    /// The name of each of its sub-objects, with its transform in the model, its pivot's at the
+    /// hierarchy's base pose, as `HLodClass` places it; a mesh alone has none. An error for a
+    /// sub-object of a pivot its hierarchy lacks.
+    pub(crate) fn sub_objects(self) -> Result<Vec<(&'a str, RigidPose)>, ModelError> {
+        match self {
+            Self::Hlod {
+                hlod, hierarchy, ..
+            } => {
+                let poses = hierarchy.poses();
+                hlod.sub_objects
+                    .iter()
+                    .map(|sub| {
+                        let pose = poses.get(sub.pivot).ok_or(ModelError::Pivot)?;
+                        Ok((sub.name.as_str(), *pose))
+                    })
+                    .collect()
+            }
+            Self::Mesh(_) => Ok(Vec::new()),
+        }
+    }
+
+    /// The stem of the file the render object `name` is found in: its part before its first `.`.
+    fn stem(name: &str) -> &str {
+        name.split('.')
+            .next()
+            .expect("split gives one part at least")
+    }
+
     /// The meshes it draws.
     fn meshes(self) -> impl Iterator<Item = &'a W3dMesh> {
         let (hlod, mesh) = match self {

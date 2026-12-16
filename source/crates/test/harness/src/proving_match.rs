@@ -73,7 +73,7 @@ const SCRIPT: [Scripted<ProvingMatch>; 24] = [
     Scripted::new(105, 0, ProvingMatch::Train { barracks: 0 }),
     Scripted::new(120, 0, ProvingMatch::Move { x: -3, z: 4 }),
     Scripted::new(150, 0, ProvingMatch::AttackBoulder),
-    Scripted::new(160, 1, ProvingMatch::Move { x: -6, z: -1 }),
+    Scripted::new(170, 1, ProvingMatch::Move { x: -6, z: -1 }),
     cast(200, 0, 0, CastAim::HeroPoint { slot: 1 }),
     cast(260, 1, 0, CastAim::Hero { slot: 0 }),
     cast(260, 0, 1, CastAim::Point { x: -4, z: -1 }),

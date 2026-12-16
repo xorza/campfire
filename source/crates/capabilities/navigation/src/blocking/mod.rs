@@ -24,7 +24,7 @@ pub(crate) struct Blocking {
 
 /// A unit as a walker's brake reads it: its body where it stands, its team, if any, the way it
 /// walks this tick, none for one that stands, the step it is to take that way, as the brake of the
-/// tick before let it or its speed is, whether it leaves its producer or gathers, as such a unit
+/// tick before let it or its speed is, whether it leaves its producer or passes, as such a unit
 /// passes through some others, its weight, the unit it passes through, if any, the one its walk
 /// goes into or the container that let it out, its stepping, as two walkers that step another way pass each other, and the
 /// crush of its type and its tags, as a crusher drives through what it crushes.
@@ -38,7 +38,7 @@ pub(crate) struct Blocker {
     pub(crate) way: Option<Direction<2>>,
     pub(crate) pace: Num,
     pub(crate) leaving: bool,
-    pub(crate) gathering: bool,
+    pub(crate) passing: bool,
     pub(crate) weight: Num,
     pub(crate) ignores: Option<StableId>,
     pub(crate) stepping: Stepping,
@@ -200,14 +200,14 @@ impl Blocking {
     }
 
     /// Whether `walker` passes through `unit`: one leaves its producer and the two are of a team,
-    /// both gather, or one crushes the other (04-capabilities/navigation.md, A type may crush).
+    /// both pass, or one crushes the other (04-capabilities/navigation.md, A type may crush).
     fn passes(&self, walker: &Blocker, unit: &Blocker) -> bool {
         let leaves =
             (walker.leaving || unit.leaving) && walker.team.is_some() && walker.team == unit.team;
         let crush = walker
             .crush_side()
             .passes(unit.crush_side(), &self.relations);
-        leaves || (walker.gathering && unit.gathering) || crush
+        leaves || (walker.passing && unit.passing) || crush
     }
 }
 

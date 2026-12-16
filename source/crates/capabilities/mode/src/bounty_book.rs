@@ -6,7 +6,7 @@ use campfire_declarations::{
     Book, BookAt, BookCx, BookError, BookPlace, ById, ByIdBuilder, Section,
 };
 use campfire_names::Filter;
-use campfire_players::{PlayersWorld, ResourceBook};
+use campfire_players::{GainKind, PlayersWorld, ResourceBook};
 use campfire_sim::{Capability, EntityIndex};
 use campfire_units::{Deaths, Owner, UnitTypes, UnitsWorld};
 use campfire_values::{Relations, ResourceId, Share, Team, UnitTags, UnitType};
@@ -114,7 +114,7 @@ impl Bounty {
         } in &*payments
         {
             if let Some(mut resources) = world.player_resources_mut(player_slot) {
-                resources.gain(resource, amount);
+                resources.gain(resource, amount, GainKind::Bounty);
             }
         }
     }

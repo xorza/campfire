@@ -4,7 +4,7 @@ use std::path::{self, Path, PathBuf};
 
 use campfire_common::{DeclaredName, MapName, PlayerSlot, Tick};
 use campfire_host::{JoinRole, OrderFile, PlayerSlotBotArg, ReadReport, ReportCamera, ReportDir};
-use campfire_mode::{OptionValue, PlayerSlotPick};
+use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
 use campfire_net_core::TlsKey;
 use campfire_package::ModePackages;
 use campfire_protocol::SessionLog;
@@ -32,6 +32,19 @@ pub(crate) struct Args {
     pub(crate) server: PlayedServer,
     pub(crate) console: Option<ConsoleArg>,
     pub(crate) passes: PassTimes,
+}
+
+/// What the client starts: the shell of a mode, or a session.
+#[derive(Debug)]
+pub(crate) enum ClientJob {
+    Shell(ShellArgs),
+    Session(Box<Args>),
+}
+
+/// What a command line that opens a mode's shell names: the mode's package directory.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ShellArgs {
+    pub(crate) mode: PathBuf,
 }
 
 /// Where a game's console reads its requests and writes its replies.
@@ -62,11 +75,13 @@ pub(crate) enum PlayedServer {
     },
     /// A local server, on a thread of the client's process, with the bots of `bots`, the values
     /// `options` picks of the mode's options and `player_slot_picks` of its player slots' choices,
-    /// its data in the data directory `data`, which it needs.
+    /// the teams `teams` picks of its player slots, its data in the data directory `data`, which
+    /// it needs.
     Local {
         bots: Vec<PlayerSlotBotArg>,
         options: Vec<OptionValue>,
         player_slot_picks: Vec<PlayerSlotPick>,
+        teams: Vec<TeamPick>,
         data: PathBuf,
     },
     /// A local server that replays the report `report` through the tick `through`, its client
@@ -93,6 +108,9 @@ pub(crate) struct CommandLine {
 /// What the client does.
 #[derive(Debug, clap::Subcommand)]
 enum Play {
+    /// Opens the mode's shell, its main menu, where the player sets up a match and plays it
+    /// (shell.md, The shell is a client of no session)
+    Shell(Shell),
     /// Joins a session on a server, as its listing gives it
     Join(Join),
     /// Plays the mode alone on a local server, a thread of the client's process
@@ -195,6 +213,18 @@ struct Local {
     /// named starts unpicked
     #[arg(long = "pick", value_name = "PLAYER_SLOT:CHOICE=VALUE")]
     player_slot_picks: Vec<PlayerSlotPick>,
+    /// The team of a player slot of the local server's session, the player's 0 among them, as
+    /// player_slot=team, by one of the mode's teams' names: the players of one team are allies; a
+    /// player slot not named fills the teams in the mode's order
+    #[arg(long = "team", value_name = "PLAYER_SLOT=TEAM")]
+    teams: Vec<TeamPick>,
+    /// The mode's package directory
+    mode: PathBuf,
+}
+
+/// The shell of a mode.
+#[derive(Debug, clap::Args)]
+struct Shell {
     /// The mode's package directory
     mode: PathBuf,
 }
@@ -215,11 +245,12 @@ struct Report {
 
 /// What the command line clap read as `line` names; an error for a server bot in player slot 0 of a
 /// client that plays it.
-impl TryFrom<CommandLine> for Args {
+impl TryFrom<CommandLine> for ClientJob {
     type Error = ArgsError;
 
     fn try_from(line: CommandLine) -> Result<Self, ArgsError> {
         match line.play {
+            Play::Shell(Shell { mode }) => Ok(Self::Shell(ShellArgs { mode })),
             Play::Join(join) => {
                 let server = PlayedServer::Remote {
                     address: join.address,
@@ -228,7 +259,8 @@ impl TryFrom<CommandLine> for Args {
                     tick_hz: join.tick_hz,
                     data: join.data,
                 };
-                Ok(join.player.args(join.watch, join.mode, server))
+                let args = join.player.args(join.watch, join.mode, server);
+                Ok(Self::Session(Box::new(args)))
             }
             Play::Local(local) => {
                 let bots: Vec<_> = (local.server_bots.into_iter())
@@ -242,15 +274,18 @@ impl TryFrom<CommandLine> for Args {
                     bots,
                     options: local.options,
                     player_slot_picks: local.player_slot_picks,
+                    teams: local.teams,
                     data: local.data,
                 };
-                Ok(local.player.args(Vec::new(), local.mode, server))
+                let args = local.player.args(Vec::new(), local.mode, server);
+                Ok(Self::Session(Box::new(args)))
             }
             Play::Report(Report {
                 data,
                 report,
                 gpu_times,
-            }) => Self::of_report(&report, data, PassTimes::of(gpu_times)),
+            }) => Args::of_report(&report, data, PassTimes::of(gpu_times))
+                .map(|args| Self::Session(Box::new(args))),
         }
     }
 }

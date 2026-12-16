@@ -18,7 +18,7 @@ fn unit(id: StableId, (x, z): (Num, Num), way: Option<[i128; 2]>, pace: Num) -> 
         way: way.and_then(Direction::of),
         pace,
         leaving: false,
-        gathering: false,
+        passing: false,
         weight: Num::ONE,
         ignores: None,
         stepping: Stepping::NONE,
@@ -28,11 +28,11 @@ fn unit(id: StableId, (x, z): (Num, Num), way: Option<[i128; 2]>, pace: Num) -> 
 }
 
 /// The step a walker at the origin, going along +x a step of 2 m, may take past `others`.
-fn step_past(walker: Blocker, others: &[Blocker]) -> Option<Num> {
+fn step_past(walker: &Blocker, others: &[Blocker]) -> Option<Num> {
     let mut blocking = Blocking::default();
     let relations = Relations::default();
     blocking.read(
-        [walker].into_iter().chain(others.iter().copied()),
+        [*walker].into_iter().chain(others.iter().copied()),
         &relations,
     );
     let way = Going {
@@ -64,20 +64,20 @@ fn a_walker_brakes_to_touch_a_unit_in_its_cone_on_by_its_advance() {
     let standing = |x, z| unit(other, at(x, z), None, Num::ZERO);
     let walking = |way| unit(other, at(Num::int(2), quarter * 3), Some(way), Num::HALF);
     assert_eq!(
-        step_past(walker, &[standing(Num::int(2), quarter * 3)]),
+        step_past(&walker, &[standing(Num::int(2), quarter * 3)]),
         Some(Num::ONE)
     );
     assert_eq!(
-        step_past(walker, &[walking([1, 0])]),
+        step_past(&walker, &[walking([1, 0])]),
         Some(Num::ONE + Num::HALF)
     );
-    assert_eq!(step_past(walker, &[walking([-1, 0])]), Some(Num::ONE));
+    assert_eq!(step_past(&walker, &[walking([-1, 0])]), Some(Num::ONE));
     assert_eq!(
-        step_past(walker, &[standing(Num::int(3), quarter * 3)]),
+        step_past(&walker, &[standing(Num::int(3), quarter * 3)]),
         None
     );
     assert_eq!(
-        step_past(walker, &[standing(Num::int(2), quarter * 5)]),
+        step_past(&walker, &[standing(Num::int(2), quarter * 5)]),
         None
     );
     // Of two in its way, the nearer brakes it: one 1.5 m ahead on the way is touched 0.25 m on.
@@ -88,7 +88,7 @@ fn a_walker_brakes_to_touch_a_unit_in_its_cone_on_by_its_advance() {
         Num::ZERO,
     );
     assert_eq!(
-        step_past(walker, &[standing(Num::int(2), quarter * 3), near]),
+        step_past(&walker, &[standing(Num::int(2), quarter * 3), near]),
         Some(quarter)
     );
 }
@@ -111,20 +111,26 @@ fn a_unit_that_walks_blocks_within_45_degrees_and_one_that_stands_within_33_69()
     let at = |x: Num, z: Num, walks: bool| unit(other, (x, z), walks.then_some([0, 1]), Num::ZERO);
     let one = Num::ONE;
     let half = Num::HALF;
-    assert_eq!(step_past(walker, &[at(one, one, true)]), Some(Num::QUARTER));
-    assert_eq!(step_past(walker, &[at(one, one, false)]), None);
-    assert_eq!(step_past(walker, &[at(one, one + bit, true)]), None);
+    assert_eq!(
+        step_past(&walker, &[at(one, one, true)]),
+        Some(Num::QUARTER)
+    );
+    assert_eq!(step_past(&walker, &[at(one, one, false)]), None);
+    assert_eq!(step_past(&walker, &[at(one, one + bit, true)]), None);
     let narrow = at(one + half, one, false);
-    assert_eq!(step_past(walker, &[narrow]), Some(Num::QUARTER * 3));
-    assert_eq!(step_past(walker, &[at(one + half, one + bit, false)]), None);
-    assert!(step_past(walker, &[at(one + half, one + bit, true)]).is_some());
+    assert_eq!(step_past(&walker, &[narrow]), Some(Num::QUARTER * 3));
+    assert_eq!(
+        step_past(&walker, &[at(one + half, one + bit, false)]),
+        None
+    );
+    assert!(step_past(&walker, &[at(one + half, one + bit, true)]).is_some());
 }
 
 #[test]
 fn a_unit_walked_into_passed_through_or_of_another_layer_blocks_nothing() {
     // A unit standing 1.5 m ahead on the way, touched 0.25 m on, brakes the walker but for the
     // unit its walk goes into, one whose walk goes into the walker, one of another layer, one of
-    // its team that leaves its producer, or one in its gather loop as the walker is.
+    // its team that leaves its producer, or one that passes as the walker does.
     let mut ids = IdAllocator::default();
     let walker = unit(
         ids.allocate(),
@@ -138,33 +144,33 @@ fn a_unit_walked_into_passed_through_or_of_another_layer_blocks_nothing() {
         None,
         Num::ZERO,
     );
-    assert_eq!(step_past(walker, &[ahead]), Some(Num::QUARTER));
+    assert_eq!(step_past(&walker, &[ahead]), Some(Num::QUARTER));
     let ignores = Blocker {
         ignores: Some(ahead.id),
         ..walker
     };
-    assert_eq!(step_past(ignores, &[ahead]), None);
+    assert_eq!(step_past(&ignores, &[ahead]), None);
     let back = Blocker {
         ignores: Some(walker.id),
         ..ahead
     };
-    assert_eq!(step_past(walker, &[back]), None);
+    assert_eq!(step_past(&walker, &[back]), None);
     let air = Blocker {
         layer: Layer::new(1),
         ..ahead
     };
-    assert_eq!(step_past(walker, &[air]), None);
+    assert_eq!(step_past(&walker, &[air]), None);
     let leaving = Blocker {
         leaving: true,
         ..ahead
     };
-    assert_eq!(step_past(walker, &[leaving]), None);
-    let gathering = |unit: Blocker| Blocker {
-        gathering: true,
+    assert_eq!(step_past(&walker, &[leaving]), None);
+    let passing = |unit: Blocker| Blocker {
+        passing: true,
         ..unit
     };
-    assert_eq!(step_past(gathering(walker), &[gathering(ahead)]), None);
-    assert_eq!(step_past(walker, &[gathering(ahead)]), Some(Num::QUARTER));
+    assert_eq!(step_past(&passing(walker), &[passing(ahead)]), None);
+    assert_eq!(step_past(&walker, &[passing(ahead)]), Some(Num::QUARTER));
     // Of two that step in a mode whose steppers pass, the walker facing along +x, a unit that
     // walks facing 90° off, a dot of 0, lets it pass, and one 60° off, a dot of a half, brakes
     // it, as does one that stands; one that drives brakes it whatever way it faces, and so does
@@ -188,16 +194,19 @@ fn a_unit_walked_into_passed_through_or_of_another_layer_blocks_nothing() {
         Stepping::NONE
     );
     let braked = Some(Num::QUARTER);
-    assert_eq!(step_past(stepping(walker, 0), &[stepping(ahead, 90)]), None);
     assert_eq!(
-        step_past(stepping(walker, 0), &[stepping(ahead, 60)]),
+        step_past(&stepping(walker, 0), &[stepping(ahead, 90)]),
+        None
+    );
+    assert_eq!(
+        step_past(&stepping(walker, 0), &[stepping(ahead, 60)]),
         braked
     );
-    assert_eq!(step_past(stepping(walker, 0), &[ahead]), braked);
-    assert_eq!(step_past(walker, &[stepping(ahead, 90)]), braked);
+    assert_eq!(step_past(&stepping(walker, 0), &[ahead]), braked);
+    assert_eq!(step_past(&walker, &[stepping(ahead, 90)]), braked);
     let standing = Blocker { way: None, ..ahead };
     assert_eq!(
-        step_past(stepping(walker, 0), &[stepping(standing, 90)]),
+        step_past(&stepping(walker, 0), &[stepping(standing, 90)]),
         braked
     );
 }
@@ -230,19 +239,19 @@ fn a_crusher_that_walks_passes_through_the_units_its_crush_selects() {
         ..walker
     };
     let braked = Some(Num::QUARTER);
-    assert_eq!(step_past(crusher, &[enemy]), None);
-    assert_eq!(step_past(crusher, &[ahead]), braked);
-    assert_eq!(step_past(walker, &[enemy]), braked);
+    assert_eq!(step_past(&crusher, &[enemy]), None);
+    assert_eq!(step_past(&crusher, &[ahead]), braked);
+    assert_eq!(step_past(&walker, &[enemy]), braked);
     let standing_crusher = Blocker {
         crush: Some(enemies),
         ..enemy
     };
-    assert_eq!(step_past(walker, &[standing_crusher]), braked);
+    assert_eq!(step_past(&walker, &[standing_crusher]), braked);
     let walking_crusher = Blocker {
         way: Direction::of([0, 1]),
         ..standing_crusher
     };
-    assert_eq!(step_past(walker, &[walking_crusher]), None);
+    assert_eq!(step_past(&walker, &[walking_crusher]), None);
 }
 
 #[test]

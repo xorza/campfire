@@ -167,3 +167,64 @@ pub struct EmptyUpgrade;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("the panel's place {0} holds two buttons")]
 pub struct CrowdedPlace(pub NonZeroU8);
+
+/// Why a list of windows is no layout: a package's layout file, or what an import writes as one.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum LayoutError {
+    /// It holds no window.
+    #[error("it holds no window")]
+    NoWindow,
+    /// It holds more windows, its count, than `LayoutFile::MOST`.
+    #[error("it holds {0} windows, more than 65,536")]
+    TooMany(usize),
+    /// The window at this place names a parent at or after it.
+    #[error("window {0} names a parent at or after it")]
+    ParentAfter(usize),
+    /// Two windows take this name.
+    #[error("two windows named {0}")]
+    Twice(DeclaredName),
+    /// The text of the window at this place has a size that is not finite and above 0.
+    #[error("window {0}'s text has a size that is not finite and above 0")]
+    TextSize(usize),
+    /// The slider at this place has a least value not below its most.
+    #[error("slider {0}'s least value is not below its most")]
+    SliderRange(usize),
+    /// The list at this place has no column, a column of no width, or columns past its width.
+    #[error("list {0}'s columns are none, one of no width, or past its width")]
+    Columns(usize),
+    /// The slider or the scroll bar at this place pages no share or more than all of its range.
+    #[error("slider or scroll bar {0} pages none or more than all of its range")]
+    Page(usize),
+    /// The list at this place has no text, whose size its rows take.
+    #[error("list {0} has no text for its rows")]
+    ListText(usize),
+}
+
+/// Why an end file's score screen is none the client shows: a package's, or what an import writes
+/// as one.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum EndFileError {
+    /// Its score screen has no row.
+    #[error("its score screen has no row")]
+    NoRow,
+    /// Two cells of a row show this tally.
+    #[error("two cells of a row show the tally {0}")]
+    TallyTwice(DeclaredName),
+    /// A row's cells differ from its first row's tallies, in order.
+    #[error("row {0} shows other tallies than the first")]
+    OtherTallies(usize),
+}
+
+/// Why a shell file's main menu is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ShellFileError {
+    /// A button shows this window, none of the menu's drop-downs.
+    #[error("a button shows {0}, none of the menu's drop-downs")]
+    NoMenu(DeclaredName),
+    /// Two buttons are of this window.
+    #[error("two buttons are of the window {0}")]
+    ButtonTwice(DeclaredName),
+    /// The menu names this drop-down twice.
+    #[error("the menu names the drop-down {0} twice")]
+    MenuTwice(DeclaredName),
+}

@@ -4,14 +4,16 @@ use std::collections::BinaryHeap;
 use std::num::NonZeroU64;
 
 use campfire_common::{SegmentSeed, Tick};
-use campfire_geometry::{Bounds, Radius, Shape};
+use campfire_geometry::{Bounds, Polygon, Radius, Shape};
 use campfire_math::{Rng, RngStream};
 use campfire_sim::IdAllocator;
-use campfire_units::Layer;
+use campfire_units::{Layer, MapBook, Wall};
 use campfire_values::Team;
 
 use super::*;
 use crate::crowd_costs::{CrowdCosts, CrowdWalls, Stamp, Standing};
+use crate::deck::Deck;
+use crate::deck_book::{DeckBook, DeckLayer};
 use crate::pathing_grid::PathingGrid;
 use crate::terrain::WallGrid;
 use crate::walker::Walker;
@@ -95,8 +97,8 @@ fn a_route_says_whether_it_goes_through_a_cell_its_teams_units_stand_in() {
         }]);
         let price = costs.price(walker(), Some(team), CrowdWalls::Priced);
         let walkable = Walkable::of(clearance, &statics).priced(price);
-        let mut planner = RoutePlanner::new(clearance.grid());
-        let mut waypoints = Vec::new();
+        let mut planner = RoutePlanner::new(clearance.grid(), 1);
+        let mut waypoints = PlannedLegs::default();
         let planned = planner.plan(walkable, quarters(2, 6), quarters(18, 6), &mut waypoints);
         assert!(planned.reached);
         planned.through
@@ -115,8 +117,8 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
     ]);
     let clearance = grid.clearance(walker());
     let walkable = Walkable::of(clearance, &statics);
-    let mut planner = RoutePlanner::new(clearance.grid());
-    let mut waypoints = Vec::new();
+    let mut planner = RoutePlanner::new(clearance.grid(), 1);
+    let mut waypoints = PlannedLegs::default();
     let (start, goal) = (quarters(2, 10), quarters(29, 11));
     let first = planner.plan(walkable, start, goal, &mut waypoints);
     // From (0, 2) three diagonals to (3, 5), 42; a step to (4, 5), 10; a step to (5, 5), as a
@@ -132,17 +134,17 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
     // |5·2 − 3·4| / √34 ≈ 0.34 m off, less than 0.5. From (4.5, 5.5) the line to the goal,
     // (7.25, 2.75), along (1, −1), passes that post √0.5 ≈ 0.71 m off, and the post at
     // (4.5, 3.5) √2 m off.
-    assert_eq!(waypoints, [quarters(18, 22), goal]);
+    assert_eq!(waypoints.points(), [quarters(18, 22), goal]);
 
     // The same route from a planner that planned others, and from a new one.
-    let mut other = Vec::new();
+    let mut other = PlannedLegs::default();
     let _ = planner.plan(walkable, quarters(29, 1), quarters(1, 21), &mut other);
-    let mut again = Vec::new();
+    let mut again = PlannedLegs::default();
     assert_eq!(planner.plan(walkable, start, goal, &mut again), first);
     assert_eq!(again, waypoints);
-    let mut fresh = Vec::new();
+    let mut fresh = PlannedLegs::default();
     assert_eq!(
-        RoutePlanner::new(clearance.grid()).plan(walkable, start, goal, &mut fresh),
+        RoutePlanner::new(clearance.grid(), 1).plan(walkable, start, goal, &mut fresh),
         first
     );
     assert_eq!(fresh, waypoints);
@@ -168,13 +170,13 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
             through: false,
         }
     );
-    assert_eq!(waypoints, [quarters(10, 6)]);
+    assert_eq!(waypoints.points(), [quarters(10, 6)]);
 
     // A goal at (3.5, 3.25) in the open cell (3, 3), past the corner of the wall: a
     // walker may stand there, 0.75 m from (3.5, 2.5) and 1.03 m from (4.5, 3.5).
     let corner = planner.plan(walkable, start, quarters(14, 13), &mut waypoints);
     assert!(corner.reached);
-    assert_eq!(waypoints, [quarters(14, 13)]);
+    assert_eq!(waypoints.points(), [quarters(14, 13)]);
 
     // A goal in a blocked cell that a walker may stand on: (3.5, 0.5) is a post, but (3.85,
     // 0.0) is clear of it by √(0.35² + 0.5²) ≈ 0.61 m, so the route ends on it.
@@ -185,7 +187,7 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
     );
     let tucked = planner.plan(walkable, start, edge, &mut waypoints);
     assert!(tucked.reached);
-    assert_eq!(waypoints.last(), Some(&edge));
+    assert_eq!(waypoints.points().last(), Some(&edge));
 
     // Behind a wall with no gap, down column 4: the regions tell before the search that
     // (6.5, 1.5) is out of reach, and the route goes to the nearest cell it reaches, (3, 1), a
@@ -204,7 +206,7 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
     } = walled(&["....#...", "....#...", "....#..."]);
     let closed_clearance = closed.clearance(walker());
     let closed_walkable = Walkable::of(closed_clearance, &closed_statics);
-    let mut closed_planner = RoutePlanner::new(closed_clearance.grid());
+    let mut closed_planner = RoutePlanner::new(closed_clearance.grid(), 1);
     let walled_off = closed_planner.plan(
         closed_walkable,
         quarters(2, 6),
@@ -221,7 +223,7 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
             through: false,
         }
     );
-    assert_eq!(waypoints, [quarters(14, 6)]);
+    assert_eq!(waypoints.points(), [quarters(14, 6)]);
 
     // A goal in the start's cell is in sight: the line to it is the route, with no search, its
     // work the test of the goal and the line's (04-capabilities/navigation.md, A route in sight is
@@ -239,7 +241,7 @@ fn a_route_goes_through_the_gap_and_never_across_a_blocked_corner() {
             through: false,
         }
     );
-    assert_eq!(waypoints, [quarters(3, 9)]);
+    assert_eq!(waypoints.points(), [quarters(3, 9)]);
 }
 
 #[test]
@@ -255,8 +257,8 @@ fn a_goal_seen_past_two_posts_that_meet_at_a_corner_is_the_line_the_cells_cannot
     let cells = clearance.grid();
     let regions = clearance.regions();
     assert!(!regions.reach(0).meets(regions.reach(3)));
-    let mut planner = RoutePlanner::new(cells);
-    let mut waypoints = Vec::new();
+    let mut planner = RoutePlanner::new(cells, 1);
+    let mut waypoints = PlannedLegs::default();
     let (start, goal) = (quarters(2, 2), quarters(6, 6));
     let planned = planner.plan(
         Walkable::of(clearance, &statics),
@@ -277,7 +279,7 @@ fn a_goal_seen_past_two_posts_that_meet_at_a_corner_is_the_line_the_cells_cannot
             through: false,
         }
     );
-    assert_eq!(waypoints, [goal]);
+    assert_eq!(waypoints.points(), [goal]);
 }
 
 /// Posts on a 9 by 7 grid, and windows of 2 cells each way around cells at its corners, edges
@@ -307,7 +309,7 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
     let clearance = grid.clearance(walker());
     let cells = clearance.grid();
     let columns = cells.columns();
-    let mut planner = RoutePlanner::new(cells);
+    let mut planner = RoutePlanner::new(cells, 1);
     let windows = windows(cells);
     let shorts = [None].into_iter().chain(windows.map(Some));
     for window in shorts {
@@ -319,10 +321,17 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
                 blockers: &[],
             }),
             crowd: None,
+            twin: None,
+            ignores: None,
         };
         planner.mark_blockers(walkable);
         let open = |at: usize| {
-            RoutePlanner::passable(&planner.overlay, walkable, at % columns, at / columns)
+            RoutePlanner::passable(
+                (&planner.overlay, None),
+                walkable,
+                at % columns,
+                at / columns,
+            )
         };
         for x in -4..=40 {
             for z in -4..=32 {
@@ -358,9 +367,12 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
             blockers: &[],
         }),
         crowd: None,
+        twin: None,
+        ignores: None,
     };
-    let mut planner = RoutePlanner::new(clearance.grid());
-    let mut waypoints = vec![quarters(0, 0)];
+    let mut planner = RoutePlanner::new(clearance.grid(), 1);
+    let mut waypoints = PlannedLegs::default();
+    waypoints.push(quarters(0, 0), Layer::FIRST);
     let nowhere = planner.plan(walkable, quarters(10, 10), quarters(2, 2), &mut waypoints);
     assert_eq!(
         nowhere,
@@ -372,7 +384,7 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
             through: false,
         }
     );
-    assert_eq!(waypoints, []);
+    assert_eq!(waypoints.points(), []);
     // A stand's scan in it, which must answer at once, finds none, at the plan's work before it:
     // the test of the point, 3 with the static index's part, and the 9 cells its rings visit.
     let stand = Scan {
@@ -399,7 +411,7 @@ fn a_window_marks_exactly_its_cells_among_all_its_blockers_cells() {
     let clearance = grid.clearance(walker());
     let cells = clearance.grid();
     let columns = cells.columns();
-    let mut planner = RoutePlanner::new(cells);
+    let mut planner = RoutePlanner::new(cells, 1);
     let mut ids = IdAllocator::default();
     let blockers =
         [(0, 0, 1), (6, 14, 4), (17, 9, 10), (30, 26, 3), (40, 30, 6)].map(|(x, z, radius)| {
@@ -422,6 +434,8 @@ fn a_window_marks_exactly_its_cells_among_all_its_blockers_cells() {
                 blockers: &blockers,
             }),
             crowd: None,
+            twin: None,
+            ignores: None,
         };
         planner.mark_blockers(walkable);
         let mut spanned = vec![false; window.cells()];
@@ -509,11 +523,11 @@ fn a_route_costs_what_a_search_of_every_cell_finds() {
         let cells = clearance.grid();
         let walkable = Walkable::of(clearance, &statics);
         let regions = clearance.regions();
-        let mut planner = RoutePlanner::new(cells);
+        let mut planner = RoutePlanner::new(cells, 1);
         let open: Vec<usize> = (0..cells.cells())
             .filter(|&cell| clearance.open(cell))
             .collect();
-        let mut waypoints = Vec::new();
+        let mut waypoints = PlannedLegs::default();
         for &from in open.iter().step_by(7) {
             let costs = costs_from(clearance, from);
             let start = cells.center(from, Num::ZERO);
@@ -533,7 +547,7 @@ fn a_route_costs_what_a_search_of_every_cell_finds() {
                     |cost| (cost, true),
                 );
                 if route.expanded == 0 {
-                    assert_eq!(waypoints, [goal], "{rows:?} {from} {to}");
+                    assert_eq!(waypoints.points(), [goal], "{rows:?} {from} {to}");
                     assert!(route.reached, "{rows:?} {from} {to}");
                 } else {
                     assert_eq!(
@@ -544,7 +558,7 @@ fn a_route_costs_what_a_search_of_every_cell_finds() {
                 }
                 assert!(route.expanded as usize <= open.len());
                 let mut at = start;
-                for &next in &waypoints {
+                for &next in waypoints.points() {
                     assert!(
                         !walkable.blocks(Segment::new(at, next)),
                         "{rows:?} {from} {to}"
@@ -565,7 +579,7 @@ fn a_spiral_visits_each_cell_once_in_zero_hours_order() {
     let Walled { grid, statics } = walled(&["....."; 5]);
     let clearance = grid.clearance(walker());
     let walkable = Walkable::of(clearance, &statics);
-    let planner = RoutePlanner::new(clearance.grid());
+    let planner = RoutePlanner::new(clearance.grid(), 1);
     let start = quarters(10, 10);
     let visited = RefCell::new(Vec::new());
     let mut work = 0;
@@ -612,7 +626,7 @@ fn a_spiral_visits_each_cell_once_in_zero_hours_order() {
     let Walled { grid, statics } = walled(&[".....", ".....", "..##.", ".....", "....."]);
     let clearance = grid.clearance(walker());
     let walkable = Walkable::of(clearance, &statics);
-    let planner = RoutePlanner::new(clearance.grid());
+    let planner = RoutePlanner::new(clearance.grid(), 1);
     let visited = RefCell::new(Vec::new());
     let accepts = |cell: usize| {
         visited.borrow_mut().push(cell);
@@ -640,7 +654,7 @@ fn a_friend_steps_aside_to_no_place_another_friend_steps_aside_to() {
     let Walled { grid, statics } = walled(&["........."; 5]);
     let clearance = grid.clearance(walker());
     let cells = clearance.grid();
-    let mut planner = RoutePlanner::new(cells);
+    let mut planner = RoutePlanner::new(cells, 1);
     let mut ids = IdAllocator::default();
     let mut body = |position| IndexedBody {
         id: ids.allocate(),
@@ -665,6 +679,8 @@ fn a_friend_steps_aside_to_no_place_another_friend_steps_aside_to() {
             blockers: &[],
         }),
         crowd: None,
+        twin: None,
+        ignores: None,
     };
     let to = quarters(18, 13);
     let cases = [
@@ -679,4 +695,93 @@ fn a_friend_steps_aside_to_no_place_another_friend_steps_aside_to() {
             .found;
         assert_eq!(found, Some(place), "{goals:?}");
     }
+}
+
+#[test]
+fn a_route_crosses_a_deck_at_its_entries_and_keeps_each_legs_layer() {
+    // 1 m cells over x from −8 to 8 and z from −3.5 to 3.5, centers on whole z. A chasm walls the
+    // ground's two columns of x from −1 to 1. A deck from (−4, 0) to (4, 0), 1 m wide, at the
+    // ground's height, walls the ground's row z = 0 under it, x from −3.5 to 3.5. For a walker of
+    // 0.5 m, its corridor is the row z = 0, x from −6.5 to 6.5, its half width less the radius
+    // leaving its axis alone, lengthened 0.5 m and two cells; its entries x = ±4.5, ±5.5 and
+    // ±6.5. From (−7.5, 0) to (7.5, 0), the search takes the ground to the last entry before the
+    // deck's walls, x = −4.5, as the lower estimate goes first among equal totals, the deck to
+    // the last entry past them, x = 6.5, and the ground to the goal: each leg a line on its layer.
+    let bounds = Bounds::new(
+        [Num::int(-8), -Num::int(7) / 2],
+        [Num::int(8), Num::int(7) / 2],
+    );
+    let cells = Grid::new(Num::ONE, bounds.unwrap()).unwrap();
+    let deck_layer = Layer::new(1);
+    let deck = Deck::new(
+        [Num::int(-4), Num::ZERO],
+        [Num::int(4), Num::ZERO],
+        Num::ONE,
+        [Num::ZERO; 2],
+    );
+    let decks = DeckBook {
+        layer: Some(DeckLayer {
+            layer: deck_layer,
+            over: Layer::FIRST,
+            clearance: Num::int(2),
+            decks: vec![deck.unwrap()],
+        }),
+    };
+    let edge = Num::int(4);
+    let chasm = Polygon::new([
+        [-Num::ONE, -edge],
+        [Num::ONE, -edge],
+        [Num::ONE, edge],
+        [-Num::ONE, edge],
+    ]);
+    let wall = Wall {
+        layer: Layer::FIRST,
+        area: chasm.unwrap(),
+    };
+    let terrain = WallGrid::new(&cells, &[wall], &decks, &MapBook::default());
+    let walker = Walker {
+        layer: Layer::FIRST,
+        radius: Distance::new(Num::HALF).unwrap(),
+    };
+    let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &terrain);
+    let statics = BodyIndex::default();
+    let walkable = Walkable::of(grid.clearance(walker), &statics);
+    let across = walkable.across(grid.twin(walker));
+    let mut planner = RoutePlanner::new(&cells, grid.layers_searched());
+    let mut waypoints = PlannedLegs::default();
+    let point = |x: Num| Vec3::new(x, Num::ZERO, Num::ZERO);
+    let (start, goal) = (point(-Num::int(15) / 2), point(Num::int(15) / 2));
+    let crossed = planner.plan(across, start, goal, &mut waypoints);
+    assert!(crossed.reached);
+    let half = |halves: i64| point(Num::int(halves) / 2);
+    assert_eq!(waypoints.points(), [half(-9), half(13), goal]);
+    assert_eq!(waypoints.layers(), [Layer::FIRST, deck_layer, Layer::FIRST]);
+    assert!(waypoints.crosses());
+    // With no twin, the chasm keeps it on its side: it ends at the open cell nearest the goal it
+    // reaches, x = −1.5 beside the chasm off the deck's row, z = −1 before z = 1 as the lower
+    // number, short of the goal.
+    let stopped = planner.plan(walkable, start, goal, &mut waypoints);
+    assert!(!stopped.reached);
+    assert_eq!(
+        waypoints.points(),
+        [Vec3::new(-Num::int(3) / 2, Num::ZERO, -Num::ONE)]
+    );
+    assert_eq!(waypoints.layers(), [Layer::FIRST]);
+    // A goal on the deck, (0, 0), is the deck's: the route ends on it, on the deck layer.
+    let on_deck = planner.plan(across, start, point(Num::ZERO), &mut waypoints);
+    assert!(on_deck.reached);
+    assert_eq!(waypoints.points(), [half(-9), point(Num::ZERO)]);
+    assert_eq!(waypoints.layers(), [Layer::FIRST, deck_layer]);
+    // From the deck, a goal past its end is the ground's: the walker of the deck layer leaves at
+    // the far entry, x = 6.5.
+    let deck_walker = Walker {
+        layer: deck_layer,
+        ..walker
+    };
+    let from_deck = Walkable::of(grid.clearance(deck_walker), &statics);
+    let back = from_deck.across(grid.twin(deck_walker));
+    let landed = planner.plan(back, point(Num::ZERO), goal, &mut waypoints);
+    assert!(landed.reached);
+    assert_eq!(waypoints.points(), [half(13), goal]);
+    assert_eq!(waypoints.layers(), [deck_layer, Layer::FIRST]);
 }

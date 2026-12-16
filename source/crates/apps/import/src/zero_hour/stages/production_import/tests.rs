@@ -1,16 +1,18 @@
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
 
 use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder, SpawnScatter};
-use campfire_airfields::{AirfieldData, AirfieldPlace, ApproachData, RunEdge, RunEnd, RunwayData};
+use campfire_airfields::{AirfieldPlace, ApproachData, RunEdge, RunEnd, RunwayData};
 use campfire_client_files::{PanelButton, PanelPlace, PanelPlaces, PanelUpgrade};
 use campfire_codec::Toml;
 use campfire_interaction::{EnterData, FireData, RiderCount, UseData};
 use campfire_math::Distance;
 use campfire_production::{
     DriveData, DriveFastData, DrivenData, DropOffData, EmptyNode, FramePoint, GatherData, NodeData,
-    PlaceData, SpawnsData,
+    PlaceData, RebuildData, SpawnsData,
 };
-use campfire_projectiles::{FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits};
+use campfire_projectiles::{
+    FallDrag, FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits,
+};
 use campfire_stats::{UpgradeData, UpgradesData};
 use campfire_units::{Stick, Tether};
 use campfire_values::{AnyOf, FilterTag, RelationSet, Scalar, Stat, TagFilterData};
@@ -24,6 +26,7 @@ use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
+use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
@@ -221,7 +224,10 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         name: name("faction"),
         building: name("center"),
         units: units.iter().map(|&unit| name(unit)).collect(),
+        angle: Num::ZERO,
         offset: Num::ZERO,
+        inner: Num::ZERO,
+        outer: Num::ZERO,
         base_side: None,
     };
     // The scout, unarmed, assaults by its riders, so it fights in the army too
@@ -325,9 +331,10 @@ const SUPPLY: &str = "Object Center\n\
      Behavior = SupplyTruckAIUpdate M1\n  MaxBoxes = 4\n  SupplyCenterActionDelay = 400\n\
        SupplyWarehouseActionDelay = 1000\n  SupplyWarehouseScanDistance = 700\n End\n\
     End\n\
-    Object Dock\n Behavior = SupplyWarehouseDockUpdate M1\n  StartingBoxes = 400\n End\nEnd\n\
+    Object Dock\n Behavior = SupplyWarehouseDockUpdate M1\n  StartingBoxes = 400\n\
+       NumberApproachPositions = 2\n End\nEnd\n\
     Object Pile\n Behavior = SupplyWarehouseDockUpdate M1\n  StartingBoxes = 150\n\
-       DeleteWhenEmpty = Yes\n End\nEnd\n\
+       DeleteWhenEmpty = Yes\n  NumberApproachPositions = -1\n End\nEnd\n\
     Object EmptyDock\n Behavior = SupplyWarehouseDockUpdate M1\n  StartingBoxes = 0\n End\n\
     End\n\
     Object DropZone\n Behavior = OCLUpdate M1\n  OCL = OCL_CargoPlane\n  MinDelay = 240000\n End\n\
@@ -434,11 +441,16 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         names.unit_type(object, &rules).unwrap();
     }
     let declared = declared;
-    // The dock's model docks at (10, 20) and the center's at (−5, 0), on the game's axes.
+    // The dock's model docks at (10, 20) and the center's at (−5, 0), on the game's axes; the
+    // dock's and the pile's models each name three waiting places.
     let mut bones = Additions::default();
     for (name, dock) in [("dock", [10.0, 20.0]), ("center", [-5.0, 0.0])] {
         let name = TypeName::new(&ImportName::of(name.as_bytes())).unwrap();
         bones.type_mut(&name).dock = Some(dock);
+    }
+    for name in ["dock", "pile"] {
+        let name = TypeName::new(&ImportName::of(name.as_bytes())).unwrap();
+        bones.type_mut(&name).waiting = vec![[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]];
     }
     let produced = Produced::of(&rules, names, bones);
     let (import, additions) = (&produced.import, &produced.stores.additions);
@@ -446,15 +458,20 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
     let name = |name: &str| TypeName::new(&ImportName::of(name.as_bytes())).unwrap();
     let frame = |x: i64, z: i64| FramePoint::new([Num::int(x), Num::int(z)]);
 
-    // The dock holds its 400 boxes, 30,000, and stays, docked at (10, −20) on the engine's axes;
-    // the pile its 150, 11,250, and goes, docked at its body (04-capabilities/production.md, A
-    // dock has its point).
-    let node = |amount, empty, dock| NodeData {
+    // The dock holds its 400 boxes, 30,000, and stays, docked at (10, −20) on the engine's axes,
+    // its waiting places the first 2 of its model's 3, as its 2 approaches name; the pile its 150,
+    // 11,250, and goes, docked at its body, of no waiting place, as any number approach it
+    // (04-capabilities/production.md, A dock has its point; 04-capabilities/production.md, A node's
+    // workers wait at its places).
+    let node = |amount, empty, dock, waiting| NodeData {
         resource: declared("money"),
         amount: NonZeroU32::new(amount).unwrap(),
         empty,
         dock,
+        waiting,
+        cripple: None,
     };
+    let waiting = [frame(1, -2), frame(3, -4)].map(Option::unwrap).to_vec();
     let nodes: Vec<(&str, &NodeData)> = additions
         .iter()
         .filter_map(|(name, added)| Some((name.as_str(), added.node.as_ref()?)))
@@ -462,8 +479,11 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
     assert_eq!(
         nodes,
         [
-            ("dock", &node(30_000, EmptyNode::Stays, frame(10, -20))),
-            ("pile", &node(11_250, EmptyNode::Goes, None)),
+            (
+                "dock",
+                &node(30_000, EmptyNode::Stays, frame(10, -20), waiting)
+            ),
+            ("pile", &node(11_250, EmptyNode::Goes, None, Vec::new())),
         ]
     );
     // The center takes money, docked at (−5, 0), starts its gatherers and frees its truck, which
@@ -503,6 +523,13 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         bounce: Distance::new(Num::int(700)),
         deliver_ms: Some(400),
         bonus: None,
+        regroup: [
+            "allies:cash_generator",
+            "allies:command_center",
+            "allies:structure",
+        ]
+        .map(|text| FilterData::parse(text).unwrap())
+        .to_vec(),
     };
     assert_eq!(
         supply.gathers[&declared("gather_truck")].table(),
@@ -593,8 +620,19 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
     let free = burrow.production.unwrap().free;
     assert_eq!(free, [declared("guard"), declared("guard")]);
     assert_eq!(burrow.spawns, None);
+    // The shelter, of no production, keeps its 2 guards all the same, with no section, as they
+    // leave at the open ground nearest it (04-capabilities/production.md, A kept spawn needs no
+    // production section).
+    let shelter = produced.added(&name("Shelter"));
+    let guards = SpawnsData {
+        unit_types: vec![declared("guard")],
+        count: NonZeroU8::new(2).unwrap(),
+        replace_ms: 0,
+        led: false,
+    };
+    assert_eq!((shelter.spawns, shelter.production), (Some(guards), None));
     // The drop zone, whose list is made where it stands, the dock of no box, the helicopter, which
-    // flies, the guard of a tunnel and of a shelter, of no production, once for its cause, the
+    // flies, the one-shot guard of a tunnel, of no production, so of no section to free it, the
     // guard a crowd keeps none of, the ghoul a crypt keeps, whose locomotor no file defines, so
     // it gives no type, and the wisp a haunt keeps, of no life, are dropped, in the order the
     // types are visited; the Helix, of no box, is no gatherer, so nothing of it is
@@ -916,8 +954,8 @@ fn an_airfield_of_no_exit_module_makes_its_trains_at_its_helipad_and_its_jets_at
         ]
     );
     let name = TypeName::named("airfield");
-    // It heals its module's 10 life a second, and its approach lies 50 m up, past each runway's
-    // end by three quarters of its length.
+    // It heals its module's 10 life a second, so it docks the allied aircraft above the ground,
+    // and its approach lies 50 m up, past each runway's end by three quarters of its length.
     let parking = IniParking {
         heal: 10.0,
         approach_height: 50.0,
@@ -934,7 +972,8 @@ fn an_airfield_of_no_exit_module_makes_its_trains_at_its_helipad_and_its_jets_at
         prep: frame(25, z),
         runway: 0,
     };
-    import.airfields(&mut additions);
+    let names = RulesNames::default();
+    import.airfields(&names, &mut additions);
     assert_eq!(
         additions.get(&name).unwrap().airfield.clone().unwrap(),
         AirfieldData {
@@ -948,6 +987,7 @@ fn an_airfield_of_no_exit_module_makes_its_trains_at_its_helipad_and_its_jets_at
                 past: Num::from_bits(3 << (Num::FRAC_BITS - 2)),
             },
             heal: Some(Num::int(10)),
+            docks: Some(FilterData::parse("allies:vehicle:aircraft:air_target").unwrap()),
         }
     );
     let plain = IniBuild {
@@ -1684,6 +1724,98 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         [
             ("Command_TimedBlow", PowerDropCause::Charge),
             ("Command_Lost", PowerDropCause::Charge),
+        ]
+    );
+}
+
+#[test]
+fn a_helix_bomb_is_a_cast_at_a_point_that_drops_its_bomb_from_where_it_stands() {
+    // A helix's napalm bomb, ready again after 10000 ms, is a cast at a point within 3 m, of
+    // its unpack of 500 ms, whose delivery is its bomb of its own type: from rest under the
+    // game's gravity of 64, with no drag, as its special object falls with no airborne friction,
+    // to its height death at 1 m, its type's speed 64 ÷ 0.1 = 640 m/s. Its power starts paused,
+    // so it is cast only once its unpause's tag holds. Its persistence, which drops again as its
+    // power recharges, is a loss. A bomb of no object a file defines drops its button.
+    const OBJECTS: &str = "\
+        Object Helix\n CommandSet = HelixSet\n\
+         Behavior = SpecialAbility M0\n  SpecialPowerTemplate = Napalm\n  StartsPaused = Yes\n End\n\
+         Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Napalm\n\
+          StartAbilityRange = 3.0\n  UnpackTime = 500\n  SpecialObject = NapalmBomb\n\
+          PersistentPrepTime = 100\n  PersistenceRequiresRecharge = Yes\n End\n\
+         Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = Dud\n\
+          SpecialObject = Nothing\n End\nEnd\n\
+        Object NapalmBomb\n KindOf = PROJECTILE\n\
+         Body = ActiveBody B\n  MaxHealth = 100.0\n End\n\
+         Behavior = PhysicsBehavior M2\n  AerodynamicFriction = 0.1\n End\n\
+         Behavior = HeightDieUpdate M4\n  TargetHeight = 1.0\n End\n\
+         Behavior = FireWeaponWhenDeadBehavior M5\n  DeathWeapon = NapalmWeapon\n\
+          StartsActive = Yes\n End\nEnd\n";
+    const SETS: &str = "CommandSet HelixSet\n 1 = Command_Napalm\n 2 = Command_Dud\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Napalm\n Command = SPECIAL_POWER\n SpecialPower = Napalm\n\
+         Options = NEED_TARGET_POS\nEnd\n\
+        CommandButton Command_Dud\n Command = SPECIAL_POWER\n SpecialPower = Dud\n\
+         Options = NEED_TARGET_POS\nEnd\n";
+    const POWERS: &str = "\
+        SpecialPower Napalm\n Enum = SPECIAL_HELIX_NAPALM_BOMB\n ReloadTime = 10000\nEnd\n\
+        SpecialPower Dud\n Enum = SPECIAL_HELIX_NAPALM_BOMB\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    rules.powers.read(POWERS.as_bytes()).unwrap();
+    rules.game_data.gravity = -64.0;
+    let mut names = ImportNames::default();
+    let helix = rules.objects.named("Helix").unwrap();
+    names.unit_type(helix, &rules).unwrap();
+    let produced = Produced::of(&rules, names, Additions::default());
+    let id = declared("drop_bomb_helix");
+    let cast = AbilityCast {
+        targeting: Targeting::Point,
+        range: ActionRange::meters(Num::int(3)),
+        windup_ms: 500,
+        reload_ms: 10_000,
+        persists: None,
+        effect: AbilityEffect::Drop {
+            bomb: declared("napalmbomb"),
+        },
+        spending: Spending::Kept,
+        kind: AbilityKind::Cast,
+    };
+    let unpaused = TagFilterData::new([FilterTag {
+        name: declared("drop_bomb_helix_unpause"),
+        negated: false,
+    }]);
+    let expected = ImportedAction {
+        keys: cast.keys(Some(unpaused), Some(&action_message(&id))),
+        made: MadeSection::Ability(cast),
+    };
+    assert_eq!(produced.import.actions[&id], expected);
+    let table = Toml::write(&produced.import.actions[&id].table());
+    assert!(
+        table.contains("[delivery]\nprojectile = \"napalmbomb\""),
+        "{table}"
+    );
+    assert!(!table.contains("on_resolve"), "{table}");
+    let fall = FreeFallData::new(Num::int(64), Num::ONE).unwrap();
+    let flight = ProjectileData::new(
+        Num::int(640),
+        Num::ZERO,
+        ProjectileHits::Nothing,
+        ProjectileFlightData::Fall(fall.drag(FallDrag::None)),
+    )
+    .unwrap();
+    let bomb = rules.objects.named("NapalmBomb").unwrap();
+    assert!(produced.types.contains(&TypeName::named("napalmbomb")));
+    assert_eq!(StrikeDrop::fall(bomb, &rules, FallDrag::None), Ok(flight));
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Power(dropped) => Some(dropped),
+        _ => None,
+    });
+    assert_eq!(
+        dropped,
+        [
+            ("Helix", PowerDropCause::BombRepeat),
+            ("Command_Dud", PowerDropCause::Bomb),
         ]
     );
 }
@@ -3847,7 +3979,11 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     // drop. The zone sends Para's run at
     // itself each 120000 ms once built, and Drift's each 3000 ms, its interval run on while it is
     // disabled; its list of no delivery, its delays that spread, its list made where it stands, its
-    // faction's list that waits for a player and its delay of no frame drop, each cause once.
+    // delay of no frame drop, each cause once. Its faction's lists wait for a player of the faction:
+    // America's sends Para's run each 120000 ms while its player holds America's modifier, and
+    // Nobody's, of a side no player plays, is never made, and converts to nothing; its wait that
+    // runs on through a capture by a player of the same faction is lost.
+    // (09-zero-hour.md, A pad delivers by its owner's faction)
     const OBJECTS: &str = "\
         Object Zone\n\
          Behavior = OCLUpdate M1\n  OCL = Para\n  MinDelay = 120000\n  MaxDelay = 120000\n\
@@ -3860,6 +3996,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
           CreateAtEdge = Yes\n End\n\
          Behavior = OCLUpdate M5\n  OCL = Para\n  MinDelay = 1000\n  MaxDelay = 1000\n End\n\
          Behavior = OCLUpdate M6\n  FactionOCL = Faction:America OCL:Para\n\
+          FactionOCL = Faction:Nobody OCL:Drift\n  MinDelay = 120000\n  MaxDelay = 120000\n\
           FactionTriggered = Yes\n  CreateAtEdge = Yes\n End\n\
          Behavior = OCLUpdate M7\n  OCL = Para\n  CreateAtEdge = Yes\n End\nEnd\n\
         Object Center\n CommandSet = CenterSet\n\
@@ -4097,6 +4234,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     rules.powers.read(POWERS.as_bytes()).unwrap();
     rules.sets.read(SETS.as_bytes()).unwrap();
     rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    (rules.templates)
+        .read(b"PlayerTemplate FactionAmerica\n Side = America\n PlayableSide = Yes\nEnd\n")
+        .unwrap();
     let mut names = ImportNames::default();
     for object in ["Base", "Center", "Zone"] {
         let object = rules.objects.named(object).unwrap();
@@ -4239,7 +4379,9 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         assert!(table.contains(line), "{line} of {table}");
     }
     // Its drop delivers a bomb of its own type, which falls from rest toward 64 ÷ 1 = 64 m a
-    // second under the game's gravity of 64, until it is below 1 m, hitting nothing.
+    // second under the game's gravity of 64, until it is below 1 m, or below the top of a
+    // structure it meets, as it counts structures, hitting nothing; with no drag of the air
+    // when a drop asks.
     let dropped = ImportedAction {
         keys: ActionKeys::new(Targeting::Point),
         made: MadeSection::Drop(StrikeDrop {
@@ -4252,17 +4394,25 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         assert!(table.contains(line), "{line} of {table}");
     }
     let fall = FreeFallData::new(Num::int(64), Num::ONE).unwrap();
-    let flight = ProjectileData::new(
-        Num::int(64),
-        Num::ZERO,
-        ProjectileHits::Nothing,
-        ProjectileFlightData::Fall(fall),
-    )
-    .unwrap();
+    let fall = fall.over(rules.names.structures.clone());
+    let flight_of = |fall| {
+        ProjectileData::new(
+            Num::int(64),
+            Num::ZERO,
+            ProjectileHits::Nothing,
+            ProjectileFlightData::Fall(fall),
+        )
+        .unwrap()
+    };
+    let flight = flight_of(fall.clone());
     let object = rules.objects.named("Bomb").unwrap();
     assert_eq!(
-        StrikeDrop::fall(object, rules.game_data.gravity),
+        StrikeDrop::fall(object, &rules, FallDrag::Air),
         Ok(flight.clone())
+    );
+    assert_eq!(
+        StrikeDrop::fall(object, &rules, FallDrag::None),
+        Ok(flight_of(fall.drag(FallDrag::None)))
     );
     let bomb_type = names.imported(&TypeName::named("bomb"));
     assert_eq!(
@@ -4295,7 +4445,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         .find(|(name, _)| **name == TypeName::named("shell"));
     assert_eq!(shell.unwrap().1.deaths, [death]);
     let object = rules.objects.named("Gas").unwrap();
-    let fall = StrikeDrop::fall(object, rules.game_data.gravity).unwrap();
+    let fall = StrikeDrop::fall(object, &rules, FallDrag::Air).unwrap();
     assert_eq!(
         names.imported(&TypeName::named("gas")),
         &ImportedType::projectile(fall, object, &rules).unwrap()
@@ -4499,7 +4649,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     }
     // The zone holds, once built, a modifier of each list it converts, which casts its interval
     // action at it each 120000 ms, 3600 frames, or 3000 ms, 90 frames: Para's or Drift's run,
-    // from the edge nearest it to it.
+    // from the edge nearest it to it; America's while its player holds America's modifier.
     let built = Some(rules.names.built.clone());
     let entry = |modifier: &str| UpgradeData {
         triggers: Vec::new(),
@@ -4513,7 +4663,14 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
     };
     let zone = stores.additions.get(&TypeName::named("zone")).unwrap();
     let entries = zone.upgrades.clone().unwrap().0;
-    assert_eq!(entries, [entry("deliver_zone"), entry("deliver2_zone")]);
+    let america = UpgradeData {
+        triggers: vec![declared("faction_america")],
+        ..entry("deliver6_america_zone")
+    };
+    assert_eq!(
+        entries,
+        [entry("deliver_zone"), entry("deliver2_zone"), america]
+    );
     let modifiers = stores.modifiers.iter();
     let modifiers: Vec<_> = modifiers
         .filter(|(name, _)| name.as_str().starts_with("deliver"))
@@ -4528,6 +4685,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         modifiers,
         [
             ("deliver2_zone", every(3000, "deliver_drift")),
+            ("deliver6_america_zone", every(120_000, "deliver_para")),
             ("deliver_zone", every(120_000, "deliver_para")),
         ]
     );
@@ -4596,20 +4754,17 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             ("Command_Shy", PowerDropCause::Bomb),
             ("Command_Carpet", PowerDropCause::DropScatter),
             ("Command_Carpet", PowerDropCause::OpenAim),
-            ("Command_Carpet", PowerDropCause::StructureHeight),
             ("Command_Cutter", PowerDropCause::Bomb),
             ("Command_Para", PowerDropCause::FreeFall),
             ("Command_Above", PowerDropCause::NotAtLocation),
             ("Command_Levels", PowerDropCause::DropScatter),
             ("Command_Levels", PowerDropCause::Start),
             ("Command_Levels", PowerDropCause::BombHoming),
-            ("Command_Levels", PowerDropCause::StructureHeight),
             ("Command_Mixed", PowerDropCause::NoDelivery),
             ("Command_Grounded", PowerDropCause::Transport),
             ("Command_Lone", PowerDropCause::StrikeNumber),
             ("Command_Leveled", PowerDropCause::NoDelivery),
             ("Command_Daisy", PowerDropCause::Debris),
-            ("Command_Daisy", PowerDropCause::StructureHeight),
             ("Command_Fizzle", PowerDropCause::Bomb),
             ("Command_Drift", PowerDropCause::Drift),
             ("Command_Boxed", PowerDropCause::Payload),
@@ -4635,6 +4790,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
             ("Zone", SupplyDropCause::OverTimeDisabled),
             ("Zone", SupplyDropCause::OverTimeSpread),
             ("Zone", SupplyDropCause::ObjectsOverTime),
+            ("Zone", SupplyDropCause::OverTimeCapture),
             ("Zone", SupplyDropCause::BadNumber),
         ]
     );
@@ -4821,4 +4977,90 @@ fn a_gunship_power_is_a_cast_of_a_run_that_orbits_and_fires_its_howitzers_shell(
     let detonated = import.detonations();
     assert_eq!(detonated.payloads, BTreeSet::from(["Blast"]));
     assert_eq!(detonated.shells, BTreeSet::from(["Howitzer"]));
+}
+
+#[test]
+fn a_hole_rebuilds_its_building_by_its_worker_or_the_one_type_that_builds_it() {
+    // Three workers, each a dozer: the first builds the barracks, the second the shed and the
+    // mill, the third the mill and the hut; and a tower, no dozer, whose set builds the shed too.
+    // Each building leaves a hole, the reskin of one hole of the first worker and of 20,000 ms,
+    // but the hut's, of a hole of the module's defaults.
+    const OBJECTS: &str = "\
+        Object Hole\n Body = StructureBody B\n  MaxHealth = 10\n  InitialHealth = 10\n End\n\
+         Behavior = RebuildHoleBehavior R\n  WorkerObjectName = Worker\n\
+          WorkerRespawnDelay = 20000\n End\nEnd\n\
+        Object Bare\n Body = StructureBody B\n  MaxHealth = 10\n  InitialHealth = 10\n End\n\
+         Behavior = RebuildHoleBehavior R\n End\nEnd\n\
+        Object Worker\n CommandSet = WorkerSet\n Behavior = DozerAIUpdate A\n End\nEnd\n\
+        Object Hand\n CommandSet = HandSet\n Behavior = DozerAIUpdate A\n End\nEnd\n\
+        Object Smith\n CommandSet = SmithSet\n Behavior = DozerAIUpdate A\n End\nEnd\n\
+        Object Tower\n CommandSet = TowerSet\nEnd\n\
+        Object Barracks\n BuildCost = 500\n BuildTime = 5.0\n\
+         Body = StructureBody B\n  MaxHealth = 10\n  InitialHealth = 10\n End\n\
+         KindOf = STRUCTURE\n Geometry = BOX\n GeometryMajorRadius = 10\n\
+         GeometryMinorRadius = 10\n GeometryHeight = 10\n GeometryIsSmall = No\n\
+         Behavior = RebuildHoleExposeDie E\n  HoleName = Hole\n  HoleMaxHealth = 500\n End\nEnd\n\
+        Object Shed\n BuildCost = 500\n BuildTime = 5.0\n\
+         Body = StructureBody B\n  MaxHealth = 10\n  InitialHealth = 10\n End\n\
+         KindOf = STRUCTURE\n Geometry = BOX\n GeometryMajorRadius = 10\n\
+         GeometryMinorRadius = 10\n GeometryHeight = 10\n GeometryIsSmall = No\n\
+         Behavior = RebuildHoleExposeDie E\n  HoleName = Hole\n  HoleMaxHealth = 500\n End\nEnd\n\
+        Object Mill\n BuildCost = 500\n BuildTime = 5.0\n\
+         Body = StructureBody B\n  MaxHealth = 10\n  InitialHealth = 10\n End\n\
+         KindOf = STRUCTURE\n Geometry = BOX\n GeometryMajorRadius = 10\n\
+         GeometryMinorRadius = 10\n GeometryHeight = 10\n GeometryIsSmall = No\n\
+         Behavior = RebuildHoleExposeDie E\n  HoleName = Hole\n  HoleMaxHealth = 500\n End\nEnd\n\
+        Object Hut\n BuildCost = 500\n BuildTime = 5.0\n\
+         Body = StructureBody B\n  MaxHealth = 10\n  InitialHealth = 10\n End\n\
+         KindOf = STRUCTURE\n Geometry = BOX\n GeometryMajorRadius = 10\n\
+         GeometryMinorRadius = 10\n GeometryHeight = 10\n GeometryIsSmall = No\n\
+         Behavior = RebuildHoleExposeDie E\n  HoleName = Bare\n  HoleMaxHealth = 500\n End\nEnd\n";
+    const SETS: &str = "CommandSet WorkerSet\n 1 = Command_Barracks\nEnd\n\
+                        CommandSet HandSet\n 1 = Command_Shed\n 2 = Command_Mill\nEnd\n\
+                        CommandSet SmithSet\n 1 = Command_Mill\n 2 = Command_Hut\nEnd\n\
+                        CommandSet TowerSet\n 1 = Command_Shed\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Barracks\n Command = DOZER_CONSTRUCT\n Object = Barracks\nEnd\n\
+        CommandButton Command_Shed\n Command = DOZER_CONSTRUCT\n Object = Shed\nEnd\n\
+        CommandButton Command_Mill\n Command = DOZER_CONSTRUCT\n Object = Mill\nEnd\n\
+        CommandButton Command_Hut\n Command = DOZER_CONSTRUCT\n Object = Hut\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for worker in ["Worker", "Hand", "Smith", "Tower"] {
+        let worker = rules.objects.named(worker).unwrap();
+        names.unit_type(worker, &rules).unwrap();
+    }
+    let produced = Produced::of(&rules, names, Additions::default());
+    // Each building's hole is a type, as its death spawns it. The barracks' rebuilds by the
+    // hole's worker, which builds it; the shed's by the hand, the one that constructs and builds
+    // it, as the worker does not and the tower constructs nothing; the mill's by none, as two build it and the worker neither; the hut's by
+    // none, as its hole names no worker.
+    for hole in ["barracks_hole", "shed_hole", "mill_hole", "hut_hole"] {
+        assert!(produced.types.contains(&TypeName::named(hole)), "{hole}");
+    }
+    let rebuild = |hole| produced.added(&TypeName::named(hole)).rebuild;
+    let by = |unit_type, builder| RebuildData {
+        unit_type: declared(unit_type),
+        builder: declared(builder),
+        delay_ms: 20_000,
+    };
+    assert_eq!(rebuild("barracks_hole"), Some(by("barracks", "worker")));
+    assert_eq!(rebuild("shed_hole"), Some(by("shed", "hand")));
+    assert_eq!(rebuild("mill_hole"), None);
+    assert_eq!(rebuild("hut_hole"), None);
+    let dropped = produced.stores.losses.dropped(|loss| match loss {
+        ImportLoss::Hole(dropped) => Some(dropped),
+        _ => None,
+    });
+    // The drops come in the order production visits the buildings: the hand's mill before the
+    // smith's hut.
+    assert_eq!(
+        dropped,
+        [
+            ("Mill", HoleDropCause::NoBuilder),
+            ("Hut", HoleDropCause::NoWorker)
+        ]
+    );
 }

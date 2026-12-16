@@ -19,7 +19,7 @@ use campfire_items::*;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::Filter;
 use campfire_orders::OrdersDirective;
-use campfire_players::{OutOfPlay, Players, PlayersWorld, ResourceAmount};
+use campfire_players::{GainKind, OutOfPlay, Players, PlayersWorld, ResourceAmount};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimComponent, SimWorld, StableId};
 use campfire_stats::{
@@ -232,7 +232,7 @@ fn stock(game: &mut Match, [drink, flash]: [ActionId; 2], might: ModifierId) -> 
     Players::spawn(game, 1, 1);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
-        .add(resource, 1000)
+        .try_gain(resource, 1000, GainKind::Script)
         .unwrap();
     shop_type(game, sells, "allies", share("0.5"))
 }
@@ -636,7 +636,7 @@ fn item_shop() -> ShopMatch {
     Players::spawn(&mut game, 2, 2);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
-        .add(gold, 2000)
+        .try_gain(gold, 2000, GainKind::Script)
         .unwrap();
     let three = NonZeroU8::new(3).unwrap();
     let shopper = Units::load_next_type(&mut game, &UnitTypeCore::default());
@@ -804,7 +804,10 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
     // An edge from the two blades costs 400 of 1005; one more edge past the gold left is dropped.
     let resource = ResourceId::new(0);
     let resources = game.player_resources_mut(PlayerSlot::new(0));
-    resources.unwrap().add(resource, -1000).unwrap();
+    resources.unwrap().pay(&[ResourceAmount {
+        resource,
+        amount: 1000,
+    }]);
     step(&mut game, &[buy(1, shop)]);
     assert_eq!(
         held(&game),
@@ -812,7 +815,7 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
     );
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
-        .add(resource, 395)
+        .try_gain(resource, 395, GainKind::Script)
         .unwrap();
     step(&mut game, &[buy(1, shop)]);
     assert_eq!(held(&game), (0, vec![Some((1, 1)), Some((2, 1)), None]));
@@ -825,7 +828,7 @@ fn a_hero_buys_and_sells_at_its_shop_for_exactly_the_price_and_the_share() {
     assert!(!ShopRead::of(&mut game, shop, other, ItemId::new(0)).served);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
-        .add(resource, 300)
+        .try_gain(resource, 300, GainKind::Script)
         .unwrap();
     game.step_with(&[(PlayerSlot::new(0), &trades(other, &[buy(0, shop)]))]);
     assert_eq!(

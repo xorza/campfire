@@ -4,6 +4,7 @@ use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseActionData;
 use campfire_math::{Distance, Num};
+use campfire_projectiles::ProjectileDeliveryData;
 use campfire_units::{Stick, Tether};
 use campfire_values::{Number, Ranked, TagFilterData, TextId};
 use serde::Serialize;
@@ -112,6 +113,9 @@ pub(crate) enum AbilityEffect {
     /// Its unit's sweep of it: what its unit's scan takes within `reach` of it, scanning each
     /// `scan_ms` (04-capabilities/control.md, A guard may sweep an area).
     Sweep { reach: Num, scan_ms: u64 },
+    /// Nothing at it: its delivery, a projectile of the type `bomb`, falls from where its unit
+    /// stands (09-zero-hour.md, A flier may drop a bomb).
+    Drop { bomb: DeclaredName },
 }
 
 /// A case of a `First`: its effect at a unit whose tags pass `when`.
@@ -307,6 +311,7 @@ impl AbilityEffect {
                 reach: *reach,
                 scan_ms: *scan_ms,
             },
+            Self::Drop { .. } => return Vec::new(),
         };
         vec![at(effect)]
     }
@@ -347,16 +352,20 @@ impl AbilityCast {
         }
     }
 
-    /// Its table under `[actions]`, of `keys`: a cast's section, and its effect at its target as
-    /// it resolves, then the removal of its unit when it is spent, and, while it persists, at each
-    /// tick.
+    /// Its table under `[actions]`, of `keys`: a cast's section, with a drop's delivery, and its
+    /// effects at its target as it resolves, then the removal of its unit when it is spent, and,
+    /// while it persists, at each tick, each list of none left out.
     pub(crate) fn table(&self, keys: &ActionKeys) -> TomlTable {
-        let mut table = match self.kind {
-            AbilityKind::Cast => keys.table(&CastData {}),
-            AbilityKind::Use => keys.table(&UseActionData {}),
+        let mut table = match (self.kind, &self.effect) {
+            (AbilityKind::Cast, AbilityEffect::Drop { bomb }) => {
+                let delivery = ProjectileDeliveryData::one(bomb.clone());
+                keys.table_delivering(&CastData {}, &delivery)
+            }
+            (AbilityKind::Cast, _) => keys.table(&CastData {}),
+            (AbilityKind::Use, _) => keys.table(&UseActionData {}),
         };
         let mut list = self.effect.list();
-        if self.persists.is_some() {
+        if self.persists.is_some() && !list.is_empty() {
             table.insert("on_channel_tick".to_owned(), TomlValue::of(&list));
         }
         if self.spending == Spending::Spent {
@@ -365,7 +374,9 @@ impl AbilityCast {
                 to: Some(To::Source),
             });
         }
-        table.insert("on_resolve".to_owned(), TomlValue::of(&list));
+        if !list.is_empty() {
+            table.insert("on_resolve".to_owned(), TomlValue::of(&list));
+        }
         table
     }
 }

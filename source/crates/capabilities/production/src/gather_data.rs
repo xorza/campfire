@@ -9,15 +9,18 @@ use campfire_math::Distance;
 use campfire_script::ApiBuilder;
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::Capability;
-use campfire_values::{Number, Ranked, Stat};
+use campfire_values::{FilterData, Number, Ranked, Stat};
 use serde::{Deserialize, Serialize};
 
 /// The section of an action of kind `gather`: the mode's player resource it gathers, the most a
 /// trip carries, what each windup takes of it, the whole trip's when absent, how far from its node
 /// it looks for another, none when absent, how long its worker stands at a drop-off before its load
-/// joins its player's, no time when absent, and the stat of the mode whose whole part its worker's
-/// player gains beside each load of it, none when absent (04-capabilities/actions.md, Each kind
-/// owns its section; 04-capabilities/production.md, A gatherer's delivery may take a bonus).
+/// joins its player's, no time when absent, the stat of the mode whose whole part its worker's
+/// player gains beside each load of it, none when absent, and the filters, in order, of the units
+/// of its player a worker with nowhere to go regroups at, none when absent
+/// (04-capabilities/actions.md, Each kind owns its section; 04-capabilities/production.md, A
+/// gatherer's delivery may take a bonus; 04-capabilities/production.md, A gatherer with nowhere to
+/// go regroups).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GatherData {
@@ -31,6 +34,8 @@ pub struct GatherData {
     pub deliver_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bonus: Option<Stat>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regroup: Vec<FilterData>,
 }
 
 impl KindSection for GatherData {

@@ -432,12 +432,12 @@ fn take_input(ctx, player, name, value) {
 }
 
 #[test]
-fn a_search_for_room_keeps_a_way_for_the_widest_walker() {
+fn a_search_for_room_keeps_a_way_for_a_walker() {
     // A hauler of 1.5 m walks, the ground's widest walker, and a U of crates of 2 by 2 m stands
     // from x = 1 to 9 and z = −5 to 3, open at z = 3 from x = 3 to 7. Inside it a hauler stands
     // only in the cells whose centers lie 1.5 m or more from each crate, the columns at x = 4.5
     // and 5.5 from z = −1.5 up, which it reaches through the mouth
-    // (04-capabilities/navigation.md, A base keeps a way for its widest walker).
+    // (04-capabilities/navigation.md, A base keeps a way for each kind of walker).
     let script = r#"
 fn take_input(ctx, player, name, value) {
     if value == "u" {
@@ -487,6 +487,127 @@ fn take_input(ctx, player, name, value) {
     let placed = crates(&mut game);
     assert_eq!(placed.len(), 11);
     assert!(placed.contains(&Vec3::from((5, 0, 0))));
+}
+
+#[test]
+fn a_search_for_room_keeps_a_way_for_each_kind_of_walker() {
+    // A scout of 0.5 m and a hauler of 1.5 m walk the ground. Crates of 2 by 2 m at x = 2 and 6,
+    // z = −2, 0 and 2, and at (4, −4) leave a lane from x = 3 to 5 and z = −3 to 3, open at its
+    // top: too narrow for the hauler, which stands only 1.5 m from each crate, and wide enough for
+    // the scout, whose cells at x = 3.5 and 4.5 lie 0.5 m from them. A scout searched 0.5 m clear
+    // of each body near (4, −1), on a grid of 0.5 m, stands there, 1 m from each side of the lane,
+    // which its own kind reaches through the lane's top; the hauler's flood, which reaches no cell
+    // of the lane, would set it outside, at (8, −1) (04-capabilities/navigation.md, A base keeps
+    // a way for each kind of walker).
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    if value == "lane" {
+        ctx.spawn_unit("crate", "a", vector(4, 0, -4));
+        for z in [-2, 0, 2] {
+            ctx.spawn_unit("crate", "a", vector(2, 0, z));
+            ctx.spawn_unit("crate", "a", vector(6, 0, z));
+        }
+    } else if value == "scout" {
+        ctx.spawn_unit("scout", "a", ctx.room_near("scout", vector(4, 0, -1), num(1) / 2, 8));
+    }
+}
+"#;
+    let mut set = mode_packages(&format!("{script}{PICKING}"));
+    set.edit(
+        UNITS,
+        Edit::Append(
+            "\n[units.hauler]\ntags = [\"hauler\"]\npools = [\"health\"]\n\
+         stats = { health = { base = 10 }, move_speed = { base = 10 } }\n\
+         combat = { on_death = \"stay\" }\ncollision = { radius = \"1.5\" }\n\
+         \n[units.scout]\ntags = [\"scout\"]\npools = [\"health\"]\n\
+         stats = { health = { base = 10 }, move_speed = { base = 10 } }\n\
+         combat = { on_death = \"stay\" }\ncollision = { radius = \"0.5\" }\n",
+        ),
+    );
+    let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+    for value in ["lane", "scout"] {
+        Mode::tick_inputs(&mut game, &[(0, input("phase", value))]);
+        let failures = Mode::failures(&mut game);
+        assert!(failures.is_empty(), "{value} {failures:?}");
+    }
+    let mut boxes = game.query_filtered::<(&Position, &Body), With<UnitType>>();
+    let at: Vec<Vec3> = boxes
+        .iter(&game)
+        .filter(|(_, body)| body.radius() == Some(Num::HALF))
+        .map(|(position, _)| position.get())
+        .collect();
+    assert_eq!(at, [Vec3::from((4, 0, -1))]);
+}
+
+#[test]
+fn a_unit_spawns_on_the_first_ring_with_room_and_faces_its_angle() {
+    // A scout of 0.5 m rings (5, 2), whose wall stands 2 m from it each way along x and z. Each
+    // point of its ring of 2 m lies 2 m or less from the center along x and z, on the wall or in
+    // it, so none has room; on its ring of 3 m, 1 m out, a point 2.5 m or more out along x or z
+    // lies 0.5 m clear of the wall, and the scout spawns at the first such, 3 m from the center,
+    // facing the 90° its spawn gives it (09-zero-hour.md, A start is turned and ringed).
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    if value == "ring" {
+        let at = ctx.room_around("scout", vector(5, 0, 2), [2, 3], 1);
+        ctx.spawn_unit("scout", player.team, at, player, 90);
+    } else if value == "inner" {
+        ctx.state.phase = if ctx.room_around("scout", vector(5, 0, 2), [2, 2], 1) == () { "none" } else { "room" };
+    } else if value == "one" {
+        ctx.room_around("scout", vector(5, 0, 2), [2], 1);
+    } else if value == "reversed" {
+        ctx.room_around("scout", vector(5, 0, 2), [3, 2], 1);
+    } else if value == "flat" {
+        ctx.room_around("scout", vector(5, 0, 2), [2, 3], 0);
+    }
+}
+"#;
+    let mut set = mode_packages(&format!("{script}{PICKING}"));
+    set.edit(
+        UNITS,
+        Edit::Append(
+            "\n[units.scout]\ntags = [\"scout\"]\npools = [\"health\"]\n\
+         stats = { health = { base = 10 }, move_speed = { base = 10 } }\n\
+         combat = { on_death = \"stay\" }\ncollision = { radius = \"0.5\" }\n",
+        ),
+    );
+    set.edit(
+        MAP,
+        Edit::Append("\n[[navigation.walls]]\npoints = [[3, 0], [7, 0], [7, 4], [3, 4]]\n"),
+    );
+    let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+    Mode::tick_inputs(&mut game, &[(0, input("phase", "ring"))]);
+    assert!(Mode::failures(&mut game).is_empty());
+    let scouts: Vec<(Vec3, Num)> = game
+        .query_filtered::<(&Position, &Facing, &Body), With<UnitType>>()
+        .iter(&game)
+        .filter(|(_, _, body)| body.radius() == Some(Num::HALF))
+        .map(|(position, facing, _)| (position.get(), facing.degrees()))
+        .collect();
+    let [(at, degrees)] = scouts[..] else {
+        panic!("one scout spawns, not {scouts:?}");
+    };
+    let off = at - Vec3::new(Num::int(5), Num::ZERO, Num::int(2));
+    // The ring's points stand at its radius by the sine and cosine of a fixed-point angle, each a
+    // bit or two off: a thousandth of a meter holds them.
+    let bit = Num::int(1) / Num::int(1000);
+    assert!((off.ground().length() - Num::int(3)).abs() < bit, "{off:?}");
+    assert!(
+        off.x.abs().max(off.z.abs()) >= Num::int(5) / Num::int(2),
+        "{off:?}"
+    );
+    assert_eq!(degrees, Num::int(90));
+    Mode::tick_inputs(&mut game, &[(0, input("phase", "inner"))]);
+    assert_eq!(Mode::field(&game, "phase"), StateValue::Text("none".into()));
+    // Radii of one number, out of order, or rings of no gap are refused.
+    for value in ["one", "reversed", "flat"] {
+        Mode::tick_inputs(&mut game, &[(0, input("phase", value))]);
+        assert_eq!(
+            Mode::failures(&mut game),
+            [FailureKind::Api(ModeRefusal::RingSearch.refused())],
+            "{value}"
+        );
+    }
 }
 
 #[test]

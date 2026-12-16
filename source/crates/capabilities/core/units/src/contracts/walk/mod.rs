@@ -24,12 +24,18 @@ impl Walk {
     /// Sets where the unit of `entity` walks, when it walks, to `target`, by the rule of
     /// `WalkItem::to`, as a capability's own loop walks its unit.
     pub fn go_to(world: &mut World, entity: Entity, target: Option<Vec3>) {
+        Self::go(world, entity, target.map(WalkGoal::Point));
+    }
+
+    /// Sets the walk of the unit of `entity`, when it walks, to `goal`, by the rule of
+    /// `WalkItem::to` and `WalkItem::to_unit`.
+    pub fn go(world: &mut World, entity: Entity, goal: Option<WalkGoal>) {
         let arrived = world.get::<ArrivedShort>(entity).copied();
-        if short(arrived.as_ref(), target) {
+        if short(arrived.as_ref(), goal.map(WalkGoal::at)) {
             return;
         }
         if let Some(mut destination) = world.get_mut::<Destination>(entity) {
-            destination.set_if_neq(Destination::of(target.map(WalkGoal::Point)));
+            destination.set_if_neq(Destination::of(goal));
         }
         if let Some(mut pace) = world.get_mut::<WalkPace>(entity) {
             pace.set_if_neq(WalkPace::NONE);

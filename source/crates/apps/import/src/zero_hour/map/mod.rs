@@ -1,7 +1,12 @@
-//! The maps: their terrain, their cliffs and their roads.
+//! The maps: their terrain, their cliffs, their roads and their bridges.
 
+pub(crate) mod bridge_model;
+pub(crate) mod bridge_models;
+pub(crate) mod bridge_towers;
 pub(crate) mod cliff_walls;
 pub(crate) mod convex_clip;
+pub(crate) mod map_bridge_counts;
+pub(crate) mod map_bridges;
 pub(crate) mod map_import;
 pub(crate) mod map_roads;
 pub(crate) mod road_buffer;

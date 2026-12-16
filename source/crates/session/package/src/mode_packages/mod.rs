@@ -70,6 +70,11 @@ impl ModePackages {
             .map(|dependent| dependent.package.fingerprint())
     }
 
+    /// The mode on any of its maps, which it loaded on its own.
+    pub fn read(&self) -> ModeRead {
+        ModeRead::of(Arc::clone(&self.base))
+    }
+
     pub fn manifest(&self) -> &ModeManifest {
         &self.base.manifest
     }

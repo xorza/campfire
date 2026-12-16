@@ -1,12 +1,12 @@
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniText};
 
-/// The road types of Zero Hour's `Roads.ini` files, as `TerrainRoadCollection` reads them, in the
-/// order they are read; its bridges, which the import places as units, it counts in the ids and
-/// passes over.
+/// The road types and the bridge templates of Zero Hour's `Roads.ini` files, as
+/// `TerrainRoadCollection` reads them, each in the order it is read.
 #[derive(Debug, Default)]
 pub(crate) struct RoadsIni {
     roads: Vec<RoadIni>,
+    bridges: Vec<BridgeIni>,
     /// The roads and bridges read, whose count numbers the next.
     read: u32,
 }
@@ -22,6 +22,20 @@ pub(crate) struct RoadIni {
     pub(crate) texture: String,
     pub(crate) width: f32,
     pub(crate) width_in_texture: f32,
+}
+
+/// A bridge template: its name, which a drawn bridge's ends and a landmark bridge's object name
+/// exactly (`findBridge`); `BridgeScale`, which scales its model across and up; its model's
+/// render object, `BridgeModelName`; the texture its model is drawn with, `Texture`; and the
+/// object of each tower of a landmark bridge, `TowerObjectNameFromLeft`, `FromRight`, `ToLeft`
+/// and `ToRight` in that order (`BridgeTowerType`), none for a name not given.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BridgeIni {
+    pub(crate) name: String,
+    pub(crate) scale: f32,
+    pub(crate) model: String,
+    pub(crate) texture: String,
+    pub(crate) towers: [Option<String>; 4],
 }
 
 impl RoadIni {
@@ -40,21 +54,66 @@ pub(crate) struct RoadId(pub(crate) usize);
 
 /// The type whose fields a new type starts with.
 const DEFAULT: &str = "DefaultRoad";
+/// The template whose scale, model and texture a new bridge template starts with
+/// (`TerrainRoadCollection::newBridge`).
+const DEFAULT_BRIDGE: &str = "DefaultBridge";
 /// The id of the type the game gives a segment before it looks its template up
 /// (`W3DRoadBuffer::addMapObjects`).
 const UNTYPED: u32 = 1;
 
 impl RoadsIni {
-    /// Reads one INI file, adding its road types to those read before: a new one starts with
-    /// `DefaultRoad`'s fields, or with none, and a name read before is an error, as
-    /// `parseTerrainRoadDefinition` throws on it.
+    /// Reads one INI file, adding its road types and bridge templates to those read before: a new
+    /// road starts with `DefaultRoad`'s fields and a new bridge with `DefaultBridge`'s scale, model
+    /// and texture, or with none, and a name read before of its kind is an error, as
+    /// `parseTerrainRoadDefinition` and `parseTerrainBridgeDefinition` throw on it.
     pub(crate) fn read(&mut self, bytes: &[u8]) -> Result<(), IniError> {
         for block in IniText::of(bytes).lines().blocks(BlockKinds::Any) {
             let block = block?;
             match block.head.word() {
                 "road" => {}
                 "bridge" => {
+                    let name = block.name()?;
+                    if self.bridge(name).is_some() {
+                        return Err(IniError::Redefined {
+                            line: block.head.number,
+                        });
+                    }
                     self.read += 1;
+                    let mut bridge = BridgeIni {
+                        name: name.to_owned(),
+                        scale: 1.0,
+                        model: String::new(),
+                        texture: String::new(),
+                        towers: Default::default(),
+                    };
+                    if let Some(default) = self.bridge(DEFAULT_BRIDGE) {
+                        bridge.scale = default.scale;
+                        default.model.clone_into(&mut bridge.model);
+                        default.texture.clone_into(&mut bridge.texture);
+                    }
+                    for line in &block.fields {
+                        let tower = match line.word() {
+                            "bridgescale" => {
+                                bridge.scale = line.real()?;
+                                continue;
+                            }
+                            "bridgemodelname" => {
+                                line.value()?.clone_into(&mut bridge.model);
+                                continue;
+                            }
+                            "texture" => {
+                                line.value()?.clone_into(&mut bridge.texture);
+                                continue;
+                            }
+                            "towerobjectnamefromleft" => 0,
+                            "towerobjectnamefromright" => 1,
+                            "towerobjectnametoleft" => 2,
+                            "towerobjectnametoright" => 3,
+                            _ => continue,
+                        };
+                        bridge.towers[tower] = Some(line.value()?.to_owned());
+                    }
+                    self.bridges.push(bridge);
                     continue;
                 }
                 _ => continue,
@@ -100,6 +159,12 @@ impl RoadsIni {
             .map(RoadId)
     }
 
+    /// The bridge template of the name `name`, matched of its case, as `findBridge` compares it;
+    /// none for a name no template has.
+    pub(crate) fn bridge(&self, name: &str) -> Option<&BridgeIni> {
+        self.bridges.iter().find(|bridge| bridge.name == name)
+    }
+
     /// The type the game gives a map's road whose template no type names, the one of id 1
     /// (09-zero-hour.md, A road's type is `Roads.ini`'s); none when that is a bridge, or no type.
     pub(crate) fn untyped(&self) -> Option<RoadId> {
@@ -133,7 +198,7 @@ mod tests {
     use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
 
     #[test]
-    fn a_road_takes_its_fields_the_default_s_first_and_a_name_read_again_is_refused() {
+    fn a_road_or_a_bridge_takes_its_fields_the_default_s_first_and_a_name_read_again_is_refused() {
         let mut ini = RoadsIni::default();
         ini.read(ROADS.as_bytes()).unwrap();
         assert_eq!(ini.roads.len(), 2);
@@ -196,7 +261,44 @@ mod tests {
         ini.read(b"Bridge B\nEnd\nRoad R\nEnd\n").unwrap();
         assert_eq!(ini.untyped(), None);
 
+        // A bridge takes its fields, `DefaultBridge`'s scale, model and texture first, and no
+        // tower of it; one read before it, the scale 1 and nothing else.
+        let mut ini = RoadsIni::default();
+        ini.read(b"Bridge Before\nEnd\nBridge DefaultBridge\n  Texture = D.tga\n  BridgeScale = 0.5\n  BridgeModelName = Dm\n  TowerObjectNameToLeft = T\nEnd\nBridge Iron\n  BridgeScale = 0.85\n  BridgeModelName = TBDoubWide\n  TowerObjectNameFromLeft = L1\n  TowerObjectNameToRight = R2\nEnd\nBridge Plain\nEnd\n")
+            .unwrap();
+        let before = ini.bridge("Before").unwrap();
+        assert_eq!(
+            (before.scale, &*before.model, &*before.texture),
+            (1.0, "", "")
+        );
+        assert_eq!(
+            ini.bridge("Iron").unwrap(),
+            &BridgeIni {
+                name: "Iron".to_owned(),
+                scale: 0.85,
+                model: "TBDoubWide".to_owned(),
+                texture: "D.tga".to_owned(),
+                towers: [Some("L1".to_owned()), None, None, Some("R2".to_owned())],
+            }
+        );
+        let plain = ini.bridge("Plain").unwrap();
+        assert_eq!(
+            (plain.scale, &*plain.model, &*plain.texture, &plain.towers),
+            (0.5, "Dm", "D.tga", &[None, None, None, None])
+        );
+        // Names match of their case, and a road is no bridge.
+        assert_eq!(ini.bridge("iron"), None);
+        assert_eq!(RoadsIni::default().bridge("Wooden"), None);
+        let mut roads = RoadsIni::default();
+        roads.read(ROADS.as_bytes()).unwrap();
+        assert_eq!(roads.bridge("Wooden").unwrap().texture, "W.tga");
+        assert_eq!(roads.bridge("GravelRoad"), None);
+
         let fails = |text: &[u8]| RoadsIni::default().read(text).unwrap_err();
+        assert_eq!(
+            fails(b"Bridge A\nEnd\nRoad B\nEnd\nBridge A\nEnd\n"),
+            IniError::Redefined { line: 5 }
+        );
         assert_eq!(
             fails(b"Road A\nEnd\nRoad A\nEnd\n"),
             IniError::Redefined { line: 3 }

@@ -11,8 +11,8 @@ use crate::player::Player;
 
 /// Marks a player whose player slot a player or a bot held as the match started, on its entity,
 /// which spawns with it: a player slot open then has none, so a mode places nothing for it, as Zero
-/// Hour places no start for an empty player slot (09-zero-hour.md, Eight teams of one). A join or a
-/// leave after the start changes it not; the mode hears those by their hooks.
+/// Hour places no start for an empty player slot (09-zero-hour.md, Eight teams, one player each by
+/// default). A join or a leave after the start changes it not; the mode hears those by their hooks.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable)]
 pub(crate) struct HeldAtStart;

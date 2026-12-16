@@ -178,8 +178,15 @@ impl Regions {
         reach
     }
 
+    /// How many regions it holds: each reachable set is the number of one, so each is below it.
+    pub(crate) fn count(&self) -> u32 {
+        *self.starts.last().expect("a start past the last chunk")
+    }
+
     /// The cell of a region in `reach` whose center on `grid` is nearest `goal`, ties to the lower
-    /// number; `None` when `reach` is empty. Regions go in order of how near their box comes to
+    /// number; `None` when `reach` is empty. With `groups`, `reach` holds groups of sets, each
+    /// set's group its entry in `groups`, as the sets of a layer and its twin join across a
+    /// deck's entries. Regions go in order of how near their box comes to
     /// the goal, and each is scanned until a box comes no nearer than the best cell found, a row
     /// only when it may come nearer. `scratch` holds the buffers the caller keeps; each region
     /// and each cell of a region scanned counts in `work`.
@@ -187,6 +194,7 @@ impl Regions {
         &self,
         grid: &Grid,
         reach: Reachable,
+        groups: Option<&[u32]>,
         goal: Vec3,
         scratch: &mut NearestScratch,
         work: &mut u32,
@@ -200,7 +208,11 @@ impl Regions {
             let regions = (1..).zip(&held.regions);
             candidates.extend(
                 regions
-                    .filter(|(_, region)| reach.contains(region.set))
+                    .filter(|(_, region)| {
+                        reach.contains(
+                            groups.map_or(region.set, |groups| groups[region.set as usize]),
+                        )
+                    })
                     .map(|(label, region)| Candidate {
                         bound: grid.box_distance(
                             region.low.map(widen),
@@ -266,7 +278,7 @@ impl Regions {
     }
 
     /// The reachable set of open `cell`; `None` for a blocked one.
-    fn set(&self, cell: usize) -> Option<u32> {
+    pub(crate) fn set(&self, cell: usize) -> Option<u32> {
         let label = self.local[cell];
         if label == 0 {
             return None;
@@ -455,14 +467,14 @@ impl Regions {
     }
 
     /// Joins the regions, or runs, numbered `a` and `b` in `parents`, the lower number the root.
-    fn unite(parents: &mut [u32], a: u32, b: u32) {
+    pub(crate) fn unite(parents: &mut [u32], a: u32, b: u32) {
         let (first, second) = (Self::root(parents, a), Self::root(parents, b));
         let (low, high) = (first.min(second), first.max(second));
         parents[high as usize] = low;
     }
 
     /// The root of `number`'s joined regions in `parents`, halving the way there.
-    const fn root(parents: &mut [u32], mut number: u32) -> u32 {
+    pub(crate) const fn root(parents: &mut [u32], mut number: u32) -> u32 {
         while parents[number as usize] != number {
             let parent = parents[number as usize];
             parents[number as usize] = parents[parent as usize];
@@ -485,6 +497,18 @@ impl Reachable {
 
     pub(crate) const fn is_empty(self) -> bool {
         self.count == 0
+    }
+
+    /// Its sets' groups, each set's its entry in `groups`.
+    pub(crate) fn joined(self, groups: &[u32]) -> Self {
+        let mut joined = Self {
+            sets: [0; 4],
+            count: 0,
+        };
+        for &set in &self.sets[..usize::from(self.count)] {
+            joined.add(groups[set as usize]);
+        }
+        joined
     }
 
     fn contains(self, set: u32) -> bool {

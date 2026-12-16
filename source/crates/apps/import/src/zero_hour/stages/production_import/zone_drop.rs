@@ -18,6 +18,7 @@ use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::power_strike::StrikeRun;
 use crate::zero_hour::stages::production_import::strike_list::{StrikeAim, StrikeList};
 use crate::zero_hour::stages::production_import::{ImportedAction, MadeSection};
+use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::types::import_names::NamedObject;
 
 /// The interval action of a drop zone, which its modifier's interval casts at its unit: its runs,
@@ -28,14 +29,22 @@ pub(super) struct ZoneDrop {
     pub(super) runs: Vec<StrikeRun>,
 }
 
-/// A drop zone's `OCLUpdate` converted: its interval action and the drop actions of its runs, by
-/// their ids, its type's modifier, and the entry that holds it under its name, and what it loses.
-#[derive(Debug)]
+/// A drop zone's `OCLUpdate` converted: the interval actions and the drop actions of its runs, by
+/// their ids, its type's entries, each with the modifier it holds, and what its deliveries and
+/// its module lose.
+#[derive(Debug, Default)]
 pub(super) struct ConvertedZone {
     pub(super) actions: BTreeMap<DeclaredName, ImportedAction>,
-    pub(super) modifier: ImportedModifier,
-    pub(super) entry: UpgradeData,
+    pub(super) entries: Vec<ZoneEntry>,
     pub(super) losses: BTreeSet<PowerDropCause>,
+    pub(super) module_losses: Vec<SupplyDropCause>,
+}
+
+/// An entry of a drop zone's type and the modifier it holds, under the entry's name of it.
+#[derive(Debug)]
+pub(super) struct ZoneEntry {
+    pub(super) entry: UpgradeData,
+    pub(super) modifier: ImportedModifier,
 }
 
 /// Why a drop zone's `OCLUpdate` does not convert: a cause of its module, or of its list's
@@ -61,8 +70,13 @@ impl ZoneDrop {
     /// list's runs from the play area's edge nearest it to its place, as `OCLUpdate::update` makes
     /// its list at `findClosestEdgePoint` of its object once each delay passes, the first a delay
     /// after its construction ends (09-zero-hour.md, A drop zone's run is an interval);
-    /// its list's types made, as a strike's are. `ObjectsOverTime` for a module of a faction's
-    /// lists or one that waits for a player to take it, or that makes its list at its own place;
+    /// its list's types made, as a strike's are. A module that waits for a player to take it
+    /// converts each list of a faction a player plays to such a modifier,
+    /// `deliver_<faction>_<object>` or `deliver<index + 1>_<faction>_<object>`, held while its
+    /// unit's player holds its faction's modifier, as `OCLUpdate::update` starts its wait as a
+    /// player takes it and makes the list of its player's side (09-zero-hour.md, A pad delivers
+    /// by its owner's faction); a list of a side no player plays is never made, and converts to
+    /// nothing. `ObjectsOverTime` for a module that makes its list at its own place, or of no list;
     /// `OverTimeSpread` for a `MaxDelay` that is not its `MinDelay`; `BadNumber` for a delay of no
     /// frame; `LongName` for a name past a declared name's bytes; the list's cause for a list a
     /// strike does not convert.
@@ -71,11 +85,10 @@ impl ZoneDrop {
         zone: &NamedObject<'r>,
         (index, over_time): (usize, &OverTime),
     ) -> Result<ConvertedZone, ZoneDropCause> {
-        let list = over_time.list.as_deref();
-        let list = list.filter(|_| {
-            over_time.at_edge && !over_time.faction_lists && !over_time.faction_triggered
-        });
-        let list = list.ok_or(ZoneDropCause::Module(SupplyDropCause::ObjectsOverTime))?;
+        let objects_over_time = ZoneDropCause::Module(SupplyDropCause::ObjectsOverTime);
+        if !over_time.at_edge {
+            return Err(objects_over_time);
+        }
         let [least_ms, most_ms] = over_time.delay_ms;
         if least_ms != most_ms {
             return Err(ZoneDropCause::Module(SupplyDropCause::OverTimeSpread));
@@ -83,14 +96,80 @@ impl ZoneDrop {
         let delay_ms = game_time::of_duration(least_ms);
         let delay_ms = delay_ms.ok().filter(|&ms| ms > 0);
         let delay_ms = delay_ms.ok_or(ZoneDropCause::Module(SupplyDropCause::BadNumber))?;
-        let long = |_| ZoneDropCause::Module(SupplyDropCause::LongName);
-        let action = ImportName::latin(list).id("deliver").map_err(long)?;
+        let delay_ms = i64::try_from(delay_ms).expect("a time of an `Int` of frames");
         let kind = match index {
             0 => "deliver".to_owned(),
             at => format!("deliver{}", at + 1),
         };
-        let modifier = ImportName::latin(&zone.object.name).id(&kind);
-        let modifier = modifier.map_err(long)?;
+        let held = |kind: &str| {
+            ImportName::latin(&zone.object.name)
+                .id(kind)
+                .map_err(Self::long)
+        };
+        let mut converted = ConvertedZone::default();
+        if !over_time.faction_triggered {
+            let list = over_time.list.as_deref().ok_or(objects_over_time)?;
+            let modifier = held(&kind)?;
+            converted.add(cx, list, delay_ms, Self::entry(cx, Vec::new(), modifier))?;
+            return Ok(converted);
+        }
+        let templates = &cx.rules.templates;
+        for faction_list in &over_time.faction_lists {
+            let Some(template) = templates.playing(&faction_list.side) else {
+                continue;
+            };
+            let faction = FactionStart::name_of(template).map_err(Self::long)?;
+            let trigger = FactionStart::modifier_of(&faction).map_err(Self::long)?;
+            let modifier = held(&format!("{kind}_{faction}"))?;
+            let entry = Self::entry(cx, vec![trigger], modifier);
+            converted.add(cx, &faction_list.list, delay_ms, entry)?;
+        }
+        if !converted.entries.is_empty() {
+            converted
+                .module_losses
+                .push(SupplyDropCause::OverTimeCapture);
+        }
+        Ok(converted)
+    }
+
+    /// The entry of a zone's type that holds `modifier` while its unit is built and holds one of
+    /// `triggers`, or of none for no trigger.
+    fn entry(
+        cx: &ProductionCx<'_, '_>,
+        triggers: Vec<DeclaredName>,
+        modifier: DeclaredName,
+    ) -> UpgradeData {
+        UpgradeData {
+            triggers,
+            all: false,
+            sources: NonZeroU32::MIN,
+            conflicts: Vec::new(),
+            when: Some(cx.rules.names.built.clone()),
+            below: None,
+            stays: false,
+            modifier,
+        }
+    }
+
+    fn long<E>(_: E) -> ZoneDropCause {
+        ZoneDropCause::Module(SupplyDropCause::LongName)
+    }
+}
+
+impl ConvertedZone {
+    /// Adds `entry`, whose modifier's interval of `delay_ms` casts the interval action of `list`,
+    /// `deliver_<list>`, that sends its runs, the list's types made, as a strike's are; the list's
+    /// cause for a list a strike does not convert.
+    fn add(
+        &mut self,
+        cx: &mut ProductionCx<'_, '_>,
+        list: &str,
+        delay_ms: i64,
+        entry: UpgradeData,
+    ) -> Result<(), ZoneDropCause> {
+        let action = ImportName::latin(list)
+            .id("deliver")
+            .map_err(ZoneDrop::long)?;
         let delivery = ZoneDropCause::Delivery;
         let aim = StrikeAim {
             edge: RunEdge::NearSource,
@@ -105,29 +184,19 @@ impl ZoneDrop {
         }
         let interval = ImportedAction {
             keys: ActionKeys::new(Targeting::Unit(vec![FilterData::all()])),
-            made: MadeSection::Zone(Self { runs: made.runs }),
+            made: MadeSection::Zone(ZoneDrop { runs: made.runs }),
         };
-        let mut actions = made.actions;
-        actions.insert(action.clone(), interval);
-        let delay_ms = i64::try_from(delay_ms).expect("a time of an `Int` of frames");
-        Ok(ConvertedZone {
-            actions,
+        self.actions.extend(made.actions);
+        self.actions.insert(action.clone(), interval);
+        self.losses.extend(made.losses);
+        self.entries.push(ZoneEntry {
+            entry,
             modifier: ImportedModifier {
                 interval_ms: Some(Number::from(delay_ms)),
                 interval_action: Some(action),
                 ..ImportedModifier::default()
             },
-            entry: UpgradeData {
-                triggers: Vec::new(),
-                all: false,
-                sources: NonZeroU32::MIN,
-                conflicts: Vec::new(),
-                when: Some(cx.rules.names.built.clone()),
-                below: None,
-                stays: false,
-                modifier,
-            },
-            losses: made.losses,
-        })
+        });
+        Ok(())
     }
 }

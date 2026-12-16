@@ -295,7 +295,7 @@ fn a_producer_may_start_a_train_only_as_its_order_would_start_it() {
         let player = PlayerSlot::new(0);
         Players::spawn(&mut game, 1, 1);
         let mut held = game.player_resources_mut(player).unwrap();
-        held.add(shop.gold, gold).unwrap();
+        held.try_gain(shop.gold, gold, GainKind::Script).unwrap();
         if forge {
             Production::owned(&mut game, shop.forge, player);
         }

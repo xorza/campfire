@@ -27,11 +27,12 @@ use crate::listed_effect::{ListedEffect, ListedEffects};
 use crate::spawn_scatter::SpawnScatter;
 
 /// `spawn = { unit_type, count, scatter, team, duration_ms, duration_ms_max, dies, stick, tethered,
-/// border, clear, inherits, inside, open_within }`: `count` units, one by default, each scattered under
-/// `scatter` (04-capabilities/actions.md, A spawn may count and scatter); a
-/// unit of the type `unit_type` of the action's package, of no box body, where the effect applies,
-/// or at the point the list reached, on the mode's team `team` with no player when that is given,
-/// and despawning `duration_ms` after it spawns when that is given, or a draw from it to
+/// border, clear, inherits, inside, open_within, turned }`: `count` units, one by default, each
+/// scattered under `scatter` (04-capabilities/actions.md, A spawn may count and scatter); a unit of
+/// the type `unit_type` of the action's package, of no box body but in its acting unit's stead
+/// (04-capabilities/actions.md, A spawn in its maker's stead may stand as a box), where the effect
+/// applies, or at the point the list reached, on the mode's team `team` with no player when that is
+/// given, and despawning `duration_ms` after it spawns when that is given, or a draw from it to
 /// `duration_ms_max`, or dying then under `dies` (04-capabilities/actions.md, A spawn may name its
 /// team; 04-capabilities/actions.md, A spawn's life may be drawn; 04-capabilities/actions.md, A
 /// timed charge is a spawn's life). Under `stick` it stands on the unit the effect applies to, a
@@ -47,7 +48,10 @@ use crate::spawn_scatter::SpawnScatter;
 /// (04-capabilities/actions.md, A spawn may take its maker's level). Under `inside` it rides in a
 /// new container (04-capabilities/interaction.md, A parachute is a flying container). Under
 /// `open_within` each unit of a type that walks stands at the open cell nearest its place within
-/// that many meters of it (04-capabilities/actions.md, A spawn may stand on open ground).
+/// that many meters of it (04-capabilities/actions.md, A spawn may stand on open ground). Under
+/// `turned` it faces as the acting unit does as the effect applies, a dead unit too, as
+/// `RebuildHoleExposeDie` turns its hole as its building stood (04-capabilities/actions.md, A spawn
+/// may face as its maker).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpawnEffectData {
@@ -75,6 +79,8 @@ pub struct SpawnEffectData {
     pub inside: Option<SpawnInsideData>,
     #[serde(default)]
     pub open_within: Option<Num>,
+    #[serde(default)]
+    pub turned: bool,
 }
 
 /// `inside = { unit_type, to_reached }`: the spawn's unit rides inside a new unit of the container
@@ -149,6 +155,7 @@ struct SpawnEffectSpec {
     inherits: Option<TrackId>,
     inside: Option<SpawnInside>,
     open: Option<Distance>,
+    turned: bool,
 }
 
 /// A spawn's life: its least, the most a draw reaches, and whether its end is a death.
@@ -241,6 +248,20 @@ impl Listed for SpawnEffectData {
     fn api(_: &mut ApiBuilder<'_>) {}
 }
 
+impl SpawnEffectData {
+    /// Whether it spawns one unit in the stead of the unit it applies to, `to`: one unit at the
+    /// acting unit's place and facing, on no unit and in no container, as a replace spawns.
+    fn in_stead(&self, to: EffectTo) -> bool {
+        to == EffectTo::Source
+            && self.turned
+            && self.count.is_none_or(|count| count.get() == 1)
+            && self.scatter.is_none()
+            && self.border.is_none()
+            && self.stick.is_none()
+            && self.inside.is_none()
+    }
+}
+
 impl ListedEffect for SpawnEffectData {
     // A spawn inside a container needs the containers.
     fn needs(&self) -> Option<Capability> {
@@ -281,7 +302,7 @@ impl ListedEffect for SpawnEffectData {
             return Err(cx.unknown(UnitType::NAMES, &self.unit_type));
         };
         let collision = spawned.section::<CollisionData>();
-        if collision.is_some_and(|collision| collision.shape.is_box()) {
+        if collision.is_some_and(|collision| collision.shape.is_box()) && !self.in_stead(cx.to()) {
             return Err(cx.fail(EffectRule::SpawnBox));
         }
         if self.duration_ms.is_none() && self.duration_ms_max.is_some() {
@@ -396,6 +417,7 @@ impl ListedEffect for SpawnEffectData {
             open: self.open_within.map(|within| {
                 Distance::new(within).expect("the rule refuses a reach of 0 or less")
             }),
+            turned: self.turned,
         }))
     }
 }
@@ -407,8 +429,8 @@ impl ListedSpec for SpawnEffectSpec {
     /// caster's allegiance as its action began, which a delivery's list keeps once its caster is
     /// gone, stuck to the unit it applies to and tethered to the acting unit when it is so, at
     /// that unit's level on the track it inherits, or inside a new container, which walks to the
-    /// place the list reached when it says so, but where its clearance finds a unit. A spawn
-    /// to the source of a caster gone spawns nothing, as it has no place, as the area of a land
+    /// place the list reached when it says so, but where its clearance finds a unit, facing as the
+    /// acting unit when `turned`. A spawn to the source of a caster gone spawns nothing, as it has no place, as the area of a land
     /// does, and nor does a tethered spawn of a caster gone, which its tie would end at once.
     fn queue(&self, at: ListedAt, frame: &mut Frame, view: &View) -> Result<(), CallError> {
         let tethered = match (self.tethered, frame.acting()) {
@@ -490,6 +512,7 @@ impl ListedSpec for SpawnEffectSpec {
                 tethered,
                 inherits,
                 open: self.open,
+                faces: self.turned.then(|| frame.acting()).flatten(),
             });
         };
         match (self.border, self.scatter) {

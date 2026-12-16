@@ -5,6 +5,7 @@
 use campfire_math::Num;
 use campfire_projectiles::{
     CruiseData, CurveData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
+    SteerTurn, ThrustData,
 };
 use campfire_values::{AnyOf, FilterData};
 
@@ -16,6 +17,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{
 };
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::weapon_ini::IniWeapon;
+use crate::zero_hour::format::map::PATHFIND_CELL;
 use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -62,14 +64,16 @@ impl<'l> ObjectFlight<'l> {
     }
 
     /// The projectile `weapon` fires, of `object`, which flies so, twice its geometry's radius
-    /// wide, detonating on what its `ProjectileCollidesWith` names: a shell at its `WeaponSpeed`
-    /// on the curve of its behavior; a missile steered by its behavior and its locomotor
-    /// (09-zero-hour.md, A missile converts to a steered projectile), falling by the game's
-    /// `gravity`, in units a second squared, below 0, as its fuel runs out, unless it detonates
-    /// then (09-zero-hour.md, A missile falls as its fuel runs out).
-    /// Why the import drops the weapon, for a mask of what the engine's units are not, a missile
-    /// of what the engine's steer does not hold, a number past what the engine holds, or a
-    /// projectile the engine's type refuses.
+    /// wide, detonating on what its `ProjectileCollidesWith` names: a shell at its `WeaponSpeed` on
+    /// the curve of its behavior; a missile steered by its behavior and its locomotor
+    /// (09-zero-hour.md, A missile converts to a steered projectile), thrusting at its locomotor's
+    /// `MaxThrustAngle`, its `TurnRate` unread, as `doAttackState` sets the turn its thrust's angle
+    /// waits on, against the game's `gravity`, in units a second squared, below 0
+    /// (04-capabilities/actions.md, A missile thrusts), and falling by it as its fuel runs out,
+    /// unless it detonates then (09-zero-hour.md, A missile falls as its fuel runs out). Why the
+    /// import drops the weapon, for a mask of what the engine's units are not, a missile of what
+    /// the engine's steer does not hold, a number past what the engine holds, or a projectile the
+    /// engine's type refuses.
     pub(crate) fn projectile(
         self,
         weapon: &IniWeapon,
@@ -111,13 +115,21 @@ impl<'l> ObjectFlight<'l> {
         } else {
             locomotor.speed
         };
-        let mut steer = SteerData::builder(number(locomotor.turn_rate)?)
+        // A braking projectile closes at a pathfinder's cell a frame or more (`MIN_VEL`).
+        let lock_speed = Num::int(PATHFIND_CELL);
+        let thrust = ThrustData::new(
+            number(locomotor.thrust_angle)?,
+            number(-gravity)?,
+            lock_speed,
+        );
+        let mut steer = SteerData::builder(SteerTurn::Thrust(thrust))
             .launch_speed(number(missile.initial_velocity)?)
             .ignition_ms(u32::try_from(ignition_ms).map_err(|_| WeaponDropCause::BadNumber)?)
             .acceleration(number(locomotor.acceleration)?)
             .straight(number(missile.straight)?)
             .lock(number(missile.lock)?)
-            // A missile at a point locks on at half its distance (`MissileAIUpdate::doAttackState`).
+            // A missile at a point locks on at half its distance
+            // (`MissileAIUpdate::doAttackState`).
             .point_lock(number(missile.lock / 2.0)?)
             .tracks(missile.follow);
         // A fuel of 0 is none, as `MissileAIUpdate` sets its fuel's end past every frame
@@ -149,13 +161,13 @@ impl<'l> ObjectFlight<'l> {
 }
 
 impl ObjectFlight<'_> {
-    /// The steer of `neutron`, of `object`: from rest, gaining its `RelativeSpeed` a frame, straight
-    /// for its `DistanceToTravelBeforeTurning`, turning at its `MaxTurnRate` toward the point its
-    /// `TargetFromDirectlyAbove` over its target, which it reaches within its object's bounding
-    /// sphere, and from there straight at its target, as `NeutronMissileUpdate::update` sets it on
-    /// that point and drops it; its speed, where its `ForwardDamping` holds it, is its projectile's
-    /// (09-zero-hour.md, The Nuclear Missile is a cast of its missile). `BadNumber` for a missile
-    /// of no damping, which holds no speed, or a number past what the engine holds.
+    /// The steer of `neutron`, of `object`: from rest, gaining its `RelativeSpeed` a frame,
+    /// straight for its `DistanceToTravelBeforeTurning`, turning at its `MaxTurnRate` toward the
+    /// point its `TargetFromDirectlyAbove` over its target, which it reaches within its object's
+    /// bounding sphere, and from there straight at its target, as `NeutronMissileUpdate::update`
+    /// sets it on that point and drops it; its speed, where its `ForwardDamping` holds it, is its
+    /// projectile's (09-zero-hour.md, The Nuclear Missile is a cast of its missile). `BadNumber`
+    /// for a missile of no damping, which holds no speed, or a number past what the engine holds.
     fn neutron(
         neutron: IniNeutronMissile,
         object: &IniObject,
@@ -166,7 +178,7 @@ impl ObjectFlight<'_> {
         }
         let per_second = game_frames::PER_SECOND;
         let reach = number(object.geometry().bounding_sphere())?;
-        SteerData::builder(number(neutron.turn_rate)?)
+        SteerData::builder(SteerTurn::Rate(number(neutron.turn_rate)?))
             .launch_speed(Num::ZERO)
             .acceleration(number(neutron.relative_speed * per_second * per_second)?)
             .straight(number(neutron.straight)?)

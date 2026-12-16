@@ -43,6 +43,8 @@ pub(crate) enum EngineMessage {
     Held,
     /// The player's idle workers, `count`.
     IdleWorkers,
+    /// A player's name, of its player slot's `number` from 1.
+    PlayerName,
 }
 
 /// The engine's English file.
@@ -84,6 +86,7 @@ impl EngineMessage {
             Self::Points => "perk-points",
             Self::Held => "perk-held",
             Self::IdleWorkers => "idle-workers",
+            Self::PlayerName => "player-name",
         }
     }
 }
@@ -159,6 +162,7 @@ mod tests {
                 EngineMessage::Rank => vec![("level", &three), ("xp", &many)],
                 EngineMessage::Points => vec![("points", &one)],
                 EngineMessage::IdleWorkers => vec![("count", &three)],
+                EngineMessage::PlayerName => vec![("number", &three)],
                 _ => Vec::new(),
             }
         };
@@ -188,6 +192,7 @@ mod tests {
                 "1 points",
                 "held",
                 "idle workers: 3",
+                "Player 3",
             ]
         );
         let resource = FluentResource::try_new(ENGLISH.to_owned()).unwrap();

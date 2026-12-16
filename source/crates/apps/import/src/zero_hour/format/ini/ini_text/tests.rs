@@ -78,6 +78,21 @@ fn a_line_splits_at_equals_and_blanks_and_ends_at_a_comment() {
     assert_eq!(coord("x: 60 y:35 z : 1.5"), Ok([60.0, 35.0, 1.5]));
     assert_eq!(coord("X:1 Z:2 Y:3"), Err(IniError::Coord { line: 1 }));
     assert_eq!(coord("X:1 Y:2"), Err(IniError::Coord { line: 1 }));
+    // Names by label alike, each name of its case.
+    let names = |text: &str| {
+        let text = IniText::of(format!("FactionOCL = {text}\n").as_bytes());
+        let lines = text.lines();
+        let line = lines.iter().next().unwrap();
+        let names = line.names_by(["Faction", "OCL"]);
+        names.map(|names| names.map(str::to_owned))
+    };
+    let pad = ["America", "OCL_Pad"].map(str::to_owned);
+    assert_eq!(names("Faction:America OCL:OCL_Pad"), Ok(pad.clone()));
+    assert_eq!(names("faction: America ocl :OCL_Pad"), Ok(pad));
+    assert_eq!(
+        names("OCL:OCL_Pad Faction:America"),
+        Err(IniError::Coord { line: 1 })
+    );
     // A byte past ASCII is one char of Latin-1.
     let latin = IniText::of(b"Name = \xe9t\xe9");
     assert_eq!(

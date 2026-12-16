@@ -31,7 +31,7 @@ fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
     let base = moba::tree();
     let packages = load(&edited(&base, [])).unwrap();
     let name = TextId::new("hero-name").unwrap();
-    let texts = Texts::new(&packages, &[german(&base, []).unwrap()]).unwrap();
+    let texts = Texts::new(&packages.read(), &[german(&base, []).unwrap()]).unwrap();
     let text =
         |package, language_text| texts.text(&named(package), &name, &language(language_text));
     // German from the locale package; English, the hero's own; French, which no package gives,
@@ -49,7 +49,7 @@ fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
     assert_eq!(text("hero-nobody", "en"), None);
 
     // Without the locale package, German is the hero's own language.
-    let texts = Texts::new(&packages, &[]).unwrap();
+    let texts = Texts::new(&packages.read(), &[]).unwrap();
     assert_eq!(
         texts
             .text(&named("hero-husk"), &name, &language("de"))
@@ -63,7 +63,7 @@ fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
         Edit::Create("hero-name = Hüllenwesen\n"),
     );
     let packages = load(&edited(&base, [own])).unwrap();
-    let texts = Texts::new(&packages, &[german(&base, []).unwrap()]).unwrap();
+    let texts = Texts::new(&packages.read(), &[german(&base, []).unwrap()]).unwrap();
     assert_eq!(
         texts
             .text(&named("hero-husk"), &name, &language("de"))
@@ -115,7 +115,7 @@ fn a_locale_package_translates_only_the_messages_of_the_packages_it_depends_on()
         Edit::Replace("hero-name", "hero-nme"),
     );
     let packages = load(&edited(&base, [])).unwrap();
-    let error = Texts::new(&packages, &[german(&base, [stray]).unwrap()]).unwrap_err();
+    let error = Texts::new(&packages.read(), &[german(&base, [stray]).unwrap()]).unwrap_err();
     assert_eq!(
         error.package,
         PackageRef::Name(PackageName::new("moba-de").unwrap())

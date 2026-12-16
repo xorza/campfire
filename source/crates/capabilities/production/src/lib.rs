@@ -15,7 +15,7 @@ use campfire_common::EnumAll;
 use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, ServerForm, SetPlace,
 };
-use campfire_players::{DroppedOrders, Player, PlayersWorld};
+use campfire_players::{DroppedOrders, GainKind, Player, PlayersWorld};
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems, SimTick, SimWorld, StableId};
 use campfire_stats::{ModifierAppliers, StatsSystems};
@@ -35,6 +35,7 @@ use crate::kept_spawns::KeptSpawns;
 use crate::leaders::Leaders;
 use crate::power_count::PowerCount;
 use crate::production_column::RowReads;
+use crate::rebuild_of::RebuildOf;
 use crate::repairs::Repairs;
 use crate::sales::Sales;
 
@@ -64,6 +65,8 @@ mod drives;
 mod driving;
 mod drop_off_data;
 mod error;
+mod flattens;
+mod flattens_data;
 mod follow_data;
 mod follow_spec;
 mod follower;
@@ -80,6 +83,7 @@ mod leaders;
 mod limit_book;
 mod limit_check;
 mod made_at;
+mod made_units;
 mod mode_limits_data;
 mod mode_power_data;
 mod mode_supply_data;
@@ -112,6 +116,10 @@ mod queue_pace;
 mod queued_spec;
 mod rally;
 mod rally_target;
+mod rebuild_data;
+mod rebuild_of;
+mod rebuild_spec;
+mod rebuilding;
 mod repair_data;
 mod repair_spec;
 mod repair_wait;
@@ -169,6 +177,8 @@ pub use crate::driven_spec::DrivenSpec;
 pub use crate::driving::Driving;
 pub use crate::drop_off_data::DropOffData;
 pub use crate::error::{PointPastBound, ProductionDataError, ProductionRefusal};
+pub use crate::flattens::Flattens;
+pub use crate::flattens_data::FlattensData;
 pub use crate::follow_data::{FollowData, FollowGuardData, FollowMendData, FollowReachData};
 pub use crate::follow_spec::FollowSpec;
 pub use crate::follower::Follower;
@@ -181,12 +191,13 @@ pub use crate::gatherer::{GatherOrder, GatherStep, Gatherer, Load, NodeAt};
 pub use crate::held_places::HeldPlaces;
 pub use crate::limit_book::{LimitBook, LimitKey};
 pub use crate::made_at::{MadeAt, Rehome};
+pub use crate::made_units::MadeUnits;
 pub use crate::mode_limits_data::{LimitData, ModeLimitsData};
 pub use crate::mode_power_data::{EmptyPower, ModePowerData, ModePowerPatch, PowerSpeedData};
 pub use crate::mode_supply_data::ModeSupplyData;
 pub use crate::node::Node;
-pub use crate::node_book::{NodeBook, NodeSpec};
-pub use crate::node_data::{EmptyNode, NodeData};
+pub use crate::node_book::{CrippleSpec, NodeBook, NodeSpec};
+pub use crate::node_data::{CrippleData, EmptyNode, NodeData};
 pub use crate::outage_effect_data::OutageEffectData;
 pub use crate::placement::Placement;
 pub use crate::placement_data::{PlacementData, PlacementRule};
@@ -208,6 +219,9 @@ pub use crate::queue_pace::QueuePace;
 pub use crate::queued_spec::QueuedSpec;
 pub use crate::rally::Rally;
 pub use crate::rally_target::RallyTarget;
+pub use crate::rebuild_data::RebuildData;
+pub use crate::rebuild_spec::RebuildSpec;
+pub use crate::rebuilding::Rebuilding;
 pub use crate::repair_data::{RepairData, RepairIdleData, RepairRate};
 pub use crate::repair_spec::{RepairIdle, RepairSpec};
 pub use crate::repair_wait::RepairWait;
@@ -310,6 +324,7 @@ impl Module for Production {
     fn declare<D: Declarations>(d: &mut D) {
         d.section::<ProductionData>();
         d.section::<SpawnsData>();
+        d.section::<RebuildData>();
         d.observer(ProductionOrders::ordered);
         d.section::<SupplyData>();
         d.section::<NodeData>();
@@ -320,18 +335,21 @@ impl Module for Production {
         d.section::<ModeLimitsData>();
 
         d.removals::<Gatherer>();
+        d.removals::<Site>();
         d.engine_tags(&[
             Self::CONSTRUCTING,
             Self::NODE,
             Self::DROP_OFF,
             Self::GATHERING,
             Self::BEING_BUILT,
+            Self::REBUILDING,
         ]);
         d.component::<TrainQueue>();
         d.timed::<TrainQueue>();
         d.observer(TrainQueue::revived);
         d.cache::<Holdings>();
         d.report::<DroppedOrders<ProductionDropCause>>();
+        d.report::<MadeUnits>();
         d.cache::<SearchOrder>();
         d.observer(Holdings::inserted);
         d.observer(Holdings::removed);
@@ -377,6 +395,7 @@ impl Module for Production {
         d.extend::<UnitTypes>(Self::tag_types);
         d.book::<ById<UnitType, ProducerSpec>>(ProducerSpec::book);
         d.book::<ById<UnitType, SpawnSpec>>(SpawnSpec::book);
+        d.book::<ById<UnitType, RebuildSpec>>(RebuildSpec::book);
         d.listed::<TrainData>();
         d.listed::<ResearchData>();
         d.listed::<BuildData>();
@@ -410,8 +429,14 @@ impl Module for Production {
         d.section::<DriveData>();
         d.book::<ById<UnitType, DriveSpec>>(DriveSpec::book);
         d.section::<DrivenData>();
+        d.section::<FlattensData>();
+        d.book::<ById<UnitType, Flattens>>(Flattens::book);
         d.book::<ById<UnitType, DrivenSpec>>(DrivenSpec::book);
         d.component::<Driving>();
+        d.component::<Rebuilding>();
+        d.timed::<Rebuilding>();
+        d.component::<RebuildOf>();
+        d.state::<BodyUnit, RebuildOf>();
         d.component::<TieDriver>();
         d.observer(Drives::ordered);
         d.section::<FollowData>();
@@ -462,6 +487,12 @@ impl Module for Production {
             Some(Driving::start(now.after(spec.delay)))
         });
         d.part::<BodyUnit, Docker>(|at| at.of_type::<Docker>().copied());
+        // A unit of a rebuild waits for its first builder from its spawn, on a server
+        // (04-capabilities/production.md, A hole rebuilds its building).
+        d.part::<BodyUnit, Rebuilding>(|at| {
+            let now = at.world().get_resource::<SimTick>()?.start();
+            Some(Rebuilding::start(at.of_type::<RebuildSpec>()?, now))
+        });
         d.part::<BodyUnit, Leader>(|at| {
             at.of_type::<SpawnSpec>()
                 .filter(|spec| spec.led)
@@ -528,6 +559,12 @@ impl Module for Production {
             Self::start_builds::<ByVision>(),
             Self::start_builds::<ByHolding>(),
         );
+        cx.server(
+            ProductionSystems::Start,
+            GatherLoop::cripple_nodes
+                .after(GatherLoop::forget_dead_gathers)
+                .before(GatherLoop::run::<ByVision>),
+        );
         cx.by_role(
             ProductionSystems::Finish,
             Construction::progress_sites::<ServerForm>,
@@ -541,7 +578,13 @@ impl Module for Production {
         );
         cx.server(
             ProductionSystems::Finish,
-            (KeptSpawns::follow_deaths, KeptSpawns::bring_back)
+            (
+                KeptSpawns::follow_deaths,
+                KeptSpawns::bring_back,
+                Rebuilding::follow_deaths,
+                Rebuilding::complete,
+                Rebuilding::bring,
+            )
                 .chain()
                 .after(Trains::finish_trains),
         );
@@ -593,6 +636,11 @@ impl Production {
         EngineTag::new(11, "gathering", TagProperties::NONE.with_passes());
     /// The engine tag of a site that grew in the tick, as a builder builds it.
     pub const BEING_BUILT: EngineTag = EngineTag::new(12, "being_built", TagProperties::NONE);
+    /// The engine tag of a unit whose rebuild's site stands, which a filter selects only when it
+    /// names it, so no action targets it, as `RebuildHoleBehavior` masks its hole while its
+    /// building is rebuilt (04-capabilities/production.md, A hole rebuilds its building).
+    pub const REBUILDING: EngineTag =
+        EngineTag::new(13, "rebuilding", TagProperties::NONE.with_named_only());
 
     /// Production's leave callback, for each of `entities` that is still in the match, in their
     /// order. By either cause the unit's owner gains what its train queue's entries paid, and the
@@ -615,7 +663,7 @@ impl Production {
             let resources = owner.and_then(|owner| world.player_resources_mut(owner.player_slot()));
             if let Some(mut resources) = resources {
                 for paid in &paid {
-                    resources.gain(paid.resource, paid.amount);
+                    resources.gain(paid.resource, paid.amount, GainKind::Refund);
                 }
             }
         }
@@ -707,7 +755,7 @@ pub mod internals {
     use crate::Production;
     use crate::build_book::{BuildBook, NewBuild};
     use crate::builder::Builder;
-    use crate::gather_spec::GatherSpec;
+    use crate::gather_spec::{GatherNames, GatherSpec};
     use crate::gatherer::{GatherStep, Gatherer};
     use crate::limit_book::LimitBook;
     use crate::mode_limits_data::LimitData;
@@ -812,11 +860,13 @@ pub mod internals {
             if let Some(spec) = queued {
                 ById::<ActionId, QueuedSpec>::amend(world, |_, book| book.set(action, spec));
             }
-            let resources = world.get_resource::<ResourceBook>();
-            let stats = world.get_resource::<StatBook>();
-            let rate = *world.resource::<MatchRate>();
-            let gather =
-                GatherSpec::of(loaded, resources, stats, rate).expect("a test's gather resolves");
+            let names = GatherNames {
+                resources: world.get_resource::<ResourceBook>(),
+                stats: world.get_resource::<StatBook>(),
+                tags: world.resource::<MatchNames>().tags(),
+                rate: *world.resource::<MatchRate>(),
+            };
+            let gather = GatherSpec::of(loaded, names).expect("a test's gather resolves");
             if let Some(spec) = gather {
                 ById::<ActionId, GatherSpec>::amend(world, |_, book| book.set(action, spec));
             }

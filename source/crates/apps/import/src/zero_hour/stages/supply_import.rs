@@ -8,7 +8,7 @@ use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num};
 use campfire_production::{
-    DropOffData, EmptyNode, FramePoint, GatherData, NodeData, SpawnSpec, SpawnsData,
+    CrippleData, DropOffData, EmptyNode, FramePoint, GatherData, NodeData, SpawnSpec, SpawnsData,
 };
 use campfire_values::{Number, Ranked, Scalar};
 
@@ -162,10 +162,17 @@ impl SupplyImport {
         self.gathers.get(&name.id(ActionKind::Gather.name()).ok()?)
     }
 
-    /// The node of `dock`, of money: its boxes' worth at the box value of `rules` each, which
-    /// stays unless it goes as its last box goes; a cause for a dock of no box, or of more money
-    /// than a node holds.
-    fn node(dock: SupplyDock, rules: &ZeroHourRules) -> Result<NodeData, SupplyDropCause> {
+    /// The node of `dock`, of money: its boxes' worth at the box value of `rules` each, which stays
+    /// unless it goes as its last box goes, crippled at its really damaged share for one that
+    /// `crippled`, as `SupplyWarehouseCripplingBehavior` cripples its dock at `BODY_REALLYDAMAGED`,
+    /// killing each docker of no airborne locomotor (04-capabilities/production.md, A node may be
+    /// crippled); a cause for a dock of no box, of more money than a node holds, or of a share past
+    /// the whole.
+    fn node(
+        dock: SupplyDock,
+        crippled: bool,
+        rules: &ZeroHourRules,
+    ) -> Result<NodeData, SupplyDropCause> {
         let boxes = u32::try_from(dock.boxes)
             .ok()
             .and_then(NonZeroU32::new)
@@ -173,6 +180,15 @@ impl SupplyImport {
         let amount = boxes
             .checked_mul(rules.game_data.box_value)
             .ok_or(SupplyDropCause::BadNumber)?;
+        let cripple = if crippled {
+            let below = game_float::to_share(rules.game_data.really_damaged_threshold);
+            Some(CrippleData {
+                below: below.ok_or(SupplyDropCause::BadNumber)?,
+                kills: rules.names.crippled_docker.clone(),
+            })
+        } else {
+            None
+        };
         Ok(NodeData {
             resource: rules.names.money.clone(),
             amount,
@@ -182,6 +198,8 @@ impl SupplyImport {
                 EmptyNode::Stays
             },
             dock: None,
+            waiting: Vec::new(),
+            cripple,
         })
     }
 
@@ -191,7 +209,9 @@ impl SupplyImport {
     /// as the docks stand on the neutral team and the node book picks the docks among them
     /// (09-zero-hour.md, A gatherer docks as a dozer builds), and of the supply bonus for a
     /// gatherer of a boost, which its upgrade's entry gives (04-capabilities/production.md, A
-    /// gatherer's delivery may take a bonus); a cause for a number past what the engine holds.
+    /// gatherer's delivery may take a bonus), regrouping at its player's cash generator, command
+    /// center or structure (04-capabilities/production.md, A gatherer with nowhere to go regroups);
+    /// a cause for a number past what the engine holds.
     fn imported(
         gatherer: SupplyGatherer,
         boxes: NonZeroU32,
@@ -222,6 +242,7 @@ impl SupplyImport {
             bounce: Some(bounce),
             deliver_ms: Some(ms(gatherer.center_delay_ms)?),
             bonus: gatherer.boost().map(|_| rules.names.supply_bonus.clone()),
+            regroup: rules.names.regroup.to_vec(),
         };
         Ok(ImportedGather { keys, gather })
     }
@@ -284,14 +305,21 @@ impl SupplyImport {
     }
 }
 
+/// The points of a dock's model, in its frame: where a gatherer docks, its `DockAction`, none to
+/// dock at its body (04-capabilities/production.md, A dock has its point), and where its waiting
+/// gatherers stand, its `DockWaiting` bones in order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct DockPoints {
+    pub(crate) at: Option<FramePoint>,
+    pub(crate) waiting: Vec<FramePoint>,
+}
+
 /// Gives `producer` its node when it is a dock, and its drop-off when it is a supply center,
-/// by the box value of `cx`'s rules, each docked at `dock`, its model's `DockAction`, or at
-/// its body for none (04-capabilities/production.md, A dock has its point).
-pub(crate) fn dock(
-    cx: &mut ProductionCx<'_, '_>,
-    producer: &NamedObject<'_>,
-    dock: Option<FramePoint>,
-) {
+/// by the box value of `cx`'s rules, each docked at `points`' dock; a node also takes as many of
+/// its waiting places as its `NumberApproachPositions` names, none for −1, a dock any number
+/// approach (04-capabilities/production.md, A node's workers wait at its places).
+pub(crate) fn dock(cx: &mut ProductionCx<'_, '_>, producer: &NamedObject<'_>, points: DockPoints) {
+    let DockPoints { at: dock, waiting } = points;
     let rules = cx.rules;
     let object = producer.object;
     let supply = object.supply();
@@ -306,9 +334,15 @@ pub(crate) fn dock(
     let Some(supplied) = supply.dock else {
         return;
     };
-    match SupplyImport::node(supplied, rules) {
+    match SupplyImport::node(supplied, supply.crippling.is_some(), rules) {
         Ok(node) => {
-            let node = NodeData { dock, ..node };
+            let approaches = usize::try_from(supplied.approaches).unwrap_or(0);
+            let waiting = waiting.into_iter().take(approaches).collect();
+            let node = NodeData {
+                dock,
+                waiting,
+                ..node
+            };
             cx.stores.additions.type_mut(&producer.name).node = Some(node);
         }
         Err(cause) => cx.stores.losses.drop(Dropped::of(&object.name, cause)),
@@ -341,14 +375,15 @@ pub(crate) fn free<'r>(
     freed
 }
 
-/// Keeps the spawns of `producer`, a building that trains or, by `spawning`, their leader:
-/// its kept spawn's templates in turn, each a walker typed in `cx`'s names, its number and its
-/// replace delay as the import converts a time (09-zero-hour.md, A kept `SpawnBehavior`
-/// converts to spawns; 04-capabilities/production.md, Spawns take their types in turn), led
-/// when it leads them (09-zero-hour.md, The import converts a mob); the objects of its spawns'
-/// types, to join the walk. None for no kept spawn, and its spawn dropped for a number or a
-/// delay past what the engine holds, more templates than a spawner takes, or a spawn of no walk
-/// or no life.
+/// Keeps the spawns of `producer`, a building, which sends them by its exit or at the open ground
+/// nearest it (04-capabilities/production.md, A kept spawn needs no production section), or, by
+/// `spawning`, their leader: its kept spawn's templates in turn, each a walker typed in `cx`'s
+/// names, its number and its replace delay as the import converts a time (09-zero-hour.md, A kept
+/// `SpawnBehavior` converts to spawns; 04-capabilities/production.md, Spawns take their types in
+/// turn), led when it leads them (09-zero-hour.md, The import converts a mob); the objects of its
+/// spawns' types, to join the walk. None for no kept spawn, and its spawn dropped for a number or a
+/// delay past what the engine holds, more templates than a spawner takes, or a spawn of no walk or
+/// no life.
 pub(crate) fn keep<'r>(
     cx: &mut ProductionCx<'r, '_>,
     producer: &NamedObject<'r>,
@@ -416,17 +451,11 @@ pub(crate) fn keep<'r>(
     units
 }
 
-/// Drops each spawn of `object`, a building of no production, so of no exit to send its
-/// units by (09-zero-hour.md, A free unit needs an exit), its kept spawn but a leader's, which
-/// buds from its spawns (04-capabilities/production.md, A later spawn buds from the nearest
-/// spawn).
-pub(crate) fn strand(cx: &mut ProductionCx<'_, '_>, object: &IniObject, spawning: Spawning) {
-    let kept = object
-        .supply()
-        .kept()
-        .filter(|_| spawning == Spawning::ByExit)
-        .map(|kept| kept.templates[0].as_str());
-    for template in object.supply().one_shots().chain(kept) {
+/// Drops each one-shot spawn of `object`, a building of no production, so of no section to list
+/// its free units in (09-zero-hour.md, A free unit needs an exit); its kept spawns need none
+/// (04-capabilities/production.md, A kept spawn needs no production section).
+pub(crate) fn strand(cx: &mut ProductionCx<'_, '_>, object: &IniObject) {
+    for template in object.supply().one_shots() {
         if let Some(spawned) = walker(cx, template) {
             cx.stores
                 .losses
@@ -484,6 +513,8 @@ impl ImportedGather {
 
 #[cfg(test)]
 mod tests {
+    use campfire_values::{FilterData, Share};
+
     use super::*;
     use crate::zero_hour::format::ini::object_ini::ini_supply::GathererClass;
 
@@ -495,17 +526,34 @@ mod tests {
         let dock = |boxes| SupplyDock {
             boxes,
             delete_when_empty: false,
+            approaches: 0,
         };
         let most = i32::try_from(u32::MAX / 75).unwrap();
-        let held = SupplyImport::node(dock(most), &rules).unwrap();
+        let held = SupplyImport::node(dock(most), false, &rules).unwrap();
         assert_eq!(held.amount.get(), u32::MAX / 75 * 75);
+        assert_eq!(held.cripple, None);
         assert_eq!(
-            SupplyImport::node(dock(most + 1), &rules),
+            SupplyImport::node(dock(most + 1), false, &rules),
             Err(SupplyDropCause::BadNumber)
         );
         assert_eq!(
-            SupplyImport::node(dock(-1), &rules),
+            SupplyImport::node(dock(-1), false, &rules),
             Err(SupplyDropCause::NoBoxes)
+        );
+        // A crippled dock is crippled at the game's really damaged share, its `f32` 0.35 to the
+        // nearest billionth, 0.349999994…, and kills a docker but an aircraft; a share past the
+        // whole drops it (04-capabilities/production.md, A node may be crippled).
+        rules.game_data.really_damaged_threshold = 0.35;
+        let crippled = SupplyImport::node(dock(1), true, &rules).unwrap();
+        let cripple = CrippleData {
+            below: Share::billionths(349_999_994).unwrap(),
+            kills: FilterData::parse("all:!aircraft").unwrap(),
+        };
+        assert_eq!(crippled.cripple, Some(cripple));
+        rules.game_data.really_damaged_threshold = 1.5;
+        assert_eq!(
+            SupplyImport::node(dock(1), true, &rules),
+            Err(SupplyDropCause::BadNumber)
         );
         // A load of as many boxes holds as well, and a delay below 0 is no time.
         let gatherer = |delay| SupplyGatherer {

@@ -43,12 +43,6 @@ The commands and mechanics a player meets within the first minutes of any skirmi
 
 ## Phase 4: the map
 
-- **R19. Bridges.**
-  - *End:*
-    - units cross a bridge on its own layer and pass under it;
-    - a bridge falls when its towers die;
-    - a dozer rebuilds it.
-  - *Takes:* `BridgeBehavior`, `BridgeTowerBehavior`, `BridgeScaffoldBehavior`, a pathing layer above the ground.
 - **R20. Tech buildings and holes.**
   - *End:*
     - a captured Oil Derrick pays;
@@ -64,7 +58,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - fences block;
     - wide units take wide paths;
     - the ground flattens under a building.
-  - *Takes:* the losses *Paths*, *The widest walkers*, *The ground under a building* and *The start*; the `navigation::zero_hour` pathfinding backend that [Generic modules are capabilities](../docs/design/09-zero-hour.md#decisions) names.
+  - *Takes:* the losses *Paths*, *The widest walkers*, *The ground under a building* and *The start*; a docker's drive through its dock's body from `DockStart` to `DockEnd`, of the loss *Supply*; the `navigation::zero_hour` pathfinding backend that [Generic modules are capabilities](../docs/design/09-zero-hour.md#decisions) names.
 - **R22. Locomotion and physics.**
   - *End:*
     - hovers, thrusts and wings move by the original's physics;
@@ -88,13 +82,19 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - allies share vision and do not fire on each other;
     - allies win together.
   - *Takes:* the loss *Alliances*; teams from the session's terms in [Games](../docs/design/04-capabilities/games.md), a result of winners and placements.
-- **R25. The shell and the lobby.**
+- **R25a. Windows and the score screen.**
+  - *End:* at a match's end, the client shows the original's score screen, its art and labels, each player's result and the stats the original counts, until the player leaves.
+  - *Takes:* the original's window layouts, imported as data the client draws, which the shell and the control bar then draw too; the `ScoreScreen` window and the original's `ScoreKeeper`; a result of winners and placements, of R24's *Takes*.
+- **R25b. The shell.**
   - *End:* a player starts the client to a main menu and sets up a skirmish there, without a command line:
     - a map with its preview;
     - the slots' players and bots, their factions, colors, teams and starts;
     - money and options.
-  - *End:* the player sets the game's options and sees the score screen at the end.
-  - *Takes:* the original's `Shell` and `ScoreScreen` windows; the network's lobby over Nostr.
+  - *End:* the player sets the game's options, plays, and returns to the main menu from the score screen.
+  - *Takes:* the original's `Shell` windows; a client that opens its session from its own menu; a unit drawn in its owner's slot's color, as allies of R24 share their team's.
+- **R25c. The online lobby.**
+  - *End:* a host's session is listed over Nostr; another player finds it in the client's lobby, joins and plays.
+  - *Takes:* the network's lobby over Nostr, and the original's LAN lobby windows its lobby draws.
 - **R26. The control bar and the HUD.**
   - *End:* the original's control bar:
     - its frame and art, with the minimap inside it;
@@ -122,7 +122,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
   - *Takes:* the losses *Particles and effects*, *Deaths* and *Wrecks*; `BoneFXDamage`, `BoneFXUpdate`, `TransitionDamageFX`, `InstantDeathBehavior`, `CreateObjectDie`, `DestroyDie`, `KeepObjectDie`, `UpgradeDie`, `DeletionUpdate`, `EnemyNearUpdate`, `BattleBusSlowDeathBehavior`.
 - **R28. The world drawn.**
   - *End:*
-    - water with its waves;
+    - water with its waves, which ground units go round and cross by its bridges;
     - tread marks;
     - swaying props;
     - radius decals for guard and power cursors;
@@ -135,7 +135,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - units play their move, turret and ambient loops;
     - a sound under the shroud is silent;
     - events play their attack, decay, delay and low pass.
-  - *Takes:* the loss *Sound*; the 168 sounds dropped under the shroud, 32 of an attack and decay, 11 of a low pass and 7 of a delay.
+  - *Takes:* the loss *Sound*; the 168 sounds dropped under the shroud, 32 of an attack and decay, 11 of a low pass and 7 of a delay; the jets' afterburners' sound, of the loss *Jets*.
 
 ## Phase 7: the original's opponents
 
@@ -144,11 +144,11 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - build from the original's build lists;
     - expand to new supplies;
     - garrison;
-    - repair and rebuild;
+    - repair and rebuild, a broken bridge by its scaffolds among them;
     - research;
     - fire their powers;
     - attack in waves of teams.
-  - *Takes:* *Bots that end a match of equals* and a bot that fires its powers, both planned in [Zero Hour](../docs/design/09-zero-hour.md); `AIData.ini`, the skirmish scripts' behaviors. It needs R16 to R18.
+  - *Takes:* *Bots that end a match of equals* and a bot that fires its powers, both planned in [Zero Hour](../docs/design/09-zero-hour.md); `AIData.ini`, the skirmish scripts' behaviors; `BridgeScaffoldBehavior` and the repair of a bridge, which only the AI and the scripts order ([Repair](../docs/research/zero-hour-bridges.md#repair)); a computer player's gatherer's doubled scan, `getWarehouseScanDistance`, planned in [Zero Hour](../docs/design/09-zero-hour.md). It needs R16 to R18.
 
 ## Phase 8: beyond the skirmish
 
@@ -161,7 +161,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - briefings;
     - cinematics;
     - campaign-only objects such as dams, railroads, prisons and the Baikonur launch.
-  - *Takes:* the quests capability planned in [Quests](../docs/design/04-capabilities/quests.md); `DamDie`, `RailroadBehavior`, `RailedTransportAIUpdate`, `RailedTransportDockUpdate`, `PrisonBehavior`, `PrisonDockUpdate`, `POWTruckAIUpdate`, `POWTruckBehavior`, `CheckpointUpdate`, `BaikonurLaunchPower`, `FlightDeckBehavior`, `TensileFormationUpdate`, `PropagandaCenterBehavior`; the battleships' `FireWeaponPower`.
+  - *Takes:* the quests capability planned in [Quests](../docs/design/04-capabilities/quests.md); a carrier's deck, of the loss *Jets*; `DamDie`, `RailroadBehavior`, `RailedTransportAIUpdate`, `RailedTransportDockUpdate`, `PrisonBehavior`, `PrisonDockUpdate`, `POWTruckAIUpdate`, `POWTruckBehavior`, `CheckpointUpdate`, `BaikonurLaunchPower`, `FlightDeckBehavior`, `TensileFormationUpdate`, `PropagandaCenterBehavior`; the battleships' `FireWeaponPower`.
 - **R33. Generals' Challenge.**
   - *End:* a player fights the challenge's generals in their order, with their maps, scripts and taunts.
   - *Takes:* the challenge's maps and its AI personalities. It needs R30 and R31.

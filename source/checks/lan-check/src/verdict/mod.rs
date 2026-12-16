@@ -4,7 +4,7 @@ use campfire_codec::JsonValue;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_host::{
     BoundNear, InputLogged, InputsDiscarded, Listening, MatchStarted, OrdersSent, SessionWritten,
-    TicksCaughtUp, VitalsSampled,
+    VitalsSampled,
 };
 use campfire_log::{LogEvent, LogLevel};
 use campfire_net::{LinkLossCause, LinkLost, ServerVitals};
@@ -168,6 +168,31 @@ impl Verdict {
         }
     }
 
+    /// Checks that each input a host logged, `logged`, took effect in its stamp tick, or in the next
+    /// tick as the host read it, when that came after its stamp (05-protocol-spec.md, Applied
+    /// tick): an input that comes late was held up by its client or its link, as a stall of
+    /// either holds a stamped input back, and the host places it at once. No input of the check's
+    /// bots fills a tick, so none goes past that tick.
+    pub(crate) fn applied(&mut self, logged: &[InputLogged]) {
+        for &InputLogged {
+            player_slot,
+            stamp,
+            tick,
+            next_tick,
+            ..
+        } in logged
+        {
+            if tick != stamp.max(next_tick) {
+                self.failures.push(CheckFailure::Moved {
+                    player_slot,
+                    stamp,
+                    tick,
+                    next_tick,
+                });
+            }
+        }
+    }
+
     /// Checks that the server listened.
     pub(crate) fn listened(&mut self, listening: &[Listening]) {
         if listening.is_empty() {
@@ -177,14 +202,8 @@ impl Verdict {
 
     /// Checks that each bot process learned its player slot and, when it ran to its end, sent every
     /// order of its script, and that the session's log, `logged`, holds exactly the inputs the
-    /// bots sent and kept, each taking effect in its stamp tick, or after the ticks of a frame
-    /// that `caught_up` with a stall and that it waited for.
-    pub(crate) fn orders(
-        &mut self,
-        logged: &[AppliedInput],
-        caught_up: &[TicksCaughtUp],
-        bots: &[BotEvents],
-    ) {
+    /// bots sent and kept.
+    pub(crate) fn orders(&mut self, logged: &[AppliedInput], bots: &[BotEvents]) {
         let mut sent = BTreeMap::<(PlayerSlot, Tick), usize>::new();
         for events in bots {
             let bot = events.bot;
@@ -205,21 +224,10 @@ impl Verdict {
             }
         }
         let mut by_stamp = BTreeMap::<(PlayerSlot, Tick), usize>::new();
-        for &AppliedInput {
-            player_slot,
-            stamp,
-            tick,
-        } in logged
-        {
-            *by_stamp.entry((player_slot, stamp)).or_default() += 1;
-            let waited = caught_up.iter().any(|ticks| ticks.delayed(stamp, tick));
-            if tick != stamp && !waited {
-                self.failures.push(CheckFailure::Moved {
-                    player_slot,
-                    stamp,
-                    tick,
-                });
-            }
+        for input in logged {
+            *by_stamp
+                .entry((input.player_slot, input.stamp))
+                .or_default() += 1;
         }
         let keys: BTreeSet<_> = sent.keys().chain(by_stamp.keys()).collect();
         for &(player_slot, stamp) in keys {

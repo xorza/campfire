@@ -45,6 +45,9 @@ pub(crate) struct DrawModule {
     pub(crate) stream: Option<IniStreamDraw>,
     /// The beam it draws between its object's two ends, as a `W3DLaserDraw`.
     pub(crate) laser: Option<IniLaserDraw>,
+    /// The prefix of the bones whose sub-objects show its dock's boxes, as a `W3DSupplyDraw`'s
+    /// `SupplyBonePrefix`.
+    pub(crate) stock: Option<String>,
     pub(super) sets: Vec<ConditionSet>,
     pub(super) states: Vec<DrawState>,
     pub(super) ignored: ConditionSet,
@@ -162,6 +165,7 @@ impl DrawModule {
             track_marks: None,
             stream: None,
             laser: None,
+            stock: None,
             animation: IniAnimation::default(),
             sets: vec![ConditionSet::default()],
             states: Vec::new(),

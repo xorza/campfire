@@ -5,13 +5,17 @@ use campfire_script::{DataSection, DataTable};
 use serde::Deserialize;
 
 use crate::crossing::Crossing;
+use crate::deck_layer_data::DeckLayerData;
 use crate::landing_data::LandingData;
 use crate::moves::Moves;
+use crate::room_data::RoomData;
 
-/// The mode's `[navigation]` section: the layers bodies move on, the first the default, the tags
-/// of the markers its units spawn at, which the map's load checks a walker can stand on, which
-/// units a walker may move, whether walkers that step pass those that step another way, and how
-/// a flier finds the point it lands at. A mode that names no layer has one, with no name.
+/// The mode's `[navigation]` section: the layers bodies move on, the first the default, the tags of
+/// the markers its units spawn at, which the map's load checks a walker can stand on, which units a
+/// walker may move, whether walkers that step pass those that step another way, the layers whose
+/// bodies pass through each other, and how a flier finds the point it lands at, the layer its decks
+/// lie on, if any, and how wide a walker's room is, by its radius unless it names rooms of whole
+/// cells. A mode that names no layer has one, with no name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModeNavigationData {
@@ -24,7 +28,13 @@ pub struct ModeNavigationData {
     #[serde(default)]
     pub crossing: Crossing,
     #[serde(default)]
+    pub passing: Vec<DeclaredName>,
+    #[serde(default)]
     pub landing: LandingData,
+    #[serde(default)]
+    pub deck: Option<DeckLayerData>,
+    #[serde(default)]
+    pub room: Option<RoomData>,
 }
 
 impl DataSection for ModeNavigationData {

@@ -7,7 +7,9 @@ use campfire_declarations::{
     BookAt, BookCx, BookError, BookPlace, ById, Declarations, InstallCx, Module, NoSystems,
     SourceKind,
 };
-use campfire_navigation::{ModeNavigationData, NavigationBook, WalkCheck, Walker, WalkerBook};
+use campfire_navigation::{
+    DeckBook, ModeNavigationData, NavigationBook, WalkCheck, Walker, WalkerBook,
+};
 use campfire_script::Audience;
 use campfire_sim::Capability;
 use campfire_units::{BodyForm, MapBook, Variation, Variations, WallBook};
@@ -24,12 +26,16 @@ use crate::input_book::InputBook;
 use crate::map_data::MapData;
 use crate::marker_tag::MarkerTag;
 use crate::match_end::MatchEnd;
+use crate::match_tallies::MatchTallies;
 use crate::mode_data::ModeData;
 use crate::mode_map::ModeMap;
 use crate::mode_queue::ModeQueues;
 use crate::mode_units::ModeUnits;
 use crate::player_control::PlayerControl;
 use crate::player_slot_picks::PlayerSlotPicks;
+use crate::tally_book::TallyBook;
+use crate::tally_data::ModeTalliesData;
+use crate::tally_id::TallyId;
 use crate::timer_id::TimerId;
 use crate::type_income::TypeIncome;
 use crate::victory::VictoryBook;
@@ -52,6 +58,7 @@ impl Module for ModeCore {
         d.names::<MarkerTag>(Self::marker_tags);
         d.names::<ChoiceId>(Self::choice_names);
         d.names::<TimerId>(Self::timer_names);
+        d.names::<TallyId>(TallyBook::names);
         d.own::<ModeQueues>();
         d.fact::<LoadoutRanks>(Self::loadout_ranks);
         d.fact::<ModeMap>(ModeMap::build);
@@ -63,11 +70,14 @@ impl Module for ModeCore {
         d.section::<IncomeData>();
         d.book::<ById<UnitType, TypeIncome>>(TypeIncome::book);
         d.book::<VictoryBook>(VictoryBook::build);
+        d.section::<ModeTalliesData>();
+        d.book::<TallyBook>(TallyBook::build);
         d.book::<InputBook>(InputBook::build);
         d.rule(Self::data_rule);
         d.rule(Self::choices_rule);
         d.rule(Self::walk_rule);
         d.component::<MatchEnd>();
+        d.component::<MatchTallies>();
         d.stages_run_if(MatchEnd::is_running);
     }
 
@@ -252,12 +262,15 @@ impl ModeCore {
         let navigation = cx.book_if::<NavigationBook>()?.unwrap_or(&none);
         let no_walls = WallBook::default();
         let walls = cx.book_if::<WallBook>()?.unwrap_or(&no_walls);
+        let no_decks = DeckBook::default();
+        let decks = cx.book_if::<DeckBook>()?.unwrap_or(&no_decks);
         let spawn_tags = cx.mode_section::<ModeNavigationData>();
         let spawn_tags = spawn_tags.map_or(&[][..], |navigation| &navigation.spawn_tags);
         let check = WalkCheck {
             ground: cx.book::<MapBook>()?,
             navigation,
             walls,
+            decks,
             walkers: kinds,
             placed: &map.placed_bodies(body_of),
             spawns: &map.spawn_points(spawn_tags),

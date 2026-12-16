@@ -1,13 +1,13 @@
 use std::error::Error;
 use std::sync::Arc;
 
-use bevy::app::{App, Plugin, PostStartup};
+use bevy::app::{App, Plugin, PostStartup, Update};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::Commands;
 use campfire_client_files::{
-    CameraFile, ClientFile, ClientObjects, ClientUnits, EffectsFile, FogFile, HudFile, KeysFile,
-    MapConditions, MapLights, PerksFile, PickingFile, SelectingFile, SoundFile, TeamColors,
-    TerrainFile,
+    CameraFile, ClientFile, ClientObjects, ClientUnits, EffectsFile, EndFile, FogFile, HudFile,
+    KeysFile, LayoutFile, MapConditions, MapLights, PerksFile, PickingFile, SelectingFile,
+    SoundFile, TeamColors, TerrainFile,
 };
 use campfire_common::{DeclaredName, ErrorReport, MapName};
 use campfire_package::ModePackages;
@@ -18,6 +18,7 @@ use tracing::error;
 
 use crate::client_packages::ClientPackages;
 use crate::input_map::InputMap;
+use crate::view::client_data::end_binding::EndBinding;
 use crate::view::client_data::terrain_image::TerrainImage;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::map_metric::MapMetric;
@@ -26,6 +27,7 @@ use crate::view::match_hud::MatchHud;
 use crate::view::match_picking::MatchPicking;
 use crate::view::match_selecting::MatchSelecting;
 
+pub(crate) mod end_binding;
 pub(crate) mod terrain_image;
 
 /// The client data of the mode's packages that the client's start alone reads, which then goes:
@@ -65,7 +67,7 @@ pub(crate) struct ClientLoad {
 /// map's heightmap, which the packages hold, none for a map of none; how the map reads a
 /// position; and the mode's own package's HUD, `client/hud.toml`, picking,
 /// `client/picking.toml`, selecting, `client/selecting.toml`, and team colors,
-/// `client/team_colors.toml`, each its default for a package of none.
+/// `client/team_colors.toml`, each its default for a package of none; its perks and its end.
 #[derive(Debug)]
 pub(crate) struct ClientFiles {
     pub(crate) load: ClientLoad,
@@ -76,12 +78,18 @@ pub(crate) struct ClientFiles {
     pub(crate) selecting: MatchSelecting,
     pub(crate) colors: MatchColors,
     pub(crate) perks: MatchPerks,
+    pub(crate) ending: MatchEnding,
 }
 
 /// The mode's own package's perks, `client/perks.toml`, none for a package of none, which shows
 /// no panel of perks.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct MatchPerks(pub(crate) Option<PerksFile>);
+
+/// The mode's own package's end, `client/end.toml`, bound to its layouts; none for a package of
+/// none, or, logged, of one that does not read or bind, which ends with no screen.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct MatchEnding(pub(crate) Option<EndBinding>);
 
 /// A package's client data: its unit looks, `client/units.toml`.
 #[derive(Debug, Default)]
@@ -108,10 +116,12 @@ impl Plugin for ClientFilesPlugin {
             selecting,
             colors,
             perks,
+            ending,
         } = ClientLoad::read(&self.packages);
         app.insert_resource(load);
         if let Some(heights) = heights {
             app.insert_resource(heights);
+            app.add_systems(Update, GroundHeights::follow);
         }
         app.insert_resource(metric);
         app.insert_resource(hud);
@@ -119,6 +129,7 @@ impl Plugin for ClientFilesPlugin {
         app.insert_resource(selecting);
         app.insert_resource(colors);
         app.insert_resource(perks);
+        app.insert_resource(ending);
         app.add_systems(PostStartup, ClientLoad::drop);
         app.insert_resource(ClientPackages::of(&self.packages));
         let mode = &self.packages.mode().package.files;
@@ -148,7 +159,20 @@ impl ClientLoad {
             picking: MatchPicking(Self::file(mode, &PickingFile::path()).unwrap_or_default()),
             selecting: MatchSelecting(Self::file(mode, &SelectingFile::path()).unwrap_or_default()),
             perks: MatchPerks(Self::file(mode, &PerksFile::path())),
+            ending: MatchEnding(Self::end(mode)),
         }
+    }
+
+    /// The mode's end, bound to its layouts; none for a package of no end, and none, logged, for
+    /// one whose end or a layout does not read, or that does not bind.
+    fn end(mode: &PackageReader) -> Option<EndBinding> {
+        let file: EndFile = Self::file(mode, &EndFile::path())?;
+        let bound = EndBinding::bind(file, |name| {
+            let path = LayoutFile::path(name);
+            let bytes = Self::read_file(mode, &path)?;
+            Self::logged(&path, LayoutFile::decode(&bytes))
+        });
+        Self::logged(&EndFile::path(), bound)
     }
 
     /// Reads the terrain of `map` over `grid`, the map's heights, which the packages read as they

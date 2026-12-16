@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use campfire_client_files::{
-    Chord, EffectsError, FogFileError, TeamColorsError, TerrainFileError, UntestedCondition,
+    Chord, EffectsError, EndFileError, FogFileError, LayoutError, ShellFileError, TeamColorsError,
+    TerrainFileError, UntestedCondition,
 };
 use campfire_common::{DeclaredName, EnumAll, MapName};
 use campfire_package::LoadError;
@@ -21,6 +22,7 @@ use crate::zero_hour::format::ini::error::{IniError, MoneyError};
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::w3d::error::W3dError;
 use crate::zero_hour::format::w3d::w3d_mesh::shader::{DestBlend, DetailColor, SrcBlend};
+use crate::zero_hour::format::wnd::error::WndError;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierClash;
 
 /// Why a Zero Hour install does not import: a file of it does not read, it is not one the importer
@@ -89,6 +91,32 @@ pub enum ZeroHourError {
         #[source]
         error: IniError,
     },
+    /// A window layout is none the game reads, by its path.
+    #[error("{path} is no window layout the game reads")]
+    Wnd {
+        path: ArchivePath,
+        #[source]
+        error: WndError,
+    },
+    /// A window layout, by its path, was made at a resolution no layout's size holds.
+    #[error("{0} was made at a resolution no layout holds")]
+    LayoutSize(ArchivePath),
+    /// A window layout, by its path, converts to windows a layout refuses.
+    #[error("{path} converts to no layout the client draws")]
+    Layout {
+        path: ArchivePath,
+        #[source]
+        error: LayoutError,
+    },
+    /// A window layout, by its path, lacks a window the game's code names, by its own name.
+    #[error("{path} lacks the window {window}")]
+    NoWindow { path: ArchivePath, window: String },
+    /// The score screen's rows are none the client shows.
+    #[error("the score screen's rows")]
+    ScoreScreen(#[from] EndFileError),
+    /// The main menu's buttons are none the client shows.
+    #[error("the main menu's buttons")]
+    MainMenu(#[from] ShellFileError),
     /// A W3D file of the install is none the importer reads, by its path.
     #[error("{path} is no W3D file the importer reads")]
     W3d {
@@ -305,6 +333,9 @@ pub enum TypeError {
     /// Its deploy's unpack or pack is no time the game holds.
     #[error("its deploy's unpack or pack is no time the game holds")]
     Deploy,
+    /// It is a bridge of no box that stands, which no deck the engine holds is.
+    #[error("it is a bridge of no box that stands")]
+    Deck,
 }
 
 /// How an install's archive differs from a version's.

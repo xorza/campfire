@@ -356,13 +356,14 @@ impl ActionAt<'_, '_> {
             ListHook::OnHit => false,
             ListHook::OnEnd => true,
         };
-        let cx = ListRules {
-            at: self,
-            action,
-            list,
-            reaches,
-        };
         for effect in effects {
+            let cx = ListRules {
+                at: self,
+                action,
+                list,
+                reaches,
+                to: effect.to,
+            };
             let placed = aims_point && effect.does.takes_point();
             if effect.to == EffectTo::Reached && !reaches && !placed {
                 return Err(cx.fail(EffectRule::NoUnit));
@@ -376,19 +377,24 @@ impl ActionAt<'_, '_> {
     }
 }
 
-/// What the rules of a listed effect read: its action, in its package, and its list, `list`,
-/// which reaches a unit when `reaches`.
+/// What the rules of a listed effect read: its action, in its package, its list, `list`, which
+/// reaches a unit when `reaches`, and whom it applies to, `to`.
 #[derive(Debug, Clone, Copy)]
 struct ListRules<'c, 'a> {
     at: ActionAt<'c, 'a>,
     action: &'c ActionData,
     list: ListHook,
     reaches: bool,
+    to: EffectTo,
 }
 
 impl EffectRuleCx for ListRules<'_, '_> {
     fn reaches(&self) -> bool {
         self.reaches
+    }
+
+    fn to(&self) -> EffectTo {
+        self.to
     }
 
     fn package_type(&self, name: &DeclaredName) -> Option<&UnitTypeData> {

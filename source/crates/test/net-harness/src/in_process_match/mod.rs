@@ -424,6 +424,7 @@ impl InProcessMatch {
             open: Vec::new(),
             options: Vec::new(),
             player_slot_picks: Vec::new(),
+            teams: Vec::new(),
             host: HostVisibility {
                 settings: self.setup.visibility.clone(),
                 max_spectators: Some(self.setup.max_spectators),

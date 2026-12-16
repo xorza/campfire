@@ -1,14 +1,18 @@
 use campfire_bots::BotScriptError;
+use campfire_client_files::ClientFileError;
 use campfire_common::ExitStatus;
 use campfire_host::{KeyFileError, OrderFileError};
 use campfire_net::LocalServerError;
 use campfire_net_socket::BindError;
 use campfire_package::LoadError;
+use campfire_package_format::ContentError;
 use campfire_runner::TermsError;
 use campfire_store::DataDirError;
+use campfire_values::PackagePath;
 use thiserror::Error;
 
 use crate::command_line::error::{ArgsError, UnknownTeam};
+use crate::layout_bind_error::LayoutBindError;
 
 /// Why the client's start ends before its window opens: each of its refusals, which the client
 /// logs in one place, and its exit code.
@@ -37,6 +41,27 @@ pub(crate) enum ClientLaunchError {
     Rate(#[from] TermsError),
     #[error("the client's socket does not open")]
     Socket(#[from] BindError),
+    #[error("the mode's shell does not open")]
+    Shell(#[from] ShellLoadError),
+}
+
+/// Why the mode's shell does not open: its file or its layout does not read, or does not bind.
+#[derive(Debug, Error)]
+pub(crate) enum ShellLoadError {
+    #[error("the mode's `{path}` does not read")]
+    Read {
+        path: PackagePath,
+        #[source]
+        error: Box<ContentError>,
+    },
+    #[error("the mode's `{path}` is no file the client reads")]
+    Decode {
+        path: PackagePath,
+        #[source]
+        error: Box<ClientFileError>,
+    },
+    #[error("the shell's file does not bind its layout")]
+    Bind(#[from] LayoutBindError),
 }
 
 impl ClientLaunchError {
@@ -51,7 +76,8 @@ impl ClientLaunchError {
             | Self::Key(_)
             | Self::DataDir(_)
             | Self::LocalServer(_)
-            | Self::Socket(_) => ExitStatus::Failure,
+            | Self::Socket(_)
+            | Self::Shell(_) => ExitStatus::Failure,
         }
     }
 }

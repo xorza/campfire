@@ -12,7 +12,8 @@ use bevy_ecs::world::World;
 use campfire_actions::internals::LooseDues;
 use campfire_actions::{
     ActionProgress, ActionRange, ActionSlot, ActionSlots, Actions, AttackAim, AttackTarget,
-    Cooldowns, InProgress, ProgressDues, SlotCommit, SlotKind, SlotTimes, Targets, TimedSlots,
+    Cooldowns, InProgress, ProgressDues, ReachBook, ReachFrom, SlotCommit, SlotKind, SlotTimes,
+    Targets, TimedSlots,
 };
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
@@ -25,8 +26,8 @@ use campfire_declarations::{ById, Role};
 use campfire_geometry::Metric;
 use campfire_math::{Num, Rng, Vec3};
 use campfire_names::{Filter, MatchNames};
-use campfire_navigation::{FlightData, Navigation};
-use campfire_players::{Players, PlayersWorld, ResourceAmount};
+use campfire_navigation::{FlightData, FlightRise, Navigation};
+use campfire_players::{GainKind, Players, PlayersWorld, ResourceAmount};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
     Capability, EntityIndex, MatchRate, Position, SimComponent, SimEdgeSystems, SimRng, SimSystems,
@@ -339,27 +340,78 @@ fn every_unit_with_slots_counts_its_clips_from_its_spawn_or_a_grant() {
 fn a_range_counts_from_the_edge_of_each_body_in_the_maps_metric() {
     // A fighter of range 2 at x = 0, and a dummy 3 m off: out of range from center to center, in
     // range once each has a body of 0.5 m, as 3 ≤ 2 + 0.5 + 0.5; a bit farther, out again. Up at
-    // y = 4, the dummy is still 3 m off on a planar map, and 5 m off on a spatial one.
+    // y = 4, the dummy is still 3 m off on a planar map, and 5 m off on a spatial one. A dummy of a
+    // box 6 by 8 reaches 3 along x from its center, and its bounding circle √(3² + 4²) = 5: from
+    // the edge it is in range up to 2 + 0.5 + 3 = 5.5 off, and from the bounding circles up to
+    // 2 + 0.5 + 5 = 7.5 (04-capabilities/combat.md, A range may run between bounding circles).
     let half = Num::HALF;
-    for (dummy_x, dummy_y, bodies, metric, starts) in [
-        (Num::int(3), 0, false, Metric::Planar, false),
-        (Num::int(3), 0, true, Metric::Planar, true),
-        (Num::int(3) + Num::EPSILON, 0, true, Metric::Planar, false),
-        (Num::int(3), 4, true, Metric::Planar, true),
-        (Num::int(3), 0, true, Metric::Spatial, true),
-        (Num::int(3), 4, true, Metric::Spatial, false),
+    let circle = || BodyShape::circle(half).unwrap();
+    let rect = || BodyShape::box_sized([Num::int(6), Num::int(8)]).unwrap();
+    let eps = Num::EPSILON;
+    let edge = ReachFrom::Edge;
+    let circles = ReachFrom::BoundingCircle;
+    for (dummy_x, dummy_y, body, metric, from, starts) in [
+        (Num::int(3), 0, None, Metric::Planar, edge, false),
+        (Num::int(3), 0, Some(circle()), Metric::Planar, edge, true),
+        (
+            Num::int(3) + eps,
+            0,
+            Some(circle()),
+            Metric::Planar,
+            edge,
+            false,
+        ),
+        (Num::int(3), 4, Some(circle()), Metric::Planar, edge, true),
+        (Num::int(3), 0, Some(circle()), Metric::Spatial, edge, true),
+        (Num::int(3), 4, Some(circle()), Metric::Spatial, edge, false),
+        (
+            Num::int(3) + eps,
+            0,
+            Some(circle()),
+            Metric::Planar,
+            circles,
+            false,
+        ),
+        (
+            Num::int(5) + half,
+            0,
+            Some(rect()),
+            Metric::Planar,
+            edge,
+            true,
+        ),
+        (
+            Num::int(5) + half + eps,
+            0,
+            Some(rect()),
+            Metric::Planar,
+            edge,
+            false,
+        ),
+        (
+            Num::int(7) + half,
+            0,
+            Some(rect()),
+            Metric::Planar,
+            circles,
+            true,
+        ),
+        (
+            Num::int(7) + half + eps,
+            0,
+            Some(rect()),
+            Metric::Planar,
+            circles,
+            false,
+        ),
     ] {
         let mut game = fight_match();
         MapBook::amend(&mut game, |_, map| map.space = MapSpace::from(metric));
+        game.insert_resource(ReachBook::of(from));
         let types = [fighter(), dummy()].map(|armed| armed.load(&mut game));
-        if bodies {
-            for unit_type in types {
-                Units::give_type(
-                    &mut game,
-                    unit_type,
-                    BodyForm::new(BodyShape::circle(half).unwrap(), Layer::FIRST),
-                );
-            }
+        if let Some(body) = body {
+            Units::give_type(&mut game, types[0], BodyForm::new(circle(), Layer::FIRST));
+            Units::give_type(&mut game, types[1], BodyForm::new(body, Layer::FIRST));
         }
         let fighter = Spawn::of(types[0], (0, 0, 0)).place(&mut game);
         let dummy_at = Vec3::new(dummy_x, Num::int(dummy_y), Num::ZERO);
@@ -373,7 +425,7 @@ fn a_range_counts_from_the_edge_of_each_body_in_the_maps_metric() {
         assert_eq!(
             started,
             starts.then_some(Tick::ZERO),
-            "{dummy_x:?} {dummy_y} {bodies} {metric:?}"
+            "{dummy_x:?} {dummy_y} {body:?} {metric:?} {from:?}"
         );
     }
 }
@@ -655,7 +707,8 @@ fn a_ground_weapon_selects_a_flier_on_its_pad_and_an_air_weapon_once_it_flies() 
     let flier = Units::load_next_type(&mut game, &UnitTypeCore::default());
     dummy().give(&mut game, flier);
     let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
-    let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+    let flight =
+        FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
     Navigation::load_flight(&mut game, flier, flight);
     let id = Spawn::of(shooter, (0, 0, 0)).place(&mut game);
     let target = Spawn::of(flier, (1, 0, 0))
@@ -734,7 +787,7 @@ fn a_weapons_cost_is_checked_as_it_starts_and_strikes_and_paid_in_pools_and_reso
     Players::spawn(&mut game, 1, 1);
     game.player_resources_mut(PlayerSlot::new(0))
         .unwrap()
-        .add(gold, 5)
+        .try_gain(gold, 5, GainKind::Script)
         .unwrap();
     let mana = PoolId::new(1).unwrap();
     let weapon = TestWeapon {
@@ -776,7 +829,7 @@ fn a_weapons_cost_is_checked_as_it_starts_and_strikes_and_paid_in_pools_and_reso
     };
     let add_gold = |game: &mut Match, amount| {
         let mut resources = game.player_resources_mut(PlayerSlot::new(0)).unwrap();
-        resources.add(gold, amount).unwrap();
+        resources.try_gain(gold, amount, GainKind::Script).unwrap();
     };
 
     // Attacks start in ticks 0 and 5 and strike 2 ticks later, each paying 4 mana and 2 gold:
@@ -795,7 +848,11 @@ fn a_weapons_cost_is_checked_as_it_starts_and_strikes_and_paid_in_pools_and_reso
     add_gold(&mut game, 1);
     game.run_until(12);
     assert_eq!(Attack::of(&game, id).started(), Some(Tick::new(11)));
-    add_gold(&mut game, -2);
+    let mut resources = game.player_resources_mut(PlayerSlot::new(0)).unwrap();
+    resources.pay(&[ResourceAmount {
+        resource: gold,
+        amount: 2,
+    }]);
     game.run_until(14);
     assert_eq!(paid(&game), (92, 0, 80));
     assert_eq!(Attack::of(&game, id).started(), None);
@@ -1726,10 +1783,10 @@ fn damage_after_the_pass_waits_for_the_next_and_a_life_at_zero_acts_no_more() {
 
 #[test]
 fn a_damage_scale_scales_what_its_unit_takes_by_its_stat() {
-    // The mode scales the damage a unit takes by its `c_taken`: a unit of -0.25 takes 60 of
-    // 80, one of 0.5 takes 150 of a damage of 100 from its life of 300, one of -2, below a scale of 0, takes
-    // none of 50, and one of no value takes the whole. With the kind dealt spared, each takes the
-    // whole.
+    // The mode scales the damage a unit takes by its `c_taken`: a unit of -0.25 takes 60 of 80, one
+    // of 0.5 takes 150 of a damage of 100 from its life of 300, one of -2, below a scale of 0,
+    // takes none of 50, and one of no value takes the whole. With the kind dealt spared, each takes
+    // the whole.
     for spared in [false, true] {
         let mut game = fight_match();
         // The dummies' rate and damage come first, as the armed fixture gives them.

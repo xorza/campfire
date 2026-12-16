@@ -13,6 +13,7 @@ use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::types::additions::Additions;
+use crate::zero_hour::types::import_names::NamedObject;
 
 /// The upgrades the import's tests of a holder's upgrades name, as the buttons production converts
 /// need under `NEED_UPGRADE` and a death weapon's triggers, and the tags their holders hold while
@@ -42,6 +43,40 @@ impl NeededUpgrades {
             name: held,
             negated: false,
         }])))
+    }
+
+    /// The test of the tags `producer` holds while it may cast the action `action` of its ability
+    /// `button`: the upgrade `button` needs, as `when` gives it, and, of a power its object starts
+    /// paused, the tag every upgrade that unpauses it gives, as `unpaused` names it, as a paused
+    /// countdown never readies (`SpecialPowerModule::pauseCountdown`; 04-capabilities/actions.md,
+    /// A recharge may name its actions). An error for a name past the most a name holds, which
+    /// changes nothing.
+    pub(crate) fn cast_when(
+        &mut self,
+        additions: &mut Additions,
+        producer: &NamedObject<'_>,
+        button: &CommandButton,
+        action: &DeclaredName,
+    ) -> Result<Option<TagFilterData>, NameError> {
+        let when = self.when(additions, &producer.name, button)?;
+        let power = button.power.as_deref();
+        if !power.is_some_and(|power| producer.object.starts_paused(power)) {
+            return Ok(when);
+        }
+        let unpaused = FilterTag {
+            name: Self::unpaused(action)?,
+            negated: false,
+        };
+        let held = when
+            .iter()
+            .flat_map(|when| when.filter().tags.iter().cloned());
+        Ok(Some(TagFilterData::new(held.chain([unpaused]))))
+    }
+
+    /// The tag a unit holds once an upgrade unpauses its power's action `action`, the name of the
+    /// unpause's modifier too. An error for a name past the most a name holds.
+    pub(crate) fn unpaused(action: &DeclaredName) -> Result<DeclaredName, NameError> {
+        ImportName::of(action.as_str().as_bytes()).suffixed("unpause")
     }
 
     /// The tag `holder` holds while it or its player holds the game's upgrade `upgrade`, given by

@@ -45,6 +45,9 @@ pub enum ProductionDataError {
     /// deliver.
     #[error("a free unit or a kept spawn is of a projectile or an area type")]
     LeaverDelivered,
+    /// A rebuild whose builder's slots hold no build of the type it rebuilds.
+    #[error("a rebuild's builder holds no build of its type")]
+    RebuildUnbuilt,
     /// A free unit or a kept spawn of a type that does not walk out of its exit.
     #[error("a free unit's or a kept spawn's type does not walk")]
     LeaverStands,
@@ -72,7 +75,8 @@ pub enum ProductionDataError {
     /// A type's `spawns` of no unit type, or of more than a spawner's turn counts.
     #[error("a type's `spawns` take 1 to {most} unit types, not {0}", most = SpawnSpec::MOST_TYPES)]
     SpawnTypes(usize),
-    /// A build whose unit type has no body, or a circle of no radius.
+    /// A build whose unit type has no body, or a circle of no radius, or a type that flattens the
+    /// ground of no body.
     #[error("its building has no body")]
     NoBody,
     /// A build whose site starts at no life: its `start_life` is 0, or missing for a building

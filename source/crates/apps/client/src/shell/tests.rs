@@ -1,0 +1,77 @@
+use bevy::ecs::message::Messages;
+use bevy::image::Image;
+use campfire_test_packages::TestMode;
+
+use super::*;
+use crate::shell::shell_binding::samples;
+use crate::test_app;
+use crate::window_layouts::drawn_window::DrawnWindow;
+use crate::window_layouts::window_state::WindowState;
+
+/// The shell of the sample menu, of the lane mode's packages, its menu spawned and its buttons
+/// bound.
+fn shell() -> App {
+    let mut app = test_app::view();
+    app.init_asset::<Image>();
+    app.add_message::<AppExit>();
+    app.add_plugins((WindowLayoutsPlugin, ShellPlugin));
+    let mode = TestMode::Lane.packages().read();
+    let texts = Texts::new(&mode, &[]).unwrap();
+    app.insert_resource(ShellMode { mode, texts });
+    let binding = ShellBinding::bind(&samples::file(), &samples::layout()).unwrap();
+    app.insert_resource(ShellMenus(binding));
+    app.update();
+    app.update();
+    app
+}
+
+/// The entity of the main menu's window at `place`.
+fn window(app: &mut App, place: usize) -> Entity {
+    let world = app.world_mut();
+    let mut layouts = world.query_filtered::<&DrawnLayout, With<MainMenuRoot>>();
+    layouts.single(world).unwrap().window(place)
+}
+
+/// Clicks the window at `place` with `button`.
+fn click(app: &mut App, place: usize, button: PointerButton) {
+    let entity = window(app, place);
+    test_app::click(app, entity, button);
+}
+
+/// Whether the window at `place` shows, by its own visibility.
+fn shown(app: &mut App, place: usize) -> bool {
+    let entity = window(app, place);
+    app.world().get::<Visibility>(entity) != Some(&Visibility::Hidden)
+}
+
+fn exits(app: &App) -> usize {
+    app.world().resource::<Messages<AppExit>>().len()
+}
+
+#[test]
+fn a_menus_buttons_show_its_drop_downs_and_its_exit_leaves() {
+    let mut app = shell();
+    // The main drop-down shows and the single player's starts hidden.
+    let [main, single] = [1, 5];
+    assert!(shown(&mut app, main));
+    assert!(!shown(&mut app, single));
+    // A secondary click does nothing; a primary one shows the single player's alone.
+    click(&mut app, 2, PointerButton::Secondary);
+    assert!(shown(&mut app, main));
+    click(&mut app, 2, PointerButton::Primary);
+    assert!(!shown(&mut app, main));
+    assert!(shown(&mut app, single));
+    // Its back shows the main one again.
+    click(&mut app, 6, PointerButton::Primary);
+    assert!(shown(&mut app, main));
+    assert!(!shown(&mut app, single));
+    // Options, of no action, draws disabled, and a click on it does nothing.
+    let options = window(&mut app, 3);
+    let drawn = app.world().get::<DrawnWindow>(options).unwrap();
+    assert_eq!(drawn.state(true), WindowState::Disabled);
+    click(&mut app, 3, PointerButton::Primary);
+    assert_eq!(exits(&app), 0);
+    // Exit leaves.
+    click(&mut app, 4, PointerButton::Primary);
+    assert_eq!(exits(&app), 1);
+}

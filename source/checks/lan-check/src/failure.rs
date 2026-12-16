@@ -52,12 +52,14 @@ pub(crate) enum CheckFailure {
         sent: usize,
         logged: usize,
     },
-    /// The server applied an input in another tick than its stamp.
-    #[display("the input of player slot {} stamped {} took effect in tick {}", player_slot.get(), stamp.get(), tick.get())]
+    /// The server applied an input in another tick than its stamp, or than the next tick as it
+    /// read one that came after its stamp.
+    #[display("the input of player slot {} stamped {} took effect in tick {}, read as tick {} came next", player_slot.get(), stamp.get(), tick.get(), next_tick.get())]
     Moved {
         player_slot: PlayerSlot,
         stamp: Tick,
         tick: Tick,
+        next_tick: Tick,
     },
     /// The impostor bot did not exit with failure: it linked, or it still ran at the deadline.
     #[display("the impostor bot {outcome}, where it must exit with failure")]

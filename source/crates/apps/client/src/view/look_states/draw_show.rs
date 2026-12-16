@@ -14,7 +14,7 @@ use crate::view::clip_clock::{ClipClock, ClipStart};
 use crate::view::drawing::Drawn;
 use crate::view::look_clips::{ClipTiming, LookClip, LookClips};
 use crate::view::match_colors::Paint;
-use crate::view::unit_looks::look_model::{LookModel, ModelSpawn};
+use crate::view::unit_looks::look_model::{LookModel, ModelSpawn, NodeStock};
 use crate::view::unit_looks::{DrawStates, Showing};
 use crate::view::unit_models::Replaces;
 use crate::view::unit_models::at_bone::AtBone;
@@ -78,15 +78,16 @@ pub(crate) struct ClipPose<'a> {
 }
 
 /// What a change of what a draw shows reads and spawns through: the drawing's root, its models'
-/// paint, the tested conditions its unit holds and the rounds its weapon groups' clips lack, which
-/// show and hide its models' nodes, its dice, the scenes and clips loaded, the clips' timings and
-/// their animations, the graphs, the asset server, the models waiting to replace others, and the
-/// commands.
+/// paint, the tested conditions its unit holds, the rounds its weapon groups' clips lack and what
+/// its node holds, which show and hide its models' nodes, its dice, the scenes and clips loaded,
+/// the clips' timings and their animations, the graphs, the asset server, the models waiting to
+/// replace others, and the commands.
 pub(crate) struct ShowCx<'a, 'w, 's> {
     pub(crate) root: Entity,
     pub(crate) paint: Paint,
     pub(crate) held: u64,
     pub(crate) lacks: &'a [u16],
+    pub(crate) stock: Option<NodeStock>,
     pub(crate) dice: &'a mut ViewDice,
     pub(crate) spawn: ModelSpawn<'a>,
     pub(crate) clips: &'a mut LookClips,
@@ -106,6 +107,7 @@ impl Debug for ShowCx<'_, '_, '_> {
             .field("paint", &self.paint)
             .field("held", &self.held)
             .field("lacks", &self.lacks)
+            .field("stock", &self.stock)
             .field("dice", &self.dice)
             .finish_non_exhaustive()
     }
@@ -119,11 +121,21 @@ pub(crate) struct ClipStep {
     pub(crate) speed: f32,
 }
 
-/// Whether what a unit's clips lack changed since its models' nodes were last set.
+/// Whether a part of a unit that shows and hides its models' nodes changed since they were last
+/// set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Relacked {
+pub(crate) enum Change {
     Changed,
     Same,
+}
+
+/// What changed of a unit that shows and hides its models' nodes: the tested conditions it came
+/// to hold or no longer holds, what its clips lack, and what its node holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Renode {
+    pub(crate) held: u64,
+    pub(crate) lacks: Change,
+    pub(crate) stock: Change,
 }
 
 /// Whether a draw's clip rests after a frame's step, so no later frame moves it.
@@ -178,25 +190,20 @@ impl DrawShow {
     }
 
     /// Shows and hides again the nodes of each model of what it shows of `draw` whose upgrades
-    /// test a condition of `changed`, the tested conditions its unit came to hold or no longer
-    /// holds, or that shows the rounds of a clip when `lacked` says what its clips lack changed,
-    /// by what its unit holds and lacks now.
-    pub(crate) fn renode(
-        &self,
-        draw: &DrawStates,
-        changed: u64,
-        lacked: Relacked,
-        cx: &mut ShowCx<'_, '_, '_>,
-    ) {
+    /// test a condition `renode` says changed, that shows the rounds of a clip when what its
+    /// clips lack changed, or that shows its node's stock when what the node holds changed, by
+    /// what its unit holds and lacks now.
+    pub(crate) fn renode(&self, draw: &DrawStates, renode: Renode, cx: &mut ShowCx<'_, '_, '_>) {
         let Some(showing) = self.showing else {
             return;
         };
         for (model, &entity) in draw.shown(showing).models.iter().zip(&self.models) {
-            let rounds = lacked == Relacked::Changed && model.shows_rounds();
-            if model.upgraded() & changed != 0 || rounds {
+            let rounds = renode.lacks == Change::Changed && model.shows_rounds();
+            let stock = renode.stock == Change::Changed && model.shows_stock();
+            if model.upgraded() & renode.held != 0 || rounds || stock {
                 cx.commands
                     .entity(entity)
-                    .insert(model.held_nodes(cx.held, cx.lacks));
+                    .insert(model.held_nodes(cx.held, cx.lacks, cx.stock));
             }
         }
     }
@@ -479,7 +486,7 @@ impl ShowCx<'_, '_, '_> {
             });
             if let Some(kept) = kept {
                 let mut kept_model = cx.commands.entity(kept);
-                kept_model.insert(model.held_nodes(cx.held, cx.lacks));
+                kept_model.insert(model.held_nodes(cx.held, cx.lacks, cx.stock));
                 // A model at a bone follows the state's first model: one kept keeps the node
                 // it found, and a new host is searched once it is dressed.
                 if let (Some(bone), Some(&host)) = (model.bone, next.first())
@@ -504,8 +511,8 @@ impl ShowCx<'_, '_, '_> {
             if let (Some(bone), Some(&host)) = (model.bone, next.first()) {
                 spawned.insert(AtBone::new(host, bone, model.scale));
             }
-            if model.upgraded() & cx.held != 0 || model.shows_rounds() {
-                spawned.insert(model.held_nodes(cx.held, cx.lacks));
+            if model.upgraded() & cx.held != 0 || model.shows_rounds() || model.shows_stock() {
+                spawned.insert(model.held_nodes(cx.held, cx.lacks, cx.stock));
             }
             if let Some(shown) = replaced {
                 spawned.insert((Visibility::Hidden, Replaces(shown)));

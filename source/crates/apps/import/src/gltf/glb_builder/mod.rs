@@ -371,6 +371,22 @@ impl GlbBuilder {
         self.document.push(node)
     }
 
+    /// Moves each node of its scene by `by`, so its model's origin lies `-by` from where it was,
+    /// as an asset pipeline moves a model's pivot: a node's matrix, or its translation.
+    pub(crate) fn moved(&mut self, by: [f32; 3]) {
+        let roots = self.document.scenes[0].nodes.clone();
+        for root in roots {
+            let node = &mut self.document.nodes[root.value()];
+            let at = match &mut node.matrix {
+                Some(matrix) => &mut matrix[12..15],
+                None => &mut node.translation.get_or_insert([0.0; 3])[..],
+            };
+            for (at, by) in at.iter_mut().zip(by) {
+                *at += by;
+            }
+        }
+    }
+
     /// `mesh`'s index.
     pub(crate) fn mesh(&mut self, mesh: Mesh) -> Index<Mesh> {
         self.document.push(mesh)

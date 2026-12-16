@@ -17,7 +17,7 @@ use campfire_math::{Num, Vec3};
 use campfire_mode::StealEffectData;
 use campfire_navigation::{MoveEffectData, MoveUnit, Navigation, NavigationRefusal};
 use campfire_orders::{AiData, Orders};
-use campfire_players::{Players, PlayersWorld};
+use campfire_players::{GainKind, Players, PlayersWorld};
 use campfire_production::{EmptyPower, OutageEffectData, PlayerPower, PowerSpeedData, Production};
 use campfire_script::internals::FailedCall;
 use campfire_script::{
@@ -572,7 +572,7 @@ fn a_cost_in_a_pool_and_a_player_resource_is_checked_and_paid_together() {
     let player = PlayerSlot::new(0);
     game.player_resources_mut(player)
         .unwrap()
-        .add(gold, 40)
+        .try_gain(gold, 40, GainKind::Script)
         .unwrap();
     let held = |game: &Match, unit| {
         let amounts = game.player_resources(player).unwrap();
@@ -635,7 +635,7 @@ fn a_steal_takes_its_amount_or_all_its_victim_holds_for_the_casters_player() {
     };
     let give = |game: &mut Match, amount| {
         let mut resources = game.player_resources_mut(PlayerSlot::new(1)).unwrap();
-        resources.add(gold, amount).unwrap();
+        resources.try_gain(gold, amount, GainKind::Script).unwrap();
     };
     give(&mut game, 600);
     Abilities::cast(&mut game, caster, ActionTarget::Unit(victim));

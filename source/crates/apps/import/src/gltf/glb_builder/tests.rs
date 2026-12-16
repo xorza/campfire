@@ -233,6 +233,41 @@ fn a_pushed_node_mesh_and_skin_take_the_next_index_of_their_list() {
     assert_eq!(joints.collect::<Vec<_>>(), [0, 1]);
 }
 
+#[test]
+fn a_move_moves_each_root_of_the_scene_and_no_child() {
+    // A root at rest gains the move as its translation, a root already moved adds it, a root of
+    // a matrix adds it to the matrix's translation, and a child keeps its own.
+    let mut glb = GlbBuilder::new();
+    let rest = glb.node(Node::default());
+    let moved = glb.node(Node {
+        translation: Some([1.0, 2.0, 3.0]),
+        ..Node::default()
+    });
+    let mut identity = [0.0; 16];
+    for diagonal in [0, 5, 10, 15] {
+        identity[diagonal] = 1.0;
+    }
+    identity[12] = 4.0;
+    let matrix = glb.node(Node {
+        matrix: Some(identity),
+        ..Node::default()
+    });
+    let child = glb.node(Node {
+        translation: Some([0.5, 0.0, 0.0]),
+        ..Node::default()
+    });
+    glb.child(moved, child);
+    glb.scene().nodes = vec![rest, moved, matrix];
+    glb.moved([-2.5, 0.0, 1.0]);
+    let document = glb.document();
+    let node = |index: Index<Node>| &document.nodes[index.value()];
+    assert_eq!(node(rest).translation, Some([-2.5, 0.0, 1.0]));
+    assert_eq!(node(moved).translation, Some([-1.5, 2.0, 4.0]));
+    assert_eq!(node(matrix).translation, None);
+    assert_eq!(node(matrix).matrix.unwrap()[12..15], [1.5, 0.0, 1.0]);
+    assert_eq!(node(child).translation, Some([0.5, 0.0, 0.0]));
+}
+
 /// A node and a material write no value glTF gives them when absent: a node at rest, its
 /// rotation of identity with negative zeros and its translation of zero, writes its name alone,
 /// and a default material nothing but its name, where a turned node and a material of no metal

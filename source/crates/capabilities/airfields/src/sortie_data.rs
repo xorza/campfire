@@ -6,7 +6,7 @@ use campfire_math::{Num, Rounding};
 use campfire_navigation::FlightData;
 use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use campfire_sim::MatchRate;
-use campfire_units::ForcedStep;
+use campfire_units::{AimOffset, ForcedStep};
 use campfire_values::{DamageKind, Named, UnitType, UnknownName};
 use serde::{Deserialize, Serialize};
 
@@ -15,10 +15,13 @@ use crate::error::AirfieldDataError;
 /// A unit type's `sortie` section, a unit an airfield parks: the milliseconds it waits at its
 /// runway's start before it rolls, the meters a second its roll gains a second
 /// (04-capabilities/airfields.md, A jet takes off as a jet), its speed in meters a second on the
-/// ground as it taxis, the
-/// milliseconds it stands idle in the air before it goes home, none for never, and what it loses
-/// stranded, none for nothing (04-capabilities/airfields.md, A jet takes off and lands on its
-/// runway; 04-capabilities/airfields.md, A jet goes home).
+/// ground as it taxis, the milliseconds it stands idle in the air before it goes home, none for
+/// never, what it loses stranded, none for nothing (04-capabilities/airfields.md, A jet takes off
+/// and lands on its runway; 04-capabilities/airfields.md, A jet goes home), the milliseconds its
+/// unit drives by its attack's locomotor after it last aimed an attack, none for a unit that has
+/// none, whether it drives by its way home's as it flies home empty (04-capabilities/navigation.md,
+/// A mover may drive by its sortie's locomotor), and where shots at it aim as it attacks, none for
+/// at it (04-capabilities/combat.md, A shot at an attacking jet aims behind it).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SortieData {
@@ -29,6 +32,21 @@ pub struct SortieData {
     pub idle_ms: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stranded: Option<StrandedData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_drive_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub home_drive: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim_offset: Option<AimOffsetData>,
+}
+
+/// A sortie's `aim_offset`: the meters along its unit's facing, behind it below 0, that a shot at
+/// it aims while it aims an attack in the air, and for `persist_ms` after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AimOffsetData {
+    pub along: Num,
+    pub persist_ms: u32,
 }
 
 /// A sortie's `stranded`: the share of its unit's whole life it loses each second it circles with
@@ -41,7 +59,9 @@ pub struct StrandedData {
 }
 
 /// A sortie at the match's rate: its pause and its idle time in ticks, rounded up, the step its
-/// roll gains a tick, its taxi's step a tick, and its stranded loss.
+/// roll gains a tick, its taxi's step a tick, its stranded loss, the ticks its attack's drive
+/// outlasts its aim, rounded up, whether it drives home by its way home's locomotor, and its aim
+/// offset, its persist in ticks, rounded up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SortieSpec {
     pub pause: Ticks,
@@ -49,6 +69,17 @@ pub struct SortieSpec {
     pub taxi_step: ForcedStep,
     pub idle: Option<Ticks>,
     pub stranded: Option<StrandedLoss>,
+    pub attack_drive: Option<Ticks>,
+    pub home_drive: bool,
+    pub aim_offset: Option<AimAlong>,
+}
+
+/// A sortie's aim offset at the match's rate: the meters along its unit's facing a shot at it
+/// aims, and the ticks it lasts past its unit's last aim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AimAlong {
+    pub along: Num,
+    pub persist: Ticks,
 }
 
 /// A sortie's stranded loss with its kind resolved: the share of a whole life a second, and the
@@ -103,7 +134,8 @@ impl SortieSpec {
     }
 
     /// `data` at `rate`, of its loss `stranded`; an error for an acceleration or a taxi speed that
-    /// is no step a tick, as one of 0, which would never end its taxi or leave its runway.
+    /// is no step a tick, as one of 0, which would never end its taxi or leave its runway, and for
+    /// an aim offset past the world's bound.
     fn of(
         data: &SortieData,
         stranded: Option<StrandedLoss>,
@@ -117,17 +149,30 @@ impl SortieSpec {
             .ok_or(AirfieldDataError::Acceleration)?;
         let taxi_step =
             ForcedStep::of_speed(data.taxi_speed, rate).ok_or(AirfieldDataError::TaxiSpeed)?;
+        let ticks = |ms: u32| {
+            rate.ticks(u64::from(ms))
+                .expect("a time of a u32 of milliseconds fits the ticks")
+        };
+        let aim_offset = data
+            .aim_offset
+            .map(|aim| {
+                AimOffset::holds(aim.along)
+                    .then(|| AimAlong {
+                        along: aim.along,
+                        persist: ticks(aim.persist_ms),
+                    })
+                    .ok_or(AirfieldDataError::AimOffset)
+            })
+            .transpose()?;
         Ok(Self {
-            pause: rate
-                .ticks(u64::from(data.pause_ms))
-                .expect("a pause of a u32 of milliseconds fits the ticks"),
-            idle: data.idle_ms.map(|ms| {
-                rate.ticks(u64::from(ms))
-                    .expect("an idle time of a u32 of milliseconds fits the ticks")
-            }),
+            pause: ticks(data.pause_ms),
+            idle: data.idle_ms.map(ticks),
             acceleration,
             taxi_step,
             stranded,
+            attack_drive: data.attack_drive_ms.map(ticks),
+            home_drive: data.home_drive,
+            aim_offset,
         })
     }
 }
@@ -148,6 +193,7 @@ impl Section for SortieData {
 
 #[cfg(test)]
 mod tests {
+    use campfire_math::Vec3;
     use std::num::NonZeroU32;
 
     use super::*;
@@ -162,11 +208,18 @@ mod tests {
                 taxi_speed,
                 idle_ms: Some(1000),
                 stranded: None,
+                attack_drive_ms: Some(100),
+                home_drive: true,
+                aim_offset: Some(AimOffsetData {
+                    along: Num::int(-20),
+                    persist_ms: 2000,
+                }),
             };
             SortieSpec::of(&data, None, rate)
         };
         // 900 m a second a second is a meter a tick a tick at 30 ticks a second, 15 m a second
-        // half a meter a tick; 100 ms are 3 ticks and a second 30.
+        // half a meter a tick; 100 ms are 3 ticks and a second 30, for the pause and the attack's
+        // drive alike.
         let step = |meters| ForcedStep::new(meters).unwrap();
         assert_eq!(
             of(Num::int(900), Num::int(15)),
@@ -176,6 +229,12 @@ mod tests {
                 taxi_step: step(Num::HALF),
                 idle: Some(Ticks::new(30)),
                 stranded: None,
+                attack_drive: Some(Ticks::new(3)),
+                home_drive: true,
+                aim_offset: Some(AimAlong {
+                    along: Num::int(-20),
+                    persist: Ticks::new(60),
+                }),
             })
         );
         // A taxi of no speed never reaches its prep point, and a roll that gains none never
@@ -202,5 +261,25 @@ mod tests {
             of(most * Num::int(900), most * Num::int(30)).map(|spec| spec.taxi_step),
             Ok(step(most))
         );
+        // An aim offset lies within the world, either way along its unit's facing.
+        for along in [Vec3::BOUND + Num::ONE, -Vec3::BOUND - Num::ONE] {
+            let data = SortieData {
+                pause_ms: 100,
+                acceleration: Num::int(900),
+                taxi_speed: Num::int(15),
+                idle_ms: None,
+                stranded: None,
+                attack_drive_ms: None,
+                home_drive: false,
+                aim_offset: Some(AimOffsetData {
+                    along,
+                    persist_ms: 0,
+                }),
+            };
+            assert_eq!(
+                SortieSpec::of(&data, None, rate),
+                Err(AirfieldDataError::AimOffset)
+            );
+        }
     }
 }

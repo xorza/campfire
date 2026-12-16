@@ -74,8 +74,9 @@ const GAMES: [[&str; 2]; 1] = [["zero", "hour"]];
 /// which publishes its games' surface, its command line's list of games and the binary that
 /// imports the one it names; the movement model's variant of a game's locomotor, the navigation
 /// module's declaration of its parts and books, the locomotor data's section of it, the steering
-/// that reads a driven walker's step, and the walk that drives its walkers.
-const GAME_NAMED: [&str; 8] = [
+/// that reads a driven walker's step, the walk that drives its walkers and the wings that fly its
+/// fliers.
+const GAME_NAMED: [&str; 9] = [
     "crates/apps/import/src/lib.rs",
     "crates/apps/import/src/command_line/mod.rs",
     "crates/apps/import/src/main.rs",
@@ -84,6 +85,7 @@ const GAME_NAMED: [&str; 8] = [
     "crates/capabilities/navigation/src/locomotor_data/mod.rs",
     "crates/capabilities/navigation/src/steerings.rs",
     "crates/capabilities/navigation/src/walking.rs",
+    "crates/capabilities/navigation/src/wings.rs",
 ];
 
 /// Whether the identifiers of `code` name a game of `GAMES`, its words in a row.

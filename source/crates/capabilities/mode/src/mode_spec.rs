@@ -15,6 +15,7 @@ use crate::mode_setup::ModeSetup;
 use crate::mode_units::ModeUnits;
 use crate::placed_unit::PlacedUnit;
 use crate::roster::Roster;
+use crate::team_manifest::TeamManifest;
 
 /// The mode's package data as a match runs it, names resolved: package data, not state. A restore
 /// loads it from the packages, as a new match does.
@@ -80,7 +81,7 @@ impl ModeSpec {
         self.teams.of(player_slot)
     }
 
-    /// The book of `setup`, for players the teams player slot, with what `load` gives.
+    /// The book of `setup`, each player on the team its picks place it on, with what `load` gives.
     pub fn new(setup: ModeSetup<'_>, load: SpecLoad<'_>) -> Self {
         let SpecLoad {
             start,
@@ -98,9 +99,18 @@ impl ModeSpec {
             placed,
             relations,
         } = start;
-        let player_slots = setup.teams.iter().map(|team| team.player_slots);
-        let teams = Teams::new(teams, player_slots, setup.players)
-            .expect("the session checked its players against the teams' slots");
+        let player_slots = (setup.picks.teams.teams(setup.teams))
+            .expect("the session checked its team picks against the teams");
+        assert_eq!(
+            player_slots.len(),
+            usize::try_from(setup.players).expect("players fit usize"),
+            "a team pick of each player slot"
+        );
+        let teams = Teams::new(
+            teams,
+            setup.teams.iter().map(TeamManifest::most),
+            player_slots,
+        );
         let mut spawned = ByIdBuilder::default();
         for &unit_type in &units.unit_types {
             spawned.set(unit_type, ());

@@ -3,17 +3,17 @@ use std::num::NonZeroU32;
 
 use campfire_actions::ActionKind;
 use campfire_client_files::{
-    ActionLook, ClientFile, ClientObjects, ClientUnit, ClientUnits, EffectsFile, HudFile, LookDraw,
-    MapConditions, SoundFile, TerrainFile,
+    ActionLook, ClientFile, ClientObjects, ClientUnit, ClientUnits, EffectsFile, EndFile, HudFile,
+    LayoutFile, LookDraw, MapConditions, ShellFile, SoundFile, TerrainFile,
 };
 use campfire_combat::{AttackData, CombatData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
 use campfire_geometry::Grid;
 use campfire_import::{
-    AnimationDropCause, ButtonDropCause, ContainDropCause, CrateDropCause, DecoyDropCause,
-    EffectDropCause, HealDropCause, ImportLoss, Imported, PanelDropCause, PowerDropCause,
-    RoadDropCause, SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause,
-    UpgradeDropCause, WeaponDropCause,
+    AnimationDropCause, BridgeDropCause, ButtonDropCause, ContainDropCause, CrateDropCause,
+    DecoyDropCause, EffectDropCause, HealDropCause, HoleDropCause, ImportLoss, Imported,
+    PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause,
+    StealthDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause, WindowDropCause,
 };
 use campfire_interaction::{EnterData, FireData, PickupData, RiderCount, RidesData};
 use campfire_math::{Num, Vec3};
@@ -23,7 +23,7 @@ use campfire_orders::RetaliateData;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_package_format::PackageReader;
-use campfire_production::{DockData, DropOffData, NodeData, RepairData, SellData};
+use campfire_production::{DockData, DropOffData, NodeData, RebuildData, RepairData, SellData};
 use campfire_progression::{ModePerksData, TypeTracksData};
 use campfire_projectiles::DecoysData;
 use campfire_stats::{ModePoolsData, ModifiersData, UpgradeData, UpgradesData};
@@ -38,16 +38,17 @@ use crate::error::CheckError;
 use crate::failure::{CheckFailure, Differs};
 use crate::golden::{Golden, Measured};
 use crate::pins::{
-    AvengerSteps, BikeSteps, BountySteps, CaptureSteps, CombatSteps, ConstructSteps,
+    AvengerSteps, BikeSteps, BountySteps, BridgeCounts, CaptureSteps, CombatSteps, ConstructSteps,
     ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DrivenCounts,
-    DroneSteps, DropZoneSteps, EffectCounts, EntrySteps, FactorySteps, FightSteps, Fingerprints,
-    FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps, HZ, HealCounts, HelicopterSteps,
-    HijackSteps, LineSteps, LookCounts, MapCounts, MinesSteps, OrdersSteps, PanelCounts,
-    PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
-    SalvageSteps, ScramblerSteps, SetsSteps, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps,
-    StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
-    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
-    UpgradeSteps, UpgradedCounts, WorkerSteps,
+    DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FightSteps,
+    Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps, HZ, HealCounts,
+    HelicopterSteps, HijackSteps, HoleSteps, LineSteps, LookCounts, MapCounts, MinesSteps,
+    OrdersSteps, PanelCounts, PathSteps, PilotSteps, ProducedCounts, ProductionSteps, RangerLook,
+    RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps, SetsSteps, ShellCounts,
+    SkirmishTicks, SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps,
+    SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainCounts,
+    TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
+    WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
@@ -315,8 +316,9 @@ impl ImportCheck<'_> {
     }
 
     /// The waypoints the import dropped of every map it wrote, which loads in the imported
-    /// mode, as the import's own load checks, and its road segments of no type, which the
-    /// install's road of id 1 takes (09-zero-hour.md, A road's type is `Roads.ini`'s).
+    /// mode, as the import's own load checks; its road segments of no type, which the install's
+    /// road of id 1 takes (09-zero-hour.md, A road's type is `Roads.ini`'s); and its maps'
+    /// bridges.
     pub(crate) fn other_maps(&mut self) {
         let mut untyped = 0;
         for loss in &self.imported.losses {
@@ -333,13 +335,33 @@ impl ImportCheck<'_> {
             self.failures.push(CheckFailure::UntypedRoads(untyped));
         }
         info!(maps = self.imported.maps.len(), "the imported maps loaded");
+        let laid = self.imported.bridges.values();
+        let bridges = BridgeCounts {
+            maps: laid
+                .clone()
+                .filter(|map| map.decks + map.towers > 0)
+                .count(),
+            decks: laid.clone().map(|map| map.decks).sum(),
+            towers: laid.map(|map| map.towers).sum(),
+            dropped: self.dropped(BridgeDropCause::ALL, |loss| match loss {
+                ImportLoss::Bridge { dropped, .. } => Some(dropped.cause),
+                _ => None,
+            }),
+        };
+        let expected = self.pinned(|golden| golden.bridges, bridges);
+        self.failures
+            .extend(Differs::of(bridges, expected).map(CheckFailure::Bridges));
+        self.measured.bridges = Some(bridges);
+        info!(%bridges, "the maps' bridges");
     }
 
-    /// The trains and builds of every command set, the unit types that sell, and the buttons
-    /// dropped, by cause.
+    /// The trains and builds of every command set, the unit types that sell, the buttons
+    /// dropped, by cause, the unit types that rebuild, and the holes dropped, by cause.
     pub(crate) fn production(&mut self) {
         let units = self.packages.content().units.values();
         let sells = units.filter(|unit| unit.section::<SellData>().is_some());
+        let units = self.packages.content().units.values();
+        let rebuilds = units.filter(|unit| unit.section::<RebuildData>().is_some());
         let produced = ProducedCounts {
             trains: self.kind_count(ActionKind::Train),
             builds: self.kind_count(ActionKind::Build),
@@ -351,6 +373,11 @@ impl ImportCheck<'_> {
             casts: self.kind_count(ActionKind::Cast),
             powers_dropped: self.dropped(PowerDropCause::ALL, |loss| match loss {
                 ImportLoss::Power(button) => Some(button.cause),
+                _ => None,
+            }),
+            rebuilds: rebuilds.count(),
+            holes_dropped: self.dropped(HoleDropCause::ALL, |loss| match loss {
+                ImportLoss::Hole(dropped) => Some(dropped.cause),
                 _ => None,
             }),
         };
@@ -365,7 +392,9 @@ impl ImportCheck<'_> {
             dropped = ?produced.dropped,
             casts = produced.casts,
             powers_dropped = ?produced.powers_dropped,
-            "the command sets' trains, builds, sales and powers"
+            rebuilds = produced.rebuilds,
+            holes_dropped = ?produced.holes_dropped,
+            "the command sets' trains, builds, sales and powers, and the holes"
         );
     }
 
@@ -597,8 +626,8 @@ impl ImportCheck<'_> {
         info!(%healed, "the regenerating and healing types");
     }
 
-    /// The panel: the actions' icons, keys and cursors' radii, the looks' places, the grid's commands of an icon,
-    /// and the buttons dropped or shown in part, by cause.
+    /// The panel: the actions' icons, keys and cursors' radii, the looks' places, the grid's
+    /// commands of an icon, and the buttons dropped or shown in part, by cause.
     pub(crate) fn panel(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
         let units: ClientUnits = client_file(files, &ClientUnits::path())?;
@@ -624,6 +653,66 @@ impl ImportCheck<'_> {
             .extend(Differs::of(panel, expected).map(CheckFailure::Panel));
         self.measured.panel = Some(panel);
         info!(%panel, "the command panel");
+        Ok(())
+    }
+
+    /// The end's screens: the layouts the end's file names, their windows and labels, the score
+    /// screen's rows and icons, and the windows dropped or drawn in part, by cause.
+    pub(crate) fn end(&mut self) -> Result<(), CheckError> {
+        let files = &self.packages.mode().package.files;
+        let file: EndFile = client_file(files, &EndFile::path())?;
+        let names = [
+            &file.banners.victory,
+            &file.banners.defeat,
+            file.score.layout(),
+        ];
+        let mut layouts = Vec::with_capacity(names.len());
+        for name in names {
+            layouts.push(client_file::<LayoutFile>(files, &LayoutFile::path(name))?);
+        }
+        let windows = layouts.iter().flat_map(LayoutFile::windows);
+        let end = EndCounts {
+            layouts: layouts.len(),
+            windows: windows.clone().count(),
+            labels: windows
+                .filter(|window| window.text.as_ref().is_some_and(|text| text.id.is_some()))
+                .count(),
+            rows: file.score.rows().len(),
+            icons: file.score.icons().map_or(0, |icons| icons.icons.len()),
+            dropped: self.dropped(WindowDropCause::ALL, |loss| match loss {
+                ImportLoss::Window(window) => Some(window.cause),
+                _ => None,
+            }),
+        };
+        let expected = self.pinned(|golden| golden.end, end);
+        self.failures
+            .extend(Differs::of(end, expected).map(CheckFailure::End));
+        self.measured.end = Some(end);
+        info!(%end, "the end's screens");
+        Ok(())
+    }
+
+    /// The shell's layouts, their windows and labels, and its main menu's drop-downs and buttons.
+    pub(crate) fn shell(&mut self) -> Result<(), CheckError> {
+        let files = &self.packages.mode().package.files;
+        let file: ShellFile = client_file(files, &ShellFile::path())?;
+        let menu = &file.main_menu;
+        let layout = client_file::<LayoutFile>(files, &LayoutFile::path(menu.layout()))?;
+        let windows = layout.windows();
+        let shell = ShellCounts {
+            layouts: 1,
+            windows: windows.len(),
+            labels: (windows.iter())
+                .filter(|window| window.text.as_ref().is_some_and(|text| text.id.is_some()))
+                .count(),
+            menus: menu.menus().len(),
+            buttons: menu.buttons().len(),
+        };
+        let expected = self.pinned(|golden| golden.shell, shell);
+        self.failures
+            .extend(Differs::of(shell, expected).map(CheckFailure::Shell));
+        self.measured.shell = Some(shell);
+        info!(%shell, "the shell");
         Ok(())
     }
 
@@ -761,11 +850,12 @@ impl ImportCheck<'_> {
         let movers =
             units.filter_map(|unit| unit.section::<LocomotorData>().map(|data| (unit, data)));
         let mut driven = DrivenCounts {
-            movers: [0; 4],
+            movers: [0; 6],
             hurt: 0,
             modifiers: 0,
             unturning: 0,
             uncorrected: 0,
+            sets: 0,
         };
         let mut modifiers = BTreeSet::new();
         for (unit, LocomotorData::ZeroHour(locomotor)) in movers {
@@ -775,6 +865,8 @@ impl ImportCheck<'_> {
                 LocomotorAppearance::TwoLegs => 1,
                 LocomotorAppearance::FourWheels => 2,
                 LocomotorAppearance::Motorcycle => 3,
+                LocomotorAppearance::Hover => 4,
+                LocomotorAppearance::Wings => 5,
             };
             driven.movers[at] += 1;
             let wheels = matches!(
@@ -787,11 +879,18 @@ impl ImportCheck<'_> {
             if !locomotor.corrects {
                 driven.uncorrected += 1;
             }
+            if locomotor.attack.is_some() || locomotor.home.is_some() {
+                driven.sets += 1;
+            }
             let upgrades = unit
                 .section::<UpgradesData>()
                 .into_iter()
                 .flat_map(|data| &data.0);
-            let hurts = upgrades.filter(|entry| entry.below.is_some() && entry.triggers.is_empty());
+            // A drive set's hurt holds by its set's tag (04-capabilities/navigation.md, A mover may
+            // drive by its sortie's locomotor).
+            let hurts = upgrades.filter(|entry| {
+                entry.below.is_some() && entry.triggers.is_empty() && entry.when.is_none()
+            });
             for hurt in hurts {
                 driven.hurt += 1;
                 modifiers.insert(hurt.modifier.clone());
@@ -813,7 +912,6 @@ impl ImportCheck<'_> {
         let rate = u32::try_from(HZ).ok().and_then(NonZeroU32::new);
         let runner = PlayRunner {
             dir: self.dir,
-            map: self.map,
             selection: self.selection,
             rate: rate.expect("a rate"),
         };
@@ -989,6 +1087,17 @@ impl ImportCheck<'_> {
                 info!(
                     ticks = ?jet,
                     "player 1's Raptor took off, struck GLA's command center, landed and reloaded"
+                );
+            }
+            PlayOutcome::Aircraft(aircraft) => {
+                let expected = self.pinned(|golden| golden.aircraft, aircraft);
+                self.failures
+                    .extend(Differs::of(aircraft, expected).map(CheckFailure::Aircraft));
+                self.measured.aircraft = Some(aircraft);
+                info!(
+                    steps = ?aircraft,
+                    "player 1's Aurora struck China's command center unhurt and fell on its way home, its \
+                     Comanche landed to heal, and China's Helix dropped its napalm bomb"
                 );
             }
             PlayOutcome::Science(science) => {
@@ -1212,6 +1321,23 @@ impl ImportCheck<'_> {
                      him"
                 );
             }
+            PlayOutcome::Pathfinder(path) => {
+                self.failures
+                    .extend(Differs::of(path, PathSteps::expected()).map(CheckFailure::PathPlay));
+                info!(
+                    steps = ?path,
+                    "player 1's war factory flattened the slope it stands on, and its Battlemaster \
+                     passed the gap its Overlord drove round"
+                );
+            }
+            PlayOutcome::Hole(hole) => {
+                self.failures
+                    .extend(Differs::of(hole, HoleSteps::expected()).map(CheckFailure::HolePlay));
+                info!(
+                    steps = ?hole,
+                    "player 1's barracks died and left a hole, whose worker rebuilt it"
+                );
+            }
             PlayOutcome::Capture(capture) => {
                 self.failures.extend(
                     Differs::of(capture, CaptureSteps::expected()).map(CheckFailure::CapturePlay),
@@ -1219,7 +1345,11 @@ impl ImportCheck<'_> {
                 info!(
                     refused = capture.refused,
                     captured = capture.captured,
-                    "player 1's Ranger captured an oil derrick once it researched the capture"
+                    bonus = capture.bonus,
+                    deposit = capture.deposit,
+                    deposit_ms = capture.deposit_ms,
+                    "player 1's Ranger captured an oil derrick once it researched the capture, \
+                     and the derrick paid its bonus and then its deposit"
                 );
             }
             PlayOutcome::Avenger(avenger) => {
@@ -1540,6 +1670,21 @@ impl ImportCheck<'_> {
                     drops = ?attack.drops,
                     "the attacker bot built its base and fought the builder bot"
                 );
+            }
+            PlayOutcome::Alliance(alliance) => {
+                info!(
+                    seen = ?alliance.seen,
+                    ally_hits = alliance.ally_hits,
+                    enemy_hits = alliance.enemy_hits,
+                    ended = ?alliance.ended,
+                    result = ?alliance.result,
+                    scores = ?alliance.scores,
+                    "two allied attackers fought two GLA players"
+                );
+                let expected = self.pinned(|golden| golden.alliance.clone(), alliance.clone());
+                self.failures
+                    .extend(Differs::of(alliance.clone(), expected).map(CheckFailure::Alliance));
+                self.measured.alliance = Some(alliance);
             }
             PlayOutcome::Drive(drive) => {
                 let golden = self.golden.as_ref();

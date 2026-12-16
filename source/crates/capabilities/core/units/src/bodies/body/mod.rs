@@ -4,7 +4,7 @@ use bevy_ecs::world::World;
 use campfire_geometry::{BodyBox, MAX_BOUND, Metric, Placed, Radius, Shape, Volume};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::SimComponent;
-use campfire_states::{Replication, SentOnce};
+use campfire_states::{Replication, SentOnInsert};
 use campfire_visibility::DataKind;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -12,6 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::kind::unit_entity::UnitEntity;
 use crate::map::layer::Layer;
 use crate::map::map_book::MapBook;
+use crate::map::match_ground::MatchGround;
 
 /// A unit's body on the ground plane, on its layer: a circle of a radius, or a box, which a unit
 /// that does not walk on a planar map may have, and its height, which makes it a volume
@@ -54,7 +55,7 @@ impl Body {
 
     /// The body on `layer`.
     #[must_use]
-    pub(crate) const fn on(self, layer: Layer) -> Self {
+    pub const fn on(self, layer: Layer) -> Self {
         Self { layer, ..self }
     }
 
@@ -108,20 +109,20 @@ impl Body {
         }
     }
 
-    /// The volume of a unit with `body` at `position`, on the map of `map`: its shape from the
-    /// position's point in space up by its height; a unit with no body is a point there.
-    pub fn volume(body: Option<&Self>, position: Vec3, map: &MapBook) -> Volume {
-        let base = Placed::new(map.point(position), Self::shape_of(body));
+    /// The volume of a unit with `body` at `position`, on the match's ground `ground`: its shape
+    /// from the position's point in space up by its height; a unit with no body is a point there.
+    pub fn volume(body: Option<&Self>, position: Vec3, ground: &MatchGround) -> Volume {
+        let base = Placed::new(ground.point(position), Self::shape_of(body));
         let height = body.map_or(Distance::ZERO, |body| {
             Distance::new(body.height).expect("a body's height is from 0")
         });
         Volume::new(base, height)
     }
 
-    /// The center of a unit with `body` at `position`, on the map of `map`: the position's point in
-    /// space raised by half its height, which a shot aims at.
-    pub fn center(body: Option<&Self>, position: Vec3, map: &MapBook) -> Vec3 {
-        Self::volume(body, position, map).center()
+    /// The center of a unit with `body` at `position`, on the match's ground `ground`: the
+    /// position's point in space raised by half its height, which a shot aims at.
+    pub fn center(body: Option<&Self>, position: Vec3, ground: &MatchGround) -> Vec3 {
+        Self::volume(body, position, ground).center()
     }
 
     /// The layer of a unit with `body`, or the first for a unit with none.
@@ -145,9 +146,11 @@ impl SimComponent for Body {
     }
 }
 
+/// Sent again on each insert: a walker that steps onto a deck or off it moves its body to the
+/// layer it walks on (04-capabilities/navigation.md, A unit on a deck is still of its base).
 impl Replication for Body {
     const KIND: DataKind = DataKind::Unit;
-    type Sending = SentOnce;
+    type Sending = SentOnInsert;
 }
 
 /// A snapshot is untrusted, so a radius `new` refuses fails to decode, a box its own decode

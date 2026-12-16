@@ -21,7 +21,7 @@ use campfire_geometry::Bounds;
 use campfire_math::{Num, Vec3};
 use campfire_sim::{Capability, Position, SimWorld, StableId};
 use campfire_stats::StatsSystems;
-use campfire_units::{Body, BodyUnit, MapBook, UnitGrid, UnitTypes};
+use campfire_units::{Body, BodyUnit, MapBook, MatchGround, UnitGrid, UnitTypes};
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
 use crate::decoy_spec::DecoySpec;
@@ -59,10 +59,10 @@ pub use crate::error::{
     DecoysError, ProjectileDataError, ProjectileDeliveryError, ProjectileError, ProjectilesRefusal,
 };
 pub use crate::flight_state::{
-    CurveState, FallState, FlightState, HomingState, LineState, SteeredState,
+    CurveState, FallState, FlightState, HomingState, LineState, SteeredMotion, SteeredState,
 };
 pub use crate::flying::Flying;
-pub use crate::free_fall_data::FreeFallData;
+pub use crate::free_fall_data::{FallDrag, FreeFallData};
 pub use crate::heading::Heading;
 pub use crate::launching::Launching;
 pub use crate::projectile::{Flight, Payload, Projectile};
@@ -70,7 +70,7 @@ pub use crate::projectile_launches::{Launch, LaunchPayload, ProjectileLaunches};
 
 pub use crate::projectile_data::{
     CruiseData, CurveData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
-    SteerDataBuilder, StraightData,
+    SteerDataBuilder, SteerTurn, StraightData, ThrustData,
 };
 pub use crate::projectile_delivery_data::ProjectileDeliveryData;
 pub use crate::projectile_flight::ProjectileFlight;
@@ -230,13 +230,13 @@ impl Projectiles {
             spec.flight(),
             ProjectileFlight::Curve | ProjectileFlight::Steered | ProjectileFlight::Fall
         ) {
-            let map = world.resource::<MapBook>();
+            let ground = world.resource::<MatchGround>();
             // A fall of no target, as a death's, falls to the ground under where it launches.
             let to = match target {
                 ActionTarget::Unit(unit) => Self::center(world, unit),
-                ActionTarget::Point(at) => Some(map.point(at)),
+                ActionTarget::Point(at) => Some(ground.point(at)),
                 ActionTarget::None => (spec.flight() == ProjectileFlight::Fall)
-                    .then(|| map.point(Vec3::new(from.x, Num::ZERO, from.z))),
+                    .then(|| ground.point(Vec3::new(from.x, Num::ZERO, from.z))),
             };
             let Some(to) = to else {
                 return;
@@ -245,13 +245,13 @@ impl Projectiles {
                 .entity_of(by.source)
                 .and_then(|source| world.get::<Body>(source));
             let aim = LaunchAim {
-                from: Body::center(body, from, map),
+                from: Body::center(body, from, ground),
                 to,
                 way: None,
                 aimed: target.unit(),
             };
-            let launch = map.position(aim.from);
-            let flight = Flight::aimed(aim, spec, map);
+            let launch = ground.position(aim.from);
+            let flight = Flight::aimed(aim, spec, ground);
             let flights = iter::repeat_n(flight, NonZeroUsize::from(fan.count).get());
             Self::push(world, by, unit_type, launch, None, flights);
             return;
@@ -285,7 +285,11 @@ impl Projectiles {
         let entity = world.entity_of(id)?;
         let position = world.get::<Position>(entity)?.get();
         let body = world.get::<Body>(entity);
-        Some(Body::center(body, position, world.resource::<MapBook>()))
+        Some(Body::center(
+            body,
+            position,
+            world.resource::<MatchGround>(),
+        ))
     }
 
     /// The range of a line projectile of `spec`: its type's, or else `range`, its action's at
@@ -355,7 +359,7 @@ pub mod internals {
     use campfire_deliveries::Delivering;
     use campfire_math::{Num, Vec3};
     use campfire_sim::{EntityIndex, MatchRate, Position, StableId};
-    use campfire_units::{MapBook, UnitTypeBook, Units};
+    use campfire_units::{MapBook, MatchGround, UnitTypeBook, Units};
     use campfire_values::{ActionId, DamageKind, Rank, UnitType};
 
     use crate::Projectiles;
@@ -439,15 +443,15 @@ pub mod internals {
                 .resource::<ById<UnitType, ProjectileSpec>>()
                 .get(unit_type)
                 .unwrap();
-            let map = world.resource::<MapBook>();
+            let ground = world.resource::<MatchGround>();
             let aim = LaunchAim {
                 from,
                 to,
                 way: None,
                 aimed: Some(target),
             };
-            let flight = Flight::aimed(aim, spec, map);
-            let launch = map.position(from);
+            let flight = Flight::aimed(aim, spec, ground);
+            let launch = ground.position(from);
             world.resource_mut::<ProjectileLaunches>().push(Launch {
                 id: None,
                 from: launch,

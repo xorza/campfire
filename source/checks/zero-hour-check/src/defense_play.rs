@@ -81,7 +81,7 @@ impl DefensePlay {
             PlannedBuilding {
                 unit: "glabarracks",
                 action: "build_glabarracks",
-                at: [855, -584, -45],
+                at: [835, -584, -45],
             },
             PlannedBuilding {
                 unit: "glastingersite",

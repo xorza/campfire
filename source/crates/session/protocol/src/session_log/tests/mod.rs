@@ -112,6 +112,7 @@ fn terms() -> SessionTerms {
         visibility: VISIBILITY.to_vec(),
         options: vec![2, 0],
         player_slot_picks: vec![1, 255],
+        teams: vec![255, 0],
     }
 }
 
@@ -850,7 +851,7 @@ fn a_delegation_for_another_server_or_session_is_refused() {
 
     // The session id hashes the terms, so a change to any of them leaves every delegation
     // naming another session.
-    let changes: [fn(&mut SessionTerms); 18] = [
+    let changes: [fn(&mut SessionTerms); 20] = [
         |terms| terms.server_key = x_only(42),
         |terms| terms.tick_hz = NonZeroU32::new(301).unwrap(),
         |terms| terms.inputs.max_lead = Ticks::new(terms.inputs.max_lead.get() + 1),
@@ -869,6 +870,8 @@ fn a_delegation_for_another_server_or_session_is_refused() {
         |terms| terms.options.push(0),
         |terms| terms.player_slot_picks[1] = 0,
         |terms| terms.player_slot_picks.push(255),
+        |terms| terms.teams[0] = 0,
+        |terms| terms.teams.push(255),
     ];
     for (at, change) in changes.into_iter().enumerate() {
         let mut other = header();
@@ -886,7 +889,7 @@ fn a_delegation_for_another_server_or_session_is_refused() {
     }
 
     // The id, as the protocol spells it (05-protocol-spec.md, Keys).
-    let mut spelled = Hasher::new_derive_key("campfire/session-id/v6");
+    let mut spelled = Hasher::new_derive_key("campfire/session-id/v7");
     spelled
         .update(&server_key().serialize())
         .update(&300_u32.to_le_bytes())
@@ -909,11 +912,14 @@ fn a_delegation_for_another_server_or_session_is_refused() {
         // The visibility's 3 bytes, after their length.
         .update(&3_u64.to_le_bytes())
         .update(&VISIBILITY)
-        // 2 options' picks, after their count, then 2 player slot picks, player slot 1's none.
+        // 2 options' picks, after their count, then 2 player slot picks, player slot 1's none,
+        // then 2 player slots' teams, player slot 0's none.
         .update(&2_u64.to_le_bytes())
         .update(&[2, 0])
         .update(&2_u64.to_le_bytes())
-        .update(&[1, 255]);
+        .update(&[1, 255])
+        .update(&2_u64.to_le_bytes())
+        .update(&[255, 0]);
     assert_eq!(session_id().as_bytes(), spelled.finalize().as_bytes());
 }
 
@@ -1000,7 +1006,7 @@ fn frame(
     tail: &[Sent<'_>],
     revealed: Option<&ServerSeed>,
 ) -> Vec<u8> {
-    let mut bytes = b"campfire/session-log/v14".to_vec();
+    let mut bytes = b"campfire/session-log/v15".to_vec();
     let terms = &header.terms;
     put(&mut bytes, &terms.server_key.serialize());
     put(&mut bytes, &terms.tick_hz);
@@ -1016,6 +1022,7 @@ fn frame(
     put(&mut bytes, &terms.visibility);
     put(&mut bytes, &terms.options);
     put(&mut bytes, &terms.player_slot_picks);
+    put(&mut bytes, &terms.teams);
     put(
         &mut bytes,
         &u32::try_from(header.player_slots.len()).unwrap(),
@@ -1132,7 +1139,7 @@ fn a_log_file_has_its_layout() {
 
     let [first, second] = [0, 1].map(delegation);
     let expected = [
-        &b"campfire/session-log/v14"[..],
+        &b"campfire/session-log/v15"[..],
         // The terms, and no session id: it is their hash.
         &server_key().serialize(),
         // 300 ticks a second = 0b10_0101100: varint 0xAC 0x02. Max input lead 2, payload length
@@ -1151,11 +1158,12 @@ fn a_log_file_has_its_layout() {
         &[53; 32],
         // The plan of 2 player slots, each a player's.
         &[2, 0, 0],
-        // The visibility's 3 bytes, after their length, the 2 options' picks, then the 2
-        // player_slot picks, player slot 1's none.
+        // The visibility's 3 bytes, after their length, the 2 options' picks, the 2 player slot
+        // picks, player slot 1's none, then the 2 player slots' teams, player slot 0's none.
         &[3, 7, 0, 1],
         &[2, 2, 0],
         &[2, 1, 255],
+        &[2, 255, 0],
         // 2 player slots, each a player's start, 0, and the delegation's JSON as a length and
         // UTF-8.
         &[2, 0],
@@ -1181,7 +1189,7 @@ fn a_log_file_has_its_layout() {
     assert_eq!(encoded(&log), expected);
 
     // A rate of 0 ticks a second does not decode.
-    let tick_at = b"campfire/session-log/v14".len() + 32;
+    let tick_at = b"campfire/session-log/v15".len() + 32;
     let zero_rate = [&expected[..tick_at], &[0], &expected[tick_at + 2..]].concat();
     assert!(matches!(
         SessionLog::decode(&zero_rate),
@@ -1263,7 +1271,7 @@ fn assert_truncations_and_flips_refused(bytes: &[u8]) {
         SessionLog::decode(bytes).map(|log| log.next_tick()),
         Ok(Tick::new(1))
     );
-    let tag = b"campfire/session-log/v14".len();
+    let tag = b"campfire/session-log/v15".len();
     // Each byte on a core of its own, as the sweep is long (02-engine-core.md, A sweep runs on
     // every core).
     Parallel::map_init(bytes.len(), Vec::new, |corrupt, at| {

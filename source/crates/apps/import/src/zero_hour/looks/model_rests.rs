@@ -13,11 +13,11 @@ use crate::zero_hour::format::ini::object_ini::draw_module::{DrawKind, DrawModul
 use crate::zero_hour::format::ini::object_ini::ini_animation::{AnimationFlag, IniAnimation};
 use crate::zero_hour::format::ini::object_ini::ini_build::IniParking;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::looks::animation_import::AnimationEnds;
-use crate::zero_hour::looks::converted_models::ConvertedModels;
 use crate::zero_hour::looks::model_assets::ModelAssets;
-use crate::zero_hour::looks::model_converter::{Converter, NamedModel};
-use crate::zero_hour::looks::model_nodes::ModelBarrel;
+use crate::zero_hour::looks::model_converter::{ConvertedFiles, Converter, NamedModel};
+use crate::zero_hour::looks::model_nodes::{HostNode, ModelBarrel};
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::part_error::PartError;
@@ -39,7 +39,9 @@ pub(super) struct ModelRests<'i> {
 /// What a unit reads of its model at rest: its turret's and weapons' bones, the width of the
 /// track its treads lay, when its model names their bones, its helipad, its `HeliPark01` bone's
 /// point on the ground, the game's axes, when its model names it, an airfield's places and
-/// runways, its dock, its `DockAction` bone's point, when its model names it, and its exit paths.
+/// runways, its dock, its `DockAction` bone's point, when its model names it, its dock's waiting
+/// places, the points of its `DockWaiting` bones from `01` up to the first it lacks, and its exit
+/// paths.
 #[derive(Debug, Default)]
 pub(super) struct ModelRest {
     pub(super) bones: ModelBones,
@@ -47,6 +49,7 @@ pub(super) struct ModelRest {
     pub(super) helipad: Option<[f32; 2]>,
     pub(super) airfield: Option<AirfieldBones>,
     pub(super) dock: Option<[f32; 2]>,
+    pub(super) waiting: Vec<[f32; 2]>,
     pub(super) exit_bones: ExitBones,
 }
 
@@ -58,11 +61,15 @@ const HELIPAD: &str = "HeliPark01";
 const EXIT_START: &str = "ExitStart";
 const EXIT_END: &str = "ExitEnd";
 
-/// The most numbered exit paths a model names, as a bone's number takes two digits.
-const MOST_EXIT_PATHS: u32 = 99;
-
 /// The bone a gatherer docks at (`DockUpdate`'s `DockAction`).
 const DOCK_ACTION: &str = "DockAction";
+
+/// The bones a dock's waiting gatherers stand at, each numbered from `01` on, as
+/// `DockUpdate::loadDockPositions` reads its approach positions.
+const DOCK_WAITING: &str = "DockWaiting";
+
+/// The most numbered bones a model names, as a bone's number takes two digits.
+const MOST_NUMBERED: u32 = 99;
 
 /// The most fire points a garrison holds, `GarrisonContain`'s `MAX_GARRISON_POINTS`.
 const MOST_FIRE_POINTS: usize = 40;
@@ -104,8 +111,8 @@ impl<'i> ModelRests<'i> {
         &mut self.converter
     }
 
-    /// The models and the animations it converted, its stage over.
-    pub(super) fn converted(self) -> ConvertedModels {
+    /// The models and the animations it converted, and the assets it read, its stage over.
+    pub(super) fn converted(self) -> ConvertedFiles<'i> {
         self.converter.into_converted()
     }
 
@@ -172,7 +179,8 @@ impl<'i> ModelRests<'i> {
 
     /// What a unit of `boned`'s draws, at its scale, reads of its model, `parking` its airfield's: of its first module of the
     /// `W3DModelDraw` family, its default state's model as its first animation places it, its
-    /// turret's and its pitch's pivots, each weapon slot's barrels of its launch bones, and its
+    /// turret's and its pitch's pivots, each weapon slot's barrels of the launch bones of its
+    /// state drawn as the slot fires, as `firing_launches` finds them, and its
     /// track's width, the span of its `TREADFX01` and `TREADFX02` bones and one tread's, as
     /// `computeTrackSpacing` measures it; none of a model the package lacks. Dropped for a bone
     /// past the engine's bound.
@@ -198,18 +206,23 @@ impl<'i> ModelRests<'i> {
             let at = bone.and_then(|bone| nodes.pivot_point(bone, &pristine));
             at.map(|at| unit_offset(at * scale.get())).transpose()
         };
-        let mut barrels: [Vec<BarrelData>; 3] = Default::default();
-        for (of_slot, weapon) in barrels.iter_mut().zip(&draw.look.weapons) {
-            for barrel in nodes.launches(weapon, &pristine) {
-                of_slot.push(barrel_data(barrel, scale)?);
-            }
-        }
+        let pivots = ModelBones {
+            pivot: pivot(draw.turret.as_ref())?,
+            pitch_pivot: pivot(draw.turret_pitch.as_ref())?,
+            barrels: Default::default(),
+        };
         let track_width =
             (nodes.tread_span(&pristine)).map(|span| span * scale.get() + TREAD_WIDTH);
         // A pivot's point is on the engine's axes, its `z` the game's `−y`.
         let ground = |at: Vec3| [at.x * scale.get(), -at.z * scale.get()];
         let helipad = (nodes.pivot_point(HELIPAD, &pristine)).map(ground);
         let dock = (nodes.pivot_point(DOCK_ACTION, &pristine)).map(ground);
+        let waiting = (1..=MOST_NUMBERED)
+            .map_while(|number| {
+                let bone = format!("{DOCK_WAITING}{number:02}");
+                nodes.pivot_point(&bone, &pristine).map(ground)
+            })
+            .collect();
         let path = |suffix: &str| {
             let [start, end] = [EXIT_START, EXIT_END].map(|bone| {
                 nodes
@@ -220,7 +233,7 @@ impl<'i> ModelRests<'i> {
         };
         let exit_bones = ExitBones {
             single: path(""),
-            numbered: (1..=MOST_EXIT_PATHS)
+            numbered: (1..=MOST_NUMBERED)
                 .map_while(|number| path(&format!("{number:02}")))
                 .collect(),
         };
@@ -256,18 +269,50 @@ impl<'i> ModelRests<'i> {
                 runways: runways.collect::<Option<_>>()?,
             })
         });
+        let launches = self.firing_launches(draw, HostNode::OWN, losses)?;
+        let mut barrels: [Vec<BarrelData>; 3] = Default::default();
+        for (of_slot, launches) in barrels.iter_mut().zip(launches) {
+            for barrel in launches {
+                of_slot.push(barrel_data(barrel, scale)?);
+            }
+        }
         Ok(ModelRest {
-            bones: ModelBones {
-                pivot: pivot(draw.turret.as_ref())?,
-                pitch_pivot: pivot(draw.turret_pitch.as_ref())?,
-                barrels,
-            },
+            bones: ModelBones { barrels, ..pivots },
             track_width,
             helipad,
+            waiting,
             airfield,
             dock,
             exit_bones,
         })
+    }
+
+    /// The launches of each weapon slot of `draw`, of the model drawn at `host`: of its state
+    /// drawn as the slot fires, its `FIRING_` and its `USING_WEAPON_` set, as its bones stand at
+    /// rest, as `getProjectileLaunchOffset` takes the pristine bones of the state its logic's
+    /// flags find, which `setFiringConditionForCurrentWeapon` sets before each shot; none of a
+    /// slot whose state draws no model, or a model the package lacks.
+    pub(super) fn firing_launches(
+        &mut self,
+        draw: &DrawModule,
+        host: HostNode,
+        losses: &mut LossLog,
+    ) -> Result<[Vec<ModelBarrel>; 3], ZeroHourError> {
+        let mut launches: [Vec<ModelBarrel>; 3] = Default::default();
+        for (of_slot, slot) in launches.iter_mut().zip(WeaponSlot::ALL) {
+            let firing = slot.firing();
+            let state = draw.best_state(|flag| firing.contains(&flag));
+            let Some(model) = state.drawn.model else {
+                continue;
+            };
+            let animated = self.rested(state.animation, losses)?;
+            let NamedModel::Nodes { nodes, .. } = self.model(model, losses)? else {
+                continue;
+            };
+            let pristine = nodes.pristine(animated.as_deref());
+            *of_slot = nodes.launches(&state.drawn.look.weapons[slot.index()], &pristine, host);
+        }
+        Ok(launches)
     }
 
     /// The poses of a state of `animation` as its bones stand at rest: its first animation's at

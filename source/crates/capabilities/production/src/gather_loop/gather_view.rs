@@ -19,14 +19,15 @@ use crate::gather_loop::WorkerParts;
 use crate::gather_loop::checked_gather::CheckedGather;
 use crate::gather_loop::gather::Gather;
 use crate::gather_loop::location::LoopTarget;
-use crate::gather_loop::step::Step;
+use crate::gather_loop::step::{Onward, Step};
 use crate::gather_spec::GatherSpec;
 use crate::gatherer::{GatherOrder, GatherStep, Gatherer, Load, NodeAt};
 use crate::node::Node;
 use crate::node_book::NodeBook;
 use crate::site::Site;
 
-/// What the gather loop reads of the match: the books, the workers, the nodes and the drop-offs.
+/// What the gather loop reads of the match: the books, the workers, the nodes, the drop-offs and
+/// the units a worker may regroup at.
 /// A client reads the nodes it holds as the server sent them, as it predicts none.
 #[derive(SystemParam, Debug)]
 pub struct GatherView<'w, 's> {
@@ -66,9 +67,37 @@ pub struct GatherView<'w, 's> {
         ),
         (Without<Dead>, Without<Site>),
     >,
+    pub(super) regroups: Query<
+        'w,
+        's,
+        (
+            &'static StableId,
+            &'static Position,
+            Option<&'static Body>,
+            &'static Owner,
+            &'static Team,
+            Option<&'static UnitTags>,
+        ),
+        Without<Dead>,
+    >,
     pub(super) changed: Query<'w, 's, Entity, (Changed<Gatherer>, Without<Dead>)>,
     pub(super) facings: Query<'w, 's, &'static Facing, Allow<Unpredicted>>,
 }
+
+/// A worker's parts as the loop reads them.
+type WorkerRow<'a> = (
+    Entity,
+    &'a StableId,
+    &'a Position,
+    Option<&'a Body>,
+    &'a Team,
+    Option<&'a Owner>,
+    &'a ActionSlots,
+    &'a Gatherer,
+    Option<WalkReadOnlyItem<'a, 'a>>,
+    Option<&'a UnitTags>,
+    Option<&'a UnitStats>,
+);
 
 /// A node's parts as the loop reads them.
 type NodeRow<'a> = (
@@ -113,11 +142,12 @@ impl<'a> Seeker<'a> {
     }
 }
 
-/// A worker as it takes its load to a drop-off: where it stands, its owner, its loop, its load,
-/// its node while it stands, how it looks at nodes, its walk, and its stats, which its delivery
-/// reads.
+/// A worker as it takes its load to a drop-off or regroups: its id, where it stands, its owner,
+/// its loop, its load, its node while it stands, how it looks at nodes, its walk, and its stats,
+/// which its delivery reads.
 #[derive(Debug, Clone, Copy)]
 struct Hauler<'a> {
+    id: StableId,
     worker: LoopTarget,
     owner: Option<Owner>,
     order: GatherOrder,
@@ -148,7 +178,7 @@ impl GatherView<'_, '_> {
     pub(crate) fn gather(&self, slots: &ActionSlots, slot: u8) -> Option<Gather<'_>> {
         let action_slot = slots.slot(slot)?;
         let action = self.book.get(action_slot.action?)?;
-        let spec = *self.gathers.get(action_slot.action?)?;
+        let spec = self.gathers.get(action_slot.action?)?;
         let Aim::Unit {
             filters: filter, ..
         } = &action.aim
@@ -367,7 +397,7 @@ impl GatherView<'_, '_> {
         };
         let search = || match self.free_node_near(from.get(), seeker, gone) {
             Some(next) => Step::Retarget(next),
-            None => Step::Stop,
+            None => Self::nowhere(gather),
         };
         // A load of another resource than its gather's, as a restore or a slot that changed its
         // gather leaves one, goes to a drop-off of its own before the gather takes any, so no
@@ -376,6 +406,7 @@ impl GatherView<'_, '_> {
         let load = gatherer.load();
         let foreign = load.is_some_and(|load| load.resource != gather.spec.resource);
         let hauler = Hauler {
+            id,
             worker,
             owner: owner.copied(),
             order,
@@ -394,20 +425,35 @@ impl GatherView<'_, '_> {
                 let Some(FoundNode { entity, location }) = node else {
                     return search();
                 };
-                if !self.reaches(worker, gather, location) {
+                let (.., &unit_type, node, _, _) =
+                    self.nodes.get(entity).expect("a node found this tick");
+                // A node of waiting places queues its workers there from afar, as the original's
+                // trucks reserve their approach before they come; any other, at it
+                // (04-capabilities/production.md, A node's workers wait at its places).
+                let reaches = self.reaches(worker, gather, location);
+                if !reaches && self.nodes_book.waiting(unit_type).is_empty() {
                     return location.walk_from(from.get(), walk.as_ref());
                 }
-                let (.., node, _, _) = self.nodes.get(entity).expect("a node found this tick");
-                if node.holder().is_none() {
-                    return Step::Take(entity);
+                // A crippled node lets none in: its workers wait at it, as the original's trucks
+                // wait at its approach (04-capabilities/production.md, A node may be crippled).
+                if node.crippled() {
+                    return Step::Wait;
+                }
+                // A node that freed to this worker as it waited is its own to take.
+                if node.holder().is_none_or(|holder| holder == id) {
+                    return if reaches {
+                        Step::Take(entity)
+                    } else {
+                        location.walk_from(from.get(), walk.as_ref())
+                    };
                 }
                 match self.free_node_near(from.get(), seeker, location) {
                     Some(next) => Step::Retarget(next),
                     None => Step::Wait,
                 }
             }
-            GatherStep::Waiting { .. } => match node {
-                Some(_) => Step::Hold,
+            GatherStep::Waiting { since } => match node {
+                Some(found) => self.wait(&hauler, found, since),
                 None => search(),
             },
             GatherStep::Gathering { since } => {
@@ -433,7 +479,156 @@ impl GatherView<'_, '_> {
             GatherStep::Delivering { drop_off, since } => {
                 self.haul(&hauler, Some(drop_off), Some(since))
             }
+            GatherStep::Regrouping { at } => self.regroup(&hauler, at),
         }
+    }
+
+    /// What a worker `at` its loop does as it waits for its node `found` from the tick `since`:
+    /// once the node frees to it, it goes to take it; at a node of waiting places, it walks to the
+    /// place of its rank among the node's waiting workers, by the tick they began to wait, then by
+    /// stable id, as `advanceApproachPosition` moves a truck up the queue, and stands there; past
+    /// the last place, or at a node of none, it stands where it waits
+    /// (04-capabilities/production.md, A node's workers wait at its places).
+    fn wait(&self, at: &Hauler<'_>, found: FoundNode, since: Tick) -> Step {
+        let (_, &node_id, &place, _, &unit_type, node, ..) = self
+            .nodes
+            .get(found.entity)
+            .expect("a node found this tick");
+        if node.holder() == Some(at.id) && !node.crippled() {
+            return Step::Retarget(at.order.node);
+        }
+        let places = self.nodes_book.waiting(unit_type);
+        if places.is_empty() {
+            return Step::Hold;
+        }
+        let ahead = |row: &WorkerRow<'_>| {
+            let (id, gatherer) = (*row.1, row.7);
+            gatherer.order().is_some_and(|order| {
+                let GatherStep::Waiting { since: theirs } = order.step else {
+                    return false;
+                };
+                order.node.node == node_id && (theirs, id) < (since, at.id)
+            })
+        };
+        let rank = self.workers.iter().filter(ahead).count();
+        let Some(&point) = places.get(rank) else {
+            return Step::Hold;
+        };
+        let facing = self.facings.get(found.entity).ok();
+        let angle = facing.map_or(Num::ZERO, |facing| facing.degrees());
+        let stand = LoopTarget {
+            position: point.placed(place.get(), angle),
+            body: None,
+        };
+        if self.reaches(at.worker, at.seeker.gather, stand) {
+            return Step::Hold;
+        }
+        match stand.walk_from(at.worker.position, at.walk) {
+            Step::Stop => Step::Hold,
+            walk => walk,
+        }
+    }
+
+    /// What a worker of `gather` does with nowhere to go: it regroups, or, of a gather that names
+    /// no unit to regroup at, its loop ends.
+    fn nowhere(gather: Gather<'_>) -> Step {
+        if gather.spec.regroup.is_empty() {
+            Step::Stop
+        } else {
+            Step::Regroup(None)
+        }
+    }
+
+    /// Where a worker of `gather` goes once its load joins its player's, to `next` or, with none,
+    /// as it goes with nowhere to go.
+    fn onward(gather: Gather<'_>, next: Option<NodeAt>) -> Onward {
+        match next {
+            Some(node) => Onward::To(node),
+            None if gather.spec.regroup.is_empty() => Onward::End,
+            None => Onward::Regroup,
+        }
+    }
+
+    /// What a worker `at` its loop does as it regroups at the unit `unit`, none until it chooses
+    /// one: with a load, it takes it to the nearest drop-off that takes it, and with none, to the
+    /// nearest free node it gathers whose body comes within its bounce of the worker's, as
+    /// `findBestSupplyWarehouse` looks from the truck; else it walks to the unit, which it chooses
+    /// as `regroup_unit` does once it has none or its unit is gone or no longer its player's, and
+    /// stands within its gather's range of it, or where it stands with no unit to go to or none
+    /// its walk reaches (04-capabilities/production.md, A gatherer with nowhere to go regroups).
+    fn regroup(&self, at: &Hauler<'_>, unit: Option<StableId>) -> Step {
+        let Some(owner) = at.owner.map(Owner::player_slot) else {
+            return Step::Stand;
+        };
+        let from = at.worker.position;
+        match at.load {
+            Some(load) => {
+                let delivery = Haul {
+                    owner,
+                    resource: load.resource,
+                };
+                if let Some(drop_off) = self.drop_off(from, delivery) {
+                    return Step::Choose(drop_off);
+                }
+            }
+            None => {
+                if let Some(next) = self.free_node_near(from, at.seeker, at.worker) {
+                    return Step::Retarget(next);
+                }
+            }
+        }
+        let location = unit.and_then(|id| self.regroup_location(id, owner));
+        let Some(location) = location else {
+            return match self.regroup_unit(at, owner) {
+                Some(chosen) if unit != Some(chosen) => Step::Regroup(Some(chosen)),
+                _ => Step::Stand,
+            };
+        };
+        if self.reaches(at.worker, at.seeker.gather, location) {
+            return Step::Stand;
+        }
+        match location.walk_from(from, at.walk) {
+            Step::Stop => Step::Stand,
+            walk => walk,
+        }
+    }
+
+    /// The nearest living unit of player `owner` but the worker `at` that the first of its
+    /// gather's regroup filters that selects any of them selects, by how the worker's team
+    /// regards the unit's: by the distance to its body, the lower stable id on a tie, as
+    /// `RegroupingState` walks a truck to its player's closest cash generator, else its command
+    /// center, else its structure.
+    fn regroup_unit(&self, at: &Hauler<'_>, owner: PlayerSlot) -> Option<StableId> {
+        let seeker = at.seeker;
+        seeker.gather.spec.regroup.iter().find_map(|filter| {
+            self.regroups
+                .iter()
+                .filter(|&(&id, _, _, unit_owner, &team, tags)| {
+                    let relation = seeker.relations.between(seeker.team, team);
+                    let tags = tags.map_or_default(|tags| tags.tags);
+                    id != at.id
+                        && unit_owner.player_slot() == owner
+                        && filter.selects(relation, tags)
+                })
+                .map(|(&id, &place, body, ..)| {
+                    let location = LoopTarget {
+                        position: place.get(),
+                        body: body.copied(),
+                    };
+                    (location.distance_from(at.worker.position), id)
+                })
+                .min()
+                .map(|(_, id)| id)
+        })
+    }
+
+    /// Where the living unit `id` stands, when player `owner` owns it.
+    fn regroup_location(&self, id: StableId, owner: PlayerSlot) -> Option<LoopTarget> {
+        let (_, &at, body, unit_owner, ..) = self.regroups.get(self.index.get(id)?).ok()?;
+        (unit_owner.player_slot() == owner).then(|| LoopTarget {
+            position: at.get(),
+            body: body.copied(),
+        })
     }
 
     /// What a worker `at` its drop-off does with its load, its loop at `drop_off`, and, as it
@@ -442,8 +637,9 @@ impl GatherView<'_, '_> {
     /// node nearest it within its bounce of the node's place once it is gone.
     fn haul(&self, at: &Hauler<'_>, drop_off: Option<StableId>, since: Option<Tick>) -> Step {
         let order = at.order;
+        let gather = at.seeker.gather;
         let Some(load) = at.load else {
-            return Step::Deliver(at.node.map(|_| order.node));
+            return Step::Deliver(Self::onward(gather, at.node.map(|_| order.node)));
         };
         // A worker no player owns has no drop-off.
         let Some(owner) = at.owner.map(Owner::player_slot) else {
@@ -458,10 +654,10 @@ impl GatherView<'_, '_> {
         let Some((drop_off, location)) = chosen else {
             return match self.drop_off(from, delivery) {
                 Some(next) => Step::Choose(next),
-                None => Step::Stand,
+                None if gather.spec.regroup.is_empty() => Step::Stand,
+                None => Step::Regroup(None),
             };
         };
-        let gather = at.seeker.gather;
         if !self.reaches(at.worker, gather, location) {
             // One pushed off as it stood there walks back, and stands its whole time again.
             return match since {
@@ -486,7 +682,7 @@ impl GatherView<'_, '_> {
             Some(_) => Some(order.node),
             None => self.free_node_near(from, at.seeker, gone),
         };
-        Step::Deliver(back)
+        Step::Deliver(Self::onward(gather, back))
     }
 
     /// The gather loop of the worker of `entity` as it leaves a producer that starts its

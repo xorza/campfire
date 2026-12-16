@@ -8,7 +8,8 @@ use campfire_common::{PlayerSlot, Tick};
 use campfire_declarations::ById;
 use campfire_math::Rounding;
 use campfire_players::{
-    DroppedOrders, OrderedUnits, PlayerResources, PlayerRowsMut, ResourceAmount, TickCommands,
+    DroppedOrders, GainKind, OrderedUnits, PlayerResources, PlayerRowsMut, ResourceAmount,
+    TickCommands,
 };
 use campfire_sim::{DueIndex, SimTick, StableId, UnitDues, Unpredicted};
 use campfire_units::{
@@ -339,7 +340,7 @@ impl Applying<'_, '_, '_> {
                 let mut player =
                     player.expect("an entry that paid resources runs in a match with them");
                 for paid in &paid {
-                    player.gain(paid.resource, paid.amount);
+                    player.gain(paid.resource, paid.amount, GainKind::Refund);
                 }
             }
         }

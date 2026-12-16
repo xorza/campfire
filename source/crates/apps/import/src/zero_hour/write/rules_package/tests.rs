@@ -22,7 +22,10 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             name: name("america"),
             building: name("center"),
             units: vec![name("dozer")],
+            angle: Num::ZERO,
             offset: Num::int(2),
+            inner: Num::int(3),
+            outer: Num::int(5),
             base_side: None,
         }],
     };
@@ -288,6 +291,9 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         &names.hero,
         &names.ignores_select_all,
         &names.command_center,
+        &names.score,
+        &names.score_create,
+        &names.score_destroy,
     ] {
         assert!(tags.holds(tag.as_str()), "{tag}");
     }
@@ -295,6 +301,37 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         navigation.spawn_tags,
         [names.start.clone(), names.rally.clone()]
     );
+    // A walker's room is as wide as the original's `getRadiusAndCenter` makes its diameter, of
+    // 10 m cells, in 32-bit arithmetic: a diameter between 10 and 20 counts 20; ⌊d / 10 + 0.3⌋,
+    // at least 1, cells, the half of it at most 2 cells round a center one. Each width's least
+    // diameter is the least float the test takes to it.
+    let width = |diameter: f32| {
+        let diameter = if diameter > 10.0 && diameter < 20.0 {
+            20.0
+        } else {
+            diameter
+        };
+        let cells = (diameter / 10.0 + 0.3).floor().max(1.0);
+        if (cells / 2.0).floor() > 2.0 {
+            5.0
+        } else {
+            cells
+        }
+    };
+    let least = (2_u8..=5).map(|cells| {
+        let (mut low, mut high) = (1.0_f32.to_bits(), 100.0_f32.to_bits());
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if width(f32::from_bits(middle)) >= f32::from(cells) {
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        game_float::to_num(f32::from_bits(low)).unwrap()
+    });
+    let room = navigation.room.expect("the mode's rooms of whole cells");
+    assert_eq!(room.cells, least.collect::<Vec<Num>>());
     let marker_params = rules.take::<Vec<DeclaredName>>("marker_params");
     assert_eq!(
         marker_params.unwrap().unwrap(),
@@ -308,6 +345,12 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
     );
     let slot = turret.take::<DeclaredName>("slot").unwrap().unwrap();
     assert_eq!(slot, names.weapon_slot);
+    // The tallies, in the order of the score screen's columns.
+    let tallies = rules.take::<Vec<TomlTable>>("tallies").unwrap().unwrap();
+    let tallies: Vec<DeclaredName> = (tallies.into_iter())
+        .map(|mut tally| tally.take::<DeclaredName>("name").unwrap().unwrap())
+        .collect();
+    assert_eq!(tallies, names.tallies);
 }
 
 /// The text the Fluent message `value` gives, as `fluent-syntax` parses it.
@@ -372,7 +415,7 @@ fn a_name_is_a_fluent_value_that_gives_it_back() {
         writeln!(teams, "team-player-{player} = Player {player}").unwrap();
     }
     assert_eq!(
-        mode_text(&texts),
+        mode_text(&[&texts]),
         format!(
             "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n{teams}team-neutral = Neutral\n\
                  action-train-a = A & {{\"{{\"}}B{{\"}}\"}}\n"

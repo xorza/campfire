@@ -139,7 +139,7 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         ButtonLook {
             icon: Some(PanelIcon {
                 texture: game_path::texture(&atlas).unwrap(),
-                rect: IconRect::new(63, 301, 123, 349).unwrap(),
+                rect: PixelRect::new(63, 301, 123, 349).unwrap(),
             }),
             key: Some(Key::KeyD),
         }
@@ -150,13 +150,13 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
     assert_eq!(panel.textures, BTreeSet::from([atlas.clone()]));
     let level = |left| PanelIcon {
         texture: game_path::texture(&atlas).unwrap(),
-        rect: IconRect::new(left, 0, left + 16, 16).unwrap(),
+        rect: PixelRect::new(left, 0, left + 16, 16).unwrap(),
     };
     assert_eq!(panel.level_icons, [level(0), level(16), level(32)]);
     // The power bar's tiles of power enough, near and short, 6 px each, and its needle of 11.
     let power = |left, right| PanelIcon {
         texture: game_path::texture(&atlas).unwrap(),
-        rect: IconRect::new(left, 20, right, 26).unwrap(),
+        rect: PixelRect::new(left, 20, right, 26).unwrap(),
     };
     assert_eq!(
         panel.power_icons,
@@ -265,7 +265,7 @@ fn a_disabled_unit_s_icon_loops_its_animation_s_images_and_drops_another_mode_or
         .unwrap();
     let frame = |left| PanelIcon {
         texture: game_path::texture(&atlas).unwrap(),
-        rect: IconRect::new(left, 0, left + 16, 24).unwrap(),
+        rect: PixelRect::new(left, 0, left + 16, 24).unwrap(),
     };
     assert_eq!(icon, TagIcon::new(vec![frame(0), frame(16)], 66));
     assert!(icon.is_some());

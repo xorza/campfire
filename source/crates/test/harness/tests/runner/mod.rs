@@ -1,4 +1,5 @@
 mod bot_inputs;
+mod decks;
 mod joins;
 mod lane_match;
 mod late_rules;

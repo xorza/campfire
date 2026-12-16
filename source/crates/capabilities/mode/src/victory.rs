@@ -7,14 +7,14 @@ use campfire_common::PlayerSlot;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_names::MatchNames;
 use campfire_players::{HeldOut, PlayersWorld};
-use campfire_sim::{Capability, SimResource, SimTick, StableId};
+use campfire_sim::{Capability, SimResource, StableId};
 use campfire_units::{Dead, Life, Owner, UnitTypes, UnitsWorld, lives};
 use campfire_values::{Tag, Team, UnitTags};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::match_end::{MatchEnd, MatchResult};
-use crate::mode_world::ModeWorld;
+use crate::match_end::MatchResult;
+use crate::mode_world::{ModeWorld, ModeWorldCrate};
 use crate::victory_data::{Defeat, VictoryData};
 
 /// The mode's victory by the last unit of a tag, as its `[victory]` gives it; none for a mode of
@@ -182,11 +182,7 @@ impl Victory {
             Some(team) if holding.iter().all(|held| held.team == team) => MatchResult::Won(team),
             Some(_) => return,
         };
-        let tick = world.resource::<SimTick>().start();
-        let entity = world
-            .match_entity()
-            .expect("a match that runs has its entity");
-        world.entity_mut(entity).insert(MatchEnd::new(tick, result));
+        world.end_match(result);
     }
 }
 

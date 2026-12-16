@@ -44,7 +44,7 @@ pub(super) struct LogRoom {
 const OPEN_END: usize = 3;
 
 /// Starts every log file and states its protocol version, so other bytes are refused at once.
-pub(super) const LOG_TAG: &[u8] = b"campfire/session-log/v14";
+pub(super) const LOG_TAG: &[u8] = b"campfire/session-log/v15";
 /// The bytes that start a player's packet and a server input in the file.
 pub(super) const PACKET_ENTRY: u8 = 0;
 pub(super) const SERVER_ENTRY: u8 = 1;

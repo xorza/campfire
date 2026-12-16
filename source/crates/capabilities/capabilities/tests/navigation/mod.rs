@@ -6,7 +6,7 @@ use campfire_capabilities::{Match, Release};
 use campfire_common::Tick;
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
-use campfire_geometry::{Bounds, Polygon, Shape};
+use campfire_geometry::{Bounds, Grid, Polygon, Shape};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_navigation::internals::PlannedRoute;
 use campfire_navigation::*;

@@ -6,7 +6,7 @@ use campfire_actions::{ActionSlots, Shots};
 use campfire_declarations::ById;
 use campfire_sim::{EntityIndex, SimComponent};
 use campfire_states::{NotSent, Replication};
-use campfire_units::{Facing, MapBook, UnitEntity};
+use campfire_units::{Facing, MatchGround, UnitEntity};
 use campfire_values::{ActionId, UnitType};
 use campfire_visibility::DataKind;
 use serde::de::Error;
@@ -57,10 +57,10 @@ impl BarrelTurns {
     /// weapon fires next, in the order fired, as `ShotSource::launch` gives it. A shot whose source
     /// is gone keeps none. The server alone runs it, as it alone launches.
     pub(crate) fn launch(
-        (barrels, turrets, map): (
+        (barrels, turrets, ground): (
             Res<'_, ById<UnitType, Barrels>>,
             Res<'_, ById<UnitType, Turret>>,
-            Res<'_, MapBook>,
+            Res<'_, MatchGround>,
         ),
         index: Res<'_, EntityIndex>,
         mut shots: ResMut<'_, Shots>,
@@ -91,7 +91,7 @@ impl BarrelTurns {
                 slots,
                 aim: aim.copied(),
                 facing: facing.copied(),
-                point: map.point(shot.from),
+                point: ground.point(shot.from),
             };
             let action = shot.damage.action;
             if let Some(launch) = source.launch(barrels, action, |count| turns.turn(action, count))

@@ -36,8 +36,10 @@ pub enum EffectRule {
     #[error("an effect to the unit reached, where the list reaches none")]
     NoUnit,
     /// A spawn of a unit type with a box body, which only a placement places, as an effect has no
-    /// placement's checks.
-    #[error("spawns a unit type with a box body, which only a placement places")]
+    /// placement's checks, but one in its acting unit's stead.
+    #[error(
+        "spawns a unit type with a box body, which only a placement or a spawn in its stead places"
+    )]
     SpawnBox,
     /// A `nearest`'s reach at or below 0, or past the world's bound.
     #[error("a `nearest`'s reach at or below 0 or past the world's bound")]

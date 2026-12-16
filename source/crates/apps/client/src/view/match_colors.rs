@@ -124,6 +124,12 @@ impl MatchColors {
         MeshTag::new(tag | half)
     }
 
+    /// The color of `team`.
+    pub(crate) fn team(&self, team: Team) -> Color {
+        let [r, g, b] = self.teams.colors()[self.teams.place(team)];
+        Color::srgb_u8(r, g, b)
+    }
+
     /// The colors of every team, in their places' order.
     pub(crate) fn teams(&self) -> impl Iterator<Item = Color> {
         self.teams

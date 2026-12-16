@@ -21,6 +21,16 @@ impl WeaponSlot {
         self as usize
     }
 
+    /// The model condition flags a shot of it sets, in lowercase, its `FIRING_` and its
+    /// `USING_WEAPON_`, as `getModelConditionForWeaponSlot` gives them.
+    pub(crate) const fn firing(self) -> [&'static str; 2] {
+        match self {
+            Self::Primary => ["firing_a", "using_weapon_a"],
+            Self::Secondary => ["firing_b", "using_weapon_b"],
+            Self::Tertiary => ["firing_c", "using_weapon_c"],
+        }
+    }
+
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Primary => "PRIMARY",
@@ -42,5 +52,13 @@ mod tests {
         assert_eq!(WeaponSlot::ALL.map(WeaponSlot::index), [0, 1, 2]);
         let named = WeaponSlot::ALL.map(|slot| WeaponSlot::of(slot.name()));
         assert_eq!(named, WeaponSlot::ALL.map(Some));
+        assert_eq!(
+            WeaponSlot::ALL.map(WeaponSlot::firing),
+            [
+                ["firing_a", "using_weapon_a"],
+                ["firing_b", "using_weapon_b"],
+                ["firing_c", "using_weapon_c"],
+            ]
+        );
     }
 }

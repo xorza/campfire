@@ -40,7 +40,8 @@ impl PlayerTypeStats<'_, '_> {
         let held = self.players.of(Some(owner)).into_iter();
         let held = held.flat_map(PlayerModifiers::iter);
         let given = self.given.as_deref().into_iter();
-        let given = given.flat_map(|given| given.of(owner.player_slot()));
+        let given =
+            given.flat_map(|given| given.of(owner.player_slot()).map(|given| given.modifier));
         let mut totals = StatTotals::base(0);
         for modifier in held.chain(given) {
             let spec = &book.get(modifier).spec;

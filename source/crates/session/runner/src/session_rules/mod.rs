@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 use campfire_capabilities::Release;
 use campfire_common::{DeclaredName, Version};
 use campfire_mode::{
-    ChoiceData, HostPickError, HostPicks, OptionData, OptionPicks, PlayerSlotPicks,
+    ChoiceData, HostPickError, HostPicks, OptionData, OptionPicks, PlayerSlotPicks, SlotTeams,
 };
 use campfire_package::ModePackages;
 use campfire_protocol::{InputRules, PlayerSlotPlan, SeedCommitment, SessionTerms};
@@ -79,7 +79,7 @@ impl<'p> SessionRules<'p> {
 
     /// The terms of a session by these rules and the host's `choices`, with what their check
     /// gives; an error when the mode does not run at their tick rate, when they plan no player
-    /// slot or more than the mode's teams have, and for a visibility the mode does not admit.
+    /// slot or more than the mode's teams hold, and for a visibility the mode does not admit.
     pub fn terms(&self, choices: HostChoices<'_>) -> Result<OfferedTerms, TermsError> {
         let HostChoices {
             server_key,
@@ -103,6 +103,7 @@ impl<'p> SessionRules<'p> {
             visibility: visibility.encode(),
             options: picks.options.places().to_vec(),
             player_slot_picks: picks.player_slots.places().to_vec(),
+            teams: picks.teams.places().to_vec(),
         };
         let checked = self.check(&terms)?;
         Ok(OfferedTerms { terms, checked })
@@ -110,8 +111,8 @@ impl<'p> SessionRules<'p> {
 
     /// Whether `terms` name a session by these rules: of this release, of the mode, its map and the
     /// dependencies, in their order, at a rate the mode runs at, of a player slot at least and no
-    /// more than the mode's teams have, of a payload that holds every input the engine makes, and
-    /// of a visibility and picks the mode admits, which it gives. The check is the one way to the
+    /// more than the mode's teams hold, of a payload that holds every input the engine makes, and
+    /// of a visibility and picks the mode admits, its teams among them, which it gives. The check is the one way to the
     /// terms' visibility and picks, so no reader takes them from terms unchecked.
     pub fn check(&self, terms: &SessionTerms) -> Result<CheckedTerms, TermsError> {
         Self::check_release(terms)?;
@@ -132,7 +133,7 @@ impl<'p> SessionRules<'p> {
         }
         let player_slots =
             u64::try_from(terms.player_slots.len()).expect("a player slot count fits u64");
-        let most = packages.manifest().player_slots();
+        let most = packages.manifest().most_players();
         if player_slots == 0 || player_slots > most {
             return Err(TermsError::PlayerSlots { player_slots, most });
         }
@@ -154,9 +155,16 @@ impl<'p> SessionRules<'p> {
             &terms.player_slot_picks,
         )
         .map_err(HostPickError::from)?;
+        let teams = SlotTeams::checked(
+            &packages.manifest().teams,
+            terms.player_slots.len(),
+            &terms.teams,
+        )
+        .map_err(HostPickError::from)?;
         let picks = HostPicks {
             options,
             player_slots,
+            teams,
         };
         Ok(CheckedTerms { visibility, picks })
     }

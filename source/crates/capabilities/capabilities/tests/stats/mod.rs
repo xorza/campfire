@@ -1202,9 +1202,12 @@ fn a_modifier_another_capability_holds_lasts_only_its_tick() {
 }
 
 #[test]
-fn a_modifier_gives_its_living_carriers_player_its_player_modifier_once() {
-    // `rally` gives its carrier's player `inspired`, which holds on every unit of the player.
-    // Player 0 holds two units that may carry it and a member, player 1 a foe.
+fn a_modifier_gives_its_living_carriers_player_its_player_modifier_from_each_carrier() {
+    // `rally` gives its carrier's player `inspired`, which holds on every unit of the player from
+    // each carrier, as two hospitals heal a unit twice; `standard` gives `pact`, of `held_sources =
+    // "one"`, from its lowest carrier alone, as a player counts a plan once
+    // (04-capabilities/stats.md, A player's given modifier comes from each carrier). Player 0 holds
+    // two units that may carry them and a member, player 1 a foe.
     let mut game = Match::builder(&[Capability::Stats]).build();
     let book = StatBook::new(&Stats::rules(), Num::int(6));
     book.load_into(&mut game);
@@ -1216,52 +1219,95 @@ fn a_modifier_gives_its_living_carriers_player_its_player_modifier_once() {
         &Stats::modifier_data(None),
         None,
     );
-    let rally = ModifierData {
-        player: Some(DeclaredName::new("inspired").unwrap()),
+    let pact = ModifierData {
+        held_sources: HeldSources::One,
         ..Stats::modifier_data(None)
     };
-    Stats::load_modifier(&mut game, PackageIndex::MODE, "rally", &rally, None);
-    let [inspired, rally] =
-        ["inspired", "rally"].map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
+    Stats::load_modifier(&mut game, PackageIndex::MODE, "pact", &pact, None);
+    for (giver, given) in [("rally", "inspired"), ("standard", "pact")] {
+        let data = ModifierData {
+            player: Some(DeclaredName::new(given).unwrap()),
+            ..Stats::modifier_data(None)
+        };
+        Stats::load_modifier(&mut game, PackageIndex::MODE, giver, &data, None);
+    }
+    let [inspired, pact, rally, standard] = ["inspired", "pact", "rally", "standard"]
+        .map(|name| Stats::modifier(&game, PackageIndex::MODE, name).unwrap());
     let plain = Units::load_next_type(&mut game, &UnitTypeCore::default());
     let [first, second, member, foe] = [0, 0, 0, 1].map(|player| {
         Spawn::of(plain, Vec3::ZERO)
             .owner(PlayerSlot::new(player))
             .place(&mut game)
     });
-    let inspired_of = |game: &Match| {
+    assert!(first < second);
+    let given_of = |game: &Match, given| {
         [first, second, member, foe].map(|unit| {
             let carried = Stats::carried_modifiers(game, unit);
-            carried.iter().filter(|&&(id, _)| id == inspired).count()
+            let mut sources: Vec<_> = carried
+                .iter()
+                .filter(|&&(id, _)| id == given)
+                .map(|&(_, source)| source.unwrap())
+                .collect();
+            sources.sort_unstable();
+            sources
         })
     };
-    // A rally on the first gives player 0 `inspired`, from no source, on each of its units, the
+    // A rally on the first gives player 0 `inspired` from the first on each of its units, the
     // first's own among them, in the rally's tick: the carriers are read again right before the
     // player's grants.
     Stats::apply(&mut game, first, rally, None);
     game.step();
-    assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
-    // A second rally gives it once.
+    assert_eq!(
+        given_of(&game, inspired),
+        [vec![first], vec![first], vec![first], vec![]]
+    );
+    // A second rally gives it again, from the second.
     Stats::apply(&mut game, second, rally, None);
     game.step();
-    assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
-    // It holds while a living carrier holds a rally: the first's taken, the second's dead, and
-    // it is gone in the death's tick, a dead unit's own as each player modifier.
+    let both = vec![first, second];
+    assert_eq!(
+        given_of(&game, inspired),
+        [both.clone(), both.clone(), both, vec![]]
+    );
+    // A standard on each gives `pact` from the first alone, the lowest; with the first's taken,
+    // from the second.
+    Stats::apply(&mut game, second, standard, None);
+    Stats::apply(&mut game, first, standard, None);
+    game.step();
+    assert_eq!(
+        given_of(&game, pact),
+        [vec![first], vec![first], vec![first], vec![]]
+    );
+    Stats::take_modifier(&mut game, first, standard, None);
+    game.step();
+    assert_eq!(
+        given_of(&game, pact),
+        [vec![second], vec![second], vec![second], vec![]]
+    );
+    // `inspired` holds from each living carrier of a rally: the first's taken, from the second;
+    // the second dead, it is gone in the death's tick, a dead unit's own as each player modifier.
     Stats::take_modifier(&mut game, first, rally, None);
     game.step();
-    assert_eq!(inspired_of(&game), [1, 1, 1, 0]);
+    assert_eq!(
+        given_of(&game, inspired),
+        [vec![second], vec![second], vec![second], vec![]]
+    );
     let second_entity = game.unit_entity(second);
     game.entity_mut(second_entity).insert(Dead);
     game.step();
-    assert_eq!(inspired_of(&game), [0; 4]);
+    assert_eq!(given_of(&game, inspired), [vec![], vec![], vec![], vec![]]);
+    assert_eq!(given_of(&game, pact), [vec![], vec![], vec![], vec![]]);
     // Its death took the second's rally; back to life under player 1, a rally again gives
-    // player 1 `inspired` in its tick.
+    // player 1 `inspired` from it in its tick.
     game.entity_mut(second_entity).remove::<Dead>();
     game.entity_mut(second_entity)
         .insert(Owner::new(PlayerSlot::new(1)));
     Stats::apply(&mut game, second, rally, None);
     game.step();
-    assert_eq!(inspired_of(&game), [0, 1, 0, 1]);
+    assert_eq!(
+        given_of(&game, inspired),
+        [vec![], vec![second], vec![], vec![second]]
+    );
 }
 
 #[test]

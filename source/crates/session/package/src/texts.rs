@@ -12,7 +12,7 @@ use crate::error::load_problem::LoadProblem;
 use crate::error::locale_problem::LocaleProblem;
 use crate::language::Language;
 use crate::locale_package::LocalePackage;
-use crate::mode_packages::ModePackages;
+use crate::mode_packages::mode_read::ModeRead;
 
 type Bundle = FluentBundle<Arc<FluentResource>>;
 
@@ -31,15 +31,15 @@ struct PackageBundles {
 }
 
 impl Texts {
-    /// The text of `packages`, with the translations `locales` give them; an error when a
+    /// The text of `mode`'s packages, with the translations `locales` give them; an error when a
     /// translation defines a message its package's own language does not.
-    pub fn new(packages: &ModePackages, locales: &[LocalePackage]) -> Result<Self, LoadError> {
+    pub fn new(mode: &ModeRead, locales: &[LocalePackage]) -> Result<Self, LoadError> {
         let mut locales: Vec<&LocalePackage> = locales.iter().collect();
         locales.sort_by(|a, b| a.name.cmp(&b.name));
         let mut texts = Self {
             packages: BTreeMap::new(),
         };
-        for view in packages.packages() {
+        for view in mode.packages() {
             let package = view.package;
             let text = &package.text;
             let mut files: BTreeMap<&Language, Vec<Arc<FluentResource>>> = BTreeMap::new();

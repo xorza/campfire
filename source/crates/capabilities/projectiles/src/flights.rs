@@ -2,33 +2,54 @@ use std::ops::ControlFlow;
 
 use bevy_ecs::change_detection::Mut;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::Allow;
+use bevy_ecs::system::Query;
 use campfire_actions::{Reached, Targets};
 use campfire_common::{PlayerSlot, StableNumber};
 use campfire_deliveries::{AttackShot, Delivered, DeliveredPayload, Delivering, DeliveryQueue};
 use campfire_geometry::{BodyGrid, Metric, Placed, Shape, Volume};
 use campfire_math::{Distance, Num, Vec3};
-use campfire_names::Filters;
-use campfire_sim::{Position, StableId};
+use campfire_names::{Filter, Filters};
+use campfire_sim::{Position, StableId, Unpredicted};
+use campfire_units::AimOffset;
 use campfire_values::{Allegiance, Hit, Team};
 
 use crate::curve::Curve;
 use crate::flight_state::{
-    CurveState, FallState, FlightState, HomingState, LineState, SteeredState,
+    CurveState, FallState, FlightState, HomingState, LineState, SteeredMotion, SteeredState,
 };
 use crate::projectile::{Flight, Payload, Projectile};
-use crate::projectile_spec::{ProjectileSpec, StraightSpec};
+use crate::projectile_spec::{ProjectileSpec, SteerTurnSpec, StraightSpec};
 use crate::struck_units::{Struck, StruckUnits};
 
 /// The flights of a tick: where their hits and ends go, the units each line struck while it
 /// flies, which a new hit alone marks changed, the bodies a line or a curve may meet, indexed as
-/// the stage began, and a scratch list of the units a line's step meets, by share of the step.
+/// the stage began, where shots at each unit aim, and a scratch list of the units a line's step
+/// meets, by share of the step.
 #[derive(Debug)]
 pub(crate) struct TickFlights<'a> {
     pub(crate) deliveries: &'a mut DeliveryQueue,
     pub(crate) struck: Mut<'a, StruckUnits>,
     /// The units near, when a line or a curve flies.
     pub(crate) grid: Option<&'a BodyGrid<Entity, StableId>>,
+    pub(crate) offsets: &'a AimOffsets<'a, 'a>,
     pub(crate) met: &'a mut Vec<(Num, StableId)>,
+}
+
+/// Where shots at each unit aim, a client's unpredicted units among them.
+pub(crate) type AimOffsets<'w, 's> = Query<'w, 's, &'static AimOffset, Allow<Unpredicted>>;
+
+/// Whether a flight aimed at `aimed` passes the unit `id` of `entity`, as one whose shots miss it
+/// and that it did not aim at, as Zero Hour's projectile collides with a jet whose sneaky offset
+/// holds only when it is its intended victim (04-capabilities/combat.md, A shot at an attacking jet
+/// aims behind it).
+fn passes(
+    offsets: &AimOffsets<'_, '_>,
+    entity: Entity,
+    id: StableId,
+    aimed: Option<StableId>,
+) -> bool {
+    aimed != Some(id) && offsets.get(entity).is_ok_and(|offset| offset.misses())
 }
 
 /// A homing flight as its step reads it: the unit it homes on, and its state.
@@ -331,14 +352,15 @@ impl TickFlights<'_> {
                 .map(|axis| axis.checked_sub(half).unwrap_or(Num::MIN));
             let high = [start.x.max(end.x), start.z.max(end.z)]
                 .map(|axis| axis.checked_add(half).unwrap_or(Num::MAX));
-            let (met, struck) = (&mut *self.met, &*self.struck);
+            let (met, struck, offsets) = (&mut *self.met, &*self.struck, self.offsets);
             let grid = self.grid.expect("a line finds the units near");
             grid.visit(low, high, |body| {
                 let Some(unit) = targets.target_at(body.key) else {
                     return ControlFlow::Continue(());
                 };
                 let selects = hits.selects(targets.relation(team, unit.team), unit.tags);
-                if !selects || struck.contains(Struck { by, id: unit.id }) {
+                let passes = passes(offsets, body.key, unit.id, aimed);
+                if !selects || passes || struck.contains(Struck { by, id: unit.id }) {
                     return ControlFlow::Continue(());
                 }
                 if let Some(place) =
@@ -415,7 +437,7 @@ impl TickFlights<'_> {
         } = *state;
         let flown = flown.get();
         let shape = spec.curve().expect("a curve's type has a curve");
-        let map = targets.map();
+        let ground = targets.ground();
         let hit = |position, distance, direction| Hit {
             delivery: Some(id.into()),
             target: aimed.map(StableNumber::from),
@@ -439,10 +461,10 @@ impl TickFlights<'_> {
         {
             end = end.step_toward(center, shape.follow);
         }
-        let curve = Curve::new(from, end, &shape, map.highest_along(from, end));
+        let curve = Curve::new(from, end, &shape, ground.highest_along(from, end));
         let point = curve.point(steps, points);
-        let here = map.point(position.get());
-        let moved = map.position(point);
+        let here = ground.point(position.get());
+        let moved = ground.position(point);
         if !moved.within_bound() {
             self.reach(fired, Reached::End, hit(position.get(), flown, None));
             return true;
@@ -477,17 +499,24 @@ impl TickFlights<'_> {
     /// ignites). As its fuel from its ignition runs out, if it has one, it ends where it stands,
     /// or, of a steer that falls, falls from where it stood along its last step's velocity by its
     /// gravity, each point computed from that start (04-capabilities/actions.md, A steered flight
-    /// may fall). Else
-    /// its speed gains its acceleration up to its type's speed. Within its lock of its goal on the
-    /// ground, its tracked unit's center, or within its point's lock of its point, it steps
-    /// straight at it; else it turns toward its goal, raised to its cruise height over the goal's
-    /// ground until its dive, by at most its turn, none within its straight run, and steps along
-    /// its heading. It ends where it leaves the world's bound, or meets the ground of a planar map.
-    /// At its point, unless it coasts, its sphere of half its width meets the volumes of the living
-    /// units its type's `hits` selects, and of the unit it aimed at, never its source's
-    /// (04-capabilities/actions.md, A steered flight meets the units on its way): the one of the
-    /// lowest stable id is its hit, and it ends there; one that tracks no unit ends at its point,
-    /// unless it falls.
+    /// may fall). Else its speed gains its acceleration up to its type's speed. Within its lock of
+    /// its goal on the ground, its tracked unit's center, or within its point's lock of its point,
+    /// it steps straight at it; else it turns toward its goal, raised to its cruise height over the
+    /// goal's ground until its dive, by at most its turn, none within its straight run, and steps
+    /// along its heading. One that thrusts instead thrusts along its heading within its straight
+    /// run, and past it toward the way that reaches its aim from its velocity and its next tick's
+    /// gravity, as `thrust_way` finds it, no further than its thrust's angle from its heading,
+    /// which turns along its velocity, as `MissileAIUpdate` turns its missile at no rate in its
+    /// `ATTACK_NOTURN` and at any in its `ATTACK`; its velocity gains its thrust times its
+    /// acceleration less itself times its damping and its gravity, as `moveTowardsPositionThrust`
+    /// and `PhysicsBehavior` drive a missile, and within its lock it steps at its velocity's
+    /// length, at least its thrust's lock speed, as a braking projectile cheats
+    /// (04-capabilities/actions.md, A missile thrusts). It ends where it leaves the world's bound,
+    /// or meets the ground of a planar map. At its point, unless it coasts, its sphere of half its
+    /// width meets the volumes of the living units its type's `hits` selects, and of the unit it
+    /// aimed at, never its source's (04-capabilities/actions.md, A steered flight meets the units
+    /// on its way): the one of the lowest stable id is its hit, and it ends there; one that tracks
+    /// no unit ends at its point, unless it falls.
     fn steered(
         &mut self,
         targets: &Targets<'_, '_>,
@@ -518,14 +547,14 @@ impl TickFlights<'_> {
         let SteeredState {
             flown,
             steps,
-            speed,
+            motion,
             heading,
             lost,
             fell_from,
         } = *state;
         let flown = flown.get();
         let steer = spec.steer().expect("a steered type has a steer");
-        let map = targets.map();
+        let ground = targets.ground();
         let hit = |position, distance, direction| Hit {
             delivery: Some(id.into()),
             target: aimed.map(StableNumber::from),
@@ -547,13 +576,14 @@ impl TickFlights<'_> {
             self.reach(fired, Reached::End, hit(position.get(), flown, None));
             return true;
         };
-        let here = map.point(position.get());
+        let here = ground.point(position.get());
         let ticks = u64::from(steps);
         let ignition = steer.ignition.get();
         let burnt = steer.fuel.map(|fuel| ignition + fuel.get());
         let coasts = ticks < ignition;
-        let (point, speed, heading, fell_from) = if coasts {
-            (here + heading.get() * speed, speed, heading, None)
+        let velocity = motion.velocity(heading);
+        let (point, motion, heading, fell_from) = if coasts {
+            (here + velocity, motion, heading, None)
         } else if let Some(burnt) = burnt.filter(|&burnt| ticks >= burnt) {
             let Some(half_gravity) = steer.fall else {
                 self.reach(fired, Reached::End, hit(position.get(), flown, None));
@@ -561,37 +591,77 @@ impl TickFlights<'_> {
             };
             let from = fell_from.unwrap_or(here);
             let falling = ticks - burnt + 1;
-            let point = fallen(from, heading.get() * speed, half_gravity, falling);
+            let point = fallen(from, velocity, half_gravity, falling);
             let Some(point) = point else {
                 self.reach(fired, Reached::End, hit(position.get(), flown, None));
                 return true;
             };
-            (point, speed, heading, Some(from))
-        } else {
-            let speed = (speed + steer.acceleration).min(spec.speed);
-            let (point, heading) = if here.within_ground(goal, lock) {
-                (
-                    here.step_toward(goal, speed),
-                    heading.turned(goal - here, None),
-                )
-            } else {
-                let aim = match steer.cruise {
-                    Some(cruise) if !here.within_ground(goal, cruise.dive) => {
-                        map.point(Vec3::new(goal.x, cruise.height, goal.z))
-                    }
-                    _ => goal,
-                };
-                let heading = if flown < steer.straight {
-                    heading
-                } else {
-                    heading.turned(aim - here, steer.turn)
-                };
-                (here + heading.get() * speed, heading)
+            (point, motion, heading, Some(from))
+        } else if here.within_ground(goal, lock) {
+            let speed = match (motion, steer.turn) {
+                (SteeredMotion::Speed(speed), SteerTurnSpec::Rate(_)) => {
+                    (speed + steer.acceleration).min(spec.speed)
+                }
+                (SteeredMotion::Velocity(velocity), SteerTurnSpec::Thrust(thrust)) => {
+                    velocity.length().max(thrust.lock_speed)
+                }
+                (SteeredMotion::Speed(_), SteerTurnSpec::Thrust(_))
+                | (SteeredMotion::Velocity(_), SteerTurnSpec::Rate(_)) => {
+                    unreachable!("a steered flight moves as its steer turns")
+                }
             };
-            (point, speed, heading, None)
+            let point = here.step_toward(goal, speed);
+            let motion = match motion {
+                SteeredMotion::Speed(_) => SteeredMotion::Speed(speed),
+                SteeredMotion::Velocity(_) => SteeredMotion::Velocity(point - here),
+            };
+            (point, motion, heading.turned(goal - here, None), None)
+        } else {
+            let aim = match steer.cruise {
+                Some(cruise) if !here.within_ground(goal, cruise.dive) => {
+                    ground.point(Vec3::new(goal.x, cruise.height, goal.z))
+                }
+                _ => goal,
+            };
+            let straight = flown < steer.straight;
+            match (motion, steer.turn) {
+                (SteeredMotion::Speed(speed), SteerTurnSpec::Rate(turn)) => {
+                    let speed = (speed + steer.acceleration).min(spec.speed);
+                    let heading = if straight {
+                        heading
+                    } else {
+                        heading.turned(aim - here, turn)
+                    };
+                    let point = here + heading.get() * speed;
+                    (point, SteeredMotion::Speed(speed), heading, None)
+                }
+                (SteeredMotion::Velocity(velocity), SteerTurnSpec::Thrust(thrust)) => {
+                    let fall = Vec3::new(Num::ZERO, thrust.gravity, Num::ZERO);
+                    let (thrusts, heading) = if straight {
+                        (heading.get(), heading)
+                    } else {
+                        let way = thrust_way(aim - here, velocity - fall, steer.acceleration)
+                            .unwrap_or_else(|| heading.get());
+                        let thrusts = heading.turned(way, thrust.angle).get();
+                        (thrusts, heading.turned(velocity, None))
+                    };
+                    let velocity =
+                        velocity + thrusts * steer.acceleration - velocity * thrust.damping - fall;
+                    (
+                        here + velocity,
+                        SteeredMotion::Velocity(velocity),
+                        heading,
+                        None,
+                    )
+                }
+                (SteeredMotion::Speed(_), SteerTurnSpec::Thrust(_))
+                | (SteeredMotion::Velocity(_), SteerTurnSpec::Rate(_)) => {
+                    unreachable!("a steered flight moves as its steer turns")
+                }
+            }
         };
-        let moved = map.position(point);
-        let grounded = map.metric() == Metric::Planar && moved.y < Num::ZERO;
+        let moved = ground.position(point);
+        let grounded = ground.metric() == Metric::Planar && moved.y < Num::ZERO;
         if !moved.within_bound() || grounded {
             let stands = if grounded {
                 Vec3::new(moved.x, Num::ZERO, moved.z)
@@ -607,7 +677,7 @@ impl TickFlights<'_> {
         *state = SteeredState {
             flown: Distance::new(flown).expect("a flight flies on"),
             steps: steps + 1,
-            speed,
+            motion,
             heading,
             lost,
             fell_from,
@@ -638,11 +708,14 @@ impl TickFlights<'_> {
     /// Drops `aloft` a tick of its fall (04-capabilities/actions.md, A dropped bomb falls from
     /// rest): it stands below where it fell from by its drop over the ticks it fell, each tick's
     /// point computed from the start. Its sphere of half its width there meets the volumes of the
-    /// living units its type's `hits` selects, and of the unit it aimed at, never its source's,
-    /// the one of the lowest stable id its hit, where it ends; else it ends where its height
-    /// falls below its end height or, on a planar map, on the ground, held there, as Zero Hour's
-    /// bomb dies once below its `HeightDieUpdate`'s height and its physics holds it to the
-    /// ground; and where its drop leaves the world's bound or what a number holds.
+    /// living units its type's `hits` selects, and of the unit it aimed at, never its source's, the
+    /// one of the lowest stable id its hit, where it ends; else it ends where its height falls
+    /// below its end height, where its sphere meets the volume of a living unit its fall's `over`
+    /// selects, or, on a planar map, on the ground, held there, as Zero Hour's bomb dies once below
+    /// its `HeightDieUpdate`'s height, over the structures under it of
+    /// `TargetHeightIncludesStructures` (04-capabilities/actions.md, A fall may end over the
+    /// structures under it), and its physics holds it to the ground; and where its drop leaves the
+    /// world's bound or what a number holds.
     fn fall(
         &mut self,
         targets: &Targets<'_, '_>,
@@ -665,7 +738,7 @@ impl TickFlights<'_> {
             harmless,
         };
         let fall = spec.fall().expect("a falling type has a fall");
-        let map = targets.map();
+        let ground = targets.ground();
         let hit = |position: Vec3| Hit {
             delivery: Some(id.into()),
             target: aimed.map(StableNumber::from),
@@ -682,7 +755,7 @@ impl TickFlights<'_> {
             self.reach(fired, Reached::End, hit(position.get()));
             return true;
         };
-        let grounded = map.metric() == Metric::Planar && stands.y <= Num::ZERO;
+        let grounded = ground.metric() == Metric::Planar && stands.y <= Num::ZERO;
         let stands = if grounded {
             Vec3::new(stands.x, Num::ZERO, stands.z)
         } else {
@@ -691,18 +764,21 @@ impl TickFlights<'_> {
         *position = Position::from(stands);
         state.steps = steps;
         let sphere = Sphere {
-            point: map.point(stands),
+            point: ground.point(stands),
             half: spec.half_width.into(),
             team,
             source: projectile.source(),
             aimed,
             hits: &spec.hits,
         };
+        let over = fall
+            .over
+            .is_some_and(|over| self.meets(targets, &sphere, over));
         if let Some(met) = self.met(targets, sphere) {
             self.end_on(fired, targets, met, hit(stands));
             return true;
         }
-        if grounded || stands.y < fall.end_height {
+        if grounded || stands.y < fall.end_height || over {
             self.reach(fired, Reached::End, hit(stands));
             return true;
         }
@@ -729,7 +805,8 @@ impl TickFlights<'_> {
                 let Some(unit) = targets.target_at(body.key) else {
                     return ControlFlow::Continue(());
                 };
-                let selects = hits.selects(targets.relation(team, unit.team), unit.tags);
+                let selects = hits.selects(targets.relation(team, unit.team), unit.tags)
+                    && !passes(self.offsets, body.key, unit.id, aimed);
                 let lower = met.is_none_or(|met| unit.id < met);
                 if selects && lower && unit.id != source && meets(targets.volume_at(body.key)) {
                     met = Some(unit.id);
@@ -738,6 +815,27 @@ impl TickFlights<'_> {
             });
         }
         met
+    }
+
+    /// Whether `sphere` meets the volume of a living unit `over` selects, by how the sphere's team
+    /// regards the unit's, touching included, its source's among them.
+    fn meets(&self, targets: &Targets<'_, '_>, sphere: &Sphere<'_>, over: Filter) -> bool {
+        let grid = self.grid.expect("a fall finds the units near");
+        let mut found = false;
+        grid.visit_near(sphere.point, sphere.half.get(), |body| {
+            found = targets.target_at(body.key).is_some_and(|unit| {
+                over.selects(targets.relation(sphere.team, unit.team), unit.tags)
+                    && targets
+                        .volume_at(body.key)
+                        .is_some_and(|volume| volume.reaches(sphere.point, sphere.half))
+            });
+            if found {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
+        found
     }
 
     /// Ends `fired` on `struck`, the unit its flight met: its hit as `hit` says, and its end at
@@ -749,7 +847,7 @@ impl TickFlights<'_> {
         let volume = targets.volume_of(struck);
         let center = volume.expect("a unit a flight met is a target").center();
         let end = Hit {
-            position: targets.map().position(center),
+            position: targets.ground().position(center),
             ..hit
         };
         self.reach(fired, Reached::End, end);
@@ -804,6 +902,23 @@ impl TickFlights<'_> {
 /// The point a fall from `from` at `velocity` a tick reaches after `ticks` ticks, by gravity of
 /// twice `half_gravity` a tick squared, down: `from + velocity · t − half_gravity · t²`, each
 /// product rounded once; none past what a number holds.
+/// The way a thrust that reaches `to_goal` from a velocity of `velocity` pushes at `accel`, as
+/// `calcDirectionToApplyThrust` solves its quadratic, whose least time `t` that is not negative
+/// is always `|to_goal| / (|v| + a)`, so the way is `û (|v| + a) − v`; the way to the goal for a
+/// speed of the acceleration, where the quadratic is none; none for a goal of no distance.
+fn thrust_way(to_goal: Vec3, velocity: Vec3, accel: Num) -> Option<Vec3> {
+    let toward = to_goal.normalized()?;
+    let speed = velocity.length();
+    if speed == accel {
+        return Some(toward);
+    }
+    Some(
+        (toward * (speed + accel) - velocity)
+            .normalized()
+            .unwrap_or(toward),
+    )
+}
+
 fn fallen(from: Vec3, velocity: Vec3, half_gravity: Num, ticks: u64) -> Option<Vec3> {
     let ticks = i64::try_from(ticks).ok()?;
     let along = velocity.checked_mul(Num::from_int(ticks)?)?;

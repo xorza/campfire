@@ -386,9 +386,13 @@ pub(crate) mod samples {
     use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
     use crate::zero_hour::format::map::map_file::samples::map;
     use crate::zero_hour::format::ref_pack::samples::literal;
+    use crate::zero_hour::format::wnd::wnd_file::samples::{
+        IMAGES, banner, main_menu, score_screen,
+    };
     use crate::zero_hour::install::Install;
     use crate::zero_hour::looks::animation_import::samples::animation_files;
     use crate::zero_hour::looks::model_import::samples::{nothing_drawn, rock, tank};
+    use crate::zero_hour::map::bridge_model::samples::span;
 
     /// The fixture's terrain types: the fixture map's `Sand`, whose texture the install holds,
     /// and its `Grass`, whose texture it lacks.
@@ -419,15 +423,20 @@ pub(crate) mod samples {
 
     /// An install whose archives each hold `shared.ini`: `A.big`, which also holds the fixture map
     /// in its directory, a map outside one, the two textures, a terrain texture, the terrain types,
-    /// the game data, the mouse's, the key maps, the object INI files, the models, `Rock01.w3d` in
-    /// the language directory `English` and, unread, outside it, and the animations; `b.big`, `c.BIG`, base
-    /// Generals' `ZH_Generals/base.big`, and the duplicate `Data/INI/INIZH.big`, beside a file that
-    /// is no archive.
+    /// the game data, the mouse's, the key maps, the object INI files, the models, a bridge's
+    /// `Span.w3d`, `Rock01.w3d` in the language directory `English` and, unread, outside it, the
+    /// animations, the layouts of a match's end and their mapped images; `b.big`, `c.BIG`, base
+    /// Generals' `ZH_Generals/base.big`, and the duplicate `Data/INI/INIZH.big`, beside a file
+    /// that is no archive.
     pub(crate) fn fixture(test_dir: &TestDir) {
         let packed = packed_map();
         let [rock_texture, sign] = textures();
         let [prop, spray] = nothing_drawn();
         let [aim, walk, sway] = animation_files();
+        let [victorious, defeat] = [("Victorious", "Victorious"), ("Defeat", "Defeat")]
+            .map(|(file, image)| banner(file, image));
+        let score = score_screen();
+        let menu = main_menu(&[]);
         test_dir.write(
             "zh/A.big",
             big(&[
@@ -464,10 +473,19 @@ pub(crate) mod samples {
                 ("Data\\English\\Art\\W3D\\Rock01.w3d", &rock()),
                 ("Art\\W3D\\Rock01.w3d", b"unread"),
                 ("Art\\W3D\\Prop.w3d", &prop),
+                ("Art\\W3D\\Span.w3d", &span()),
                 ("Art\\W3D\\Spray.w3d", &spray),
                 ("Art\\W3D\\Tank_Aim.w3d", &aim),
                 ("Art\\W3D\\Ghost_Walk.w3d", &walk),
                 ("Art\\W3D\\Pole_Sway.w3d", &sway),
+                ("Window\\Menus\\Victorious.wnd", victorious.as_bytes()),
+                ("Window\\Menus\\Defeat.wnd", defeat.as_bytes()),
+                ("Window\\Menus\\ScoreScreen.wnd", score.as_bytes()),
+                ("Window\\Menus\\MainMenu.wnd", menu.as_bytes()),
+                (
+                    "Data\\INI\\MappedImages\\HandCreated\\Window.ini",
+                    IMAGES.as_bytes(),
+                ),
             ]),
         );
         test_dir.write(

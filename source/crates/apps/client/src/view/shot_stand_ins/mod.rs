@@ -14,7 +14,7 @@ use campfire_declarations::ById;
 use campfire_host::ReceivedTick;
 use campfire_projectiles::ProjectileSpec;
 use campfire_sim::{Position, SimTick, StableId};
-use campfire_units::{Facing, MapBook};
+use campfire_units::{Facing, MatchGround};
 use campfire_values::UnitType;
 
 use crate::view::drawing::Drawing;
@@ -59,7 +59,7 @@ type LaunchBooks<'w> = (
     Res<'w, ById<UnitType, Barrels>>,
     Res<'w, ById<UnitType, Turret>>,
     Res<'w, ById<UnitType, ProjectileSpec>>,
-    Res<'w, MapBook>,
+    Res<'w, MatchGround>,
 );
 
 /// Combat's and projectiles' part of the view: the stand-ins of the client's own units' shots,
@@ -103,7 +103,7 @@ impl ShotStandIns {
     /// draws none.
     fn place(
         seen: On<'_, '_, ShotSeen>,
-        (actions, barrels, turrets, specs, map): LaunchBooks<'_>,
+        (actions, barrels, turrets, specs, ground): LaunchBooks<'_>,
         lifts: Lifts<'_>,
         (shooters, mut fired): (Shooters<'_, '_>, Query<'_, '_, &mut FireSeen>),
         mut dress: ShotDress<'_>,
@@ -145,13 +145,13 @@ impl ShotStandIns {
             slots,
             aim: aim.copied(),
             facing: facing.copied(),
-            point: map.point(position.get()),
+            point: ground.point(position.get()),
         };
         let Some(launch) = shot.launch(barrels, action, |count| turns.launches.turn(slot, count))
         else {
             return;
         };
-        let from = map_metric::ground(Position::from(map.position(launch.at)), lifts.get());
+        let from = map_metric::ground(Position::from(ground.position(launch.at)), lifts.get());
         let way = Vec3::new(
             launch.way.x.float(),
             launch.way.y.float(),

@@ -3,7 +3,7 @@
 use std::num::NonZeroI64;
 
 use campfire_math::Distance;
-use campfire_navigation::FlightData;
+use campfire_navigation::{FlightData, FlightRise};
 use campfire_sim::MatchRate;
 use campfire_units::WalkPace;
 use campfire_values::TypeScope;
@@ -483,7 +483,8 @@ fn a_formation_moves_by_its_offsets_at_its_slowest_step_until_it_breaks() {
         &UnitTypeCore::default(),
     );
     let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
-    let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+    let flight =
+        FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
     Navigation::load_flight(&mut game, flier, flight);
     Units::give_type(&mut game, flier, meter());
     let units = [(fast, (0, 0, 0)), (slow, (4, 0, 0))].map(|(hero, at)| {

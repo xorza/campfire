@@ -15,13 +15,13 @@ use campfire_declarations::{
     ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, ServerForm, SetPlace,
 };
 use campfire_geometry::Grid;
-use campfire_math::Vec3;
+use campfire_math::{Num, Vec3};
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
 use campfire_units::{
-    BodyUnit, Dead, DeclaredTags, FliesOff, FlightGoal, Layer, MapBook, MoveStep, OnWings,
-    OpenCellAsk, OpenCellRun, OpenCellStand, SpawnCallbacks, UnitGrid, UnitTracker, UnitsSystems,
-    WallBook,
+    BodyUnit, Dead, DeclaredTags, FliesOff, FlightGoal, Layer, MapBook, MatchGround, MoveStep,
+    OnWings, OpenCellAsk, OpenCellRun, OpenCellStand, SpawnCallbacks, TurnPivot, UnitGrid,
+    UnitTracker, UnitsSystems, WallBook,
 };
 use campfire_values::{EngineTag, PathId, TagProperties, UnitType};
 
@@ -32,6 +32,7 @@ use crate::collisions::Collisions;
 use crate::crowd_book::CrowdBook;
 use crate::crowd_costs::CrowdCosts;
 use crate::crushing::Crushing;
+use crate::deck_walking::DeckWalking;
 use crate::fliers::Fliers;
 use crate::forced_moves::ForcedMoves;
 use crate::landing_book::LandingBook;
@@ -56,6 +57,7 @@ mod blocking;
 mod body_index;
 mod braked_step;
 mod broadphase;
+mod cell_widths;
 mod collider;
 mod collision_work;
 mod collisions;
@@ -66,14 +68,24 @@ mod crush_action_data;
 mod crush_data;
 mod crush_spec;
 mod crushing;
+mod deck;
+mod deck_book;
+mod deck_data;
+mod deck_joins;
+mod deck_layer_data;
+mod deck_unit_data;
+mod deck_walking;
+mod decked;
 mod error;
 mod fliers;
 mod flight_data;
+mod flight_lift;
 mod forced_moves;
 mod gait;
 mod group_box;
 mod held_place;
 mod hemmed;
+mod kind_room;
 mod landing_book;
 mod landing_data;
 mod locomotor_data;
@@ -96,9 +108,12 @@ mod path_walk;
 mod path_walker;
 mod pathing_grid;
 mod paths;
+mod planned_legs;
 mod progress;
 mod regions;
+mod room_data;
 mod room_making;
+mod room_rule;
 mod route;
 mod route_asks;
 mod route_budget;
@@ -114,6 +129,7 @@ mod steerings;
 mod terrain;
 mod topple_data;
 mod toppled;
+mod unit_deck;
 mod unit_navigation_data;
 mod unparted_pairs;
 mod walk_check;
@@ -130,13 +146,23 @@ mod zero_hour;
 pub use crate::altitude::Altitude;
 pub use crate::arrived_at::ArrivedAt;
 pub use crate::body_index::IndexedBody;
+pub use crate::cell_widths::CellWidths;
 pub use crate::collision_work::CollisionWork;
 pub use crate::crossing::Crossing;
 pub use crate::crush_action_data::CrushActionData;
 pub use crate::crush_data::CrushData;
 pub use crate::crush_spec::CrushSpec;
-pub use crate::error::{CrushError, MapProblem, NavigationDataError, NavigationRefusal};
-pub use crate::flight_data::{FlightData, WingsData};
+pub use crate::deck::Deck;
+pub use crate::deck_book::{DeckBook, DeckLayer};
+pub use crate::deck_data::DeckData;
+pub use crate::deck_layer_data::DeckLayerData;
+pub use crate::deck_unit_data::DeckUnitData;
+pub use crate::decked::Decked;
+pub use crate::error::{
+    CrushError, DeckProblem, MapProblem, NavigationDataError, NavigationRefusal,
+};
+pub use crate::flight_data::{FlightData, FlightRise, WingsData};
+pub use crate::flight_lift::FlightLift;
 pub use crate::gait::Gait;
 pub use crate::group_box::GroupBox;
 pub use crate::held_place::HeldPlace;
@@ -158,7 +184,9 @@ pub use crate::path_walk::PathWalk;
 pub use crate::path_walker::{PathEnd, PathWalker};
 pub use crate::paths::Paths;
 pub use crate::progress::Progress;
+pub use crate::room_data::RoomData;
 pub use crate::room_making::RoomMakingRun;
+pub use crate::room_rule::RoomRule;
 pub use crate::route::{
     Route, RouteAsk, RouteCursor, RouteMut, RouteMutItem, RouteMutReadOnlyItem, RouteRead,
     RouteReadItem, RouteRef,
@@ -180,7 +208,9 @@ pub use crate::walker_kinds::WalkerKinds;
 pub use crate::walker_on_path::WalkerOnPath;
 pub use crate::walking::Walking;
 pub use crate::zero_hour::zero_hour_drive::ZeroHourDrive;
-pub use crate::zero_hour::zero_hour_locomotor::{LocomotorAppearance, ZeroHourLocomotor};
+pub use crate::zero_hour::zero_hour_locomotor::{
+    LocomotorAppearance, LocomotorSet, ZeroHourLocomotor,
+};
 
 /// Navigation's steps.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -194,8 +224,11 @@ pub enum NavigationSystems {
     /// The static bodies are taken again, walkers collide, the units out of the map's bounds come
     /// back in, and fliers fly.
     Collide,
-    /// Once the units collided, in the stage: each crusher that walks runs its crush at the units
-    /// it drives over.
+    /// Once the units collided, in the stage: walkers take the layers of their legs and stand at
+    /// their decks' heights.
+    Decks,
+    /// Once the walkers stood on their decks, in the stage: each crusher that walks runs its crush
+    /// at the units it drives over, on the layer it stands on.
     Crush,
     /// The static bodies are taken once the tick's last stage is done, so the index holds them
     /// as they stand at the boundary.
@@ -208,6 +241,7 @@ impl ModuleSystems for NavigationSystems {
         Self::FollowPaths,
         Self::Move,
         Self::Collide,
+        Self::Decks,
         Self::Crush,
         Self::TrackEnd,
     ];
@@ -218,7 +252,8 @@ impl ModuleSystems for NavigationSystems {
             Self::FollowPaths => SetPlace::at(ActionsSystems::Chase),
             Self::Move => SetPlace::stage(SimSystems::Move),
             Self::Collide => SetPlace::stage(SimSystems::Collide),
-            Self::Crush => SetPlace::stage(SimSystems::Collide).after(Self::Collide),
+            Self::Decks => SetPlace::stage(SimSystems::Collide).after(Self::Collide),
+            Self::Crush => SetPlace::stage(SimSystems::Collide).after(Self::Decks),
             Self::TrackEnd => SetPlace::gap(SimEdgeSystems::After(SimSystems::Vision)),
         }
     }
@@ -240,6 +275,7 @@ impl Module for Navigation {
         d.section::<MapNavigationData>();
         d.section::<MapPathsData>();
         d.section::<UnitNavigationData>();
+        d.section::<DeckUnitData>();
         d.section::<CrushData>();
         d.section::<ToppleData>();
         d.section::<FlightData>();
@@ -294,6 +330,7 @@ impl Module for Navigation {
         d.book::<ById<UnitType, ToppleData>>(ToppleData::book);
         d.book::<ById<UnitType, FlightData>>(FlightData::book);
         d.book::<ById<UnitType, MovementModel>>(MovementModel::book);
+        d.book::<ById<UnitType, TurnPivot>>(MovementModel::pivots);
         d.component::<ZeroHourDrive>();
         d.component::<Altitude>();
         d.component::<HeldPlace>();
@@ -306,8 +343,15 @@ impl Module for Navigation {
         d.book::<NavigationBook>(NavigationBook::build);
         d.names::<PathId>(NavigationBook::path_names);
         d.book::<WallBook>(Self::walls);
+        d.book::<DeckBook>(DeckBook::build);
+        d.book::<ById<UnitType, Decked>>(Decked::book);
+        d.component::<Decked>();
+        // A unit of a type of `deck = true` is a deck while it lives
+        // (04-capabilities/navigation.md, Two kinds of deck).
+        d.part::<BodyUnit, Decked>(|at| at.of_type::<Decked>().copied());
         d.rule(Self::pathing_rule);
         d.rule(CrushSpec::rule);
+        d.rule(DeckBook::rule);
         d.column::<NavigationColumn, RowReads>(NavigationColumn::fill_row);
         d.api(NavigationApi::register);
         // A unit that walks, which its move step tells, takes a route and a progress.
@@ -332,9 +376,9 @@ impl Module for Navigation {
         d.part::<BodyUnit, Altitude>(|at| {
             at.of_type::<FlightData>()?;
             let position = at.position()?;
-            let map = at.world().get_resource::<MapBook>();
-            let point = map.map_or(position, |map| map.point(position));
-            Some(Altitude::new(point.y))
+            let ground = at.world().get_resource::<MatchGround>();
+            let point = ground.map_or(position, |ground| ground.point(position));
+            Some(Altitude::new(point.y, Num::ZERO))
         });
         // A flier holds the tags of its height from its spawn on.
         d.on_insert::<Altitude>(Fliers::tag_height);
@@ -401,6 +445,22 @@ impl Module for Navigation {
             )
                 .chain(),
         );
+        // Walkers step onto the decks and off them, and stand at their heights, only on a map of
+        // a mode that lays decks (04-capabilities/navigation.md, A walker takes its leg's layer).
+        let decks = cx
+            .book::<DeckBook>()
+            .is_some_and(|decks| decks.layer.is_some());
+        if decks {
+            cx.add(
+                NavigationSystems::Decks,
+                (
+                    DeckWalking::fall,
+                    DeckWalking::take_layers,
+                    DeckWalking::stand,
+                )
+                    .chain(),
+            );
+        }
         let crushers = cx
             .book::<ById<UnitType, CrushSpec>>()
             .is_some_and(|crushers| !crushers.is_empty());
@@ -442,15 +502,21 @@ impl Navigation {
             world.contains_resource::<BodyIndex>(),
             "a map's pathing grid is navigation's, which the load checked the mode declares"
         );
-        let terrain = WallGrid::new(&grid, world.resource::<WallBook>().walls());
+        let terrain = WallGrid::new(
+            &grid,
+            world.resource::<WallBook>().walls(),
+            world.resource::<DeckBook>(),
+            world.resource::<MapBook>(),
+        );
         world.insert_resource(BodyIndex::default());
-        let planner = RoutePlanner::new(&grid);
-        world.insert_resource(RouteBudget::new(planner.limit()));
-        world.insert_resource(planner);
         let teams = world.resource::<CrowdBook>().teams.iter().copied();
         let crowd = CrowdCosts::new(grid, &walkers, teams);
         world.insert_resource(crowd);
-        world.insert_resource(PathingGrid::new(grid, walkers, &terrain));
+        let pathing = PathingGrid::new(grid, walkers, &terrain);
+        let planner = RoutePlanner::new(&grid, pathing.layers_searched());
+        world.insert_resource(RouteBudget::new(planner.limit()));
+        world.insert_resource(planner);
+        world.insert_resource(pathing);
         world.resource_mut::<UnitTracker<StaticBodies>>().mark();
     }
 
@@ -534,7 +600,9 @@ pub mod internals {
     use campfire_geometry::{Bounds, Grid};
     use campfire_math::{Num, Vec3};
     use campfire_sim::{MatchRate, SimWorld, StableId, UnitDues};
-    use campfire_units::{Destination, Leaving, MoveStep, WalkPace, Wall, WallBook};
+    use campfire_units::{
+        Destination, Layer, Leaving, MoveStep, TurnPivot, WalkPace, Wall, WallBook,
+    };
     use campfire_values::UnitType;
 
     use crate::Navigation;
@@ -653,6 +721,16 @@ pub mod internals {
             book.load_into(world);
         }
 
+        /// Gives the match the rule that the bodies of `layers` pass through each other, as its
+        /// mode's navigation would.
+        pub fn load_passing(world: &mut World, layers: impl IntoIterator<Item = Layer>) {
+            let book = CrowdBook {
+                passing: layers.into_iter().collect(),
+                ..world.resource::<CrowdBook>().clone()
+            };
+            book.load_into(world);
+        }
+
         /// Gives the units of `unit_type` the flight `flight`, as their type's section would; units
         /// spawned after fly.
         pub fn load_flight(world: &mut World, unit_type: UnitType, flight: FlightData) {
@@ -662,19 +740,18 @@ pub mod internals {
         }
 
         /// Gives the units of `unit_type` the Zero Hour locomotor `locomotor` at the match's rate,
-        /// as their type's section would; units spawned after drive by it.
+        /// and its pivot, as their type's section would; units spawned after drive by it.
         pub fn load_locomotor(
             world: &mut World,
             unit_type: UnitType,
             locomotor: ZeroHourLocomotor,
         ) {
             let rate = *world.resource::<MatchRate>();
-            ById::<UnitType, MovementModel>::amend(world, |_, book| {
-                book.set(
-                    unit_type,
-                    MovementModel::ZeroHour(ZeroHourMover::of(&locomotor, rate)),
-                );
-            });
+            let model = MovementModel::ZeroHour(ZeroHourMover::of(&locomotor, rate));
+            ById::<UnitType, MovementModel>::amend(world, |_, book| book.set(unit_type, model));
+            if let Some(pivot) = model.pivot() {
+                ById::<UnitType, TurnPivot>::amend(world, |_, book| book.set(unit_type, pivot));
+            }
         }
 
         /// Gives the units of `unit_type` `navigation`, as their type's section would.

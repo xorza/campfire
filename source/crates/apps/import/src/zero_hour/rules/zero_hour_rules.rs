@@ -26,12 +26,15 @@ use crate::zero_hour::format::ini::terrain_ini::TerrainIni;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeIni;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::install::Install;
+use crate::zero_hour::rules::end_layouts::EndLayouts;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::shell_layouts::ShellLayouts;
 use crate::zero_hour::rules::variation_import::VariationImport;
 
 /// The install's game data as the game parses it, read once before any stage converts: each kind
-/// of its INI files and its string table, which the import's stages read and none writes.
+/// of its INI files, its string table and the window layouts of a match's end, which the import's
+/// stages read and none writes.
 #[derive(Debug, Default)]
 pub(crate) struct ZeroHourRules {
     pub(crate) terrain: TerrainIni,
@@ -62,6 +65,10 @@ pub(crate) struct ZeroHourRules {
     pub(crate) creation_lists: CreationListIni,
     pub(crate) audio: AudioIni,
     pub(crate) strings: StringTable,
+    /// The layouts of the match's end; none in a test's rules, which converts no end.
+    pub(crate) end_layouts: Option<EndLayouts>,
+    /// The layouts of the shell; none in a test's rules, which converts no shell.
+    pub(crate) shell_layouts: Option<ShellLayouts>,
     pub(crate) names: RulesNames,
 }
 
@@ -137,6 +144,8 @@ impl ZeroHourRules {
             )?,
             audio: Self::audio(install)?,
             strings: Self::string_table(install)?,
+            end_layouts: Some(EndLayouts::read(install)?),
+            shell_layouts: Some(ShellLayouts::read(install)?),
             names: RulesNames::default(),
         })
     }

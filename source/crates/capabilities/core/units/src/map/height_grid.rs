@@ -95,6 +95,13 @@ impl HeightGrid {
         self.samples[row as usize * self.columns as usize + column as usize]
     }
 
+    /// Lowers the sample of `index`, row after row, to `height`, in steps, below its own.
+    pub(crate) fn lower(&mut self, index: u32, height: u8) {
+        let sample = &mut self.samples[index as usize];
+        debug_assert!(height < *sample, "a sample lowered goes down");
+        *sample = height;
+    }
+
     fn checked_far_corner(&self) -> Option<[Num; 2]> {
         let at = |origin: Num, count: u32| {
             origin.checked_add(self.cell.checked_mul_int(i64::from(count) - 1)?)

@@ -41,10 +41,15 @@ pub struct ModeMap {
 impl Fact for ModeMap {}
 
 impl ModeMap {
-    /// The names of `teams`; an error for two of one name, or more than a team index counts.
+    /// The names of `teams`; an error for two of one name, more than a team index counts, or a team
+    /// whose most is below its player slots (04-capabilities/games.md, A team holds at most its
+    /// most).
     pub fn team_names(teams: &[TeamManifest]) -> Result<Names<Team>, ModeError> {
         let mut names = Names::default();
         for team in teams {
+            if team.most() < team.player_slots {
+                return Err(ModeError::TeamMost(team.name.clone()));
+            }
             match names.try_add(team.name.as_str()) {
                 Ok(_) => {}
                 Err(NamesError::Repeated) => {
@@ -164,8 +169,8 @@ impl ModeMap {
         })
     }
 
-    /// The names of the match's teams, in the manifest's order the load gives; an error for two
-    /// of one name, or more than a team index counts.
+    /// The names of the match's teams, in the manifest's order the load gives; an error as
+    /// `team_names` gives.
     pub(crate) fn team_table(cx: &BookCx<'_>) -> Result<Arc<Names<Team>>, BookError> {
         let teams = cx
             .given::<ModeTeams>()

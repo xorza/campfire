@@ -25,7 +25,7 @@ fn missile(steer: SteerData) -> ProjectileData {
 /// A steer of `turn_rate` degrees a second that flies for 10 s and leaves at its missile's speed,
 /// straight at once, with no lock and no cruise, tracking its target.
 const fn steer(turn_rate: i64) -> SteerDataBuilder {
-    SteerData::builder(Num::int(turn_rate)).fuel_ms(10_000)
+    SteerData::builder(SteerTurn::Rate(Num::int(turn_rate))).fuel_ms(10_000)
 }
 
 /// The unit types of a steering: a shooter of missiles of `data`, and targets of a body of 1 m,
@@ -88,7 +88,7 @@ fn state(game: &mut Match) -> (Num, u32, Num, Vec3, bool) {
     let FlightState::Steered(SteeredState {
         flown,
         steps,
-        speed,
+        motion: SteeredMotion::Speed(speed),
         heading,
         lost,
         fell_from: None,
@@ -160,16 +160,16 @@ fn a_steered_missile_speeds_up_from_its_launch_and_strikes_its_target() {
         checks(&mut game, |state| [
             FlightState::Steered(state),
             FlightState::Steered(SteeredState {
-                speed: Num::ZERO,
+                motion: SteeredMotion::Speed(Num::ZERO),
                 lost: true,
                 ..state
             }),
             FlightState::Steered(SteeredState {
-                speed: Num::ONE + Num::EPSILON,
+                motion: SteeredMotion::Speed(Num::ONE + Num::EPSILON),
                 ..state
             }),
             FlightState::Steered(SteeredState {
-                speed: -Num::EPSILON,
+                motion: SteeredMotion::Speed(-Num::EPSILON),
                 ..state
             }),
             FlightState::Homing(HomingState::default()),
@@ -197,7 +197,7 @@ fn a_missile_coasts_inert_until_its_ignition_and_falls_by_its_gravity_as_its_fue
     // (3.4 + 0.8k, 2.55 + 0.6k − ¼k², 0), at (4.2, 2.9), (5, 2.75), (5.8, 2.1), and in its fourth
     // tick its point, (6.6, 0.95, 0), meets an enemy 2 m tall at (6.6, 0, 0), which takes its 30.
     let steer = |fuel: Fuel| {
-        let steer = SteerData::builder(Num::ZERO)
+        let steer = SteerData::builder(SteerTurn::Rate(Num::ZERO))
             .launch_speed(Num::int(15))
             .acceleration(Num::int(225))
             .ignition_ms(100);
@@ -282,6 +282,154 @@ fn a_missile_coasts_inert_until_its_ignition_and_falls_by_its_gravity_as_its_fue
     assert!(near(at, ["4.2", "3.15", "0"], 64), "{at:?}");
 }
 
+/// The velocity and the heading of the one projectile of `game`, of a steer that thrusts.
+fn thrusting(game: &mut Match) -> (Vec3, Vec3) {
+    let FlightState::Steered(SteeredState {
+        motion: SteeredMotion::Velocity(velocity),
+        heading,
+        ..
+    }) = *game.query::<&FlightState>().single(game).unwrap()
+    else {
+        panic!("a thrusting flight's state");
+    };
+    (velocity, heading.get())
+}
+
+#[test]
+fn a_thrusting_missile_flies_by_its_thrust_its_damping_and_its_gravity() {
+    // At 30 m/s, 1 m a tick, gaining 450 m/s², ½ m a tick squared, its damping is ½ a tick,
+    // 450 ÷ (30 × 30), so from its launch of ½ m a tick along x at (10, 0, 0) its velocity is
+    // v + ½ − ½v: ¾, ⅞, 15/16, toward its speed, at ¾, 1⅝, 2 9/16, where a missile of no thrust
+    // steps ½ + ½ = 1 m a tick from its first, to 2.
+    let along = |x: Num| Vec3::new(x, Num::ZERO, Num::ZERO);
+    let thrust = |angle: i64, gravity: i64| {
+        let thrust = ThrustData::new(Num::int(angle), Num::int(gravity), Num::ZERO);
+        SteerData::builder(SteerTurn::Thrust(thrust))
+            .fuel_ms(10_000)
+            .launch_speed(Num::int(15))
+    };
+    let launched = |steer: SteerDataBuilder, at: (i32, i32, i32)| {
+        let data = missile(steer.acceleration(Num::int(450)).build().unwrap());
+        let mut game = volley_match();
+        Steering::place(&mut game, &data).launch(&mut game, at);
+        game
+    };
+    let mut game = launched(thrust(30, 0), (10, 0, 0));
+    assert_eq!(thrusting(&mut game), (along(Num::HALF), along(Num::ONE)));
+    let eighths = |n: i64| Num::int(n) / 8;
+    let sixteenths = |n: i64| Num::int(n) / 16;
+    for (at, velocity) in [
+        (eighths(6), eighths(6)),
+        (eighths(13), eighths(7)),
+        (sixteenths(41), sixteenths(15)),
+    ] {
+        game.step();
+        assert_eq!(standing(&game), Some(along(at)));
+        assert_eq!(thrusting(&mut game), (along(velocity), along(Num::ONE)));
+    }
+    let mut game = launched(steer(0).launch_speed(Num::int(15)), (10, 0, 0));
+    game.steps(2);
+    assert_eq!(standing(&game), Some(along(Num::int(2))));
+    // A restored state moves by a velocity within the world's bound when its steer thrusts, and
+    // by a speed when it does not.
+    let mut game = launched(thrust(30, 0), (10, 0, 0));
+    assert_eq!(
+        checks(&mut game, |state| [
+            FlightState::Steered(state),
+            FlightState::Steered(SteeredState {
+                motion: SteeredMotion::Velocity(Vec3::new(Num::ZERO, Num::ZERO, Num::MAX)),
+                ..state
+            }),
+            FlightState::Steered(SteeredState {
+                motion: SteeredMotion::Speed(Num::HALF),
+                ..state
+            }),
+        ]),
+        [true, false, false]
+    );
+    let mut game = launched(steer(0).launch_speed(Num::int(15)), (10, 0, 0));
+    assert_eq!(
+        checks(&mut game, |state| [FlightState::Steered(SteeredState {
+            motion: SteeredMotion::Velocity(along(Num::HALF)),
+            ..state
+        })]),
+        [false]
+    );
+
+    // Within its lock it steps straight at its target at its velocity's length, at least its lock
+    // speed: from rest, of a lock of 20 m and a lock speed of 15 m/s, ½ m a tick, to ½ and 1, and
+    // its velocity is its step; of none, it stands.
+    let locked = |lock_speed: i64| {
+        let thrust = ThrustData::new(Num::int(30), Num::ZERO, Num::int(lock_speed));
+        let steer = SteerData::builder(SteerTurn::Thrust(thrust))
+            .fuel_ms(10_000)
+            .lock(Num::int(20))
+            .launch_speed(Num::ZERO);
+        let mut game = launched(steer, (10, 0, 0));
+        game.steps(2);
+        let stands = standing(&game);
+        (stands, thrusting(&mut game).0)
+    };
+    assert_eq!(locked(15), (Some(along(Num::ONE)), along(Num::HALF)));
+    assert_eq!(locked(0), (Some(Vec3::ZERO), Vec3::ZERO));
+
+    // At (8, 3, 0) it leaves along (0.8, 0.6, 0), v₀ = (0.4, 0.3, 0), and its gravity of 225 m/s²
+    // pulls ¼ m a tick squared. Thrusting along its heading alone, of an angle of 0, its heading
+    // turning along its velocity, its velocity is v + ½h − ½v − (0, ¼, 0):
+    // (0.6, 0.2, 0), then (0.7, 0.15, 0) as its heading turns to v₁'s (0.9486833, 0.3162278, 0),
+    // then (0.8243416, −0.0168861, 0) by that heading, at (0.6, 0.2), (1.3, 0.35) and
+    // (2.1243416, 0.3331139).
+    let mut game = launched(thrust(0, 225), (8, 3, 0));
+    for (at, velocity) in [
+        (["0.6", "0.2", "0"], ["0.6", "0.2", "0"]),
+        (["1.3", "0.35", "0"], ["0.7", "0.15", "0"]),
+        (
+            ["2.1243416", "0.3331139", "0"],
+            ["0.8243416", "-0.0168861", "0"],
+        ),
+    ] {
+        game.step();
+        let stands = standing(&game).unwrap();
+        assert!(near(stands, at, 64), "{stands:?} for {at:?}");
+        let (got, _) = thrusting(&mut game);
+        assert!(near(got, velocity, 64), "{got:?} for {velocity:?}");
+    }
+    let (_, heading) = thrusting(&mut game);
+    assert!(
+        near(heading, ["0.9778024", "0.2095291", "0"], 64),
+        "{heading:?}"
+    );
+    // Within a straight run it thrusts along its heading, which keeps its launch's: (0.6, 0.2, 0),
+    // (0.7, 0.15, 0) as above, then (0.75, 0.125, 0), at (2.05, 0.475).
+    let mut game = launched(thrust(180, 225).straight(Num::int(100)), (8, 3, 0));
+    game.steps(3);
+    let stands = standing(&game).unwrap();
+    assert!(near(stands, ["2.05", "0.475", "0"], 64), "{stands:?}");
+    let (velocity, heading) = thrusting(&mut game);
+    assert!(near(velocity, ["0.75", "0.125", "0"], 64), "{velocity:?}");
+    assert!(near(heading, ["0.8", "0.6", "0"], 64), "{heading:?}");
+    // Thrusting every way, at 180°, it thrusts along û(|w| + ½) − w, where û
+    // is the way to its target and w its velocity less its next tick's gravity, as
+    // `calcDirectionToApplyThrust` solves it: first from w = (0.4, 0.05, 0) along
+    // (0.8577157, 0.5141242, 0), to v₁ = (0.6288579, 0.1570621, 0), then on to (1.2690300,
+    // 0.3649233) and (1.9281670, 0.5863379), its heading along v₂, (0.9511191, 0.3088244, 0).
+    let mut game = launched(thrust(180, 225), (8, 3, 0));
+    for at in [
+        ["0.6288579", "0.1570621", "0"],
+        ["1.2690300", "0.3649233", "0"],
+        ["1.9281670", "0.5863379", "0"],
+    ] {
+        game.step();
+        let stands = standing(&game).unwrap();
+        assert!(near(stands, at, 64), "{stands:?} for {at:?}");
+    }
+    let (_, heading) = thrusting(&mut game);
+    assert!(
+        near(heading, ["0.9511191", "0.3088244", "0"], 64),
+        "{heading:?}"
+    );
+}
+
 /// The fuel of the missile of a test of its fuel: one that falls as it runs out, one that ends
 /// there, or none.
 #[derive(Debug, Clone, Copy)]
@@ -331,7 +479,7 @@ fn a_lock_flies_straight_onto_its_target_where_a_steer_of_no_turn_flies_by() {
     // of 100 ms, 3 ticks, runs out, standing at (3, 0, 0), striking nothing.
     let flight = |lock: i64| {
         let data = missile(
-            SteerData::builder(Num::ZERO)
+            SteerData::builder(SteerTurn::Rate(Num::ZERO))
                 .fuel_ms(100)
                 .lock(Num::int(lock))
                 .build()

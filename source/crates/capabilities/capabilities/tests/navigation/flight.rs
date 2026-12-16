@@ -2,7 +2,8 @@ use std::num::NonZeroI64;
 
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    CellSplit, Ground, HeightGrid, MapSpace, MoveStep, OnWings, StatusTags, UnitTypeCore,
+    AccelStep, CellSplit, FlightGoal, Ground, HeightGrid, MapSpace, MoveStep, OnWings, StatusTags,
+    UnitTypeCore,
 };
 use campfire_values::TypeScope;
 
@@ -14,7 +15,8 @@ fn flier(game: &mut Match, at: (i32, i32, i32), to: Option<Vec3>) -> StableId {
     let flier = Units::type_named(game, "flier").unwrap_or_else(|| {
         let flier = Units::load_type(game, TypeScope::Mode, "flier", &UnitTypeCore::default());
         let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
-        let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+        let flight =
+            FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
         Navigation::load_flight(game, flier, flight);
         flier
     });
@@ -83,6 +85,69 @@ fn a_flier_climbs_to_its_height_at_its_rate_walks_in_the_plane_and_eases_over_th
 }
 
 #[test]
+fn a_flier_of_lift_climbs_brakes_holds_and_lands_by_its_forces_and_drives_by_its_hover() {
+    // A lift of 4 against a gravity of 2 a tick squared, at 8 m, from the ground: it lifts its
+    // whole 4 to 2, then to 4 m a tick, at 2 and 6 m; at 4 a tick its braking distance by
+    // gravity, 16 / 2, passes the 2 it lacks, so it lifts none: 2 a tick to 8 m; there, rising 2,
+    // it lifts none again and stands, and holds there, lifting gravity's 2.
+    let mut game = walk_match();
+    let lifted = Units::load_type(
+        &mut game,
+        TypeScope::Mode,
+        "lifted",
+        &UnitTypeCore::default(),
+    );
+    let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
+    let squared = |per_tick: i64| Num::int(per_tick * hz * hz);
+    let lift = FlightLift::new(squared(4), squared(2)).unwrap();
+    let flight = FlightData::new(Num::int(8), FlightRise::Lift(lift), Num::int(3)).unwrap();
+    Navigation::load_flight(&mut game, lifted, flight);
+    let hover = ZeroHourLocomotor::of(LocomotorAppearance::Hover, Num::int(hz * hz));
+    Navigation::load_locomotor(&mut game, lifted, hover);
+    Units::give_type(&mut game, lifted, AccelStep::new(Num::ONE).unwrap());
+    let step = MoveStep::new(Num::int(3)).unwrap();
+    Units::give_type(&mut game, lifted, step);
+    let body = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), AIR);
+    let id = Spawn::of(lifted, (0, 0, 0))
+        .parts((body.at(Num::ZERO), Navigation::walker(step)))
+        .place(&mut game);
+    let flight_of = |game: &mut Match, ticks: usize| {
+        (0..ticks)
+            .map(|_| {
+                game.step();
+                let altitude = game.part::<Altitude>(id);
+                (altitude.get(), altitude.rate())
+            })
+            .collect::<Vec<_>>()
+    };
+    let rising = |pairs: &[(i64, i64)]| {
+        pairs
+            .iter()
+            .map(|&(height, rise)| (Num::int(height), Num::int(rise)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        flight_of(&mut game, 5),
+        rising(&[(2, 2), (6, 4), (8, 2), (8, 0), (8, 0)])
+    );
+    // Landing on the ground it may push down by its lift: it wants 2 × −8 and lifts −4, falling
+    // 6 a tick, to 2 m; past its braking distance by twice its net lift, 36 / 4, it brakes by 4,
+    // lifting 6: −2 a tick, to the ground, where its landing ends and it stands.
+    *game.part_mut::<FlightGoal>(id) = FlightGoal::Ground;
+    assert_eq!(flight_of(&mut game, 3), rising(&[(2, -6), (0, -2), (0, 0)]));
+    // Its hover drives it: from rest, a meter a tick its first tick, and two its next, toward a
+    // place 100 m east.
+    *game.part_mut::<FlightGoal>(id) = FlightGoal::Height;
+    *game.part_mut::<Destination>(id) = Destination::to(Some(Vec3::from((100, 0, 0))));
+    let mut xs = Vec::new();
+    for _ in 0..2 {
+        game.step();
+        xs.push(game.part::<Position>(id).get().x);
+    }
+    assert_eq!(xs, [Num::ONE, Num::int(3)]);
+}
+
+#[test]
 fn a_flier_spawned_in_the_air_holds_the_tags_of_its_height_as_it_spawns() {
     // Before any tick: 8 m up, past its airborne 3 m, an air target, and a winged one on its
     // wings too; at 3 m, not past it, neither; on the ground, neither.
@@ -110,7 +175,8 @@ fn winged(game: &mut Match, at: (i32, i32, i32), to: Option<Vec3>) -> StableId {
         let winged = Units::load_type(game, TypeScope::Mode, "winged", &UnitTypeCore::default());
         let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
         let wings = WingsData::new(Num::int(hz) / Num::int(2), Num::int(4)).unwrap();
-        let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+        let flight =
+            FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
         Navigation::load_flight(game, winged, flight.winged(wings));
         winged
     });
@@ -122,6 +188,38 @@ fn winged(game: &mut Match, at: (i32, i32, i32), to: Option<Vec3>) -> StableId {
         .place(game);
     *game.part_mut::<Destination>(id) = Destination::to(to);
     id
+}
+
+#[test]
+fn a_winged_flier_of_a_locomotor_gathers_speed_by_it() {
+    // On its wings 8 m up, facing its goal 100 m east, it gains a meter a tick each tick to its 3,
+    // where the flight's kinematic wings fly at 3 from the start: 1, 3, 6 and 9 m on.
+    let mut game = walk_match();
+    let wing = Units::load_type(&mut game, TypeScope::Mode, "wing", &UnitTypeCore::default());
+    let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
+    let wings = WingsData::new(Num::int(hz) / Num::int(2), Num::int(4)).unwrap();
+    let flight =
+        FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
+    Navigation::load_flight(&mut game, wing, flight.winged(wings));
+    let locomotor = ZeroHourLocomotor {
+        min_speed: Num::int(hz) / Num::int(2),
+        ..ZeroHourLocomotor::of(LocomotorAppearance::Wings, Num::int(hz * hz))
+    };
+    Navigation::load_locomotor(&mut game, wing, locomotor);
+    let step = MoveStep::new(Num::int(3)).unwrap();
+    Units::give_type(&mut game, wing, step);
+    Units::give_type(&mut game, wing, AccelStep::new(Num::ONE).unwrap());
+    let body = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), AIR);
+    let id = Spawn::of(wing, (0, 8, 0))
+        .parts((body.at(Num::ZERO), Navigation::walker(step)))
+        .place(&mut game);
+    *game.part_mut::<Destination>(id) = Destination::to(Some(Vec3::from((100, 0, 0))));
+    let mut xs = Vec::new();
+    for _ in 0..4 {
+        game.step();
+        xs.push(game.part::<Position>(id).get().x);
+    }
+    assert_eq!(xs, [1, 3, 6, 9].map(Num::int));
 }
 
 #[test]

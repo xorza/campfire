@@ -15,7 +15,9 @@ internals = [
     "campfire-deliveries/internals",
     "campfire-geometry/internals",
     "campfire-math/internals",
+    "campfire-names/internals",
     "campfire-navigation/internals",
+    "campfire-players/internals",
     "campfire-production/internals",
     "campfire-projectiles/internals",
     "campfire-script/internals",
@@ -34,7 +36,9 @@ campfire-declarations.workspace = true
 campfire-deliveries.workspace = true
 campfire-geometry.workspace = true
 campfire-math.workspace = true
+campfire-names.workspace = true
 campfire-navigation.workspace = true
+campfire-players.workspace = true
 campfire-production.workspace = true
 campfire-projectiles.workspace = true
 campfire-script.workspace = true

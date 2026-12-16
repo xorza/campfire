@@ -6,7 +6,7 @@ use bevy::ecs::resource::Resource;
 use campfire_client_files::{
     AnimationMode, AttackPhase, ClientModel, ConditionTest, DoorStage, LifeShare, LookDraw,
     LookShown, MarkedClips, ModelTop, SetMatch, SiteStage, StartFrame, StateAnimation, StateSet,
-    StateSystem, SystemBones,
+    StateSystem, SteerStage, SystemBones,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::ById;
@@ -61,6 +61,7 @@ struct TypeLook {
     placement_angle: Num,
     weapons: Box<[Box<[ActionId]>]>,
     door: Option<LookDoor>,
+    steer: Option<Duration>,
 }
 
 /// The draws a unit of a look draws, each of its states: none for a look drawn as nothing; the
@@ -177,6 +178,7 @@ enum UnitTest {
     Life(LifeShare),
     Site(SiteStage),
     Dead,
+    Owned,
     Attacking,
     /// A weapon of its look's group at a place is at a phase, or at any, by their bits in
     /// `UnitFacts::attacks`.
@@ -185,6 +187,8 @@ enum UnitTest {
     Door(u32),
     /// Its deploy at a stage.
     Deploy(DoorStage),
+    /// Its steer at a stage.
+    Steer(SteerStage),
 }
 
 /// A package's tests, and what each of its conditions is to a look.
@@ -205,7 +209,8 @@ enum Known {
 
 /// What a unit holds that its look's tests read: its tags, whether it walks to a destination, how
 /// long since it last moved, its life and its most life, none for a unit of no life, its site's
-/// stage, none for a unit that is no site, whether it is dead, whether it has an attack target,
+/// stage, none for a unit that is no site, whether it is dead, whether it has an owner, whether it
+/// has an attack target,
 /// the phases of its look's weapon groups, by their bits, as `attack_bit` places them, the
 /// stages of its doors, by their bits, as `door_bit` places them, and its deploy's stage, none
 /// while it is packed.
@@ -217,10 +222,12 @@ pub(crate) struct UnitFacts {
     pub(crate) life: Option<[Num; 2]>,
     pub(crate) site: Option<SiteStage>,
     pub(crate) dead: bool,
+    pub(crate) owned: bool,
     pub(crate) attacking: bool,
     pub(crate) attacks: u64,
     pub(crate) doors: u32,
     pub(crate) deploy: Option<DoorStage>,
+    pub(crate) steer: Option<SteerStage>,
 }
 
 impl UnitLooks {
@@ -324,6 +331,7 @@ impl UnitLooks {
                             closing_ms: door.closing_ms,
                         })
                     }),
+                    steer: unit.steer_ms.map(|ms| Duration::from_millis(u64::from(ms))),
                 })
             })
             .collect();
@@ -381,6 +389,12 @@ impl UnitLooks {
     /// The door `unit_type`'s action drives; none for a type of none or of no look.
     pub(crate) fn door(&self, unit_type: UnitType) -> Option<LookDoor> {
         self.looks.get(unit_type.index())?.as_ref()?.door
+    }
+
+    /// The least time `unit_type`'s look holds each stage of a steer; none for a type of a look
+    /// that does not steer, or of no look (02-engine-core.md, A look may steer).
+    pub(crate) fn steer(&self, unit_type: UnitType) -> Option<Duration> {
+        self.looks.get(unit_type.index())?.as_ref()?.steer
     }
 
     /// The angle in degrees a build preview places `unit_type` at: its look's, 0 for a look that
@@ -666,6 +680,7 @@ impl UnitTests {
                 ConditionTest::Life(share) => Some(UnitTest::Life(*share)),
                 ConditionTest::Site { stage } => Some(UnitTest::Site(*stage)),
                 ConditionTest::Dead => Some(UnitTest::Dead),
+                ConditionTest::Owned => Some(UnitTest::Owned),
                 ConditionTest::Door { door, stage } => {
                     let bit = UnitFacts::door_bit(*door, *stage);
                     if bit.is_none() {
@@ -679,6 +694,7 @@ impl UnitTests {
                 }
                 ConditionTest::Deploy { stage } => Some(UnitTest::Deploy(*stage)),
                 ConditionTest::Attacking => Some(UnitTest::Attacking),
+                ConditionTest::Steer { stage } => Some(UnitTest::Steer(*stage)),
                 ConditionTest::Attack { group, phase } => {
                     let bits = match phase {
                         Some(phase) => UnitFacts::attack_bit(*group, *phase),
@@ -722,10 +738,12 @@ impl UnitTests {
                     .is_some_and(|[current, max]| share.holds(current, max)),
                 UnitTest::Site(stage) => facts.site == Some(stage),
                 UnitTest::Dead => facts.dead,
+                UnitTest::Owned => facts.owned,
                 UnitTest::Attacking => facts.attacking,
                 UnitTest::Attack(bit) => facts.attacks & bit != 0,
                 UnitTest::Door(bit) => facts.doors & bit != 0,
                 UnitTest::Deploy(stage) => facts.deploy == Some(stage),
+                UnitTest::Steer(stage) => facts.steer == Some(stage),
             };
             if holds {
                 held |= 1 << bit;

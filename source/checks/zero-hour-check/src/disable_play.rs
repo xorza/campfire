@@ -18,6 +18,13 @@ use crate::pins::DisableSteps;
 const CASTER: u32 = 0;
 const STRUCK: u32 = 1;
 
+/// A unit the power strikes, and one of the same player it spares.
+#[derive(Debug, Clone, Copy)]
+struct Pair {
+    struck: StableId,
+    spared: StableId,
+}
+
 /// The tag of a disabled unit, which the power's modifier gives.
 const DISABLED: &str = "disabled";
 
@@ -25,8 +32,8 @@ const DISABLED: &str = "disabled";
 /// Tournament Desert (09-zero-hour.md, A leaflet's and a pulse's ends disable): player 1 from its
 /// base start at rank 5, and player 2 from its own, ordered nothing but the play's orders. Player 1
 /// learns the science by its points and casts the power from its command center at player 2's
-/// unit `struck`, which the bomb disables for its time, while player 2's nearest `spared`, of a
-/// kind the bomb spares, takes nothing.
+/// unit `struck` nearest one of its `spared`, of a kind the bomb spares: the bomb disables the
+/// first for its time, while the second takes nothing.
 #[derive(Debug)]
 pub(crate) struct DisablePlay {
     starts: BaseStarts,
@@ -86,8 +93,7 @@ impl DisablePlay {
         let disabled = play.game().resource::<MatchNames>().tags().named(DISABLED);
         let disabled = disabled.ok_or(CheckFailure::NoStep("the disabled tag"))?;
         let center = play.first_owned(self.center, CASTER)?;
-        let struck = play.first_owned(self.struck, STRUCK)?;
-        let spared = self.nearest(play, struck)?;
+        let Pair { struck, spared } = self.pair(play)?;
         let at = MatchUnits::of(play.game()).position(struck);
         let cast = OrdersDirective::Slot {
             slot,
@@ -107,16 +113,23 @@ impl DisablePlay {
         })
     }
 
-    /// Player 2's unit of `spared` nearest `to`; a failure when none stands within the power's
-    /// reach.
-    fn nearest(&self, play: &MatchPlay<'_>, to: StableId) -> Result<StableId, CheckFailure> {
+    /// Player 2's unit of `struck` and its unit of `spared` nearest each other, the first of the
+    /// nearest first; a failure when none stands within the power's reach of the other.
+    fn pair(&self, play: &MatchPlay<'_>) -> Result<Pair, CheckFailure> {
         let units = MatchUnits::of(play.game());
-        let at = units.position(to);
-        let distance = |id: StableId| (units.position(id) - at).ground().length();
-        let owned = play.owned(self.spared, STRUCK)?;
-        let nearest = owned.into_iter().min_by_key(|&id| distance(id));
+        let spared = play.owned(self.spared, STRUCK)?;
+        let pairs = play
+            .owned(self.struck, STRUCK)?
+            .into_iter()
+            .flat_map(|struck| spared.iter().map(move |&spared| Pair { struck, spared }));
+        let distance = |pair: &Pair| {
+            (units.position(pair.spared) - units.position(pair.struck))
+                .ground()
+                .length()
+        };
+        let nearest = pairs.min_by_key(distance);
         nearest
-            .filter(|&id| distance(id) <= self.reach)
+            .filter(|pair| distance(pair) <= self.reach)
             .ok_or(CheckFailure::NoStep(
                 "a spared unit within the power's reach",
             ))

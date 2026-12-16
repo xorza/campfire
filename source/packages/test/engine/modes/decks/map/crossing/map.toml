@@ -1,0 +1,77 @@
+# The map runs from x = −12 to 12 and z = −8 to 8.
+[bounds]
+min = [-12, -8]
+max = [12, 8]
+
+# Units plan their routes over half-meter cells.
+[navigation]
+cell = "0.5"
+
+# A chasm 2 m wide runs along z through the origin, and walls the ground from one side to the
+# other.
+[[navigation.walls]]
+points = [[-1, -8], [1, -8], [1, 8], [-1, 8]]
+
+# A low deck crosses the chasm along z = −4, 4 m wide, its ends 0.25 m and 0.75 m above the
+# ground: it walls the ground under it.
+[[navigation.decks]]
+from = [-5, -4]
+to = [5, -4]
+width = "4"
+heights = ["0.25", "0.75"]
+
+# A high deck on the chasm's west, along z = 4, 2 m wide and 3 m above the ground: the ground
+# passes under it.
+[[navigation.decks]]
+from = [-10, 4]
+to = [-3, 4]
+width = "2"
+heights = ["3", "3"]
+
+# A span across the chasm along z = 0, from x = −3 to 3, standing 1 m above the ground: its box
+# is a deck at its height while it stands.
+[[units]]
+unit_type = "span"
+team = "one"
+position = [0, 0]
+height = "1"
+
+# The walkers: one that crosses the low deck, one that walks under the high deck, one that walks
+# onto the low deck and stands there, one that spawns on the high deck, over the way of the
+# one that walks under it, one that falls with the span, and one whose route crosses the span as
+# it falls.
+[[markers]]
+name = "crosser"
+tags = ["walker"]
+team = "one"
+position = [-8, -4]
+
+[[markers]]
+name = "ducker"
+tags = ["walker"]
+team = "one"
+position = ["-6.5", "1"]
+
+[[markers]]
+name = "stander"
+tags = ["walker"]
+team = "one"
+position = [-8, -1]
+
+[[markers]]
+name = "lander"
+tags = ["walker"]
+team = "one"
+position = ["-6.5", "4"]
+
+[[markers]]
+name = "faller"
+tags = ["walker"]
+team = "one"
+position = [-10, 0]
+
+[[markers]]
+name = "follower"
+tags = ["walker"]
+team = "one"
+position = [-11, 6]

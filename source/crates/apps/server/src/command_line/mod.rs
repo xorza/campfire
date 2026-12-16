@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use campfire_bots::OrderScript;
 use campfire_common::MapName;
 use campfire_host::{OrderFile, OrderFileError, PlannedBot, PlayerSlotBotArg, SessionTimes};
-use campfire_mode::{OptionValue, PlayerSlotPick};
+use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
 use campfire_visibility::{HostVisibility, SettingValue};
 use clap::{Parser, ValueEnum};
 
@@ -23,6 +23,7 @@ pub(crate) struct Args {
     pub(crate) host: HostVisibility,
     pub(crate) options: Vec<OptionValue>,
     pub(crate) player_slot_picks: Vec<PlayerSlotPick>,
+    pub(crate) teams: Vec<TeamPick>,
     pub(crate) address: SocketAddr,
     pub(crate) port_map: bool,
     pub(crate) console: Option<ConsoleArg>,
@@ -74,6 +75,11 @@ pub(crate) struct CommandLine {
     /// player slot:choice=value; a player slot's choice not named starts unpicked
     #[arg(long = "pick", value_name = "PLAYER_SLOT:CHOICE=VALUE")]
     player_slot_picks: Vec<PlayerSlotPick>,
+    /// The team of a player slot of a new session, as player slot=team, by one of the mode's
+    /// teams' names: the players of one team are allies; a player slot not named fills the
+    /// teams in the mode's order
+    #[arg(long = "team", value_name = "PLAYER_SLOT=TEAM")]
+    teams: Vec<TeamPick>,
     /// The most links with no player slot a new session admits, none unless given; a restore checks
     /// one given, 0 too, against the waiting session's
     #[arg(long, value_name = "COUNT")]
@@ -112,6 +118,7 @@ impl From<CommandLine> for Args {
             },
             options: line.options,
             player_slot_picks: line.player_slot_picks,
+            teams: line.teams,
             address: line.address,
             port_map: !line.no_port_map,
             console: line.console,

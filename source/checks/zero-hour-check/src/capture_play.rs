@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::num::{NonZeroU32, NonZeroU64};
 
 use campfire_actions::ActionTarget;
@@ -19,6 +20,9 @@ use crate::pins::CaptureSteps;
 const RANGER: &str = "americainfantryranger";
 const BARRACKS: &str = "americabarracks";
 const DERRICK: &str = "techoilderrick";
+/// The Chinook America's supply center gives, which the play stops, as its deliveries are an
+/// income of America's.
+const CHINOOK: &str = "americavehiclechinook";
 
 /// The actions the play orders, and the tag the Ranger holds while its player holds the research.
 const RESEARCH: &str = "research_upgrade_infantrycapturebuilding";
@@ -34,7 +38,9 @@ const AMERICA: u32 = 0;
 /// capture the free oil derrick nearest America's start, does not, as its player lacks the
 /// research; its barracks researches the capture, whose countdown, paused till then, starts with it
 /// (04-capabilities/actions.md, A recharge may name its actions), and the Ranger, ordered once it
-/// is ready, takes the derrick for America.
+/// is ready, takes the derrick for America, which pays its capture's bonus in the capture's tick
+/// and its deposit a period later, as no other income of America's runs once the play stops its
+/// Chinooks (04-capabilities/games.md, Income over time).
 #[derive(Debug)]
 pub(crate) struct CapturePlay;
 
@@ -71,6 +77,11 @@ impl CapturePlay {
         rate: NonZeroU32,
     ) -> Result<CaptureSteps, CheckFailure> {
         play.step();
+        let chinooks = play.owned(CHINOOK, AMERICA)?;
+        let stops: Vec<Order> = (chinooks.iter())
+            .map(|&chinook| Order::one(chinook, OrdersDirective::Stop))
+            .collect();
+        play.order_as(AMERICA, &stops);
         // The second Ranger, as the base start encloses the first in its buildings.
         let [_, ranger, ..] = play.owned(RANGER, AMERICA)?[..] else {
             return Err(CheckFailure::NoStartUnit {
@@ -105,14 +116,34 @@ impl CapturePlay {
         play.step_until("the Ranger's capture ready", |play| {
             play.tick().get() >= ready
         })?;
+        let money = MatchUnits::of(play.game()).resource("money");
+        let money = money.ok_or(CheckFailure::NoStep("the derrick's money"))?;
+        // America's money as the capture's tick starts: each check's is the next tick's start.
+        let before = Cell::new(play.money(money));
         let captured = play.until(ranger, capture, |play| {
-            Ok(play.owner(derrick) == Some(AMERICA))
+            let done = play.owner(derrick) == Some(AMERICA);
+            if !done {
+                before.set(play.money(money));
+            }
+            Ok(done)
         });
         let captured = captured.is_ok();
+        let taken = play.tick().get() - 1;
+        let at_capture = play.money(money);
+        let bonus = at_capture - before.get();
+        play.step_until("the derrick's deposit", |play| {
+            play.money(money) != at_capture
+        })?;
+        let deposit = play.money(money) - at_capture;
+        let deposited = play.tick().get() - 1;
+        let deposit_ms = (deposited - taken) * 1000 / NonZeroU64::from(rate);
         Ok(CaptureSteps {
             refused,
             recharge_ms,
             captured,
+            bonus,
+            deposit,
+            deposit_ms,
         })
     }
 

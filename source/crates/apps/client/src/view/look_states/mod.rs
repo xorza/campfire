@@ -19,10 +19,11 @@ use campfire_actions::{ActionProgress, ActionSlots, SlotTimes};
 use campfire_client_files::{DoorDrive, DoorStage, SiteStage};
 use campfire_combat::ClipShots;
 use campfire_common::{Tick, Ticks};
+use campfire_declarations::ById;
 use campfire_math::Num;
-use campfire_production::{DoorPhase, DoorTimes, Doors, Site, SiteProgress, Sold};
+use campfire_production::{DoorPhase, DoorTimes, Doors, Node, Site, SiteProgress, Sold};
 use campfire_sim::{MatchRate, Position, SimTick, Unpredicted};
-use campfire_units::{Dead, Destination, Life, Variation};
+use campfire_units::{Dead, Destination, Facing, Life, Owner, Variation};
 use campfire_values::{ActionId, Team, UnitTags, UnitType};
 
 use crate::view::drawing::{Drawing, DrawingOf};
@@ -32,14 +33,15 @@ use crate::view::glide::{FrameClocks, Glide};
 use crate::view::guise::Guise;
 use crate::view::look_clips::{ClipHidden, ClipPivot, ClipTiming, LookClips};
 use crate::view::look_states::draw_show::{
-    ClipPose, ClipRun, ClipStep, DrawShow, Relacked, ShowCx,
+    Change, ClipPose, ClipRun, ClipStep, DrawShow, Renode, ShowCx,
 };
+use crate::view::look_states::drawn_steer::DrawnSteer;
 use crate::view::look_states::slot_attack::{AttackParts, ClipLack};
 use crate::view::match_colors::Paint;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::producer_doors::ProducerDoors;
 use crate::view::tag_marks::TagMarks;
-use crate::view::unit_looks::look_model::ModelSpawn;
+use crate::view::unit_looks::look_model::{ModelSpawn, NodeStock};
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::state_barrels::BarrelAt;
 use crate::view::unit_looks::{DrawStates, LookDraws, UnitFacts, UnitLooks};
@@ -52,6 +54,7 @@ use crate::view::view_systems::{DrawSystems, ViewSystems};
 use crate::view::weapon_clips::WeaponClips;
 
 pub(crate) mod draw_show;
+mod drawn_steer;
 pub(crate) mod slot_attack;
 
 /// Draws each unit of a look of states in the state of each of its draws whose conditions best
@@ -66,17 +69,20 @@ pub(crate) struct LookStatesPlugin;
 
 /// On the root of a unit's drawing of a look of draws: its type and variation, whose draws it
 /// draws; the tested conditions its unit held when its states were last picked, none before the
-/// first; the rounds its weapon groups' clips lacked then, by the groups' places; when its unit
-/// last moved; whether its unit held a site or a sale when its clips last played, either of which
-/// sinks the models of a state that rises; the tick its states were last picked at; its dice; and
-/// how it shows each of its draws.
+/// first; the rounds its weapon groups' clips lacked then, by the groups' places, and what its
+/// node held then; when its unit last moved; its steer, of a look that steers, from when its unit
+/// is first seen; whether its unit held a site or a sale when its clips last played, either of
+/// which sinks the models of a state that rises; the tick its states were last picked at; its
+/// dice; and how it shows each of its draws.
 #[derive(Component, Debug)]
 pub(crate) struct LookStates {
     unit_type: UnitType,
     variation: Option<Variation>,
     held: Option<u64>,
     lacks: Vec<u16>,
+    stock: Option<NodeStock>,
     moved: Duration,
+    steering: Option<DrawnSteer>,
     rising: bool,
     /// The tick its states were last picked at, since which a shot of a slot strikes.
     picked: Tick,
@@ -95,7 +101,8 @@ pub(crate) struct SlotBarrels<'l> {
     pub(crate) model: Option<Entity>,
 }
 
-/// The units whose conditions' parts changed: their life, their tags or their destination.
+/// The units whose conditions' parts changed: their life, their tags, their destination, and
+/// what shows their models' nodes, as their clips and their node.
 type Retested<'w, 's> = Query<
     'w,
     's,
@@ -110,6 +117,8 @@ type Retested<'w, 's> = Query<
             Changed<SlotTimes>,
             Changed<ClipShots>,
             Changed<Doors>,
+            Changed<Owner>,
+            Changed<Node>,
             Added<Dead>,
         )>,
         Allow<Unpredicted>,
@@ -145,8 +154,20 @@ type PickScratch<'s> = (
 /// The units whose place changed, which moved.
 type Moved<'w, 's> = Query<'w, 's, &'static Drawing, (Changed<Position>, Allow<Unpredicted>)>;
 
-/// What a unit holds that its look's tests read, its site, which raises a state's models as it is
-/// built, and its team and its guise, whose team paints its models.
+/// The units that turned, whose steer may move.
+type Turned<'w, 's> = Query<'w, 's, &'static Drawing, (Changed<Facing>, Allow<Unpredicted>)>;
+
+/// The units that moved, and those that turned.
+type Moves<'w, 's> = (Moved<'w, 's>, Turned<'w, 's>);
+
+/// The units that came back from their deaths, and those that lost their owners.
+type Unheld<'w, 's> = (
+    RemovedComponents<'w, 's, Dead>,
+    RemovedComponents<'w, 's, Owner>,
+);
+
+/// What a unit holds that its look's tests read, its owner among them, its site, which raises a
+/// state's models as it is built, and its team and its guise, whose team paints its models.
 type UnitParts<'w, 's> = Query<
     'w,
     's,
@@ -156,10 +177,15 @@ type UnitParts<'w, 's> = Query<
         Option<&'static Destination>,
         Option<(&'static Site, &'static SiteProgress)>,
         Has<Dead>,
+        Has<Owner>,
         (&'static Team, Option<&'static Guise>),
+        (Option<&'static Node>, Option<&'static Facing>),
     ),
     Allow<Unpredicted>,
 >;
+
+/// What each unit type's node holds at most, where the match has nodes.
+type Stocks<'w> = Option<Res<'w, ById<UnitType, Node>>>;
 
 /// What a unit holds that its attack's phase reads: its progress and slots, and its slots' times
 /// and its clips' shots, where its client holds them.
@@ -300,7 +326,9 @@ impl LookStates {
             variation,
             held: None,
             lacks: Vec::new(),
+            stock: None,
             moved: Duration::ZERO,
+            steering: None,
             rising: true,
             picked: Tick::default(),
             dice: ViewDice::new(seed),
@@ -317,21 +345,23 @@ impl LookStates {
 
 impl LookStatesPlugin {
     /// Picks the states of each new drawing, of each unit whose conditions' parts changed, that
-    /// moved, or that came back from its death, and of each that held a condition time ends, of its
-    /// walk or its attack, as it may hold another now; and asks each draw to show its state anew.
+    /// moved, that turned, that came back from its death or lost its owner, and of each that held
+    /// a condition time ends, of its walk, its attack or its steer, as it may hold another now; and
+    /// asks each draw to show its state anew.
     fn pick(
         (time, looks, (tick, rate), weapons): PickReads<'_>,
         (mut loaded, scenes, mut clips, (timings, animations), mut graphs, assets): ShowAssets<'_>,
-        (retested, moved, mut revived, drawn): (
+        (retested, (moved, turned), (mut revived, mut unowned), drawn): (
             Retested<'_, '_>,
-            Moved<'_, '_>,
-            RemovedComponents<'_, '_, Dead>,
+            Moves<'_, '_>,
+            Unheld<'_, '_>,
             Query<'_, '_, &'static Drawing, Allow<Unpredicted>>,
         ),
-        (units, armed, (doors, producers)): (
+        (units, armed, (doors, producers), stocks): (
             UnitParts<'_, '_>,
             AttackQuery<'_, '_>,
             DoorReads<'_, '_>,
+            Stocks<'_>,
         ),
         (replacing, at_bones, mut roots): (
             Query<'_, '_, &'static Replaces>,
@@ -345,12 +375,21 @@ impl LookStatesPlugin {
         visits.clear();
         visits.extend(roots.p0().iter());
         visits.extend(retested.iter().map(Drawing::root));
-        let revived = revived.read().filter_map(|unit| drawn.get(unit).ok());
+        let revived = revived.read().chain(unowned.read());
+        let revived = revived.filter_map(|unit| drawn.get(unit).ok());
         visits.extend(revived.map(Drawing::root));
         let mut roots = roots.p1();
         for drawing in &moved {
             if let Ok((_, mut states, _)) = roots.get_mut(drawing.root()) {
                 states.moved = now;
+                visits.push(drawing.root());
+            }
+        }
+        // A turn moves the steer of a look that steers alone.
+        for drawing in &turned {
+            if let Ok((_, states, _)) = roots.get(drawing.root())
+                && looks.steer(states.unit_type).is_some()
+            {
                 visits.push(drawing.root());
             }
         }
@@ -361,11 +400,16 @@ impl LookStatesPlugin {
             let Ok((&DrawingOf(unit), mut states, seen)) = roots.get_mut(root) else {
                 continue;
             };
-            let (Ok((life, &tags, destination, site, dead, worn)), Some(draws), Some(tests)) = (
+            let (
+                Ok((life, &tags, destination, site, dead, owned, worn, (node, facing))),
+                Some(draws),
+                Some(tests),
+            ) = (
                 units.get(unit),
                 looks.draws(states.unit_type, states.variation),
                 looks.tests(states.unit_type),
-            ) else {
+            )
+            else {
                 continue;
             };
             let groups = looks.weapons(states.unit_type);
@@ -396,11 +440,21 @@ impl LookStatesPlugin {
             }
             let rounds = lacks.iter().map(|lack| lack.rounds);
             let lacked = if states.lacks.iter().copied().eq(rounds.clone()) {
-                Relacked::Same
+                Change::Same
             } else {
                 states.lacks.clear();
                 states.lacks.extend(rounds);
-                Relacked::Changed
+                Change::Changed
+            };
+            let stock = node.and_then(|node| {
+                let most = stocks.as_ref()?.get(states.unit_type)?.amount();
+                NodeStock::of(node.amount(), most)
+            });
+            let restocked = if states.stock == stock {
+                Change::Same
+            } else {
+                states.stock = stock;
+                Change::Changed
             };
             let door_times = doors
                 .get(unit)
@@ -440,6 +494,20 @@ impl LookStatesPlugin {
                     timed.push(root);
                 }
             }
+            // A steer that time may still move is seen again the next frame.
+            let steer = looks
+                .steer(states.unit_type)
+                .zip(facing)
+                .and_then(|(hold, &facing)| {
+                    let steering = states
+                        .steering
+                        .get_or_insert_with(|| DrawnSteer::new(hold, facing, now));
+                    let stage = steering.seen(facing, now, rate.length());
+                    if !steering.rests() {
+                        timed.push(root);
+                    }
+                    stage
+                });
             let facts = UnitFacts {
                 tags: tags.tags,
                 walks: destination.is_some_and(|destination| destination.get().is_some()),
@@ -453,17 +521,19 @@ impl LookStatesPlugin {
                     }
                 }),
                 dead,
+                owned,
                 attacking,
                 attacks,
                 doors,
                 deploy,
+                steer,
             };
             let held = tests.held(facts);
             if held & tests.timed() != 0 {
                 timed.push(root);
             }
             let picked = states.held != Some(held);
-            if !picked && lacked == Relacked::Same {
+            if !picked && lacked == Change::Same && restocked == Change::Same {
                 continue;
             }
             let changed = states.held.map_or(0, |before| before ^ held);
@@ -479,6 +549,7 @@ impl LookStatesPlugin {
                 paint: Paint::of(Guise::team(worn), tags.tags),
                 held,
                 lacks: lacked_rounds,
+                stock,
                 dice,
                 spawn: ModelSpawn {
                     scenes: &scenes,
@@ -497,7 +568,12 @@ impl LookStatesPlugin {
                 if picked {
                     show.request(draw, draw.best(held), &mut cx);
                 }
-                show.renode(draw, changed, lacked, &mut cx);
+                let renode = Renode {
+                    held: changed,
+                    lacks: lacked,
+                    stock: restocked,
+                };
+                show.renode(draw, renode, &mut cx);
             }
         }
     }
@@ -604,7 +680,7 @@ impl LookStatesPlugin {
             if !states.plays() {
                 continue;
             }
-            let Ok((_, tags, _, site, _, worn)) = units.get(unit) else {
+            let Ok((_, tags, _, site, _, _, worn, _)) = units.get(unit) else {
                 continue;
             };
             let stilled = marks.as_ref().is_some_and(|marks| marks.stills(tags.tags));
@@ -623,6 +699,7 @@ impl LookStatesPlugin {
                 dice,
                 draws: shows,
                 lacks,
+                stock,
                 rising,
                 ..
             } = &mut *states;
@@ -632,6 +709,7 @@ impl LookStatesPlugin {
                 paint: Paint::of(Guise::team(worn), tags.tags),
                 held,
                 lacks,
+                stock: *stock,
                 dice,
                 spawn: ModelSpawn {
                     scenes: &scenes,

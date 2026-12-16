@@ -110,6 +110,7 @@ impl Collisions {
             .map(|(entity, &id, ..)| Keyed { id, entity });
         colliders.clear();
         sides.clear();
+        let grid = routes.0.as_deref();
         colliders.extend(order.sort(walkers).iter().map(|&Keyed { id, entity }| {
             let (_, _, body, position, (&unit_type, facing, team, leaving), destination, tags, ..) =
                 units.get(entity).expect("a walker read this tick");
@@ -121,14 +122,20 @@ impl Collisions {
                 tags: tags.map_or(TagSet::NONE, |tags| tags.tags),
                 walks: Walking::walks(destination, tags, Motion::Own),
             });
+            let radius = body.radius().expect("a walker's body is a circle");
+            // A unit of no kind of the grid's, whose type its book holds no walker for, meets the
+            // static bodies by its radius.
+            let served = grid.and_then(|grid| grid.serving(Walker::walking(Some(body))));
+            let room = served.map_or(radius, |clearance| clearance.reach().get());
             Collider {
                 id,
                 entity,
                 point: position.get(),
-                radius: body.radius().expect("a walker's body is a circle"),
+                radius,
+                room,
                 layer: body.layer(),
                 walking: Walking::walks(destination, tags, Motion::Own),
-                gathering: tags.is_some_and(|tags| tags.passes()),
+                passing: crowd.passes(body.layer(), tags),
                 weight,
                 way: facing
                     .filter(|_| gait == Gait::Drive)

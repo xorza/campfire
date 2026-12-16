@@ -16,8 +16,8 @@ pub(crate) struct PlayerTemplateIni {
 /// `PlayableSide`, its `Side`, whose skill sets its skirmish AI buys, its `BaseSide`, its `PreferredColor`, the objects a skirmish starts its player
 /// with, its `StartingBuilding` and its `StartingUnit0` to `StartingUnit9`, the sciences its
 /// player holds from the start, `IntrinsicSciences`, and the command sets of the sciences it buys,
-/// `PurchaseScienceCommandSetRank1`, `Rank3` and `Rank8`, each none or no when absent, as the
-/// template starts.
+/// `PurchaseScienceCommandSetRank1`, `Rank3` and `Rank8`, and its faction's icon, its
+/// `SideIconImage`, each none or no when absent, as the template starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PlayerTemplate {
     pub(crate) playable: bool,
@@ -28,6 +28,7 @@ pub(crate) struct PlayerTemplate {
     units: [Option<String>; Self::UNITS],
     pub(crate) intrinsic: Vec<String>,
     pub(crate) purchases: [Option<String>; 3],
+    pub(crate) side_icon: Option<String>,
 }
 
 impl PlayerTemplateIni {
@@ -54,6 +55,14 @@ impl PlayerTemplateIni {
     /// The template `name`, of its case; none for one no file defines.
     pub(crate) fn named(&self, name: &str) -> Option<&PlayerTemplate> {
         self.templates.get(name)
+    }
+
+    /// The name of the first template a player may play of the side `side`, of its case, as
+    /// `OCLUpdate::update` compares a player's side; none for a side no player plays.
+    pub(crate) fn playing(&self, side: &str) -> Option<&str> {
+        let mut playable = self.playable();
+        let named = playable.find(|(_, template)| template.side.as_deref() == Some(side));
+        named.map(|(name, _)| name)
     }
 
     /// The templates a player may play, by name, in the store's order.
@@ -108,6 +117,7 @@ impl PlayerTemplate {
             ("purchasesciencecommandsetrank8", _) => {
                 self.purchases[2] = Some(at.value()?.to_owned());
             }
+            ("sideiconimage", _) => self.side_icon = Some(at.value()?.to_owned()),
             (_, Some(index)) => self.units[index] = Some(at.value()?.to_owned()),
             _ => {}
         }
@@ -132,6 +142,7 @@ PlayerTemplate FactionAmerica\r
   StartingUnit0 = AmericaVehicleDozer ; the builder\r
   IntrinsicSciences = SCIENCE_AMERICA\r
   PurchaseScienceCommandSetRank3 = SCIENCE_AMERICA_CommandSetRank3\r
+  SideIconImage = SSUSA\r
 End\r
 ";
 }
@@ -159,6 +170,7 @@ mod tests {
             ]
         );
         assert_eq!(america.side.as_deref(), Some("America"));
+        assert_eq!(america.side_icon.as_deref(), Some("SSUSA"));
         assert_eq!(
             ini.templates["FactionObserver"],
             PlayerTemplate {
@@ -166,9 +178,12 @@ mod tests {
                 ..PlayerTemplate::default()
             }
         );
-        // Only America is played.
+        // Only America is played, so only its side, of its case, names a template.
         let played: Vec<&str> = ini.playable().map(|(name, _)| name).collect();
         assert_eq!(played, ["FactionAmerica"]);
+        assert_eq!(ini.playing("America"), Some("FactionAmerica"));
+        assert_eq!(ini.playing("america"), None);
+        assert_eq!(ini.playing("Observer"), None);
         // A later file keeps the fields it does not name, and fills a unit's place by its
         // number; a field past the tenth unit, or of another case's template, is none of them.
         ini.read(

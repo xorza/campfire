@@ -71,15 +71,21 @@ pub struct ClientUnit {
     pub orbit: Option<OrbitLook>,
     #[serde(default, skip_serializing_if = "TreadLook::is_empty")]
     pub tread: TreadLook,
-    /// The springs its drawing pitches and rolls on, of a tracked or wheeled type.
+    /// The springs its drawing pitches and rolls on, of a type that rides treads, wheels or the
+    /// air.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chassis: Option<Chassis>,
-    /// The buttons its unit's command panel places, none for a panel that lays its actions in
-    /// slot order (02-engine-core.md, A look places its buttons).
+    /// The least milliseconds its drawing holds each stage of a steer, of a type whose look steers;
+    /// none for one that does not, whose steer never leaves the center (02-engine-core.md, A look
+    /// may steer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steer_ms: Option<u32>,
     /// The door its unit's action drives, of a type whose first door its producing does not
     /// (02-engine-core.md, A door may follow its action's cooldown).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub door: Option<ActionDoor>,
+    /// The buttons its unit's command panel places, none for a panel that lays its actions in
+    /// slot order (02-engine-core.md, A look places its buttons).
     #[serde(default, skip_serializing_if = "PanelPlaces::is_empty")]
     pub panel: PanelPlaces,
     /// The panels its unit's upgrades put in place of `panel`, each while its unit holds its tag,
@@ -370,6 +376,7 @@ impl ClientUnit {
                 track: None,
             },
             chassis: None,
+            steer_ms: None,
             door: None,
             panel: PanelPlaces::EMPTY,
             panel_upgrades: Vec::new(),
@@ -404,6 +411,7 @@ impl ClientUnit {
             orbit: _,
             tread: _,
             chassis: _,
+            steer_ms: _,
             door: _,
             panel: _,
             panel_upgrades: _,

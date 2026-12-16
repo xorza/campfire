@@ -15,14 +15,18 @@ fn a_skirmish_starts_each_playable_faction_with_its_objects_and_offset() {
         rules.templates.read(templates.as_bytes()).unwrap();
         SkirmishStart::of(&rules, &mut ImportNames::default())
     };
-    // America's command center, of a sphere of radius 25, and its dozer, 12.5 m along +z;
-    // the observer, which no player plays, is no faction.
+    // America's command center, turned to its −135°, of a sphere of radius 25, and its dozer,
+    // 12.5 m along +z, on a ring of 25 × 0.7 and 25 × 1.3, 17.4999997 and 32.4999988, which
+    // 32 bits round to 17.5 and 32.5; the observer, which no player plays, is no faction.
     let name = declared;
     let america = FactionStart {
         name: name("america"),
         building: name("americacommandcenter"),
         units: vec![name("americavehicledozer")],
+        angle: Num::int(-135),
         offset: Num::int(25) / Num::int(2),
+        inner: Num::int(35) / Num::int(2),
+        outer: Num::int(65) / Num::int(2),
         base_side: Some("USA".to_owned()),
     };
     assert_eq!(

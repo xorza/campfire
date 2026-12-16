@@ -1,7 +1,9 @@
+use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::resource::Resource;
+use bevy::ecs::system::{Res, ResMut};
 use bevy::math::{Vec2, Vec3};
 use campfire_client_files::TerrainQuads;
-use campfire_units::HeightGrid;
+use campfire_units::{HeightGrid, MatchGround};
 
 use crate::view::float_num::FloatNum;
 
@@ -54,8 +56,7 @@ impl GroundHeights {
             None => vec![false; (columns - 1) * (rows - 1)],
         };
         let step = grid.step().float();
-        let samples = grid.samples().iter().copied();
-        let height = |sample: Option<u8>| f32::from(sample.expect("a grid has samples")) * step;
+        let [lowest, highest] = Self::bounds(&grid, step);
         Self {
             columns,
             rows,
@@ -63,9 +64,38 @@ impl GroundHeights {
             cell: grid.cell().float(),
             step,
             flips,
-            lowest: height(samples.clone().min()),
-            highest: height(samples.max()),
+            lowest,
+            highest,
             grid,
+        }
+    }
+
+    /// The heights of the lowest and the highest sample of `grid`, `step` meters a unit.
+    fn bounds(grid: &HeightGrid, step: f32) -> [f32; 2] {
+        let samples = grid.samples().iter().copied();
+        let height = |sample: Option<u8>| f32::from(sample.expect("a grid has samples")) * step;
+        [height(samples.clone().min()), height(samples.max())]
+    }
+
+    /// Follows the match's ground where a building lowered it, as the sim's ground stands
+    /// (04-capabilities/00-overview.md, A building flattens the ground under it): its samples, and
+    /// the lowest and highest of them; a frame of no change leaves it unchanged.
+    pub(crate) fn follow(ground: Option<Res<'_, MatchGround>>, mut heights: ResMut<'_, Self>) {
+        let Some(grid) = ground
+            .as_ref()
+            .filter(|ground| ground.is_changed())
+            .and_then(|ground| ground.grid())
+        else {
+            return;
+        };
+        if heights.grid != *grid {
+            debug_assert!(
+                grid.columns() == heights.grid.columns() && grid.rows() == heights.grid.rows(),
+                "the match's ground is the map's grid"
+            );
+            let heights = &mut *heights;
+            heights.grid.clone_from(grid);
+            [heights.lowest, heights.highest] = Self::bounds(grid, heights.step);
         }
     }
 

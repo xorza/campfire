@@ -6,7 +6,7 @@ use campfire_combat::{ClipRefill, ClipRule, PATTERN_STREAM, SCATTER_STREAM, Spla
 use campfire_common::Ticks;
 use campfire_math::SinCos;
 use campfire_names::Filter;
-use campfire_units::{CellSplit, Ground, HeightGrid, MapSpace};
+use campfire_units::{AimOffset, CellSplit, Facing, Ground, HeightGrid, MapSpace};
 use campfire_values::{AnyOf, DamageKind, RelationSet};
 
 use super::*;
@@ -182,25 +182,33 @@ fn a_shells_sphere_meets_the_lowest_id_it_selects_on_its_way_and_never_its_sourc
         Units::give_type(game, volley.shooter, tall);
         volley
     };
-    // Two enemies 4 m tall beside its middle, 1.5 m either side along z: its sphere, 1 m wide,
-    // lies 0.5 m from each, on the plane of their tops, and meets both. The lower id takes it.
-    let mut game = volley_match();
-    let volley = fixture(&mut game, &both);
-    let shooter = Spawn::of(volley.shooter, (0, 0, 0)).place(&mut game);
-    let target = Spawn::of(volley.tall, (8, 0, 0))
-        .team(Team::new(1))
-        .place(&mut game);
+    // Two enemies 4 m tall beside its middle, 1.5 m either side along z: its sphere, 1 m wide, lies
+    // 0.5 m from each, on the plane of their tops, and meets both. The lower id takes it, or, as
+    // shots at it miss, the other, as it passes one it does not aim at (04-capabilities/combat.md,
+    // A shot at an attacking jet aims behind it).
     let half = Num::HALF * 3;
-    let [first, second] = [-half, half].map(|z| {
-        Spawn::of(volley.tower, (Num::int(4), Num::ZERO, z))
+    let meet = |offset: Option<AimOffset>| {
+        let mut game = volley_match();
+        let volley = fixture(&mut game, &both);
+        let shooter = Spawn::of(volley.shooter, (0, 0, 0)).place(&mut game);
+        let target = Spawn::of(volley.tall, (8, 0, 0))
             .team(Team::new(1))
-            .place(&mut game)
-    });
-    Combat::attack(&mut game, shooter, target);
-    game.steps(5);
-    let healths = [first, second, target, shooter].map(|id| Stats::health(&game, id));
-    assert_eq!(healths, [70, 100, 100, 100]);
-    assert_eq!(Projectiles::projectiles(&game), []);
+            .place(&mut game);
+        let [first, second] = [-half, half].map(|z| {
+            Spawn::of(volley.tower, (Num::int(4), Num::ZERO, z))
+                .team(Team::new(1))
+                .place(&mut game)
+        });
+        if let Some(offset) = offset {
+            game.insert_parts(first, offset);
+        }
+        Combat::attack(&mut game, shooter, target);
+        game.steps(5);
+        assert_eq!(Projectiles::projectiles(&game), []);
+        [first, second, target, shooter].map(|id| Stats::health(&game, id))
+    };
+    assert_eq!(meet(None), [70, 100, 100, 100]);
+    assert_eq!(meet(Some(AimOffset::along(Num::ZERO))), [100, 70, 100, 100]);
     // In tick 3, at its first point, the shooter's own center, it meets its source's body, which
     // it passes, and a friend's 1.5 m beside it, which its filter of allies hits; of hostiles
     // alone, it passes the friend and hits its target at its last point, in tick 5.
@@ -617,6 +625,30 @@ fn a_shell_scatters_to_the_point_its_two_draws_give_and_follows_no_unit() {
         panic!("a curve");
     };
     assert_eq!(aimed, Some(shot.target));
+}
+
+#[test]
+fn a_shot_at_a_unit_whose_shots_miss_aims_at_its_point_along_its_facing() {
+    // A target at (8, 0, 0) facing 90°, along −z, whose shots aim 3 m behind it: the shell aims at
+    // the ground's point (8, 0, 3) and at no unit, and lands there, 3 m from the target, which it
+    // leaves whole, as each shot after does (04-capabilities/combat.md, A shot at an attacking jet
+    // aims behind it).
+    let mut shot = Shot::new(|armed| armed, |_, _| {});
+    let behind = (AimOffset::along(Num::int(-3)), Facing::of(Num::int(90)));
+    shot.game.insert_parts(shot.target, behind);
+    shot.through(3);
+    let Flight::Curve {
+        to: aimed_at,
+        aimed,
+        ..
+    } = flight(&mut shot.game)
+    else {
+        panic!("a curve");
+    };
+    assert_eq!((aimed_at, aimed), (Vec3::from((8, 0, 3)), None));
+    // Its shot, as the ground's at the target's point, ends in tick 5.
+    shot.through(5);
+    assert_eq!(Stats::health(&shot.game, shot.target), 100);
 }
 
 #[test]

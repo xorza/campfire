@@ -308,21 +308,21 @@ fn assert_work(fixed: &mut FixedMatch) {
         scripts,
         ScriptOperations {
             action: 51,
-            modifier: 871,
-            mode: 170_915,
-            ai: 1_833_819,
+            modifier: 946,
+            mode: 171_908,
+            ai: 1_827_184,
             bot: 0,
         }
     );
     assert_eq!(
         routes,
         RouteWork {
-            work: 481_982,
-            searches: 780,
-            cells: 130_893,
+            work: 1_638_865,
+            searches: 1_024,
+            cells: 72_178,
         }
     );
-    assert_eq!(pairs, 25_086);
+    assert_eq!(pairs, 23_852);
     let mut state = SystemState::<MatchVitals<'_, '_>>::new(world);
     let mut vitals = state.get_mut(world).unwrap();
     let units = vitals.units();
@@ -342,11 +342,11 @@ fn assert_work(fixed: &mut FixedMatch) {
     assert_eq!(
         units,
         ProbeCounts {
-            idle: 36,
-            walking: 12,
+            idle: 34,
+            walking: 14,
             stuck: 0,
             working: 0,
-            fighting: 25,
+            fighting: 20,
             acting: 0,
         }
     );
@@ -584,8 +584,9 @@ fn assert_camp(run: &Run<'_>) {
 /// caster's.
 fn assert_gold(run: &Run<'_>, melee: UnitType) {
     // A creep a hero fells pays its player 20 for a melee creep, the first three of a group, and
-    // 15 for a caster: Cinder fells a melee creep and a caster of the south's west group, 35, and
-    // Veil a caster, 15.
+    // 15 for a caster: Cinder fells two melee creeps and a caster of the south's west group, 55,
+    // and Veil a melee creep and a caster, 35, each hero walking into the creep it attacks
+    // (04-capabilities/combat.md, An attack walks into its unit).
     let [cinder, veil] = [0, 5].map(|slot| hero_of(run, slot));
     let bounty = |killer| -> i64 {
         let felled = run
@@ -602,14 +603,14 @@ fn assert_gold(run: &Run<'_>, melee: UnitType) {
             })
             .sum()
     };
-    assert_eq!([bounty(cinder), bounty(veil)], [35, 15]);
+    assert_eq!([bounty(cinder), bounty(veil)], [55, 35]);
 
     // Income: 8 gold every 5 s from the pick's end, 100 ticks, in ticks 1299 to 3199: 20 times,
-    // 160. Cinder's player takes first blood, 300 + 100, and the creeps' 35; Gale's the assist's
-    // 150, split among one assister; Kensho's the wolf's 30; Veil's the creep's 15.
+    // 160. Cinder's player takes first blood, 300 + 100, and the creeps' 55; Gale's the assist's
+    // 150, split among one assister; Kensho's the wolf's 30; Veil's the creeps' 35.
     assert_eq!(
         run.seen.gold,
-        [160 + 435, 160 + 150, 160, 160 + 30, 160, 160 + 15]
+        [160 + 455, 160 + 150, 160, 160 + 30, 160, 160 + 35]
     );
 }
 

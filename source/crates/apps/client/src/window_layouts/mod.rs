@@ -1,0 +1,64 @@
+use bevy::app::{App, Plugin, PostUpdate};
+use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ui::UiSystems;
+
+use crate::window_layouts::drawn_layout::DrawnLayout;
+use crate::window_layouts::drawn_list::{DrawnList, DrawnRow};
+use crate::window_layouts::drawn_part::DrawnPart;
+use crate::window_layouts::drawn_slider::DrawnSlider;
+use crate::window_layouts::drawn_window::DrawnWindow;
+use crate::window_layouts::layout_radio::LayoutRadio;
+
+pub(crate) mod drawn_layout;
+pub(crate) mod drawn_list;
+mod drawn_part;
+pub(crate) mod drawn_slider;
+pub(crate) mod drawn_window;
+mod layout_fit;
+mod layout_radio;
+pub(crate) mod layout_sources;
+mod list_rows;
+mod window_parts;
+mod window_skins;
+pub(crate) mod window_state;
+
+/// The window layouts the client draws: each fit to the window by one factor and centered, as it
+/// spawns and as the window changes (02-engine-core.md, A layout keeps its shape), and each window
+/// drawn in its state, a button or a widget highlighted under the pointer (02-engine-core.md, What
+/// a window draws), each widget Bevy's, which its own plugins, of Bevy's defaults, run (shell.md,
+/// Widgets are Bevy's).
+#[derive(Debug)]
+pub(crate) struct WindowLayoutsPlugin;
+
+impl Plugin for WindowLayoutsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            PostUpdate,
+            (
+                DrawnList::fill,
+                (
+                    DrawnLayout::fit,
+                    DrawnWindow::show,
+                    DrawnSlider::fill,
+                    DrawnList::follow,
+                    DrawnList::show_selected,
+                    DrawnWindow::show_choice,
+                    DrawnPart::show,
+                ),
+            )
+                .chain()
+                .before(UiSystems::Prepare),
+        );
+        app.add_observer(DrawnWindow::recheck);
+        app.add_observer(DrawnWindow::uncheck);
+        app.add_observer(LayoutRadio::check);
+        app.add_observer(DrawnRow::select);
+        app.add_observer(DrawnRow::deselect);
+        app.add_observer(DrawnList::chosen);
+        app.add_observer(DrawnList::rechosen);
+        app.add_observer(DrawnList::close_off);
+    }
+}
+
+#[cfg(test)]
+mod tests;

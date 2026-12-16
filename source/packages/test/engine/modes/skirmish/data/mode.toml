@@ -17,14 +17,21 @@ name = "team-player-3"
 name = "team-neutral"
 
 # What each player starts with, by its faction, as Zero Hour's skirmish gives it: a base its
-# center and dozer, an outpost its center alone.
+# center, turned to 90°, and its dozer on rings 1, 6 and 11 m off its rally, 2 m along +z, an
+# outpost its center alone.
 [params]
 start_building_base = "center"
 start_units_base = ["dozer"]
+start_angle_base = "90"
 start_offset_base = "2"
+start_inner_base = "1"
+start_outer_base = "11"
 start_building_outpost = "center"
 start_units_outpost = []
+start_angle_outpost = "0"
 start_offset_outpost = "2"
+start_inner_outpost = "1"
+start_outer_outpost = "11"
 # What a player slot that starts with a base gets besides, by its faction: a second center and two
 # dozers, or nothing.
 base_buildings_base = ["center"]
@@ -86,3 +93,8 @@ params = { army = 0, gatherers = 3, place_gap = 10, place_steps = 64 }
 script = { package = "zero-hour", path = "scripts/bot.rhai" }
 think_ms = 10000
 params = { army = 30, gatherers = 3, guard = 400, sight = 5000, reach = 300, place_gap = 10, place_steps = 64 }
+
+# The modifier of each faction, of nothing, which the script gives each player of the faction.
+[modifiers.faction_base]
+
+[modifiers.faction_outpost]

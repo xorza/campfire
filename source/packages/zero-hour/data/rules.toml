@@ -403,19 +403,39 @@ blocks = ["move"]
 
 [tags.continuous_fire_slow]
 
-# The tags of the markers its players start at and their starting units rally at; its layers,
-# the ground and the air its helicopters fly in (04-capabilities/navigation.md, Fliers share a
-# layer); that infantry walks through infantry that moves another way, as `blockedBy` lets it
-# (04-capabilities/navigation.md, Walkers that step pass those that step another way); and where a
-# transport lands: the first point a sphere of 5 clears on rings 5 apart, as
-# `tryPosition` tests and `findPositionAround` spaces them, then the first of 400 cells about it
-# its body clears, as `adjustToLandingDestination` walks them (04-capabilities/navigation.md, A
-# flier lands where Zero Hour's transport lands).
+# The tags a player's score counts an object by, as `ScoreKeeper` tests them: `KindOf = SCORE`, of
+# one it counts made, lost and killed, `SCORE_CREATE`, made alone, and `SCORE_DESTROY`, lost and
+# killed alone.
+[tags.score]
+
+[tags.score_create]
+
+[tags.score_destroy]
+
+# The tags of the markers its players start at and their starting units rally at; its layers, the
+# ground, the air its helicopters fly in (04-capabilities/navigation.md, Fliers share a layer) and
+# the bridges its ground units cross, which wall the ground under a deck less than 10 above it, as
+# `Pathfinder::classifyLayerMapCell` walls it of `LAYER_Z_CLOSE_ENOUGH_F`
+# (04-capabilities/navigation.md, A deck is a layer over its base; 04-capabilities/navigation.md, A
+# low deck walls the ground); that infantry walks through infantry that moves another way, as
+# `blockedBy` lets it (04-capabilities/navigation.md, Walkers that step pass those that step another
+# way); that its fliers pass through each other, as `AIUpdateInterface::processCollision` pushes no
+# unit off the ground and blocks it by none (04-capabilities/navigation.md, Fliers share a layer);
+# and where a transport lands: the first point a sphere of 5 clears on rings 5 apart, as
+# `tryPosition` tests and `findPositionAround` spaces them, then the first of 400 cells about it its
+# body clears, as `adjustToLandingDestination` walks them (04-capabilities/navigation.md, A flier
+# lands where Zero Hour's transport lands); and a walker's room, whole cells as wide as
+# `Pathfinder::getRadiusAndCenter` makes its diameter in 32-bit arithmetic: two cells past 10, three
+# from 27, four from 37 and five from the float below 47, the widest (04-capabilities/navigation.md,
+# A walker's room may be whole cells).
 [navigation]
 spawn_tags = ["start", "rally"]
-layers = ["ground", "air"]
+layers = ["ground", "air", "bridge"]
+deck = { layer = "bridge", over = "ground", clearance = "10" }
 crossing = "steps_pass"
+passing = ["air"]
 landing = { probe = "5", ring = "5", cells = 400 }
+room = { cells = ["10.000000953674316", "27", "37", "46.999996185302734"] }
 
 # A player's power, by each unit's stat of it. The import gives the modifier a short player holds,
 # which gives its powered units `disabled`, as a rules package holds no modifier, and the speed of
@@ -436,6 +456,50 @@ defeat = "kill_all"
 [bounty]
 killer = "enemies"
 victim = "all:!constructing"
+
+# A player's score, as the original's `ScoreKeeper` keeps it: the units its factories made, a unit
+# infantry or a vehicle and not a structure, and the buildings that completed; those it lost and
+# those of an enemy it killed, each by a killer and none under construction; and the money it
+# earned from deliveries, income, hacks, steals and effects, as crates and the Cash Hack, but not
+# the start's money, a kill's bounty, a refund or a sale. A unit or a building made or killed is
+# worth 100, and a dollar earned 1, as `calculateScore` sums them.
+[[tallies]]
+name = "units_built"
+made = ["all:infantry:score:!structure", "all:infantry:score_create:!structure", "all:vehicle:score:!structure", "all:vehicle:score_create:!structure"]
+score = 100
+
+[[tallies]]
+name = "units_lost"
+lost = ["all:infantry:score:!structure", "all:infantry:score_destroy:!structure", "all:vehicle:score:!structure", "all:vehicle:score_destroy:!structure"]
+
+[[tallies]]
+name = "units_destroyed"
+killed = ["all:infantry:score:!structure", "all:infantry:score_destroy:!structure", "all:vehicle:score:!structure", "all:vehicle:score_destroy:!structure"]
+score = 100
+
+[[tallies]]
+name = "buildings_built"
+made = ["all:structure:score", "all:structure:score_create"]
+score = 100
+
+[[tallies]]
+name = "buildings_lost"
+lost = ["all:structure:score:!constructing", "all:structure:score_destroy:!constructing"]
+
+[[tallies]]
+name = "buildings_destroyed"
+killed = ["all:structure:score:!constructing", "all:structure:score_destroy:!constructing"]
+score = 100
+
+[[tallies]]
+name = "money_earned"
+earned = { resource = "money", from = ["delivery", "income", "channel", "theft", "effect"] }
+score = 1
+
+# A weapon's range runs between the bodies' bounding circles, as `Weapon::isWithinAttackRange`
+# measures it (04-capabilities/combat.md, A range may run between bounding circles).
+[reach]
+from = "bounding_circle"
 
 # A scatter steps each unit 4 of its radii from its group's center, as `AIGroup::groupScatter` steps
 # it 4 times its bounding circle's radius (04-capabilities/control.md, Scatter steps each unit away

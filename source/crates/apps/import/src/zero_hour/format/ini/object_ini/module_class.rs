@@ -7,6 +7,8 @@ use crate::zero_hour::format::ini::object_ini::ini_sabotage::SabotageKind;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ModuleClass {
     SupplyWarehouseDock,
+    /// A `SupplyWarehouseCripplingBehavior`, which cripples its object's dock and heals it.
+    SupplyWarehouseCrippling,
     SupplyCenterDock,
     OclUpdate,
     Spawn,
@@ -20,6 +22,8 @@ pub(crate) enum ModuleClass {
     SquishCollide,
     Topple,
     Poisoned,
+    /// An `AnimationSteeringUpdate`, whose object's look steers through its turns.
+    Steering,
     Flammable,
     /// A `FireSpreadUpdate`, whose object's burning sets the closest flammable object aflame.
     FireSpread,
@@ -30,6 +34,10 @@ pub(crate) enum ModuleClass {
     DeathWeapon,
     /// An `EjectPilotDie`, whose object ejects its pilot as it dies.
     EjectPilot,
+    /// A `RebuildHoleExposeDie`, whose object leaves a hole as it dies.
+    HoleExpose,
+    /// A `RebuildHoleBehavior`, whose hole rebuilds its building.
+    RebuildHole,
     /// A `BattlePlanUpdate`, whose object chooses its player's battle plan.
     BattlePlan,
     PointDefense,
@@ -47,6 +55,8 @@ pub(crate) enum ModuleClass {
     Horde,
     /// A `SlavedUpdate`, whose object follows its master.
     Slaved,
+    /// A `WanderAIUpdate`, whose object walks about while idle.
+    Wander,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
     UpgradeDie,
     /// A `CreateObjectDie`, whose object makes a creation list as it dies.
@@ -197,6 +207,10 @@ impl ModuleClass {
     /// Each class of a fixed name, by that name in lowercase, each once.
     const NAMED: &[(&str, Self)] = &[
         ("supplywarehousedockupdate", Self::SupplyWarehouseDock),
+        (
+            "supplywarehousecripplingbehavior",
+            Self::SupplyWarehouseCrippling,
+        ),
         ("supplycenterdockupdate", Self::SupplyCenterDock),
         ("oclupdate", Self::OclUpdate),
         ("spawnbehavior", Self::Spawn),
@@ -218,12 +232,15 @@ impl ModuleClass {
         ("squishcollide", Self::SquishCollide),
         ("toppleupdate", Self::Topple),
         ("poisonedbehavior", Self::Poisoned),
+        ("animationsteeringupdate", Self::Steering),
         ("flammableupdate", Self::Flammable),
         ("firespreadupdate", Self::FireSpread),
         ("fireweaponcollide", Self::FireCollide),
         ("fireweaponupdate", Self::FireWeapon),
         ("fireweaponwhendeadbehavior", Self::DeathWeapon),
         ("ejectpilotdie", Self::EjectPilot),
+        ("rebuildholeexposedie", Self::HoleExpose),
+        ("rebuildholebehavior", Self::RebuildHole),
         ("battleplanupdate", Self::BattlePlan),
         ("pointdefenselaserupdate", Self::PointDefense),
         ("specialabilityupdate", Self::SpecialAbility),
@@ -327,6 +344,7 @@ impl ModuleClass {
         ("propagandatowerbehavior", Self::PropagandaTower),
         ("hordeupdate", Self::Horde),
         ("slavedupdate", Self::Slaved),
+        ("wanderaiupdate", Self::Wander),
         ("upgradedie", Self::UpgradeDie),
         ("createobjectdie", Self::CreateDie),
         ("overchargebehavior", Self::Overcharge),

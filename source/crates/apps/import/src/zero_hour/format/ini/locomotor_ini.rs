@@ -14,8 +14,8 @@ pub(crate) struct LocomotorIni {
 /// What the import reads of a locomotor (`LocomotorTemplate`): the surfaces it moves on, its
 /// `Speed` and `MinSpeed` in units a second, its `TurnRate` in degrees a second, its
 /// `Acceleration` and its `Lift` in units a second each second, its `CirclingRadius` and its
-/// `PreferredHeight` in units, and its `TurnPivotOffset`, a share of its radius, each 0 when
-/// absent, as the template starts; its `Appearance`; its `AirborneTargetingHeight`, none for the
+/// `PreferredHeight` in units, its `TurnPivotOffset`, a share of its radius, and its
+/// `MaxThrustAngle` in degrees, each 0 when absent, as the template starts; its `Appearance`; its `AirborneTargetingHeight`, none for the
 /// template's `INT_MAX`; its `SpeedDamaged`, `TurnRateDamaged` and `AccelerationDamaged`, none for
 /// its own; its `Braking` in units a second each second and its `MinTurnSpeed` in units a second,
 /// none for the template's `BIGNUM`, 99,999 a frame; its `SpeedLimitZ` in units a second, none for
@@ -40,6 +40,7 @@ pub(crate) struct Locomotor {
     min_turn_speed: Option<f32>,
     pub(crate) speed_limit_z: Option<f32>,
     pub(crate) pivot: f32,
+    pub(crate) thrust_angle: f32,
     pub(crate) backwards: bool,
     close_enough: Option<f32>,
     pub(crate) chassis: IniChassis,
@@ -78,7 +79,10 @@ impl Appearance {
 /// `PitchStiffness` and `RollStiffness`, 0.1 by default, its `PitchDamping` and `RollDamping`, 0.9
 /// by default, its `UniformAxialDamping`, 1 by default, its `ForwardAccelerationPitchFactor` and
 /// `LateralAccelerationRollFactor`, 0 by default, and its `AccelerationPitchLimit` and
-/// `DecelerationPitchLimit` in degrees, 0 by default.
+/// `DecelerationPitchLimit` in degrees; and what moves it besides, each 0 by default: its
+/// `BounceAmount` in degrees a second, its `ForwardVelocityPitchFactor`,
+/// `LateralVelocityRollFactor` and `PitchInDirectionOfZVelFactor`, and its rudder's and its
+/// elevator's sways.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniChassis {
     pub(crate) pitch_stiffness: f32,
@@ -90,6 +94,21 @@ pub(crate) struct IniChassis {
     pub(crate) lateral_roll: f32,
     pub(crate) accelerating: f32,
     pub(crate) braking: f32,
+    pub(crate) bounce: f32,
+    pub(crate) speed_pitch: f32,
+    pub(crate) speed_roll: f32,
+    pub(crate) climb_pitch: f32,
+    pub(crate) rudder: IniSway,
+    pub(crate) elevator: IniSway,
+}
+
+/// A sway of a locomotor's chassis, its `RudderCorrectionDegree` and `RudderCorrectionRate` or
+/// its elevator's: its most angle and the radians its phase moves a frame, each read as a real
+/// and used as radians, despite its name, as `calcPhysicsXformHoverOrWings` uses it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct IniSway {
+    pub(crate) angle: f32,
+    pub(crate) rate: f32,
 }
 
 impl Default for IniChassis {
@@ -104,6 +123,12 @@ impl Default for IniChassis {
             lateral_roll: 0.0,
             accelerating: 0.0,
             braking: 0.0,
+            bounce: 0.0,
+            speed_pitch: 0.0,
+            speed_roll: 0.0,
+            climb_pitch: 0.0,
+            rudder: IniSway::default(),
+            elevator: IniSway::default(),
         }
     }
 }
@@ -151,16 +176,21 @@ impl Locomotor {
         self.surfaces.0 & 1 != 0
     }
 
+    /// Whether it moves on `AIR`.
+    pub(crate) const fn flies(&self) -> bool {
+        self.surfaces.0 & (1 << AIR) != 0
+    }
+
     /// Whether it hovers in the air, as a helicopter's does: it moves on `AIR` and appears as
     /// `HOVER`.
     pub(crate) fn hovers(&self) -> bool {
-        self.surfaces.0 & (1 << AIR) != 0 && self.appearance == Appearance::Hover
+        self.flies() && self.appearance == Appearance::Hover
     }
 
     /// Whether it flies in the air on wings, as a jet's does: it moves on `AIR` and appears as
     /// `WINGS`.
     pub(crate) fn wings(&self) -> bool {
-        self.surfaces.0 & (1 << AIR) != 0 && self.appearance == Appearance::Wings
+        self.flies() && self.appearance == Appearance::Wings
     }
 
     /// Its acceleration while damaged past the game's `MovementPenaltyDamageState`, as a dead
@@ -170,10 +200,18 @@ impl Locomotor {
         self.acceleration_damaged.unwrap_or(self.acceleration)
     }
 
-    /// Its chassis's springs, of a tank's `TREADS` or a car's `FOUR_WHEELS`, whose drawing pitches
-    /// and rolls on them; none of another appearance.
-    pub(crate) fn chassis(&self) -> Option<&IniChassis> {
-        matches!(self.appearance, Appearance::Treads | Appearance::Wheels).then_some(&self.chassis)
+    /// Whether its drawing pitches and rolls on its chassis's springs, as
+    /// `Drawable::calcPhysicsXform` moves one of `TREADS`, `FOUR_WHEELS`, `MOTORCYCLE`, `HOVER` or
+    /// `WINGS`.
+    pub(crate) const fn sprung(&self) -> bool {
+        matches!(
+            self.appearance,
+            Appearance::Treads
+                | Appearance::Wheels
+                | Appearance::Motorcycle
+                | Appearance::Hover
+                | Appearance::Wings
+        )
     }
 
     /// Its speed while damaged past the game's `MovementPenaltyDamageState`, its `Speed` when it
@@ -220,6 +258,7 @@ impl Locomotor {
             "minturnspeed" => self.min_turn_speed = Some(at.real()?),
             "speedlimitz" => self.speed_limit_z = Some(at.real()?),
             "turnpivotoffset" => self.pivot = at.real()?,
+            "maxthrustangle" => self.thrust_angle = at.real()?,
             "canmovebackwards" => self.backwards = at.yes()?,
             "closeenoughdist" => self.close_enough = Some(at.real()?),
             "pitchstiffness" => self.chassis.pitch_stiffness = at.real()?,
@@ -231,6 +270,14 @@ impl Locomotor {
             "lateralaccelerationrollfactor" => self.chassis.lateral_roll = at.real()?,
             "accelerationpitchlimit" => self.chassis.accelerating = at.real()?,
             "decelerationpitchlimit" => self.chassis.braking = at.real()?,
+            "bounceamount" => self.chassis.bounce = at.real()?,
+            "forwardvelocitypitchfactor" => self.chassis.speed_pitch = at.real()?,
+            "lateralvelocityrollfactor" => self.chassis.speed_roll = at.real()?,
+            "pitchindirectionofzvelfactor" => self.chassis.climb_pitch = at.real()?,
+            "ruddercorrectiondegree" => self.chassis.rudder.angle = at.real()?,
+            "ruddercorrectionrate" => self.chassis.rudder.rate = at.real()?,
+            "elevatorcorrectiondegree" => self.chassis.elevator.angle = at.real()?,
+            "elevatorcorrectionrate" => self.chassis.elevator.rate = at.real()?,
             "lift" => self.lift = at.real()?,
             "minspeed" => self.min_speed = at.real()?,
             "circlingradius" => self.circling_radius = at.real()?,

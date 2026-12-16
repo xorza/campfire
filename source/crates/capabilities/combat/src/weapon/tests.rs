@@ -305,7 +305,7 @@ fn a_damage_bonus_scales_its_amount_and_its_outer_ring_rounded_once() {
 fn a_scatter_widens_at_its_targets_tags_and_aims_by_its_two_draws() {
     // 2 m, and 3 m more at the tag 0 and 1 m more at the tag 1: a target of both takes the
     // larger, 5 m; of none, 2 m.
-    let tag = |index: u8, radius: i64| ScatterTag {
+    let tag = |index: u16, radius: i64| ScatterTag {
         tag: Tag::new(index),
         radius: Num::int(radius),
     };

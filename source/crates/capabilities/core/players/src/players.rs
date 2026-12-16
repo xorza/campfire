@@ -6,7 +6,7 @@ use campfire_declarations::{
     Declarations, EntityParts, InstallCx, KindVisitor, Module, ModuleSystems, SetPlace,
 };
 use campfire_sim::{Breach, Capability, Either, SimEdgeSystems, SimSystems, StableId};
-use campfire_units::{UnitEntity, UnitsWorld};
+use campfire_units::{LoweredSamples, UnitEntity, UnitsWorld};
 use campfire_values::{Relations, ResourceId, Team};
 
 use crate::commanded_units::CommandedUnits;
@@ -70,6 +70,10 @@ impl Module for Players {
         d.require::<Player, Team>();
         d.host::<Team, Either<UnitEntity, Player>>();
         d.host::<Relations, MatchEntity>();
+        d.host::<LoweredSamples, MatchEntity>();
+        // The match holds the samples its buildings lowered (04-capabilities/00-overview.md, A
+        // building flattens the ground under it).
+        d.part::<MatchEntity, LoweredSamples>(|_| Some(LoweredSamples::default()));
         d.check::<MatchEntity>(Self::match_spawned);
         d.part::<Player, PlayerResources>(|at| {
             Some(PlayerResources::new(at.world().declared_resources()))

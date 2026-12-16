@@ -4,7 +4,7 @@ use campfire_deliveries::Delivering;
 use campfire_math::Vec3;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::StableId;
-use campfire_units::MapBook;
+use campfire_units::{MapBook, MatchGround};
 use campfire_values::UnitType;
 
 use crate::Projectiles;
@@ -56,24 +56,25 @@ impl Effect for ProjectilesEffect {
                 let Some(to) = Projectiles::center(world, target) else {
                     return;
                 };
-                let map = world.resource::<MapBook>();
+                let ground = world.resource::<MatchGround>();
                 let aim = LaunchAim {
-                    from: map.point(from),
+                    from: ground.point(from),
                     to,
                     way: None,
                     aimed: Some(target),
                 };
-                Flight::aimed(aim, spec, map)
+                Flight::aimed(aim, spec, ground)
             }
             Toward::Point(to) => {
-                let map = world.resource::<MapBook>();
+                let bounds = world.resource::<MapBook>().bounds;
+                let ground = world.resource::<MatchGround>();
                 let aim = LaunchAim {
-                    from: map.point(from),
-                    to: map.point(map.bounds.clamp(to)),
+                    from: ground.point(from),
+                    to: ground.point(bounds.clamp(to)),
                     way: None,
                     aimed: None,
                 };
-                Flight::aimed(aim, spec, map)
+                Flight::aimed(aim, spec, ground)
             }
             Toward::Unit(target) => Flight::homing(target),
             Toward::Direction(direction) => {

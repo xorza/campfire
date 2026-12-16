@@ -30,12 +30,22 @@ pub struct Grant {
     pub rank: Option<Rank>,
 }
 
-/// Whom a grant's instance is from: the unit itself, as its passives and items, or no source,
-/// as its player's modifiers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Whom a grant's instance is from: the unit itself, as its passives and items; another unit, as
+/// a carrier of a modifier that gives its player one gives it to the player's units
+/// (04-capabilities/stats.md, A unit's modifier may give its player one); or no source, as its
+/// player's own modifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum GrantFrom {
     Itself,
+    Unit(StableId),
     Nobody,
+}
+
+/// A modifier a source wants a unit to hold, and whom its instance is from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Wanted {
+    pub modifier: ModifierId,
+    pub from: GrantFrom,
 }
 
 /// What a grant changes on its unit (04-capabilities/stats.md, The holds of an instance agree on
@@ -94,10 +104,7 @@ impl Grant {
 
     /// The source of the grant's instance on the unit `unit`.
     pub const fn source(self, unit: StableId) -> Option<StableId> {
-        match self.from {
-            GrantFrom::Itself => Some(unit),
-            GrantFrom::Nobody => None,
-        }
+        self.from.source(unit)
     }
 
     /// What the grant changes on the unit `unit`, which carries `modifiers`. With no instance from
@@ -123,6 +130,29 @@ impl Grant {
         } else {
             (!held).then_some(GrantChange::Join)
         }
+    }
+}
+
+impl GrantFrom {
+    /// The source of an instance from it on the unit `unit`.
+    pub const fn source(self, unit: StableId) -> Option<StableId> {
+        match self {
+            Self::Itself => Some(unit),
+            Self::Unit(source) => Some(source),
+            Self::Nobody => None,
+        }
+    }
+}
+
+impl Wanted {
+    /// The wants of `modifiers`, each from `from`.
+    pub fn each_from(
+        from: GrantFrom,
+        modifiers: impl IntoIterator<Item = ModifierId>,
+    ) -> impl Iterator<Item = Self> {
+        modifiers
+            .into_iter()
+            .map(move |modifier| Self { modifier, from })
     }
 }
 
@@ -168,45 +198,52 @@ impl Grants {
 }
 
 impl UnitRun<'_> {
-    /// Pushes the grants that make the unit hold exactly `wanted`, each from `from` by `hold` at
-    /// rank 1, of what it holds now, `modifiers`: an apply of each wanted one `hold` does not hold,
-    /// and a release of each it holds and does not want. Every source of a hold of rank 1 diffs
-    /// alike, so a unit whose holds stand opens no run; one a hold of a higher rank raised stays
-    /// held (04-capabilities/stats.md, Passives by one pass).
-    pub fn hold_exactly(
-        &mut self,
-        hold: Hold,
-        from: GrantFrom,
-        wanted: &[ModifierId],
-        modifiers: Option<&Modifiers>,
-    ) {
-        let source = match from {
-            GrantFrom::Itself => Some(self.unit),
-            GrantFrom::Nobody => None,
-        };
+    /// Pushes the grants that make the unit hold exactly `wanted` by `hold` at rank 1, of what it
+    /// holds now, `modifiers`: an apply of each wanted one `hold` does not hold from its source,
+    /// and a release of each `hold` holds from a source that does not want it. Every source of a
+    /// hold of rank 1 diffs alike, so a unit whose holds stand opens no run; one a hold of a
+    /// higher rank raised stays held (04-capabilities/stats.md, Passives by one pass).
+    pub fn hold_exactly(&mut self, hold: Hold, wanted: &[Wanted], modifiers: Option<&Modifiers>) {
+        let unit = self.unit;
         let held = modifiers
             .into_iter()
             .flat_map(Modifiers::iter)
-            .filter(|carried| {
-                let instance = carried.instance;
-                instance.source == source && instance.lifetime.held_by(hold)
-            });
-        let grant = |modifier, rank| Grant {
-            modifier,
-            from,
-            hold,
-            action: None,
-            rank,
-        };
+            .filter(|carried| carried.instance.lifetime.held_by(hold));
+        let wants =
+            |want: Wanted, id, source| want.modifier == id && want.from.source(unit) == source;
         for carried in held.clone() {
             let instance = carried.instance;
-            if !wanted.contains(&instance.id) {
-                self.push(grant(instance.id, None));
+            if !wanted
+                .iter()
+                .any(|&want| wants(want, instance.id, instance.source))
+            {
+                let from = match instance.source {
+                    Some(source) if source == unit => GrantFrom::Itself,
+                    Some(source) => GrantFrom::Unit(source),
+                    None => GrantFrom::Nobody,
+                };
+                self.push(Grant {
+                    modifier: instance.id,
+                    from,
+                    hold,
+                    action: None,
+                    rank: None,
+                });
             }
         }
-        for &modifier in wanted {
-            if !held.clone().any(|carried| carried.instance.id == modifier) {
-                self.push(grant(modifier, Some(Rank::FIRST)));
+        for &want in wanted {
+            let held_now = held.clone().any(|carried| {
+                let instance = carried.instance;
+                wants(want, instance.id, instance.source)
+            });
+            if !held_now {
+                self.push(Grant {
+                    modifier: want.modifier,
+                    from: want.from,
+                    hold,
+                    action: None,
+                    rank: Some(Rank::FIRST),
+                });
             }
         }
     }

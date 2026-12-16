@@ -1,5 +1,6 @@
 use campfire_codec::Toml;
 use campfire_combat::UnitOffset;
+use campfire_navigation::{LocomotorAppearance, ZeroHourLocomotor};
 use campfire_values::{AnyOf, FilterData, TagFilterData};
 use campfire_vision::StealthData;
 
@@ -38,6 +39,8 @@ Object Raptor
     TakeoffPause = 500
     ReturnToBaseIdleTime = 10000
     OutOfAmmoDamagePerSecond = 10%
+    SneakyOffsetWhenAttacking = -20.0
+    AttackersMissPersistTime = 2000
   End
   Geometry = CYLINDER
   GeometryMajorRadius = 6.5
@@ -93,6 +96,20 @@ Object Tower
   Geometry = CYLINDER
   GeometryMajorRadius = 8.5
 End
+Object Span
+  KindOf = STRUCTURE BRIDGE
+  IsBridge = Yes
+  Geometry = BOX
+  GeometryMajorRadius = 200.0
+  GeometryMinorRadius = 18.0
+  GeometryHeight = 2.0
+End
+Object RoundSpan
+  KindOf = STRUCTURE BRIDGE
+  IsBridge = Yes
+  Geometry = CYLINDER
+  GeometryMajorRadius = 8.5
+End
 Object Mine
   KindOf = STRUCTURE
   Geometry = BOX
@@ -107,6 +124,24 @@ Object Shrub
   KindOf = STRUCTURE
 End
 Object Rock
+End
+Object Railing
+  KindOf = IMMOBILE CLEARED_BY_BUILD
+  FenceWidth = 27.5
+  Geometry = BOX
+  GeometryMajorRadius = 14.0
+  GeometryMinorRadius = 1.0
+  GeometryHeight = 10.0
+  GeometryIsSmall = Yes
+End
+Object Rampart
+  KindOf = STRUCTURE DEFENSIVE_WALL
+  FenceWidth = 40.0
+  FenceXOffset = 15.0
+  Geometry = BOX
+  GeometryMajorRadius = 20.0
+  GeometryMinorRadius = 3.0
+  GeometryHeight = 12.0
 End
 Object Lost
   Locomotor = SET_NORMAL NoSuchTreads
@@ -219,6 +254,8 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             bounty: None,
             income: None,
             navigation: UnitNavigationData::new(gait, radius * radius),
+            deck: None,
+            flattens: false,
             crush: None,
             topple: None,
             mover: None,
@@ -229,6 +266,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             acquire: None,
             retaliate: None,
             vision: None,
+            wander: None,
         })
     };
     let stands = |body| {
@@ -244,6 +282,8 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             bounty: None,
             income: None,
             navigation: None,
+            deck: None,
+            flattens: false,
             crush: None,
             topple: None,
             mover: None,
@@ -254,12 +294,15 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             acquire: None,
             retaliate: None,
             vision: None,
+            wander: None,
         })
     };
-    // A structure stands of the tag of its kind.
-    let structure = |body| {
+    // A structure stands of the tag of its kind, and one of a body, not small, flattens the
+    // ground under its sites.
+    let structure = |body: Option<CollisionData>| {
         unit(ImportedUnit {
             tags: Some(TypeTagsData(vec![declared("structure")])),
+            flattens: body.is_some(),
             ..stands(body).into_unit()
         })
     };
@@ -288,8 +331,8 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     // Under the game's default gravity of 900 a second squared, the helicopter's lift of 120
     // lifts it not, so its flight is none the engine holds; under the shipped 64, it hovers at
     // 150 m and 180° a second on the air layer, stepping as a soldier, at 100 m, an air target
-    // past 30 m, and climbing at √(100 ÷ 2(1/56 + 1/64)) = √(22,400 ÷ 15) ≈ 38.6 m a second, the
-    // mean of its climb from rest by its lift net of gravity, 56, braking by gravity, 64.
+    // past 30 m, climbing by its lift of 120 against the gravity of 64, and driving by its
+    // locomotor.
     assert_eq!(of("Heli"), Err(TypeError::Flight));
     let mut shipped = ZeroHourRules {
         ..ZeroHourRules::of_objects(ObjectIni::of(&[BODIES]))
@@ -297,10 +340,39 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     shipped.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     shipped.game_data.gravity = -64.0;
     let heli = ImportedType::of(shipped.objects.named("Heli").unwrap(), &shipped).unwrap();
-    let climb = (100.0_f32 / (2.0 * (1.0 / 56.0 + 1.0 / 64.0))).sqrt();
-    assert!((38.64..38.65).contains(&climb));
-    let flight = FlightData::new(int(100), num(climb).unwrap(), int(30)).unwrap();
+    let lift = FlightLift::new(int(120), int(64)).unwrap();
+    let flight = FlightData::new(int(100), FlightRise::Lift(lift), int(30)).unwrap();
+    // Each drives by its hover, of no acceleration, braking and turning at the template's
+    // `BIGNUM`, so at the world's bound, three points past five radii of 6.5, and never pushed
+    // out of a cell, as a flier.
+    let hover = ImportedMover {
+        locomotor: ZeroHourLocomotor {
+            min_turn_speed: Vec3::BOUND,
+            three_point: half(65),
+            corrects: false,
+            ..ZeroHourLocomotor::of(LocomotorAppearance::Hover, Vec3::BOUND)
+        },
+        acceleration: Num::ZERO,
+        hurt: None,
+        attack: None,
+        home: None,
+    };
+    let hovering = |unit: &mut ImportedUnit, speed: Num| {
+        unit.stats = StatsData::from([
+            (Stat::Engine(EngineStat::MoveSpeed), StatValue::flat(speed)),
+            (
+                Stat::Engine(EngineStat::TurnRate),
+                StatValue::flat(int(180)),
+            ),
+            (
+                Stat::Engine(EngineStat::Acceleration),
+                StatValue::flat(Num::ZERO),
+            ),
+        ]);
+        unit.mover = Some(hover);
+    };
     let mut hovers = drives(int(150), int(180), half(13), int(20), Gait::Step).into_unit();
+    hovering(&mut hovers, int(150));
     let shape = hovers.collision.unwrap().shape;
     hovers.collision = Some(CollisionData {
         shape,
@@ -316,8 +388,9 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     // limit of 15 m a second, under any gravity, its lift aside, and an air target at every
     // height; the free fall, of no limit, flies none the engine holds.
     let chute = of("Chute").unwrap();
-    let sinks = FlightData::new(Num::ZERO, int(15), Vec3::BOUND).unwrap();
+    let sinks = FlightData::new(Num::ZERO, FlightRise::Climb(int(15)), Vec3::BOUND).unwrap();
     let mut canopy = drives(int(60), int(180), half(13), int(20), Gait::Step).into_unit();
+    hovering(&mut canopy, int(60));
     canopy.collision = Some(CollisionData {
         shape,
         layer: Some(declared("air")),
@@ -327,16 +400,45 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     assert!(chute.flies() && !chute.flies_on_wings());
     assert!(!of("Tank").unwrap().flies());
     assert_eq!(of("Plummet"), Err(TypeError::Flight));
-    // The Raptor's wings fly as the helicopter's rotors do, of the same lift and height, at 175
-    // m and 120° a second, at least 60 m a second round a circle of 100 m; its sortie waits its
-    // 500 ms, taxis at its taxi locomotor's 50 m a second, goes home after its 10,000 ms idle, and
-    // stranded loses 10% of its life a second, the game's `f32` of 0.1, as unresistable damage.
+    // The Raptor's wings, of the helicopter's lift and height, fly at 175 m and 120° a second by
+    // their locomotor, at least 60 m a second round a circle of 100 m; its sortie waits its 500
+    // ms, taxis at its taxi locomotor's 50 m a second, goes home after its 10,000 ms idle, and
+    // stranded loses 10% of its life a second, the game's `f32` of 0.1, as unresistable damage;
+    // shots at it aim 20 m behind it as it attacks and 2,000 ms after, 60 frames.
     let raptor = ImportedType::of(shipped.objects.named("Raptor").unwrap(), &shipped).unwrap();
     let wings = WingsData::new(int(60), int(100)).unwrap();
     let mut flies = drives(int(175), int(120), half(13), int(20), Gait::Step).into_unit();
     flies.collision = Some(CollisionData {
         shape,
         layer: Some(declared("air")),
+    });
+    // Its wings at least 60 m a second, braking at the template's `BIGNUM`, the world's bound.
+    flies.stats = StatsData::from([
+        (
+            Stat::Engine(EngineStat::MoveSpeed),
+            StatValue::flat(int(175)),
+        ),
+        (
+            Stat::Engine(EngineStat::TurnRate),
+            StatValue::flat(int(120)),
+        ),
+        (
+            Stat::Engine(EngineStat::Acceleration),
+            StatValue::flat(int(120)),
+        ),
+    ]);
+    flies.mover = Some(ImportedMover {
+        locomotor: ZeroHourLocomotor {
+            min_speed: int(60),
+            min_turn_speed: Vec3::BOUND,
+            three_point: half(65),
+            corrects: false,
+            ..ZeroHourLocomotor::of(LocomotorAppearance::Wings, Vec3::BOUND)
+        },
+        acceleration: int(120),
+        hurt: None,
+        attack: None,
+        home: None,
     });
     flies.flight = Some(flight.winged(wings));
     flies.tags = Some(TypeTagsData(vec![
@@ -351,6 +453,12 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
         stranded: Some(StrandedData {
             share: game_float::to_num(0.1).unwrap(),
             kind: declared("unresistable"),
+        }),
+        attack_drive_ms: None,
+        home_drive: false,
+        aim_offset: Some(AimOffsetData {
+            along: int(-20),
+            persist_ms: 2000,
         }),
     });
     assert_eq!(raptor, unit(flies.clone()));
@@ -379,11 +487,16 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     // A jet of no taxi locomotor has no speed on the ground, so its sortie is none.
     let untaxied = shipped.objects.named("Untaxied").unwrap();
     assert_eq!(ImportedType::of(untaxied, &shipped), Err(TypeError::Sortie));
-    // A train's box bounds a circle of √(112² + 10²) ≈ 112.4 m, past the original's widest
-    // pathfinding footprint: its circle is that footprint's 25 m.
+    // A train's box bounds a circle of √(112² + 10²) ≈ 112.4 m, which it collides by, as the
+    // original's `PhysicsBehavior::onCollide` takes it; its room is the mode's.
+    #[expect(
+        clippy::imprecise_flops,
+        reason = "the bounding circle's own arithmetic"
+    )]
+    let train = game_float::to_num((112.0_f32 * 112.0 + 10.0 * 10.0).sqrt()).unwrap();
     assert_eq!(
         of("Train").unwrap(),
-        drives(half(61), int(90), int(25), int(1), Gait::Step)
+        drives(half(61), int(90), train, int(1), Gait::Step)
     );
     // A structure that is not small: a box of twice its radii, 120 × 140, 49 m tall; a
     // cylinder's circle of its radius 8.5; one of no geometry the game's sphere of radius 1,
@@ -402,10 +515,39 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
         structure(body(circle(int(1)), int(1)))
     );
     assert_eq!(of("Dome").unwrap(), structure(body(circle(int(5)), int(5))));
+    // A landmark bridge's box, 400 × 36 and 2 m tall, is its deck; a bridge of a circle holds
+    // none the engine holds.
+    let span = structure(body(boxed([int(400), int(36)]), int(2))).into_unit();
+    assert_eq!(
+        of("Span").unwrap(),
+        unit(ImportedUnit {
+            deck: Some(DeckUnitData),
+            ..span
+        })
+    );
+    assert_eq!(of("RoundSpan"), Err(TypeError::Deck));
     // A small structure and an object of no kind block nothing; a reskin's own geometry
     // makes its mine large, a box of 6 × 6.
     assert_eq!(of("Mine").unwrap(), structure(None));
     assert_eq!(of("Rock").unwrap(), stands(None));
+    // A fence is a box of its line, 27.5 × 2 and 10 m tall, though no structure, and small, and
+    // its geometry 28 wide; a defensive wall's fence is no line, and its box its geometry's,
+    // 40 × 6.
+    assert_eq!(
+        of("Railing").unwrap(),
+        unit(ImportedUnit {
+            tags: Some(TypeTagsData(vec![declared("wall")])),
+            ..stands(body(boxed([half(55), int(2)]), int(10))).into_unit()
+        })
+    );
+    assert_eq!(
+        of("Rampart").unwrap(),
+        unit(ImportedUnit {
+            tags: Some(TypeTagsData(vec![declared("structure"), declared("wall")])),
+            flattens: true,
+            ..stands(body(boxed([int(40), int(6)]), int(12))).into_unit()
+        })
+    );
     // A build places the box and the cylinder, and no small structure.
     let built = ["Barracks", "Tower", "Mine"].map(|name| of(name).unwrap().has_body());
     assert_eq!(built, [true, true, false]);
@@ -738,6 +880,8 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             bounty: None,
             income: None,
             navigation: None,
+            deck: None,
+            flattens: false,
             crush: None,
             topple: None,
             mover: None,
@@ -748,6 +892,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             acquire: None,
             retaliate: None,
             vision: None,
+            wander: None,
         })
     };
     // The soldier lives by its active body, 180, in the armor of its set of no condition,
@@ -809,6 +954,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     let center = unit(ImportedUnit {
         collision: Some(CollisionData { shape, layer: None }),
         variations: None,
+        flattens: true,
         bounty: Some(BountyData {
             resource: declared("money"),
             pays: Pays::Cost(2000),
@@ -827,7 +973,17 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         .into_unit()
     });
     assert_eq!(of("Center"), center);
-    assert_eq!(of("Wall"), lives(10, None, vec!["wall"]));
+    // A wall, a fence 20 m long, is a box of its line, 1 m tall as its geometry is none.
+    let wall = lives(10, None, vec!["wall"]).into_unit();
+    let line = BodyShape::box_sized([Num::int(20), Num::int(2)]).unwrap();
+    let wall = unit(ImportedUnit {
+        collision: Some(CollisionData {
+            shape: line.raised(Num::int(1)).unwrap(),
+            layer: None,
+        }),
+        ..wall
+    });
+    assert_eq!(of("Wall"), wall);
     // The derrick's deposit pays 200 money each 1,000 ms, 30 frames, and 1,000 at a capture; a
     // deposit of no actual money pays nothing.
     assert_eq!(
@@ -1148,6 +1304,45 @@ fn a_type_of_an_ai_module_that_drives_retaliates_by_its_vision_range() {
     assert_eq!(of(&rules, "Tank"), Some(tank));
     assert_eq!(of(&rules, "Fixed"), None);
     assert_eq!(of(&rules, "Mindless"), None);
+}
+
+#[test]
+fn a_walker_of_a_wander_module_wanders_5_to_50_east_and_north() {
+    // A segment of a `WanderAIUpdate` that drives wanders 5 to 50 on `x`, and 5 to 50 north, the
+    // engine's −50 to −5 on `z`; a post of one that does not drive, and a tank of none, wander
+    // not.
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&["Object Segment
+  Locomotor = SET_NORMAL TankTreads
+  Behavior = WanderAIUpdate ModuleTag_01
+  End
+  Geometry = CYLINDER
+  GeometryMajorRadius = 5.0
+End
+Object Post
+  Behavior = WanderAIUpdate ModuleTag_01
+  End
+End
+Object Tank
+  Locomotor = SET_NORMAL TankTreads
+  Geometry = CYLINDER
+  GeometryMajorRadius = 5.0
+End
+"]));
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    let wander = |name: &str| {
+        let object = rules.objects.named(name).unwrap();
+        ImportedType::of(object, &rules).unwrap().into_unit().wander
+    };
+    let range = |low, high| WanderRange::new(low, high).unwrap();
+    assert_eq!(
+        wander("Segment"),
+        Some(WanderData {
+            x: range(5, 50),
+            z: range(-50, -5),
+        })
+    );
+    assert_eq!(wander("Post"), None);
+    assert_eq!(wander("Tank"), None);
 }
 
 #[test]

@@ -17,8 +17,8 @@ use crate::sortie_data::SortieSpec;
 /// runway's start; waiting there until `until`; rolling down its runway and climbing out to its
 /// approach, `step` meters a tick; flying home to its runway's approach; circling there for its
 /// runway; sinking to its runway's end; rolling to its start; taxiing to its prep point, then to
-/// its place; reloading there from `from` until `until`; or circling `at`, where it stood as it
-/// went home to no airfield.
+/// its place; reloading there from `from` until `until`; or circling `at`, where its airfield
+/// stood as it went home to none.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Sortie {
     Flying { idle_since: Option<Tick> },
@@ -49,6 +49,8 @@ pub(crate) struct SortieInputs {
     pub aims: bool,
     /// Where it is ordered to walk.
     pub going: Option<Vec3>,
+    /// Whether it is ordered to dock at its airfield to heal.
+    pub docks: bool,
     /// Whether it has clips that refill at home, all of them empty.
     pub empty: bool,
     /// Its own step a tick; none for a unit slowed to no step.
@@ -77,8 +79,9 @@ pub(crate) enum Home {
         landing: Option<ForcedStep>,
         runway_free: bool,
     },
-    /// No airfield lives for it.
-    Gone,
+    /// No airfield lives for it, its last one stood at `stood` on the ground, or it stands over
+    /// `stood` for one it never had.
+    Gone { stood: Vec3 },
     /// Its producer lives and has no runways.
     NoRunways,
 }
@@ -137,6 +140,19 @@ impl Sortie {
         !self.flies()
     }
 
+    /// Whether its afterburners burn, from its pause at its runway's start through its roll and its
+    /// climb out, as `JetPauseBeforeTakeoffState` lights them and the takeoff's state puts them out
+    /// as it ends (04-capabilities/airfields.md, A jet's exhaust and afterburners are tags).
+    pub const fn burns(self) -> bool {
+        matches!(self, Self::Pause { .. } | Self::Roll { .. })
+    }
+
+    /// Whether it flies home: on its way to its approach, circling there, or stranded, as Zero
+    /// Hour's jet flies `RETURNING_FOR_LANDING` and its states for a dead airfield.
+    pub const fn goes_home(self) -> bool {
+        matches!(self, Self::Home | Self::Approach | Self::Stranded { .. })
+    }
+
     /// Whether it flies by its own wings: in the air, on its way home, or stranded.
     pub const fn flies(self) -> bool {
         matches!(
@@ -174,6 +190,7 @@ impl Sortie {
             moving,
             aims,
             going,
+            docks,
             empty,
             move_step,
             reload,
@@ -203,18 +220,23 @@ impl Sortie {
             runway_free,
         } = home
         else {
-            // With no airfield to go to, one that goes home circles where it stands, losing
-            // life, as Zero Hour's jet circles its dead airfield
-            // (`JetOrHeliCirclingDeadAirfieldState`); one of a living producer of no runways
-            // flies on.
-            let ground = at.ground();
+            // With no airfield to go to, one that goes home flies to where its airfield stood and
+            // circles there, losing life, as Zero Hour's jet flies to its dead airfield and circles
+            // it (`JetOrHeliReturningToDeadAirfieldState`, `JetOrHeliCirclingDeadAirfieldState`;
+            // 04-capabilities/airfields.md, A stranded jet circles where its airfield stood); one
+            // of a living producer of no runways flies on, or circles where it stands on its way
+            // home.
+            let (circled, gone) = match home {
+                Home::Gone { stood } => (stood, true),
+                _ => (at.ground(), false),
+            };
             let strand = SortieStep {
                 drop_target: true,
-                route_to: Some(ground),
-                ..to(Self::Stranded { at: ground })
+                route_to: Some(circled),
+                ..to(Self::Stranded { at: circled })
             };
             return match self {
-                Self::Flying { .. } if home == Home::Gone && (empty || idled) => strand,
+                Self::Flying { .. } if gone && (empty || idled) => strand,
                 Self::Home => strand,
                 // An order takes one that still holds a shot back to the air; one whose clips
                 // are empty circles on where it stands.
@@ -246,16 +268,20 @@ impl Sortie {
             ..to(Self::Home)
         };
         match self {
-            Self::Flying { .. } if !empty && !idled => to(Self::Flying { idle_since }),
-            // One empty or idle goes home, and so does one stranded that has a home again.
+            Self::Flying { .. } if !empty && !idled && !docks => to(Self::Flying { idle_since }),
+            // One empty, idle or ordered to dock goes home, as Zero Hour's jet ordered to its
+            // airfield to heal lands there (04-capabilities/airfields.md, A hurt aircraft lands at
+            // its airfield to heal), and so does one stranded that has a home again.
             Self::Flying { .. } | Self::Stranded { .. } => go_home,
             // On its way home, an order takes one that still holds a shot back to the air, as
             // Zero Hour's jet takes a command on its return (`JetAIUpdate::aiDoCommand`); one
             // whose clips are empty heeds none and flies on to its approach, where it arrives
-            // as its walk there ends.
+            // as its walk there ends; one ordered to dock flies to the approach of the airfield
+            // it docks at.
             Self::Home => {
                 let away = aims || going.is_some_and(|to| to != approach);
                 match going {
+                    _ if docks => go_home,
                     _ if away && !empty => to(Self::FLYING),
                     None => SortieStep {
                         goal: Some(climbing(Num::ONE)),
@@ -265,12 +291,15 @@ impl Sortie {
                     Some(_) => go_home,
                 }
             }
-            // From the approach it glides to the runway's end at its least speed, sinking to
-            // reach the ground there, then rolls to the runway's start, as Zero Hour's landing
-            // path runs.
+            // From the approach, once it holds its runway and has sunk to the approach's height, it
+            // glides to the runway's end at its least speed, sinking to reach the ground there,
+            // then rolls to the runway's start, as Zero Hour's landing path runs from the
+            // approach's height (04-capabilities/airfields.md, A jet glides in from its approach's
+            // height).
             Self::Approach
                 if let Some(landing) = landing
-                    && runway_free =>
+                    && runway_free
+                    && at.y <= approach_height =>
             {
                 // A height over a way of a bit passes a number: it sinks at the most a climb
                 // may be.

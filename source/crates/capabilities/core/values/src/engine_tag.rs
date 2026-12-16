@@ -14,7 +14,7 @@ pub struct EngineTag {
 
 impl EngineTag {
     /// The engine tag of number `number`, which its place among the declared ones must be.
-    pub const fn new(number: u8, name: &'static str, properties: TagProperties) -> Self {
+    pub const fn new(number: u16, name: &'static str, properties: TagProperties) -> Self {
         Self {
             tag: Tag::new(number),
             name,

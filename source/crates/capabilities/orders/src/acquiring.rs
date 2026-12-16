@@ -28,6 +28,21 @@ pub struct Acquiring;
 type Candidate = (u128, StableId);
 
 impl Acquiring {
+    /// Whether a unit has nothing under way, no attack target, no guard's post, whose scan takes
+    /// the place of the idle scan, and no ordered work: idle, once it also walks nowhere.
+    pub(crate) fn unbusy(
+        progress: Option<&ActionProgress>,
+        guard: Option<&Guard>,
+        at_work: Option<&AtWork>,
+    ) -> bool {
+        let acts = progress.is_some_and(|progress| {
+            progress.in_progress().is_some() || progress.attack_target().is_some()
+        });
+        let guards = guard.is_some_and(|guard| guard.post().is_some());
+        let works = at_work.is_some_and(|at_work| at_work.ordered());
+        !acts && !guards && !works
+    }
+
     /// Scans for each unit due this tick that stands idle, with no destination, nothing under way,
     /// no attack target and no work, its tags passing its type's requirement, or that attack-moves with
     /// nothing under way and no attack target: it
@@ -102,14 +117,7 @@ impl Acquiring {
                 .as_ref()
                 .is_some_and(|attack_move| attack_move.goal().is_some());
             let walks = walk.as_ref().is_some_and(|walk| walk.goal().is_some());
-            // A guard's scan takes the place of the idle scan.
-            let guards = guard.is_some_and(|guard| guard.post().is_some());
-            let works = at_work.is_some_and(|at_work| at_work.ordered());
-            let idle = progress.in_progress().is_none()
-                && progress.attack_target().is_none()
-                && (moves || !walks)
-                && !guards
-                && !works;
+            let idle = Self::unbusy(Some(&*progress), guard, at_work) && (moves || !walks);
             let mounted = mounts
                 .as_ref()
                 .is_some_and(|mounts| mounts.get(unit_type).is_some());
@@ -127,7 +135,7 @@ impl Acquiring {
             if !moves && !acquire.requires.selects_tags(holder) {
                 continue;
             }
-            let from = Body::volume(body, position.get(), targets.map());
+            let from = Body::volume(body, position.get(), targets.ground());
             let stretch = Stretch {
                 bonuses: bonuses.as_deref(),
                 stats: stats.map_or(&[][..], UnitStats::values),

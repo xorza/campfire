@@ -6,13 +6,6 @@ use crate::placed::Placed;
 use crate::shape::Shape;
 
 impl Frame {
-    fn holds(&self, off: Flat) -> bool {
-        let area = self.quarter_area().cast_unsigned();
-        self.slabs(off)
-            .iter()
-            .all(|value| value.unsigned_abs() <= area)
-    }
-
     /// Whether `off` lies inside the open box, off its edges.
     fn holds_open(&self, off: Flat) -> bool {
         let area = self.quarter_area().cast_unsigned();
@@ -26,14 +19,6 @@ impl Closer {
     /// Whether `off` lies closer than the reach to the box, as its row's test decides.
     pub(crate) fn holds_point(&self, off: Flat) -> bool {
         self.holds(&self.row(off[1]), off[0])
-    }
-}
-
-impl BodyBox {
-    /// Whether `position` lies inside the box at `center` or on its edge.
-    fn holds(&self, center: Vec3, position: Vec3) -> bool {
-        self.frame()
-            .holds(Flat::ground(position) - Flat::ground(center))
     }
 }
 

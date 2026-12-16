@@ -92,11 +92,10 @@ fn verified(state_hash: StateHash) -> Verified {
 }
 
 #[test]
-fn a_match_passes_when_every_order_lands_in_its_stamp_tick_or_waited_for_a_catch_up() {
+fn a_match_passes_when_every_order_lands_in_its_stamp_tick_or_as_it_came_late() {
     // Bot 0 sends its 2 orders in one message at tick 20; bot 1 one each at 20 and 50; the
-    // server logs all 4, in any order, each in its stamp tick but bot 1's at 50: a frame that
-    // caught up ran ticks 50 to 55, and the server read that input only after them, so it took
-    // effect in 56.
+    // server logs all 4, in any order, each in its stamp tick but bot 1's at 50, which it read
+    // only as tick 56 came next, and placed there.
     let listening = Listening {
         address: "0.0.0.0:4433".parse().unwrap(),
         tls_key: TlsKey::new([7; 32]),
@@ -108,10 +107,12 @@ fn a_match_passes_when_every_order_lands_in_its_stamp_tick_or_waited_for_a_catch
     };
     let mut verdict = Verdict::default();
     verdict.listened(&[listening]);
-    let caught_up = TicksCaughtUp {
-        first: Tick::new(50),
-        last: Tick::new(55),
-    };
+    verdict.applied(&[
+        input_logged(1, 20, 20, 18),
+        input_logged(0, 20, 20, 20),
+        input_logged(0, 20, 20, 20),
+        input_logged(1, 50, 56, 56),
+    ]);
     verdict.orders(
         &[
             logged(1, 20, 20),
@@ -119,7 +120,6 @@ fn a_match_passes_when_every_order_lands_in_its_stamp_tick_or_waited_for_a_catch
             logged(0, 20, 20),
             logged(1, 50, 56),
         ],
-        &[caught_up],
         &[
             bot(0, Some(0), &[(20, 2)]),
             bot(1, Some(1), &[(20, 1), (50, 1)]),
@@ -140,19 +140,30 @@ fn a_match_passes_when_every_order_lands_in_its_stamp_tick_or_waited_for_a_catch
 
 #[test]
 fn a_match_fails_by_each_flaw_it_has() {
-    // No listening; player slot 0's input stamped 20 applied in 21, before a frame that caught up
-    // from 21, so it waited for none of it; of the 2 inputs bot 0 sent at 50,
-    // the server logged 1; bot 0 sent 3 of its 2 orders; bot 1 never started; the verifier's
-    // hash differs.
+    // No listening; player slot 0's input stamped 20, read in time, applied in 21; its input
+    // stamped 30, read late as tick 33 came next, applied in 36, past that tick; its input
+    // stamped 40 applied as it was read, in 38, before its stamp; of the 2 inputs bot 0 sent at
+    // 50, the server logged 1; bot 0 sent 5 of its 2 orders; bot 1 never started; the
+    // verifier's hash differs.
     let mut verdict = Verdict::default();
     verdict.listened(&[]);
+    verdict.applied(&[
+        input_logged(0, 20, 21, 19),
+        input_logged(0, 30, 36, 33),
+        input_logged(0, 40, 38, 38),
+        input_logged(0, 50, 50, 49),
+    ]);
     verdict.orders(
-        &[logged(0, 20, 21), logged(0, 50, 50)],
-        &[TicksCaughtUp {
-            first: Tick::new(21),
-            last: Tick::new(25),
-        }],
-        &[bot(0, Some(0), &[(20, 1), (50, 2)]), bot(1, None, &[])],
+        &[
+            logged(0, 20, 21),
+            logged(0, 30, 36),
+            logged(0, 40, 38),
+            logged(0, 50, 50),
+        ],
+        &[
+            bot(0, Some(0), &[(20, 1), (30, 1), (40, 1), (50, 2)]),
+            bot(1, None, &[]),
+        ],
     );
     verdict.hash(
         SessionKind::Lan,
@@ -164,17 +175,30 @@ fn a_match_fails_by_each_flaw_it_has() {
         found(&verdict),
         [
             CheckFailure::NeverListened,
-            CheckFailure::OrderCount {
-                bot: 0,
-                sent: 3,
-                scripted: 2
-            },
-            CheckFailure::NoPlayerSlot { bot: 1 },
             CheckFailure::Moved {
                 player_slot,
                 stamp: Tick::new(20),
-                tick: Tick::new(21)
+                tick: Tick::new(21),
+                next_tick: Tick::new(19)
             },
+            CheckFailure::Moved {
+                player_slot,
+                stamp: Tick::new(30),
+                tick: Tick::new(36),
+                next_tick: Tick::new(33)
+            },
+            CheckFailure::Moved {
+                player_slot,
+                stamp: Tick::new(40),
+                tick: Tick::new(38),
+                next_tick: Tick::new(38)
+            },
+            CheckFailure::OrderCount {
+                bot: 0,
+                sent: 5,
+                scripted: 2
+            },
+            CheckFailure::NoPlayerSlot { bot: 1 },
             CheckFailure::Unlogged {
                 player_slot,
                 stamp: Tick::new(50),
@@ -314,12 +338,15 @@ fn sampled(late: &[u64]) -> Vec<VitalsSampled<ServerVitals>> {
         .collect()
 }
 
-fn input_logged(stamp: u64, tick: u64) -> InputLogged {
+/// The input of `player_slot` stamped `stamp` that took effect in `tick`, read as `next_tick` came
+/// next.
+fn input_logged(player_slot: u32, stamp: u64, tick: u64, next_tick: u64) -> InputLogged {
     InputLogged {
-        player_slot: PlayerSlot::new(1),
+        player_slot: PlayerSlot::new(player_slot),
         seq: InputSeq::new(0),
         stamp: Tick::new(stamp),
         tick: Tick::new(tick),
+        next_tick: Tick::new(next_tick),
     }
 }
 
@@ -327,7 +354,11 @@ fn input_logged(stamp: u64, tick: u64) -> InputLogged {
 fn a_host_counts_each_late_input_it_logged_in_its_vitals() {
     // Of three inputs, those stamped 4 and 6 took effect a tick and two late: two late inputs,
     // which samples of 0, 1 and 1 count.
-    let logged = [input_logged(4, 5), input_logged(5, 5), input_logged(6, 8)];
+    let logged = [
+        input_logged(1, 4, 5, 5),
+        input_logged(1, 5, 5, 3),
+        input_logged(1, 6, 8, 8),
+    ];
     let lan = SessionKind::Lan;
     let mut verdict = Verdict::default();
     verdict.late_inputs(lan, &logged, &sampled(&[0, 1, 1]));
@@ -374,7 +405,6 @@ fn a_bot_the_check_stops_and_starts_again_counts_its_orders_once_across_both() {
     let mut verdict = Verdict::default();
     verdict.orders(
         &[logged(1, 20, 20), logged(1, 40, 40), logged(1, 40, 40)],
-        &[],
         &[stopped, again],
     );
     let empty = ProcessLog::empty(Process::Bot(1));

@@ -3,12 +3,12 @@ use campfire_values::TextId;
 
 /// The player slots of a game, `MAX_PLAYER_SLOTS`: the starts a map may name, from
 /// `Player_1_Start`, and the players of a skirmish, each its own team, as the original's default
-/// skirmish holds them (09-zero-hour.md, Eight teams of one).
+/// skirmish holds them (09-zero-hour.md, Eight teams, one player each by default).
 pub(crate) const SLOTS: u8 = 8;
 
 /// A team of the imported mode: a player's own, of a slot from 1 to `SLOTS`, or the neutral team
-/// every placed object stands on until the map's sides are read (09-zero-hour.md, Eight teams of
-/// one).
+/// every placed object stands on until the map's sides are read (09-zero-hour.md, Eight teams, one
+/// player each by default).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ImportTeam {
     Player(u8),

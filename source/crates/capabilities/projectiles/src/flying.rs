@@ -13,7 +13,7 @@ use campfire_values::{Team, UnitType};
 
 use crate::decoyed::Decoyed;
 use crate::flight_state::FlightState;
-use crate::flights::{Aloft, TickFlights};
+use crate::flights::{AimOffsets, Aloft, TickFlights};
 use crate::homers::Homers;
 use crate::projectile::{Flight, Projectile};
 use crate::projectile_spec::ProjectileSpec;
@@ -105,6 +105,7 @@ impl Flying {
             Local<'_, Vec<Entity>>,
         ),
         near: UnitsNear<'_>,
+        offsets: AimOffsets<'_, '_>,
     ) {
         flying.clear();
         moved.clear();
@@ -119,6 +120,7 @@ impl Flying {
             deliveries: &mut deliveries,
             struck: struck.reborrow(),
             grid,
+            offsets: &offsets,
             met: &mut met,
         };
         let aloft = projectiles

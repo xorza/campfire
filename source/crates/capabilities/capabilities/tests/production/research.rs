@@ -32,7 +32,7 @@ fn a_research_pays_as_it_joins_gives_its_modifier_as_it_ends_and_never_runs_twic
     for slot in [player, other] {
         game.player_resources_mut(slot)
             .unwrap()
-            .add(gold, 100)
+            .try_gain(gold, 100, GainKind::Script)
             .unwrap();
         let entity = game.player_entity(slot).unwrap();
         game.entity_mut(entity).insert(PlayerModifiers::default());
@@ -326,7 +326,7 @@ fn a_research_is_refused_while_its_player_holds_or_queues_one_its_upgrade_confli
     Players::spawn(&mut game, 1, 1);
     game.player_resources_mut(player)
         .unwrap()
-        .add(shop.gold, 100)
+        .try_gain(shop.gold, 100, GainKind::Script)
         .unwrap();
     let entity = game.player_entity(player).unwrap();
     game.entity_mut(entity).insert(PlayerModifiers::default());
@@ -442,6 +442,7 @@ fn a_fixture_loads_what_a_queue_holds_as_the_load_resolves_it() {
         bounce: Distance::new(Num::int(4)).unwrap(),
         deliver: Ticks::ZERO,
         bonus: None,
+        regroup: Box::default(),
     };
     let all = Filter::of_release_relations(RelationSet::All);
     let gather = Production::add_gather(&mut game, spec, all, Num::ONE, Ticks::new(3));

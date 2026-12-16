@@ -73,6 +73,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `restore` | `(unit: Unit, pool: text, amount: Num)`, `pool` a pool | every role of the sim | stats | since 1.0 | gives `unit` back `amount` of its `pool`, unscaled, when it lives |
 | `result` | read | mode | core | since 1.0 | how the match ended, before the call or by its `ctx.win` or `ctx.draw`; `()` while it runs |
 | `reveal` | `(position: Vector, radius: Num, ms: ms)` or `(position: Vector, radius: Num, ms: ms, team: text)`, `team` a team | every role of the sim | vision | since 1.0 | shows `team`'s vision group, else the acting unit's, the cells within `radius` of `position` for `ms`, from this tick's Vision stage; no hidden unit |
+| `room_around` | `(type: text, position: Vector, radii: array, gap: Num)`, `type` a unit type | mode | core | since 1.0 | the first point of rings about `position`, from the first of `radii` through the second, `gap` apart, where a unit of `type` spawns, as Zero Hour's `findPositionAround` takes it: the inner ring at an angle drawn from the secret stream alone, then each ring at angles `gap` × 60° over its radius plus 1 apart, from that angle each way in turn, at most 4096 a ring; `()` with none |
 | `room_near` | `(type: text, position: Vector, gap: Num, steps: int)`, `type` a unit type | mode | core | since 1.0 | the nearest point to `position`, of the grid of `gap` round it, within `steps` gaps, at most 128, where a unit of `type` spawns `gap` clear of each body and wall; by distance, then by angle from +x as a facing turns; `()` with none |
 | `save` | `()` | mode | core | since 1.0 | asks for a save at the end of the tick |
 | `scale_cooldowns` | `(unit: Unit, kind: text, fraction: Num)`, `kind` a slot kind | every role of the sim | abilities | since 1.0 | takes `fraction` of what is left off the cooldowns of `unit`'s abilities in the slot kind `kind` |
@@ -80,7 +81,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `set_out` | `(player: Player, out: bool)` | mode | core | since 1.0 | holds `player` out of play while `out`, as when every avatar it holds is dead |
 | `set_relation` | `(a: text, b: text, relation: Relation)`, `a` a team, `b` a team, `relation` a `Relation` | every role of the sim | core | since 1.0 | sets how teams `a` and `b` regard each other, their vision as it was |
 | `spawn_group` | `(team: text, path: text, from: PathEnd, types: array)`, `team` a team, `path` a path, `from` a `PathEnd` | mode | core | since 1.0 | spawns `types` of `team` in order at the end `from` of `path`, walking it from there |
-| `spawn_unit` | `(type: text, team: text, position: Vector)` or `(type: text, team: text, position: Vector, player: Player)`, `type` a unit type, `team` a team | mode | core | since 1.0 | spawns a unit of `type` on `team` at `position`, within the map's bounds, owned by `player` if given, who plays on `team`, when the call ends, refused where its body would overlap a wall, a body that stands or one the call spawns; the new unit, for `grant` and its `.state` |
+| `spawn_unit` | `(type: text, team: text, position: Vector)` or `(type: text, team: text, position: Vector, player: Player)` or `(type: text, team: text, position: Vector, player: Player, angle: Num)`, `type` a unit type, `team` a team | mode | core | since 1.0 | spawns a unit of `type` on `team` at `position`, within the map's bounds, owned by `player` if given, who plays on `team`, facing `angle` degrees from +x as a facing turns, 0 if not given, when the call ends, refused where its body would overlap a wall, a body that stands or one the call spawns; the new unit, for `grant` and its `.state` |
 | `state` | read | mode's own script | core | since 1.0 | the mode's state fields, by name, to read and write |
 | `take_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | takes `amount`, at least 0, of the player resource `name` from `player`, which must hold it |
 | `teams` | read, gives a list of team names | every role | core | since 1.0 | the playing teams' names, the teams with slots |
@@ -317,6 +318,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `second_life` | combat | since 1.0 |
 | `undying` | combat | since 1.0 |
 | `navigation` | navigation | since 1.0 |
+| `deck` | navigation | since 1.0 |
 | `crush` | navigation | since 1.0 |
 | `topple` | navigation | since 1.0 |
 | `flight` | navigation | since 1.0 |
@@ -328,6 +330,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `area` | areas | since 1.0 |
 | `production` | production | since 1.0 |
 | `spawns` | production | since 1.0 |
+| `rebuild` | production | since 1.0 |
 | `supply` | production | since 1.0 |
 | `node` | production | since 1.0 |
 | `drop_off` | production | since 1.0 |
@@ -336,6 +339,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `repair` | production | since 1.0 |
 | `drive` | production | since 1.0 |
 | `driven` | production | since 1.0 |
+| `flattens` | production | since 1.0 |
 | `follow` | production | since 1.0 |
 | `dock` | production | since 1.0 |
 | `airfield` | airfields | since 1.0 |
@@ -350,6 +354,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `orders` | orders | since 1.0 |
 | `acquire` | orders | since 1.0 |
 | `retaliate` | orders | since 1.0 |
+| `wander` | orders | since 1.0 |
 
 ### `data/mode.toml`
 
@@ -358,9 +363,11 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `tags` | core | since 1.0 |
 | `victory` | core | since 1.0 |
 | `bounty` | core | since 1.0 |
+| `tallies` | core | since 1.0 |
 | `resources` | core | since 1.0 |
 | `actions` | core | since 1.0 |
 | `slots` | core | since 1.0 |
+| `reach` | core | since 1.0 |
 | `modifiers` | stats | since 1.0 |
 | `stats` | stats | since 1.0 |
 | `pools` | stats | since 1.0 |
@@ -521,6 +528,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `bounce` | production | since 1.0 |
 | `deliver_ms` | production | since 1.0 |
 | `bonus` | production | since 1.0 |
+| `regroup` | production | since 1.0 |
 
 ### An action's `kind`
 
@@ -653,7 +661,10 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `spawn_tags` | navigation | since 1.0 |
 | `moves` | navigation | since 1.0 |
 | `crossing` | navigation | since 1.0 |
+| `passing` | navigation | since 1.0 |
 | `landing` | navigation | since 1.0 |
+| `deck` | navigation | since 1.0 |
+| `room` | navigation | since 1.0 |
 
 ### A unit type's `vision`
 
@@ -766,6 +777,8 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `amount` | production | since 1.0 |
 | `empty` | production | since 1.0 |
 | `dock` | production | since 1.0 |
+| `waiting` | production | since 1.0 |
+| `cripple` | production | since 1.0 |
 
 ### A unit type's `drop_off`
 

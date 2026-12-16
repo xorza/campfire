@@ -288,3 +288,97 @@ fn a_dash_at_a_box_ends_touching_it() {
 fn past(at: (i16, i16, i16), bits: [i64; 2]) -> Vec3 {
     Vec3::from(at) + Vec3::new(Num::from_bits(bits[0]), Num::ZERO, Num::from_bits(bits[1]))
 }
+
+#[test]
+fn a_walker_of_whole_cells_passes_a_gap_its_room_fits_whatever_its_body() {
+    // 10 m cells over ±100 m, rooms of Zero Hour's widths: two 40 m boxes, each 4 cells square,
+    // leave a gap of 2 cells from x = −10 to 10, across the way of walkers from (0, −60) to
+    // (0, 60), 2 m a tick. One of 13 m is 26 m wide, two cells by its room: it stands on the
+    // cells' corners and walks the gap's middle line, 10 m from each box, by its room's reach,
+    // though its body overlaps both by 3 m. One of 14 m is three cells, which the gap shuts: it
+    // goes round a box's end, its center at least 15 m past it at x = ±65. By its radius, the
+    // 13 m walker needs 26 m and goes round too.
+    let widths = [Num::from_bits(167_772_176), Num::int(27), Num::int(37)];
+    let cells = RoomRule::Cells(CellWidths::new(widths.to_vec()).unwrap());
+    let walk = |rule: RoomRule, radius: i64| {
+        let mut game = walk_match();
+        let bounds = Bounds::new([Num::int(-100); 2], [Num::int(100); 2]).unwrap();
+        let grid = Grid::new(Num::int(10), bounds).unwrap();
+        let kinds = WalkerKinds::from([ground(Num::int(13)), ground(Num::int(14))]).ruled(rule);
+        Navigation::load_pathing(&mut game, grid, kinds);
+        for x in [-30, 30] {
+            Navigation::walker_at(&mut game, (x, 0, 0))
+                .body(boxed(40, 40))
+                .place(&mut game);
+        }
+        let walker = Navigation::walker_at(&mut game, (0, 0, -60))
+            .circle(Num::int(radius))
+            .walks(Num::int(2), Some(Vec3::from((0, 0, 60))))
+            .place(&mut game);
+        let mut widest = Num::ZERO;
+        for _ in 0..300 {
+            game.step();
+            let x = game.part::<Position>(walker).get().x;
+            widest = widest.max(x.max(-x));
+        }
+        assert_eq!(
+            game.part::<Position>(walker).get(),
+            Vec3::from((0, 0, 60)),
+            "{radius} m"
+        );
+        widest
+    };
+    assert_eq!(walk(cells.clone(), 13), Num::ZERO);
+    assert!(walk(cells, 14) >= Num::int(65));
+    assert!(walk(RoomRule::Radius, 13) >= Num::int(63));
+}
+
+#[test]
+fn a_walker_of_whole_cells_walks_into_a_box_through_the_cells_it_alone_blocks() {
+    // 10 m cells over ±100 m, rooms of Zero Hour's widths, a box of 44 m square at the origin and
+    // a post of 2 m at (0, −50), across the way of a walker of 13 m, two cells wide, from (0, −80)
+    // to (0, −22) on the box's edge, 2 m a tick. Its room stands on the cells' corners, each
+    // room's two cells along z reaching 10 m each way, so the box blocks the corners at z = −20
+    // and −30, and a walk to the point ends short on (0, −40), the corner nearest it that it
+    // reaches; a walk into the box passes the cells the box alone blocks, and the box, and ends
+    // on the point, which collision then parts from the box, the walk over, to its room's reach
+    // of 10 m and a bit past, at −32, as a box's push rounds away from it.
+    let widths = [Num::from_bits(167_772_176), Num::int(27), Num::int(37)];
+    let cells = RoomRule::Cells(CellWidths::new(widths.to_vec()).unwrap());
+    let walk = |into: bool| {
+        let mut game = walk_match();
+        let bounds = Bounds::new([Num::int(-100); 2], [Num::int(100); 2]).unwrap();
+        let grid = Grid::new(Num::int(10), bounds).unwrap();
+        let kinds = WalkerKinds::from([ground(Num::int(13))]).ruled(cells.clone());
+        Navigation::load_pathing(&mut game, grid, kinds);
+        let target = Navigation::walker_at(&mut game, (0, 0, 0))
+            .body(boxed(44, 44))
+            .place(&mut game);
+        Navigation::walker_at(&mut game, (0, 0, -50))
+            .body(boxed(2, 2))
+            .place(&mut game);
+        let walker = Navigation::walker_at(&mut game, (0, 0, -80))
+            .circle(Num::int(13))
+            .walks(Num::int(2), None)
+            .place(&mut game);
+        let goal = Vec3::from((0, 0, -22));
+        *game.part_mut::<Destination>(walker) = if into {
+            Destination::to_unit(target, goal)
+        } else {
+            Destination::to(Some(goal))
+        };
+        game.step();
+        let reached = game.part::<Route>(walker).is_reached();
+        game.steps(200);
+        assert_eq!(game.part::<Destination>(walker).get(), None, "{into}");
+        let end = if into {
+            Num::int(-32) - Num::EPSILON
+        } else {
+            Num::int(-40)
+        };
+        assert_eq!(game.part::<Position>(walker).get().z, end);
+        reached
+    };
+    assert!(!walk(false));
+    assert!(walk(true));
+}

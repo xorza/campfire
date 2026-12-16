@@ -122,5 +122,6 @@ pub(super) fn airfield(bones: &AirfieldBones, parking: IniParking) -> Option<Air
             past: APPROACH_PAST,
         },
         heal,
+        docks: None,
     })
 }

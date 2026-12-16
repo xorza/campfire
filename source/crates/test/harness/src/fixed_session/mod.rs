@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_log::internals::LogCheck;
-use campfire_mode::{HostPicks, OptionPicks, PlayerSlotPick, PlayerSlotPicks};
+use campfire_mode::{HostPicks, OptionPicks, PlayerSlotPick, PlayerSlotPicks, SlotTeams, TeamPick};
 use campfire_package::ModePackages;
 use campfire_protocol::internals::TestKey;
 use campfire_protocol::{
@@ -122,6 +122,18 @@ impl FixedSession {
         let picks = PlayerSlotPicks::named(choices, player_slots, picks)
             .expect("picks of the player slots' choices");
         self.terms.player_slot_picks = picks.places().to_vec();
+        self
+    }
+
+    /// The session, of `teams` of its player slots, as its host picks them (08-sessions.md, A
+    /// player slot's team is the host's pick).
+    #[must_use]
+    pub fn teamed(mut self, teams: &[TeamPick]) -> Self {
+        let player_slots = self.terms.player_slots.len();
+        let manifest = self.packages.manifest();
+        let teams =
+            SlotTeams::named(&manifest.teams, player_slots, teams).expect("teams the mode holds");
+        self.terms.teams = teams.places().to_vec();
         self
     }
 

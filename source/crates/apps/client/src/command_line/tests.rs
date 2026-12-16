@@ -18,8 +18,34 @@ fn line(args: &[&str]) -> Result<CommandLine, clap::Error> {
     CommandLine::try_parse_from(["campfire-client"].iter().chain(args).map(OsString::from))
 }
 
+/// The session `line` starts; its error when the line is refused.
+fn session_of(line: CommandLine) -> Result<Args, ArgsError> {
+    match ClientJob::try_from(line)? {
+        ClientJob::Session(args) => Ok(*args),
+        ClientJob::Shell(shell) => panic!("a session's line opens a shell: {shell:?}"),
+    }
+}
+
 fn read(args: &[&str]) -> Args {
-    Args::try_from(line(args).unwrap()).unwrap()
+    session_of(line(args).unwrap()).unwrap()
+}
+
+#[test]
+fn a_shell_line_opens_the_modes_shell() {
+    let opened = ClientJob::try_from(line(&["shell", "modes/game"]).unwrap());
+    let Ok(ClientJob::Shell(shell)) = opened else {
+        panic!("a shell's line opens its shell: {opened:?}");
+    };
+    assert_eq!(
+        shell,
+        ShellArgs {
+            mode: PathBuf::from("modes/game"),
+        }
+    );
+    assert_eq!(
+        refused(&["shell"]).kind(),
+        ErrorKind::MissingRequiredArgument
+    );
 }
 
 /// The error clap gives for `args`, which it refuses.
@@ -71,12 +97,15 @@ fn the_command_line_names_a_remote_or_a_local_server_or_its_flaw() {
         "start_money=50000",
         "--pick",
         "0:faction=china",
+        "--team",
+        "1=player_1",
     ]);
     assert_eq!(local.map, MapName::parse("lane"));
     let PlayedServer::Local {
         bots,
         options,
         player_slot_picks,
+        teams,
         data,
     } = local.server
     else {
@@ -84,6 +113,7 @@ fn the_command_line_names_a_remote_or_a_local_server_or_its_flaw() {
     };
     assert_eq!(options, ["start_money=50000".parse().unwrap()]);
     assert_eq!(player_slot_picks, ["0:faction=china".parse().unwrap()]);
+    assert_eq!(teams, ["1=player_1".parse().unwrap()]);
     assert_eq!(data, PathBuf::from("d"));
     // The bots of the mode first, then the order scripts.
     let bots: Vec<(u32, BotArg)> = bots
@@ -222,7 +252,7 @@ fn a_report_names_its_mode_its_map_and_its_data_directory() {
     };
     assert_eq!(data, PathBuf::from("elsewhere"));
     let missing = line(&["report", test_dir.path("nothing").to_str().unwrap()]).unwrap();
-    assert!(matches!(Args::try_from(missing), Err(ArgsError::Report(_))));
+    assert!(matches!(session_of(missing), Err(ArgsError::Report(_))));
 }
 
 #[test]
@@ -292,8 +322,7 @@ fn a_spectator_watches_a_remote_or_a_local_server_and_names_teams_only_as_one() 
     let remote = ["mode", "10.0.0.2:4433", &tls_key, key, "30"];
     let watch = |flags: &[&str]| line(&[&["join"], flags, &remote[..]].concat());
     let spectator =
-        Args::try_from(watch(&["--spectate", "--watch", "west", "--watch", "east"]).unwrap())
-            .unwrap();
+        session_of(watch(&["--spectate", "--watch", "west", "--watch", "east"]).unwrap()).unwrap();
     let names = |names: &[&str]| -> Vec<DeclaredName> {
         names
             .iter()
@@ -307,7 +336,7 @@ fn a_spectator_watches_a_remote_or_a_local_server_and_names_teams_only_as_one() 
         }
     );
     // A player, with neither.
-    let player = Args::try_from(watch(&[]).unwrap()).unwrap();
+    let player = session_of(watch(&[]).unwrap()).unwrap();
     assert_eq!(player.role, RoleArg::Play);
     // A team named with no spectator, a spectator that is a bot, and no team's name.
     for (flags, kind) in [
@@ -341,7 +370,7 @@ fn a_spectator_watches_a_remote_or_a_local_server_and_names_teams_only_as_one() 
     assert_eq!(watcher.role, RoleArg::Watch { teams: Vec::new() });
     assert_eq!(bots[0].player_slot, PlayerSlot::new(0));
     assert!(matches!(
-        Args::try_from(line(&local).unwrap()),
+        session_of(line(&local).unwrap()),
         Err(ArgsError::ClientPlayerSlot)
     ));
     let team = refused(&[&local[..], &["--spectate", "--watch", "west"]].concat());

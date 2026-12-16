@@ -244,19 +244,10 @@ impl ModelNodes {
 
     /// The launches of a weapon slot's barrels, in the order its shots take them, of each
     /// barrel's launch bone of the poses `pristine`, or the model's place along its `x` for a
-    /// barrel of none, as `validateWeaponBarrelInfo` keeps the identity for it; none when no
-    /// barrel has one.
+    /// barrel of none, as `validateWeaponBarrelInfo` keeps the identity for it, of the model
+    /// drawn at `host`, in its host model's frame (02-engine-core.md, A carried model's barrels
+    /// are its carrier's); none when no barrel has one.
     pub(crate) fn launches(
-        &self,
-        weapon: &WeaponBones,
-        pristine: &[RigidPose],
-    ) -> Vec<ModelBarrel> {
-        self.launches_on(weapon, pristine, HostNode::OWN)
-    }
-
-    /// The launches `launches` gives, of the model drawn at `host`, in its host model's frame
-    /// (02-engine-core.md, A carried model's barrels are its carrier's).
-    pub(crate) fn launches_on(
         &self,
         weapon: &WeaponBones,
         pristine: &[RigidPose],
@@ -345,6 +336,26 @@ impl ModelNodes {
         let held = rounds.iter().rposition(|round| !round.is_empty());
         rounds.truncate(held.map_or(0, |last| last + 1));
         rounds
+    }
+
+    /// The drawn sub-objects that show each box of its object's dock, in order, as
+    /// `W3DSupplyDraw` shows its boxes: those of its pivots named `prefix` and a number from 01, up
+    /// to the first number it lacks, each touching its sub-object and those on its pivot's
+    /// children, but the muzzle flashes of `look`; none for a box of no sub-object.
+    pub(crate) fn stock(&self, prefix: &str, look: &StateLook) -> Vec<Vec<String>> {
+        let flashes = self.flashes(look);
+        (1..=99)
+            .map(|number| format!("{prefix}{number:02}"))
+            .take_while(|name| self.pivot(name).is_some())
+            .map(|name| {
+                let touched = self.touched(&name).into_iter();
+                let touched =
+                    touched.filter(|at| self.sub_objects[*at].drawn && !flashes.contains(at));
+                touched
+                    .map(|at| self.sub_objects[at].name.clone())
+                    .collect()
+            })
+            .collect()
     }
 
     /// The name of its pivot `name`, of either case, as its node is named.

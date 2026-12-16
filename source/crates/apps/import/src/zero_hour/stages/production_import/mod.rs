@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
+use campfire_airfields::AirfieldData;
 use campfire_client_files::{ActionDoor, DoorDrive};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_combat::DeathActionData;
@@ -30,6 +31,7 @@ use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::modifiers::mode_modifiers::{ModifierClash, ModifierSource};
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::uplink_frames::UplinkFrames;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
@@ -43,6 +45,7 @@ use crate::zero_hour::stages::production_import::button_plan::{ButtonPlan, Makin
 use crate::zero_hour::stages::production_import::cash_bounty::CashBounty;
 use crate::zero_hour::stages::production_import::disable_landing::DisableLanding;
 use crate::zero_hour::stages::production_import::exit_points::ExitPoints;
+use crate::zero_hour::stages::production_import::hole_rebuild::HoleRebuild;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
 use crate::zero_hour::stages::production_import::plan_cast::PlanCast;
 use crate::zero_hour::stages::production_import::plan_import::PlanImport;
@@ -53,8 +56,10 @@ use crate::zero_hour::stages::production_import::power_strike::{
 };
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
-use crate::zero_hour::stages::production_import::zone_drop::{ZoneDrop, ZoneDropCause};
-use crate::zero_hour::stages::supply_import::{self, DOCK_RANGE, Spawning, SupplyImport};
+use crate::zero_hour::stages::production_import::zone_drop::{ZoneDrop, ZoneDropCause, ZoneEntry};
+use crate::zero_hour::stages::supply_import::{
+    self, DOCK_RANGE, DockPoints, Spawning, SupplyImport,
+};
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
 use crate::zero_hour::types::import_names::NamedObject;
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
@@ -283,6 +288,7 @@ impl ProductionImport {
         // A type is visited once, by its name, as several parents may field one variation.
         let mut seen: BTreeSet<TypeName> = queued.iter().map(|named| named.name.clone()).collect();
         let mut vehicles = Vec::new();
+        let mut holes = Vec::new();
         while let Some(producer) = queued.pop_front() {
             let kinds = producer.object.kinds();
             if kinds.holds(ObjectKind::Vehicle) && !kinds.holds(ObjectKind::Drone) {
@@ -320,6 +326,7 @@ impl ProductionImport {
             );
             made.extend(import.supply_of(&mut cx, &producer));
             import.bounties(&mut cx, &producer)?;
+            holes.extend(HoleRebuild::admit(&mut cx, &producer).map_err(NameError::from)?);
             made.extend(cx.names.take_fresh());
             for named in made {
                 if seen.insert(named.name.clone()) {
@@ -327,12 +334,17 @@ impl ProductionImport {
                 }
             }
         }
+        // A hole's builder is known once every builder's command set is (09-zero-hour.md, A
+        // hole's builder builds its building).
+        for hole in &holes {
+            hole.convert(&import.actions, rules, cx.stores);
+        }
         import.abilities.unman_by_blasts(rules);
         let crew = import
             .abilities
             .crew(&rules.names, &vehicles, &mut cx.stores.additions);
         import.actions.extend(crew);
-        import.airfields(&mut cx.stores.additions);
+        import.airfields(&rules.names, &mut cx.stores.additions);
         for (name, modifier) in import.powers.take_overcharges() {
             (cx.stores.modifiers).insert(ModifierSource::Overcharge, name, modifier)?;
         }
@@ -395,7 +407,7 @@ impl ProductionImport {
     }
 
     /// Converts `over_time`, an `OCLUpdate` of `zone` by its index, as `ZoneDrop::convert` does:
-    /// its actions made, its modifier given the mode and its entry its type, or what drops it,
+    /// its actions made, its modifiers given the mode and its entries its type, or what drops it,
     /// and what it loses, under its object's name.
     fn zone<'r>(
         &mut self,
@@ -413,17 +425,19 @@ impl ProductionImport {
                 return cx.stores.losses.drop(Dropped::of(name, cause));
             }
         };
-        let modifier = converted.entry.modifier.clone();
-        let given =
-            (cx.stores.modifiers).insert(ModifierSource::DropZone, modifier, converted.modifier);
-        given.expect("a drop zone's modifier is named for its object alone");
         self.actions.extend(converted.actions);
-        cx.stores
-            .additions
-            .type_mut(&zone.name)
-            .upgrades_mut()
-            .push(converted.entry);
+        for ZoneEntry { entry, modifier } in converted.entries {
+            let modifiers = &mut cx.stores.modifiers;
+            let given =
+                modifiers.insert(ModifierSource::DropZone, entry.modifier.clone(), modifier);
+            given.expect("a drop zone's modifier is named for its object alone");
+            let additions = &mut cx.stores.additions;
+            additions.type_mut(&zone.name).upgrades_mut().push(entry);
+        }
         for cause in converted.losses {
+            cx.stores.losses.drop(Dropped::of(name, cause));
+        }
+        for cause in converted.module_losses {
             cx.stores.losses.drop(Dropped::of(name, cause));
         }
         let disabled = SupplyDropCause::OverTimeDisabled;
@@ -530,8 +544,15 @@ impl ProductionImport {
         cx: &mut ProductionCx<'r, '_>,
         named: &NamedObject<'r>,
     ) -> Vec<NamedObject<'r>> {
-        let dock = (cx.stores.additions.get(&named.name)).and_then(|added| added.dock);
-        supply_import::dock(cx, named, dock.and_then(exit_points::frame));
+        let points = (cx.stores.additions.get(&named.name)).map(|added| DockPoints {
+            at: added.dock.and_then(exit_points::frame),
+            waiting: added
+                .waiting
+                .iter()
+                .map_while(|&point| exit_points::frame(point))
+                .collect(),
+        });
+        supply_import::dock(cx, named, points.unwrap_or_default());
         let NamedObject {
             name,
             object: producer,
@@ -574,12 +595,10 @@ impl ProductionImport {
                 .collect();
             freed
         } else {
-            supply_import::strand(cx, producer, spawning);
+            supply_import::strand(cx, producer);
             Vec::new()
         };
-        if exits || spawning == Spawning::Led {
-            freed.extend(supply_import::keep(cx, named, spawning));
-        }
+        freed.extend(supply_import::keep(cx, named, spawning));
         freed
     }
 
@@ -999,8 +1018,9 @@ impl ProductionImport {
     }
 
     /// Gives each producer of `additions` whose production makes units at places its `airfield`
-    /// (09-zero-hour.md, The import flies a winged locomotor), of its bones.
-    fn airfields(&self, additions: &mut Additions) {
+    /// (09-zero-hour.md, The import flies a winged locomotor), of its bones, which docks the
+    /// hurt aircraft of `names` as it heals.
+    fn airfields(&self, names: &RulesNames, additions: &mut Additions) {
         for (name, added) in additions.iter_mut() {
             let parks = added.production.as_ref();
             if parks.is_none_or(|data| data.places.is_empty()) {
@@ -1010,7 +1030,13 @@ impl ProductionImport {
                 continue;
             };
             let parking = self.parkings.get(name).copied().unwrap_or_default();
-            added.airfield = exit_points::airfield(bones, parking);
+            // An airfield that heals docks every allied aircraft above the ground, as
+            // `canGetRepairedAt` takes one at an `FS_AIRFIELD` (04-capabilities/airfields.md, A
+            // hurt aircraft lands at its airfield to heal).
+            added.airfield = exit_points::airfield(bones, parking).map(|data| AirfieldData {
+                docks: data.heal.map(|_| names.allied_aircraft_aloft.clone()),
+                ..data
+            });
         }
     }
 
@@ -1063,6 +1089,7 @@ mod disable_landing;
 pub(crate) mod exit_points;
 pub(crate) mod faction_base;
 mod gunship_run;
+mod hole_rebuild;
 mod overcharge_toggle;
 mod ping_scan;
 mod plan_cast;

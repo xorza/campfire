@@ -241,6 +241,12 @@ End\r
 Object Rocks1\r
   KindOf = CLEARED_BY_BUILD\r
   FenceWidth = 10.0\r
+  Scale = 2.0\r
+  Draw = W3DModelDraw ModuleTag_01\r
+DefaultConditionState\r
+  Model = Rock01\r
+End\r
+  End\r
 End\r
 Object AmericaCommandCenter\r
   KindOf = STRUCTURE MP_COUNT_FOR_VICTORY\r

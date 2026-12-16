@@ -1,4 +1,4 @@
-use campfire_client_files::IconRect;
+use campfire_client_files::PixelRect;
 
 use super::*;
 
@@ -6,7 +6,7 @@ use super::*;
 fn the_power_bar_is_the_game_datas_of_its_four_icons_or_none() {
     let icon = |left| PanelIcon {
         texture: PackagePath::parse("art/bar.ktx2").unwrap(),
-        rect: IconRect::new(left, 0, left + 6, 6).unwrap(),
+        rect: PixelRect::new(left, 0, left + 6, 6).unwrap(),
     };
     let icons = [icon(0), icon(6), icon(12), icon(18)];
     // The game's defaults: base 7, 3 intervals, a yellow range of 5.

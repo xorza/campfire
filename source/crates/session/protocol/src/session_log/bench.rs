@@ -73,6 +73,7 @@ impl TickPackets {
             visibility: Vec::new(),
             options: Vec::new(),
             player_slot_picks: Vec::new(),
+            teams: Vec::new(),
         };
         let session_id = terms.session_id();
         // Each player's main key and session key take a byte of their own, past the server's.

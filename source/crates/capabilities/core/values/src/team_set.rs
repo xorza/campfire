@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::bits256::Bits256;
+use crate::bits::Bits256;
 use crate::team::Team;
 
 /// A set of teams, one bit each: a match holds at most `Team::LIMIT` teams.

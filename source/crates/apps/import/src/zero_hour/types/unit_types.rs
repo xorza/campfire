@@ -81,8 +81,10 @@ impl ImportedTypes {
         }
         let movers = MoverImport::of(movers, modifiers)?;
         for (name, imported) in &self.types {
-            if let Some(hurt) = imported.mover().and_then(|mover| movers.hurt(mover)) {
-                additions.type_mut(name).upgrades_mut().push(hurt);
+            if let Some(mover) = imported.mover() {
+                let upgrades = additions.type_mut(name).upgrades_mut();
+                upgrades.extend(movers.hurt(mover));
+                upgrades.extend(movers.drives(mover));
             }
         }
         Ok(TypeModifiers {
@@ -155,6 +157,7 @@ impl ImportedTypes {
             helipad: _,
             airfield_bones: _,
             dock: _,
+            waiting: _,
             fire_points: _,
             exit_bones: _,
             carried: _,
@@ -172,6 +175,7 @@ impl ImportedTypes {
             drive,
             driven,
             repair_dock,
+            rebuild,
             airfield,
             node,
             drop_off,
@@ -213,6 +217,9 @@ impl ImportedTypes {
         }
         if let Some(dock) = repair_dock {
             writer.section(dock);
+        }
+        if let Some(rebuild) = rebuild {
+            writer.section(rebuild);
         }
         if let Some(airfield) = airfield {
             writer.section(airfield);

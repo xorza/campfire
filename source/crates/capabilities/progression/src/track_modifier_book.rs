@@ -4,7 +4,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, Section};
 use campfire_sim::StableId;
-use campfire_stats::{GrantFrom, Grants, Hold, Level, ModifierBook, Modifiers};
+use campfire_stats::{GrantFrom, Grants, Hold, Level, ModifierBook, Modifiers, Wanted};
 use campfire_values::{ModifierId, NameId, PackageIndex, TrackId};
 
 use crate::experience::Experience;
@@ -75,20 +75,19 @@ impl TrackModifierBook {
             (Entity, &StableId, &Experience, Option<&Modifiers>),
             Or<(Changed<Experience>, Changed<Modifiers>)>,
         >,
-        mut wanted: Local<'_, Vec<ModifierId>>,
+        mut wanted: Local<'_, Vec<Wanted>>,
     ) {
         for (entity, &id, experience, modifiers) in &units {
             wanted.clear();
-            wanted.extend(
-                experience
-                    .iter()
-                    .filter_map(|held| book.of(held.track, held.level)),
-            );
+            let levels = experience
+                .iter()
+                .filter_map(|held| book.of(held.track, held.level));
+            wanted.extend(Wanted::each_from(GrantFrom::Itself, levels));
             wanted.sort_unstable();
             wanted.dedup();
             grants
                 .of(entity, id)
-                .hold_exactly(Hold::Level, GrantFrom::Itself, &wanted, modifiers);
+                .hold_exactly(Hold::Level, &wanted, modifiers);
         }
     }
 }

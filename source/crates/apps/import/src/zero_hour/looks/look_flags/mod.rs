@@ -1,9 +1,13 @@
 use std::collections::BTreeSet;
 
-use campfire_client_files::{AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage};
+use campfire_airfields::Airfields;
+use campfire_client_files::{
+    AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage, SteerStage,
+};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_production::Production;
+use campfire_units::OnWings;
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
@@ -20,24 +24,27 @@ use crate::zero_hour::types::upgrade_tag;
 /// map's; `DAMAGED` and `REALLYDAMAGED` its life above and at most the shares of
 /// `UnitDamagedThreshold` and `UnitReallyDamagedThreshold`, each apart from the other, as
 /// `calcDamageState` sets one damage state; `MOVING` its walk; `ATTACKING` its attack target;
-/// `DYING` and `RUBBLE` its death, which a slow death keeps it for, as `RUBBLE` is the damage state
-/// of no life; `AWAITING_CONSTRUCTION` and `PARTIALLY_CONSTRUCTED` a site before and after a
-/// builder first built it, and `ACTIVELY_BEING_CONSTRUCTED` the engine's tag of a site that grew in
-/// the tick, as a dozer's `DozerAIUpdate` sets them; `PREATTACK_<slot>`, `FIRING_<slot>`,
-/// `BETWEEN_FIRING_SHOTS_<slot>` and `RELOADING_<slot>` each phase of an attack of the weapons of
-/// the slot `A`, `B` or `C`, the look's group at that slot's place, and `USING_WEAPON_<slot>` any
-/// of them; `WEAPONSET_PLAYER_UPGRADE` the tag of a `WeaponSetUpgrade`; `CONTINUOUS_FIRE_MEAN`,
+/// `CAPTURED` its owner, as only `TechBuildingBehavior` sets it, while a playable player holds its
+/// object (`TechBuildingBehavior::update`); `DYING` and `RUBBLE` its death, which a slow death
+/// keeps it for, as `RUBBLE` is the damage state of no life; `AWAITING_CONSTRUCTION` and
+/// `PARTIALLY_CONSTRUCTED` a site before and after a builder first built it, and
+/// `ACTIVELY_BEING_CONSTRUCTED` the engine's tag of a site that grew in the tick, as a dozer's
+/// `DozerAIUpdate` sets them; `PREATTACK_<slot>`, `FIRING_<slot>`, `BETWEEN_FIRING_SHOTS_<slot>`
+/// and `RELOADING_<slot>` each phase of an attack of the weapons of the slot `A`, `B` or `C`, the
+/// look's group at that slot's place, and `USING_WEAPON_<slot>` any of them;
+/// `WEAPONSET_PLAYER_UPGRADE` the tag of a `WeaponSetUpgrade`; `CONTINUOUS_FIRE_MEAN`,
 /// `CONTINUOUS_FIRE_FAST` and `CONTINUOUS_FIRE_SLOW` the tags of a streak's stages and of its fall,
-/// which their modifiers give; `AFLAME` and `SMOLDERING` the tags of a burning and of a unit
-/// burned out, as `FlammableUpdate` sets them (09-zero-hour.md, Aflame is a modifier,
-/// burned a tag); `UNPACKING`, `DEPLOYED` and `PACKING` its deploy's stages (02-engine-core.md, A
-/// door may follow its action's cooldown); a flag an upgrade module of an object sets the tag of
-/// its name,
-/// which the module's modifier gives, and `POWER_PLANT_UPGRADING`, which a plant's rods hold before
-/// its `PowerPlantUpgrade`'s (09-zero-hour.md, An upgrade's look is a tag; 09-zero-hour.md, The
-/// rods extend for a time); and any other
-/// flag none, a condition no test says, which a set counts (02-engine-core.md, A set counts the
-/// conditions no test says).
+/// which their modifiers give; `AFLAME` and `SMOLDERING` the tags of a burning and of a unit burned
+/// out, as `FlammableUpdate` sets them (09-zero-hour.md, Aflame is a modifier, burned a tag);
+/// `UNPACKING`, `DEPLOYED` and `PACKING` its deploy's stages (02-engine-core.md, A door may follow
+/// its action's cooldown); `JETEXHAUST` the engine tag `on_wings` and `JETAFTERBURNER` the engine
+/// tag `afterburner` (04-capabilities/airfields.md, A jet's exhaust and afterburners are tags);
+/// `CENTER_TO_LEFT`, `LEFT_TO_CENTER`, `CENTER_TO_RIGHT` and `RIGHT_TO_CENTER` its steer's stages
+/// (02-engine-core.md, A look may steer); a flag an upgrade module of an object sets the tag of its
+/// name, which the module's modifier gives, and `POWER_PLANT_UPGRADING`, which a plant's rods hold
+/// before its `PowerPlantUpgrade`'s (09-zero-hour.md, An upgrade's look is a tag; 09-zero-hour.md,
+/// The rods extend for a time); and any other flag none, a condition no test says, which a set
+/// counts (02-engine-core.md, A set counts the conditions no test says).
 #[derive(Debug)]
 pub(crate) struct LookFlags {
     damaged: LifeShare,
@@ -171,6 +178,12 @@ impl LookFlags {
         Some(ConditionTest::Tag { tag: tag.clone() })
     }
 
+    /// The test of the engine tag of `name`.
+    fn engine_tag(name: &str) -> ConditionTest {
+        let tag = DeclaredName::new(name).expect("an engine tag's name is a name");
+        ConditionTest::Tag { tag }
+    }
+
     /// The condition of `flag`, a flag of a state in lowercase, and its test; an error for a
     /// flag that is no declared name.
     pub(crate) fn condition(&self, flag: &str) -> Result<FlagCondition, ZeroHourError> {
@@ -185,6 +198,7 @@ impl LookFlags {
             "reallydamaged" => ConditionTest::Life(self.really_damaged),
             "dying" | "rubble" => ConditionTest::Dead,
             "attacking" => ConditionTest::Attacking,
+            "captured" => ConditionTest::Owned,
             "unpacking" => ConditionTest::Deploy {
                 stage: DoorStage::Opening,
             },
@@ -203,10 +217,7 @@ impl LookFlags {
             "partially_constructed" => ConditionTest::Site {
                 stage: SiteStage::Started,
             },
-            "actively_being_constructed" => ConditionTest::Tag {
-                tag: DeclaredName::new(Production::BEING_BUILT.name())
-                    .expect("an engine tag's name is a name"),
-            },
+            "actively_being_constructed" => Self::engine_tag(Production::BEING_BUILT.name()),
             "weaponset_player_upgrade" => ConditionTest::Tag {
                 tag: self.weapon_upgrade.clone(),
             },
@@ -224,6 +235,20 @@ impl LookFlags {
             },
             "smoldering" => ConditionTest::Tag {
                 tag: self.burned.clone(),
+            },
+            "jetexhaust" => Self::engine_tag(OnWings::TAG.name()),
+            "jetafterburner" => Self::engine_tag(Airfields::AFTERBURNER.name()),
+            "center_to_left" => ConditionTest::Steer {
+                stage: SteerStage::CenterToLeft,
+            },
+            "left_to_center" => ConditionTest::Steer {
+                stage: SteerStage::LeftToCenter,
+            },
+            "center_to_right" => ConditionTest::Steer {
+                stage: SteerStage::CenterToRight,
+            },
+            "right_to_center" => ConditionTest::Steer {
+                stage: SteerStage::RightToCenter,
             },
             _ if self.upgraded.contains(&name) => ConditionTest::Tag { tag: name.clone() },
             _ => return Ok(FlagCondition { name, test: None }),

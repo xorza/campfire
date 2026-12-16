@@ -3,12 +3,13 @@ use std::num::NonZeroU8;
 use std::path::Path;
 
 use campfire_client_files::{
-    ActionLook, ButtonLook, CameraFile, ClientFile, ClientObjects, ClientUnit, ClientUnits,
-    ClientUnitsFields, EffectsFields, EffectsFile, FogFile, FogLevel, HitMark, HudFile,
-    IdleWorkers, Key, KeysFile, MapConditions, MapLights, Minimap, ObjectLook, PanelGrid,
-    PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder,
-    PowerBar, PowerFills, RadarShown, SelectingFile, ShownBars, SoundFile, SpeedScale, TagIcon,
-    TagMark, TeamColors, TerrainFile, TrackMarks, TreadDust, WreckGround,
+    ActionLook, ButtonLook, CameraFile, ClientFile, ClientModel, ClientObjects, ClientUnit,
+    ClientUnits, ClientUnitsFields, EffectsFields, EffectsFile, EndFile, FogFile, FogLevel,
+    HitMark, HudFile, IdleWorkers, Key, KeysFile, LayoutFile, MapConditions, MapLights, Minimap,
+    ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace,
+    PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarShown,
+    SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TeamColors,
+    TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -24,7 +25,7 @@ use crate::zero_hour::client::camera_import;
 use crate::zero_hour::client::effects_import::{ActionSources, EffectSources, EffectsImport};
 use crate::zero_hour::client::press_import;
 use crate::zero_hour::client::sound_import::SoundImport;
-use crate::zero_hour::error::ZeroHourError;
+use crate::zero_hour::error::{NameClash, NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
@@ -32,14 +33,19 @@ use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPrio
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::install::Install;
 use crate::zero_hour::install::art_paths::ArtPaths;
+use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::chassis_import::ChassisImport;
 use crate::zero_hour::looks::converted_models::{ConvertedFile, ConvertedModels};
 use crate::zero_hour::looks::look_flags::LookFlags;
 use crate::zero_hour::looks::looks_import::{ImportedLooks, LooksImport};
 use crate::zero_hour::looks::model_assets::ModelAssets;
+use crate::zero_hour::looks::model_converter::ConvertedFiles;
+use crate::zero_hour::looks::model_import::laid_model::LaidModel;
 use crate::zero_hour::looks::wreck_import::WreckSources;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::map::bridge_models::BridgeModels;
+use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::road_pieces::RoadPieces;
@@ -54,16 +60,19 @@ use crate::zero_hour::stages::contain_import::{ContainImport, ContainSources};
 use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::decoy_import::DecoyImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
+use crate::zero_hour::stages::end_import::EndImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::horde_import::HordeImport;
+use crate::zero_hour::stages::layout_import::LayoutImport;
 use crate::zero_hour::stages::limit_import::LimitImport;
 use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, PanelImport};
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
 use crate::zero_hour::stages::science_import::{ScienceImport, ScienceSources};
-use crate::zero_hour::stages::skirmish_start::SkirmishStart;
+use crate::zero_hour::stages::shell_import::ShellImport;
+use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
 use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
@@ -73,7 +82,7 @@ use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::unit_types::{ImportedTypes, WrittenUnits};
 use crate::zero_hour::write::game_write::texture_write::TextureWrite;
 use crate::zero_hour::write::rules_package;
-use crate::zero_hour::write::rules_package::{FACTION, ModeImport};
+use crate::zero_hour::write::rules_package::ModeImport;
 
 /// The player template of the neutral player, whose color the neutral team takes.
 const CIVILIAN: &str = "FactionCivilian";
@@ -90,29 +99,34 @@ pub(crate) struct GameWrite<'r> {
 }
 
 /// What a write of the install's package gives: the package as written, each map, by name, the
-/// road pieces each map draws, and what it does not hold of the install.
+/// road pieces each map draws, the bridges each lays, and what it does not hold of the install.
 #[derive(Debug)]
 pub(crate) struct GameWritten {
     pub(crate) package: WrittenPackage,
     pub(crate) maps: Vec<MapName>,
     pub(crate) roads: BTreeMap<MapName, RoadPieces>,
+    pub(crate) bridges: BTreeMap<MapName, MapBridgeCounts>,
     pub(crate) losses: Vec<ImportLoss>,
 }
 
-/// The units' looks and the types' first names, and the models and the animations they draw,
-/// converted.
+/// The units' looks and the types' first names, the models and the animations they draw,
+/// converted, and the assets they were read of.
 #[derive(Debug)]
 struct Looked<'r> {
     looks: ImportedLooks,
     names: ImportNames<'r>,
     converted: ConvertedModels,
+    assets: ModelAssets<'r>,
 }
 
-/// The maps the import wrote, by name, and the road pieces each draws.
+/// The maps the import wrote, by name, the road pieces each draws, the bridges each lays, and
+/// the files of the textures its bridges draw.
 #[derive(Debug)]
 struct WrittenMaps {
     maps: Vec<MapName>,
     roads: BTreeMap<MapName, RoadPieces>,
+    bridges: BTreeMap<MapName, MapBridgeCounts>,
+    textures: BTreeSet<ArchivePath>,
 }
 
 /// What the effects and the sounds read beside the looks: the weapons combat converted, the powers
@@ -164,9 +178,11 @@ impl<'r> GameWrite<'r> {
             mut looks,
             mut names,
             converted,
+            assets,
         } = self.look_units(&mut stores)?;
-        let maps = self.write_maps(&mut names, &looks.objects, &mut stores.losses)?;
+        let maps = self.write_maps(&mut names, &mut looks.objects, assets, &mut stores.losses)?;
         let start = SkirmishStart::of(game, &mut names)?;
+        start.declare(&mut stores.modifiers)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();
         let cx = ProductionCx {
@@ -180,7 +196,8 @@ impl<'r> GameWrite<'r> {
         Ejection::plan(game, &mut names)?;
         UpgradeImport::plan(game, &mut names)?;
         DroneImport::plan(game, &mut names)?;
-        let panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
+        let mut panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
+        let layout_texts = self.write_layouts(&mut panel, &mut stores.losses)?;
         for (producer, door) in &production.doors {
             if let Some(look) = looks.units.get_mut(producer.declared()) {
                 look.door = Some(door.clone());
@@ -254,6 +271,7 @@ impl<'r> GameWrite<'r> {
         drop(units);
         let drawn = model_textures
             .into_iter()
+            .chain(maps.textures)
             .chain(self.textures.terrain().cloned())
             .chain(effects.textures)
             .chain(panel.textures);
@@ -284,12 +302,13 @@ impl<'r> GameWrite<'r> {
             drones: &drones,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
-        self.write_mode(mode, &units, &production.texts)?;
+        self.write_mode(mode, &units, &[&production.texts, &layout_texts])?;
         let package = self.writer.finish()?;
         Ok(GameWritten {
             package,
             maps: maps.maps,
             roads: maps.roads,
+            bridges: maps.bridges,
             losses: stores.losses.finish(),
         })
     }
@@ -354,7 +373,7 @@ impl<'r> GameWrite<'r> {
             gravity: game.game_data.gravity,
         };
         models.name_wrecks(sources, &mut looks.units)?;
-        let converted = models.converted();
+        let ConvertedFiles { converted, assets } = models.converted();
         ChassisImport::name(
             &game.objects,
             &game.locomotors,
@@ -365,24 +384,32 @@ impl<'r> GameWrite<'r> {
             looks,
             names,
             converted,
+            assets,
         })
     }
 
     /// Writes each map of the install, of the object looks `objects`, the templates its objects
-    /// name joining `names`; the cells, the waypoints and the roads each drops join `losses`.
+    /// name joining `names`, and the models of its drawn bridges of `assets`, which a look
+    /// of `objects` of its own draws, `bridges_<n>` of the map's place `n` among the install's
+    /// (09-zero-hour.md, A drawn bridge is a map's deck and a map's model); the cells, the
+    /// waypoints, the roads and the drawn bridges each drops join `losses`.
     fn write_maps(
         &mut self,
         names: &mut ImportNames<'r>,
-        objects: &BTreeMap<DeclaredName, ObjectLook>,
+        objects: &mut BTreeMap<DeclaredName, ObjectLook>,
+        mut assets: ModelAssets<'r>,
         losses: &mut LossLog,
     ) -> Result<WrittenMaps, ZeroHourError> {
         let game = self.game;
         let mut written = WrittenMaps {
             maps: Vec::new(),
             roads: BTreeMap::new(),
+            bridges: BTreeMap::new(),
+            textures: BTreeSet::new(),
         };
         let mut paths = BTreeMap::<MapName, ArchivePath>::new();
-        for map in self.install.maps() {
+        let mut bridge_models = BridgeModels::default();
+        for (place, map) in self.install.maps().into_iter().enumerate() {
             let name = ImportName::of(map.dir.as_bytes()).map()?;
             if let Some(first) = paths.insert(name.clone(), map.path.clone()) {
                 return Err(ZeroHourError::MapNameClash {
@@ -415,10 +442,15 @@ impl<'r> GameWrite<'r> {
                         .of_road(&mut self.writer, &game.roads[road].texture)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            bridge_models.load(&file.objects, &game.roads, &mut assets)?;
+            let bridge_look = DeclaredName::new(&format!("bridges_{place}"))
+                .expect("`bridges_` and digits are a name");
             let sources = MapSources {
                 rules: game,
                 names,
                 object_looks: objects,
+                bridge_models: &bridge_models,
+                bridge_look: &bridge_look,
                 lights: game.game_data.global_lights(),
                 game: game.game_data.terrain,
                 textures: &textures,
@@ -456,6 +488,55 @@ impl<'r> GameWrite<'r> {
                     dropped,
                 });
             }
+            let bridges = imported.bridges;
+            for dropped in bridges.dropped {
+                losses.drop(ImportLoss::Bridge {
+                    map: name.clone(),
+                    dropped,
+                });
+            }
+            if let Some(mesh) = bridges.laid {
+                let path = game_path::package_path(format!("client/maps/{name}/bridges.glb"))?;
+                let laid = LaidModel::of(bridge_look.as_str(), path.clone(), &mesh, self.art)
+                    .map_err(|error| ZeroHourError::Model {
+                        model: bridge_look.to_string(),
+                        error,
+                    })?;
+                self.writer.write(path.clone(), &laid.glb.encode())?;
+                written.textures.extend(laid.textures);
+                for texture in laid.missing_textures {
+                    losses.drop(ImportLoss::Texture(texture));
+                }
+                losses.drop(ImportLoss::UnitlessBridges {
+                    map: name.clone(),
+                    bridges: bridges.drawn,
+                });
+                let look = ObjectLook::new(vec![ClientModel {
+                    model: path,
+                    scale: ModelScale::ONE,
+                    hide: Vec::new(),
+                    top: laid.top.and_then(ModelTop::new),
+                    upgrades: Vec::new(),
+                    rounds: Vec::new(),
+                    stock: Vec::new(),
+                    bone: None,
+                }]);
+                if objects.insert(bridge_look.clone(), look).is_some() {
+                    return Err(NameError::Clash(NameClash {
+                        space: NameSpace::UnitType,
+                        first: bridge_look.to_string(),
+                        second: format!("the drawn bridges of {name}"),
+                    })
+                    .into());
+                }
+            }
+            written.bridges.insert(
+                name.clone(),
+                MapBridgeCounts {
+                    decks: bridges.decks,
+                    towers: bridges.towers,
+                },
+            );
             written.roads.insert(name.clone(), imported.road_pieces);
             written.maps.push(name);
         }
@@ -507,7 +588,7 @@ impl<'r> GameWrite<'r> {
             pages.insert(faction, held);
         }
         let perks = PerksFile {
-            choice: DeclaredName::new(FACTION).expect("the faction's choice is a declared name"),
+            choice: FactionStart::choice(),
             grid: PanelGrid {
                 columns: NonZeroU8::new(5).expect("5 columns"),
                 rows: NonZeroU8::new(3).expect("3 rows"),
@@ -569,6 +650,42 @@ impl<'r> GameWrite<'r> {
         };
         self.writer.write(HudFile::path(), &hud.encode())?;
         Ok(panel)
+    }
+
+    /// Writes the layouts of a match's end and of the shell, and their files, their images among
+    /// `panel`'s, and gives the text of each label they show, by its id; none of a test's rules,
+    /// which read no layout.
+    fn write_layouts(
+        &mut self,
+        panel: &mut PanelImport,
+        losses: &mut LossLog,
+    ) -> Result<BTreeMap<String, String>, ZeroHourError> {
+        let (game, art) = (self.game, self.art);
+        let mut import = LayoutImport {
+            images: &game.images,
+            texture: |name: &str| art.texture(name),
+            strings: &game.strings,
+            panel,
+            losses,
+            texts: BTreeMap::new(),
+        };
+        if let Some(layouts) = &game.end_layouts {
+            let end = EndImport::convert(layouts, game, &mut import)?;
+            for (name, layout) in &end.layouts {
+                self.writer
+                    .write(LayoutFile::path(name), &layout.encode())?;
+            }
+            self.writer.write(EndFile::path(), &end.file.encode())?;
+        }
+        if let Some(layouts) = &game.shell_layouts {
+            let shell = ShellImport::convert(layouts, &mut import)?;
+            for (name, layout) in &shell.layouts {
+                self.writer
+                    .write(LayoutFile::path(name), &layout.encode())?;
+            }
+            self.writer.write(ShellFile::path(), &shell.file.encode())?;
+        }
+        Ok(import.texts)
     }
 
     /// Writes the keys of the game's key map and its mouse, the engine's taking Shift where the
@@ -746,7 +863,7 @@ impl<'r> GameWrite<'r> {
             let side = faction.base_side.as_deref()?;
             Some((faction.name.clone(), side))
         });
-        let choice = DeclaredName::new(FACTION).expect("the faction's choice is a declared name");
+        let choice = FactionStart::choice();
         let music = sounds.music(choice, factions)?;
         let sound_file = sounds.sound_file(Some(music));
         let textures = std::mem::take(&mut effects.textures);
@@ -847,13 +964,13 @@ impl<'r> GameWrite<'r> {
         Ok(textures)
     }
 
-    /// Writes the mode's data of `mode`, the units' file `units`, the mode's text of `texts`, and
-    /// its manifest, which caps no speed past the fastest type's.
+    /// Writes the mode's data of `mode`, the units' file `units`, the mode's text of the maps
+    /// `texts`, and its manifest, which caps no speed past the fastest type's.
     fn write_mode(
         &mut self,
         mode: ModeImport<'_>,
         units: &WrittenUnits,
-        texts: &BTreeMap<String, String>,
+        texts: &[&BTreeMap<String, String>],
     ) -> Result<(), ZeroHourError> {
         self.writer
             .write(ModeFile::path(), mode.data().as_bytes())?;

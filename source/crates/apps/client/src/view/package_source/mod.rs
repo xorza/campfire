@@ -15,7 +15,7 @@ use bevy::asset::io::{
 use bevy::tasks::ConditionalSendFuture;
 use bevy::tasks::futures_lite::AsyncRead;
 use campfire_common::ErrorReport;
-use campfire_package::ModePackages;
+use campfire_package::ModeRead;
 use campfire_package_format::{ContentError, PackageReader};
 use campfire_values::{PackageIndex, PackagePath};
 use tracing::error;
@@ -61,14 +61,14 @@ impl PackageAssets {
     /// The source's name, which an asset path of it names.
     pub(crate) const NAME: &'static str = "package";
 
-    /// The source of `packages`, which counts its reads into `loads`.
-    pub(crate) fn of(packages: &ModePackages, loads: Arc<PackageLoads>) -> Self {
-        Self::new(Self::readers(packages), loads)
+    /// The source of `mode`'s packages, which counts its reads into `loads`.
+    pub(crate) fn of(mode: &ModeRead, loads: Arc<PackageLoads>) -> Self {
+        Self::new(Self::readers(mode), loads)
     }
 
-    /// The reader of each of `packages`, by place.
-    pub(crate) fn readers(packages: &ModePackages) -> impl Iterator<Item = Arc<PackageReader>> {
-        (packages.packages()).map(|view| Arc::clone(&view.package.files))
+    /// The reader of each of `mode`'s packages, by place.
+    pub(crate) fn readers(mode: &ModeRead) -> impl Iterator<Item = Arc<PackageReader>> {
+        (mode.packages()).map(|view| Arc::clone(&view.package.files))
     }
 
     fn new(

@@ -1,5 +1,5 @@
 //! Zero Hour's skirmish, its rules package's script played by a test mode (09-zero-hour.md, Eight
-//! teams of one; 09-zero-hour.md, Defeat by the last building that counts).
+//! teams, one player each by default; 09-zero-hour.md, Defeat by the last building that counts).
 
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::world::World;
@@ -7,19 +7,19 @@ use campfire_combat::{ArmorBook, Combat, DamageCause, OnDeath};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
-use campfire_math::Num;
+use campfire_math::{Num, Vec3};
 use campfire_mode::{Choices, MatchEnd, ModeWorld, Offer, PlayerSlotPick};
 use campfire_players::{HeldOut, PlayersWorld};
 use campfire_production::Production;
 use campfire_progression::PlayerExperience;
 use campfire_protocol::{Outcome, PlayerSlotPlan, SessionLog};
 use campfire_runner::{Replay, SessionWorld};
-use campfire_sim::StableId;
 use campfire_sim::internals::SimWorldInternals;
-use campfire_stats::{Applier, Stats};
+use campfire_sim::{Position, StableId};
+use campfire_stats::{Applier, PlayerModifiers, Stats};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{Body, Dead, Life, Owner, StatusTags, Units, UnitsWorld, Variation};
-use campfire_values::{DamageKind, DeathKind, PackageIndex, TagSet, UnitType};
+use campfire_units::{Body, Dead, Facing, Life, Owner, StatusTags, Units, UnitsWorld, Variation};
+use campfire_values::{DamageKind, DeathKind, PackageIndex, Relations, TagSet, Team, UnitType};
 
 /// The units of the type `name` that player `player_slot` owns, by stable id.
 fn owned(world: &World, name: &str, player_slot: u32) -> Vec<StableId> {
@@ -91,16 +91,32 @@ fn held_out(world: &World, player_slot: u32) -> bool {
 
 #[test]
 fn a_skirmish_starts_each_held_slot_and_ends_as_the_last_team_with_a_building_stands() {
-    // With slots 2 and 3 open, player 1 alone starts: its center at its start, its dozer 2 m
-    // along +z.
+    // With slots 2 and 3 open, player 1 alone starts: its center at its start, (−10, 0), turned
+    // to its faction's 90°, and its dozer on the inner ring of its rally, 2 m along +z, 1 m off at
+    // the angle the search drew, as the center, of no body, leaves it room there; its square
+    // distance 1 to the bits a sine and a cosine round.
     let fixed = skirmish([
         PlayerSlotPlan::Player,
         PlayerSlotPlan::Open,
         PlayerSlotPlan::Open,
     ]);
     let world = fixed.game();
-    assert_eq!(owned(world, "center", 0).len(), 1);
-    assert_eq!(owned(world, "dozer", 0).len(), 1);
+    let center = MatchUnits::of(world).unit(one(&fixed, "center", 0));
+    assert_eq!(
+        center.get::<Position>().map(|position| position.get()),
+        Some(Vec3::new(Num::int(-10), Num::ZERO, Num::ZERO))
+    );
+    assert_eq!(
+        center.get::<Facing>().map(|facing| facing.degrees()),
+        Some(Num::int(90))
+    );
+    let dozer = MatchUnits::of(world).unit(one(&fixed, "dozer", 0));
+    let dozer = dozer.get::<Position>().unwrap().get();
+    let rally = Vec3::new(Num::int(-10), Num::ZERO, Num::int(2));
+    let off = dozer - rally;
+    let square = off.x * off.x + off.z * off.z;
+    assert!((square - Num::ONE).abs() <= Num::from_bits(4), "{dozer:?}");
+    assert_eq!(off.y, Num::ZERO);
     for slot in [1, 2] {
         assert!(owned(world, "center", slot).is_empty() && owned(world, "dozer", slot).is_empty());
     }
@@ -153,6 +169,31 @@ fn a_skirmish_starts_each_held_slot_and_ends_as_the_last_team_with_a_building_st
     let centers = [one(&fixed, "center", 0), one(&fixed, "center", 1)];
     destroy(&mut fixed, &centers);
     assert_eq!(fixed.end().outcome, Outcome::Draw);
+
+    // The host puts players 1 and 2 on `player_2`, and player 3 fills the first team with room,
+    // `player_1`. The allies play one team, so they see as one; player 3's center dying leaves
+    // their team alone, and it wins, the second, though the first ally to stand is player 1
+    // (08-sessions.md, A player slot's team is the host's pick).
+    let teams = ["0=player_2", "1=player_2"].map(|team| team.parse().unwrap());
+    let mut fixed = session([
+        PlayerSlotPlan::Player,
+        PlayerSlotPlan::Bot,
+        PlayerSlotPlan::Bot,
+    ])
+    .teamed(&teams)
+    .start();
+    let world = fixed.game();
+    let [first, second, third] =
+        [0, 1, 2].map(|player_slot| world.team_of(PlayerSlot::new(player_slot)).unwrap());
+    assert_eq!([first, second, third].map(Team::get), [1, 1, 0]);
+    let at = world.match_entity().unwrap();
+    let relations = world.get::<Relations>(at).unwrap();
+    assert!(relations.see_as_one(first, second));
+    assert!(!relations.see_as_one(first, third));
+    let center = one(&fixed, "center", 2);
+    destroy(&mut fixed, &[center]);
+    assert!(held_out(fixed.game(), 2) && !held_out(fixed.game(), 0));
+    assert_eq!(fixed.end().outcome, Outcome::Won { team: 1 });
 }
 
 /// A player whose last building that counts goes with no death, as a site cancelled goes, is out
@@ -204,6 +245,16 @@ fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keep
     assert_eq!(chosen[..3], [Some(Offer::new(1)), None, None]);
     assert_eq!(owned(world, "center", 0).len(), 1);
     assert!(owned(world, "dozer", 0).is_empty());
+    // Each player holds the modifier of the faction it picked or drew, and not the other's
+    // (09-zero-hour.md, A faction is a player modifier).
+    let modifier = |name| Stats::modifier(world, PackageIndex::MODE, name).unwrap();
+    let factions = ["faction_base", "faction_outpost"].map(modifier);
+    let holds = |player_slot| {
+        let player = world.player_entity(PlayerSlot::new(player_slot)).unwrap();
+        let held = world.get::<PlayerModifiers>(player).unwrap();
+        factions.map(|faction| held.holds(faction))
+    };
+    assert_eq!(holds(0), [false, true]);
     for player_slot in [1, 2] {
         let base = match faction(player_slot) {
             Some(offer) if offer == Offer::new(0) => true,
@@ -211,6 +262,7 @@ fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keep
             other => panic!("slot {player_slot} drew {other:?}"),
         };
         let player_slot = u32::try_from(player_slot).unwrap();
+        assert_eq!(holds(player_slot), [base, !base], "slot {player_slot}");
         assert_eq!(owned(world, "center", player_slot).len(), 1);
         assert_eq!(
             owned(world, "dozer", player_slot).len(),

@@ -370,45 +370,43 @@ tick 3000
 #13 tower team 1 at 42, 0, 16 pool1=1500
 #14 fountain team 0 at 0, 0, -62
 #15 fountain team 1 at 0, 0, 62
-#16 hero-cinder team 0 slot 0 at -38.42084473, 0, -1.6013615 pool1=156.8578581 pool2=250
+#16 hero-cinder team 0 slot 0 at -37.8026111, 0, -1.54302263 pool1=156.8578581 pool2=250
 #17 hero-gale team 0 slot 1 at 1.7817712, 0, -25.3453138 pool1=278.5749894 pool2=302
 #18 hero-husk team 0 slot 2 at 0, 0, -62 pool1=472 pool2=220
 #19 hero-kensho team 1 slot 3 at -17.08102083, 0, 18.0879583 pool1=187.3861814 pool2=199
 #20 hero-rime team 1 slot 4 at -18, 0, 18.79999924 pool1=124.77378905 pool2=173
-#21 hero-veil team 1 slot 5 at 38.23836076, 0, -2.4422448 pool0=200 pool1=445
+#21 hero-veil team 1 slot 5 at 38.7356242, 0, -2.2356242 pool0=200 pool1=445
 #22 wolf team 2 at -18, 0, -12 pool1=900
 #23 wolf team 2 at 18, 0, -12 pool1=900
-#24 wolf team 2 at -18.4475081, 0, 16.7940055 pool1=0 dead
+#24 wolf team 2 at -18, 0, 16.8400006 pool1=0 dead
 #25 wolf team 2 at 18, 0, 12 pool1=900
 #26 warden team 2 at 0, 0, 0 pool1=5000
-#49 melee_creep team 0 at -40.91412646, 0, -0.243792 pool1=349
-#50 melee_creep team 0 at -41.36787325, 0, 0.5521311 pool1=307
+#49 melee_creep team 0 at -40.5541585, 0, -0.51505464 pool1=397
+#50 melee_creep team 0 at -38.80471295, 0, -0.3836529 pool1=259
 #51 caster_creep team 0 at -39.480048, 0, -4.5078907 pool1=280
 #52 caster_creep team 0 at -39.03784937, 0, -5.067326 pool1=280
 #53 caster_creep team 0 at -39.88613915, 0, -5.3150943 pool1=280
-#55 melee_creep team 1 at -40.29984766, 0, 0.29984766 pool1=301
-#56 melee_creep team 1 at -41.35312665, 0, -1.25 pool1=261
+#55 melee_creep team 1 at -40.2284013, 0, 0.3312336 pool1=292
+#56 melee_creep team 1 at -38.94162434, 0, 0.7918784 pool1=270
 #57 caster_creep team 1 at -39.46361893, 0, 4.5060131 pool1=178
 #58 caster_creep team 1 at -38.75, 0, 5.0782101 pool1=280
 #59 caster_creep team 1 at -39.9274902, 0, 5.2427736 pool1=280
-#60 melee_creep team 0 at 40.44287616, 0, -0.6383348 pool1=373
-#62 melee_creep team 0 at 39.0670327, 0, -0.4329673 pool1=247
-#63 caster_creep team 0 at 39.00926614, 0, -4.3298293 pool1=167.63999975
-#64 caster_creep team 0 at 39.71484506, 0, -4.7181742 pool1=280
-#65 caster_creep team 0 at 39.5831183, 0, -3.30793613 pool1=280
-#66 melee_creep team 1 at 40.61920416, 0, 0.11920416 pool1=259
-#68 melee_creep team 1 at 39.2469467, 0, 0.7652665 pool1=385
-#69 caster_creep team 1 at 38.9844223, 0, 4.1945593 pool1=280
-#70 caster_creep team 1 at 40.1634737, 0, 4.3227103 pool1=280
-#71 caster_creep team 1 at 39.83107376, 0, 3.3874395 pool1=280
-#158 caster_creep_bolt team 1 at 39.3211977, 0, 0.8379247
-#159 caster_creep_bolt team 0 at 39.4516163, 0, -3.10740286
-#160 caster_creep_bolt team 0 at 39.9593159, 0, -2.06355876
-#161 caster_creep_bolt team 1 at 39.0076262, 0, 2.8947665
-#162 caster_creep_bolt team 0 at -39.80402714, 0, -3.944386
-#163 caster_creep_bolt team 1 at -39.7456632, 0, 3.92039293
-#164 caster_creep_bolt team 1 at 40.0174444, 0, 3.68932617
-#165 caster_creep_bolt team 0 at 39.7745698, 0, -4.3987091
+#60 melee_creep team 0 at 39.1906893, 0, 1.474732 pool1=224
+#62 melee_creep team 0 at 40.6949731, 0, -0.8272488 pool1=373
+#63 caster_creep team 0 at 39.04551196, 0, -4.17142314 pool1=167.63999975
+#64 caster_creep team 0 at 39.7246483, 0, -4.5559702 pool1=280
+#65 caster_creep team 0 at 39.85672754, 0, -3.2439574 pool1=280
+#66 melee_creep team 1 at 39.50203604, 0, 0.37032515 pool1=361
+#68 melee_creep team 1 at 39.02324, 0, -1.1066716 pool1=353
+#69 caster_creep team 1 at 38.9018276, 0, 4.16168904 pool1=280
+#70 caster_creep team 1 at 40.0018561, 0, 4.315642 pool1=280
+#71 caster_creep team 1 at 39.7979526, 0, 3.3673018 pool1=280
+#160 caster_creep_bolt team 0 at 39.03606486, 0, -2.8714575
+#161 caster_creep_bolt team 1 at 39.04078364, 0, 2.8691368
+#162 caster_creep_bolt team 0 at -39.4143502, 0, -3.8612194
+#163 caster_creep_bolt team 1 at -39.3768129, 0, 3.86183554
+#164 caster_creep_bolt team 1 at 39.82339346, 0, 3.69062114
+#165 caster_creep_bolt team 0 at 39.6598856, 0, -4.2374882
 #166 melee_creep team 0 at -6.4972548, 0, -49.9312811 pool1=445
 #167 melee_creep team 0 at -5.79725474, 0, -49.9312811 pool1=445
 #168 melee_creep team 0 at -5.0972547, 0, -49.9312811 pool1=445
@@ -457,62 +455,59 @@ tick 3300
 #13 tower team 1 at 42, 0, 16 pool1=1500
 #14 fountain team 0 at 0, 0, -62
 #15 fountain team 1 at 0, 0, 62
-#16 hero-cinder team 0 slot 0 at -38.42084473, 0, -1.6013615 pool1=250.1003586 pool2=295
+#16 hero-cinder team 0 slot 0 at -37.8026111, 0, -1.54302263 pool1=250.05085856 pool2=295
 #17 hero-gale team 0 slot 1 at 1.7817712, 0, -25.3453138 pool1=292.074989 pool2=302
 #18 hero-husk team 0 slot 2 at 0, 0, -62 pool1=472 pool2=220
 #19 hero-kensho team 1 slot 3 at -17.08102083, 0, 18.0879583 pool1=208.38618106 pool2=199
 #20 hero-rime team 1 slot 4 at -18, 0, 18.79999924 pool1=138.2737887 pool2=173
-#21 hero-veil team 1 slot 5 at 39.38457686, 0, -2.4461496 pool0=200 pool1=445
+#21 hero-veil team 1 slot 5 at 39.2014256, 0, -2.5728831 pool0=200 pool1=445
 #22 wolf team 2 at -18, 0, -12 pool1=900
 #23 wolf team 2 at 18, 0, -12 pool1=900
-#24 wolf team 2 at -18.4475081, 0, 16.7940055 pool1=0 dead
+#24 wolf team 2 at -18, 0, 16.8400006 pool1=0 dead
 #25 wolf team 2 at 18, 0, 12 pool1=900
 #26 warden team 2 at 0, 0, 0 pool1=5000
-#51 caster_creep team 0 at -39.82942843, 0, -1.47077936 pool1=280
-#52 caster_creep team 0 at -41.4649767, 0, -1.3949301 pool1=211
-#53 caster_creep team 0 at -40.6901479, 0, -1.4674732 pool1=280
-#59 caster_creep team 1 at -39.9297374, 0, 5.0802891 pool1=211
-#64 caster_creep team 0 at 40.7049113, 0, -3.5245564 pool1=111.4599996
-#65 caster_creep team 0 at 39.90689886, 0, -3.2798073 pool1=37
-#69 caster_creep team 1 at 38.82824296, 0, 3.23214906 pool1=280
-#70 caster_creep team 1 at 40.3746559, 0, 3.25578606 pool1=280
-#71 caster_creep team 1 at 39.6814341, 0, 2.9471305 pool1=234
-#166 melee_creep team 0 at -36.4492548, 0, -19.7263145 pool1=445
-#167 melee_creep team 0 at -36.4426232, 0, -20.6672778 pool1=445
-#168 melee_creep team 0 at -36.35713714, 0, -21.518165 pool1=445
-#169 caster_creep team 0 at -36.3499498, 0, -22.46306866 pool1=280
-#170 caster_creep team 0 at -36.34364384, 0, -23.4105784 pool1=280
-#171 caster_creep team 0 at -36.24534094, 0, -24.2634387 pool1=280
-#172 melee_creep team 1 at -36.7722797, 0, 19.7435018 pool1=445
-#173 melee_creep team 1 at -36.7481046, 0, 20.67928106 pool1=445
-#174 melee_creep team 1 at -36.653871, 0, 21.5268781 pool1=445
-#175 caster_creep team 1 at -36.63036776, 0, 22.4669458 pool1=280
-#176 caster_creep team 1 at -36.5272131, 0, 23.3155124 pool1=280
-#177 caster_creep team 1 at -36.5030603, 0, 24.259367 pool1=280
-#178 melee_creep team 0 at 36.8546556, 0, -24.26189256 pool1=445
-#179 melee_creep team 0 at 37.2135748, 0, -19.77732855 pool1=445
-#180 melee_creep team 0 at 36.8959301, 0, -23.32458586 pool1=445
-#181 caster_creep team 0 at 37.0576892, 0, -21.54811335 pool1=280
-#182 caster_creep team 0 at 37.0160998, 0, -22.48121125 pool1=280
-#183 caster_creep team 0 at 37.1704288, 0, -20.7058173 pool1=280
+#51 caster_creep team 0 at -39.8695921, 0, -1.53903687 pool1=142
+#52 caster_creep team 0 at -38.8631685, 0, -1.87100077 pool1=280
+#53 caster_creep team 0 at -40.69354343, 0, -1.83199763 pool1=280
+#58 caster_creep team 1 at -38.86652, 0, 4.6048399 pool1=142
+#59 caster_creep team 1 at -40.0164785, 0, 5.10680544 pool1=211
+#66 melee_creep team 1 at 38.0595102, 0, -7.1936919 pool1=78
+#69 caster_creep team 1 at 39.57261544, 0, 0.61535954 pool1=280
+#70 caster_creep team 1 at 40.2144323, 0, 0.3359472 pool1=280
+#71 caster_creep team 1 at 39.6194538, 0, -0.2535638 pool1=280
+#166 melee_creep team 0 at -36.2144059, 0, -19.71782017 pool1=445
+#167 melee_creep team 0 at -36.2184989, 0, -20.6621706 pool1=445
+#168 melee_creep team 0 at -36.14163643, 0, -21.5153904 pool1=445
+#169 caster_creep team 0 at -36.14459383, 0, -22.46345955 pool1=280
+#170 caster_creep team 0 at -36.14806247, 0, -23.4139845 pool1=280
+#171 caster_creep team 0 at -36.05746216, 0, -24.2690061 pool1=280
+#172 melee_creep team 1 at -36.78868496, 0, 19.7445493 pool1=445
+#173 melee_creep team 1 at -36.76322585, 0, 20.6800276 pool1=445
+#174 melee_creep team 1 at -36.66896147, 0, 21.5274796 pool1=445
+#175 caster_creep team 1 at -36.64430046, 0, 22.46726596 pool1=280
+#176 caster_creep team 1 at -36.54112375, 0, 23.3156964 pool1=280
+#177 caster_creep team 1 at -36.5159432, 0, 24.2592939 pool1=280
+#178 melee_creep team 0 at 36.87188953, 0, -24.2622524 pool1=445
+#179 melee_creep team 0 at 37.235825, 0, -19.7793513 pool1=445
+#180 melee_creep team 0 at 36.9144419, 0, -23.32533276 pool1=445
+#181 caster_creep team 0 at 37.0779762, 0, -21.5494834 pool1=280
+#182 caster_creep team 0 at 37.0349489, 0, -22.48218703 pool1=280
+#183 caster_creep team 0 at 37.19111115, 0, -20.7074118 pool1=280
 #184 melee_creep team 1 at 36.4784049, 0, 24.2595432 pool1=445
 #185 melee_creep team 1 at 36.74095607, 0, 19.7415573 pool1=445
 #186 melee_creep team 1 at 36.5005956, 0, 23.3151946 pool1=445
 #187 caster_creep team 1 at 36.62503344, 0, 21.52577233 pool1=280
 #188 caster_creep team 1 at 36.60372704, 0, 22.4663648 pool1=280
 #189 caster_creep team 1 at 36.71921444, 0, 20.6779038 pool1=280
-#294 caster_creep_bolt team 0 at -40.165271, 0, 3.05215126
-#295 caster_creep_bolt team 1 at 39.7755131, 0, 0.3488334
-#296 caster_creep_bolt team 0 at 39.85985935, 0, -1.98065877
-#297 caster_creep_bolt team 1 at 39.0406834, 0, 1.9496247
-#298 caster_creep_bolt team 1 at 40.3282537, 0, 2.6074445
-#299 caster_creep_bolt team 0 at 40.65414447, 0, -3.2035459
-slot 0: 603
+#292 caster_creep_bolt team 0 at -39.95576894, 0, 2.360011
+#293 caster_creep_bolt team 0 at -38.8643459, 0, 0.40399873
+#294 caster_creep_bolt team 0 at -40.24983305, 0, -0.268749
+slot 0: 623
 slot 1: 318
 slot 2: 168
 slot 3: 198
 slot 4: 168
-slot 5: 183
+slot 5: 218
 
 tick 3600
 #0 core team 0 at 0, 0, -54 pool1=5500
@@ -531,79 +526,79 @@ tick 3600
 #13 tower team 1 at 42, 0, 16 pool1=1500
 #14 fountain team 0 at 0, 0, -62
 #15 fountain team 1 at 0, 0, 62
-#16 hero-cinder team 0 slot 0 at -38.42084473, 0, -1.6013615 pool1=268.2503592 pool2=295
+#16 hero-cinder team 0 slot 0 at -37.8026111, 0, -1.54302263 pool1=148.7203397 pool2=295
 #17 hero-gale team 0 slot 1 at 1.7817712, 0, -25.3453138 pool1=305.57498866 pool2=302
 #18 hero-husk team 0 slot 2 at 0, 0, -62 pool1=472 pool2=220
 #19 hero-kensho team 1 slot 3 at -17.08102083, 0, 18.0879583 pool1=229.3861807 pool2=199
 #20 hero-rime team 1 slot 4 at -18, 0, 18.79999924 pool1=151.77378833 pool2=173
-#21 hero-veil team 1 slot 5 at 39.38457686, 0, -2.4461496 pool0=200 pool1=0 dead
+#21 hero-veil team 1 slot 5 at 39.2014256, 0, -2.5728831 pool0=200 pool1=530
 #22 wolf team 2 at -18, 0, -12 pool1=900
 #23 wolf team 2 at 18, 0, -12 pool1=900
-#24 wolf team 2 at -18.4475081, 0, 16.7940055 pool1=0 dead
+#24 wolf team 2 at -18, 0, 16.8400006 pool1=0 dead
 #25 wolf team 2 at 18, 0, 12 pool1=900
 #26 warden team 2 at 0, 0, 0 pool1=5000
-#52 caster_creep team 0 at -41.3752581, 0, -1.2818885 pool1=35
-#53 caster_creep team 0 at -40.545666, 0, -1.4039863 pool1=280
-#69 caster_creep team 1 at 39.2431257, 0, 1.1981959 pool1=280
-#70 caster_creep team 1 at 40.326363, 0, 0.8147792 pool1=280
-#71 caster_creep team 1 at 39.77307266, 0, 0.15384674 pool1=142
-#166 melee_creep team 0 at -38.6919726, 0, 0.0808687 pool1=361
-#167 melee_creep team 0 at -38.62706786, 0, -0.75 pool1=445
-#168 melee_creep team 0 at -38.6246487, 0, 1.26798433 pool1=238
-#169 caster_creep team 0 at -37.2364794, 0, -3.80569017 pool1=280
-#170 caster_creep team 0 at -37.4608024, 0, -4.9123735 pool1=280
-#171 caster_creep team 0 at -36.6123968, 0, -4.87505615 pool1=280
-#173 melee_creep team 1 at -40.0836941, 0, 0.23061913 pool1=10
-#174 melee_creep team 1 at -41.1382836, 0, 0.1968655 pool1=284
-#175 caster_creep team 1 at -37.68704015, 0, 5.2743867 pool1=280
-#176 caster_creep team 1 at -38.7199065, 0, 5.31956184 pool1=280
-#177 caster_creep team 1 at -39.5042561, 0, 5.2354954 pool1=280
-#180 melee_creep team 0 at 40.1601115, 0, -4.07022303 pool1=289
-#181 caster_creep team 0 at 37.42930907, 0, -8.7276876 pool1=280
-#182 caster_creep team 0 at 38.9328536, 0, -8.93655306 pool1=280
-#183 caster_creep team 0 at 38.2910249, 0, -8.5727323 pool1=280
-#184 melee_creep team 1 at 40.4755661, 0, -2.4290793 pool1=445
-#185 melee_creep team 1 at 38.6741043, 0, -3.1741043 pool1=376
-#186 melee_creep team 1 at 41.4130777, 0, -2.8923433 pool1=385
-#187 caster_creep team 1 at 37.31644124, 0, 1.68355876 pool1=280
-#188 caster_creep team 1 at 36.65033454, 0, 1.3577689 pool1=280
-#189 caster_creep team 1 at 37.9983506, 0, 2.0953083 pool1=280
-#432 caster_creep_bolt team 1 at -38.2054457, 0, 3.0592388
-#433 caster_creep_bolt team 1 at -39.01183915, 0, 3.0144257
-#434 caster_creep_bolt team 0 at 37.5714744, 0, -8.09342504
-#435 caster_creep_bolt team 0 at 38.9036962, 0, -8.2872074
-#436 caster_creep_bolt team 0 at -37.423816, 0, -3.54011536
-#437 caster_creep_bolt team 0 at 38.3140286, 0, -8.2485475
-#438 melee_creep team 0 at -6.4972548, 0, -49.9312811 pool1=445
-#439 melee_creep team 0 at -5.79725474, 0, -49.9312811 pool1=445
-#440 melee_creep team 0 at -5.0972547, 0, -49.9312811 pool1=445
-#441 caster_creep team 0 at -4.39725465, 0, -49.9312811 pool1=280
-#442 caster_creep team 0 at -3.6972546, 0, -49.9312811 pool1=280
-#443 caster_creep team 0 at -2.99725455, 0, -49.9312811 pool1=280
-#444 melee_creep team 1 at -6.4972548, 0, 49.9312811 pool1=445
-#445 melee_creep team 1 at -5.79725474, 0, 49.9312811 pool1=445
-#446 melee_creep team 1 at -5.0972547, 0, 49.9312811 pool1=445
-#447 caster_creep team 1 at -4.39725465, 0, 49.9312811 pool1=280
-#448 caster_creep team 1 at -3.6972546, 0, 49.9312811 pool1=280
-#449 caster_creep team 1 at -2.99725455, 0, 49.9312811 pool1=280
-#450 melee_creep team 0 at 2.99725455, 0, -49.9312811 pool1=445
-#451 melee_creep team 0 at 6.4972548, 0, -49.9312811 pool1=445
-#452 melee_creep team 0 at 3.6972546, 0, -49.9312811 pool1=445
-#453 caster_creep team 0 at 5.0972547, 0, -49.9312811 pool1=280
-#454 caster_creep team 0 at 4.39725465, 0, -49.9312811 pool1=280
-#455 caster_creep team 0 at 5.79725474, 0, -49.9312811 pool1=280
-#456 melee_creep team 1 at 2.99725455, 0, 49.9312811 pool1=445
-#457 melee_creep team 1 at 6.4972548, 0, 49.9312811 pool1=445
-#458 melee_creep team 1 at 3.6972546, 0, 49.9312811 pool1=445
-#459 caster_creep team 1 at 5.0972547, 0, 49.9312811 pool1=280
-#460 caster_creep team 1 at 4.39725465, 0, 49.9312811 pool1=280
-#461 caster_creep team 1 at 5.79725474, 0, 49.9312811 pool1=280
-slot 0: 627
+#53 caster_creep team 0 at -40.7355021, 0, -1.67500806 pool1=208
+#59 caster_creep team 1 at -40.01595414, 0, 4.94430625 pool1=96
+#69 caster_creep team 1 at 37.11437887, 0, -5.21666586 pool1=89
+#166 melee_creep team 0 at -38.3484066, 0, -0.25130576 pool1=307
+#167 melee_creep team 0 at -38.5146775, 0, 1.4441289 pool1=445
+#168 melee_creep team 0 at -38.40527415, 0, 0.73256576 pool1=235
+#169 caster_creep team 0 at -36.9268845, 0, -3.9125724 pool1=280
+#170 caster_creep team 0 at -37.5136337, 0, -4.32951367 pool1=280
+#171 caster_creep team 0 at -36.477828, 0, -5.11918527 pool1=280
+#173 melee_creep team 1 at -39.9144845, 0, 0.54406375 pool1=241
+#174 melee_creep team 1 at -40.2068318, 0, -0.3363363 pool1=169
+#175 caster_creep team 1 at -37.727313, 0, 5.11352694 pool1=280
+#176 caster_creep team 1 at -38.75, 0, 5.22530574 pool1=280
+#177 caster_creep team 1 at -38.2246809, 0, 5.68795025 pool1=280
+#179 melee_creep team 0 at 36.8317803, 0, -6.86913764 pool1=8
+#180 melee_creep team 0 at 37.6139846, 0, -6.84987515 pool1=318
+#181 caster_creep team 0 at 38.7160314, 0, -11.6461058 pool1=280
+#182 caster_creep team 0 at 39.5274434, 0, -11.6045224 pool1=280
+#183 caster_creep team 0 at 37.9262013, 0, -11.79000896 pool1=280
+#184 melee_creep team 1 at 37.3731671, 0, -3.9384165 pool1=445
+#185 melee_creep team 1 at 38.24050283, 0, -5.27388984 pool1=445
+#186 melee_creep team 1 at 38.975444, 0, -5.7298505 pool1=399
+#187 caster_creep team 1 at 38.25, 0, -0.3014503 pool1=280
+#188 caster_creep team 1 at 40.1671883, 0, -0.80021435 pool1=280
+#189 caster_creep team 1 at 39.02146953, 0, -0.73766214 pool1=280
+#421 caster_creep_bolt team 0 at 39.0213759, 0, -6.6375628
+#422 caster_creep_bolt team 1 at 38.5838868, 0, -2.6379307
+#423 caster_creep_bolt team 0 at 39.40582776, 0, -10.3102235
+#424 caster_creep_bolt team 1 at 37.00480944, 0, -5.8573643
+#425 caster_creep_bolt team 0 at -40.6161247, 0, -1.3727267
+#426 melee_creep team 0 at -6.4972548, 0, -49.9312811 pool1=445
+#427 melee_creep team 0 at -5.79725474, 0, -49.9312811 pool1=445
+#428 melee_creep team 0 at -5.0972547, 0, -49.9312811 pool1=445
+#429 caster_creep team 0 at -4.39725465, 0, -49.9312811 pool1=280
+#430 caster_creep team 0 at -3.6972546, 0, -49.9312811 pool1=280
+#431 caster_creep team 0 at -2.99725455, 0, -49.9312811 pool1=280
+#432 melee_creep team 1 at -6.4972548, 0, 49.9312811 pool1=445
+#433 melee_creep team 1 at -5.79725474, 0, 49.9312811 pool1=445
+#434 melee_creep team 1 at -5.0972547, 0, 49.9312811 pool1=445
+#435 caster_creep team 1 at -4.39725465, 0, 49.9312811 pool1=280
+#436 caster_creep team 1 at -3.6972546, 0, 49.9312811 pool1=280
+#437 caster_creep team 1 at -2.99725455, 0, 49.9312811 pool1=280
+#438 melee_creep team 0 at 2.99725455, 0, -49.9312811 pool1=445
+#439 melee_creep team 0 at 6.4972548, 0, -49.9312811 pool1=445
+#440 melee_creep team 0 at 3.6972546, 0, -49.9312811 pool1=445
+#441 caster_creep team 0 at 5.0972547, 0, -49.9312811 pool1=280
+#442 caster_creep team 0 at 4.39725465, 0, -49.9312811 pool1=280
+#443 caster_creep team 0 at 5.79725474, 0, -49.9312811 pool1=280
+#444 melee_creep team 1 at 2.99725455, 0, 49.9312811 pool1=445
+#445 melee_creep team 1 at 6.4972548, 0, 49.9312811 pool1=445
+#446 melee_creep team 1 at 3.6972546, 0, 49.9312811 pool1=445
+#447 caster_creep team 1 at 5.0972547, 0, 49.9312811 pool1=280
+#448 caster_creep team 1 at 4.39725465, 0, 49.9312811 pool1=280
+#449 caster_creep team 1 at 5.79725474, 0, 49.9312811 pool1=280
+#450 caster_creep_bolt team 0 at -36.9268845, 0, -3.9125724
+#451 caster_creep_bolt team 0 at 37.9262013, 0, -11.79000896
+slot 0: 647
 slot 1: 342
 slot 2: 192
 slot 3: 222
 slot 4: 192
-slot 5: 207
+slot 5: 242
 
 tick 3900
 #0 core team 0 at 0, 0, -54 pool1=5500
@@ -622,63 +617,62 @@ tick 3900
 #13 tower team 1 at 42, 0, 16 pool1=1500
 #14 fountain team 0 at 0, 0, -62
 #15 fountain team 1 at 0, 0, 62
-#16 hero-cinder team 0 slot 0 at -38.42084473, 0, -1.6013615 pool1=286.40035975 pool2=295
+#16 hero-cinder team 0 slot 0 at -37.8026111, 0, -1.54302263 pool1=7.56298107 pool2=295
 #17 hero-gale team 0 slot 1 at 1.7817712, 0, -25.3453138 pool1=319.0749883 pool2=302
 #18 hero-husk team 0 slot 2 at 0, 0, -62 pool1=472 pool2=220
 #19 hero-kensho team 1 slot 3 at -17.08102083, 0, 18.0879583 pool1=250.38618034 pool2=199
 #20 hero-rime team 1 slot 4 at -18, 0, 18.79999924 pool1=165.273788 pool2=173
-#21 hero-veil team 1 slot 5 at 0, 0, 58 pool0=200 pool1=530
+#21 hero-veil team 1 slot 5 at 39.2014256, 0, -2.5728831 pool0=200 pool1=530
 #22 wolf team 2 at -18, 0, -12 pool1=900
 #23 wolf team 2 at 18, 0, -12 pool1=900
-#24 wolf team 2 at -18.4475081, 0, 16.7940055 pool1=0 dead
+#24 wolf team 2 at -18, 0, 16.8400006 pool1=0 dead
 #25 wolf team 2 at 18, 0, 12 pool1=900
 #26 warden team 2 at 0, 0, 0 pool1=5000
-#53 caster_creep team 0 at -40.36906576, 0, -0.9495981 pool1=280
-#69 caster_creep team 1 at 38.1743071, 0, -7.2700604 pool1=280
-#70 caster_creep team 1 at 39.46343404, 0, -8.81611675 pool1=280
-#71 caster_creep team 1 at 38.4442314, 0, -6.18154305 pool1=142
-#166 melee_creep team 0 at -39.424605, 0, 4.89454967 pool1=361
-#167 melee_creep team 0 at -39.1107411, 0, 3.99281883 pool1=146
-#169 caster_creep team 0 at -39.3347676, 0, -1.09634733 pool1=280
-#170 caster_creep team 0 at -41.3443729, 0, -0.4263933 pool1=280
-#171 caster_creep team 0 at -41.99915856, 0, 0.00084144 pool1=280
-#175 caster_creep team 1 at -37.75230145, 0, 5.12556726 pool1=81
-#184 melee_creep team 1 at 39.9817515, 0, -2.93969506 pool1=376
-#186 melee_creep team 1 at 39.66792256, 0, -3.6662359 pool1=303
-#187 caster_creep team 1 at 36.24305224, 0, -8.71385914 pool1=280
-#188 caster_creep team 1 at 36.8907458, 0, -8.4483537 pool1=280
-#189 caster_creep team 1 at 37.5072636, 0, -8.7798743 pool1=280
-#438 melee_creep team 0 at -36.4492548, 0, -19.7263145 pool1=445
-#439 melee_creep team 0 at -36.4426232, 0, -20.6672778 pool1=445
-#440 melee_creep team 0 at -36.35713714, 0, -21.518165 pool1=445
-#441 caster_creep team 0 at -36.3499498, 0, -22.46306866 pool1=280
-#442 caster_creep team 0 at -36.34364384, 0, -23.4105784 pool1=280
-#443 caster_creep team 0 at -36.24534094, 0, -24.2634387 pool1=280
-#444 melee_creep team 1 at -37.7568552, 0, 19.8354824 pool1=445
-#445 melee_creep team 1 at -37.6872297, 0, 20.75395244 pool1=445
-#446 melee_creep team 1 at -37.55418235, 0, 21.5892532 pool1=445
-#447 caster_creep team 1 at -37.4167592, 0, 22.42440385 pool1=280
-#448 caster_creep team 1 at -37.3485924, 0, 23.3493287 pool1=280
-#449 caster_creep team 1 at -37.20482635, 0, 24.18583673 pool1=280
-#450 melee_creep team 0 at 37.40205854, 0, -24.1982031 pool1=445
-#451 melee_creep team 0 at 38.00388634, 0, -19.8679968 pool1=445
-#452 melee_creep team 0 at 37.55472785, 0, -23.365018 pool1=445
-#453 caster_creep team 0 at 37.7805161, 0, -21.61289346 pool1=280
-#454 caster_creep team 0 at 37.6336912, 0, -22.44454354 pool1=280
-#455 caster_creep team 0 at 37.86189854, 0, -20.697486 pool1=280
-#456 melee_creep team 1 at 37.1277957, 0, 24.1814575 pool1=445
-#457 melee_creep team 1 at 37.6614258, 0, 19.82394195 pool1=445
-#458 melee_creep team 1 at 37.270747, 0, 23.3440441 pool1=445
-#459 caster_creep team 1 at 37.4680587, 0, 21.5809496 pool1=280
-#460 caster_creep team 1 at 37.33154356, 0, 22.4170619 pool1=280
-#461 caster_creep team 1 at 37.6002644, 0, 20.7447012 pool1=280
-#583 caster_creep_bolt team 0 at -38.26641226, 0, 4.5051845
-#584 caster_creep_bolt team 0 at -38.9548152, 0, 2.3337721
-#586 tower_bolt team 0 at 41.80023247, 0, -15.4342324
-slot 0: 651
+#53 caster_creep team 0 at -40.7798012, 0, -1.25 pool1=160
+#166 melee_creep team 0 at -38.9259121, 0, 4.0637706 pool1=54
+#167 melee_creep team 0 at -38.1884432, 0, 3.82259184 pool1=307
+#169 caster_creep team 0 at -39.74904686, 0, -0.72108823 pool1=280
+#170 caster_creep team 0 at -38.9787755, 0, -0.8259161 pool1=280
+#171 caster_creep team 0 at -40.9645652, 0, -0.271221 pool1=280
+#175 caster_creep team 1 at -37.727313, 0, 5.11352694 pool1=0 dead
+#177 caster_creep team 1 at -38.2246809, 0, 5.68795025 pool1=280
+#181 caster_creep team 0 at 38.79013073, 0, -10.5052011 pool1=165
+#182 caster_creep team 0 at 39.607027, 0, -9.98159724 pool1=280
+#183 caster_creep team 0 at 38.2637213, 0, -9.5817744 pool1=88
+#187 caster_creep team 1 at 38.55041957, 0, -0.22576445 pool1=280
+#188 caster_creep team 1 at 39.91205835, 0, -4.2216946 pool1=211
+#189 caster_creep team 1 at 39.25, 0, -0.25 pool1=280
+#426 melee_creep team 0 at -36.2144059, 0, -19.71782017 pool1=445
+#427 melee_creep team 0 at -36.2184989, 0, -20.6621706 pool1=445
+#428 melee_creep team 0 at -36.14163643, 0, -21.5153904 pool1=445
+#429 caster_creep team 0 at -36.14459383, 0, -22.46345955 pool1=280
+#430 caster_creep team 0 at -36.14806247, 0, -23.4139845 pool1=280
+#431 caster_creep team 0 at -36.05746216, 0, -24.2690061 pool1=280
+#432 melee_creep team 1 at -37.7568552, 0, 19.8354824 pool1=445
+#433 melee_creep team 1 at -37.6872297, 0, 20.75395244 pool1=445
+#434 melee_creep team 1 at -37.55418235, 0, 21.5892532 pool1=445
+#435 caster_creep team 1 at -37.4167592, 0, 22.42440385 pool1=280
+#436 caster_creep team 1 at -37.3485924, 0, 23.3493287 pool1=280
+#437 caster_creep team 1 at -37.20482635, 0, 24.18583673 pool1=280
+#438 melee_creep team 0 at 36.42657226, 0, -24.26000035 pool1=445
+#439 melee_creep team 0 at 36.6776308, 0, -19.7378068 pool1=445
+#440 melee_creep team 0 at 36.45133734, 0, -23.3151324 pool1=445
+#441 caster_creep team 0 at 36.5685511, 0, -21.52392477 pool1=280
+#442 caster_creep team 0 at 36.5436686, 0, -22.4650869 pool1=280
+#443 caster_creep team 0 at 36.6512143, 0, -20.6747506 pool1=280
+#444 melee_creep team 1 at 37.0487405, 0, 24.17751426 pool1=445
+#445 melee_creep team 1 at 37.5625049, 0, 19.81257606 pool1=445
+#446 melee_creep team 1 at 37.1880512, 0, 23.33882666 pool1=445
+#447 caster_creep team 1 at 37.3774109, 0, 21.5727491 pool1=280
+#448 caster_creep team 1 at 37.2447475, 0, 22.41020167 pool1=280
+#449 caster_creep team 1 at 37.50565946, 0, 20.73513377 pool1=280
+#568 caster_creep_bolt team 1 at 39.1694244, 0, -8.38091576
+#569 caster_creep_bolt team 0 at 39.24713624, 0, -7.9456804
+#570 caster_creep_bolt team 0 at 39.6757757, 0, -8.6834164
+slot 0: 671
 slot 1: 366
 slot 2: 216
 slot 3: 246
 slot 4: 216
-slot 5: 231
+slot 5: 266
 

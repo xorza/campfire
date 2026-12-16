@@ -11,13 +11,17 @@ use campfire_capabilities::internals::*;
 use campfire_common::Ticks;
 use campfire_math::{Num, Vec3};
 use campfire_names::Filter;
-use campfire_navigation::{CrushActionData, CrushSpec, Navigation, ToppleData, Toppled};
+use campfire_navigation::{
+    CrushActionData, CrushSpec, DeckBook, DeckLayer, Navigation, ToppleData, Toppled,
+};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, MatchRate, Position, SimTick, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{BodyForm, BodyShape, Facing, Layer, Lifespan, MoveStep, UnitTypeCore, Units};
 use campfire_values::{FilterData, PackageIndex, PackagePath, Team, TypeScope};
+
+use super::{AIR, ground};
 
 /// The crush's hook: the unit it drives over takes 1 of damage, so a test counts the crushes.
 const CRUSH_SCRIPT: &str = r#"
@@ -197,4 +201,28 @@ fn a_crusher_fells_a_unit_that_topples_away_from_it_once_and_it_lies_its_time() 
     assert!(game.entity_of(felled).is_some());
     game.step();
     assert!(game.entity_of(felled).is_none());
+}
+
+#[test]
+fn a_crusher_crushes_once_its_walkers_stood_on_their_decks() {
+    // A mode of a deck layer, which orders its walkers' decks before the crushes; a schedule
+    // that left the two unordered fails to build. The tank crushes the enemy as on a map of
+    // none, 2 of its 500, on a grid of 1 m cells round them.
+    let mut game = crush_match();
+    game.insert_resource(DeckBook {
+        layer: Some(DeckLayer {
+            layer: AIR,
+            over: Layer::FIRST,
+            clearance: Num::int(10),
+            decks: Vec::new(),
+        }),
+    });
+    let walkers = [Num::int(2), Num::HALF].map(ground);
+    Navigation::load_open_pathing(&mut game, Num::ONE, [-5, -5], [25, 5], walkers);
+    let crusher = tank(&mut game, (0, 0), Some(20));
+    let enemy = soldier(&mut game, 1, (6, 0));
+    game.steps(10);
+    assert_eq!(Stats::health(&game, enemy), 498);
+    let at = game.part::<Position>(crusher).get();
+    assert_eq!(at, Vec3::from((10, 0, 0)));
 }

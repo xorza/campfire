@@ -1,6 +1,6 @@
 use campfire_common::MapName;
 use campfire_host::{AbortError, WaitingError};
-use campfire_mode::{PickError, PlayerSlotPickError};
+use campfire_mode::{PickError, PlayerSlotPickError, TeamPickError};
 use campfire_net::LobbyOpenError;
 use campfire_runner::TermsError;
 use campfire_visibility::VisibilityError;
@@ -20,10 +20,13 @@ pub(crate) enum OpeningError {
     /// The player slot picks asked are none of the mode's choices.
     #[error("the player slot picks")]
     PlayerSlotPicks(#[source] PlayerSlotPickError),
-    /// A session waits to restore, and other picks of its options or player slots than its own were
-    /// asked.
+    /// The team picks asked are none of the mode's teams.
+    #[error("the team picks")]
+    Teams(#[source] TeamPickError),
+    /// A session waits to restore, and other picks of its options, player slots or teams than its
+    /// own were asked.
     #[error(
-        "a session waits to restore, and other picks of its options or player slots were asked"
+        "a session waits to restore, and other picks of its options, player slots or teams were asked"
     )]
     OtherPicks,
     /// The visibility settings asked are none the mode leaves the host.

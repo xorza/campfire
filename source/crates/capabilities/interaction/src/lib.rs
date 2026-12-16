@@ -132,10 +132,12 @@ impl ModuleSystems for InteractionSystems {
         match self {
             Self::Aim => SetPlace::gap(SimEdgeSystems::After(SimSystems::Think)),
             // Before the stats refresh, so it lands its riders before the drives that follow it
-            // move their units.
-            Self::Land => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act)).before(
-                StatsSystems::Refresh(SimEdgeSystems::After(SimSystems::Act)),
-            ),
+            // move their units, and after the units turn toward the ways the acts asked.
+            Self::Land => SetPlace::gap(SimEdgeSystems::After(SimSystems::Act))
+                .after(UnitsSystems::Face)
+                .before(StatsSystems::Refresh(SimEdgeSystems::After(
+                    SimSystems::Act,
+                ))),
             // Before the stuck units follow, so one stuck to a carried unit stands where it rides.
             Self::Carry => SetPlace::gap(SimEdgeSystems::After(SimSystems::Collide))
                 .before(UnitsSystems::Follow),
@@ -173,7 +175,7 @@ impl ModuleSystems for InteractionSystems {
 impl Interaction {
     /// The engine tag of a container that holds a rider, which its looks test and a scan's
     /// filter may select (04-capabilities/interaction.md, A container holding riders holds a tag).
-    pub const HOLDING: EngineTag = EngineTag::new(14, "holding", TagProperties::NONE);
+    pub const HOLDING: EngineTag = EngineTag::new(18, "holding", TagProperties::NONE);
 
     /// A unit of a type with a use slot holds one slot of its kind, as it spawns with, which a use
     /// fills: a restored user without one would fill a slot of another kind, or one past its last.

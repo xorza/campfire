@@ -96,6 +96,10 @@ pub enum WeaponDropCause {
     /// Its holder fires it as it dies once any one of several upgrades makes its module active,
     /// which a test of tags, all of which hold, does not say.
     DeathTriggers,
+    /// Its holder, a projectile, which holds no upgrade, fires it as it dies under an upgrade's
+    /// test: one an upgrade makes active fires never, and one an upgrade ends fires always, as
+    /// Black Napalm's bomb is the plain napalm's.
+    DeathUpgrade,
     /// A phase of its holder's slow death draws one of its weapons, where the import fires the
     /// first.
     DeathDraw,

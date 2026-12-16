@@ -16,6 +16,17 @@ pub(crate) struct IniSupply {
     pub(crate) over_time: Vec<OverTime>,
     pub(crate) deposit: Option<AutoDeposit>,
     pub(crate) hacker: Option<InternetHack>,
+    pub(crate) crippling: Option<SelfHeal>,
+}
+
+/// A `SupplyWarehouseCripplingBehavior`, as `SupplyWarehouseCripplingBehaviorModuleData` reads
+/// it: its `SelfHealAmount` every `SelfHealDelay` milliseconds, from `SelfHealSupression`
+/// milliseconds after its last damage, each 0 by default.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct SelfHeal {
+    pub(crate) amount: f32,
+    pub(crate) delay_ms: f32,
+    pub(crate) suppression_ms: f32,
 }
 
 /// A `HackInternetAIUpdate`, as `HackInternetAIUpdateModuleData` reads it: its `UnpackTime`,
@@ -44,25 +55,36 @@ pub(crate) struct AutoDeposit {
     pub(crate) actual_money: bool,
 }
 
-/// An `OCLUpdate`, as `OCLUpdateModuleData` reads it: its list, `OCL`, whether it names a list of a
-/// faction, `FactionOCL`, its `MinDelay` and `MaxDelay` in milliseconds, 0 by default, whether it
-/// makes its list at the play area's edge nearest it, `CreateAtEdge`, and whether it waits for a
-/// player to take it, `FactionTriggered`, neither by default.
+/// An `OCLUpdate`, as `OCLUpdateModuleData` reads it: its list, `OCL`, the lists of each faction,
+/// `FactionOCL`, in order, its `MinDelay` and `MaxDelay` in milliseconds, 0 by default, whether
+/// it makes its list at the play area's edge nearest it, `CreateAtEdge`, and whether it waits for
+/// a player to take it and makes its player's faction's list, `FactionTriggered`, neither by
+/// default.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct OverTime {
     pub(crate) list: Option<String>,
-    pub(crate) faction_lists: bool,
+    pub(crate) faction_lists: Vec<FactionList>,
     pub(crate) delay_ms: [f32; 2],
     pub(crate) at_edge: bool,
     pub(crate) faction_triggered: bool,
 }
 
-/// A `SupplyWarehouseDockUpdate`: its `StartingBoxes`, and whether its object goes as its last
-/// box goes, its `DeleteWhenEmpty`.
+/// A `FactionOCL` of an `OCLUpdate`: the `Side` of the players whose list it is, of its case, as
+/// `OCLUpdate::update` compares it, and its list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FactionList {
+    pub(crate) side: String,
+    pub(crate) list: String,
+}
+
+/// A `SupplyWarehouseDockUpdate`: its `StartingBoxes`, whether its object goes as its last box
+/// goes, its `DeleteWhenEmpty`, and its `NumberApproachPositions`, 0 by default, −1 for a dock
+/// of no waiting places, which any number approach.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SupplyDock {
     pub(crate) boxes: i32,
     pub(crate) delete_when_empty: bool,
+    pub(crate) approaches: i32,
 }
 
 /// A gatherer's AI module, `SupplyTruckAIUpdate`, `WorkerAIUpdate` or `ChinookAIUpdate`, by its
@@ -149,6 +171,7 @@ pub(crate) enum SupplyModule {
     Deposit,
     Hacker,
     OverTime,
+    Crippling,
 }
 
 impl IniSupply {
@@ -159,6 +182,7 @@ impl IniSupply {
                 self.dock = Some(SupplyDock {
                     boxes: 1,
                     delete_when_empty: false,
+                    approaches: 0,
                 });
             }
             SupplyModule::Gatherer(class) => {
@@ -182,6 +206,7 @@ impl IniSupply {
             }
             SupplyModule::Hacker => self.hacker = Some(InternetHack::default()),
             SupplyModule::OverTime => self.over_time.push(OverTime::default()),
+            SupplyModule::Crippling => self.crippling = Some(SelfHeal::default()),
         }
     }
 
@@ -198,6 +223,7 @@ impl IniSupply {
                 match word {
                     "startingboxes" => dock.boxes = at.int()?,
                     "deletewhenempty" => dock.delete_when_empty = at.yes()?,
+                    "numberapproachpositions" => dock.approaches = at.int()?,
                     _ => {}
                 }
             }
@@ -238,12 +264,30 @@ impl IniSupply {
                     _ => {}
                 }
             }
+            SupplyModule::Crippling => {
+                let heal = self
+                    .crippling
+                    .as_mut()
+                    .expect("a crippling's module is open");
+                match word {
+                    "selfhealamount" => heal.amount = at.real()?,
+                    "selfhealdelay" => heal.delay_ms = at.real()?,
+                    "selfhealsupression" => heal.suppression_ms = at.real()?,
+                    _ => {}
+                }
+            }
             SupplyModule::OverTime => {
                 let over_time = self.over_time.last_mut();
                 let over_time = over_time.expect("an `OCLUpdate`'s module is open");
                 match word {
                     "ocl" => over_time.list = Some(at.value()?.to_owned()),
-                    "factionocl" => over_time.faction_lists = true,
+                    "factionocl" => {
+                        let [side, list] = at.names_by(["Faction", "OCL"])?;
+                        over_time.faction_lists.push(FactionList {
+                            side: side.to_owned(),
+                            list: list.to_owned(),
+                        });
+                    }
                     "mindelay" => over_time.delay_ms[0] = at.real()?,
                     "maxdelay" => over_time.delay_ms[1] = at.real()?,
                     "createatedge" => over_time.at_edge = at.yes()?,

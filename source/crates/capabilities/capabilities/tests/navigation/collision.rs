@@ -126,6 +126,42 @@ fn a_client_parts_its_units_only_from_held_units_that_cannot_walk() {
 }
 
 #[test]
+fn fliers_of_a_layer_that_passes_pass_through_each_other() {
+    // Over 1 m cells from (0, 0) to (8, 6), an air unit of 0.5 m stands at (4, 3), and another
+    // flies from (1, 3) to (7, 3), a meter a tick. On an air layer whose bodies pass, it flies
+    // straight through the first, at x = 2 to 7 in ticks 1 to 6, which stands where it stood;
+    // on one that does not, the two part, and the flight bends round it.
+    let half = Num::HALF;
+    let flights = [vec![AIR], vec![]].map(|passing| {
+        let mut game = walk_match();
+        let flyer = Walker {
+            layer: AIR,
+            radius: Distance::new(half).unwrap(),
+        };
+        Navigation::load_open_pathing(&mut game, Num::ONE, [0, 0], [8, 6], vec![flyer]);
+        Navigation::load_passing(&mut game, passing);
+        let body = BodyForm::new(BodyShape::circle(half).unwrap(), AIR);
+        let standing = Navigation::walker_at(&mut game, (4, 0, 3))
+            .body(body)
+            .walks(Num::ONE, None)
+            .place(&mut game);
+        let flying = Navigation::walker_at(&mut game, (1, 0, 3))
+            .body(body)
+            .walks(Num::ONE, Some(Vec3::from((7, 0, 3))))
+            .place(&mut game);
+        let mut flown = Vec::new();
+        for _ in 0..6 {
+            game.step();
+            flown.push(game.part::<Position>(flying).get());
+        }
+        (flown, game.part::<Position>(standing).get())
+    });
+    let line: Vec<Vec3> = (2..=7).map(|x| Vec3::from((x, 0, 3))).collect();
+    assert_eq!(flights[0], (line.clone(), Vec3::from((4, 0, 3))));
+    assert_ne!(flights[1].0, line);
+}
+
+#[test]
 fn an_air_unit_passes_over_a_ground_unit_and_a_wall() {
     // Over 1 m cells from (0, 0) to (12, 6), a wall of three towers of 1 m on the ground at
     // x = 6, z = 1, 3 and 5, touching, closes the map to walkers of 0.5 m: every cell center of

@@ -9,12 +9,11 @@ use campfire_math::{Direction, Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_sim::{Position, SimTick, StableId};
 use campfire_units::{
-    AccelStep, AtWork, Body, Dead, Destination, Facing, FlightGoal, ForcedMove, Leaving, MapBook,
-    MoveStep, OnWings, StatusTags, TurnStep, WalkPace,
+    AccelStep, AtWork, Body, Dead, Destination, DriveSet, Facing, FlightGoal, ForcedMove, Leaving,
+    MapBook, MoveStep, OnWings, StatusTags, TurnStep, WalkPace,
 };
 use campfire_values::{Block, Motion, Relations, TagSet, Team, UnitTags, UnitType};
 
-use crate::altitude::Altitude;
 use crate::arrived_at::ArrivedAt;
 use crate::aside_depth::AsideDepth;
 use crate::blocking::{Blocker, Blocking, Brake, Going};
@@ -104,7 +103,7 @@ impl Walking {
             '_,
             '_,
             (
-                (&StableId, &mut Position, &mut Facing, Has<Altitude>),
+                (&StableId, &mut Position, &mut Facing),
                 (Option<&StatusTags>, Option<&FlightGoal>),
                 &mut Destination,
                 RouteMut,
@@ -126,7 +125,7 @@ impl Walking {
     ) {
         let read = units.iter().filter_map(
             |(
-                (&id, position, facing, _),
+                (&id, position, facing),
                 (status, goal),
                 destination,
                 route,
@@ -163,7 +162,7 @@ impl Walking {
                     way,
                     pace,
                     leaving: leaving.walks_out(),
-                    gathering: tags.is_some_and(|tags| tags.passes()),
+                    passing: crowd.passes(body?.layer(), tags),
                     weight: data.weight,
                     ignores: destination.unit().or_else(|| leaving.container()),
                     stepping: crowd.crossing.stepping(data.gait, *facing),
@@ -174,7 +173,7 @@ impl Walking {
         );
         blocking.read(read, &relations.get());
         for (
-            (&id, mut position, mut facing, flies),
+            (&id, mut position, mut facing),
             (status, goal),
             mut destination,
             mut route,
@@ -187,12 +186,28 @@ impl Walking {
         ) in &mut units
         {
             let at = position.get();
-            if Self::held(status, goal)
-                || !Self::walks(Some(&destination), tags, Motion::of(forced))
-            {
+            let held = Self::held(status, goal);
+            if held || !Self::walks(Some(&destination), tags, Motion::of(forced)) {
                 if let Some(mut drive) = drive {
-                    let stopped = drive.stopped();
-                    drive.set_if_neq(stopped);
+                    // A mover its own drive moves holds its place as its locomotor does, one its
+                    // wings fly keeps its drive for them, and one held or forced stops.
+                    let mut state = *drive;
+                    match MovementModel::of(&models, *unit_type) {
+                        _ if OnWings::holds(status) => {}
+                        MovementModel::ZeroHour(mover) if !held && !forced => {
+                            let mover = mover.by(DriveSet::of(status));
+                            let mut stance = Stance {
+                                at,
+                                facing: *facing,
+                            };
+                            let accel = accel.map_or(Num::MAX, |accel| accel.get());
+                            mover.maintain(accel, &mut stance, &mut state);
+                            facing.set_if_neq(stance.facing);
+                            position.set_if_neq(Position::from(stance.at));
+                        }
+                        MovementModel::ZeroHour(_) | MovementModel::Step => state = state.stopped(),
+                    }
+                    drive.set_if_neq(state);
                 }
                 BrakedStep::set(&mut last, None);
                 continue;
@@ -239,7 +254,7 @@ impl Walking {
                             continue;
                         }
                     }
-                    Self::step(&mut route, &mut progress, at, allowed, flies)
+                    Self::step(&mut route, &mut progress, at, allowed)
                 }
                 MovementModel::ZeroHour(mover) => {
                     let mut drive =
@@ -247,6 +262,7 @@ impl Walking {
                     let clearance = grid
                         .as_deref()
                         .map(|grid| grid.clearance(Walker::walking(body)));
+                    let mover = mover.by(DriveSet::of(status));
                     let mut driver = ZeroHourDriver {
                         mover: &mover,
                         speed: allowed,
@@ -308,22 +324,17 @@ impl Walking {
     }
 
     /// Where a step walker at `at` walks along `route` with `left` meters of its step: past each
-    /// waypoint it reaches, on to the next with the rest of its step. A walker that `flies` walks
-    /// in the plane at its height, which its flight alone writes (04-capabilities/navigation.md, A
-    /// flier walks in the plane).
+    /// waypoint it reaches, on to the next with the rest of its step, in the plane at its height,
+    /// which its flight or its deck alone writes (04-capabilities/navigation.md, A flier walks in
+    /// the plane; 04-capabilities/navigation.md, A walker on a deck stands at its height).
     fn step(
         route: &mut RouteMutItem<'_, '_>,
         progress: &mut Progress,
         mut at: Vec3,
         mut left: Num,
-        flies: bool,
     ) -> Vec3 {
         while let Some(&waypoint) = route.read().ahead().first() {
-            let waypoint = if flies {
-                Vec3::new(waypoint.x, at.y, waypoint.z)
-            } else {
-                waypoint
-            };
+            let waypoint = Vec3::new(waypoint.x, at.y, waypoint.z);
             if !at.within(waypoint, left) {
                 return at.step_toward(waypoint, left);
             }

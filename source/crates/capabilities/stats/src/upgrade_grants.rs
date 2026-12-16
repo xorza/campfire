@@ -9,7 +9,7 @@ use campfire_sim::StableId;
 use campfire_units::{Dead, Life, Owner};
 use campfire_values::{ModifierId, Rank, TagSet, UnitTags, UnitType};
 
-use crate::grants::{Grant, GrantFrom, Grants};
+use crate::grants::{Grant, GrantFrom, Grants, Wanted};
 use crate::lifetime::Hold;
 use crate::modifiers::Modifiers;
 use crate::player_grants::Revisits;
@@ -57,6 +57,7 @@ impl UpgradeGrants {
             Local<'_, Vec<ModifierId>>,
             Local<'_, Vec<ModifierId>>,
         ),
+        mut wants: Local<'_, Vec<Wanted>>,
     ) {
         revisits.read_into(&mut changed, &mut again);
         let every = book.is_changed();
@@ -87,15 +88,15 @@ impl UpgradeGrants {
             wanted.clear();
             kept.clear();
             let player = players.of(owner.as_deref());
-            // Its own: what neither its player's hold nor an upgrade's gives it, as the player's
-            // are read from the player, and an upgrade's modifier triggers no upgrade.
+            // Its own: what neither its player's hold, from no source or from a giver, nor an
+            // upgrade's gives it, as the player's are read from the player, and an upgrade's
+            // modifier triggers no upgrade.
             let own = modifiers.iter().filter(|carried| {
                 let instance = carried.instance;
                 let lifetime = instance.lifetime;
-                instance.source.is_some()
-                    || !(lifetime.held_by(Hold::Player)
-                        || lifetime.held_by(Hold::Upgrade)
-                        || lifetime.held_by(Hold::Kept))
+                !lifetime.held_by(Hold::Player)
+                    && (instance.source.is_some()
+                        || !(lifetime.held_by(Hold::Upgrade) || lifetime.held_by(Hold::Kept)))
             });
             // A unit carries one instance of a modifier from each source, and its player's
             // counts as one more (04-capabilities/stats.md, A trigger may need several sources).
@@ -128,7 +129,9 @@ impl UpgradeGrants {
             }
             wanted.sort_unstable();
             let mut run = grants.of(entity, id);
-            run.hold_exactly(Hold::Upgrade, GrantFrom::Nobody, &wanted, Some(&modifiers));
+            wants.clear();
+            wants.extend(Wanted::each_from(GrantFrom::Nobody, wanted.iter().copied()));
+            run.hold_exactly(Hold::Upgrade, &wants, Some(&modifiers));
             for &modifier in &*kept {
                 run.push(Grant {
                     modifier,

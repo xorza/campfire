@@ -115,8 +115,9 @@ impl Routing {
                                 let price = crowd.price(walker, team.copied(), CrowdWalls::Priced);
                                 Some(price?.excusing(excused))
                             });
-                            let walkable =
-                                Walkable::of(grid.clearance(walker), &statics).priced(price);
+                            let walkable = Walkable::of(grid.clearance(walker), &statics)
+                                .priced(price)
+                                .ignoring(goal.unit());
                             walkable.blocks(Segment::new(from, goal.at()))
                         })
                     };

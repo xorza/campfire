@@ -22,3 +22,6 @@ perk-held = held
 # The HUD's button of the player's idle workers, with their count
 # (selection-and-camera.md, The idle worker key and button take the next idle worker).
 idle-workers = idle workers: { $count }
+# A player's name on the score screen, its player slot's number from 1
+# (02-engine-core.md, A row names its player by number).
+player-name = Player { $number }

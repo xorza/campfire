@@ -84,6 +84,14 @@ fn a_grid_covers_its_rectangle_in_whole_cells_and_reveals_exactly() {
         off.map(|position| grid.cell_of(position)),
         [None, None, None]
     );
+    // The corners' grid holds the same 4 × 3 cells, each centered on the low corner of this
+    // one's: cell 6's center (0.5, 0.5) becomes (0, 0), and (0, 0) lies in its cell 11, whose
+    // square runs from (0.5, 0.5).
+    let corners = grid.corners();
+    assert_eq!([corners.columns(), corners.rows()], [4, 3]);
+    assert_eq!(corners.center(6, Num::ZERO), Vec3::from((0, 0, 0)));
+    assert_eq!(corners.cell_of(Vec3::from((0, 0, 0))), Some(6));
+    assert_eq!(corners.cell_of(Vec3::from((half, 0, half))), Some(11));
 
     // From (0, 0) the nearest centers, (±0.5, ±0.5), are √0.5 ≈ 0.707 m away, the next
     // ones, such as (1.5, 0.5), √2.5 ≈ 1.58 m. A radius of 1.5 reaches only the four.
@@ -408,6 +416,17 @@ fn a_box_marks_exactly_the_cells_it_comes_closer_to_and_those_it_covers() {
             .filter(|&cell| body.overlaps_square_twice(half)(off(cell)))
             .collect();
         assert_eq!(covers, expected, "{body:?} at {center:?}");
+        let disc = Num::from_bits(draw(0, 3 * one));
+        let disc_covers = from_runs(&grid, |mark| grid.disc_covers(center, disc, mark));
+        // A square's nearest point to the disc's center is the center clamped to it.
+        let expected: Vec<usize> = (0..grid.cells())
+            .filter(|&cell| {
+                let [x, z] = off(cell).to_array().map(|at| (at.abs() - half).max(0));
+                x * x + z * z < halves::of(disc).pow(2)
+            })
+            .collect();
+        assert_eq!(disc_covers, expected, "a disc of {disc:?} at {center:?}");
+        covered += disc_covers.len();
         marked += closer.len();
         covered += covers.len();
     }

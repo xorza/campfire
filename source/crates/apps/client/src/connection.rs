@@ -66,6 +66,7 @@ impl Connection {
                 bots,
                 options,
                 player_slot_picks,
+                teams,
                 data,
             } => {
                 let data = Self::open_dir(&data)?;
@@ -78,6 +79,7 @@ impl Connection {
                     role,
                     options,
                     player_slot_picks,
+                    teams,
                 });
                 Ok(Self::open_local(&data, packages, session, console)?)
             }

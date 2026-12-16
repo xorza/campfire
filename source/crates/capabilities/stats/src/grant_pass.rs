@@ -54,7 +54,8 @@ impl GrantPass {
             );
             let dues = indexes.of(unit.unit, unit.entity);
             let mut carried = CarriedMut::new(modifiers, clocks, dues);
-            // The unit's params, resolved at its first apply, as a release reads none.
+            // The unit's params, resolved at its first apply from itself, as a release reads none;
+            // another source's are resolved at each apply from it.
             let mut source = None;
             for &grant in unit.grants {
                 let Grant {
@@ -72,10 +73,15 @@ impl GrantPass {
                         hold: Some(hold),
                         side: None,
                     };
+                    let given;
                     let source = match from {
-                        Some(_) => source
+                        Some(from) if from == unit.unit => source
                             .get_or_insert_with(|| params.source(unit.unit))
                             .as_ref(),
+                        Some(from) => {
+                            given = params.source(from);
+                            given.as_ref()
+                        }
                         None => None,
                     };
                     let adding = Adding {

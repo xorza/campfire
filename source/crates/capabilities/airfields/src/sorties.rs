@@ -9,7 +9,7 @@ use campfire_actions::{ActionProgress, ActionSlots, ProgressIndexes};
 use campfire_combat::{
     ClipShots, Damage, DamageCause, DamagePass, Heal, HealCause, HomeReload, PassEntry, Weapon,
 };
-use campfire_common::Ticks;
+use campfire_common::{Tick, Ticks};
 use campfire_declarations::ById;
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_navigation::FlightData;
@@ -17,13 +17,16 @@ use campfire_production::{Doors, FramePoint, HeldPlaces, MadeAt, ProducerSpec, R
 use campfire_projectiles::Decoys;
 use campfire_sim::{EntityIndex, Keyed, MatchRate, Ordered, Position, SimTick, SimWorld, StableId};
 use campfire_units::{
-    DashTo, Dead, Destination, Facing, FlightGoal, ForcedMove, ForcedStep, LeaveCause, Life,
-    MoveStep, Owner, StatusTags, Unfinished, UnitsWorld,
+    AimOffset, DashTo, Dead, Destination, DriveSet, Facing, FlightGoal, ForcedMove, ForcedStep,
+    LeaveCause, Life, MoveStep, Owner, StatusTags, Unfinished, UnitsWorld,
 };
 use campfire_values::{ActionId, Allegiance, Team, UnitType};
 
 use crate::Airfields;
 use crate::airfield_spec::AirfieldSpec;
+use crate::field_dock::FieldDock;
+use crate::home_at::HomeAt;
+use crate::last_aim::LastAim;
 use crate::runways::Runways;
 use crate::sortie::{Home, RunwayAsk, Sortie, SortieInputs, Taxi};
 use crate::sortie_data::SortieSpec;
@@ -79,7 +82,16 @@ type Sortied<'w, 's> = Query<
             Option<&'static mut ActionProgress>,
             Has<ForcedMove>,
         ),
-        (Option<&'static ActionSlots>, Option<&'static mut ClipShots>),
+        (
+            Option<&'static ActionSlots>,
+            Option<&'static mut ClipShots>,
+            (
+                Option<&'static mut LastAim>,
+                Option<&'static mut AimOffset>,
+                &'static mut HomeAt,
+                &'static mut FieldDock,
+            ),
+        ),
     ),
     (Without<Dead>, Without<Runways>),
 >;
@@ -108,6 +120,21 @@ type KeptUnits<'w, 's> = Query<
         &'static Life,
     ),
     Without<Dead>,
+>;
+
+/// The living fliers of no sortie that dock at airfields: each one's id, dock, place, flight goal
+/// and life.
+type DockedFliers<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static StableId,
+        &'static FieldDock,
+        &'static Position,
+        &'static FlightGoal,
+        &'static Life,
+    ),
+    (Without<Sortie>, Without<Dead>),
 >;
 
 /// The books a sortie reads: the airfields', the sorties', the producers' places, the flights and
@@ -237,7 +264,7 @@ impl Sorties {
                 (&at, step),
                 (mut sortie, mut made, mut facing, mut goal, mut status),
                 (mut destination, mut progress, moving),
-                (slots, mut clips),
+                (slots, mut clips, (last_aim, aim_offset, mut home_at, mut dock)),
             ) = units.get_mut(entity).expect("a sortie in the order");
             let at = at.get();
             let spec = sorties
@@ -266,6 +293,29 @@ impl Sorties {
             let gone = producer.is_none_or(|producer| {
                 !living.contains(producer) || fields.contains(producer) && !ours(producer)
             });
+            // One ordered to dock at another airfield of its team takes a free place there and
+            // lets its own go, as Zero Hour's `doLandingCommand` reserves a place and releases the
+            // old (04-capabilities/airfields.md, A hurt aircraft lands at its airfield to heal).
+            let docks = dock.get().filter(|_| sortie.flies());
+            if let Some(target) = docks.filter(|&target| target != made.producer)
+                && let Some(entity) = index.get(target)
+                && let Ok((_, (_, &of), (_, held, _))) = fields.get(entity)
+                && of == team
+                && let Some(place) = held.free()
+            {
+                if let Some(old) = field {
+                    let (.., (_, mut held, _)) = fields.get_mut(old).expect("an airfield");
+                    held.release(made.place, id);
+                }
+                Self::take_place(
+                    &mut fields,
+                    &producers,
+                    (entity, place),
+                    (id, &mut made),
+                    now,
+                );
+                field = Some(entity);
+            }
             if field.is_none() && gone && sortie.flies() {
                 let free =
                     fields
@@ -276,20 +326,13 @@ impl Sorties {
                         });
                 if let Some((_, taken, place)) = free.min() {
                     let entity = index.get(taken).expect("a living airfield is indexed");
-                    let (_, (&field_type, _), (_, mut held, doors)) =
-                        fields.get_mut(entity).expect("an airfield");
-                    let times = producers.get(field_type).and_then(|spec| spec.doors);
-                    let mut doors = doors.zip(times);
-                    Rehome {
-                        unit: id,
-                        made: &mut made,
-                        producer: taken,
-                        place,
-                        held: &mut held,
-                        doors: doors.as_mut().map(|(doors, times)| (&mut **doors, *times)),
+                    Self::take_place(
+                        &mut fields,
+                        &producers,
+                        (entity, place),
+                        (id, &mut made),
                         now,
-                    }
-                    .apply();
+                    );
                     field = Some(entity);
                 }
             }
@@ -307,6 +350,7 @@ impl Sorties {
                     let airfield = airfields
                         .get(field_type)
                         .expect("an airfield's type has its airfield");
+                    home_at.set_if_neq(HomeAt::at(stands.at));
                     let place = airfield.places[usize::from(made.place)];
                     let strip = airfield.runways[usize::from(place.runway)];
                     let parked = producers
@@ -337,7 +381,10 @@ impl Sorties {
                     };
                     (home, Some((field, place.runway)))
                 }
-                None if gone => (Home::Gone, None),
+                None if gone => {
+                    let stood = home_at.get().unwrap_or_else(|| at.ground());
+                    (Home::Gone { stood }, None)
+                }
                 None => (Home::NoRunways, None),
             };
             // Its clips take their shots back as its reload goes: combat's part, which the
@@ -359,11 +406,13 @@ impl Sorties {
                     .as_ref()
                     .is_some_and(|progress| progress.attack_target().is_some()),
                 going: destination.get(),
+                docks: docks.is_some_and(|target| made.producer == target),
                 empty,
                 move_step,
                 reload,
                 home,
             };
+            let flew = sortie.flies();
             let stepped = sortie.next(spec, &inputs);
             if stepped.drop_target
                 && let Some(progress) = progress.as_mut()
@@ -399,9 +448,57 @@ impl Sorties {
                 goal.set_if_neq(flight);
             }
             sortie.set_if_neq(stepped.next);
-            let held = status.turned(Airfields::HELD, stepped.next.held());
-            status.set_if_neq(held);
+            dock.set_if_neq(FieldDock::NONE);
+            // It drives by its attack's locomotor as it aims in the air and its persist after, as
+            // Zero Hour's jet attacks only once it flies, and by its way home's as it flies home
+            // empty (04-capabilities/navigation.md, A mover may drive by its sortie's locomotor);
+            // shots at it aim behind it as long (04-capabilities/combat.md, A shot at an attacking
+            // jet aims behind it).
+            let last_aim = last_aim.map(|mut last| {
+                if inputs.aims && flew {
+                    last.set_if_neq(LastAim::aimed(now));
+                }
+                *last
+            });
+            let within = |persist| last_aim.is_some_and(|last| last.within(now, persist));
+            let attack = spec.attack_drive.is_some_and(within);
+            if let (Some(aim), Some(mut offset)) = (spec.aim_offset, aim_offset) {
+                let missed = within(aim.persist).then(|| AimOffset::along(aim.along));
+                offset.set_if_neq(missed.unwrap_or(AimOffset::NONE));
+            }
+            let home = spec.home_drive && empty && stepped.next.goes_home();
+            let tags = status
+                .turned(Airfields::HELD, stepped.next.held())
+                .turned(Airfields::AFTERBURNER, stepped.next.burns())
+                .turned(DriveSet::ATTACK, attack)
+                .turned(DriveSet::HOME, home);
+            status.set_if_neq(tags);
         }
+    }
+
+    /// Makes the unit `unit`, made at `made`, the airfield of `field`'s at its free `place`, and
+    /// holds its door open (04-capabilities/airfields.md, A jet goes home).
+    fn take_place(
+        fields: &mut Fields<'_, '_>,
+        producers: &ById<UnitType, ProducerSpec>,
+        (field, place): (Entity, u8),
+        (unit, made): (StableId, &mut Mut<'_, MadeAt>),
+        now: Tick,
+    ) {
+        let ((&producer, ..), (&field_type, _), (_, mut held, doors)) =
+            fields.get_mut(field).expect("an airfield");
+        let times = producers.get(field_type).and_then(|spec| spec.doors);
+        let mut doors = doors.zip(times);
+        Rehome {
+            unit,
+            made,
+            producer,
+            place,
+            held: &mut held,
+            doors: doors.as_mut().map(|(doors, times)| (&mut **doors, *times)),
+            now,
+        }
+        .apply();
     }
 
     /// Frees the runway each unit of a sortie that died held, as it dies, so the next unit of its
@@ -567,14 +664,15 @@ impl Sorties {
     }
 
     /// Heals each unit that rests at its airfield below its whole life by its airfield's heal, and
-    /// deals each stranded unit its sortie's stranded loss, a tick's share of each, through
-    /// combat's pass, by the stable id of the unit each reaches (04-capabilities/airfields.md, A
-    /// jet goes home).
+    /// so each flier landed on the ground at the airfield it docks at, and deals each stranded
+    /// unit its sortie's stranded loss, a tick's share of each, through combat's pass, by the
+    /// stable id of the unit each reaches (04-capabilities/airfields.md, A jet goes home;
+    /// 04-capabilities/airfields.md, A hurt aircraft lands at its airfield to heal).
     pub(crate) fn upkeep(
         (rate, index): (Res<'_, MatchRate>, Res<'_, EntityIndex>),
         airfields: Res<'_, ById<UnitType, AirfieldSpec>>,
         sorties: Res<'_, ById<UnitType, SortieSpec>>,
-        units: KeptUnits<'_, '_>,
+        (units, docked): (KeptUnits<'_, '_>, DockedFliers<'_, '_>),
         fields: Query<'_, '_, &UnitType, (With<Runways>, Without<Dead>)>,
         (mut commands, mut kept): (Commands<'_, '_>, Local<'_, Vec<PassEntry>>),
     ) {
@@ -583,6 +681,20 @@ impl Sorties {
             per_second
                 .checked_div_int(hz, Rounding::NearestEven)
                 .expect("an amount over a rate fits")
+        };
+        // The heal of the airfield `field` a tick, on `target`, none for an airfield gone or of
+        // no heal.
+        let heal = |field: StableId, target: StableId| {
+            let &field_type = fields.get(index.get(field)?).ok()?;
+            let heal = airfields.get(field_type)?.heal?;
+            Some(PassEntry::Heal(Heal {
+                source: Some(field),
+                target,
+                amount: tick_of(heal),
+                cause: HealCause::Upkeep,
+                action: None,
+                depth: 0,
+            }))
         };
         kept.clear();
         kept.extend(units.iter().filter_map(
@@ -600,21 +712,18 @@ impl Sorties {
                         hit: None,
                     }))
                 }
-                _ if sortie.rests() && life.current() < life.max() => {
-                    let &field_type = fields.get(index.get(made.producer)?).ok()?;
-                    let heal = airfields.get(field_type)?.heal?;
-                    Some(PassEntry::Heal(Heal {
-                        source: Some(made.producer),
-                        target: id,
-                        amount: tick_of(heal),
-                        cause: HealCause::Upkeep,
-                        action: None,
-                        depth: 0,
-                    }))
-                }
+                _ if sortie.rests() && life.current() < life.max() => heal(made.producer, id),
                 _ => None,
             },
         ));
+        kept.extend(docked.iter().filter_map(|(&id, dock, at, goal, life)| {
+            let field = dock.get()?;
+            // On the ground, as its flight places a flier that landed at no height above it.
+            let landed = goal.is_landing() && at.get().y <= Num::ZERO;
+            (landed && life.current() < life.max())
+                .then(|| heal(field, id))
+                .flatten()
+        }));
         kept.sort_unstable_by_key(|&entry| entry.target());
         for &entry in &*kept {
             commands.queue(move |world: &mut World| DamagePass::queue(world, entry));

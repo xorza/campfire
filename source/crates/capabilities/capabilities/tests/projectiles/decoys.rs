@@ -49,7 +49,7 @@ fn case(keys: &str) -> Seen {
         "missile",
         &UnitTypeCore::default(),
     );
-    let steer = SteerData::builder(Num::int(1350))
+    let steer = SteerData::builder(SteerTurn::Rate(Num::int(1350)))
         .fuel_ms(10_000)
         .build()
         .unwrap();

@@ -7,11 +7,13 @@
 
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems, SetPlace};
+use campfire_navigation::FlightData;
 use campfire_production::ProductionSystems;
 use campfire_sim::{Capability, SimSystems};
-use campfire_units::{AimOnly, BodyUnit, LeaveCallbacks, SpawnCallbacks};
+use campfire_units::{AimOffset, AimOnly, BodyUnit, DriveSet, LeaveCallbacks, SpawnCallbacks};
 use campfire_values::{Block, EngineTag, TagProperties, UnitType};
 
+use crate::field_docks::FieldDocks;
 use crate::run_entries::RunEntries;
 use crate::run_flights::RunFlights;
 use crate::run_orbits::RunOrbits;
@@ -24,7 +26,12 @@ mod dive_data;
 mod drop_action_data;
 mod drops_data;
 mod error;
+mod field_dock;
+mod field_docking;
+mod field_docks;
 mod formation_data;
+mod home_at;
+mod last_aim;
 mod orbit_data;
 mod run;
 mod run_course;
@@ -49,7 +56,11 @@ pub use crate::dive_data::{DiveData, StrafeData};
 pub use crate::drop_action_data::DropActionData;
 pub use crate::drops_data::DropsData;
 pub use crate::error::{AirfieldDataError, RunError};
+pub use crate::field_dock::FieldDock;
+pub use crate::field_docking::FieldDocking;
 pub use crate::formation_data::FormationData;
+pub use crate::home_at::HomeAt;
+pub use crate::last_aim::LastAim;
 pub use crate::orbit_data::{OrbitData, OrbitFireData, SecondData};
 pub use crate::run::Run;
 pub use crate::run_edge::RunEdge;
@@ -58,7 +69,9 @@ pub use crate::run_end::RunEnd;
 pub use crate::run_open_data::RunOpenData;
 pub use crate::runways::Runways;
 pub use crate::sortie::Sortie;
-pub use crate::sortie_data::{SortieData, SortieSpec, StrandedData, StrandedLoss};
+pub use crate::sortie_data::{
+    AimAlong, AimOffsetData, SortieData, SortieSpec, StrandedData, StrandedLoss,
+};
 
 /// The `airfields` capability: a building's places and runways, and the sorties of the units it
 /// parks there; it needs production, whose places it reads, and navigation, which flies its
@@ -100,14 +113,24 @@ impl Module for Airfields {
     fn declare<D: Declarations>(d: &mut D) {
         d.section::<AirfieldData>();
         d.section::<SortieData>();
-        d.engine_tags(&[Self::HELD]);
+        d.engine_tags(&[
+            Self::HELD,
+            Self::AFTERBURNER,
+            DriveSet::ATTACK,
+            DriveSet::HOME,
+        ]);
         d.book::<ById<UnitType, AirfieldSpec>>(AirfieldSpec::book);
         d.book::<ById<UnitType, SortieSpec>>(SortieSpec::book);
         d.component::<Runways>();
         d.component::<Sortie>();
+        d.component::<LastAim>();
+        d.component::<HomeAt>();
+        d.component::<FieldDock>();
+        d.component::<AimOffset>();
         d.component::<Run>();
         d.component::<AimOnly>();
         d.observer(RunOrbits::aimed);
+        d.observer(FieldDocks::ordered);
         d.resource::<RunEntries>();
         d.listed::<RunEffectData>();
         d.listed::<DropActionData>();
@@ -116,6 +139,18 @@ impl Module for Airfields {
                 .map(|airfield| Runways::free_of(airfield.runways.len()))
         });
         d.part::<BodyUnit, Sortie>(|at| at.of_type::<SortieSpec>().map(|_| Sortie::FLYING));
+        d.part::<BodyUnit, HomeAt>(|at| at.of_type::<SortieSpec>().map(|_| HomeAt::default()));
+        d.part::<BodyUnit, FieldDock>(|at| at.of_type::<FlightData>().map(|_| FieldDock::NONE));
+        d.part::<BodyUnit, LastAim>(|at| {
+            at.of_type::<SortieSpec>()
+                .filter(|spec| spec.attack_drive.is_some() || spec.aim_offset.is_some())
+                .map(|_| LastAim::default())
+        });
+        d.part::<BodyUnit, AimOffset>(|at| {
+            at.of_type::<SortieSpec>()
+                .and_then(|spec| spec.aim_offset)
+                .map(|_| AimOffset::NONE)
+        });
         d.callback::<SpawnCallbacks>(Capability::Airfields, Sorties::park);
         d.callback::<LeaveCallbacks>(Capability::Airfields, Sorties::leave);
     }
@@ -130,7 +165,7 @@ impl Module for Airfields {
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.add(
             AirfieldsSystems::Sorties,
-            (Sorties::free_runways, Sorties::step).chain(),
+            (Sorties::free_runways, FieldDocks::step, Sorties::step).chain(),
         );
         cx.server(
             AirfieldsSystems::Sorties,
@@ -156,10 +191,15 @@ impl Airfields {
     /// runway's end as it takes off: it blocks its walk and its attacks, so its orders wait for
     /// the air.
     pub const HELD: EngineTag = EngineTag::new(
-        13,
+        14,
         "airfield_held",
         TagProperties::NONE
             .with_block(Block::Move)
             .with_block(Block::Attack),
     );
+
+    /// The engine tag of a unit whose afterburners its takeoff lights, from its pause at its
+    /// runway's start to its climb past the runway's end (04-capabilities/airfields.md, A jet's
+    /// exhaust and afterburners are tags).
+    pub const AFTERBURNER: EngineTag = EngineTag::new(15, "afterburner", TagProperties::NONE);
 }

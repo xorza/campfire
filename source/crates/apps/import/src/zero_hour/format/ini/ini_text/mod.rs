@@ -276,16 +276,25 @@ impl<'a> IniLine<'a> {
         self.labelled(labels, IniLine::int_of)
     }
 
+    /// The value of a field of names by label, as `parseFactionObjectCreationList` reads
+    /// `Faction:America OCL:OCL_Pad`: the labels as `coord` reads them, each name as it stands.
+    pub(crate) fn names_by<const N: usize>(
+        &self,
+        labels: [&str; N],
+    ) -> Result<[&'a str; N], IniError> {
+        self.labelled(labels, |name, _| Ok(name))
+    }
+
     /// Each of `labels` in order, of either case, then its value, read by `read`, its tokens
     /// cut at every `:` as well.
     fn labelled<T: Copy + Default, const N: usize>(
         &self,
         labels: [&str; N],
-        read: fn(&str, usize) -> Result<T, IniError>,
+        read: fn(&'a str, usize) -> Result<T, IniError>,
     ) -> Result<[T; N], IniError> {
         let mut parts = self.tokens[1..]
             .iter()
-            .flat_map(|token| token.split(':'))
+            .flat_map(|&token| token.split(':'))
             .filter(|part| !part.is_empty());
         let mut values = [T::default(); N];
         for (label, at) in labels.iter().zip(&mut values) {

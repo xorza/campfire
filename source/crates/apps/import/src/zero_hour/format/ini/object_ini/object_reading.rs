@@ -35,10 +35,12 @@ use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealt
 use crate::zero_hour::format::ini::object_ini::ini_gunship::IniGunship;
 use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
+use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
+use crate::zero_hour::format::ini::object_ini::ini_locomotor_set::IniLocomotorSet;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
@@ -47,6 +49,7 @@ use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefens
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_power_module::IniPowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
+use crate::zero_hour::format::ini::object_ini::ini_rebuild_hole::IniRebuildHole;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
@@ -54,6 +57,7 @@ use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChang
 use crate::zero_hour::format::ini::object_ini::ini_slaved::IniSlaved;
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
+use crate::zero_hour::format::ini::object_ini::ini_steering::IniSteering;
 use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{GathererClass, SupplyModule};
@@ -79,14 +83,6 @@ const MODEL_DRAWS: [&str; 11] = [
     "w3dtanktruckdraw",
     "w3dtruckdraw",
 ];
-
-/// The locomotor set an object moves by, the one it moves by upgraded, and the one a jet taxis
-/// by, of `TheLocomotorSetNames`.
-pub(super) const SET_NORMAL: &str = "set_normal";
-
-pub(super) const SET_NORMAL_UPGRADED: &str = "set_normal_upgraded";
-
-pub(super) const SET_TAXIING: &str = "set_taxiing";
 
 /// The keywords that open a block wherever they start a line.
 pub(super) const OPEN_WITH_VALUE: [&str; 8] = [
@@ -203,6 +199,8 @@ pub(super) enum ReadBlock {
     Topple,
     /// A `PoisonedBehavior`, whose object a poison hurts over time.
     Poisoned,
+    /// An `AnimationSteeringUpdate`, whose object's look steers.
+    Steering,
     /// A `FlammableUpdate`, whose object flame sets aflame.
     Flammable,
     /// A `FireSpreadUpdate`, whose object's burning spreads.
@@ -215,6 +213,10 @@ pub(super) enum ReadBlock {
     DeathWeapon,
     /// An `EjectPilotDie`, whose pilot its object ejects as it dies.
     EjectPilot,
+    /// A `RebuildHoleExposeDie`, whose hole its object leaves as it dies.
+    HoleExpose,
+    /// A `RebuildHoleBehavior`, whose hole rebuilds its building.
+    RebuildHole,
     /// A `BattlePlanUpdate`, whose object chooses its player's battle plan.
     BattlePlan,
     /// A `PointDefenseLaserUpdate`, the object's last, whose weapon it fires at what it tracks.
@@ -291,6 +293,7 @@ impl OpenObject {
     fn behavior(&mut self, class: ModuleClass, token: &str) -> Option<ReadBlock> {
         Some(match class {
             ModuleClass::SupplyWarehouseDock => self.supply(SupplyModule::Dock),
+            ModuleClass::SupplyWarehouseCrippling => self.supply(SupplyModule::Crippling),
             ModuleClass::SupplyCenterDock => {
                 self.object.supply.center = true;
                 return None;
@@ -322,6 +325,10 @@ impl OpenObject {
                 self.object.crush.squishes = true;
                 return None;
             }
+            ModuleClass::Wander => {
+                self.object.wanders = true;
+                return None;
+            }
             ModuleClass::Topple => {
                 self.object.topple = Some(IniTopple::default());
                 ReadBlock::Topple
@@ -329,6 +336,10 @@ impl OpenObject {
             ModuleClass::Poisoned => {
                 self.object.poisoned = Some(IniPoisoned::default());
                 ReadBlock::Poisoned
+            }
+            ModuleClass::Steering => {
+                self.object.steering = Some(IniSteering::default());
+                ReadBlock::Steering
             }
             ModuleClass::Flammable => {
                 self.object.flammable = Some(IniFlammable::default());
@@ -353,6 +364,14 @@ impl OpenObject {
             ModuleClass::EjectPilot => {
                 self.object.eject_pilots.push(IniEjectPilot::default());
                 ReadBlock::EjectPilot
+            }
+            ModuleClass::HoleExpose => {
+                self.object.hole_expose = Some(IniHoleExpose::default());
+                ReadBlock::HoleExpose
+            }
+            ModuleClass::RebuildHole => {
+                self.object.rebuild_hole = Some(IniRebuildHole::default());
+                ReadBlock::RebuildHole
             }
             ModuleClass::BattlePlan => {
                 self.object.battle_plan = Some(IniBattlePlan::default());
@@ -648,12 +667,15 @@ impl Reading {
             | ReadBlock::Detector
             | ReadBlock::Topple
             | ReadBlock::Poisoned
+            | ReadBlock::Steering
             | ReadBlock::Flammable
             | ReadBlock::FireSpread
             | ReadBlock::FireCollide
             | ReadBlock::FireWeapon
             | ReadBlock::DeathWeapon
             | ReadBlock::EjectPilot
+            | ReadBlock::HoleExpose
+            | ReadBlock::RebuildHole
             | ReadBlock::BattlePlan
             | ReadBlock::PointDefense
             | ReadBlock::SpecialAbility
@@ -791,6 +813,9 @@ impl Reading {
                     }
                     "particlesattachedtoanimatedbones" if *kind == DrawKind::Family => {
                         module.animated_bones = at.yes()?;
+                    }
+                    "supplyboneprefix" if *kind == DrawKind::Family => {
+                        module.stock = Some(at.value()?.to_owned());
                     }
                     "attachtoboneincontainer" if *kind == DrawKind::Family => {
                         module.container_bone = Some(at.value()?.to_ascii_lowercase());
@@ -1078,6 +1103,14 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
+            ReadBlock::Steering => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let steering = open.object.steering.as_mut();
+                let steering = steering.expect("a steering update's block opened its module");
+                if !steering.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
             ReadBlock::Flammable => {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let flammable = open.object.flammable.as_mut();
@@ -1122,6 +1155,22 @@ impl Reading {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let module = open.object.eject_pilots.last_mut();
                 let module = module.expect("an ejection block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::HoleExpose => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.hole_expose.as_mut();
+                let module = module.expect("a hole's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::RebuildHole => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.rebuild_hole.as_mut();
+                let module = module.expect("a rebuild's block opened its module");
                 if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
@@ -1340,6 +1389,7 @@ impl Reading {
                         open.object.fight.field(FightBlock::Ai, word, at)?
                     }
                     SupplyModule::Dock
+                    | SupplyModule::Crippling
                     | SupplyModule::Spawn
                     | SupplyModule::Deposit
                     | SupplyModule::OverTime => None,
@@ -1443,6 +1493,7 @@ impl Reading {
                 word,
                 "kindof"
                     | "fencewidth"
+                    | "fencexoffset"
                     | "scale"
                     | "isbridge"
                     | "locomotor"
@@ -1466,14 +1517,15 @@ impl Reading {
                     .as_mut()
                     .expect("an object block holds an object");
                 let object = &mut open.object;
-                // A reskin's table sets its fence's width and its geometry; the game's release
-                // build skips a field the table lacks, as its kinds, its scale, whether it is a
-                // bridge and its locomotors.
+                // A reskin's table sets its fence's width and offset and its geometry; the game's
+                // release build skips a field the table lacks, as its kinds, its scale, whether it
+                // is a bridge and its locomotors.
                 if object.geometry.field(word, at)? {
                     return Ok(());
                 }
                 match word {
                     "fencewidth" => object.fence_width = at.real()?,
+                    "fencexoffset" => object.fence_x_offset = at.real()?,
                     _ if open.reskin => {}
                     "kindof" => object.kinds.set_by(at)?,
                     "isbridge" => object.is_bridge = at.yes()?,
@@ -1501,19 +1553,12 @@ impl Reading {
                         };
                     }
                     "locomotor" => {
-                        let set = at.value()?;
-                        // `scanIndexList` finds a set of either case.
+                        let set = IniLocomotorSet::read(at)?;
                         let names = tokens[2..]
                             .iter()
                             .filter(|name| !name.eq_ignore_ascii_case("none"))
                             .map(|&name| name.to_owned());
-                        if set.eq_ignore_ascii_case(SET_NORMAL) {
-                            object.locomotors = names.collect();
-                        } else if set.eq_ignore_ascii_case(SET_NORMAL_UPGRADED) {
-                            object.upgraded_locomotors = names.collect();
-                        } else if set.eq_ignore_ascii_case(SET_TAXIING) {
-                            object.taxi_locomotors = names.collect();
-                        }
+                        object.locomotor_sets.insert(set, names.collect());
                     }
                     "scale" => {
                         let scale = ModelScale::new(at.real()?);

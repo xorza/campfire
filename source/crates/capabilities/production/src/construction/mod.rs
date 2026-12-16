@@ -1,3 +1,4 @@
+use bevy_ecs::bundle::{Bundle, NoBundleEffect};
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Added, QueryState, Without};
@@ -17,10 +18,10 @@ use campfire_sim::{
 };
 use campfire_stats::{StatsWorld, UnitPools};
 use campfire_units::{
-    Body, BuildTarget, Dead, GridBuild, Life, MapBook, Owner, SpawnAt, Spawner, StatusTags,
-    TimedDeath, Unfinished, Walk,
+    Body, BodyForm, BuildTarget, Dead, GridBuild, Life, MapBook, MatchGround, Owner, SpawnAt,
+    Spawner, StatusTags, TimedDeath, Unfinished, Walk,
 };
-use campfire_values::{Allegiance, Team, UnitTags, UnitType};
+use campfire_values::{ActionId, Allegiance, Rank, Team, UnitTags, UnitType};
 use campfire_vision::TeamSight;
 
 use crate::Production;
@@ -30,7 +31,9 @@ use crate::completed_sites::CompletedSites;
 use crate::construction::build_view::{BuildFootprint, BuildView};
 use crate::construction::building_at::BuildingAt;
 use crate::construction::step::{StartingBuild, Step};
+use crate::flattens::Flattens;
 use crate::kept_spawns::KeptSpawns;
+use crate::made_units::MadeUnits;
 use crate::order_dues;
 use crate::player_power::PlayerPower;
 use crate::power_book::PowerBook;
@@ -47,6 +50,25 @@ pub(crate) mod step;
 /// of their builders' stable ids, and sites that grow and complete.
 #[derive(Debug)]
 pub struct Construction;
+
+/// A site a build places: its build's action and rank, what the build paid, and its builder.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NewSite<'a> {
+    pub(crate) action: ActionId,
+    pub(crate) rank: Rank,
+    pub(crate) paid: &'a [ResourceAmount],
+    pub(crate) builder: StableId,
+}
+
+/// The parts of a new site: its site, its status, its timed death for a build of a life, and the
+/// life its start takes of its type's most.
+#[derive(Debug)]
+struct PlacedParts {
+    site: Site,
+    status: StatusTags,
+    dies: Option<TimedDeath>,
+    gain: Num,
+}
 
 impl Construction {
     /// Starts the cooldown of each action of the building of `entity` that starts cooling, as
@@ -180,7 +202,7 @@ impl Construction {
                 .expect("a build view is always valid")
                 .step(entity);
             match step {
-                Step::Walk(to) => Walk::go_to(world, entity, Some(to)),
+                Step::Walk(goal) => Walk::go(world, entity, Some(goal)),
                 Step::Build => Walk::go_to(world, entity, None),
                 Step::Take(site) => {
                     Walk::go_to(world, entity, None);
@@ -228,9 +250,6 @@ impl Construction {
         let build = book.get(action).expect("a build in the book");
         let kept = build.cooldown.kept();
         start.price.of_all(build.resource_cost(start.rank), paid);
-        let time = build
-            .windup_ticks(start.rank)
-            .expect("a build's time fits a Num");
         let life = world.life_pool();
         let pay = |unit: &mut EntityMut<'_>, resources: Option<&mut PlayerResources>| {
             let pools = unit.get_components_mut::<UnitPools>();
@@ -291,52 +310,111 @@ impl Construction {
             angle: start.angle,
             variation: None,
         };
-        let spec = world
+        let stays = world
             .resource::<BuildBook>()
             .of(action)
-            .expect("a build's spec is in the book");
-        let start_life = spec.start_life;
-        let life = spec.life;
-        let one_holds = matches!(spec.style, Style::Builder);
-        let stays = !matches!(spec.style, Style::Alone);
-        // The site's life starts at its share of the most its type's life holds, as it spawns; a
-        // mode of no life pool has no book of lives, and its site no life.
-        let full = world
-            .get_resource::<ById<UnitType, Life>>()
-            .and_then(|lives| lives.get(start.unit_type).copied());
-        let gain = full.map_or(Num::ZERO, |full| {
-            let max = full.max();
-            let share =
-                start_life.expect("a building with life has its start life, as its book checked");
-            max - share.of_num(max).max(Num::EPSILON).min(max)
-        });
+            .is_some_and(|spec| !matches!(spec.style, Style::Alone));
         let builder = *world.get::<StableId>(entity).expect("a builder has an id");
-        let holder = one_holds.then_some(builder);
-        let site_part = Site::new(SiteStart {
+        let site = NewSite {
             action,
             rank: start.rank,
-            time,
-            gain,
             paid,
-            holder,
-        });
-        let status = StatusTags::from([Production::CONSTRUCTING]);
-        let site = match life {
-            None => Spawner::spawn(world, at, (site_part, status)),
-            Some(life) => {
-                let now = world.resource::<SimTick>().start();
-                let dies = TimedDeath::at(now.after(life));
-                Spawner::spawn(world, at, (site_part, status, dies))
-            }
+            builder,
         };
-        if let Some(mut life) = world.get_mut::<Life>(site) {
-            life.take(gain);
-        }
+        Self::place_site(world, at, site, ());
         let next = stays.then_some(BuildOrder {
             slot: order.slot,
             target: BuildTarget::Site(id),
         });
         Builder::set_in(world, entity, next);
+    }
+
+    /// Spawns the site of `site`'s build as `at` says, through the mode's spawner, with `parts`, on
+    /// the ground its type flattens under its body first when it flattens, so it stands on it
+    /// (04-capabilities/00-overview.md, A building flattens the ground under it): its life starts
+    /// at its build's `start_life` of the most its type's life holds, rounded down, at least the
+    /// least amount above 0, and it is its builder's to hold alone for a build of one builder; it
+    /// dies its build's life after it spawns, for a build of one.
+    pub(crate) fn place_site(
+        world: &mut World,
+        at: SpawnAt,
+        site: NewSite<'_>,
+        parts: impl Bundle<Effect: NoBundleEffect>,
+    ) -> Entity {
+        if world
+            .resource::<ById<UnitType, Flattens>>()
+            .get(at.unit_type)
+            .is_some()
+        {
+            let form = world
+                .resource::<ById<UnitType, BodyForm>>()
+                .get(at.unit_type)
+                .copied()
+                .expect("a type that flattens has a body, as its book checked");
+            MatchGround::flatten(world, at.position, form.at(at.angle).shape());
+        }
+        let PlacedParts {
+            site,
+            status,
+            dies,
+            gain,
+        } = Self::site_parts(world, at.unit_type, site);
+        let placed = match dies {
+            None => Spawner::spawn(world, at, (site, status, parts)),
+            Some(dies) => Spawner::spawn(world, at, (site, status, dies, parts)),
+        };
+        if let Some(mut life) = world.get_mut::<Life>(placed) {
+            life.take(gain);
+        }
+        placed
+    }
+
+    /// The parts a site of `site`'s build of `unit_type` spawns with, as `place_site` places it.
+    fn site_parts(world: &World, unit_type: UnitType, site: NewSite<'_>) -> PlacedParts {
+        let NewSite {
+            action,
+            rank,
+            paid,
+            builder,
+        } = site;
+        let spec = world
+            .resource::<BuildBook>()
+            .of(action)
+            .expect("a build's spec is in the book");
+        let time = world
+            .resource::<ActionBook>()
+            .get(action)
+            .expect("a build in the book")
+            .windup_ticks(rank)
+            .expect("a build's time fits a Num");
+        // The site's life starts at its share of the most its type's life holds, as it spawns; a
+        // mode of no life pool has no book of lives, and its site no life.
+        let full = world
+            .get_resource::<ById<UnitType, Life>>()
+            .and_then(|lives| lives.get(unit_type).copied());
+        let gain = full.map_or(Num::ZERO, |full| {
+            let max = full.max();
+            let share = spec
+                .start_life
+                .expect("a building with life has its start life, as its book checked");
+            max - share.of_num(max).max(Num::EPSILON).min(max)
+        });
+        let holder = matches!(spec.style, Style::Builder).then_some(builder);
+        let site = Site::new(SiteStart {
+            action,
+            rank,
+            time,
+            gain,
+            paid,
+            holder,
+        });
+        let now = world.resource::<SimTick>().start();
+        PlacedParts {
+            site,
+            status: StatusTags::from([Production::CONSTRUCTING]),
+            dies: spec.life.map(|life| TimedDeath::at(now.after(life))),
+            gain,
+        }
     }
 
     /// Grows each site, in the Mode stage before the trains finish, by stable id: its progress
@@ -395,7 +473,11 @@ impl Construction {
             Local<'_, Vec<StableId>>,
         ),
         (mut builder_index, mut held): (ResMut<'_, DueIndex<Builder>>, Local<'_, Vec<DueUnit>>),
-        completed: Option<ResMut<'_, CompletedSites>>,
+        (completed, made, tick): (
+            Option<ResMut<'_, CompletedSites>>,
+            Option<ResMut<'_, MadeUnits>>,
+            Res<'_, SimTick>,
+        ),
     ) {
         building.clear();
         held.clear();
@@ -503,6 +585,11 @@ impl Construction {
         );
         if let Some(mut completed) = completed.filter(|_| !F::PREDICTS) {
             completed.0.extend(done.iter().copied());
+        }
+        if let Some(mut made) = made.filter(|_| !F::PREDICTS) {
+            for &id in &*done {
+                made.push(tick.start(), id);
+            }
         }
         done.sort_unstable();
         for &DueUnit { id, entity } in &*held {

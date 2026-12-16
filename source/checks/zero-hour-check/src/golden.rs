@@ -12,32 +12,32 @@ use clap::ValueEnum;
 
 use crate::error::CheckError;
 use crate::pins::{
-    BotBase, BotMatchEnd, CombatTicks, ContainedCounts, CrateCounts, DefenseTicks, DeploySteps,
-    DrivenCounts, DroneTicks, DropZoneTicks, EffectCounts, EntryTicks, Fingerprints, FoughtCounts,
-    GarrisonTicks, HealCounts, HelicopterTicks, JetTicks, LookCounts, MapCounts, MissileTicks,
-    OrdersTicks, PanelCounts, PlanSteps, PowerSteps, ProducedCounts, RangerLook, RepairTicks,
-    RoadCounts, ScienceSteps, ShieldSteps, SkirmishTicks, SoundCounts, StealthCounts,
-    SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks,
-    UpgradedCounts,
+    AircraftTicks, AllianceEnd, BotBase, BotMatchEnd, BridgeCounts, CombatTicks, ContainedCounts,
+    CrateCounts, DefenseTicks, DeploySteps, DrivenCounts, DroneTicks, DropZoneTicks, EffectCounts,
+    EndCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts, HelicopterTicks,
+    JetTicks, LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts, PlanSteps, PowerSteps,
+    ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps, ShellCounts, ShieldSteps,
+    SkirmishTicks, SoundCounts, StealthCounts, SuperweaponMeasures, SuppliedCounts, SupplyTicks,
+    TerrainCounts, TransportTicks, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
 
 /// What the check measured of the known version and this importer, each a value no closed form
 /// gives: the fingerprints, a run on Linux and a run on macOS alike; Tournament Desert's counts and
-/// roads; the import's looks, trains, builds, researches, upgrades, supply, containers, crates,
-/// weapons and movers; the plays' ticks, the supply play's deliveries, the helicopter play's climb,
-/// load and fall, the jet play's sortie, the science play's Paladin, the combat play's hits and
-/// returns, the orders play's walks, shots and guard, the transport play's boardings, shot, fall
-/// and flight, the entry play's boardings, the repair play's heals, the garrison play's garrison,
-/// hit and leave, the defense plays' hits and kills, the missile play's shot, hit and kill, the
-/// shield play's missiles shot down among them, the deploy play's unpack, shot and pack, the battle
-/// plan play's plans and paralysis, the drop zone play's build, plane, landing and leaving, and the
-/// drone play's launch, guard, weld, fight and fall; the superweapon plays' waits and strikes; the
-/// bot's base; and how the base play's and
-/// the attack play's matches stood; and each play's work. A run pins them, and a run that blesses
-/// writes them again (09-zero-hour.md, The check's measures are a golden file; 09-zero-hour.md, The
-/// Zero Hour check pins work).
+/// roads; the maps' bridges; the import's looks, trains, builds, researches, upgrades, supply,
+/// containers, crates, weapons and movers; the plays' ticks, the supply play's deliveries, the
+/// helicopter play's climb, load and fall, the jet play's sortie, the aircraft play's Aurora,
+/// Comanche and Helix, the science play's Paladin, the combat play's hits and returns, the orders
+/// play's walks, shots and guard, the transport play's boardings, shot, fall and flight, the entry
+/// play's boardings, the repair play's heals, the garrison play's garrison, hit and leave, the
+/// defense plays' hits and kills, the missile play's shot, hit and kill, the shield play's missiles
+/// shot down among them, the deploy play's unpack, shot and pack, the battle plan play's plans and
+/// paralysis, the drop zone play's build, plane, landing and leaving, and the drone play's launch,
+/// guard, weld, fight and fall; the superweapon plays' waits and strikes; the bot's base; and how
+/// the base play's, the attack play's and the alliance play's matches stood; and each play's work.
+/// A run pins them, and a run that blesses writes them again (09-zero-hour.md, The check's measures
+/// are a golden file; 09-zero-hour.md, The Zero Hour check pins work).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Golden {
@@ -47,6 +47,7 @@ pub(crate) struct Golden {
     pub(crate) map: MapCounts,
     pub(crate) terrain: TerrainCounts,
     pub(crate) roads: RoadCounts,
+    pub(crate) bridges: BridgeCounts,
     pub(crate) looks: LookCounts,
     pub(crate) ranger: RangerLook,
     pub(crate) produced: ProducedCounts,
@@ -58,6 +59,8 @@ pub(crate) struct Golden {
     pub(crate) heals: HealCounts,
     pub(crate) effects: EffectCounts,
     pub(crate) panel: PanelCounts,
+    pub(crate) end: EndCounts,
+    pub(crate) shell: ShellCounts,
     pub(crate) sounds: SoundCounts,
     pub(crate) fought: FoughtCounts,
     pub(crate) driven: DrivenCounts,
@@ -65,6 +68,7 @@ pub(crate) struct Golden {
     pub(crate) supply: SupplyTicks,
     pub(crate) helicopter: HelicopterTicks,
     pub(crate) jet: JetTicks,
+    pub(crate) aircraft: AircraftTicks,
     pub(crate) science: ScienceSteps,
     pub(crate) combat: CombatTicks,
     pub(crate) orders: OrdersTicks,
@@ -88,6 +92,7 @@ pub(crate) struct Golden {
     pub(crate) bot: BotBase,
     pub(crate) base: BotMatchEnd,
     pub(crate) attack: BotMatchEnd,
+    pub(crate) alliance: AllianceEnd,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -100,6 +105,7 @@ pub(crate) struct Measured {
     pub(crate) map: Option<MapCounts>,
     pub(crate) terrain: Option<TerrainCounts>,
     pub(crate) roads: Option<RoadCounts>,
+    pub(crate) bridges: Option<BridgeCounts>,
     pub(crate) looks: Option<LookCounts>,
     pub(crate) ranger: Option<RangerLook>,
     pub(crate) produced: Option<ProducedCounts>,
@@ -111,6 +117,8 @@ pub(crate) struct Measured {
     pub(crate) heals: Option<HealCounts>,
     pub(crate) effects: Option<EffectCounts>,
     pub(crate) panel: Option<PanelCounts>,
+    pub(crate) end: Option<EndCounts>,
+    pub(crate) shell: Option<ShellCounts>,
     pub(crate) sounds: Option<SoundCounts>,
     pub(crate) fought: Option<FoughtCounts>,
     pub(crate) driven: Option<DrivenCounts>,
@@ -118,6 +126,7 @@ pub(crate) struct Measured {
     pub(crate) supply: Option<SupplyTicks>,
     pub(crate) helicopter: Option<HelicopterTicks>,
     pub(crate) jet: Option<JetTicks>,
+    pub(crate) aircraft: Option<AircraftTicks>,
     pub(crate) science: Option<ScienceSteps>,
     pub(crate) combat: Option<CombatTicks>,
     pub(crate) orders: Option<OrdersTicks>,
@@ -141,6 +150,7 @@ pub(crate) struct Measured {
     pub(crate) bot: Option<BotBase>,
     pub(crate) base: Option<BotMatchEnd>,
     pub(crate) attack: Option<BotMatchEnd>,
+    pub(crate) alliance: Option<AllianceEnd>,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -194,6 +204,7 @@ impl Measured {
             map: self.map?,
             terrain: self.terrain?,
             roads: self.roads?,
+            bridges: self.bridges?,
             looks: self.looks?,
             ranger: self.ranger?,
             produced: self.produced?,
@@ -205,6 +216,8 @@ impl Measured {
             heals: self.heals?,
             effects: self.effects?,
             panel: self.panel?,
+            end: self.end?,
+            shell: self.shell?,
             sounds: self.sounds?,
             fought: self.fought?,
             driven: self.driven?,
@@ -212,6 +225,7 @@ impl Measured {
             supply: self.supply?,
             helicopter: self.helicopter?,
             jet: self.jet?,
+            aircraft: self.aircraft?,
             science: self.science?,
             combat: self.combat?,
             orders: self.orders?,
@@ -235,6 +249,7 @@ impl Measured {
             bot: self.bot?,
             base: self.base?,
             attack: self.attack?,
+            alliance: self.alliance?,
             work: self.work,
         })
     }

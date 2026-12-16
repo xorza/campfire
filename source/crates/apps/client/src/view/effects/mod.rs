@@ -236,7 +236,7 @@ impl EffectsPlugin {
         commands.insert_resource(FallRun::default());
         commands.insert_resource(TreadRun::new(file.treads()));
         commands.insert_resource(TrackRun::new(file.tracks(), track_meshes.len()));
-        commands.insert_resource(ChassisRun::default());
+        commands.insert_resource(ChassisRun::new(SEED));
         commands.insert_resource(EffectSteps::new(file.wrecks()));
         commands.insert_resource(ParticleMeshes::new(meshes));
         commands.insert_resource(TrackMeshes::new(track_meshes));

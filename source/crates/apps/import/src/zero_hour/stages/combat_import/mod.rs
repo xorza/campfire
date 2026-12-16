@@ -37,6 +37,7 @@ use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::looks::carried_structure::CarriedStructure;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
+use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
@@ -54,6 +55,7 @@ use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, Wea
 use crate::zero_hour::stages::combat_import::converted_shots::ConvertedShots;
 use crate::zero_hour::stages::combat_import::death_fire::DeathFire;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
+use crate::zero_hour::stages::combat_import::hole_death::HoleDeath;
 use crate::zero_hour::stages::combat_import::strike_detonations::StrikeDetonations;
 use crate::zero_hour::types::ability_lock::AbilityLock;
 use crate::zero_hour::types::additions::Additions;
@@ -74,6 +76,7 @@ pub(crate) mod ejection;
 mod fire_error;
 mod fire_spread;
 mod fire_touch;
+mod hole_death;
 pub(crate) mod imported_weapon;
 pub(crate) mod object_fire;
 mod set_weapon;
@@ -137,13 +140,14 @@ pub(crate) struct CombatImport {
     projectile_looks: Vec<ProjectileLook>,
 }
 
-/// A type whose object fires weapons as it dies: its name, its object, whether it lives, and the
-/// rules its weapons are of.
+/// A type whose object fires weapons as it dies: its name, its object, whether it lives, whether
+/// it is a projectile, and the rules its weapons are of.
 #[derive(Debug, Clone, Copy)]
 struct DeathsOf<'a, 'r> {
     unit: &'a TypeName,
     object: &'r IniObject,
     lives: bool,
+    projectile: bool,
     rules: &'r ZeroHourRules,
 }
 
@@ -391,12 +395,30 @@ impl CombatImport {
                 unit: type_name,
                 object,
                 lives: typed.life().is_some(),
+                projectile: typed.is_projectile(),
                 rules,
             };
             import.death_fires(holder, &mut fired, (additions, modifiers, losses))?;
             // A type's pilot ejections, each a death action of a level (09-zero-hour.md, An
             // ejection is a death action).
             import.ejections(holder, additions, losses)?;
+            // A building's hole, a death action (09-zero-hour.md, A hole is its building's
+            // death).
+            if let Some(expose) = object.hole_expose() {
+                match HoleDeath::of(object, expose, rules, names) {
+                    Ok(hole) => {
+                        if expose.transfers {
+                            losses.drop(Dropped::of(&object.name, HoleDropCause::Attackers));
+                        }
+                        let id = ImportName::object(object).suffixed("hole")?;
+                        import
+                            .deaths
+                            .insert(id.clone(), hole.table(&rules.names.built));
+                        additions.type_mut(type_name).deaths.push(id);
+                    }
+                    Err(cause) => losses.drop(Dropped::of(&object.name, cause)),
+                }
+            }
             // A leader of spawns fights by them: its own weapon, as a mob's harmless one, goes
             // (09-zero-hour.md, The import converts a mob); so does a gunship's, which its update
             // fires apart, as `SpectreGunshipUpdate` fires its howitzer as a weapon of no slot
@@ -894,6 +916,7 @@ impl CombatImport {
             unit,
             object,
             lives,
+            projectile,
             rules,
         } = holder;
         // Each weapon, the deaths it fires on, and its test, or why the import drops it.
@@ -906,14 +929,21 @@ impl CombatImport {
                 continue;
             }
             let status = status_tags(&module.status, object, &rules.names);
+            // A projectile holds no upgrade, so its type tests none.
+            if projectile && module.starts_active && !module.conflicts.is_empty() {
+                losses.drop(Dropped::of(weapon, WeaponDropCause::DeathUpgrade));
+            }
             let test = if !module.regular {
                 Err(WeaponDropCause::DeathCondition)
+            } else if projectile && !module.starts_active {
+                Err(WeaponDropCause::DeathUpgrade)
             } else if module.triggers.len() > 1 && !module.all {
                 Err(WeaponDropCause::DeathTriggers)
             } else if let Ok(mut tags) = status {
                 let triggers = (!module.starts_active).then_some(&module.triggers);
                 let triggers = triggers.into_iter().flatten().map(|name| (name, false));
-                let conflicts = module.conflicts.iter().map(|name| (name, true));
+                let conflicts = module.conflicts.iter().filter(|_| !projectile);
+                let conflicts = conflicts.map(|name| (name, true));
                 for (upgrade, negated) in triggers.chain(conflicts) {
                     let name = self.needed.held(additions, unit, upgrade)?;
                     tags.push(FilterTag { name, negated });
@@ -1021,6 +1051,7 @@ impl CombatImport {
             unit,
             object,
             lives,
+            projectile: _,
             rules,
         } = holder;
         let names = &rules.names;

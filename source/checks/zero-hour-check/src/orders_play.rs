@@ -22,15 +22,15 @@ const CRUSADER: &str = "americatankcrusader";
 const HUMVEE: &str = "americavehiclehumvee";
 const REBEL: &str = "glainfantryrebel";
 
-/// Where the play's units go, `[x, z]` meters from the middle of the two starts, in the open
-/// ground between the map's ridges, as the combat play's. The Crusaders stand 100 m apart on one
-/// line west of the middle, so each scatters along it, and the Humvee waits 60 m south of their
-/// middle. The first Crusader's path turns twice and ends at the post it guards, 260 m from the
-/// place the formation leaves the second, past its gun of 150 m, so the guard alone meets the
-/// rush; the second fires at the ground 100 m south of where its scatter left it, within its gun.
+/// Where the play's units go, `[x, z]` meters from the middle of the two starts, in the open ground
+/// between the map's ridges, as the combat play's. The Crusaders stand 100 m apart on one line west
+/// of the middle, so each scatters along it, and the Humvee waits 60 m south of their middle. The
+/// first Crusader's path turns twice and ends at the post it guards, 300 m along x from the point
+/// the formation takes the second to, past its gun of 150 m, so the guard alone meets the rush; the
+/// second fires at the ground 100 m south of where its scatter left it, within its gun.
 const CRUSADERS_AT: [[i64; 2]; 2] = [[-400, 0], [-300, 0]];
 const HUMVEE_AT: [i64; 2] = [-350, 60];
-const PATH: [[i64; 2]; 3] = [[-350, -60], [-200, -100], [-100, -100]];
+const PATH: [[i64; 2]; 3] = [[-350, -60], [-200, 0], [-100, 0]];
 const GROUND_OFFSET: [i64; 2] = [0, 100];
 const FORMATION_TO: [i64; 2] = [-400, 30];
 

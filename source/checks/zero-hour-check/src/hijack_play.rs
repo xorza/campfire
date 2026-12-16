@@ -32,8 +32,8 @@ const APART: i64 = 30;
 /// player 1, America, and player 2, GLA's stealth general, each from its base start, ordered
 /// nothing but the play's orders. America's strategy center researches Advanced Training, which
 /// doubles its Crusader's gains of experience; the Crusader walks to the middle of the map and the
-/// Hijacker near it; ordered to hijack it, the Hijacker takes the Crusader for GLA and is gone,
-/// and the Crusader keeps its training (04-capabilities/stats.md, An upgrade may stay).
+/// Hijacker nearest it near it; ordered to hijack it, the Hijacker takes the Crusader for GLA and
+/// is gone, and the Crusader keeps its training (04-capabilities/stats.md, An upgrade may stay).
 #[derive(Debug)]
 pub(crate) struct HijackPlay;
 
@@ -76,7 +76,6 @@ impl HijackPlay {
             Ok(play.stat(crusader, SCALE)? != untrained)
         })?;
         let trained = play.stat(crusader, SCALE)?;
-        let hijacker = play.first_owned(HIJACKER, GLA)?;
         let (one, two) = (play.start(1)?, play.start(2)?);
         let middle = GroundPoint {
             x: (one.x + two.x) / Num::int(2),
@@ -86,6 +85,7 @@ impl HijackPlay {
             x: middle.x + Num::int(APART),
             z: middle.z,
         };
+        let hijacker = play.nearest_owned(HIJACKER, GLA, near)?;
         play.walk(&[
             PlayWalk {
                 player_slot: AMERICA,

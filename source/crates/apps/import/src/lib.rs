@@ -26,9 +26,11 @@ pub use crate::zero_hour::format::w3d::error::{W3dError, W3dList, W3dPart};
 pub use crate::zero_hour::format::w3d::w3d_mesh::shader::{
     DestBlend, DetailColor, PrimaryGradient, SrcBlend,
 };
+pub use crate::zero_hour::format::wnd::error::WndError;
 pub use crate::zero_hour::install::game_version::GameVersion;
 pub use crate::zero_hour::loss::animation_drop_cause::AnimationDropCause;
 pub use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
+pub use crate::zero_hour::loss::bridge_drop_cause::BridgeDropCause;
 pub use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 pub use crate::zero_hour::loss::contain_drop_cause::ContainDropCause;
 pub use crate::zero_hour::loss::crate_drop_cause::CrateDropCause;
@@ -39,6 +41,7 @@ pub use crate::zero_hour::loss::dropped_states::DroppedStates;
 pub use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 pub use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 pub use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
+pub use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
 pub use crate::zero_hour::loss::import_loss::ImportLoss;
 pub use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 pub use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
@@ -53,6 +56,8 @@ pub use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 pub use crate::zero_hour::loss::upgrade_drop_cause::UpgradeDropCause;
 pub use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
 pub use crate::zero_hour::loss::weapon_drop_cause::WeaponDropCause;
+pub use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
+pub use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 pub use crate::zero_hour::map::road_pieces::RoadPieces;
 pub use crate::zero_hour::modifiers::mode_modifiers::{ModifierClash, ModifierSource};
 pub use crate::zero_hour::{Imported, ZeroHour};

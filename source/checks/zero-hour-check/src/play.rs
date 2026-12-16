@@ -3,6 +3,8 @@ use std::fmt::{self, Display, Formatter};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
+use crate::pins::{ALLIANCE_MAP, MAP};
+
 /// A play of the check, by the name its command line gives it.
 /// The golden file keys a play's work by the same name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum, Serialize, Deserialize)]
@@ -17,6 +19,10 @@ pub(crate) enum Play {
     Helicopter,
     /// America's Raptor takes off, strikes, lands and reloads.
     Jet,
+    /// America's Aurora strikes China's command center at its attack's speed and flies home
+    /// sluggish, its Comanche lands at its airfield to heal, and China's Helix drops its napalm
+    /// bomb.
+    Aircraft,
     /// America learns the Paladin's science, and its war factory then trains one.
     Science,
     /// A Gattling Cannon kills a dozer.
@@ -58,8 +64,11 @@ pub(crate) enum Play {
     Salvage,
     /// GLA's Jarmen Kell hides from America's Ranger until its Sentry Drone detects him.
     Stealth,
-    /// America's Ranger captures an oil derrick once its barracks researches the capture.
+    /// America's Ranger captures an oil derrick once its barracks researches the capture, and the
+    /// derrick pays America.
     Capture,
+    /// GLA's barracks dies and leaves a hole, whose worker rebuilds it.
+    Hole,
     /// China's Black Lotus steals money from America's supply center.
     Steal,
     /// China, at rank 3, learns the Cash Hack's first two sciences and hacks America's supply
@@ -101,6 +110,10 @@ pub(crate) enum Play {
     Mines,
     /// America's Crusader walks on toward GLA's worker behind a ridge until its line clears.
     Line,
+    /// China's dozer builds a war factory on a slope, whose site flattens the ground under it, and
+    /// two power plants three cells apart, between which its Battlemaster passes and round which
+    /// its Overlord drives.
+    Pathfinder,
     /// America's Crusader drives over GLA's Rebels and crushes them.
     Crush,
     /// GLA's Toxin Tractor poisons and kills America's Ranger, and its Scud's toxin warhead leaves
@@ -142,11 +155,23 @@ pub(crate) enum Play {
     Base,
     /// China's attacker against GLA's builder from standard starts.
     Attack,
+    /// China and America, allies, against two GLA players on Tournament Tundra.
+    Alliance,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
 
 /// Its name on the command line, which names its probe's file.
+impl Play {
+    /// The map its match plays: the check's, but for the alliance play, which needs four starts.
+    pub(crate) const fn map(self) -> &'static str {
+        match self {
+            Self::Alliance => ALLIANCE_MAP,
+            _ => MAP,
+        }
+    }
+}
+
 impl Display for Play {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let value = self.to_possible_value().expect("the check skips no play");

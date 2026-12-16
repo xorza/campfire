@@ -13,6 +13,7 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::install::Install;
 use crate::zero_hour::install::game_version::GameVersion;
 use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 use crate::zero_hour::map::road_pieces::RoadPieces;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::write::game_write::GameWrite;
@@ -33,8 +34,8 @@ pub(crate) mod types;
 pub(crate) mod write;
 
 /// What an import wrote: the packages' fingerprints, each map, by name, which loads, the road
-/// pieces each map draws, and what it does not hold of the install, each loss once, as its stage
-/// met it, in the order of the work.
+/// pieces each map draws, the bridges each lays, and what it does not hold of the install, each
+/// loss once, as its stage met it, in the order of the work.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Imported {
     /// The imported package's.
@@ -43,6 +44,7 @@ pub struct Imported {
     pub rules: PackageFingerprint,
     pub maps: Vec<MapName>,
     pub roads: BTreeMap<MapName, RoadPieces>,
+    pub bridges: BTreeMap<MapName, MapBridgeCounts>,
     pub losses: Vec<ImportLoss>,
 }
 
@@ -136,6 +138,7 @@ impl ZeroHour {
             rules: rules.fingerprint,
             maps: written.maps,
             roads: written.roads,
+            bridges: written.bridges,
             losses: written.losses,
         })
     }
@@ -149,7 +152,7 @@ impl ZeroHour {
     /// The version of what `write` writes from an install: raised with each change of its output,
     /// as a check keeps an import of the same install and version and writes nothing
     /// (09-zero-hour.md, A check keeps an unchanged import).
-    pub const OUTPUT_VERSION: u32 = 216;
+    pub const OUTPUT_VERSION: u32 = 246;
 
     /// Writes the rules package into the new directory `dir`; the package, whose fingerprint is
     /// `rules_fingerprint`'s.

@@ -1,0 +1,12 @@
+# A test mode of decks: a chasm that walls the ground, a low deck across it, and a high deck on its
+# west the ground passes under, with walkers that cross, walk under and stand on them.
+name = "test-decks"
+version = "0.1.0"
+api = "1.0"
+language = "en"
+kind = "mode"
+capabilities = ["combat", "stats", "orders", "navigation"]
+tick_hz = { min = 30, max = 30, default = 30 }
+teams = [{ name = "one", player_slots = 1 }]
+max_move_speed = "4"
+script_limits = { per_call = 1000, player = 1000, think = 1000, mode = 1000 }

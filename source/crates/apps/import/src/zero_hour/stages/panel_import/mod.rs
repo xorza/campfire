@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU8;
 
 use campfire_client_files::{
-    ButtonLook, EmptyUpgrade, IconRect, Key, PanelButton, PanelCommand, PanelGrid, PanelIcon,
-    PanelPlace, PanelPlaces, PanelUpgrade, PlaceOrder, TagIcon,
+    ButtonLook, EmptyUpgrade, Key, PanelButton, PanelCommand, PanelGrid, PanelIcon, PanelPlace,
+    PanelPlaces, PanelUpgrade, PixelRect, PlaceOrder, TagIcon,
 };
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num};
@@ -18,6 +18,7 @@ use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::format::ini::special_power_ini::SpecialPowerIni;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::image_miss::ImageMiss;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::rules::type_name::TypeName;
@@ -317,27 +318,20 @@ impl PanelImport {
     fn icons_of(
         &mut self,
         names: &[&str],
-        found: impl Fn(Option<&str>) -> Result<(ArchivePath, IconRect), PanelDropCause>,
+        found: impl Fn(Option<&str>) -> Result<FoundImage, ImageMiss>,
         losses: &mut LossLog,
     ) -> Result<Vec<PanelIcon>, ZeroHourError> {
         let mut icons = Vec::with_capacity(names.len());
         for &name in names {
             match found(Some(name)) {
                 Ok(found) => icons.push(found),
-                Err(cause) => losses.drop(Dropped::of(name, cause)),
+                Err(miss) => losses.drop(Dropped::of(name, PanelDropCause::from(miss))),
             }
         }
         if icons.len() < names.len() {
             return Ok(Vec::new());
         }
-        icons
-            .into_iter()
-            .map(|(path, rect)| {
-                let texture = game_path::texture(&path)?;
-                self.textures.insert(path);
-                Ok(PanelIcon { texture, rect })
-            })
-            .collect()
+        icons.into_iter().map(|found| self.image(found)).collect()
     }
 
     /// The icon of `animation`, the 2D animation `DISABLED_ANIMATION`, each of its images as
@@ -348,7 +342,7 @@ impl PanelImport {
     pub(crate) fn disabled_icon(
         &mut self,
         animation: Option<&IniAnimation>,
-        found: impl Fn(Option<&str>) -> Result<(ArchivePath, IconRect), PanelDropCause>,
+        found: impl Fn(Option<&str>) -> Result<FoundImage, ImageMiss>,
         losses: &mut LossLog,
     ) -> Result<Option<TagIcon>, ZeroHourError> {
         let mut drop = |cause| {
@@ -372,48 +366,61 @@ impl PanelImport {
     /// writes; none, written to `losses`, for an image the panel does not draw.
     pub(crate) fn icon(
         &mut self,
-        found: Result<(ArchivePath, IconRect), PanelDropCause>,
+        found: Result<FoundImage, ImageMiss>,
         item: &str,
         losses: &mut LossLog,
     ) -> Result<Option<PanelIcon>, ZeroHourError> {
         match found {
-            Ok((path, rect)) => {
-                let texture = game_path::texture(&path)?;
-                self.textures.insert(path);
-                Ok(Some(PanelIcon { texture, rect }))
-            }
-            Err(cause) => {
-                losses.drop(Dropped::of(item, cause));
+            Ok(found) => self.image(found).map(Some),
+            Err(miss) => {
+                losses.drop(Dropped::of(item, PanelDropCause::from(miss)));
                 Ok(None)
             }
         }
     }
 
+    /// The image of `found`, its texture among those the panel writes.
+    pub(crate) fn image(&mut self, found: FoundImage) -> Result<PanelIcon, ZeroHourError> {
+        let texture = game_path::texture(&found.path)?;
+        self.textures.insert(found.path);
+        Ok(PanelIcon {
+            texture,
+            rect: found.rect,
+        })
+    }
+
     /// The texture and the rectangle of the image `name` of `images`, its texture as `texture`
-    /// finds it in the archives; a cause for no image, a turned one, or one of no texture.
+    /// finds it in the archives; a miss for no image, a turned one, or one of no texture.
     pub(crate) fn found(
         images: &MappedImageIni,
         texture: impl Fn(&str) -> Option<ArchivePath>,
         name: Option<&str>,
-    ) -> Result<(ArchivePath, IconRect), PanelDropCause> {
+    ) -> Result<FoundImage, ImageMiss> {
         let image = name.and_then(|name| images.get(name));
         match image {
-            None => Err(PanelDropCause::NoImage),
-            Some(image) if image.rotated => Err(PanelDropCause::Rotated),
+            None => Err(ImageMiss::NoImage),
+            Some(image) if image.rotated => Err(ImageMiss::Rotated),
             Some(image) => match (texture(&image.texture), Self::rect(image.coords)) {
-                (None, _) => Err(PanelDropCause::NoTexture),
-                (Some(_), None) => Err(PanelDropCause::NoImage),
-                (Some(path), Some(rect)) => Ok((path, rect)),
+                (None, _) => Err(ImageMiss::NoTexture),
+                (Some(_), None) => Err(ImageMiss::NoImage),
+                (Some(path), Some(rect)) => Ok(FoundImage { path, rect }),
             },
         }
     }
 
     /// The rectangle of an image's `Coords`, its left, top, right and bottom; none of no pixel or
     /// past what a rectangle holds.
-    fn rect([left, top, right, bottom]: [i32; 4]) -> Option<IconRect> {
+    fn rect([left, top, right, bottom]: [i32; 4]) -> Option<PixelRect> {
         let edge = |edge: i32| u16::try_from(edge).ok();
-        IconRect::new(edge(left)?, edge(top)?, edge(right)?, edge(bottom)?)
+        PixelRect::new(edge(left)?, edge(top)?, edge(right)?, edge(bottom)?)
     }
+}
+
+/// A mapped image the client draws: its texture's path in the archives and its rectangle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FoundImage {
+    pub(crate) path: ArchivePath,
+    pub(crate) rect: PixelRect,
 }
 
 #[cfg(test)]

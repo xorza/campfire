@@ -1180,7 +1180,8 @@ fn a_scalar_adds_to_the_scale_a_grant_starts_its_perk_an_unpause_its_recharge_an
             ..ImportedModifier::default()
         }
     );
-    // −10 % is the `f32` −0.100000001490116, 1677721.625 / 2^24, to the nearest bits.
+    // −10 % is the `f32` −0.100000001490116, 1677721.625 / 2^24, to the nearest bits, from one
+    // refinery however many give it.
     let tenth = Num::from_bits(-1_677_722);
     let cost_scale = Stat::Engine(EngineStat::CostScale);
     assert_eq!(rules.names.cost_scale, cost_scale);
@@ -1188,6 +1189,7 @@ fn a_scalar_adds_to_the_scale_a_grant_starts_its_perk_an_unpause_its_recharge_an
         stores.modifiers.of(vehicles),
         &ImportedModifier {
             affects: Some(FilterData::parse("allies:vehicle").unwrap()),
+            held_sources: Some(HeldSources::One),
             ..ImportedModifier::adding([(cost_scale, Number::from(tenth))])
         }
     );
@@ -1211,11 +1213,12 @@ fn a_scalar_adds_to_the_scale_a_grant_starts_its_perk_an_unpause_its_recharge_an
     let unpause = "capture_ranger_unpause";
     let added = stores.additions.get(&TypeName::named("ranger")).unwrap();
     assert_eq!(added.upgrades.as_ref().unwrap().0, [entry(unpause)]);
+    // It recharges the capture and gives the tag the capture's cast tests.
     assert_eq!(
         stores.modifiers.of(unpause),
         &ImportedModifier {
             start_action: Some(declared(unpause)),
-            ..ImportedModifier::default()
+            ..ImportedModifier::tagged(&declared(unpause))
         }
     );
     assert_eq!(

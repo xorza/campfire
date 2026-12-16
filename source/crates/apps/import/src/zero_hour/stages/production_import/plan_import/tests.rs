@@ -133,7 +133,8 @@ fn a_battle_plan_is_three_casts_of_its_center_and_a_chain_of_modifiers_on_its_me
             ..changing
         }
     );
-    // Each plan's modifier gives the center its tags and its own, and its player the members'.
+    // Each plan's modifier gives the center its tags and its own, and its player the members',
+    // from one center however many hold it, as the player counts each plan once.
     let members = Some(FilterData::parse("allies:plan_member").unwrap());
     let plan = |name: &str| ImportedModifier {
         player: Some(declared(&format!("plan_{name}_members"))),
@@ -152,6 +153,7 @@ fn a_battle_plan_is_three_casts_of_its_center_and_a_chain_of_modifiers_on_its_me
     assert_eq!(modifiers.of("plan_search_and_destroy"), &search);
     let given = |stat: &str, factor: f32| ImportedModifier {
         affects: members.clone(),
+        held_sources: Some(HeldSources::One),
         ..ImportedModifier::adding([(Stat::named(stat).unwrap(), less_one(factor))])
     };
     assert_eq!(
@@ -178,6 +180,7 @@ fn a_battle_plan_is_three_casts_of_its_center_and_a_chain_of_modifiers_on_its_me
         modifiers.of("plan_paralyzed"),
         &ImportedModifier {
             affects: members,
+            held_sources: Some(HeldSources::One),
             ..ImportedModifier::tagged(&declared("disabled"))
         }
     );

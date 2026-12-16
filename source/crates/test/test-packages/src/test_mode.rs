@@ -22,6 +22,8 @@ pub enum TestMode {
     Hooks,
     /// `test-features`, on `square`: a mode of each fact that decides what a match installs.
     Features,
+    /// `test-decks`, on `crossing`: a chasm, a low deck across it and a high deck.
+    Decks,
 }
 
 /// Where a test mode lies and plays: its tree within the workspace's `packages` directory, the
@@ -44,6 +46,7 @@ impl TestMode {
             Self::Skirmish => ("", "test/engine/modes/skirmish", "field"),
             Self::Hooks => ("test/engine", "modes/hooks", "arena"),
             Self::Features => ("test/engine", "modes/features", "square"),
+            Self::Decks => ("test/engine", "modes/decks", "crossing"),
         };
         ModeSpec { tree, root, map }
     }

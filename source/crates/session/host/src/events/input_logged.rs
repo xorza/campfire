@@ -5,13 +5,14 @@ use serde::Deserialize;
 use tracing::debug;
 
 /// The server logged the input of `player_slot` at chain seq `seq`, stamped `stamp`, which takes
-/// effect in `tick`.
+/// effect in `tick`, as it read it when its next tick was `next_tick`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct InputLogged {
     pub player_slot: PlayerSlot,
     pub seq: InputSeq,
     pub stamp: Tick,
     pub tick: Tick,
+    pub next_tick: Tick,
 }
 
 impl LogEvent for InputLogged {
@@ -23,6 +24,7 @@ impl LogEvent for InputLogged {
             seq = self.seq.get(),
             stamp = self.stamp.get(),
             tick = self.tick.get(),
+            next_tick = self.next_tick.get(),
             "{}",
             Self::MESSAGE
         );
@@ -42,6 +44,7 @@ mod tests {
             seq: InputSeq::new(7),
             stamp: Tick::new(20),
             tick: Tick::new(21),
+            next_tick: Tick::new(21),
         });
     }
 }

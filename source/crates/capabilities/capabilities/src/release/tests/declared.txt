@@ -9,6 +9,7 @@ part BodyUnit AccelStep
 part BodyUnit Destination
 part BodyUnit Leaving
 part BodyUnit WalkPace
+part MatchEntity LoweredSamples
 part Player PlayerResources
 part Player CommandedUnits
 part Player PlayerCooldowns
@@ -35,6 +36,7 @@ part BodyUnit Mines
 part BodyUnit Deployment
 part BodyUnit ResponseLimits
 part BodyUnit RecentAttackers
+part BodyUnit Decked
 part BodyUnit Route
 part BodyUnit Progress
 part BodyUnit ArrivedAt
@@ -65,9 +67,14 @@ part BodyUnit Follower
 part BodyUnit TieDriver
 part BodyUnit Driving
 part BodyUnit Docker
+part BodyUnit Rebuilding
 part BodyUnit Leader
 part BodyUnit Runways
 part BodyUnit Sortie
+part BodyUnit HomeAt
+part BodyUnit FieldDock
+part BodyUnit LastAim
+part BodyUnit AimOffset
 part BodyUnit Inventory
 part BodyUnit UseGroup
 part BodyUnit Riders
@@ -78,6 +85,7 @@ part BodyUnit NextTurn<Acquire>
 part BodyUnit AttackMove
 part BodyUnit Guard
 part BodyUnit NextTurn<Ai>
+part BodyUnit Wanders
 part BodyUnit Waypoints
 part BodyUnit Formation
 part MatchEntity TypeLimits
@@ -104,8 +112,10 @@ book core ById<UnitType, Variations>
 book mode BountyBook
 book mode ById<UnitType, TypeIncome>
 book mode VictoryBook
+book mode TallyBook
 book mode InputBook
 book core ResourceBook
+book core ReachBook
 book core ActionBook
 book core EffectListBook
 book core SlotKindBook
@@ -150,10 +160,13 @@ book navigation ById<UnitType, CrushSpec>
 book navigation ById<UnitType, ToppleData>
 book navigation ById<UnitType, FlightData>
 book navigation ById<UnitType, MovementModel>
+book navigation ById<UnitType, TurnPivot>
 book navigation CrowdBook
 book navigation LandingBook
 book navigation NavigationBook
 book navigation WallBook
+book navigation DeckBook
+book navigation ById<UnitType, Decked>
 book vision ById<UnitType, Sight>
 book vision VisionBook
 book vision ById<UnitType, DetectRange>
@@ -167,6 +180,7 @@ book areas ById<UnitType, AreaSpec>
 book production ById<UnitType, SellSpec>
 book production ById<UnitType, ProducerSpec>
 book production ById<UnitType, SpawnSpec>
+book production ById<UnitType, RebuildSpec>
 book production ById<ActionId, QueuedSpec>
 book production ById<ActionId, GatherSpec>
 book production RequirementBook
@@ -181,6 +195,7 @@ book production ById<UnitType, Node>
 book production ById<UnitType, Gatherer>
 book production ById<UnitType, RepairSpec>
 book production ById<UnitType, DriveSpec>
+book production ById<UnitType, Flattens>
 book production ById<UnitType, DrivenSpec>
 book production ById<UnitType, FollowSpec>
 book production ById<UnitType, DockSpec>
@@ -200,6 +215,7 @@ book orders GuardBook
 book orders ById<UnitType, Acquire>
 book orders RetaliationBook
 book orders ById<UnitType, Retaliate>
+book orders ById<UnitType, WanderData>
 book orders ScatterBook
 book orders ById<UnitType, Ai>
 observer Scripts::refill_view
@@ -234,6 +250,7 @@ observer Holdings::removed
 observer Holdings::aged
 observer Drives::ordered
 observer RunOrbits::aimed
+observer FieldDocks::ordered
 observer ShopIndex::typed
 observer ShopIndex::untyped
 observer Containers::ordered
@@ -251,6 +268,7 @@ removals Owner
 removals Dead
 removals Dead
 removals Gatherer
+removals Site
 run StaticTrackingRun
 run RoomMakingRun
 run OpenCellRun
@@ -280,5 +298,9 @@ engine_tag node
 engine_tag drop_off
 engine_tag gathering
 engine_tag being_built
+engine_tag rebuilding
 engine_tag airfield_held
+engine_tag afterburner
+engine_tag attack_drive
+engine_tag home_drive
 engine_tag holding

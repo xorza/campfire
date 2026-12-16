@@ -1,8 +1,9 @@
 use campfire_geometry::internals::KernelScene;
 use campfire_geometry::{Bounds, Grid};
 use campfire_math::{Num, Vec3};
-use campfire_units::{Layer, Wall};
+use campfire_units::{Layer, MapBook, Wall};
 
+use crate::deck_book::DeckBook;
 use crate::terrain::WallGrid;
 
 #[test]
@@ -18,7 +19,7 @@ fn the_walls_split_a_scene_into_two_lanes_and_a_jungle() {
             area,
         })
         .collect();
-    let terrain = WallGrid::new(&grid, &walls);
+    let terrain = WallGrid::new(&grid, &walls, &DeckBook::default(), &MapBook::default());
     let blocked = terrain.blocked(Layer::FIRST).unwrap();
     let at = |x: i64, z: i64| {
         let position = Vec3::new(Num::int(x) + Num::HALF, Num::ZERO, Num::int(z) + Num::HALF);

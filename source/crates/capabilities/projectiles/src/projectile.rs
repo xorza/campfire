@@ -8,7 +8,7 @@ use campfire_math::{Num, Vec3};
 use campfire_names::MatchNames;
 use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentOnce};
-use campfire_units::{DeliveryEntity, MapBook};
+use campfire_units::{DeliveryEntity, MatchGround};
 use campfire_values::{ActionId, ActionStart, Rank, UnitType};
 use campfire_visibility::DataKind;
 use serde::de::Error;
@@ -86,14 +86,14 @@ impl Flight {
         Self::Homing { target }
     }
 
-    /// The curve of `spec`, whose type flies one, as `aim` launches it over the ground of `map`:
+    /// The curve of `spec`, whose type flies one, as `aim` launches it over the match's `ground`:
     /// its count of points at the type's speed, ⌈length ÷ speed⌉.
-    fn curve(aim: LaunchAim, spec: &ProjectileSpec, map: &MapBook) -> Self {
+    fn curve(aim: LaunchAim, spec: &ProjectileSpec, ground: &MatchGround) -> Self {
         let LaunchAim {
             from, to, aimed, ..
         } = aim;
         let shape = spec.curve().expect("a curve's type has a curve");
-        let curve = Curve::new(from, to, &shape, map.highest_along(from, to));
+        let curve = Curve::new(from, to, &shape, ground.highest_along(from, to));
         Self::Curve {
             from,
             to,
@@ -102,20 +102,20 @@ impl Flight {
         }
     }
 
-    /// The flight `aim` launches of a type of `spec` that flies at an aim, over the ground of
-    /// `map`: steered toward the unit it aims at, when its type tracks one, or to its point,
+    /// The flight `aim` launches of a type of `spec` that flies at an aim, over the match's
+    /// `ground`: steered toward the unit it aims at, when its type tracks one, or to its point,
     /// leaving along its barrel's way, or toward its target with none (04-capabilities/actions.md,
     /// A steered flight leaves along its barrel); falling from where it launches; or on its curve.
-    pub(crate) fn aimed(aim: LaunchAim, spec: &ProjectileSpec, map: &MapBook) -> Self {
+    pub(crate) fn aimed(aim: LaunchAim, spec: &ProjectileSpec, ground: &MatchGround) -> Self {
         if spec.fall().is_some() {
             return Self::Fall {
-                from: map.position(aim.from),
+                from: ground.position(aim.from),
                 to: aim.to,
                 aimed: aim.aimed,
             };
         }
         let Some(steer) = spec.steer() else {
-            return Self::curve(aim, spec, map);
+            return Self::curve(aim, spec, ground);
         };
         let LaunchAim {
             from,

@@ -10,7 +10,9 @@ use campfire_math::Vec3;
 use campfire_players::{PlayerResources, PlayerRows};
 use campfire_sim::{EntityIndex, Position, SimTick, StableId};
 use campfire_stats::{PlayerModifiers, PoolBook, UnitPoolsReadOnly};
-use campfire_units::{Body, BuildTarget, Dead, GroundPoint, MapBook, Owner, WalkReadOnly};
+use campfire_units::{
+    Body, BuildTarget, Dead, GroundPoint, MapBook, Owner, WalkGoal, WalkReadOnly,
+};
 use campfire_values::{Motion, Relation, Team, UnitTags, UnitType};
 use campfire_vision::TeamSight;
 
@@ -26,8 +28,8 @@ use crate::requirement_book::RequirementBook;
 use crate::site::Site;
 
 /// What a build order reads of the match: the books, the players' resources, cooldowns,
-/// modifiers and prices, the life pool, the placement, the builders, the sites, and the units the players own,
-/// which the holdings read.
+/// modifiers and prices, the life pool, the placement, the builders, the sites, and the units the
+/// players own, which the holdings read.
 #[derive(SystemParam, Debug)]
 pub(crate) struct BuildView<'w, 's, S: TeamSight> {
     pub(super) tick: Res<'w, SimTick>,
@@ -279,10 +281,17 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
                 .body
                 .shape()
                 .nearest_point(placed.position, from.get());
+            // A builder walks into its site, through its body, as a dozer ignores the obstacle of
+            // what it builds (04-capabilities/navigation.md, A walker passes through the building
+            // it walks into).
+            let goal = match order.target {
+                BuildTarget::Point { .. } => WalkGoal::Point(to),
+                BuildTarget::Site(site) => WalkGoal::Into { unit: site, at: to },
+            };
             return if walk.is_none_or(|walk| walk.gives_up(to)) {
                 Step::End
             } else {
-                Step::Walk(to)
+                Step::Walk(goal)
             };
         }
         match order.target {

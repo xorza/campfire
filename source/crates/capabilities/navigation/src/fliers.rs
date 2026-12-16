@@ -8,18 +8,18 @@ use bevy_ecs::query::Without;
 use bevy_ecs::system::{Query, Res, ResMut};
 use bevy_ecs::world::DeferredWorld;
 use campfire_declarations::ById;
-use campfire_geometry::{Bounds, Placed, Radius, Shape};
-use campfire_math::{Distance, Num, SinCos, Vec3};
+use campfire_geometry::{Bounds, Placed, Radius, RingSearch, Rings, Shape};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::{MatchRate, Position, Restoring};
 use campfire_units::{
-    Body, Dead, Destination, FlightGoal, Layer, MapBook, StatusTags, UnitsNear, Walk,
+    Body, Dead, Destination, FlightGoal, Layer, MatchGround, StatusTags, UnitsNear, Walk,
 };
 use campfire_values::UnitType;
 
 use crate::altitude::Altitude;
 use crate::arrived_at::ArrivedAt;
 use crate::body_index::BodyIndex;
-use crate::flight_data::FlightData;
+use crate::flight_data::{FlightData, FlightRise};
 use crate::landing_book::LandingBook;
 use crate::pathing_grid::PathingGrid;
 use crate::route_budget::RouteBudget;
@@ -34,15 +34,16 @@ pub(crate) struct Fliers;
 impl Fliers {
     /// Flies each living flier, after every move of the tick: its height in the world moves toward
     /// the ground under it plus its type's height, or toward the ground for one its `FlightGoal`
-    /// holds there or lands while it walks nowhere, by its climb a tick, or toward the height its
-    /// goal names by the goal's climb, never below the ground, and its position takes the height
-    /// above the ground that gives; it holds the engine tag `air_target` while that height passes
-    /// its type's airborne height, and a winged flier `on_wings` too
-    /// (04-capabilities/navigation.md, A flier holds a height; 04-capabilities/stats.md, Airborne
+    /// holds there or lands while it walks nowhere, by its climb a tick or by its lift, landing
+    /// precisely, or toward the height its goal names by the goal's climb, never below the ground,
+    /// and its position takes the height above the ground that gives; it holds the engine tag
+    /// `air_target` while that height passes its type's airborne height, and a winged flier
+    /// `on_wings` too (04-capabilities/navigation.md, A flier holds a height;
+    /// 04-capabilities/navigation.md, A flier may climb by lift; 04-capabilities/stats.md, Airborne
     /// is a tag of height; 04-capabilities/navigation.md, A jet flies on wings).
     pub(crate) fn fly(
-        (map, rate, book): (
-            Res<'_, MapBook>,
+        (ground, rate, book): (
+            Res<'_, MatchGround>,
             Res<'_, MatchRate>,
             Res<'_, ById<UnitType, FlightData>>,
         ),
@@ -60,38 +61,57 @@ impl Fliers {
             Without<Dead>,
         >,
     ) {
-        let hz = NonZeroI64::from(rate.hz()).get();
+        let hz = NonZeroI64::from(rate.hz());
         for (&unit_type, mut position, mut altitude, mut status, &goal, destination) in &mut fliers
         {
             let walks = destination.is_some_and(|destination| destination.get().is_some());
             let flight = *book.get(unit_type).expect("a flier's type has its flight");
             let at = position.get();
-            let ground = map.point(Vec3::new(at.x, Num::ZERO, at.z)).y;
-            let (goal, climb) = match goal {
-                FlightGoal::Height => (ground + flight.height, flight.climb / hz),
-                FlightGoal::Land | FlightGoal::LandAt(_) if walks => {
-                    (ground + flight.height, flight.climb / hz)
-                }
-                FlightGoal::Ground | FlightGoal::Land | FlightGoal::LandAt(_) => {
-                    (ground, flight.climb / hz)
-                }
-                FlightGoal::Toward { height, climb } => (ground + height, climb),
+            let under = ground.point(Vec3::new(at.x, Num::ZERO, at.z)).y;
+            let precise = match goal {
+                FlightGoal::Height | FlightGoal::Toward { .. } => false,
+                FlightGoal::Land | FlightGoal::LandAt(_) => !walks,
+                FlightGoal::Ground => true,
+            };
+            let goal_height = match goal {
+                FlightGoal::Toward { height, .. } => under + height,
+                _ if precise => under,
+                _ => under + flight.height,
             };
             let now = altitude.get();
-            let next = if now < goal {
-                (now + climb).min(goal)
-            } else {
-                (now - climb).max(goal)
+            let toward = |climb: Num| {
+                if now < goal_height {
+                    (now + climb).min(goal_height)
+                } else {
+                    (now - climb).max(goal_height)
+                }
             };
-            let next = next.max(ground);
-            altitude.set_if_neq(Altitude::new(next));
-            let height = next - ground;
+            let next = match (goal, flight.rise) {
+                (FlightGoal::Toward { climb, .. }, _) => toward(climb),
+                (_, FlightRise::Climb(climb)) => toward(climb / hz.get()),
+                // A landing ends on the ground, where the original's lands within 3 of its point
+                // and takes its taxi locomotor (04-capabilities/navigation.md, A flier may climb by
+                // lift).
+                (_, FlightRise::Lift(_)) if precise && now <= under => under,
+                (_, FlightRise::Lift(lift)) => {
+                    now + lift.rate(hz, now, altitude.rate(), goal_height, precise)
+                }
+            };
+            // Below the ground it stands on it, its rate what it moved and no climb, as
+            // `PhysicsBehavior` stands it.
+            let (next, rate) = if next < under {
+                (under, (under - now).min(Num::ZERO))
+            } else {
+                (next, next - now)
+            };
+            altitude.set_if_neq(Altitude::new(next, rate));
+            let height = next - under;
             position.set_if_neq(Position::from(Vec3::new(at.x, height, at.z)));
             status.set_if_neq(flight.height_tags(*status, height));
         }
     }
 
-    /// The hook that gives a flier, as it spawns, the tags of the height above the ground it
+    /// The hook that gives a flier, as it spawns, the tags of the height above the under it
     /// spawns at, as the flight pass gives them each tick after, so a reader of the tick it
     /// spawns in finds it an air target and a winged one on wings before the pass; a restore keeps
     /// the tags it puts in.
@@ -214,9 +234,18 @@ impl Fliers {
                         && clear_of_units(point, circle)
                 };
                 let ring = landing.ring.map_or_else(|| cells.cell(), Radius::get);
-                let mut work = 0;
-                let first =
-                    Self::first_clear(ground, ring, cells.bounds(), &mut work, probe_clears);
+                let mut work = 0u32;
+                let first = Self::rings(ground, ring, cells.bounds()).and_then(|rings| {
+                    let search = RingSearch {
+                        center: ground,
+                        rings,
+                        start: Num::ZERO,
+                    };
+                    search.first(|point| {
+                        work = work.saturating_add(1);
+                        probe_clears(point)
+                    })
+                });
                 let Some(first) = first else {
                     budget.count(work);
                     break 'found ground;
@@ -239,111 +268,49 @@ impl Fliers {
         }
     }
 
-    /// The first point of rings about `center` that `clears` takes: `center`, then rings `ring`
-    /// apart outward, each sampled at angles of `ring` × 60° over the ring's radius plus 1 apart,
-    /// from 0° each way in turn, as `PartitionManager::findPositionAround` samples them, until a
-    /// ring's radius passes the corner of `bounds` farthest from `center`, past which no point lies
-    /// in them; none when no point of them clears. Each point tried counts in `work`.
-    fn first_clear(
-        center: Vec3,
-        ring: Num,
-        bounds: &Bounds,
-        work: &mut u32,
-        clears: impl Fn(Vec3) -> bool,
-    ) -> Option<Vec3> {
-        let mut clears = |point| {
-            *work = work.saturating_add(1);
-            clears(point)
-        };
-        if clears(center) {
-            return Some(center);
-        }
+    /// The rings `ring` apart from `center` through the one that passes the corner of `bounds`
+    /// farthest from it, past which no point lies in them; none for more than a search takes.
+    fn rings(center: Vec3, ring: Num, bounds: &Bounds) -> Option<Rings> {
         let ([low_x, low_z], [high_x, high_z]) = (bounds.min(), bounds.max());
         let reach = |low: Num, high: Num, at: Num| (at - low).max(high - at);
         let [x, z] = [
             reach(low_x, high_x, center.x),
             reach(low_z, high_z, center.z),
         ];
-        let farthest = x * x + z * z;
-        let mut distance = ring;
-        while distance * distance <= farthest {
-            let spacing = ring * Num::int(60) / (distance + Num::ONE);
-            let samples = (Num::int(180) / spacing).ceil();
-            let at = |degrees: Num| {
-                let SinCos { sin, cos } = SinCos::of_degrees(degrees);
-                Vec3::new(
-                    center.x + distance * cos,
-                    Num::ZERO,
-                    center.z - distance * sin,
-                )
-            };
-            for sample in 0..samples {
-                let turn = spacing * Num::int(sample);
-                if clears(at(turn)) {
-                    return Some(at(turn));
-                }
-                if sample != 0 && clears(at(-turn)) {
-                    return Some(at(-turn));
-                }
-            }
-            distance += ring;
-        }
-        None
+        let farthest = (x * x + z * z).sqrt();
+        Rings::new(Num::ZERO, farthest, ring).ok()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
-
     use super::*;
 
     #[test]
-    fn rings_sample_each_way_in_turn_until_they_pass_the_bounds() {
+    fn a_landings_rings_reach_the_farthest_corner_of_the_bounds() {
         // Rings 1 m apart about the origin in bounds of 4 m a side, whose corners lie √8 m off:
-        // rings of 1 and 2 m, as 3 m passes them, sampled 60° / 2 and / 3 apart, 30° and 20°, so
-        // ⌈180 / 30⌉ = 6 and 9 samples, each but 0° tried both ways: 11 and 17 points after the
-        // center, 29 in all, none clear.
+        // the center and rings of 1 and 2 m, as 3 m passes them, 1 + 11 + 17 points; from
+        // (1, 1), whose farthest corner lies √18 m off, rings through 4 m.
         let bounds = Bounds::new([-Num::int(2); 2], [Num::int(2); 2]).unwrap();
-        let tried = RefCell::new(Vec::new());
-        let mut work = 0;
-        let none = Fliers::first_clear(Vec3::ZERO, Num::ONE, &bounds, &mut work, |point| {
-            tried.borrow_mut().push(point);
-            false
-        });
-        assert_eq!(none, None);
-        let tried = tried.into_inner();
-        assert_eq!((tried.len(), work), (29, 29));
-        assert_eq!(
-            tried[..2],
-            [Vec3::ZERO, Vec3::new(Num::ONE, Num::ZERO, Num::ZERO)]
-        );
-        // Each angle but 0° is tried turned one way, then the other, at one x, so the z of each
-        // pair are opposite, the first below 0; the x falls as the angle grows.
-        let first_ring = &tried[2..12];
-        for pair in first_ring.chunks(2) {
-            assert_eq!((pair[0].x, pair[0].z), (pair[1].x, -pair[1].z));
-            assert!(pair[0].z < Num::ZERO);
-        }
-        assert!(first_ring.chunks(2).is_sorted_by(|a, b| a[0].x > b[0].x));
-        // The second ring starts at 0°, 2 m off.
-        assert_eq!(tried[12], Vec3::new(Num::int(2), Num::ZERO, Num::ZERO));
-
-        // A center that clears is the point, the one tried; a test that takes only points of a
-        // positive z takes the first one turned the other way, −30° on the ring of 1 m, the fourth
-        // tried.
-        let center = Vec3::new(Num::int(3), Num::ZERO, Num::int(4));
-        let calls = RefCell::new(0);
-        let found = Fliers::first_clear(center, Num::ONE, &bounds, &mut 0, |_| {
-            *calls.borrow_mut() += 1;
-            true
-        });
-        assert_eq!((found, calls.take()), (Some(center), 1));
-        let mut work = 0;
-        let found = Fliers::first_clear(Vec3::ZERO, Num::ONE, &bounds, &mut work, |point| {
-            point.z > Num::ZERO
-        });
-        assert_eq!(work, 4);
-        assert_eq!(found, Some(tried[3]));
+        let tried = |center: Vec3| {
+            let rings = Fliers::rings(center, Num::ONE, &bounds).unwrap();
+            let search = RingSearch {
+                center,
+                rings,
+                start: Num::ZERO,
+            };
+            let mut tried = 0;
+            search.first(|_| {
+                tried += 1;
+                false
+            });
+            tried
+        };
+        assert_eq!(tried(Vec3::ZERO), 29);
+        let corner = Vec3::new(Num::ONE, Num::ZERO, Num::ONE);
+        let rings = Rings::new(Num::ZERO, Num::int(18).sqrt(), Num::ONE).unwrap();
+        assert_eq!(Fliers::rings(corner, Num::ONE, &bounds), Some(rings));
+        // Rings past the most samples a search takes are none.
+        assert_eq!(Fliers::rings(Vec3::ZERO, Num::from_bits(1), &bounds), None);
     }
 }

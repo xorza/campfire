@@ -24,6 +24,7 @@ use campfire_vision::{ByHolding, ByVision, TeamSight};
 
 use crate::ai::OnThink;
 use crate::thinking::ThinkDue;
+use crate::wandering::Wandering;
 
 mod acquire;
 mod acquire_data;
@@ -56,6 +57,10 @@ mod sweep_effect_data;
 mod thinking;
 mod unit_order;
 mod unit_orders;
+mod wander_data;
+mod wander_range;
+mod wandering;
+mod wanders;
 mod waypoints;
 
 pub use crate::acquire::{Acquire, NextScan};
@@ -65,7 +70,9 @@ pub use crate::ai::{Ai, NextThink};
 pub use crate::ai_data::AiData;
 pub use crate::attack_move::AttackMove;
 pub use crate::destinations::Destinations;
-pub use crate::error::{AcquireError, AiError, GuardError, OrdersRefusal, RetaliationError};
+pub use crate::error::{
+    AcquireError, AiError, GuardError, InvertedRange, OrdersRefusal, RetaliationError, WanderError,
+};
 pub use crate::formation::{Formation, FormationKey, FormationPlace};
 pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSweep, GuardTargets};
 pub use crate::guard_book::GuardBook;
@@ -87,6 +94,9 @@ pub use crate::sweep_effect_data::SweepEffectData;
 pub use crate::thinking::Thinking;
 pub use crate::unit_order::{HeldOrder, UnitOrder};
 pub use crate::unit_orders::{OrderQueue, UnitOrders};
+pub use crate::wander_data::WanderData;
+pub use crate::wander_range::WanderRange;
+pub use crate::wanders::Wanders;
 pub use crate::waypoints::Waypoints;
 
 /// The steps of `orders`.
@@ -157,6 +167,10 @@ impl Module for Orders {
         d.timed::<NextThink>();
         d.observer(NextThink::revived);
         d.part::<BodyUnit, NextThink>(|at| at.of_type::<Ai>().map(|_| NextThink::FIRST));
+        d.section::<WanderData>();
+        d.book::<ById<UnitType, WanderData>>(WanderData::book);
+        d.component::<Wanders>();
+        d.part::<BodyUnit, Wanders>(|at| at.of_type::<WanderData>().map(|_| Wanders));
         d.section::<ModeScatterData>();
         d.book::<ScatterBook>(ScatterBook::build);
         d.component::<Waypoints>();
@@ -214,6 +228,15 @@ impl Module for Orders {
                 .chain()
                 .after(AttackMove::walk_on),
         );
+        let wanders = cx
+            .book::<ById<UnitType, WanderData>>()
+            .is_some_and(|book| !book.is_empty());
+        if wanders {
+            cx.server(
+                OrdersSystems::Scan,
+                Wandering::wander.after(Acquiring::scan),
+            );
+        }
         let retaliates = cx
             .book::<RetaliationBook>()
             .is_some_and(|retaliation| retaliation.0.is_some());

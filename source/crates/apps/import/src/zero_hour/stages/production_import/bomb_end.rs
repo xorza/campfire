@@ -1,4 +1,5 @@
 use campfire_common::DeclaredName;
+use campfire_projectiles::FallDrag;
 
 use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationNugget, Disposition};
 use crate::zero_hour::format::ini::death_type::DeathTypes;
@@ -134,12 +135,9 @@ impl<'r> BombEnd<'r> {
         if object.fired_at_death().next().is_none() || !object.create_dies().is_empty() {
             return Err(PowerDropCause::Bomb);
         }
-        let fall = StrikeDrop::fall(object, rules.game_data.gravity)?;
+        let fall = StrikeDrop::fall(object, rules, FallDrag::Air)?;
         let falls = PlannedType::projectile(object, fall, rules);
         let falls = falls.map_err(|_| PowerDropCause::Bomb)?;
-        if object.height_die().is_some_and(|die| die.counts_structures) {
-            losses.push(PowerDropCause::StructureHeight);
-        }
         let action = StrikeGas {
             gas: falls.name().declared().clone(),
         };

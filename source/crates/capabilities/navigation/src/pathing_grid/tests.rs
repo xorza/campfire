@@ -1,7 +1,9 @@
 use campfire_geometry::{Bounds, Polygon, Radius, Shape};
-use campfire_math::Distance;
 use campfire_sim::IdAllocator;
-use campfire_units::{Layer, Wall};
+use campfire_units::{Layer, MapBook, Wall};
+
+use crate::deck::Deck;
+use crate::deck_book::DeckBook;
 
 use super::*;
 /// A walker of `radius` on the first layer.
@@ -28,6 +30,33 @@ fn drawn(grid: &PathingGrid, walker: Walker) -> Vec<String> {
             (0..6)
                 .map(|column| {
                     if grid.clearance(walker).open(row * 6 + column) {
+                        '.'
+                    } else {
+                        '#'
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The cells of the 6 × 6 grid the static body `unit` of `index`, standing at `at`, alone blocks
+/// `walker` from, drawn as `drawn` draws them, `#` for one.
+fn excused(
+    grid: &PathingGrid,
+    index: &BodyIndex,
+    walker: Walker,
+    (unit, at): (StableId, Vec3),
+) -> Vec<String> {
+    let (mut cells, mut runs) = ([0], Vec::new());
+    grid.clearance(walker)
+        .excuse(index, (unit, at), &mut cells, &mut runs);
+    (0..6)
+        .map(|row| {
+            (0..6)
+                .map(|column| {
+                    let cell = row * 6 + column;
+                    if cells[0] & (1 << cell) == 0 {
                         '.'
                     } else {
                         '#'
@@ -112,6 +141,17 @@ fn a_static_body_blocks_the_cells_closer_than_the_two_radii() {
     // most √2 ≈ 1.41 m off, and (−1.5, 2.5) at 1 m.
     let large = ["....##", "..####", ".#####", ".####.", "####..", "##...."];
     assert_eq!(drawn(&grid, ground(Num::ONE)), large);
+    // The tower alone blocks the walker of 1 m from its cells but (1.5, −0.5), which the post
+    // blocks too, and those a walk into it passes (04-capabilities/navigation.md, A walker passes
+    // through the building it walks into); the corner post alone blocks its own.
+    let into =
+        |unit: IndexedBody| excused(&grid, &index, ground(Num::ONE), (unit.id, unit.position));
+    let alone = ["......", "..##..", ".###..", ".####.", "..##..", "......"];
+    assert_eq!(into(tower), alone);
+    assert_eq!(
+        into(corner),
+        ["......", "......", "......", "......", "##....", "##...."]
+    );
     // None of them is in the air; a cloud of 1 m at the origin is, and blocks for the air
     // walker of 1 m what the tower blocks for the ground walker of 1 m, and nothing on the
     // ground.
@@ -158,7 +198,7 @@ fn a_wall_blocks_its_cells_and_those_a_walker_comes_closer_to_and_no_body_opens_
         layer: Layer::FIRST,
         area: area.unwrap(),
     };
-    let terrain = WallGrid::new(&cells, &[wall]);
+    let terrain = WallGrid::new(&cells, &[wall], &DeckBook::default(), &MapBook::default());
     let walkers = WalkerKinds::from([
         air(),
         ground(Num::ZERO),
@@ -215,6 +255,11 @@ fn a_wall_blocks_its_cells_and_those_a_walker_comes_closer_to_and_no_body_opens_
     let small = ["......", "......", "..##..", "..##..", "......", "......"];
     assert_eq!(drawn(&grid, ground(Num::HALF)), small);
     assert_eq!(drawn(&grid, ground(Num::ONE)), ringed);
+    // The walls keep each walker from every cell the tower blocks: a walk into it passes none.
+    for walker in [ground(Num::HALF), ground(Num::ONE)] {
+        let into = excused(&grid, &index, walker, (tower.id, tower.position));
+        assert_eq!(into, ["......"; 6]);
+    }
     index.update(&[]);
     grid.update(&index);
     assert_eq!(drawn_all(&grid), expected);
@@ -228,6 +273,93 @@ fn a_wall_blocks_its_cells_and_those_a_walker_comes_closer_to_and_no_body_opens_
     let built = PathingGrid::new(cells, walkers, &terrain);
     assert_eq!(format!("{grid:?}"), format!("{built:?}"));
     assert!(!index.is_filled() && index.len() == 0);
+}
+
+#[test]
+fn a_deck_opens_a_corridor_on_its_layer_and_walls_the_ground_where_it_stands_low() {
+    // A deck from (−3, 0) to (3, 0), 4 m wide, rising from 1 m to 3 m over flat ground, under a
+    // clearance of 2 m, on 1 m cells over 16 m by 8 m. Its height over the centers x = −2.5,
+    // −1.5 and −0.5 is 1 + 2 × (x + 3) / 6 = 1.17, 1.5 and 1.83 m, low, and 2.17 m from x = 0.5
+    // on: it walls those three columns of the four rows under it, z from −2 to 2, which the
+    // walker of 1 m grows by a cell all round. On the deck layer, that walker has the cells
+    // whose centers lie within the deck drawn in by 1 m, z from −1 to 1, and lengthened by 1 m and
+    // two cells, x from −6 to 6, whose ends, x = −5.5 and −4.5, lie clear of the ground's walls.
+    // The air has no deck and no walls.
+    let bounds = Bounds::new([Num::int(-8), Num::int(-4)], [Num::int(8), Num::int(4)]).unwrap();
+    let cells = Grid::new(Num::int(1), bounds).unwrap();
+    let deck_layer = Layer::new(2);
+    let deck = Deck::new(
+        [Num::int(-3), Num::ZERO],
+        [Num::int(3), Num::ZERO],
+        Num::int(4),
+        [Num::int(1), Num::int(3)],
+    );
+    let decks = DeckBook {
+        layer: Some(DeckLayer {
+            layer: deck_layer,
+            over: Layer::FIRST,
+            clearance: Num::int(2),
+            decks: vec![deck.unwrap()],
+        }),
+    };
+    let terrain = WallGrid::new(&cells, &[], &decks, &MapBook::default());
+    let grid = PathingGrid::new(
+        cells,
+        WalkerKinds::from([air(), ground(Num::ONE)]),
+        &terrain,
+    );
+    let on_deck = Walker {
+        layer: deck_layer,
+        radius: Distance::new(Num::ONE).unwrap(),
+    };
+    let drawn = |walker: Walker| -> Vec<String> {
+        let clearance = grid.clearance(walker);
+        (0..8)
+            .map(|row| {
+                (0..16)
+                    .map(|column| {
+                        if clearance.open(row * 16 + column) {
+                            '.'
+                        } else {
+                            '#'
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    let walled = "....#####.......";
+    let ground_cells = [
+        "................",
+        walled,
+        walled,
+        walled,
+        walled,
+        walled,
+        walled,
+        "................",
+    ];
+    assert_eq!(drawn(ground(Num::ONE)), ground_cells);
+    let closed = "################";
+    let corridor = "##............##";
+    let deck_cells = [
+        closed, closed, closed, corridor, corridor, closed, closed, closed,
+    ];
+    assert_eq!(drawn(on_deck), deck_cells);
+    assert_eq!(drawn(air()), ["................"; 8]);
+    // An air walker of 0.5 m walks no deck: the deck layer has no walker of 0.5 m.
+    let small_air = Walker {
+        radius: Distance::new(Num::HALF).unwrap(),
+        ..air()
+    };
+    let deck_walkers = WalkerKinds::from([small_air, ground(Num::ONE)]);
+    let grid = PathingGrid::new(cells, deck_walkers, &terrain);
+    let small_deck = Walker {
+        layer: deck_layer,
+        ..small_air
+    };
+    assert!(grid.serving(on_deck).is_some());
+    assert!(grid.serving(small_deck).is_none());
 }
 
 #[test]
@@ -258,7 +390,7 @@ fn the_walls_test_visits_and_finds_what_a_walk_cell_by_cell_does() {
             area: Polygon::new(points).unwrap(),
         })
         .collect();
-    let terrain = WallGrid::new(&cells, &walls);
+    let terrain = WallGrid::new(&cells, &walls, &DeckBook::default(), &MapBook::default());
     let walkers = WalkerKinds::from([ground(Num::ZERO), ground(Num::HALF), ground(Num::ONE)]);
     let grid = PathingGrid::new(cells, walkers.clone(), &terrain);
     let mut state = 0x3A11_u64;
@@ -289,7 +421,7 @@ fn the_walls_test_visits_and_finds_what_a_walk_cell_by_cell_does() {
         let walled = clearance.walled.unwrap();
         let mut expected_work = 0;
         let expected = clearance
-            .grid
+            .grid()
             .touches(segment.start(), segment.end(), |cell| {
                 expected_work += 1;
                 walled[cell / 64] & (1 << (cell % 64)) != 0

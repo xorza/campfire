@@ -9,9 +9,9 @@ use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
 use campfire_math::{Distance, Vec3};
-use campfire_sim::{DueIndex, DueUnit, Position, SimTick};
+use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::UnitStats;
-use campfire_units::{Acting, Body, Dead, OnWings, StatusTags, Walk};
+use campfire_units::{Acting, Body, Dead, OnWings, StatusTags, Walk, WalkGoal};
 use campfire_values::{ActionId, Team, UnitType};
 
 use crate::attack_move::AttackMove;
@@ -23,11 +23,12 @@ pub struct Destinations;
 
 impl Destinations {
     /// Walks each unit that can move to its attack target while out of the range of the weapon
-    /// combat chose against it (04-capabilities/combat.md, The chosen weapon is the attack's), and
-    /// straight away from it to halfway between the weapon's minimum and its range while nearer
-    /// than its minimum, of those the index of the attack targets holds, and stops it in reach or
-    /// in its windup, but a unit on wings, which flies on at its target; a cast that walks in range
-    /// walks the unit instead; a target is a unit or a point of the ground
+    /// combat chose against it (04-capabilities/combat.md, The chosen weapon is the attack's), into
+    /// a unit it targets, its target no obstacle on the way (04-capabilities/combat.md, An attack
+    /// walks into its unit), and straight away from it to halfway between the weapon's minimum and
+    /// its range while nearer than its minimum, of those the index of the attack targets holds, and
+    /// stops it in reach or in its windup, but a unit on wings, which flies on at its target; a
+    /// cast that walks in range walks the unit instead; a target is a unit or a point of the ground
     /// (04-capabilities/combat.md, An attack aims at a unit or at the ground). A unit whose target
     /// is gone, dead, no longer an enemy, unless forced, or one it chose no weapon against drops it
     /// and stops, and so does one, that walks or stands, whose scan gave it a target out of that
@@ -121,28 +122,42 @@ impl Destinations {
             let from = Placed::new(position.get(), Body::shape_of(body));
             let to = if let Some((unit, values)) = aimed {
                 let to = unit.placed();
-                let volume = Body::volume(body, position.get(), targets.map());
+                let volume = Body::volume(body, position.get(), targets.ground());
                 let fit = targets
                     .aimed_volume(unit)
                     .map_or(RangeFit::Far, |aimed| targets.reach(volume, &values, aimed));
                 match fit {
                     // A unit on wings flies on at its target in reach, to pass it and come round
                     // (04-capabilities/combat.md, A jet aims by flying).
-                    RangeFit::Within if OnWings::holds(status) => Some(unit.position),
+                    RangeFit::Within if OnWings::holds(status) => {
+                        Some(WalkGoal::Point(unit.position))
+                    }
                     RangeFit::Within => None,
                     _ if progress.target_source() == Some(TargetSource::Scan) => {
                         progress.set_attack_target(None, &mut indexes.of(id, entity));
                         None
                     }
-                    fit => targets.walk_to(from, to, &values, fit),
+                    fit => (targets.walk_to(from, to, &values, fit))
+                        .map(|at| Self::goal(at, fit, unit.unit)),
                 }
             } else {
                 progress.set_attack_target(None, &mut indexes.of(id, entity));
                 None
             };
-            if let Some(walk) = &mut walk {
-                walk.to(to);
+            match (&mut walk, to) {
+                (Some(walk), Some(WalkGoal::Into { unit, at })) => walk.to_unit(unit, at),
+                (Some(walk), to) => walk.to(to.map(WalkGoal::at)),
+                (None, _) => {}
             }
+        }
+    }
+
+    /// The goal of a unit that walks to `at` to bring its target, which lies `fit` from it, within
+    /// reach: into its target unit `unit` beyond its range, else the point.
+    const fn goal(at: Vec3, fit: RangeFit, unit: Option<StableId>) -> WalkGoal {
+        match (fit, unit) {
+            (RangeFit::Far, Some(unit)) => WalkGoal::Into { unit, at },
+            _ => WalkGoal::Point(at),
         }
     }
 }

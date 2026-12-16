@@ -113,7 +113,8 @@ impl Steerings {
     /// `CrowdBook` lets a walker of its team move as one its team's walkers may move, and every
     /// other as one they may not (04-capabilities/navigation.md, A route prices the units on it;
     /// 04-capabilities/navigation.md, A friend that cannot yield is firm, and a stuck walker's
-    /// route walls it).
+    /// route walls it). A unit of a layer whose bodies pass through each other is in no walker's
+    /// way, and counts in none (04-capabilities/navigation.md, Fliers share a layer).
     pub(super) fn price_crowds(
         bodies: SteerBodies<'_, '_>,
         (crowd, tick, rate): (Res<'_, CrowdBook>, Res<'_, SimTick>, Res<'_, MatchRate>),
@@ -125,7 +126,9 @@ impl Steerings {
         let now = tick.start();
         let standing = bodies.iter().filter_map(
             |((&id, &at, body, team, _), destination, tags, (progress, at_work, _, hemmed))| {
-                if Walking::walks(destination, tags, Motion::Own) {
+                if Walking::walks(destination, tags, Motion::Own)
+                    || crowd.layer_passes(body.layer())
+                {
                     return None;
                 }
                 let team = team.copied();
@@ -209,7 +212,7 @@ impl Steerings {
                     team: team.copied(),
                     gait: UnitNavigationData::gait_of(&navigation, unit_type),
                     walks: Walking::walks(destination, tags, Motion::Own),
-                    gathers: tags.is_some_and(|tags| tags.passes()),
+                    passes: crowd.passes(body.layer(), tags),
                     idle: destination.is_some_and(|destination| destination.get().is_none())
                         && !Walking::firm(progress, at_work, tags, hemmed_now(hemmed)),
                     arrived: arrived.get(),
@@ -309,15 +312,16 @@ impl Steerings {
                 step: step.get(),
                 walker: Walker::walking(Some(body)),
                 stuck: stuck_for >= stuck_ticks,
-                gathering: tags.is_some_and(|tags| tags.passes()),
+                passing: crowd.passes(body.layer(), tags),
                 goal,
                 ignores: destination.unit().or_else(|| leaving.container()),
                 depth,
                 crush: unit_type
                     .and_then(|&unit_type| crushers.get(unit_type))
                     .map(|crush| crush.crushes),
+                on_layer: route.read().on_layer(),
             };
-            if steering.packed(steered) {
+            if steering.packed(&steered) {
                 Destination::route_to(&mut destination, None);
                 ArrivedAt::set(&mut arrived, Some(goal));
                 AsideDepth::set(&mut walk, AsideDepth::default());
@@ -329,7 +333,7 @@ impl Steerings {
             // near as it gets: it passes it, and the move arrives (04-capabilities/navigation.md, A
             // walker stuck by a crowded goal has arrived).
             if let ([last], true) = (route.read().ahead(), steered.stuck)
-                && steering.crowded(steered, *last)
+                && steering.crowded(&steered, *last)
             {
                 route.advance();
                 progress.restart();
@@ -337,12 +341,12 @@ impl Steerings {
             }
             if !F::PREDICTS {
                 let start = passages.len();
-                Steering::passage(&grid, steered, route.read().ahead(), &mut passages);
+                Steering::passage(&grid, &steered, route.read().ahead(), &mut passages);
                 let number = |at: usize| u32::try_from(at).expect("a tick's passages fit a u32");
                 let passage = number(start)..number(passages.len());
                 let before = asides.len();
                 let stretch = (route.read().ahead()[0], Steering::reach(&grid));
-                steering.asides(steered, stretch, &passage, &mut asides);
+                steering.asides(&steered, stretch, &passage, &mut asides);
                 if asides.len() == before {
                     passages.truncate(start);
                 }
@@ -358,7 +362,7 @@ impl Steerings {
                     passages.extend([steered.position, ahead]);
                     let passage = number(start)..number(passages.len());
                     let before = asides.len();
-                    steering.asides(steered, (ahead, reach), &passage, &mut asides);
+                    steering.asides(&steered, (ahead, reach), &passage, &mut asides);
                     if let Some(at) = asides[before..].iter().position(|aside| aside.id == by) {
                         asides.swap(before, before + at);
                         asides.truncate(before + 1);
@@ -376,7 +380,7 @@ impl Steerings {
                     steering.steer(
                         (&mut planner, &mut budget),
                         (&grid, &statics, &relations),
-                        steered,
+                        &steered,
                         route.read().ahead(),
                     )
                 })

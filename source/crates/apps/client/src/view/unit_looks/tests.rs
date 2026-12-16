@@ -11,6 +11,7 @@ use campfire_units::{BodyForm, BodyShape, Layer, TypeOrigin};
 use campfire_values::{Names, PackagePath};
 
 use super::*;
+use crate::view::unit_looks::look_model::NodeStock;
 use crate::view::unit_looks::state_barrels::{BarrelAt, FlashAt};
 use crate::view::unit_looks::system_at::ModelNode;
 
@@ -18,6 +19,7 @@ use crate::view::unit_looks::system_at::ModelNode;
 fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
     let model = |path: &str, hide: &[&str]| ClientModel {
         rounds: Vec::new(),
+        stock: Vec::new(),
         model: PackagePath::parse(path).unwrap(),
         scale: ModelScale::ONE,
         hide: hide.iter().map(|&name| name.to_owned()).collect(),
@@ -158,6 +160,7 @@ fn a_type_takes_the_models_of_its_key_in_its_packages_units() {
 fn a_unit_of_a_type_of_variations_draws_its_variations_look_when_the_look_has_as_many() {
     let model = |name: &str, top: f32| ClientModel {
         rounds: Vec::new(),
+        stock: Vec::new(),
         model: PackagePath::parse(&format!("client/models/{name}.glb")).unwrap(),
         scale: ModelScale::ONE,
         hide: Vec::new(),
@@ -276,6 +279,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         hatch = { test = "door", door = 1, stage = "open" }
         moving = { test = "moving", still_ms = 250 }
         night = { test = "map" }
+        owned = { test = "owned" }
         snow = { test = "map" }
         upgraded = { test = "tag", tag = "weapon_upgrade" }
         waiting = { test = "site", stage = "waiting" }
@@ -283,6 +287,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         zap = { test = "attack", group = 1, phase = "reloading" }
         zing = { test = "attack", group = 1 }
         zombie = { test = "dead" }
+        zoom = { test = "steer", stage = "center_to_left" }
     "#;
     let mut tags = TagNames::default();
     let upgrade = tags.names_mut().add("weapon_upgrade");
@@ -311,20 +316,23 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         (looks, scenes)
     };
     // The tested conditions' bits, by name: antenna 0, damaged 1, engaged 2, hatch 3, moving 4,
-    // upgraded 5, waiting 6, wip 7, zap 8, zing 9, zombie 10; the map's are none.
+    // owned 5, upgraded 6, waiting 7, wip 8, zap 9, zing 10, zombie 11, zoom 12; the map's are
+    // none.
     let [
         antenna,
         damaged,
         engaged,
         hatch,
         moving,
+        owned,
         upgraded,
         waiting,
         wip,
         zap,
         zing,
         zombie,
-    ] = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
+        zoom,
+    ] = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096];
     let drawn = |(looks, scenes): &(UnitLooks, LookScenes), held: u64| {
         let draw = &looks.draws(barracks, None).unwrap().draws()[0];
         let model = &draw.states()[draw.best(held)].shown.models[0];
@@ -365,10 +373,12 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         life: Some([Num::int(8), Num::int(8)]),
         site: None,
         dead: false,
+        owned: false,
         attacking: false,
         attacks: 0,
         doors: 0,
         deploy: None,
+        steer: None,
     };
     assert_eq!(tests.held(still), 0);
     // Dead: zombie.
@@ -377,6 +387,12 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         ..still
     };
     assert_eq!(tests.held(dead), zombie);
+    // Of an owner: owned.
+    let held = UnitFacts {
+        owned: true,
+        ..still
+    };
+    assert_eq!(tests.held(held), owned);
     // An attack target: engaged, which no time ends, as its unit's progress changes with it.
     let engaging = UnitFacts {
         attacking: true,
@@ -435,6 +451,18 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
             tests.held(deployed(DoorStage::Opening)),
         ],
         [antenna, 0]
+    );
+    // Steering into its left: zoom; back from it, none.
+    let steering = |stage| UnitFacts {
+        steer: Some(stage),
+        ..still
+    };
+    assert_eq!(
+        [
+            tests.held(steering(SteerStage::CenterToLeft)),
+            tests.held(steering(SteerStage::LeftToCenter)),
+        ],
+        [zoom, 0]
     );
     assert_eq!(UnitFacts::door_bit(1, DoorStage::Open), Some(1 << 4));
     assert_eq!(UnitFacts::door_bit(9, DoorStage::Closing), Some(1 << 29));
@@ -533,10 +561,12 @@ fn a_gattling_draws_its_state_of_each_stage_and_of_its_fall_while_it_attacks() {
             life: None,
             site: None,
             dead: false,
+            owned: false,
             attacking,
             attacks: 0,
             doors: 0,
             deploy: None,
+            steer: None,
         };
         let model = &draw.states()[draw.best(tests.held(facts))].shown.models[0];
         let path = scenes.path(model.scene).to_string();
@@ -562,7 +592,8 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
     // A tank of its flag hidden; its armor, tested by bit 2, shows the flag and hides the hatch;
     // its paint, a map's condition every unit holds, hides the hull; a map's condition the map
     // lacks, which none holds, shows the hatch. Its second weapon group's clip shows two rounds, a
-    // rocket and then a rocket and the flag.
+    // rocket and then a rocket and the flag. Its node's stock shows three boxes, the last of the
+    // hatch too.
     let upgrade = |condition: &str, show: &[&str], hide: &[&str]| NodeUpgrade {
         condition: DeclaredName::new(condition).unwrap(),
         show: show.iter().map(|&node| node.to_owned()).collect(),
@@ -574,6 +605,11 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
             slot: 1,
             rounds: vec![round(&["rocket01"]), round(&["rocket02", "flag"])],
         }],
+        stock: vec![
+            round(&["box01"]),
+            round(&["box02"]),
+            round(&["box03", "hatch"]),
+        ],
         model: PackagePath::parse("tank.glb").unwrap(),
         scale: ModelScale::ONE,
         hide: vec!["flag".to_owned()],
@@ -599,7 +635,11 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
     let mut scenes = LookScenes::default();
     let models = LookModel::all(source, &[tank], &mut scenes);
     let [model] = <[LookModel; 1]>::try_from(models).unwrap();
-    let hidden = |held, lacks: &[u16]| model.held_nodes(held, lacks).hidden(&scenes);
+    let hidden = |held, lacks: &[u16]| model.held_nodes(held, lacks, None).hidden(&scenes);
+    let stocked = |left, most| {
+        let stock = NodeStock::of(left, most);
+        model.held_nodes(0, &[], stock).hidden(&scenes)
+    };
     // Its names in the order it first names them: the flag, the hatch, the hull and the two
     // rockets. Unarmored: the hull; armored, bit 2: the flag shown, the hatch hidden, and the
     // hull. A clip that lacks no round shows both, the flag too, over its state; one round lacked
@@ -614,6 +654,21 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
         ["flag", "hatch", "hull", "rocket01", "rocket02"]
     );
     assert!(model.shows_rounds());
+    // A stock shows ⌈3 × left / most⌉ boxes, the hatch with the last over its upgrades: 334 of
+    // 1000 is 1.002 of 3, so 2 boxes; 333 is 0.999, so 1; 1 is 0.003, so 1; none left hides all
+    // three; a full stock, or more than full, shows all three; a most of 0 is no stock, whose
+    // boxes its state and upgrades show and hide, as a unit of no node.
+    assert_eq!(stocked(1000, 1000), ["hull"]);
+    assert_eq!(stocked(2000, 1000), ["hull"]);
+    assert_eq!(stocked(334, 1000), ["hatch", "hull", "box03"]);
+    assert_eq!(stocked(333, 1000), ["hatch", "hull", "box02", "box03"]);
+    assert_eq!(stocked(1, 1000), ["hatch", "hull", "box02", "box03"]);
+    assert_eq!(
+        stocked(0, 1000),
+        ["hatch", "hull", "box01", "box02", "box03"]
+    );
+    assert_eq!(NodeStock::of(5, 0), None);
+    assert!(model.shows_stock());
     // Its upgrades test bit 2 alone; a source of no conditions holds none.
     assert_eq!(model.upgraded(), 1 << 2);
     let still = ModelSource::still(PackageIndex::MODE);
@@ -628,7 +683,9 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
             .iter()
             .map(|name| &**name)
             .collect::<Vec<_>>(),
-        ["flag", "hatch", "hull", "rocket01", "rocket02"]
+        [
+            "flag", "hatch", "hull", "rocket01", "rocket02", "box01", "box02", "box03"
+        ]
     );
     assert_eq!(
         scenes.place(model.scene, "hatch"),
@@ -656,6 +713,7 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
 fn model_file() -> ClientModel {
     ClientModel {
         rounds: Vec::new(),
+        stock: Vec::new(),
         model: PackagePath::parse("tank.glb").unwrap(),
         scale: ModelScale::ONE,
         hide: Vec::new(),

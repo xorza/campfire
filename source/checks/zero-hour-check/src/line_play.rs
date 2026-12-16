@@ -6,7 +6,7 @@ use campfire_math::{Num, Vec3};
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
 use campfire_sim::{Position, StableId};
-use campfire_units::{Body, GroundPoint, MapBook};
+use campfire_units::{Body, GroundPoint, MapBook, MatchGround};
 
 use crate::failure::CheckFailure;
 use crate::match_play::{BaseStarts, MatchPlay, PlayTools, PlayWalk};
@@ -144,7 +144,8 @@ impl LinePlay {
         let [crusader, worker] = [crusader, worker].map(|id| units.unit(id).get::<Body>().copied());
         let at = |x: Num, z: Num| Vec3::new(x, Num::ZERO, z);
         let bodies = [crusader.as_ref(), worker.as_ref()];
-        let line = |from, to, slack| Self::clears(map, bodies, [from, to], slack);
+        let ground = play.game().resource::<MatchGround>();
+        let line = |from, to, slack| Self::clears(ground, bodies, [from, to], slack);
         let inside = |point: Vec3| map.bounds.contains(point);
         spots.into_iter().find_map(|[x, z]| {
             let to = at(
@@ -181,20 +182,25 @@ impl LinePlay {
     /// Whether the line from `attacker`'s top to `target`'s center clears the ground by `SLACK`
     /// where they stand.
     fn clear(play: &MatchPlay<'_>, attacker: StableId, target: StableId) -> bool {
-        let map = play.game().resource::<MapBook>();
+        let ground = play.game().resource::<MatchGround>();
         let units = MatchUnits::of(play.game());
         let [attacker, target] = [attacker, target].map(|id| units.unit(id));
         let bodies = [attacker, target].map(|unit| unit.get::<Body>());
         let places =
             [attacker, target].map(|unit| unit.get::<Position>().expect("a unit's place").get());
-        Self::clears(map, bodies, places, SLACK)
+        Self::clears(ground, bodies, places, SLACK)
     }
 
     /// Whether the line from the top of a unit of the body `bodies[0]` at `places[0]` to the
-    /// center of one of `bodies[1]` at `places[1]` clears the ground of `map` by `slack`, as an
+    /// center of one of `bodies[1]` at `places[1]` clears the match's `ground` by `slack`, as an
     /// action's reach tests it.
-    fn clears(map: &MapBook, bodies: [Option<&Body>; 2], places: [Vec3; 2], slack: Num) -> bool {
-        let [from, to] = [0, 1].map(|end| Body::volume(bodies[end], places[end], map));
-        map.clear_line(from.top(), to.center(), slack)
+    fn clears(
+        ground: &MatchGround,
+        bodies: [Option<&Body>; 2],
+        places: [Vec3; 2],
+        slack: Num,
+    ) -> bool {
+        let [from, to] = [0, 1].map(|end| Body::volume(bodies[end], places[end], ground));
+        ground.clear_line(from.top(), to.center(), slack)
     }
 }

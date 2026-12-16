@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_common::DeclaredName;
 use campfire_math::Num;
+use campfire_stats::HeldSources;
 use campfire_values::{FilterData, FilterTag, Number, RelationSet, Scalar, Stat, TagFilterData};
 
 use crate::zero_hour::format::error::FloatError;
@@ -243,8 +244,10 @@ impl PlanTimes {
             let given_stats = given_stats
                 .into_iter()
                 .filter_map(|(stat, value)| Some((stat, value?)));
+            // The player counts each plan once, however many centers hold it.
             let given_mod = ImportedModifier {
                 affects: Some(members.clone()),
+                held_sources: Some(HeldSources::One),
                 ..ImportedModifier::adding(given_stats)
             };
             let unpacking_mod = ImportedModifier {
@@ -281,6 +284,7 @@ impl PlanTimes {
             };
             let paralyzed_mod = ImportedModifier {
                 affects: Some(members),
+                held_sources: Some(HeldSources::One),
                 ..ImportedModifier::tagged(&names.disabled)
             };
             chain.modifiers.extend([

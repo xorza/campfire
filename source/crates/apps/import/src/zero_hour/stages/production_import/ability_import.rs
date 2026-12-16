@@ -5,6 +5,7 @@ use campfire_actions::{ActionRange, Targeting};
 use campfire_common::DeclaredName;
 use campfire_interaction::UseData;
 use campfire_math::Distance;
+use campfire_projectiles::FallDrag;
 use campfire_units::{Stick, Tether};
 use campfire_values::{FilterData, FilterTag, RelationSet, TagFilterData};
 
@@ -32,12 +33,13 @@ use crate::zero_hour::stages::production_import::ability_cast::{
     AbilityCast, AbilityEffect, AbilityKind, EffectCase, Persistence, Spending,
 };
 use crate::zero_hour::stages::production_import::power_import::MadePower;
+use crate::zero_hour::stages::production_import::power_strike::StrikeDrop;
 use crate::zero_hour::stages::production_import::{
     ImportedAction, MadeSection, NamedButton, ProductionImport, action_message,
 };
 use crate::zero_hour::stages::supply_import::DOCK_RANGE;
 use crate::zero_hour::types::additions::Additions;
-use crate::zero_hour::types::import_names::NamedObject;
+use crate::zero_hour::types::import_names::{NamedObject, PlannedType};
 use crate::zero_hour::types::import_team::ImportTeam;
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 
@@ -158,9 +160,12 @@ impl AbilityImport {
                 };
                 ("disguise", vec![names.disguised.clone()], disguise)
             }
+            SpecialPowerKind::HelixNapalmBomb => {
+                return self.bomb(cx, needed, producer, named, at, power.reload_ms);
+            }
             SpecialPowerKind::Other => return Err(PowerDropCause::Ability),
         };
-        let mut cast = Self::cast(module, power.reload_ms, effect, targets)?;
+        let mut cast = Self::cast(module, power.reload_ms, effect, Targeting::Unit(targets))?;
         // A lock's target holds until it dies or an order comes, so no persistence repeats it.
         if matches!(cast.effect, AbilityEffect::Attack { .. }) {
             cast.persists = None;
@@ -169,7 +174,7 @@ impl AbilityImport {
             .name
             .id(kind)
             .map_err(|_| PowerDropCause::LongName)?;
-        let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+        let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
         let when = when.map_err(|_| PowerDropCause::LongName)?;
         if cast.persists.is_none() && module.pack_ms > 0 {
             let lost = Dropped::of(&producer.object.name, PowerDropCause::AbilityPack);
@@ -275,11 +280,11 @@ impl AbilityImport {
                     tags: tags.clone(),
                 })
             });
-            let cast = Self::cast(module, reload_ms, plant, targets.collect())?;
+            let cast = Self::cast(module, reload_ms, plant, Targeting::Unit(targets.collect()))?;
             (kind.id(), cast)
         };
         let id = producer.name.id(id).map_err(|_| PowerDropCause::LongName)?;
-        let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+        let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
         let when = when.map_err(|_| PowerDropCause::LongName)?;
         if module.pack_ms > 0 {
             let lost = Dropped::of(&producer.object.name, PowerDropCause::AbilityPack);
@@ -288,6 +293,51 @@ impl AbilityImport {
         let mut made = self.made(rules, id, when, named, cast);
         made.unit = Some(unit);
         Ok(made)
+    }
+
+    /// The bomb button `named` of `producer`, whose power, ready again after `reload_ms`, the
+    /// module `at` runs, as a cast of the producer at a point within the module's range after its
+    /// unpack and its preparation, made once for each producer: its delivery the module's
+    /// `SpecialObject`, a projectile that falls from where the producer stands with no drag to its
+    /// height death, as `createSpecialObject` places it at its unit with no airborne friction, and
+    /// its death's weapon its end (09-zero-hour.md, A flier may drop a bomb). Its persistence,
+    /// which drops again as the power recharges, is a loss. What it makes, or why it drops the
+    /// button.
+    fn bomb<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        needed: &mut NeededUpgrades,
+        producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
+        at: AbilityAt<'_>,
+        reload_ms: u32,
+    ) -> Result<MadePower<'r>, PowerDropCause> {
+        let rules = cx.rules;
+        let module = at.module;
+        let object = module.special_object.as_deref();
+        let object = object.and_then(|name| rules.objects.named(name));
+        let object = object.ok_or(PowerDropCause::Bomb)?;
+        let fall = StrikeDrop::fall(object, rules, FallDrag::None)?;
+        let planned = PlannedType::projectile(object, fall, rules);
+        let planned = planned.map_err(|_| PowerDropCause::Bomb)?;
+        let fell = cx.names.admit(planned).map_err(|_| PowerDropCause::Bomb)?;
+        if !fell.imported.is_projectile() {
+            return Err(PowerDropCause::Bomb);
+        }
+        let bomb = fell.name.declared().clone();
+        let drop = AbilityEffect::Drop { bomb };
+        let mut cast = Self::cast(module, reload_ms, drop, Targeting::Point)?;
+        if cast.persists.take().is_some() {
+            let lost = Dropped::of(&producer.object.name, PowerDropCause::BombRepeat);
+            cx.stores.losses.drop(lost);
+        }
+        let id = producer
+            .name
+            .id("drop_bomb")
+            .map_err(|_| PowerDropCause::LongName)?;
+        let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
+        let when = when.map_err(|_| PowerDropCause::LongName)?;
+        Ok(self.made(rules, id, when, named, cast))
     }
 
     /// The power `id` of the button `named` makes of `cast`, cast while its producer's tags pass
@@ -317,8 +367,8 @@ impl AbilityImport {
         }
     }
 
-    /// The cast of `module`, its power ready again after `reload_ms`, that does `effect` at a unit
-    /// of `targets`: its range its `StartAbilityRange`, everywhere for the original's of no
+    /// The cast of `module`, its power ready again after `reload_ms`, that does `effect` at what
+    /// `targeting` picks: its range its `StartAbilityRange`, everywhere for the original's of no
     /// bound, its windup its unpack and its preparation, and of a `PersistentPrepTime`, its
     /// persistence, each in the game's frames; a cause for a range below 0 or a time below 0 or
     /// past what the game counts.
@@ -326,7 +376,7 @@ impl AbilityImport {
         module: &IniSpecialAbility,
         reload_ms: u32,
         effect: AbilityEffect,
-        targets: Vec<FilterData>,
+        targeting: Targeting,
     ) -> Result<AbilityCast, PowerDropCause> {
         let range = if module.start_range >= IniSpecialAbility::NO_RANGE {
             ActionRange::Global
@@ -345,7 +395,7 @@ impl AbilityImport {
             None
         };
         Ok(AbilityCast {
-            targeting: Targeting::Unit(targets),
+            targeting,
             range,
             windup_ms: ms(module.unpack_ms)? + ms(module.prep_ms)?,
             reload_ms,
@@ -424,7 +474,7 @@ impl AbilityImport {
         };
         let id = producer.name.id("sabotage");
         let id = id.map_err(|_| PowerDropCause::LongName)?;
-        let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+        let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
         let when = when.map_err(|_| PowerDropCause::LongName)?;
         Ok(self.made(rules, id, when, named, cast))
     }
@@ -514,7 +564,7 @@ impl AbilityImport {
         let made = Self::convert_hijack(cx.rules, producer).and_then(|cast| {
             let id = producer.name.id("hijack");
             let id = id.map_err(|_| PowerDropCause::LongName)?;
-            let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+            let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
             let when = when.map_err(|_| PowerDropCause::LongName)?;
             self.hijacks = true;
             Ok(self.made(cx.rules, id, when, named, cast))
@@ -589,7 +639,7 @@ impl AbilityImport {
         let made = Self::convert_car_bomb(cx.rules, producer).and_then(|cast| {
             let id = producer.name.id("car_bomb");
             let id = id.map_err(|_| PowerDropCause::LongName)?;
-            let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
+            let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
             let when = when.map_err(|_| PowerDropCause::LongName)?;
             self.car_bombs = true;
             Ok(self.made(cx.rules, id, when, named, cast))
@@ -665,7 +715,7 @@ impl AbilityImport {
             Self::convert_clearing(cx.rules, producer, button.slot).and_then(|cast| {
                 let id = producer.name.id("clear_mines");
                 let id = id.map_err(|_| PowerDropCause::LongName)?;
-                let when = needed.when(&mut cx.stores.additions, &producer.name, button);
+                let when = needed.cast_when(&mut cx.stores.additions, producer, button, &id);
                 let when = when.map_err(|_| PowerDropCause::LongName)?;
                 Ok(self.made(cx.rules, id, when, named, cast))
             })
@@ -673,7 +723,7 @@ impl AbilityImport {
             Self::convert_point_fire(cx.rules, producer, button).and_then(|(slot, cast)| {
                 let id = producer.name.id(Self::fire_kind(slot));
                 let id = id.map_err(|_| PowerDropCause::LongName)?;
-                let when = needed.when(&mut cx.stores.additions, &producer.name, button);
+                let when = needed.cast_when(&mut cx.stores.additions, producer, button, &id);
                 let when = when.map_err(|_| PowerDropCause::LongName)?;
                 self.locks.insert(slot);
                 Ok(self.made(cx.rules, id, when, named, cast))
@@ -682,7 +732,7 @@ impl AbilityImport {
             Self::convert_pilot(cx.rules, producer, button.slot).and_then(|cast| {
                 let id = producer.name.id("snipe");
                 let id = id.map_err(|_| PowerDropCause::LongName)?;
-                let when = needed.when(&mut cx.stores.additions, &producer.name, button);
+                let when = needed.cast_when(&mut cx.stores.additions, producer, button, &id);
                 let when = when.map_err(|_| PowerDropCause::LongName)?;
                 self.unmans = true;
                 Ok(self.made(cx.rules, id, when, named, cast))

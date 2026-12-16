@@ -8,8 +8,8 @@ use campfire_common::DeclaredName;
 use campfire_interaction::{EnterData, PickupData, RidesData, TypeUsesData};
 use campfire_math::Distance;
 use campfire_production::{
-    DockData, DriveData, DrivenData, DropOffData, FollowData, NodeData, ProductionData, RepairData,
-    SellData, SpawnsData, TypeLimitData,
+    DockData, DriveData, DrivenData, DropOffData, FollowData, NodeData, ProductionData,
+    RebuildData, RepairData, SellData, SpawnsData, TypeLimitData,
 };
 use campfire_progression::{ExperienceData, TypeTracksData};
 use campfire_projectiles::DecoysData;
@@ -60,6 +60,8 @@ pub(crate) struct TypeAdditions {
     /// The `dock` of a repair dock (04-capabilities/production.md, A dock mends one unit at a
     /// time).
     pub(crate) repair_dock: Option<DockData>,
+    /// The `rebuild` of a hole (04-capabilities/production.md, A hole rebuilds its building).
+    pub(crate) rebuild: Option<RebuildData>,
     pub(crate) airfield: Option<AirfieldData>,
     pub(crate) node: Option<NodeData>,
     pub(crate) drop_off: Option<DropOffData>,
@@ -74,6 +76,9 @@ pub(crate) struct TypeAdditions {
     pub(crate) helipad: Option<[f32; 2]>,
     pub(crate) airfield_bones: Option<AirfieldBones>,
     pub(crate) dock: Option<[f32; 2]>,
+    /// The points where the gatherers waiting at its dock stand, in order, on the ground in its
+    /// object's frame, the game's axes.
+    pub(crate) waiting: Vec<[f32; 2]>,
     /// The fire points of a garrison whose model names one, on the ground in its object's frame,
     /// the game's axes.
     pub(crate) fire_points: Vec<[f32; 2]>,

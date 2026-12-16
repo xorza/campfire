@@ -158,7 +158,8 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
     assert_eq!(exclusive, EXCLUSIVE);
     // The server builds each system that computes its own state, and the client none: the pay of
     // ability and attack toggles, the slow weapons' hits, the hits, the damage and the deaths,
-    // the forgetting of attackers, the despawns of the dead and of empty nodes, the trades, the
+    // the forgetting of attackers, the nodes' crippling, the despawns of the dead and of empty
+    // nodes, the trades, the
     // idle scans, the supply's count, the sales' end, the trains' finish and the places freed,
     // the repairs' heal, idle watch and search, the levels shown, the sight, the areas' landings,
     // at their two places, and triggers, the projectiles' shots, launches and flight, and the
@@ -215,10 +216,14 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_production::docks::Docks::heal",
         // The followers' looks, which walk drones a client hears of as they move.
         "campfire_production::followers::Followers::run",
+        "campfire_production::gather_loop::GatherLoop::cripple_nodes",
         "campfire_production::gather_loop::GatherLoop::despawn_empty_nodes",
         "campfire_production::kept_spawns::KeptSpawns::bring_back",
         "campfire_production::kept_spawns::KeptSpawns::follow_deaths",
         "campfire_production::player_supply::PlayerSupply::refresh",
+        "campfire_production::rebuilding::Rebuilding::bring",
+        "campfire_production::rebuilding::Rebuilding::complete",
+        "campfire_production::rebuilding::Rebuilding::follow_deaths",
         "campfire_production::repairs::Repairs::heal",
         "campfire_production::repairs::Repairs::search",
         "campfire_production::repairs::Repairs::watch_idle",

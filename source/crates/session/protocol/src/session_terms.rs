@@ -11,7 +11,7 @@ use crate::seed_commitment::SeedCommitment;
 use crate::session_id::SessionId;
 
 /// Starts the session id, so no other BLAKE3 use can produce one.
-const SESSION_ID_DOMAIN: HashDomain<SessionId> = HashDomain::new("campfire/session-id/v6");
+const SESSION_ID_DOMAIN: HashDomain<SessionId> = HashDomain::new("campfire/session-id/v7");
 
 /// The most bytes postcard writes for a `u64`, and for a `u32` or a length.
 const VARINT_64: u64 = 10;
@@ -58,6 +58,10 @@ pub struct SessionTerms {
     /// player slot's choices in the order of their names: bytes the protocol carries and does not
     /// read (08-sessions.md, The terms hold each player slot's picks).
     pub player_slot_picks: Vec<u8>,
+    /// The place of the team the host picked for each player slot among the mode's teams, 255 for
+    /// none, by player slot: bytes the protocol carries and does not read (08-sessions.md, A player
+    /// slot's team is the host's pick).
+    pub teams: Vec<u8>,
 }
 
 impl SessionTerms {
@@ -71,7 +75,8 @@ impl SessionTerms {
     /// u64 map name length ‖ map name ‖ u64 dependency count ‖ dependency fingerprints ‖ u64 player
     /// slot count ‖ u8 per player slot, its plan's code ‖ u64 visibility length ‖ visibility ‖ u64
     /// option count ‖ u8 per option, its pick's place ‖ u64 player slot pick count ‖ u8 per player
-    /// slot pick, its place)`, integers little-endian.
+    /// slot pick, its place ‖ u64 team count ‖ u8 per player slot, its team's place)`, integers
+    /// little-endian.
     pub fn session_id(&self) -> SessionId {
         let release = self.release.as_str();
         let mut hasher = DomainHasher::new(SESSION_ID_DOMAIN);
@@ -101,7 +106,9 @@ impl SessionTerms {
             .update(&len(self.options.len()).to_le_bytes())
             .update(&self.options)
             .update(&len(self.player_slot_picks.len()).to_le_bytes())
-            .update(&self.player_slot_picks);
+            .update(&self.player_slot_picks)
+            .update(&len(self.teams.len()).to_le_bytes())
+            .update(&self.teams);
         hasher.finish()
     }
 
@@ -133,7 +140,8 @@ impl SessionTerms {
             .checked_add(len(self.release.as_str().len()) + len(self.map.as_str().len()) + SLACK)?
             .checked_add(len(self.visibility.len()))?
             .checked_add(len(self.options.len()))?
-            .checked_add(len(self.player_slot_picks.len()))?;
+            .checked_add(len(self.player_slot_picks.len()))?
+            .checked_add(len(self.teams.len()))?;
         let header = player_slots
             .checked_mul(delegation + SLACK)?
             .checked_add(terms)?;

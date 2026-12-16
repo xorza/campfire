@@ -1,7 +1,8 @@
-use campfire_common::{MapName, PackageFingerprint, Ticks};
-use campfire_mode::{PickError, PlayerSlotPickError};
+use campfire_common::{MapName, PackageFingerprint, PlayerSlot, Ticks};
+use campfire_mode::{PickError, PlayerSlotPickError, TeamPickError};
 use campfire_protocol::{SeedChain, SegmentCount};
 use campfire_test_packages::TestMode;
+use campfire_values::Team;
 use campfire_visibility::VisibilityDecodeError;
 
 use super::*;
@@ -66,6 +67,7 @@ fn the_rules_build_terms_of_the_packages_and_refuse_terms_of_others() {
             // The 3v3 declares no option, and no choice of values.
             options: Vec::new(),
             player_slot_picks: Vec::new(),
+            teams: vec![SlotTeams::NONE; plan.len()],
         }
     );
     assert!(fixed.dependencies.len() > 1, "the swap below reorders them");
@@ -75,7 +77,7 @@ fn the_rules_build_terms_of_the_packages_and_refuse_terms_of_others() {
         player_slots,
         most: 6,
     };
-    let changes: [(Change, TermsError); 12] = [
+    let changes: [(Change, TermsError); 15] = [
         // The least payload the engine's inputs need is 256 bytes: the fixture's terms hold it,
         // and a byte fewer is refused.
         (
@@ -134,6 +136,29 @@ fn the_rules_build_terms_of_the_packages_and_refuse_terms_of_others() {
                 expected: 0,
             })),
         ),
+        // A team for a player slot past the plan's, a team past the 3v3's three, and the
+        // camps, which hold no player.
+        (
+            |terms| terms.teams.push(SlotTeams::NONE),
+            TermsError::Picks(HostPickError::Team(TeamPickError::Count {
+                given: 4,
+                expected: 3,
+            })),
+        ),
+        (
+            |terms| terms.teams[1] = 3,
+            TermsError::Picks(HostPickError::Team(TeamPickError::Place {
+                player_slot: PlayerSlot::new(1),
+                place: 3,
+            })),
+        ),
+        (
+            |terms| terms.teams[1] = 2,
+            TermsError::Picks(HostPickError::Team(TeamPickError::Most {
+                team: DeclaredName::new("camps").unwrap(),
+                most: 0,
+            })),
+        ),
     ];
     for (change, error) in changes {
         let mut other = fixed.clone();
@@ -148,4 +173,41 @@ fn the_rules_build_terms_of_the_packages_and_refuse_terms_of_others() {
     assert_eq!(checked.visibility.max_spectators(), 3);
     assert!(checked.picks.options.places().is_empty());
     assert!(checked.picks.player_slots.places().is_empty());
+    assert_eq!(checked.picks.teams.places(), [SlotTeams::NONE; 3]);
+
+    // The skirmish's three player teams hold up to 3 players each: a session opens 3 player
+    // slots, and its host may plan up to 9, so 4 pass, two of them picked on `player_1`, the
+    // others filling `player_2` and `player_3`; 10 are refused.
+    let skirmish = TestMode::Skirmish.packages();
+    let manifest = skirmish.manifest();
+    assert_eq!((manifest.player_slots(), manifest.most_players()), (3, 9));
+    let rules = SessionRules::of(&skirmish);
+    let teamed = |teams: SlotTeams| {
+        let player_slots = teams.places().len();
+        rules.terms(HostChoices {
+            server_key: key,
+            seed_commitment: commitment,
+            tick_hz: manifest.tick_hz.default(),
+            inputs,
+            player_slots: vec![PlayerSlotPlan::Player; player_slots],
+            visibility: rules.visibility().settings(),
+            picks: &HostPicks {
+                teams,
+                ..HostPicks::defaults(skirmish.data(), player_slots)
+            },
+        })
+    };
+    let picks = ["0=player_1", "1=player_1"].map(|pick| pick.parse().unwrap());
+    let four = teamed(SlotTeams::named(&manifest.teams, 4, &picks).unwrap()).unwrap();
+    assert_eq!(four.terms.teams, [0, 0, SlotTeams::NONE, SlotTeams::NONE]);
+    let team = Team::new;
+    let placed = four.checked.picks.teams.teams(&manifest.teams);
+    assert_eq!(placed, Ok(vec![team(0), team(0), team(1), team(2)]));
+    assert_eq!(
+        teamed(SlotTeams::none(10)).err(),
+        Some(TermsError::PlayerSlots {
+            player_slots: 10,
+            most: 9
+        })
+    );
 }

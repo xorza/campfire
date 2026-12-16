@@ -16,10 +16,12 @@ use campfire_units::{Dead, Destination, Owner};
 use campfire_values::{Team, UnitType};
 
 use crate::own_player::OwnPlayer;
+use crate::pointer::deck_surfaces::DeckSurfaces;
 use crate::pointer::unit_picking::UnderMouse;
 use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::ground_heights::GroundHeights;
 
+mod deck_surfaces;
 pub(crate) mod unit_picking;
 
 /// What the cursor points at, as the player sees the match: the ground point under it, and the
@@ -33,6 +35,7 @@ pub(crate) struct Pointer<'w, 's> {
     drawings: Query<'w, 's, &'static Transform, With<DrawingOf>>,
     under: Res<'w, UnderMouse>,
     heights: Option<Res<'w, GroundHeights>>,
+    decks: DeckSurfaces<'w, 's>,
     hovers: Res<'w, HoverMap>,
     nodes: Query<'w, 's, (), With<Node>>,
 }
@@ -94,12 +97,20 @@ impl Pointer<'_, '_> {
     }
 
     /// The point of the ground under the cursor, when the cursor is over the window and the ground:
-    /// the drawn ground of a map with heights, else the plane at height 0.
+    /// the drawn ground of a map with heights, else the plane at height 0, or a deck's above it,
+    /// as `W3DView::screenToTerrain` takes a bridge's point over the terrain's (02-engine-core.md,
+    /// A click over a deck picks its point on the deck).
     pub(crate) fn ground(&self) -> Option<Vec3> {
         let ray = self.ray()?;
-        match self.heights.as_deref() {
+        let ground = match self.heights.as_deref() {
             Some(heights) => heights.hit(ray.origin, *ray.direction),
             None => ray.plane_intersection_point(Vec3::ZERO, InfinitePlane3d::new(Vec3::Y)),
+        };
+        let deck = self.decks.hit(ray.origin, *ray.direction);
+        match (ground, deck) {
+            (Some(ground), Some(deck)) if ground.y >= deck.y => Some(ground),
+            (ground, None) => ground,
+            (_, deck) => deck,
         }
     }
 

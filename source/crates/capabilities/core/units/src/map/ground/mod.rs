@@ -1,12 +1,14 @@
 use std::ops::RangeInclusive;
 
 use campfire_common::NamedEnum;
-use campfire_math::{Num, Rounding, Vec3};
+use campfire_geometry::Shape;
+use campfire_math::{Flat, Num, Rounding, Vec3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::GroundError;
 use crate::map::ground::cell_line::CellLine;
 use crate::map::height_grid::HeightGrid;
+use crate::map::lowered_sample::LoweredSample;
 
 /// The diagonal every cell of a map's ground splits on, between its corners 0 to 3 at the
 /// samples `(u, v)`, `(u + 1, v)`, `(u + 1, v + 1)` and `(u, v + 1)`.
@@ -130,12 +132,27 @@ impl Ground {
         span: Option<CoarseSpan>,
     ) -> Result<Self, GroundError> {
         let Coarse { span, counts } = Self::coarse(&grid, span)?;
+        let highest = Self::highest(&grid, span, counts);
+        Ok(Self(Some(Heights {
+            grid,
+            split,
+            coarse: CoarseCells {
+                span,
+                counts,
+                highest,
+            },
+        })))
+    }
+
+    /// The highest sample of each coarse cell of `span`, `counts` of them on each axis, over
+    /// `grid`, in steps, row after row.
+    fn highest(grid: &HeightGrid, span: CoarseSpan, counts: [u32; 2]) -> Vec<u8> {
         let mut highest = Vec::with_capacity(counts[0] as usize * counts[1] as usize);
         for row in 0..counts[1] {
             for column in 0..counts[0] {
                 let [columns, rows] = [0, 1].map(|axis| {
                     let index = [column, row][axis];
-                    Self::samples_within(&grid, axis, span.square(axis, index))
+                    Self::samples_within(grid, axis, span.square(axis, index))
                 });
                 let mut high = 0;
                 for at in rows {
@@ -146,15 +163,119 @@ impl Ground {
                 highest.push(high);
             }
         }
-        Ok(Self(Some(Heights {
+        highest
+    }
+
+    /// Its height grid; none on a flat ground.
+    pub const fn grid(&self) -> Option<&HeightGrid> {
+        match &self.0 {
+            Some(heights) => Some(&heights.grid),
+            None => None,
+        }
+    }
+
+    /// The ground with `lowered`'s samples at their heights, each below its own, and the highest
+    /// of each coarse cell again.
+    pub(crate) fn lowered(&self, lowered: &[LoweredSample]) -> Self {
+        let Some(Heights {
             grid,
             split,
+            coarse,
+        }) = &self.0
+        else {
+            debug_assert!(lowered.is_empty(), "a flat ground has no sample to lower");
+            return self.clone();
+        };
+        if lowered.is_empty() {
+            return self.clone();
+        }
+        let mut grid = grid.clone();
+        for sample in lowered {
+            grid.lower(sample.index, sample.height);
+        }
+        let highest = Self::highest(&grid, coarse.span, coarse.counts);
+        Self(Some(Heights {
+            grid,
+            split: *split,
             coarse: CoarseCells {
-                span,
-                counts,
                 highest,
+                ..coarse.clone()
             },
-        })))
+        }))
+    }
+
+    /// The samples a building of `shape` at `center` lowers, as `TerrainLogic::flattenTerrain`
+    /// flattens the ground under a structure (04-capabilities/00-overview.md, A building flattens
+    /// the ground under it), pushed to `lowered`: the samples under it, a box's within it or on its
+    /// edge, a circle's closer than its radius, take the mean of their heights rounded half up, a
+    /// box's no higher than the floor of its center's height, in steps; each of them and its eight
+    /// neighbours on the grid that stands higher goes down to it. None on a flat ground or under no
+    /// sample.
+    pub(crate) fn flatten(&self, center: Vec3, shape: Shape, lowered: &mut Vec<LoweredSample>) {
+        let Some(Heights { grid, .. }) = &self.0 else {
+            return;
+        };
+        let extent = shape.extent();
+        let [columns, rows] = [0, 1].map(|axis| {
+            let at = [center.x, center.z][axis];
+            Self::samples_within(grid, axis, [at - extent[axis], at + extent[axis]])
+        });
+        let point = |column: u32, row: u32| {
+            let at = |axis: usize, index: u32| {
+                grid.origin()[axis]
+                    + grid
+                        .cell()
+                        .checked_mul_int(index.into())
+                        .expect("a sample within the world's bound")
+            };
+            Vec3::new(at(0, column), Num::ZERO, at(1, row))
+        };
+        let under = |at: Vec3| match shape {
+            Shape::Box(body) => body.holds(center, at),
+            Shape::Circle(radius) => {
+                let off = Flat::ground(at) - Flat::ground(center);
+                let radius = u128::from(radius.get().to_bits().unsigned_abs());
+                off.length_squared() < radius * radius
+            }
+        };
+        let mut sum = 0_u64;
+        let mut count = 0_u64;
+        for row in rows.clone() {
+            for column in columns.clone() {
+                if under(point(column, row)) {
+                    sum += u64::from(grid.sample(column, row));
+                    count += 1;
+                }
+            }
+        }
+        if count == 0 {
+            return;
+        }
+        // The mean rounded half up, `⌊sum / count + 1/2⌋`, exactly.
+        let mean = (2 * sum + count) / (2 * count);
+        let mut height = u8::try_from(mean).expect("a mean of samples is a sample");
+        if let Shape::Box(_) = shape {
+            let at = i128::from(self.height(center.x, center.z).to_bits());
+            let floor = Rounding::Floor.divide(at, i128::from(grid.step().to_bits()));
+            height = height.min(u8::try_from(floor).expect("a height on the grid is a sample"));
+        }
+        let last = [grid.columns() - 1, grid.rows() - 1];
+        for row in rows {
+            for column in columns.clone() {
+                if !under(point(column, row)) {
+                    continue;
+                }
+                let near = |index: u32, last: u32| index.saturating_sub(1)..=(index + 1).min(last);
+                for at in near(row, last[1]) {
+                    for across in near(column, last[0]) {
+                        if grid.sample(across, at) > height {
+                            let index = at * grid.columns() + across;
+                            lowered.push(LoweredSample { index, height });
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The ground's height at the ground plane's `x` and `z`: the height of the triangle of its

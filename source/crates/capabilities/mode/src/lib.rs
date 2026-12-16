@@ -72,6 +72,7 @@ mod marker_spec;
 mod marker_tag;
 mod match_end;
 mod match_mode;
+mod match_tallies;
 mod mode_api;
 mod mode_call;
 mod mode_core;
@@ -112,10 +113,16 @@ mod result_handle;
 mod roster;
 mod save_asked;
 mod saves_data;
+mod slot_teams;
 mod spawn_group;
 mod steal_effect_data;
+mod tallies;
+mod tally_book;
+mod tally_data;
+mod tally_id;
 mod team_data;
 mod team_manifest;
+mod team_pick;
 mod timer_id;
 mod timers;
 mod type_income;
@@ -134,6 +141,7 @@ pub use crate::choices::Choices;
 pub use crate::error::{
     BountyError, HostPickError, IncomeError, ModeDataError, ModeError, ModeRefusal,
     OptionDataError, OptionValueError, PickError, PlayerSlotPickError, PlayerSlotPickTextError,
+    TallyError, TeamPickError, TeamPickTextError,
 };
 pub use crate::host_picks::HostPicks;
 pub use crate::income_clock::{CaptureBonus, IncomeClock};
@@ -146,6 +154,7 @@ pub use crate::marker_spec::MarkerSpec;
 pub use crate::marker_tag::MarkerTag;
 pub use crate::match_end::{MatchEnd, MatchResult};
 pub use crate::match_mode::MatchMode;
+pub use crate::match_tallies::MatchTallies;
 pub use crate::mode_core::ModeCore;
 pub use crate::mode_data::{InputType, ListEntry, ModeData, ModeParam, ModePatch, ModeSeed};
 pub use crate::mode_input::{InputValue, ModeInput};
@@ -173,9 +182,15 @@ pub use crate::region_data::RegionData;
 pub use crate::relation_data::RelationData;
 pub use crate::resource_effect_data::ResourceEffectData;
 pub use crate::saves_data::{SaveBy, SavesData};
+pub use crate::slot_teams::SlotTeams;
 pub use crate::steal_effect_data::StealEffectData;
+pub use crate::tallies::Tallies;
+pub use crate::tally_book::TallyBook;
+pub use crate::tally_data::{EarnedData, ModeTalliesData, TallyCounts, TallyData};
+pub use crate::tally_id::TallyId;
 pub use crate::team_data::TeamData;
 pub use crate::team_manifest::TeamManifest;
+pub use crate::team_pick::TeamPick;
 pub use crate::timer_id::TimerId;
 pub use crate::timers::{Firing, Timer, TimerStart, Timers};
 pub use crate::unanswered_player_slot_events::UnansweredPlayerSlotEvents;
@@ -255,6 +270,7 @@ impl Module for Mode {
         d.resource::<Choices>();
         d.resource::<Timers>();
         d.resource::<VictoryHolders>();
+        d.resource::<Tallies>();
         d.resource::<UnansweredPlayerSlotEvents>();
         d.report::<SaveAsked>();
         d.loaded::<MatchMode>();
@@ -336,6 +352,12 @@ impl Module for Mode {
                 .is_some()
         {
             cx.add(ModeSystems::Deaths, Bounty::pay.after(Victory::follow));
+        }
+        if cx.book::<TallyBook>().is_some_and(|book| !book.is_empty()) {
+            cx.add(
+                ModeSystems::Deaths,
+                Tallies::count_tick.before(Victory::follow),
+            );
         }
         let incomes = cx.book::<ById<UnitType, TypeIncome>>();
         if incomes.is_some_and(|incomes| !incomes.is_empty()) {

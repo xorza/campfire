@@ -7,7 +7,7 @@ use bevy_ecs::system::{Commands, In, Local, ParamSet, Query, Res, ResMut, System
 use bevy_ecs::world::{Mut, World};
 use campfire_actions::ActionSlots;
 use campfire_declarations::{ById, RoleForm};
-use campfire_players::PlayersWorld;
+use campfire_players::{GainKind, PlayersWorld};
 use campfire_sim::{
     DueIndex, DueUnit, EntityIndex, Keyed, Ordered, Position, Removals, SimTick, StableId,
     UnitDues, Unpredicted,
@@ -19,9 +19,10 @@ use campfire_values::{ActionId, Team, UnitTags, UnitType};
 use crate::Production;
 use crate::gather_loop::checked_gather::CheckedGather;
 use crate::gather_loop::gather_view::{GatherView, HeldNode};
-use crate::gather_loop::step::Step;
+use crate::gather_loop::hurt_nodes::{CrippleChange, HurtNodes};
+use crate::gather_loop::step::{Onward, Step};
 use crate::gather_spec::GatherSpec;
-use crate::gatherer::{GatherOrder, GatherStep, Gatherer, Load, NodeAt};
+use crate::gatherer::{GatherOrder, GatherStep, Gatherer, Load};
 use crate::node::Node;
 use crate::node_book::NodeBook;
 use crate::order_dues;
@@ -29,6 +30,7 @@ use crate::order_dues;
 pub(crate) mod checked_gather;
 pub(crate) mod gather;
 pub(crate) mod gather_view;
+pub(crate) mod hurt_nodes;
 pub(crate) mod location;
 pub(crate) mod step;
 
@@ -126,6 +128,42 @@ impl GatherLoop {
         for (entity, &id, mut worker) in &mut workers {
             if worker.order().is_some() {
                 worker.set(None, &mut UnitDues::new(&mut index, id, entity));
+            }
+        }
+    }
+
+    /// Cripples each node whose life fell to its type's share since the last run, and heals each
+    /// that rose past it, before the loop runs (04-capabilities/production.md, A node may be
+    /// crippled): a crippled node lets no worker take from it, and as it is crippled its holder
+    /// dies when its filter selects it, while one it spares keeps its take; a node that heals with
+    /// no holder frees to its first waiting worker. A server's alone: a client holds each node's
+    /// crippling as the server sent it.
+    pub(crate) fn cripple_nodes(
+        world: &mut World,
+        workers: &mut Gatherers,
+        hurt: &mut SystemState<HurtNodes<'_, '_>>,
+        mut changes: Local<'_, Vec<CrippleChange>>,
+    ) {
+        hurt.get(world)
+            .expect("the hurt nodes are always valid")
+            .read_into(&mut changes);
+        for &CrippleChange {
+            entity,
+            id,
+            crippled,
+            kills,
+        } in &*changes
+        {
+            let Some(mut node) = Self::node_mut(world, entity) else {
+                continue;
+            };
+            node.cripple(crippled);
+            let free = !crippled && node.holder().is_none();
+            if let Some(holder) = kills {
+                world.drain_life(holder);
+            }
+            if free {
+                Self::free(world, workers, entity, id);
             }
         }
     }
@@ -229,10 +267,7 @@ impl GatherLoop {
                     && unit
                         .get::<Gatherer>()
                         .and_then(|gatherer| gatherer.order())
-                        .is_some_and(|order| {
-                            order.node.node == id
-                                && matches!(order.step, GatherStep::Gathering { .. })
-                        })
+                        .is_some_and(|order| order.node.node == id && order.step.holds())
             });
             if !gathers {
                 Self::free(world, workers, node, id);
@@ -240,9 +275,21 @@ impl GatherLoop {
         }
     }
 
-    /// Frees the node of `entity`, of id `id`, to its first waiting worker, by the tick it began
-    /// to wait, then by stable id: it holds the node, and its gather's time runs from this tick.
+    /// Frees the node of `entity`, of id `id`, to its first waiting worker, by the tick it began to
+    /// wait, then by stable id: it holds the node, and its gather's time runs from this tick, or,
+    /// at a node of waiting places, it goes to take it from its place
+    /// (04-capabilities/production.md, A node's workers wait at its places). A crippled node frees
+    /// to none, and its workers wait on.
     fn free(world: &mut World, workers: &mut Gatherers, entity: Entity, id: StableId) {
+        if world
+            .get::<Node>(entity)
+            .is_some_and(|node| node.crippled())
+        {
+            if let Some(mut node) = Self::node_mut(world, entity) {
+                node.hold(None);
+            }
+            return;
+        }
         let now = world.resource::<SimTick>().start();
         let looping = world.resource::<DueIndex<Gatherer>>().units();
         let first = looping
@@ -261,22 +308,25 @@ impl GatherLoop {
         if let Some((_, _, worker)) = first {
             let gatherer = world.get::<Gatherer>(worker).expect("a waiting worker");
             let order = gatherer.order().expect("a waiting worker's loop");
-            let gathering = GatherOrder {
-                step: GatherStep::Gathering { since: now },
-                ..order
+            let unit_type = *world.get::<UnitType>(entity).expect("a node has a type");
+            let places = world.resource::<NodeBook>().waiting(unit_type);
+            let step = if places.is_empty() {
+                GatherStep::Gathering { since: now }
+            } else {
+                GatherStep::ToNode
             };
-            Gatherer::set_in(world, worker, Some(gathering));
+            Gatherer::set_in(world, worker, Some(GatherOrder { step, ..order }));
         }
     }
 
-    /// Frees the node its worker held in the loop it `left`, when it gathered there and the node
-    /// stands and holds it.
+    /// Frees the node its worker held in the loop it `left`, when it gathered there or went to
+    /// take it, and the node stands and holds it.
     fn leave(world: &mut World, workers: &mut Gatherers, left: LeftLoop) {
         let LeftLoop {
             worker: entity,
             order,
         } = left;
-        if !matches!(order.step, GatherStep::Gathering { .. }) {
+        if !order.step.holds() {
             return;
         }
         let id = order.node.node;
@@ -363,7 +413,8 @@ impl GatherLoop {
                     }),
                 );
             }
-            Step::Deliver(back) => Self::deliver::<F>(world, entity, order, back),
+            Step::Deliver(onward) => Self::deliver::<F>(world, entity, order, onward),
+            Step::Regroup(at) => set(world, with(GatherStep::Regrouping { at })),
         }
     }
 
@@ -384,33 +435,31 @@ impl GatherLoop {
         let slots = world.get::<ActionSlots>(entity).expect("a worker's slots");
         let action = slots.slot(order.slot).and_then(|slot| slot.action);
         let gathers = world.resource::<ById<ActionId, GatherSpec>>();
-        let spec = *action
+        let spec = action
             .and_then(|action| gathers.get(action))
             .expect("a worker's loop is of its gather");
+        let (resource, take, unit) = (spec.resource, spec.take, spec.unit);
         let carried = world
             .get::<Gatherer>(entity)
             .and_then(|gatherer| gatherer.load())
             .map_or(0, |load| {
                 debug_assert_eq!(
-                    load.resource, spec.resource,
+                    load.resource, resource,
                     "a load of another resource is delivered before a take"
                 );
                 load.amount
             });
-        let room = NonZeroU32::new(spec.take.get().saturating_sub(carried));
+        let room = NonZeroU32::new(take.get().saturating_sub(carried));
         let held = *world.get::<Node>(node).expect("a node gathered");
-        let unit = room.map(|room| room.min(spec.unit));
+        let unit = room.map(|room| room.min(unit));
         let taken = unit.map_or(0, |unit| held.taken(unit));
         if let (Some(unit), Some(mut node)) = (unit, Self::node_mut(world, node)) {
             node.take(unit);
         }
         let amount = carried + taken;
         let mut gatherer = world.get_mut::<Gatherer>(entity).expect("a worker");
-        gatherer.carry(Some(Load {
-            resource: spec.resource,
-            amount,
-        }));
-        if amount < spec.take.get() && held.amount() > taken {
+        gatherer.carry(Some(Load { resource, amount }));
+        if amount < take.get() && held.amount() > taken {
             let gathering = GatherOrder {
                 step: GatherStep::Gathering { since: now },
                 ..order
@@ -438,15 +487,10 @@ impl GatherLoop {
     }
 
     /// Joins the delivery of the load of the worker of `entity`, which its player's resources
-    /// take, to them, and sends it `back` to a node, or ends its loop with none. A predicting
-    /// client's form `F` joins nothing to the resources, which are the server's, and drops the
-    /// load as the server does.
-    fn deliver<F: RoleForm>(
-        world: &mut World,
-        entity: Entity,
-        order: GatherOrder,
-        back: Option<NodeAt>,
-    ) {
+    /// take, to them, and sends it `onward`: back to a node, to regroup, or nowhere, as its loop
+    /// ends. A predicting client's form `F` joins nothing to the resources, which are the
+    /// server's, and drops the load as the server does.
+    fn deliver<F: RoleForm>(world: &mut World, entity: Entity, order: GatherOrder, onward: Onward) {
         Walk::go_to(world, entity, None);
         let gatherer = *world.get::<Gatherer>(entity).expect("a worker");
         if let Some(load) = gatherer.load().filter(|_| !F::PREDICTS) {
@@ -456,24 +500,31 @@ impl GatherLoop {
             let slots = world.get::<ActionSlots>(entity).expect("a worker's slots");
             let action = slots.slot(order.slot).and_then(|slot| slot.action);
             let gathers = world.resource::<ById<ActionId, GatherSpec>>();
-            let spec = *action
+            let spec = action
                 .and_then(|action| gathers.get(action))
                 .expect("a worker's loop is of its gather");
             let delivery = spec.delivery(load, world.get::<UnitStats>(entity));
             world
                 .player_resources_mut(owner.player_slot())
                 .expect("a player of the session holds its resources")
-                .add(delivery.resource, delivery.amount)
+                .try_gain(delivery.resource, delivery.amount, GainKind::Delivery)
                 .expect("the step checked the player's resources take the delivery");
         }
         let mut gatherer = world.get_mut::<Gatherer>(entity).expect("a worker");
         gatherer.carry(None);
-        let back = back.map(|node| GatherOrder {
-            node,
-            step: GatherStep::ToNode,
-            ..order
-        });
-        Gatherer::set_in(world, entity, back);
+        let next = match onward {
+            Onward::To(node) => Some(GatherOrder {
+                node,
+                step: GatherStep::ToNode,
+                ..order
+            }),
+            Onward::Regroup => Some(GatherOrder {
+                step: GatherStep::Regrouping { at: None },
+                ..order
+            }),
+            Onward::End => None,
+        };
+        Gatherer::set_in(world, entity, next);
     }
 
     /// Removes each node that ran out, as the tick ends, of those that changed since the last

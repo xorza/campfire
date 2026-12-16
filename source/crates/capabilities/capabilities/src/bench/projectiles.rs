@@ -5,7 +5,9 @@ use campfire_combat::internals::Armed;
 use campfire_declarations::Role;
 use campfire_math::{Num, Vec3};
 use campfire_measure::{Kind, Scale};
-use campfire_projectiles::{ProjectileData, ProjectileFlightData, Projectiles, SteerData};
+use campfire_projectiles::{
+    ProjectileData, ProjectileFlightData, Projectiles, SteerData, SteerTurn,
+};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimWorld, StableId};
 use campfire_units::internals::Spawn;
@@ -64,7 +66,7 @@ fn missiles() -> Match {
         "missile",
         &UnitTypeCore::default(),
     );
-    let steer = SteerData::builder(Num::int(90))
+    let steer = SteerData::builder(SteerTurn::Rate(Num::int(90)))
         .fuel_ms(60_000)
         .build()
         .unwrap();

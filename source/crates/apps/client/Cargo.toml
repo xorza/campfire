@@ -10,6 +10,7 @@ kind = "app"
 [features]
 internals = [
     "campfire-actions/internals",
+    "campfire-airfields/internals",
     "campfire-areas/internals",
     "campfire-bots/internals",
     "campfire-capabilities/internals",
@@ -56,6 +57,7 @@ internals = [
 campfire-names.workspace = true
 campfire-app-threads.workspace = true
 campfire-actions.workspace = true
+campfire-airfields.workspace = true
 campfire-areas.workspace = true
 campfire-bots.workspace = true
 campfire-capabilities.workspace = true
@@ -124,6 +126,7 @@ bevy = { workspace = true, features = [
     "bevy_text",
     "bevy_ui",
     "bevy_ui_render",
+    "bevy_ui_widgets",
     "bevy_window",
     "bevy_winit",
     "default_font",

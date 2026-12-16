@@ -18,7 +18,9 @@ use crate::zero_hour::format::w3d::w3d_mesh::shader::{
     DestBlend, DetailColor, PrimaryGradient, Shader, SrcBlend,
 };
 use crate::zero_hour::format::w3d::w3d_mesh::{Texture, VertexMaterial};
+use crate::zero_hour::install::art_paths::ArtPaths;
 use crate::zero_hour::install::samples::FixtureInstall;
+use crate::zero_hour::looks::model_import::laid_model::{LaidMesh, LaidModel, LaidPart};
 use crate::zero_hour::looks::model_nodes::LookSubObject;
 
 fn convert(name: &str, assets: &mut ModelAssets<'_>) -> ModelImport {
@@ -508,7 +510,7 @@ fn a_shader_of_no_primary_gradient_draws_its_texture_alone_unlit() {
         ..W3dMesh::named("decal")
     };
     let build = |primary_gradient, emissive| {
-        let mut builder = ModelBuilder::new("decal");
+        let mut builder = ModelBuilder::new("decal", game_path::model("decal").unwrap());
         let mesh = mesh(primary_gradient, emissive);
         builder
             .mesh(&mesh, None, &ModelTextures::of([&mesh], &assets))
@@ -644,7 +646,7 @@ fn a_triangle_of_no_texture_draws_what_its_shader_makes_of_the_null_vector() {
         }],
         ..W3dMesh::named("null")
     };
-    let mut builder = ModelBuilder::new("null");
+    let mut builder = ModelBuilder::new("null", game_path::model("null").unwrap());
     builder
         .mesh(&mesh, None, &ModelTextures::of([&mesh], &assets))
         .unwrap();
@@ -686,7 +688,7 @@ fn a_triangle_of_no_texture_draws_what_its_shader_makes_of_the_null_vector() {
     // the white one, of no emissive light, where the mesh's own is orange and emits red.
     let mut white = mesh.clone();
     white.passes[0].materials = None;
-    let mut builder = ModelBuilder::new("white");
+    let mut builder = ModelBuilder::new("white", game_path::model("white").unwrap());
     builder
         .mesh(&white, None, &ModelTextures::of([&white], &assets))
         .unwrap();
@@ -709,7 +711,7 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
         install,
     } = FixtureInstall::new();
     let assets = ModelAssets::new(&install);
-    let mut builder = ModelBuilder::new("layers");
+    let mut builder = ModelBuilder::new("layers", game_path::model("layers").unwrap());
     let stage = |coordinates: Vec<[f32; 2]>| Stage {
         textures: Some(Indexing::One(0)),
         coordinates,
@@ -928,7 +930,7 @@ fn an_opaque_mesh_past_the_vertex_cache_takes_its_order_and_a_blended_one_keeps_
         depth_write: false,
         ..Shader::DEFAULT
     };
-    let mut builder = ModelBuilder::new("strips");
+    let mut builder = ModelBuilder::new("strips", game_path::model("strips").unwrap());
     let mut indices = |mesh: &W3dMesh| {
         let textures = ModelTextures::of([mesh], &assets);
         let mesh = builder.mesh(mesh, None, &textures).unwrap();
@@ -969,7 +971,7 @@ fn an_hlod_of_a_pivot_its_hierarchy_lacks_or_of_two_nodes_of_one_name_is_refused
         ..W3dMesh::named("h.part")
     };
     let build = |pivot, mesh: &W3dMesh| {
-        let mut builder = ModelBuilder::new("h");
+        let mut builder = ModelBuilder::new("h", game_path::model("h").unwrap());
         let sub = SubObject {
             pivot,
             name: "h.part".to_owned(),
@@ -1003,5 +1005,111 @@ fn an_hlod_of_a_pivot_its_hierarchy_lacks_or_of_two_nodes_of_one_name_is_refused
     assert_eq!(
         build(0, &mesh).unwrap_err(),
         ModelError::NodeName("h.part".to_owned())
+    );
+}
+
+#[test]
+fn a_laid_model_draws_a_primitive_of_each_part_as_the_original_draws_a_bridge() {
+    let FixtureInstall {
+        test_dir: _dir,
+        install,
+    } = FixtureInstall::new();
+    let mesh = LaidMesh {
+        positions: vec![
+            [0.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [0.0, 0.0, -2.0],
+            [2.0, 3.0, -2.0],
+        ],
+        normals: vec![[0.0, 1.0, 0.0]; 4],
+        coordinates: vec![[0.0, 1.0], [1.0, 1.0], [0.0, 0.0], [1.0, 0.0]],
+        parts: vec![
+            LaidPart {
+                texture: "Rock.tga".to_owned(),
+                triangles: vec![[0, 1, 2]],
+            },
+            LaidPart {
+                texture: "Gone.tga".to_owned(),
+                triangles: vec![[2, 1, 3]],
+            },
+        ],
+    };
+    let path = game_path::package_path("client/maps/m/bridges.glb".to_owned()).unwrap();
+    let laid = LaidModel::of("bridges_0", path, &mesh, ArtPaths::new(&install)).unwrap();
+    let document = laid.glb.document();
+    assert_eq!(document.meshes.len(), 1);
+    assert_eq!(document.nodes[0].mesh.map(|mesh| mesh.value()), Some(0));
+    let parts = &document.meshes[0].primitives;
+    assert_eq!(parts.len(), 2);
+    // Each part's vertices, in the order its triangles first use them.
+    let positions = |at: usize| {
+        let positions = attribute(&parts[at], Semantic::Positions).unwrap();
+        laid.glb.floats_of(positions)
+    };
+    assert_eq!(positions(0), [0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, -2.0]);
+    assert_eq!(
+        positions(1),
+        [0.0, 0.0, -2.0, 2.0, 0.0, 0.0, 2.0, 3.0, -2.0]
+    );
+    let coordinates = attribute(&parts[1], Semantic::TexCoords(0)).unwrap();
+    assert_eq!(
+        laid.glb.floats_of(coordinates),
+        [0.0, 0.0, 1.0, 1.0, 1.0, 0.0]
+    );
+    // `SC_ALPHA_DETAIL`: alpha tested and blended by alpha, which the one material's extras
+    // name, writing its depth, of both sides, white and lit; the texture's file is found, its
+    // URI from the map's directory, and the one no archive holds is the missing texture's.
+    let rows: Vec<(AlphaMode, bool, [f32; 4], bool)> = (document.materials.iter())
+        .map(|material| {
+            (
+                *material.alpha_mode.as_ref().unwrap(),
+                material.double_sided,
+                material.pbr_metallic_roughness.base_color_factor.0,
+                material.pbr_metallic_roughness.base_color_texture.is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(rows[0], (AlphaMode::Blend, true, [1.0; 4], true));
+    assert_eq!(
+        (rows[1].0, rows[1].1, rows[1].3),
+        (AlphaMode::Blend, true, false)
+    );
+    for material in &document.materials {
+        let extras = extras(material).unwrap();
+        assert!(
+            matches!(extras.blend, Blend::AlphaMask { .. }),
+            "{extras:?}"
+        );
+        assert!(extras.depth_write);
+        assert_eq!(extras.team, TeamPaint::NONE);
+    }
+    assert!(
+        document
+            .materials
+            .iter()
+            .all(|material| !is_unlit(material))
+    );
+    assert_eq!(
+        document.images[0].uri.as_deref(),
+        Some("../../textures/art/textures/rock.ktx2")
+    );
+    assert_eq!(
+        laid.textures,
+        BTreeSet::from([ArchivePath::of("Art\\Textures\\Rock.dds")])
+    );
+    assert_eq!(
+        laid.missing_textures,
+        BTreeSet::from(["Gone.tga".to_owned()])
+    );
+    assert_eq!(laid.top, Some(3.0));
+    // A model of no triangle is refused.
+    let empty = LaidMesh {
+        parts: Vec::new(),
+        ..mesh
+    };
+    let path = game_path::package_path("client/maps/m/bridges.glb".to_owned()).unwrap();
+    assert_eq!(
+        LaidModel::of("bridges_0", path, &empty, ArtPaths::new(&install)).unwrap_err(),
+        ModelError::Empty("bridges_0".to_owned())
     );
 }

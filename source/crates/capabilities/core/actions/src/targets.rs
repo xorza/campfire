@@ -9,13 +9,14 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_script::LivingUnit;
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
-use campfire_units::{Body, BodyUnit, Dead, Disguise, Life, MapBook, UnitLife};
+use campfire_units::{Body, BodyUnit, Dead, Disguise, Life, MatchGround, UnitLife};
 use campfire_values::{Block, Relation, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::action_range::ActionRange;
 use crate::attack_aim::AttackAim;
 use crate::range_fit::RangeFit;
 use crate::rank_values::RankValues;
+use crate::reach_book::ReachBook;
 
 /// The units an attack may target: units with a life that live by `stats`' living test, whose
 /// tags let them be targets, those a client holds and does not predict among them, where the
@@ -25,7 +26,8 @@ use crate::rank_values::RankValues;
 pub struct Targets<'w, 's> {
     index: Res<'w, EntityIndex>,
     relations: OnMatch<'w, 's, Relations>,
-    map: Res<'w, MapBook>,
+    ground: Res<'w, MatchGround>,
+    reach: Res<'w, ReachBook>,
     lives: Option<Res<'w, ById<UnitType, Life>>>,
     disguises: Query<'w, 's, &'static Disguise, Allow<Unpredicted>>,
     units: Query<
@@ -131,7 +133,7 @@ impl Targets<'_, '_> {
     }
 
     pub fn metric(&self) -> Metric {
-        self.map.metric()
+        self.ground.metric()
     }
 
     /// How `of` regards `other`.
@@ -140,20 +142,21 @@ impl Targets<'_, '_> {
     }
 
     /// Whether `range` from the body `from` reaches `target`: within range in the map's metric,
-    /// exactly, from the edge of the one body to the edge of the other.
+    /// exactly, from each body as the mode's `[reach]` measures it.
     pub fn reaches(&self, from: Placed, range: Distance, target: &LivingUnit) -> bool {
         let target = Placed::new(target.position, target.shape);
-        self.map.metric().reaches(from, range, target)
+        let [from, target] = [from, target].map(|body| self.reach.from().measured(body));
+        self.ground.metric().reaches(from, range, target)
     }
 
     /// How the volume `to` lies from the volume `from` against the range and the minimum range
-    /// of `values`, exactly, from edge to edge, and the line from `from`'s top to `to`'s center
-    /// against the ground, when `values` need it clear: beyond a range of meters, or past the
-    /// ground's line, nearer than the minimum, or within its reach (04-capabilities/combat.md, A
-    /// blocked target is out of reach).
+    /// of `values`, exactly, from each body as the mode's `[reach]` measures it, and the line from
+    /// `from`'s top to `to`'s center against the ground, when `values` need it clear: beyond a
+    /// range of meters, or past the ground's line, nearer than the minimum, or within its reach
+    /// (04-capabilities/combat.md, A blocked target is out of reach).
     pub fn reach(&self, from: Volume, values: &RankValues, to: Volume) -> RangeFit {
-        let metric = self.map.metric();
-        let [placed, other] = [from.base(), to.base()];
+        let metric = self.ground.metric();
+        let [placed, other] = [from.base(), to.base()].map(|body| self.reach.from().measured(body));
         if let ActionRange::Meters(range) = values.range
             && metric.order(placed, range, other) == Ordering::Greater
         {
@@ -163,7 +166,8 @@ impl Targets<'_, '_> {
         {
             return RangeFit::Near;
         }
-        let blocked = |slack: Distance| !self.map.clear_line(from.top(), to.center(), slack.get());
+        let blocked =
+            |slack: Distance| !self.ground.clear_line(from.top(), to.center(), slack.get());
         if values.clear_line.is_some_and(blocked) {
             return RangeFit::Far;
         }
@@ -197,24 +201,26 @@ impl Targets<'_, '_> {
     /// lie `gap` apart, as Zero Hour's `computeApproachTarget` steps a unit back from a victim
     /// within its weapon's minimum range; along the first axis from bodies at one place.
     fn away(&self, from: Placed, to: Placed, gap: Num) -> Vec3 {
-        let metric = self.map.metric();
+        let metric = self.ground.metric();
         let way = metric
             .direction(metric.offset(to.position, from.position))
             .unwrap_or(Vec3::new(Num::ONE, Num::ZERO, Num::ZERO));
         to.position + way * (gap + from.shape.bound() + to.shape.bound())
     }
 
-    /// Whether `range` from the body `from` reaches the point `position`, from the edge of the
-    /// body, exactly.
+    /// Whether `range` from the body `from` reaches the point `position`, from the body as the
+    /// mode's `[reach]` measures it, exactly.
     pub(crate) fn reaches_point(&self, from: Placed, range: Distance, position: Vec3) -> bool {
-        self.map
-            .metric()
-            .reaches(from, range, Placed::point(position))
+        self.ground.metric().reaches(
+            self.reach.from().measured(from),
+            range,
+            Placed::point(position),
+        )
     }
 
     /// The point `step` from `from` toward `to` in the map's metric, or `to` when it is nearer.
     pub fn toward(&self, from: Vec3, to: Vec3, step: Num) -> Vec3 {
-        self.map.metric().step_toward(from, to, step)
+        self.ground.metric().step_toward(from, to, step)
     }
 
     /// `target`, when it is a living unit that may be a target.
@@ -286,7 +292,7 @@ impl Targets<'_, '_> {
     pub fn aimed_volume(&self, aimed: AimedTarget) -> Option<Volume> {
         match aimed.unit {
             Some(unit) => self.volume_of(unit),
-            None => Some(Body::volume(None, aimed.position, &self.map)),
+            None => Some(Body::volume(None, aimed.position, &self.ground)),
         }
     }
 
@@ -294,12 +300,12 @@ impl Targets<'_, '_> {
     /// found by `target_at` or `living_at`.
     pub fn volume_at(&self, entity: Entity) -> Option<Volume> {
         let (_, position, _, _, body, _) = self.units.get(entity).ok()?;
-        Some(Body::volume(body, position.get(), &self.map))
+        Some(Body::volume(body, position.get(), &self.ground))
     }
 
-    /// The map the units stand on.
-    pub fn map(&self) -> &MapBook {
-        &self.map
+    /// The ground the units stand on.
+    pub fn ground(&self) -> &MatchGround {
+        &self.ground
     }
 
     /// The unit of `row`.

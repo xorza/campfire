@@ -15,6 +15,7 @@ use crate::list_hook::ListHook;
 use crate::listed_effect::applied_list::AppliedList;
 use crate::listed_effect::effect_data::{EffectData, LaunchLists};
 use crate::listed_effect::error::{EffectError, EffectRule};
+use crate::listed_effect::listed_spec::EffectTo;
 use crate::listed_effect::listed_spec::ListedSpec;
 
 pub(crate) mod applied_list;
@@ -79,6 +80,9 @@ impl<L: ListedEffect> Boxes<L> for ListedEffects {
 pub trait EffectRuleCx {
     /// Whether the effect's list reaches a unit.
     fn reaches(&self) -> bool;
+
+    /// Whom the effect applies to.
+    fn to(&self) -> EffectTo;
 
     /// The unit type `name` of the action's package, if it has one.
     fn package_type(&self, name: &DeclaredName) -> Option<&UnitTypeData>;

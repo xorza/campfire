@@ -89,7 +89,7 @@ fn a_neutron_missile_steers_from_rest_to_over_its_target_and_drops_onto_it() {
         let names = RulesNames::default();
         flight.projectile(weapons.get("W").unwrap(), object, &names, -900.0)
     };
-    let steer = SteerData::builder(Num::int(7200))
+    let steer = SteerData::builder(SteerTurn::Rate(Num::int(7200)))
         .launch_speed(Num::ZERO)
         .acceleration(Num::int(1800))
         .straight(Num::int(300))

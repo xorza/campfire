@@ -1,4 +1,6 @@
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
+use campfire_math::Num;
+use campfire_units::TurnPivot;
 use campfire_values::UnitType;
 
 use crate::locomotor_data::LocomotorData;
@@ -36,6 +38,27 @@ impl MovementModel {
             book.set_some(unit.unit_type, model);
         }
         Ok(book.build())
+    }
+
+    /// The pivot of each unit type whose model is a mover of one, from its models in `cx`
+    /// (04-capabilities/combat.md, An attacker turns to aim about its pivot).
+    pub(crate) fn pivots(cx: &BookCx<'_>) -> Result<ById<UnitType, TurnPivot>, BookError> {
+        let models = cx.book::<ById<UnitType, Self>>()?;
+        let mut book = ByIdBuilder::default();
+        for (unit_type, model) in models {
+            book.set_some(unit_type, model.pivot());
+        }
+        Ok(book.build())
+    }
+
+    /// Its pivot: a mover's of one; none for a step, or a mover that turns about its center.
+    pub(crate) fn pivot(&self) -> Option<TurnPivot> {
+        match self {
+            Self::ZeroHour(mover) if mover.pivot() != Num::ZERO => {
+                Some(TurnPivot::new(mover.pivot()))
+            }
+            Self::Step | Self::ZeroHour(_) => None,
+        }
     }
 
     /// The model of `unit_type` in `book`: the step for a type the book holds none of.

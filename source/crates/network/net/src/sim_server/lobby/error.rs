@@ -1,5 +1,5 @@
 use campfire_common::PlayerSlot;
-use campfire_mode::{PickError, PlayerSlotPickError};
+use campfire_mode::{PickError, PlayerSlotPickError, TeamPickError};
 use campfire_runner::TermsError;
 use campfire_store::{AppendOpenError, PathError};
 use campfire_visibility::VisibilityError;
@@ -31,6 +31,9 @@ pub enum LobbyError {
     /// The host picks a player slot's value of no choice of the mode's.
     #[error("the host's player slot picks")]
     PlayerSlotPicks(#[source] PlayerSlotPickError),
+    /// The host picks a team the mode lacks, or more players than a team holds.
+    #[error("the host's team picks")]
+    Teams(#[source] TeamPickError),
 }
 
 /// Why a server's new session does not open.

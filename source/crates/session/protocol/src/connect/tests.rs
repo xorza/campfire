@@ -35,6 +35,7 @@ fn terms() -> SessionTerms {
         visibility: Vec::new(),
         options: Vec::new(),
         player_slot_picks: Vec::new(),
+        teams: Vec::new(),
     }
 }
 

@@ -39,6 +39,8 @@ pub enum ModifierSource {
     Garrison,
     #[display("a hurt")]
     Hurt,
+    #[display("a locomotor set")]
+    DriveSet,
     #[display("a second life")]
     SecondLife,
     #[display("a propaganda tower")]
@@ -85,6 +87,8 @@ pub enum ModifierSource {
     PowerArea,
     #[display("a spy")]
     Spy,
+    #[display("a faction")]
+    Faction,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

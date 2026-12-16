@@ -20,8 +20,7 @@ use campfire_bots::OrderScript;
 use campfire_common::ErrorReport;
 use campfire_common::ExitStatus;
 use campfire_host::{
-    ClientLayout, InputLogged, Listening, ServerLayout, SessionWritten, TicksCaughtUp,
-    VitalsSampled,
+    ClientLayout, InputLogged, Listening, ServerLayout, SessionWritten, VitalsSampled,
 };
 use campfire_logging::Logging;
 use campfire_net::{LinkLost, ServerVitals};
@@ -161,15 +160,16 @@ fn play(dir: &Path, speed: RunnerSpeed) -> Result<Verdict, CheckError> {
     let server = lan.log(Process::Server)?;
     verdict.stopped(Process::Server, played.server, server);
     verdict.listened(&server.read_all::<Listening>()?);
-    let mut caught_up = server.read_all::<TicksCaughtUp>()?;
+    verdict.applied(&server.read_all::<InputLogged>()?);
     let again = Process::ServerAgain;
     let server_again = lan.log(again)?;
     verdict.process(again, played.server_again, server_again);
-    caught_up.extend(server_again.read_all::<TicksCaughtUp>()?);
     let written = server_again.first::<SessionWritten>()?;
+    let logged = server_again.read_all::<InputLogged>()?;
+    verdict.applied(&logged);
     verdict.late_inputs(
         SessionKind::Lan,
-        &server_again.read_all::<InputLogged>()?,
+        &logged,
         &server_again.read_all::<VitalsSampled<ServerVitals>>()?,
     );
     let mut bots = Vec::with_capacity(played.bots.len() + 1);
@@ -187,7 +187,7 @@ fn play(dir: &Path, speed: RunnerSpeed) -> Result<Verdict, CheckError> {
     let log = lan.log(again)?;
     verdict.process(again, played.rejoined, log);
     bots.push(BotEvents::of(RESTARTED, log, scripted[RESTARTED], true)?);
-    verdict.orders(&published_inputs(dir, written.as_ref())?, &caught_up, &bots);
+    verdict.orders(&published_inputs(dir, written.as_ref())?, &bots);
     let impostor = lan.log(Process::Impostor)?;
     verdict.impostor(played.impostor, &impostor.read_all::<LinkLost>()?);
     let verifier = RunVerifier {
@@ -200,9 +200,11 @@ fn play(dir: &Path, speed: RunnerSpeed) -> Result<Verdict, CheckError> {
     let local = lan.play_local()?;
     let log = lan.log(Process::Local)?;
     verdict.process(Process::Local, local, log);
+    let logged = log.read_all::<InputLogged>()?;
+    verdict.applied(&logged);
     verdict.late_inputs(
         SessionKind::Local,
-        &log.read_all::<InputLogged>()?,
+        &logged,
         &log.read_all::<VitalsSampled<ServerVitals>>()?,
     );
     let written = log.first::<SessionWritten>()?;

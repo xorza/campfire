@@ -64,7 +64,7 @@ pub(crate) fn route_planner(c: &mut Criterion) {
             }
         })
         .collect();
-    let mut planner = RoutePlanner::new(&walled.cells);
+    let mut planner = RoutePlanner::new(&walled.cells, 1);
 
     let mut group = Kind::Atomic.group(c, "route_planner", Scale::Sample);
     group.throughput(campfire_measure::elements(INPUTS));

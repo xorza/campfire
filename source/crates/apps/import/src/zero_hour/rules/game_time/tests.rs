@@ -33,6 +33,20 @@ fn a_wait_ends_at_the_first_frame_past_its_real_frames() {
 }
 
 #[test]
+fn a_count_is_its_whole_frames() {
+    // 20,000 ms are 600 frames, 20,000 ms; 1,001 ms are 30.03 frames, of which a count keeps 30,
+    // 1,000 ms; 33 ms are 0.99 frames, a count of none. Below 0 is refused; a time not finite,
+    // or of 2³² frames and past, holds no `UnsignedInt`.
+    assert_eq!(of_count(20_000.0), Ok(20_000));
+    assert_eq!(of_count(1001.0), Ok(1000));
+    assert_eq!(of_count(33.0), Ok(0));
+    assert_eq!(of_count(-0.5), Err(TimeError::Negative));
+    for past in [f32::NAN, f32::INFINITY, 2e11] {
+        assert_eq!(of_count(past), Err(TimeError::PastInt), "{past}");
+    }
+}
+
+#[test]
 #[expect(
     clippy::lossy_float_literal,
     reason = "71,582,784 and 71,582,792 are multiples of 8, which an f32 of 2²⁶ to 2²⁷ holds exactly"

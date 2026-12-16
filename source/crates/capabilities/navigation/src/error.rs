@@ -54,7 +54,7 @@ pub enum NavigationDataError {
         "the pathing grid needs a positive cell within the world's bound and at most 2²² cells"
     )]
     Grid,
-    /// A wall names a layer the mode does not declare.
+    /// A wall, the deck layer or a passing layer names a layer the mode does not declare.
     #[error("no layer \"{0}\"")]
     UnknownLayer(DeclaredName),
     /// The points of wall `wall` make no simple polygon.
@@ -72,9 +72,53 @@ pub enum NavigationDataError {
     /// The mode's landing search takes rings of no gap, which never reach past its first.
     #[error("the landing's rings need a positive gap")]
     LandingRing,
+    /// The mode's rooms of whole cells take a least diameter that is not positive, a width's that
+    /// is not above the one before it, or more widths than a room may span.
+    #[error(
+        "the [navigation] room's least diameters must rise from above 0, for no more widths than \
+         a room may span"
+    )]
+    RoomWidths,
     /// The unit type walks and has a box body, which only a type that stands still has.
     #[error("a box body on a type that walks")]
     BoxWalks,
+    /// The map lays decks, or a unit type is a deck, and the mode names no deck layer for them
+    /// to lie on.
+    #[error("decks, and the mode's [navigation] names no deck")]
+    NoDeckLayer,
+    /// A unit type's body lies on the mode's deck layer.
+    #[error("a body on the deck layer, which walkers step onto from its base")]
+    BodyOnDeckLayer,
+    /// A unit type of `deck = true` walks, or its body is no box.
+    #[error("a deck on a type whose body is no box that stands")]
+    DeckNotBox,
+    /// The mode's deck layer lies over itself.
+    #[error("the deck layer \"{0}\" lies over itself")]
+    DeckOverItself(DeclaredName),
+    /// Deck `deck`, counted from 0, has no shape of a deck.
+    #[error("deck {deck}")]
+    Deck {
+        deck: usize,
+        #[source]
+        problem: DeckProblem,
+    },
+    /// Decks `first` and `second`, counted from 0, overlap on the one deck layer.
+    #[error("decks {first} and {second} overlap")]
+    DecksOverlap { first: usize, second: usize },
+}
+
+/// Why a deck's ends and width make no deck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum DeckProblem {
+    /// Its two ends are one point.
+    #[error("its ends meet")]
+    EndsMeet,
+    /// Its width is not above 0.
+    #[error("its width is not above 0")]
+    Width,
+    /// It reaches past the world's bound.
+    #[error("it reaches past the world's bound")]
+    PastBound,
 }
 
 /// Why the navigation capability refused a script call: a script gave it a value it does not

@@ -18,6 +18,20 @@ pub enum AiError {
     AvatarOrders,
 }
 
+/// Why a wander's range does not hold: its low end lies above its high.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a wander's range runs from its low end up to its high")]
+pub struct InvertedRange;
+
+/// Why a unit type's wander does not load. Packages are untrusted, so each is an expected
+/// failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum WanderError {
+    /// The type does not walk, so it cannot wander.
+    #[error("a type that wanders walks")]
+    NoWalk,
+}
+
 /// Why a unit type's idle scan does not load. Packages are untrusted, so each is an expected
 /// failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

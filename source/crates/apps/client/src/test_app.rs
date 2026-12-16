@@ -8,11 +8,17 @@ use bevy::DefaultPlugins;
 use bevy::app::{App, PluginGroup};
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy::asset::{AssetApp, AssetPlugin};
+use bevy::camera::NormalizedRenderTarget;
+use bevy::ecs::entity::Entity;
 use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use bevy::log::LogPlugin;
+use bevy::math::Vec2;
 use bevy::mesh::Mesh;
 use bevy::pbr::StandardMaterial;
+use bevy::picking::backend::HitData;
+use bevy::picking::events::{Pointer, PointerClick, PointerPress};
+use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::render::RenderPlugin;
 use bevy::render::settings::WgpuSettings;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
@@ -25,9 +31,10 @@ use campfire_client_files::{HudFile, PickingFile, SelectingFile, TeamColors};
 use campfire_common::Tick;
 use campfire_geometry::Metric;
 use campfire_host::{JoinState, ReceivedTick, ShownTick, TickRun};
+use campfire_navigation::DeckBook;
 use campfire_sim::{EntityIndex, SimTick, Unpredicted};
 use campfire_test_packages::TestMode;
-use campfire_units::MapBook;
+use campfire_units::{MapBook, MatchGround};
 
 use crate::input_map::InputMap;
 use crate::selection::Selection;
@@ -98,9 +105,10 @@ pub(crate) fn headless() -> App {
 }
 
 /// Adds to `app` what a client's match holds before any plugin of the client's end: the match's
-/// books and tick, empty, a tick predicted the first time, a state received before the first
-/// tick, which the client shows, the world's bounds for its map, the client's join, waiting for its offer, no looks, an empty selection, the
-/// engine's keys, none held, and a clock that moves only as a test sets it.
+/// books and tick, empty, a tick predicted the first time, a state received before the first tick,
+/// which the client shows, the world's bounds for its map, and its ground, the client's join,
+/// waiting for its offer, no looks, an empty selection, the engine's keys, none held, and a clock
+/// that moves only as a test sets it.
 pub(crate) fn add_match(app: &mut App) {
     app.init_resource::<EntityIndex>();
     app.init_resource::<SimTick>();
@@ -108,6 +116,8 @@ pub(crate) fn add_match(app: &mut App) {
     app.init_resource::<ShownTick>();
     app.init_resource::<TickRun>();
     app.init_resource::<MapBook>();
+    app.insert_resource(MatchGround::of(&MapBook::default()));
+    app.init_resource::<DeckBook>();
     app.init_resource::<ActionBook>();
     app.insert_resource(SlotKindBook(Arc::default()));
     let hz = NonZeroU32::new(30).expect("a rate");
@@ -141,4 +151,44 @@ pub(crate) fn assets() -> App {
     app.add_plugins((OneThreadPlugins, AssetPlugin::default()));
     app.init_asset::<WorldAsset>();
     app
+}
+
+/// Presses the pointer's `button` on `entity`, as a press there comes before a click, and runs a
+/// frame.
+pub(crate) fn press(app: &mut App, entity: Entity, button: PointerButton) {
+    let location = Location {
+        target: NormalizedRenderTarget::None {
+            width: 800,
+            height: 600,
+        },
+        position: Vec2::ZERO,
+    };
+    app.world_mut().trigger(PointerPress {
+        entity,
+        pointer: Pointer::new(PointerId::Mouse, location),
+        button,
+        hit: HitData::new(entity, 0.0, None, None),
+        count: 1,
+    });
+    app.update();
+}
+
+/// Clicks `entity` with `button`, as the pointer pressed and released over it, and runs a frame.
+pub(crate) fn click(app: &mut App, entity: Entity, button: PointerButton) {
+    let location = Location {
+        target: NormalizedRenderTarget::None {
+            width: 800,
+            height: 600,
+        },
+        position: Vec2::ZERO,
+    };
+    app.world_mut().trigger(PointerClick {
+        entity,
+        pointer: Pointer::new(PointerId::Mouse, location),
+        button,
+        hit: HitData::new(entity, 0.0, None, None),
+        duration: Duration::from_millis(80),
+        count: 1,
+    });
+    app.update();
 }

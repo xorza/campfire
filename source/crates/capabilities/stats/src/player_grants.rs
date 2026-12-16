@@ -6,9 +6,9 @@ use campfire_common::PlayerSlot;
 use campfire_players::{Player, PlayerRows};
 use campfire_sim::{Removals, StableId};
 use campfire_units::{Dead, Owner};
-use campfire_values::{ModifierId, Relation, TagSet, UnitTags};
+use campfire_values::{Relation, TagSet, UnitTags};
 
-use crate::grants::{GrantFrom, Grants};
+use crate::grants::{GrantFrom, Grants, Wanted};
 use crate::lifetime::Hold;
 use crate::modifier_book::ModifierBook;
 use crate::modifier_carriers::ModifierCarriers;
@@ -17,8 +17,8 @@ use crate::player_given::PlayerGiven;
 use crate::player_modifiers::PlayerModifiers;
 
 /// The grants of the modifiers each unit holds from its player: each modifier its player holds,
-/// or holds from its units, that the modifier's `affects` selects, from no source, at rank 1,
-/// while the unit lives.
+/// from no source, and each it holds from its units, from each giver, that the modifier's
+/// `affects` selects, at rank 1, while the unit lives.
 #[derive(Debug)]
 pub(crate) struct PlayerGrants;
 
@@ -37,7 +37,16 @@ pub(crate) struct Revisits<'w, 's> {
 #[derive(SystemParam, Debug)]
 pub(crate) struct Givers<'w, 's> {
     carriers: Res<'w, ModifierCarriers>,
-    units: Query<'w, 's, (Option<&'static Owner>, &'static Modifiers, Has<Dead>)>,
+    units: Query<
+        'w,
+        's,
+        (
+            &'static StableId,
+            Option<&'static Owner>,
+            &'static Modifiers,
+            Has<Dead>,
+        ),
+    >,
     given: ResMut<'w, PlayerGiven>,
 }
 
@@ -83,7 +92,7 @@ impl PlayerGrants {
         (mut changed, mut again, mut wanted): (
             Local<'_, Vec<PlayerSlot>>,
             Local<'_, Vec<Entity>>,
-            Local<'_, Vec<ModifierId>>,
+            Local<'_, Vec<Wanted>>,
         ),
     ) {
         revisits.read_into(&mut changed, &mut again);
@@ -112,20 +121,21 @@ impl PlayerGrants {
                     .of(Some(owner))
                     .into_iter()
                     .flat_map(PlayerModifiers::iter);
-                let given = given.of(owner.player_slot());
-                wanted.extend(held.chain(given).filter(|&modifier| {
-                    let affects = book.get(modifier).spec.affects;
+                let given = given.of(owner.player_slot()).map(|given| Wanted {
+                    modifier: given.modifier,
+                    from: GrantFrom::Unit(given.giver),
+                });
+                let wants = Wanted::each_from(GrantFrom::Nobody, held).chain(given);
+                wanted.extend(wants.filter(|want| {
+                    let affects = book.get(want.modifier).spec.affects;
                     affects.is_none_or(|filter| filter.selects(Relation::Friendly, tags))
                 }));
             }
             wanted.sort_unstable();
             wanted.dedup();
-            grants.of(entity, id).hold_exactly(
-                Hold::Player,
-                GrantFrom::Nobody,
-                &wanted,
-                Some(&modifiers),
-            );
+            grants
+                .of(entity, id)
+                .hold_exactly(Hold::Player, &wanted, Some(&modifiers));
         }
     }
 }

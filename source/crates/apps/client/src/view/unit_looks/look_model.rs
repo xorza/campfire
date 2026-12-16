@@ -20,8 +20,8 @@ use crate::view::unit_looks::look_scenes::{LookScenes, NodePlace, SceneId};
 
 /// A model a look is drawn with, by places in the names of its scene, no name of its own: its
 /// scene, the factor it is drawn at, the nodes its state hides, the node it stands at, the nodes
-/// its unit's turret turns, the nodes its upgrades show and hide, and those that show its clips'
-/// rounds.
+/// its unit's turret turns, the nodes its upgrades show and hide, those that show its clips'
+/// rounds, and those of each box of its unit's node.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LookModel {
     pub(crate) scene: SceneId,
@@ -33,6 +33,15 @@ pub(crate) struct LookModel {
     turret: TurretAt,
     upgrades: Box<[ModelUpgrade]>,
     rounds: Box<[ClipNodes]>,
+    stock: Box<[NodeMask]>,
+}
+
+/// What a unit's node holds: what is left of it, and what its type holds at most, above 0
+/// (02-engine-core.md, A model shows its node's stock).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct NodeStock {
+    left: u32,
+    most: u32,
 }
 
 /// The nodes of a model's scene its unit's turret turns: by its angle and by its pitch, each if
@@ -99,6 +108,25 @@ impl<'a> TurretNames<'a> {
     }
 }
 
+impl NodeStock {
+    /// The stock of `left` of `most`; none for a most of 0, of which no share is drawn.
+    pub(crate) const fn of(left: u32, most: u32) -> Option<Self> {
+        if most == 0 {
+            None
+        } else {
+            Some(Self { left, most })
+        }
+    }
+
+    /// How many of `boxes` boxes it shows: `⌈boxes × left / most⌉`, at most `boxes`, as
+    /// `W3DSupplyDraw::updateDrawModuleSupplyStatus` rounds its share up.
+    pub(crate) fn shown(self, boxes: usize) -> usize {
+        let boxes_u64 = u64::try_from(boxes).expect("a model's boxes fit a u64");
+        let shown = (boxes_u64 * u64::from(self.left)).div_ceil(u64::from(self.most));
+        usize::try_from(shown).map_or(boxes, |shown| shown.min(boxes))
+    }
+}
+
 impl ModelSource<'_> {
     /// The source of models of the package at `package` no unit draws, of no turret, whose
     /// upgrades none holds.
@@ -124,13 +152,20 @@ impl LookModel {
         )
     }
 
-    /// Its nodes for a unit that holds the tested conditions `held` and whose weapon groups'
-    /// clips lack `lacks` rounds, by the groups' places: those its state hides, then shown and
-    /// hidden by each upgrade whose condition it holds, in order, as Zero Hour's
-    /// `updateSubObjects` sets an upgrade's sub-objects over a state's; then the first rounds of
-    /// each clip as many as it lacks hidden, and the rest shown, as `doHideShowProjectileObjects`
-    /// sets them over both (02-engine-core.md, A model shows its clip's rounds).
-    pub(crate) fn held_nodes(&self, held: u64, lacks: &[u16]) -> LookNodes {
+    /// Its nodes for a unit that holds the tested conditions `held`, whose weapon groups' clips
+    /// lack `lacks` rounds, by the groups' places, and whose node holds `stock`: those its state
+    /// hides, then shown and hidden by each upgrade whose condition it holds, in order, as Zero
+    /// Hour's `updateSubObjects` sets an upgrade's sub-objects over a state's; then the first
+    /// rounds of each clip as many as it lacks hidden, and the rest shown, as
+    /// `doHideShowProjectileObjects` sets them over both (02-engine-core.md, A model shows its
+    /// clip's rounds); then the boxes past those its stock shows hidden, and the rest shown, none
+    /// changed for a unit of no stock (02-engine-core.md, A model shows its node's stock).
+    pub(crate) fn held_nodes(
+        &self,
+        held: u64,
+        lacks: &[u16],
+        stock: Option<NodeStock>,
+    ) -> LookNodes {
         let mut hide = self.hide;
         for upgrade in self
             .upgrades
@@ -149,6 +184,16 @@ impl LookModel {
                 };
             }
         }
+        if let Some(stock) = stock {
+            let shown = stock.shown(self.stock.len());
+            for (place, &nodes) in self.stock.iter().enumerate() {
+                hide = if place < shown {
+                    hide.minus(nodes)
+                } else {
+                    hide.union(nodes)
+                };
+            }
+        }
         self.nodes(hide)
     }
 
@@ -164,6 +209,11 @@ impl LookModel {
     /// Whether it shows the rounds of a clip.
     pub(crate) fn shows_rounds(&self) -> bool {
         !self.rounds.is_empty()
+    }
+
+    /// Whether it shows its unit's node's stock.
+    pub(crate) fn shows_stock(&self) -> bool {
+        !self.stock.is_empty()
     }
 
     /// The bits of the tested conditions its upgrades show and hide its nodes by.
@@ -229,6 +279,9 @@ impl LookModel {
                             .collect(),
                     })
                     .collect();
+                let stock = (model.stock.iter())
+                    .map(|nodes| scenes.mask(scene, nodes))
+                    .collect();
                 let mut turned = |name: Option<&str>| {
                     let name = name.filter(|_| model.bone.is_none())?;
                     scenes.node(scene, name)
@@ -246,6 +299,7 @@ impl LookModel {
                     turret,
                     upgrades,
                     rounds,
+                    stock,
                 }
             })
             .collect()

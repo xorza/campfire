@@ -67,6 +67,7 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
             role: JoinRole::Play,
             options: Vec::new(),
             player_slot_picks: Vec::new(),
+            teams: Vec::new(),
         }),
         pace: Arc::clone(&pace),
         os: Os {

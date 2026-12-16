@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use campfire_client_files::ModelScale;
 
 use crate::zero_hour::format::game_frames;
@@ -32,10 +34,12 @@ use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealt
 use crate::zero_hour::format::ini::object_ini::ini_gunship::IniGunship;
 use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
+use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
+use crate::zero_hour::format::ini::object_ini::ini_locomotor_set::IniLocomotorSet;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
@@ -45,6 +49,7 @@ use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_power_module::IniPowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
+use crate::zero_hour::format::ini::object_ini::ini_rebuild_hole::IniRebuildHole;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
@@ -52,6 +57,7 @@ use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChang
 use crate::zero_hour::format::ini::object_ini::ini_slaved::IniSlaved;
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
+use crate::zero_hour::format::ini::object_ini::ini_steering::IniSteering;
 use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
@@ -85,15 +91,12 @@ pub(crate) struct IniObject {
     pub(super) bone_update: bool,
     pub(super) kinds: ObjectKinds,
     pub(super) fence_width: f32,
+    pub(super) fence_x_offset: f32,
     pub(super) scale: ModelScale,
     pub(super) is_bridge: bool,
     pub(super) geometry: Geometry,
-    /// The locomotors of its `SET_NORMAL`, in the order its line names them, of its
-    /// `SET_NORMAL_UPGRADED`, by which it moves once a `LocomotorSetUpgrade` runs, and of its
-    /// `SET_TAXIING`, by which a jet moves on the ground.
-    pub(super) locomotors: Vec<String>,
-    pub(super) upgraded_locomotors: Vec<String>,
-    pub(super) taxi_locomotors: Vec<String>,
+    /// The locomotors of each set its lines fill, in the order a line names them.
+    pub(super) locomotor_sets: BTreeMap<IniLocomotorSet, Vec<String>>,
     pub(super) build: IniBuild,
     pub(super) supply: IniSupply,
     pub(super) fight: FightData,
@@ -124,6 +127,8 @@ pub(crate) struct IniObject {
     pub(super) horde: Option<IniHorde>,
     /// Its last `SlavedUpdate`, none when it has none.
     pub(super) slaved: Option<IniSlaved>,
+    /// Whether it has a `WanderAIUpdate`.
+    pub(super) wanders: bool,
     /// Its `UpgradeDie`s, in the order it gives them.
     pub(super) upgrade_dies: Vec<IniUpgradeDie>,
     /// Its `CreateObjectDie`s, in the order it gives them.
@@ -201,6 +206,7 @@ pub(crate) struct IniObject {
     pub(super) topple: Option<IniTopple>,
     pub(super) collapse: Option<IniCollapse>,
     pub(super) poisoned: Option<IniPoisoned>,
+    pub(super) steering: Option<IniSteering>,
     pub(super) flammable: Option<IniFlammable>,
     pub(super) fire_spread: Option<IniFireSpread>,
     /// Its `FireWeaponCollide`s, in the order it gives them.
@@ -210,6 +216,9 @@ pub(crate) struct IniObject {
     pub(super) death_weapons: Vec<IniDeathWeapon>,
     /// Its `EjectPilotDie`s, in the order it gives them.
     pub(super) eject_pilots: Vec<IniEjectPilot>,
+    /// Its last `RebuildHoleExposeDie` and its last `RebuildHoleBehavior`, none when it has none.
+    pub(super) hole_expose: Option<IniHoleExpose>,
+    pub(super) rebuild_hole: Option<IniRebuildHole>,
     /// Its last `BattlePlanUpdate`, none when it has none.
     pub(super) battle_plan: Option<IniBattlePlan>,
     /// Its `PointDefenseLaserUpdate`s, in the order it gives them.
@@ -228,6 +237,22 @@ pub(crate) struct IniObject {
     pub(super) assist: Option<IniAssist>,
     /// Its `CleanupHazardUpdate`, if it has one.
     pub(super) cleanup: Option<IniCleanup>,
+}
+
+/// A fence's line, as `classifyFence` marks it: its `FenceWidth` long, from its `FenceXOffset`
+/// behind its position along its facing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct IniFence {
+    pub(crate) width: f32,
+    pub(crate) x_offset: f32,
+}
+
+impl IniFence {
+    /// How far its line's middle lies ahead of its position along its facing, in the game's
+    /// `f32`.
+    pub(crate) fn ahead(self) -> f32 {
+        self.width / 2.0 - self.x_offset
+    }
 }
 
 /// How an object falls once felled, as a crusher topples it: its `ToppleUpdate` and the slow
@@ -273,12 +298,11 @@ impl IniObject {
             bone_update: false,
             kinds: ObjectKinds::default(),
             fence_width: 0.0,
+            fence_x_offset: 0.0,
             scale: ModelScale::ONE,
             is_bridge: false,
             geometry: Geometry::DEFAULT,
-            locomotors: Vec::new(),
-            upgraded_locomotors: Vec::new(),
-            taxi_locomotors: Vec::new(),
+            locomotor_sets: BTreeMap::new(),
             build: IniBuild::default(),
             supply: IniSupply::default(),
             fight: FightData::default(),
@@ -296,6 +320,7 @@ impl IniObject {
             propaganda: None,
             horde: None,
             slaved: None,
+            wanders: false,
             upgrade_dies: Vec::new(),
             create_dies: Vec::new(),
             overcharge: None,
@@ -337,12 +362,15 @@ impl IniObject {
             topple: None,
             collapse: None,
             poisoned: None,
+            steering: None,
             flammable: None,
             fire_spread: None,
             fire_collides: Vec::new(),
             fire_weapons: Vec::new(),
             death_weapons: Vec::new(),
             eject_pilots: Vec::new(),
+            hole_expose: None,
+            rebuild_hole: None,
             battle_plan: None,
             point_defenses: Vec::new(),
             special_abilities: Vec::new(),
@@ -376,19 +404,20 @@ impl IniObject {
     pub(crate) fn varies_alone(&self, other: &Self) -> bool {
         self.kinds == other.kinds
             && self.fence_width == other.fence_width
+            && self.fence_x_offset == other.fence_x_offset
             && self.is_bridge == other.is_bridge
-            && self.locomotors == other.locomotors
-            && self.upgraded_locomotors == other.upgraded_locomotors
-            && self.taxi_locomotors == other.taxi_locomotors
+            && self.locomotor_sets == other.locomotor_sets
             && self.build == other.build
             && self.supply == other.supply
             && self.fight == other.fight
     }
 
-    /// Who draws an object of it a map places: a bridge-like object, a landmark bridge or a wall
-    /// a unit walks on, the sim before every other; an optimized tree the tree buffer; a prop, or
-    /// fluff, an object a build clears whose fence is 0 wide, the prop buffer, as a multiplayer
-    /// game forces fluff onto it; any other the sim.
+    /// Who draws an object of it a map or a landmark bridge places: a bridge-like object, a
+    /// landmark bridge or a wall a unit walks on, the sim before every other; an optimized tree
+    /// the tree buffer; a prop, fluff, an object a build clears whose fence is 0 wide, the prop
+    /// buffer, as a multiplayer game forces fluff onto it, or a bridge's tower, which no damage
+    /// reaches (09-zero-hour.md, A landmark bridge holds a deck and stands on its towers); any
+    /// other the sim.
     pub(crate) const fn placed_as(&self) -> PlacedAs {
         let kinds = self.kinds;
         if self.is_bridge || kinds.holds(ObjectKind::WalkOnTopOfWall) {
@@ -396,6 +425,7 @@ impl IniObject {
         } else if kinds.holds(ObjectKind::OptimizedTree) {
             PlacedAs::Tree
         } else if kinds.holds(ObjectKind::Prop)
+            || kinds.holds(ObjectKind::BridgeTower)
             || (kinds.holds(ObjectKind::ClearedByBuild) && self.fence_width == 0.0)
         {
             PlacedAs::Prop
@@ -404,24 +434,24 @@ impl IniObject {
         }
     }
 
+    /// Whether it is a landmark bridge, `IsBridge`, whose box is a deck.
+    pub(crate) const fn is_bridge(&self) -> bool {
+        self.is_bridge
+    }
+
     /// The geometry of its `Geometry` fields.
     pub(crate) const fn geometry(&self) -> Geometry {
         self.geometry
     }
 
+    /// The names of the locomotors of its `set`, none for a set its lines leave empty.
+    pub(crate) fn locomotor_set(&self, set: IniLocomotorSet) -> &[String] {
+        self.locomotor_sets.get(&set).map_or(&[], Vec::as_slice)
+    }
+
     /// The names of the locomotors it moves by, its `SET_NORMAL`'s.
     pub(crate) fn locomotors(&self) -> &[String] {
-        &self.locomotors
-    }
-
-    /// The names of the locomotors it moves by once upgraded, its `SET_NORMAL_UPGRADED`'s.
-    pub(crate) fn upgraded_locomotors(&self) -> &[String] {
-        &self.upgraded_locomotors
-    }
-
-    /// The names of the locomotors it taxis by, its `SET_TAXIING`'s.
-    pub(crate) fn taxi_locomotors(&self) -> &[String] {
-        &self.taxi_locomotors
+        self.locomotor_set(IniLocomotorSet::Normal)
     }
 
     /// What it gives production: its cost, time, command set, prerequisites and modules.
@@ -496,6 +526,11 @@ impl IniObject {
     /// Its `PoisonedBehavior`, of an object a poison hurts over time.
     pub(crate) const fn poisoned(&self) -> Option<IniPoisoned> {
         self.poisoned
+    }
+
+    /// Its last `AnimationSteeringUpdate`, of an object whose look steers.
+    pub(crate) const fn steering(&self) -> Option<IniSteering> {
+        self.steering
     }
 
     /// Its `FlammableUpdate`, of an object flame sets aflame.
@@ -653,9 +688,25 @@ impl IniObject {
         self.kinds.holds(ObjectKind::Structure) && self.kinds.holds(ObjectKind::MpCountForVictory)
     }
 
+    /// Its fence, as the pathfinder's `classifyFence` marks it: of a `FenceWidth` above 0 and no
+    /// `DEFENSIVE_WALL`, whose footprint is its geometry's (09-zero-hour.md, A fence is a line).
+    pub(crate) fn fence(&self) -> Option<IniFence> {
+        (self.fence_width > 0.0 && !self.kinds.holds(ObjectKind::DefensiveWall)).then_some(
+            IniFence {
+                width: self.fence_width,
+                x_offset: self.fence_x_offset,
+            },
+        )
+    }
+
     /// Whether it is a structure, of `KindOf`.
     pub(crate) const fn is_structure(&self) -> bool {
         self.kinds.holds(ObjectKind::Structure)
+    }
+
+    /// Whether it wanders, of a `WanderAIUpdate`.
+    pub(crate) const fn wanders(&self) -> bool {
+        self.wanders
     }
 
     /// Whether it is a dozer, of `KindOf`.
@@ -858,6 +909,12 @@ impl IniObject {
         self.repair.as_ref()
     }
 
+    /// Whether it constructs, of a `DozerAIUpdate` or a `WorkerAIUpdate`, as only a
+    /// `DozerAIInterface` takes `construct`.
+    pub(crate) const fn constructs(&self) -> bool {
+        self.repair.is_some()
+    }
+
     /// The least and the most of its lifetime in milliseconds, its `LifetimeUpdate`'s; none for
     /// an object of none.
     pub(crate) const fn lifetime_ms(&self) -> Option<[f32; 2]> {
@@ -930,6 +987,34 @@ impl IniObject {
     /// Its `EjectPilotDie`s, in the order it gives them.
     pub(crate) fn eject_pilots(&self) -> &[IniEjectPilot] {
         &self.eject_pilots
+    }
+
+    /// Its last `RebuildHoleExposeDie`, none when it has none.
+    pub(crate) const fn hole_expose(&self) -> Option<&IniHoleExpose> {
+        self.hole_expose.as_ref()
+    }
+
+    /// Its last `RebuildHoleBehavior`, none when it has none.
+    pub(crate) const fn rebuild_hole(&self) -> Option<&IniRebuildHole> {
+        self.rebuild_hole.as_ref()
+    }
+
+    /// The hole `building` leaves, of the name `name`, made of it, a `HoleName`'s object: its
+    /// look, its kinds and its modules, the building's geometry, as `setGeometryInfo` takes it,
+    /// and its body's most and first life `life`, as `setMaxHealth` sets both and clamps the
+    /// hole's life to the most (09-zero-hour.md, A hole is its building's death).
+    pub(super) fn hole_for(&self, building: &Self, name: String, life: f32) -> Self {
+        let mut fight = self.fight.clone();
+        if let Some(body) = fight.body.as_mut() {
+            body.max = life;
+            body.initial = life;
+        }
+        Self {
+            name,
+            geometry: building.geometry,
+            fight,
+            ..self.clone()
+        }
     }
 
     /// Its last `BattlePlanUpdate`, none when it has none.

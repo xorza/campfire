@@ -5,6 +5,7 @@ use campfire_actions::{ActionKeys, Targeting};
 use campfire_airfields::{RunEdge, RunOpenData};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
+use campfire_projectiles::FallDrag;
 use campfire_values::Number;
 
 use crate::zero_hour::format::game_float;
@@ -439,12 +440,9 @@ impl<'r> PlannedPayload<'r> {
         if bomb.death_weapons().is_empty() && end.is_none() {
             return Err(PowerDropCause::Bomb);
         }
-        let fall = StrikeDrop::fall(bomb, rules.game_data.gravity)?;
+        let fall = StrikeDrop::fall(bomb, rules, FallDrag::Air)?;
         let falls = PlannedType::projectile(bomb, fall, rules);
         let falls = falls.map_err(|_| PowerDropCause::Bomb)?;
-        if bomb.height_die().is_some_and(|die| die.counts_structures) {
-            losses.push(PowerDropCause::StructureHeight);
-        }
         if bomb.homes() {
             losses.push(PowerDropCause::BombHoming);
         }

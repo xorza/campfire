@@ -4,6 +4,7 @@ use campfire_actions::{
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::{BookError, Listed};
+use campfire_players::{GainKind, ResourceAmount};
 use campfire_script::{ApiBuilder, ApiVersion, CallError, CapabilityRefusal, Frame, Status, View};
 use campfire_sim::Capability;
 use campfire_values::{Number, ResourceId};
@@ -96,9 +97,11 @@ impl ListedSpec for StealEffectSpec {
         let amount = amount.expect("the load holds a count whole");
         let held = ModeApi::resources_mut(frame, victim);
         let taken = amount.min(held.amount(self.resource).max(0));
-        held.add(self.resource, -taken)
-            .expect("a take of what the player holds");
-        ResourceEffectData::add(frame, thief, self.resource, taken)
+        held.pay(&[ResourceAmount {
+            resource: self.resource,
+            amount: taken,
+        }]);
+        ResourceEffectData::add(frame, thief, self.resource, taken, GainKind::Theft)
             .map_err(|refusal| CallError::Api(refusal.refused()))
     }
 }

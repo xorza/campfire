@@ -1,13 +1,13 @@
 use bevy_ecs::change_detection::{DetectChanges, Ref};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::system::{Query, Res, ResMut};
+use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_sim::StableId;
 use campfire_values::{ModifierId, Named, Rank, UnitType, UnknownName};
 
 use crate::applier::Applier;
-use crate::grants::{GrantFrom, Grants};
+use crate::grants::{GrantFrom, Grants, Wanted};
 use crate::lifetime::Hold;
 use crate::modifier_adds::{HeldModifierAdds, ModifierAdd};
 use crate::modifier_book::ModifierBook;
@@ -88,6 +88,7 @@ impl TypePassive {
         (passives, book): (Res<'_, ById<UnitType, Self>>, Res<'_, ModifierBook>),
         mut grants: ResMut<'_, Grants>,
         units: Query<'_, '_, (Entity, &StableId, &UnitType, Ref<'_, Modifiers>)>,
+        mut wanted: Local<'_, Vec<Wanted>>,
     ) {
         if passives.is_empty() {
             return;
@@ -97,13 +98,12 @@ impl TypePassive {
             if !(every || modifiers.is_changed()) {
                 continue;
             }
-            let wanted = passives.get(unit_type).map(|passive| passive.0);
-            grants.of(entity, id).hold_exactly(
-                Hold::Type,
-                GrantFrom::Itself,
-                wanted.as_slice(),
-                Some(&modifiers),
-            );
+            wanted.clear();
+            let passive = passives.get(unit_type).map(|passive| passive.0);
+            wanted.extend(Wanted::each_from(GrantFrom::Itself, passive));
+            grants
+                .of(entity, id)
+                .hold_exactly(Hold::Type, &wanted, Some(&modifiers));
         }
     }
 }

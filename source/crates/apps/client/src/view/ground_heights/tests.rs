@@ -1,5 +1,7 @@
+use bevy::app::{App, Update};
 use campfire_client_files::GroundQuad;
 use campfire_math::Num;
+use campfire_units::{CellSplit, Ground, MapBook, MapSpace};
 
 use super::*;
 
@@ -172,4 +174,39 @@ fn a_ray_from_far_outside_hits_where_a_march_of_a_millimetre_does() {
     assert!((marched - reach).abs() < 2e-3, "{marched} for {reach}");
     // It lands on the grid, past its west edge.
     assert!((0.0..70.0).contains(&hit.x), "{hit}");
+}
+
+#[test]
+fn the_heights_follow_the_match_ground_as_it_changes() {
+    // With no match ground the heights stay the grid's. They follow one whose 32s stand at 8: its
+    // highest the 16s' 10 m, and the ground at (10, −20) 8 · 0.625 = 5 m; a frame where the
+    // ground did not change leaves them.
+    let mut app = App::new();
+    app.insert_resource(GroundHeights::of(grid(), None));
+    app.add_systems(Update, GroundHeights::follow);
+    app.update();
+    assert_eq!(app.world().resource::<GroundHeights>().highest, 20.0);
+    let lower = |samples: Vec<u8>| {
+        let grid = HeightGrid::new(
+            [Num::int(-10), Num::int(-20)],
+            Num::int(10),
+            Num::from_bits(5 << (Num::FRAC_BITS - 3)),
+            3,
+            samples,
+        )
+        .unwrap();
+        let space = MapSpace::Planar(Ground::new(grid, CellSplit::ZeroTwo, None).unwrap());
+        MatchGround::of(&MapBook {
+            space,
+            ..MapBook::default()
+        })
+    };
+    app.insert_resource(lower(vec![0, 16, 8, 0, 16, 8, 0, 0, 0]));
+    app.update();
+    let heights = app.world().resource::<GroundHeights>();
+    assert_eq!(heights.grid.samples(), [0, 16, 8, 0, 16, 8, 0, 0, 0]);
+    assert_eq!([heights.lowest, heights.highest], [0.0, 10.0]);
+    assert_eq!(heights.at(10.0, -20.0), 5.0);
+    app.update();
+    assert_eq!(app.world().resource::<GroundHeights>().highest, 10.0);
 }

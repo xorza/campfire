@@ -2,6 +2,7 @@ use bevy::app::{App, FixedPostUpdate, Plugin, Startup, Update};
 use bevy::ecs::schedule::IntoScheduleConfigs;
 
 use crate::engine_text::EngineText;
+use crate::view::effects::EffectSystems;
 use crate::view::ghost::Ghost;
 use crate::view::guise::Guise;
 use crate::view::match_scene::MatchScene;
@@ -102,6 +103,8 @@ impl Plugin for ViewPlugin {
             )
                 .chain()
                 .after(DrawSystems)
+                // A chassis lifts its drawing over the place its glide gives it this frame.
+                .before(EffectSystems::Play)
                 .in_set(ViewSystems),
         );
         app.add_observer(MatchScene::show_end);

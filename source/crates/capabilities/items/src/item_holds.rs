@@ -2,8 +2,7 @@ use bevy_ecs::change_detection::{DetectChanges, Ref};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_sim::StableId;
-use campfire_stats::{GrantFrom, Grants, Hold, ModifierBook, ModifierParams, Modifiers};
-use campfire_values::ModifierId;
+use campfire_stats::{GrantFrom, Grants, Hold, ModifierBook, ModifierParams, Modifiers, Wanted};
 
 use crate::inventory::Inventory;
 use crate::item_book::ItemBook;
@@ -24,7 +23,7 @@ impl ItemHolds {
         params: ModifierParams<'_, '_>,
         mut grants: ResMut<'_, Grants>,
         units: Query<'_, '_, (Entity, &StableId, Ref<'_, Inventory>, Ref<'_, Modifiers>)>,
-        mut held: Local<'_, Vec<ModifierId>>,
+        mut held: Local<'_, Vec<Wanted>>,
     ) {
         if items.modifiers().is_empty() {
             return;
@@ -35,20 +34,18 @@ impl ItemHolds {
                 continue;
             }
             held.clear();
-            held.extend(inventory.slots().iter().flatten().flat_map(|carried| {
+            let modifiers_held = inventory.slots().iter().flatten().flat_map(|carried| {
                 let item = items
                     .get(carried.item)
                     .expect("a carried item is in the book");
                 item.modifiers.iter().copied()
-            }));
+            });
+            held.extend(Wanted::each_from(GrantFrom::Itself, modifiers_held));
             held.sort_unstable();
             held.dedup();
-            grants.of(entity, id).hold_exactly(
-                Hold::Item,
-                GrantFrom::Itself,
-                &held,
-                Some(&modifiers),
-            );
+            grants
+                .of(entity, id)
+                .hold_exactly(Hold::Item, &held, Some(&modifiers));
         }
     }
 }

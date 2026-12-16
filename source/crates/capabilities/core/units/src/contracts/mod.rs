@@ -1,5 +1,6 @@
 //! The parts and messages the capabilities above ask each other's work through.
 
+pub(crate) mod aim_offset;
 pub(crate) mod arrived_short;
 pub(crate) mod at_work;
 pub(crate) mod break_ticks;
@@ -7,6 +8,9 @@ pub(crate) mod build_target;
 pub(crate) mod damage_hits;
 pub(crate) mod destination;
 pub(crate) mod disguise;
+pub(crate) mod drive_set;
+pub(crate) mod face_goals;
+pub(crate) mod facings;
 pub(crate) mod firing_riders;
 pub(crate) mod flies_off;
 pub(crate) mod flight_goal;
@@ -35,6 +39,7 @@ pub(crate) mod teleported;
 pub(crate) mod tethered;
 pub(crate) mod timed_death;
 pub(crate) mod track_levels;
+pub(crate) mod turn_pivot;
 pub(crate) mod unfinished;
 pub(crate) mod unit_ordered;
 pub(crate) mod walk;

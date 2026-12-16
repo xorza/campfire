@@ -8,8 +8,8 @@ use super::*;
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
 use crate::hud_file::tag_icon::TagIcon;
 use crate::keys_file::Key;
-use crate::panel_icon::IconRect;
 use crate::panel_place::PanelCommand;
+use crate::pixel_rect::PixelRect;
 
 #[test]
 fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
@@ -69,7 +69,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     // A mark that stills, and shows two frames of 66 ms each over the bars.
     let frame = |left| PanelIcon {
         texture: PackagePath::parse("textures/sc.ktx2").unwrap(),
-        rect: IconRect::new(left, 0, left + 16, 16).unwrap(),
+        rect: PixelRect::new(left, 0, left + 16, 16).unwrap(),
     };
     let icon = TagIcon::new(vec![frame(0), frame(16)], 66).unwrap();
     assert_eq!((icon.frames().len(), icon.frame_ms()), (2, 66));

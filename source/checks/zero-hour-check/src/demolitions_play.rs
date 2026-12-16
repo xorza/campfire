@@ -38,6 +38,11 @@ const TERRORIST_APART: i64 = 100;
 const VAN_APART: i64 = 60;
 const CRUSADER_APART: i64 = 140;
 
+/// How far from the middle toward GLA the Bomb Truck disguises itself, its center 195 from the
+/// Crusader's: within its sight of 200, so its player sees the Crusader it is ordered at, and past
+/// the Crusader's reach of 150 from edge to edge, 188.6 between centers of 18 and 20.6.
+const TRUCK_APART: i64 = 55;
+
 /// How many ticks the disguised Bomb Truck stands beside the Crusader before it attacks: two of
 /// the Crusader's scans.
 const SPARED_TICKS: u64 = 120;
@@ -48,8 +53,8 @@ const SPARED_TICKS: u64 = 120;
 /// GLA, each from its base start, ordered nothing but the play's orders. In the middle of the map,
 /// GLA's Terrorist blows himself up at America's Ranger, his death's detonation killing him;
 /// Colonel Burton plants a timed charge on GLA's Radar Van, which kills it as its time ends; and
-/// GLA's Bomb Truck disguises itself as America's Crusader, stands beside it unharmed, and attacks
-/// it, its disguise ending as it nears and its blast striking the Crusader.
+/// GLA's Bomb Truck disguises itself as America's Crusader in its sight, walks to stand beside it
+/// unharmed, and attacks it, its disguise ending as it nears and its blast striking the Crusader.
 #[derive(Debug)]
 pub(crate) struct DemolitionsPlay;
 
@@ -91,7 +96,7 @@ impl DemolitionsPlay {
         let toward = |to: Vec3, apart| ground(middle.step_toward(to.ground(), Num::int(apart)));
 
         let ranger = play.first_owned(RANGER, AMERICA)?;
-        let terrorist = play.first_owned(TERRORIST, GLA)?;
+        let terrorist = play.nearest_owned(TERRORIST, GLA, toward(two, TERRORIST_APART))?;
         play.walk(&[
             PlayWalk {
                 player_slot: AMERICA,
@@ -110,7 +115,7 @@ impl DemolitionsPlay {
         let (terrorist_spent, ranger_killed) = (play.dead(terrorist), play.dead(ranger));
 
         let burton = play.first_owned(BURTON, AMERICA)?;
-        let van = play.first_owned(VAN, GLA)?;
+        let van = play.nearest_owned(VAN, GLA, toward(two, VAN_APART))?;
         play.walk(&[
             PlayWalk {
                 player_slot: AMERICA,
@@ -134,16 +139,8 @@ impl DemolitionsPlay {
         play.run_until(|play| play.dead(van));
         let van_killed = play.dead(van);
 
-        let crusader = play.first_owned(CRUSADER, AMERICA)?;
-        let truck = play.first_owned(TRUCK, GLA)?;
-        let disguise = OrdersDirective::Slot {
-            slot: slots.disguise,
-            target: ActionTarget::Unit(crusader),
-        };
-        play.order_as(GLA, &[Order::one(truck, disguise)]);
-        let disguised = play
-            .run_until(|play| Self::disguised(play, truck))
-            .is_some();
+        let crusader = play.nearest_owned(CRUSADER, AMERICA, toward(one, CRUSADER_APART))?;
+        let truck = play.nearest_owned(TRUCK, GLA, toward(two, TRUCK_APART))?;
         play.walk(&[
             PlayWalk {
                 player_slot: AMERICA,
@@ -153,9 +150,22 @@ impl DemolitionsPlay {
             PlayWalk {
                 player_slot: GLA,
                 unit: truck,
-                to: ground(middle),
+                to: toward(two, TRUCK_APART),
             },
         ])?;
+        let disguise = OrdersDirective::Slot {
+            slot: slots.disguise,
+            target: ActionTarget::Unit(crusader),
+        };
+        play.order_as(GLA, &[Order::one(truck, disguise)]);
+        let disguised = play
+            .run_until(|play| Self::disguised(play, truck))
+            .is_some();
+        play.walk(&[PlayWalk {
+            player_slot: GLA,
+            unit: truck,
+            to: ground(middle),
+        }])?;
         let whole = |play: &MatchPlay<'_>, unit| {
             play.life_of(unit)
                 .is_some_and(|life| life.current() == life.max())

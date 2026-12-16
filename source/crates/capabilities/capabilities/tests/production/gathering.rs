@@ -7,12 +7,12 @@ use campfire_capabilities::Order;
 use campfire_declarations::ByIdBuilder;
 use campfire_geometry::{Bounds, Grid};
 use campfire_names::Filter;
-use campfire_navigation::{FlightData, Navigation, Walker};
+use campfire_navigation::{FlightData, FlightRise, Navigation, Walker};
 use campfire_orders::OrdersDirective;
 use campfire_players::PlayerResources;
 use campfire_sim::{EntityIndex, MatchRate, Position};
-use campfire_units::{AtWork, GroundPoint, MapBook, StatId};
-use campfire_values::{Block, RelationSet};
+use campfire_units::{AtWork, GroundPoint, Life, MapBook, StatId, UnitsWorld};
+use campfire_values::{Block, RelationSet, Share};
 
 use super::*;
 use crate::halves;
@@ -83,6 +83,7 @@ impl Mine {
         let node = NodeSpec {
             resource: gold,
             empty: pace.empty,
+            cripple: None,
         };
         nodes.nodes.set(mineral, node);
         nodes.drop_offs.set(shop.depot, ResourceSet::from([gold]));
@@ -94,6 +95,7 @@ impl Mine {
             bounce: Distance::new(Num::int(4)).unwrap(),
             deliver: Ticks::new(pace.deliver),
             bonus: None,
+            regroup: Box::default(),
         };
         let all = Filter::of_release_relations(RelationSet::All);
         let gather = Production::add_gather(game, spec, all, Num::ONE, Ticks::new(3));
@@ -150,6 +152,20 @@ impl Mine {
         });
     }
 
+    /// Gives its gather the regroup `filters`, of the match's tags.
+    fn regroup(self, game: &mut World, filters: &[&str]) {
+        let regroup = filters
+            .iter()
+            .map(|&text| Filter::of_match(game, text))
+            .collect();
+        ById::<ActionId, GatherSpec>::amend(game, |_, book| {
+            let mut built = mem::take(book).reopen();
+            let spec = built.take(self.gather).unwrap();
+            built.set(self.gather, GatherSpec { regroup, ..spec });
+            *book = built.build();
+        });
+    }
+
     /// A mineral at `position` holding `amount`.
     fn mineral(self, game: &mut World, position: impl Into<Vec3>, amount: u32) -> StableId {
         Spawn::of(self.mineral, position)
@@ -182,6 +198,7 @@ impl Wood {
             let node = NodeSpec {
                 resource,
                 empty: EmptyNode::Goes,
+                cripple: None,
             };
             nodes.nodes.set(unit_type, node);
         }
@@ -195,6 +212,7 @@ impl Wood {
             bounce: Distance::new(Num::int(4)).unwrap(),
             deliver: Ticks::ZERO,
             bonus: None,
+            regroup: Box::default(),
         };
         let all = Filter::of_release_relations(RelationSet::All);
         let gather = Production::add_gather(game, spec, all, Num::ONE, Ticks::new(3));
@@ -351,7 +369,10 @@ fn a_workers_player_gains_the_whole_part_of_its_bonus_beside_each_load_it_delive
     let worker = mine.worker(&mut game, halves(1, 8), 0);
     let near_most = i64::MAX - 7;
     let resources = game.player_resources_mut(PlayerSlot::new(0));
-    resources.unwrap().add(shop.gold, near_most).unwrap();
+    resources
+        .unwrap()
+        .try_gain(shop.gold, near_most, GainKind::Script)
+        .unwrap();
     Production::gather_at(&mut game, &[worker], node);
     game.steps(8);
     assert_eq!(shop.gold(&game), near_most);
@@ -433,7 +454,8 @@ fn a_flier_gathers_as_a_walker_does_at_its_height() {
     Units::give_type(&mut game, flier, MoveStep::new(Num::ONE).unwrap());
     Units::give_type(&mut game, flier, Gatherer::default());
     let hz = NonZeroI64::from(game.resource::<MatchRate>().hz()).get();
-    let flight = FlightData::new(Num::int(8), Num::int(hz), Num::int(3)).unwrap();
+    let flight =
+        FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
     Navigation::load_flight(&mut game, flier, flight);
     shop.hall(&mut game, halves(0, 0));
     let node = mine.mineral(&mut game, halves(0, 12), 12);
@@ -494,6 +516,140 @@ fn waiting_workers_take_a_freed_node_by_the_tick_they_waited_then_by_stable_id()
         .map(|&id| game.part::<Position>(id).get())
         .collect();
     assert_eq!(positions, [-2, 0, 2].map(|x| halves(x, 8)));
+}
+
+#[test]
+fn a_nodes_waiting_workers_stand_at_its_places_by_their_rank_and_walk_in_as_it_frees() {
+    // The scene of the waiting workers, the mineral at (0, 6) of waiting places at (4, 0) and
+    // (7, 0) of its frame, (4, 6) and (7, 6). In tick 0 the first takes it, and the second and
+    // the third wait from 0, ranked 0 and 1: each walks to its place. In tick 3 the first frees
+    // it to the second, still on its way and in reach, which takes it at once; the third,
+    // ranked 0 now, reaches (4, 6) in tick 4. The second frees it in tick 6 to the third, which
+    // walks in from its place and takes it in tick 9, 3 ticks later; the first, waiting from 3,
+    // the second from 7, moves up to (4, 6) by tick 10, and in tick 12 walks in, to take it in
+    // tick 15, while the second moves up to (4, 6). So the node goes as it goes at a node of no
+    // places, each take after the first two later by the walk from (4, 6)
+    // (04-capabilities/production.md, A node's workers wait at its places).
+    let Mining {
+        mut game,
+        shop,
+        mine,
+    } = Mining::new();
+    let point = |x: i64, z: i64| FramePoint::new([Num::int(x), Num::int(z)]).unwrap();
+    let mut book = game.resource::<NodeBook>().clone();
+    let mut waiting = ByIdBuilder::default();
+    waiting.set(mine.mineral, Box::from([point(4, 0), point(7, 0)]));
+    book.waiting = waiting.build();
+    game.insert_resource(book);
+    shop.hall(&mut game, halves(0, 3));
+    let node = mine.mineral(&mut game, halves(0, 12), 100);
+    let workers = [-2, 0, 2].map(|x| mine.worker(&mut game, halves(x, 8), 0));
+    Production::gather_at(&mut game, &workers, node);
+    let (mut holders, mut gold, mut at) = (Vec::new(), Vec::new(), Vec::new());
+    let mut taken = Vec::new();
+    for _ in 0..=16 {
+        holders.push(game.part::<Node>(node).holder());
+        gold.push(shop.gold(&game));
+        at.push(workers.map(|id| game.part::<Position>(id).get()));
+        let steps = workers.map(|id| Production::gather_step(&game, id));
+        taken.push(steps.map(|step| match step {
+            Some(GatherStep::Gathering { since }) => Some(since),
+            _ => None,
+        }));
+        game.step();
+    }
+    let [first, second, third] = workers.map(Some);
+    let by_tick = [
+        first, first, first, second, second, second, third, third, third, third, third, third,
+        first, first, first, first, first,
+    ];
+    assert_eq!(holders, by_tick);
+    let place = Vec3::from((4, 0, 6));
+    assert_eq!([at[4][2], at[10][0], at[16][1]], [place; 3]);
+    let tick = |tick: u64| Some(Tick::new(tick));
+    assert_eq!(
+        [taken[3][1], taken[9][2], taken[15][0]],
+        [tick(3), tick(9), tick(15)]
+    );
+    assert_eq!(taken[8][2], None);
+    assert_eq!(
+        [gold[2], gold[3], gold[6], gold[7], gold[13], gold[14]],
+        [0, 5, 5, 10, 10, 15]
+    );
+}
+
+#[test]
+fn a_crippled_node_kills_the_holder_it_selects_lets_none_in_and_frees_as_it_heals() {
+    // The scene of the waiting workers, the mineral of 100 life crippled at or below half, each
+    // worker of 10 life: the first holds it from tick 0 and the second waits from tick 0
+    // (04-capabilities/production.md, A node may be crippled).
+    for kills in [RelationSet::All, RelationSet::Allies] {
+        let Mining {
+            mut game,
+            shop,
+            mine,
+        } = Mining::new();
+        let cripple = CrippleSpec {
+            below: Share::billionths(500_000_000).unwrap(),
+            kills: Filter::of_release_relations(kills),
+        };
+        let mut nodes = NodeBook::default();
+        let spec = NodeSpec {
+            resource: shop.gold,
+            empty: EmptyNode::Goes,
+            cripple: Some(cripple),
+        };
+        nodes.nodes.set(mine.mineral, spec);
+        nodes
+            .drop_offs
+            .set(shop.depot, ResourceSet::from([shop.gold]));
+        game.insert_resource(nodes);
+        Units::give_type(&mut game, mine.mineral, Life::full(Num::int(100)));
+        Units::give_type(&mut game, mine.worker, Life::full(Num::int(10)));
+        shop.hall(&mut game, halves(0, 3));
+        let node = mine.mineral(&mut game, halves(0, 12), 100);
+        let [first, second] = [-2, 2].map(|x| mine.worker(&mut game, halves(x, 8), 0));
+        Production::gather_at(&mut game, &[first, second], node);
+        let waits = Some(GatherStep::Waiting {
+            since: Tick::new(0),
+        });
+        assert_eq!(game.part::<Node>(node).holder(), Some(first));
+        // At 51 life it stands; at 50, half its 100, it is crippled as tick 2 runs: a filter of
+        // every relation kills its holder, whose life is gone, and one of allies alone, which
+        // the neutral node does not regard the worker as, spares it, and it gathers on.
+        game.part_mut::<Life>(node).take(Num::int(49));
+        game.step();
+        assert!(!game.part::<Node>(node).crippled());
+        game.part_mut::<Life>(node).take(Num::ONE);
+        game.step();
+        let killed = kills == RelationSet::All;
+        assert!(game.part::<Node>(node).crippled(), "{kills:?}");
+        assert_eq!(game.part::<Life>(first).is_empty(), killed, "{kills:?}");
+        assert_eq!(Production::gather_step(&game, second), waits, "{kills:?}");
+        // The holder gone or done, the node frees to none, and its waiting worker waits on, as
+        // the spared holder does once it brings its load back, its windup's 3 ticks from tick 0
+        // done in tick 3.
+        game.steps(5);
+        assert_eq!(game.part::<Node>(node).holder(), None, "{kills:?}");
+        assert_eq!(Production::gather_step(&game, second), waits, "{kills:?}");
+        assert_eq!(shop.gold(&game), if killed { 0 } else { 5 }, "{kills:?}");
+        if !killed {
+            let back = Some(GatherStep::Waiting {
+                since: Tick::new(3),
+            });
+            assert_eq!(Production::gather_step(&game, first), back);
+        }
+        // Healed past half in tick 8, it frees to the worker that waited first, the second,
+        // whose gather runs from that tick.
+        game.part_mut::<Life>(node).add(Num::ONE);
+        game.step();
+        assert!(!game.part::<Node>(node).crippled());
+        assert_eq!(game.part::<Node>(node).holder(), Some(second), "{kills:?}");
+        let gathers = Some(GatherStep::Gathering {
+            since: Tick::new(8),
+        });
+        assert_eq!(Production::gather_step(&game, second), gathers, "{kills:?}");
+    }
 }
 
 #[test]
@@ -665,7 +821,10 @@ fn a_load_past_what_an_amount_holds_stays_with_its_worker() {
     let worker = mine.worker(&mut game, halves(1, 8), 0);
     let near_most = i64::MAX - 2;
     let resources = game.player_resources_mut(PlayerSlot::new(0));
-    resources.unwrap().add(shop.gold, near_most).unwrap();
+    resources
+        .unwrap()
+        .try_gain(shop.gold, near_most, GainKind::Script)
+        .unwrap();
     Production::gather_at(&mut game, &[worker], node);
     for _ in 1..=4 {
         game.step();
@@ -714,6 +873,10 @@ fn a_worker_sent_to_a_drop_off_returns_its_load_then_goes_back_and_keeps_one_non
     }));
     Production::gather_at(&mut game, &[worker], hall);
     assert_eq!(shop.gold(&game), 10);
+    // Both loads of 5 count as delivered, and as no other kind of gain.
+    let held = game.player_resources(PlayerSlot::new(0)).unwrap();
+    assert_eq!(held.gained(shop.gold, GainKind::Delivery), 10);
+    assert_eq!(held.gained(shop.gold, GainKind::Script), 0);
     assert_eq!(Production::node_of(&game, worker), Some(node));
     assert_eq!(game.part::<Node>(nearer).holder(), None);
     assert_eq!(game.part::<Gatherer>(worker).load(), None);
@@ -865,6 +1028,79 @@ fn a_node_that_runs_out_mid_trip_sends_its_worker_to_the_nearest_free_one() {
             Production::gather_step(&game, worker)
         ),
         (Some(east), Some(GatherStep::ToNode))
+    );
+}
+
+#[test]
+fn a_worker_with_nowhere_to_go_regroups_at_its_players_unit_its_first_filter_to_select_one_selects()
+{
+    // The worker of `a_node_that_runs_out_mid_trip_sends_its_worker_to_the_nearest_free_one`
+    // delivers the last 5 of its mineral in tick 3 with no other within 4 m. Its gather regroups
+    // at a `camp`, else any ally: player 0's camp, a circle of 1 m at (−8, 6), though player 1's
+    // camp at (−3, 6) and player 0's hall are nearer, as only its player's units count and the
+    // first filter selects one. It walks there in the same tick, and stands within its gather's
+    // 1 m of the camp's edge, x −7.
+    let Mining {
+        mut game,
+        shop,
+        mine,
+    } = Mining::new();
+    let tagged = UnitTypeCore {
+        tags: vec![DeclaredName::new("camp").unwrap()],
+        ..UnitTypeCore::default()
+    };
+    let camp_type = Units::load_type(&mut game, TypeScope::Mode, "camp", &tagged);
+    let circle = BodyForm::new(BodyShape::circle(Num::ONE).unwrap(), Layer::FIRST);
+    Units::give_type(&mut game, camp_type, circle);
+    mine.regroup(&mut game, &["allies:camp", "allies"]);
+    let hall = shop.hall(&mut game, halves(0, 3));
+    let camp = |game: &mut Match, x, owner| {
+        let parts = Owner::new(PlayerSlot::new(owner));
+        Spawn::of(camp_type, halves(x, 12)).parts(parts).place(game)
+    };
+    let own = camp(&mut game, -16, 0);
+    camp(&mut game, -6, 1);
+    let node = mine.mineral(&mut game, halves(0, 12), 5);
+    let worker = mine.worker(&mut game, halves(1, 8), 0);
+    Production::gather_at(&mut game, &[worker], node);
+    for _ in 1..=3 {
+        game.step();
+    }
+    let regrouping = |at| Some(GatherStep::Regrouping { at: Some(at) });
+    assert_eq!(shop.gold(&game), 5);
+    assert_eq!(Production::gather_step(&game, worker), regrouping(own));
+    let x = |game: &Match| game.part::<Position>(worker).get().x;
+    for _ in 4..=20 {
+        game.step();
+    }
+    assert_eq!(Production::gather_step(&game, worker), regrouping(own));
+    assert!(
+        x(&game) <= Num::int(-6) && x(&game) > Num::int(-7),
+        "{}",
+        x(&game)
+    );
+    assert_eq!(game.part::<Destination>(worker).get(), None);
+    // Its camp gone, no camp of its player stands: it regroups at the nearest ally, the hall.
+    let entity = game.unit_entity(own);
+    game.remove_units(&[entity]);
+    game.step();
+    assert_eq!(Production::gather_step(&game, worker), regrouping(hall));
+    // A mineral within 4 m of where it stands, though far from its first's place, is its next,
+    // which it reaches at once and gathers from tick 22.
+    let here = game.part::<Position>(worker).get();
+    let near = mine.mineral(&mut game, here, 10);
+    game.step();
+    assert_eq!(
+        (
+            Production::node_of(&game, worker),
+            Production::gather_step(&game, worker)
+        ),
+        (
+            Some(near),
+            Some(GatherStep::Gathering {
+                since: Tick::new(22)
+            })
+        )
     );
 }
 

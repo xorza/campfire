@@ -9,7 +9,7 @@ use campfire_orders::{AcquireError, GuardError, RetaliationError};
 use campfire_package::{LoadProblem, Place};
 use campfire_production::ProductionDataError;
 use campfire_sim::Capability;
-use campfire_test_packages::Edit;
+use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Layer, StatId};
 use campfire_values::{ModifierId, Named, ResourceId, TimeTooLarge, UnitType};
 
@@ -118,6 +118,16 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
         |problem| {
             let ground = NamesListError::Repeated(DeclaredName::new("ground").unwrap());
             rule_at(problem, &Place::Section("navigation"), &ground)
+        },
+    ),
+    // A layer whose bodies pass through each other is one the mode declares.
+    Flaw::of(
+        MODE_DATA,
+        Edit::Set("navigation.passing", r#"["sky"]"#),
+        MODE,
+        |problem| {
+            let sky = NavigationDataError::UnknownLayer(DeclaredName::new("sky").unwrap());
+            rule_at(problem, &Place::Section("navigation"), &sky)
         },
     ),
     // A type's idle scan names a filter of its targets at least, of the match's tags, and needs a
@@ -446,6 +456,22 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
             rule_at(problem, &unit_type("tower"), &recruit)
         },
     },
+    // A deck on a tower, in a mode of no deck layer.
+    Flaw::of(
+        UNITS,
+        Edit::Replace(
+            r#"tags = ["structure", "tower", "true_sight"]"#,
+            "tags = [\"structure\", \"tower\", \"true_sight\"]\ndeck = true",
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &unit_type("tower"),
+                &NavigationDataError::NoDeckLayer,
+            )
+        },
+    ),
     // A box on a creep, which walks; on a ward, which an effect spawns; and a train of a tower,
     // which does not walk.
     Flaw::of(
@@ -606,6 +632,23 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
         also: &[(MANIFEST, PRODUCTION), (UNITS, YARD)],
         package: MODE,
         refused: |problem| matches!(problem, LoadProblem::Unknown { of: UnitType::NAMES, name, .. } if name == "dragon"),
+    },
+    // A unit type that flattens the ground under it has a body.
+    Flaw {
+        file: UNITS,
+        edit: Edit::Replace(
+            "[units.sight_ward]\n",
+            "[units.sight_ward]\nflattens = true\n",
+        ),
+        also: &[(MANIFEST, PRODUCTION)],
+        package: MODE,
+        refused: |problem| {
+            rule_at(
+                problem,
+                &unit_type("sight_ward"),
+                &ProductionDataError::NoBody,
+            )
+        },
     },
     // A delivery type is no unit type of the mode that a build raises.
     Flaw {
@@ -1100,4 +1143,30 @@ fn every_flaw_of_the_map_or_the_economy_fails_its_load_with_its_own_problem() {
     fails_each(MAP_FLAWS, |edits| {
         load(&edited(&base, edits.iter().copied()))
     });
+}
+
+#[test]
+fn a_deck_on_a_walker_or_a_body_on_the_deck_layer_fails_the_decks_load() {
+    const UNITS: &str = "modes/decks/data/units.toml";
+    let refused = |edit: Edit<'_>, at: &str, error: NavigationDataError| {
+        let mut tree = PackageTree::of(TestMode::Decks);
+        tree.edit(UNITS, edit);
+        let problem = tree.load().unwrap_err().problem;
+        assert!(rule_at(&problem, &unit_type(at), &error), "{problem:?}");
+    };
+    let walker = r#"collision = { radius = "0.5" }"#;
+    refused(
+        Edit::Replace(walker, &format!("{walker}\ndeck = true")),
+        "walker",
+        NavigationDataError::DeckNotBox,
+    );
+    refused(
+        Edit::Replace(
+            r#"collision = { box = ["6", "2"], height = "0.5" }"#,
+            r#"collision = { box = ["6", "2"], height = "0.5", layer = "deck" }"#,
+        ),
+        "span",
+        NavigationDataError::BodyOnDeckLayer,
+    );
+    assert!(PackageTree::of(TestMode::Decks).load().is_ok());
 }

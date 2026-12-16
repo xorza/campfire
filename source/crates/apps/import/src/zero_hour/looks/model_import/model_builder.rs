@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_math::Vec3;
 use campfire_client_files::{Blend, TeamPaint};
+use campfire_values::PackagePath;
 
 use gltf_json::mesh::{Mode, Primitive};
 use gltf_json::texture::Info;
@@ -17,9 +18,8 @@ use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ModelError;
 use crate::zero_hour::format::w3d::hierarchy::Hierarchy;
 use crate::zero_hour::format::w3d::hlod::SubObject;
-use crate::zero_hour::format::w3d::w3d_mesh::material_pass::{MaterialPass, Stage};
+use crate::zero_hour::format::w3d::w3d_mesh::material_pass::MaterialPass;
 use crate::zero_hour::format::w3d::w3d_mesh::{VertexMaterial, W3dMesh};
-use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::model_import::model_textures::ModelTextures;
 use crate::zero_hour::looks::model_import::w3d_material::{
@@ -33,6 +33,8 @@ use crate::zero_hour::looks::pivot_nodes::PivotNodes;
 #[derive(Debug)]
 pub(super) struct ModelBuilder {
     name: String,
+    /// Where its file goes, from which its textures' URIs lead.
+    path: PackagePath,
     pub(super) glb: GlbBuilder,
     keys: Vec<MaterialKey>,
     pub(super) missing_textures: BTreeSet<String>,
@@ -57,10 +59,11 @@ struct DetailGroup {
 }
 
 impl ModelBuilder {
-    /// The builder of the model `name`, of nothing yet.
-    pub(super) fn new(name: &str) -> Self {
+    /// The builder of the model `name`, of nothing yet, whose file goes to `path`.
+    pub(super) fn new(name: &str, path: PackagePath) -> Self {
         Self {
             name: name.to_owned(),
+            path,
             glb: GlbBuilder::new(),
             keys: Vec::new(),
             missing_textures: BTreeSet::new(),
@@ -240,7 +243,7 @@ impl ModelBuilder {
             if pass.colors.is_some() && lit && !Self::colors_are_diffuse(mesh, pass) {
                 return Err(ModelError::VertexColors);
             }
-            let coordinates = stage.map(|stage| Self::coordinates(stage, mesh.positions.len()));
+            let coordinates = stage.map(|stage| stage.game_coordinates(mesh.positions.len()));
             let mut groups: BTreeMap<PassGroup, Vec<[u32; 3]>> = BTreeMap::new();
             for (at, triangle) in mesh.triangles.iter().enumerate() {
                 let shader = pass.shaders.get(at);
@@ -308,7 +311,7 @@ impl ModelBuilder {
             if groups.is_empty() {
                 continue;
             }
-            let coordinates = Self::coordinates(detail, mesh.positions.len());
+            let coordinates = detail.game_coordinates(mesh.positions.len());
             for ((texture, _), DetailGroup { blend, triangles }) in groups {
                 let attributes = PrimitiveAttributes {
                     coordinates: Some(&coordinates),
@@ -346,7 +349,7 @@ impl ModelBuilder {
     }
 
     /// A primitive of triangles of `accessors`, drawn in their indices' order with `material`.
-    fn primitive(accessors: PrimitiveAccessors, material: Index<Material>) -> Primitive {
+    pub(super) fn primitive(accessors: PrimitiveAccessors, material: Index<Material>) -> Primitive {
         Primitive {
             attributes: accessors.attributes,
             extensions: None,
@@ -370,21 +373,6 @@ impl ModelBuilder {
             materials.iter().any(|material| color(material) != [0; 3])
         };
         lit(|material| material.diffuse) && !lit(|material| material.emissive)
-    }
-
-    /// The coordinates of `stage` over `vertices` vertices. The game reads `V` as `1 − V`, D3D's
-    /// texture origin at the top, which is glTF's too. A stage with no coordinates samples `0, 0`
-    /// at every vertex, D3D's and glTF's alike.
-    fn coordinates(stage: &Stage, vertices: usize) -> Vec<[f32; 2]> {
-        if stage.coordinates.is_empty() {
-            vec![[0.0; 2]; vertices]
-        } else {
-            stage
-                .coordinates
-                .iter()
-                .map(|&[u, v]| [u, 1.0 - v])
-                .collect()
-        }
     }
 
     /// How a team colors a material of `mesh`, of a pass's vertex materials if `pass`, of the
@@ -422,15 +410,14 @@ impl ModelBuilder {
     }
 
     /// The glTF material of `key`, the model's `<name>_<index>`, made at its first use.
-    fn material(&mut self, key: MaterialKey) -> Result<Index<Material>, ModelError> {
+    pub(super) fn material(&mut self, key: MaterialKey) -> Result<Index<Material>, ModelError> {
         if let Some(at) = self.keys.iter().position(|known| *known == key) {
             return Ok(Index::new(
                 u32::try_from(at).expect("a model's materials fit u32"),
             ));
         }
         let name = format!("{}_{}", self.name, self.keys.len());
-        let model = game_path::model(&self.name)?;
-        let KeyMaterial { mut gltf, texture } = key.convert(&name, &model)?;
+        let KeyMaterial { mut gltf, texture } = key.convert(&name, &self.path)?;
         gltf.pbr_metallic_roughness.base_color_texture = texture.map(|texture| Info {
             index: self
                 .glb

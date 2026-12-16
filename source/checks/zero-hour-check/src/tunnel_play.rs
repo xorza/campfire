@@ -31,7 +31,7 @@ impl TunnelPlay {
     const BARRACKS: PlannedBuilding = PlannedBuilding {
         unit: "glabarracks",
         action: "build_glabarracks",
-        at: [855, -584, -45],
+        at: [835, -584, -45],
     };
     const TUNNELS: [PlannedBuilding; 2] = [
         PlannedBuilding {

@@ -32,7 +32,7 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
         })
     };
     let leaving = |launch: i64| {
-        let steer = SteerData::builder(Num::int(90))
+        let steer = SteerData::builder(SteerTurn::Rate(Num::int(90)))
             .fuel_ms(1000)
             .launch_speed(Num::int(launch));
         ProjectileFlightData::Steered(steer.build().unwrap())
@@ -157,6 +157,32 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
             "speed = 20\nsteer = { turn_rate = 90, fuel_ms = 1000, fall_gravity = 0 }",
             "a steer's turn rate and acceleration are not negative",
         ),
+        // A steer turns by a rate or a thrust, not both; a thrust's angle, gravity and lock's speed
+        // are from 0 to 2,048, and it names its angle.
+        (
+            "speed = 20\nsteer = { turn_rate = 90, thrust = { angle_deg = 30 } }",
+            "a steer names one of `turn_rate` and `thrust`",
+        ),
+        (
+            "speed = 20\nsteer = { fuel_ms = 1000 }",
+            "a steer names one of `turn_rate` and `thrust`",
+        ),
+        (
+            "speed = 20\nsteer = { thrust = { angle_deg = -1 } }",
+            "a steer's turn rate and acceleration are not negative",
+        ),
+        (
+            "speed = 20\nsteer = { thrust = { angle_deg = 30, gravity = 2049 } }",
+            "a steer's turn rate and acceleration are not negative",
+        ),
+        (
+            "speed = 20\nsteer = { thrust = { angle_deg = 30, lock_speed = -1 } }",
+            "a steer's turn rate and acceleration are not negative",
+        ),
+        (
+            "speed = 20\nsteer = { thrust = { gravity = 9 } }",
+            "missing field `angle_deg`",
+        ),
         // A fall takes nothing of another flight, beside a curve or a steer its own error, and
         // falls by a gravity above 0 to an end height from 0, each within 2,048.
         (
@@ -196,7 +222,7 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
     // takes, a curve that hits nothing, and a fall of every key and of the fewest.
     let steered =
         read("speed = 20\nsteer = { turn_rate = 9000, acceleration = 9160, fuel_ms = 1 }").unwrap();
-    let steer = SteerData::builder(Num::int(9000))
+    let steer = SteerData::builder(SteerTurn::Rate(Num::int(9000)))
         .fuel_ms(1)
         .acceleration(Num::int(9160))
         .build()
@@ -204,7 +230,7 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
     assert_eq!(
         (steered.flight(), steered.kind()),
         (
-            ProjectileFlightData::Steered(steer),
+            &ProjectileFlightData::Steered(steer),
             ProjectileFlight::Steered
         )
     );
@@ -218,12 +244,12 @@ fn a_projectile_reads_only_with_a_positive_speed_a_width_of_0_to_4096_m_and_no_n
         ProjectileFlight::Fall,
     ];
     let texts = [
-        "speed = \"20\"\n\n[steer]\nlaunch_speed = \"15\"\nignition_ms = 30\nacceleration = \"675\"\nturn_rate = \"100\"\nstraight = \"3\"\nlock = \"75\"\npoint_lock = \"37.5\"\nfuel_ms = 1800\nfall_gravity = \"900\"\ntracks = false\n\n[steer.cruise]\nheight = \"120\"\ndive = \"100\"\n",
+        "speed = \"20\"\n\n[steer]\nlaunch_speed = \"15\"\nignition_ms = 30\nacceleration = \"675\"\nstraight = \"3\"\nlock = \"75\"\npoint_lock = \"37.5\"\nfuel_ms = 1800\nfall_gravity = \"900\"\ntracks = false\n\n[steer.thrust]\nangle_deg = \"360\"\ngravity = \"900\"\nlock_speed = \"10\"\n\n[steer.cruise]\nheight = \"120\"\ndive = \"100\"\n",
         "speed = \"20\"\n\n[steer]\nturn_rate = \"100\"\n",
         "speed = \"0.5\"\n",
         "speed = \"20\"\nwidth = \"2\"\nrange = \"9\"\nhoming = true\nstop_on_hit = true\nonce_per_cast = true\nhits = [\"enemies:structure\", \"all:wall\"]\n",
         "speed = \"20\"\nhits = \"none\"\n\n[curve]\nfirst = [\"0.5\", \"10\"]\nsecond = [\"1\", \"-2\"]\nfollow = \"3\"\nlife_ms = 900\n",
-        "speed = \"64\"\nhits = \"none\"\n\n[fall]\ngravity = \"64\"\nend_height = \"50\"\n",
+        "speed = \"64\"\nhits = \"none\"\n\n[fall]\ngravity = \"64\"\nend_height = \"50\"\ndrag = \"none\"\nover = \"all:structure\"\n",
         "speed = \"64\"\n\n[fall]\ngravity = \"2048\"\n",
     ];
     for (text, kind) in texts.into_iter().zip(kinds) {

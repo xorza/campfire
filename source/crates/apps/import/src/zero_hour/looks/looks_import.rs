@@ -21,15 +21,15 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, PlacedAs};
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::barrel_recoil::BarrelRecoil;
 use crate::zero_hour::looks::carried_structure::CarriedStructure;
-use crate::zero_hour::looks::converted_models::ConvertedModels;
 use crate::zero_hour::looks::draw_sets::DrawSets;
 use crate::zero_hour::looks::look_flags::{FlagCondition, LookFlags};
 use crate::zero_hour::looks::model_assets::ModelAssets;
-use crate::zero_hour::looks::model_converter::NamedModel;
+use crate::zero_hour::looks::model_converter::{ConvertedFiles, NamedModel};
 use crate::zero_hour::looks::model_nodes::{HostNode, NodeChanges};
 use crate::zero_hour::looks::model_rests::{ModelRest, ModelRests, barrel_data};
 use crate::zero_hour::looks::wreck_import::{WreckImport, WreckSources};
@@ -41,6 +41,7 @@ use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::part_error::PartError;
 use crate::zero_hour::loss::state_drop_cause::StateDropCause;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::carried_look::{CarriedLook, CarriedParts};
@@ -106,21 +107,42 @@ impl<'i, 's> LooksImport<'i, 's> {
         WreckImport::new(sources, &mut written, &mut self.stores.losses)?.name(looks)
     }
 
-    /// The models and the animations it converted, its stage over.
-    pub(crate) fn converted(self) -> ConvertedModels {
+    /// The models and the animations it converted, and the assets it read, its stage over.
+    pub(crate) fn converted(self) -> ConvertedFiles<'i> {
         self.models.converted()
     }
 }
 
 /// What the models of a draw module's states take beside their states: their object's scale,
 /// the nodes each of its upgrades shows and hides, the weapon slots whose clips' rounds they show,
-/// and the module's recoil, which times its barrels' flashes.
+/// the module's recoil, which times its barrels' flashes, the prefix of the bones of its dock's
+/// boxes, and how far along its `x` each model moves, at its scale, which a fence's moves back
+/// from the middle of its line where its unit stands (09-zero-hour.md, A fence is a line).
 #[derive(Debug, Clone, Copy)]
 struct ModuleModels<'a> {
     scale: ModelScale,
     upgrades: &'a [SubObjectsUpgrade],
     rounds_shown: [bool; 3],
     recoil: BarrelRecoil,
+    stock: Option<&'a str>,
+    moved: f32,
+}
+
+impl<'a> ModuleModels<'a> {
+    /// What the models of `draw`'s states take, of their object `object` and its `upgrades`.
+    fn of(draw: &'a DrawModule, object: &IniObject, upgrades: &'a [SubObjectsUpgrade]) -> Self {
+        let scale = object.scale();
+        Self {
+            scale,
+            upgrades,
+            rounds_shown: draw.rounds_shown,
+            recoil: BarrelRecoil::of(draw.recoil),
+            stock: draw.stock.as_deref(),
+            moved: object
+                .fence()
+                .map_or(0.0, |fence| -fence.ahead() / scale.get()),
+        }
+    }
 }
 
 /// The models a look draws on a map of some conditions, whether the package lacks a model it
@@ -188,6 +210,17 @@ impl LooksImport<'_, '_> {
             let mut unit_look = ClientUnit::new(own);
             // A preview of its build stands at the angle the original's cursor shows it at.
             unit_look.placement_angle = object.build().placement_angle;
+            // Its steer holds each stage the frames of its `MinTransitionTime` (02-engine-core.md,
+            // A look may steer).
+            if let Some(steering) = object.steering() {
+                let ms = game_time::of_duration(steering.transition_ms).ok();
+                let ms = ms.and_then(|ms| u32::try_from(ms).ok());
+                if ms.is_none() {
+                    let lost = Dropped::of(&object.name, EffectDropCause::Number);
+                    self.stores.losses.drop(lost);
+                }
+                unit_look.steer_ms = ms;
+            }
             unit_look.turret = self.node(draws, |draw| draw.turret.as_deref())?;
             unit_look.turret_pitch = self.node(draws, |draw| draw.turret_pitch.as_deref())?;
             // A type of build variations is its first variation's, its bones too.
@@ -200,6 +233,7 @@ impl LooksImport<'_, '_> {
                 helipad,
                 airfield,
                 dock,
+                waiting,
                 exit_bones,
             } = self.bones_or_none(object, rest)?;
             let garrisoned = boned
@@ -248,11 +282,19 @@ impl LooksImport<'_, '_> {
             if let Some(width) = track_width {
                 track_widths.insert(declared.clone(), width);
             }
+            // A dock of `IGNORE_DOCKING_BONES` docks at its body and has no waiting places, as
+            // `DockUpdate::loadDockPositions` skips its bones.
+            let ignores_dock = object.kinds().holds(ObjectKind::IgnoreDockingBones);
+            let dock = dock.filter(|_| !ignores_dock);
+            let waiting = if ignores_dock { Vec::new() } else { waiting };
             if helipad.is_some() || airfield.is_some() || dock.is_some() {
                 let added = self.stores.additions.type_mut(&type_name);
                 added.helipad = helipad;
                 added.airfield_bones = airfield;
                 added.dock = dock;
+            }
+            if !waiting.is_empty() {
+                self.stores.additions.type_mut(&type_name).waiting = waiting;
             }
             if exit_bones != ExitBones::default() {
                 self.stores.additions.type_mut(&type_name).exit_bones = exit_bones;
@@ -307,12 +349,7 @@ impl LooksImport<'_, '_> {
             let Some(root) = nodes.pivots.first().map(|pivot| pivot.name.clone()) else {
                 continue;
             };
-            let module = ModuleModels {
-                scale: structure.scale(),
-                upgrades: &[],
-                rounds_shown: draw.rounds_shown,
-                recoil: BarrelRecoil::of(draw.recoil),
-            };
+            let module = ModuleModels::of(draw, structure, &[]);
             // A structure's systems are not its carrier's (09-zero-hour.md, A state's systems are
             // its ParticleSysBone lines).
             let LookModels {
@@ -356,8 +393,9 @@ impl LooksImport<'_, '_> {
 
     /// The barrels each weapon slot of `structure`, drawn by `draw` at a bone of the model of
     /// `object`, its carrier, the object whose model gives its type's bones, launches from, in the
-    /// carrier's unit's frame at its scale: those of the structure's default state's model as its
-    /// first animation places it, at the bone as the carrier's default model rests, at the
+    /// carrier's unit's frame at its scale: those of the structure's state drawn as each slot
+    /// fires, as `ModelRests::firing_launches` finds them, at the bone as the carrier's default
+    /// model rests, at the
     /// structure's scale (02-engine-core.md, A carried model's barrels are its carrier's);
     /// none of a model the package lacks, or of a bone the carrier's model lacks; dropped for a
     /// barrel past the engine's bound.
@@ -375,26 +413,13 @@ impl LooksImport<'_, '_> {
         let Some(host) = self.models.rest_pose(object.draws(), bone, losses)? else {
             return Ok(launches);
         };
-        let default = draw
-            .states()
-            .next()
-            .expect("a module has its default state");
-        let Some(model) = default.drawn.model else {
-            return Ok(launches);
-        };
-        let animated = self
-            .models
-            .rested(default.animation, &mut self.stores.losses)?;
-        let NamedModel::Nodes { nodes, .. } = self.model(model)? else {
-            return Ok(launches);
-        };
-        let pristine = nodes.pristine(animated.as_deref());
         let host = HostNode {
             pose: host,
             scale: structure.scale().get() / object.scale().get(),
         };
-        for (of_slot, weapon) in launches.iter_mut().zip(&default.drawn.look.weapons) {
-            for barrel in nodes.launches_on(weapon, &pristine, host) {
+        let fired = self.models.firing_launches(draw, host, losses)?;
+        for (of_slot, fired) in launches.iter_mut().zip(fired) {
+            for barrel in fired {
                 of_slot.push(barrel_data(barrel, object.scale())?);
             }
         }
@@ -459,19 +484,15 @@ impl LooksImport<'_, '_> {
         };
         // A look of no default model the package holds, but one it lacks, is none: it converts
         // none of its states' animations.
-        let module = |draw: &DrawModule| ModuleModels {
-            scale,
-            upgrades: &upgrades,
-            rounds_shown: draw.rounds_shown,
-            recoil: BarrelRecoil::of(draw.recoil),
-        };
         let mut defaults = Vec::with_capacity(draws.len());
         for draw in draws {
             let default = draw
                 .states()
                 .next()
                 .expect("a module has its default state");
-            defaults.push(self.look_models([default.drawn], module(draw))?);
+            defaults.push(
+                self.look_models([default.drawn], ModuleModels::of(draw, object, &upgrades))?,
+            );
         }
         let skipped = defaults.iter().any(|looked| looked.skipped);
         let drawn = defaults.iter().any(|looked| !looked.models.is_empty());
@@ -483,7 +504,7 @@ impl LooksImport<'_, '_> {
         // modules of one count are no one loss.
         let mut undrawn = 0;
         for (at, (draw, default)) in draws.iter().zip(defaults).enumerate() {
-            let module = module(draw);
+            let module = ModuleModels::of(draw, object, &upgrades);
             // The default state's models are looked up once, above.
             let mut default = Some(default);
             // A state of no set left is never drawn, so its models and its animation convert not,
@@ -746,6 +767,8 @@ impl LooksImport<'_, '_> {
             upgrades: &[],
             rounds_shown: [false; 3],
             recoil: BarrelRecoil::of(IniRecoil::default()),
+            stock: None,
+            moved: 0.0,
         };
         let own = self.look_models(drawn(LookConditions::default()), module)?;
         let mut skipped = own.skipped;
@@ -784,6 +807,8 @@ impl LooksImport<'_, '_> {
             upgrades,
             rounds_shown,
             recoil,
+            stock,
+            moved,
         } = module;
         let mut looked = LookModels {
             models: Vec::new(),
@@ -862,9 +887,11 @@ impl LooksImport<'_, '_> {
                         })
                         .filter(|clip| !clip.rounds.is_empty())
                         .collect();
+                    let stock = stock.map_or_else(Vec::new, |prefix| nodes.stock(prefix, look));
                     looked.models.push(ClientModel {
                         rounds,
-                        model: game_path::model(model)?,
+                        stock,
+                        model: self.models.converter().moved(model, moved)?,
                         scale,
                         hide,
                         top,

@@ -13,8 +13,7 @@ pub struct ModeSetup<'a> {
     pub data: &'a ModeData,
     /// What its session's host picked of `data`'s options and of each player slot's choices.
     pub picks: &'a HostPicks,
-    /// The playing teams, in the manifest's order; their slots in that order make the player
-    /// slots.
+    /// The teams, in the manifest's order, among which `picks` places each player slot.
     pub teams: &'a [TeamManifest],
     /// The players of the session.
     pub players: u32,

@@ -1,11 +1,13 @@
 use bevy_ecs::world::World;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_script::StateValue;
+use campfire_sim::SimTick;
 use campfire_units::UnitsWorld;
 use campfire_values::Team;
 
-use crate::match_end::MatchEnd;
+use crate::match_end::{MatchEnd, MatchResult};
 use crate::match_mode::MatchMode;
+use crate::match_tallies::MatchTallies;
 use crate::mode_state::{ModeAudience, ModeState};
 use crate::save_asked::SaveAsked;
 
@@ -46,6 +48,11 @@ pub(crate) trait ModeWorldCrate {
     /// Writes `values`, the fields of the class of audience `S` as a call left them, unless they
     /// are what the match holds, so a call that changed none marks nothing changed.
     fn commit_mode_fields<S: ModeAudience>(&mut self, values: &[StateValue]);
+
+    /// Ends the match in the tick that runs with `result`: the one way a match ends, which puts
+    /// the end and every player's tallies on the match's entity together (04-capabilities/games.md, One
+    /// end writes both).
+    fn end_match(&mut self, result: MatchResult);
 }
 
 impl ModeWorldCrate for World {
@@ -69,6 +76,19 @@ impl ModeWorldCrate for World {
         if state.values() != values {
             state.values_mut().clone_from_slice(values);
         }
+    }
+
+    fn end_match(&mut self, result: MatchResult) {
+        let tick = self.resource::<SimTick>().start();
+        let entity = self
+            .match_entity()
+            .expect("a match that runs has its entity");
+        let tallies = MatchTallies::of(self);
+        let mut ended = self.entity_mut(entity);
+        if let Some(tallies) = tallies {
+            ended.insert(tallies);
+        }
+        ended.insert(MatchEnd::new(tick, result));
     }
 }
 

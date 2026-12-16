@@ -28,6 +28,7 @@ fn each_flag_tests_its_part_of_a_unit_and_any_other_none() {
     );
     assert_eq!(test("moving"), ConditionTest::Moving { still_ms: 250 });
     assert_eq!(test("attacking"), ConditionTest::Attacking);
+    assert_eq!(test("captured"), ConditionTest::Owned);
     // Each stage of continuous fire, and its fall, the tag its modifier gives.
     let names = RulesNames::default();
     let [mean, fast] = names.continuous_fire.clone();
@@ -74,6 +75,30 @@ fn each_flag_tests_its_part_of_a_unit_and_any_other_none() {
         ConditionTest::Tag {
             tag: DeclaredName::new("being_built").unwrap()
         }
+    );
+    // A jet's exhaust its flight on wings and its afterburner its takeoff's tag.
+    assert_eq!(
+        ["jetexhaust", "jetafterburner"].map(test),
+        ["on_wings", "afterburner"].map(|tag| ConditionTest::Tag {
+            tag: DeclaredName::new(tag).unwrap()
+        })
+    );
+    // Each stage of a steer.
+    assert_eq!(
+        [
+            "center_to_left",
+            "left_to_center",
+            "center_to_right",
+            "right_to_center"
+        ]
+        .map(test),
+        [
+            SteerStage::CenterToLeft,
+            SteerStage::LeftToCenter,
+            SteerStage::CenterToRight,
+            SteerStage::RightToCenter,
+        ]
+        .map(|stage| ConditionTest::Steer { stage })
     );
     // Each phase of an attack of slot A, B or C, of the look's group at its place, and the use of
     // a slot at any phase; a slot past C is none.

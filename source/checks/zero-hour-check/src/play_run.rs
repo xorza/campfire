@@ -7,6 +7,8 @@ use campfire_threads::{Job, Parallel};
 use clap::ValueEnum;
 use tracing::info_span;
 
+use crate::aircraft_play::AircraftPlay;
+use crate::alliance_play::AlliancePlay;
 use crate::attack_play::AttackPlay;
 use crate::avenger_play::AvengerPlay;
 use crate::base_play::BasePlay;
@@ -30,21 +32,24 @@ use crate::garrison_play::GarrisonPlay;
 use crate::gunship_play::GunshipPlay;
 use crate::helicopter_play::HelicopterPlay;
 use crate::hijack_play::HijackPlay;
+use crate::hole_play::HolePlay;
 use crate::jet_play::JetPlay;
 use crate::line_play::LinePlay;
 use crate::match_play::PlayTools;
 use crate::mines_play::MinesPlay;
 use crate::missile_play::MissilePlay;
 use crate::orders_play::OrdersPlay;
+use crate::path_play::PathPlay;
 use crate::pilot_play::PilotPlay;
 use crate::pins::{
-    AvengerSteps, BikeSteps, BotMatchEnd, BountySteps, CaptureSteps, CombatSteps, ConstructSteps,
-    CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DroneSteps,
-    DropZoneSteps, EntrySteps, FrenzySteps, GarrisonSteps, GunshipSteps, HelicopterSteps,
-    HijackSteps, JetTicks, LineSteps, MinesSteps, MissileTicks, OrdersSteps, PilotSteps, PlanSteps,
-    PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps,
-    SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps,
-    TransportSteps, TunnelSteps, WorkerSteps,
+    AircraftTicks, AllianceEnd, AvengerSteps, BikeSteps, BotMatchEnd, BountySteps, CaptureSteps,
+    CombatSteps, ConstructSteps, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps,
+    DisableSteps, DroneSteps, DropZoneSteps, EntrySteps, FrenzySteps, GarrisonSteps, GunshipSteps,
+    HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps, MinesSteps, MissileTicks,
+    OrdersSteps, PathSteps, PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps,
+    ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps, SpySteps, StealSteps,
+    StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps,
+    WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -70,12 +75,11 @@ use crate::transport_play::TransportPlay;
 use crate::tunnel_play::TunnelPlay;
 use crate::worker_play::WorkerPlay;
 
-/// What each play's match is made of: the mode in `dir`, read again, on the check's map, at `rate`
+/// What each play's match is made of: the mode in `dir`, read again, on the play's map, at `rate`
 /// ticks a second, with the tools the run's selection gives the play.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlayRunner<'a> {
     pub(crate) dir: &'a PackageDir,
-    pub(crate) map: &'a MapName,
     pub(crate) selection: &'a PlaySelection,
     pub(crate) rate: NonZeroU32,
 }
@@ -98,6 +102,7 @@ pub(crate) enum PlayOutcome {
     Supply(SupplySteps),
     Helicopter(HelicopterSteps),
     Jet(JetTicks),
+    Aircraft(AircraftTicks),
     Science(ScienceSteps),
     Gattling(DefenseTicks),
     Patriot(DefenseTicks),
@@ -119,6 +124,8 @@ pub(crate) enum PlayOutcome {
     Salvage(SalvageSteps),
     Stealth(StealthSteps),
     Capture(CaptureSteps),
+    Hole(HoleSteps),
+    Pathfinder(PathSteps),
     Steal(StealSteps),
     CashHack(StealSteps),
     CashBounty(BountySteps),
@@ -152,6 +159,7 @@ pub(crate) enum PlayOutcome {
     SpectreGunship(GunshipSteps),
     Base(BotMatchEnd),
     Attack(BotMatchEnd),
+    Alliance(AllianceEnd),
     Drive(StartDrive),
 }
 
@@ -170,11 +178,12 @@ impl PlayRunner<'_> {
         })
     }
 
-    /// `play` in a match of the mode read again on the map; with no outcome when its packages do
+    /// `play` in a match of the mode read again on its map; with no outcome when its packages do
     /// not load, which is its failure. Its failures leave its thread as they display, as a
     /// script's values in them stay on it.
     fn run(&self, play: Play) -> PlayRun {
-        let read = ModeRead::at(self.dir).and_then(|read| read.on(Some(self.map)));
+        let map = MapName::parse(play.map()).expect("a map's name");
+        let read = ModeRead::at(self.dir).and_then(|read| read.on(Some(&map)));
         let packages = match read {
             Ok(packages) => packages,
             Err(error) => {
@@ -237,6 +246,9 @@ impl PlayRunner<'_> {
                 PlayOutcome::Helicopter(HelicopterPlay::run(packages, rate, tools, failures)?)
             }
             Play::Jet => PlayOutcome::Jet(JetPlay::run(packages, rate, tools, failures)?),
+            Play::Aircraft => {
+                PlayOutcome::Aircraft(AircraftPlay::run(packages, rate, tools, failures)?)
+            }
             Play::Science => {
                 PlayOutcome::Science(SciencePlay::run(packages, rate, tools, failures)?)
             }
@@ -275,6 +287,10 @@ impl PlayRunner<'_> {
             }
             Play::Stealth => {
                 PlayOutcome::Stealth(StealthPlay::run(packages, rate, tools, failures)?)
+            }
+            Play::Hole => PlayOutcome::Hole(HolePlay::run(packages, rate, tools, failures)?),
+            Play::Pathfinder => {
+                PlayOutcome::Pathfinder(PathPlay::run(packages, rate, tools, failures)?)
             }
             Play::Capture => {
                 PlayOutcome::Capture(CapturePlay::run(packages, rate, tools, failures)?)
@@ -346,6 +362,9 @@ impl PlayRunner<'_> {
             }
             Play::Base => PlayOutcome::Base(BasePlay::run(packages, rate, tools, failures)?),
             Play::Attack => PlayOutcome::Attack(AttackPlay::run(packages, rate, tools, failures)?),
+            Play::Alliance => {
+                PlayOutcome::Alliance(AlliancePlay::run(packages, rate, tools, failures)?)
+            }
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),
         })
     }

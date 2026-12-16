@@ -21,6 +21,7 @@ use crate::build_preview::BuildPreviewPlugin;
 use crate::command_panel::CommandPanelPlugin;
 use crate::command_panel::upgrade_conflicts::UpgradeConflictsPlugin;
 use crate::control_groups::ControlGroupsPlugin;
+use crate::end_screens::EndScreensPlugin;
 use crate::gather_click::GatherClickPlugin;
 use crate::hud::HudPlugin;
 use crate::inventory_bar::InventoryBarPlugin;
@@ -60,6 +61,7 @@ use crate::view::unit_models::UnitModelsPlugin;
 use crate::view::view_console::ViewConsolePlugin;
 use crate::view::weapon_clips::WeaponClipsPlugin;
 use crate::vitals_overlay::VitalsOverlayPlugin;
+use crate::window_layouts::WindowLayoutsPlugin;
 use crate::window_leave::WindowLeavePlugin;
 use crate::window_vitals::WindowVitalsPlugin;
 use crate::window_vitals::pass_clocks::PassTimes;
@@ -116,6 +118,8 @@ pub(crate) enum ClientModule {
     PublicTimers,
     UpgradeConflicts,
     BuildPreview,
+    WindowLayouts,
+    EndScreens,
 }
 
 /// The client's own end: a bot's, whose script the sim client plays, with no window, or a
@@ -216,7 +220,9 @@ impl ClientModule {
             | Self::Selecting
             | Self::ControlGroups
             | Self::SelectionKeys
-            | Self::Orders => &[],
+            | Self::Orders
+            | Self::WindowLayouts
+            | Self::EndScreens => &[],
         }
     }
 
@@ -265,7 +271,9 @@ impl ClientModule {
             | Self::PowerBar
             | Self::PublicTimers
             | Self::UpgradeConflicts
-            | Self::BuildPreview => true,
+            | Self::BuildPreview
+            | Self::WindowLayouts
+            | Self::EndScreens => true,
         }
     }
 
@@ -325,7 +333,8 @@ impl ClientModule {
         match self {
             Self::Window => {
                 let loads = Arc::new(PackageLoads::default());
-                let source = PackageAssets::of(packages, Arc::clone(&loads)).into_builder();
+                let mode = packages.read();
+                let source = PackageAssets::of(&mode, Arc::clone(&loads)).into_builder();
                 app.register_asset_source(PackageAssets::NAME, source);
                 // The window's close ends no app: the client leaves its match first
                 // (08-sessions.md, A closed window leaves its match).
@@ -342,7 +351,7 @@ impl ClientModule {
                     WindowLeavePlugin,
                     WindowVitalsPlugin {
                         loads,
-                        readers: PackageAssets::readers(packages).collect(),
+                        readers: PackageAssets::readers(&mode).collect(),
                         passes: cx.passes,
                     },
                 ));
@@ -489,6 +498,12 @@ impl ClientModule {
             }
             Self::BuildPreview => {
                 app.add_plugins(BuildPreviewPlugin);
+            }
+            Self::WindowLayouts => {
+                app.add_plugins(WindowLayoutsPlugin);
+            }
+            Self::EndScreens => {
+                app.add_plugins(EndScreensPlugin);
             }
         }
     }

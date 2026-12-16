@@ -43,10 +43,10 @@ fn a_builder_walks_to_a_hurt_building_and_repairs_a_share_a_second_alone_until_w
     // origin, whose box spans x −2 to 2. Each walks a meter a tick into the hall, toward its
     // place, until within the repair's 1 m of the box from its body of a half meter. The
     // first holds the hall from the tick it comes within reach, the 7th after the order's; the
-    // second, which stands mirrored across the hall a tick later, finds it held, and its order
-    // ends, as one repairer heals a unit at a time. The hall regains 25 of its 100 life a second,
-    // a 30th of it a tick, the remainder carried, so from 50 it holds 75 after 30 ticks held and
-    // is whole after 60, and the order ends in the tick after.
+    // second, which stands mirrored across the hall in the same tick, finds it held, and its
+    // order ends, as one repairer heals a unit at a time. The hall regains 25 of its 100 life a
+    // second, a 30th of it a tick, the remainder carried, so from 50 it holds 75 after 30 ticks
+    // held and is whole after 60, and the order ends in the tick after.
     let (scene, hall) = repair_yard(repair(None));
     let Building { mut game, yard, .. } = scene;
     let first = yard.builder(&mut game, halves(-20, 0), Team::new(0), 0);
@@ -76,11 +76,10 @@ fn a_builder_walks_to_a_hurt_building_and_repairs_a_share_a_second_alone_until_w
         ..ordered
     };
     assert_eq!(order_of(&game, first), Some(holds));
-    assert_eq!(order_of(&game, second), Some(ordered));
-    game.step();
-    assert_eq!(order_of(&game, first), Some(holds));
     assert_eq!(order_of(&game, second), None);
     assert_eq!(*game.part::<AtWork>(second), AtWork::Free);
+    game.step();
+    assert_eq!(order_of(&game, first), Some(holds));
     let [at, other] = [first, second].map(|unit| game.part::<Position>(unit).get());
     assert_eq!(other, Vec3::new(-at.x, at.y, at.z));
     let reach = Distance::new(Num::ONE).unwrap();

@@ -110,6 +110,12 @@ pub(crate) struct RulesNames {
     pub(crate) hacked: DeclaredName,
     pub(crate) hacked_structures: [FilterData; 2],
     pub(crate) hacked_vehicles: FilterData,
+    /// What a crippled warehouse kills in its dock, a gatherer of no airborne locomotor, as
+    /// `SupplyWarehouseDockUpdate::setDockCrippled` spares an aircraft.
+    pub(crate) crippled_docker: FilterData,
+    /// Where a gatherer with nowhere to go regroups, in order: its player's cash generator, else
+    /// its command center, else its structure, as `RegroupingState::onEnter` looks for them.
+    pub(crate) regroup: [FilterData; 3],
     pub(crate) robbed: FilterData,
     /// What a cash hack takes money of, an enemy's cash generating structure, as
     /// `ActionManager::canDoSpecialPowerAtObject` tests it (09-zero-hour.md, A cash hack is a
@@ -238,6 +244,16 @@ pub(crate) struct RulesNames {
     /// (09-zero-hour.md, An ambulance cleans what its scan finds).
     pub(crate) cleanup_hazard: DeclaredName,
     pub(crate) hazards: FilterData,
+    /// The tags of an object a player's score counts, of `KindOf = SCORE`, and of one it counts
+    /// as made alone, `SCORE_CREATE`, or as lost or killed alone, `SCORE_DESTROY`
+    /// (04-capabilities/games.md, A player's tallies are the mode's).
+    pub(crate) score: DeclaredName,
+    pub(crate) score_create: DeclaredName,
+    pub(crate) score_destroy: DeclaredName,
+    /// The tallies of a player's units and buildings built, lost and destroyed and its money
+    /// earned, in the order of the score screen's columns (04-capabilities/games.md, A player's tallies
+    /// are the mode's).
+    pub(crate) tallies: [DeclaredName; 7],
     pub(crate) faction_structure: DeclaredName,
     pub(crate) emp: DeclaredName,
     /// The tag of a unit a poison hurts, of a `PoisonedBehavior`.
@@ -354,6 +370,9 @@ pub(crate) struct RulesNames {
     pub(crate) structures: FilterData,
     /// Every vehicle of a friendly team but an aircraft.
     pub(crate) allied_ground_vehicles: FilterData,
+    /// Every aircraft of a friendly team above the ground, as `isAboveTerrain` and Zero Hour's
+    /// `AirborneTargetingHeight` take it.
+    pub(crate) allied_aircraft_aloft: FilterData,
     /// Every wall.
     pub(crate) walls: FilterData,
     /// Every unit of the tag `shrubbery`, of `KindOf = SHRUBBERY`, which a projectile of
@@ -391,7 +410,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 48] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 51] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -444,6 +463,9 @@ impl RulesNames {
                 &self.spawns_are_the_weapons,
             ),
             (ObjectKind::CleanupHazard, &self.cleanup_hazard),
+            (ObjectKind::Score, &self.score),
+            (ObjectKind::ScoreCreate, &self.score_create),
+            (ObjectKind::ScoreDestroy, &self.score_destroy),
         ]
     }
 }
@@ -609,6 +631,13 @@ impl Default for RulesNames {
                 .map(|text| FilterData::parse(text).expect("a filter the import gives")),
             hacked_vehicles: FilterData::parse("hostiles:vehicle:!aircraft:!air_target")
                 .expect("a filter the import gives"),
+            crippled_docker: FilterData::parse("all:!aircraft").expect("a filter the import gives"),
+            regroup: [
+                "allies:cash_generator",
+                "allies:command_center",
+                "allies:structure",
+            ]
+            .map(|text| FilterData::parse(text).expect("a filter the import gives")),
             robbed: FilterData::parse("hostiles:cash_generator:capturable:!constructing")
                 .expect("a filter the import gives"),
             cash_hacked: FilterData::parse(
@@ -631,6 +660,19 @@ impl Default for RulesNames {
             emp_hardened: name("emp_hardened"),
             spawns_are_the_weapons: name("spawns_are_the_weapons"),
             cleanup_hazard: name("cleanup_hazard"),
+            score: name("score"),
+            score_create: name("score_create"),
+            score_destroy: name("score_destroy"),
+            tallies: [
+                "units_built",
+                "units_lost",
+                "units_destroyed",
+                "buildings_built",
+                "buildings_lost",
+                "buildings_destroyed",
+                "money_earned",
+            ]
+            .map(name),
             hazards: FilterData::parse("enemies:cleanup_hazard")
                 .expect("a filter the import gives"),
             faction_structure: name("faction_structure"),
@@ -680,6 +722,8 @@ impl Default for RulesNames {
                     },
                 ],
             },
+            allied_aircraft_aloft: FilterData::parse("allies:vehicle:aircraft:air_target")
+                .expect("a filter the import gives"),
             walls: filter(RelationSet::All, Some((&wall, false))),
             shrubs: filter(RelationSet::All, Some((&shrubbery, false))),
             set_conditions: SetCondition::ALL.map(|condition| match condition {
@@ -746,6 +790,10 @@ mod tests {
             (&names.allied_structures, "allies:structure"),
             (&names.neutral_structures, "neutrals:structure"),
             (&names.allied_ground_vehicles, "allies:vehicle:!aircraft"),
+            (
+                &names.allied_aircraft_aloft,
+                "allies:vehicle:aircraft:air_target",
+            ),
             (&names.walls, "all:wall"),
             (&names.shrubs, "all:shrubbery"),
             (&names.ignitable, "all:flammable:!aflame:!burned"),

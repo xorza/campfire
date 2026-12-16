@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 use campfire_actions::{ActionKeys, Targeting, TetheredEnd};
 use campfire_codec::{TomlTable, TomlValue};
 use campfire_common::DeclaredName;
-use campfire_stats::{StartActionData, UpgradeData};
+use campfire_stats::{HeldSources, StartActionData, UpgradeData};
 use campfire_units::Tether;
 use campfire_values::{FilterData, Number, RelationSet, Stat};
 use campfire_vision::SpyData;
@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::error::{NameError, NameSpace};
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::ini::object_ini::ini_locomotor_set::IniLocomotorSet;
 use crate::zero_hour::format::ini::object_ini::ini_minefield_maker::IniMinefieldMaker;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{SupplyBoost, SupplyGatherer};
@@ -42,6 +43,7 @@ use crate::zero_hour::types::import_names::{
     NamedType, PlannedType, ProductionNames, ProjectileNames,
 };
 use crate::zero_hour::types::mover_import::ImportedMover;
+use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
 use crate::zero_hour::types::stores::Stores;
 use crate::zero_hour::types::upgrade_tag;
 
@@ -653,8 +655,13 @@ impl UpgradeImport {
                 let perk = granted.as_ref().expect("a grant's perk");
                 (perk.as_str().to_owned(), ImportedModifier::default())
             }
+            // Its unit holds the tag its power's cast tests (04-capabilities/actions.md, A recharge
+            // may name its actions).
             UpgradeEffect::UnpausePower { .. } => {
-                ("unpause".to_owned(), ImportedModifier::default())
+                let action = unpaused.as_ref().expect("an unpause's action");
+                let tag =
+                    NeededUpgrades::unpaused(action).map_err(|_| UpgradeDropCause::LongName)?;
+                ("unpause".to_owned(), ImportedModifier::tagged(&tag))
             }
             UpgradeEffect::ReplaceObject { .. } => {
                 ("replace".to_owned(), ImportedModifier::default())
@@ -979,8 +986,9 @@ impl UpgradeImport {
 
     /// The player modifier of a `CostModifierUpgrade` of `kinds` and `share`: of `names`' cost
     /// scale, that `share` adds to, held on the friendly units of every tag of `kinds`, as
-    /// `TEST_KINDOFMASK_MULTI` tests a type's kinds, and named after them and the share, as the
-    /// shortest decimal that reads back as it.
+    /// `TEST_KINDOFMASK_MULTI` tests a type's kinds, from one giver, as
+    /// `addKindOfProductionCostChange` counts an identical change once, and named after them and
+    /// the share, as the shortest decimal that reads back as it.
     fn cost_change(
         names: &RulesNames,
         kinds: KindMask,
@@ -1004,6 +1012,7 @@ impl UpgradeImport {
                 relations: RelationSet::Allies,
                 tags,
             }),
+            held_sources: Some(HeldSources::One),
             ..ImportedModifier::adding([(names.cost_scale.clone(), Number::from(share))])
         };
         Ok(NamedModifier { name, effect })
@@ -1028,7 +1037,7 @@ impl UpgradeImport {
         let (Some(mover), Some((own_name, own)), Some((by_name, by))) = (
             mover,
             drives(object.locomotors()),
-            drives(object.upgraded_locomotors()),
+            drives(object.locomotor_set(IniLocomotorSet::NormalUpgraded)),
         ) else {
             return Err(UpgradeDropCause::Locomotor);
         };
@@ -1037,7 +1046,7 @@ impl UpgradeImport {
             .map_err(|_| UpgradeDropCause::BadNumber)?
             .ok_or(UpgradeDropCause::Locomotor)?;
         let change =
-            (mover.upgraded(own, &upgraded, by)).map_err(|_| UpgradeDropCause::BadNumber)?;
+            (mover.set_change(own, &upgraded, by)).map_err(|_| UpgradeDropCause::BadNumber)?;
         let name = ImportName::latin(&format!("{by_name}_{own_name}"));
         let long = |_| UpgradeDropCause::LongName;
         let moving = change.moving.map(|moving| {
@@ -1051,7 +1060,7 @@ impl UpgradeImport {
             let name = name.suffixed("hurt").map_err(long)?;
             Ok(NamedModifier {
                 name,
-                effect: hurt.modifier(),
+                effect: hurt.change.modifier(),
             })
         });
         Ok(UpgradedSet {

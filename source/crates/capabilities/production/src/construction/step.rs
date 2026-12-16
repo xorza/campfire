@@ -2,14 +2,14 @@ use bevy_ecs::entity::Entity;
 use campfire_actions::{ChargeRule, Price};
 use campfire_common::Ticks;
 use campfire_math::{Num, Vec3};
-use campfire_units::PoolCost;
+use campfire_units::{PoolCost, WalkGoal};
 use campfire_values::{Rank, UnitType};
 
 /// What a builder does with its build order this tick.
 #[derive(Debug, Clone, Copy)]
 pub enum Step {
-    /// It walks to the point of its target's box nearest it.
-    Walk(Vec3),
+    /// It walks to the point of its target's box nearest it, into its site once one stands.
+    Walk(WalkGoal),
     /// It stays: a builder of its site, in range.
     Build,
     /// It takes its `builder` site, of this entity, which no other builder holds, and builds it.

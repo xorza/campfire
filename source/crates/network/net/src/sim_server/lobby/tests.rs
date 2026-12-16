@@ -9,7 +9,7 @@ use campfire_host::PlannedBot;
 use campfire_host::SessionTimes;
 use campfire_host::UnixClock;
 use campfire_host::{Join, JoinRole, Joined};
-use campfire_mode::{PickError, PlayerSlotPickError};
+use campfire_mode::{PickError, PlayerSlotPickError, TeamPickError};
 use campfire_net_connection::{Connected, RemoteId};
 use campfire_net_core::PeerId;
 use campfire_net_messages::MessagePlugin;
@@ -58,6 +58,7 @@ fn opening(bots: &[u32], open: &[u32]) -> LobbyOpening {
         host: HostVisibility::default(),
         options: Vec::new(),
         player_slot_picks: Vec::new(),
+        teams: Vec::new(),
         server: ServerSetup {
             signer: Arc::new(Signer::new(TestKey::server(), Entropy::Fixed(5))),
             times: SessionTimes::DEFAULT,
@@ -178,6 +179,22 @@ fn the_lobby_records_the_hosts_picks_of_the_modes_options() {
     );
     let lobby = Lobby::new(self::setup(&[], &[])).unwrap();
     assert!(lobby.terms().player_slot_picks.is_empty());
+    // A team is picked by its name: the lane's west and east hold one player each, so both on
+    // the west is refused, and player slot 0 on the east sends player slot 1 to the west.
+    let teamed = |teams: &[&str]| {
+        let mut setup = self::setup(&[], &[]);
+        setup.opening.teams = teams.iter().map(|team| team.parse().unwrap()).collect();
+        Lobby::new(setup).map(|lobby| lobby.terms().teams.clone())
+    };
+    assert_eq!(
+        teamed(&["0=west", "1=west"]).err(),
+        Some(LobbyError::Teams(TeamPickError::Most {
+            team: DeclaredName::new("west").unwrap(),
+            most: 1,
+        }))
+    );
+    assert_eq!(teamed(&["0=east"]).ok(), Some(vec![1, SlotTeams::NONE]));
+    assert_eq!(teamed(&[]).ok(), Some(vec![SlotTeams::NONE; 2]));
 }
 
 /// What a lobby's players join with: the terms their delegations grant, and the challenge it

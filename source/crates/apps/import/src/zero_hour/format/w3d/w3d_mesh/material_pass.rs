@@ -90,6 +90,20 @@ impl Stage {
     /// A triangle's texture id when it has none, as `read_texture_ids` skips it.
     pub(crate) const NONE: u32 = u32::MAX;
 
+    /// Its coordinates over `vertices` vertices as the game reads them, `V` as `1 − V`, D3D's
+    /// texture origin at the top, which is glTF's too. A stage with no coordinates samples `0, 0`
+    /// at every vertex, D3D's and glTF's alike.
+    pub(crate) fn game_coordinates(&self, vertices: usize) -> Vec<[f32; 2]> {
+        if self.coordinates.is_empty() {
+            vec![[0.0; 2]; vertices]
+        } else {
+            self.coordinates
+                .iter()
+                .map(|&[u, v]| [u, 1.0 - v])
+                .collect()
+        }
+    }
+
     /// A stage, its texture ids and its coordinates each from the first chunk that holds them.
     fn read(body: &[u8]) -> Result<Self, W3dError> {
         let mut textures = None;

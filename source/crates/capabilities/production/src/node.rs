@@ -13,11 +13,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::node_data::NodeData;
 
-/// A node workers gather from: what it holds, and the worker that gathers it now, one at a time.
+/// A node workers gather from: what it holds, the worker that gathers it now, one at a time, and
+/// whether it is crippled, which follows from its life and its type's crippling
+/// (04-capabilities/production.md, A node may be crippled).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Node {
     amount: u32,
     holder: Option<StableId>,
+    crippled: bool,
 }
 
 impl Node {
@@ -25,7 +28,17 @@ impl Node {
         Self {
             amount,
             holder: None,
+            crippled: false,
         }
+    }
+
+    /// Whether no worker takes from it now.
+    pub const fn crippled(self) -> bool {
+        self.crippled
+    }
+
+    pub(crate) const fn cripple(&mut self, crippled: bool) {
+        self.crippled = crippled;
     }
 
     pub const fn amount(self) -> u32 {

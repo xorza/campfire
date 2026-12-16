@@ -11,7 +11,8 @@ use campfire_units::{SpawnAt, Spawner, UnitsWorld};
 use campfire_values::{ActionId, Rank, Relation, Share, Team, UnitType};
 
 use crate::bounty_share::BountyShare;
-use crate::match_end::{MatchEnd, MatchResult};
+use crate::match_end::MatchResult;
+use crate::mode_world::ModeWorldCrate;
 use crate::save_asked::SaveAsked;
 use crate::spawn_group::SpawnGroup;
 use crate::timer_id::TimerId;
@@ -103,13 +104,7 @@ impl Effect for ModeEffect {
             Self::CancelTimer { script, name } => {
                 world.resource_mut::<Timers>().cancel(script, name);
             }
-            Self::End(result) => {
-                let tick = world.resource::<SimTick>().start();
-                let entity = world
-                    .match_entity()
-                    .expect("a match that runs has its entity");
-                world.entity_mut(entity).insert(MatchEnd::new(tick, result));
-            }
+            Self::End(result) => world.end_match(result),
             Self::SpawnUnit { at, grants } => {
                 if grants.is_empty() {
                     Spawner::spawn(world, at, ());

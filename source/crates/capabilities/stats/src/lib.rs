@@ -131,7 +131,9 @@ pub use crate::error::{
     ModifierProblem, SpecError, StatGraphError, StatsRefusal, UnitStartError, Way,
 };
 pub use crate::grant_pass::GrantPass;
-pub use crate::grants::{Grant, GrantChange, GrantFrom, Grants, GrantsIter, UnitGrants, UnitRun};
+pub use crate::grants::{
+    Grant, GrantChange, GrantFrom, Grants, GrantsIter, UnitGrants, UnitRun, Wanted,
+};
 pub use crate::held_modifiers::{Held, HeldModifiers};
 pub use crate::held_pass::HeldPass;
 pub use crate::instance::{Instance, StackEnd, StatShare};
@@ -284,6 +286,11 @@ impl ModuleSystems for StatsSystems {
             Self::GrantAtEnd => stage(SimSystems::Vision).before(UnitsSystems::End),
             Self::Start => {
                 (stage(SimSystems::Vision).after(Self::GrantAtEnd)).before(UnitsSystems::End)
+            }
+            // After the units turn toward the ways the acts asked, which read the turn steps it
+            // refreshes.
+            Self::Refresh(edge @ SimEdgeSystems::After(SimSystems::Act)) => {
+                SetPlace::gap(edge).after(UnitsSystems::Face)
             }
             Self::Refresh(edge) => SetPlace::gap(edge),
         }

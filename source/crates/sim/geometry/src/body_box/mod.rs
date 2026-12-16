@@ -168,6 +168,13 @@ impl BodyBox {
         })
     }
 
+    /// Whether `position` lies inside the box at `center` or on its edge, on the ground plane,
+    /// exactly.
+    pub fn holds(&self, center: Vec3, position: Vec3) -> bool {
+        self.frame()
+            .holds(Flat::ground(position) - Flat::ground(center))
+    }
+
     /// Whether `position` lies closer than `reach` to the box at `center`, exactly: a point at
     /// `reach` is not closer.
     pub fn closer(&self, center: Vec3, position: Vec3, reach: Num) -> bool {
@@ -536,6 +543,14 @@ impl Frame {
             flat(sum[0], sum[1]),
             flat(difference[0].wrapping_neg(), difference[1].wrapping_neg()),
         ]
+    }
+
+    /// Whether `off` lies inside the box or on its edge: both slab values within the area.
+    fn holds(&self, off: Flat) -> bool {
+        let area = self.quarter_area().cast_unsigned();
+        self.slabs(off)
+            .iter()
+            .all(|value| value.unsigned_abs() <= area)
     }
 
     /// The two slab values of `off`, each `cross` of it with a half edge: it lies within the

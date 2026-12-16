@@ -90,6 +90,7 @@ impl InputRecord {
                         seq: first_seq.plus(after),
                         stamp,
                         tick,
+                        next_tick,
                     }
                     .log();
                 }

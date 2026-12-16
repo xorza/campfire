@@ -333,6 +333,7 @@ fn a_list_spawns_for_its_attacker_once_the_attacker_is_gone() {
         inherits: None,
         inside: None,
         open_within: None,
+        turned: false,
     });
     let blast = launch("blast", vec![effect(spawn, EffectTo::Reached)], Vec::new());
     let cannon = ActionData {
@@ -402,6 +403,7 @@ fn a_weapons_end_spawns_where_its_shot_ends() {
             inherits: None,
             inside: None,
             open_within: None,
+            turned: false,
         });
         let mut cannon = ActionData {
             on_end: vec![effect(spawn, EffectTo::Reached)],
@@ -533,6 +535,7 @@ fn a_spawn_on_open_ground_moves_off_a_wall_within_its_reach() {
             inherits: None,
             inside: None,
             open_within: open_within.map(Num::int),
+            turned: false,
         });
         let drop = ActionData {
             on_resolve: vec![effect(spawn, EffectTo::Reached)],
@@ -599,6 +602,7 @@ fn a_spawn_makes_its_count_at_its_point_or_scattered_clear_of_bodies() {
             inherits: None,
             inside: None,
             open_within: None,
+            turned: false,
         });
         let cannon = ActionData {
             on_end: vec![effect(spawn, EffectTo::Reached)],

@@ -1110,6 +1110,7 @@ dependencies = [
  "bevy_transform",
  "bevy_ui",
  "bevy_ui_render",
+ "bevy_ui_widgets",
  "bevy_utils",
  "bevy_window",
  "bevy_winit",
@@ -1768,6 +1769,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_ui_widgets"
+version = "0.20.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41147a5459b0eaa5534e0a2c4f73999608bd21b369632cf5f3039e0d7d90e2d3"
+dependencies = [
+ "accesskit",
+ "bevy_a11y",
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_input",
+ "bevy_input_focus",
+ "bevy_log",
+ "bevy_math",
+ "bevy_picking",
+ "bevy_platform",
+ "bevy_reflect",
+ "bevy_text",
+ "bevy_time",
+ "bevy_ui",
+ "bevy_window",
+ "parley",
+ "smol_str",
+ "web-sys",
+]
+
+[[package]]
 name = "bevy_utils"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2110,7 +2138,9 @@ dependencies = [
  "campfire-deliveries",
  "campfire-geometry",
  "campfire-math",
+ "campfire-names",
  "campfire-navigation",
+ "campfire-players",
  "campfire-production",
  "campfire-projectiles",
  "campfire-script",
@@ -2244,6 +2274,7 @@ dependencies = [
  "async-lock",
  "bevy",
  "campfire-actions",
+ "campfire-airfields",
  "campfire-app-threads",
  "campfire-areas",
  "campfire-bots",
@@ -3379,6 +3410,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_ecs",
  "campfire-actions",
+ "campfire-codec",
  "campfire-common",
  "campfire-declarations",
  "campfire-geometry",

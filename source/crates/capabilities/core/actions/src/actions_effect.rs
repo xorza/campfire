@@ -21,7 +21,8 @@ pub(crate) enum ActionsEffect {
     /// A unit a listed `spawn` makes, `at` its place, of the acting unit's team and player, with
     /// a timed life of `life` when it has one, stuck to the unit `stuck` and tethered to the unit
     /// `tethered` when it is, at its maker's level on a track when it `inherits` it, and at the
-    /// open cell nearest its place within `open` of it when it walks and one is.
+    /// open cell nearest its place within `open` of it when it walks and one is, facing as the unit
+    /// `faces` does, a dead one too, when it is given and has a facing.
     Spawn {
         at: SpawnAt,
         life: Option<SpawnEnd>,
@@ -29,6 +30,7 @@ pub(crate) enum ActionsEffect {
         tethered: Option<Tethered>,
         inherits: Option<Inherits>,
         open: Option<Distance>,
+        faces: Option<StableId>,
     },
     /// A unit a listed `spawn` makes inside a new container, `at` its place: the container spawns
     /// there as `container` says, the unit inside it as its rider, and walks to `to` when it is
@@ -105,7 +107,14 @@ impl Effect for ActionsEffect {
                 tethered,
                 inherits,
                 open,
+                faces,
             } => {
+                let facing = faces
+                    .and_then(|unit| world.entity_of(unit))
+                    .and_then(|entity| world.get::<Facing>(entity));
+                if let Some(facing) = facing {
+                    at.angle = facing.degrees();
+                }
                 if let Some(within) = open {
                     at.position =
                         OpenCellRun::kept_within(world, at.unit_type, at.position, within);

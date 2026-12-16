@@ -1,7 +1,7 @@
 use bevy::asset::Assets;
 use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::world::World;
-use campfire_client_files::{IconRect, PowerFills};
+use campfire_client_files::{PixelRect, PowerFills};
 use campfire_math::Num;
 use campfire_values::PackagePath;
 
@@ -11,7 +11,7 @@ use super::*;
 fn bar() -> PowerBar {
     let icon = || PanelIcon {
         texture: PackagePath::parse("art/bar.ktx2").unwrap(),
-        rect: IconRect::new(0, 0, 6, 6).unwrap(),
+        rect: PixelRect::new(0, 0, 6, 6).unwrap(),
     };
     let fills = PowerFills {
         enough: icon(),

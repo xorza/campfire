@@ -9,7 +9,7 @@ use campfire_codec::{Binary, Toml};
 use campfire_common::DeclaredName;
 use campfire_declarations::SectionWriter;
 use campfire_geometry::Bounds;
-use campfire_math::Num;
+use campfire_math::{Num, Rounding, SinCos};
 use campfire_mode::{MapData, MapPatch, MarkerData, ModeParam, PlacedUnitData};
 use campfire_navigation::MapNavigationData;
 use campfire_units::{
@@ -19,14 +19,22 @@ use campfire_values::Scalar;
 use campfire_vision::{GridData, GridLooks};
 
 use crate::zero_hour::error::MapError;
+use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
 use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
+use crate::zero_hour::format::map::PATHFIND_CELL;
 use crate::zero_hour::format::map::map_file::{MapHeights, ZeroHourMap};
 use crate::zero_hour::format::map::map_object::ObjectPlace;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::axes::cell_frame::CellFrame;
+use crate::zero_hour::looks::model_import::laid_model::LaidMesh;
+use crate::zero_hour::loss::bridge_drop_cause::BridgeDropCause;
+use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
+use crate::zero_hour::map::bridge_models::BridgeModels;
+use crate::zero_hour::map::bridge_towers::{BridgeTowers, PlacedBridge, TowerSources};
 use crate::zero_hour::map::cliff_walls::CliffWalls;
+use crate::zero_hour::map::map_bridges::{BridgeSources, LaidBridges, MapBridges};
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::road_buffer::RoadBuffer;
 use crate::zero_hour::map::road_mesh::RoadGround;
@@ -55,6 +63,21 @@ pub(crate) struct MapImport {
     pub(crate) objects: Vec<u8>,
     pub(crate) conditions: Vec<u8>,
     pub(crate) dropped_waypoints: Vec<String>,
+    pub(crate) bridges: ImportedBridges,
+}
+
+/// What a map import made of its bridges: the drawn bridges' sections, laid as one mesh, none for
+/// a map of none; how many bridges they draw, and how many decks they lay; the drawn bridges that
+/// lay no deck; and how many towers its landmark bridges stand on (09-zero-hour.md, A drawn bridge
+/// is a map's deck and a map's model; 09-zero-hour.md, A landmark bridge holds a deck and stands on
+/// its towers).
+#[derive(Debug)]
+pub(crate) struct ImportedBridges {
+    pub(crate) laid: Option<LaidMesh>,
+    pub(crate) drawn: usize,
+    pub(crate) decks: usize,
+    pub(crate) dropped: Vec<Dropped<BridgeDropCause>>,
+    pub(crate) towers: usize,
 }
 
 /// A waypoint of a map's objects: its id, its name and its ground point.
@@ -110,6 +133,9 @@ pub(crate) struct MapSources<'a, 'r> {
     pub(crate) roads: &'a MapRoads,
     /// The texture of each of the roads' types, in their order, none for one no archive holds.
     pub(crate) road_textures: &'a [Option<PackageTexture>],
+    /// The models of the drawn bridges, and the look the map's drawn bridges take.
+    pub(crate) bridge_models: &'a BridgeModels,
+    pub(crate) bridge_look: &'a DeclaredName,
 }
 
 /// The terrain's surface, rough, of no metal or specular, as the import's materials are
@@ -127,10 +153,6 @@ const CELL: i64 = 10;
 /// samples a shell's curve rises over (04-capabilities/00-overview.md, The sim's ground is the
 /// map's height grid).
 const PARTITION_CELL: i64 = 40;
-
-/// A cell of the pathfinder, 10 units wide (`PATHFIND_CELL_SIZE`), which the navigation's cells
-/// take (09-zero-hour.md, Cliffs are walls).
-const PATHFIND_CELL: i64 = 10;
 
 /// A step of height, 0.625 units (`MAP_HEIGHT_SCALE`): 5 · 2⁻³, exact in a `Num`.
 const STEP: Num = Num::from_bits(5 << (Num::FRAC_BITS - 3));
@@ -158,13 +180,16 @@ impl MapImport {
             textures,
             roads,
             road_textures,
+            bridge_models,
+            bridge_look,
         } = sources;
         let ini = &rules.objects;
         let heights = Self::heights(&file.heights)?;
-        // The ground a match loads, checked as its load checks it and not built, so a map the load
-        // would refuse is refused here, not by the match.
+        // The ground a match loads, built as its load builds it, so a map the load would refuse
+        // is refused here, not by the match, and the bridges stand on the ground it gives.
         let ground = Self::ground(&file.heights);
-        Ground::check(&heights, ground.high).map_err(MapError::Ground)?;
+        let sampled = Ground::new(heights.clone(), ground.split, ground.high);
+        let sampled = sampled.map_err(MapError::Ground)?;
         let map_lights = MapLights::new(
             file.lights[0].ambient,
             file.lights[..lights].iter().map(|light| MapLight {
@@ -205,6 +230,35 @@ impl MapImport {
         let mut client = ClientObjects::default();
         let mut waypoints = Vec::new();
         let mut ids = BTreeSet::new();
+        let bridge_sources = BridgeSources {
+            objects: &file.objects,
+            roads: &rules.roads,
+            models: bridge_models,
+            ground: &sampled,
+        };
+        let MapBridges {
+            decks,
+            laid,
+            dropped: dropped_bridges,
+        } = MapBridges::of(bridge_sources)?;
+        for deck in &decks {
+            for end in [&deck.from, &deck.to] {
+                if let MapPoint::Ground(point) = end {
+                    take(*point);
+                }
+            }
+        }
+        let drawn_bridges = laid.as_ref().map_or(0, |laid| laid.bridges);
+        let laid = laid.map(|LaidBridges { position, mesh, .. }| {
+            client.objects.push(ClientObject {
+                look: bridge_look.clone(),
+                position,
+                height: MapBridges::FLOAT,
+                angle: Num::ZERO,
+            });
+            mesh
+        });
+        let mut towers = 0;
         for (at, object) in file.objects.iter().enumerate() {
             if object.is_road_or_bridge() {
                 continue;
@@ -231,12 +285,20 @@ impl MapImport {
                 let Some(template) = ini.named(&object.template) else {
                     continue;
                 };
-                let placement = object.placement();
+                let place = object.placement().ok_or(MapError::Placement(at))?;
                 let ObjectPlace {
                     ground,
                     height,
                     degrees,
-                } = placement.ok_or(MapError::Placement(at))?;
+                    radians: _,
+                } = place;
+                // A fence stands at its line's middle, as its body is centered on its place,
+                // and its look moves back as far (09-zero-hour.md, A fence is a line).
+                let ground = match template.fence() {
+                    Some(fence) => Self::ahead(ground, fence.ahead(), degrees)
+                        .ok_or(MapError::Placement(at))?,
+                    None => ground,
+                };
                 let ground = axes::ground(ground).ok_or(MapError::Placement(at))?;
                 let placed = template.placed_as();
                 if matches!(placed, PlacedAs::Tree | PlacedAs::Prop) {
@@ -284,9 +346,25 @@ impl MapImport {
                     from: None,
                     variation: variation.map(|placed| placed.place),
                 };
-                match placed {
-                    PlacedAs::Bridge => bridges.push(unit),
-                    _ => units.push(unit),
+                if placed == PlacedAs::Bridge {
+                    bridges.push(unit);
+                    let bridge = PlacedBridge {
+                        template,
+                        place,
+                        object,
+                        at,
+                    };
+                    let tower_sources = TowerSources {
+                        rules,
+                        names,
+                        object_looks,
+                        ground: &sampled,
+                    };
+                    let stood = BridgeTowers::of(bridge, tower_sources)?;
+                    towers += stood.len();
+                    client.objects.extend(stood);
+                } else {
+                    units.push(unit);
                 }
             }
         }
@@ -352,6 +430,7 @@ impl MapImport {
         // shrouded as `UseShroud` says a skirmish starts (09-zero-hour.md, Zero Hour sees by the
         // vision capability; 09-zero-hour.md, The grid looks by cells), the sections it gives,
         // then the units and markers of the mode's own.
+        let deck_count = decks.len();
         let mut map = SectionWriter::default();
         map.section(&BoundsData(bounds))
             .section(&PlayData(Self::play(&file.heights, bounds)))
@@ -367,6 +446,7 @@ impl MapImport {
             .section(&MapNavigationData {
                 cell: Num::int(PATHFIND_CELL),
                 walls,
+                decks,
             })
             .own::<MapData>(&MapPatch {
                 units: (!bridges.is_empty()).then_some(bridges),
@@ -386,6 +466,13 @@ impl MapImport {
             }
             .encode(),
             dropped_waypoints,
+            bridges: ImportedBridges {
+                laid,
+                drawn: drawn_bridges,
+                decks: deck_count,
+                dropped: dropped_bridges,
+                towers,
+            },
         })
     }
 
@@ -394,6 +481,19 @@ impl MapImport {
     /// 3 (`BaseHeightMapRenderObjClass::getHeightMapHeight`), and the partition's cells from its
     /// world's corner over its first boundary, the playable area, an extent below 1 unit taking 1
     /// (`PartitionManager::init`), its `y` the engine's `−z`.
+    /// The game's point `ahead` meters, a game's `f32`, from `ground` along a facing of
+    /// `degrees`, as `classifyFence` steps along `(cos, sin)`; `None` for a distance the game's
+    /// floats cannot give, or a sum past a number's range.
+    fn ahead(ground: [Num; 2], ahead: f32, degrees: Num) -> Option<[Num; 2]> {
+        let ahead = game_float::to_num(ahead).ok()?;
+        let SinCos { sin, cos } = SinCos::of_degrees(degrees);
+        let [x, y] = ground;
+        Some([
+            x.checked_add(ahead.checked_mul(cos, Rounding::NearestEven)?)?,
+            y.checked_add(ahead.checked_mul(sin, Rounding::NearestEven)?)?,
+        ])
+    }
+
     fn ground(heights: &MapHeights) -> GroundData {
         let extent = |cells: i32| {
             if cells >= 1 {

@@ -14,6 +14,7 @@ use crate::crowd_costs::{CrowdCosts, CrowdWalls};
 use crate::group_box::GroupBox;
 use crate::party::Party;
 use crate::pathing_grid::PathingGrid;
+use crate::planned_legs::PlannedLegs;
 use crate::progress::Progress;
 use crate::route::{RouteFound, RouteMut};
 use crate::route_budget::RouteBudget;
@@ -50,7 +51,7 @@ pub(crate) struct RouteAsks {
     shared: Vec<Vec3>,
     layers: Vec<SharedRoute>,
     /// The route being planned.
-    waypoints: Vec<Vec3>,
+    waypoints: PlannedLegs,
     /// The cells of the unit the walker being planned passes through, which its price leaves out.
     excused: Vec<Range<usize>>,
 }
@@ -86,12 +87,13 @@ pub(crate) struct PlanWalker {
     pub(crate) ignores: Option<StableId>,
 }
 
-/// The route a party plans once for the members of one layer, for the walker it was searched for.
+/// The route a party plans once for the members of one layer, for the walker it was searched for;
+/// none for one that crosses a deck, which each member plans for itself.
 #[derive(Debug, Clone)]
 struct SharedRoute {
     layer: Layer,
     walker: Walker,
-    waypoints: Range<usize>,
+    waypoints: Option<Range<usize>>,
     reached: bool,
     through: bool,
 }
@@ -133,7 +135,10 @@ impl<'a> RouteSearch<'a> {
             let excused = ignores.and_then(|unit| crowd.excuse(unit, (walker, team), excused));
             Some(crowd.price(walker, team, walls)?.excusing(excused))
         });
-        Walkable::of(self.grid.clearance(walker), self.statics).priced(crowd)
+        let walkable = Walkable::of(self.grid.clearance(walker), self.statics)
+            .priced(crowd)
+            .ignoring(ignores);
+        walkable.across(self.grid.twin(walker))
     }
 }
 
@@ -154,7 +159,7 @@ impl RouteAsks {
     pub(crate) fn plan(
         &mut self,
         search: Option<RouteSearch<'_>>,
-        answer: &mut impl FnMut(PlanWalker, &[Vec3], RouteFound),
+        answer: &mut impl FnMut(PlanWalker, &PlannedLegs, RouteFound),
     ) {
         let Some(mut search) = search else {
             let line = RouteFound {
@@ -163,7 +168,9 @@ impl RouteAsks {
             };
             for waiting in &self.waiting {
                 let member = waiting.ask.member;
-                answer(member, &[member.goal], line);
+                self.waypoints.clear();
+                self.waypoints.push(member.goal, member.walker.layer);
+                answer(member, &self.waypoints, line);
             }
             return;
         };
@@ -237,7 +244,7 @@ impl RouteAsks {
         &mut self,
         search: &mut RouteSearch<'_>,
         run: Range<usize>,
-        answer: &mut impl FnMut(PlanWalker, &[Vec3], RouteFound),
+        answer: &mut impl FnMut(PlanWalker, &PlannedLegs, RouteFound),
     ) -> Planning {
         let party = self.waiting[self.parties[run.start] as usize]
             .ask
@@ -266,7 +273,7 @@ impl RouteAsks {
     fn plan_members(
         &mut self,
         search: &mut PartySearch<'_, '_>,
-        answer: &mut impl FnMut(PlanWalker, &[Vec3], RouteFound),
+        answer: &mut impl FnMut(PlanWalker, &PlannedLegs, RouteFound),
     ) -> Planning {
         debug_assert!(self.members.len() >= 2);
         debug_assert!(self.members.is_sorted_by_key(|member| member.id));
@@ -324,11 +331,14 @@ impl RouteAsks {
                 .plan(walkable, leader.position, goal, &mut self.waypoints);
         search.search.budget.planned(outcome);
         let start = self.shared.len();
-        self.shared.extend_from_slice(&self.waypoints);
+        let crosses = self.waypoints.crosses();
+        if !crosses {
+            self.shared.extend_from_slice(self.waypoints.points());
+        }
         self.layers.push(SharedRoute {
             layer,
             walker: widest,
-            waypoints: start..self.shared.len(),
+            waypoints: (!crosses).then_some(start..self.shared.len()),
             reached: outcome.reached,
             through: outcome.through,
         });
@@ -337,14 +347,15 @@ impl RouteAsks {
     /// Gives `member` its route from its layer's shared route: from the last waypoint whose
     /// straight line it passes by its own walker's test, the waypoints tested from the goal back,
     /// on to its own goal when the line to it from the waypoint before the party's goal passes,
-    /// else to the party's goal, and whether its part of it goes through a unit of its team. A member that sees no waypoint plans its own route, and so does
-    /// one for whom a route that stops short of the party's goal says nothing: a narrower walker,
-    /// or one of another goal (04-capabilities/navigation.md, One command, one route).
+    /// else to the party's goal, and whether its part of it goes through a unit of its team. A
+    /// member that sees no waypoint plans its own route, and so does one for whom a route that
+    /// stops short of the party's goal says nothing: a narrower walker, or one of another goal
+    /// (04-capabilities/navigation.md, One command, one route).
     fn follow(
         &mut self,
         search: &mut PartySearch<'_, '_>,
         member: PlanWalker,
-        answer: &mut impl FnMut(PlanWalker, &[Vec3], RouteFound),
+        answer: &mut impl FnMut(PlanWalker, &PlannedLegs, RouteFound),
     ) {
         let PartySearch { search, party } = search;
         let shared = self
@@ -353,11 +364,14 @@ impl RouteAsks {
             .find(|shared| shared.layer == member.walker.layer)
             .expect("its layer's route was searched")
             .clone();
-        let route = &self.shared[shared.waypoints];
+        let route = shared
+            .waypoints
+            .clone()
+            .map_or(&[][..], |range| &self.shared[range]);
         let walkable = search.walkable(&member, &mut self.excused);
         let (planner, budget) = (&mut *search.planner, &mut *search.budget);
-        let shares =
-            shared.reached || (member.walker == shared.walker && member.goal == party.goal);
+        let shares = shared.waypoints.is_some()
+            && (shared.reached || (member.walker == shared.walker && member.goal == party.goal));
         let seen = (0..route.len()).rev().filter(|_| shares).find(|&at| {
             budget.take(planner.sees(walkable, Segment::new(member.position, route[at])))
         });
@@ -368,7 +382,9 @@ impl RouteAsks {
             return;
         };
         self.waypoints.clear();
-        self.waypoints.extend_from_slice(&route[first..]);
+        for &point in &route[first..] {
+            self.waypoints.push(point, member.walker.layer);
+        }
         let mut reached = shared.reached && member.goal == party.goal;
         if shared.reached && member.goal != party.goal {
             let before = match route.len() - first {
@@ -376,7 +392,7 @@ impl RouteAsks {
                 _ => route[route.len() - 2],
             };
             if budget.take(planner.sees(walkable, Segment::new(before, member.goal))) {
-                *self.waypoints.last_mut().expect("a seen waypoint") = member.goal;
+                self.waypoints.set_last(member.goal);
                 reached = true;
             }
         }
@@ -384,7 +400,7 @@ impl RouteAsks {
         // cell one stands in, as the smoothing ends a line before such a cell but where the route
         // goes through it; the line to its first waypoint crosses none, as the member sees it.
         let through = shared.through
-            && (self.waypoints.windows(2))
+            && (self.waypoints.points().windows(2))
                 .any(|leg| !budget.take(planner.sees(walkable, Segment::new(leg[0], leg[1]))));
         let found = RouteFound { reached, through };
         answer(member, &self.waypoints, found);

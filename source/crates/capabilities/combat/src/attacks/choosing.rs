@@ -75,7 +75,7 @@ impl Choosing {
             else {
                 continue;
             };
-            let from = Body::volume(body, position.get(), targets.map());
+            let from = Body::volume(body, position.get(), targets.ground());
             let stretch = Stretch {
                 bonuses: bonuses.as_deref(),
                 stats: stats.map_or(&[][..], UnitStats::values),

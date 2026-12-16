@@ -1,0 +1,185 @@
+use campfire_common::DeclaredName;
+use campfire_values::PackagePath;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::client_file::{ClientFile, ClientFormat};
+use crate::client_path;
+use crate::error::ShellFileError;
+
+/// A mode's `client/shell.toml`: the shell the client opens with no session, its main menu; a
+/// mode of no file has no shell (shell.md, The shell file binds the menus).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellFile {
+    pub main_menu: MainMenu,
+}
+
+/// The main menu: its layout, its drop-downs, of which it shows one at a time, and the action of
+/// each of its buttons that has one; a button of none draws disabled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MainMenu {
+    layout: DeclaredName,
+    menus: Vec<DeclaredName>,
+    buttons: Vec<MenuButton>,
+}
+
+/// A button of the main menu: its window and what a click does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MenuButton {
+    pub window: DeclaredName,
+    pub action: MenuAction,
+}
+
+/// What a click on a menu's button does: show a drop-down of the menu, the others hidden, or
+/// leave the shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuAction {
+    Show(DeclaredName),
+    Leave,
+}
+
+impl ShellFile {
+    /// Where a mode's package holds it.
+    pub fn path() -> PackagePath {
+        client_path::parse("client/shell.toml")
+    }
+}
+
+impl MainMenu {
+    /// The main menu of `layout`, its drop-downs `menus` and `buttons`; an error for a button that
+    /// shows a window none of `menus`, for a window of two buttons, and for a drop-down named
+    /// twice.
+    pub fn new(
+        layout: DeclaredName,
+        menus: Vec<DeclaredName>,
+        buttons: Vec<MenuButton>,
+    ) -> Result<Self, ShellFileError> {
+        for (at, menu) in menus.iter().enumerate() {
+            if menus[..at].contains(menu) {
+                return Err(ShellFileError::MenuTwice(menu.clone()));
+            }
+        }
+        for (at, button) in buttons.iter().enumerate() {
+            if buttons[..at]
+                .iter()
+                .any(|before| before.window == button.window)
+            {
+                return Err(ShellFileError::ButtonTwice(button.window.clone()));
+            }
+            if let MenuAction::Show(menu) = &button.action
+                && !menus.contains(menu)
+            {
+                return Err(ShellFileError::NoMenu(menu.clone()));
+            }
+        }
+        Ok(Self {
+            layout,
+            menus,
+            buttons,
+        })
+    }
+
+    pub const fn layout(&self) -> &DeclaredName {
+        &self.layout
+    }
+
+    /// Its drop-downs, each once.
+    pub fn menus(&self) -> &[DeclaredName] {
+        &self.menus
+    }
+
+    /// Its buttons of an action, each window once.
+    pub fn buttons(&self) -> &[MenuButton] {
+        &self.buttons
+    }
+}
+
+/// A package's file is untrusted, so a menu `new` refuses fails to read.
+impl<'de> Deserialize<'de> for MainMenu {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            layout: DeclaredName,
+            #[serde(default)]
+            menus: Vec<DeclaredName>,
+            buttons: Vec<MenuButton>,
+        }
+        let Fields {
+            layout,
+            menus,
+            buttons,
+        } = Fields::deserialize(deserializer)?;
+        Self::new(layout, menus, buttons).map_err(D::Error::custom)
+    }
+}
+
+impl ClientFile for ShellFile {
+    const FORMAT: ClientFormat = ClientFormat::Toml;
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_codec::Toml;
+
+    use super::*;
+
+    fn name(text: &str) -> DeclaredName {
+        DeclaredName::new(text).unwrap()
+    }
+
+    fn button(window: &str, action: MenuAction) -> MenuButton {
+        MenuButton {
+            window: name(window),
+            action,
+        }
+    }
+
+    #[test]
+    fn a_main_menu_shows_its_own_drop_downs_and_reads_as_it_writes() {
+        let menus = vec![name("main"), name("single")];
+        let buttons = vec![
+            button("button_single", MenuAction::Show(name("single"))),
+            button("button_back", MenuAction::Show(name("main"))),
+            button("button_exit", MenuAction::Leave),
+        ];
+        let menu = MainMenu::new(name("main_menu"), menus.clone(), buttons).unwrap();
+        let file = ShellFile { main_menu: menu };
+        let text = Toml::write(&file);
+        assert_eq!(
+            text,
+            "[main_menu]\nlayout = \"main_menu\"\nmenus = [\"main\", \"single\"]\n\n\
+             [[main_menu.buttons]]\nwindow = \"button_single\"\n\n\
+             [main_menu.buttons.action]\nshow = \"single\"\n\n\
+             [[main_menu.buttons]]\nwindow = \"button_back\"\n\n\
+             [main_menu.buttons.action]\nshow = \"main\"\n\n\
+             [[main_menu.buttons]]\nwindow = \"button_exit\"\naction = \"leave\"\n"
+        );
+        assert_eq!(Toml::parse::<ShellFile>(&text).unwrap(), file);
+        // A drop-down the menu lacks, a window of two buttons, a drop-down named twice.
+        let lacking = vec![button("button_multi", MenuAction::Show(name("multi")))];
+        assert_eq!(
+            MainMenu::new(name("main_menu"), menus.clone(), lacking).unwrap_err(),
+            ShellFileError::NoMenu(name("multi"))
+        );
+        let twice = vec![
+            button("button_exit", MenuAction::Leave),
+            button("button_exit", MenuAction::Show(name("main"))),
+        ];
+        assert_eq!(
+            MainMenu::new(name("main_menu"), menus, twice).unwrap_err(),
+            ShellFileError::ButtonTwice(name("button_exit"))
+        );
+        assert_eq!(
+            MainMenu::new(name("main_menu"), vec![name("main"), name("main")], vec![]).unwrap_err(),
+            ShellFileError::MenuTwice(name("main"))
+        );
+        let refused = "[main_menu]\nlayout = \"main_menu\"\n\n[[main_menu.buttons]]\n\
+                       window = \"b\"\naction = { show = \"nowhere\" }\n";
+        assert!(Toml::parse::<ShellFile>(refused).is_err());
+        assert_eq!(ShellFile::path().as_str(), "client/shell.toml");
+    }
+}

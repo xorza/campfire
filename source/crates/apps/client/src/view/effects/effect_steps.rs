@@ -54,7 +54,8 @@ impl EffectsPlugin {
     /// Runs the steps the frame's time owes, each of the book's length, over the ground's
     /// heights, or level ground at 0 on a map of none: the chassis, the particles, the wrecks, and
     /// the falls, each hit and blow-up played where it happens, a blown up drawing gone; then turns
-    /// each drawing of a chassis by its yaw and its tilt, and places each wreck piece and each
+    /// each drawing of a chassis by its yaw and its pose and lifts it by its pose's height over
+    /// the place its glide gave it, and places each wreck piece and each
     /// falling drawing, between its last two steps (02-engine-core.md, Particles, wreck pieces
     /// and falls are drawn between their last two steps).
     pub(super) fn step(
@@ -119,13 +120,17 @@ impl EffectsPlugin {
             spawns.commands.entity(entity).despawn();
         }
         let fraction = steps.fraction(step);
-        for (root, turn) in chassis.turns(fraction) {
+        for (root, pose) in chassis.poses(fraction) {
             let (Ok(glide), Ok(mut place)) = (glides.get(root), places.get_mut(root)) else {
                 continue;
             };
-            let rotation = Quat::from_rotation_y(glide.at(frame).yaw) * turn;
+            let rotation = Quat::from_rotation_y(glide.at(frame).yaw) * pose.turn();
             if place.rotation != rotation {
                 place.rotation = rotation;
+            }
+            // Over the place its glide gave it this frame, which a lift moves every frame.
+            if pose.height != 0.0 {
+                place.translation.y += pose.height;
             }
         }
         for piece in wrecks.pieces() {

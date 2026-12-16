@@ -97,9 +97,9 @@ impl Aiming {
                 })
                 .filter(|_| deployment.is_none_or(|held| held.deployed()))
                 .and_then(|target| {
-                    let map = targets.map();
-                    let top = Body::volume(body, position.get(), map).top();
-                    TurretAim::toward(turret, facing, top, map.point(target.position))
+                    let ground = targets.ground();
+                    let top = Body::volume(body, position.get(), ground).top();
+                    TurretAim::toward(turret, facing, top, ground.point(target.position))
                 });
             let turned = match toward {
                 Some(toward) => aim.aimed(toward, turret),

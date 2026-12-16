@@ -26,7 +26,7 @@ pub struct ProjectileData {
 /// How a projectile flies, each way with what only it takes: along a line or homing on a unit,
 /// each straight, on a curve, steered, or falling (04-capabilities/actions.md, A steer is a section
 /// like the curve). In data, the section's `homing`, `curve`, `steer` and `fall` say which.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectileFlightData {
     Line(StraightData),
     Homing(StraightData),
@@ -49,7 +49,7 @@ pub struct StraightData {
 /// A projectile's `steer` (04-capabilities/actions.md, A projectile may be steered): it leaves at
 /// `launch_speed` m/s and coasts at it for `ignition_ms`, then gains `acceleration` m/s each
 /// second up to its projectile's speed, flies straight for `straight` meters, then turns toward
-/// its target by at most `turn_rate` degrees a second; it flies straight at its target within
+/// its target as its `turn` says; it flies straight at its target within
 /// `lock` meters on the ground, or at its point within `point_lock`, `lock` when it has none; it
 /// holds `cruise`'s height over its target until within its dive; as `fuel_ms` from its ignition
 /// runs out, if it has a fuel, it ends, or falls by `fall_gravity` m/s² when it has one, and one of
@@ -61,7 +61,7 @@ pub struct SteerData {
     pub(crate) launch_speed: Option<Num>,
     pub(crate) ignition_ms: u32,
     pub(crate) acceleration: Num,
-    pub(crate) turn_rate: Num,
+    pub(crate) turn: SteerTurn,
     pub(crate) straight: Num,
     pub(crate) lock: Num,
     pub(crate) point_lock: Option<Num>,
@@ -69,6 +69,29 @@ pub struct SteerData {
     pub(crate) fall_gravity: Option<Num>,
     pub(crate) cruise: Option<CruiseData>,
     pub(crate) tracks: bool,
+}
+
+/// How a steer turns toward its target. In data, `turn_rate` or `thrust`, one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SteerTurn {
+    /// Its heading, along which it steps at its speed, turns by at most these degrees a second.
+    Rate(Num),
+    /// It flies by the forces of its thrust, its heading along its velocity.
+    Thrust(ThrustData),
+}
+
+/// A steered projectile's `thrust` (04-capabilities/actions.md, A missile thrusts): the most
+/// degrees from its heading it thrusts at, 180 or more for every way, the gravity in m/s² that
+/// pulls it down, and the least speed in m/s it closes on its goal at within its lock, each 0 when
+/// absent but its angle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThrustData {
+    pub(crate) angle_deg: Num,
+    #[serde(default)]
+    pub(crate) gravity: Num,
+    #[serde(default)]
+    pub(crate) lock_speed: Num,
 }
 
 /// A steered projectile's `cruise` (04-capabilities/actions.md, A steered projectile may cruise):
@@ -164,8 +187,8 @@ impl ProjectileData {
         &self.hits
     }
 
-    pub const fn flight(&self) -> ProjectileFlightData {
-        self.flight
+    pub const fn flight(&self) -> &ProjectileFlightData {
+        &self.flight
     }
 
     /// How it flies.
@@ -340,15 +363,15 @@ impl Serialize for CurveData {
 }
 
 impl SteerData {
-    /// A steer that turns by at most `turn_rate` degrees a second, leaving at its projectile's
-    /// speed, ignited and straight at once, with no lock, no cruise, no fuel and no fall, and
-    /// tracking its target, until a setter gives it more.
-    pub const fn builder(turn_rate: Num) -> SteerDataBuilder {
+    /// A steer that turns as `turn` says, leaving at its projectile's speed, ignited and straight
+    /// at once, with no lock, no cruise, no fuel and no fall, and tracking its target, until a
+    /// setter gives it more.
+    pub const fn builder(turn: SteerTurn) -> SteerDataBuilder {
         SteerDataBuilder(Self {
             launch_speed: None,
             ignition_ms: 0,
             acceleration: Num::ZERO,
-            turn_rate,
+            turn,
             straight: Num::ZERO,
             lock: Num::ZERO,
             point_lock: None,
@@ -422,8 +445,9 @@ impl SteerDataBuilder {
     }
 
     /// The steer; an error for a fuel of 0, a fall of no fuel, a turn rate or an acceleration below
-    /// 0, a fall's gravity of 0 or below, or a launch speed, a straight run, a lock, a point's lock or a
-    /// cruise's height or dive below 0 or past `MAX_BOUND`.
+    /// 0, a fall's gravity of 0 or below, or a launch speed, a straight run, a lock, a point's
+    /// lock, a cruise's height or dive or a thrust's angle, gravity or lock's speed below 0 or
+    /// past `MAX_BOUND`.
     pub fn build(self) -> Result<SteerData, ProjectileDataError> {
         let steer = self.0;
         if steer.fuel_ms == Some(0) {
@@ -442,8 +466,14 @@ impl SteerDataBuilder {
         let cruise = steer
             .cruise
             .map_or([Num::ZERO; 2], |cruise| [cruise.height, cruise.dive]);
-        let rates = [steer.turn_rate, steer.acceleration];
-        if rates.into_iter().any(|rate| rate < Num::ZERO)
+        let turns = match steer.turn {
+            SteerTurn::Rate(rate) => rate >= Num::ZERO,
+            SteerTurn::Thrust(thrust) => [thrust.angle_deg, thrust.gravity, thrust.lock_speed]
+                .into_iter()
+                .all(holds),
+        };
+        if !turns
+            || steer.acceleration < Num::ZERO
             || steer
                 .fall_gravity
                 .is_some_and(|gravity| gravity <= Num::ZERO)
@@ -452,6 +482,18 @@ impl SteerDataBuilder {
             return Err(ProjectileDataError::SteerNumber);
         }
         Ok(steer)
+    }
+}
+
+impl ThrustData {
+    /// A thrust at most `angle_deg` degrees from its heading, pulled down by `gravity` m/s², that
+    /// closes on its goal within its lock at `lock_speed` m/s or more.
+    pub const fn new(angle_deg: Num, gravity: Num, lock_speed: Num) -> Self {
+        Self {
+            angle_deg,
+            gravity,
+            lock_speed,
+        }
     }
 }
 
@@ -473,7 +515,8 @@ impl<'de> Deserialize<'de> for SteerData {
             ignition_ms: u32,
             #[serde(default)]
             acceleration: Num,
-            turn_rate: Num,
+            turn_rate: Option<Num>,
+            thrust: Option<ThrustData>,
             #[serde(default)]
             straight: Num,
             #[serde(default)]
@@ -485,7 +528,16 @@ impl<'de> Deserialize<'de> for SteerData {
             tracks: Option<bool>,
         }
         let fields = Fields::deserialize(deserializer)?;
-        let mut builder = Self::builder(fields.turn_rate)
+        let turn = match (fields.turn_rate, fields.thrust) {
+            (Some(rate), None) => SteerTurn::Rate(rate),
+            (None, Some(thrust)) => SteerTurn::Thrust(thrust),
+            (Some(_), Some(_)) | (None, None) => {
+                return Err(D::Error::custom(
+                    "a steer names one of `turn_rate` and `thrust`",
+                ));
+            }
+        };
+        let mut builder = Self::builder(turn)
             .ignition_ms(fields.ignition_ms)
             .acceleration(fields.acceleration)
             .straight(fields.straight)
@@ -523,7 +575,10 @@ impl Serialize for SteerData {
         if self.acceleration != Num::ZERO {
             map.serialize_entry("acceleration", &self.acceleration)?;
         }
-        map.serialize_entry("turn_rate", &self.turn_rate)?;
+        match &self.turn {
+            SteerTurn::Rate(rate) => map.serialize_entry("turn_rate", rate)?,
+            SteerTurn::Thrust(thrust) => map.serialize_entry("thrust", thrust)?,
+        }
         if self.straight != Num::ZERO {
             map.serialize_entry("straight", &self.straight)?;
         }

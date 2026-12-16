@@ -346,6 +346,7 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
     // no top.
     let model = |name: &str, hide: &[&str], top: Option<f32>| ClientModel {
         rounds: Vec::new(),
+        stock: Vec::new(),
         model: PackagePath::parse(&format!("client/models/{name}.glb")).unwrap(),
         scale: ModelScale::new(1.25).unwrap(),
         hide: hide.iter().map(|&node| node.to_owned()).collect(),

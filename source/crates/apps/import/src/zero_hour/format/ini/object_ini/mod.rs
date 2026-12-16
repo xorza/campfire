@@ -4,6 +4,7 @@ use std::ops::Index;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{IniLine, IniText};
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::IniCrateTemplate;
+use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_reading::{
@@ -45,10 +46,12 @@ pub(crate) mod ini_grant_stealth;
 pub(crate) mod ini_gunship;
 pub(crate) mod ini_gunship_deployment;
 pub(crate) mod ini_height_die;
+pub(crate) mod ini_hole_expose;
 pub(crate) mod ini_horde;
 pub(crate) mod ini_laser_draw;
 pub(crate) mod ini_launcher_door;
 pub(crate) mod ini_leaflet_drop;
+pub(crate) mod ini_locomotor_set;
 pub(crate) mod ini_minefield;
 pub(crate) mod ini_minefield_maker;
 pub(crate) mod ini_neutron_blast;
@@ -60,6 +63,7 @@ pub(crate) mod ini_poisoned;
 pub(crate) mod ini_power;
 pub(crate) mod ini_power_module;
 pub(crate) mod ini_propaganda;
+pub(crate) mod ini_rebuild_hole;
 pub(crate) mod ini_recoil;
 pub(crate) mod ini_repair;
 pub(crate) mod ini_repair_dock;
@@ -70,6 +74,7 @@ pub(crate) mod ini_special_ability;
 pub(crate) mod ini_spy_vision;
 pub(crate) mod ini_status_test;
 pub(crate) mod ini_stealth;
+pub(crate) mod ini_steering;
 pub(crate) mod ini_sticky_bomb;
 pub(crate) mod ini_stream_draw;
 pub(crate) mod ini_supply;
@@ -195,9 +200,30 @@ impl ObjectFiles {
         }
     }
 
-    /// The objects read, every file read, with the leaflets' areas the import makes of them.
+    /// Adds the hole each object of a `RebuildHoleExposeDie` leaves, of its `HoleName`'s object,
+    /// its body and its `HoleMaxHealth` (09-zero-hour.md, A hole is its building's death),
+    /// unless its `HoleName` names no object, or an object of the hole's name is read, which no
+    /// install holds.
+    fn add_holes(&mut self) {
+        let holes: Vec<IniObject> = (self.objects())
+            .filter_map(|building| {
+                let expose = building.hole_expose()?;
+                let hole = self.named(expose.hole.as_deref()?)?;
+                let name = IniHoleExpose::hole_of(&building.name);
+                let free = self.named(&name).is_none();
+                free.then(|| hole.hole_for(building, name, expose.life))
+            })
+            .collect();
+        for hole in holes {
+            self.add(hole);
+        }
+    }
+
+    /// The objects read, every file read, with the leaflets' areas and the holes the import makes
+    /// of them.
     pub(crate) fn finish(mut self) -> ObjectIni {
         self.add_leaflet_areas();
+        self.add_holes();
         ObjectIni { files: self }
     }
 

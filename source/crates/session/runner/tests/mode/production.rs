@@ -4,6 +4,7 @@ use bevy_ecs::entity_disabling::Disabled;
 use campfire_actions::ProgressDues;
 use campfire_declarations::ById;
 use campfire_navigation::{PathArrival, PathArrivals};
+use campfire_players::GainKind;
 use campfire_production::{
     CompletedSites, Gatherer, Load, Node, PlayerSupply, ProductionRefusal, QueuedSpec,
     ResearchHolder, ResearchSpec, Site, SiteProgress, SiteStart, TrainSpec, TypeLimits,
@@ -88,7 +89,7 @@ fn on_unit_trained(ctx, unit, producer) {
     let gold = resource("gold").unwrap();
     let player = PlayerSlot::new(0);
     let mut resources = game.player_resources_mut(player).unwrap();
-    resources.add(gold, 15).unwrap();
+    resources.try_gain(gold, 15, GainKind::Script).unwrap();
     let order = |game: &mut Match| {
         let id = *game.get::<StableId>(producer).unwrap();
         ProgressDues::change(game, id, producer, |progress, dues| {

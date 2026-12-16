@@ -1,6 +1,7 @@
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniLine};
+use crate::zero_hour::format::ini::object_ini::ini_locomotor_set::IniLocomotorSet;
 use crate::zero_hour::format::ini::object_ini::module_class::AiClass;
 use crate::zero_hour::format::ini::object_ini::object_kinds::KindMask;
 use crate::zero_hour::format::ini::object_ini::set_condition::{
@@ -40,13 +41,22 @@ pub(crate) struct FightData {
 }
 
 /// A `JetAIUpdate`'s sortie: its `TakeoffPause` and its `ReturnToBaseIdleTime`, each in
-/// milliseconds, and its `OutOfAmmoDamagePerSecond`, a percent as a fraction of 1, each 0 by
-/// default, as the module's data starts.
+/// milliseconds, its `OutOfAmmoDamagePerSecond`, a percent as a fraction of 1, the set it attacks
+/// by, its `AttackLocomotorType`, and the milliseconds it keeps it after, its
+/// `AttackLocomotorPersistTime`, and the set it flies home empty by, its
+/// `ReturnForAmmoLocomotorType`, and the meters along its facing a shot at it aims as it attacks,
+/// its `SneakyOffsetWhenAttacking`, and the milliseconds that holds after, its
+/// `AttackersMissPersistTime`, each 0 or `SET_NORMAL` by default, as the module's data starts.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct IniJet {
     pub(crate) takeoff_pause_ms: i32,
     pub(crate) idle_ms: i32,
     pub(crate) out_of_ammo_damage: f32,
+    pub(crate) attack_set: IniLocomotorSet,
+    pub(crate) attack_persist_ms: i32,
+    pub(crate) home_set: IniLocomotorSet,
+    pub(crate) sneaky_offset: f32,
+    pub(crate) attackers_miss_ms: i32,
 }
 
 /// A `DeployStyleAIUpdate`'s times, as `DeployStyleAIUpdateModuleData` reads them: its
@@ -548,6 +558,21 @@ impl FightData {
             }
             (FightBlock::Ai, "outofammodamagepersecond") if self.jet.is_some() => {
                 self.jet_mut().out_of_ammo_damage = at.percent()?;
+            }
+            (FightBlock::Ai, "attacklocomotortype") if self.jet.is_some() => {
+                self.jet_mut().attack_set = IniLocomotorSet::read(at)?;
+            }
+            (FightBlock::Ai, "attacklocomotorpersisttime") if self.jet.is_some() => {
+                self.jet_mut().attack_persist_ms = at.int()?;
+            }
+            (FightBlock::Ai, "returnforammolocomotortype") if self.jet.is_some() => {
+                self.jet_mut().home_set = IniLocomotorSet::read(at)?;
+            }
+            (FightBlock::Ai, "sneakyoffsetwhenattacking") if self.jet.is_some() => {
+                self.jet_mut().sneaky_offset = at.real()?;
+            }
+            (FightBlock::Ai, "attackersmisspersisttime") if self.jet.is_some() => {
+                self.jet_mut().attackers_miss_ms = at.int()?;
             }
             // `parseTurret` reads the first turret; an `AltTurret` is a second, which the import
             // leaves.

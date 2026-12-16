@@ -1,10 +1,11 @@
+use bevy::ecs::system::RunSystemOnce;
 use bevy::math::{UVec2, Vec2};
+use bevy::mesh::VertexAttributeValues;
 use campfire_client_files::{
-    GroundQuad, Overlay, TerrainDecals, TerrainFile, TerrainFileFields, TerrainQuads,
-    TerrainSurface, TerrainTexture,
+    GroundQuad, Overlay, TerrainDecals, TerrainFileFields, TerrainQuads, TerrainSurface,
+    TerrainTexture,
 };
 use campfire_math::Num;
-use campfire_units::HeightGrid;
 
 use super::*;
 use crate::view::client_data::terrain_image::TerrainImage;
@@ -93,6 +94,31 @@ fn the_start_draws_the_ground_of_the_terrain_kept_and_its_overlays_of_its_textur
         assert_eq!(sizes, [UVec2::splat(4)]);
         assert!(world.resource::<ClientLoad>().terrain_image.is_none());
         assert!(world.contains_resource::<MinimapGround>());
+        // Heights that change, the first sample up a step of 0.625 m, lay the ground's mesh, and
+        // the overlay's, again over them: their corners stand at 0 and 0.625 m.
+        let heights = |world: &World| {
+            let meshes = world.resource::<Assets<Mesh>>();
+            let mut heights = Vec::new();
+            for (_, mesh) in meshes.iter() {
+                let Some(VertexAttributeValues::Float32x3(corners)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                else {
+                    panic!("a terrain's mesh has positions");
+                };
+                heights.extend(corners.iter().map(|corner| corner[1]));
+            }
+            heights.sort_by(f32::total_cmp);
+            heights.dedup();
+            heights
+        };
+        assert_eq!(heights(&world), [0.0]);
+        let (file, _) = terrain(Vec::new());
+        let step = world.resource::<GroundHeights>().grid().step();
+        let samples = vec![1, 0, 0, 0, 0, 0];
+        let grid = HeightGrid::new([Num::ZERO; 2], Num::int(10), step, 3, samples).unwrap();
+        world.insert_resource(GroundHeights::of(grid, Some(file.quads())));
+        world.run_system_once(TerrainViewPlugin::follow).unwrap();
+        assert_eq!(heights(&world), [0.0, 0.625]);
     }
     // A map of no terrain, or of no heights, draws none.
     let mut bare = world_of(ClientLoad::default());

@@ -14,13 +14,14 @@ use campfire_sim::{
     Unpredicted,
 };
 use campfire_states::{Replication, SentPredicted};
-use campfire_units::{ArrivedShort, Body, Destination, Facing, UnitEntity, WalkGoal};
+use campfire_units::{ArrivedShort, Body, Destination, Facing, Layer, UnitEntity, WalkGoal};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::arrived_at::ArrivedAt;
 use crate::party::Party;
 use crate::pathing_grid::PathingGrid;
+use crate::planned_legs::PlannedLegs;
 use crate::progress::Progress;
 use crate::segment::Segment;
 use crate::walker::Walker;
@@ -38,6 +39,9 @@ use crate::walker::Walker;
 pub struct Route {
     goal: Option<Goal>,
     waypoints: Vec<Vec3>,
+    /// The layer of the leg that ends at each waypoint (04-capabilities/navigation.md, A walker
+    /// takes its leg's layer).
+    layers: Vec<Layer>,
     /// Whether the last waypoint is the goal, not the nearest place to it the walker reaches.
     reached: bool,
     /// Whether the planned route goes through a cell a unit of the walker's team stands in.
@@ -182,7 +186,7 @@ impl Route {
         &mut self,
         cursor: &mut RouteCursor,
         from: Vec3,
-        waypoints: &[Vec3],
+        waypoints: &PlannedLegs,
         found: RouteFound,
     ) {
         let goal = self
@@ -191,7 +195,9 @@ impl Route {
             .expect("an answer to an ask, which has a goal");
         goal.asked = None;
         self.waypoints.clear();
-        self.waypoints.extend_from_slice(waypoints);
+        self.waypoints.extend_from_slice(waypoints.points());
+        self.layers.clear();
+        self.layers.extend_from_slice(waypoints.layers());
         self.reached = found.reached;
         self.through = found.through;
         *cursor = RouteCursor {
@@ -215,14 +221,15 @@ impl Route {
     fn clear(&mut self, cursor: &mut RouteCursor) {
         self.goal = None;
         self.waypoints.clear();
+        self.layers.clear();
         self.reached = false;
         self.through = false;
         *cursor = RouteCursor::default();
     }
 
-    /// Goes by `short` in place of the next `skipped` waypoints, from the walker's place `from`.
-    /// When it replaces the last, the route ends on the goal only if `reached`: if `short` ends
-    /// on it.
+    /// Goes by `short` in place of the next `skipped` waypoints, from the walker's place `from`,
+    /// on the layer of the leg it is on, as a short route stays on its walker's layer. When it
+    /// replaces the last, the route ends on the goal only if `reached`: if `short` ends on it.
     fn splice(
         &mut self,
         cursor: &mut RouteCursor,
@@ -235,8 +242,16 @@ impl Route {
         if ahead + skipped == self.waypoints.len() {
             self.reached = reached;
         }
+        let layer = *self.layers.get(ahead).expect("a leg the walker is on");
+        debug_assert!(
+            self.layers[ahead..ahead + skipped]
+                .iter()
+                .all(|&on| on == layer)
+        );
         self.waypoints
             .splice(..ahead + skipped, short.iter().copied());
+        self.layers
+            .splice(..ahead + skipped, short.iter().map(|_| layer));
         *cursor = RouteCursor {
             next: 0,
             from: Some(from),
@@ -261,6 +276,25 @@ impl<'a> RouteRef<'a> {
     /// The waypoints the walker has yet to reach, the next first.
     pub fn ahead(self) -> &'a [Vec3] {
         &self.route.waypoints[self.cursor.next as usize..]
+    }
+
+    /// The layer of the leg to the next waypoint; none with no waypoint ahead.
+    pub fn layer(self) -> Option<Layer> {
+        self.route.layers.get(self.cursor.next as usize).copied()
+    }
+
+    /// Whether a leg ahead, the one to the next waypoint among them, lies on `layer`.
+    pub(crate) fn walks_layer(self, layer: Layer) -> bool {
+        self.route.layers[self.cursor.next as usize..].contains(&layer)
+    }
+
+    /// How many of the waypoints ahead end legs on the next leg's layer, the next first.
+    pub(crate) fn on_layer(self) -> usize {
+        let layers = &self.route.layers[self.cursor.next as usize..];
+        layers
+            .iter()
+            .take_while(|&&layer| Some(layer) == self.layer())
+            .count()
     }
 
     /// Whether the planned route goes through a cell a unit of the walker's team stands in.
@@ -465,7 +499,7 @@ impl RouteMutItem<'_, '_> {
     }
 
     /// See `Route::answer`.
-    pub(crate) fn answer(&mut self, from: Vec3, waypoints: &[Vec3], found: RouteFound) {
+    pub(crate) fn answer(&mut self, from: Vec3, waypoints: &PlannedLegs, found: RouteFound) {
         self.route.answer(&mut self.cursor, from, waypoints, found);
         self.report();
     }
@@ -531,6 +565,7 @@ impl SimComponent for Route {
             within(goal.goal.at()) && party.is_none_or(|party| within(party.goal))
         };
         let places = self.goal.is_none_or(goal) && self.waypoints.iter().copied().all(within);
+        let layered = self.layers.len() == self.waypoints.len();
         let grid = world.get_resource::<PathingGrid>();
         let served = grid.is_none_or(|grid| {
             Walker::of(world.get::<Body>(entity))
@@ -538,7 +573,7 @@ impl SimComponent for Route {
         });
         let counted = grid.is_none_or(|grid| self.waypoints.len() <= grid.cells());
         let cursor = world.get::<RouteCursor>(entity);
-        served && places && counted && cursor.is_some_and(|cursor| cursor.fits(self))
+        served && places && layered && counted && cursor.is_some_and(|cursor| cursor.fits(self))
     }
 }
 
@@ -583,8 +618,9 @@ pub(crate) mod internals {
     use bevy_ecs::bundle::{Bundle, NoBundleEffect};
     use campfire_common::Tick;
     use campfire_math::Vec3;
-    use campfire_units::WalkGoal;
+    use campfire_units::{Layer, WalkGoal};
 
+    use crate::planned_legs::PlannedLegs;
     use crate::progress::Progress;
     use crate::route::{Route, RouteAsk, RouteCursor, RouteFound, RouteRef};
 
@@ -597,7 +633,8 @@ pub(crate) mod internals {
 
     impl PlannedRoute {
         /// The route to `goal` that the planner gave from `from` by `waypoints`, the last the
-        /// goal: for a test that holds a route no plan of its match would give.
+        /// goal, each leg on the first layer: for a test that holds a route no plan of its match
+        /// would give.
         pub fn new(goal: Vec3, from: Vec3, waypoints: &[Vec3]) -> Self {
             let mut route = Route::default();
             let mut cursor = RouteCursor::default();
@@ -611,7 +648,11 @@ pub(crate) mod internals {
                 reached: waypoints.last() == Some(&goal),
                 through: false,
             };
-            route.answer(&mut cursor, from, waypoints, found);
+            let mut planned = PlannedLegs::default();
+            for &point in waypoints {
+                planned.push(point, Layer::FIRST);
+            }
+            route.answer(&mut cursor, from, &planned, found);
             Self { route, cursor }
         }
 
@@ -640,6 +681,15 @@ mod tests {
 
     use super::*;
 
+    /// `points`, each leg on the first layer.
+    fn first(points: &[Vec3]) -> PlannedLegs {
+        let mut waypoints = PlannedLegs::default();
+        for &point in points {
+            waypoints.push(point, Layer::FIRST);
+        }
+        waypoints
+    }
+
     #[test]
     fn a_route_faces_each_legs_way_from_where_the_leg_began() {
         fn degrees(route: &Route, cursor: &RouteCursor) -> Option<Num> {
@@ -664,7 +714,7 @@ mod tests {
         route.answer(
             &mut cursor,
             at(0, 0),
-            &[at(0, 0), at(4, 0), at(4, -3)],
+            &first(&[at(0, 0), at(4, 0), at(4, -3)]),
             RouteFound {
                 reached: true,
                 through: false,
@@ -713,7 +763,7 @@ mod tests {
         route.answer(
             &mut cursor,
             Vec3::from((0, 0, 0)),
-            &[Vec3::from((1, 0, 0))],
+            &first(&[Vec3::from((1, 0, 0))]),
             RouteFound {
                 reached: true,
                 through: false,

@@ -30,6 +30,13 @@ pub(crate) fn to_written_share(value: f32) -> Option<Share> {
     value.to_string().parse().ok()
 }
 
+/// `value` as the game's `f32` nearest it, a tie to the even one: exact for a value of at most
+/// 24 significant bits, as a height of the map's steps.
+pub(crate) fn of_num(value: Num) -> f32 {
+    // The bits round once to the `f32`, and the power of two scales it exactly.
+    value.to_bits() as f32 / (1_u32 << Num::FRAC_BITS) as f32
+}
+
 /// `value` exactly where a step of 2⁻²⁴ holds it, as it holds every value of at least 2⁻¹ that
 /// fits, and below rounded once to nearest, ties to even.
 pub(crate) fn to_num(value: f32) -> Result<Num, FloatError> {

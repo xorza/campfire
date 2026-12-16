@@ -1,6 +1,6 @@
 # A test mode that runs Zero Hour's rules package's script as its own, over its fixed data: three
-# players, each a team of one, who start with a building that counts for victory and a unit, and
-# fight.
+# players, each a team of one unless the host puts up to three on one, who start with a building
+# that counts for victory and a unit, and fight.
 name = "test-skirmish"
 version = "0.1.0"
 api = "1.0"
@@ -8,7 +8,7 @@ language = "en"
 kind = "mode"
 capabilities = ["stats", "combat", "navigation", "orders", "production", "progression", "interaction"]
 tick_hz = { min = 30, max = 30, default = 30 }
-teams = [{ name = "player_1", player_slots = 1 }, { name = "player_2", player_slots = 1 }, { name = "player_3", player_slots = 1 }, { name = "neutral", player_slots = 0 }]
+teams = [{ name = "player_1", player_slots = 1, most = 3 }, { name = "player_2", player_slots = 1, most = 3 }, { name = "player_3", player_slots = 1, most = 3 }, { name = "neutral", player_slots = 0 }]
 max_move_speed = "1.0"
 script_limits = { per_call = 1000, player = 1000, think = 1000, mode = 1000 }
 

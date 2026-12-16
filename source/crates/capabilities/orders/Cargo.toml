@@ -48,6 +48,7 @@ serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
+campfire-codec = { workspace = true, features = ["internals"] }
 campfire-orders = { workspace = true, features = ["internals"] }
 
 [lints]

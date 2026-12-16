@@ -354,9 +354,9 @@ impl ViewReader {
                 continue;
             };
             self.reads.take_clean(&self.sources, rows.columns_mut());
-            let kept_row = kept.map(|at| self.before[at]);
+            let kept_row = kept.map(|at| &self.before[at]);
             let row = if kept.is_some() && !self.marks.is_marked(entity, Self::CORE_MARK) {
-                kept_row
+                kept_row.copied()
             } else {
                 core.row(world, id, entity, kept_row)
             };
@@ -474,7 +474,7 @@ impl CoreSource {
         world: &World,
         id: StableId,
         entity: Entity,
-        kept: Option<UnitRow>,
+        kept: Option<&UnitRow>,
     ) -> Option<UnitRow> {
         let (&position, &team, &unit_type, body, spawn, owner, tags, tethered) =
             self.parts.get_manual(world, entity).ok()?;

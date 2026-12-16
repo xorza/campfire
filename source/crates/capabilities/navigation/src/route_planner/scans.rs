@@ -37,7 +37,9 @@ impl RoutePlanner {
             *work += 1;
             let (column, row) = (usize::try_from(column).ok()?, usize::try_from(row).ok()?);
             let cell = row * columns + column;
-            (Self::passable(&self.overlay, walkable, column, row) && accepts(cell)).then_some(cell)
+            (Self::passable((&self.overlay, Some(&self.excused)), walkable, column, row)
+                && accepts(cell))
+            .then_some(cell)
         };
         let mut left = cells;
         if left == 0 {
@@ -99,7 +101,8 @@ impl RoutePlanner {
         let mut visit = |best: &mut Option<(u128, usize)>, x: usize, z: usize| {
             *work += 1;
             let at = z * columns + x;
-            if !Self::passable(&self.overlay, walkable, x, z) || !accepts(at) {
+            if !Self::passable((&self.overlay, Some(&self.excused)), walkable, x, z) || !accepts(at)
+            {
                 return;
             }
             let candidate = (grid.center_distance(at, goal), at);

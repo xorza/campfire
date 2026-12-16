@@ -79,7 +79,7 @@ impl RoutePlanner {
             work += 1;
             let center = grid.center(cell, body.position.y);
             let [column, row] = Self::place(grid, cell);
-            if Self::passable(&self.overlay, walkable, column, row)
+            if Self::passable((&self.overlay, Some(&self.excused)), walkable, column, row)
                 && passage.clears(at(center))
                 && free(center)
             {

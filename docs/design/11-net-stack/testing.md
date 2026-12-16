@@ -178,6 +178,12 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   reads logs holds `campfire-log`'s check, scoped to its run, as the scenarios do, which a warning
   fails as an error does. A test name states the behaviour it checks. Refused: `test-log`, a
   dependency whose shadowed `#[test]` installs a subscriber that every test pays for.
+- **The LAN check judges an input by the tick it was read at.** Each input a host logged must take
+  effect in its stamp tick, or in the next tick as the host read it when that came after its stamp
+  (05-protocol-spec.md, Applied tick), so a stall of the server, of a client or of the link that
+  holds an input back passes, and a host that places an input elsewhere fails. Refused: an input in
+  its stamp tick but after the server's own catch-up frames, which a Windows runner's bots broke
+  as each held its first input 548 ms in one frame while the server ran on (CI, 2026-12-16).
 - **The LAN check judges by vitals.** It fails on a `BoundNear` of any process, compares each late
   input the restarted and the local server logged with their samples' count of them, the exit's
   sample among them, and prints each process's last sample on a failure; a lost log line is a

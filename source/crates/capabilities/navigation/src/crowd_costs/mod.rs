@@ -37,12 +37,13 @@ pub(crate) struct CrowdCosts {
     new_runs: Vec<Range<usize>>,
 }
 
-/// One kind of walker's counts, a team's at a time, by team, and of every unit that stands, of
-/// any team or none: how many, by cell, and the cells some unit holds, one bit a cell, column by
-/// column.
+/// One kind of walker's counts, on the lattice of its room, a team's at a time, by team, and of
+/// every unit that stands, of any team or none: how many, by cell, and the cells some unit holds,
+/// one bit a cell, column by column.
 #[derive(Debug)]
 struct KindCosts {
     walker: Walker,
+    lattice: Grid,
     teams: Vec<TeamCosts>,
     units: u32,
     standing: Vec<u16>,
@@ -184,6 +185,7 @@ impl CrowdCosts {
             .iter()
             .map(|&walker| KindCosts {
                 walker,
+                lattice: *walkers.room(grid, walker).lattice(),
                 teams: teams
                     .iter()
                     .map(|&team| TeamCosts::new(team, cells))
@@ -277,6 +279,13 @@ impl CrowdCosts {
         })
     }
 
+    /// The lattice of the room of `walker`'s kind, which its counts number their cells by; the
+    /// grid's own for a kind it has not, which no price reads.
+    fn lattice(&self, walker: Walker) -> Grid {
+        let kind = self.kinds.iter().find(|kind| kind.walker == walker);
+        kind.map_or(self.grid, |kind| kind.lattice)
+    }
+
     /// The unit `unit`, when it stands, as the price of `walker` of `team` leaves it out: with the
     /// cells the counts hold it in for the walker's kind, which it puts in `runs`.
     pub(crate) fn excuse<'a>(
@@ -294,7 +303,9 @@ impl CrowdCosts {
         if stamp.body.layer == walker.layer {
             stamp
                 .body
-                .spans_closer(&self.grid, walker.radius.get(), |run| runs.push(run));
+                .spans_closer(&self.lattice(walker), walker.radius.get(), |run| {
+                    runs.push(run);
+                });
         }
         let own_team = team.is_some() && stamp.team == team;
         let counted = |standing| u16::from(own_team && stamp.standing == standing);
@@ -319,8 +330,7 @@ impl CrowdCosts {
             team,
             standing,
         } = stamp;
-        let grid = &self.grid;
-        let cells = grid.cells();
+        let cells = self.grid.cells();
         let units = |units: u32| match change {
             Change::Add => units + 1,
             Change::Take => units - 1,
@@ -346,8 +356,9 @@ impl CrowdCosts {
                 kind.teams[at].units = units(kind.teams[at].units);
                 at
             });
-            body.spans_closer(grid, kind.walker.radius.get(), |run| {
-                Self::count_cells(grid, kind, team, standing, run, change);
+            let lattice = kind.lattice;
+            body.spans_closer(&lattice, kind.walker.radius.get(), |run| {
+                Self::count_cells(&lattice, kind, team, standing, run, change);
             });
         }
     }
@@ -360,7 +371,6 @@ impl CrowdCosts {
             was.team == is.team && was.standing == is.standing && was.body.layer == is.body.layer,
             "a move keeps the unit's team, standing and layer"
         );
-        let grid = &self.grid;
         let (old, new) = (&mut self.old_runs, &mut self.new_runs);
         for kind in self
             .kinds
@@ -369,6 +379,8 @@ impl CrowdCosts {
         {
             old.clear();
             new.clear();
+            let lattice = kind.lattice;
+            let grid = &lattice;
             was.body
                 .spans_closer(grid, kind.walker.radius.get(), |run| old.push(run));
             is.body

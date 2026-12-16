@@ -6,6 +6,7 @@ use campfire_actions::{
 };
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_declarations::{BookError, Listed};
+use campfire_players::GainKind;
 use campfire_script::{
     ApiBuilder, ApiVersion, CallError, CapabilityRefusal, Checked, Ctx, Frame, MemberDecl,
     ScriptCall, Status, View,
@@ -38,19 +39,20 @@ struct ResourceEffectSpec {
 }
 
 impl ResourceEffectData {
-    /// Adds `amount` of `resource` to player `player_slot`'s in the call `frame` holds; a
-    /// negative amount, or a sum past an integer, is refused.
+    /// Adds `amount` of `resource`, a gain of `kind`, to player `player_slot`'s in the call
+    /// `frame` holds; a negative amount, or a sum past an integer, is refused.
     pub(crate) fn add(
         frame: &mut Frame,
         player_slot: PlayerSlot,
         resource: ResourceId,
         amount: i64,
+        kind: GainKind,
     ) -> Result<(), ModeRefusal> {
         if amount < 0 {
             return Err(ModeRefusal::NegativeAmount);
         }
         ModeApi::resources_mut(frame, player_slot)
-            .add(resource, amount)
+            .try_gain(resource, amount, kind)
             .ok_or(ModeRefusal::ResourceOverflow)
     }
 }
@@ -72,7 +74,7 @@ impl Listed for ResourceEffectData {
             add_resource,
             |ctx: &mut Ctx, player: PlayerSlot, resource: ResourceId, amount: i64| -> Checked<()> {
                 let mut frame = ctx.write()?;
-                Self::add(&mut frame, player, resource, amount)
+                Self::add(&mut frame, player, resource, amount, GainKind::Script)
                     .map_err(|refusal| refusal.fail().into())
             },
         );
@@ -153,7 +155,7 @@ impl ListedSpec for ResourceEffectSpec {
             return Ok(());
         };
         let amount = self.amount(frame);
-        ResourceEffectData::add(frame, owner, self.resource, amount)
+        ResourceEffectData::add(frame, owner, self.resource, amount, GainKind::Effect)
             .map_err(|refusal| CallError::Api(refusal.refused()))
     }
 }

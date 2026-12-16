@@ -26,7 +26,8 @@ use campfire_combat::UnitOffset;
 use campfire_combat::WeaponValue;
 use campfire_math::Distance;
 use campfire_projectiles::{
-    CruiseData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData, SteerDataBuilder,
+    CruiseData, FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits, SteerData,
+    SteerDataBuilder, SteerTurn, ThrustData,
 };
 use campfire_stats::UpgradeData;
 use campfire_values::AnyOf;
@@ -55,7 +56,7 @@ use crate::zero_hour::stages::combat_import::imported_weapon::{
 use crate::zero_hour::stages::combat_import::weapon_designation::WeaponDesignation;
 use crate::zero_hour::stages::combat_import::weapon_poison::WeaponPoison;
 use crate::zero_hour::types::carried_look::CarriedParts;
-use crate::zero_hour::types::import_names::ImportNames;
+use crate::zero_hour::types::import_names::{ImportNames, PlannedType};
 use crate::zero_hour::types::model_bones::ModelBones;
 
 /// A rocket of a `MissileAIUpdate` and no locomotor that thrusts, which the import flies not.
@@ -84,7 +85,7 @@ const MISSILES: &str = "Object PoisonField\n  Body = ActiveBody ModuleTag_01\n  
     Object Ignited\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n    \
     IgnitionDelay = 30\n  End\n  Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
     Object Endless\n  Behavior = MissileAIUpdate ModuleTag_01\n  End\n  \
-    Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
+    Locomotor = SET_NORMAL StillLocomotor\nEnd\n\
     Object Puff\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1\n  End\n  \
     Locomotor = SET_NORMAL MissileLocomotor\nEnd\n\
     Object Burster\n  Behavior = MissileAIUpdate ModuleTag_01\n    FuelLifetime = 1000\n    \
@@ -108,10 +109,13 @@ const MISSILES: &str = "Object PoisonField\n  Body = ActiveBody ModuleTag_01\n  
     Behavior = FireWeaponWhenDeadBehavior ModuleTag_03\n    DeathWeapon = Kin\n    \
     StartsActive = Yes\n  End\nEnd\n";
 
-/// The missiles' locomotors: one of 225 u/s, 675 u/s² and 100 °/s, one of 200 u/s, 675 u/s² and
-/// 540 °/s that holds 120 u over the ground, each thrusting, and feet.
+/// The missiles' locomotors: one of 225 u/s, 675 u/s², 100 °/s and a thrust of 30°, one of the
+/// same but of no turn and a thrust of 45°, one of 200 u/s, 675 u/s² and 540 °/s that names no
+/// thrust's angle and holds 120 u over the ground, each thrusting, and feet.
 const LOCOMOTORS: &str = "Locomotor MissileLocomotor\n  Speed = 225\n  Acceleration = 675\n  \
-    TurnRate = 100\n  Appearance = THRUST\nEnd\n\
+    TurnRate = 100\n  MaxThrustAngle = 30\n  Appearance = THRUST\nEnd\n\
+    Locomotor StillLocomotor\n  Speed = 225\n  Acceleration = 675\n  MaxThrustAngle = 45\n  \
+    Appearance = THRUST\nEnd\n\
     Locomotor ScudLocomotor\n  Speed = 200\n  Acceleration = 675\n  TurnRate = 540\n  \
     PreferredHeight = 120\n  Appearance = THRUST\nEnd\n\
     Locomotor Feet\n  Speed = 20\n  Appearance = TWO_LEGS\nEnd\n";
@@ -774,22 +778,27 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     // names `SELF` (`dealDamageInternal`).
     let nuker = SplashData::new(int(5), RelationSet::Hostiles.into(), false);
     assert_eq!(of("Nuker").unwrap().weapon.attack.splash, nuker);
-    // The Tank Hunter's missile: its locomotor's 225 u/s, 675 u/s² and 100 °/s, its own launch of
-    // 150 u/s and straight run of 20 u, the default lock of 75 u, half that at a point, its
-    // 1,250 ms of fuel, ⌈37.5⌉ = 38 frames, 1,266 ms, after which it falls by the game's gravity
-    // of 1 u a frame squared, 900 u/s², tracking its target, 2 m wide, striking structures on its
-    // way; a splash of 5 m and a minimum range of 5 m.
+    // The Tank Hunter's missile: its locomotor's 225 u/s, 675 u/s² and thrust of 30°, its turn
+    // rate of 100 °/s read by no thrust, against the game's gravity of 1 u a frame squared,
+    // 900 u/s², its own launch of 150 u/s and
+    // straight run of 20 u, the default lock of 75 u, half that at a point, its 1,250 ms of fuel,
+    // ⌈37.5⌉ = 38 frames, 1,266 ms, after which it falls by that gravity, tracking its target,
+    // 2 m wide, striking structures on its way; a splash of 5 m and a minimum range of 5 m.
     let hunter = of("TankHunter").unwrap();
-    let steer = SteerData::builder(int(100))
-        .fuel_ms(1266)
-        .launch_speed(int(150))
-        .acceleration(int(675))
-        .straight(int(20))
-        .lock(int(75))
-        .point_lock(int(75) / 2)
-        .fall_gravity(int(900))
-        .build()
-        .unwrap();
+    let steer = SteerData::builder(SteerTurn::Thrust(ThrustData::new(
+        int(30),
+        int(900),
+        int(10),
+    )))
+    .fuel_ms(1266)
+    .launch_speed(int(150))
+    .acceleration(int(675))
+    .straight(int(20))
+    .lock(int(75))
+    .point_lock(int(75) / 2)
+    .fall_gravity(int(900))
+    .build()
+    .unwrap();
     let structures = AnyOf::from(FilterData::parse("enemies:structure").unwrap());
     let missile = {
         let hits = ProjectileHits::Units(structures.clone());
@@ -806,22 +815,26 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
         SplashData::new(int(5), RelationSet::All.into(), true)
     );
     // The Scud's: at its point, which it locks on within half its 75 u, cruising 120 u up until
-    // within 200 u,
+    // within 200 u, thrusting along its heading by a locomotor that names no thrust's angle,
     // 5,000 ms of fuel, 150 frames, 5,000, 2 m wide by the default geometry's radius of 1; its
     // splash of 50 m deals 50 out to 100 m; its minimum range of 200 lies within its 350.
     let scud = of("ScudGun").unwrap();
-    let steer = SteerData::builder(int(540))
-        .fuel_ms(5000)
-        .launch_speed(int(50))
-        .acceleration(int(675))
-        .straight(int(200))
-        .lock(int(75))
-        .point_lock(int(75) / 2)
-        .cruise(CruiseData::new(int(120), int(200)))
-        .tracks(false)
-        .fall_gravity(int(900))
-        .build()
-        .unwrap();
+    let steer = SteerData::builder(SteerTurn::Thrust(ThrustData::new(
+        int(0),
+        int(900),
+        int(10),
+    )))
+    .fuel_ms(5000)
+    .launch_speed(int(50))
+    .acceleration(int(675))
+    .straight(int(200))
+    .lock(int(75))
+    .point_lock(int(75) / 2)
+    .cruise(CruiseData::new(int(120), int(200)))
+    .tracks(false)
+    .fall_gravity(int(900))
+    .build()
+    .unwrap();
     let point = {
         let hits = ProjectileHits::Units(structures);
         ProjectileData::new(int(200), int(2), hits, ProjectileFlightData::Steered(steer)).unwrap()
@@ -840,12 +853,16 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     // A missile that ignites late coasts its 30 ms, ⌈0.9⌉ = 1 frame, 33 ms: its locomotor's, the
     // default launch of 0 u/s and lock, and its 1,000 ms of fuel, 30 frames, 1,000 ms, after
     // which it falls, striking structures on its way.
-    let steer = SteerData::builder(int(100))
-        .fuel_ms(1000)
-        .launch_speed(int(0))
-        .acceleration(int(675))
-        .lock(int(75))
-        .point_lock(int(75) / 2);
+    let steer = SteerData::builder(SteerTurn::Thrust(ThrustData::new(
+        int(30),
+        int(900),
+        int(10),
+    )))
+    .fuel_ms(1000)
+    .launch_speed(int(0))
+    .acceleration(int(675))
+    .lock(int(75))
+    .point_lock(int(75) / 2);
     let structures = AnyOf::from(FilterData::parse("enemies:structure").unwrap());
     let steered = |steer: SteerDataBuilder| {
         let hits = ProjectileHits::Units(structures.clone());
@@ -859,12 +876,17 @@ fn a_missile_converts_to_a_steered_projectile_with_its_rings_and_minimum_or_drop
     let burster = of("Burster").unwrap();
     assert_eq!(burster.fired.unwrap().projectile, steered(steer));
     // One of no `FuelLifetime`, 0, flies on with no fuel and so no fall, as `MissileAIUpdate`
-    // takes 0 as none.
-    let endless = SteerData::builder(int(100))
-        .launch_speed(int(0))
-        .acceleration(int(675))
-        .lock(int(75))
-        .point_lock(int(75) / 2);
+    // takes 0 as none; its locomotor's thrust of 45° holds with no turn rate, as `doAttackState`
+    // sets its own.
+    let endless = SteerData::builder(SteerTurn::Thrust(ThrustData::new(
+        int(45),
+        int(900),
+        int(10),
+    )))
+    .launch_speed(int(0))
+    .acceleration(int(675))
+    .lock(int(75))
+    .point_lock(int(75) / 2);
     assert_eq!(
         of("Endless").unwrap().fired.unwrap().projectile,
         steered(endless)
@@ -2184,6 +2206,7 @@ End
         top: None,
         upgrades: Vec::new(),
         rounds: Vec::new(),
+        stock: Vec::new(),
         bone: bone.map(str::to_owned),
     };
     let models = [
@@ -2704,6 +2727,56 @@ fn a_types_death_weapons_are_its_death_actions_or_drop_by_their_cause() {
 }
 
 #[test]
+fn a_projectiles_death_weapons_test_no_upgrade_as_it_holds_none() {
+    // A falling bomb, a projectile, fires its blast as it dies though its module conflicts with
+    // an upgrade, and never the blast an upgrade makes active, as no projectile holds an upgrade,
+    // as Black Napalm's bomb is the plain napalm's; each is a loss, and its type holds no
+    // upgrade.
+    const BOMB: &str = "Object Bomb\n  Body = ActiveBody ModuleTag_01\n    MaxHealth = 100\n  End\n  \
+        Behavior = FireWeaponWhenDeadBehavior ModuleTag_02\n    DeathWeapon = Blast\n    \
+        StartsActive = Yes\n    ConflictsWith = Upgrade_Black\n  End\n  \
+        Behavior = FireWeaponWhenDeadBehavior ModuleTag_03\n    DeathWeapon = Blast\n    \
+        TriggeredBy = Upgrade_Black\n  End\nEnd\n";
+    let weapons = "Weapon Blast\n  PrimaryDamage = 50\n  PrimaryDamageRadius = 20\n  \
+        RadiusDamageAffects = ALLIES ENEMIES NEUTRALS\n  AttackRange = 10\nEnd\n";
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[BOMB]));
+    rules.weapons.read(weapons.as_bytes()).unwrap();
+    let bomb = rules.objects.named("Bomb").unwrap();
+    let fall = FreeFallData::new(Num::int(64), Num::ONE).unwrap();
+    let flight = ProjectileData::new(
+        Num::int(64),
+        Num::ZERO,
+        ProjectileHits::Nothing,
+        ProjectileFlightData::Fall(fall),
+    )
+    .unwrap();
+    let mut names = ImportNames::default().into_production();
+    let planned = PlannedType::projectile(bomb, flight, &rules).unwrap();
+    assert!(names.admit(planned).unwrap().imported.is_projectile());
+    let mut names = names.into_projectiles();
+    let mut stores = Stores::default();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
+    let added = stores.additions.get(&TypeName::named("bomb")).unwrap();
+    assert_eq!(added.deaths, [declared("bomb_death_1")]);
+    assert_eq!(added.upgrades, None);
+    let table = Toml::write(&import.deaths[&declared("bomb_death_1")]);
+    assert!(!table.contains("when"), "{table}");
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Wounded("Bomb".to_owned()),
+            ImportLoss::Weapon(Dropped::of("Blast", WeaponDropCause::DeathUpgrade)),
+        ]
+    );
+}
+
+#[test]
 fn a_death_weapons_statuses_are_tests_of_the_tags_that_say_them() {
     // A cycle whose rider change gives a worker's status and weapon set and a terrorist's: its
     // bomb under the terrorist's status, the bomb under a status of no rider of its change, and
@@ -2876,6 +2949,106 @@ fn a_types_pilot_ejections_are_its_death_actions_by_level_or_drop_by_their_cause
 }
 
 #[test]
+fn a_buildings_hole_is_its_death_action_unless_a_site_or_it_drops_by_its_cause() {
+    // A barracks leaves its hole on each death but a crush, and turns its attacks to it; a shed
+    // leaves its hole on every death, of no transfer; a hut's module requires a status, which no
+    // tag states; a mill's hole names no object; and a pen's hole gives no unit type, as the
+    // import does not make it.
+    let expose = |name: &str, hole: &str, lines: &str| {
+        format!(
+            "Object {name}\n  Body = StructureBody B\n    MaxHealth = 100\n    \
+             InitialHealth = 100\n  End\n  Behavior = RebuildHoleExposeDie E\n    \
+             HoleName = {hole}\n    HoleMaxHealth = 50\n{lines}  End\nEnd\n"
+        )
+    };
+    let objects = [
+        expose("Barracks", "Hole", "    DeathTypes = ALL -CRUSHED\n"),
+        expose("Shed", "Hole", "    TransferAttackers = No\n"),
+        expose("Hut", "Hole", "    RequiredStatus = SOLD\n"),
+        expose("Mill", "Missing", ""),
+        expose("Pen", "Hole", ""),
+        "Object Hole\n  Body = StructureBody B\n    MaxHealth = 10\n    InitialHealth = 10\n  \
+         End\nEnd\n"
+            .to_owned(),
+    ]
+    .concat();
+    let rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    let mut names = ImportNames::default();
+    for object in [
+        "Barracks",
+        "Shed",
+        "Hut",
+        "Mill",
+        "Pen",
+        "Barracks_Hole",
+        "Shed_Hole",
+        "Hut_Hole",
+    ] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut stores = Stores::default();
+    let mut names = names.into_production().into_projectiles();
+    let import = CombatImport::of(
+        &rules,
+        &mut names,
+        &mut stores,
+        &StrikeDetonations::default(),
+    )
+    .unwrap();
+    let added = |name: &str| {
+        let name = TypeName::new(&ImportName::latin(name)).unwrap();
+        stores
+            .additions
+            .get(&name)
+            .map(|added| added.deaths.clone())
+    };
+    assert_eq!(added("Barracks"), Some(vec![declared("barracks_hole")]));
+    assert_eq!(added("Shed"), Some(vec![declared("shed_hole")]));
+    for dropped in ["Hut", "Mill", "Pen"] {
+        assert_eq!(added(dropped), None, "{dropped}");
+    }
+    // Each spawns its hole at its unit's place and facing, of no site.
+    let table = |id: &str| Toml::write(&import.deaths[&declared(id)]);
+    let spawn = |hole: &str| {
+        format!(
+            "\n\n[[on_resolve]]\nto = \"source\"\n\n[on_resolve.spawn]\n\
+             turned = true\nunit_type = \"{hole}\"\n"
+        )
+    };
+    let kinds: Vec<String> = DeathType::ALL
+        .into_iter()
+        .filter(|&death| death != DeathType::Crushed)
+        .map(|death| format!("\"{}\"", death.kind()))
+        .collect();
+    assert_eq!(kinds.len(), 20);
+    assert_eq!(
+        table("barracks_hole"),
+        format!(
+            "deaths = [{}]\nkind = \"death\"\ntargeting = \"none\"\nwhen = \"all:!constructing\"{}",
+            kinds.join(", "),
+            spawn("barracks_hole")
+        )
+    );
+    assert_eq!(
+        table("shed_hole"),
+        format!(
+            "kind = \"death\"\ntargeting = \"none\"\nwhen = \"all:!constructing\"{}",
+            spawn("shed_hole")
+        )
+    );
+    assert_eq!(
+        stores.losses.finish(),
+        [
+            ImportLoss::Hole(Dropped::of("Barracks", HoleDropCause::Attackers)),
+            ImportLoss::Hole(Dropped::of("Hut", HoleDropCause::Narrowed)),
+            ImportLoss::Hole(Dropped::of("Mill", HoleDropCause::NoHole)),
+            ImportLoss::Hole(Dropped::of("Pen", HoleDropCause::NoHole)),
+        ]
+    );
+}
+
+#[test]
 fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
     // A tank of 100 life whose first module fires a laser at a missile first, else at infantry,
     // scanning each 500 ms, 15 frames, within 120, its velocity's prediction read as nothing;
@@ -3033,6 +3206,7 @@ fn a_types_point_defense_modules_are_its_defenses_or_drop_by_their_cause() {
         top: None,
         upgrades: Vec::new(),
         rounds: Vec::new(),
+        stock: Vec::new(),
         bone: bone.map(str::to_owned),
     };
     let draws = vec![

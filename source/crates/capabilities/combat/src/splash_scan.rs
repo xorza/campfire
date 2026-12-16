@@ -86,7 +86,7 @@ impl SplashScan<'_, '_> {
         let splash = weapon
             .and_then(Weapon::splash)
             .expect("a splash's shot is of a weapon of a splash");
-        let point = self.targets.map().point(shot.position);
+        let point = self.targets.ground().point(shot.position);
         let inner = shot.swell.of_radius(splash.radius);
         let outer = (splash.outer.as_ref().zip(shot.damage.outer))
             .map(|(ring, _)| shot.swell.of_radius(ring.radius));

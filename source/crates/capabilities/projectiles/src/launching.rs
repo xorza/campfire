@@ -36,7 +36,7 @@ impl Launching {
             let spec = specs
                 .get(shot.unit_type)
                 .expect("a shot's projectile type has a spec");
-            let map = targets.map();
+            let ground = targets.ground();
             // A curve, a steered and a falling projectile launch from their barrel or their
             // attacker's center to their target's or their point.
             let aim = || {
@@ -44,7 +44,7 @@ impl Launching {
                     ActionTarget::Unit(target) => {
                         (targets.volume_of(target)?.center(), Some(target))
                     }
-                    ActionTarget::Point(at) => (map.point(at), None),
+                    ActionTarget::Point(at) => (ground.point(at), None),
                     ActionTarget::None => panic!("a shot aims at a unit or a point"),
                 };
                 let from = shot.launch.map_or_else(
@@ -52,7 +52,7 @@ impl Launching {
                         let body = index
                             .get(shot.source)
                             .and_then(|source| bodies.get(source).ok());
-                        Body::center(body, shot.from, map)
+                        Body::center(body, shot.from, ground)
                     },
                     |launch| launch.at,
                 );
@@ -72,14 +72,14 @@ impl Launching {
                     };
                     let from = shot
                         .launch
-                        .map_or(shot.from, |launch| map.position(launch.at));
+                        .map_or(shot.from, |launch| ground.position(launch.at));
                     (Flight::homing(target), from)
                 }
                 ProjectileFlight::Curve | ProjectileFlight::Steered | ProjectileFlight::Fall => {
                     let Some(aim) = aim() else {
                         continue;
                     };
-                    (Flight::aimed(aim, spec, map), map.position(aim.from))
+                    (Flight::aimed(aim, spec, ground), ground.position(aim.from))
                 }
             };
             launches.push(Launch {

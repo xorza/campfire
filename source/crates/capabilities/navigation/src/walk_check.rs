@@ -6,6 +6,8 @@ use campfire_units::{Body, MapBook, WallBook};
 use campfire_values::UnitType;
 
 use crate::body_index::{BodyIndex, IndexedBody};
+use crate::deck_book::DeckBook;
+use crate::deck_joins::LayerSide;
 use crate::error::MapProblem;
 use crate::navigation_book::NavigationBook;
 use crate::pathing_grid::PathingGrid;
@@ -14,14 +16,15 @@ use crate::segment::Segment;
 use crate::terrain::WallGrid;
 use crate::walker_kinds::WalkerKinds;
 
-/// What a map's walk check reads: its ground, with the bounds; its paths, walls and pathing cells,
-/// none for a map with no `[navigation]`; each kind of unit that walks; the bodies of its placed
-/// units that do not walk; and the points of the markers its mode's units spawn at.
+/// What a map's walk check reads: its ground, with the bounds; its paths, walls, decks and pathing
+/// cells, none for a map with no `[navigation]`; each kind of unit that walks; the bodies of its
+/// placed units that do not walk; and the points of the markers its mode's units spawn at.
 #[derive(Debug, Clone, Copy)]
 pub struct WalkCheck<'a> {
     pub ground: &'a MapBook,
     pub navigation: &'a NavigationBook,
     pub walls: &'a WallBook,
+    pub decks: &'a DeckBook,
     pub walkers: &'a WalkerKinds,
     pub placed: &'a [PlacedBody],
     pub spawns: &'a [MarkerPoint],
@@ -76,10 +79,10 @@ impl WalkCheck<'_> {
             return Ok(());
         };
         let walkers = self.walkers;
-        let terrain = WallGrid::new(&cells, self.walls.walls());
+        let terrain = WallGrid::new(&cells, self.walls.walls(), self.decks, self.ground);
         let mut statics = BodyIndex::default();
         statics.update(&structures);
-        let widest: WalkerKinds = walkers.widest().collect();
+        let widest = walkers.widest();
         let mut grid = PathingGrid::new(cells, widest.clone(), &terrain);
         grid.update(&statics);
         let declared = |name: &str| DeclaredName::new(name).expect("the map's names are declared");
@@ -91,7 +94,13 @@ impl WalkCheck<'_> {
                 let marker = spawn.name.clone();
                 return Err(MapProblem::MarkerBlocked { marker });
             }
-            let reach = |position: Vec3| clearance.regions().reach(cells.nearest_cell(position));
+            // A walker's reach spans the decks, across their entries
+            // (04-capabilities/navigation.md, A route crosses at an entry).
+            let twin = grid.twin(walker);
+            let reach = |position: Vec3| {
+                let reach = clearance.regions().reach(cells.nearest_cell(position));
+                twin.map_or(reach, |twin| twin.joined(reach, LayerSide::Own))
+            };
             for (path, name) in paths.names().iter() {
                 let points = paths.points(path);
                 if let Some(waypoint) = points.iter().position(|&point| !stands(point)) {

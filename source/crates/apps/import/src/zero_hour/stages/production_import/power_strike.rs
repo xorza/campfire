@@ -8,7 +8,8 @@ use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_projectiles::{
-    FreeFallData, ProjectileData, ProjectileDeliveryData, ProjectileFlightData, ProjectileHits,
+    FallDrag, FreeFallData, ProjectileData, ProjectileDeliveryData, ProjectileFlightData,
+    ProjectileHits,
 };
 use campfire_values::Number;
 use serde::Serialize;
@@ -18,6 +19,7 @@ use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::rules::game_time;
+use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::death_fire::Detonation;
 use crate::zero_hour::stages::production_import::power_level::{self, PowerLevel};
 
@@ -398,13 +400,20 @@ impl StrikeParadrop {
 }
 
 impl StrikeDrop {
-    /// The flight of `bomb`, an object that falls by itself, under the game's `gravity`, in units a
-    /// second squared: from rest, its speed tending to its gravity over its `AerodynamicFriction`,
-    /// until it is below its `HeightDieUpdate`'s `TargetHeight`, hitting nothing on its way, as
-    /// `PhysicsBehavior` drops it (04-capabilities/actions.md, A dropped bomb falls from rest);
-    /// `Bomb` for an object of a locomotor, of no height death, of no air friction, or of a fall
-    /// the engine does not hold.
-    pub(crate) fn fall(bomb: &IniObject, gravity: f32) -> Result<ProjectileData, PowerDropCause> {
+    /// The flight of `bomb`, an object that falls by itself, under the game's gravity of `rules`,
+    /// in units a second squared: from rest, slowed as `drag` says, its speed tending to its
+    /// gravity over its `AerodynamicFriction`, until it is below its `HeightDieUpdate`'s
+    /// `TargetHeight`, over the structures under it too of `TargetHeightIncludesStructures`,
+    /// hitting nothing on its way, as `PhysicsBehavior` drops it (04-capabilities/actions.md, A
+    /// dropped bomb falls from rest; 04-capabilities/actions.md, A fall may end over the structures
+    /// under it); `Bomb` for an object of a locomotor, of no height death, of no air friction,
+    /// which gives its type its speed, or of a fall the engine does not hold.
+    pub(crate) fn fall(
+        bomb: &IniObject,
+        rules: &ZeroHourRules,
+        drag: FallDrag,
+    ) -> Result<ProjectileData, PowerDropCause> {
+        let gravity = rules.game_data.gravity;
         let die = bomb.height_die().ok_or(PowerDropCause::Bomb)?;
         let friction = bomb.aerodynamic_friction();
         if !bomb.locomotors().is_empty() || friction <= 0.0 {
@@ -412,7 +421,13 @@ impl StrikeDrop {
         }
         let num = |value: f32| game_float::to_num(value).map_err(|_| PowerDropCause::Bomb);
         let fall = FreeFallData::new(num(-gravity)?, num(die.target_height)?)
-            .map_err(|_| PowerDropCause::Bomb)?;
+            .map_err(|_| PowerDropCause::Bomb)?
+            .drag(drag);
+        let fall = if die.counts_structures {
+            fall.over(rules.names.structures.clone())
+        } else {
+            fall
+        };
         ProjectileData::new(
             num(-gravity / friction)?,
             Num::ZERO,

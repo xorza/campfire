@@ -70,6 +70,37 @@ pub enum HostPickError {
     Option(#[from] PickError),
     #[error(transparent)]
     PlayerSlot(#[from] PlayerSlotPickError),
+    #[error(transparent)]
+    Team(#[from] TeamPickError),
+}
+
+/// Why team picks are none of the mode's: the terms carry another count of them, or a place past
+/// the mode's teams, or a host names a player slot or a team the mode lacks, or picks one player
+/// slot's team twice; or a team holds more players than its most, or a player slot of no pick
+/// finds no team with room.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TeamPickError {
+    /// Picks of another count than the player slots.
+    #[error("{given} team picks, where the session has {expected} player slots")]
+    Count { given: usize, expected: usize },
+    /// A pick past the mode's teams.
+    #[error("the team {place} of player slot {}, which the mode lacks", player_slot.get())]
+    Place { player_slot: PlayerSlot, place: u8 },
+    /// A pick of a player slot past the session's.
+    #[error("player slot {} is none of the session's", _0.get())]
+    PlayerSlot(PlayerSlot),
+    /// A pick of a team the mode does not declare.
+    #[error("the mode has no team {0}")]
+    Unknown(DeclaredName),
+    /// Two picks of one player slot's team.
+    #[error("the team of player slot {} is picked twice", _0.get())]
+    Twice(PlayerSlot),
+    /// More players on a team than its most.
+    #[error("the team {team} holds at most {most} players")]
+    Most { team: DeclaredName, most: u32 },
+    /// A player slot of no pick finds no team with room among those its picks leave.
+    #[error("player slot {} of no team finds no team with room", _0.get())]
+    Full(PlayerSlot),
 }
 
 /// Why player slot picks are none of the mode's: the terms carry another count of them, or a place
@@ -126,6 +157,18 @@ pub enum PlayerSlotPickTextError {
     Value(String),
 }
 
+/// Why a host's `--team` is no team pick: it is not `player_slot=team`, or its player slot or its
+/// team does not read.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TeamPickTextError {
+    #[error("a player slot's team is picked as player_slot=team")]
+    Form,
+    #[error("{0:?} is no player slot")]
+    PlayerSlot(String),
+    #[error("{0:?} is no team's name")]
+    Team(String),
+}
+
 /// Why a host's `--option` is no pick: it names no value, after `=`, or its name or its value
 /// does not read.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -150,6 +193,9 @@ pub enum ModeError {
     RepeatedRelation(DeclaredName, DeclaredName),
     #[error("\"{0}\" names two teams")]
     RepeatedTeam(DeclaredName),
+    /// A team whose most players is below its player slots.
+    #[error("the team \"{0}\" holds fewer players than its player slots")]
+    TeamMost(DeclaredName),
     #[error("\"{0}\" names two markers")]
     RepeatedMarker(DeclaredName),
     #[error("no team \"{0}\"")]
@@ -188,6 +234,17 @@ pub enum BountyError {
     /// A unit type gives a `[bounty]` in a mode that gives none.
     #[error("a unit type's bounty in a mode of no [bounty]")]
     NoModeBounty,
+}
+
+/// Why the mode's tallies do not load: a fault of its data.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TallyError {
+    /// Two tallies take one name.
+    #[error("two tallies named {0}")]
+    Twice(DeclaredName),
+    /// More tallies than an id holds.
+    #[error("more tallies than 256")]
+    Many,
 }
 
 /// Why a unit type's income is refused.
@@ -229,6 +286,9 @@ pub enum ModeRefusal {
     NoBounty,
     /// A search for room of a gap not above 0, or of steps below 0 or past `GridOrder::MAX_STEPS`.
     RoomSearch,
+    /// A search of rings of radii that are not two numbers, a gap not above 0, an inner ring
+    /// below 0 or past the outer, or an outer ring of more than `Rings::MAX_SAMPLES` samples.
+    RingSearch,
     /// A call of a rules script to what only the mode's own script does: end the match, or record
     /// a choice.
     RulesScript,
@@ -268,6 +328,10 @@ impl CapabilityRefusal for ModeRefusal {
             Self::NoBounty => "the mode gives no [bounty]",
             Self::RoomSearch => {
                 "a search for room takes a gap above 0 and a range of 0 to 128 gaps"
+            }
+            Self::RingSearch => {
+                "a search of rings takes two radii, an inner from 0 to the outer, a gap above 0, \
+                 and at most 4096 samples a ring"
             }
             Self::RulesScript => "only the mode's own script ends the match or records a choice",
             Self::SelfRelation => "a team's relation to itself is friendly",

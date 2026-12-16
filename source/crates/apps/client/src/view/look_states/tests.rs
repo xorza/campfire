@@ -690,6 +690,37 @@ fn a_rising_states_models_sink_by_the_share_of_their_site_not_yet_built() {
 }
 
 #[test]
+fn a_docks_boxes_show_its_nodes_share_rounded_up_as_it_is_taken() {
+    let dock = r#"
+        [units.dock]
+        draws = [{ states = [{ sets = [[]], models = [{ model = "dock.glb", stock = [["box01"], ["box02", "crate"]] }] }] }]
+    "#;
+    let (mut app, dock_type) = looks_app(dock, "dock");
+    let mut book = ById::<UnitType, Node>::default().reopen();
+    book.set(dock_type, Node::new(4));
+    app.insert_resource(book.build());
+    let [unit, root] = drawn(&mut app, (dock_type, Node::new(4)));
+    let hidden = |app: &mut App, take: u32| {
+        let mut node = app.world_mut().get_mut::<Node>(unit).unwrap();
+        if let Some(take) = NonZeroU32::new(take) {
+            node.take(take);
+        }
+        step(app, 0);
+        let model = app.world().get::<Children>(root).unwrap()[0];
+        let nodes = *app.world().get::<LookNodes>(model).unwrap();
+        let hidden = nodes.hidden(app.world().resource::<LookScenes>());
+        hidden.into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+    // Of 2 boxes, ⌈2 × left / 4⌉ show: full, both; 3 left, 1.5, so both; 2 left, 1, the second
+    // hidden with its crate; 1 left, 0.5, so 1; none left, both hidden.
+    assert!(hidden(&mut app, 0).is_empty());
+    assert!(hidden(&mut app, 1).is_empty());
+    assert_eq!(hidden(&mut app, 1), ["box02", "crate"]);
+    assert_eq!(hidden(&mut app, 1), ["box02", "crate"]);
+    assert_eq!(hidden(&mut app, 1), ["box01", "box02", "crate"]);
+}
+
+#[test]
 fn a_sales_share_runs_from_its_start_to_its_end_through_each_tick() {
     // A sale of 180 ticks from tick 10: half run at tick 100; 179.5 of 180 halfway through tick
     // 189; all at 190 and past; and of no time, all at once.

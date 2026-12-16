@@ -12,28 +12,30 @@ use crate::gait::Stepping;
 
 pub(crate) mod contact;
 
-/// A living walker's body as collision sees it, a circle: where it stands, its radius, its layer,
-/// whether it walks now, to a destination, and whether it gathers, as a worker in its gather
-/// loop, which passes through another; its weight against another walker it parts from, and, for
-/// a unit that drives, the way it faces, the one way it may be pushed; its team; whether it
-/// leaves its producer, passing through its team's units (04-capabilities/navigation.md, A new
-/// unit leaves its exit); the unit it passes through, either way, if any: the one its walk goes
-/// into (04-capabilities/navigation.md, A walker passes through the unit it walks into), else the
-/// container that let it out while their bodies overlap (04-capabilities/navigation.md, A
-/// container stands still for the riders it lets out); the way it
-/// faces as it walks this tick, none for one that stands; its facing where it steps, as two walkers
-/// that step another way pass through each other; and whether a static body parted it this tick,
-/// which pins it against the other walkers. A unit that cannot walk, such as a tower or a building,
-/// is no collider: it is never pushed, and a walker meets it as `Other::Fixed`.
+/// A living walker's body as collision sees it, a circle: where it stands, its radius, and its
+/// room's reach, which a body that stands keeps from it (04-capabilities/navigation.md, A walker's
+/// body and its room are apart), its layer, whether it walks now, to a destination, and whether it
+/// passes through another that passes, as a worker in its gather loop or a body of a passing layer
+/// does; its weight against another walker it parts from, and, for a unit that drives, the way it
+/// faces, the one way it may be pushed; its team; whether it leaves its producer, passing through
+/// its team's units (04-capabilities/navigation.md, A new unit leaves its exit); the unit it passes
+/// through, either way, if any: the one its walk goes into (04-capabilities/navigation.md, A walker
+/// passes through the unit it walks into), else the container that let it out while their bodies
+/// overlap (04-capabilities/navigation.md, A container stands still for the riders it lets out);
+/// the way it faces as it walks this tick, none for one that stands; its facing where it steps, as
+/// two walkers that step another way pass through each other; and whether a static body parted it
+/// this tick, which pins it against the other walkers. A unit that cannot walk, such as a tower or
+/// a building, is no collider: it is never pushed, and a walker meets it as `Other::Fixed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Collider {
     pub id: StableId,
     pub(crate) entity: Entity,
     pub(crate) point: Vec3,
     pub radius: Num,
+    pub(crate) room: Num,
     pub(crate) layer: Layer,
     pub(crate) walking: bool,
-    pub(crate) gathering: bool,
+    pub(crate) passing: bool,
     pub(crate) weight: Num,
     pub(crate) way: Option<Direction<2>>,
     pub(crate) team: Option<Team>,
@@ -116,31 +118,39 @@ impl Collider {
         (self.leaving || other.leaving) && self.team.is_some() && self.team == other.team
     }
 
-    /// Whether it overlaps a body of `statics`.
+    /// Whether it overlaps a body of `statics`, by its room's reach.
     pub(crate) fn in_static(&self, statics: &BodyIndex) -> bool {
-        statics.any_near(self.layer, self.point, self.radius, |body| {
+        statics.any_near(self.layer, self.point, self.room, |body| {
             self.overlaps_fixed(body)
         })
     }
 
-    /// The reach within which collision looks for its contacts.
+    /// The reach within which collision looks for its contacts with other walkers.
     pub(crate) const fn space(&self) -> Num {
-        let [times, per] = Self::SPACE;
-        Num::from_bits(self.radius.to_bits() * times / per)
+        Self::spaced(self.radius)
     }
 
-    /// Whether `other`, a body whose own reach of contacts is `space`, lies within its reach of
-    /// contacts: for a box, its reach overlaps the box; for a circle, the two reaches meet. A
-    /// walker's reach is its `space`, and a body that stands has its bound for one, so a walker
-    /// comes near it only where the walker's own reach meets it.
-    pub(crate) fn near(&self, other: Placed, space: Num) -> bool {
+    /// The reach within which collision looks for its contacts with the bodies that stand.
+    pub(crate) const fn fixed_space(&self) -> Num {
+        Self::spaced(self.room)
+    }
+
+    /// The reach of contacts of a body of `reach`.
+    const fn spaced(reach: Num) -> Num {
+        let [times, per] = Self::SPACE;
+        Num::from_bits(reach.to_bits() * times / per)
+    }
+
+    /// Whether `other`, a body whose own reach of contacts is `space`, lies within `own`, its
+    /// reach of contacts: for a box, its reach overlaps the box; for a circle, the two reaches
+    /// meet. A walker's reach is its `space`, and a body that stands has its bound for one, so a
+    /// walker comes near it only where the walker's own reach meets it.
+    fn near(&self, own: Num, other: Placed, space: Num) -> bool {
         match other.shape {
-            Shape::Box(body) => body
-                .push_out(other.position, self.point, self.space())
-                .is_some(),
+            Shape::Box(body) => body.push_out(other.position, self.point, own).is_some(),
             Shape::Circle(_) => {
                 let [dx, dz] = self.point.ground_offset_bits(other.position);
-                let space = i128::from(self.space().to_bits() + space.to_bits());
+                let space = i128::from(own.to_bits() + space.to_bits());
                 dx * dx + dz * dz < space * space
             }
         }
@@ -148,14 +158,14 @@ impl Collider {
 
     /// Whether it and the walker `other` may part and lie within each other's reach of contacts.
     pub(crate) fn near_walker(&self, other: &Self) -> bool {
-        self.may_separate(other) && self.near(Placed::point(other.point), other.space())
+        self.may_separate(other)
+            && self.near(self.space(), Placed::point(other.point), other.space())
     }
 
     /// Whether it and `body`, which stands, may part and lie within each other's reach of
     /// contacts.
     pub(crate) fn near_fixed(&self, body: &IndexedBody) -> bool {
-        self.may_part_from(body)
-            && self.near(Placed::new(body.position, body.shape), body.shape.bound())
+        self.may_part_from(body) && self.near(self.fixed_space(), body.placed(), body.shape.bound())
     }
 
     /// Pushes the two colliders of each of `contacts` apart along the line between them, on the
@@ -234,9 +244,9 @@ impl Collider {
                 }
                 match body.shape {
                     Shape::Box(boxed) => {
-                        let moved = boxed.push_out(body.position, walker.point, walker.radius);
+                        let moved = boxed.push_out(body.position, walker.point, walker.room);
                         moved.is_some_and(|moved| {
-                            let slack = i128::from(walker.radius.to_bits()) / Self::SLACK;
+                            let slack = i128::from(walker.room.to_bits()) / Self::SLACK;
                             let [dx, dz] = [moved.x - walker.point.x, moved.z - walker.point.z]
                                 .map(|along| i128::from(along.to_bits()));
                             dx * dx + dz * dz > slack * slack
@@ -329,7 +339,7 @@ impl Collider {
     }
 
     /// Whether its body and the walker `other`'s overlap on the ground plane, exactly: touching
-    /// is not overlap. Two of other layers have no contact, nor two that both gather.
+    /// is not overlap. Two of other layers have no contact, nor two that both pass.
     pub(crate) fn overlaps(&self, other: &Self) -> bool {
         self.overlap(other).is_some()
     }
@@ -342,20 +352,20 @@ impl Collider {
         }
         match body.shape {
             Shape::Box(boxed) => boxed
-                .push_out(body.position, self.point, self.radius)
+                .push_out(body.position, self.point, self.room)
                 .is_some(),
             Shape::Circle(_) => self.overlap_fixed(body).is_some(),
         }
     }
 
-    /// Whether the two walkers may separate: they stand on one layer, not both gather, neither
+    /// Whether the two walkers may separate: they stand on one layer, not both pass, neither
     /// walks into the other, and they do not step another way, which pass through each other a
     /// moment (04-capabilities/navigation.md, Walkers that step pass those that step another
     /// way).
     fn may_separate(&self, other: &Self) -> bool {
         let crossing = (self.walking && other.walking) && self.stepping.crosses(other.stepping);
         self.layer == other.layer
-            && !(self.gathering && other.gathering)
+            && !(self.passing && other.passing)
             && self.ignores != Some(other.id)
             && other.ignores != Some(self.id)
             && !crossing
@@ -387,7 +397,7 @@ impl Collider {
         } else {
             (body.position, self.point)
         };
-        Overlap::of(from, to, self.radius + body.shape.bound())
+        Overlap::of(from, to, self.room + body.shape.bound())
     }
 
     fn separate(&mut self, other: &mut Self, pass: Pass) {
@@ -435,7 +445,7 @@ impl Collider {
     /// does not move, a unit that drives only along its facing but on the last pass.
     fn separate_fixed(&mut self, body: &IndexedBody, pass: Pass) {
         if let Shape::Box(boxed) = body.shape {
-            if let Some(moved) = boxed.push_out(body.position, self.point, self.radius) {
+            if let Some(moved) = boxed.push_out(body.position, self.point, self.room) {
                 self.point = moved;
             }
             return;

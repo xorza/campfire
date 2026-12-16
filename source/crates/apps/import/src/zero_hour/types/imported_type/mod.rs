@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use campfire_airfields::{SortieData, StrandedData};
+use campfire_airfields::{AimOffsetData, SortieData, StrandedData};
 use campfire_combat::{
     CombatData, CombatPatch, DeployData, OnDeath, TaggedArmorData, TurretData, TurretPatch,
     TurretPitchData, UndyingData,
@@ -10,8 +10,12 @@ use campfire_declarations::SectionWriter;
 use campfire_geometry::BodyBox;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::{BountyData, IncomeData, IncomePays, Pays};
-use campfire_navigation::{CrushData, FlightData, Gait, ToppleData, UnitNavigationData, WingsData};
-use campfire_orders::{AcquirePatch, RetaliatePatch};
+use campfire_navigation::{
+    CrushData, DeckUnitData, FlightData, FlightLift, FlightRise, Gait, ToppleData,
+    UnitNavigationData, WingsData,
+};
+use campfire_orders::{AcquirePatch, RetaliatePatch, WanderData, WanderRange};
+use campfire_production::FlattensData;
 use campfire_projectiles::ProjectileData;
 use campfire_stats::{StatValue, StatsData, TypePoolsData};
 use campfire_units::{BodyShape, CollisionData, TypeTagsData, VariationData, VariationsData};
@@ -26,6 +30,7 @@ use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::locomotor_ini::Locomotor;
 use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, IniBody, IniTurretPitch};
 use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
+use crate::zero_hour::format::ini::object_ini::ini_locomotor_set::IniLocomotorSet;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSpawn;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
@@ -45,28 +50,29 @@ use crate::zero_hour::types::set_choice::SetChoice;
 /// last building that counts): the speed and the turn rate of its first normal locomotor that
 /// drives on the ground or hovers, and of one that hovers its flight on the air layer
 /// (09-zero-hour.md, The import flies a hovering locomotor); its body: a circle of its bounding
-/// radius, at most `MAX_WALKER`, when it drives, or, when it is a structure that is not small, a
-/// box of twice its radii for a box geometry, else a circle of its radius, of its geometry's height
-/// (04-capabilities/00-overview.md, A body has a height); the life of an active or a structure
-/// body, with its `combat` section of the armor of its starting armor set and, as its `armors`, the
-/// one of its armor set of `PLAYER_UPGRADE` while its unit holds the tag of that flag
-/// (09-zero-hour.md, Zero Hour's upgrade flags are tags and stats); the tags of its kinds, of
-/// victory for a structure that counts for one, and of a structure, a wall and infantry, which a
-/// projectile's hits and a scatter name; the turn rate of the turret of its AI module, which turns
-/// its weapons; and, of a life, its `BuildCost` in money as the cost a kill's bounty takes its
-/// share of; and the money its `AutoDepositUpdate` pays over time, a capture's bonus among it
-/// (04-capabilities/games.md, Income over time); and of one that drives, its `navigation`: it
-/// drives as a vehicle of `KindOf` that does not hover and steps as any other, at a weight of its
-/// circle's radius squared, as a body's area weighs it (04-capabilities/navigation.md, A unit moves
-/// by its kind of motion; 04-capabilities/navigation.md, A unit has a weight), and of one whose
-/// locomotor drives as a mover, its mover (04-capabilities/navigation.md, Each appearance moves as
-/// its mover). Every other object has none of these. What every type shares, a death that despawns
-/// and a turret's tolerance and slot kind, is Zero Hour's rules data, `[defaults]`, which lies
-/// under each type's own (03-game-scripting.md, Defaults under each unit type). A fired
-/// projectile's type is a projectile, with its life alone of a unit's (09-zero-hour.md, The import
-/// converts shells, splash, scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile
-/// converts to a steered projectile; 04-capabilities/actions.md, A projectile type may have
-/// life).
+/// radius when it drives, as the original's collision takes it, its room on the pathing grid the
+/// mode's (04-capabilities/navigation.md, A walker's body and its room are apart), or a box of its
+/// fence's line, or, when it is a structure that is not small, a box of twice its radii for a box
+/// geometry, else a circle of its radius, of its geometry's height (04-capabilities/00-overview.md,
+/// A body has a height); the life of an active or a structure body, with its `combat` section of
+/// the armor of its starting armor set and, as its `armors`, the one of its armor set of
+/// `PLAYER_UPGRADE` while its unit holds the tag of that flag (09-zero-hour.md, Zero Hour's upgrade
+/// flags are tags and stats); the tags of its kinds, of victory for a structure that counts for
+/// one, and of a structure, a wall and infantry, which a projectile's hits and a scatter name; the
+/// turn rate of the turret of its AI module, which turns its weapons; and, of a life, its
+/// `BuildCost` in money as the cost a kill's bounty takes its share of; and the money its
+/// `AutoDepositUpdate` pays over time, a capture's bonus among it (04-capabilities/games.md, Income
+/// over time); and of one that drives, its `navigation`: it drives as a vehicle of `KindOf` that
+/// does not hover and steps as any other, at a weight of its circle's radius squared, as a body's
+/// area weighs it (04-capabilities/navigation.md, A unit moves by its kind of motion;
+/// 04-capabilities/navigation.md, A unit has a weight), and of one whose locomotor drives as a
+/// mover, its mover (04-capabilities/navigation.md, Each appearance moves as its mover). Every
+/// other object has none of these. What every type shares, a death that despawns and a turret's
+/// tolerance and slot kind, is Zero Hour's rules data, `[defaults]`, which lies under each type's
+/// own (03-game-scripting.md, Defaults under each unit type). A fired projectile's type is a
+/// projectile, with its life alone of a unit's (09-zero-hour.md, The import converts shells,
+/// splash, scatter, pitch, turrets and slow weapons; 09-zero-hour.md, A missile converts to a
+/// steered projectile; 04-capabilities/actions.md, A projectile type may have life).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ImportedType {
     Unit(Box<ImportedUnit>),
@@ -110,6 +116,13 @@ pub(crate) struct ImportedUnit {
     bounty: Option<BountyData>,
     income: Option<IncomeData>,
     navigation: Option<UnitNavigationData>,
+    /// Its box's deck, of a landmark bridge, an object of `IsBridge` (09-zero-hour.md, A landmark
+    /// bridge holds a deck and stands on its towers).
+    deck: Option<DeckUnitData>,
+    /// Whether its sites flatten the ground under them, of a structure of no small geometry, as
+    /// `TerrainLogic::flattenTerrain` flattens what a dozer, a worker or an object creation list
+    /// places (04-capabilities/00-overview.md, A building flattens the ground under it).
+    flattens: bool,
     /// The units it drives over, of a type that drives and crushes (09-zero-hour.md, The
     /// levels become tags).
     crush: Option<CrushData>,
@@ -145,6 +158,9 @@ pub(crate) struct ImportedUnit {
     /// How far it sees, of a type whose range clears the shroud (09-zero-hour.md, Zero Hour sees by
     /// the vision capability).
     vision: Option<VisionData>,
+    /// Its wander, of a type of a `WanderAIUpdate` that walks (04-capabilities/control.md, A unit
+    /// may wander).
+    wander: Option<WanderData>,
 }
 
 /// A type's turret: the fields of its `turret` the install gives, and the weapon slots it carries,
@@ -154,12 +170,6 @@ struct ImportedTurret {
     patch: TurretPatch,
     slots: [bool; 3],
 }
-
-/// The widest a driving type's circle is, 25 m: the original's largest pathfinding footprint, 2
-/// cells of 10 m on each side of a center cell (`MAX_RADIUS` of `getRadiusAndCenter`), which our
-/// one body for collision and pathfinding takes (09-zero-hour.md, Only walkers and standing
-/// structures have bodies).
-const MAX_WALKER: f32 = 25.0;
 
 impl ImportedType {
     /// The type of the projectile `object`, of `flight`, with the life, the death, the armor and
@@ -265,18 +275,12 @@ impl ImportedType {
             .filter(|locomotor| locomotor.hovers() || locomotor.wings())
             .map(|locomotor| Self::flight(locomotor, rules.game_data.gravity))
             .transpose()?;
-        let sortie = drive
-            .filter(|locomotor| locomotor.wings() && object.fight().jet.is_some())
-            .map(|locomotor| Self::sortie_of(object, locomotor, rules))
-            .transpose()?;
         if drive.is_some() && object.supply().kept().is_some_and(IniSpawn::leads) {
             let tags = Self::tags(object, names);
             return Ok(Self::Leader(ImportedLeader { tags }));
         }
         let geometry = object.geometry();
-        let walker = drive
-            .map(|_| num(geometry.bounding_circle().min(MAX_WALKER)))
-            .transpose()?;
+        let walker = drive.map(|_| num(geometry.bounding_circle())).transpose()?;
         let navigation = walker
             .map(|radius| {
                 // A hover moves any way, as a soldier steps.
@@ -288,17 +292,25 @@ impl ImportedType {
                 UnitNavigationData::new(gait, radius * radius).ok_or(TypeError::Body)
             })
             .transpose()?;
-        let shape = match walker {
-            Some(radius) => Some(BodyShape::circle(radius)),
-            None if object.is_structure() && !geometry.small => Some(match geometry.shape {
-                GeometryShape::Box => {
-                    BodyShape::box_sized([num(2.0 * geometry.major)?, num(2.0 * geometry.minor)?])
-                }
-                GeometryShape::Sphere | GeometryShape::Cylinder => {
-                    BodyShape::circle(num(geometry.major)?)
-                }
-            }),
-            None => None,
+        let fence = object.fence();
+        let shape = match (walker, fence) {
+            (Some(radius), _) => Some(BodyShape::circle(radius)),
+            // A fence's body is its line, 2 m wide, as `classifyFence` marks it a tenth of a cell
+            // to each side, centered on its place, which the map's load moves to the line's
+            // middle (09-zero-hour.md, A fence is a line).
+            (None, Some(fence)) => Some(BodyShape::box_sized([num(fence.width)?, Num::int(2)])),
+            (None, None) if object.is_structure() && !geometry.small => {
+                Some(match geometry.shape {
+                    GeometryShape::Box => BodyShape::box_sized([
+                        num(2.0 * geometry.major)?,
+                        num(2.0 * geometry.minor)?,
+                    ]),
+                    GeometryShape::Sphere | GeometryShape::Cylinder => {
+                        BodyShape::circle(num(geometry.major)?)
+                    }
+                })
+            }
+            (None, None) => None,
         };
         let collision = match shape {
             Some(shape) => {
@@ -310,13 +322,35 @@ impl ImportedType {
             }
             None => None,
         };
+        // A landmark bridge's deck is its box, as `Bridge::Bridge(Object*)` takes its geometry's
+        // radii, of a body that stands.
+        let deck = object
+            .is_bridge()
+            .then(|| match collision {
+                Some(CollisionData { shape, .. }) if shape.is_box() && walker.is_none() => {
+                    Ok(DeckUnitData)
+                }
+                _ => Err(TypeError::Deck),
+            })
+            .transpose()?;
+        let flattens = object.is_structure() && !geometry.small;
+        // A flier drives by its locomotor as a ground unit does (04-capabilities/navigation.md, A
+        // hover drives as Zero Hour's `HOVER`; 04-capabilities/navigation.md, Wings drive as Zero
+        // Hour's `WINGS`).
         let mover = drive
-            .filter(|_| flight.is_none())
             .map(|locomotor| {
-                ImportedMover::of(object, locomotor, rules.game_data.really_damaged_threshold)
+                let threshold = rules.game_data.really_damaged_threshold;
+                let mover = ImportedMover::of(object, locomotor, threshold)?;
+                mover
+                    .map(|mover| mover.driven(object, locomotor, rules))
+                    .transpose()
             })
             .transpose()?
             .flatten();
+        let sortie = drive
+            .filter(|locomotor| locomotor.wings() && object.fight().jet.is_some())
+            .map(|locomotor| Self::sortie_of(object, locomotor, mover.as_ref(), rules))
+            .transpose()?;
         let mut stats = Vec::new();
         if let Some(locomotor) = drive {
             let speed = StatValue::flat(num(locomotor.speed)?);
@@ -513,6 +547,8 @@ impl ImportedType {
             bounty,
             income,
             navigation,
+            deck,
+            flattens,
             crush,
             topple,
             mover,
@@ -523,7 +559,18 @@ impl ImportedType {
             acquire,
             retaliate: Self::retaliating(object, rules.ai.human, navigation.is_some())?,
             vision: Self::vision(object, names)?,
+            wander: (object.wanders() && drive.is_some()).then(Self::wander),
         })))
+    }
+
+    /// A wander's offsets, 5 to 50 east and north on Zero Hour's plane, whose north is the
+    /// engine's −z, as `WanderAIUpdate::update` draws each of `x` and `y` from 5 to 50.
+    fn wander() -> WanderData {
+        let range = |low, high| WanderRange::new(low, high).expect("a wander's ends are in order");
+        WanderData {
+            x: range(5, 50),
+            z: range(-50, -5),
+        }
     }
 
     /// The `retaliate` of `object`, by `ai`'s factors of a human player's guard, which `drives`
@@ -555,15 +602,13 @@ impl ImportedType {
         }))
     }
 
-    /// The flight of a hovering `locomotor` under the game's `gravity`, in units a second
-    /// squared, below 0: at its `PreferredHeight`, an air target past its
-    /// `AirborneTargetingHeight`, or never for none, and climbing at the mean speed of its climb
-    /// from rest to that height, its lift net of gravity lifting it and gravity braking it, as
-    /// `Locomotor::calcLiftToUseAtPt` solves the equation of motion: √(h ÷ 2(1/a + 1/g)), so it
-    /// reaches its height in the original's time (09-zero-hour.md, The import flies a hovering
-    /// locomotor). Of a `PreferredHeight` below 0, as low as it goes, at height 0, sinking and
-    /// climbing at its `SpeedLimitZ`, as `calcLiftToUseAtPt` brakes its fall past it, and an error
-    /// for none (09-zero-hour.md, A hover below the ground sinks at its limit).
+    /// The flight of a hovering `locomotor` under the game's `gravity`, in units a second squared,
+    /// below 0: at its `PreferredHeight`, an air target past its `AirborneTargetingHeight`, or
+    /// never for none, climbing by its `Lift` against gravity (09-zero-hour.md, The import flies a
+    /// hovering locomotor; 04-capabilities/navigation.md, A flier may climb by lift). Of a
+    /// `PreferredHeight` below 0, as low as it goes, at height 0, sinking and climbing at its
+    /// `SpeedLimitZ`, as `calcLiftToUseAtPt` brakes its fall past it, and an error for none
+    /// (09-zero-hour.md, A hover below the ground sinks at its limit).
     fn flight(locomotor: &Locomotor, gravity: f32) -> Result<FlightData, TypeError> {
         let height = locomotor.preferred_height;
         let airborne = match locomotor.airborne_height {
@@ -571,17 +616,18 @@ impl ImportedType {
             None => Vec3::BOUND,
         };
         if height < 0.0 && locomotor.hovers() {
-            let limit = locomotor.speed_limit_z.ok_or(TypeError::Flight)?;
-            return FlightData::new(Num::ZERO, num(limit)?, airborne).ok_or(TypeError::Flight);
+            let limit =
+                FlightRise::Climb(num(locomotor.speed_limit_z.ok_or(TypeError::Flight)?)?);
+            return FlightData::new(Num::ZERO, limit, airborne).ok_or(TypeError::Flight);
         }
-        let braking = -gravity;
-        let lifting = locomotor.lift + gravity;
-        if !(height > 0.0 && braking > 0.0 && lifting > 0.0) {
+        let lift =
+            FlightLift::new(num(locomotor.lift)?, num(-gravity)?).ok_or(TypeError::Flight)?;
+        let height = num(height)?;
+        if height <= Num::ZERO {
             return Err(TypeError::Flight);
         }
-        let climb = (height / (2.0 * (1.0 / lifting + 1.0 / braking))).sqrt();
         let flight =
-            FlightData::new(num(height)?, num(climb)?, airborne).ok_or(TypeError::Flight)?;
+            FlightData::new(height, FlightRise::Lift(lift), airborne).ok_or(TypeError::Flight)?;
         if !locomotor.wings() {
             return Ok(flight);
         }
@@ -614,11 +660,12 @@ impl ImportedType {
     fn sortie_of(
         object: &IniObject,
         locomotor: &Locomotor,
+        mover: Option<&ImportedMover>,
         rules: &ZeroHourRules,
     ) -> Result<SortieData, TypeError> {
         let jet = object.fight().jet.expect("a jet has its AI's sortie");
         let taxi = object
-            .taxi_locomotors()
+            .locomotor_set(IniLocomotorSet::Taxiing)
             .iter()
             .filter_map(|name| rules.locomotors.get(name))
             .find(|locomotor| locomotor.drives())
@@ -638,6 +685,32 @@ impl ImportedType {
             taxi_speed: num(taxi.speed)?,
             idle_ms: Some(ms(jet.idle_ms)?).filter(|&ms| ms > 0),
             stranded,
+            // A jet keeps its attack's set the frames of its persist past its aim, and flies home
+            // empty by its way home's, of a mover that has them (04-capabilities/navigation.md, A
+            // mover may drive by its sortie's locomotor).
+            attack_drive_ms: (mover.and_then(|mover| mover.locomotor.attack))
+                .map(|_| {
+                    let ms = game_time::of_ms(jet.attack_persist_ms);
+                    ms.ok()
+                        .and_then(|ms| u32::try_from(ms).ok())
+                        .ok_or(TypeError::Sortie)
+                })
+                .transpose()?,
+            home_drive: mover.is_some_and(|mover| mover.locomotor.home.is_some()),
+            // Shots at a jet aim along its facing by its sneaky offset as it attacks and the frames
+            // of its persist after, of a jet that has one: one of no frames never holds, as its
+            // window closes the frame it opens (04-capabilities/combat.md, A shot at an attacking
+            // jet aims behind it).
+            aim_offset: (jet.attackers_miss_ms > 0)
+                .then(|| {
+                    let ms = game_time::of_ms(jet.attackers_miss_ms);
+                    let persist_ms = ms.ok().and_then(|ms| u32::try_from(ms).ok());
+                    Ok::<_, TypeError>(AimOffsetData {
+                        along: num(jet.sneaky_offset)?,
+                        persist_ms: persist_ms.ok_or(TypeError::Sortie)?,
+                    })
+                })
+                .transpose()?,
         })
     }
 
@@ -893,6 +966,12 @@ impl ImportedType {
         if let Some(navigation) = &unit.navigation {
             writer.section(navigation);
         }
+        if let Some(deck) = &unit.deck {
+            writer.section(deck);
+        }
+        if unit.flattens {
+            writer.section(&FlattensData(true));
+        }
         if let Some(crush) = &unit.crush {
             writer.section(crush);
         }
@@ -910,6 +989,9 @@ impl ImportedType {
         }
         if let Some(flight) = &unit.flight {
             writer.section(flight);
+        }
+        if let Some(wander) = &unit.wander {
+            writer.section(wander);
         }
         if let Some(vision) = &unit.vision {
             writer.section(&VisionData {

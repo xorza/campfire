@@ -12,11 +12,13 @@ use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_declarations::{ById, PerId};
 use campfire_math::{Distance, Num, Rounding, Vec3};
-use campfire_players::{DroppedOrders, Players, PlayersWorld, ResourceAmount};
+use campfire_players::{DroppedOrders, GainKind, Players, PlayersWorld, ResourceAmount};
 use campfire_production::*;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, SimComponent, SimTick, SimWorld, StableId, UnitDues, Unpredicted};
-use campfire_stats::{ModifierData, PlayerModifiers, StatChange, StatOp, StatRule, Stats};
+use campfire_stats::{
+    HeldSources, ModifierData, PlayerModifiers, StatChange, StatOp, StatRule, Stats,
+};
 use campfire_units::internals::Spawn;
 use campfire_units::{
     Body, BodyForm, BodyShape, Dead, Destination, Layer, MoveStep, Owner, SpawnAt, SpawnPoint,
@@ -379,7 +381,7 @@ fn a_producer_no_player_owns_affords_no_train_that_costs_a_resource() {
     Players::spawn(&mut game, 1, 1);
     game.player_resources_mut(player)
         .unwrap()
-        .add(gold, 5)
+        .try_gain(gold, 5, GainKind::Script)
         .unwrap();
     let cost = ResourceAmount {
         resource: gold,
@@ -439,7 +441,7 @@ fn a_producer_no_player_owns_affords_no_train_that_costs_a_resource() {
     client
         .player_resources_mut(player)
         .unwrap()
-        .add(gold, 5)
+        .try_gain(gold, 5, GainKind::Script)
         .unwrap();
     let train = Production::add_train(&mut client, shop.grunt, Ticks::ZERO, Some(cost));
     let owned = Production::allocate_id(&mut client);
@@ -483,7 +485,7 @@ fn a_producer_whose_tags_block_production_neither_pays_nor_queues() {
     Players::spawn(&mut game, 1, 1);
     game.player_resources_mut(player)
         .unwrap()
-        .add(gold, 5)
+        .try_gain(gold, 5, GainKind::Script)
         .unwrap();
     let cost = ResourceAmount {
         resource: gold,
@@ -540,9 +542,12 @@ fn a_train_pays_its_players_price_of_its_type_and_a_cancel_refunds_what_it_paid(
         op: StatOp::Add,
         value: Number::from(-Num::QUARTER),
     };
+    // Counted once however many refineries give it, as `addKindOfProductionCostChange` counts an
+    // identical change once.
     let discount = ModifierData {
         stats: BTreeMap::from([(cost_scale, quarter_off)]),
         affects: Some(FilterData::parse("allies:vehicle").unwrap()),
+        held_sources: HeldSources::One,
         ..ModifierData::default()
     };
     Stats::load_modifier(&mut game, PackageIndex::MODE, "discount", &discount, None);
@@ -555,7 +560,7 @@ fn a_train_pays_its_players_price_of_its_type_and_a_cancel_refunds_what_it_paid(
     let player = PlayerSlot::new(0);
     Players::spawn(&mut game, 1, 1);
     let mut resources = game.player_resources_mut(player).unwrap();
-    resources.add(shop.gold, 30).unwrap();
+    resources.try_gain(shop.gold, 30, GainKind::Script).unwrap();
     let cost = ResourceAmount {
         resource: shop.gold,
         amount: 40,
@@ -591,7 +596,7 @@ fn a_train_pays_its_players_price_of_its_type_and_a_cancel_refunds_what_it_paid(
     assert_eq!(held(&game), (0, 0, 1));
     // A grunt, no vehicle, costs its whole 40 still, which 30 more does not afford.
     let mut resources = game.player_resources_mut(player).unwrap();
-    resources.add(shop.gold, 30).unwrap();
+    resources.try_gain(shop.gold, 30, GainKind::Script).unwrap();
     Production::order_train(&mut game, barracks);
     game.step();
     assert_eq!(held(&game), (30, 0, 1));
@@ -599,6 +604,15 @@ fn a_train_pays_its_players_price_of_its_type_and_a_cancel_refunds_what_it_paid(
     let cancel = ProductionDirective::CancelTrain { place: 0 };
     Production::tick_ordering(&mut game, 0, factory, cancel);
     assert_eq!(held(&game), (60, 0, 0));
+    // A second refinery leaves the price at 30, where two quarters off would make it 20.
+    let second = Spawn::of(shop.depot, Vec3::ZERO)
+        .owner(player)
+        .place(&mut game);
+    Stats::apply(&mut game, second, refinery, None);
+    game.steps(2);
+    Production::order_train(&mut game, factory);
+    game.step();
+    assert_eq!(held(&game), (30, 0, 1));
 }
 
 #[test]
@@ -858,6 +872,7 @@ mod following;
 mod gathering;
 mod orders;
 mod places;
+mod rebuilds;
 mod repairing;
 mod research;
 mod runs;

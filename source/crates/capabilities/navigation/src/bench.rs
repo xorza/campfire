@@ -8,7 +8,7 @@ use campfire_geometry::{BodyBox, Bounds, Grid, Shape};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{Kind, Scale};
 use campfire_sim::IdAllocator;
-use campfire_units::{Layer, Wall};
+use campfire_units::{Layer, MapBook, Wall};
 use campfire_values::Team;
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, Throughput};
@@ -18,8 +18,10 @@ use crate::broadphase::Broadphase;
 use crate::broadphase::internals::{scene, static_bodies, statics, walkers};
 use crate::collider::Collider;
 use crate::crowd_costs::{self, CrowdCosts, CrowdWalls, Stamp, Standing};
+use crate::deck_book::DeckBook;
 use crate::party::{Party, PartyKey};
 use crate::pathing_grid::PathingGrid;
+use crate::planned_legs::PlannedLegs;
 use crate::route::RouteFound;
 use crate::route_asks::{Ask, PlanWalker, RouteAsks, RouteSearch};
 use crate::route_budget::RouteBudget;
@@ -184,7 +186,11 @@ impl WalledScene {
             radius: Distance::new(KernelScene::centimeters(HERO_RADIUS)).expect("a bench's radius"),
         };
         let walkers = WalkerKinds::from([walker]);
-        let mut grid = PathingGrid::new(cells, walkers, &WallGrid::new(&cells, &walls));
+        let mut grid = PathingGrid::new(
+            cells,
+            walkers,
+            &WallGrid::new(&cells, &walls, &DeckBook::default(), &MapBook::default()),
+        );
         let mut statics = BodyIndex::default();
         statics.update(&scene_statics(span));
         grid.update(&statics);
@@ -286,7 +292,7 @@ impl WalledScene {
             .collect();
         let walkable = self.walkable();
         let mut asks = RouteAsks::default();
-        let mut waypoints = Vec::new();
+        let mut waypoints = PlannedLegs::default();
         let mut budget = RouteBudget::new(planner.limit());
         group.throughput(campfire_measure::elements(ROUTES));
         group.bench_function("group", |bench| {
@@ -294,7 +300,7 @@ impl WalledScene {
                 let mut left = members.as_slice();
                 while !left.is_empty() {
                     let mut answered = 0;
-                    let mut answer = |_: PlanWalker, route: &[Vec3], _: RouteFound| {
+                    let mut answer = |_: PlanWalker, route: &PlannedLegs, _: RouteFound| {
                         black_box(route);
                         answered += 1;
                     };
@@ -335,8 +341,8 @@ fn route_planner(c: &mut Criterion) {
     let scene = WalledScene::new();
     let routes = scene.routes(17, ROUTES);
     let crowd = scene.crowd();
-    let mut planner = RoutePlanner::new(&scene.cells);
-    let mut waypoints = Vec::new();
+    let mut planner = RoutePlanner::new(&scene.cells, 1);
+    let mut waypoints = PlannedLegs::default();
     let team = Some(Team::new(0));
     let cases = [
         ("walled", None),

@@ -132,8 +132,9 @@ impl ForcedMoves {
                 ForcedMove::Exit { through, .. } => Some(through),
                 ForcedMove::Dash { .. } | ForcedMove::KnockBack { .. } => None,
             };
+            let meets = clearance.map_or(walker, |clearance| clearance.statics_walker());
             let blocked = statics
-                .blocks_where(step, walker, |body| Some(body.id) != through)
+                .blocks_where(step, meets, |body| Some(body.id) != through)
                 .blocked
                 || walled;
             let ends = advanced.ends || past || blocked;

@@ -2,7 +2,7 @@
 use bevy_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
-use crate::bits256::Bits256;
+use crate::bits::Bits256;
 use crate::name_kind::{Article, NameKind, NameScope, Named};
 use crate::names::NameId;
 

@@ -62,6 +62,19 @@ pub enum GatherStep {
     /// It stands at the drop-off it reached, from the tick `since`, until its load joins its
     /// player's.
     Delivering { drop_off: StableId, since: Tick },
+    /// It found nowhere to go, and walks to the unit of its player it regroups at, none until it
+    /// chooses one, and stands there, until a search finds a node or a drop-off for its load
+    /// (04-capabilities/production.md, A gatherer with nowhere to go regroups).
+    Regrouping { at: Option<StableId> },
+}
+
+impl GatherStep {
+    /// Whether a worker at this step may hold its node: as it gathers, or as it goes to take the
+    /// node that freed to it as it waited (04-capabilities/production.md, A node's workers wait at
+    /// its places).
+    pub(crate) const fn holds(self) -> bool {
+        matches!(self, Self::ToNode | Self::Gathering { .. })
+    }
 }
 
 /// What a worker carries: an amount of one player resource.

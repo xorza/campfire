@@ -300,6 +300,52 @@ impl Grid {
         );
     }
 
+    /// Calls `mark` with each row's run of the cells whose squares `body`'s inside shares a point
+    /// with: the cells it covers, touching not counted. Rows in order.
+    pub fn body_covers(&self, body: Placed, mark: impl FnMut(Range<usize>)) {
+        match &body.shape {
+            Shape::Circle(radius) => self.disc_covers(body.position, radius.get(), mark),
+            Shape::Box(shape) => self.box_covers(body.position, shape, mark),
+        }
+    }
+
+    /// Calls `mark` with each row's run of the cells whose squares the inside of the disc of
+    /// `radius` round `position` shares a point with, exactly: a square at the radius is not
+    /// covered. Rows in order.
+    pub fn disc_covers(&self, position: Vec3, radius: Num, mut mark: impl FnMut(Range<usize>)) {
+        let center = halves::ground(position);
+        let point = center.to_array();
+        let reach = halves::of(radius);
+        let span = |axis: usize| {
+            let (low, high) = (point[axis] - reach, point[axis] + reach);
+            self.cells_along(axis, low, high, CellExtent::Square)
+        };
+        // A square's half side is a cell in halves of a bit: the offset from the disc's center to
+        // a square is its center's, less that half side, or none for a center within it.
+        let half = self.cell.to_bits();
+        let gap = move |offset: i64| i128::from(offset.abs().saturating_sub(half).max(0));
+        let room = reach * reach;
+        let row = |z: i64| room - gap(z) * gap(z);
+        let hits = |rest: &i128, x: i64| gap(x) * gap(x) < *rest;
+        self.runs(span(1), span(0), center, row, hits, &mut mark);
+    }
+
+    /// The grid of the same cells moved half a cell back along x and along z, the half rounded
+    /// down to a whole bit: each of its cells' centers is the low corner of the same cell of this
+    /// one, where a square of an even number of this grid's cells is centered.
+    #[must_use]
+    pub fn corners(&self) -> Self {
+        let half = Num::from_bits(self.cell.to_bits() / 2);
+        let [min, max] =
+            [self.bounds.min(), self.bounds.max()].map(|at| at.map(|axis| axis - half));
+        let bounds = Bounds::new(min, max).expect("a shift keeps the bounds' span");
+        Self {
+            cell: self.cell,
+            bounds,
+            size: self.size,
+        }
+    }
+
     /// Calls `mark` with each of its cells whose center `polygon` holds, in order; the polygon lies
     /// within the grid's bounds.
     pub fn polygon_cells(&self, polygon: &Polygon, mut mark: impl FnMut(usize)) {

@@ -104,6 +104,37 @@ fn a_mover_takes_its_numbers_a_tick_at_the_match_rate() {
     assert_eq!(mover.still, "0.001".parse().unwrap());
     assert_eq!((mover.projected, mover.donut), (15, 75));
     assert_eq!(mover.donut_past(), 76);
+    // A set drives by its own braking and speeds at the rate, and the rest of its locomotor's; a
+    // set it lacks by its own: a way home braking at 90 m/s² brakes 0.1 m a tick each tick, at
+    // least at 100 m/s, 10 / 3 m a tick, turning at 60, 2 m a tick, and of no attack's set it
+    // attacks as it drives.
+    let rate = MatchRate::new(NonZeroU32::new(30).unwrap());
+    let homing = ZeroHourLocomotor {
+        home: Some(LocomotorSet {
+            braking: Num::int(90),
+            min_speed: Num::int(100),
+            min_turn_speed: Num::int(60),
+        }),
+        ..humvee
+    };
+    let homing = ZeroHourMover::of(&homing, rate);
+    let home = homing.by(DriveSet::Home);
+    assert_eq!(
+        (home.braking, home.min_speed, home.min_turn_speed),
+        (nearest(1, 10), nearest(10, 3), Num::int(2))
+    );
+    assert_eq!(
+        ZeroHourMover {
+            braking: mover.braking,
+            min_speed: mover.min_speed,
+            min_turn_speed: mover.min_turn_speed,
+            ..home
+        },
+        homing
+    );
+    assert_eq!(homing.by(DriveSet::Attack), homing);
+    assert_eq!(homing.by(DriveSet::Normal), homing);
+    assert_eq!(mover.by(DriveSet::Home), mover);
     // The constants are the game's to the nearest bit.
     for (constant, decimal) in [
         (TWITCH, "0.1"),
@@ -632,4 +663,105 @@ fn a_mover_in_a_cell_it_may_not_stand_in_pushes_itself_out_but_for_one_that_corr
     let mut drive = ZeroHourDrive::default();
     dozer.drive(steer(goal, 100.0, 90.0), &mut stance, &mut drive, open);
     assert_eq!(stance.at, point(-1.0, -1.5));
+}
+
+#[test]
+fn a_hover_turns_as_it_pushes_and_slows_within_its_slow_down() {
+    // From a stop facing its goal 100 m east it gains 1.5 m a tick each tick to its 3: at 1.5,
+    // then 4.5, then 7.5 m. Within its slow-down distance, 3.15 m at 3 m a tick, it aims at its
+    // least speed, 0, and brakes a tick's 1.5.
+    let hover = mover(LocomotorAppearance::Hover, |_| {});
+    let mut stance = Stance {
+        at: Vec3::ZERO,
+        facing: facing(0.0),
+    };
+    let mut drive = ZeroHourDrive::default();
+    let ticks = drive_along(&hover, &mut stance, &mut drive, 3, 90.0, point(100.0, 0.0));
+    let along = |x: f64, speed: f64| (point(x, 0.0), facing(0.0), [num(speed), Num::ZERO]);
+    assert_eq!(ticks, [along(1.5, 1.5), along(4.5, 3.0), along(7.5, 3.0)]);
+    let mut drive = moving([3.0, 0.0]);
+    let mut stance = Stance {
+        at: Vec3::ZERO,
+        facing: facing(0.0),
+    };
+    hover.drive(
+        steer(point(3.0, 0.0), 3.0, 90.0),
+        &mut stance,
+        &mut drive,
+        |_| true,
+    );
+    assert_eq!(drive.velocity, [num(1.5), Num::ZERO]);
+    // Its goal due north, it turns the whole 90° a tick allows and pushes along its new facing
+    // at once, where a leg stands to turn past 45°.
+    let mut stance = Stance {
+        at: Vec3::ZERO,
+        facing: facing(0.0),
+    };
+    let mut drive = ZeroHourDrive::default();
+    let ticks = drive_along(&hover, &mut stance, &mut drive, 1, 90.0, point(0.0, -100.0));
+    assert_eq!(
+        ticks,
+        [(point(0.0, -1.5), facing(90.0), [Num::ZERO, num(-1.5)])]
+    );
+}
+
+#[test]
+fn a_hover_with_no_goal_brakes_and_drifts_and_another_mover_stops() {
+    // At 3 m a tick along its facing it brakes 1.5 a tick and drifts on: 1.5 m, then stands;
+    // sideways at 1 m a tick it keeps all but its lateral friction's quarter, 0.75 m. A tread
+    // stops where it stands.
+    let hover = mover(LocomotorAppearance::Hover, |_| {});
+    let hold = |mover: &ZeroHourMover, velocity: [f64; 2], ticks: usize| {
+        let mut stance = Stance {
+            at: Vec3::ZERO,
+            facing: facing(0.0),
+        };
+        let mut drive = moving(velocity);
+        (0..ticks)
+            .map(|_| {
+                mover.maintain(num(1.5), &mut stance, &mut drive);
+                (stance.at, drive.velocity)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        hold(&hover, [3.0, 0.0], 2),
+        [
+            (point(1.5, 0.0), [num(1.5), Num::ZERO]),
+            (point(1.5, 0.0), [Num::ZERO; 2]),
+        ]
+    );
+    assert_eq!(
+        hold(&hover, [0.0, 1.0], 1),
+        [(point(0.0, 0.75), [Num::ZERO, num(0.75)])]
+    );
+    // Of a least speed of 2 m/s, 1 a tick, it keeps a speed of 1.5, within 1 of its least,
+    // and brakes 3 by 1.5 toward it.
+    let inching = mover(LocomotorAppearance::Hover, |locomotor| {
+        locomotor.min_speed = Num::int(2);
+    });
+    assert_eq!(
+        hold(&inching, [1.5, 0.0], 1),
+        [(point(1.5, 0.0), [num(1.5), Num::ZERO])]
+    );
+    assert_eq!(
+        hold(&inching, [3.0, 0.0], 1),
+        [(point(1.5, 0.0), [num(1.5), Num::ZERO])]
+    );
+    // One that braked as its last drive ended keeps its mark, and brakes where it stands.
+    let mut stance = Stance {
+        at: Vec3::ZERO,
+        facing: facing(0.0),
+    };
+    let mut drive = ZeroHourDrive {
+        braked: true,
+        ..moving([3.0, 0.0])
+    };
+    hover.maintain(num(1.5), &mut stance, &mut drive);
+    assert_eq!(
+        (stance.at, drive.velocity, drive.braked),
+        (Vec3::ZERO, [num(1.5), Num::ZERO], true)
+    );
+    let tread = mover(LocomotorAppearance::Treads, |_| {});
+    assert_eq!(hold(&tread, [3.0, 0.0], 1), [(Vec3::ZERO, [Num::ZERO; 2])]);
 }

@@ -32,10 +32,11 @@ pub use crate::window_vitals::load_vitals::LoadSection;
 pub use crate::window_vitals::pass_clocks::PassSection;
 
 use crate::client_module::ClientEnd;
-use crate::command_line::{Args, CommandLine, ConsoleArg};
+use crate::command_line::{Args, ClientJob, CommandLine, ConsoleArg};
 use crate::connection::Connection;
 use crate::error::ClientLaunchError;
 use crate::link_watch::LinkWatchPlugin;
+use crate::shell::ShellPlugin;
 
 mod action_names;
 mod build_preview;
@@ -47,6 +48,7 @@ mod command_panel;
 mod connection;
 mod control_groups;
 mod dock_click;
+mod end_screens;
 mod engine_text;
 mod error;
 mod gather_click;
@@ -55,12 +57,14 @@ mod input_map;
 mod input_mode;
 mod inventory_bar;
 mod item_names;
+mod layout_bind_error;
 mod learn_keys;
 mod link_watch;
 mod local_keys;
 mod name_texts;
 mod orders;
 mod own_player;
+mod own_result;
 mod perk_panel;
 mod placing;
 mod pointer;
@@ -73,6 +77,7 @@ mod right_click;
 mod selecting;
 mod selection;
 mod selection_keys;
+mod shell;
 mod shop_panel;
 #[cfg(test)]
 mod test_app;
@@ -81,6 +86,7 @@ mod use_click;
 mod view;
 mod vitals_overlay;
 mod window_frame;
+mod window_layouts;
 mod window_leave;
 mod window_vitals;
 
@@ -120,7 +126,10 @@ pub fn run(allocator: &'static CountingAllocator) -> ExitCode {
 fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, ClientLaunchError> {
     let line = Logging::command_line::<CommandLine>(env::args_os())
         .map_err(ClientLaunchError::CommandLine)?;
-    let args = Args::try_from(line)?;
+    let args = match ClientJob::try_from(line)? {
+        ClientJob::Shell(shell) => return ShellPlugin::run(&shell),
+        ClientJob::Session(args) => *args,
+    };
     // Opened before the load and before the server, so its tool hears the client at once, and
     // why it does not start.
     let stdio = args

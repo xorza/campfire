@@ -16,8 +16,9 @@ use campfire_orders::OrdersDirective;
 use campfire_production::internals::TestBuild;
 use campfire_sim::{EntityIndex, Position, SnapshotError};
 use campfire_units::{
-    BuildTarget, Deaths, GroundPoint, Leader, Life, Lifespan, LivingSpawns, MapBook, SeenBy,
-    SpawnOf, StatId, UnitsWorld, Wall,
+    BuildTarget, CellSplit, Deaths, Ground, GroundPoint, HeightGrid, Leader, Life, Lifespan,
+    LivingSpawns, LoweredSample, LoweredSamples, MapBook, MapSpace, MatchGround, SeenBy, SpawnOf,
+    StatId, UnitsWorld, Wall,
 };
 use campfire_values::{DeathKind, RelationSet, Share, TeamSet};
 use campfire_vision::{ByVision, Sight, Vision};
@@ -79,7 +80,7 @@ impl<'a> Rules<'a> {
 /// A yard's match: a depot's build, of the shop's depot.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Yard {
-    build: ActionId,
+    pub(super) build: ActionId,
     pub(super) builder: UnitType,
 }
 
@@ -130,7 +131,7 @@ impl Yard {
         Players::spawn(game, 1, 1);
         game.player_resources_mut(player)
             .unwrap()
-            .add(gold, 100)
+            .try_gain(gold, 100, GainKind::Script)
             .unwrap();
         let cost = ResourceAmount {
             resource: gold,
@@ -286,14 +287,93 @@ fn a_build_walks_into_range_pays_and_places_a_site_that_grows_to_its_life() {
                 StatusTags::default()
             }
         );
-        // The site that completes joins the completed sites, which no mode answers here.
+        // The site that completes joins the completed sites, which no mode answers here, and the
+        // units made in its tick.
         let completed = if tick < 10 { vec![] } else { vec![depot] };
         let sites = &game.resource::<CompletedSites>().0;
         assert_eq!(sites.iter().copied().collect::<Vec<_>>(), completed);
+        let made = game
+            .resource::<MadeUnits>()
+            .of(Tick::new(u64::try_from(tick).unwrap()));
+        assert_eq!(made, completed, "tick {tick}");
     }
     assert_eq!(shop.gold(&game), 85);
     assert_eq!(Production::order_of(&game, builder), None);
     assert_eq!(game.part::<Position>(builder).get(), halves(-6, 0));
+}
+
+#[test]
+fn a_site_that_flattens_lowers_the_ground_under_its_body_and_a_restore_keeps_it() {
+    // A ground of 5 × 5 samples 2 m apart from (−4, −4), a step of 1 m, all at 9 m but the row of
+    // z = 0, at 9, 4, 6, 8 and 9 m. The depot's box at the origin spans x −2 to 2 and z −1 to 1,
+    // so it holds the samples at x −2, 0 and 2 of that row, of 4, 6 and 8 m: their mean is 6, and
+    // the ground at its center is 6 m, so they and their neighbours, the rows of z −2 to 2, go
+    // down to 6 m where they stand higher: the 9s of those rows and the 8, the samples 5 to 10
+    // and 13 to 19, row after row from the first.
+    let scene = || {
+        let mut samples = vec![9; 25];
+        samples[10..15].copy_from_slice(&[9, 4, 6, 8, 9]);
+        let grid = HeightGrid::new([Num::int(-4); 2], Num::int(2), Num::ONE, 5, samples).unwrap();
+        let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
+        let mut game = ordering_match();
+        MapBook::amend(&mut game, |_, map| map.space = MapSpace::Planar(ground));
+        let mut building = Building::of(game, Rules::of(Style::Alone));
+        Shop::give(&mut building.game, building.shop.depot, Flattens);
+        building
+    };
+    let lowered = |game: &World| {
+        let entity = game.match_entity().unwrap();
+        let samples = game.get::<LoweredSamples>(entity).unwrap();
+        let sample = |sample: &LoweredSample| [sample.index, u32::from(sample.height)];
+        samples.iter().map(sample).collect::<Vec<_>>()
+    };
+    let height = |game: &World, x: i64, z: i64| {
+        let at = Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
+        game.resource::<MatchGround>().point(at).y
+    };
+    let Building {
+        mut game,
+        shop,
+        yard,
+    } = scene();
+    let builder = yard.builder(&mut game, halves(-20, 0), Team::new(0), 0);
+    Production::build_at(&mut game, builder, 0, 0);
+    game.steps(6);
+    assert_eq!(lowered(&game), Vec::<[u32; 2]>::new());
+    assert_eq!(height(&game, 2, 0), Num::int(8));
+    // Tick 7 places the site, on the ground it flattened.
+    game.step();
+    let [depot] = <[StableId; 1]>::try_from(shop.depots(&mut game)).unwrap();
+    let flat = [5, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 18, 19].map(|index| [index, 6]);
+    assert_eq!(lowered(&game), flat);
+    let depot_at = game.part::<Position>(depot).get();
+    assert_eq!(
+        game.resource::<MatchGround>().point(depot_at).y,
+        Num::int(6)
+    );
+    // The 8 and a 9 beside the box go down to 6; the 4 stays below it, and the rows of z = −4 and
+    // 4, past the neighbours, stay at 9.
+    let heights = [(2, 0), (-4, -2), (-2, 0), (0, -4), (0, 4)].map(|(x, z)| height(&game, x, z));
+    assert_eq!(heights, [6, 6, 4, 9, 9].map(Num::int));
+    // A restore holds the lowered samples, and its ground follows them as its next tick begins.
+    let mut restored = scene().game;
+    let held: Vec<Entity> = restored
+        .query_filtered::<Entity, With<StableId>>()
+        .iter(&restored)
+        .collect();
+    for entity in held {
+        restored.despawn(entity);
+    }
+    Release::restore_into(&game, &mut restored);
+    assert_eq!(lowered(&restored), flat);
+    for game in [&mut game, &mut restored] {
+        game.step();
+    }
+    assert_eq!(
+        restored.resource::<MatchGround>(),
+        game.resource::<MatchGround>()
+    );
+    assert_eq!(height(&restored, 2, 0), Num::int(6));
 }
 
 #[test]
@@ -1366,7 +1446,10 @@ fn a_place_search_takes_the_nearest_point_of_its_grid_where_its_build_passes() {
     };
     assert!(may_start(&mut game));
     let mut held = game.player_resources_mut(PlayerSlot::new(0)).unwrap();
-    held.add(shop.gold, -86).unwrap();
+    held.pay(&[ResourceAmount {
+        resource: shop.gold,
+        amount: 86,
+    }]);
     assert!(!may_start(&mut game));
     for (seen, found) in [
         (TeamSet::of(Team::new(0)), point(0, -1)),

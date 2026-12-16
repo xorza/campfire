@@ -66,6 +66,7 @@ fn spawn(
         inherits: None,
         inside: None,
         open_within: None,
+        turned: false,
     })
 }
 
@@ -298,6 +299,39 @@ fn a_tie_ends_by_its_detonation_its_removal_or_its_makers_death_and_an_orphan_ou
     assert_eq!(died(&game), []);
     assert!(game.entity_of(orphan).is_some());
     assert_eq!(Abilities::failed_calls(&mut game), []);
+}
+
+/// A caster turned 90° spawns a combatant at its place by a turned spawn, which faces 90° as it
+/// does, and by one not turned, which faces 0° (04-capabilities/actions.md, A spawn may face as its
+/// maker).
+#[test]
+fn a_turned_spawn_faces_as_its_maker() {
+    let mut game = abilities_match();
+    let faced = |game: &mut Match, turned| {
+        let spawned = SpawnEffectData {
+            turned,
+            ..*spawn("combatant", None, None, false)
+        };
+        let name = if turned { "turned" } else { "unturned" };
+        let cast =
+            Abilities::load_weapon(game, name, &spawn_at(Box::new(spawned), EffectTo::Source));
+        let caster = Abilities::caster(game, cast, 1);
+        let entity = game.unit_entity(caster);
+        game.entity_mut(entity).insert(Facing::of(Num::int(90)));
+        game.step();
+        Abilities::cast(game, caster, ActionTarget::None);
+        let mut units = game.query::<(&UnitType, &Facing)>();
+        let combatant = Units::type_named(game, "combatant").unwrap();
+        let faces: Vec<Num> = units
+            .iter(game)
+            .filter(|&(&of, _)| of == combatant)
+            .map(|(_, facing)| facing.degrees())
+            .collect();
+        faces
+    };
+    assert_eq!(faced(&mut game, true), [Num::int(90)]);
+    let mut game = abilities_match();
+    assert_eq!(faced(&mut game, false), [Num::ZERO]);
 }
 
 /// A maker at 2 m launches a caster tethered to die with it, which spawns at the maker's place.
@@ -543,6 +577,7 @@ fn a_border_spawns_its_rings_about_its_host_but_where_its_clearance_finds_a_unit
             inherits: None,
             inside: None,
             open_within: None,
+            turned: false,
         };
         let border = ActionData {
             on_resolve: vec![effect(Box::new(spawn), EffectTo::Reached)],

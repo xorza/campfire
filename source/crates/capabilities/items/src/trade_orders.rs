@@ -1,6 +1,8 @@
 use bevy_ecs::system::{Local, Res};
 use campfire_actions::{ProgressIndexes, SlotsMut, UseGroup};
-use campfire_players::{OrderedUnits, PlayerResources, PlayerRowsMut, TickCommands};
+use campfire_players::{
+    GainKind, OrderedUnits, PlayerResources, PlayerRowsMut, ResourceAmount, TickCommands,
+};
 use campfire_values::ItemId;
 use campfire_values::Team;
 use campfire_vision::{ByVision, SeenTargets};
@@ -92,8 +94,10 @@ impl TradeOrders {
                             if !purchase.room || held.amount(resource) < purchase.price {
                                 return;
                             }
-                            held.add(resource, -purchase.price)
-                                .expect("a price the player affords takes nothing below zero");
+                            held.pay(&[ResourceAmount {
+                                resource,
+                                amount: purchase.price,
+                            }]);
                             inventory.complete(&book, item, &given_up);
                         }
                         Deal::Sell(slot) => {
@@ -104,7 +108,7 @@ impl TradeOrders {
                             let Some(refund) = shopping.sale(shop, carried) else {
                                 return;
                             };
-                            if held.add(resource, refund).is_none() {
+                            if held.try_gain(resource, refund, GainKind::Refund).is_none() {
                                 return;
                             }
                             inventory.take(slot);

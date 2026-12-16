@@ -1,8 +1,9 @@
 use campfire_geometry::{Bounds, PolygonError};
 use campfire_math::{Distance, Num};
 use campfire_navigation::{
-    MapNavigationData, MapPathsData, MapProblem, ModeNavigationData, Navigation,
-    NavigationDataError, PathData, PathWalk, WalkCheck, Walker, WalkerKinds, WallData,
+    DeckBook, DeckData, DeckLayer, DeckLayerData, DeckProblem, MapNavigationData, MapPathsData,
+    MapProblem, ModeNavigationData, Navigation, NavigationDataError, PathData, PathWalk, WalkCheck,
+    Walker, WalkerKinds, WallData,
 };
 use campfire_units::{BodyShape, Layer, MapBook, MapPointError};
 use campfire_values::NameId;
@@ -33,6 +34,7 @@ fn corridor(towers: &[(i64, i64)], camp: (i64, i64)) -> MapData {
         .with(MapNavigationData {
             cell: Num::HALF,
             walls: Vec::new(),
+            decks: Vec::new(),
         })
         .with(MapPathsData(vec![PathData {
             name: DeclaredName::new("lane").unwrap(),
@@ -69,11 +71,14 @@ fn check_walkable(
     let teams = [TeamManifest {
         name: DeclaredName::new("west").unwrap(),
         player_slots: 0,
+        most: None,
     }];
     let layers = layer_table(rules);
     let ground = MapBook::of(map.sections(), None).unwrap();
     let navigation = NavigationBook::of(&ground, map.sections()).unwrap();
     let walls = Navigation::walls_of(&ground, map.sections(), Some(&layers)).unwrap();
+    let deck = DeckLayer::of(rules.deck.as_ref(), Some(&layers)).unwrap();
+    let decks = DeckBook::of(&ground, deck, map.sections()).unwrap();
     let input = MapInput {
         map,
         relations: &[],
@@ -90,6 +95,7 @@ fn check_walkable(
         ground: &ground,
         navigation: &navigation,
         walls: &walls,
+        decks: &decks,
         walkers: &kinds,
         placed: &map.placed_bodies(body),
         spawns: &map.spawn_points(&rules.spawn_tags),
@@ -296,6 +302,164 @@ fn a_wall_closes_a_way_and_loads_only_as_a_simple_polygon_on_a_declared_layer() 
 }
 
 #[test]
+fn a_low_deck_walls_the_ground_below_it_and_decks_load_only_apart_on_a_declared_deck_layer() {
+    // A deck across the corridor from (5, 0) to (5, 4), 2 m wide, over flat ground: at 1 m it
+    // stands under the clearance of 2 m and walls the lane as a wall does; at 3 m the lane runs
+    // under it. Rising from 1 m at z = 0 to 3 m at z = 4, it stands under 2 m below z = 2 alone,
+    // 1 + 2 × 1.75 / 4 = 1.875 m over the last row of cells it walls, so the walker goes round
+    // over its higher half.
+    let point = MapPoint::ground;
+    let rules = ModeNavigationData {
+        layers: ["ground", "air", "deck"]
+            .map(|name| DeclaredName::new(name).unwrap())
+            .to_vec(),
+        deck: Some(DeckLayerData {
+            layer: DeclaredName::new("deck").unwrap(),
+            over: DeclaredName::new("ground").unwrap(),
+            clearance: Num::int(2),
+        }),
+        ..ModeNavigationData::default()
+    };
+    let deck = |from: (i64, i64), to: (i64, i64), width: i64, heights: [Num; 2]| DeckData {
+        from: point(from.0, from.1),
+        to: point(to.0, to.1),
+        width: Num::int(width),
+        heights,
+    };
+    let decked = |decks: Vec<DeckData>| {
+        let mut decked = corridor(&[], (8, 3));
+        decked.section_mut::<MapNavigationData>().unwrap().decks = decks;
+        decked
+    };
+    let walker = [ground(Num::HALF)];
+    let at = |height: i64| [Num::int(height); 2];
+    let rising = [Num::int(1), Num::int(3)];
+    for (heights, walked) in [(at(1), Err(1)), (at(3), Ok(())), (rising, Ok(()))] {
+        let map = decked(vec![deck((5, 0), (5, 4), 2, heights)]);
+        let walked = walked.map_err(|waypoint| MapProblem::WaypointUnreachable {
+            path: DeclaredName::new("lane").unwrap(),
+            waypoint,
+        });
+        assert_eq!(
+            check_walkable(&map, &walker, &rules, corridor_body),
+            walked,
+            "{heights:?}"
+        );
+    }
+    // The low deck walls the ground alone: an air walker flies on under it.
+    let air = Walker {
+        layer: AIR,
+        radius: Distance::new(Num::HALF).unwrap(),
+    };
+    let low = decked(vec![deck((5, 0), (5, 4), 2, at(1))]);
+    assert_eq!(check_walkable(&low, &[air], &rules, corridor_body), Ok(()));
+    // A wall from x = 4 to 6 closes the lane, and a low deck along it from (3, 2) to (7, 2) joins
+    // its halves across its entries, x below 3 and past 7.
+    let chasm = |decks: Vec<DeckData>| {
+        let mut map = decked(decks);
+        map.section_mut::<MapNavigationData>().unwrap().walls = vec![WallData {
+            layer: None,
+            points: vec![point(4, 0), point(6, 0), point(6, 4), point(4, 4)],
+        }];
+        map
+    };
+    let closed = MapProblem::WaypointUnreachable {
+        path: DeclaredName::new("lane").unwrap(),
+        waypoint: 1,
+    };
+    let bridged = chasm(vec![deck((3, 2), (7, 2), 2, at(1))]);
+    assert_eq!(
+        check_walkable(&chasm(Vec::new()), &walker, &rules, corridor_body),
+        Err(closed)
+    );
+    assert_eq!(
+        check_walkable(&bridged, &walker, &rules, corridor_body),
+        Ok(())
+    );
+    let layers = layer_table(&rules);
+    let loaded = |map: &MapData, rules: &ModeNavigationData| {
+        let ground = MapBook::of(map.sections(), None).unwrap();
+        let deck = DeckLayer::of(rules.deck.as_ref(), Some(&layers))?;
+        DeckBook::of(&ground, deck, map.sections())
+    };
+    let one = deck((5, 0), (5, 4), 2, at(1));
+    let refused = [
+        (
+            vec![one.clone()],
+            ModeNavigationData::default(),
+            NavigationDataError::NoDeckLayer,
+        ),
+        (
+            vec![deck((5, 0), (5, 5), 2, at(1))],
+            rules.clone(),
+            NavigationDataError::Point(MapPointError::OutOfBounds),
+        ),
+        (
+            vec![deck((5, 1), (5, 1), 2, at(1))],
+            rules.clone(),
+            NavigationDataError::Deck {
+                deck: 0,
+                problem: DeckProblem::EndsMeet,
+            },
+        ),
+        (
+            vec![deck((5, 0), (5, 4), 0, at(1))],
+            rules.clone(),
+            NavigationDataError::Deck {
+                deck: 0,
+                problem: DeckProblem::Width,
+            },
+        ),
+        (
+            vec![
+                one.clone(),
+                deck((7, 2), (8, 2), 1, at(1)),
+                deck((2, 2), (6, 2), 1, at(1)),
+            ],
+            rules.clone(),
+            NavigationDataError::DecksOverlap {
+                first: 0,
+                second: 2,
+            },
+        ),
+    ];
+    for (decks, rules, error) in refused {
+        assert_eq!(loaded(&decked(decks), &rules), Err(error));
+    }
+    let named = |layer: &str, over: &str| ModeNavigationData {
+        deck: Some(DeckLayerData {
+            layer: DeclaredName::new(layer).unwrap(),
+            over: DeclaredName::new(over).unwrap(),
+            clearance: Num::int(2),
+        }),
+        ..rules.clone()
+    };
+    let unknown = NavigationDataError::UnknownLayer(DeclaredName::new("bridge").unwrap());
+    assert_eq!(
+        loaded(&decked(Vec::new()), &named("bridge", "ground")),
+        Err(unknown.clone())
+    );
+    assert_eq!(
+        loaded(&decked(Vec::new()), &named("deck", "bridge")),
+        Err(unknown)
+    );
+    let itself = NavigationDataError::DeckOverItself(DeclaredName::new("deck").unwrap());
+    assert_eq!(
+        loaded(&decked(Vec::new()), &named("deck", "deck")),
+        Err(itself)
+    );
+    // With no decks, a mode with no deck layer loads none, and one with it loads its layer.
+    let none = loaded(&decked(Vec::new()), &ModeNavigationData::default()).unwrap();
+    assert_eq!(none, DeckBook::default());
+    let two = loaded(&decked(vec![one, deck((7, 2), (8, 2), 1, at(1))]), &rules).unwrap();
+    let deck_layer = two.layer.unwrap();
+    assert_eq!(deck_layer.layer, Layer::new(2));
+    assert_eq!(deck_layer.over, Layer::FIRST);
+    assert_eq!(deck_layer.clearance, Num::int(2));
+    assert_eq!(deck_layer.decks.len(), 2);
+}
+
+#[test]
 fn a_placed_box_lies_within_the_bounds_and_may_overlap_the_walls_and_the_bodies_that_stand() {
     // Boxes of 2 by 2 m, a tower of 0.9 m at (5, 2), and a building from (6, 0) to (8, 1), in the
     // corridor from (0, 0) to (10, 4). A box at (3, 2) clears the tower; one at (4.2, 2) overlaps
@@ -322,6 +486,7 @@ fn a_placed_box_lies_within_the_bounds_and_may_overlap_the_walls_and_the_bodies_
                     layer: None,
                     points: vec![corner(6, 0), corner(8, 0), corner(8, 1), corner(6, 1)],
                 }],
+                decks: Vec::new(),
             });
         }
         let placed = boxes.iter().map(|&(x, z)| PlacedUnitData {
@@ -351,5 +516,32 @@ fn a_placed_box_lies_within_the_bounds_and_may_overlap_the_walls_and_the_bodies_
     assert_eq!(
         check(&[(num("1"), num("2")), (num("2.5"), num("2"))], false),
         Ok(())
+    );
+}
+
+#[test]
+fn a_team_table_refuses_a_name_twice_and_a_most_below_the_player_slots() {
+    let team = |name: &str, player_slots, most| TeamManifest {
+        name: DeclaredName::new(name).unwrap(),
+        player_slots,
+        most,
+    };
+    let names = |teams: &[TeamManifest]| ModeMap::team_names(teams).map(|names| names.len());
+    // A most of the player slots, or above them, or none, which is the player slots.
+    assert_eq!(
+        names(&[
+            team("a", 2, Some(2)),
+            team("b", 1, Some(8)),
+            team("c", 3, None)
+        ]),
+        Ok(3)
+    );
+    assert_eq!(
+        names(&[team("a", 2, Some(1))]),
+        Err(ModeError::TeamMost(DeclaredName::new("a").unwrap()))
+    );
+    assert_eq!(
+        names(&[team("a", 1, None), team("a", 1, None)]),
+        Err(ModeError::RepeatedTeam(DeclaredName::new("a").unwrap()))
     );
 }

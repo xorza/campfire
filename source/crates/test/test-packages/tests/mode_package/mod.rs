@@ -863,8 +863,8 @@ fn a_mode_script_spawns_its_own_unit_types_and_avatars_by_name() {
 fn the_engines_tags_and_the_modes_fill_the_tags_a_match_holds() {
     let base = moba::tree();
     // The 3v3 names 25 tags: the 10 of its `[tags]`, 6 of its heroes' classes, 8 more of its unit
-    // types', `ward` among them, and `slowed`, which modifiers grant. The engine has 15, so 216
-    // layers, each a tag, fill the 256 a match holds, and 217 are past it.
+    // types', `ward` among them, and `slowed`, which modifiers grant; 212 layers, each a tag, make
+    // 237.
     let tags = |packages: &ModePackages| packages.tag_names().len();
     let packages = load(&edited(&base, [])).unwrap();
     assert_eq!(tags(&packages), 25);
@@ -901,10 +901,10 @@ fn the_engines_tags_and_the_modes_fill_the_tags_a_match_holds() {
             "ward",
         ]
     );
-    let [(path, layers)] = <[_; 1]>::try_from(layers(216)).unwrap();
+    let [(path, layers)] = <[_; 1]>::try_from(layers(212)).unwrap();
     let edit = Edit::Set(&path, &layers);
     let packages = load(&edited(&base, [(MODE_DATA, edit)])).unwrap();
-    assert_eq!(tags(&packages), 241);
+    assert_eq!(tags(&packages), 237);
     // The mode's `[tags]` may give an engine tag properties, and that names no tag of its own.
     let edit = Edit::Replace(
         "[tags.stunned]",
@@ -921,6 +921,13 @@ fn layers(count: usize) -> Vec<(String, String)> {
         "navigation.layers".to_owned(),
         format!("[{}]", names.join(", ")),
     )]
+}
+
+/// `count` tags the mode declares: the edits by path that declare them.
+fn declared_tags(count: usize) -> Vec<(String, String)> {
+    (0..count)
+        .map(|at| (format!("tags.tag{at}"), "{}".to_owned()))
+        .collect()
 }
 
 /// `count` tracks beside `level`: the edits by path that declare them.
@@ -943,10 +950,11 @@ struct LimitCase {
 fn a_mode_loads_up_to_each_limit_and_fails_one_past_it() {
     let base = moba::tree();
     let cases = [
-        // The 3v3's 25 tags and the engine's 15 leave 216 of the 256 a match holds for layers.
+        // The 3v3's 25 tags and the engine's 19 leave 468 of the 512 a match holds for the mode's
+        // own.
         LimitCase {
-            more: layers,
-            allowed: 216,
+            more: declared_tags,
+            allowed: 468,
             refused: |problem| rule(problem, &TypesError::TooManyTags),
         },
         // `level` and 31 more fill the 32 tracks a unit holds.
@@ -1265,6 +1273,47 @@ fn a_box_lies_only_on_a_planar_map() {
     // The raised map alone loads: the points it raised are its only change.
     let alone = load(&edited(&base, [(MAP, Edit::Create(&raised))]));
     assert!(alone.is_ok(), "{:?}", alone.err());
+}
+
+#[test]
+fn a_box_spawns_only_in_its_acting_units_stead() {
+    let base = moba::tree();
+    // The sight ward as a box: its placement loads as one turned spawn to the ward's placer, and
+    // fails as one not turned, as one to the point it aims at, and as two units.
+    let ward = Edit::Replace(
+        r#"tags = ["ward", "stealthed"]"#,
+        "tags = [\"ward\", \"stealthed\"]\ncollision = { box = [\"0.5\", \"0.5\"] }",
+    );
+    let placed = |spawn: &str| {
+        load(&edited(
+            &base,
+            [
+                (UNITS, ward),
+                (
+                    MODE_DATA,
+                    Edit::Set("actions.place_sight_ward.on_resolve", spawn),
+                ),
+            ],
+        ))
+    };
+    let stead =
+        placed(r#"[{ spawn = { unit_type = "sight_ward", turned = true }, to = "source" }]"#);
+    assert!(stead.is_ok(), "{:?}", stead.err());
+    let refused = |problem: &LoadProblem| {
+        let effect = ActionProblem::Effect {
+            list: ListHook::OnResolve,
+            rule: EffectRule::SpawnBox,
+        };
+        rule_at(problem, &entry("actions", "place_sight_ward"), &effect)
+    };
+    for spawn in [
+        r#"[{ spawn = { unit_type = "sight_ward" }, to = "source" }]"#,
+        r#"[{ spawn = { unit_type = "sight_ward", turned = true } }]"#,
+        r#"[{ spawn = { unit_type = "sight_ward", turned = true, count = 2 }, to = "source" }]"#,
+    ] {
+        let error = placed(spawn).unwrap_err();
+        assert!(refused(&error.problem), "{spawn}: {error:?}");
+    }
 }
 
 #[test]

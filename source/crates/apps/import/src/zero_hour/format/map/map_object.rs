@@ -29,13 +29,14 @@ pub(crate) struct Waypoint {
     pub(crate) name: Vec<u8>,
 }
 
-/// An object placed on the ground plane: its `[x, z]`, its height above the ground, and its angle
-/// in degrees, counter-clockwise seen from above.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// An object placed on the game's ground: its `[x, y]`, its height above the ground, and its angle
+/// in degrees, counter-clockwise seen from above, and in radians as the game normalizes it.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ObjectPlace {
     pub(crate) ground: [Num; 2],
     pub(crate) height: Num,
     pub(crate) degrees: Num,
+    pub(crate) radians: f32,
 }
 
 /// The templates `handleNameChange` renames, each matched of its case.
@@ -56,6 +57,11 @@ const ROAD_END: u32 = 0x04;
 const CORNER_ANGLED: u32 = 0x08;
 const CORNER_TIGHT: u32 = 0x40;
 const ROAD_JOIN: u32 = 0x80;
+
+/// The flags of a drawn bridge's ends: its start, which the object after it ends
+/// (`FLAG_BRIDGE_POINT1` and `FLAG_BRIDGE_POINT2`).
+const BRIDGE_START: u32 = 0x10;
+const BRIDGE_END: u32 = 0x20;
 
 /// The heights past which the game drops an object as it reads it: −100 cells and 2,550 height
 /// steps, each exact in `f32`.
@@ -116,6 +122,16 @@ impl MapObject {
         self.flags & ROAD_OR_BRIDGE != 0
     }
 
+    /// Whether it starts a drawn bridge, which the object after it ends.
+    pub(crate) const fn is_bridge_start(&self) -> bool {
+        self.flags & BRIDGE_START != 0
+    }
+
+    /// Whether it ends a drawn bridge, which the object before it starts.
+    pub(crate) const fn is_bridge_end(&self) -> bool {
+        self.flags & BRIDGE_END != 0
+    }
+
     /// Whether it starts a road's segment, which the object after it ends.
     pub(crate) const fn is_road_start(&self) -> bool {
         self.flags & ROAD_START != 0
@@ -153,10 +169,12 @@ impl MapObject {
     /// angle the game's own normalization never ends on. A waypoint takes its ground point alone,
     /// as the game reads neither its height nor its angle.
     pub(crate) fn placement(&self) -> Option<ObjectPlace> {
+        let radians = Self::normalized(self.angle)?;
         Some(ObjectPlace {
             ground: self.ground()?,
             height: game_float::to_num(self.position[2]).ok()?,
-            degrees: Self::degrees(Self::normalized(self.angle)?)?,
+            degrees: Self::degrees(radians)?,
+            radians,
         })
     }
 
@@ -185,6 +203,12 @@ impl MapObject {
             angle += turn;
         }
         Some(angle)
+    }
+
+    /// `angle` in radians as the game's `normalizeAngle` gives it, in degrees as `placement`
+    /// gives an object's: the angle an object the game turns to it stands at.
+    pub(crate) fn degrees_of(angle: f32) -> Option<Num> {
+        Self::degrees(Self::normalized(angle)?)
     }
 
     /// `radians`, finite and within ±π, in degrees, rounded once to the nearest `Num`. The
@@ -366,6 +390,27 @@ mod tests {
         assert_eq!(placement.ground, [Num::int(30), Num::int(20)]);
         assert_eq!(placement.height, Num::int(-9) / Num::int(2));
         assert_eq!(placement.degrees.to_bits(), 1_509_949_482);
+        assert_eq!(placement.radians, PI / 2.0);
+        // An angle past a half turn normalizes by a whole turn, as the game's: 3π/2 is −π/2 in
+        // `f32` steps, 3π/2 − 2π.
+        let turned = MapObject {
+            angle: 3.0 * PI / 2.0,
+            ..object.clone()
+        };
+        assert_eq!(
+            turned.placement().unwrap().radians,
+            3.0 * PI / 2.0 - 2.0 * PI
+        );
+        // The ends of a drawn bridge, apart from a road's.
+        let flagged = |flags| MapObject {
+            flags,
+            ..object.clone()
+        };
+        let ends = |object: &MapObject| [object.is_bridge_start(), object.is_bridge_end()];
+        assert_eq!(ends(&flagged(0x10)), [true, false]);
+        assert_eq!(ends(&flagged(0x20)), [false, true]);
+        assert_eq!(ends(&flagged(0x02 | 0x04)), [false, false]);
+        assert!(flagged(0x10).is_road_or_bridge() && flagged(0x20).is_road_or_bridge());
         let far = MapObject {
             position: [f32::INFINITY, 0.0, 0.0],
             ..object

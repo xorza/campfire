@@ -8,18 +8,17 @@ use crate::collider::contact::{Contact, ContactBodies};
 /// Two walkers come from a sort of the walkers by layer, level and cell, in levels by size from a
 /// base cell twice the narrowest walker's space: a walker goes into the least level whose cell is
 /// twice its space, so two of one level that are near sit in the same cell or in cells side by
-/// side, and each occupied cell pairs its own
-/// walkers, and those of the cell to its right and of the three below it, so each pair of cells is
-/// visited once; cursors that only move forward find those cells. A walker and one of a coarser
-/// level that are near lie less than the coarser cell apart, so each occupied cell pairs its walkers
-/// with those of the nine cells around its own at each coarser level of its layer; a wide walker so
-/// costs its own level's few cells, not every walker's. A sort, not a grid over the map, as a map
-/// may be wide and its bodies few; each walker's cell is one `CellKey` above its index, so the sort
-/// and every search compare one number, as `BodyGrid`'s do. A walker and a static body come from
-/// the static index, so a wide structure does not make the cells wide, two static bodies never
-/// part, and the colliders hold the walkers alone. The buffers stay between ticks, so a tick
-/// allocates nothing once they have grown, and costs `n log n` and the pairs of bodies in cells
-/// side by side.
+/// side, and each occupied cell pairs its own walkers, and those of the cell to its right and of
+/// the three below it, so each pair of cells is visited once; cursors that only move forward find
+/// those cells. A walker and one of a coarser level that are near lie less than the coarser cell
+/// apart, so each occupied cell pairs its walkers with those of the nine cells around its own at
+/// each coarser level of its layer; a wide walker so costs its own level's few cells, not every
+/// walker's. A sort, not a grid over the map, as a map may be wide and its bodies few; each
+/// walker's cell is one `CellKey` above its index, so the sort and every search compare one number,
+/// as `BodyGrid`'s do. A walker and a static body come from the static index, so a wide structure
+/// does not make the cells wide, two static bodies never part, and the colliders hold the walkers
+/// alone. The buffers stay between ticks, so a tick allocates nothing once they have grown, and
+/// costs `n log n` and the pairs of bodies in cells side by side.
 #[derive(Debug, Default)]
 pub(crate) struct Broadphase {
     /// Each walker's cell above its index, sorted by layer, level and cell, row by row, then by
@@ -126,20 +125,25 @@ impl Broadphase {
             Self::across(colliders, coarser, &self.entries, cell, &mut self.contacts);
         }
         for (walker, collider) in walkers {
-            statics.near(collider.layer, collider.point, collider.space(), |&body| {
-                if collider.near_fixed(&body) {
-                    let (first, second) = if collider.id < body.id {
-                        (collider.id, body.id)
-                    } else {
-                        (body.id, collider.id)
-                    };
-                    self.contacts.push(Contact {
-                        first,
-                        second,
-                        bodies: ContactBodies::Static { walker, body },
-                    });
-                }
-            });
+            statics.near(
+                collider.layer,
+                collider.point,
+                collider.fixed_space(),
+                |&body| {
+                    if collider.near_fixed(&body) {
+                        let (first, second) = if collider.id < body.id {
+                            (collider.id, body.id)
+                        } else {
+                            (body.id, collider.id)
+                        };
+                        self.contacts.push(Contact {
+                            first,
+                            second,
+                            bodies: ContactBodies::Static { walker, body },
+                        });
+                    }
+                },
+            );
         }
         self.contacts
             .sort_unstable_by_key(|contact| (contact.first, contact.second));
@@ -249,9 +253,10 @@ pub(crate) mod internals {
                 entity: self.entity,
                 point: self.point,
                 radius: radius.get(),
+                room: radius.get(),
                 layer: self.layer,
                 walking: self.walking,
-                gathering: false,
+                passing: false,
                 weight: Num::ONE,
                 way: None,
                 team: None,

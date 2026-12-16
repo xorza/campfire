@@ -1,10 +1,16 @@
-use bevy::app::{App, Plugin, Startup};
-use bevy::asset::Assets;
+use bevy::app::{App, Plugin, Startup, Update};
+use bevy::asset::{Assets, Handle};
+use bevy::ecs::change_detection::DetectChanges;
+use bevy::ecs::resource::Resource;
+use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::schedule::common_conditions::resource_exists;
+use bevy::ecs::system::{Res, ResMut};
 use bevy::ecs::world::{Mut, World};
 use bevy::image::Image;
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::{MeshMaterial3d, StandardMaterial};
-use campfire_client_files::Minimap;
+use campfire_client_files::{Minimap, TerrainFile};
+use campfire_units::HeightGrid;
 
 use crate::view::client_data::ClientLoad;
 use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
@@ -22,10 +28,23 @@ pub(crate) struct TerrainViewPlugin;
 /// The overlays' lift over the ground, so they draw over the quads they share a depth with.
 const OVERLAY_BIAS: i32 = 1;
 
+/// The terrain drawn: its file, the grid it was laid over, and the meshes of its ground and its
+/// overlays, which it lays again over the ground a building lowers (04-capabilities/00-overview.md,
+/// A building flattens the ground under it).
+#[derive(Resource, Debug)]
+struct DrawnTerrain {
+    file: TerrainFile,
+    grid: HeightGrid,
+    ground: Handle<Mesh>,
+    overlay: Option<Handle<Mesh>>,
+}
+
 impl Plugin for TerrainViewPlugin {
     fn build(&self, app: &mut App) {
         FileMaterialPlugin::require(app);
         app.add_systems(Startup, Self::draw);
+        let follow = Self::follow.run_if(resource_exists::<DrawnTerrain>);
+        app.add_systems(Update, follow.after(GroundHeights::follow));
     }
 }
 
@@ -57,6 +76,7 @@ impl TerrainViewPlugin {
             };
             let minimap = MinimapGround::of(terrain, &look);
             let TerrainMeshes { ground, overlay } = TerrainMeshes::of(file, grid);
+            let laid = grid.clone();
             world.insert_resource(minimap);
             let texture = world
                 .resource_mut::<Assets<Image>>()
@@ -78,11 +98,41 @@ impl TerrainViewPlugin {
             let mut meshes = world.resource_mut::<Assets<Mesh>>();
             let ground = meshes.add(ground.into_mesh());
             let overlay = (!overlay.indices.is_empty()).then(|| meshes.add(overlay.into_mesh()));
-            world.spawn((Mesh3d(ground), MeshMaterial3d(ground_material)));
-            if let Some(overlay) = overlay {
-                world.spawn((Mesh3d(overlay), MeshMaterial3d(overlay_material)));
+            world.spawn((Mesh3d(ground.clone()), MeshMaterial3d(ground_material)));
+            if let Some(overlay) = &overlay {
+                world.spawn((Mesh3d(overlay.clone()), MeshMaterial3d(overlay_material)));
             }
+            world.insert_resource(DrawnTerrain {
+                file: file.clone(),
+                grid: laid,
+                ground,
+                overlay,
+            });
         });
+    }
+
+    /// Lays the terrain's meshes again over the ground's heights where they changed from those
+    /// it was laid over, as a building lowers them, once it is drawn, over the ground's heights.
+    /// The minimap keeps the ground it drew at load.
+    fn follow(
+        heights: Res<'_, GroundHeights>,
+        mut drawn: ResMut<'_, DrawnTerrain>,
+        mut meshes: ResMut<'_, Assets<Mesh>>,
+    ) {
+        if !heights.is_changed() || drawn.grid == *heights.grid() {
+            return;
+        }
+        let drawn = &mut *drawn;
+        drawn.grid.clone_from(heights.grid());
+        let TerrainMeshes { ground, overlay } = TerrainMeshes::of(&drawn.file, &drawn.grid);
+        meshes
+            .insert(&drawn.ground, ground.into_mesh())
+            .expect("the terrain's mesh is of its own assets");
+        if let Some(handle) = &drawn.overlay {
+            meshes
+                .insert(handle, overlay.into_mesh())
+                .expect("the terrain's mesh is of its own assets");
+        }
     }
 }
 

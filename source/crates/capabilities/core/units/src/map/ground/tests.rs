@@ -1,6 +1,9 @@
 use std::ops::Range;
 
+use campfire_geometry::{BodyBox, Radius};
+
 use super::*;
+use crate::map::lowered_samples::LoweredSamples;
 
 /// `tenths` of a meter.
 fn m(tenths: i64) -> Num {
@@ -251,4 +254,124 @@ fn coarse_cells_are_no_smaller_than_the_grids_cells_nor_more_than_its_samples() 
     );
     assert_eq!(beyond(past, [m(400); 2]), Some(GroundError::CoarseBound));
     assert_eq!(beyond(Vec3::BOUND, [m(400); 2]), None);
+}
+
+/// 5 × 5 samples 10 m apart from the origin, a step of 1 m, the sample `[u, v]` of index
+/// `5v + u` at `x = 10u`, `z = 10v`, the one at `[2, 2]` of `center` steps:
+///
+/// ```text
+/// v = 0:  9 9 9 9 9
+/// v = 1:  9 4 6 8 9
+/// v = 2:  9 4 c 8 9
+/// v = 3:  9 4 6 8 9
+/// v = 4:  9 9 9 9 2
+/// ```
+fn basin(center: u8) -> HeightGrid {
+    let mut samples = vec![9; 25];
+    for row in 1..4 {
+        samples[row * 5 + 1..row * 5 + 4].copy_from_slice(&[4, 6, 8]);
+    }
+    samples[12] = center;
+    samples[24] = 2;
+    HeightGrid::new([Num::ZERO; 2], m(100), Num::ONE, 5, samples).unwrap()
+}
+
+/// The samples a building of `shape` at `x`, `z` lowers on `grid`, each `[index, height]`.
+fn flattened(grid: HeightGrid, shape: Shape, [x, z]: [Num; 2]) -> Vec<[u32; 2]> {
+    let ground = Ground::new(grid, CellSplit::ZeroTwo, None).unwrap();
+    let mut pushed = Vec::new();
+    ground.flatten(Vec3::new(x, Num::ZERO, z), shape, &mut pushed);
+    let mut lowered = LoweredSamples::default();
+    lowered.lower(pushed);
+    let sample = |sample: &LoweredSample| [sample.index, u32::from(sample.height)];
+    lowered.iter().map(sample).collect()
+}
+
+#[test]
+fn a_building_lowers_the_samples_under_it_and_their_neighbours_to_their_mean() {
+    let boxed = |size: i64| Shape::Box(BodyBox::new([m(size); 2], Num::ZERO).unwrap());
+    let circle = |radius: Num| Shape::Circle(Radius::new(radius).unwrap());
+    let at = |x: i64, z: i64| [m(x), m(z)];
+    let with = |flat: &[u32], height: u32| -> Vec<[u32; 2]> {
+        flat.iter().map(|&index| [index, height]).collect()
+    };
+    // A box of 20 × 20 m at (20, 20) holds the 9 samples of `[1..=3, 1..=3]`, its edge's among
+    // them, of 4, 6 and 8 on each row and 7 at its center: 55 ÷ 9 = 6.1, rounded half up 6,
+    // below the 7 m at the center. Each sample of the grid neighbours one of them, and those
+    // above 6 go down to it: the 9s but the corner's 2, the 8s and the 7.
+    let lowered = [
+        0, 1, 2, 3, 4, 5, 8, 9, 10, 12, 13, 14, 15, 18, 19, 20, 21, 22, 23,
+    ];
+    assert_eq!(
+        flattened(basin(7), boxed(200), at(200, 200)),
+        with(&lowered, 6)
+    );
+    // At 3 m at its center, 51 ÷ 9 = 5.7 rounds to 6, and the box goes no higher than its
+    // center's floor, 3: all but the center and the corner go down to it.
+    let all_but = (0..25).filter(|index| ![12, 24].contains(index));
+    let below = all_but.map(|index| [index, 3]).collect::<Vec<_>>();
+    assert_eq!(flattened(basin(3), boxed(200), at(200, 200)), below);
+    // A circle holds only the samples closer than its radius: of 10 m at (20, 20), the center
+    // alone, whose 8 neighbours go down to its 3 m; a bit wider, the 4 at 10 m too, 3, 4, 8, 6
+    // and 6, 27 ÷ 5 = 5.4, to 5, which no center caps.
+    let ring = [6, 7, 8, 11, 13, 16, 17, 18];
+    assert_eq!(
+        flattened(basin(3), circle(m(100)), at(200, 200)),
+        with(&ring, 3)
+    );
+    let wider = m(100) + Num::EPSILON;
+    let lowered = [1, 2, 3, 5, 7, 8, 9, 10, 13, 14, 15, 17, 18, 19, 21, 22, 23];
+    assert_eq!(
+        flattened(basin(3), circle(wider), at(200, 200)),
+        with(&lowered, 5)
+    );
+    // A mean halfway between two steps rounds up: a circle of 6 m at (15, 20) holds the 4 and the
+    // 3 at 5 m, 3.5, to 4.
+    let halfway = flattened(basin(3), circle(m(60)), at(150, 200));
+    assert!(
+        halfway.iter().all(|&[_, height]| height == 4),
+        "{halfway:?}"
+    );
+    assert_eq!(halfway.len(), 8);
+    // At the grid's corner, a box of 10 × 10 m holds the 2 alone, and only its neighbours on the
+    // grid go down to it: the 8 and the two 9s.
+    assert_eq!(
+        flattened(basin(7), boxed(100), at(400, 400)),
+        with(&[18, 19, 23], 2)
+    );
+    // A box between the samples, and a flat ground, lower none.
+    assert_eq!(
+        flattened(basin(7), boxed(20), at(50, 50)),
+        Vec::<[u32; 2]>::new()
+    );
+    let mut pushed = Vec::new();
+    let center = Vec3::new(m(200), Num::ZERO, m(200));
+    Ground::default().flatten(center, boxed(200), &mut pushed);
+    assert_eq!(pushed, Vec::new());
+}
+
+#[test]
+fn a_lowered_ground_is_the_ground_of_its_lowered_samples() {
+    // The basin's 8s lowered to 5 and its corner to 1: the ground of those samples, as `new`
+    // builds it, the highest of each coarse cell of 20 m found again, and none lowered is the
+    // ground itself.
+    let span = CoarseSpan {
+        cell: m(200),
+        from: [Num::ZERO; 2],
+        to: [m(400); 2],
+    };
+    let ground = Ground::new(basin(7), CellSplit::ZeroTwo, Some(span)).unwrap();
+    let mut lowered = LoweredSamples::default();
+    let low = |index, height| LoweredSample { index, height };
+    lowered.lower([low(8, 5), low(13, 5), low(18, 5), low(24, 1)]);
+    let mut samples = basin(7).samples().to_vec();
+    for (index, height) in [(8, 5), (13, 5), (18, 5), (24, 1)] {
+        samples[index] = height;
+    }
+    let grid = HeightGrid::new([Num::ZERO; 2], m(100), Num::ONE, 5, samples).unwrap();
+    let expected = Ground::new(grid, CellSplit::ZeroTwo, Some(span)).unwrap();
+    let ground = ground.lowered(lowered.as_slice());
+    assert_eq!(ground, expected);
+    assert_eq!(ground.height(m(300), m(200)), m(50));
+    assert_eq!(ground.lowered(&[]), ground);
 }

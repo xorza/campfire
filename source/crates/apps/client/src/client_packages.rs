@@ -14,7 +14,8 @@ pub(crate) struct ClientPackages {
 impl ClientPackages {
     /// The packages `packages`, with their own text, with no translation.
     pub(crate) fn of(packages: &Arc<ModePackages>) -> Self {
-        let texts = Texts::new(packages, &[]).expect("a mode's own text, with no translation");
+        let texts =
+            Texts::new(&packages.read(), &[]).expect("a mode's own text, with no translation");
         Self {
             packages: Arc::clone(packages),
             texts,

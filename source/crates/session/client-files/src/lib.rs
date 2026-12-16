@@ -26,11 +26,13 @@ mod death_fall;
 mod death_motion;
 mod effect_list;
 mod effects_file;
+mod end_file;
 mod error;
 mod fog_file;
 mod hud_file;
 mod keys_file;
 mod ktx2_image;
+mod layout_file;
 mod map_conditions;
 mod map_lights;
 mod material_extras;
@@ -42,8 +44,10 @@ mod panel_place;
 mod particle_system;
 mod perks_file;
 mod picking_file;
+mod pixel_rect;
 mod selecting_file;
 mod set_match;
+mod shell_file;
 mod sound_event;
 mod sound_file;
 mod spread;
@@ -67,7 +71,7 @@ pub use crate::action_look::ActionLook;
 pub use crate::animation_extras::{AnimationExtras, HiddenFrames};
 pub use crate::beam_look::{BeamLayer, BeamLook, BeamStrips, BeamTiles};
 pub use crate::camera_file::{CameraFile, CameraHeight};
-pub use crate::chassis::Chassis;
+pub use crate::chassis::{AirRide, Bounce, Chassis, ChassisRide, Sway, WheelRide};
 pub use crate::client_file::{ClientFile, ClientFormat};
 pub use crate::client_model::{ClientModel, ClipRounds, ModelScale, ModelTop, NodeUpgrade};
 pub use crate::client_objects::{ClientObject, ClientObjects};
@@ -76,14 +80,18 @@ pub use crate::client_unit::{
     LookState, LookTransition, LookVariation, MarkedClips, RadarShown, UnitVoices,
 };
 pub use crate::client_units::{ClientUnits, ClientUnitsFields};
-pub use crate::condition_test::{AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage};
+pub use crate::condition_test::{
+    AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage, SteerStage,
+};
 pub use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, Spiral};
 pub use crate::death_motion::{Collapse, DeathMotion};
 pub use crate::effect_list::{EffectList, ListedSystem};
 pub use crate::effects_file::{EffectsFields, EffectsFile};
+pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
-    ClientFileError, CrowdedPlace, EffectsError, EmptyUpgrade, FogFileError, SoundFileError,
-    TeamColorsError, TerrainFileError, TextureLevelsError, UntestedCondition,
+    ClientFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError, FogFileError,
+    LayoutError, ShellFileError, SoundFileError, TeamColorsError, TerrainFileError,
+    TextureLevelsError, UntestedCondition,
 };
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::minimap::Minimap;
@@ -94,21 +102,30 @@ pub use crate::hud_file::tag_mark::TagMark;
 pub use crate::hud_file::{HitMark, HudFile, IdleWorkers, ShownBars};
 pub use crate::keys_file::{Chord, ChordLabel, Key, KeyModifiers, KeysFile, Press};
 pub use crate::ktx2_image::Ktx2Image;
+pub use crate::layout_file::window_kind::{
+    CheckBox, ComboBox, EntryChars, EntryField, ListBox, RadioButton, ScrollBar, Slider,
+    SliderBoxes, WindowKind,
+};
+pub use crate::layout_file::{
+    ByState, LayoutFile, LayoutWindow, TextAlign, TextColor, WindowDraw, WindowText,
+};
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
 pub use crate::material_extras::{Blend, MaterialExtras, TeamPaint};
 pub use crate::model_sink::ModelSink;
 pub use crate::object_look::{LookVariant, ObjectLook};
 pub use crate::orbit_look::OrbitLook;
-pub use crate::panel_icon::{IconRect, PanelIcon};
+pub use crate::panel_icon::PanelIcon;
 pub use crate::panel_place::{PanelButton, PanelCommand, PanelPlace, PanelPlaces, PanelUpgrade};
 pub use crate::particle_system::{
     AlphaKey, ColorKey, EmissionVelocity, EmissionVolume, ParticleSystem, SlaveSystem,
 };
 pub use crate::perks_file::{PerkPage, PerkPlace, PerksFile};
 pub use crate::picking_file::{PickingFile, PixelRadius};
+pub use crate::pixel_rect::PixelRect;
 pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
+pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile};
 pub use crate::sound_event::{Hearers, SoundEvent, SoundLimit, SoundPick, SoundRange};
 pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};
 pub use crate::spread::Spread;
