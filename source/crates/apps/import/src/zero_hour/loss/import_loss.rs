@@ -44,6 +44,9 @@ pub enum ImportLoss {
     Texture(String),
     /// Cells of a map whose terrain draws a tile of no texture, by their count.
     UntexturedCells { map: MapName, cells: usize },
+    /// A map's weather of a number no weather holds, by the map's name, which falls nowhere
+    /// (world-drawn.md, Weather falls about the camera).
+    Weather(MapName),
     /// The looks of objects of no unit type, which nothing draws, by their count, with each model,
     /// animation and texture no other look draws (09-zero-hour.md, A look is a unit type's).
     UnnamedLooks { looks: usize },
@@ -192,6 +195,9 @@ impl Display for ImportLoss {
                 f,
                 "a map's terrain draws cells of a tile with no texture: {map}, {cells} cells"
             ),
+            Self::Weather(map) => {
+                write!(f, "a map's weather holds a number no weather holds: {map}")
+            }
             Self::Waypoint { map, waypoint } => write!(
                 f,
                 "a map's waypoint past its bounds is dropped: {map}, {waypoint}"

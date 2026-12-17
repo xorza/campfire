@@ -75,6 +75,7 @@ fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
         ClientModule::Minimap,
         ClientModule::Effects,
         ClientModule::GroundDecals,
+        ClientModule::WeatherFall,
         ClientModule::Sounds,
         ClientModule::Hud,
         ClientModule::ControlBar,

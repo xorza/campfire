@@ -78,6 +78,7 @@ pub(crate) mod view_shake;
 pub(crate) mod view_systems;
 pub(crate) mod weapon_clips;
 pub(crate) mod wearer;
+pub(crate) mod weather_fall;
 pub(crate) mod wheel_pose;
 pub(crate) mod worn;
 

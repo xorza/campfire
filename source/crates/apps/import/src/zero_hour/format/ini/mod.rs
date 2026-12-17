@@ -39,3 +39,4 @@ pub(crate) mod water_ini;
 pub(crate) mod weapon_bonus;
 pub(crate) mod weapon_ini;
 pub(crate) mod weapon_slot;
+pub(crate) mod weather_ini;

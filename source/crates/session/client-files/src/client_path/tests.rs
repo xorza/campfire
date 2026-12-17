@@ -7,6 +7,7 @@ use crate::hud_file::HudFile;
 use crate::keys_file::KeysFile;
 use crate::map_conditions::MapConditions;
 use crate::map_lights::MapLights;
+use crate::map_weather::MapWeather;
 use crate::selecting_file::SelectingFile;
 use crate::terrain_file::TerrainFile;
 
@@ -17,6 +18,7 @@ fn each_client_file_is_at_its_path() {
     let paths = [
         ClientObjects::path(&map),
         MapLights::path(&map),
+        MapWeather::path(&map),
         MapConditions::path(&map),
         TerrainFile::path(&map),
         ClientUnits::path(),
@@ -31,6 +33,7 @@ fn each_client_file_is_at_its_path() {
         [
             "client/maps/tournament_desert/objects.toml",
             "client/maps/tournament_desert/lights.toml",
+            "client/maps/tournament_desert/weather.toml",
             "client/maps/tournament_desert/conditions.toml",
             "client/maps/tournament_desert/terrain.bin",
             "client/units.toml",

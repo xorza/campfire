@@ -7,8 +7,8 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::Commands;
 use campfire_client_files::{
     CameraFile, ClientFile, ClientObjects, ClientUnits, ColorsFile, EffectsFile, EndFile, FogFile,
-    HudFile, KeysFile, LayoutFile, MapConditions, MapLights, PerksFile, PickingFile, SelectingFile,
-    SettingsFile, SoundFile, TerrainFile,
+    HudFile, KeysFile, LayoutFile, MapConditions, MapLights, MapWeather, PerksFile, PickingFile,
+    SelectingFile, SettingsFile, SoundFile, TerrainFile,
 };
 use campfire_common::{DeclaredName, ErrorReport, MapName};
 use campfire_package::ModePackages;
@@ -41,7 +41,8 @@ pub(crate) mod terrain_image;
 
 /// The client data of the mode's packages that the client's start alone reads, which then goes:
 /// each package's unit looks, by the package's place; the mode's own package's camera,
-/// `client/camera.toml`; the map's lights, `client/maps/<map>/lights.toml`, its client objects,
+/// `client/camera.toml`; the map's lights, `client/maps/<map>/lights.toml`, its weather,
+/// `client/maps/<map>/weather.toml`, its client objects,
 /// `client/maps/<map>/objects.toml`, whose looks are its package's, and its terrain,
 /// `client/maps/<map>/terrain.bin`, kept when its quads are the heights' cells, with its texture,
 /// composed of the package's. Each file is read once, as the view starts, and checked against its
@@ -66,6 +67,8 @@ pub(crate) struct ClientLoad {
     pub(crate) fog: FogFile,
     /// The map's lights, which its units are drawn in.
     pub(crate) lights: Option<MapLights>,
+    /// The map's weather, none for a map of none.
+    pub(crate) weather: Option<MapWeather>,
     /// The map's client objects, none when it has no file of them.
     pub(crate) objects: ClientObjects,
     /// The map's conditions, which every unit's look holds for the whole match, none for a map of
@@ -292,7 +295,7 @@ impl ClientLoad {
     }
 
     /// Reads the mode's own package's files of `map` that the start reads: the camera, the map's
-    /// lights and its client objects; and its conditions, which each unit's look holds and by
+    /// lights, its weather and its client objects; and its conditions, which each unit's look holds and by
     /// which each client object's look takes its variant.
     fn read_map(&mut self, mode: &PackageReader, map: &MapName) {
         self.camera = Self::file(mode, &CameraFile::path());
@@ -300,6 +303,7 @@ impl ClientLoad {
         self.sound = Self::file(mode, &SoundFile::path()).unwrap_or_default();
         self.fog = Self::file(mode, &FogFile::path()).unwrap_or_default();
         self.lights = Self::file(mode, &MapLights::path(map));
+        self.weather = Self::file(mode, &MapWeather::path(map));
         self.objects = Self::file(mode, &ClientObjects::path(map)).unwrap_or_default();
         // The map's conditions are fixed for the match, so each object's look takes its variant
         // once.

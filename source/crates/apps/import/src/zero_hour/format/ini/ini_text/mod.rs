@@ -159,6 +159,22 @@ impl IniLines<'_> {
 }
 
 impl<'a> IniLines<'a> {
+    /// The fields of each block whose head's word is `word`, wherever it stands, up to its next
+    /// `End`, in order, as the game finds a block of a map's `map.ini` among others whose modules
+    /// it does not read: no other block's line holds the word.
+    pub(crate) fn found_blocks(&'a self, word: &'a str) -> impl Iterator<Item = Vec<IniLine<'a>>> {
+        let mut lines = self.iter();
+        iter::from_fn(move || {
+            lines.by_ref().find(|line| line.word() == word)?;
+            Some(
+                lines
+                    .by_ref()
+                    .take_while(|line| line.word() != "end")
+                    .collect(),
+            )
+        })
+    }
+
     /// Its lists of the head word `kind`, in order, each of nuggets, each a block up to its
     /// `End`, until the first error: an `End` or another line outside a list, a list's head of
     /// no name, or a list the file ends inside. A line inside a nugget for which `inner` holds

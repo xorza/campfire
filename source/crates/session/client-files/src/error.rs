@@ -153,6 +153,23 @@ pub enum RadiusDecalError {
     Opacity,
 }
 
+/// Why a map's weather is none that falls (world-drawn.md, Weather falls about the camera).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum MapWeatherError {
+    /// Its side, its spacing or its speed is none or less.
+    #[error("its side, spacing or speed is none or less")]
+    NotPositive,
+    /// Its sway or its size is below 0.
+    #[error("its sway or its size is below 0")]
+    Negative,
+    /// Its least pixels are below 0 or past its most.
+    #[error("its least pixels are below 0 or past its most")]
+    Pixels,
+    /// Its box holds more columns than `MapWeather::HALF_COLUMNS` each way of its middle.
+    #[error("its box holds too many columns")]
+    Columns,
+}
+
 /// Why a look's sway is none a drawing sways by (world-drawn.md, A drawing sways in the breeze).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum SwayLookError {

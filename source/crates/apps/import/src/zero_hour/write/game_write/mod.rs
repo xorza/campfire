@@ -7,11 +7,11 @@ use campfire_client_files::{
     ActionLook, AttackMark, BeaconPulse, ButtonLook, ButtonProgress, CameraFile, ClientFile,
     ClientModel, ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile,
     EffectsFields, EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key,
-    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, Minimap, ModelScale, ModelTop,
-    ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile,
-    PixelRadius, PlaceOrder, PowerBar, PowerFills, PromotionMark, RadarMark, RadarShown, RadarSpin,
-    SelectingFile, ShellFile, ShownBars, SizedDecal, SoundFile, SpeedScale, TagIcon, TagMark,
-    TerrainFile, TrackMarks, TreadDust, WreckGround,
+    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapWeather, Minimap, ModelScale,
+    ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile,
+    PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, PromotionMark, RadarMark,
+    RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars, SizedDecal, SoundFile, SpeedScale,
+    TagIcon, TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -35,6 +35,7 @@ use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::radius_cursor_type::RadiusCursorType;
+use crate::zero_hour::format::ini::weather_ini::WeatherIni;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::install::Install;
 use crate::zero_hour::install::art_paths::ArtPaths;
@@ -508,12 +509,16 @@ impl<'r> GameWrite<'r> {
             // The map's water over the game's (`GameLogic::startNewGame` reads its `map.ini`
             // with overrides), its texture as the game finds it.
             let ini = map.ini();
-            let water = if self.install.contains(&ini) {
+            let (water, weather) = if self.install.contains(&ini) {
                 let bytes = self.install.read(&ini)?;
-                (game.water.transparency.of_map(&bytes))
-                    .map_err(|error| ZeroHourError::Ini { path: ini, error })?
+                let in_ini = |error| ZeroHourError::Ini {
+                    path: ini.clone(),
+                    error,
+                };
+                let water = game.water.transparency.of_map(&bytes).map_err(in_ini)?;
+                (water, game.weather.of_map(&bytes).map_err(in_ini)?)
             } else {
-                game.water.transparency.clone()
+                (game.water.transparency.clone(), game.weather.clone())
             };
             let water_texture = if file.water.is_empty() {
                 None
@@ -552,6 +557,9 @@ impl<'r> GameWrite<'r> {
                 .write(MapConditions::path(&name), &imported.conditions)?;
             self.writer
                 .write(MapLights::path(&name), &imported.lights)?;
+            if weather.snows {
+                self.write_weather(&name, &weather, &mut written, losses)?;
+            }
             self.writer
                 .write(ClientObjects::path(&name), &imported.objects)?;
             if let Some(starts) = imported.starts {
@@ -640,6 +648,29 @@ impl<'r> GameWrite<'r> {
             written.maps.push(name);
         }
         Ok(written)
+    }
+
+    /// Writes the weather the map `map`'s snow `weather` falls as, its texture as the game finds
+    /// it; a texture no archive holds, and a weather of numbers no weather holds, join `losses`
+    /// and fall as none (world-drawn.md, Weather falls about the camera).
+    fn write_weather(
+        &mut self,
+        map: &MapName,
+        weather: &WeatherIni,
+        written: &mut WrittenMaps,
+        losses: &mut LossLog,
+    ) -> Result<(), ZeroHourError> {
+        let Some(path) = self.art.texture(&weather.texture) else {
+            losses.drop(ImportLoss::Texture(weather.texture.clone()));
+            return Ok(());
+        };
+        let Some(fall) = weather.fall(game_path::texture(&path)?) else {
+            losses.drop(ImportLoss::Weather(map.clone()));
+            return Ok(());
+        };
+        written.textures.insert(path);
+        self.writer.write(MapWeather::path(map), &fall.encode())?;
+        Ok(())
     }
 
     /// Writes the panel of `imported`'s production's buttons and its perks, gives each look of

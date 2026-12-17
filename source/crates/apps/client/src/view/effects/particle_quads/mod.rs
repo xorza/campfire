@@ -123,20 +123,14 @@ impl ParticleQuads {
             _ => Vec3::ZERO,
         };
         let shift = particle.size * LAYER_SHIFT / f32::from(layers.get());
+        // Its axes turned by its angle, each as long as its side.
+        let span = ViewAxes {
+            right: (axes.right * cos + axes.up * sin) * particle.size,
+            up: (axes.up * cos - axes.right * sin) * particle.size,
+        };
         let quads = &mut self.groups[particle.group.index()];
         for layer in 0..layers.get() {
-            let center = place + toward * (shift * f32::from(layer));
-            let first = u32::try_from(quads.positions.len()).expect("a frame's quads fit u32");
-            for ([x, y], uv) in CORNERS.into_iter().zip(UVS) {
-                let [x, y] = [x * cos - y * sin, x * sin + y * cos];
-                let corner = center + (axes.right * x + axes.up * y) * particle.size;
-                quads.positions.push(corner.to_array());
-                quads.uvs.push(uv);
-                quads.colors.push(color);
-            }
-            quads
-                .indices
-                .extend([0, 1, 2, 0, 2, 3].map(|at| first + at));
+            quads.square(place + toward * (shift * f32::from(layer)), span, color);
         }
     }
 
@@ -219,6 +213,19 @@ impl GroupQuads {
         self.uvs.clear();
         self.colors.clear();
         self.indices.clear();
+    }
+
+    /// Puts a square about `center` across `span`, its corners half its right and its up from
+    /// its center, from its top left counter-clockwise, its texture whole across it, of `color`.
+    pub(crate) fn square(&mut self, center: Vec3, span: ViewAxes, color: [f32; 4]) {
+        let first = u32::try_from(self.positions.len()).expect("a frame's quads fit u32");
+        for ([x, y], uv) in CORNERS.into_iter().zip(UVS) {
+            let corner = center + span.right * x + span.up * y;
+            self.positions.push(corner.to_array());
+            self.uvs.push(uv);
+            self.colors.push(color);
+        }
+        self.indices.extend([0, 1, 2, 0, 2, 3].map(|at| first + at));
     }
 
     /// Puts the two vertices of a strip facing `eye` across its point at `cross`: its left, `u`

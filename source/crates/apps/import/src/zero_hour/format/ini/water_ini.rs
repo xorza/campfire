@@ -71,22 +71,11 @@ impl WaterIni {
 
 impl WaterTransparency {
     /// These settings with those of each `WaterTransparency` block of a map's `map.ini`, as
-    /// `INI::parseWaterTransparencyDefinition` overrides them, in the file's order. Its other
-    /// blocks, as an object's of modules within it, it does not read: it finds the block by its
-    /// head's word, which no other block's line holds.
+    /// `INI::parseWaterTransparencyDefinition` overrides them, in the file's order.
     pub(crate) fn of_map(&self, bytes: &[u8]) -> Result<Self, IniError> {
         let mut settings = self.clone();
         let text = IniText::of(bytes);
-        let lines = text.lines();
-        let mut lines = lines.iter();
-        while let Some(line) = lines.next() {
-            if line.word() != "watertransparency" {
-                continue;
-            }
-            let fields: Vec<IniLine<'_>> = lines
-                .by_ref()
-                .take_while(|line| line.word() != "end")
-                .collect();
+        for fields in text.lines().found_blocks("watertransparency") {
             settings.read_fields(&fields)?;
         }
         Ok(settings)

@@ -44,6 +44,7 @@ mod lobby_menu;
 mod map_conditions;
 mod map_lights;
 mod map_preview;
+mod map_weather;
 mod material_extras;
 mod model_sink;
 mod object_look;
@@ -121,9 +122,9 @@ pub use crate::effects_file::{EffectsFields, EffectsFile};
 pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
     ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
-    FogFileError, LayoutError, LobbyMenuError, MapPreviewError, OptionsMenuError, RadiusDecalError,
-    SettingsFileError, SetupMenuError, ShellFileError, SoundFileError, SwayLookError,
-    TerrainFileError, TextureLevelsError, UntestedCondition,
+    FogFileError, LayoutError, LobbyMenuError, MapPreviewError, MapWeatherError, OptionsMenuError,
+    RadiusDecalError, SettingsFileError, SetupMenuError, ShellFileError, SoundFileError,
+    SwayLookError, TerrainFileError, TextureLevelsError, UntestedCondition,
 };
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::attack_mark::AttackMark;
@@ -156,6 +157,7 @@ pub use crate::lobby_menu::{LobbyMenu, LobbyMenuFields};
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
 pub use crate::map_preview::MapPreview;
+pub use crate::map_weather::{MapWeather, MapWeatherFields};
 pub use crate::material_extras::{Blend, MaterialExtras, TeamPaint};
 pub use crate::model_sink::ModelSink;
 pub use crate::object_look::{LookVariant, ObjectLook};

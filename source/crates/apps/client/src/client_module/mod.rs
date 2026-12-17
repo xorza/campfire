@@ -65,6 +65,7 @@ use crate::view::terrain_view::TerrainViewPlugin;
 use crate::view::unit_models::UnitModelsPlugin;
 use crate::view::view_console::ViewConsolePlugin;
 use crate::view::weapon_clips::WeaponClipsPlugin;
+use crate::view::weather_fall::WeatherFallPlugin;
 use crate::vitals_overlay::VitalsOverlayPlugin;
 use crate::window_layouts::WindowLayoutsPlugin;
 use crate::window_leave::WindowLeavePlugin;
@@ -101,6 +102,8 @@ pub(crate) enum ClientModule {
     Minimap,
     Effects,
     GroundDecals,
+    /// A map's weather, of a map that gives one.
+    WeatherFall,
     TopplePlays,
     Sounds,
     Hud,
@@ -227,6 +230,7 @@ impl ClientModule {
             | Self::Minimap
             | Self::Effects
             | Self::GroundDecals
+            | Self::WeatherFall
             | Self::Sounds
             | Self::Hud
             | Self::ControlBar
@@ -265,6 +269,7 @@ impl ClientModule {
             | Self::Minimap
             | Self::Effects
             | Self::GroundDecals
+            | Self::WeatherFall
             | Self::TopplePlays
             | Self::Sounds
             | Self::Hud
@@ -450,6 +455,9 @@ impl ClientModule {
             }
             Self::GroundDecals => {
                 app.add_plugins(GroundDecalsPlugin);
+            }
+            Self::WeatherFall => {
+                app.add_plugins(WeatherFallPlugin);
             }
             Self::TopplePlays => {
                 app.add_plugins(TopplePlaysPlugin);
