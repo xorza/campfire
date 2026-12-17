@@ -40,6 +40,21 @@ fn a_layout_scales_by_its_tighter_axis_and_stands_centered_across_and_as_anchore
             offset: Vec2::new(1200.0, 0.0),
         }
     );
+    // In the bottom right corner, all its room to its left, so its right edge is the window's.
+    assert_eq!(
+        LayoutFit::of(Vec2::new(3840.0, 1080.0), size, LayoutAnchor::BottomRight),
+        LayoutFit {
+            scale: 1.8,
+            offset: Vec2::new(2400.0, 0.0),
+        }
+    );
+    assert_eq!(
+        LayoutFit::of(Vec2::new(800.0, 1000.0), size, LayoutAnchor::BottomRight),
+        LayoutFit {
+            scale: 1.0,
+            offset: Vec2::new(0.0, 400.0),
+        }
+    );
     // Its own size: 1, at the corner.
     assert_eq!(
         LayoutFit::of(Vec2::new(800.0, 600.0), size, LayoutAnchor::Bottom),

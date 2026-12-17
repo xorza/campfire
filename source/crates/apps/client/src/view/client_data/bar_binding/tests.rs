@@ -2,13 +2,15 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 
 use campfire_client_files::{
-    BarWindows, ByState, ControlBar, LayoutFile, LayoutWindow, PixelRect, TextAlign, WindowKind,
-    WindowText,
+    BarWindows, ByState, ControlBar, LayoutFile, LayoutWindow, PixelRect, ShortcutBar,
+    ShortcutButton, TextAlign, WindowKind, WindowText,
 };
 use campfire_common::DeclaredName;
 
 use crate::layout_bind_error::LayoutBindError;
-use crate::view::client_data::bar_binding::{BarBinding, BarPlaces};
+use crate::view::client_data::bar_binding::{
+    BarBinding, BarPlaces, BoundShortcuts, ShortcutPlaces,
+};
 use crate::view::client_data::end_binding::samples::name;
 
 /// The windows of a bar of 2 places and 1 entry of the queue, in the order `layout` lays them.
@@ -53,7 +55,7 @@ fn layout(width: u16, windows: &[&str], texts: &[&str]) -> LayoutFile {
 }
 
 /// A bar of the choice `faction`: america's layout `wide`, china's and a player's of no pick
-/// `narrow`.
+/// `narrow`, and america's shortcut bar `shortcuts` of 1 button.
 fn bar() -> ControlBar {
     ControlBar {
         choice: name("faction"),
@@ -75,8 +77,23 @@ fn bar() -> ControlBar {
             idle_workers: name("idle_workers"),
             perks: name("perks"),
         },
+        shortcuts: BTreeMap::from([(
+            name("america"),
+            ShortcutBar {
+                layout: name("shortcuts"),
+                root: name("shortcut_root"),
+                buttons: vec![ShortcutButton {
+                    button: name("button1"),
+                    frame: name("frame1"),
+                }],
+                actions: vec![name("paradrop")],
+            },
+        )]),
     }
 }
+
+/// The windows of a shortcut bar of 1 button, in the order its layout lays them.
+const SHORTCUT_WINDOWS: [&str; 3] = ["shortcut_root", "frame1", "button1"];
 
 /// The bar's layouts, told apart by their widths, each read once.
 fn read(reads: &mut Vec<DeclaredName>) -> impl FnMut(&DeclaredName) -> Option<LayoutFile> {
@@ -85,6 +102,7 @@ fn read(reads: &mut Vec<DeclaredName>) -> impl FnMut(&DeclaredName) -> Option<La
         let width = match layout_name.as_str() {
             "wide" => 801,
             "narrow" => 800,
+            "shortcuts" => return Some(layout(800, &SHORTCUT_WINDOWS, &[])),
             _ => return None,
         };
         Some(layout(width, &WINDOWS, &["site_text", "funds"]))
@@ -95,8 +113,24 @@ fn read(reads: &mut Vec<DeclaredName>) -> impl FnMut(&DeclaredName) -> Option<La
 fn a_bar_binds_each_layout_once_and_a_player_takes_its_pick_s_or_the_unpicked_one() {
     let mut reads = Vec::new();
     let bound = BarBinding::bind(bar(), 2, read(&mut reads)).unwrap();
-    // The unpicked layout first, then america's; china's is the unpicked one, read once.
-    assert_eq!(reads, [name("narrow"), name("wide")]);
+    // The unpicked layout first, then america's; china's is the unpicked one, read once; then
+    // america's shortcut bar's.
+    assert_eq!(reads, [name("narrow"), name("wide"), name("shortcuts")]);
+    assert_eq!(
+        bound.shortcuts,
+        BTreeMap::from([(
+            name("america"),
+            BoundShortcuts {
+                layout: layout(800, &SHORTCUT_WINDOWS, &[]),
+                root: 1,
+                buttons: vec![ShortcutPlaces {
+                    button: 3,
+                    frame: 2
+                }],
+                actions: vec![name("paradrop")],
+            },
+        )])
+    );
     assert_eq!(bound.unpicked, 0);
     assert_eq!(
         bound.picks,
@@ -159,6 +193,26 @@ fn a_bar_refuses_a_layout_that_does_not_read_a_window_it_lacks_a_text_of_none_an
         LayoutBindError::NoWindow {
             layout: name("narrow"),
             window: name("perks"),
+        }
+    );
+    let mut unread = bar();
+    unread.shortcuts.get_mut(&name("america")).unwrap().layout = name("lost");
+    assert_eq!(
+        BarBinding::bind(unread, 2, read(&mut reads)).unwrap_err(),
+        LayoutBindError::NoLayout(name("lost"))
+    );
+    let mut frameless = bar();
+    frameless
+        .shortcuts
+        .get_mut(&name("america"))
+        .unwrap()
+        .buttons[0]
+        .frame = name("frame2");
+    assert_eq!(
+        BarBinding::bind(frameless, 2, read(&mut reads)).unwrap_err(),
+        LayoutBindError::NoWindow {
+            layout: name("shortcuts"),
+            window: name("frame2"),
         }
     );
     let textless = |_: &DeclaredName| Some(layout(800, &WINDOWS, &["site_text"]));

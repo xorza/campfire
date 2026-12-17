@@ -58,7 +58,7 @@ use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::contain_import::{ContainImport, ContainSources};
-use crate::zero_hour::stages::control_bar_import::ControlBarImport;
+use crate::zero_hour::stages::control_bar_import::{BarSources, ControlBarImport};
 use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::decoy_import::DecoyImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
@@ -76,6 +76,7 @@ use crate::zero_hour::stages::science_import::{ScienceImport, ScienceSources};
 use crate::zero_hour::stages::shell_import::options_import::OptionsSources;
 use crate::zero_hour::stages::shell_import::setup_import::SetupSources;
 use crate::zero_hour::stages::shell_import::{ShellImport, ShellSources};
+use crate::zero_hour::stages::shortcut_import::ShortcutImport;
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
 use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
@@ -119,6 +120,7 @@ pub(crate) struct GameWritten {
 struct Panels {
     panel: PanelImport,
     hud: HudFile,
+    shortcuts: ShortcutImport,
 }
 
 /// The units' looks and the types' first names, the models and the animations they draw,
@@ -211,14 +213,13 @@ impl<'r> GameWrite<'r> {
         Ejection::plan(game, &mut names)?;
         UpgradeImport::plan(game, &mut names)?;
         DroneImport::plan(game, &mut names)?;
-        let Panels { mut panel, hud } =
-            self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
+        let mut panels = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
         for (producer, door) in &production.doors {
             if let Some(look) = looks.units.get_mut(producer.declared()) {
                 look.door = Some(door.clone());
             }
         }
-        self.write_keys(&panel)?;
+        self.write_keys(&panels.panel)?;
         let mut names = names.into_projectiles();
         let combat = CombatImport::of(game, &mut names, &mut stores, &production.detonations())?;
         DecoyImport::convert(game, &mut names, &mut stores)?;
@@ -244,7 +245,8 @@ impl<'r> GameWrite<'r> {
             money: &money,
             limits: &limits,
         };
-        let layout_texts = self.write_layouts(sources, &mut panel, hud, &mut stores.losses)?;
+        let layout_texts = self.write_layouts(sources, &mut panels, &mut stores.losses)?;
+        let Panels { panel, .. } = panels;
         let crates = crates.convert(game, &names, &veterancy, &mut stores)?;
         let sources = ScienceSources {
             rules: game,
@@ -690,20 +692,29 @@ impl<'r> GameWrite<'r> {
             idle_workers: IdleWorkers::Counted,
             control_bar: None,
         };
-        Ok(Panels { panel, hud })
+        let shortcuts = ShortcutImport::of(game, &production.panel.actions, losses)?;
+        Ok(Panels {
+            panel,
+            hud,
+            shortcuts,
+        })
     }
 
-    /// Writes the layouts of a match's end, of the shell and of the control bar, and their files,
-    /// their images among `panel`'s, the shell's setup picking of `sources`, and `hud` with its
-    /// control bar, and gives the text of each label they show, by its id; of a test's rules, which
-    /// read no layout, it writes `hud` alone.
+    /// Writes the layouts of a match's end, of the shell and of the control bar with its shortcut
+    /// bars, and their files, their images among `panels`' panel's, the shell's setup picking of
+    /// `sources`, and `panels`' HUD with its control bar, and gives the text of each label they
+    /// show, by its id; of a test's rules, which read no layout, it writes the HUD alone.
     fn write_layouts(
         &mut self,
         sources: SetupSources<'_>,
-        panel: &mut PanelImport,
-        mut hud: HudFile,
+        panels: &mut Panels,
         losses: &mut LossLog,
     ) -> Result<BTreeMap<String, String>, ZeroHourError> {
+        let Panels {
+            panel,
+            hud,
+            shortcuts,
+        } = panels;
         let (game, art) = (self.game, self.art);
         let start = sources.start;
         let mut import = LayoutImport {
@@ -737,9 +748,14 @@ impl<'r> GameWrite<'r> {
             }
             self.writer.write(ShellFile::path(), &shell.file.encode())?;
         }
-        if let Some(layout) = &game.control_bar {
-            let factions = &start.factions;
-            let bar = ControlBarImport::convert(layout, &game.schemes, factions, &mut import)?;
+        if let Some(layouts) = &game.control_bar {
+            let sources = BarSources {
+                layouts,
+                schemes: &game.schemes,
+                factions: &start.factions,
+                shortcuts,
+            };
+            let bar = ControlBarImport::convert(sources, &mut import)?;
             if let Some(bar) = bar {
                 for (name, layout) in &bar.layouts {
                     self.writer

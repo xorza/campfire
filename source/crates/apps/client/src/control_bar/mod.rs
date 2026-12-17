@@ -7,6 +7,7 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::common_conditions::{not, resource_added, resource_exists};
 use bevy::ecs::system::{Commands, Query, Res};
 use bevy::picking::Pickable;
+use campfire_common::DeclaredName;
 use campfire_host::JoinState;
 use campfire_mode::MatchPicks;
 use campfire_sim::Unpredicted;
@@ -14,7 +15,8 @@ use campfire_sim::Unpredicted;
 use crate::client_packages::ClientPackages;
 use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::client_data::MatchBar;
-use crate::view::client_data::bar_binding::BarPlaces;
+use crate::view::client_data::bar_binding::{BarPlaces, BoundShortcuts};
+use crate::view::shortcut_homes::{ShortcutHome, ShortcutHomes};
 use crate::view::view_systems::ViewSystems;
 use crate::window_layouts::drawn_layout::DrawnLayout;
 use crate::window_layouts::drawn_window::DrawnWindow;
@@ -23,16 +25,26 @@ use crate::window_layouts::layout_sources::LayoutSources;
 
 /// The control bar, of a mode whose HUD file gives one: the layout of the own player's pick of its
 /// choice, or of no pick for a spectator, drawn on the window's bottom, whose windows the HUD's
-/// parts move into as it lays (control-bar.md, The control bar is a layout).
+/// parts move into as it lays, and the pick's powers' shortcut bar, in the window's bottom right
+/// corner (control-bar.md, The control bar is a layout; control-bar.md, The powers' shortcut bar).
 #[derive(Debug)]
 pub(crate) struct ControlBarPlugin;
 
-/// The bar is laid: its root and its layout's place among the binding's. `ControlBarPlugin::lay`
-/// inserts it, and runs only without it.
+/// The bar is laid: its root and its layout's place among the binding's, and the root of its
+/// shortcut bar's, with the value of the pick that names it. `ControlBarPlugin::lay` inserts it,
+/// and runs only without it.
 #[derive(Resource, Debug)]
 struct BarLaid {
     root: Entity,
     layout: usize,
+    shortcuts: Option<LaidShortcuts>,
+}
+
+/// A laid shortcut bar: its root, and the pick's value whose bar it is.
+#[derive(Debug)]
+struct LaidShortcuts {
+    root: Entity,
+    value: DeclaredName,
 }
 
 impl Plugin for ControlBarPlugin {
@@ -52,8 +64,8 @@ impl Plugin for ControlBarPlugin {
 
 impl ControlBarPlugin {
     /// Lays the bar once the own player's pick of its choice is known, or at once for a
-    /// spectator: its layout on the window's bottom, its root passing the pointer, as its windows
-    /// take it.
+    /// spectator: its layout on the window's bottom, and the pick's shortcut bar's in its bottom
+    /// right corner, each root passing the pointer, as its windows take it.
     fn lay(
         (bar, join): (Res<'_, MatchBar>, Res<'_, JoinState>),
         picks: Query<'_, '_, &MatchPicks, Allow<Unpredicted>>,
@@ -77,14 +89,27 @@ impl ControlBarPlugin {
         };
         let layout = binding.layout_of(pick);
         let sources = LayoutSources::of(&packages, &assets);
-        let root = DrawnLayout::spawn(&mut commands, &binding.layouts[layout].layout, sources);
-        commands
-            .entity(root)
-            .insert((LayoutAnchor::Bottom, Pickable::IGNORE));
-        commands.insert_resource(BarLaid { root, layout });
+        let mut spawn = |laid, anchor| {
+            let root = DrawnLayout::spawn(&mut commands, laid, sources);
+            commands.entity(root).insert((anchor, Pickable::IGNORE));
+            root
+        };
+        let root = spawn(&binding.layouts[layout].layout, LayoutAnchor::Bottom);
+        let shortcuts = pick.and_then(|value| {
+            let BoundShortcuts { layout, .. } = binding.shortcuts.get(value)?;
+            Some(LaidShortcuts {
+                root: spawn(layout, LayoutAnchor::BottomRight),
+                value: value.clone(),
+            })
+        });
+        commands.insert_resource(BarLaid {
+            root,
+            layout,
+            shortcuts,
+        });
     }
 
-    /// Inserts the bar's homes, its layout's windows now spawned.
+    /// Inserts the bar's homes and its shortcut bar's, their layouts' windows now spawned.
     fn home(
         (bar, laid): (Res<'_, MatchBar>, Res<'_, BarLaid>),
         layouts: Query<'_, '_, &DrawnLayout>,
@@ -129,5 +154,21 @@ impl ControlBarPlugin {
             idle_workers: window(*idle_workers),
             perks: window(*perks),
         });
+        if let Some(laid) = &laid.shortcuts {
+            let bound = &binding.shortcuts[&laid.value];
+            let drawn = layouts
+                .get(laid.root)
+                .expect("a laid shortcut bar is drawn");
+            commands.insert_resource(ShortcutHomes {
+                root: drawn.window(bound.root),
+                buttons: (bound.buttons.iter())
+                    .map(|places| ShortcutHome {
+                        button: drawn.window(places.button),
+                        frame: drawn.window(places.frame),
+                    })
+                    .collect(),
+                actions: bound.actions.clone(),
+            });
+        }
     }
 }

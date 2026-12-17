@@ -4,22 +4,24 @@ use bevy::ecs::component::Component;
 use bevy::math::Vec2;
 
 /// How a layout fits a window: the one factor that scales it whole into the window, and where its
-/// top left corner stands in it, in the window's logical pixels, so it stands centered across and
-/// as its anchor sets it down (02-engine-core.md, A layout keeps its shape).
+/// top left corner stands in it, in the window's logical pixels, so it stands as its anchor sets
+/// it (02-engine-core.md, A layout keeps its shape).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LayoutFit {
     pub(crate) scale: f32,
     pub(crate) offset: Vec2,
 }
 
-/// Where a layout stands down its window, on its root: centered, as a screen stands; or on its
-/// bottom, as the control bar stands (control-bar.md, The bar keeps its shape on the window's
-/// bottom).
+/// Where a layout stands in its window, on its root: centered, as a screen stands; on its bottom,
+/// centered across, as the control bar stands; or in its bottom right corner, as the powers'
+/// shortcut bar stands on the window's right edge (control-bar.md, The bar keeps its shape on the
+/// window's bottom; control-bar.md, The powers' shortcut bar).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum LayoutAnchor {
     #[default]
     Center,
     Bottom,
+    BottomRight,
 }
 
 impl LayoutFit {
@@ -29,14 +31,12 @@ impl LayoutFit {
         let size = Vec2::new(f32::from(size[0].get()), f32::from(size[1].get()));
         let scale = (window / size).min_element();
         let room = window - size * scale;
-        let down = match anchor {
-            LayoutAnchor::Center => room.y / 2.0,
-            LayoutAnchor::Bottom => room.y,
+        let offset = match anchor {
+            LayoutAnchor::Center => room / 2.0,
+            LayoutAnchor::Bottom => Vec2::new(room.x / 2.0, room.y),
+            LayoutAnchor::BottomRight => room,
         };
-        Self {
-            scale,
-            offset: Vec2::new(room.x / 2.0, down),
-        }
+        Self { scale, offset }
     }
 }
 

@@ -5,15 +5,13 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, ResMut};
-use bevy::picking::Pickable;
 use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::text::{TextColor, TextFont};
 use bevy::ui::widget::{ImageNode, Text};
 use bevy::ui::{
-    AlignItems, BackgroundColor, BackgroundGradient, ConicGradient, Display, FlexDirection,
-    GridPlacement, GridTrackRepetition, JustifyContent, Node, PositionType, RepeatedGridTrack,
-    UiPosition, Val,
+    AlignItems, BackgroundColor, Display, FlexDirection, GridPlacement, GridTrackRepetition,
+    JustifyContent, Node, PositionType, RepeatedGridTrack, Val,
 };
 use campfire_actions::{ActionKind, ActionSlots};
 use campfire_capabilities::Order;
@@ -23,7 +21,8 @@ use campfire_production::{ProductionDirective, TrainQueue};
 use campfire_sim::StableId;
 use campfire_values::ActionId;
 
-use crate::command_panel::button::{self, Button, Does, Makes, MakingBooks, PanelUnit};
+use crate::command_panel::button::{Button, Does, Makes, MakingBooks, PanelUnit};
+use crate::command_panel::button_clock::ButtonClock;
 use crate::command_panel::panel_looks::{CellFace, PanelLooks, PlacedButton, ProgressLook};
 use crate::command_panel::{
     BAR, BAR_HEIGHT, BarCells, ButtonCell, CELL, CELL_BACK, CELL_FONT, CellHome,
@@ -235,18 +234,7 @@ impl Shown {
             let window = bar.places[grid.place_index(button.cell)];
             commands.entity(window).insert(Visibility::Inherited);
             let cell = commands.spawn((cell_node(FILL), ChildOf(window))).id();
-            let face = spawn_face(
-                commands,
-                cell,
-                self.face(button, looks),
-                button.name(looks, names),
-            );
-            commands
-                .entity(cell)
-                .insert(ButtonCell { at, face })
-                .observe(CommandPanelPlugin::click)
-                .observe(CommandPanelPlugin::hover)
-                .observe(CommandPanelPlugin::unhover);
+            self.spawn_button(commands, cell, at, looks, names);
         }
         for (place, &window) in (0..=u8::MAX).zip(&bar.queue) {
             let action = self.queue.get(usize::from(place));
@@ -260,6 +248,42 @@ impl Shown {
             .entity(bar.panel)
             .insert(shown(!self.buttons.is_empty()));
         commands.entity(bar.site).insert(shown(self.site.is_some()));
+    }
+
+    /// Spawns in `cell` the face of the button at `at` and, over a cast's, its clock, a click on
+    /// it pressing it and the cursor over it hovering it.
+    fn spawn_button(
+        &self,
+        commands: &mut Commands<'_, '_>,
+        cell: Entity,
+        at: usize,
+        looks: &PanelLooks,
+        names: &NameTexts<ActionId>,
+    ) {
+        let button = self.buttons[at];
+        let face = spawn_face(
+            commands,
+            cell,
+            self.face(button, looks),
+            button.name(looks, names),
+        );
+        let cast = matches!(
+            button.does,
+            Does::Action {
+                making: Makes::Cast(_),
+                ..
+            }
+        );
+        let clock = match looks.progress() {
+            ProgressLook::Clock(color) if cast => Some(ButtonClock::spawn(commands, cell, color)),
+            ProgressLook::Clock(_) | ProgressLook::Bar => None,
+        };
+        commands
+            .entity(cell)
+            .insert(ButtonCell { at, face, clock })
+            .observe(CommandPanelPlugin::click)
+            .observe(CommandPanelPlugin::hover)
+            .observe(CommandPanelPlugin::unhover);
     }
 
     /// The face of `button`, as `looks` gives it: its action's, its command's, or its rider's
@@ -307,22 +331,7 @@ impl Shown {
                 let bar = (bar, BackgroundColor(BAR), ChildOf(cell));
                 commands.spawn(bar).id()
             }
-            ProgressLook::Clock(color) => {
-                let over = Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..Node::default()
-                };
-                let stops = button::clock_stops(None, color);
-                let clock = ConicGradient::new(UiPosition::CENTER, stops.into());
-                let clock = BackgroundGradient::from(clock);
-                commands
-                    .spawn((over, clock, Pickable::IGNORE, ChildOf(cell)))
-                    .id()
-            }
+            ProgressLook::Clock(color) => ButtonClock::spawn(commands, cell, color),
         });
         commands
             .entity(cell)
@@ -351,7 +360,6 @@ impl Shown {
         };
         let grid_node = commands.spawn((grid_node, ChildOf(rows))).id();
         for (at, &button) in self.buttons.iter().enumerate() {
-            let name = button.name(looks, names);
             let cell = Node {
                 grid_column: GridPlacement::start(i16::from(button.cell.column) + 1),
                 grid_row: GridPlacement::start(i16::from(button.cell.row) + 1),
@@ -360,13 +368,7 @@ impl Shown {
             let cell = commands
                 .spawn((cell, BackgroundColor(CELL_BACK), ChildOf(grid_node)))
                 .id();
-            let face = spawn_face(commands, cell, self.face(button, looks), name);
-            commands
-                .entity(cell)
-                .insert(ButtonCell { at, face })
-                .observe(CommandPanelPlugin::click)
-                .observe(CommandPanelPlugin::hover)
-                .observe(CommandPanelPlugin::unhover);
+            self.spawn_button(commands, cell, at, looks, names);
         }
         if !self.queue.is_empty() {
             let line = Node {

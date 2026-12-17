@@ -4,7 +4,9 @@ use std::fmt::Write as _;
 use bevy::color::Color;
 use bevy::ui::AngularColorStop;
 
-use campfire_actions::{ActionBook, ActionSlots, ActionTarget, Price};
+use campfire_actions::{
+    Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTime,
+};
 use campfire_capabilities::Order;
 use campfire_client_files::{Chord, GridCell, Key, PanelCommand};
 use campfire_common::{Tick, Ticks};
@@ -95,9 +97,11 @@ pub(super) enum ButtonValue<'a> {
         price: Price,
         seconds: u64,
     },
-    /// A cast on its cooldown, ready in whole seconds, rounded up.
+    /// A cast on its cooldown, ready in whole seconds, rounded up, and the share of its
+    /// cooldown run, in whole percent rounded down.
     Cooling {
         seconds: u64,
+        percent: u64,
     },
     Done,
     Nothing,
@@ -219,7 +223,7 @@ impl Button {
         Some(match self.does {
             Does::Action {
                 slot,
-                making: Makes::Train | Makes::Research(_) | Makes::Cast(CastTakes::Nothing),
+                making: Makes::Train | Makes::Research(_),
                 ..
             } => {
                 let target = ActionTarget::None;
@@ -228,8 +232,8 @@ impl Button {
             Does::Action {
                 slot,
                 action,
-                making: Makes::Cast(takes @ (CastTakes::Unit | CastTakes::Point)),
-            } => Pressed::Aim(AimedCommand::cast(unit, slot, action, takes)?),
+                making: Makes::Cast(takes),
+            } => Pressed::cast(unit, slot, action, takes),
             Does::Action {
                 slot,
                 action,
@@ -327,6 +331,19 @@ impl Makes {
     }
 }
 
+impl Pressed {
+    /// What a press of the cast of `unit`'s `slot`, of its action `action` that takes `takes`,
+    /// does: a cast that takes no target orders the unit, and one that takes one aims at it.
+    pub(super) fn cast(unit: StableId, slot: u8, action: ActionId, takes: CastTakes) -> Self {
+        if let Some(aimed) = AimedCommand::cast(unit, slot, action, takes) {
+            Self::Aim(aimed)
+        } else {
+            let target = ActionTarget::None;
+            Self::Order(Order::one(unit, OrdersDirective::Slot { slot, target }))
+        }
+    }
+}
+
 impl ButtonValue<'_> {
     /// Appends to `out` each cost's amount at its price, then the seconds; a cooling cast's time
     /// until it is ready; that its research is held; or nothing, in `text`'s words.
@@ -343,7 +360,7 @@ impl ButtonValue<'_> {
                 }
                 text.write(EngineMessage::Seconds, &[("seconds", &seconds)], out);
             }
-            Self::Cooling { seconds } => {
+            Self::Cooling { seconds, .. } => {
                 text.write(EngineMessage::ReadyIn, &[("seconds", &seconds)], out);
             }
             Self::Done => text.write(EngineMessage::Done, &[], out),
@@ -376,11 +393,38 @@ impl ButtonTip<'_> {
 /// rounded down, so 100 shows only once its time ends.
 pub(super) fn head_percent(head: HeadTimes, now: Tick) -> u64 {
     let time = head.done().since(head.start()).map_or(0, Ticks::get);
-    let left = head.done().since(now).map_or(0, Ticks::get).min(time);
-    match time {
-        0 => 100,
-        _ => (time - left) * 100 / time,
-    }
+    let left = head.done().since(now).map_or(0, Ticks::get);
+    run_percent(left, time).unwrap_or(100)
+}
+
+/// The tick a cast of `action` may start again at `now`: its slot's of the times `time`, and its
+/// player's of `player`, under the action its player keeps it under, where its player keeps it;
+/// none for neither.
+pub(super) fn cast_ready(
+    action: &Action,
+    time: Option<SlotTime>,
+    player: Option<&PlayerCooldowns>,
+    now: Tick,
+) -> Option<Tick> {
+    let unit = time.map(|time| time.ready_by(now));
+    let player = (action.cooldown.kept())
+        .zip(player)
+        .map(|(kept, held)| held.ready_at(kept));
+    unit.into_iter().chain(player).max()
+}
+
+/// The share of a cast's `cooldown` run with `left` ticks of it left, in whole percent rounded
+/// down, as `SpecialPowerModule::getPercentReady` reads a power's reload; 0 for no cooldown, and
+/// for more left than the cooldown, as its rank's shorter cooldown learned while it cools leaves
+/// (control-bar.md, A cast's clock is its cooldown's).
+pub(super) fn ready_percent(left: u64, cooldown: Ticks) -> u64 {
+    run_percent(left, cooldown.get()).unwrap_or(0)
+}
+
+/// The share of `time` run with `left` of it left, in whole percent rounded down, none of no
+/// time.
+fn run_percent(left: u64, time: u64) -> Option<u64> {
+    (time > 0).then(|| (time - left.min(time)) * 100 / time)
 }
 
 /// The stops of the clock over a button whose work is `percent` done, in `color`, from twelve

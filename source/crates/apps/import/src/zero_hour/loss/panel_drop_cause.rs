@@ -37,4 +37,10 @@ pub enum PanelDropCause {
     /// the observer's bar; and the observer's, of none, which leaves the HUD's parts in their
     /// corners.
     NoScheme,
+    /// A powers' shortcut bar's button of another command than a power's from the shortcut, as
+    /// the selection of a type's units.
+    ShortcutCommand,
+    /// A powers' shortcut bar's button whose power no building's button of the import makes, or
+    /// that no button file gives.
+    NoShortcutPower,
 }

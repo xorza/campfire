@@ -16,7 +16,9 @@ use bevy::ecs::observer::On;
 use bevy::ecs::query::{Allow, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::schedule::common_conditions::{resource_added, resource_exists_and_changed};
+use bevy::ecs::schedule::common_conditions::{
+    resource_added, resource_exists, resource_exists_and_changed,
+};
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::MouseButton;
@@ -29,7 +31,7 @@ use bevy::state::state::{NextState, OnExit};
 use bevy::text::TextColor;
 use bevy::ui::widget::{ImageNode, Text};
 use bevy::ui::{
-    BackgroundColor, BackgroundGradient, GlobalZIndex, Gradient, Node, PositionType, UiRect, Val,
+    BackgroundColor, BackgroundGradient, GlobalZIndex, Node, PositionType, UiRect, Val,
 };
 use campfire_actions::{
     Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes,
@@ -58,7 +60,9 @@ use crate::command_panel::aimed_command::{AimedCommand, PointCommand};
 use crate::command_panel::button::{
     Button, ButtonTip, ButtonValue, Does, Makes, MakingBooks, PanelUnit,
 };
+use crate::command_panel::button_clock::ButtonClock;
 use crate::command_panel::panel_looks::{LookSources, PanelLooks, ProgressLook};
+use crate::command_panel::power_shortcuts::PowerShortcuts;
 use crate::command_panel::presses::Presses;
 use crate::command_panel::radius_cursor::RadiusCursor;
 use crate::command_panel::shown::Shown;
@@ -77,10 +81,13 @@ use crate::view::client_data::ClientLoad;
 use crate::view::float_num;
 use crate::view::match_hud::MatchHud;
 use crate::view::package_source::PackageAssets;
+use crate::view::shortcut_homes::ShortcutHomes;
 
 mod aimed_command;
 mod button;
+mod button_clock;
 mod panel_looks;
+mod power_shortcuts;
 mod presses;
 mod radius_cursor;
 mod shown;
@@ -114,12 +121,13 @@ struct PanelSetup {
     resources: Vec<ResourceId>,
 }
 
-/// A button's cell of the grid: its button's place among the shown buttons, and the node of its
-/// face, its icon or its name.
+/// A button's cell of the grid: its button's place among the shown buttons, the node of its face,
+/// its icon or its name, and a cast's clock of its cooldown, of a HUD of clocks.
 #[derive(Component, Debug)]
 struct ButtonCell {
     at: usize,
     face: Entity,
+    clock: Option<Entity>,
 }
 
 /// Whether the player may press each shown button now, in the shown buttons' order, written each
@@ -295,6 +303,16 @@ impl Plugin for CommandPanelPlugin {
                 .run_if(resource_added::<BarHomes>)
                 .after(BarSystems)
                 .before(Self::show),
+        );
+        app.add_systems(
+            Update,
+            (
+                PowerShortcuts::move_in.run_if(resource_added::<ShortcutHomes>),
+                PowerShortcuts::show.run_if(resource_exists::<PowerShortcuts>),
+            )
+                .chain()
+                .after(BarSystems)
+                .after(SelectionSystems),
         );
         app.add_systems(
             OnExit(InputMode::Aim),
@@ -518,20 +536,14 @@ impl CommandPanelPlugin {
                 let held = slots.and_then(|slots| slots.slot(slot));
                 let ranked = held.and_then(|held| Some((book.get(held.action?)?, held.rank?)));
                 let done = making.done(id, player_holds, unit_holds);
-                // A cast waits for its slot's ready tick and its player's, under the action its
-                // player keeps it under, where its player keeps it.
                 let ready = |action: &Action| {
-                    let unit = times
-                        .and_then(|times| times.slot(slot))
-                        .map(|time| time.ready_by(now));
-                    let player = (action.cooldown.kept())
-                        .zip(cooldowns.of_player_slot(player_slot?))
-                        .map(|(kept, held)| held.ready_at(kept));
-                    unit.into_iter().chain(player).max()
+                    let time = times.and_then(|times| times.slot(slot));
+                    let player = player_slot.and_then(|owner| cooldowns.of_player_slot(owner));
+                    button::cast_ready(action, time, player, now)
                 };
                 match ranked {
                     _ if done => ButtonValue::Done,
-                    Some((action, _))
+                    Some((action, rank))
                         if matches!(making, Makes::Cast(_))
                             && let Some(ready) = ready(action)
                             && now < ready =>
@@ -539,6 +551,7 @@ impl CommandPanelPlugin {
                         let left = ready.since(now).map_or(0, Ticks::get);
                         ButtonValue::Cooling {
                             seconds: left.div_ceil(hz),
+                            percent: button::ready_percent(left, action.values(rank).cooldown),
                         }
                     }
                     Some((action, rank)) => {
@@ -598,8 +611,15 @@ impl CommandPanelPlugin {
             if let Ok(mut color) = colors.get_mut(cell.face) {
                 color.set_if_neq(TextColor(if enabled { TEXT } else { DIMMED }));
             }
+            let button = shown.buttons[cell.at];
+            if let (Some(clock), ProgressLook::Clock(color)) = (cell.clock, looks.progress()) {
+                let percent = match value(button) {
+                    ButtonValue::Cooling { percent, .. } => Some(percent),
+                    ButtonValue::Costs { .. } | ButtonValue::Done | ButtonValue::Nothing => None,
+                };
+                ButtonClock::set(&mut clocks, clock, percent, color);
+            }
             if hovered.0 == Some(entity) {
-                let button = shown.buttons[cell.at];
                 tip = Some((button, value(button)));
             }
         }
@@ -641,14 +661,7 @@ impl CommandPanelPlugin {
                 }
             }
             (ProgressLook::Clock(color), Some(clock)) => {
-                let stops = button::clock_stops(percent, color);
-                if let Ok(mut clock) = clocks.get_mut(clock)
-                    && let Some(Gradient::Conic(conic)) = clock.0.first()
-                    && conic.stops != stops
-                    && let Some(Gradient::Conic(conic)) = clock.0.first_mut()
-                {
-                    conic.stops.copy_from_slice(&stops);
-                }
+                ButtonClock::set(&mut clocks, clock, percent, color);
             }
         }
         for row in &site_rows {

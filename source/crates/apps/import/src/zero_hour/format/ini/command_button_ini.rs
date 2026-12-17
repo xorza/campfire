@@ -70,6 +70,9 @@ pub(crate) enum ButtonCommand {
     /// `SPECIAL_POWER_CONSTRUCT`: its building places its power's object as a build is placed,
     /// then fires the power there.
     SpecialPowerConstruct,
+    /// `SPECIAL_POWER_FROM_SHORTCUT`: the shortcut bar fires its power from the most ready of its
+    /// player's objects of it.
+    SpecialPowerFromShortcut,
     /// `TOGGLE_OVERCHARGE`: its plant turns its overcharge on or off.
     ToggleOvercharge,
     /// `SWITCH_WEAPON`: its units fire its slot alone until another switch.
@@ -156,7 +159,7 @@ impl CommandButton {
 
 impl ButtonCommand {
     /// Each command the import converts by its name, of `TheCommandNames`.
-    const NAMED: [(&'static str, Self); 21] = [
+    const NAMED: [(&'static str, Self); 22] = [
         ("UNIT_BUILD", Self::UnitBuild),
         ("DOZER_CONSTRUCT", Self::DozerConstruct),
         ("PLAYER_UPGRADE", Self::PlayerUpgrade),
@@ -172,6 +175,10 @@ impl ButtonCommand {
         ("PURCHASE_SCIENCE", Self::PurchaseScience),
         ("SPECIAL_POWER", Self::SpecialPower),
         ("SPECIAL_POWER_CONSTRUCT", Self::SpecialPowerConstruct),
+        (
+            "SPECIAL_POWER_FROM_SHORTCUT",
+            Self::SpecialPowerFromShortcut,
+        ),
         ("TOGGLE_OVERCHARGE", Self::ToggleOvercharge),
         ("SWITCH_WEAPON", Self::SwitchWeapon),
         ("SABOTAGE_BUILDING", Self::SabotageBuilding),

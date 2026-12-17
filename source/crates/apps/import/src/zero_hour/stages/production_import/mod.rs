@@ -717,6 +717,7 @@ impl ProductionImport {
             | ButtonCommand::Guard
             | ButtonCommand::GuardFlyingUnitsOnly
             | ButtonCommand::PurchaseScience
+            | ButtonCommand::SpecialPowerFromShortcut
             | ButtonCommand::Other => return Ok(ButtonMade::default()),
         };
         let points = ExitPoints::of(&cx.stores.additions, &producer.name);

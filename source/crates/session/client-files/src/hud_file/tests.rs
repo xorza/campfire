@@ -7,7 +7,7 @@ use campfire_math::Num;
 use campfire_values::TextId;
 
 use super::*;
-use crate::hud_file::control_bar::BarWindows;
+use crate::hud_file::control_bar::{BarWindows, ShortcutBar, ShortcutButton};
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
 use crate::hud_file::tag_icon::TagIcon;
 use crate::keys_file::Key;
@@ -48,7 +48,8 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         clocked
     );
     assert!(!Toml::write(&selected).contains("progress"));
-    // A control bar of a layout for each faction and one for an observer; none writes nothing.
+    // A control bar of a layout for each faction and one for an observer, and America's shortcut
+    // bar; none writes nothing.
     let name = |text: &str| DeclaredName::new(text).unwrap();
     let names = |texts: &[&str]| texts.iter().map(|text| name(text)).collect::<Vec<_>>();
     let text = r#"
@@ -68,6 +69,11 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         power_bar = "power_window"
         idle_workers = "button_idle_worker"
         perks = "button_general"
+        [control_bar.shortcuts.america]
+        layout = "shortcuts_us"
+        root = "shortcuts"
+        buttons = [{ button = "command1", frame = "parent1" }]
+        actions = ["paradrop_power", "spy_drone_power"]
     "#;
     let barred = Toml::parse::<HudFile>(text).unwrap();
     let bar = ControlBar {
@@ -90,6 +96,18 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
             idle_workers: name("button_idle_worker"),
             perks: name("button_general"),
         },
+        shortcuts: BTreeMap::from([(
+            name("america"),
+            ShortcutBar {
+                layout: name("shortcuts_us"),
+                root: name("shortcuts"),
+                buttons: vec![ShortcutButton {
+                    button: name("command1"),
+                    frame: name("parent1"),
+                }],
+                actions: names(&["paradrop_power", "spy_drone_power"]),
+            },
+        )]),
     };
     assert_eq!(barred.control_bar.as_ref(), Some(&bar));
     assert_eq!(
@@ -97,6 +115,11 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         barred
     );
     assert!(!Toml::write(&selected).contains("control_bar"));
+    // A bar of no shortcut bar writes none.
+    let mut plain = barred;
+    plain.control_bar.as_mut().unwrap().shortcuts.clear();
+    assert!(!Toml::write(&plain).contains("shortcuts"));
+    assert_eq!(Toml::parse::<HudFile>(&Toml::write(&plain)).unwrap(), plain);
     assert_eq!(Toml::parse::<HudFile>("").unwrap(), HudFile::default());
     assert_eq!(
         (HudFile::default().bars, HudFile::default().hit_mark),

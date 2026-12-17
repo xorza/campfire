@@ -648,6 +648,15 @@ fn progress_shows_in_whole_percent_rounded_down_and_its_clock_darkens_what_remai
     // A head its player's power slows to 300 ticks: at 160, 60 of 300 is 20 %; of none, 100.
     assert_eq!(button::head_percent(head(100, 300), Tick::new(160)), 20);
     assert_eq!(button::head_percent(head(100, 0), Tick::new(100)), 100);
+    // A cast of a cooldown of 300 ticks with 240 left ran 60, 20 %; with 1 left, 299 / 300 shows
+    // 99; with more left than its cooldown, or of none, 0.
+    let ready = |left| button::ready_percent(left, Ticks::new(300));
+    assert_eq!(
+        [ready(300), ready(240), ready(1), ready(0)],
+        [0, 20, 99, 100]
+    );
+    assert_eq!(ready(301), 0);
+    assert_eq!(button::ready_percent(5, Ticks::ZERO), 0);
     // The clock over a head 25 % done is clear to a quarter turn, then dark to twelve; at 0 the
     // dark runs the whole turn, and at 100, as for no head, all is clear.
     let dark = Color::srgba_u8(0, 0, 0, 160);
@@ -847,7 +856,11 @@ fn a_cast_shows_while_its_when_passes_and_dims_while_it_cools() {
         },
         key: None,
     };
-    assert!(!button.enabled(ButtonValue::Cooling { seconds: 240 }, |_| true));
+    let cooling = ButtonValue::Cooling {
+        seconds: 240,
+        percent: 20,
+    };
+    assert!(!button.enabled(cooling, |_| true));
     let costs = ButtonValue::Costs {
         costs: &[],
         price: Price::FULL,
@@ -855,7 +868,7 @@ fn a_cast_shows_while_its_when_passes_and_dims_while_it_cools() {
     };
     assert!(button.enabled(costs, |_| true));
     let mut shown = String::new();
-    ButtonValue::Cooling { seconds: 240 }.write(&EngineText::english(), &mut shown);
+    cooling.write(&EngineText::english(), &mut shown);
     assert_eq!(shown, "ready in 240 s");
 }
 

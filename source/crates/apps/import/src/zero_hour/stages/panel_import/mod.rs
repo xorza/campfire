@@ -220,6 +220,7 @@ impl PanelButtons {
             | ButtonCommand::PurchaseScience
             | ButtonCommand::SpecialPower
             | ButtonCommand::SpecialPowerConstruct
+            | ButtonCommand::SpecialPowerFromShortcut
             | ButtonCommand::ToggleOvercharge
             | ButtonCommand::SwitchWeapon
             | ButtonCommand::SabotageBuilding

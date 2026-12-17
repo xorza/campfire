@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
-use campfire_client_files::{BarWindows, ControlBar, LayoutFile};
+use campfire_client_files::{BarWindows, ControlBar, LayoutFile, ShortcutBar, ShortcutButton};
 use campfire_common::DeclaredName;
 
 use crate::zero_hour::archive_path::ArchivePath;
@@ -12,16 +13,28 @@ use crate::zero_hour::format::wnd::wnd_file::{WndStates, WndWindow};
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
+use crate::zero_hour::rules::bar_layouts::BarLayouts;
 use crate::zero_hour::stages::layout_import::{self, LayoutImport};
+use crate::zero_hour::stages::shortcut_import::ShortcutImport;
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 
 /// The control bar: a layout of `ControlBar.wnd` for each scheme a faction's side or the observer
-/// takes, each by its name, and the HUD's bar, which names them and the windows the HUD draws in
-/// (control-bar.md, The control bar is a layout).
+/// takes and of each faction's powers' shortcut bar, each by its name, and the HUD's bar, which
+/// names them and the windows the HUD draws in (control-bar.md, The control bar is a layout;
+/// control-bar.md, The powers' shortcut bar).
 #[derive(Debug)]
 pub(crate) struct ControlBarImport {
     pub(crate) layouts: BTreeMap<DeclaredName, LayoutFile>,
     pub(crate) bar: ControlBar,
+}
+
+/// What the bar is made of: the bar's layouts, the schemes, the factions, and their shortcut bars.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BarSources<'a> {
+    pub(crate) layouts: &'a BarLayouts,
+    pub(crate) schemes: &'a ControlBarSchemeIni,
+    pub(crate) factions: &'a [FactionStart],
+    pub(crate) shortcuts: &'a ShortcutImport,
 }
 
 /// The side of a player of no faction, whose scheme `setControlBarSchemeByPlayer` takes.
@@ -42,17 +55,22 @@ const QUEUE: usize = 9;
 const HIDDEN: [&str; 2] = ["WinUnitSelected", "ObserverPlayerInfoWindow"];
 
 impl ControlBarImport {
-    /// The bar of `layout` for each faction of `factions` by its side's scheme of `schemes` and
-    /// for the observer by its, the windows each scheme sets placed and drawn as it sets them, its
-    /// image parts drawn under the background and the foreground markers; a faction of a side of
-    /// no scheme takes the observer's, written to the losses; none, written to the losses, when
-    /// the observer takes none either.
+    /// The bar of `sources`' layout for each faction by its side's scheme and for the observer by
+    /// its, the windows each scheme sets placed and drawn as it sets them, its image parts drawn
+    /// under the background and the foreground markers, and each faction's shortcut bar; a faction
+    /// of a side of no scheme takes the observer's, written to the losses; none, written to the
+    /// losses, when the observer takes none either.
     pub(crate) fn convert<F: Fn(&str) -> Option<ArchivePath>>(
-        layout: &ArchiveLayout,
-        schemes: &ControlBarSchemeIni,
-        factions: &[FactionStart],
+        sources: BarSources<'_>,
         import: &mut LayoutImport<'_, F>,
     ) -> Result<Option<Self>, ZeroHourError> {
+        let BarSources {
+            layouts,
+            schemes,
+            factions,
+            shortcuts,
+        } = sources;
+        let layout = &layouts.bar;
         let Some(observer) = schemes.of_side(OBSERVER) else {
             import
                 .losses
@@ -94,16 +112,68 @@ impl ControlBarImport {
             idle_workers: name("ButtonIdleWorker")?,
             perks: name("ButtonGeneral")?,
         };
+        let mut drawn = laid.layouts;
+        let shortcuts = Self::shortcuts(layouts, shortcuts, &mut drawn, import)?;
         let bar = ControlBar {
             choice: FactionStart::choice(),
             layouts: picks,
             unpicked,
             windows,
+            shortcuts,
         };
         Ok(Some(Self {
-            layouts: laid.layouts,
+            layouts: drawn,
             bar,
         }))
+    }
+
+    /// The shortcut bar of each faction of `shortcuts`, its layout of `layouts`' by its window,
+    /// laid once and added to `laid` as `shortcuts_` and its faction's name, as many buttons as
+    /// its count, each `ButtonCommand` and `ButtonParent` of its number, as
+    /// `initSpecialPowershortcutBar` finds them; an error for a window its layout lacks, or a
+    /// name past a name's bytes.
+    fn shortcuts<F: Fn(&str) -> Option<ArchivePath>>(
+        layouts: &BarLayouts,
+        shortcuts: &ShortcutImport,
+        laid: &mut BTreeMap<DeclaredName, LayoutFile>,
+        import: &mut LayoutImport<'_, F>,
+    ) -> Result<BTreeMap<DeclaredName, ShortcutBar>, ZeroHourError> {
+        let mut converted: BTreeMap<&str, LayoutFile> = BTreeMap::new();
+        let mut bars = BTreeMap::new();
+        for (faction, held) in &shortcuts.bars {
+            let layout = (layouts.shortcuts.get(&held.window)).expect(
+                "the rules read the layout of each shortcut bar of a template a player plays",
+            );
+            let file = match converted.entry(&held.window) {
+                Entry::Occupied(file) => file.get().clone(),
+                Entry::Vacant(vacant) => vacant.insert(import.layout(layout)?).clone(),
+            };
+            let spelled = format!("shortcuts_{}", faction.as_str());
+            let name = DeclaredName::new(&spelled).ok_or(NameError::TooLong(spelled))?;
+            let own = |own: &str| -> Result<DeclaredName, ZeroHourError> {
+                layout.own_place(own)?;
+                Ok(layout_import::window_name(own).expect("a shortcut bar's window is named"))
+            };
+            let buttons = (1..=held.count)
+                .map(|at| {
+                    Ok(ShortcutButton {
+                        button: own(&format!("ButtonCommand{at}"))?,
+                        frame: own(&format!("ButtonParent{at}"))?,
+                    })
+                })
+                .collect::<Result<_, ZeroHourError>>()?;
+            bars.insert(
+                faction.clone(),
+                ShortcutBar {
+                    layout: name.clone(),
+                    root: own("GenPowersShortcutBarParent")?,
+                    buttons,
+                    actions: held.actions.clone(),
+                },
+            );
+            laid.insert(name, file);
+        }
+        Ok(bars)
     }
 
     /// `layout` as `scheme` sets it, as `ControlBarScheme::init` and the stage the bar starts in

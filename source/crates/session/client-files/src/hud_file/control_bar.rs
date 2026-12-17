@@ -4,9 +4,10 @@ use campfire_common::DeclaredName;
 use serde::{Deserialize, Serialize};
 
 /// The control bar: a layout the client draws along the window's bottom, each player's that of
-/// its pick of a choice, as Zero Hour's takes its scheme by its player's side, and the windows of
-/// each of its layouts the HUD draws its parts in, which the client binds as it loads
-/// (control-bar.md, The control bar is a layout).
+/// its pick of a choice, as Zero Hour's takes its scheme by its player's side, the windows of each
+/// of its layouts the HUD draws its parts in, which the client binds as it loads, and the powers'
+/// shortcut bar of each value of the choice that has one, by the value's name (control-bar.md, The
+/// control bar is a layout; control-bar.md, The powers' shortcut bar).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlBar {
@@ -16,6 +17,29 @@ pub struct ControlBar {
     /// The layout of a player of no pick `layouts` names, as an observer.
     pub unpicked: DeclaredName,
     pub windows: BarWindows,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shortcuts: BTreeMap<DeclaredName, ShortcutBar>,
+}
+
+/// A powers' shortcut bar: its layout, which the client draws on the window's right edge; its
+/// window that holds the rest, which shows while its player's units hold one of its actions; its
+/// buttons' windows, from the first it fills; and its actions, in the order it fills its buttons
+/// with those its player's units hold, as Zero Hour's `populateSpecialPowerShortcut` fills them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShortcutBar {
+    pub layout: DeclaredName,
+    pub root: DeclaredName,
+    pub buttons: Vec<ShortcutButton>,
+    pub actions: Vec<DeclaredName>,
+}
+
+/// A button's windows of a shortcut bar: the button, and its frame, which shows and hides with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShortcutButton {
+    pub button: DeclaredName,
+    pub frame: DeclaredName,
 }
 
 /// The windows of a control bar's layouts the HUD draws in: the panel's, which shows while it

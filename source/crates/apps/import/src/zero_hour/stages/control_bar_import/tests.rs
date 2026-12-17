@@ -4,17 +4,44 @@ use campfire_math::Num;
 use super::*;
 use crate::zero_hour::format::ini::control_bar_scheme_ini::samples::CONTROL_BAR_SCHEMES;
 use crate::zero_hour::format::wnd::wnd_file::WndFile;
-use crate::zero_hour::format::wnd::wnd_file::samples::control_bar;
+use crate::zero_hour::format::wnd::wnd_file::samples::{control_bar, power_shortcuts};
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::layout_import::samples::{Sources, sign};
 use crate::zero_hour::stages::panel_import::PanelImport;
+use crate::zero_hour::stages::shortcut_import::FactionShortcuts;
 
-fn layout() -> ArchiveLayout {
-    ArchiveLayout {
-        path: ArchivePath::of("window\\controlbar.wnd"),
-        file: WndFile::read(control_bar().as_bytes()).unwrap(),
+/// The bar's layout and America's shortcut bar's.
+fn layouts() -> BarLayouts {
+    let read = |path: &str, text: String| ArchiveLayout {
+        path: ArchivePath::of(path),
+        file: WndFile::read(text.as_bytes()).unwrap(),
+    };
+    BarLayouts {
+        bar: read("window\\controlbar.wnd", control_bar()),
+        shortcuts: BTreeMap::from([(
+            US.to_owned(),
+            read("window\\genpowersshortcutbarus.wnd", power_shortcuts()),
+        )]),
+    }
+}
+
+/// America's shortcut bar's layout, as its template names it.
+const US: &str = "GenPowersShortcutBarUS.wnd";
+
+/// The shortcut bars of `factions`, each of `count` buttons and a paradrop's action.
+fn shortcuts(factions: &[&str], count: u8) -> ShortcutImport {
+    let bars = factions.iter().map(|faction| {
+        let held = FactionShortcuts {
+            window: US.to_owned(),
+            count,
+            actions: vec![declared("paradrop_power")],
+        };
+        (declared(faction), held)
+    });
+    ShortcutImport {
+        bars: bars.collect(),
     }
 }
 
@@ -46,13 +73,24 @@ struct Converted {
     losses: Vec<(String, PanelDropCause)>,
 }
 
-/// The bar of `schemes` for `factions`.
-fn convert(schemes: &ControlBarSchemeIni, factions: &[FactionStart]) -> Converted {
+/// The bar of `schemes` for `factions`, of the shortcut bars `shortcuts`.
+fn convert(
+    schemes: &ControlBarSchemeIni,
+    factions: &[FactionStart],
+    shortcuts: &ShortcutImport,
+) -> Converted {
     let sources = Sources::new();
     let (mut panel, mut losses) = (PanelImport::default(), LossLog::default());
+    let layouts = layouts();
     let bar = {
         let mut import = sources.import(&mut panel, &mut losses);
-        ControlBarImport::convert(&layout(), schemes, factions, &mut import)
+        let sources = BarSources {
+            layouts: &layouts,
+            schemes,
+            factions,
+            shortcuts,
+        };
+        ControlBarImport::convert(sources, &mut import)
     };
     let losses = (losses.finish().into_iter())
         .filter_map(|loss| match loss {
@@ -71,7 +109,8 @@ fn window<'a>(layout: &'a LayoutFile, name: &str) -> &'a LayoutWindow {
 #[test]
 fn each_side_takes_its_scheme_s_layout_and_one_of_none_the_observer_s() {
     let factions = [faction("america", "America"), faction("china", "China")];
-    let Converted { bar, losses } = convert(&schemes(CONTROL_BAR_SCHEMES), &factions);
+    let shortcuts = shortcuts(&["america"], 2);
+    let Converted { bar, losses } = convert(&schemes(CONTROL_BAR_SCHEMES), &factions, &shortcuts);
     let ControlBarImport { layouts, bar } = bar.unwrap().unwrap();
     // China's side takes no scheme, nor `Default`, so its players see the observer's bar.
     assert_eq!(losses, [("China".to_owned(), PanelDropCause::NoScheme)]);
@@ -79,7 +118,35 @@ fn each_side_takes_its_scheme_s_layout_and_one_of_none_the_observer_s() {
         declared("control_bar_america8x6"),
         declared("control_bar_observer8x6"),
     );
-    assert_eq!(layouts.keys().collect::<Vec<_>>(), [&america, &observer]);
+    let america_shortcuts = declared("shortcuts_america");
+    assert_eq!(
+        layouts.keys().collect::<Vec<_>>(),
+        [&america, &observer, &america_shortcuts]
+    );
+    // America's shortcut bar: its first 2 buttons, each in its frame, of the 3 its layout lays.
+    assert_eq!(
+        bar.shortcuts,
+        BTreeMap::from([(
+            declared("america"),
+            ShortcutBar {
+                layout: america_shortcuts.clone(),
+                root: declared("gen_powers_shortcut_bar_parent"),
+                buttons: (1..=2)
+                    .map(|at| ShortcutButton {
+                        button: declared(&format!("button_command{at}")),
+                        frame: declared(&format!("button_parent{at}")),
+                    })
+                    .collect(),
+                actions: vec![declared("paradrop_power")],
+            },
+        )])
+    );
+    let laid = &layouts[&america_shortcuts];
+    assert_eq!(laid.windows().len(), 7);
+    assert_eq!(
+        window(laid, "button_parent1").rect,
+        PixelRect::new(752, 390, 800, 430).unwrap()
+    );
     assert_eq!(
         bar.layouts,
         BTreeMap::from([
@@ -189,24 +256,32 @@ fn a_scheme_s_corners_scale_to_the_layout_and_no_observer_s_scheme_leaves_no_bar
     // A scheme made at 1600 by 1200 lays its corners at half on the layout's 800 by 600.
     let big = "ControlBarScheme Big\n Side Observer\n ScreenCreationRes X:1600 Y:1200\n \
                OptionsUL X:200 Y:400\n OptionsLR X:240 Y:440\nEnd\n";
-    let Converted { bar, losses } = convert(&schemes(big), &[]);
+    let none = ShortcutImport::default();
+    let Converted { bar, losses } = convert(&schemes(big), &[], &none);
     let ControlBarImport { layouts, bar } = bar.unwrap().unwrap();
     assert!(losses.is_empty());
     assert!(bar.layouts.is_empty());
     let options = window(&layouts[&bar.unpicked], "button_options");
     assert_eq!(options.rect, PixelRect::new(100, 200, 120, 220).unwrap());
     // Of no observer's scheme nor `Default`, no bar.
-    let Converted { bar, losses } = convert(&schemes(""), &[faction("america", "America")]);
+    let america = [faction("america", "America")];
+    let Converted { bar, losses } = convert(&schemes(""), &america, &none);
     assert!(bar.unwrap().is_none());
     assert_eq!(losses, [("Observer".to_owned(), PanelDropCause::NoScheme)]);
     // Two schemes whose names give one layout's name refuse.
     let clashing = "ControlBarScheme aB\n Side X\nEnd\nControlBarScheme A_B\n Side Y\nEnd\n\
                     ControlBarScheme Watch\n Side Observer\nEnd\n";
     let factions = [faction("x", "X"), faction("y", "Y")];
-    let clashed = convert(&schemes(clashing), &factions).bar;
+    let clashed = convert(&schemes(clashing), &factions, &none).bar;
     assert!(matches!(
         clashed,
         Err(ZeroHourError::Name(NameError::Clash(NameClash { space: NameSpace::Scheme, ref first, ref second })))
             if first == "aB" && second == "A_B"
+    ));
+    // A shortcut bar of more buttons than its layout lays refuses.
+    let past = convert(&schemes(big), &[], &shortcuts(&["america"], 4)).bar;
+    assert!(matches!(
+        past,
+        Err(ZeroHourError::NoWindow { ref window, .. }) if window == "ButtonCommand4"
     ));
 }

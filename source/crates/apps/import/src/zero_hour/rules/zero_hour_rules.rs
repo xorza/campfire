@@ -28,7 +28,7 @@ use crate::zero_hour::format::ini::terrain_ini::TerrainIni;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeIni;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::install::Install;
-use crate::zero_hour::rules::archive_layout::ArchiveLayout;
+use crate::zero_hour::rules::bar_layouts::BarLayouts;
 use crate::zero_hour::rules::end_layouts::EndLayouts;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -74,9 +74,8 @@ pub(crate) struct ZeroHourRules {
     pub(crate) end_layouts: Option<EndLayouts>,
     /// The layouts of the shell; none in a test's rules, which converts no shell.
     pub(crate) shell_layouts: Option<ShellLayouts>,
-    /// The control bar's layout, `Window\ControlBar.wnd`; none in a test's rules, which converts
-    /// no control bar.
-    pub(crate) control_bar: Option<ArchiveLayout>,
+    /// The control bar's layouts; none in a test's rules, which converts no control bar.
+    pub(crate) control_bar: Option<BarLayouts>,
     pub(crate) names: RulesNames,
 }
 
@@ -92,6 +91,11 @@ impl ZeroHourRules {
         weapons.add_uplink_beams(&mut objects);
         let objects = objects.finish();
         weapons.take_death_weapons(&objects);
+        let templates = install.read_inis(
+            "PlayerTemplate",
+            PlayerTemplateIni::default(),
+            PlayerTemplateIni::read,
+        )?;
         Ok(Self {
             variations: VariationImport::of(&objects),
             poison: PoisonProfile::of(&objects),
@@ -106,11 +110,8 @@ impl ZeroHourRules {
                 LocomotorIni::default(),
                 LocomotorIni::read,
             )?,
-            templates: install.read_inis(
-                "PlayerTemplate",
-                PlayerTemplateIni::default(),
-                PlayerTemplateIni::read,
-            )?,
+            control_bar: Some(BarLayouts::read(install, &templates)?),
+            templates,
             sets: install.read_inis("CommandSet", CommandSetIni::default(), CommandSetIni::read)?,
             buttons: install.read_inis(
                 "CommandButton",
@@ -164,7 +165,6 @@ impl ZeroHourRules {
             strings: Self::string_table(install)?,
             end_layouts: Some(EndLayouts::read(install)?),
             shell_layouts: Some(ShellLayouts::read(install)?),
-            control_bar: Some(ArchiveLayout::read(install, "controlbar.wnd")?),
             names: RulesNames::default(),
         })
     }

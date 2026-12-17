@@ -1309,6 +1309,44 @@ pub(crate) mod samples {
         )
     }
 
+    /// `Window\GenPowersShortcutBarUS.wnd` of the fixture install: its parent, see-through, and
+    /// its 3 buttons, each in its frame, from the bottom up.
+    pub(crate) fn power_shortcuts() -> String {
+        let named = |own: &str| format!("GenPowersShortcutBarUS.wnd:{own}");
+        let frames: Vec<String> = (1..=3)
+            .map(|at| {
+                let top = 430 - 40 * at;
+                let button = window(
+                    "PUSHBUTTON",
+                    &named(&format!("ButtonCommand{at}")),
+                    [753, top + 6, 792, top + 34],
+                    "ENABLED+IMAGE",
+                    "",
+                    &[],
+                );
+                window(
+                    "USER",
+                    &named(&format!("ButtonParent{at}")),
+                    [752, top, 800, top + 40],
+                    "ENABLED+IMAGE",
+                    "",
+                    &[button],
+                )
+            })
+            .collect();
+        let root = window(
+            "USER",
+            &named("GenPowersShortcutBarParent"),
+            [752, 3, 800, 429],
+            "ENABLED+SEE_THRU",
+            "",
+            &frames,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
     pub(crate) const IMAGES: &str = "MappedImage Victorious\n Texture = Sign.tga\n \
         Coords = Left:0 Top:0 Right:4 Bottom:2\nEnd\n\
         MappedImage Defeat\n Texture = Sign.tga\n Coords = Left:0 Top:2 Right:4 Bottom:4\nEnd\n\

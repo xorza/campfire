@@ -4,9 +4,11 @@ use bevy::ecs::system::{Commands, Res, ResMut, SystemParam};
 use bevy::state::state::NextState;
 use campfire_net::PendingOrders;
 use campfire_sim::StableId;
+use campfire_values::ActionId;
 
 use crate::command_panel::button::{Button, Pressed};
 use crate::input_mode::InputMode;
+use crate::orders::cast_takes::CastTakes;
 use crate::selection::Selection;
 use crate::view::unit_looks::UnitLooks;
 
@@ -25,7 +27,19 @@ impl Presses<'_, '_> {
     /// Presses `button` of `unit`'s.
     pub(super) fn press(&mut self, unit: StableId, button: Button) {
         let angle = |building| self.looks.placement_angle(building);
-        match button.pressed(unit, &self.selection, angle) {
+        let pressed = button.pressed(unit, &self.selection, angle);
+        self.start(pressed);
+    }
+
+    /// Presses the cast of `unit`'s `slot`, of its action `action` that takes `takes`, as a
+    /// button of it does.
+    pub(super) fn cast(&mut self, unit: StableId, slot: u8, action: ActionId, takes: CastTakes) {
+        self.start(Some(Pressed::cast(unit, slot, action, takes)));
+    }
+
+    /// Starts what a press does, none for a press that does nothing.
+    fn start(&mut self, pressed: Option<Pressed>) {
+        match pressed {
             Some(Pressed::Order(order)) => self.orders.push(order),
             Some(Pressed::Place(placing)) => {
                 self.commands.insert_resource(placing);
