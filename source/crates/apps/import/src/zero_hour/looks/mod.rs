@@ -3,6 +3,7 @@
 pub(crate) mod animation_import;
 pub(crate) mod axes;
 pub(crate) mod barrel_recoil;
+pub(crate) mod breeze;
 pub(super) mod carried_structure;
 pub(crate) mod chassis_import;
 pub(crate) mod converted_models;

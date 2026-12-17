@@ -73,6 +73,7 @@ mod state_animation;
 mod state_set;
 mod state_system;
 mod stream_look;
+mod sway_look;
 mod terrain_file;
 mod texture_format;
 mod texture_levels;
@@ -120,8 +121,8 @@ pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, Scor
 pub use crate::error::{
     ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
     FogFileError, LayoutError, LobbyMenuError, MapPreviewError, OptionsMenuError,
-    SettingsFileError, SetupMenuError, ShellFileError, SoundFileError, TerrainFileError,
-    TextureLevelsError, UntestedCondition,
+    SettingsFileError, SetupMenuError, ShellFileError, SoundFileError, SwayLookError,
+    TerrainFileError, TextureLevelsError, UntestedCondition,
 };
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::attack_mark::AttackMark;
@@ -190,6 +191,7 @@ pub use crate::state_animation::{
 pub use crate::state_set::StateSet;
 pub use crate::state_system::{StateBone, StateSystem, SystemBones};
 pub use crate::stream_look::StreamLook;
+pub use crate::sway_look::{SwayFrame, SwayLook, SwayLookFields};
 pub use crate::terrain_file::{
     BorderWrap, DecalVertex, GroundQuad, Overlay, TerrainDecals, TerrainFile, TerrainFileFields,
     TerrainQuads, TerrainSurface, TerrainTexture, TextureCopy,

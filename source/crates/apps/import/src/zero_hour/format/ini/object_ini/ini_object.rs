@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use campfire_client_files::ModelScale;
+use campfire_client_files::{ModelScale, SwayFrame};
 
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::{DrawKind, DrawModule};
@@ -96,6 +96,8 @@ pub(crate) struct IniObject {
     /// Whether it has an `AnimatedParticleSysBoneClientUpdate`, which moves the systems of its
     /// first model draw's states to their bones each frame.
     pub(super) bone_update: bool,
+    /// Whether it has a `SwayClientUpdate`, which sways its drawing in the breeze.
+    pub(super) sway_update: bool,
     pub(super) kinds: ObjectKinds,
     pub(super) fence_width: f32,
     pub(super) fence_x_offset: f32,
@@ -310,6 +312,7 @@ impl IniObject {
             file,
             draws: Vec::new(),
             bone_update: false,
+            sway_update: false,
             kinds: ObjectKinds::default(),
             fence_width: 0.0,
             fence_x_offset: 0.0,
@@ -799,6 +802,17 @@ impl IniObject {
     /// Its last `FloatUpdate`, none when it has none.
     pub(crate) const fn float(&self) -> Option<IniFloat> {
         self.float
+    }
+
+    /// The frame its drawing sways in the breeze in, none of one that does not sway: the world's
+    /// of an `OPTIMIZED_TREE`, as the tree buffer sways every tree it draws by offsets in the
+    /// world, else its own of a `SwayClientUpdate`, which turns its instance matrix.
+    pub(crate) fn sway(&self) -> Option<SwayFrame> {
+        if self.placed_as() == PlacedAs::Tree {
+            Some(SwayFrame::World)
+        } else {
+            self.sway_update.then_some(SwayFrame::Own)
+        }
     }
 
     /// Whether it wanders, of a `WanderAIUpdate`.

@@ -25,6 +25,7 @@ use campfire_units::{Avatar, Body, BodyUnit, Dead, Facing, MoveStep, Variation};
 use campfire_values::UnitType;
 
 use crate::view::drawing::{Drawing, DrawingOf, Drawn, Undrawn};
+use crate::view::drawing_sway::DrawingSway;
 use crate::view::dying::{DyingDrawing, DyingPose};
 use crate::view::effects::chassis_run::Tilts;
 use crate::view::fire_seen::FireSeen;
@@ -39,16 +40,18 @@ use crate::view::map_metric::{self, Lifts};
 use crate::view::match_colors::MatchColors;
 use crate::view::palette::Palette;
 use crate::view::unit_looks::UnitLooks;
+use crate::view::view_dice::ViewDice;
 use crate::view::worn::Worn;
 
 /// What a root's glide moves: its glide and its transform, whether it turns as its unit faces,
-/// whether its chassis tilts it, and its dying.
+/// whether its chassis tilts it, its dying, and its sway in the breeze.
 type GlidedRoot = (
     &'static Glide,
     &'static mut Transform,
     Has<Turns>,
     Has<Tilts>,
     Option<&'static DyingDrawing>,
+    Option<&'static DrawingSway>,
 );
 
 /// Draws each unit: a root on the ground, which glides between the places the sim gives its unit,
@@ -199,6 +202,11 @@ impl UnitDrawings {
                     let mut drawing = Self::spawn_root(&mut commands, root, (times, shots));
                     if !walks {
                         drawing.insert(LeavesGhost);
+                    }
+                    // Its factors drawn by its unit, so a drawing of it drawn again sways alike.
+                    if let Some(sway) = looks.sway(unit_type) {
+                        let mut dice = ViewDice::new(unit.to_bits());
+                        drawing.insert(DrawingSway::new(sway, &mut dice));
                     }
                     continue;
                 }
@@ -396,7 +404,8 @@ impl UnitDrawings {
     }
 
     /// Moves each root along its glide, by the frame's clocks as they run now, at any speed of a
-    /// local match, and a dying one by its dying's pose from there.
+    /// local match, a dying one by its dying's pose from there, and turns a living one that
+    /// sways by its sway at the time drawn (world-drawn.md, A drawing sways in the breeze).
     pub(super) fn glide(
         time: Res<'_, Time>,
         clocks: FrameClocks<'_>,
@@ -404,7 +413,7 @@ impl UnitDrawings {
     ) {
         let now = time.elapsed();
         let clock = clocks.get();
-        for (glide, mut transform, turns, tilts, dying) in &mut roots {
+        for (glide, mut transform, turns, tilts, dying, sway) in &mut roots {
             let spot = glide.at(clock);
             let pose = dying.map_or(DyingPose::STILL, |dying| dying.pose(now));
             let point = spot.point + pose.offset;
@@ -419,9 +428,15 @@ impl UnitDrawings {
             } else {
                 Quat::IDENTITY
             };
-            let rotation = pose.tilt * facing;
+            // A drawing sways while it lives, as a toppled tree's falls instead.
+            let sway = sway.filter(|_| dying.is_none());
+            let rest = pose.tilt * facing;
+            let rotation = sway.map_or(rest, |sway| sway.turn(rest, now));
             // A root its chassis tilts its chassis turns.
-            if (turns || dying.is_some()) && !tilts && transform.rotation != rotation {
+            if (turns || dying.is_some() || sway.is_some())
+                && !tilts
+                && transform.rotation != rotation
+            {
                 transform.rotation = rotation;
             }
         }

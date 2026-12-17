@@ -12,8 +12,8 @@ use campfire_client_files::{
     ClipRounds, ColorsFile, ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown,
     LookState, LookTransition, LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook,
     PanelButton, PanelCommand, PanelPlace, PlayerColors, PlayerSetting, Press, Ridden,
-    StateAnimation, StateBone, StateClip, StatePlay, StateSystem, SystemBones, Tire, TireLook,
-    WheelSide,
+    StateAnimation, StateBone, StateClip, StatePlay, StateSystem, SwayFrame, SystemBones, Tire,
+    TireLook, WheelSide,
 };
 use campfire_client_files::{
     ButtonProgress, CameraFile, Chord, ClientUnits, EndFile, HitMark, HudFile, IdleWorkers,
@@ -77,6 +77,7 @@ use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::install::samples::{FixtureInstall, fixture, packed_map};
 use crate::zero_hour::looks::animation_import::ConvertedAnimation;
+use crate::zero_hour::looks::breeze::Breeze;
 use crate::zero_hour::looks::look_flags::FlagCondition;
 use crate::zero_hour::looks::look_flags::LookFlags;
 use crate::zero_hour::looks::looks_import::LooksImport;
@@ -1922,6 +1923,10 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         });
         PanelPlaces::try_from(places.collect::<Vec<_>>()).unwrap()
     };
+    let swaying = |frame, model| ObjectLook {
+        sway: Some(Breeze::START.sway(frame)),
+        ..ObjectLook::new(vec![model])
+    };
     let expected = ClientUnits::new(ClientUnitsFields {
         units: looks(vec![
             (
@@ -2037,11 +2042,16 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             .into_iter()
             .chain([(armor.clone(), ConditionTest::Tag { tag: armor.clone() })])
             .collect(),
+        // The tree sways in the world's frame, the rock of a `SwayClientUpdate` and its reskin in
+        // their own, each by the breeze a match starts with.
         objects: [
             ("bush", ObjectLook::new(vec![model("tank", &[])])),
-            ("oak", ObjectLook::new(vec![model("rock01", &[])])),
-            ("rock", ObjectLook::new(vec![scaled("rock01", 1.5, &[])])),
-            ("rockred", ObjectLook::new(vec![scaled("rock01", 1.5, &[])])),
+            ("oak", swaying(SwayFrame::World, model("rock01", &[]))),
+            ("rock", swaying(SwayFrame::Own, scaled("rock01", 1.5, &[]))),
+            (
+                "rockred",
+                swaying(SwayFrame::Own, scaled("rock01", 1.5, &[])),
+            ),
         ]
         .into_iter()
         .map(|(name, look)| (DeclaredName::new(name).unwrap(), look))

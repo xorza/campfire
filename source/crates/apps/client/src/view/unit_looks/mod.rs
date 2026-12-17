@@ -6,7 +6,7 @@ use bevy::ecs::resource::Resource;
 use campfire_client_files::{
     AnimationMode, AttackPhase, ClientModel, ConditionTest, DamageLook, DoorStage, LifeShare,
     LookDraw, LookShown, MarkedClips, ModelTop, SetMatch, SiteStage, StartFrame, StateAnimation,
-    StateSet, StateSystem, SteerStage, SystemBones,
+    StateSet, StateSystem, SteerStage, SwayLook, SystemBones,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::ById;
@@ -62,6 +62,7 @@ struct TypeLook {
     weapons: Box<[Box<[ActionId]>]>,
     door: Option<LookDoor>,
     steer: Option<Duration>,
+    sway: Option<SwayLook>,
 }
 
 /// The draws a unit of a look draws, each of its states: none for a look drawn as nothing; the
@@ -337,6 +338,7 @@ impl UnitLooks {
                         })
                     }),
                     steer: unit.steer_ms.map(|ms| Duration::from_millis(u64::from(ms))),
+                    sway: unit.sway,
                 })
             })
             .collect();
@@ -400,6 +402,12 @@ impl UnitLooks {
     /// that does not steer, or of no look (02-engine-core.md, A look may steer).
     pub(crate) fn steer(&self, unit_type: UnitType) -> Option<Duration> {
         self.looks.get(unit_type.index())?.as_ref()?.steer
+    }
+
+    /// How `unit_type`'s look sways in the breeze; none for a type of a look that does not sway,
+    /// or of no look (world-drawn.md, A drawing sways in the breeze).
+    pub(crate) fn sway(&self, unit_type: UnitType) -> Option<&SwayLook> {
+        self.looks.get(unit_type.index())?.as_ref()?.sway.as_ref()
     }
 
     /// The angle in degrees a build preview places `unit_type` at: its look's, 0 for a look that

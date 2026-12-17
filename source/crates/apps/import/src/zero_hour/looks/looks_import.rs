@@ -28,6 +28,7 @@ use crate::zero_hour::format::ini::particle_system_ini::ParticleSystemIni;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::barrel_recoil::BarrelRecoil;
+use crate::zero_hour::looks::breeze::Breeze;
 use crate::zero_hour::looks::carried_structure::CarriedStructure;
 use crate::zero_hour::looks::damage_import::{DamageBones, DamageImport};
 use crate::zero_hour::looks::draw_sets::DrawSets;
@@ -248,6 +249,7 @@ impl LooksImport<'_, '_> {
             // A type of build variations is its first variation's, its bones and its crush too.
             let boned = rules.variations.fielded(ini, object);
             unit_look.ridden = Self::ridden(boned);
+            unit_look.sway = object.sway().map(|frame| Breeze::START.sway(frame));
             let parking = object.build().parking;
             let rest = (self.models).bones(boned, parking, &mut self.stores.losses);
             let ModelRest {
@@ -295,9 +297,10 @@ impl LooksImport<'_, '_> {
                     .into_iter()
                     .collect(),
             };
-            if let Some(object_look) = self.object_look(drawn, scale)?
+            if let Some(mut object_look) = self.object_look(drawn, scale)?
                 && !object_look.models.is_empty()
             {
+                object_look.sway = object.sway().map(|frame| Breeze::START.sway(frame));
                 objects.insert(declared.clone(), object_look);
             }
             if of_model != ModelBones::default() {

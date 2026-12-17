@@ -19,6 +19,7 @@ use crate::state_animation::{AnimationMode, StateAnimation};
 use crate::state_set::StateSet;
 use crate::state_system::{StateSystem, SystemBones};
 use crate::stream_look::StreamLook;
+use crate::sway_look::SwayLook;
 use crate::tire_look::TireLook;
 use crate::topple_look::ToppleLook;
 use crate::tread_look::TreadLook;
@@ -87,6 +88,9 @@ pub struct ClientUnit {
     /// thrusts as it wobbles or spins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chassis: Option<Chassis>,
+    /// How its drawing sways in the breeze while its unit lives, of a type that sways.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sway: Option<SwayLook>,
     /// How a chassis on treads rides over its unit, of a type a crusher drives over; none for one
     /// driven through (02-engine-core.md, A type says how it is ridden).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,6 +355,7 @@ impl ClientUnit {
                 track: None,
             },
             chassis: None,
+            sway: None,
             ridden: None,
             steer_ms: None,
             door: None,
@@ -389,6 +394,7 @@ impl ClientUnit {
             orbit: _,
             tread: _,
             chassis: _,
+            sway: _,
             ridden: _,
             steer_ms: _,
             door: _,

@@ -1519,6 +1519,15 @@ impl Reading {
                 if word == "clientupdate"
                     && tokens
                         .get(1)
+                        .is_some_and(|class| class.eq_ignore_ascii_case("SwayClientUpdate"))
+                {
+                    open.object.sway_update = true;
+                    self.stack.push(ReadBlock::Other);
+                    return Ok(());
+                }
+                if word == "clientupdate"
+                    && tokens
+                        .get(1)
                         .is_some_and(|class| class.eq_ignore_ascii_case("BeaconClientUpdate"))
                 {
                     open.object.beacon_pulse = Some(IniBeaconPulse::default());

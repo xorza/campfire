@@ -15,6 +15,7 @@ use bevy::mesh::{Indices, Mesh, MeshPlugin};
 use bevy::world_serialization::{WorldAssetRoot, WorldSerializationPlugin};
 use campfire_client_files::{
     ClientModel, ClientObjects, ClientUnits, ClientUnitsFields, ColorsFile, ModelScale, ObjectLook,
+    SwayFrame, SwayLookFields,
 };
 use campfire_common::PlayerSlot;
 use campfire_math::Num;
@@ -491,14 +492,26 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
         upgrades: Vec::new(),
         bone: None,
     };
-    // An oak of two models, one at 1.5 and one hiding its stump; a bush of one.
+    // An oak of two models, one at 1.5 and one hiding its stump, that sways; a bush of one.
+    let sway = SwayLook::new(SwayLookFields {
+        toward: [Num::ONE, Num::ZERO],
+        frame: SwayFrame::World,
+        lean: Num::ONE,
+        swing: Num::ONE,
+        period_s: Num::ONE,
+        spread: Num::ONE,
+    })
+    .unwrap();
     let objects = BTreeMap::from([
         (
             name("oak"),
-            ObjectLook::new(vec![
-                model("client/models/oak.glb", 1.5, &[]),
-                model("client/models/leaves.glb", 1.0, &["leaves.stump"]),
-            ]),
+            ObjectLook {
+                sway: Some(sway),
+                ..ObjectLook::new(vec![
+                    model("client/models/oak.glb", 1.5, &[]),
+                    model("client/models/leaves.glb", 1.0, &["leaves.stump"]),
+                ])
+            },
         ),
         (
             name("bush"),
@@ -576,6 +589,16 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
         models(&placed[1].1),
         [(scaled(1.5), vec![]), (scaled(1.0), vec!["leaves.stump"])]
     );
+    // The oak sways from its turn at rest, by the first factors the objects' dice draw; the bush
+    // sways none.
+    let mut sways = world.query::<(&Transform, &ObjectSway, &DrawingSway)>();
+    let sways: Vec<(Transform, ObjectSway, DrawingSway)> = sways
+        .iter(world)
+        .map(|(&at, &object, &sway)| (at, object, sway))
+        .collect();
+    let mut dice = ViewDice::new(UnitModelsPlugin::SWAY_SEED);
+    let rest = ObjectSway { rest: oak.rotation };
+    assert_eq!(sways, [(oak, rest, DrawingSway::new(&sway, &mut dice))]);
 }
 
 #[test]

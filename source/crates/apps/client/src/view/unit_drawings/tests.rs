@@ -13,7 +13,7 @@ use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
 use campfire_actions::{ActionSlots, SlotKind};
 use campfire_client_files::{
     ClientModel, ClientUnit, ClientUnits, ClientUnitsFields, LookDraw, LookVariation, ModelScale,
-    ModelTop,
+    ModelTop, SwayFrame, SwayLook, SwayLookFields,
 };
 use campfire_common::{DeclaredName, Tick};
 use campfire_declarations::ByIdBuilder;
@@ -377,6 +377,17 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
         .collect();
     let technical = units.get_mut("technical").unwrap();
     technical.variations = vec![variation("chassis_one", 0.5), variation("chassis_two", 1.5)];
+    // The shed sways in its own frame.
+    let sway = SwayLook::new(SwayLookFields {
+        toward: [Num::ONE, Num::ZERO],
+        frame: SwayFrame::Own,
+        lean: Num::ONE,
+        swing: Num::ONE,
+        period_s: Num::ONE,
+        spread: Num::ONE,
+    })
+    .unwrap();
+    units.get_mut("shed").unwrap().sway = Some(sway);
     let looks = ClientUnits::new(ClientUnitsFields {
         units,
         ..ClientUnitsFields::default()
@@ -486,6 +497,17 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
         world.get::<UnitShape>(root).unwrap().height
     };
     assert_eq!([unit, pit, shed].map(height), [2.5, 0.0, 3.8]);
+
+    // The shed's drawing sways by factors its unit draws, turned by its sway at the time drawn,
+    // from its rest unturned; the tank's sways none.
+    let swaying = world.get::<Drawing>(shed).unwrap().root();
+    let drawn_sway = *world.get::<DrawingSway>(swaying).unwrap();
+    let mut dice = ViewDice::new(shed.to_bits());
+    assert_eq!(drawn_sway, DrawingSway::new(&sway, &mut dice));
+    let elapsed = world.resource::<Time>().elapsed();
+    let swayed = world.get::<Transform>(swaying).unwrap().rotation;
+    assert_eq!(swayed, drawn_sway.turn(Quat::IDENTITY, elapsed));
+    assert!(world.get::<DrawingSway>(root).is_none());
 
     // The technical draws its second variation's model, as tall as its 1.5 m, not its look's
     // own (02-engine-core.md, A look varies by its unit's variation).

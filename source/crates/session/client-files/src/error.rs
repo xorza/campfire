@@ -145,6 +145,20 @@ pub enum TerrainFileError {
     WaterTriangle(usize),
 }
 
+/// Why a look's sway is none a drawing sways by (world-drawn.md, A drawing sways in the breeze).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SwayLookError {
+    /// Its way has no length.
+    #[error("its way has no length")]
+    Toward,
+    /// Its period is none or less.
+    #[error("its period is none or less")]
+    Period,
+    /// Its spread is below 0 or from 2 up.
+    #[error("its spread is below 0 or from 2 up")]
+    Spread,
+}
+
 /// Why a texture of the package is none a composed texture takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum TextureLevelsError {

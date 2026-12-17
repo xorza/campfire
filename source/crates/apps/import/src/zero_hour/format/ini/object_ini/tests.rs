@@ -1,3 +1,4 @@
+use campfire_client_files::SwayFrame;
 use campfire_math::Num;
 
 use super::*;
@@ -97,6 +98,11 @@ Object Rampart
 End
 Object Tank
   KindOf = VEHICLE
+End
+Object Palm
+  KindOf = SHRUBBERY
+  ClientUpdate = SwayClientUpdate ModuleTag_07
+  End
 End
 Object Cleared
   KindOf = PROP
@@ -307,6 +313,13 @@ fn kinds_fences_and_scales_place_objects_as_a_multiplayer_game_does() {
     assert_eq!(placed("Gravel"), PlacedAs::Prop);
     assert_eq!(placed("Fence"), PlacedAs::Unit);
     assert_eq!(placed("Tank"), PlacedAs::Unit);
+    // A tree sways in the world's frame, a unit of a `SwayClientUpdate` in its own, and one of
+    // neither not at all.
+    let sway = |name: &str| ini.named(name).unwrap().sway();
+    assert_eq!(sway("Oak"), Some(SwayFrame::World));
+    assert_eq!(sway("Palm"), Some(SwayFrame::Own));
+    assert_eq!(placed("Palm"), PlacedAs::Unit);
+    assert_eq!(sway("Tank"), None);
     // A bridge's tower is a prop, a landmark bridge the sim's before every other.
     assert_eq!(placed("Abutment"), PlacedAs::Prop);
     assert_eq!(placed("Landmark"), PlacedAs::Bridge);

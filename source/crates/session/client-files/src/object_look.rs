@@ -3,9 +3,11 @@ use campfire_values::PackagePath;
 use serde::{Deserialize, Serialize};
 
 use crate::client_model::ClientModel;
+use crate::sway_look::SwayLook;
 
-/// The look of a map's client object: the models drawn at its place, all of them, and its
-/// variants, the models it draws in their stead on a map of their conditions; no client object is
+/// The look of a map's client object: the models drawn at its place, all of them, its variants,
+/// the models it draws in their stead on a map of their conditions, and how it sways in the
+/// breeze, of a look that sways; no client object is
 /// built, turns a turret or varies, so a file that gives one those fails to read
 /// (02-engine-core.md, A client object's look is models and variants).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,6 +16,8 @@ pub struct ObjectLook {
     pub models: Vec<ClientModel>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<LookVariant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sway: Option<SwayLook>,
 }
 
 /// An object look's models on a map of some conditions, as a night or snowy weather, by name:
@@ -28,7 +32,11 @@ pub struct LookVariant {
 impl ObjectLook {
     /// Adds to `files` the file of each model it draws, and of each its variants draw.
     pub(crate) fn model_files<'a>(&'a self, files: &mut Vec<&'a PackagePath>) {
-        let Self { models, variants } = self;
+        let Self {
+            models,
+            variants,
+            sway: _,
+        } = self;
         let varied = variants.iter().flat_map(|variant| {
             let LookVariant {
                 conditions: _,
@@ -44,6 +52,7 @@ impl ObjectLook {
         Self {
             models,
             variants: Vec::new(),
+            sway: None,
         }
     }
 
