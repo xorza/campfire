@@ -40,6 +40,8 @@ pub(crate) struct GameDataIni {
     /// `Large`, then `AutoAflameParticle`, each of its `Prefix`, `System` and `Max`
     /// (`ActiveBody::updateBodyParticleSystems`).
     pub(crate) body_systems: [BodySystem; 7],
+    /// What shows over a unit as its level rises (`Object::createVeterancyLevelFX`).
+    pub(crate) level_gain: LevelGain,
     /// `MaxTunnelCapacity`: how many riders a player's tunnel network holds, 0 by default.
     pub(crate) tunnel_capacity: u32,
     /// `Gravity`: the acceleration a falling object takes, in world units a second squared, as
@@ -108,6 +110,16 @@ pub(crate) struct IniShakes {
     pub(crate) intensities: [f32; 6],
     pub(crate) most: f32,
     pub(crate) range: f32,
+}
+
+/// The 2D animation that shows over a unit as its level rises, `LevelGainAnimationName`, the
+/// seconds it shows, `LevelGainAnimationTime`, and how far it rises a second,
+/// `LevelGainAnimationZRise`; of no name, 0 and 0 by default.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct LevelGain {
+    pub(crate) animation: String,
+    pub(crate) seconds: f32,
+    pub(crate) rise: f32,
 }
 
 /// A system a body spreads over its model's bones: their prefix, the system's name and the most
@@ -234,6 +246,7 @@ impl Default for GameDataIni {
             really_damaged_threshold: 0.1,
             max_particles: 0,
             body_systems: Default::default(),
+            level_gain: LevelGain::default(),
             tunnel_capacity: 0,
             gravity: -(game_frames::PER_SECOND * game_frames::PER_SECOND),
             ground_stiffness: 0.5,
@@ -340,6 +353,11 @@ impl GameDataIni {
                         self.max_particles = count.ok_or(IniError::Range { line: line.number })?;
                     }
                     "sellpercentage" => self.sell_share = line.real()? / 100.0,
+                    "levelgainanimationname" => {
+                        line.value()?.clone_into(&mut self.level_gain.animation);
+                    }
+                    "levelgainanimationtime" => self.level_gain.seconds = line.real()?,
+                    "levelgainanimationzrise" => self.level_gain.rise = line.real()?,
                     "baseregenhealthpercentpersecond" => {
                         self.base_regen_share = line.real()? / 100.0;
                     }

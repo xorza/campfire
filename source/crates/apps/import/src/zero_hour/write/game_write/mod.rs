@@ -8,9 +8,9 @@ use campfire_client_files::{
     EffectsFields, EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key,
     KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, Minimap, ModelScale, ModelTop,
     ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile,
-    PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarMark, RadarShown, RadarSpin, SelectingFile,
-    ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks,
-    TreadDust, WreckGround,
+    PixelRadius, PlaceOrder, PowerBar, PowerFills, PromotionMark, RadarMark, RadarShown, RadarSpin,
+    SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TerrainFile,
+    TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -45,13 +45,17 @@ use crate::zero_hour::looks::model_assets::ModelAssets;
 use crate::zero_hour::looks::model_converter::ConvertedFiles;
 use crate::zero_hour::looks::model_import::laid_model::LaidModel;
 use crate::zero_hour::looks::wreck_import::WreckSources;
+use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::image_miss::ImageMiss;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::road_pieces::RoadPieces;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
@@ -74,7 +78,7 @@ use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::horde_import::HordeImport;
 use crate::zero_hour::stages::layout_import::LayoutImport;
 use crate::zero_hour::stages::limit_import::LimitImport;
-use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, PanelImport};
+use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, FoundImage, PanelImport};
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
@@ -699,7 +703,8 @@ impl<'r> GameWrite<'r> {
         let found =
             |name: Option<&str>| PanelImport::found(&game.images, |name| art.texture(name), name);
         let disabled = game.animations.get(DISABLED_ANIMATION);
-        let disabled = panel.disabled_icon(disabled, found, losses)?;
+        let disabled = panel.looped_icon(DISABLED_ANIMATION, disabled, found, losses)?;
+        let promotion = Self::promotion_mark(game, &mut panel, found, losses)?;
         // The game draws a bar only over a unit selected or under the cursor
         // (`Drawable::drawHealthBar`), and marks no hit (02-engine-core.md, The mode chooses its
         // hit mark).
@@ -732,6 +737,7 @@ impl<'r> GameWrite<'r> {
             messages: Some(ChatImport::messages(&game.in_game_ui)),
             chat: None,
             diplomacy: None,
+            promotion,
         };
         let shortcuts = ShortcutImport::of(game, &production.panel.actions, losses)?;
         Ok(Panels {
@@ -865,6 +871,54 @@ impl<'r> GameWrite<'r> {
                 tags(&[(&names.structure, false)]),
             ],
         }
+    }
+
+    /// The mark over a unit whose level rose, of `GameData.ini`'s level gain (effects-left.md, A
+    /// level's rise shows over its unit): its animation, as `found` finds its images, in a loop;
+    /// shown for the whole frames `addWorldAnimation` keeps it, its seconds at 30 a second
+    /// truncated, and faded over its last 30 (`FRAMES_BEFORE_EXPIRE_TO_FADE`); rising its rise a
+    /// second; each of its pixels 1.3 of the screen's, as `updateAndDrawWorldAnimations` scales a
+    /// frame by 1.3 over the view's zoom of 1. None of no animation or of no frame shown, as
+    /// `addWorldAnimation` adds none; an animation it cannot draw, or a rise no number holds,
+    /// written to `losses`.
+    fn promotion_mark(
+        game: &ZeroHourRules,
+        panel: &mut PanelImport,
+        found: impl Fn(Option<&str>) -> Result<FoundImage, ImageMiss>,
+        losses: &mut LossLog,
+    ) -> Result<Option<PromotionMark>, ZeroHourError> {
+        /// The frames before its end over which a world animation fades.
+        const FADE_FRAMES: u64 = 30;
+        let gain = &game.game_data.level_gain;
+        if gain.animation.is_empty() {
+            return Ok(None);
+        }
+        let animation = game.animations.get(&gain.animation);
+        let Some(icon) = panel.looped_icon(&gain.animation, animation, found, losses)? else {
+            return Ok(None);
+        };
+        let frames = gain.seconds * game_frames::PER_SECOND;
+        // The game adds the real frames to the frame now and keeps the whole of them.
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the game truncates its frames toward 0, and saturates none it counts"
+        )]
+        let frames = frames as u64;
+        let show = u32::try_from(game_time::frames_ms(frames))
+            .ok()
+            .and_then(NonZeroU32::new);
+        let Some(show_ms) = show else {
+            return Ok(None);
+        };
+        let fade_ms = u32::try_from(game_time::frames_ms(FADE_FRAMES.min(frames)))
+            .expect("30 frames' milliseconds fit u32");
+        let Ok(rise) = game_float::to_num(gain.rise) else {
+            losses.drop(Dropped::of(&gain.animation, PanelDropCause::Animation));
+            return Ok(None);
+        };
+        let scale = Num::int(13) / 10;
+        Ok(PromotionMark::new(icon, show_ms, fade_ms, rise, scale))
     }
 
     /// The mark of a disabled unit, as `Drawable` tints one by `DARK_GRAY_DISABLED_COLOR`, −0.5 on
@@ -1048,7 +1102,7 @@ impl<'r> GameWrite<'r> {
         });
         let choice = FactionStart::choice();
         let music = sounds.music(choice, factions)?;
-        let sound_file = sounds.sound_file(Some(music));
+        let sound_file = sounds.sound_file(Some(music), losses)?;
         let textures = std::mem::take(&mut effects.textures);
         let file = EffectsFile::new(EffectsFields {
             wrecks: Self::wreck_ground(game),

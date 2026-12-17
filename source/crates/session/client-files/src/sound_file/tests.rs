@@ -6,12 +6,14 @@ use super::*;
 fn a_sound_file_gives_its_volumes_listener_zoom_and_playlists_and_refuses_what_does_not_hold() {
     // Zero Hour's: positional sounds at 80 %, flat at 72 %, music at 55 %; the listener 50 m above
     // the ground or a third of the way to the camera; a near camera raising positional sounds by
-    // 20 % from 425 m to 130; America's playlist of a track and the silence after it.
+    // 20 % from 425 m to 130; America's playlist of a track and the silence after it; and the
+    // sound a unit's rise plays.
     let text = r#"
         volumes = { positional = 0.8, flat = 0.72, music = 0.55 }
         listener = { height = 50.0, share = 0.333 }
         zoom = { near = 130.0, far = 425.0, boost = 0.2 }
 
+        promoted = "unitpromoted"
         [music]
         choice = "faction"
         playlists = { america = ["client/music/usa_01.mp3", "client/music/silence60.mp3"] }
@@ -46,10 +48,11 @@ fn a_sound_file_gives_its_volumes_listener_zoom_and_playlists_and_refuses_what_d
                     ],
                 )]),
             }),
+            promoted: Some(name("unitpromoted")),
         }
     );
     assert_eq!(SoundFile::decode(&file.encode()).unwrap(), file);
-    // An empty file plays each class whole, at the camera, with no boost and no music.
+    // An empty file plays each class whole, at the camera, with no boost, no music and no rise.
     let empty = Toml::parse::<SoundFile>("").unwrap();
     assert_eq!(empty, SoundFile::default());
     assert_eq!(empty.volumes.positional, 1.0);

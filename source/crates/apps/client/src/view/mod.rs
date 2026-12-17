@@ -1,11 +1,13 @@
 use bevy::app::{App, FixedPostUpdate, Plugin, Startup, Update};
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::common_conditions::resource_changed;
+use campfire_stats::Level;
 
 use crate::engine_text::EngineText;
 use crate::view::effects::EffectSystems;
 use crate::view::ghost::Ghost;
 use crate::view::guise::Guise;
+use crate::view::level_rise::{LevelRise, SeenLevel};
 use crate::view::match_colors::MatchColors;
 use crate::view::match_scene::MatchScene;
 use crate::view::model_scenes::ModelScenes;
@@ -33,6 +35,7 @@ pub(crate) mod ghost;
 pub(crate) mod glide;
 pub(crate) mod ground_heights;
 pub(crate) mod guise;
+pub(crate) mod level_rise;
 pub(crate) mod look;
 pub(crate) mod look_clips;
 pub(crate) mod look_states;
@@ -124,5 +127,11 @@ impl Plugin for ViewPlugin {
         app.add_observer(UnitDrawings::unhide);
         app.add_observer(Ghost::leave);
         app.add_systems(Update, (Ghost::forget_dying, Ghost::clear, Trailing::end));
+        app.add_message::<LevelRise>();
+        app.register_required_components::<Level, SeenLevel>();
+        app.add_systems(
+            Update,
+            LevelRise::see.after(DrawSystems).in_set(ViewSystems),
+        );
     }
 }

@@ -7,12 +7,15 @@ use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniLine, IniT
 /// `AudioEvent`s of `SoundEffects.ini` and `Voice.ini` and the `MusicTrack`s of `Music.ini`, each
 /// by its name, its case kept, as `findAudioEventInfo` matches it; each starts from the fields of
 /// `DefaultSoundEffect` or `DefaultMusicTrack` as they stand when it starts, and a name read again
-/// starts again from them (`parseAudioEventDefinition`); and `AudioSettings.ini`'s settings.
+/// starts again from them (`parseAudioEventDefinition`); `AudioSettings.ini`'s settings; and of
+/// `MiscAudio.ini`, the event a unit's rise plays, `UnitPromoted`, none by default
+/// (`MiscAudio::m_unitPromoted`).
 #[derive(Debug, Default)]
 pub(crate) struct AudioIni {
     events: BTreeMap<String, IniAudioEvent>,
     tracks: BTreeMap<String, IniTrack>,
     pub(crate) settings: AudioSettings,
+    pub(crate) unit_promoted: Option<String>,
 }
 
 /// An audio event's fields (`AudioEventInfo::m_audioEventInfo`): its file stems; `Volume`,
@@ -157,6 +160,21 @@ impl AudioIni {
                     }
                 };
                 *field = line.real()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads one `MiscAudio.ini`, its block's fields replacing those read before.
+    pub(crate) fn read_misc(&mut self, bytes: &[u8]) -> Result<(), IniError> {
+        for block in IniText::of(bytes)
+            .lines()
+            .blocks(BlockKinds::One("miscaudio"))
+        {
+            for line in &block?.fields {
+                if line.word() == "unitpromoted" {
+                    self.unit_promoted = Some(line.value()?.to_owned());
+                }
             }
         }
         Ok(())

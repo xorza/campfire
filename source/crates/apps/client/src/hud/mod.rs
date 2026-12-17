@@ -3,7 +3,7 @@ use bevy::asset::{Assets, Handle};
 use bevy::color::Color;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::schedule::common_conditions::{not, resource_exists};
+use bevy::ecs::schedule::common_conditions::{not, resource_added, resource_exists};
 use bevy::ecs::system::{Commands, Res, ResMut};
 use bevy::image::Image;
 use bevy::mesh::{Mesh, Meshable};
@@ -18,6 +18,7 @@ use crate::hud::gauged::Gauged;
 use crate::hud::level_badges::LevelBadges;
 use crate::hud::marked_units::MarkedUnits;
 use crate::hud::path_marks::PathMarks;
+use crate::hud::promotion_marks::PromotionMarks;
 use crate::hud::ring::Ring;
 use crate::hud::tag_icons::TagIcons;
 use crate::hud::unit_ring::{RING_WIDTH, UnitRing};
@@ -30,6 +31,7 @@ mod gauged;
 mod level_badges;
 mod marked_units;
 mod path_marks;
+mod promotion_marks;
 mod ring;
 mod tag_icons;
 mod unit_ring;
@@ -41,9 +43,10 @@ mod unit_ring;
 /// its cooldowns, a tick for each rank of an ability that ranks up, bright once learned, and a tick
 /// for each charge of an ability with charges, bright while held and filling while it comes back; a
 /// ring where each hit lands; and one overlay of rings under units, one under each unit the player
-/// selected and a wider one under the unit the own avatar attacks; and the path of each selected
-/// unit of the player's on waypoints, while the waypoints' modifier is held. It reads the sim's components
-/// and changes none, and keeps its own on its drawings.
+/// selected and a wider one under the unit the own avatar attacks; the path of each selected
+/// unit of the player's on waypoints, while the waypoints' modifier is held; and the mark the HUD
+/// file gives a unit whose level rose (effects-left.md, A level's rise shows over its unit). It
+/// reads the sim's components and changes none, and keeps its own on its drawings.
 #[derive(Debug)]
 pub(crate) struct HudPlugin;
 
@@ -91,6 +94,8 @@ impl Plugin for HudPlugin {
                     .run_if(not(resource_exists::<TagIcons>)),
                 Gauged::add,
                 Gauged::show_selected.run_if(Self::shows_selected),
+                PromotionMarks::load.run_if(resource_added::<MatchHud>),
+                PromotionMarks::show.run_if(resource_exists::<PromotionMarks>),
                 Gauged::face_camera,
                 Ring::mark_hits.run_if(Self::marks_hits),
                 Gauged::fill,

@@ -10,9 +10,11 @@ use crate::client_path;
 use crate::error::SoundFileError;
 
 /// A mode's `client/sound.toml`: the volume of each class of sound, where the listener stands, how
-/// a near camera raises the positional sounds, and the music (02-engine-core.md, The listener is
-/// the game's microphone; 02-engine-core.md, Music by a choice). A mode of no file plays each class
-/// at its full volume, hears at the camera, raises nothing, and plays no music.
+/// a near camera raises the positional sounds, the music, and the sound of the effects a unit
+/// plays as its level rises (02-engine-core.md, The listener is the game's microphone;
+/// 02-engine-core.md, Music by a choice; effects-left.md, A level's rise shows over its unit). A
+/// mode of no file plays each class at its full volume, hears at the camera, raises nothing, and
+/// plays no music and no rise.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SoundFile {
     pub volumes: SoundVolumes,
@@ -23,6 +25,8 @@ pub struct SoundFile {
     pub zoom: Option<ZoomBoost>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music: Option<Music>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub promoted: Option<DeclaredName>,
 }
 
 /// The volume of each class of sound, from 0 to 1: the sounds that play at a place, those that
@@ -130,18 +134,22 @@ impl<'de> Deserialize<'de> for SoundFile {
             zoom: Option<ZoomBoost>,
             #[serde(default)]
             music: Option<Music>,
+            #[serde(default)]
+            promoted: Option<DeclaredName>,
         }
         let Fields {
             volumes,
             listener,
             zoom,
             music,
+            promoted,
         } = Fields::deserialize(deserializer)?;
         let file = Self {
             volumes,
             listener,
             zoom,
             music,
+            promoted,
         };
         file.check().map_err(D::Error::custom)?;
         Ok(file)

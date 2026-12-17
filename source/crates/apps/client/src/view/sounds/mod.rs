@@ -38,6 +38,7 @@ use crate::view::client_data::ClientLoad;
 use crate::view::effects::effect_book::{EffectBook, SoundId};
 use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource};
 use crate::view::ground_heights::GroundHeights;
+use crate::view::level_rise::LevelRise;
 use crate::view::package_source::PackageAssets;
 use crate::view::sounds::playlist::Playlist;
 use crate::view::view_dice::ViewDice;
@@ -58,15 +59,16 @@ mod playlist;
 pub(crate) struct SoundsPlugin;
 
 /// The match's sounds: each sound's files, by the sound's id, the turn of each sound of files in
-/// turn and the last file each drew, the mode's sound file, each type's voices, the playlist of the
-/// player's pick, once known, and its next track, the plays started, which order them by age, and
-/// the dice of the draws.
+/// turn and the last file each drew, the mode's sound file, each type's voices, the sound of a
+/// unit's rise, the playlist of the player's pick, once known, and its next track, the plays
+/// started, which order them by age, and the dice of the draws.
 #[derive(Resource, Debug)]
 struct MatchSounds {
     files: Vec<Box<[Handle<AudioSource>]>>,
     picks: Vec<FilePick>,
     mix: SoundFile,
     voices: Vec<TypeVoices>,
+    promoted: Option<SoundId>,
     playlist: Option<Playlist>,
     track: usize,
     started: u64,
@@ -251,6 +253,16 @@ impl SoundsPlugin {
                 }
             }
         }
+        let promoted = load.sound.promoted.as_ref().and_then(|name| {
+            let id = book.and_then(|book| book.sound_id(name));
+            if id.is_none() {
+                error!(
+                    sound = name.as_str(),
+                    "the sound of a rise is none of the effects file's"
+                );
+            }
+            id
+        });
         commands.spawn((Ears, SpatialListener::new(EAR_GAP), Transform::default()));
         commands.insert_resource(MatchSounds {
             files,
@@ -260,6 +272,7 @@ impl SoundsPlugin {
                 ..load.sound.clone()
             },
             voices,
+            promoted,
             playlist: None,
             track: 0,
             started: 0,
@@ -302,14 +315,21 @@ impl SoundsPlugin {
     }
 
     /// Asks each voice of the frame: each voice the player's pick and orders ask of the
-    /// selection, of its first unit of one, and the created voice of each unit of the player's
-    /// that a producer made.
+    /// selection, of its first unit of one, the created voice of each unit of the player's
+    /// that a producer made, and the sound of each unit's rise, at the unit, its owner's
+    /// (effects-left.md, A level's rise shows over its unit).
     fn voice(
         own: OwnPlayer<'_, '_>,
         (selection, index): (Res<'_, Selection>, Res<'_, EntityIndex>),
         units: Query<'_, '_, (&UnitType, &GlobalTransform, &Team), Allow<Unpredicted>>,
-        made: TrainedUnits<'_, '_>,
-        mut asked: MessageReader<'_, '_, SelectionVoice>,
+        (made, owners): (
+            TrainedUnits<'_, '_>,
+            Query<'_, '_, (&Owner, &Team), Allow<Unpredicted>>,
+        ),
+        (mut asked, mut rises): (
+            MessageReader<'_, '_, SelectionVoice>,
+            MessageReader<'_, '_, LevelRise>,
+        ),
         mut run: ResMut<'_, ParticleRun>,
         sounds: Res<'_, MatchSounds>,
     ) {
@@ -351,6 +371,19 @@ impl SoundsPlugin {
                     }),
                 });
             }
+        }
+        for rise in rises.read() {
+            let (Some(sound), Ok((owner, &team))) = (sounds.promoted, owners.get(rise.unit)) else {
+                continue;
+            };
+            run.hear(HeardAt {
+                sound,
+                at: rise.at,
+                source: Some(SoundSource {
+                    owner: Some(owner.player_slot()),
+                    team,
+                }),
+            });
         }
     }
 

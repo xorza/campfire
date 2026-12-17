@@ -159,6 +159,16 @@ End
     assert_eq!(ini.body_systems[0], fire);
     assert_eq!(ini.body_systems[6], aflame);
     assert_eq!(ini.body_systems[1..6], <[BodySystem; 5]>::default());
+    // No level's gain by default; the shipped animation, for 4 s, rising 15 a second.
+    assert_eq!(ini.level_gain, LevelGain::default());
+    let text = b"GameData\n  LevelGainAnimationName = LevelGainedAnimation\n  LevelGainAnimationTime = 4.0\n  LevelGainAnimationZRise = 15.0\nEnd\n";
+    ini.read(text).unwrap();
+    let gain = LevelGain {
+        animation: "LevelGainedAnimation".to_owned(),
+        seconds: 4.0,
+        rise: 15.0,
+    };
+    assert_eq!(ini.level_gain, gain);
     // Gravity: −1 a frame squared by default, −900 a second squared at 30 frames a second; the
     // shipped −64 once it reads.
     assert_eq!(ini.gravity, -900.0);

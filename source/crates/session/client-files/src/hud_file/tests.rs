@@ -34,6 +34,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         messages: None,
         chat: None,
         diplomacy: None,
+        promotion: None,
     };
     assert_eq!(
         Toml::parse::<HudFile>("bars = \"selected\"").unwrap(),
@@ -270,6 +271,34 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         Toml::parse::<HudFile>(&Toml::write(&stilling)).unwrap(),
         stilling
     );
+    // A rise's mark of the icon, shown 4 s, fading over its last 1, rising 15 a second, drawn at
+    // 1.3 pixels for each of its own; a fade past its show and a scale of none are refused.
+    let icon = stilling.tag_marks[0].icon.clone().unwrap();
+    let rise = Num::int(15);
+    let scale = Num::from_bits(Num::ONE.to_bits() * 13 / 10);
+    let shown = NonZeroU32::new(4000).unwrap();
+    let mark = PromotionMark::new(icon.clone(), shown, 1000, rise, scale).unwrap();
+    assert_eq!([mark.show_ms().get(), mark.fade_ms()], [4000, 1000]);
+    assert_eq!([mark.rise(), mark.scale()], [rise, scale]);
+    assert_eq!(mark.icon(), &icon);
+    let promoted = HudFile {
+        promotion: Some(mark),
+        ..HudFile::default()
+    };
+    assert_eq!(
+        Toml::parse::<HudFile>(&Toml::write(&promoted)).unwrap(),
+        promoted
+    );
+    assert_eq!(
+        PromotionMark::new(icon.clone(), shown, 4001, rise, scale),
+        None
+    );
+    assert_eq!(PromotionMark::new(icon, shown, 4000, rise, Num::ZERO), None);
+    let faded = Toml::write(&promoted).replace("fade_ms = 1000", "fade_ms = 4001");
+    assert_eq!(
+        Toml::parse::<HudFile>(&faded).unwrap_err().message(),
+        "a promotion's mark fades within its show and has a size"
+    );
     let refusal = |text: &str| {
         let refused = Toml::parse::<HudFile>(text).unwrap_err();
         refused.message().to_owned()
@@ -286,7 +315,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert_eq!(
         refusal("rings = \"all\""),
-        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `chat`, `diplomacy`"
+        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `chat`, `diplomacy`, `promotion`"
     );
 }
 

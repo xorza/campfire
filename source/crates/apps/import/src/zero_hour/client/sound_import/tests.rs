@@ -231,6 +231,9 @@ fn voices_take_the_made_units_create_first_and_the_settings_make_the_sound_file(
               ZoomMaxDistance = 425.0\n  ZoomSoundVolumePercentageAmount = 20%\nEnd\n",
         )
         .unwrap();
+    audio
+        .read_misc(b"MiscAudio\n  UnitPromoted = RangerVoiceSelect\nEnd\n")
+        .unwrap();
     let held = archives();
     let mut losses = LossLog::default();
     let mut sounds = SoundImport::new(
@@ -271,9 +274,10 @@ fn voices_take_the_made_units_create_first_and_the_settings_make_the_sound_file(
         })
     );
     // Positional sounds at 80 %, flat ones 10 % under, 0.8 × 0.9, the music at 55 %; the
-    // microphone 50 m up or a third of the way; the zoom's boost of 20 % from 425 m to 130.
+    // microphone 50 m up or a third of the way; the zoom's boost of 20 % from 425 m to 130; and
+    // the rise's event, the misc audio's.
     assert_eq!(
-        sounds.sound_file(None),
+        sounds.sound_file(None, &mut losses).unwrap(),
         SoundFile {
             volumes: SoundVolumes {
                 positional: 0.8,
@@ -290,6 +294,7 @@ fn voices_take_the_made_units_create_first_and_the_settings_make_the_sound_file(
                 boost: 0.2,
             }),
             music: None,
+            promoted: Some(name("rangervoiceselect")),
         }
     );
 }

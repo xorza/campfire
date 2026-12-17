@@ -74,6 +74,7 @@ fn sounds_app(effects: &str) -> App {
         picks: vec![FilePick::default(); book.sounds().len()],
         mix,
         voices: Vec::new(),
+        promoted: None,
         playlist: None,
         track: 0,
         started: 0,
@@ -183,7 +184,7 @@ fn a_frames_play_starts_each_sound_its_limit_leaves_room_for_at_its_volume() {
 }
 
 #[test]
-fn a_voice_plays_for_the_selections_first_unit_of_one_and_for_a_unit_the_player_trained() {
+fn a_voice_plays_for_the_selections_first_unit_of_one_for_a_unit_the_player_trained_and_a_rise() {
     let effects = r#"
         step = 0.03125
         cap = 100
@@ -206,6 +207,7 @@ fn a_voice_plays_for_the_selections_first_unit_of_one_and_for_a_unit_the_player_
     let mut app = sounds_app(effects);
     test_app::play(&mut app);
     app.add_message::<SelectionVoice>();
+    app.add_message::<LevelRise>();
     let [hello, made] = ["hello", "made"].map(|name| id(&app, name));
     app.world_mut().resource_mut::<MatchSounds>().voices = vec![TypeVoices {
         select: Some(hello),
@@ -266,6 +268,27 @@ fn a_voice_plays_for_the_selections_first_unit_of_one_and_for_a_unit_the_player_
         source: own,
     };
     assert_eq!(voiced(&mut app), [selected]);
+    // A rise of another player's unit, of a mode of no sound of a rise, plays none; of one, its
+    // sound at where the unit stood, its owner's, as the game plays `UnitPromoted` at its object.
+    let owner = Owner::new(PlayerSlot::new(0));
+    let other = app.world_mut().spawn((owner, Team::new(0))).id();
+    let rise = LevelRise {
+        unit: other,
+        at: Vec3::new(4.0, 0.0, 4.0),
+    };
+    app.world_mut().write_message(rise);
+    assert_eq!(voiced(&mut app), []);
+    app.world_mut().resource_mut::<MatchSounds>().promoted = Some(made);
+    app.world_mut().write_message(rise);
+    let promoted = HeardAt {
+        sound: made,
+        at: rise.at,
+        source: Some(SoundSource {
+            owner: Some(PlayerSlot::new(0)),
+            team: Team::new(0),
+        }),
+    };
+    assert_eq!(voiced(&mut app), [promoted]);
 }
 
 #[test]

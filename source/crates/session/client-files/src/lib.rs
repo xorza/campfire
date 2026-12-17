@@ -127,6 +127,7 @@ pub use crate::hud_file::message_lines::MessageLines;
 pub use crate::hud_file::minimap::Minimap;
 pub use crate::hud_file::panel_grid::{ButtonLook, GridCell, PanelGrid, PlaceOrder};
 pub use crate::hud_file::power_bar::{PowerBar, PowerFills};
+pub use crate::hud_file::promotion_mark::PromotionMark;
 pub use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
 pub use crate::hud_file::tag_icon::TagIcon;
 pub use crate::hud_file::tag_mark::TagMark;

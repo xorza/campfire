@@ -395,19 +395,21 @@ impl PanelImport {
         icons.into_iter().map(|found| self.image(found)).collect()
     }
 
-    /// The icon of `animation`, the 2D animation `DISABLED_ANIMATION`, each of its images as
-    /// `found` finds it, a frame each `AnimationDelay`, in a loop, as `Drawable::drawDisabled`
-    /// draws it over a disabled unit's bars (09-zero-hour.md, A disabled unit shows its
-    /// lightning); none, written to `losses`, of no animation, of one of another mode or count of
-    /// images, or of an image the panel does not draw.
-    pub(crate) fn disabled_icon(
+    /// The icon of `animation`, the 2D animation `name`, each of its images as `found` finds it,
+    /// a frame each `AnimationDelay`, in a loop, as `Drawable::drawDisabled` draws
+    /// `DISABLED_ANIMATION` over a disabled unit's bars (09-zero-hour.md, A disabled unit shows
+    /// its lightning) and `createVeterancyLevelFX` the level's gain over a unit (effects-left.md,
+    /// A level's rise shows over its unit); none, written to `losses`, of no animation, of one of
+    /// another mode or count of images, or of an image the panel does not draw.
+    pub(crate) fn looped_icon(
         &mut self,
+        name: &str,
         animation: Option<&IniAnimation>,
         found: impl Fn(Option<&str>) -> Result<FoundImage, ImageMiss>,
         losses: &mut LossLog,
     ) -> Result<Option<TagIcon>, ZeroHourError> {
         let mut drop = |cause| {
-            losses.drop(Dropped::of(DISABLED_ANIMATION, cause));
+            losses.drop(Dropped::of(name, cause));
             Ok(None)
         };
         let Some(animation) = animation else {

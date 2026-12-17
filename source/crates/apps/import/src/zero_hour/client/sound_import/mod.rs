@@ -147,8 +147,18 @@ where
 
     /// The sound file of its settings and `music`: the positional sounds at their volume, the
     /// flat ones at theirs less their share past the positional ones, as the options apply
-    /// `Relative2DVolume`, the music at its; the microphone; and the zoom's boost.
-    pub(crate) fn sound_file(&self, music: Option<Music>) -> SoundFile {
+    /// `Relative2DVolume`, the music at its; the microphone; the zoom's boost; and the event of a
+    /// unit's rise, converted, none written to `losses` (effects-left.md, A level's rise shows
+    /// over its unit).
+    pub(crate) fn sound_file(
+        &mut self,
+        music: Option<Music>,
+        losses: &mut LossLog,
+    ) -> Result<SoundFile, ZeroHourError> {
+        let promoted = match self.audio.unit_promoted.as_deref() {
+            Some(name) => self.event(name, losses)?,
+            None => None,
+        };
         let settings = &self.audio.settings;
         let relative = settings.relative_2d_volume.clamp(-1.0, 1.0);
         let flat = if relative < 0.0 {
@@ -162,7 +172,7 @@ where
             settings.sound_3d_volume
         };
         let [near, far] = settings.zoom_range;
-        SoundFile {
+        Ok(SoundFile {
             volumes: SoundVolumes {
                 positional,
                 flat,
@@ -178,7 +188,8 @@ where
                 boost: settings.zoom_share,
             }),
             music,
-        }
+            promoted,
+        })
     }
 
     /// The event `name` as a sound, its files read; none for one no file defines or of no file

@@ -307,7 +307,7 @@ fn a_disabled_unit_s_icon_loops_its_animation_s_images_and_drops_another_mode_or
     let mut losses = LossLog::default();
     let looped = animation(Anim2dMode::Loop, 2, &lightning);
     let icon = panel
-        .disabled_icon(Some(&looped), found, &mut losses)
+        .looped_icon(DISABLED_ANIMATION, Some(&looped), found, &mut losses)
         .unwrap();
     let frame = |left| PanelIcon {
         texture: game_path::texture(&atlas).unwrap(),
@@ -324,7 +324,7 @@ fn a_disabled_unit_s_icon_loops_its_animation_s_images_and_drops_another_mode_or
         None,
         Some(animation(Anim2dMode::Loop, 2, &["SCPLightning000", "Lost"])),
     ] {
-        let icon = panel.disabled_icon(animation.as_ref(), found, &mut losses);
+        let icon = panel.looped_icon(DISABLED_ANIMATION, animation.as_ref(), found, &mut losses);
         assert_eq!(icon.unwrap(), None);
     }
     // The log holds each name and cause once, so the two of another mode and count are one.

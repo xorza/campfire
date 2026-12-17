@@ -197,13 +197,14 @@ impl ZeroHourRules {
         install.read_inis("AIData", ai, AiDataIni::read)
     }
 
-    /// The install's audio events, of its sound effects and its voices, its music, and its
-    /// settings, as `AudioManager::init` reads them.
+    /// The install's audio events, of its sound effects and its voices, its music, its
+    /// settings, and its misc audio's, as `AudioManager::init` reads them.
     fn audio(install: &Install) -> Result<AudioIni, ZeroHourError> {
         let audio = install.read_inis("SoundEffects", AudioIni::default(), AudioIni::read)?;
         let audio = install.read_inis("Voice", audio, AudioIni::read)?;
         let audio = install.read_inis("Music", audio, AudioIni::read)?;
-        install.read_inis("AudioSettings", audio, AudioIni::read_settings)
+        let audio = install.read_inis("AudioSettings", audio, AudioIni::read_settings)?;
+        install.read_inis("MiscAudio", audio, AudioIni::read_misc)
     }
 
     /// The install's key map, of `Data\<language>\CommandMap`'s files, then `Data\INI\CommandMap`'s
