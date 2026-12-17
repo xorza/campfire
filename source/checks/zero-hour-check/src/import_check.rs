@@ -1301,8 +1301,10 @@ impl ImportCheck<'_> {
                     formed = orders.formed,
                     paced = orders.paced,
                     guarding = orders.guarding,
+                    beacons = ?orders.beacons,
                     "player 1's Crusaders scattered, walked a path, fired at the ground, moved in \
-                     formation with a Humvee and guarded a point against a rush of Rebels"
+                     formation with a Humvee and guarded a point against a rush of Rebels, and \
+                     player 1 placed beacons its team alone saw and removed them"
                 );
             }
             PlayOutcome::Transport(transport) => {

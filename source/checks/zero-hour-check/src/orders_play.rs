@@ -11,7 +11,8 @@ use campfire_orders::{
 use campfire_package::ModePackages;
 use campfire_players::OrderUnits;
 use campfire_sim::StableId;
-use campfire_units::{Body, GroundPoint, MoveStep, WalkPace};
+use campfire_units::{Body, GroundPoint, MoveStep, SeenBy, WalkPace};
+use campfire_values::Team;
 
 use crate::failure::CheckFailure;
 use crate::match_play::{BaseStarts, MatchPlay, PlayTools, PlayWalk, STEP_LIMIT};
@@ -21,6 +22,13 @@ use crate::pins::{OrdersSteps, OrdersTicks};
 const CRUSADER: &str = "americatankcrusader";
 const HUMVEE: &str = "americavehiclehumvee";
 const REBEL: &str = "glainfantryrebel";
+
+/// The beacon of the rules package's `[beacons]`.
+const BEACON: &str = "multiplayerbeacon";
+
+/// Where player 1 places its beacons, `[x, z]` meters from player 2's start, one more than the
+/// most it holds, so its last is refused.
+const BEACONS_AT: [[i64; 2]; 4] = [[-60, 0], [60, 0], [0, -60], [0, 60]];
 
 /// Where the play's units go, `[x, z]` meters from the middle of the two starts, in the open ground
 /// between the map's ridges, as the combat play's. The Crusaders stand 100 m apart on one line west
@@ -42,8 +50,9 @@ const FORMATION_TO: [i64; 2] = [-400, 30];
 /// walks its units out of the base starts): player 1, America, and player 2, GLA, each from its
 /// base start, ordered nothing but the play's orders. Two Crusaders scatter; the first walks a path
 /// of a move and two waypoints; the second fires twice at the ground; it and a Humvee make a
-/// formation, move in it and break it; and the first guards the end of its path against two Rebels
-/// that rush it, kills them and walks back to its post.
+/// formation, move in it and break it; the first guards the end of its path against two Rebels
+/// that rush it, kills them and walks back to its post; and player 1 places a beacon past its most
+/// in player 2's base, which its team alone sees, and removes them (control-bar.md, Beacons).
 #[derive(Debug)]
 pub(crate) struct OrdersPlay;
 
@@ -226,6 +235,7 @@ impl OrdersPlay {
                     && Self::left(play, crusader, post) == Num::ZERO
             })?;
         let guarding = Self::guard(play, crusader).is_some_and(|guard| ground(guard.at) == post);
+        let beacons = Self::beacons(play, two)?;
         Ok(OrdersSteps {
             ticks: OrdersTicks {
                 scatter,
@@ -244,7 +254,54 @@ impl OrdersPlay {
             kept,
             broke,
             guarding,
+            beacons,
         })
+    }
+
+    /// Has player 1 place a beacon at each of `BEACONS_AT` from `base` in one tick, then remove
+    /// those it holds: how many it holds, how many its team and player 2's see, and how many it
+    /// holds once it removed them.
+    fn beacons(play: &mut MatchPlay<'_>, base: Vec3) -> Result<[usize; 4], CheckFailure> {
+        let places = BEACONS_AT.map(|[x, z]| Order {
+            units: OrderUnits::NONE,
+            directive: OrdersDirective::PlaceBeacon {
+                at: GroundPoint {
+                    x: base.x + Num::int(x),
+                    z: base.z + Num::int(z),
+                },
+            }
+            .into(),
+        });
+        play.order(&places);
+        play.step();
+        play.step();
+        let placed = play.owned(BEACON, 0)?;
+        let world = play.game();
+        let units = MatchUnits::of(world);
+        let team = |player_slot| {
+            let mut owned = units
+                .all()
+                .filter(|(_, unit)| MatchUnits::owned_by(unit, player_slot));
+            owned.find_map(|(_, unit)| unit.get::<Team>().copied())
+        };
+        let seen_by = |team: Option<Team>| {
+            (placed.iter())
+                .filter(|&&beacon| {
+                    let seen = units
+                        .unit(beacon)
+                        .get::<SeenBy>()
+                        .and_then(|seen| seen.get());
+                    team.zip(seen)
+                        .is_some_and(|(team, seen)| seen.contains(team))
+                })
+                .count()
+        };
+        let seen = [seen_by(team(0)), seen_by(team(1))];
+        if !placed.is_empty() {
+            play.order(&[Self::group(&placed, OrdersDirective::RemoveBeacon)]);
+            play.step();
+        }
+        Ok([placed.len(), seen[0], seen[1], play.owned(BEACON, 0)?.len()])
     }
 
     /// The order of `directive` to the group `units`.

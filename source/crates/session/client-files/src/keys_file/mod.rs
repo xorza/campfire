@@ -71,6 +71,8 @@ pub struct KeysFile {
     /// written while it is open (control-bar.md, Chat).
     pub chat_everyone: Vec<Chord>,
     pub chat_allies: Vec<Chord>,
+    /// The chords that show and hide the diplomacy screen (control-bar.md, The diplomacy screen).
+    pub diplomacy: Vec<Chord>,
     /// The chords that make, select, add and look at a control group, one for each group in
     /// their order, and the ones that save and recall a view of the camera, one for each view
     /// (02-engine-core.md, Groups and saved views are the client's).
@@ -169,6 +171,7 @@ struct Unchecked {
     delete_beacon: Vec<Chord>,
     chat_everyone: Vec<Chord>,
     chat_allies: Vec<Chord>,
+    diplomacy: Vec<Chord>,
     group_make: Vec<Chord>,
     group_select: Vec<Chord>,
     group_add: Vec<Chord>,
@@ -437,6 +440,7 @@ impl KeysFile {
             delete_beacon,
             chat_everyone,
             chat_allies,
+            diplomacy,
             group_make,
             group_select,
             group_add,
@@ -491,6 +495,7 @@ impl KeysFile {
             delete_beacon,
             chat_everyone,
             chat_allies,
+            diplomacy,
             group_make,
             group_select,
             group_add,
@@ -593,6 +598,7 @@ impl Default for KeysFile {
             delete_beacon: Vec::new(),
             chat_everyone: Vec::new(),
             chat_allies: Vec::new(),
+            diplomacy: Vec::new(),
             group_make: Vec::new(),
             group_select: Vec::new(),
             group_add: Vec::new(),

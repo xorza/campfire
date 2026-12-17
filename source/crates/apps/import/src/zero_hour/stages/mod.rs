@@ -8,6 +8,7 @@ pub(crate) mod contain_import;
 pub(crate) mod control_bar_import;
 pub(crate) mod crate_import;
 pub(super) mod decoy_import;
+pub(crate) mod diplomacy_import;
 pub(crate) mod drone_import;
 pub(crate) mod end_import;
 pub(super) mod energy_import;

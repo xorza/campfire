@@ -49,7 +49,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R26. The control bar and the HUD**, as [the roadmap](ROADMAP.md) ends it ([The control bar](../docs/design/control-bar.md)).
-  - [ ] **Batch 7: the diplomacy screen.** client, import.
 - [ ] **R27. Effects left**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R28. The world drawn**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R29. EVA and sound left**, as [the roadmap](ROADMAP.md) ends it.
@@ -95,6 +94,8 @@ What the plan's steps decided on the way; each is written with its refused optio
 - **R26 Batch 6, a link's lines are paced.** The server drops a link's line within 0.66 s of its last, as Source SDK 2013's `Host_Say` drops one within its `talk_interval` ([player.cpp](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/game/server/player.cpp)); refused: a rate per second with a burst, which no engine of the field was found to give its chat.
 - **R26 Batch 6, the messages' delay in milliseconds.** The import reads `MessageDelayMS` as the milliseconds its name says, retail's 75 s; refused: retail's frames, about 42 minutes, a bug of its code, and TheSuperHackers' 7.5 s, a guess at a typo ([Zero Hour's chat](../docs/research/zero-hour-control-bar.md#chat)).
 - **R26 Batch 6, a focused field holds the keys.** While an entry field has the focus, every key's press is taken back from the keys' state, which the chords read, and Bevy's text input still reads the keyboard's messages; refused: a check of the focus in each system of a chord, which a new one could forget.
+- **R26 Batch 7, the rows follow the match.** The diplomacy screen writes its rows again while it shows as a player's team, pick or being out of play changes, read by Bevy's change detection and `RemovedComponents`, so a player defeated while it shows reads defeated; refused: the rows written once as it shows, as `PopulateInGameDiplomacyPopup` writes them ([Bevy's change detection](https://docs.rs/bevy/0.20.0/bevy/ecs/change_detection/index.html); [Zero Hour's diplomacy screen](../docs/research/zero-hour-control-bar.md#the-diplomacy-screen)).
+- **R26 Batch 7, a team by its name.** A row writes its player's team as the mode's name of the team, which every mode has, so the screen serves a MOBA's `West` as Zero Hour's teams; refused: a table of teams' texts in the HUD file, a second name of each team, and Zero Hour's lobby number, which the match does not keep ([Zero Hour's diplomacy screen](../docs/research/zero-hour-control-bar.md#the-diplomacy-screen)).
 - **R25b Batch 5, a setting is a share.** The player's settings hold each setting as a share of the mode's own, 1 its own, and a slider names its value at the mode's own, as Zero Hour's slider shows a hundred times its default, so one data directory serves every game ([The shell](../docs/design/02-engine-core.md#the-shell); [Zero Hour's options](../docs/research/zero-hour-shell.md#the-options)).
 - **R25b Batch 3, the locked general.** The Boss general stays a value of the mode's choice, as the Challenge plays it, and the setup and the random draw pass it over, read from `ChallengeMode.ini`'s `StartsEnabled` ([Zero Hour](../docs/design/09-zero-hour.md#decisions)).
 

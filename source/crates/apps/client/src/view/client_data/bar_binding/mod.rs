@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
-use campfire_client_files::{BarWindows, ControlBar, LayoutFile, ShortcutBar, WindowKind};
+use campfire_client_files::{BarWindows, ControlBar, LayoutFile, ShortcutBar};
 use campfire_common::DeclaredName;
 
 use crate::layout_bind_error::LayoutBindError;
+use crate::view::client_data::named_layout::NamedLayout;
 
 /// The control bar bound to its layouts: the choice whose pick takes a player's layout, each
 /// value's layout by its place among them, the place of the layout of a player of no such pick,
@@ -58,6 +59,7 @@ pub(crate) struct BarPlaces {
     pub(crate) idle_workers: usize,
     pub(crate) perks: usize,
     pub(crate) beacon: usize,
+    pub(crate) diplomacy: usize,
 }
 
 impl BarBinding {
@@ -127,7 +129,11 @@ impl BoundShortcuts {
     ) -> Result<Self, LayoutBindError> {
         let name = &shortcuts.layout;
         let layout = read(name).ok_or_else(|| LayoutBindError::NoLayout(name.clone()))?;
-        let place = |window: &DeclaredName| place_of(&layout, name, window);
+        let named = NamedLayout {
+            name,
+            layout: &layout,
+        };
+        let place = |window: &DeclaredName| named.place(window);
         let buttons = (shortcuts.buttons.iter())
             .map(|windows| {
                 Ok(ShortcutPlaces {
@@ -145,20 +151,6 @@ impl BoundShortcuts {
     }
 }
 
-/// The place of `window` in `layout`, named `name`; an error when it lacks it.
-fn place_of(
-    layout: &LayoutFile,
-    name: &DeclaredName,
-    window: &DeclaredName,
-) -> Result<usize, LayoutBindError> {
-    layout
-        .place_of(window.as_str())
-        .ok_or_else(|| LayoutBindError::NoWindow {
-            layout: name.clone(),
-            window: window.clone(),
-        })
-}
-
 impl BarPlaces {
     /// The places of `windows` in `layout`, named `name`.
     fn of(
@@ -166,21 +158,9 @@ impl BarPlaces {
         name: &DeclaredName,
         windows: &BarWindows,
     ) -> Result<Self, LayoutBindError> {
-        let place = |window: &DeclaredName| place_of(layout, name, window);
-        let text = |window: &DeclaredName| {
-            let at = place(window)?;
-            let shown = layout.windows()[at].text.is_some()
-                && !matches!(layout.windows()[at].kind, WindowKind::ListBox(_));
-            if shown {
-                Ok(at)
-            } else {
-                Err(LayoutBindError::Kind {
-                    layout: name.clone(),
-                    window: window.clone(),
-                    kind: "text",
-                })
-            }
-        };
+        let named = NamedLayout { name, layout };
+        let place = |window: &DeclaredName| named.place(window);
+        let text = |window: &DeclaredName| named.text(window);
         let all = |windows: &[DeclaredName]| -> Result<Vec<usize>, LayoutBindError> {
             windows.iter().map(place).collect()
         };
@@ -197,6 +177,7 @@ impl BarPlaces {
             idle_workers: place(&windows.idle_workers)?,
             perks: place(&windows.perks)?,
             beacon: place(&windows.beacon)?,
+            diplomacy: place(&windows.diplomacy)?,
         })
     }
 }

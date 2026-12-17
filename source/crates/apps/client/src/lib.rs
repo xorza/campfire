@@ -49,6 +49,7 @@ mod command_panel;
 mod connection;
 mod control_bar;
 mod control_groups;
+mod diplomacy;
 mod dock_click;
 mod end_screens;
 mod engine_text;

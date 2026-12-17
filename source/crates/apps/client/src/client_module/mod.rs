@@ -24,6 +24,7 @@ use crate::command_panel::CommandPanelPlugin;
 use crate::command_panel::upgrade_conflicts::UpgradeConflictsPlugin;
 use crate::control_bar::ControlBarPlugin;
 use crate::control_groups::ControlGroupsPlugin;
+use crate::diplomacy::DiplomacyPlugin;
 use crate::end_screens::EndScreensPlugin;
 use crate::gather_click::GatherClickPlugin;
 use crate::hud::HudPlugin;
@@ -107,6 +108,8 @@ pub(crate) enum ClientModule {
     ControlBar,
     /// The chat's entry and its lines.
     Chat,
+    /// The diplomacy screen, of a HUD file that gives one.
+    Diplomacy,
     Selecting,
     ControlGroups,
     SelectionKeys,
@@ -227,6 +230,7 @@ impl ClientModule {
             | Self::Hud
             | Self::ControlBar
             | Self::Chat
+            | Self::Diplomacy
             | Self::Selecting
             | Self::ControlGroups
             | Self::SelectionKeys
@@ -265,6 +269,7 @@ impl ClientModule {
             | Self::Hud
             | Self::ControlBar
             | Self::Chat
+            | Self::Diplomacy
             | Self::Selecting
             | Self::ControlGroups
             | Self::SelectionKeys
@@ -459,6 +464,9 @@ impl ClientModule {
             }
             Self::Chat => {
                 app.add_plugins(ChatPlugin);
+            }
+            Self::Diplomacy => {
+                app.add_plugins(DiplomacyPlugin);
             }
             Self::Selecting => {
                 app.add_plugins(SelectingPlugin {

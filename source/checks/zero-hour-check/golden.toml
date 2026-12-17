@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "086c0d0cd2ef83769a0a91e5badbd37090df782de3283739cae3c9e15dc0adbd"
+game = "489fa61b882f81d2ebe5ef3c97eac87952bd589b258f9d7a0d9c8d7b7a123a53"
 rules = "2774054407746b2bc3047f2500a36400877739919d5589d200ce682b9cf375f3"
 
 [map]
@@ -146,7 +146,7 @@ windows = 117
 labels = 14
 rows = 8
 icons = 13
-dropped = [1, 0, 0, 0, 1, 0, 8, 0, 7, 0, 0]
+dropped = [1, 0, 1, 0, 1, 0, 8, 0, 7, 0, 0]
 
 [shell]
 layouts = 4
@@ -820,7 +820,7 @@ searches = 2688
 cells = 34594
 
 [work.orders]
-pairs = 403972
+pairs = 404167
 
 [work.orders.scripts]
 action = 0
@@ -830,8 +830,8 @@ ai = 0
 bot = 0
 
 [work.orders.routes]
-work = 6377500
-searches = 3760
+work = 6377595
+searches = 3763
 cells = 51826
 
 [work.transport]

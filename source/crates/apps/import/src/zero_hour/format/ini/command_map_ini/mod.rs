@@ -68,6 +68,7 @@ pub enum OwnEvent {
     DeleteBeacon,
     ChatEveryone,
     ChatAllies,
+    Diplomacy,
     #[name = "begin_forceattack"]
     BeginForceAttack,
     BeginWaypoints,

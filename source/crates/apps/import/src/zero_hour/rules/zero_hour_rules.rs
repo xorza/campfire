@@ -82,6 +82,8 @@ pub(crate) struct ZeroHourRules {
     pub(crate) in_game_ui: InGameUiIni,
     /// The chat's layout; none in a test's rules, which converts no chat.
     pub(crate) chat_layout: Option<ArchiveLayout>,
+    /// The diplomacy screen's layout; none in a test's rules, which converts no screen.
+    pub(crate) diplomacy_layout: Option<ArchiveLayout>,
     pub(crate) names: RulesNames,
 }
 
@@ -119,6 +121,7 @@ impl ZeroHourRules {
             control_bar: Some(BarLayouts::read(install, &templates)?),
             in_game_ui: install.read_inis("InGameUI", InGameUiIni::default(), InGameUiIni::read)?,
             chat_layout: Some(ArchiveLayout::read(install, "ingamechat.wnd")?),
+            diplomacy_layout: Some(ArchiveLayout::read(install, "diplomacy.wnd")?),
             templates,
             sets: install.read_inis("CommandSet", CommandSetIni::default(), CommandSetIni::read)?,
             buttons: install.read_inis(

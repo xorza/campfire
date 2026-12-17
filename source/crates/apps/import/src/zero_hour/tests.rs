@@ -771,6 +771,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          action-train-americavehicledozer = Dozer\n\
          tip-action-train-americavehicledozer = Builds structures\n    Repairs them\n\
          chat-allies = Allies\nchat-everyone = Everyone\n\
+         diplomacy-alive = PlayerAlive\ndiplomacy-dead = PlayerDead\n\
          label-gui-mainmenu = Main Menu\n\
          label-gui-unitsbuilt = Units Built\n\
          setup-color-gold = Gold\n\
@@ -1447,7 +1448,7 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
         values: BTreeMap::from([(declared("gold"), gold), (declared("red"), red)]),
     };
     assert_eq!(colors.players(), Some(&players));
-    // The control bar's layouts and the chat's; the end's screens: its three layouts, and its
+    // The control bar's layouts, the chat's and the diplomacy screen's; the end's screens: its three layouts, and its
     // file, which names them, its one row and its faction's icon; and the shell's main menu, its
     // options, its skirmish's setup and its maps, its lobby, and its file.
     assert_eq!(
@@ -1456,6 +1457,7 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
             "control_bar_america8x6.toml",
             "control_bar_observer8x6.toml",
             "defeat.toml",
+            "diplomacy.toml",
             "in_game_chat.toml",
             "lan_lobby.toml",
             "main_menu.toml",

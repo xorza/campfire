@@ -396,7 +396,7 @@ pub(crate) mod samples {
     use crate::zero_hour::format::map::map_file::samples::map;
     use crate::zero_hour::format::ref_pack::samples::literal;
     use crate::zero_hour::format::wnd::wnd_file::samples::{
-        IMAGES, banner, control_bar, in_game_chat, lan_lobby, main_menu, options_menu,
+        IMAGES, banner, control_bar, diplomacy, in_game_chat, lan_lobby, main_menu, options_menu,
         power_shortcuts, score_screen, skirmish_setup,
     };
     use crate::zero_hour::install::Install;
@@ -452,6 +452,7 @@ pub(crate) mod samples {
         let lobby = lan_lobby(&[]);
         let bar = control_bar();
         let chat = in_game_chat();
+        let diplomacy = diplomacy();
         let shortcuts = power_shortcuts();
         test_dir.write(
             "zh/A.big",
@@ -514,6 +515,7 @@ pub(crate) mod samples {
                 ("Window\\Menus\\LanLobbyMenu.wnd", lobby.as_bytes()),
                 ("Window\\ControlBar.wnd", bar.as_bytes()),
                 ("Window\\InGameChat.wnd", chat.as_bytes()),
+                ("Window\\Diplomacy.wnd", diplomacy.as_bytes()),
                 ("Window\\GenPowersShortcutBarUS.wnd", shortcuts.as_bytes()),
                 (
                     "Data\\INI\\MappedImages\\HandCreated\\Window.ini",

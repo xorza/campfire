@@ -32,7 +32,7 @@ pub(crate) struct SetupSources<'a> {
 /// The skirmish's setup and its two layouts, by their names (09-zero-hour.md, Zero Hour's skirmish
 /// setup is its own).
 #[derive(Debug)]
-pub(super) struct SetupImport {
+pub(crate) struct SetupImport {
     pub(super) layouts: BTreeMap<DeclaredName, LayoutFile>,
     pub(super) setup: SetupMenu,
 }
@@ -185,7 +185,7 @@ impl SetupImport {
 
     /// The rows of the mode's factions, in their order, each of its side's name, or its own with
     /// none, past the one drawn at random.
-    fn factions<F: Fn(&str) -> Option<ArchivePath>>(
+    pub(crate) fn factions<F: Fn(&str) -> Option<ArchivePath>>(
         start: &SkirmishStart,
         import: &mut LayoutImport<'_, F>,
     ) -> SetupPick {

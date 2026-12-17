@@ -22,6 +22,7 @@ pub(crate) mod layout_sources;
 pub(crate) mod list_rows;
 pub(crate) mod row_chosen;
 pub(crate) mod row_taken;
+pub(crate) mod window_lines;
 mod window_parts;
 mod window_skins;
 pub(crate) mod window_state;

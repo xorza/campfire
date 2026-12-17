@@ -10,6 +10,7 @@ use super::*;
 use crate::hud_file::attack_mark::AttackMark;
 use crate::hud_file::beacon_pulse::BeaconPulse;
 use crate::hud_file::control_bar::{BarWindows, ShortcutBar, ShortcutButton};
+use crate::hud_file::diplomacy_screen::{DiplomacyRow, PickTexts, StateText};
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
 use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
 use crate::hud_file::tag_icon::TagIcon;
@@ -32,6 +33,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         control_bar: None,
         messages: None,
         chat: None,
+        diplomacy: None,
     };
     assert_eq!(
         Toml::parse::<HudFile>("bars = \"selected\"").unwrap(),
@@ -75,6 +77,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         idle_workers = "button_idle_worker"
         perks = "button_general"
         beacon = "button_place_beacon"
+        diplomacy = "popup_communicator"
         [control_bar.shortcuts.america]
         layout = "shortcuts_us"
         root = "shortcuts"
@@ -102,6 +105,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
             idle_workers: name("button_idle_worker"),
             perks: name("button_general"),
             beacon: name("button_place_beacon"),
+            diplomacy: name("popup_communicator"),
         },
         shortcuts: BTreeMap::from([(
             name("america"),
@@ -166,6 +170,56 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert!(!Toml::write(&selected).contains("messages"));
     assert!(!Toml::write(&selected).contains("chat"));
+    // The diplomacy screen, its sides' texts by the values of its choice; one of no sides writes
+    // none, and none writes nothing.
+    let text = r#"
+        [diplomacy]
+        layout = "diplomacy"
+        close = "button_hide"
+        playing = { text = "diplomacy-alive", color = [0, 255, 0] }
+        out = { text = "diplomacy-dead", color = [255, 0, 0] }
+        [[diplomacy.rows]]
+        player = "static_text_player0"
+        side = "static_text_side0"
+        team = "static_text_team0"
+        state = "static_text_status0"
+        [diplomacy.sides]
+        choice = "faction"
+        texts = { america = "setup-faction-america", china = "setup-faction-china" }
+    "#;
+    let mut sided = Toml::parse::<HudFile>(text).unwrap();
+    let id = |id: &str| TextId::new(id).unwrap();
+    let screen = DiplomacyScreen {
+        layout: name("diplomacy"),
+        close: name("button_hide"),
+        rows: vec![DiplomacyRow {
+            player: name("static_text_player0"),
+            side: name("static_text_side0"),
+            team: name("static_text_team0"),
+            state: name("static_text_status0"),
+        }],
+        sides: Some(PickTexts {
+            choice: name("faction"),
+            texts: BTreeMap::from([
+                (name("america"), id("setup-faction-america")),
+                (name("china"), id("setup-faction-china")),
+            ]),
+        }),
+        playing: StateText {
+            text: id("diplomacy-alive"),
+            color: [0, 255, 0],
+        },
+        out: StateText {
+            text: id("diplomacy-dead"),
+            color: [255, 0, 0],
+        },
+    };
+    assert_eq!(sided.diplomacy.as_ref(), Some(&screen));
+    assert_eq!(Toml::parse::<HudFile>(&Toml::write(&sided)).unwrap(), sided);
+    sided.diplomacy.as_mut().unwrap().sides = None;
+    assert!(!Toml::write(&sided).contains("sides"));
+    assert_eq!(Toml::parse::<HudFile>(&Toml::write(&sided)).unwrap(), sided);
+    assert!(!Toml::write(&selected).contains("diplomacy"));
     assert_eq!(Toml::parse::<HudFile>("").unwrap(), HudFile::default());
     assert_eq!(
         (HudFile::default().bars, HudFile::default().hit_mark),
@@ -232,7 +286,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert_eq!(
         refusal("rings = \"all\""),
-        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `chat`"
+        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `chat`, `diplomacy`"
     );
 }
 

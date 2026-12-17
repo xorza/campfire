@@ -20,6 +20,7 @@ pub(crate) struct BarHomes {
     pub(crate) idle_workers: Entity,
     pub(crate) perks: Entity,
     pub(crate) beacon: Entity,
+    pub(crate) diplomacy: Entity,
 }
 
 /// The systems that lay the bar and insert its homes, which the parts that move into it run after.

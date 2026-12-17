@@ -5,6 +5,7 @@ use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
 use crate::hud_file::chat_entry::ChatEntry;
 use crate::hud_file::control_bar::ControlBar;
+use crate::hud_file::diplomacy_screen::DiplomacyScreen;
 use crate::hud_file::message_lines::MessageLines;
 use crate::hud_file::minimap::Minimap;
 use crate::hud_file::panel_grid::PanelGrid;
@@ -15,14 +16,15 @@ use crate::panel_icon::PanelIcon;
 /// A mode's `client/hud.toml`: which units show their bars, how a hit shows, the command panel's
 /// grid, how a button shows the progress of its work, the minimap, the icon each level from 2
 /// shows beside its unit's bars, the power bar, the marks of tags, the idle workers' button, and
-/// the control bar its parts show in, the lines of its messages and where a player writes a line of
-/// chat; a mode of no file, or a field the file does not give, shows every unit's bars, a ring for
-/// each hit, the default grid, a bar of progress, the default minimap, no level, no power bar, no
-/// button and no control bar, each part in its corner, no message and no chat
-/// (02-engine-core.md, Bars in screen space; 02-engine-core.md, The mode chooses its hit mark;
-/// 02-engine-core.md, A look places its buttons; 02-engine-core.md, A level shows its icon;
-/// 02-engine-core.md, The panel shows the power bar; control-bar.md, A button's clock shows what
-/// remains; control-bar.md, The control bar is a layout; control-bar.md, Chat).
+/// the control bar its parts show in, the lines of its messages, where a player writes a line of
+/// chat and the diplomacy screen; a mode of no file, or a field the file does not give, shows
+/// every unit's bars, a ring for each hit, the default grid, a bar of progress, the default
+/// minimap, no level, no power bar, no button and no control bar, each part in its corner, no
+/// message, no chat and no diplomacy screen (02-engine-core.md, Bars in screen space;
+/// 02-engine-core.md, The mode chooses its hit mark; 02-engine-core.md, A look places its buttons;
+/// 02-engine-core.md, A level shows its icon; 02-engine-core.md, The panel shows the power bar;
+/// control-bar.md, A button's clock shows what remains; control-bar.md, The control bar is a
+/// layout; control-bar.md, Chat; control-bar.md, The diplomacy screen).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HudFile {
@@ -46,6 +48,8 @@ pub struct HudFile {
     pub messages: Option<MessageLines>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat: Option<ChatEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diplomacy: Option<DiplomacyScreen>,
 }
 
 impl HudFile {
@@ -134,6 +138,7 @@ pub(crate) mod attack_mark;
 pub(crate) mod beacon_pulse;
 pub(crate) mod chat_entry;
 pub(crate) mod control_bar;
+pub(crate) mod diplomacy_screen;
 pub(crate) mod message_lines;
 pub(crate) mod minimap;
 pub(crate) mod panel_grid;

@@ -1390,6 +1390,80 @@ pub(crate) mod samples {
         )
     }
 
+    /// `Diplomacy.wnd` of two rows, each of its four texts and its two mute buttons, the
+    /// mute's title, the close button and the two tabs.
+    pub(crate) fn diplomacy() -> String {
+        let named = |own: &str| format!("Diplomacy.wnd:{own}");
+        let text = |own: &str, label: &str, rect| {
+            let fields = format!("  TEXT = \"{label}\";\n");
+            window("STATICTEXT", &named(own), rect, "ENABLED", &fields, &[])
+        };
+        let button = |own: &str, rect| window("PUSHBUTTON", &named(own), rect, "ENABLED", "", &[]);
+        let mut rows = Vec::new();
+        for row in 0..2 {
+            let top = 94 + 32 * row;
+            let bottom = top + 24;
+            rows.push(text(
+                &format!("StaticTextPlayer{row}"),
+                "GUI:Monkey",
+                [16, top, 176, bottom],
+            ));
+            rows.push(text(
+                &format!("StaticTextSide{row}"),
+                "GUI:Monkey",
+                [180, top, 410, bottom],
+            ));
+            rows.push(text(
+                &format!("StaticTextTeam{row}"),
+                "Team:0",
+                [414, top, 458, bottom],
+            ));
+            rows.push(text(
+                &format!("StaticTextStatus{row}"),
+                "GUI:Monkey",
+                [462, top, 554, bottom],
+            ));
+            rows.push(button(&format!("ButtonMute{row}"), [558, top, 582, bottom]));
+            rows.push(button(
+                &format!("ButtonUnMute{row}"),
+                [558, top, 582, bottom],
+            ));
+        }
+        rows.push(text("StaticTextMuteTitle", "GUI:Mute", [552, 62, 590, 86]));
+        let in_game = window(
+            "USER",
+            &named("InGameParent"),
+            [8, 34, 595, 362],
+            "ENABLED",
+            "",
+            &rows,
+        );
+        let tab = |own: &str, label: &str, rect| {
+            let fields = format!("  RADIOBUTTONDATA = GROUP: 1;\n  TEXT = \"{label}\";\n");
+            window("RADIOBUTTON", &named(own), rect, "ENABLED", &fields, &[])
+        };
+        let root = window(
+            "USER",
+            &named("Parent"),
+            [4, 4, 600, 401],
+            "DRAGABLE+ENABLED",
+            "",
+            &[
+                button("ButtonHide", [501, 370, 593, 397]),
+                in_game,
+                tab("RadioButtonInGame", "GUI:InGameDiplomacy", [8, 8, 200, 30]),
+                tab(
+                    "RadioButtonBuddies",
+                    "ControlBar:Communicator",
+                    [204, 8, 396, 30],
+                ),
+            ],
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
     pub(crate) const IMAGES: &str = "MappedImage Victorious\n Texture = Sign.tga\n \
         Coords = Left:0 Top:0 Right:4 Bottom:2\nEnd\n\
         MappedImage Defeat\n Texture = Sign.tga\n Coords = Left:0 Top:2 Right:4 Bottom:4\nEnd\n\

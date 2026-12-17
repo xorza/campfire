@@ -65,6 +65,7 @@ use crate::zero_hour::stages::contain_import::{ContainImport, ContainSources};
 use crate::zero_hour::stages::control_bar_import::{BarSources, ControlBarImport};
 use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::decoy_import::DecoyImport;
+use crate::zero_hour::stages::diplomacy_import::DiplomacyImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::end_import::EndImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
@@ -729,6 +730,7 @@ impl<'r> GameWrite<'r> {
             control_bar: None,
             messages: Some(ChatImport::messages(&game.in_game_ui)),
             chat: None,
+            diplomacy: None,
         };
         let shortcuts = ShortcutImport::of(game, &production.panel.actions, losses)?;
         Ok(Panels {
@@ -739,8 +741,9 @@ impl<'r> GameWrite<'r> {
     }
 
     /// Writes the layouts of a match's end, of the shell, of the control bar with its shortcut
-    /// bars and of the chat, and their files, their images among `panels`' panel's, the shell's
-    /// setup picking of `sources`, and `panels`' HUD with its control bar and its chat, and gives
+    /// bars, of the chat and of the diplomacy screen, and their files, their images among
+    /// `panels`' panel's, the shell's setup picking of `sources`, and `panels`' HUD with its
+    /// control bar, its chat and its diplomacy screen, its sides `sources`' factions, and gives
     /// the text of each label they show, by its id; of a test's rules, which read no layout, it
     /// writes the HUD alone.
     fn write_layouts(
@@ -808,6 +811,14 @@ impl<'r> GameWrite<'r> {
             self.writer
                 .write(LayoutFile::path(&chat.name), &chat.layout.encode())?;
             hud.chat = Some(chat.entry);
+        }
+        if let Some(layout) = &game.diplomacy_layout {
+            let diplomacy = DiplomacyImport::convert(layout, start, &mut import)?;
+            self.writer.write(
+                LayoutFile::path(&diplomacy.name),
+                &diplomacy.layout.encode(),
+            )?;
+            hud.diplomacy = Some(diplomacy.screen);
         }
         self.writer.write(HudFile::path(), &hud.encode())?;
         Ok(import.texts)

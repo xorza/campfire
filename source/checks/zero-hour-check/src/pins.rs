@@ -591,6 +591,7 @@ pub(crate) struct OrdersSteps {
     pub(crate) kept: bool,
     pub(crate) broke: bool,
     pub(crate) guarding: bool,
+    pub(crate) beacons: [usize; 4],
 }
 
 /// The ticks of the orders play's steps no closed form gives: the scatter's, from its order until
@@ -1800,9 +1801,13 @@ impl OrdersSteps {
     /// The radii of its body each unit steps on a scatter, the rules package's `[scatter]`.
     const SCATTER_RADII: i64 = 4;
 
+    /// The beacons a player holds at once, `MaxBeaconsPerPlayer` of the first playable template.
+    const BEACONS_MOST: usize = 3;
+
     /// The steps of `ticks` when two Crusaders of bodies of `radius` scatter along their line, each
     /// by its radii, so they stand twice that farther apart; a path ends at its last point; a
-    /// shot at the ground keeps its aim; and a formation and a guard hold.
+    /// shot at the ground keeps its aim; a formation and a guard hold; and a player holds its most
+    /// beacons of one more placed, which its team alone sees, until it removes them.
     pub(crate) fn expected(ticks: OrdersTicks, radius: Num) -> Self {
         Self {
             ticks,
@@ -1816,6 +1821,7 @@ impl OrdersSteps {
             kept: true,
             broke: true,
             guarding: true,
+            beacons: [Self::BEACONS_MOST, Self::BEACONS_MOST, 0, 0],
         }
     }
 }

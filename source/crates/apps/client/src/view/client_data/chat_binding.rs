@@ -4,6 +4,7 @@ use campfire_host::ChatText;
 use campfire_values::TextId;
 
 use crate::layout_bind_error::LayoutBindError;
+use crate::view::client_data::named_layout::NamedLayout;
 
 /// Where a player writes a line of chat, bound to its layout: the layout, the places of its entry
 /// field and of the text window that shows whom the line is to, and that window's text for each
@@ -27,35 +28,17 @@ impl ChatBinding {
     ) -> Result<Self, LayoutBindError> {
         let name = &chat.layout;
         let layout = read(name).ok_or_else(|| LayoutBindError::NoLayout(name.clone()))?;
-        let place = |window: &DeclaredName| {
-            layout
-                .place_of(window.as_str())
-                .ok_or_else(|| LayoutBindError::NoWindow {
-                    layout: name.clone(),
-                    window: window.clone(),
-                })
+        let named = NamedLayout {
+            name,
+            layout: &layout,
         };
-        let kind = |window: &DeclaredName, kind| LayoutBindError::Kind {
-            layout: name.clone(),
-            window: window.clone(),
-            kind,
-        };
-        let entry = place(&chat.entry)?;
+        let entry = named.place(&chat.entry)?;
         match &layout.windows()[entry].kind {
             WindowKind::EntryField(field)
                 if usize::from(field.most_chars) <= ChatText::MOST_CHARS => {}
-            _ => return Err(kind(&chat.entry, "chat entry")),
+            _ => return Err(named.kind(&chat.entry, "chat entry")),
         }
-        let label = place(&chat.label)?;
-        let shown = &layout.windows()[label];
-        if shown.text.is_none()
-            || matches!(
-                shown.kind,
-                WindowKind::EntryField(_) | WindowKind::ListBox(_)
-            )
-        {
-            return Err(kind(&chat.label, "text"));
-        }
+        let label = named.text(&chat.label)?;
         Ok(Self {
             entry,
             label,

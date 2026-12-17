@@ -54,6 +54,7 @@ fn english() -> CommandMapIni {
         ("DELETE_BEACON", "KEY_DEL", "NONE"),
         ("CHAT_EVERYONE", "KEY_ENTER", "NONE"),
         ("CHAT_ALLIES", "KEY_BACKSPACE", "NONE"),
+        ("DIPLOMACY", "KEY_TAB", "NONE"),
         ("BEGIN_FORCEATTACK", "KEY_NONE", "CTRL"),
         ("BEGIN_WAYPOINTS", "KEY_NONE", "ALT"),
     ] {
@@ -126,6 +127,7 @@ fn the_keys_are_the_map_s_and_the_engine_s_take_shift_where_the_map_or_the_panel
     assert_eq!(keys.delete_beacon, [Chord::plain(Key::Delete)]);
     assert_eq!(keys.chat_everyone, [Chord::plain(Key::Enter)]);
     assert_eq!(keys.chat_allies, [Chord::plain(Key::Backspace)]);
+    assert_eq!(keys.diplomacy, [Chord::plain(Key::Tab)]);
     // The modes of no key give a right click's modifiers: Control forces, Alt sends waypoints.
     assert_eq!(keys.force_attack, control);
     assert_eq!(
