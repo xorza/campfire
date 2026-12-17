@@ -986,6 +986,7 @@ impl<'r> GameWrite<'r> {
         let effect_sources = EffectSources {
             systems: &game.particles,
             lists: &game.effects,
+            weapons: &game.weapons,
             trails: &trails,
             cap: game.game_data.max_particles,
             shakes: game.game_data.shakes,

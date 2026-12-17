@@ -3,7 +3,8 @@ use std::ops::Range;
 
 use bevy::ecs::resource::Resource;
 use campfire_client_files::{
-    Blend, EffectsFile, LightPulse, ListScorch, ListedSystem, ParticleSystem, SoundEvent,
+    Blend, EffectsFile, LightPulse, ListScorch, ListTracer, ListedSystem, ParticleSystem,
+    SoundEvent,
 };
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -14,9 +15,10 @@ use crate::view::system_id::SystemId;
 /// its step and its cap, each system by its id, the systems it names and the group it draws in
 /// resolved once, as the file loads, each sound by its id, and each list by its id, each entry's
 /// system and each of its sounds resolved (02-engine-core.md, A sound is an effect), with what it
-/// makes felt at its place: its shake, its pulses and its scorches, these two of all the lists in
-/// one run each (effects-left.md, A shake is an effect's; effects-left.md, A light pulse is a Bevy
-/// point light; effects-left.md, A scorch is a mark of the ground).
+/// makes felt at its place: its shake, its pulses and its scorches, and the tracers it shoots
+/// toward a target, all but its shake of all the lists in one run each (effects-left.md, A shake
+/// is an effect's; effects-left.md, A light pulse is a Bevy point light; effects-left.md, A scorch
+/// is a mark of the ground; effects-left.md, A tracer is a streak toward the target).
 #[derive(Resource, Debug)]
 pub(crate) struct EffectBook {
     step: f32,
@@ -31,6 +33,7 @@ pub(crate) struct EffectBook {
     list_felt: Vec<ListFelt>,
     pulses: Vec<LightPulse>,
     scorches: Vec<ListScorch>,
+    tracers: Vec<ListTracer>,
     list_ids: BTreeMap<DeclaredName, ListId>,
 }
 
@@ -42,12 +45,13 @@ pub(crate) struct BookEntry {
 }
 
 /// What a list makes felt at its place: its shake, and its pulses' and its scorches' places in
-/// the book's runs of them.
+/// the book's runs of them; and its tracers', which a play toward a target shoots.
 #[derive(Debug)]
 struct ListFelt {
     shake: Option<f32>,
     pulses: Range<usize>,
     scorches: Range<usize>,
+    tracers: Range<usize>,
 }
 
 /// A list's place among a book's.
@@ -130,15 +134,18 @@ impl EffectBook {
             .collect();
         let mut pulses = Vec::new();
         let mut scorches = Vec::new();
+        let mut tracers = Vec::new();
         let list_felt = (file.lists().values())
             .map(|list| {
-                let start = [pulses.len(), scorches.len()];
+                let start = [pulses.len(), scorches.len(), tracers.len()];
                 pulses.extend_from_slice(&list.pulses);
                 scorches.extend_from_slice(&list.scorches);
+                tracers.extend_from_slice(&list.tracers);
                 ListFelt {
                     shake: list.shake,
                     pulses: start[0]..pulses.len(),
                     scorches: start[1]..scorches.len(),
+                    tracers: start[2]..tracers.len(),
                 }
             })
             .collect();
@@ -164,6 +171,7 @@ impl EffectBook {
             list_felt,
             pulses,
             scorches,
+            tracers,
             list_ids,
         }
     }
@@ -208,6 +216,11 @@ impl EffectBook {
     /// The scorches the list `id` marks the ground with.
     pub(crate) fn list_scorches(&self, id: ListId) -> &[ListScorch] {
         &self.scorches[self.felt(id).scorches.clone()]
+    }
+
+    /// The tracers the list `id` shoots toward its target.
+    pub(crate) fn list_tracers(&self, id: ListId) -> &[ListTracer] {
+        &self.tracers[self.felt(id).tracers.clone()]
     }
 
     /// What the list `id` makes felt.

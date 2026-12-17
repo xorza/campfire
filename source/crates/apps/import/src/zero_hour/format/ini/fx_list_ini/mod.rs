@@ -14,8 +14,8 @@ pub(crate) struct FxListIni {
 
 /// A nugget of a list: a particle system it starts, the audio event a sound plays, by its `Name`
 /// (`SoundFXNugget`), the kind of a shake of the view (`ViewShakeFXNugget`), a pulse of light
-/// (`LightPulseFXNugget`), a scorch of the terrain (`TerrainScorchFXNugget`), or a nugget of
-/// another kind, which the import does not read past its kind.
+/// (`LightPulseFXNugget`), a scorch of the terrain (`TerrainScorchFXNugget`), a tracer
+/// (`TracerFXNugget`), or a nugget of another kind, which the import does not read past its kind.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum FxNugget {
     ParticleSystem(ParticleNugget),
@@ -23,6 +23,7 @@ pub(crate) enum FxNugget {
     Shake(ShakeKind),
     Pulse(PulseNugget),
     Scorch(ScorchNugget),
+    Tracer(TracerNugget),
     Other(NuggetKind),
 }
 
@@ -30,8 +31,22 @@ pub(crate) enum FxNugget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum NuggetKind {
     RayEffect,
-    Tracer,
     FxListAtBonePos,
+}
+
+/// A tracer, each field as `TracerFXNugget` reads it, its default its constructor's: its
+/// `Length`, 10, `Width`, 1, and `Color`, white, each channel a whole number from 0 to 255; its
+/// `Speed` in units a second, 0 for its weapon's; its `DecayAt`, 1, the share of its flight it
+/// fades over; and its `Probability`, 1. Its `TracerName` and `BoneName` it reads and the game
+/// draws no differently by.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TracerNugget {
+    pub(crate) length: f32,
+    pub(crate) width: f32,
+    pub(crate) color: [u8; 3],
+    pub(crate) speed: f32,
+    pub(crate) decay: f32,
+    pub(crate) probability: f32,
 }
 
 /// A scorch of the terrain: its `Type`, `Random` by default, and its `Radius`, 0 by default.
@@ -168,8 +183,14 @@ impl FxNugget {
                 }
                 return Ok(Self::Scorch(scorch));
             }
+            "tracer" => {
+                let mut tracer = TracerNugget::default();
+                for line in &block.fields {
+                    tracer.set(line)?;
+                }
+                return Ok(Self::Tracer(tracer));
+            }
             "rayeffect" => NuggetKind::RayEffect,
-            "tracer" => NuggetKind::Tracer,
             "fxlistatbonepos" => NuggetKind::FxListAtBonePos,
             _ => {
                 let line = block.head.number;
@@ -202,6 +223,38 @@ impl ScorchKind {
         ("SHADOW_SCORCH", Self::Shadow),
         ("RANDOM", Self::Random),
     ];
+}
+
+impl Default for TracerNugget {
+    /// A tracer before its block sets it (its constructor).
+    fn default() -> Self {
+        Self {
+            length: 10.0,
+            width: 1.0,
+            color: [u8::MAX; 3],
+            speed: 0.0,
+            decay: 1.0,
+            probability: 1.0,
+        }
+    }
+}
+
+impl TracerNugget {
+    /// Sets the field `line` names; one it does not name is an error, as the game's table
+    /// refuses it.
+    fn set(&mut self, line: &IniLine<'_>) -> Result<(), IniError> {
+        match line.word() {
+            "tracername" | "bonename" => {}
+            "speed" => self.speed = line.real()?,
+            "decayat" => self.decay = line.real()?,
+            "length" => self.length = line.real()?,
+            "width" => self.width = line.real()?,
+            "color" => self.color = line.rgb()?,
+            "probability" => self.probability = line.real()?,
+            _ => return Err(IniError::NotListed { line: line.number }),
+        }
+        Ok(())
+    }
 }
 
 impl Default for PulseNugget {
@@ -323,151 +376,4 @@ End
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::zero_hour::format::ini::fx_list_ini::samples::FX_LISTS;
-
-    #[test]
-    fn a_list_takes_its_nuggets_and_a_list_of_its_name_again_replaces_it() {
-        let mut ini = FxListIni::default();
-        ini.read(FX_LISTS.as_bytes()).unwrap();
-        assert_eq!(ini.lists().len(), 2);
-        assert_eq!(
-            ini.lists()["FX_Quiet"],
-            [FxNugget::Sound("Hush".to_owned())]
-        );
-        let hit = &ini.lists()["FX_TankHit"];
-        assert_eq!(hit.len(), 3);
-        assert_eq!(hit[1], FxNugget::Shake(ShakeKind::Subtle));
-        let FxNugget::ParticleSystem(spark) = &hit[0] else {
-            panic!("the first is a particle system's");
-        };
-        // A nugget's defaults: once, now, of no delay.
-        assert_eq!(
-            (spark.name.as_str(), spark.count, spark.delay),
-            ("Spark", 1, Spread::of(-1.0))
-        );
-        let FxNugget::ParticleSystem(smoke) = &hit[2] else {
-            panic!("the last is a particle system's");
-        };
-        assert_eq!(
-            (smoke.count, smoke.radius),
-            (
-                2,
-                Spread {
-                    low: 0.0,
-                    high: 3.0
-                }
-            )
-        );
-
-        // The first definition's fields, read before the second replaced it, its sound among them.
-        let mut first = FxListIni::default();
-        let end = FX_LISTS.find("FXList FX_Quiet").unwrap();
-        first.read(&FX_LISTS.as_bytes()[..end]).unwrap();
-        assert_eq!(
-            first.lists()["FX_TankHit"][1],
-            FxNugget::Sound("ExplosionSmall".to_owned())
-        );
-        let FxNugget::ParticleSystem(smoke) = &first.lists()["FX_TankHit"][0] else {
-            panic!("the first is a particle system's");
-        };
-        assert_eq!(smoke.offset, [1.0, 2.0, 3.0]);
-        assert_eq!(
-            (smoke.height, smoke.delay),
-            (
-                Spread {
-                    low: 1.0,
-                    high: 2.0
-                },
-                Spread {
-                    low: 100.0,
-                    high: 200.0
-                }
-            )
-        );
-        assert_eq!(smoke.rotate, [0.0, 0.0, 90.0_f32.to_radians()]);
-        assert!(smoke.orient_to_object && smoke.at_ground && !smoke.attach_to_object);
-
-        let fails = |text: &[u8]| FxListIni::default().read(text).unwrap_err();
-        assert_eq!(
-            fails(b"FXList A\n  Glow\n  End\nEnd\n"),
-            IniError::NotBlock { line: 2 }
-        );
-        assert_eq!(
-            fails(b"FXList A\n  ParticleSystem\n    Colour = 1\n  End\nEnd\n"),
-            IniError::NotListed { line: 3 }
-        );
-        assert_eq!(fails(b"FXList A\n  Sound\n  End\n"), IniError::Unclosed);
-        assert_eq!(fails(b"End\n"), IniError::StrayEnd { line: 1 });
-    }
-
-    #[test]
-    fn a_shake_takes_its_kind_a_pulse_and_a_scorch_their_fields() {
-        let text = "FXList FX_Blast
-  TerrainScorch
-    Type = SHADOW_SCORCH
-    Radius = 15
-  End
-  TerrainScorch
-  End
-  ViewShake
-  End
-  ViewShake
-    Type = CINE_INSANE
-  End
-  LightPulse
-    Color = R:255 G:255 B:128
-    Radius = 30
-    RadiusAsPercentOfObjectSize = 150%
-    IncreaseTime = 100
-    DecreaseTime = 500
-  End
-  LightPulse
-  End
-End
-";
-        let mut ini = FxListIni::default();
-        ini.read(text.as_bytes()).unwrap();
-        // A scorch of no field is random, of no radius; a shake of no type is normal; a pulse of
-        // no field black, of no radius and no time.
-        assert_eq!(
-            ini.lists()["FX_Blast"],
-            [
-                FxNugget::Scorch(ScorchNugget {
-                    kind: ScorchKind::Shadow,
-                    radius: 15.0,
-                }),
-                FxNugget::Scorch(ScorchNugget {
-                    kind: ScorchKind::Random,
-                    radius: 0.0,
-                }),
-                FxNugget::Shake(ShakeKind::Normal),
-                FxNugget::Shake(ShakeKind::CineInsane),
-                FxNugget::Pulse(PulseNugget {
-                    color: [255, 255, 128],
-                    radius: 30.0,
-                    of_size: 1.5,
-                    increase_ms: 100,
-                    decrease_ms: 500,
-                }),
-                FxNugget::Pulse(PulseNugget::default()),
-            ]
-        );
-        // A scorch or a shake of a kind of no name, a field none reads, a channel past 255 and a
-        // time below 0 are refused.
-        for (from, to) in [
-            ("SHADOW_SCORCH", "SCORCH_5"),
-            ("Radius = 15", "Size = 15"),
-            ("Type = CINE_INSANE", "Type = GENTLE"),
-            ("Type = CINE_INSANE", "Kind = SUBTLE"),
-            ("Radius = 30", "Size = 30"),
-            ("B:128", "B:256"),
-            ("DecreaseTime = 500", "DecreaseTime = -1"),
-        ] {
-            let mut ini = FxListIni::default();
-            let wrong = text.replacen(from, to, 1);
-            assert!(ini.read(wrong.as_bytes()).is_err(), "{to}");
-        }
-    }
-}
+mod tests;

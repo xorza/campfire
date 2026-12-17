@@ -46,7 +46,8 @@ fn effects(systems: &str, lists: &str, losses: &mut LossLog) -> EffectsImport {
 }
 
 /// The effects of `effects`', the systems of `trails` carried by projectiles, the lists' sounds
-/// of `sounds`.
+/// of `sounds`, of weapons that fire `FX_Blast` at 600 units a second and `FX_Mixed` at 300 and
+/// 900.
 fn carried<R, W>(
     (systems, lists): (&str, &str),
     trails: &[&str],
@@ -61,9 +62,15 @@ where
     particles.read(systems.as_bytes()).unwrap();
     let mut effects = FxListIni::default();
     effects.read(lists.as_bytes()).unwrap();
+    let mut weapons = WeaponIni::default();
+    let fired = "Weapon BlastGun\n  WeaponSpeed = 600\n  FireFX = FX_Blast\nEnd\n\
+                 Weapon MixGunA\n  WeaponSpeed = 300\n  FireFX = FX_Mixed\nEnd\n\
+                 Weapon MixGunB\n  WeaponSpeed = 900\n  FireFX = FX_Mixed\nEnd\n";
+    weapons.read(fired.as_bytes()).unwrap();
     let sources = EffectSources {
         systems: &particles,
         lists: &effects,
+        weapons: &weapons,
         trails,
         cap: 2500,
         shakes: GameDataIni::default().shakes,
@@ -220,13 +227,36 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
 }
 
 #[test]
-fn a_list_s_shakes_add_its_pulses_light_in_frames_and_its_scorches_mark_or_drop_as_the_game_draws_them()
- {
+fn a_list_s_shakes_add_and_its_pulses_scorches_and_tracers_draw_or_drop_as_the_game_draws_them() {
     // A severe and a strong shake, 5 and 2.5; a pulse of 30 that rises over 100 ms and falls over
     // 500, 3 and 15 frames; one of 19, which the game lights none of, and of 20, which it does;
     // one sized by its object, of a `Radius` of 100; one that never falls; a scorch of 15 at
-    // random, one of the shadow's 250, and one of no radius.
-    let lists = "FXList FX_Blast
+    // random, one of the shadow's 250, and one of no radius; a tracer of 300 units a second, one
+    // of its weapon's 600, of a chance of 2, and one of no chance. A tracer of its weapons' speed
+    // takes the first of two, and of no weapon's goes with its list.
+    let lists = "FXList FX_Mixed
+  Tracer
+  End
+End
+FXList FX_Unfired
+  Tracer
+  End
+End
+FXList FX_Blast
+  Tracer
+    Length = 20
+    Width = 0.5
+    Color = R:255 G:0 B:51
+    Speed = 300
+    DecayAt = 0.5
+    Probability = 0.7
+  End
+  Tracer
+    Probability = 2
+  End
+  Tracer
+    Probability = 0
+  End
   TerrainScorch
     Type = RANDOM
     Radius = 15
@@ -279,10 +309,13 @@ End
     assert_eq!(
         losses.finish(),
         [
+            dropped("FX_Blast", EffectDropCause::Tracer),
             dropped("FX_Blast", EffectDropCause::TerrainScorch),
             dropped("FX_Blast", EffectDropCause::LightPulse),
             dropped("FX_Blast", EffectDropCause::PulseSize),
             dropped("FX_Dark", EffectDropCause::LightPulse),
+            dropped("FX_Mixed", EffectDropCause::TracerSpeed),
+            dropped("FX_Unfired", EffectDropCause::TracerSpeed),
         ]
     );
     // The scorches' texture converts with the systems'.
@@ -336,10 +369,22 @@ End
         }
     );
     assert_eq!(file.pulses(), 20);
-    // The dark list, of no pulse left, goes.
+    // The dark and the unfired lists, of nothing left, go.
     assert_eq!(
         file.lists().keys().collect::<Vec<_>>(),
-        [&declared("fx_blast")]
+        [&declared("fx_blast"), &declared("fx_mixed")]
+    );
+    let tracer = |length, width, color, speed, decay, chance| ListTracer {
+        length,
+        width,
+        color,
+        speed,
+        decay,
+        chance,
+    };
+    assert_eq!(
+        file.lists()[&declared("fx_mixed")].tracers,
+        [tracer(10.0, 1.0, [1.0; 3], 300.0, 1.0, 1.0)]
     );
     let blast = &file.lists()[&declared("fx_blast")];
     assert_eq!(blast.shake, Some(7.5));
@@ -350,6 +395,13 @@ End
         last,
     };
     assert_eq!(blast.scorches, [scorch(15.0, 0, 3), scorch(250.0, 4, 4)]);
+    assert_eq!(
+        blast.tracers,
+        [
+            tracer(20.0, 0.5, [1.0, 0.0, 0.2], 300.0, 0.5, 0.7),
+            tracer(10.0, 1.0, [1.0; 3], 600.0, 1.0, 1.0),
+        ]
+    );
     // ⌈1 ms × 0.03⌉ is a frame; ⌈2333 × 0.03⌉ = ⌈69.99⌉ = 70.
     let fall = |frames| NonZeroU32::new(frames).unwrap();
     assert_eq!(

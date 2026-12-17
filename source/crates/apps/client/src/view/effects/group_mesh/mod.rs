@@ -25,6 +25,7 @@ use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ViewAxes};
 use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::scorch_run::ScorchRun;
 use crate::view::effects::stream_run::{StreamRun, StreamView};
+use crate::view::effects::tracer_run::{TracerRun, TracerView};
 use crate::view::effects::track_run::TrackRun;
 use crate::view::file_material::FileMaterial;
 use crate::view::ground_heights::GroundHeights;
@@ -43,6 +44,10 @@ pub(super) struct TrackMeshes(Vec<GroupMesh>);
 /// The scorches' draw group, of the marks' texture.
 #[derive(Resource, Debug)]
 pub(super) struct ScorchMesh(GroupMesh);
+
+/// The tracers' draw group, of their colors alone.
+#[derive(Resource, Debug)]
+pub(super) struct TracerMesh(GroupMesh);
 
 /// The streams' draw groups, by their textures' places: each group's mesh.
 #[derive(Resource, Debug)]
@@ -106,6 +111,12 @@ impl TrackMeshes {
 }
 
 impl ScorchMesh {
+    pub(super) const fn new(group: GroupMesh) -> Self {
+        Self(group)
+    }
+}
+
+impl TracerMesh {
     pub(super) const fn new(group: GroupMesh) -> Self {
         Self(group)
     }
@@ -178,6 +189,22 @@ impl EffectsPlugin {
         for (at, group) in stream_meshes.0.iter_mut().enumerate() {
             group.show(streams.group_mut(at), &mut meshes, &mut commands);
         }
+    }
+
+    /// Writes the tracers' mesh of their strips, facing the camera, each between its last two
+    /// steps, and shows it while it holds any.
+    pub(super) fn draw_tracers(
+        (book, steps): (Res<'_, EffectBook>, Res<'_, EffectSteps>),
+        (mut tracers, mut mesh): (ResMut<'_, TracerRun>, ResMut<'_, TracerMesh>),
+        camera: Single<'_, '_, &Transform, With<Camera3d>>,
+        mut meshes: ResMut<'_, Assets<Mesh>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        tracers.build(TracerView {
+            eye: camera.translation,
+            fraction: steps.fraction(book.step()),
+        });
+        mesh.0.show(tracers.quads_mut(), &mut meshes, &mut commands);
     }
 
     /// Writes the scorches' mesh, after a scorch marked the ground or the ground moved under

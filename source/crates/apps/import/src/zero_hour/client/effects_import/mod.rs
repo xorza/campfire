@@ -6,8 +6,8 @@ use bevy_math::{Quat, Vec2, Vec3};
 use campfire_client_files::{
     ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
     EffectList, EffectsFields, EmissionVelocity, EmissionVolume, LightPulse, ListScorch,
-    ListedSystem, LookDraw, OrbitLook, ParticleSystem, ScorchCell, ScorchMarks, ShakeCarry,
-    SlaveSystem, SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
+    ListTracer, ListedSystem, LookDraw, OrbitLook, ParticleSystem, ScorchCell, ScorchMarks,
+    ShakeCarry, SlaveSystem, SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -21,6 +21,7 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::fx_list_ini::{
     FxListIni, FxNugget, NuggetKind, ParticleNugget, PulseNugget, ScorchKind, ScorchNugget,
+    TracerNugget,
 };
 use crate::zero_hour::format::ini::game_data_ini::IniShakes;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
@@ -76,13 +77,15 @@ pub(crate) struct ActionSources<'a, C, T> {
     pub(crate) texture: T,
 }
 
-/// The sources of the effects: the install's systems and lists, the systems its weapons'
-/// projectiles carry, by their names, the most particles alive at once, the view's shakes, and
-/// where the archives hold a texture of a name.
+/// The sources of the effects: the install's systems and lists, its weapons, whose speeds a
+/// tracer of none of its own takes, the systems its weapons' projectiles carry, by their names,
+/// the most particles alive at once, the view's shakes, and where the archives hold a texture of
+/// a name.
 #[derive(Debug)]
 pub(crate) struct EffectSources<'a, F> {
     pub(crate) systems: &'a ParticleSystemIni,
     pub(crate) lists: &'a FxListIni,
+    pub(crate) weapons: &'a WeaponIni,
     pub(crate) trails: &'a [&'a str],
     pub(crate) cap: u32,
     pub(crate) shakes: IniShakes,
@@ -156,12 +159,25 @@ impl EffectsImport {
         let mut lists = BTreeMap::new();
         let mut open = Vec::new();
         let list_names = Self::names(NameSpace::List, sources.lists.lists().keys())?;
+        // The speeds of the weapons that fire each list, in their names' order, which its
+        // tracers of no speed take, as `Weapon::fireWeaponTemplate` passes its own.
+        let mut fired_at: BTreeMap<DeclaredName, Vec<f32>> = BTreeMap::new();
+        for weapon in sources.weapons.weapons().values() {
+            let fired = weapon.fire_fx.as_deref().map(ImportName::latin);
+            if let Some(Ok(list)) = fired.map(|name| name.declared()) {
+                fired_at.entry(list).or_default().push(weapon.speed);
+            }
+        }
         for (name, nuggets) in sources.lists.lists() {
+            let speeds = fired_at
+                .get(&list_names[name.as_str()])
+                .map_or(&[][..], Vec::as_slice);
             let mut systems = Vec::new();
             let mut heard = Vec::new();
             let mut shake = None;
             let mut pulses = Vec::new();
             let mut scorches = Vec::new();
+            let mut tracers = Vec::new();
             for nugget in nuggets {
                 let particles = match nugget {
                     FxNugget::ParticleSystem(particles) => particles,
@@ -179,6 +195,10 @@ impl EffectsImport {
                     }
                     FxNugget::Pulse(pulse) => {
                         pulses.extend(Self::pulse(name, pulse, losses));
+                        continue;
+                    }
+                    FxNugget::Tracer(tracer) => {
+                        tracers.extend(Self::tracer(name, *tracer, speeds, losses));
                         continue;
                     }
                     FxNugget::Scorch(scorch) => {
@@ -205,7 +225,10 @@ impl EffectsImport {
                     systems.push(entry);
                 }
             }
-            let felt = shake.is_some() || !pulses.is_empty() || !scorches.is_empty();
+            let felt = shake.is_some()
+                || !pulses.is_empty()
+                || !scorches.is_empty()
+                || !tracers.is_empty();
             if !systems.is_empty() || !heard.is_empty() || felt {
                 let list = EffectList {
                     systems,
@@ -213,6 +236,7 @@ impl EffectsImport {
                     shake,
                     pulses,
                     scorches,
+                    tracers,
                 };
                 lists.insert(list_names[name.as_str()].clone(), list);
             }
@@ -760,7 +784,6 @@ impl EffectsImport {
     const fn nugget_cause(kind: NuggetKind) -> EffectDropCause {
         match kind {
             NuggetKind::RayEffect => EffectDropCause::RayEffect,
-            NuggetKind::Tracer => EffectDropCause::Tracer,
             NuggetKind::FxListAtBonePos => EffectDropCause::AtBone,
         }
     }
@@ -826,6 +849,60 @@ impl EffectsImport {
             radius: nugget.radius,
             first,
             last,
+        })
+    }
+
+    /// The tracer of the list `list` that `nugget` makes (effects-left.md, A tracer is a streak
+    /// toward the target): its color's channels as shares of 255, its chance at most 1, its speed
+    /// its own, or that of the first of `speeds`, the speeds of the weapons that fire the list,
+    /// counted where they differ; none, counted, for one that never shows, of no chance, no
+    /// width, no decay, or a length or a speed below 0, or one of no speed of a list no weapon
+    /// fires; or of a number not finite.
+    fn tracer(
+        list: &str,
+        nugget: TracerNugget,
+        speeds: &[f32],
+        losses: &mut LossLog,
+    ) -> Option<ListTracer> {
+        let numbers = [
+            nugget.length,
+            nugget.width,
+            nugget.speed,
+            nugget.decay,
+            nugget.probability,
+        ];
+        if !numbers.iter().all(|number| number.is_finite()) {
+            losses.drop(Dropped::of(list, EffectDropCause::Number));
+            return None;
+        }
+        let shows = nugget.probability > 0.0
+            && nugget.width > 0.0
+            && nugget.decay > 0.0
+            && nugget.length >= 0.0
+            && nugget.speed >= 0.0;
+        if !shows {
+            losses.drop(Dropped::of(list, EffectDropCause::Tracer));
+            return None;
+        }
+        let speed = if nugget.speed > 0.0 {
+            nugget.speed
+        } else {
+            let Some(&first) = speeds.first() else {
+                losses.drop(Dropped::of(list, EffectDropCause::TracerSpeed));
+                return None;
+            };
+            if speeds.iter().any(|&speed| speed != first) {
+                losses.drop(Dropped::of(list, EffectDropCause::TracerSpeed));
+            }
+            first
+        };
+        Some(ListTracer {
+            length: nugget.length,
+            width: nugget.width,
+            color: nugget.color.map(|channel| f32::from(channel) / 255.0),
+            speed,
+            decay: nugget.decay,
+            chance: nugget.probability.min(1.0),
         })
     }
 

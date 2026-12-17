@@ -18,8 +18,12 @@ pub enum EffectDropCause {
     NoSystem,
     /// A list's nugget of a ray effect.
     RayEffect,
-    /// A list's nugget of a tracer.
+    /// A list's tracer that never shows: of no chance, no width or no decay, or of a length or
+    /// a speed below 0.
     Tracer,
+    /// A list's tracer of its weapon's speed, of a list no weapon fires, which shoots none, or
+    /// that weapons of several speeds fire, which takes the first's.
+    TracerSpeed,
     /// A list's pulse of light too small to light anything, which `createLightPulse` draws none
     /// of, or that never falls.
     LightPulse,

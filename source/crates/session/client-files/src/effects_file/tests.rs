@@ -5,6 +5,7 @@ use campfire_codec::Toml;
 use super::*;
 use crate::light_pulse::LightPulse;
 use crate::list_scorch::ListScorch;
+use crate::list_tracer::ListTracer;
 use crate::scorch_marks::ScorchCell;
 use crate::sound_event::{Hearers, SoundLimit, SoundPick, SoundRange};
 use crate::spread::Spread;
@@ -219,12 +220,17 @@ fn tank_hit(fields: &mut EffectsFields) -> &mut EffectList {
     fields.lists.get_mut(&declared("tank_hit")).unwrap()
 }
 
+fn tracer(fields: &mut EffectsFields) -> &mut ListTracer {
+    &mut tank_hit(fields).tracers[0]
+}
+
 #[test]
-fn a_list_shakes_pulses_and_scorches_and_one_that_does_not_hold_is_refused() {
+fn a_list_shakes_pulses_scorches_and_shoots_tracers_and_one_that_does_not_hold_is_refused() {
     // Shakes reach 150 units, at most 10 strong, keep 3/4 a step and still at 0.01; at most 20
     // pulses at once; up to 500 scorches of two cells, over 32768 vertices 0.0625 above the
     // ground. The tank's hit shakes by 2.5, pulses a yellow light of 30 that rises over 2 steps
-    // and falls over 15, and scorches 15 round of either cell.
+    // and falls over 15, scorches 15 round of either cell, and shoots, half the time, a red
+    // tracer 10 long and 0.3 wide at 600 units a second, fading out by its target.
     let shakes = r#"
     shakes = { range = 150.0, most = 10.0, keep = 0.75, still = 0.01 }
     pulses = 20
@@ -235,6 +241,7 @@ fn a_list_shakes_pulses_and_scorches_and_one_that_does_not_hold_is_refused() {
     shake = 2.5
     pulses = [{ color = [1.0, 1.0, 0.5], radius = 30.0, rise = 2, fall = 15 }]
     scorches = [{ radius = 15.0, first = 0, last = 1 }]
+    tracers = [{ length = 10.0, width = 0.3, color = [1.0, 0.0, 0.0], speed = 600.0, decay = 1.0, chance = 0.5 }]
 ";
     let text = format!("{shakes}{SMOKE}{list}");
     let file = EffectsFile::decode(text.as_bytes()).unwrap();
@@ -265,6 +272,17 @@ fn a_list_shakes_pulses_and_scorches_and_one_that_does_not_hold_is_refused() {
             radius: 15.0,
             first: 0,
             last: 1,
+        }]
+    );
+    assert_eq!(
+        hit.tracers,
+        [ListTracer {
+            length: 10.0,
+            width: 0.3,
+            color: [1.0, 0.0, 0.0],
+            speed: 600.0,
+            decay: 1.0,
+            chance: 0.5,
         }]
     );
     let marks = file.scorches().unwrap();
@@ -349,6 +367,12 @@ fn a_list_shakes_pulses_and_scorches_and_one_that_does_not_hold_is_refused() {
         list
     );
     assert_eq!(refused(|fields| fields.scorches = None), list);
+    // A tracer of no speed, of no width, of a chance of none or past 1, or of a channel past 1.
+    assert_eq!(refused(|fields| tracer(fields).speed = 0.0), list);
+    assert_eq!(refused(|fields| tracer(fields).width = 0.0), list);
+    assert_eq!(refused(|fields| tracer(fields).chance = 0.0), list);
+    assert_eq!(refused(|fields| tracer(fields).chance = 1.5), list);
+    assert_eq!(refused(|fields| tracer(fields).color[1] = -0.5), list);
     // Marks of no cell, no mark or a lift not finite.
     assert_eq!(
         refused(|fields| fields.scorches.as_mut().unwrap().cells.clear()),

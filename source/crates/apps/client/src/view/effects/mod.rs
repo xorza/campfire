@@ -28,7 +28,8 @@ use crate::view::effects::effect_plays::{EffectPlays, PlaySources};
 use crate::view::effects::effect_steps::EffectSteps;
 use crate::view::effects::fall_run::FallRun;
 use crate::view::effects::group_mesh::{
-    BeamMeshes, GroupKind, GroupMesh, ParticleMeshes, ScorchMesh, StreamMeshes, TrackMeshes,
+    BeamMeshes, GroupKind, GroupMesh, ParticleMeshes, ScorchMesh, StreamMeshes, TracerMesh,
+    TrackMeshes,
 };
 use crate::view::effects::muzzle_flashes::MuzzleFlashes;
 use crate::view::effects::particle_run::ParticleRun;
@@ -37,6 +38,7 @@ use crate::view::effects::scorch_run::ScorchRun;
 use crate::view::effects::seen_deaths::SeenDeaths;
 use crate::view::effects::state_run::StateRun;
 use crate::view::effects::stream_run::StreamRun;
+use crate::view::effects::tracer_run::TracerRun;
 use crate::view::effects::track_run::TrackRun;
 use crate::view::effects::tread_run::TreadRun;
 use crate::view::effects::wreck_run::WreckRun;
@@ -73,6 +75,7 @@ mod state_run;
 pub(crate) mod step_clock;
 pub(crate) mod stream_run;
 pub(crate) mod topple_plays;
+mod tracer_run;
 pub(crate) mod track_run;
 pub(crate) mod tread_run;
 pub(crate) mod wreck_run;
@@ -147,6 +150,7 @@ impl Plugin for EffectsPlugin {
                     Self::step,
                     Self::light,
                     Self::draw,
+                    Self::draw_tracers,
                     Self::draw_scorches.run_if(resource_exists::<ScorchRun>),
                     Self::stand_orbits,
                     Self::draw_beams,
@@ -243,6 +247,14 @@ impl EffectsPlugin {
         // strips may tile by.
         let beam_textures: Vec<Handle<Image>> = plays.beam_textures().iter().map(texture).collect();
         let beam_meshes: Vec<GroupMesh> = beam_textures.iter().cloned().map(additive).collect();
+        // A tracer is a streak of its color alone, blended by its alpha, as `Line3DClass` draws
+        // with no texture.
+        let tracers = materials.add(FileBlend::particles(Handle::default(), Blend::Alpha));
+        commands.insert_resource(TracerMesh::new(GroupMesh::new(
+            tracers,
+            GroupKind::Particles,
+        )));
+        commands.insert_resource(TracerRun::new(SEED));
         // The pool of the pulses' lights, idle, so a pulse moves no entity between archetypes.
         let lights: Vec<Entity> = (0..file.pulses())
             .map(|_| {

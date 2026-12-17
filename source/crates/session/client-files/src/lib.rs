@@ -36,6 +36,7 @@ mod ktx2_image;
 mod layout_file;
 mod light_pulse;
 mod list_scorch;
+mod list_tracer;
 mod lobby_menu;
 mod map_conditions;
 mod map_lights;
@@ -135,6 +136,7 @@ pub use crate::layout_file::{
 };
 pub use crate::light_pulse::LightPulse;
 pub use crate::list_scorch::ListScorch;
+pub use crate::list_tracer::ListTracer;
 pub use crate::lobby_menu::{LobbyMenu, LobbyMenuFields};
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};

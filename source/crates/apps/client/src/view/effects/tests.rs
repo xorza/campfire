@@ -106,7 +106,9 @@ fn listed(list: &str, system: &str, attached: bool) -> String {
 
 /// Effects of steps of 1/32 s: the smoke, which emits for ever; the puff, which emits for 2
 /// steps particles of one step, so it is gone after its second; and the flare, which emits one
-/// particle of 100 steps. A burst is a puff on its object and a flare; a blast is a flare, which
+/// particle of 100 steps. A burst is a puff on its object and a flare; a zing shoots a white
+/// tracer 2 m long and 0.5 m wide at 32 m/s, a metre a step, toward its target; a blast is a
+/// flare, which
 /// shakes the view by 2.5, pulses a white light of 30 that falls over 2 steps and scorches the
 /// ground 5 round, of shakes that reach 150, of one pulse at once and of scorches of one cell.
 fn effects() -> EffectsFile {
@@ -117,6 +119,12 @@ fn effects() -> EffectsFile {
             r#"scorches = { texture = "client/textures/scorch.ktx2", "#,
             "cells = [{ low = [0.0, 0.25], high = [0.25, 0.0] }], ",
             "most = 500, vertices = 32768, lift = 0.0625 }"
+        )
+        .to_owned(),
+        "[lists.zing]".to_owned(),
+        concat!(
+            "tracers = [{ length = 2.0, width = 0.5, color = [1.0, 1.0, 1.0], speed = 32.0, ",
+            "decay = 1.0, chance = 1.0 }]"
         )
         .to_owned(),
         "[lists.blast]\nshake = 2.5".to_owned(),
@@ -137,7 +145,7 @@ fn effects() -> EffectsFile {
 }
 
 /// A tank whose cannon fires from its muzzle and shows its flash for 100 ms, a burst, and whose
-/// defense's zap draws a beam of a strip 2 m wide for 100 ms, whose death
+/// defense's zap plays a zing and draws a beam of a strip 2 m wide for 100 ms, whose death
 /// plays a blast as it starts and as it ends and sinks it 2 m/s at once, and which falls once
 /// felled at 0.0625 rad/s² for each m/s of its feller's speed to lie at 1 rad; and a shell that
 /// trails the smoke and ends in a blast, and draws a beam of the zap's texture from 100 m above it
@@ -174,6 +182,7 @@ const UNITS: &str = r#"
     [actions.cannon]
     fire = "burst"
     [actions.zap]
+    fire = "zing"
     beam = { strips = { texture = "beam.png", layers = [{ width = "2", color = ["1", "0", "0"] }], tiles = { along = "0" }, scroll = "0" }, ms = 100 }
 "#;
 
@@ -494,6 +503,12 @@ fn a_defenses_shot_draws_its_beam_to_the_unit_it_struck_for_its_time() {
         .spawn((shell, stage.shell, Unpredicted))
         .id();
     stage.frame();
+    // Where its drawing stands in the world, as the app's transform propagation, which the stage
+    // runs none of, gives it.
+    let world = stage.app.world_mut();
+    let drawn = world.get::<Drawing>(struck).unwrap().root();
+    let place = GlobalTransform::from(*world.get::<Transform>(drawn).unwrap());
+    world.entity_mut(drawn).insert(place);
     let meshes = stage.meshes();
     // The tank's defense fires at the shell: a shot of its zap, from the tank's drawing, as no
     // barrel of its look holds the zap.
@@ -518,18 +533,24 @@ fn a_defenses_shot_draws_its_beam_to_the_unit_it_struck_for_its_time() {
     };
     assert_eq!(world.resource::<SeenShots>().fired(), [fired]);
     assert!(world.get::<Drawing>(struck).is_some());
+    // Its zing shoots its tracer from the tank toward the shell, 10 m away: it lives the 8 steps
+    // its far end takes to reach the shell, and ran the step of the frame it was shot in.
+    assert_eq!(world.resource::<TracerRun>().lives(), [[1, 8]]);
     // Its beam's group draws its one strip, 4 vertices and 2 triangles, for its 100 ms, 3 frames
-    // of 31.25 ms past the one it fired in; at 125 ms it draws none.
-    let beam = [[4, 6]];
+    // of 31.25 ms past the one it fired in; at 125 ms it draws none. The tracer's group draws
+    // its strip all the while.
+    let beam = [[4, 6], [4, 6]];
     assert_eq!(stage.meshes(), [beam.as_slice(), &meshes].concat());
     for _ in 0..3 {
         stage.frame();
         assert_eq!(stage.meshes(), [beam.as_slice(), &meshes].concat());
     }
-    // Its group's mesh, holding none, is hidden.
+    // Its group's mesh, holding none, is hidden; the tracer flies on, 3 steps from its end.
     assert_eq!(stage.hidden(), 0);
     stage.frame();
     assert_eq!(stage.hidden(), 1);
+    let world = stage.app.world();
+    assert_eq!(world.resource::<TracerRun>().lives(), [[5, 8]]);
 }
 
 #[test]
