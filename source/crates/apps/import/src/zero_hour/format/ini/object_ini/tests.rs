@@ -38,6 +38,7 @@ use crate::zero_hour::format::ini::object_ini::ini_supply::{
     FactionList, GathererClass, IniSpawn, OverTime, SelfHeal, SupplyBoost, SupplyCenter,
     SupplyDock, SupplyGatherer,
 };
+use crate::zero_hour::format::ini::object_ini::ini_unit_sounds::IniUnitSounds;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
@@ -1108,7 +1109,10 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
           Object Twice\n Prerequisites\n  Object = A\n End\n Prerequisites\n  Object = B\n End\nEnd\n\
           Object Refunded\n RefundValue = 300\nEnd\n\
           Object Voiced\n VoiceSelect = RangerVoiceSelect\n VoiceMove = NONE\n VoiceCreated = Made\n\
-           UnitSpecificSounds\n  VoiceCreate = RangerVoiceCreate\n  VoiceEnter = In\n End\nEnd\n\
+           SoundAmbient = Hum\n SoundAmbientRubble = Hum\n SoundAmbientRubble = NoSound\n\
+           SoundMoveLoop = NONE\n UnitSpecificSounds\n  VoiceCreate = Lost\n  Afterburner = Lost\n\
+           End\n UnitSpecificSounds\n  VoiceCreate = RangerVoiceCreate\n  VoiceEnter = In\n\
+           TurretMoveLoop = Turn\n End\nEnd\n\
           ObjectReskin VoicedRed Voiced\n VoiceSelect = Other\nEnd\n",
     )
     .unwrap();
@@ -1124,6 +1128,19 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     };
     assert_eq!(*ini.named("Voiced").unwrap().voices(), voiced);
     assert_eq!(*ini.named("VoicedRed").unwrap().voices(), voiced);
+    // Its sounds: `NoSound` clears a field, `NONE` names an event, and a second
+    // `UnitSpecificSounds` block starts its sounds again.
+    assert_eq!(
+        *ini.named("Voiced").unwrap().sounds(),
+        IniUnitSounds {
+            ambient: [Some("Hum".to_owned()), None, None],
+            rubble: None,
+            move_start: [None, None],
+            move_loop: [Some("NONE".to_owned()), None],
+            turret: Some("Turn".to_owned()),
+            afterburner: None,
+        }
+    );
     assert_eq!(
         build(&ini, "CenterRed"),
         build(&ini, "AmericaCommandCenter")

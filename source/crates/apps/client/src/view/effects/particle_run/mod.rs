@@ -56,14 +56,16 @@ pub(crate) struct FeltAt {
     pub(crate) at: Vec3,
 }
 
-/// A sound an effect, a fire or a voice played: its id, the place it plays at, and the player and
-/// the team of the unit that played it, which say who hears it, none for an effect of no unit's
-/// (02-engine-core.md, A sound is an effect).
+/// A sound an effect, a fire, a voice or a unit played: its id, the place it plays at, the player
+/// and the team of the unit that played it, which say who hears it, none for an effect of no
+/// unit's (02-engine-core.md, A sound is an effect), and the entity whose place it follows, none
+/// for none.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HeardAt {
     pub(crate) sound: SoundId,
     pub(crate) at: Vec3,
     pub(crate) source: Option<SoundSource>,
+    pub(crate) follows: Option<Entity>,
 }
 
 /// A sound a holder keeps playing (eva-and-sound.md, A loop is held): its id, the entity it
@@ -329,6 +331,7 @@ impl ParticleRun {
             sound,
             at: place,
             source: None,
+            follows: None,
         });
         self.heard.extend(heard);
         if book.is_felt(list) {

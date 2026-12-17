@@ -69,6 +69,7 @@ use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
+use crate::zero_hour::format::ini::object_ini::ini_unit_sounds::IniUnitSounds;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
@@ -183,6 +184,7 @@ pub(crate) struct IniObject {
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
     pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
+    pub(super) sounds: IniUnitSounds,
     /// Its `VisionRange`, 0 when absent, and its `ShroudClearingRange`, -1 when absent, as
     /// `ThingTemplate` starts them.
     pub(super) vision_range: f32,
@@ -363,6 +365,7 @@ impl IniObject {
             emp: None,
             repair: None,
             voices: IniVoices::default(),
+            sounds: IniUnitSounds::default(),
             vision_range: 0.0,
             shroud_clearing_range: -1.0,
             reveal_to_all_range: -1.0,
@@ -521,6 +524,11 @@ impl IniObject {
     /// The voices it answers with.
     pub(crate) const fn voices(&self) -> &IniVoices {
         &self.voices
+    }
+
+    /// The sounds it plays by what it does.
+    pub(crate) const fn sounds(&self) -> &IniUnitSounds {
+        &self.sounds
     }
 
     /// The slow death a normal death of it most likely takes, as `SlowDeathBehavior::onDie` draws

@@ -46,21 +46,11 @@ impl HeldPlays {
         self.0.push(held);
     }
 
-    /// Releases each play at `now`: forgets one that is gone, by `plays`; cuts one whose holder
-    /// is gone, by `held_by`, with `cut`, as a play that loses its object's place is cut; and
-    /// stops one past its time, its file and its decay still to play.
-    pub(super) fn release(
-        &mut self,
-        now: Duration,
-        plays: impl Fn(Entity) -> bool,
-        held_by: impl Fn(Entity) -> bool,
-        mut cut: impl FnMut(Entity),
-    ) {
+    /// Releases each play at `now`: forgets one that is gone, by `plays`, as one whose holder went
+    /// is cut with it; and stops one past its time, its file and its decay still to play.
+    pub(super) fn release(&mut self, now: Duration, plays: impl Fn(Entity) -> bool) {
         self.0.retain(|held| {
             if !plays(held.play) {
-                false
-            } else if !held_by(held.holder) {
-                cut(held.play);
                 false
             } else if now > held.until {
                 held.stop.stop();

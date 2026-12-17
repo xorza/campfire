@@ -8,7 +8,7 @@ use bevy::audio::{
     SpatialAudioSink, SpatialListener, Volume,
 };
 use bevy::camera::{Camera, Camera3d};
-use bevy::ecs::change_detection::{DetectChanges, Ref};
+use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut, Ref};
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::message::MessageReader;
@@ -21,15 +21,17 @@ use bevy::math::Vec3;
 use bevy::time::Time;
 use bevy::transform::components::{GlobalTransform, Transform};
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundFile, SoundLimit, SoundLoops, SoundRange, SoundSight,
+    Hearers, Listener, Music, SoundCull, SoundFile, SoundLimit, SoundLoops, SoundRange,
     SoundVolumes, ZoomBoost,
 };
+use campfire_combat::TurretAim;
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_mode::{ChoiceData, MatchPicks};
+use campfire_names::MatchNames;
 use campfire_production::MadeAt;
-use campfire_sim::{EntityIndex, Unpredicted};
-use campfire_units::{Leaving, Owner, TypeOriginBook};
-use campfire_values::{NameId, PackageIndex, PackagePath, Relation, Team, UnitType};
+use campfire_sim::{EntityIndex, MatchRate, Position, Unpredicted};
+use campfire_units::{Dead, Destination, Leaving, Life, Owner, TypeOriginBook};
+use campfire_values::{NameId, PackageIndex, PackagePath, Relation, Team, UnitTags, UnitType};
 use campfire_vision::{CellBits, SeenCells};
 use tracing::error;
 
@@ -38,8 +40,9 @@ use crate::own_player::OwnPlayer;
 use crate::player_settings;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
 use crate::view::client_data::ClientLoad;
+use crate::view::drawing::DrawingOf;
 use crate::view::effects::effect_book::{EffectBook, SoundId};
-use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource};
+use crate::view::effects::particle_run::{HeardAt, HeldAt, ParticleRun, SoundSource};
 use crate::view::fog::MatchFog;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::level_rise::LevelRise;
@@ -50,6 +53,8 @@ use crate::view::sounds::held_plays::{HeldPlay, HeldPlays};
 use crate::view::sounds::play_portions::{PlayDraw, PlayPortions};
 use crate::view::sounds::playlist::Playlist;
 use crate::view::sounds::sound_play::{PlayStop, SoundPlay};
+use crate::view::sounds::type_sounds::{TypeSounds, UnitPlay};
+use crate::view::sounds::unit_sound_state::{SoundFacts, UnitAsk, UnitSoundState};
 use crate::view::view_dice::ViewDice;
 use crate::view::view_systems::ViewSystems;
 
@@ -59,24 +64,28 @@ mod held_plays;
 mod play_portions;
 mod playlist;
 mod sound_play;
+mod type_sounds;
+mod unit_sound_state;
 
 /// The match's sounds (02-engine-core.md, The client plays by Bevy's audio; 02-engine-core.md, A
 /// sound falls off as the release game's and fades to its range's end; 02-engine-core.md, The
 /// listener is the game's microphone; 02-engine-core.md, A look names its voices;
 /// 02-engine-core.md, Music by a choice; eva-and-sound.md, A play is its portions;
-/// eva-and-sound.md, A loop is held): each sound an effect, a fire or a voice plays, or a holder
-/// holds, starts once the frame's effects ran, if its player hears it, its files loaded and its
-/// limit leaves room, its first file as its pick draws it, at a volume and a pitch drawn of its
-/// ranges, and plays its portions; a held one follows its holder, stops past its time and is cut as
-/// its holder goes; a positional one sounds from its place, its volume following the listener each
-/// frame by its fade and the zoom; a flat one sounds at its volume; and the music plays the
+/// eva-and-sound.md, A loop is held; eva-and-sound.md, A unit's sound follows what it does): each
+/// sound an effect, a fire, a voice or a unit plays, or a holder holds, starts once the frame's
+/// effects ran, if its player hears it there, its files loaded and its limit leaves room, its first
+/// file as its pick draws it, at a volume and a pitch drawn of its ranges, and plays its portions;
+/// a held one follows its holder, stops past its time and is cut as its holder goes; a positional
+/// one sounds from its place, its volume following the listener each frame by its fade and the
+/// zoom, and is cut past its range where its sound culls it; a flat one sounds at its volume; and
+/// the music plays the
 /// playlist of the player's pick, one track after another, from its first again after its last.
 #[derive(Debug)]
 pub(crate) struct SoundsPlugin;
 
 /// The match's sounds: each sound's files, by the sound's id, the turn of each sound of files in
-/// turn and the first file each play of it drew last, the mode's sound file, each type's voices,
-/// the sound of a unit's rise, the playlist of the player's pick, once known, and its next track,
+/// turn and the first file each play of it drew last, the mode's sound file, each type's voices
+/// and sounds, the sound of a unit's rise, the playlist of the player's pick, once known, and its next track,
 /// the plays started, which order them by age, and the dice of the draws.
 #[derive(Resource, Debug)]
 struct MatchSounds {
@@ -84,6 +93,7 @@ struct MatchSounds {
     picks: Vec<FilePick>,
     mix: SoundFile,
     voices: Vec<TypeVoices>,
+    units: TypeSounds,
     promoted: Option<SoundId>,
     playlist: Option<Playlist>,
     track: usize,
@@ -112,12 +122,13 @@ struct PlayingSound {
 }
 
 /// A play asked: its sound, its place, the entity that holds it, none for a play no holder holds,
-/// and the unit it plays for.
+/// the entity whose place it follows, none for none, and the unit it plays for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct PlayAsk {
     sound: SoundId,
     at: Vec3,
     holder: Option<Entity>,
+    follows: Option<Entity>,
     source: Option<SoundSource>,
 }
 
@@ -168,6 +179,36 @@ type TrainedUnits<'w, 's> = Query<
         Has<MadeAt>,
     ),
     (Added<UnitType>, Allow<Unpredicted>),
+>;
+
+/// What a unit holds that its sounds test: its life, its tags, its destination, whether it is
+/// dead, its turret's aim, its place, and its player and team.
+type UnitSoundParts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<&'static Life>,
+        &'static UnitTags,
+        Option<&'static Destination>,
+        Has<Dead>,
+        Option<&'static TurretAim>,
+        &'static Position,
+        (Option<&'static Owner>, Option<&'static Team>),
+    ),
+    Allow<Unpredicted>,
+>;
+
+/// The roots of the drawings of units of sounds: each one's entity, its unit, its place and its
+/// unit's sounds' state.
+type SoundingRoots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static DrawingOf,
+        &'static GlobalTransform,
+        &'static mut UnitSoundState,
+    ),
 >;
 
 /// The cameras of the world's view, the one a play off the screen is muffled by.
@@ -221,7 +262,13 @@ impl Plugin for SoundsPlugin {
                 // A mode of no effects holds no sound of theirs: its looks name none, and it plays
                 // its music alone.
                 (
-                    (Self::voice, Self::play, Self::release, Self::mix)
+                    (
+                        Self::voice,
+                        Self::unit_sounds,
+                        Self::play,
+                        Self::release,
+                        Self::mix,
+                    )
                         .chain()
                         .run_if(resource_exists::<EffectBook>),
                     Self::music,
@@ -243,7 +290,7 @@ impl SoundsPlugin {
     fn load(
         (load, packages): (Res<'_, ClientLoad>, Res<'_, ClientPackages>),
         book: Option<Res<'_, EffectBook>>,
-        origins: Res<'_, TypeOriginBook>,
+        (origins, names): (Res<'_, TypeOriginBook>, Res<'_, MatchNames>),
         assets: Res<'_, AssetServer>,
         mut commands: Commands<'_, '_>,
     ) {
@@ -295,6 +342,13 @@ impl SoundsPlugin {
                 }
             }
         }
+        let units = book.map_or_else(TypeSounds::default, |book| {
+            let types = origins.iter().map(|(_, origin)| {
+                let look = load.of(origin.package).units.units().get(&*origin.name);
+                (&*origin.name, look.map(|look| &*look.sounds))
+            });
+            TypeSounds::of(types, book, &names)
+        });
         let promoted = load.sound.promoted.as_ref().and_then(|name| {
             let id = book.and_then(|book| book.sound_id(name));
             if id.is_none() {
@@ -314,6 +368,7 @@ impl SoundsPlugin {
                 ..load.sound.clone()
             },
             voices,
+            units,
             promoted,
             playlist: None,
             track: 0,
@@ -391,6 +446,7 @@ impl SoundsPlugin {
                         owner: own_slot,
                         team,
                     }),
+                    follows: None,
                 });
             }
         };
@@ -411,6 +467,7 @@ impl SoundsPlugin {
                         owner: own_slot,
                         team,
                     }),
+                    follows: None,
                 });
             }
         }
@@ -425,16 +482,96 @@ impl SoundsPlugin {
                     owner: Some(owner.player_slot()),
                     team,
                 }),
+                follows: None,
             });
         }
     }
 
-    /// Starts each sound the frame's effects, fires and voices played, and each a holder holds that
-    /// plays for it no more, that the player hears, its files loaded, and its limit leaves room
-    /// for among the plays alive and those the frame started, the oldest of an interrupting sound
-    /// stopped in its place; a play its holder holds still it holds to the later time.
+    /// Steps the sounds of each drawn unit of a type of them, its state added to its drawing's root
+    /// as the root comes, and asks their plays at the root, following it: one held while its sound
+    /// holds, and one played once as its sound starts to hold (eva-and-sound.md, A unit's sound
+    /// follows what it does; eva-and-sound.md, A turret turns for two ticks).
+    fn unit_sounds(
+        (time, rate): (Res<'_, Time>, Res<'_, MatchRate>),
+        (sounds, mut run): (Res<'_, MatchSounds>, ResMut<'_, ParticleRun>),
+        (drawn, mut roots): (
+            Query<'_, '_, (Entity, &DrawingOf), Added<DrawingOf>>,
+            SoundingRoots<'_, '_>,
+        ),
+        (types, units): (
+            Query<'_, '_, &UnitType, Allow<Unpredicted>>,
+            UnitSoundParts<'_, '_>,
+        ),
+        mut commands: Commands<'_, '_>,
+        mut asks: Local<'_, Vec<UnitAsk>>,
+    ) {
+        for (root, &DrawingOf(unit)) in &drawn {
+            let Ok(unit_type) = types.get(unit) else {
+                continue;
+            };
+            if !sounds.units.of_type(unit_type.index()).is_empty() {
+                commands
+                    .entity(root)
+                    .insert(UnitSoundState::new(unit_type.index()));
+            }
+        }
+        let now = time.elapsed();
+        let turning = rate.length() * 2;
+        for (root, &DrawingOf(unit), place, mut state) in &mut roots {
+            let Ok((life, tags, destination, dead, aim, &position, (owner, team))) =
+                units.get(unit)
+            else {
+                continue;
+            };
+            let facts = SoundFacts {
+                now,
+                turning,
+                dead,
+                life: life.map(|life| [life.current(), life.max()]),
+                tags: tags.tags,
+                goal: destination.copied().and_then(Destination::goal),
+                aim: aim.map(|aim| [aim.angle(), aim.pitch()]),
+                place: position,
+            };
+            asks.clear();
+            let type_sounds = sounds.units.of_type(state.type_at());
+            state
+                .bypass_change_detection()
+                .step(type_sounds, facts, &mut asks);
+            let source = team.map(|&team| SoundSource {
+                owner: owner.map(|owner| owner.player_slot()),
+                team,
+            });
+            for ask in &*asks {
+                match ask.play {
+                    UnitPlay::Held => run.hold(HeldAt {
+                        sound: ask.sound,
+                        holder: root,
+                        source,
+                        until: now,
+                    }),
+                    UnitPlay::Once => run.hear(HeardAt {
+                        sound: ask.sound,
+                        at: place.translation(),
+                        source,
+                        follows: Some(root),
+                    }),
+                }
+            }
+        }
+    }
+
+    /// Starts each sound the frame's effects, fires, voices and units played, and each a holder
+    /// holds that plays for it no more, that the player hears there, its files loaded, and its
+    /// limit leaves room for among the plays alive and those the frame started, the oldest of an
+    /// interrupting sound stopped in its place; a play its holder holds still it holds to the later
+    /// time.
     fn play(
-        (own, fog): (OwnPlayer<'_, '_>, Option<Res<'_, MatchFog>>),
+        (own, fog, hearing): (
+            OwnPlayer<'_, '_>,
+            Option<Res<'_, MatchFog>>,
+            Res<'_, Hearing>,
+        ),
         (book, mut run): (Res<'_, EffectBook>, ResMut<'_, ParticleRun>),
         (mut sounds, mut held): (ResMut<'_, MatchSounds>, ResMut<'_, HeldPlays>),
         (sources, mut plays): (Res<'_, Assets<AudioSource>>, ResMut<'_, Assets<SoundPlay>>),
@@ -468,7 +605,7 @@ impl SoundsPlugin {
                 return None;
             }
             let at = event.range.map(|_| ask.at);
-            if event.heard_in == SoundSight::Seen && at.is_some_and(|at| !sight.sees(at)) {
+            if Self::culls(event.cull, event.range, ask.at, hearing.at, sight) {
                 return None;
             }
             // A sound whose files have not loaded is not heard: late, it would be wrong.
@@ -517,7 +654,7 @@ impl SoundsPlugin {
             let play = PlayingSound {
                 sound: ask.sound,
                 at,
-                follows: ask.holder,
+                follows: ask.follows,
                 volume,
                 started: sounds.started,
             };
@@ -545,6 +682,7 @@ impl SoundsPlugin {
                 sound: heard.sound,
                 at: heard.at,
                 holder: None,
+                follows: heard.follows,
                 source: heard.source,
             });
         }
@@ -559,6 +697,7 @@ impl SoundsPlugin {
                 sound: asked.sound,
                 at: place.translation(),
                 holder: Some(asked.holder),
+                follows: Some(asked.holder),
                 source: asked.source,
             };
             if let Some(started) = start(ask) {
@@ -573,40 +712,76 @@ impl SoundsPlugin {
         }
     }
 
-    /// Releases the held plays as the view's clock stands: a play past its time stops, and one
-    /// whose holder is gone is cut (eva-and-sound.md, A loop is held).
+    /// Whether a play of a sound of `cull` and `range` at `at` goes unheard as it starts, the
+    /// listener at `listener` and its player seeing by `sight` (eva-and-sound.md, A sound is not
+    /// heard past its range or where its player does not see): from its range's end on, of a sound
+    /// that culls far plays, as `SoundManager::canPlayNow` culls one at its `MaxRange`; and where
+    /// its player does not see, of a sound that culls unseen ones.
+    fn culls(
+        cull: SoundCull,
+        range: Option<SoundRange>,
+        at: Vec3,
+        listener: Vec3,
+        sight: Sight<'_>,
+    ) -> bool {
+        let far = || range.is_some_and(|range| at.distance(listener) >= range.silent);
+        match cull {
+            SoundCull::Never => false,
+            SoundCull::Far => far(),
+            SoundCull::FarOrUnseen => far() || !sight.sees(at),
+        }
+    }
+
+    /// Ends the plays that end as the view's clock stands: stands each play that follows an entity
+    /// at the entity's place, and cuts it as the entity goes, as `processPlayingList` stops a play
+    /// that lost its object's place; cuts a positional one from its range's end on, of a sound that
+    /// culls far plays, as `MilesAudioManager::processPlayingList` stops a play its distance
+    /// silences (eva-and-sound.md, A sound is not heard past its range or where its player does not
+    /// see); and releases the held plays: one past its time stops, its holder's cut forgotten
+    /// (eva-and-sound.md, A loop is held).
     fn release(
-        time: Res<'_, Time>,
+        (time, book, hearing): (Res<'_, Time>, Res<'_, EffectBook>, Res<'_, Hearing>),
         mut held: ResMut<'_, HeldPlays>,
-        (playing, holders): (
-            Query<'_, '_, (), With<PlayingSound>>,
-            Query<'_, '_, (), With<GlobalTransform>>,
-        ),
+        mut playing: Query<'_, '_, (Entity, &mut PlayingSound)>,
+        places: Query<'_, '_, &GlobalTransform, Without<PlayingSound>>,
         mut commands: Commands<'_, '_>,
+        mut cut: Local<'_, Vec<Entity>>,
     ) {
-        held.release(
-            time.elapsed(),
-            |play| playing.contains(play),
-            |holder| holders.contains(holder),
-            |play| commands.entity(play).despawn(),
-        );
+        cut.clear();
+        for (entity, mut play) in &mut playing {
+            let followed = play.follows.map(|followed| places.get(followed));
+            let gone = match (followed, &mut play.at) {
+                (Some(Ok(place)), Some(at)) => {
+                    *at = place.translation();
+                    false
+                }
+                (Some(Ok(_)), None) | (None, _) => false,
+                (Some(Err(_)), _) => true,
+            };
+            let event = book.sound(play.sound);
+            let far = play
+                .at
+                .zip(event.range)
+                .is_some_and(|(at, range)| at.distance(hearing.at) >= range.silent);
+            if gone || (far && event.cull != SoundCull::Never) {
+                commands.entity(entity).despawn();
+                cut.push(entity);
+            }
+        }
+        held.release(time.elapsed(), |play| {
+            playing.contains(play) && !cut.contains(&play)
+        });
     }
 
     /// Sets each positional play's volume by its draw, its class, its fade from the listener and
-    /// the zoom, and stands its emitter in its direction from the listener, a play that follows
-    /// a holder at its holder's place while it stands; a flat play keeps the volume it started at
-    /// (`start_volume`).
+    /// the zoom, and stands its emitter in its direction from the listener; a flat play keeps the
+    /// volume it started at (`start_volume`).
     fn mix(
         (book, sounds, hearing): (Res<'_, EffectBook>, Res<'_, MatchSounds>, Res<'_, Hearing>),
-        mut positional: Query<'_, '_, (&mut PlayingSound, &mut SpatialAudioSink, &mut Transform)>,
-        places: Query<'_, '_, &GlobalTransform, Without<PlayingSound>>,
+        mut positional: Query<'_, '_, (&PlayingSound, &mut SpatialAudioSink, &mut Transform)>,
     ) {
         let volumes = sounds.mix.volumes;
-        for (mut play, mut sink, mut transform) in &mut positional {
-            let followed = play.follows.and_then(|holder| places.get(holder).ok());
-            if let (Some(at), Some(place)) = (&mut play.at, followed) {
-                *at = place.translation();
-            }
+        for (play, mut sink, mut transform) in &mut positional {
             let (Some(at), Some(range)) = (play.at, book.sound(play.sound).range) else {
                 continue;
             };
@@ -679,9 +854,9 @@ impl Heard {
 }
 
 impl Sight<'_> {
-    /// Whether the player sees `at` (eva-and-sound.md, A sound is heard where its player sees):
-    /// everywhere of no vision or as a spectator; past the grid, nowhere, as no cell there is
-    /// clear.
+    /// Whether the player sees `at` (eva-and-sound.md, A sound is not heard past its range or
+    /// where its player does not see): everywhere of no vision or as a spectator; past the grid,
+    /// nowhere, as no cell there is clear.
     fn sees(self, at: Vec3) -> bool {
         let (Some(fog), Some(seen)) = (self.fog, self.seen) else {
             return true;

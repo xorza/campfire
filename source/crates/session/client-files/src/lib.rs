@@ -85,6 +85,7 @@ mod topple_look;
 mod track_marks;
 mod tread_dust;
 mod tread_look;
+mod unit_sound;
 mod water_surface;
 mod way_look;
 mod wreck;
@@ -189,7 +190,7 @@ pub use crate::setup_menu::{
 pub use crate::shake_carry::ShakeCarry;
 pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens};
 pub use crate::sound_event::{
-    Hearers, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange, SoundSight,
+    Hearers, SoundCull, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange,
 };
 pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};
 pub use crate::spread::Spread;
@@ -211,6 +212,7 @@ pub use crate::topple_look::ToppleLook;
 pub use crate::track_marks::TrackMarks;
 pub use crate::tread_dust::{SpeedScale, TreadDust};
 pub use crate::tread_look::{TrackLook, TreadLook};
+pub use crate::unit_sound::{SoundWhen, UnitSound};
 pub use crate::water_surface::{WaterSurface, WaterVertex};
 pub use crate::way_look::WayLook;
 pub use crate::wreck::{Wreck, WreckLaunch, WreckList, WreckSink};

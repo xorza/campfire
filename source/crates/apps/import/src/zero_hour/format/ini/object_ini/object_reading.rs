@@ -1538,10 +1538,13 @@ impl Reading {
                     self.stack.push(ReadBlock::BeaconPulse);
                     return Ok(());
                 }
-                if open.object.voices.field(word, at)? {
+                if open.object.voices.field(word, at)? || open.object.sounds.field(word, at)? {
                     return Ok(());
                 }
                 if word == "unitspecificsounds" && tokens.len() == 1 {
+                    // `parsePerUnitSounds` starts the block's sounds again.
+                    open.object.voices.create = None;
+                    open.object.sounds.open_unit_specific();
                     self.stack.push(ReadBlock::UnitSounds);
                     return Ok(());
                 }
@@ -1566,6 +1569,7 @@ impl Reading {
             ReadBlock::UnitSounds => {
                 let open = self.object.as_mut().expect("a block is an object's");
                 open.object.voices.unit_specific(word, at)?;
+                open.object.sounds.unit_specific(word, at)?;
             }
             ReadBlock::Object => self.object_field(word, at)?,
             ReadBlock::Other if ObjectFiles::opens(word, tokens) => {

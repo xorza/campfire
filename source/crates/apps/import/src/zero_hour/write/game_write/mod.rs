@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU8, NonZeroU32};
 use std::path::Path;
 
+use campfire_airfields::Airfields;
 use campfire_client_files::{
     ActionLook, AttackMark, BeaconPulse, ButtonLook, ButtonProgress, CameraFile, ClientFile,
     ClientModel, ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile,
@@ -10,8 +11,8 @@ use campfire_client_files::{
     KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapWeather, Minimap, ModelScale,
     ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile,
     PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, PromotionMark, RadarMark,
-    RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars, SizedDecal, SoundFile, SpeedScale,
-    TagIcon, TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
+    RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars, SizedDecal, SoundFile, SoundWhen,
+    SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -26,7 +27,7 @@ use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
 use crate::zero_hour::client::effects_import::{ActionSources, EffectSources, EffectsImport};
 use crate::zero_hour::client::press_import;
-use crate::zero_hour::client::sound_import::SoundImport;
+use crate::zero_hour::client::sound_import::{SoundImport, UnitSoundSources};
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
@@ -34,6 +35,7 @@ use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
 use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::radius_cursor_type::RadiusCursorType;
 use crate::zero_hour::format::ini::weather_ini::WeatherIni;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
@@ -1184,13 +1186,36 @@ impl<'r> GameWrite<'r> {
         if unnamed > 0 {
             losses.drop(ImportLoss::UnnamedLooks { looks: unnamed });
         }
-        // Each look's voices, and who sees it on the minimap, and the music of each faction's base
-        // side (02-engine-core.md, A look names its voices; 02-engine-core.md, The minimap is drawn
-        // from the terrain at load; 02-engine-core.md, Music by a choice).
+        // Each look's voices and sounds, and who sees it on the minimap, and the music of each
+        // faction's base side (02-engine-core.md, A look names its voices; eva-and-sound.md, A
+        // unit's sound follows what it does; 02-engine-core.md, The minimap is drawn from the
+        // terrain at load; 02-engine-core.md, Music by a choice).
+        let bands = LookFlags::damage_bands(&game.game_data)?;
+        let afterburner = DeclaredName::new(Airfields::AFTERBURNER.name())
+            .expect("an engine tag's name is a name");
         for object in game.objects.objects() {
             let name = TypeName::of(object)?;
             if let Some(look) = looks.units.get_mut(name.declared()) {
                 look.voices = sounds.voices(object.voices(), losses)?;
+                // A jet's ambient sound is its engines', which run while it moves or burns, as
+                // `JetAIUpdate::update` enables it; one a helipad makes plays it while it lives
+                // (eva-and-sound.md, A jet's engines run while it moves or burns).
+                let jet = object.fight().jet.is_some();
+                let ambient = if jet && !object.kinds().holds(ObjectKind::ProducedAtHelipad) {
+                    SoundWhen::Moves {
+                        still_ms: LookFlags::STILL_MS,
+                        tags: vec![afterburner.clone()],
+                    }
+                } else {
+                    SoundWhen::Lives
+                };
+                let sources = UnitSoundSources {
+                    sounds: object.sounds(),
+                    ambient,
+                    burns: jet.then(|| afterburner.clone()),
+                    bands,
+                };
+                look.sounds = sounds.unit_sounds(sources, losses)?;
                 look.radar = match object.radar_priority() {
                     RadarPriority::Unset | RadarPriority::NotOnRadar => RadarShown::Never,
                     RadarPriority::LocalUnitOnly => RadarShown::Owner,

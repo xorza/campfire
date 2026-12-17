@@ -1,17 +1,20 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 
+use campfire_client_files::LifeShare;
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundEvent, SoundFile, SoundLimit, SoundLoops, SoundPick, SoundRange,
-    SoundSight, SoundVolumes, UnitVoices, ZoomBoost,
+    Hearers, Listener, Music, SoundCull, SoundEvent, SoundFile, SoundLimit, SoundLoops, SoundPick,
+    SoundRange, SoundVolumes, SoundWhen, UnitSound, UnitVoices, ZoomBoost,
 };
 use campfire_common::DeclaredName;
+use campfire_math::Num;
 use campfire_values::PackagePath;
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::NameSpace;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::ini::audio_ini::{AudioIni, AudioSettings, IniAudioEvent};
+use crate::zero_hour::format::ini::object_ini::ini_unit_sounds::IniUnitSounds;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::wav::{WavEncoding, WavFile};
 use crate::zero_hour::install::game_path;
@@ -40,6 +43,17 @@ pub(crate) struct SoundImport<'a, R, W> {
     taken: ClaimedNames,
     /// Each file a sound plays, by where the package holds it: whether it read, and so was written.
     files: BTreeMap<PackagePath, bool>,
+}
+
+/// What a type's unit sounds convert of: its object's sounds; when its ambient sound holds; the
+/// tag its afterburners hold, none for a unit of none, whose afterburners' sound goes; and the
+/// lives of a damaged and a really damaged unit, as `LookFlags::damage_bands` gives them.
+#[derive(Debug)]
+pub(crate) struct UnitSoundSources<'a> {
+    pub(crate) sounds: &'a IniUnitSounds,
+    pub(crate) ambient: SoundWhen,
+    pub(crate) burns: Option<DeclaredName>,
+    pub(crate) bands: [LifeShare; 2],
 }
 
 /// The base sides whose skirmish music the scripts play, each by the name its `Game_` tracks
@@ -110,6 +124,108 @@ where
                 None => voice(&voices.created)?,
             },
         })
+    }
+
+    /// The sounds of `of`, each converted (eva-and-sound.md, A unit's sound follows what it does):
+    /// its ambient sound by its life's damage, each of a damage of no sound of its own its
+    /// undamaged one's, while `of.ambient` holds, as `Drawable::startAmbientSound` falls back,
+    /// and its rubble's while it is dead; its walk's by whether it is really damaged as the walk
+    /// starts, its move's start or, of none, its loop, as `AIInternalMoveToState::startMoveSound`
+    /// picks; its turret's loop; and its afterburners', of a unit that burns them. A sound of
+    /// one file over each damage is of any life.
+    pub(crate) fn unit_sounds(
+        &mut self,
+        of: UnitSoundSources<'_>,
+        losses: &mut LossLog,
+    ) -> Result<Vec<UnitSound>, ZeroHourError> {
+        let UnitSoundSources {
+            sounds,
+            ambient,
+            burns,
+            bands: [damaged, really_damaged],
+        } = of;
+        let mut converted = Vec::new();
+        let [undamaged, ambient_damaged, ambient_really] =
+            sounds.ambient.each_ref().map(Option::as_deref);
+        let mut bands = vec![
+            (really_damaged, ambient_really.or(undamaged)),
+            (damaged, ambient_damaged.or(undamaged)),
+        ];
+        // A threshold of 1 leaves no life undamaged.
+        bands.extend(LifeShare::new(damaged.at_most(), Num::ONE).map(|band| (band, undamaged)));
+        self.banded(&bands, &ambient, &mut converted, losses)?;
+        let walk = |at: usize| {
+            sounds.move_start[at]
+                .as_deref()
+                .or(sounds.move_loop[at].as_deref())
+        };
+        let above = LifeShare::new(really_damaged.at_most(), Num::ONE)
+            .expect("a really damaged life below its most");
+        let bands = [(really_damaged, walk(1)), (above, walk(0))];
+        self.banded(&bands, &SoundWhen::Walks, &mut converted, losses)?;
+        let rest = [
+            (sounds.rubble.as_deref(), Some(SoundWhen::Dead)),
+            (sounds.turret.as_deref(), Some(SoundWhen::Turns)),
+            (
+                sounds.afterburner.as_deref(),
+                burns.map(|tag| SoundWhen::Tags { tags: vec![tag] }),
+            ),
+        ];
+        for (name, when) in rest {
+            let (Some(name), Some(when)) = (name, when) else {
+                continue;
+            };
+            if let Some(sound) = self.event(name, losses)? {
+                converted.push(UnitSound {
+                    sound,
+                    when,
+                    life: None,
+                });
+            }
+        }
+        Ok(converted)
+    }
+
+    /// Pushes to `converted` the sounds of `bands`, lives that follow one another from the least,
+    /// each with the event it names, none for none, each converted, while `when` holds: one of
+    /// each run of bands of one sound, of the lives of the run, or of any life for a run of all.
+    fn banded(
+        &mut self,
+        bands: &[(LifeShare, Option<&str>)],
+        when: &SoundWhen,
+        converted: &mut Vec<UnitSound>,
+        losses: &mut LossLog,
+    ) -> Result<(), ZeroHourError> {
+        let mut runs: Vec<(Option<DeclaredName>, Num, Num)> = Vec::with_capacity(bands.len());
+        for &(band, name) in bands {
+            let sound = match name {
+                Some(name) => self.event(name, losses)?,
+                None => None,
+            };
+            match runs.last_mut() {
+                Some((last, _, at_most)) if *last == sound => {
+                    debug_assert_eq!(*at_most, band.above(), "lives that follow one another");
+                    *at_most = band.at_most();
+                }
+                _ => runs.push((sound, band.above(), band.at_most())),
+            }
+        }
+        for (sound, above, at_most) in runs {
+            let Some(sound) = sound else {
+                continue;
+            };
+            let life = if above == Num::ZERO && at_most == Num::ONE {
+                None
+            } else {
+                Some(LifeShare::new(above, at_most).expect("a run of lives"))
+            };
+            converted.push(UnitSound {
+                sound,
+                when: when.clone(),
+                life,
+            });
+        }
+        Ok(())
     }
 
     /// The music of the choice `choice`: for each of `factions`, a value and its base side, the
@@ -232,8 +348,9 @@ where
 
     /// The sound of `event` playing `files`, of no attack or decay, ranged by `settings` when it is
     /// `GLOBAL`, each part it drops given to `drop`: a loop of no count loops while held, one of a
-    /// count below 1 plays once, as `AudioEventRTS::hasMoreLoops` counts it; heard where its
-    /// player sees and muffled off the screen as the original's positional plays are.
+    /// count below 1 plays once, as `AudioEventRTS::hasMoreLoops` counts it; unheard far or where
+    /// its player does not see, and muffled off the screen, as the original's positional plays
+    /// are.
     fn sound_event(
         event: &IniAudioEvent,
         files: Vec<PackagePath>,
@@ -291,14 +408,17 @@ where
             count,
             interrupt: event.control.interrupt,
         });
-        // The shroud silences a positional play of a range of its own that is not critical, and a
-        // play off the screen is filtered as it is positional (`SoundManager::canPlayNow`,
+        // The distance and the shroud silence a positional play of a range of its own that is not
+        // critical, and a play off the screen is filtered as it is positional
+        // (`SoundManager::canPlayNow`, `MilesAudioManager::processPlayingList`,
         // `MilesAudioManager::playSample3D`).
         let positional = range.is_some();
-        let heard_in = if positional && types.shrouded && !types.global && !event.critical {
-            SoundSight::Seen
+        let cull = if !positional || types.global || event.critical {
+            SoundCull::Never
+        } else if types.shrouded {
+            SoundCull::FarOrUnseen
         } else {
-            SoundSight::Anywhere
+            SoundCull::Far
         };
         let low_pass = match event.low_pass {
             share if !positional || share <= 0.0 => None,
@@ -336,7 +456,7 @@ where
             limit,
             range,
             heard_by,
-            heard_in,
+            cull,
             low_pass,
         }
     }

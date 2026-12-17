@@ -65,6 +65,22 @@ pub(crate) struct FlagCondition {
 }
 
 impl LookFlags {
+    /// The lives of a damaged and a really damaged unit, of `game_data`'s thresholds, as
+    /// `ActiveBody::calcDamageState` takes them: a life above 0 is really damaged at or below
+    /// `UnitReallyDamagedThreshold` of its most, and damaged above it, at or below
+    /// `UnitDamagedThreshold`; an error for thresholds that do not fall from 1 to above 0.
+    pub(crate) fn damage_bands(game_data: &GameDataIni) -> Result<[LifeShare; 2], ZeroHourError> {
+        let share = |threshold: f32| {
+            game_float::to_num(threshold).map_err(|_| ZeroHourError::DamageThresholds)
+        };
+        let damaged = share(game_data.damaged_threshold)?;
+        let really_damaged = share(game_data.really_damaged_threshold)?;
+        let bands =
+            LifeShare::new(really_damaged, damaged).zip(LifeShare::new(Num::ZERO, really_damaged));
+        let (damaged, really_damaged) = bands.ok_or(ZeroHourError::DamageThresholds)?;
+        Ok([damaged, really_damaged])
+    }
+
     /// The shares of its most life at or below which a unit is damaged and really damaged.
     pub(crate) const fn damage_shares(&self) -> [Num; 2] {
         [self.damaged.at_most(), self.really_damaged.at_most()]
@@ -72,7 +88,7 @@ impl LookFlags {
 
     /// `MOVING` clears once its object is held up for more than a quarter of a second,
     /// `getNumFramesBlocked() > LOGICFRAMES_PER_SECOND / 4` (`AIInternalMoveToState::update`).
-    const STILL_MS: u32 = 250;
+    pub(crate) const STILL_MS: u32 = 250;
 
     /// The flags' tests of `game_data`'s thresholds, the tags of `names`, and the flags the
     /// upgrade modules of `objects` set; an error for thresholds that do not fall from 1 to above
@@ -82,14 +98,7 @@ impl LookFlags {
         names: &RulesNames,
         objects: &ObjectIni,
     ) -> Result<Self, ZeroHourError> {
-        let share = |threshold: f32| {
-            game_float::to_num(threshold).map_err(|_| ZeroHourError::DamageThresholds)
-        };
-        let damaged = share(game_data.damaged_threshold)?;
-        let really_damaged = share(game_data.really_damaged_threshold)?;
-        let shares =
-            LifeShare::new(really_damaged, damaged).zip(LifeShare::new(Num::ZERO, really_damaged));
-        let (damaged, really_damaged) = shares.ok_or(ZeroHourError::DamageThresholds)?;
+        let [damaged, really_damaged] = Self::damage_bands(game_data)?;
         let modules = objects.objects().flat_map(IniObject::upgrades);
         let flags = modules.filter(|module| {
             matches!(

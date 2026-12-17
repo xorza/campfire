@@ -24,6 +24,7 @@ use crate::sway_look::SwayLook;
 use crate::tire_look::TireLook;
 use crate::topple_look::ToppleLook;
 use crate::tread_look::TreadLook;
+use crate::unit_sound::UnitSound;
 use crate::way_look::WayLook;
 use crate::wreck::{Wreck, WreckList};
 
@@ -125,6 +126,10 @@ pub struct ClientUnit {
     pub icon: Option<PanelIcon>,
     #[serde(default, skip_serializing_if = "UnitVoices::is_empty")]
     pub voices: UnitVoices,
+    /// The sounds its unit plays by what it does (eva-and-sound.md, A unit's sound follows what it
+    /// does).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sounds: Vec<UnitSound>,
     /// Who sees its unit on the minimap (02-engine-core.md, The minimap is drawn from the terrain
     /// at load).
     #[serde(default, skip_serializing_if = "RadarShown::is_everyone")]
@@ -370,6 +375,7 @@ impl ClientUnit {
             panel_upgrades: Vec::new(),
             icon: None,
             voices: UnitVoices::NONE,
+            sounds: Vec::new(),
             radar: RadarShown::Everyone,
         }
     }
@@ -410,6 +416,7 @@ impl ClientUnit {
             panel_upgrades: _,
             icon: _,
             voices: _,
+            sounds: _,
             radar: _,
         } = self;
         let varied = variations.iter().flat_map(|variation| {

@@ -16,6 +16,7 @@ use crate::state_animation::{AnimationMode, SpeedRange, StartFrame};
 use crate::state_set::StateSet;
 use crate::state_system::{StateBone, StateSystem, SystemBones};
 use crate::tread_look::{TrackLook, TreadLook};
+use crate::unit_sound::{SoundWhen, UnitSound};
 use crate::way_look::WayLook;
 use crate::wreck::{Wreck, WreckLaunch, WreckSink};
 
@@ -66,6 +67,14 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         placement_angle = "-135"
         panel = [{ place = 14, command = "sell" }, { place = 1, action = "humvee_gun" }]
         voices = { select = "barracks_select", move = "barracks_move" }
+        sounds = [
+            { sound = "barracks_hum", when = "lives", life = { above = "0.5", at_most = "1" } },
+            { sound = "barracks_fire", when = "lives", life = { above = "0", at_most = "0.5" } },
+            { sound = "barracks_ruin", when = "dead" },
+            { sound = "barracks_engine", when = { moves = { still_ms = 250, tags = ["afterburner"] } } },
+            { sound = "barracks_turret", when = "turns" },
+            { sound = "barracks_burner", when = { tags = { tags = ["afterburner"] } } },
+        ]
 
         [conditions]
         night = { test = "map" }
@@ -311,6 +320,35 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         }
     );
     assert!(units.units["humvee"].voices.is_empty());
+    // The barracks' hum above half its life, its fire at half and below, its ruin while dead, its
+    // engine while it moves or burns, its turret and its burner; the humvee's none.
+    let half = Num::from_bits(Num::ONE.to_bits() / 2);
+    let share = |above: Num, at_most: Num| LifeShare::new(above, at_most);
+    let sound = |sound: &str, when: SoundWhen, life: Option<LifeShare>| UnitSound {
+        sound: name(sound),
+        when,
+        life,
+    };
+    let burns = || vec![name("afterburner")];
+    assert_eq!(
+        units.units["barracks"].sounds,
+        [
+            sound("barracks_hum", SoundWhen::Lives, share(half, Num::ONE)),
+            sound("barracks_fire", SoundWhen::Lives, share(Num::ZERO, half)),
+            sound("barracks_ruin", SoundWhen::Dead, None),
+            sound(
+                "barracks_engine",
+                SoundWhen::Moves {
+                    still_ms: 250,
+                    tags: burns()
+                },
+                None
+            ),
+            sound("barracks_turret", SoundWhen::Turns, None),
+            sound("barracks_burner", SoundWhen::Tags { tags: burns() }, None),
+        ]
+    );
+    assert_eq!(units.units["humvee"].sounds, []);
     // Two buttons at one place, a place of both an action and a command or of neither, and a place
     // 0, each fail to read.
     let refused = |panel: &str| {

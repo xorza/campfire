@@ -9,7 +9,7 @@ use crate::list_tracer::ListTracer;
 use crate::particle_draw::{ParticleDraw, ParticleFacing};
 use crate::particle_wind::WindTurn;
 use crate::scorch_marks::ScorchCell;
-use crate::sound_event::{Hearers, SoundLimit, SoundLoops, SoundPick, SoundRange, SoundSight};
+use crate::sound_event::{Hearers, SoundCull, SoundLimit, SoundLoops, SoundPick, SoundRange};
 use crate::spread::Spread;
 use crate::tread_dust::SpeedScale;
 
@@ -424,8 +424,8 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
     // The tank's hit plays its smoke and a sound of three files drawn in turn, its start and its
     // end, 10 to 30 ms apart, looping while held, 60 % loud, losing
     // up to 15 % of it a play, 2 % lower to 2 % higher, at most 3 at once, the fourth stopping the
-    // oldest, full to 175 m and silent at 800, for everyone where they see, muffled to half its
-    // frequencies off the screen.
+    // oldest, full to 175 m and silent at 800, for everyone, unheard past its range or where they
+    // do not see, muffled to half its frequencies off the screen.
     let sound = r#"
         [sounds.tank_boom]
         files = ["client/sounds/a.wav", "client/sounds/b.wav", "client/sounds/c.wav"]
@@ -440,7 +440,7 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
         limit = { count = 3, interrupt = true }
         range = { full = 175.0, silent = 800.0 }
         heard_by = "everyone"
-        heard_in = "seen"
+        cull = "far_or_unseen"
         low_pass = 0.5
 
         [sounds.click]
@@ -478,7 +478,7 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
                 silent: 800.0,
             }),
             heard_by: Hearers::Everyone,
-            heard_in: SoundSight::Seen,
+            cull: SoundCull::FarOrUnseen,
             low_pass: Some(0.5),
         }
     );
@@ -499,7 +499,7 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
             limit: None,
             range: None,
             heard_by: Hearers::Owner,
-            heard_in: SoundSight::Anywhere,
+            cull: SoundCull::Never,
             low_pass: None,
         }
     );
@@ -546,8 +546,8 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
     );
 
     // A list's sound the file lacks, a sound of no file, a delay out of order, a volume past 1, a
-    // pitch out of order or of no rate, a range whose silence is not past its full volume, and a
-    // low pass of nothing or past all are refused.
+    // pitch out of order or of no rate, a range whose silence is not past its full volume, a low
+    // pass of nothing or past all, and a flat sound's cull are refused.
     let refused = |from: &str, to: &str| {
         let text = text.replacen(from, to, 1);
         Toml::parse::<EffectsFile>(&text).unwrap_err().to_string()
@@ -563,4 +563,7 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
     assert!(refused("full = 175.0", "full = -1.0").contains("`tank_boom`"));
     assert!(refused("low_pass = 0.5", "low_pass = 0.0").contains("`tank_boom`"));
     assert!(refused("low_pass = 0.5", "low_pass = 1.5").contains("`tank_boom`"));
+    let owner = "heard_by = \"owner\"";
+    let culled = "heard_by = \"owner\"\n        cull = \"far\"";
+    assert!(refused(owner, culled).contains("`click`"));
 }

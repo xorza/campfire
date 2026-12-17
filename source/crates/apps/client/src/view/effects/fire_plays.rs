@@ -149,6 +149,7 @@ impl EffectsPlugin {
                             sound,
                             at: place.translation(),
                             source,
+                            follows: None,
                         });
                     }
                 }

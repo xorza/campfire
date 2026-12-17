@@ -54,7 +54,9 @@ pub(crate) struct ObjectKinds(u128);
 /// whose fence is no line (09-zero-hour.md, A fence is a line); and a low overlappable object,
 /// which a tread rides flat, as it rides infantry (09-zero-hour.md, The import says how each type
 /// is ridden); and an object that collides with nothing, whose walker has no body (09-zero-hour.md,
-/// An object of no collision walks of no body).
+/// An object of no collision walks of no body); and an object a helipad makes, whose jet's
+/// ambient sound plays while it lives, as no jet's engines' does (eva-and-sound.md, A jet's
+/// engines run while it moves or burns).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -131,6 +133,7 @@ pub(crate) enum ObjectKind {
     ScoreDestroy,
     LowOverlappable,
     NoCollide,
+    ProducedAtHelipad,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and
