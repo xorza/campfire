@@ -34,6 +34,7 @@ mod hud_file;
 mod keys_file;
 mod ktx2_image;
 mod layout_file;
+mod lobby_menu;
 mod map_conditions;
 mod map_lights;
 mod map_preview;
@@ -101,9 +102,9 @@ pub use crate::effects_file::{EffectsFields, EffectsFile};
 pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
     ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
-    FogFileError, LayoutError, MapPreviewError, OptionsMenuError, SettingsFileError,
-    SetupMenuError, ShellFileError, SoundFileError, TerrainFileError, TextureLevelsError,
-    UntestedCondition,
+    FogFileError, LayoutError, LobbyMenuError, MapPreviewError, OptionsMenuError,
+    SettingsFileError, SetupMenuError, ShellFileError, SoundFileError, TerrainFileError,
+    TextureLevelsError, UntestedCondition,
 };
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::minimap::Minimap;
@@ -121,6 +122,7 @@ pub use crate::layout_file::window_kind::{
 pub use crate::layout_file::{
     ByState, LayoutFile, LayoutWindow, TextAlign, TextColor, WindowDraw, WindowText,
 };
+pub use crate::lobby_menu::{LobbyMenu, LobbyMenuFields};
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
 pub use crate::map_preview::MapPreview;
@@ -146,7 +148,7 @@ pub use crate::setup_menu::{
     NamedRow, OptionValues, SetupMap, SetupMapList, SetupMenu, SetupMenuFields, SetupOption,
     SetupPick, SetupPlayer, SetupSlot, SetupTeams, ValueRow,
 };
-pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile};
+pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens};
 pub use crate::sound_event::{Hearers, SoundEvent, SoundLimit, SoundPick, SoundRange};
 pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};
 pub use crate::spread::Spread;

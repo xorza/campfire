@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use thiserror::Error;
 
-use crate::relay_url::RelayUrl;
+use campfire_protocol::RelayUrl;
 
 /// Why a link to a relay does not open or ends.
 #[derive(Debug, Error)]

@@ -7,7 +7,7 @@ use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::observer::On;
 use bevy::ecs::query::{Added, Has};
-use bevy::ecs::schedule::common_conditions::{resource_added, resource_changed, resource_exists};
+use bevy::ecs::schedule::common_conditions::resource_changed;
 use bevy::ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
 use bevy::picking::events::PointerClick;
@@ -20,7 +20,7 @@ use campfire_values::TextId;
 
 use crate::command_line::ShellArgs;
 use crate::shell::ShellMode;
-use crate::shell::match_process::{MatchProcess, MatchProgram};
+use crate::shell::match_process::MatchProgram;
 use crate::shell::setup_binding::{BoundLayout, MapWindows, SetupBinding, SetupControl};
 use crate::shell::setup_state::SetupState;
 use crate::shell::shell_maps::{ShellMap, ShellMaps};
@@ -86,16 +86,7 @@ impl Plugin for SetupScreenPlugin {
     fn build(&self, app: &mut App) {
         let changed = resource_changed::<SetupState>.or_eager(resource_changed::<ShellScreen>);
         app.add_systems(Startup, Self::open);
-        app.add_systems(
-            Update,
-            (
-                Self::bind,
-                Self::show.run_if(changed),
-                MatchProcess::hide_window.run_if(resource_added::<MatchProcess>),
-                MatchProcess::await_end.run_if(resource_exists::<MatchProcess>),
-            )
-                .chain(),
-        );
+        app.add_systems(Update, (Self::bind, Self::show.run_if(changed)).chain());
         app.add_observer(Self::choose);
         app.add_observer(Self::check);
         app.add_observer(Self::take);
@@ -170,7 +161,7 @@ impl SetupScreenPlugin {
         mut commands: Commands<'_, '_>,
     ) {
         let (setting_up, listed) = match *reads.screen {
-            ShellScreen::MainMenu | ShellScreen::Options => (false, None),
+            ShellScreen::MainMenu | ShellScreen::Options | ShellScreen::Lobby => (false, None),
             ShellScreen::Setup { listed } => (true, listed),
         };
         let binding = &*reads.binding;

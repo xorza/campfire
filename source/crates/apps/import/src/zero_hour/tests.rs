@@ -1433,11 +1433,12 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     assert_eq!(colors.players(), Some(&players));
     // The end's screens: its three layouts, and its file, which names them, its one row and its
     // faction's icon; and the shell's main menu, its options, its skirmish's setup and its maps,
-    // and its file.
+    // its lobby, and its file.
     assert_eq!(
         test_dir.names("one/game/client/layouts"),
         [
             "defeat.toml",
+            "lan_lobby.toml",
             "main_menu.toml",
             "options_menu.toml",
             "score_screen.toml",
@@ -1456,8 +1457,9 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     assert_eq!(end.score.icons().unwrap().icons.len(), 1);
     let shell =
         Toml::parse::<ShellFile>(&test_dir.read_text("one/game/client/shell.toml")).unwrap();
-    assert_eq!(shell.main_menu().buttons().len(), 10);
+    assert_eq!(shell.main_menu().buttons().len(), 11);
     assert_eq!(shell.setup().unwrap().fields().slots.len(), 8);
+    assert_eq!(shell.lobby().unwrap().fields().layout.as_str(), "lan_lobby");
     // The fixture's game data and no audio settings: the scroll's slider alone, of its own 50.
     let sliders = &shell.options().unwrap().fields().sliders;
     let own: Vec<(PlayerSetting, f32)> = (sliders.iter())

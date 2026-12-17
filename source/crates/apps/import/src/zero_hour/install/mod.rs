@@ -395,7 +395,7 @@ pub(crate) mod samples {
     use crate::zero_hour::format::map::map_file::samples::map;
     use crate::zero_hour::format::ref_pack::samples::literal;
     use crate::zero_hour::format::wnd::wnd_file::samples::{
-        IMAGES, banner, main_menu, options_menu, score_screen, skirmish_setup,
+        IMAGES, banner, lan_lobby, main_menu, options_menu, score_screen, skirmish_setup,
     };
     use crate::zero_hour::install::Install;
     use crate::zero_hour::looks::animation_import::samples::animation_files;
@@ -447,6 +447,7 @@ pub(crate) mod samples {
         let menu = main_menu(&[]);
         let [setup, map_list] = skirmish_setup(&[]);
         let options = options_menu(&[]);
+        let lobby = lan_lobby(&[]);
         test_dir.write(
             "zh/A.big",
             big(&[
@@ -501,6 +502,7 @@ pub(crate) mod samples {
                     map_list.as_bytes(),
                 ),
                 ("Window\\Menus\\OptionsMenu.wnd", options.as_bytes()),
+                ("Window\\Menus\\LanLobbyMenu.wnd", lobby.as_bytes()),
                 (
                     "Data\\INI\\MappedImages\\HandCreated\\Window.ini",
                     IMAGES.as_bytes(),

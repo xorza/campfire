@@ -6,8 +6,8 @@ use bevy_ecs::system::{Res, ResMut};
 use campfire_common::ErrorReport;
 use campfire_host::{ServerSetup, UnixClock};
 use campfire_net::SessionStanding;
-use campfire_protocol::{ListingFields, ListingPhase, ServerListing, Signer};
-use campfire_relays::{RelayUrl, RelayWriter};
+use campfire_protocol::{ListingFields, ListingPhase, RelayUrl, ServerListing, Signer};
+use campfire_relays::RelayWriter;
 use tracing::warn;
 
 /// Lists the server's session on its relays: signs its listing as the session opens, each time

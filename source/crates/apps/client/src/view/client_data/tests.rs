@@ -211,7 +211,10 @@ fn the_start_s_files_go_once_it_ran_and_the_frames_facts_stay() {
     let mut app = App::new();
     let mut settings = SettingsFile::default();
     settings.set(PlayerSetting::Scroll, 2.0).unwrap();
-    app.add_plugins(ClientFilesPlugin { packages, settings });
+    app.add_plugins(ClientFilesPlugin {
+        packages,
+        settings: settings.clone(),
+    });
     assert_eq!(app.world().resource::<ClientLoad>().settings, settings);
     app.update();
     let world = app.world();

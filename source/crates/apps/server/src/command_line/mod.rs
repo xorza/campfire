@@ -5,7 +5,7 @@ use campfire_bots::OrderScript;
 use campfire_common::MapName;
 use campfire_host::{OrderFile, OrderFileError, PlannedBot, PlayerSlotBotArg, SessionTimes};
 use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
-use campfire_relays::RelayUrl;
+use campfire_protocol::RelayUrl;
 use campfire_visibility::{HostVisibility, SettingValue};
 use clap::{Parser, ValueEnum};
 

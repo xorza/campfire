@@ -10,4 +10,5 @@ pub(crate) enum ShellScreen {
         listed: Option<usize>,
     },
     Options,
+    Lobby,
 }

@@ -9,7 +9,6 @@ mod relay_command;
 mod relay_link;
 mod relay_message;
 mod relay_reader;
-mod relay_url;
 mod relay_writer;
 #[cfg(feature = "internals")]
 mod test_relay;
@@ -17,8 +16,6 @@ mod test_relay;
 pub use crate::error::{LinkError, PublishCause, RelayFailure, RelayPublishError};
 pub use crate::nostr_filter::{NostrFilter, TagFilter};
 pub use crate::relay_reader::RelayReader;
-pub use crate::relay_url::RelayUrl;
-pub use crate::relay_url::error::RelayUrlError;
 pub use crate::relay_writer::RelayWriter;
 
 #[cfg(feature = "internals")]

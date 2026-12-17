@@ -43,6 +43,7 @@ internals = [
     "campfire-progression/internals",
     "campfire-projectiles/internals",
     "campfire-protocol/internals",
+    "campfire-relays/internals",
     "campfire-runner/internals",
     "campfire-sim/internals",
     "campfire-stats/internals",
@@ -88,6 +89,7 @@ campfire-package-disk.workspace = true
 campfire-package-format.workspace = true
 campfire-players.workspace = true
 campfire-protocol.workspace = true
+campfire-relays.workspace = true
 campfire-production.workspace = true
 campfire-progression.workspace = true
 campfire-projectiles.workspace = true

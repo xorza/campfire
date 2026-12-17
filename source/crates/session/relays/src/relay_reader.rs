@@ -3,7 +3,7 @@ use std::sync::{Arc, Condvar};
 use std::time::Duration;
 
 use campfire_common::{ErrorReport, FullJitter};
-use campfire_protocol::NostrEvent;
+use campfire_protocol::{NostrEvent, RelayUrl};
 use campfire_threads::{Job, Worker, WorkerLock};
 use tracing::debug;
 
@@ -12,7 +12,6 @@ use crate::nostr_filter::NostrFilter;
 use crate::relay_command::RelayCommand;
 use crate::relay_link::RelayLink;
 use crate::relay_message::RelayMessage;
-use crate::relay_url::RelayUrl;
 
 /// Reads the events of one subscription from each of its relays, a worker for each, and holds
 /// them for its holder to take: a relay's link that fails or that the relay closes is opened

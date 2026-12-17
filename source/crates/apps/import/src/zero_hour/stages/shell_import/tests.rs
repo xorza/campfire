@@ -10,7 +10,9 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::player_template_ini::samples::PLAYER_TEMPLATES;
 use crate::zero_hour::format::wnd::wnd_file::WndFile;
-use crate::zero_hour::format::wnd::wnd_file::samples::{main_menu, options_menu, skirmish_setup};
+use crate::zero_hour::format::wnd::wnd_file::samples::{
+    lan_lobby, main_menu, options_menu, skirmish_setup,
+};
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
@@ -33,6 +35,7 @@ fn layouts(missing: &[&str]) -> ShellLayouts {
         setup: layout("skirmishgameoptionsmenu.wnd", &setup),
         map_list: layout("skirmishmapselectmenu.wnd", &map_list),
         options: layout("optionsmenu.wnd", &options_menu(missing)),
+        lobby: layout("lanlobbymenu.wnd", &lan_lobby(missing)),
     }
 }
 
@@ -109,7 +112,13 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
     let names: Vec<&str> = shell.layouts.keys().map(DeclaredName::as_str).collect();
     assert_eq!(
         names,
-        ["main_menu", "options_menu", "skirmish", "skirmish_maps"]
+        [
+            "lan_lobby",
+            "main_menu",
+            "options_menu",
+            "skirmish",
+            "skirmish_maps"
+        ]
     );
     // The main drop-down shows; the other four start hidden.
     let layout = &shell.layouts[&name("main_menu")];
@@ -134,8 +143,8 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
             "map_border4"
         ]
     );
-    // Seven buttons show a drop-down, Skirmish opens the setup, Options the options and Exit
-    // leaves.
+    // Seven buttons show a drop-down, Skirmish opens the setup, Options the options, Network the
+    // lobby and Exit leaves.
     let buttons: Vec<(&str, MenuAction)> = (menu.buttons().iter())
         .map(|button| (button.window.as_str(), button.action.clone()))
         .collect();
@@ -152,13 +161,14 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
             ("button_diff_back", show("map_border")),
             ("button_skirmish", MenuAction::Setup),
             ("button_options", MenuAction::Options),
+            ("button_network", MenuAction::Lobby),
             ("button_exit", MenuAction::Leave),
         ]
     );
-    // The fixture's string file lacks each of the 14 buttons' labels, the main menu's 10 and the
-    // options' 4, so each drops its label.
+    // The fixture's string file lacks each of the 15 buttons' labels, the main menu's 11 and the
+    // options' 4, so each drops its label; the lobby's buttons are of none.
     let causes = causes(losses);
-    assert_eq!(causes.len(), 14);
+    assert_eq!(causes.len(), 15);
     assert!(
         (causes.iter()).all(|(_, cause)| *cause == WindowDropCause::Label),
         "{causes:?}"
@@ -314,6 +324,48 @@ fn the_options_bind_the_sliders_of_the_settings_the_engine_holds_and_disable_the
     let refused = ShellImport::convert(&layouts(&["ButtonAccept"]), offered.sources(), &mut import);
     assert!(
         matches!(&refused, Err(ZeroHourError::NoWindow { window, .. }) if window == "ButtonAccept"),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn the_lobby_binds_the_games_join_and_back_and_disables_the_other_widgets() {
+    let sources = Sources::new();
+    let (mut panel, mut losses) = (PanelImport::default(), LossLog::default());
+    let mut import = sources.import(&mut panel, &mut losses);
+    let offered = Offered::new();
+    let shell = ShellImport::convert(&layouts(&[]), offered.sources(), &mut import).unwrap();
+    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let lobby = shell.file.lobby().unwrap().fields();
+    assert_eq!(
+        [&lobby.layout, &lobby.sessions, &lobby.join, &lobby.back],
+        [
+            &name("lan_lobby"),
+            &name("listbox_games"),
+            &name("button_join"),
+            &name("button_back")
+        ]
+    );
+    // The lists of players and of the chat and the entries draw disabled; the buttons the client
+    // disables by its binding, and the game's information stays a text.
+    let layout = &shell.layouts[&lobby.layout];
+    let disabled: Vec<&str> = (layout.windows().iter())
+        .filter(|window| window.disabled)
+        .filter_map(|window| window.name.as_ref().map(DeclaredName::as_str))
+        .collect();
+    assert_eq!(
+        disabled,
+        [
+            "listbox_players",
+            "listbox_chat_window_lan_lobby",
+            "text_entry_chat",
+            "text_entry_player_name"
+        ]
+    );
+    // A lobby that lacks its join is refused.
+    let refused = ShellImport::convert(&layouts(&["ButtonJoin"]), offered.sources(), &mut import);
+    assert!(
+        matches!(&refused, Err(ZeroHourError::NoWindow { window, .. }) if window == "ButtonJoin"),
         "{refused:?}"
     );
 }

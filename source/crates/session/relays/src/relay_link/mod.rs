@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use campfire_codec::Json;
 use campfire_common::ErrorReport;
+use campfire_protocol::RelayUrl;
 use rustls::crypto::aws_lc_rs;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
@@ -17,7 +18,6 @@ use crate::error::LinkError;
 use crate::relay_command::RelayCommand;
 use crate::relay_link::relay_stream::RelayStream;
 use crate::relay_message::{MaybeRelayMessage, RelayMessage};
-use crate::relay_url::RelayUrl;
 
 pub(crate) mod relay_stream;
 

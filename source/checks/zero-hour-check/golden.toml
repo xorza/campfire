@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "cc099cd2667afd418b211c7603316339e903018988b8fcddb0eb808b06f46026"
+game = "2f61008c742c5e0ce4da91edc9ef6c46b3899f607ceaf3d5c035418cf3c89ec5"
 rules = "2774054407746b2bc3047f2500a36400877739919d5589d200ce682b9cf375f3"
 
 [map]
@@ -153,7 +153,7 @@ layouts = 4
 windows = 244
 labels = 113
 menus = 5
-buttons = 10
+buttons = 11
 factions = 12
 colors = 8
 money = 4

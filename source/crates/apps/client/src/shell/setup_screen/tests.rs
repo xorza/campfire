@@ -11,6 +11,7 @@ use campfire_package::Texts;
 
 use super::*;
 use crate::shell::ShellPlugin;
+use crate::shell::match_process::MatchProcess;
 use crate::shell::setup_binding::samples::mode;
 use crate::shell::shell_binding::{self, ShellBinding};
 use crate::shell::{MainMenuRoot, ShellMenus};

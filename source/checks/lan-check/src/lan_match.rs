@@ -7,9 +7,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use campfire_common::{Bytes32, PlayerSlot, Tick};
 use campfire_host::{ClientFrame, InputLogged, Listening, MatchStarted, OrdersSent, ServerFrame};
-use campfire_protocol::ServerListing;
+use campfire_protocol::{RelayUrl, ServerListing};
 use campfire_relays::internals::TestRelay;
-use campfire_relays::{NostrFilter, RelayReader, RelayUrl};
+use campfire_relays::{NostrFilter, RelayReader};
 
 use crate::binaries::Binaries;
 use crate::error::CheckError;

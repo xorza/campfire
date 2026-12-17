@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
 
-use campfire_client_files::{LayoutFile, MainMenu, MenuAction, MenuButton, ShellFile};
+use campfire_client_files::{
+    LayoutFile, MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens,
+};
 use campfire_common::DeclaredName;
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::rules::shell_layouts::ShellLayouts;
 use crate::zero_hour::stages::layout_import::{self, LayoutImport};
+use crate::zero_hour::stages::shell_import::lobby_import::LobbyImport;
 use crate::zero_hour::stages::shell_import::options_import::{OptionsImport, OptionsSources};
 use crate::zero_hour::stages::shell_import::setup_import::{SetupImport, SetupSources};
 
@@ -29,8 +32,8 @@ const MENUS: [&str; 5] = [
 ];
 
 /// The buttons that show a drop-down, as `MainMenuSystem` shows each, those that open the
-/// skirmish's setup and the options, and the one that leaves the game; every other button does
-/// what the engine does not yet hold.
+/// skirmish's setup, the options and the LAN lobby, and the one that leaves the game; every other
+/// button does what the engine does not yet hold.
 const SHOWS: [(&str, &str); 7] = [
     ("ButtonSinglePlayer", "MapBorder"),
     ("ButtonSingleBack", "MapBorder2"),
@@ -40,9 +43,10 @@ const SHOWS: [(&str, &str); 7] = [
     ("ButtonLoadReplayBack", "MapBorder2"),
     ("ButtonDiffBack", "MapBorder"),
 ];
-const ACTIONS: [(&str, MenuAction); 3] = [
+const ACTIONS: [(&str, MenuAction); 4] = [
     ("ButtonSkirmish", MenuAction::Setup),
     ("ButtonOptions", MenuAction::Options),
+    ("ButtonNetwork", MenuAction::Lobby),
     ("ButtonExit", MenuAction::Leave),
 ];
 
@@ -55,8 +59,8 @@ pub(crate) struct ShellSources<'a> {
 
 impl ShellImport {
     /// The shell of `layouts`, as the game opens its main menu: its first drop-down shown, the
-    /// others hidden; its skirmish's setup picking of `sources`, and its options' sliders taking
-    /// the mode's own of them.
+    /// others hidden; its skirmish's setup picking of `sources`, its options' sliders taking the
+    /// mode's own of them, and its LAN lobby.
     pub(crate) fn convert<F: Fn(&str) -> Option<ArchivePath>>(
         layouts: &ShellLayouts,
         sources: ShellSources<'_>,
@@ -85,15 +89,23 @@ impl ShellImport {
             setup,
         } = SetupImport::convert(layouts, sources.setup, import)?;
         let options = OptionsImport::convert(layouts, sources.options, import)?;
+        let lobby = LobbyImport::convert(layouts, import)?;
         converted.insert(layout_name, import.layout(&menu)?);
         converted.insert(options.name, options.layout);
+        converted.insert(lobby.name, lobby.layout);
+        let screens = ShellScreens {
+            setup: Some(setup),
+            options: Some(options.menu),
+            lobby: Some(lobby.menu),
+        };
         Ok(Self {
             layouts: converted,
-            file: ShellFile::new(main_menu, Some(setup), Some(options.menu))?,
+            file: ShellFile::new(main_menu, screens)?,
         })
     }
 }
 
+pub(crate) mod lobby_import;
 pub(crate) mod options_import;
 pub(crate) mod setup_import;
 

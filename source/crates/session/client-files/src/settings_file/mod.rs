@@ -1,3 +1,4 @@
+use campfire_protocol::RelayUrl;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -7,19 +8,49 @@ use crate::player_setting::PlayerSetting;
 
 /// The player's settings, the data directory's `settings.toml`, which the options menu writes
 /// and the shell and each match read: each setting a share of what the mode's own files give, 1
-/// for theirs (02-engine-core.md, The player's settings are a file; 02-engine-core.md, A setting is
-/// a share of the mode's own).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+/// for theirs, and the Nostr relays the lobby reads (02-engine-core.md, The player's settings are
+/// a file; 02-engine-core.md, A setting is a share of the mode's own; lobby.md, The relays are the
+/// player's settings).
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SettingsFile {
     sounds: f32,
     music: f32,
     scroll: f32,
+    relays: Vec<RelayUrl>,
 }
 
 impl SettingsFile {
     /// The most a share may be, ten times the mode's own, so a file no menu wrote neither deafens
     /// the player nor throws the camera off the map.
     pub const MOST_SHARE: f32 = 10.0;
+
+    /// The relays of a file that names none: public relays that Nostr's clients start from.
+    pub const DEFAULT_RELAYS: [&str; 3] = [
+        "wss://relay.damus.io",
+        "wss://nos.lol",
+        "wss://relay.primal.net",
+    ];
+
+    /// The most relays a player names: as many as a lobby reads.
+    pub const MOST_RELAYS: usize = 16;
+
+    /// The relays the lobby reads, none of a player who reads none.
+    pub fn relays(&self) -> &[RelayUrl] {
+        &self.relays
+    }
+
+    /// `relays`, once they are no more than the most a player names, each named once.
+    fn checked_relays(relays: Vec<RelayUrl>) -> Result<Vec<RelayUrl>, SettingsFileError> {
+        if relays.len() > Self::MOST_RELAYS {
+            return Err(SettingsFileError::Relays(relays.len()));
+        }
+        for (at, relay) in relays.iter().enumerate() {
+            if relays[..at].contains(relay) {
+                return Err(SettingsFileError::RelayTwice(relay.clone()));
+            }
+        }
+        Ok(relays)
+    }
 
     /// Its share of `setting`.
     pub const fn share(&self, setting: PlayerSetting) -> f32 {
@@ -45,19 +76,23 @@ impl SettingsFile {
     }
 }
 
-/// The mode's own of each setting.
+/// The mode's own of each setting, and the default relays.
 impl Default for SettingsFile {
     fn default() -> Self {
         Self {
             sounds: 1.0,
             music: 1.0,
             scroll: 1.0,
+            relays: (Self::DEFAULT_RELAYS.iter())
+                .map(|relay| relay.parse().expect("a default relay is a relay's address"))
+                .collect(),
         }
     }
 }
 
-/// A player's file is edited by hand, so a share `set` refuses fails to read, and a setting it
-/// lacks is the mode's own.
+/// A player's file is edited by hand, so a share `set` refuses fails to read, as do relays of no
+/// relay's address, past the most, or named twice; a setting it lacks is the mode's own, and
+/// relays it lacks the default.
 impl<'de> Deserialize<'de> for SettingsFile {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Debug, Deserialize)]
@@ -66,13 +101,18 @@ impl<'de> Deserialize<'de> for SettingsFile {
             sounds: Option<f32>,
             music: Option<f32>,
             scroll: Option<f32>,
+            relays: Option<Vec<RelayUrl>>,
         }
         let Fields {
             sounds,
             music,
             scroll,
+            relays,
         } = Fields::deserialize(deserializer)?;
         let mut settings = Self::default();
+        if let Some(relays) = relays {
+            settings.relays = Self::checked_relays(relays).map_err(D::Error::custom)?;
+        }
         for (setting, share) in [
             (PlayerSetting::Sounds, sounds),
             (PlayerSetting::Music, music),

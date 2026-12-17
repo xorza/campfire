@@ -17,7 +17,8 @@ fn the_settings_read_as_the_options_write_them_and_as_the_mode_s_own_of_no_file_
     player_settings::write(&data, &settings).unwrap();
     assert_eq!(
         dir.read_text("data/settings.toml"),
-        "sounds = 1.0\nmusic = 0.5\nscroll = 1.0\n"
+        "sounds = 1.0\nmusic = 0.5\nscroll = 1.0\n\
+         relays = [\"wss://relay.damus.io\", \"wss://nos.lol\", \"wss://relay.primal.net\"]\n"
     );
     assert_eq!(player_settings::read(&layout), settings);
     // A file a hand broke, or one past the bound, reads as the mode's own.

@@ -640,7 +640,7 @@ pub(crate) mod samples {
     /// `Window\Menus\MainMenu.wnd` of the fixture install, of its drop-downs and their
     /// buttons, each labeled by its name, but those `missing` names: the main drop-down's single
     /// player, multiplayer, load and replay, options and exit; the single player's back and
-    /// skirmish; and each other's back.
+    /// skirmish; the multiplayer's network; and each other's back.
     pub(crate) fn main_menu(missing: &[&str]) -> String {
         let button = |name: &str, top: i32| {
             window(
@@ -678,7 +678,7 @@ pub(crate) mod samples {
                 ],
             ),
             menu("MapBorder", &["ButtonSkirmish", "ButtonSingleBack"]),
-            menu("MapBorder1", &["ButtonMultiBack"]),
+            menu("MapBorder1", &["ButtonNetwork", "ButtonMultiBack"]),
             menu("MapBorder3", &["ButtonLoadReplayBack"]),
             menu("MapBorder4", &["ButtonDiffBack"]),
         ];
@@ -830,6 +830,72 @@ pub(crate) mod samples {
         let root = window(
             "USER",
             &named("OptionsMenuParent"),
+            [0, 0, 800, 600],
+            "ENABLED",
+            "",
+            &children,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
+    /// `Window\Menus\LanLobbyMenu.wnd` of the fixture install, but the windows `missing` names:
+    /// its lists of games, of players and of the chat, each of two columns, 70 and 30 wide; its
+    /// chat's and the player's name's entries, of an image; the game's information; and its
+    /// buttons host, join, direct connect and back.
+    pub(crate) fn lan_lobby(missing: &[&str]) -> String {
+        let named = |own: &str| format!("LanLobbyMenu.wnd:{own}");
+        let rect = [10, 10, 190, 130];
+        let plain = |kind: &str, own: &str| window(kind, &named(own), rect, "ENABLED", "", &[]);
+        let list = |own: &str| {
+            let fields = "  LISTBOXDATA = SCROLLBAR: 0, MULTISELECT: 0, COLUMNS: 2, \
+                          COLUMNSWIDTH: 70, COLUMNSWIDTH: 30, FORCESELECT: 0;\n";
+            window("SCROLLLISTBOX", &named(own), rect, "ENABLED", fields, &[])
+        };
+        let entry = |own: &str| {
+            let fields = format!(
+                "  TEXTENTRYDATA = MAXLEN: 12, SECRETTEXT: 0, NUMERICALONLY: 0, \
+                 ALPHANUMERICALONLY: 0, ASCIIONLY: 0;\n{}",
+                draws("ENABLED", &[(0, "Victorious")])
+            );
+            window(
+                "ENTRYFIELD",
+                &named(own),
+                rect,
+                "ENABLED+IMAGE",
+                &fields,
+                &[],
+            )
+        };
+        let children = [
+            ("ListboxGames", list("ListboxGames")),
+            ("ListboxPlayers", list("ListboxPlayers")),
+            (
+                "ListboxChatWindowLanLobby",
+                list("ListboxChatWindowLanLobby"),
+            ),
+            ("TextEntryChat", entry("TextEntryChat")),
+            ("TextEntryPlayerName", entry("TextEntryPlayerName")),
+            (
+                "StaticTextGameInfo",
+                plain("STATICTEXT", "StaticTextGameInfo"),
+            ),
+            ("ButtonHost", plain("PUSHBUTTON", "ButtonHost")),
+            ("ButtonJoin", plain("PUSHBUTTON", "ButtonJoin")),
+            (
+                "ButtonDirectConnect",
+                plain("PUSHBUTTON", "ButtonDirectConnect"),
+            ),
+            ("ButtonBack", plain("PUSHBUTTON", "ButtonBack")),
+        ];
+        let children: Vec<String> = (children.into_iter())
+            .filter(|(own, _)| !missing.contains(own))
+            .map(|(_, child)| child)
+            .collect();
+        let root = window(
+            "USER",
+            &named("LanLobbyMenuParent"),
             [0, 0, 800, 600],
             "ENABLED",
             "",

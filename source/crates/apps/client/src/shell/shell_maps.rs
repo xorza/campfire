@@ -55,6 +55,11 @@ impl ShellMaps {
         (!maps.is_empty()).then_some(Self(maps))
     }
 
+    /// The map of the name `name`, none of a name the mode's shell lacks.
+    pub(crate) fn named(&self, name: &MapName) -> Option<&ShellMap> {
+        self.0.iter().find(|map| map.name == *name)
+    }
+
     /// The map at `place`, one of the list's.
     pub(crate) fn at(&self, place: usize) -> &ShellMap {
         &self.0[place]
@@ -110,6 +115,12 @@ mod tests {
         let shown: Vec<&str> = maps.iter().map(|map| map.shown.as_str()).collect();
         assert_eq!(shown, ["arena (2)", "bay (2)", "wide (3)"]);
         assert_eq!(maps.at(2).name.as_str(), "wide");
+        let named = |name: &str| {
+            maps.named(&MapName::parse(name).unwrap())
+                .map(|map| &map.shown)
+        };
+        assert_eq!(named("bay").map(String::as_str), Some("bay (2)"));
+        assert_eq!(named("lake"), None);
         assert!(ShellMaps::sorted(Vec::new()).is_none());
     }
 }

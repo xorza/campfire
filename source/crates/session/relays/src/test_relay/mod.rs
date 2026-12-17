@@ -12,7 +12,7 @@ use campfire_threads::{ThreadName, Worker, WorkerLock};
 use serde::Serialize;
 use tungstenite::{Message, WebSocket};
 
-use crate::relay_url::RelayUrl;
+use campfire_protocol::RelayUrl;
 
 /// A relay of the tests' own on the loopback, on a worker of its own: NIP-01's events, each
 /// checked by its id and signature, an addressable one replacing an older one of its author, kind

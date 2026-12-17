@@ -14,20 +14,24 @@ use bevy::ecs::observer::On;
 use bevy::ecs::query::{Added, With};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::schedule::common_conditions::{on_message, resource_changed};
+use bevy::ecs::schedule::common_conditions::{
+    on_message, resource_added, resource_changed, resource_exists,
+};
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::log::LogPlugin;
 use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::window::{ExitCondition, WindowCloseRequested, WindowPlugin};
 use campfire_client_files::{LayoutFile, ShellFile};
-use campfire_host::{ClientLayout, exit_code};
+use campfire_host::{ClientLayout, UnixClock, exit_code};
 use campfire_package::{ModeRead, PackageHeader, Texts};
 use campfire_package_disk::PackageDir;
 
 use crate::command_line::ShellArgs;
 use crate::error::{ClientLaunchError, ShellLoadError};
 use crate::player_settings;
+use crate::shell::lobby_binding::LobbyBinding;
+use crate::shell::lobby_screen::{LobbyScreenPlugin, LobbyState};
 use crate::shell::match_process::{MatchProcess, MatchProgram};
 use crate::shell::options_binding::OptionsBinding;
 use crate::shell::options_screen::{OptionsScreenPlugin, ShellSettings};
@@ -44,6 +48,9 @@ use crate::window_layouts::drawn_layout::DrawnLayout;
 use crate::window_layouts::layout_sources::LayoutSources;
 
 mod layout_places;
+pub(crate) mod lobby_binding;
+pub(crate) mod lobby_listings;
+pub(crate) mod lobby_screen;
 pub(crate) mod match_process;
 pub(crate) mod options_binding;
 pub(crate) mod options_screen;
@@ -57,9 +64,10 @@ pub(crate) mod shell_maps;
 pub(crate) mod shell_screen;
 
 /// The shell of a mode, which the client opens with no session: its main menu, a drop-down shown
-/// at a time, each button's action of the mode's shell file, and the setup of a match and the
-/// options menu its menu opens (02-engine-core.md, The shell is a client of no session;
-/// 02-engine-core.md, The shell file binds the menus).
+/// at a time, each button's action of the mode's shell file, the setup of a match, the options
+/// menu and the lobby its menu opens, and the match one of them plays, while which it has no
+/// window (02-engine-core.md, The shell is a client of no session; 02-engine-core.md, The shell
+/// file binds the menus; 02-engine-core.md, A match is the shell's child process).
 #[derive(Debug)]
 pub(crate) struct ShellPlugin;
 
@@ -110,6 +118,8 @@ impl Plugin for ShellPlugin {
                 Self::bind_buttons,
                 Self::show_menu.run_if(resource_changed::<ShellScreen>),
                 Self::close.run_if(on_message::<WindowCloseRequested>),
+                MatchProcess::hide_window.run_if(resource_added::<MatchProcess>),
+                MatchProcess::await_end.run_if(resource_exists::<MatchProcess>),
             ),
         );
     }
@@ -127,23 +137,34 @@ impl ShellPlugin {
         let layout = shell_file::read(files, &LayoutFile::path(menu.layout()))?;
         let menus = ShellBinding::bind(menu, &layout).map_err(ShellLoadError::Bind)?;
         let mut app = App::new();
+        let settings = player_settings::read(&ClientLayout::at(args.data.clone()));
         if let Some(setup) = file.setup() {
             let fields = setup.fields();
             let layout = shell_file::read(files, &LayoutFile::path(&fields.layout))?;
             let list = shell_file::read(files, &LayoutFile::path(&fields.map_list.layout))?;
             let binding = SetupBinding::bind(setup, &layout, &list, &mode)?;
             app.insert_resource(SetupState::new(&binding.fields, &binding.defaults));
+            app.insert_resource(binding);
+        }
+        if let Some(lobby) = file.lobby() {
+            let layout = shell_file::read(files, &LayoutFile::path(&lobby.fields().layout))?;
+            let binding = LobbyBinding::bind(lobby, &layout).map_err(ShellLoadError::Bind)?;
+            let relays = settings.relays().to_vec();
+            let fingerprint = mode.mode().package.fingerprint();
+            app.insert_resource(LobbyState::new(relays, fingerprint, UnixClock::System));
+            app.insert_resource(binding);
+        }
+        if file.setup().is_some() || file.lobby().is_some() {
             app.insert_resource(ShellMaps::of(&mode, &texts)?);
             app.insert_resource(MatchProgram::own().map_err(ShellLoadError::Program)?);
             app.insert_resource(args.clone());
-            app.insert_resource(binding);
         }
         if let Some(options) = file.options() {
             let name = &options.fields().layout;
             let layout = shell_file::read(files, &LayoutFile::path(name))?;
             app.insert_resource(OptionsBinding::bind(options, &layout)?);
             app.insert_resource(ShellSettings {
-                file: player_settings::read(&ClientLayout::at(args.data.clone())),
+                file: settings,
                 data: args.data.clone(),
             });
         }
@@ -164,6 +185,9 @@ impl ShellPlugin {
         }
         if app.world().contains_resource::<OptionsBinding>() {
             app.add_plugins(OptionsScreenPlugin);
+        }
+        if app.world().contains_resource::<LobbyBinding>() {
+            app.add_plugins(LobbyScreenPlugin);
         }
         app.insert_resource(ShellMode { mode, texts });
         app.insert_resource(ShellMenus(menus));
@@ -210,6 +234,9 @@ impl ShellPlugin {
                     BoundAction::Options => {
                         entity.observe(Self::open_options);
                     }
+                    BoundAction::Lobby => {
+                        entity.observe(Self::open_lobby);
+                    }
                     BoundAction::Leave => {
                         entity.observe(Self::leave);
                     }
@@ -251,6 +278,13 @@ impl ShellPlugin {
     fn open_options(click: On<'_, '_, PointerClick>, mut screen: ResMut<'_, ShellScreen>) {
         if click.button == PointerButton::Primary {
             *screen = ShellScreen::Options;
+        }
+    }
+
+    /// Opens the lobby in the menu's place as its button is clicked.
+    fn open_lobby(click: On<'_, '_, PointerClick>, mut screen: ResMut<'_, ShellScreen>) {
+        if click.button == PointerButton::Primary {
+            *screen = ShellScreen::Lobby;
         }
     }
 

@@ -20,8 +20,37 @@ fn a_settings_file_gives_its_shares_and_reads_as_it_writes() {
         [1.25, 0.5, 2.5]
     );
     let text = Toml::write(&settings);
-    assert_eq!(text, "sounds = 1.25\nmusic = 0.5\nscroll = 2.5\n");
+    assert_eq!(
+        text,
+        "sounds = 1.25\nmusic = 0.5\nscroll = 2.5\n\
+         relays = [\"wss://relay.damus.io\", \"wss://nos.lol\", \"wss://relay.primal.net\"]\n"
+    );
     assert_eq!(Toml::parse::<SettingsFile>(&text).unwrap(), settings);
+    // A player's own relays, none among them, take the defaults' place, 16 at most.
+    let relays = |text: &str| -> Vec<String> {
+        let read = Toml::parse::<SettingsFile>(text).unwrap();
+        read.relays().iter().map(ToString::to_string).collect()
+    };
+    assert_eq!(
+        relays("relays = [\"ws://127.0.0.1:7000\"]"),
+        ["ws://127.0.0.1:7000"]
+    );
+    assert_eq!(relays("relays = []"), Vec::<String>::new());
+    // A relay of no relay's address, 17 relays, or one named twice fails the file.
+    let many: Vec<String> = (1..=17)
+        .map(|port| format!("\"ws://127.0.0.1:{port}\""))
+        .collect();
+    for refused in [
+        "relays = [\"https://relay.example\"]".to_owned(),
+        format!("relays = [{}]", many.join(", ")),
+        "relays = [\"wss://nos.lol\", \"wss://nos.lol\"]".to_owned(),
+    ] {
+        assert!(Toml::parse::<SettingsFile>(&refused).is_err(), "{refused}");
+    }
+    assert_eq!(
+        relays(&format!("relays = [{}]", many[..16].join(", "))).len(),
+        16
+    );
 }
 
 #[test]

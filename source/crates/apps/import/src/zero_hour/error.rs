@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use campfire_client_files::{
-    Chord, ColorsFileError, EffectsError, EndFileError, FogFileError, LayoutError,
+    Chord, ColorsFileError, EffectsError, EndFileError, FogFileError, LayoutError, LobbyMenuError,
     OptionsMenuError, SetupMenuError, ShellFileError, TerrainFileError, UntestedCondition,
 };
 use campfire_common::{DeclaredName, EnumAll, MapName};
@@ -126,6 +126,9 @@ pub enum ZeroHourError {
     /// The options menu is none the client shows.
     #[error("the options menu")]
     Options(#[from] OptionsMenuError),
+    /// The lobby is none the client shows.
+    #[error("the lobby")]
+    Lobby(#[from] LobbyMenuError),
     /// A W3D file of the install is none the importer reads, by its path.
     #[error("{path} is no W3D file the importer reads")]
     W3d {

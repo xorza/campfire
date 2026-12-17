@@ -1,13 +1,12 @@
 use std::time::{Duration, Instant};
 
-use campfire_protocol::NostrEvent;
+use campfire_protocol::{NostrEvent, RelayUrl};
 use campfire_threads::{CloseWait, Job, LatestWriter};
 
 use crate::error::{PublishCause, RelayFailure, RelayPublishError};
 use crate::relay_command::RelayCommand;
 use crate::relay_link::RelayLink;
 use crate::relay_message::RelayMessage;
-use crate::relay_url::RelayUrl;
 
 /// Publishes the newest event it is given to each of its relays, on a worker of its own, so no
 /// frame waits on a relay: an event it has not sent yet is replaced by a newer one, a relay's

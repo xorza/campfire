@@ -124,7 +124,7 @@ impl Plugin for ClientFilesPlugin {
             ending,
         } = ClientLoad::read(&self.packages);
         app.insert_resource(ClientLoad {
-            settings: self.settings,
+            settings: self.settings.clone(),
             ..load
         });
         if let Some(heights) = heights {

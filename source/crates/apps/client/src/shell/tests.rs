@@ -74,7 +74,9 @@ fn a_menus_buttons_show_its_drop_downs_and_its_exit_leaves() {
         *app.world().resource::<ShellScreen>(),
         ShellScreen::MainMenu
     );
-    // Options opens the options menu in the menu's place.
+    // Network opens the lobby, and Options the options menu, in the menu's place.
+    click(&mut app, 9, PointerButton::Primary);
+    assert_eq!(*app.world().resource::<ShellScreen>(), ShellScreen::Lobby);
     click(&mut app, 3, PointerButton::Primary);
     assert_eq!(*app.world().resource::<ShellScreen>(), ShellScreen::Options);
     app.update();
