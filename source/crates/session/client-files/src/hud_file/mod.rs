@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
+use crate::hud_file::control_bar::ControlBar;
 use crate::hud_file::minimap::Minimap;
 use crate::hud_file::panel_grid::PanelGrid;
 use crate::hud_file::power_bar::PowerBar;
@@ -11,14 +12,14 @@ use crate::panel_icon::PanelIcon;
 
 /// A mode's `client/hud.toml`: which units show their bars, how a hit shows, the command panel's
 /// grid, how a button shows the progress of its work, the minimap, the icon each level from 2
-/// shows beside its unit's bars, the power bar, and the marks of tags and the idle workers'
-/// button; a mode of no file, or a field the file does not give, shows every unit's bars, a ring
-/// for each hit, the default grid, a bar of progress, the default minimap, no level, no power bar
-/// and no button
+/// shows beside its unit's bars, the power bar, the marks of tags, the idle workers' button, and
+/// the control bar its parts show in; a mode of no file, or a field the file does not give, shows
+/// every unit's bars, a ring for each hit, the default grid, a bar of progress, the default
+/// minimap, no level, no power bar, no button and no control bar, each part in its corner
 /// (02-engine-core.md, Bars in screen space; 02-engine-core.md, The mode chooses its hit mark;
 /// 02-engine-core.md, A look places its buttons; 02-engine-core.md, A level shows its icon;
 /// 02-engine-core.md, The panel shows the power bar; control-bar.md, A button's clock shows what
-/// remains).
+/// remains; control-bar.md, The control bar is a layout).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HudFile {
@@ -36,6 +37,8 @@ pub struct HudFile {
     pub tag_marks: Vec<TagMark>,
     #[serde(skip_serializing_if = "IdleWorkers::is_hidden")]
     pub idle_workers: IdleWorkers,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control_bar: Option<ControlBar>,
 }
 
 impl HudFile {
@@ -120,6 +123,7 @@ impl ClientFile for HudFile {
     const FORMAT: ClientFormat = ClientFormat::Toml;
 }
 
+pub(crate) mod control_bar;
 pub(crate) mod minimap;
 pub(crate) mod panel_grid;
 pub(crate) mod power_bar;

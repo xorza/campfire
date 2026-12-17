@@ -33,4 +33,8 @@ pub enum PanelDropCause {
     /// A scheme's `BuildUpClockColor` other than the first scheme's, as the HUD's clock is of one
     /// color for every side.
     ClockBySide,
+    /// A side no control bar's scheme takes, nor the scheme `Default`, whose faction's players see
+    /// the observer's bar; and the observer's, of none, which leaves the HUD's parts in their
+    /// corners.
+    NoScheme,
 }

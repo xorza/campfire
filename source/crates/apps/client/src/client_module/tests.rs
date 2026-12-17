@@ -76,6 +76,7 @@ fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
         ClientModule::Effects,
         ClientModule::Sounds,
         ClientModule::Hud,
+        ClientModule::ControlBar,
         ClientModule::Selecting,
         ClientModule::ControlGroups,
         ClientModule::SelectionKeys,

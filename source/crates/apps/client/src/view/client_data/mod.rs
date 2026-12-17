@@ -19,6 +19,7 @@ use tracing::error;
 
 use crate::client_packages::ClientPackages;
 use crate::input_map::InputMap;
+use crate::view::client_data::bar_binding::BarBinding;
 use crate::view::client_data::end_binding::EndBinding;
 use crate::view::client_data::terrain_image::TerrainImage;
 use crate::view::ground_heights::GroundHeights;
@@ -29,6 +30,7 @@ use crate::view::match_picking::MatchPicking;
 use crate::view::match_selecting::MatchSelecting;
 use crate::view::view_systems::ViewSystems;
 
+pub(crate) mod bar_binding;
 pub(crate) mod end_binding;
 pub(crate) mod terrain_image;
 
@@ -83,6 +85,7 @@ pub(crate) struct ClientFiles {
     pub(crate) colors: MatchColors,
     pub(crate) perks: MatchPerks,
     pub(crate) ending: MatchEnding,
+    pub(crate) bar: MatchBar,
 }
 
 /// The mode's own package's perks, `client/perks.toml`, none for a package of none, which shows
@@ -94,6 +97,11 @@ pub(crate) struct MatchPerks(pub(crate) Option<PerksFile>);
 /// none, or, logged, of one that does not read or bind, which ends with no screen.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct MatchEnding(pub(crate) Option<EndBinding>);
+
+/// The HUD's control bar, bound to its layouts; none for a HUD of none, or, logged, of one whose
+/// layouts do not read or bind, which shows each of the HUD's parts in its corner.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct MatchBar(pub(crate) Option<BarBinding>);
 
 /// A package's client data: its unit looks, `client/units.toml`.
 #[derive(Debug, Default)]
@@ -122,6 +130,7 @@ impl Plugin for ClientFilesPlugin {
             colors,
             perks,
             ending,
+            bar,
         } = ClientLoad::read(&self.packages);
         app.insert_resource(ClientLoad {
             settings: self.settings.clone(),
@@ -138,6 +147,7 @@ impl Plugin for ClientFilesPlugin {
         app.insert_resource(colors);
         app.insert_resource(perks);
         app.insert_resource(ending);
+        app.insert_resource(bar);
         app.add_systems(PostStartup, ClientLoad::drop);
         app.add_systems(Update, MatchColors::wear.before(ViewSystems));
         app.insert_resource(ClientPackages::of(&self.packages));
@@ -159,6 +169,7 @@ impl ClientLoad {
         load.read_map(mode, map);
         let hud: HudFile = Self::file(mode, &HudFile::path()).unwrap_or_default();
         let colors = Self::file(mode, &ColorsFile::path()).unwrap_or_default();
+        let bar = MatchBar(Self::bar(mode, &hud));
         let player_slots = usize::try_from(packages.manifest().most_players())
             .expect("a manifest's player slots fit usize");
         ClientFiles {
@@ -171,6 +182,7 @@ impl ClientLoad {
             selecting: MatchSelecting(Self::file(mode, &SelectingFile::path()).unwrap_or_default()),
             perks: MatchPerks(Self::file(mode, &PerksFile::path())),
             ending: MatchEnding(Self::end(mode)),
+            bar,
         }
     }
 
@@ -184,6 +196,19 @@ impl ClientLoad {
             Self::logged(&path, LayoutFile::decode(&bytes))
         });
         Self::logged(&EndFile::path(), bound)
+    }
+
+    /// The HUD's control bar of `hud`, bound to its layouts of `mode`'s; none for a HUD of none,
+    /// and none, logged, for one whose layouts do not read or bind.
+    fn bar(mode: &PackageReader, hud: &HudFile) -> Option<BarBinding> {
+        let bar = hud.control_bar.clone()?;
+        let cells = usize::from(hud.panel.columns.get()) * usize::from(hud.panel.rows.get());
+        let bound = BarBinding::bind(bar, cells, |name| {
+            let path = LayoutFile::path(name);
+            let bytes = Self::read_file(mode, &path)?;
+            Self::logged(&path, LayoutFile::decode(&bytes))
+        });
+        Self::logged(&HudFile::path(), bound)
     }
 
     /// Reads the terrain of `map` over `grid`, the map's heights, which the packages read as they

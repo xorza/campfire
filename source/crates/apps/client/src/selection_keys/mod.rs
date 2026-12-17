@@ -1,11 +1,12 @@
 use bevy::app::{App, Plugin, Startup, Update};
 use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
 use bevy::ecs::message::MessageWriter;
 use bevy::ecs::observer::On;
-use bevy::ecs::query::With;
-use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::query::{Has, With};
 use bevy::ecs::schedule::common_conditions::{any_with_component, resource_added};
+use bevy::ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy::ecs::system::{Commands, Local, Res, ResMut, Single};
 use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
@@ -13,7 +14,7 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::text::TextColor;
 use bevy::ui::widget::Text;
-use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
+use bevy::ui::{BackgroundColor, InteractionDisabled, Node, PositionType, UiRect, Val};
 use campfire_client_files::{IdleWorkers, SelectingFile};
 use campfire_common::ErrorReport;
 use campfire_names::MatchNames;
@@ -30,6 +31,7 @@ use crate::selection_keys::key_targets::{KeyTargets, StepWay, Steps};
 use crate::selection_keys::own_units::OwnUnits;
 use crate::selection_keys::selection_sets::{SelectionSets, UnitSet};
 use crate::ui_style::{self, BACK, DIMMED, TEXT};
+use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::match_hud::MatchHud;
 use crate::view::match_selecting::MatchSelecting;
 use crate::view::view_systems::ViewSystems;
@@ -47,6 +49,18 @@ pub(crate) struct SelectionKeysPlugin;
 /// The HUD's button of the idle workers, which shows their count.
 #[derive(Component, Debug)]
 struct IdleButton;
+
+/// The control bar's window of the idle workers, which takes the button's place, disabled while
+/// the player has none (control-bar.md, The HUD's parts draw in the bar's windows).
+#[derive(Component, Debug)]
+struct IdleWindow;
+
+/// The button's line of the count, and its color.
+type IdleLine<'w, 's> =
+    Single<'w, 's, (&'static mut Text, &'static mut TextColor), With<IdleButton>>;
+
+/// The bar's window of the idle workers, and whether it is disabled.
+type IdleShown<'w, 's> = Single<'w, 's, (Entity, Has<InteractionDisabled>), With<IdleWindow>>;
 
 /// How far the button stands in from the window's top left corner, in pixels.
 const BUTTON_INSET: f32 = 12.0;
@@ -79,8 +93,15 @@ impl Plugin for SelectionKeysPlugin {
         );
         app.add_systems(
             Update,
-            Self::count_idle
-                .run_if(any_with_component::<IdleButton>)
+            (
+                Self::move_in
+                    .run_if(resource_added::<BarHomes>)
+                    .after(BarSystems),
+                Self::count_idle.run_if(
+                    any_with_component::<IdleButton>.or_else(any_with_component::<IdleWindow>),
+                ),
+            )
+                .chain()
                 .after(ViewSystems),
         );
     }
@@ -216,20 +237,53 @@ impl SelectionKeysPlugin {
             .observe(Self::click_button);
     }
 
-    /// Writes the count of idle workers on the button, dimmed at none.
+    /// Moves the button into the control bar's window of it, whose click takes the next idle
+    /// worker; the button despawned.
+    fn move_in(
+        homes: Res<'_, BarHomes>,
+        button: Option<Single<'_, '_, Entity, With<IdleButton>>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        if let Some(button) = button {
+            commands.entity(*button).despawn();
+        }
+        commands
+            .entity(homes.idle_workers)
+            .insert(IdleWindow)
+            .observe(Self::click_button);
+    }
+
+    /// Writes the count of idle workers on the button, dimmed at none; or disables the bar's
+    /// window of them at none.
     fn count_idle(
         (units, sets, text): (
             OwnUnits<'_, '_>,
             Res<'_, SelectionSets>,
             Res<'_, EngineText>,
         ),
-        button: Single<'_, '_, (&mut Text, &mut TextColor), With<IdleButton>>,
-        mut line: Local<'_, String>,
+        button: Option<IdleLine<'_, '_>>,
+        window: Option<IdleShown<'_, '_>>,
+        (mut line, mut commands): (Local<'_, String>, Commands<'_, '_>),
     ) {
         let count = units
             .iter()
             .filter(|unit| sets.is_idle_worker(unit))
             .count();
+        if let Some(window) = window {
+            let (window, disabled) = *window;
+            match (count == 0, disabled) {
+                (true, false) => {
+                    commands.entity(window).insert(InteractionDisabled);
+                }
+                (false, true) => {
+                    commands.entity(window).remove::<InteractionDisabled>();
+                }
+                _ => {}
+            }
+        }
+        let Some(button) = button else {
+            return;
+        };
         line.clear();
         text.write(EngineMessage::IdleWorkers, &[("count", &count)], &mut line);
         let (mut shown, mut color) = button.into_inner();

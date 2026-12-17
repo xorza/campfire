@@ -69,6 +69,7 @@ fn plain(parent: Option<u16>, rect: PixelRect) -> LayoutWindow {
         text: None,
         hidden: false,
         disabled: false,
+        passes: false,
     }
 }
 

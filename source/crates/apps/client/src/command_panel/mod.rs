@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 use std::num::NonZeroU64;
-use std::{mem, slice};
+use std::{iter, mem, slice};
 
 use bevy::app::{App, Plugin, PreUpdate, Startup, Update};
 use bevy::asset::{AssetPath, AssetServer};
@@ -10,13 +10,13 @@ use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::entity_disabling::Disabled;
-use bevy::ecs::hierarchy::{ChildOf, Children};
+use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::message::MessageWriter;
 use bevy::ecs::observer::On;
 use bevy::ecs::query::{Allow, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::schedule::common_conditions::resource_exists_and_changed;
+use bevy::ecs::schedule::common_conditions::{resource_added, resource_exists_and_changed};
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::MouseButton;
@@ -28,7 +28,9 @@ use bevy::state::condition::in_state;
 use bevy::state::state::{NextState, OnExit};
 use bevy::text::TextColor;
 use bevy::ui::widget::{ImageNode, Text};
-use bevy::ui::{BackgroundColor, BackgroundGradient, Gradient, Node, PositionType, UiRect, Val};
+use bevy::ui::{
+    BackgroundColor, BackgroundGradient, GlobalZIndex, Gradient, Node, PositionType, UiRect, Val,
+};
 use campfire_actions::{
     Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes,
 };
@@ -69,7 +71,8 @@ use crate::orders::OrderSystems;
 use crate::own_player::OwnPlayer;
 use crate::pointer::Pointer;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
-use crate::ui_style::{self, Corner, DIMMED, Panel, PanelFunds, PanelRows, TEXT};
+use crate::ui_style::{self, Corner, DIMMED, Panel, PanelNodes, TEXT};
+use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num;
 use crate::view::match_hud::MatchHud;
@@ -99,7 +102,8 @@ pub(crate) mod upgrade_conflicts;
 /// order the selection at once; a rider's button orders its container to let it out
 /// (02-engine-core.md, The client orders entries by the right click); an attack move and a rally
 /// take the point the next left click on the ground picks, a right click or the drop chord dropping
-/// it.
+/// it. It stands in the window's bottom right corner, or in the control bar's windows once the bar
+/// lays (control-bar.md, The HUD's parts draw in the bar's windows).
 #[derive(Debug)]
 pub(crate) struct CommandPanelPlugin;
 
@@ -144,16 +148,40 @@ struct SiteRow {
 #[derive(Component, Debug)]
 struct Tooltip;
 
+/// The tooltip's order over the control bar, whose foreground's images draw after the window of
+/// buttons that holds it.
+const OVER_BAR: GlobalZIndex = GlobalZIndex(1);
+
 /// The cell of the button under the cursor, none off every button.
 #[derive(Resource, Debug, Default)]
 struct Hovered(Option<Entity>);
 
-/// The panel's root, the holder of its rows, and its line of amounts.
-type PanelNodes<'w, 's> = (
-    Single<'w, 's, &'static mut Visibility, With<Panel<CommandPanelPlugin>>>,
-    Single<'w, 's, Entity, With<PanelRows<CommandPanelPlugin>>>,
-    Single<'w, 's, Entity, With<PanelFunds<CommandPanelPlugin>>>,
-);
+/// Where the panel draws: its line of amounts, and its cells' home.
+#[derive(Resource, Debug)]
+struct PanelHome {
+    funds: Entity,
+    cells: CellHome,
+}
+
+/// Where the panel's cells draw: in the rows of its own panel in the window's corner, which shows
+/// while it shows a unit; or in the control bar's windows (control-bar.md, The HUD's parts draw in
+/// the bar's windows).
+#[derive(Debug)]
+enum CellHome {
+    Corner { root: Entity, rows: Entity },
+    Bar(BarCells),
+}
+
+/// The control bar's windows of the panel's cells: the window of the buttons, which shows while
+/// it shows one, a window of each place of its grid's, row by row, of each entry of its queue, and
+/// of a site, which shows while it shows one, with the window of its line of progress.
+#[derive(Debug)]
+struct BarCells {
+    panel: Entity,
+    places: Vec<Entity>,
+    queue: Vec<Entity>,
+    site: Entity,
+}
 
 /// The books the panel reads: production's actions, builds, what each queued action makes and
 /// sales, the actions' names, and the conflicts of the unit types' upgrades.
@@ -216,17 +244,14 @@ type PanelLines<'w, 's> = (
     Query<'w, 's, &'static mut BackgroundGradient>,
 );
 
-/// The panel's cells: its buttons', its queue's, its site's row, and its tooltip's line.
+/// The panel's cells: its buttons', its queue's, its site's row, its tooltip's line, and the
+/// visibility of the nodes it shows and hides.
 type PanelCells<'w, 's> = (
     Query<'w, 's, (Entity, &'static ButtonCell)>,
-    Query<'w, 's, &'static QueueCell>,
+    Query<'w, 's, (Entity, &'static QueueCell)>,
     Query<'w, 's, &'static SiteRow>,
-    Query<
-        'w,
-        's,
-        (Entity, &'static mut Visibility),
-        (With<Tooltip>, Without<Panel<CommandPanelPlugin>>),
-    >,
+    Query<'w, 's, (Entity, &'static mut Visibility), With<Tooltip>>,
+    Query<'w, 's, &'static mut Visibility, Without<Tooltip>>,
 );
 
 /// A cell's width and height in pixels, as Zero Hour's buttons of 50 by 44 at 800 by 600, and the
@@ -264,6 +289,13 @@ impl Plugin for CommandPanelPlugin {
         );
         app.add_systems(Startup, RadiusCursor::add_tint);
         app.add_systems(PreUpdate, Self::press_keys.after(InputSystems));
+        app.add_systems(
+            Update,
+            Self::move_in
+                .run_if(resource_added::<BarHomes>)
+                .after(BarSystems)
+                .before(Self::show),
+        );
         app.add_systems(
             OnExit(InputMode::Aim),
             (Self::end_aiming, RadiusCursor::hide),
@@ -326,7 +358,12 @@ impl CommandPanelPlugin {
     fn spawn(looks: Res<'_, PanelLooks>, mut commands: Commands<'_, '_>) {
         let columns = f32::from(looks.grid().columns.get());
         let width = columns * CELL[0] + (columns - 1.0) * GAP + 2.0 * PADDING;
-        let root = Panel::<Self>::spawn(&mut commands, Corner::BottomRight, width);
+        let PanelNodes { root, funds, rows } =
+            Panel::<Self>::spawn(&mut commands, Corner::BottomRight, width);
+        commands.insert_resource(PanelHome {
+            funds,
+            cells: CellHome::Corner { root, rows },
+        });
         let over = Node {
             position_type: PositionType::Absolute,
             bottom: Val::Percent(100.0),
@@ -377,10 +414,9 @@ impl CommandPanelPlugin {
             Prices<'_, '_>,
             PlayerLimits<'_, '_>,
         ),
-        (mut shown, mut next): (ResMut<'_, Shown>, Local<'_, Shown>),
-        (root, rows, funds): PanelNodes<'_, '_>,
+        (mut shown, mut next, home): (ResMut<'_, Shown>, Local<'_, Shown>, Res<'_, PanelHome>),
         (mut texts, mut colors, mut icons, mut bars, mut clocks): PanelLines<'_, '_>,
-        (cells, queue_cells, site_rows, mut tooltips): PanelCells<'_, '_>,
+        (cells, queue_cells, site_rows, mut tooltips, mut shows): PanelCells<'_, '_>,
         mut commands: Commands<'_, '_>,
         (mut line, mut riders): (Local<'_, String>, Local<'_, Vec<(StableId, UnitType)>>),
         (members, specs, mut network): PanelNetwork<'_, '_>,
@@ -441,29 +477,37 @@ impl CommandPanelPlugin {
         let remade = *shown != *next;
         if remade {
             mem::swap(&mut *shown, &mut *next);
-            commands.entity(*rows).despawn_related::<Children>();
-            shown.spawn_cells(&mut commands, *rows, &looks, &names);
+            let cells = (cells.iter().map(|(cell, _)| cell))
+                .chain(queue_cells.iter().map(|(cell, _)| cell));
+            shown.lay(&mut commands, cells, &home.cells, &looks, &names);
         }
-        let mut root = root.into_inner();
-        pressable.0.clear();
-        let Some((id, unit)) = shown.unit.and_then(|id| Some((id, index.get(id)?))) else {
-            root.set_if_neq(Visibility::Hidden);
-            return;
-        };
-        root.set_if_neq(Visibility::Inherited);
-        let Ok((owner, &unit_type, slots, queue, site, progress, carried, _, times, _, places)) =
-            units.get(unit)
-        else {
-            return;
-        };
-        let now = tick.start();
         line.clear();
         for (at, &resource) in setup.resources.iter().enumerate() {
             let amount = own.amount(resource);
             let gap = if at == 0 { "" } else { "  " };
             write!(line, "{gap}{amount}").expect("a String takes any text");
         }
-        ui_style::set_text(&mut texts, *funds, &line);
+        ui_style::set_text(&mut texts, home.funds, &line);
+        pressable.0.clear();
+        let unit = shown.unit.and_then(|id| Some((id, index.get(id)?)));
+        if let CellHome::Corner { root, .. } = home.cells
+            && let Ok(mut root) = shows.get_mut(root)
+        {
+            root.set_if_neq(if unit.is_some() {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
+        }
+        let Some((id, unit)) = unit else {
+            return;
+        };
+        let Ok((owner, &unit_type, slots, queue, site, progress, carried, _, times, _, places)) =
+            units.get(unit)
+        else {
+            return;
+        };
+        let now = tick.start();
         let hz = NonZeroU64::from(rate.hz()).get();
         let player_holds = |modifier| own.holds(modifier);
         let unit_holds = |modifier, source| {
@@ -581,7 +625,7 @@ impl CommandPanelPlugin {
         // The head's cell alone holds the bar or the clock of its progress.
         let percent =
             (queue.and_then(TrainQueue::head)).map(|head| button::head_percent(head, now));
-        let head_cell = queue_cells.iter().find_map(|cell| cell.progress);
+        let head_cell = queue_cells.iter().find_map(|(_, cell)| cell.progress);
         match (looks.progress(), head_cell) {
             (_, None) => {}
             (ProgressLook::Bar, Some(bar)) => {
@@ -734,6 +778,36 @@ impl CommandPanelPlugin {
             let place = cell.place;
             shown.order(&click, orders, ProductionDirective::CancelTrain { place });
         }
+    }
+
+    /// Moves the panel into the control bar's windows: its amounts into the bar's line of them, its
+    /// cells into its windows, made again, and its tooltip over its window of buttons; its own
+    /// panel despawned.
+    fn move_in(
+        (bar, mut home, shown): (Res<'_, BarHomes>, ResMut<'_, PanelHome>, Res<'_, Shown>),
+        (looks, names): (Res<'_, PanelLooks>, Res<'_, NameTexts<ActionId>>),
+        tooltip: Single<'_, '_, Entity, With<Tooltip>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let cells = CellHome::Bar(BarCells {
+            panel: bar.panel,
+            places: bar.places.clone(),
+            queue: bar.queue.clone(),
+            site: bar.site,
+        });
+        let CellHome::Corner { root, .. } = mem::replace(&mut home.cells, cells) else {
+            unreachable!("the panel moves into the bar once");
+        };
+        home.funds = bar.funds;
+        commands
+            .entity(*tooltip)
+            .insert((ChildOf(bar.panel), OVER_BAR));
+        commands.entity(root).despawn();
+        commands.entity(bar.site_text).insert(SiteRow {
+            progress: bar.site_text,
+        });
+        commands.entity(bar.site_cancel).observe(Self::cancel_build);
+        shown.lay(&mut commands, iter::empty(), &home.cells, &looks, &names);
     }
 
     /// A left click on a site's row cancels the site.

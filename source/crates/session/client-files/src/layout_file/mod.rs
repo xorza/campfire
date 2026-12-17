@@ -27,7 +27,8 @@ pub struct LayoutFile {
 /// A window of a layout: its name, if a screen binds it, the place of its parent among the
 /// layout's windows, none for a root, its rectangle in the layout's size, its kind, what it draws
 /// in each state, its text, and whether it starts hidden, which hides its children too, or
-/// disabled, which draws its disabled look.
+/// disabled, which draws its disabled look, and whether the pointer passes through it to what lies
+/// under, as a window of Zero Hour's `NOINPUT` takes no input.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutWindow {
@@ -46,6 +47,8 @@ pub struct LayoutWindow {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub disabled: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub passes: bool,
 }
 
 /// One of each state of a window: enabled, disabled, and highlighted, as the pointer over a button

@@ -77,6 +77,16 @@ impl PanelGrid {
             },
         })
     }
+
+    /// The place of `cell`, from 0, as `PanelGrid::cell` places it, so a list of the grid's
+    /// places, as a control bar's windows, holds the cell's at it.
+    pub const fn place_index(&self, cell: GridCell) -> usize {
+        let (column, row) = (cell.column as usize, cell.row as usize);
+        match self.order {
+            PlaceOrder::Rows => row * self.columns.get() as usize + column,
+            PlaceOrder::Columns => column * self.rows.get() as usize + row,
+        }
+    }
 }
 
 impl Default for PanelGrid {

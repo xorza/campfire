@@ -46,17 +46,18 @@ fn a_relay_takes_an_event_it_holds_one_in_the_place_of_and_refuses_one_that_expi
 }
 
 #[test]
-fn a_writer_to_a_relay_that_takes_no_link_fails_on_it_alone() {
+fn a_writer_to_a_relay_that_opens_no_link_fails_on_it_alone() {
     let relay = TestRelay::start();
-    // A port nothing listens on: bound, then let go.
-    let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let closed: RelayUrl = format!("ws://{}", free.local_addr().unwrap())
+    // A host that takes the connection and closes it before the WebSocket's handshake answers;
+    // not a port nothing listens on, which Windows retries for 2 s before it refuses.
+    let closing = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let closed: RelayUrl = format!("ws://{}", closing.local_addr().unwrap())
         .parse()
         .unwrap();
-    drop(free);
     let writer = RelayWriter::start(vec![closed.clone(), relay.url().clone()]);
     let event = listing(&TestKey::server_signer(), 1, 1, 2, now());
     writer.give(event.clone());
+    drop(closing.accept().unwrap());
     let mut failure = None;
     assert!(eventually(|| {
         failure = writer.take_failure();
@@ -69,7 +70,7 @@ fn a_writer_to_a_relay_that_takes_no_link_fails_on_it_alone() {
     assert_eq!(failures[0].relay, closed);
     assert!(matches!(
         failures[0].cause,
-        PublishCause::Link(LinkError::Connect(_))
+        PublishCause::Link(LinkError::Handshake(_))
     ));
     assert_eq!(relay.events(), [event]);
 }

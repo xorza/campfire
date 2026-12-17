@@ -373,6 +373,7 @@ pub(crate) mod samples {
                 }),
                 hidden: false,
                 disabled: false,
+                passes: false,
             });
             u16::try_from(self.0.len() - 1).unwrap()
         }

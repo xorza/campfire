@@ -20,6 +20,7 @@ fn window(name: Option<&str>, parent: Option<u16>) -> LayoutWindow {
         text: None,
         hidden: false,
         disabled: false,
+        passes: false,
     }
 }
 

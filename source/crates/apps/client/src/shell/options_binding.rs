@@ -135,6 +135,7 @@ pub(crate) mod samples {
             text: None,
             hidden: false,
             disabled: false,
+            passes: false,
         };
         let slider = |own: &str, least: i32, most: i32| {
             let slider = Slider {

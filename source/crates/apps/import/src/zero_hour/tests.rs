@@ -1382,6 +1382,17 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     );
     // A button's clock of America's scheme, black at alpha 160.
     assert_eq!(hud.progress, ButtonProgress::Clock([0, 0, 0, 160]));
+    // The control bar: America's of its scheme, the observer's for a player of no faction, and
+    // the windows the HUD draws in, of their layouts.
+    let bar = hud.control_bar.expect("the import lays a control bar");
+    assert_eq!(bar.choice, declared("faction"));
+    assert_eq!(
+        bar.layouts,
+        BTreeMap::from([(declared("america"), declared("control_bar_america8x6"))])
+    );
+    assert_eq!(bar.unpicked, declared("control_bar_observer8x6"));
+    assert_eq!(bar.windows.places.len(), 14);
+    assert_eq!(bar.windows.funds, declared("money_display"));
     // The selection's sets by the game's kinds.
     let selecting = test_dir.read_text("one/game/client/selecting.toml");
     assert_eq!(
@@ -1435,12 +1446,14 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
         values: BTreeMap::from([(declared("gold"), gold), (declared("red"), red)]),
     };
     assert_eq!(colors.players(), Some(&players));
-    // The end's screens: its three layouts, and its file, which names them, its one row and its
-    // faction's icon; and the shell's main menu, its options, its skirmish's setup and its maps,
-    // its lobby, and its file.
+    // The control bar's layouts; the end's screens: its three layouts, and its file, which names
+    // them, its one row and its faction's icon; and the shell's main menu, its options, its
+    // skirmish's setup and its maps, its lobby, and its file.
     assert_eq!(
         test_dir.names("one/game/client/layouts"),
         [
+            "control_bar_america8x6.toml",
+            "control_bar_observer8x6.toml",
             "defeat.toml",
             "lan_lobby.toml",
             "main_menu.toml",

@@ -9,6 +9,7 @@ use bevy::ecs::observer::On;
 use bevy::ecs::query::{Changed, Has, Or};
 use bevy::ecs::system::{Commands, Query};
 use bevy::math::Vec2;
+use bevy::picking::Pickable;
 use bevy::picking::hover::Hovered;
 use bevy::text::{
     EditableText, EditableTextFilter, FontSize, Justify, TextColor, TextFont, TextLayout,
@@ -72,7 +73,8 @@ struct TextShade {
 
 impl DrawnWindow {
     /// Spawns the window `window`, whose parent's rectangle is `parent_rect`, none for a root, as
-    /// a child of `parent`, hidden when it starts hidden: its skins, a check box's box, a slider's
+    /// a child of `parent`, hidden when it starts hidden, passing the pointer when it passes: its
+    /// skins, a check box's box, a slider's
     /// boxes, then its text, so its own children, spawned after, draw over them; a widget is made
     /// Bevy's widget of its kind, which takes no input when the window is disabled
     /// (02-engine-core.md, Widgets are Bevy's).
@@ -99,6 +101,9 @@ impl DrawnWindow {
             Visibility::Inherited
         };
         let entity = commands.spawn((node, shown, ChildOf(parent))).id();
+        if window.passes {
+            commands.entity(entity).insert(Pickable::IGNORE);
+        }
         let hovers = window.kind.hovers();
         if hovers {
             commands.entity(entity).insert(Hovered::default());

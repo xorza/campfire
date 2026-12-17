@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 
 use campfire_codec::Toml;
@@ -6,6 +7,7 @@ use campfire_math::Num;
 use campfire_values::TextId;
 
 use super::*;
+use crate::hud_file::control_bar::BarWindows;
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
 use crate::hud_file::tag_icon::TagIcon;
 use crate::keys_file::Key;
@@ -24,6 +26,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         power_bar: None,
         tag_marks: Vec::new(),
         idle_workers: IdleWorkers::Hidden,
+        control_bar: None,
     };
     assert_eq!(
         Toml::parse::<HudFile>("bars = \"selected\"").unwrap(),
@@ -45,6 +48,55 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         clocked
     );
     assert!(!Toml::write(&selected).contains("progress"));
+    // A control bar of a layout for each faction and one for an observer; none writes nothing.
+    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let names = |texts: &[&str]| texts.iter().map(|text| name(text)).collect::<Vec<_>>();
+    let text = r#"
+        [control_bar]
+        choice = "faction"
+        layouts = { america = "control_bar_america", china = "control_bar_china" }
+        unpicked = "control_bar_observer"
+        [control_bar.windows]
+        panel = "command_window"
+        places = ["button_command01", "button_command02"]
+        queue = ["button_queue01"]
+        site = "under_construction_window"
+        site_text = "under_construction_desc"
+        site_cancel = "button_cancel_construction"
+        funds = "money_display"
+        minimap = "left_hud"
+        power_bar = "power_window"
+        idle_workers = "button_idle_worker"
+        perks = "button_general"
+    "#;
+    let barred = Toml::parse::<HudFile>(text).unwrap();
+    let bar = ControlBar {
+        choice: name("faction"),
+        layouts: BTreeMap::from([
+            (name("america"), name("control_bar_america")),
+            (name("china"), name("control_bar_china")),
+        ]),
+        unpicked: name("control_bar_observer"),
+        windows: BarWindows {
+            panel: name("command_window"),
+            places: names(&["button_command01", "button_command02"]),
+            queue: names(&["button_queue01"]),
+            site: name("under_construction_window"),
+            site_text: name("under_construction_desc"),
+            site_cancel: name("button_cancel_construction"),
+            funds: name("money_display"),
+            minimap: name("left_hud"),
+            power_bar: name("power_window"),
+            idle_workers: name("button_idle_worker"),
+            perks: name("button_general"),
+        },
+    };
+    assert_eq!(barred.control_bar.as_ref(), Some(&bar));
+    assert_eq!(
+        Toml::parse::<HudFile>(&Toml::write(&barred)).unwrap(),
+        barred
+    );
+    assert!(!Toml::write(&selected).contains("control_bar"));
     assert_eq!(Toml::parse::<HudFile>("").unwrap(), HudFile::default());
     assert_eq!(
         (HudFile::default().bars, HudFile::default().hit_mark),
@@ -111,7 +163,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert_eq!(
         refusal("rings = \"all\""),
-        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`"
+        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`"
     );
 }
 
@@ -127,6 +179,11 @@ fn a_panel_grid_places_its_buttons_in_its_order_and_holds_each_commands_look() {
         [cell(0, 0), cell(4, 0), cell(0, 1), cell(4, 2)]
     );
     assert_eq!(grid.cell(place(16)), None);
+    // Each place's cell gives the place back, from 0: the default's 15, and Zero Hour's 14 below.
+    let round_trips = |grid: &PanelGrid, count: u8| {
+        (1..=count).all(|at| grid.place_index(grid.cell(place(at)).unwrap()) == usize::from(at - 1))
+    };
+    assert!(round_trips(&grid, 15));
     // Zero Hour's, 7 columns of 2 down each column: place 2 under 1, 3 the second column's top,
     // 14 the last.
     let text = r#"
@@ -147,6 +204,9 @@ fn a_panel_grid_places_its_buttons_in_its_order_and_holds_each_commands_look() {
         [cell(0, 0), cell(0, 1), cell(1, 0), cell(6, 1)]
     );
     assert_eq!(grid.cell(place(15)), None);
+    assert!(round_trips(grid, 14));
+    // The second column's top, place 3, at 1 · 2 + 0 = 2.
+    assert_eq!(grid.place_index(GridCell { column: 1, row: 0 }), 2);
     let sell = &grid.commands[&PanelCommand::Sell];
     let icon = sell.icon.as_ref().unwrap();
     assert_eq!(

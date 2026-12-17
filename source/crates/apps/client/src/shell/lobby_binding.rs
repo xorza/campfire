@@ -105,6 +105,7 @@ pub(crate) mod samples {
             draws: ByState::default(),
             hidden: false,
             disabled: false,
+            passes: false,
         };
         let list = ListBox {
             selected: ByState::default(),

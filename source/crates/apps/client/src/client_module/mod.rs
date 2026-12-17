@@ -21,6 +21,7 @@ use crate::action_names::ActionNamesPlugin;
 use crate::build_preview::BuildPreviewPlugin;
 use crate::command_panel::CommandPanelPlugin;
 use crate::command_panel::upgrade_conflicts::UpgradeConflictsPlugin;
+use crate::control_bar::ControlBarPlugin;
 use crate::control_groups::ControlGroupsPlugin;
 use crate::end_screens::EndScreensPlugin;
 use crate::gather_click::GatherClickPlugin;
@@ -101,6 +102,8 @@ pub(crate) enum ClientModule {
     TopplePlays,
     Sounds,
     Hud,
+    /// The control bar, of a HUD file that gives one, whose windows the HUD's parts move into.
+    ControlBar,
     Selecting,
     ControlGroups,
     SelectionKeys,
@@ -219,6 +222,7 @@ impl ClientModule {
             | Self::Effects
             | Self::Sounds
             | Self::Hud
+            | Self::ControlBar
             | Self::Selecting
             | Self::ControlGroups
             | Self::SelectionKeys
@@ -255,6 +259,7 @@ impl ClientModule {
             | Self::TopplePlays
             | Self::Sounds
             | Self::Hud
+            | Self::ControlBar
             | Self::Selecting
             | Self::ControlGroups
             | Self::SelectionKeys
@@ -443,6 +448,9 @@ impl ClientModule {
             }
             Self::Hud => {
                 app.add_plugins(HudPlugin);
+            }
+            Self::ControlBar => {
+                app.add_plugins(ControlBarPlugin);
             }
             Self::Selecting => {
                 app.add_plugins(SelectingPlugin {

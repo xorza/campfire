@@ -257,8 +257,76 @@ fn a_layout_reads_its_windows_after_their_parents_with_their_fields() {
             image: false,
             hidden: true,
             see_through: true,
+            no_input: true,
         }
     );
+}
+
+#[test]
+fn the_import_adds_a_window_of_an_image_under_a_parent_and_sets_a_window_s_images() {
+    let child = |own: &str, children: &[String]| {
+        samples::window(
+            "USER",
+            &format!("A.wnd:{own}"),
+            [0, 0, 10, 10],
+            "ENABLED",
+            "",
+            children,
+        )
+    };
+    let text = child(
+        "Root",
+        &[child("Marker", &[child("Inner", &[])]), child("After", &[])],
+    );
+    let mut file = WndFile::read(text.as_bytes()).unwrap();
+    assert_eq!(file.place_of("a.wnd:marker"), Some(1));
+    assert_eq!(file.place_of("A.wnd:None"), None);
+    // Two windows after the marker's own child, the window after them moved by two, its parent
+    // the root still.
+    let added = ["One", "Two"].map(|image| WndWindow::image([1, 2, 3, 4], image));
+    file.add_children(1, added);
+    let names: Vec<(&str, Option<usize>)> = (file.windows.iter())
+        .map(|window| (window.own_name(), window.parent))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Root", None),
+            ("Marker", Some(0)),
+            ("Inner", Some(1)),
+            ("", Some(1)),
+            ("", Some(1)),
+            ("After", Some(0)),
+        ]
+    );
+    let one = &file.windows[3];
+    assert_eq!(one.rect, [1, 2, 3, 4]);
+    assert_eq!(one.images(0).enabled, Some("One"));
+    assert_eq!(one.images(0).disabled, Some("One"));
+    assert_eq!(one.images(0).hilite, Some("One"));
+    assert!(one.status.no_input);
+    assert!(one.status.image);
+    assert_eq!(one.creation, file.size);
+    // A window's images set where given, a state of none kept; a state of no draw data takes one.
+    let after = &mut file.windows[5];
+    after.draws.disabled = Vec::new();
+    after.set_images(WndStates {
+        enabled: Some("On"),
+        disabled: Some("Off"),
+        hilite: None,
+    });
+    assert!(after.status.image);
+    assert_eq!(after.images(0).enabled, Some("On"));
+    assert_eq!(after.images(0).disabled, Some("Off"));
+    assert_eq!(after.images(0).hilite, None);
+    // A draw callback of `W3DNoDraw` draws nothing; another draws by its kind.
+    let drawn = |callback: &str| {
+        let fields = format!("  DRAWCALLBACK = \"{callback}\";\n");
+        let text = samples::window("USER", "A.wnd:B", [0, 0, 1, 1], "ENABLED", &fields, &[]);
+        WndFile::read(text.as_bytes()).unwrap().windows[0].drawn
+    };
+    assert_eq!(drawn("W3DNoDraw"), WndDrawn::Nothing);
+    assert_eq!(drawn("W3DLeftHUDDraw"), WndDrawn::Drawn);
 }
 
 #[test]

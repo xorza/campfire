@@ -17,6 +17,7 @@ use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
 
 pub(crate) mod area_view;
+pub(crate) mod bar_homes;
 pub(crate) mod camera_rig;
 pub(crate) mod client_data;
 pub(crate) mod clip_clock;

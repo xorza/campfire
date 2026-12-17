@@ -19,11 +19,11 @@ impl ShellLayouts {
     /// them.
     pub(crate) fn read(install: &Install) -> Result<Self, ZeroHourError> {
         Ok(Self {
-            main_menu: ArchiveLayout::read(install, "mainmenu.wnd")?,
-            setup: ArchiveLayout::read(install, "skirmishgameoptionsmenu.wnd")?,
-            map_list: ArchiveLayout::read(install, "skirmishmapselectmenu.wnd")?,
-            options: ArchiveLayout::read(install, "optionsmenu.wnd")?,
-            lobby: ArchiveLayout::read(install, "lanlobbymenu.wnd")?,
+            main_menu: ArchiveLayout::read(install, "menus\\mainmenu.wnd")?,
+            setup: ArchiveLayout::read(install, "menus\\skirmishgameoptionsmenu.wnd")?,
+            map_list: ArchiveLayout::read(install, "menus\\skirmishmapselectmenu.wnd")?,
+            options: ArchiveLayout::read(install, "menus\\optionsmenu.wnd")?,
+            lobby: ArchiveLayout::read(install, "menus\\lanlobbymenu.wnd")?,
         })
     }
 }

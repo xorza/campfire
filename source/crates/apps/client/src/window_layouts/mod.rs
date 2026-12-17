@@ -14,7 +14,7 @@ pub(crate) mod drawn_list;
 mod drawn_part;
 pub(crate) mod drawn_slider;
 pub(crate) mod drawn_window;
-mod layout_fit;
+pub(crate) mod layout_fit;
 mod layout_radio;
 pub(crate) mod layout_sources;
 pub(crate) mod list_rows;

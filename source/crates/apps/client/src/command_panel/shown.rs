@@ -1,7 +1,8 @@
 use std::num::NonZeroU8;
 
+use bevy::camera::visibility::Visibility;
 use bevy::ecs::entity::Entity;
-use bevy::ecs::hierarchy::ChildOf;
+use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, ResMut};
 use bevy::picking::Pickable;
@@ -25,12 +26,15 @@ use campfire_values::ActionId;
 use crate::command_panel::button::{self, Button, Does, Makes, MakingBooks, PanelUnit};
 use crate::command_panel::panel_looks::{CellFace, PanelLooks, PlacedButton, ProgressLook};
 use crate::command_panel::{
-    BAR, BAR_HEIGHT, ButtonCell, CELL, CELL_BACK, CELL_FONT, CommandPanelPlugin, GAP, QueueCell,
-    SiteRow,
+    BAR, BAR_HEIGHT, BarCells, ButtonCell, CELL, CELL_BACK, CELL_FONT, CellHome,
+    CommandPanelPlugin, GAP, QueueCell, SiteRow,
 };
 use crate::name_texts::NameTexts;
 use crate::orders::cast_takes::CastTakes;
 use crate::ui_style::{PanelRow, TEXT};
+
+/// The size of a cell in the bar's window, which it fills.
+const FILL: [Val; 2] = [Val::Percent(100.0), Val::Percent(100.0)];
 
 /// What the panel shows, whose cells it holds: the unit, none before it shows one, its buttons in
 /// the order of their places, its queue's actions in order, and the action that placed it, of a
@@ -181,9 +185,154 @@ impl Shown {
         })
     }
 
-    /// Spawns its cells in `rows`, each face as `looks` and `names` give it: its buttons in the
-    /// grid, then its queue's entries in a line, then its site's row.
-    pub(super) fn spawn_cells(
+    /// Lays its cells in `home`, each face as `looks` and `names` give it, in place of the cells
+    /// `old`: in a corner's rows, or in the bar's windows.
+    pub(super) fn lay(
+        &self,
+        commands: &mut Commands<'_, '_>,
+        old: impl Iterator<Item = Entity>,
+        home: &CellHome,
+        looks: &PanelLooks,
+        names: &NameTexts<ActionId>,
+    ) {
+        match home {
+            CellHome::Corner { rows, .. } => {
+                commands.entity(*rows).despawn_related::<Children>();
+                self.spawn_rows(commands, *rows, looks, names);
+            }
+            CellHome::Bar(bar) => {
+                for cell in old {
+                    commands.entity(cell).despawn();
+                }
+                self.spawn_in_bar(commands, bar, looks, names);
+            }
+        }
+    }
+
+    /// Spawns its cells in the bar's windows `bar`, each filling its window, and shows the windows
+    /// that hold one: a button at its place's, the queue's entries at theirs in order, and its
+    /// window of buttons while it shows one; its site's window while it shows a site.
+    fn spawn_in_bar(
+        &self,
+        commands: &mut Commands<'_, '_>,
+        bar: &BarCells,
+        looks: &PanelLooks,
+        names: &NameTexts<ActionId>,
+    ) {
+        let shown = |shows: bool| {
+            if shows {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            }
+        };
+        // Every place's window hides, then each of a button shows, as the later insert holds.
+        for &window in &bar.places {
+            commands.entity(window).insert(Visibility::Hidden);
+        }
+        let grid = looks.grid();
+        for (at, &button) in self.buttons.iter().enumerate() {
+            let window = bar.places[grid.place_index(button.cell)];
+            commands.entity(window).insert(Visibility::Inherited);
+            let cell = commands.spawn((cell_node(FILL), ChildOf(window))).id();
+            let face = spawn_face(
+                commands,
+                cell,
+                self.face(button, looks),
+                button.name(looks, names),
+            );
+            commands
+                .entity(cell)
+                .insert(ButtonCell { at, face })
+                .observe(CommandPanelPlugin::click)
+                .observe(CommandPanelPlugin::hover)
+                .observe(CommandPanelPlugin::unhover);
+        }
+        for (place, &window) in (0..=u8::MAX).zip(&bar.queue) {
+            let action = self.queue.get(usize::from(place));
+            commands.entity(window).insert(shown(action.is_some()));
+            if let Some(&action) = action {
+                let cell = commands.spawn((cell_node(FILL), ChildOf(window))).id();
+                self.spawn_entry(commands, cell, place, action, looks, names);
+            }
+        }
+        commands
+            .entity(bar.panel)
+            .insert(shown(!self.buttons.is_empty()));
+        commands.entity(bar.site).insert(shown(self.site.is_some()));
+    }
+
+    /// The face of `button`, as `looks` gives it: its action's, its command's, or its rider's
+    /// type's, else its exit's.
+    fn face(&self, button: Button, looks: &PanelLooks) -> CellFace {
+        let face = match button.does {
+            Does::Action { action, .. } => looks.action(action).cloned(),
+            Does::Command(command) => Some(looks.command(command).face.clone()),
+            Does::Exit { unit_type, .. } => {
+                let exit = &looks.command(PanelCommand::Exit).face;
+                Some(
+                    looks
+                        .unit(unit_type)
+                        .cloned()
+                        .unwrap_or_else(|| exit.clone()),
+                )
+            }
+        };
+        face.unwrap_or_default()
+    }
+
+    /// Spawns in `cell` the face of the queue's entry of `action` at `place`, the head's with the
+    /// bar or the clock of its progress, and a click on it cancelling it.
+    fn spawn_entry(
+        &self,
+        commands: &mut Commands<'_, '_>,
+        cell: Entity,
+        place: u8,
+        action: ActionId,
+        looks: &PanelLooks,
+        names: &NameTexts<ActionId>,
+    ) {
+        let face = looks.action(action).cloned().unwrap_or_default();
+        spawn_face(commands, cell, face, names.of(action));
+        let progress = (place == 0).then(|| match looks.progress() {
+            ProgressLook::Bar => {
+                let bar = Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    bottom: Val::Px(0.0),
+                    height: Val::Px(BAR_HEIGHT),
+                    width: Val::Percent(0.0),
+                    ..Node::default()
+                };
+                let bar = (bar, BackgroundColor(BAR), ChildOf(cell));
+                commands.spawn(bar).id()
+            }
+            ProgressLook::Clock(color) => {
+                let over = Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..Node::default()
+                };
+                let stops = button::clock_stops(None, color);
+                let clock = ConicGradient::new(UiPosition::CENTER, stops.into());
+                let clock = BackgroundGradient::from(clock);
+                commands
+                    .spawn((over, clock, Pickable::IGNORE, ChildOf(cell)))
+                    .id()
+            }
+        });
+        commands
+            .entity(cell)
+            .insert(QueueCell { place, progress })
+            .observe(CommandPanelPlugin::cancel_train);
+    }
+
+    /// Spawns its cells in `rows`: its buttons in the grid, then its queue's entries in a line,
+    /// then its site's row.
+    fn spawn_rows(
         &self,
         commands: &mut Commands<'_, '_>,
         rows: Entity,
@@ -202,29 +351,16 @@ impl Shown {
         };
         let grid_node = commands.spawn((grid_node, ChildOf(rows))).id();
         for (at, &button) in self.buttons.iter().enumerate() {
-            let face = match button.does {
-                Does::Action { action, .. } => looks.action(action).cloned(),
-                Does::Command(command) => Some(looks.command(command).face.clone()),
-                Does::Exit { unit_type, .. } => {
-                    let exit = &looks.command(PanelCommand::Exit).face;
-                    Some(
-                        looks
-                            .unit(unit_type)
-                            .cloned()
-                            .unwrap_or_else(|| exit.clone()),
-                    )
-                }
-            };
             let name = button.name(looks, names);
             let cell = Node {
                 grid_column: GridPlacement::start(i16::from(button.cell.column) + 1),
                 grid_row: GridPlacement::start(i16::from(button.cell.row) + 1),
-                ..cell_node(CELL)
+                ..cell_node(CELL.map(Val::Px))
             };
             let cell = commands
                 .spawn((cell, BackgroundColor(CELL_BACK), ChildOf(grid_node)))
                 .id();
-            let face = spawn_face(commands, cell, face.unwrap_or_default(), name);
+            let face = spawn_face(commands, cell, self.face(button, looks), name);
             commands
                 .entity(cell)
                 .insert(ButtonCell { at, face })
@@ -241,44 +377,13 @@ impl Shown {
             let line = commands.spawn((line, ChildOf(rows))).id();
             for (place, &action) in (0..=u8::MAX).zip(&self.queue) {
                 let cell = commands
-                    .spawn((cell_node(CELL), BackgroundColor(CELL_BACK), ChildOf(line)))
+                    .spawn((
+                        cell_node(CELL.map(Val::Px)),
+                        BackgroundColor(CELL_BACK),
+                        ChildOf(line),
+                    ))
                     .id();
-                let face = looks.action(action).cloned().unwrap_or_default();
-                spawn_face(commands, cell, face, names.of(action));
-                let progress = (place == 0).then(|| match looks.progress() {
-                    ProgressLook::Bar => {
-                        let bar = Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(0.0),
-                            bottom: Val::Px(0.0),
-                            height: Val::Px(BAR_HEIGHT),
-                            width: Val::Percent(0.0),
-                            ..Node::default()
-                        };
-                        let bar = (bar, BackgroundColor(BAR), ChildOf(cell));
-                        commands.spawn(bar).id()
-                    }
-                    ProgressLook::Clock(color) => {
-                        let over = Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(0.0),
-                            top: Val::Px(0.0),
-                            width: Val::Percent(100.0),
-                            height: Val::Percent(100.0),
-                            ..Node::default()
-                        };
-                        let stops = button::clock_stops(None, color);
-                        let clock = ConicGradient::new(UiPosition::CENTER, stops.into());
-                        let clock = BackgroundGradient::from(clock);
-                        commands
-                            .spawn((over, clock, Pickable::IGNORE, ChildOf(cell)))
-                            .id()
-                    }
-                });
-                commands
-                    .entity(cell)
-                    .insert(QueueCell { place, progress })
-                    .observe(CommandPanelPlugin::cancel_train);
+                self.spawn_entry(commands, cell, place, action, looks, names);
             }
         }
         if let Some(action) = self.site {
@@ -293,11 +398,11 @@ impl Shown {
     }
 }
 
-/// A cell's node of `size` pixels, its face centered in it.
-fn cell_node(size: [f32; 2]) -> Node {
+/// A cell's node of `size`, its face centered in it.
+fn cell_node(size: [Val; 2]) -> Node {
     Node {
-        width: Val::Px(size[0]),
-        height: Val::Px(size[1]),
+        width: size[0],
+        height: size[1],
         justify_content: JustifyContent::Center,
         align_items: AlignItems::Center,
         ..Node::default()

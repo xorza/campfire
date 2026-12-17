@@ -116,6 +116,7 @@ pub(crate) mod samples {
                 text: None,
                 hidden,
                 disabled: false,
+                passes: false,
             };
         let windows = vec![
             window("root", None, WindowKind::Plain, false),

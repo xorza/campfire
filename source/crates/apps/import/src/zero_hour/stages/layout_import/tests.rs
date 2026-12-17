@@ -172,8 +172,9 @@ fn a_banner_fills_its_root_and_draws_its_picture_and_a_window_of_no_rect_drops()
         WindowDraw::Image(sign(0, 0, 4, 2))
     );
     assert_eq!(windows[1].rect, PixelRect::new(99, 123, 699, 342).unwrap());
-    // A window see-through draws nothing; one of no pixel across drops with its children; one
-    // of a font of no size shows no text; a name no declared name spells leaves it unnamed.
+    // A window see-through draws nothing, as one of `W3DNoDraw` does; one of no pixel across
+    // drops with its children; one of a font of no size shows no text; a name no declared name
+    // spells leaves it unnamed.
     let window = |name: &str, rect: [i32; 4], status: &str, fields: &str, children: &[String]| {
         samples::window(
             "STATICTEXT",
@@ -206,13 +207,23 @@ fn a_banner_fills_its_root_and_draws_its_picture_and_a_window_of_no_rect_drops()
                 "  FONT = NAME: \"A\", SIZE: 0, BOLD: 0;\n",
                 &[],
             ),
+            window(
+                "Blank",
+                [0, 0, 2, 2],
+                "ENABLED",
+                &format!("  DRAWCALLBACK = \"W3DNoDraw\";\n{fill}"),
+                &[],
+            ),
+            window("Filled", [0, 0, 2, 2], "ENABLED", fill, &[]),
         ],
     );
     let converted = import.layout(&layout(&odd)).unwrap();
     drop(import);
     let windows = converted.windows();
-    assert_eq!(windows.len(), 2);
+    assert_eq!(windows.len(), 4);
     assert_eq!(windows[0].draws, ByState::default());
+    assert_eq!(windows[2].draws, ByState::default());
+    assert_ne!(windows[3].draws, ByState::default());
     assert!(windows[0].hidden);
     assert_eq!(
         (windows[1].name.as_ref(), windows[1].text.as_ref()),

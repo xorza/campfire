@@ -29,10 +29,20 @@ pub(crate) struct WndWindow {
     pub(crate) centered: bool,
     pub(crate) data: Option<WndData>,
     pub(crate) parts: WndParts,
+    pub(crate) drawn: WndDrawn,
     /// The resolution it was made at, its width and height in pixels.
     creation: [i32; 2],
-    /// The line of its `WINDOW`, from 1.
+    /// The line of its `WINDOW`, from 1; 0 for a window the import adds.
     line: usize,
+}
+
+/// Whether a window draws, by its `DRAWCALLBACK`: by its kind's draw, or not at all, as
+/// `W3DNoDraw` draws nothing, which the control bar's windows take where its scheme draws.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum WndDrawn {
+    #[default]
+    Drawn,
+    Nothing,
 }
 
 /// A window's `WINDOWTYPE`, each kind the game makes.
@@ -111,13 +121,15 @@ pub(crate) struct WndEntry {
 }
 
 /// The `STATUS` flags the import reads: `ENABLED`, `IMAGE`, which draws images in place of
-/// colors, `HIDDEN`, and `SEE_THRU`, which draws nothing of the window but its children.
+/// colors, `HIDDEN`, `SEE_THRU`, which draws nothing of the window but its children, and
+/// `NOINPUT`, which takes no input.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct WndStatus {
     pub(crate) enabled: bool,
     pub(crate) image: bool,
     pub(crate) hidden: bool,
     pub(crate) see_through: bool,
+    pub(crate) no_input: bool,
 }
 
 /// One of each state of a window: enabled, disabled and highlighted.
@@ -218,6 +230,50 @@ impl WndFile {
         (self.windows.iter_mut()).find(|window| window.name.eq_ignore_ascii_case(name))
     }
 
+    /// The place of the window of the whole name `name`, of any case.
+    pub(crate) fn place_of(&self, name: &str) -> Option<usize> {
+        (self.windows.iter()).position(|window| window.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Adds `children`, in order, under the window at `parent`, after its own children, so they
+    /// draw over them, each made at the file's resolution; the windows after them move by their
+    /// count.
+    pub(crate) fn add_children(
+        &mut self,
+        parent: usize,
+        children: impl IntoIterator<Item = WndWindow>,
+    ) {
+        let under = |mut at: usize, windows: &[WndWindow]| {
+            while let Some(up) = windows[at].parent {
+                if up == parent {
+                    return true;
+                }
+                at = up;
+            }
+            false
+        };
+        let mut end = parent + 1;
+        while end < self.windows.len() && under(end, &self.windows) {
+            end += 1;
+        }
+        let size = self.size;
+        let added: Vec<WndWindow> = (children.into_iter())
+            .map(|child| WndWindow {
+                parent: Some(parent),
+                creation: size,
+                ..child
+            })
+            .collect();
+        for window in &mut self.windows[end..] {
+            if let Some(up) = &mut window.parent
+                && *up >= end
+            {
+                *up += added.len();
+            }
+        }
+        self.windows.splice(end..end, added);
+    }
+
     /// What the line `trimmed` is: a keyword, or else a field's key, the word before its `=`.
     fn line(trimmed: &str) -> Line<'_> {
         match trimmed {
@@ -247,6 +303,7 @@ impl WndWindow {
             centered: false,
             data: None,
             parts: WndParts::default(),
+            drawn: WndDrawn::Drawn,
             creation: [0; 2],
             line,
         }
@@ -265,6 +322,14 @@ impl WndWindow {
             "NAME" => Self::quoted(value)
                 .ok_or_else(bad)?
                 .clone_into(&mut self.name),
+            "DRAWCALLBACK" => {
+                let callback = Self::quoted(value).ok_or_else(bad)?;
+                self.drawn = if callback == "W3DNoDraw" {
+                    WndDrawn::Nothing
+                } else {
+                    WndDrawn::Drawn
+                };
+            }
             "TEXT" => {
                 let label = Self::quoted(value).ok_or_else(bad)?;
                 self.label = (!label.is_empty()).then(|| label.to_owned());
@@ -278,6 +343,7 @@ impl WndWindow {
                         "IMAGE" => status.image = true,
                         "HIDDEN" => status.hidden = true,
                         "SEE_THRU" => status.see_through = true,
+                        "NOINPUT" => status.no_input = true,
                         _ => {}
                     }
                 }
@@ -522,6 +588,55 @@ impl WndWindow {
             });
         }
         Some(draws)
+    }
+
+    /// A window the import adds, of no name, at `rect`, that draws the mapped image `image`
+    /// stretched over it in every state and takes no input, as a control bar's scheme draws an
+    /// image part; a root until it is added under a parent.
+    pub(crate) fn image(rect: [i32; 4], image: &str) -> Self {
+        let draw = vec![WndDraw {
+            image: Some(image.to_owned()),
+            colors: WndColors::default(),
+        }];
+        Self {
+            rect,
+            status: WndStatus {
+                enabled: true,
+                image: true,
+                no_input: true,
+                ..WndStatus::default()
+            },
+            draws: WndStates {
+                enabled: draw.clone(),
+                disabled: draw.clone(),
+                hilite: draw,
+            },
+            ..Self::new(None, 0)
+        }
+    }
+
+    /// Draws the image of each state `images` names in place of the first of its draw data, a
+    /// state of none kept, and draws its images, as `GadgetButtonSetEnabledImage` and its kin
+    /// set a button's.
+    pub(crate) fn set_images(&mut self, images: WndStates<Option<&str>>) {
+        self.status.image = true;
+        let states = [
+            (&mut self.draws.enabled, images.enabled),
+            (&mut self.draws.disabled, images.disabled),
+            (&mut self.draws.hilite, images.hilite),
+        ];
+        for (draws, image) in states {
+            let Some(image) = image else {
+                continue;
+            };
+            match draws.first_mut() {
+                Some(first) => first.image = Some(image.to_owned()),
+                None => draws.push(WndDraw {
+                    image: Some(image.to_owned()),
+                    colors: WndColors::default(),
+                }),
+            }
+        }
     }
 
     /// Its own name, past its file's name and the colon.
@@ -1023,6 +1138,177 @@ pub(crate) mod samples {
 
     /// `Data\INI\MappedImages\HandCreated\Window.ini` of the fixture install: the images its
     /// layouts draw, each of the sign's texture, and America's icon.
+    /// `Window\ControlBar.wnd` of the fixture install: its parent, the background marker and its
+    /// command window of 14 buttons, hidden; the site's window, hidden, its cancel button and its
+    /// text; the observer's window; the minimap's; the right HUD, of the queue's 9 buttons and the
+    /// portrait; the bar's buttons; the foreground marker; and the money, the power bar, the
+    /// minimizing button, the attack's light and the experience bar.
+    pub(crate) fn control_bar() -> String {
+        let named = |own: &str| format!("ControlBar.wnd:{own}");
+        let plain = |kind: &str, own: &str, rect: [i32; 4], status: &str, children: &[String]| {
+            window(kind, &named(own), rect, status, "", children)
+        };
+        let buttons = |own: &str, count: i32, left: i32| -> Vec<String> {
+            (1..=count)
+                .map(|at| {
+                    let rect = [left + 10 * at, 500, left + 10 * at + 8, 508];
+                    plain("PUSHBUTTON", &format!("{own}{at:02}"), rect, "ENABLED", &[])
+                })
+                .collect()
+        };
+        let command = plain(
+            "USER",
+            "CommandWindow",
+            [198, 492, 606, 592],
+            "ENABLED+HIDDEN+SEE_THRU",
+            &buttons("ButtonCommand", 14, 200),
+        );
+        let site = plain(
+            "USER",
+            "UnderConstructionWindow",
+            [189, 492, 606, 592],
+            "ENABLED+HIDDEN+SEE_THRU",
+            &[
+                plain(
+                    "PUSHBUTTON",
+                    "ButtonCancelConstruction",
+                    [252, 520, 308, 568],
+                    "ENABLED",
+                    &[],
+                ),
+                plain(
+                    "STATICTEXT",
+                    "UnderConstructionDesc",
+                    [312, 520, 597, 544],
+                    "ENABLED",
+                    &[],
+                ),
+            ],
+        );
+        let queue = plain(
+            "USER",
+            "ProductionQueueWindow",
+            [614, 428, 762, 592],
+            "ENABLED+SEE_THRU",
+            &buttons("ButtonQueue", 9, 610),
+        );
+        let portrait = plain(
+            "USER",
+            "WinUnitSelected",
+            [614, 428, 762, 592],
+            "ENABLED",
+            &[],
+        );
+        let right = plain(
+            "USER",
+            "RightHUD",
+            [614, 428, 760, 592],
+            "ENABLED",
+            &[queue, portrait],
+        );
+        let children = [
+            plain(
+                "USER",
+                "BackgroundMarker",
+                [8, 595, 13, 600],
+                "ENABLED+NOINPUT",
+                &[],
+            ),
+            command,
+            site,
+            plain(
+                "USER",
+                "ObserverPlayerInfoWindow",
+                [198, 492, 606, 592],
+                "ENABLED+SEE_THRU",
+                &[],
+            ),
+            plain("USER", "LeftHUD", [7, 443, 174, 595], "ENABLED", &[]),
+            right,
+            plain(
+                "PUSHBUTTON",
+                "ButtonIdleWorker",
+                [184, 516, 222, 541],
+                "IMAGE",
+                &[],
+            ),
+            plain(
+                "PUSHBUTTON",
+                "ButtonPlaceBeacon",
+                [184, 545, 222, 565],
+                "ENABLED",
+                &[],
+            ),
+            plain(
+                "PUSHBUTTON",
+                "PopupCommunicator",
+                [184, 568, 222, 589],
+                "ENABLED",
+                &[],
+            ),
+            plain(
+                "PUSHBUTTON",
+                "ButtonOptions",
+                [1, 1, 2, 2],
+                "ENABLED+IMAGE",
+                &[],
+            ),
+            plain(
+                "USER",
+                "ForegroundMarker",
+                [0, 595, 5, 600],
+                "ENABLED+NOINPUT",
+                &[],
+            ),
+            plain(
+                "PUSHBUTTON",
+                "ButtonGeneral",
+                [719, 432, 792, 474],
+                "ENABLED",
+                &[],
+            ),
+            plain(
+                "STATICTEXT",
+                "MoneyDisplay",
+                [360, 438, 439, 456],
+                "ENABLED",
+                &[],
+            ),
+            plain("USER", "PowerWindow", [260, 470, 544, 480], "ENABLED", &[]),
+            plain(
+                "PUSHBUTTON",
+                "ButtonLarge",
+                [646, 432, 714, 473],
+                "ENABLED",
+                &[],
+            ),
+            plain(
+                "USER",
+                "WinUAttack",
+                [122, 412, 140, 461],
+                "ENABLED+IMAGE",
+                &[],
+            ),
+            plain(
+                "USER",
+                "ExpBarForeground",
+                [600, 580, 787, 591],
+                "ENABLED+IMAGE",
+                &[],
+            ),
+        ];
+        let root = plain(
+            "USER",
+            "ControlBarParent",
+            [0, 416, 799, 599],
+            "ENABLED+SEE_THRU",
+            &children,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
     pub(crate) const IMAGES: &str = "MappedImage Victorious\n Texture = Sign.tga\n \
         Coords = Left:0 Top:0 Right:4 Bottom:2\nEnd\n\
         MappedImage Defeat\n Texture = Sign.tga\n Coords = Left:0 Top:2 Right:4 Bottom:4\nEnd\n\
@@ -1032,7 +1318,12 @@ pub(crate) mod samples {
         MappedImage Buttons-Middle\n Texture = Sign.tga\n \
         Coords = Left:1 Top:0 Right:3 Bottom:4\nEnd\n\
         MappedImage Buttons-Right\n Texture = Sign.tga\n Coords = Left:3 Top:0 Right:4 Bottom:4\nEnd\n\
-        MappedImage SSUSA\n Texture = Sign.tga\n Coords = Left:2 Top:2 Right:4 Bottom:4\nEnd\n";
+        MappedImage SSUSA\n Texture = Sign.tga\n Coords = Left:2 Top:2 Right:4 Bottom:4\nEnd\n\
+        MappedImage SAOptions\n Texture = Sign.tga\n Coords = Left:0 Top:0 Right:2 Bottom:2\nEnd\n\
+        MappedImage SAOptionsH\n Texture = Sign.tga\n Coords = Left:2 Top:0 Right:4 Bottom:2\nEnd\n\
+        MappedImage InGameUIAmericaBase\n Texture = Sign.tga\n \
+        Coords = Left:0 Top:0 Right:4 Bottom:3\nEnd\n\
+        MappedImage SAFront\n Texture = Sign.tga\n Coords = Left:0 Top:3 Right:4 Bottom:4\nEnd\n";
 }
 
 #[cfg(test)]

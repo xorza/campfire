@@ -347,12 +347,12 @@ impl PanelImport {
     /// default of no scheme (control-bar.md, A button's clock shows what remains).
     pub(crate) fn clock(schemes: &ControlBarSchemeIni, losses: &mut LossLog) -> [u8; 4] {
         let mut schemes = schemes.schemes();
-        let Some((_, first)) = schemes.next() else {
+        let Some(first) = schemes.next() else {
             return DEFAULT_CLOCK;
         };
-        for (name, scheme) in schemes {
+        for scheme in schemes {
             if scheme.clock != first.clock {
-                losses.drop(Dropped::of(name, PanelDropCause::ClockBySide));
+                losses.drop(Dropped::of(&scheme.name, PanelDropCause::ClockBySide));
             }
         }
         first.clock

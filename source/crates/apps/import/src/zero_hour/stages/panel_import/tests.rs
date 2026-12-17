@@ -270,7 +270,7 @@ fn a_button_s_clock_is_of_the_first_scheme_s_color_and_another_scheme_s_is_lost(
         clock(two),
         (
             [0, 0, 0, 160],
-            vec![("gla8x6".to_owned(), PanelDropCause::ClockBySide)]
+            vec![("GLA8x6".to_owned(), PanelDropCause::ClockBySide)]
         )
     );
     assert_eq!(

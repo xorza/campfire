@@ -11,15 +11,17 @@ use campfire_client_files::{LayoutFile, WindowKind};
 
 use crate::window_layouts::drawn_list::DrawnList;
 use crate::window_layouts::drawn_window::DrawnWindow;
-use crate::window_layouts::layout_fit::LayoutFit;
+use crate::window_layouts::layout_fit::{LayoutAnchor, LayoutFit};
 use crate::window_layouts::layout_radio::LayoutRadio;
 use crate::window_layouts::layout_sources::LayoutSources;
 use crate::window_layouts::window_parts::WindowParts;
 
 /// A layout the client draws, on its root: its size, each window's entity by its place among the
-/// layout's, and the fit and the window's texels to a pixel it last drew at, none before its first
-/// (02-engine-core.md, A window layout is client data).
+/// layout's, and the fit and the window's texels to a pixel it last drew at, none before its first;
+/// it stands centered unless its root holds another anchor (02-engine-core.md, A window layout is
+/// client data).
 #[derive(Component, Debug)]
+#[require(LayoutAnchor)]
 pub(crate) struct DrawnLayout {
     size: [NonZeroU16; 2],
     windows: Box<[Entity]>,
@@ -88,7 +90,7 @@ impl DrawnLayout {
     /// pixels change: its root's place and size, and each window's parts at its scale.
     pub(crate) fn fit(
         window: Option<Single<'_, '_, &Window, With<PrimaryWindow>>>,
-        mut layouts: Query<'_, '_, (Entity, &mut Self)>,
+        mut layouts: Query<'_, '_, (Entity, &mut Self, &LayoutAnchor)>,
         mut windows: Query<'_, '_, (&DrawnWindow, Option<&mut DrawnList>)>,
         mut parts: WindowParts<'_, '_>,
     ) {
@@ -97,9 +99,9 @@ impl DrawnLayout {
         };
         let resolution = &window.resolution;
         let size = Vec2::new(resolution.width(), resolution.height());
-        for (root, mut layout) in &mut layouts {
+        for (root, mut layout, &anchor) in &mut layouts {
             let fitted = Fitted {
-                fit: LayoutFit::of(size, layout.size),
+                fit: LayoutFit::of(size, layout.size, anchor),
                 scale_factor: resolution.scale_factor(),
             };
             if layout.fitted == Some(fitted) {

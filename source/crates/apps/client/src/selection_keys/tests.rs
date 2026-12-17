@@ -1,5 +1,4 @@
 use bevy::camera::Camera3d;
-use bevy::ecs::entity::Entity;
 use bevy::ecs::world::World;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput, NativeKey};

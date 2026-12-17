@@ -28,6 +28,7 @@ use crate::zero_hour::format::ini::terrain_ini::TerrainIni;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeIni;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::install::Install;
+use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::rules::end_layouts::EndLayouts;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -73,6 +74,9 @@ pub(crate) struct ZeroHourRules {
     pub(crate) end_layouts: Option<EndLayouts>,
     /// The layouts of the shell; none in a test's rules, which converts no shell.
     pub(crate) shell_layouts: Option<ShellLayouts>,
+    /// The control bar's layout, `Window\ControlBar.wnd`; none in a test's rules, which converts
+    /// no control bar.
+    pub(crate) control_bar: Option<ArchiveLayout>,
     pub(crate) names: RulesNames,
 }
 
@@ -160,6 +164,7 @@ impl ZeroHourRules {
             strings: Self::string_table(install)?,
             end_layouts: Some(EndLayouts::read(install)?),
             shell_layouts: Some(ShellLayouts::read(install)?),
+            control_bar: Some(ArchiveLayout::read(install, "controlbar.wnd")?),
             names: RulesNames::default(),
         })
     }

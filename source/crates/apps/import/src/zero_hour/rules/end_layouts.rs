@@ -16,9 +16,9 @@ impl EndLayouts {
     /// `GameLogic`'s end and `ScoreScreenInit` load them.
     pub(crate) fn read(install: &Install) -> Result<Self, ZeroHourError> {
         Ok(Self {
-            victory: ArchiveLayout::read(install, "victorious.wnd")?,
-            defeat: ArchiveLayout::read(install, "defeat.wnd")?,
-            score: ArchiveLayout::read(install, "scorescreen.wnd")?,
+            victory: ArchiveLayout::read(install, "menus\\victorious.wnd")?,
+            defeat: ArchiveLayout::read(install, "menus\\defeat.wnd")?,
+            score: ArchiveLayout::read(install, "menus\\scorescreen.wnd")?,
         })
     }
 }

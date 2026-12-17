@@ -14,7 +14,8 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::format::wnd::wnd_file::{
-    WndColors, WndCombo, WndData, WndDraw, WndEntry, WndKind, WndList, WndStates, WndWindow,
+    WndColors, WndCombo, WndData, WndDraw, WndDrawn, WndEntry, WndKind, WndList, WndStates,
+    WndWindow,
 };
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::loss_log::LossLog;
@@ -216,6 +217,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
             text,
             hidden: window.status.hidden,
             disabled: !window.status.enabled,
+            passes: window.status.no_input,
         }))
     }
 
@@ -498,14 +500,16 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
     }
 
     /// What the window draws in each state, as `W3DGameWinDefaultDraw` and the gadgets' draws
-    /// draw it: nothing of one see-through, nor of a check box or a slider, whose kind draws its
+    /// draw it: nothing of one see-through or of `W3DNoDraw`, nor of a check box or a slider, whose kind draws its
     /// looks; a bar of three images of a state, a push button's when its enabled state names a
     /// middle one, a radio button's and an entry field's; else its state's first image, of the
     /// `IMAGE` status; else its first color and border, nothing when neither has alpha. A state
     /// that names no image draws nothing, as the game's does.
     fn draws(&mut self, window: &WndWindow) -> Result<ByState<WindowDraw>, ZeroHourError> {
         let bar = match window.kind {
-            _ if window.status.see_through => return Ok(ByState::default()),
+            _ if window.status.see_through || window.drawn == WndDrawn::Nothing => {
+                return Ok(ByState::default());
+            }
             WndKind::CheckBox | WndKind::HorzSlider => return Ok(ByState::default()),
             WndKind::PushButton
                 if window.status.image && window.images(BAR[1]).enabled.is_some() =>

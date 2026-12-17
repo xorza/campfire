@@ -46,6 +46,7 @@ mod client_vitals;
 mod command_line;
 mod command_panel;
 mod connection;
+mod control_bar;
 mod control_groups;
 mod dock_click;
 mod end_screens;

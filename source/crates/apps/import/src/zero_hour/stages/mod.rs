@@ -3,6 +3,7 @@
 pub(crate) mod color_choice;
 pub(crate) mod combat_import;
 pub(crate) mod contain_import;
+pub(crate) mod control_bar_import;
 pub(crate) mod crate_import;
 pub(super) mod decoy_import;
 pub(crate) mod drone_import;

@@ -6,13 +6,15 @@ use bevy::camera::visibility::Visibility;
 use bevy::camera::{Camera, Camera3d};
 use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut, Ref};
 use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
 use bevy::ecs::entity_disabling::Disabled;
+use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::lifecycle::RemovedComponents;
 use bevy::ecs::message::MessageWriter;
 use bevy::ecs::query::{Added, Allow, Changed, Or, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::schedule::common_conditions::resource_exists;
+use bevy::ecs::schedule::common_conditions::{resource_added, resource_exists};
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::image::{Image, ImageSampler};
 use bevy::input::ButtonInput;
@@ -33,6 +35,7 @@ use campfire_vision::{CellBits, ExploredCells, SeenCells};
 
 use crate::own_player::OwnPlayer;
 use crate::selection::{Selection, SelectionVoice};
+use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::camera_rig::CameraRig;
 use crate::view::client_data::ClientLoad;
 use crate::view::client_data::terrain_image::TerrainImage;
@@ -106,10 +109,11 @@ enum Radar {
 #[derive(Component, Debug)]
 struct MinimapNode;
 
-/// The minimap: a node at the window's bottom left of the terrain, the fog, the units its player
-/// sees and the camera's view, shown while its player holds a radar, which a click moves the camera
-/// from and a right click orders the selection's move from (02-engine-core.md, A minimap click
-/// moves the camera, a right click orders a move).
+/// The minimap: a node at the window's bottom left, or in the control bar's window of it once the
+/// bar lays (control-bar.md, The HUD's parts draw in the bar's windows), of the terrain, the fog,
+/// the units its player sees and the camera's view, shown while its player holds a radar, which a
+/// click moves the camera from and a right click orders the selection's move from
+/// (02-engine-core.md, A minimap click moves the camera, a right click orders a move).
 #[derive(Debug)]
 pub(crate) struct MinimapPlugin;
 
@@ -144,7 +148,14 @@ impl Plugin for MinimapPlugin {
         app.add_systems(PostStartup, MinimapView::spawn.before(ClientLoad::drop));
         app.add_systems(
             Update,
-            (MinimapView::show, MinimapView::draw, MinimapView::click)
+            (
+                MinimapView::move_in
+                    .run_if(resource_added::<BarHomes>)
+                    .after(BarSystems),
+                MinimapView::show,
+                MinimapView::draw,
+                MinimapView::click,
+            )
                 .chain()
                 .run_if(resource_exists::<MinimapView>),
         );
@@ -424,6 +435,23 @@ impl MinimapView {
             fog_cells: Vec::new(),
             shown,
         });
+    }
+
+    /// Moves the node into the control bar's window of it, square, as tall as the window and
+    /// centered across it, at most as wide.
+    fn move_in(
+        homes: Res<'_, BarHomes>,
+        node: Single<'_, '_, (Entity, &mut Node), With<MinimapNode>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let (entity, mut node) = node.into_inner();
+        *node = Node {
+            height: Val::Percent(100.0),
+            max_width: Val::Percent(100.0),
+            aspect_ratio: Some(1.0),
+            ..Node::default()
+        };
+        commands.entity(entity).insert(ChildOf(homes.minimap));
     }
 
     /// Shows the minimap while its player holds a unit of the radar tag, at all times in a mode

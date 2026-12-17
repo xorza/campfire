@@ -462,6 +462,8 @@ pub enum NameSpace {
     List,
     #[display("audio events")]
     Sound,
+    #[display("control bar schemes")]
+    Scheme,
 }
 
 /// A path the import made of the game's names that no package path spells, as a name of `:`,

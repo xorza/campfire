@@ -58,6 +58,7 @@ use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::contain_import::{ContainImport, ContainSources};
+use crate::zero_hour::stages::control_bar_import::ControlBarImport;
 use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::decoy_import::DecoyImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
@@ -110,6 +111,14 @@ pub(crate) struct GameWritten {
     pub(crate) roads: BTreeMap<MapName, RoadPieces>,
     pub(crate) bridges: BTreeMap<MapName, MapBridgeCounts>,
     pub(crate) losses: Vec<ImportLoss>,
+}
+
+/// What the panels' write gives: the panel, whose atlases the layouts' images join, and the HUD,
+/// whose control bar the layouts' write gives.
+#[derive(Debug)]
+struct Panels {
+    panel: PanelImport,
+    hud: HudFile,
 }
 
 /// The units' looks and the types' first names, the models and the animations they draw,
@@ -202,7 +211,8 @@ impl<'r> GameWrite<'r> {
         Ejection::plan(game, &mut names)?;
         UpgradeImport::plan(game, &mut names)?;
         DroneImport::plan(game, &mut names)?;
-        let mut panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
+        let Panels { mut panel, hud } =
+            self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
         for (producer, door) in &production.doors {
             if let Some(look) = looks.units.get_mut(producer.declared()) {
                 look.door = Some(door.clone());
@@ -234,7 +244,7 @@ impl<'r> GameWrite<'r> {
             money: &money,
             limits: &limits,
         };
-        let layout_texts = self.write_layouts(sources, &mut panel, &mut stores.losses)?;
+        let layout_texts = self.write_layouts(sources, &mut panel, hud, &mut stores.losses)?;
         let crates = crates.convert(game, &names, &veterancy, &mut stores)?;
         let sources = ScienceSources {
             rules: game,
@@ -573,15 +583,15 @@ impl<'r> GameWrite<'r> {
         Ok(written)
     }
 
-    /// Writes the panel of `production`'s buttons, its perks and the hud, and gives each look of
-    /// `looks` its buttons' places and its type's icon; a button, a perk and an icon it shows
-    /// otherwise than whole join `losses`.
+    /// Writes the panel of `production`'s buttons and its perks, gives each look of `looks` its
+    /// buttons' places and its type's icon, and gives the HUD, which the layouts' write completes;
+    /// a button, a perk and an icon it shows otherwise than whole join `losses`.
     fn write_panels(
         &mut self,
         production: &ProductionImport,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
         losses: &mut LossLog,
-    ) -> Result<PanelImport, ZeroHourError> {
+    ) -> Result<Panels, ZeroHourError> {
         let (game, art) = (self.game, self.art);
         // The panel's icons and keys, its grid, and the atlases its icons draw from
         // (02-engine-core.md, A button's look is its action's).
@@ -678,21 +688,24 @@ impl<'r> GameWrite<'r> {
             power_bar: Self::power_bar(game, &panel.power_icons),
             tag_marks: vec![Self::disabled_mark(&game.names, disabled)],
             idle_workers: IdleWorkers::Counted,
+            control_bar: None,
         };
-        self.writer.write(HudFile::path(), &hud.encode())?;
-        Ok(panel)
+        Ok(Panels { panel, hud })
     }
 
-    /// Writes the layouts of a match's end and of the shell, and their files, their images among
-    /// `panel`'s, the shell's setup picking of `sources`, and gives the text of each label they
-    /// show, by its id; none of a test's rules, which read no layout.
+    /// Writes the layouts of a match's end, of the shell and of the control bar, and their files,
+    /// their images among `panel`'s, the shell's setup picking of `sources`, and `hud` with its
+    /// control bar, and gives the text of each label they show, by its id; of a test's rules, which
+    /// read no layout, it writes `hud` alone.
     fn write_layouts(
         &mut self,
         sources: SetupSources<'_>,
         panel: &mut PanelImport,
+        mut hud: HudFile,
         losses: &mut LossLog,
     ) -> Result<BTreeMap<String, String>, ZeroHourError> {
         let (game, art) = (self.game, self.art);
+        let start = sources.start;
         let mut import = LayoutImport {
             images: &game.images,
             texture: |name: &str| art.texture(name),
@@ -724,6 +737,18 @@ impl<'r> GameWrite<'r> {
             }
             self.writer.write(ShellFile::path(), &shell.file.encode())?;
         }
+        if let Some(layout) = &game.control_bar {
+            let factions = &start.factions;
+            let bar = ControlBarImport::convert(layout, &game.schemes, factions, &mut import)?;
+            if let Some(bar) = bar {
+                for (name, layout) in &bar.layouts {
+                    self.writer
+                        .write(LayoutFile::path(name), &layout.encode())?;
+                }
+                hud.control_bar = Some(bar.bar);
+            }
+        }
+        self.writer.write(HudFile::path(), &hud.encode())?;
         Ok(import.texts)
     }
 
