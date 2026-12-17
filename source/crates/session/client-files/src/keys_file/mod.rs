@@ -45,8 +45,9 @@ pub struct KeysFile {
     pub vitals: Vec<Chord>,
     /// The chords that select the player's army, its aircraft and its units of the selection's
     /// types, the next and the previous of its units and of its workers, its next idle worker
-    /// and its hero, and the one that looks at its base (02-engine-core.md, The mode names
-    /// what each key takes).
+    /// and its hero, the one that looks at its base, and the one that looks at the minimap's last
+    /// event (02-engine-core.md, The mode names what each key takes; control-bar.md, Radar
+    /// events).
     pub select_army: Vec<Chord>,
     pub select_aircraft: Vec<Chord>,
     pub select_matching: Vec<Chord>,
@@ -57,6 +58,7 @@ pub struct KeysFile {
     pub idle_worker: Vec<Chord>,
     pub select_hero: Vec<Chord>,
     pub view_base: Vec<Chord>,
+    pub view_event: Vec<Chord>,
     /// The chords that scatter the selection and that make it a formation or break the one it
     /// holds (02-engine-core.md, Scatter and formation are acts of the keys file).
     pub scatter: Vec<Chord>,
@@ -152,6 +154,7 @@ struct Unchecked {
     idle_worker: Vec<Chord>,
     select_hero: Vec<Chord>,
     view_base: Vec<Chord>,
+    view_event: Vec<Chord>,
     scatter: Vec<Chord>,
     formation: Vec<Chord>,
     group_make: Vec<Chord>,
@@ -415,6 +418,7 @@ impl KeysFile {
             idle_worker,
             select_hero,
             view_base,
+            view_event,
             scatter,
             formation,
             group_make,
@@ -464,6 +468,7 @@ impl KeysFile {
             idle_worker,
             select_hero,
             view_base,
+            view_event,
             scatter,
             formation,
             group_make,
@@ -561,6 +566,7 @@ impl Default for KeysFile {
             idle_worker: Vec::new(),
             select_hero: Vec::new(),
             view_base: Vec::new(),
+            view_event: Vec::new(),
             scatter: Vec::new(),
             formation: Vec::new(),
             group_make: Vec::new(),

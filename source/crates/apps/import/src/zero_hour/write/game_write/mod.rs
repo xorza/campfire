@@ -1,15 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 use std::path::Path;
 
 use campfire_client_files::{
-    ActionLook, ButtonLook, ButtonProgress, CameraFile, ClientFile, ClientModel, ClientObjects,
-    ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile, EffectsFields, EffectsFile, EndFile,
-    FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key, KeysFile, LayoutFile, MapConditions,
-    MapLights, MapPreview, Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon,
-    PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar,
-    PowerFills, RadarShown, SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon,
-    TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
+    ActionLook, AttackMark, ButtonLook, ButtonProgress, CameraFile, ClientFile, ClientModel,
+    ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile, EffectsFields,
+    EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key, KeysFile,
+    LayoutFile, MapConditions, MapLights, MapPreview, Minimap, ModelScale, ModelTop, ObjectLook,
+    PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius,
+    PlaceOrder, PowerBar, PowerFills, RadarShown, SelectingFile, ShellFile, ShownBars, SoundFile,
+    SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -684,6 +684,7 @@ impl<'r> GameWrite<'r> {
             progress: ButtonProgress::Clock(PanelImport::clock(&game.schemes, losses)),
             minimap: Minimap {
                 radar: Some(game.names.radar.clone()),
+                attack: Some(Self::attack_mark()),
                 ..Minimap::default()
             },
             level_icons: panel.level_icons.clone(),
@@ -822,6 +823,26 @@ impl<'r> GameWrite<'r> {
             fade_ms: 1000,
             stills: true,
             icon,
+        }
+    }
+
+    /// The mark of an attack on the player's units, as `Radar::tryUnderAttackEvent` makes and
+    /// `W3DRadar::drawSingleGenericEvent` draws it (control-bar.md, Radar events): the radar color
+    /// table's `RADAR_EVENT_UNDER_ATTACK` red and light red; `createEvent`'s 4 s, faded over its
+    /// last 0.5 s; a radius from half the radar's width at its creation resolution, `LeftHUD`'s 152
+    /// pixels fitted square, in its 128 cells, shrunk at the pace that ends it in 1.5 s to 6 cells
+    /// at the least; turned once each 1.5 s; and retail's 10 s with no other attack's event over
+    /// the whole map, `PRESERVE_RADAR_WARNING_SUPPRESSION`.
+    const fn attack_mark() -> AttackMark {
+        let ms = NonZeroU32::new(1500).expect("1500 is no zero");
+        AttackMark {
+            colors: [[255, 0, 0, 255], [255, 128, 128, 255]],
+            life_ms: 4000,
+            fade_ms: 500,
+            radius: [76, 6],
+            shrink_ms: ms,
+            turn_ms: ms,
+            quiet_ms: 10_000,
         }
     }
 

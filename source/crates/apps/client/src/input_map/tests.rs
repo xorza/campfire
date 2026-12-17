@@ -71,6 +71,7 @@ fn the_selection_s_acts_and_rows_take_the_file_s_chords() {
         Act::IdleWorker,
         Act::SelectHero,
         Act::ViewBase,
+        Act::ViewEvent,
     ];
     let rows = [
         ChordRow::GroupMake,
@@ -107,9 +108,11 @@ fn the_selection_s_acts_and_rows_take_the_file_s_chords() {
             .to_vec(),
         group_select: digits.map(Chord::plain).to_vec(),
         view_recall: vec![Chord::plain(Key::F1)],
+        view_event: vec![Chord::plain(Key::Backquote)],
         ..KeysFile::default()
     });
     assert_eq!(input.chords(Act::SelectArmy), [Chord::plain(Key::KeyQ)]);
+    assert_eq!(input.chords(Act::ViewEvent), [Chord::plain(Key::Backquote)]);
     assert_eq!(input.chords(Act::IdleWorker)[0].to_string(), "Control+KeyI");
     assert_eq!(input.row(ChordRow::ViewRecall), [Chord::plain(Key::F1)]);
     let mut keys = ButtonInput::<KeyCode>::default();

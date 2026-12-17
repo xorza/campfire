@@ -147,6 +147,7 @@ fn a_chord_does_one_act() {
         &engine.idle_worker,
         &engine.select_hero,
         &engine.view_base,
+        &engine.view_event,
         &engine.scatter,
         &engine.formation,
         &engine.group_make,

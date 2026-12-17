@@ -60,6 +60,7 @@ pub enum OwnEvent {
     SelectNextIdleWorker,
     SelectHero,
     ViewCommandCenter,
+    ViewLastRadarEvent,
     Stop,
     Scatter,
     CreateFormation,

@@ -107,6 +107,7 @@ pub use crate::error::{
     TextureLevelsError, UntestedCondition,
 };
 pub use crate::fog_file::{FogFile, FogLevel};
+pub use crate::hud_file::attack_mark::AttackMark;
 pub use crate::hud_file::control_bar::{BarWindows, ControlBar, ShortcutBar, ShortcutButton};
 pub use crate::hud_file::minimap::Minimap;
 pub use crate::hud_file::panel_grid::{ButtonLook, GridCell, PanelGrid, PlaceOrder};

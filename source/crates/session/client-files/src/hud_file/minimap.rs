@@ -4,12 +4,15 @@ use campfire_common::DeclaredName;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::hud_file::attack_mark::AttackMark;
+
 /// The minimap's look (02-engine-core.md, A minimap by a radar tag; 02-engine-core.md, The minimap
 /// is drawn from the terrain at load): the tag of a unit that gives its player a radar, none for a
 /// minimap at all times; its cells across and down, over the map; the share of its light, in
 /// percent, its terrain loses from the map's highest ground to its lowest; and the side of a unit's
-/// square, in cells. A mode of none shows 128 cells at all times, darkened by 60 % at the lowest,
-/// with squares of 2.
+/// square, in cells; and how it marks an attack on its player's units, none for no mark. A mode of
+/// none shows 128 cells at all times, darkened by 60 % at the lowest, with squares of 2, and marks
+/// no attack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Minimap {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -17,6 +20,8 @@ pub struct Minimap {
     pub cells: NonZeroU16,
     pub dark: u8,
     pub dot: NonZeroU8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attack: Option<AttackMark>,
 }
 
 impl Default for Minimap {
@@ -26,6 +31,7 @@ impl Default for Minimap {
             cells: NonZeroU16::new(128).expect("128 is no zero"),
             dark: 60,
             dot: NonZeroU8::new(2).expect("2 is no zero"),
+            attack: None,
         }
     }
 }
@@ -40,6 +46,7 @@ impl<'de> Deserialize<'de> for Minimap {
             cells: NonZeroU16,
             dark: u8,
             dot: NonZeroU8,
+            attack: Option<AttackMark>,
         }
         impl Default for Fields {
             fn default() -> Self {
@@ -48,12 +55,14 @@ impl<'de> Deserialize<'de> for Minimap {
                     cells,
                     dark,
                     dot,
+                    attack,
                 } = Minimap::default();
                 Self {
                     radar,
                     cells,
                     dark,
                     dot,
+                    attack,
                 }
             }
         }
@@ -62,6 +71,7 @@ impl<'de> Deserialize<'de> for Minimap {
             cells,
             dark,
             dot,
+            attack,
         } = Fields::deserialize(deserializer)?;
         if dark > 100 {
             return Err(D::Error::custom("a minimap darkens by at most 100 %"));
@@ -74,6 +84,7 @@ impl<'de> Deserialize<'de> for Minimap {
             cells,
             dark,
             dot,
+            attack,
         })
     }
 }

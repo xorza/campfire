@@ -123,6 +123,7 @@ impl ClientFile for HudFile {
     const FORMAT: ClientFormat = ClientFormat::Toml;
 }
 
+pub(crate) mod attack_mark;
 pub(crate) mod control_bar;
 pub(crate) mod minimap;
 pub(crate) mod panel_grid;

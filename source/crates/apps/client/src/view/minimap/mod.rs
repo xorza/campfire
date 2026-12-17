@@ -28,11 +28,12 @@ use campfire_client_files::{Minimap, RadarShown, TerrainQuads};
 use campfire_names::MatchNames;
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
-use campfire_sim::{Position, Unpredicted};
+use campfire_sim::{MatchRate, Position, SimTick, Unpredicted};
 use campfire_units::{Dead, HeightGrid, Owner, TypeOriginBook};
 use campfire_values::{NameId, Tag, UnitTags, UnitType};
 use campfire_vision::{CellBits, ExploredCells, SeenCells};
 
+use crate::input_map::{Act, InputMap};
 use crate::own_player::OwnPlayer;
 use crate::selection::{Selection, SelectionVoice};
 use crate::view::bar_homes::{BarHomes, BarSystems};
@@ -44,6 +45,7 @@ use crate::view::fog::{FogSight, MatchFog};
 use crate::view::guise::Guise;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
+use crate::view::minimap::radar_events::{EventTime, RadarEvents};
 use crate::view::worn::{ChangedWorn, Worn};
 
 /// The minimap's terrain, as the client composes it at load (02-engine-core.md, The minimap is
@@ -153,8 +155,10 @@ impl Plugin for MinimapPlugin {
                     .run_if(resource_added::<BarHomes>)
                     .after(BarSystems),
                 MinimapView::show,
+                RadarEvents::hear.run_if(resource_exists::<MatchRate>),
                 MinimapView::draw,
                 MinimapView::click,
+                RadarEvents::view_last.run_if(InputMap::on(&[Act::ViewEvent])),
             )
                 .chain()
                 .run_if(resource_exists::<MinimapView>),
@@ -365,7 +369,7 @@ impl Frame {
     fn outline(self, texels: &mut [u8], side: usize, corners: [Vec2; 4], color: [u8; 3]) {
         for at in 0..4 {
             if let Some([from, to]) = self.clip(side, corners[at], corners[(at + 1) % 4]) {
-                line(texels, side, from, to, color);
+                line(texels, side, from, to, fill(color));
             }
         }
     }
@@ -428,6 +432,7 @@ impl MinimapView {
             Some(_) => Radar::Unresolved,
             None => Radar::None,
         };
+        commands.insert_resource(RadarEvents::new(look.attack));
         commands.insert_resource(Self {
             look,
             image,
@@ -492,9 +497,10 @@ impl MinimapView {
     }
 
     /// Writes the minimap's image again: the terrain, darkened by the fog, each unit its player's
-    /// team sees as a square of its team's color, and the camera's view on the ground. It writes
-    /// only as one of those changes, or as it shows again: an image written changes its texture,
-    /// which the renderer uploads whole.
+    /// team sees as a square of its team's color, the marks of its events, and the camera's view
+    /// on the ground. It writes only as one of those changes, as a tick passes while a mark shows
+    /// or after the last went, or as it shows again: an image written changes its texture, which
+    /// the renderer uploads whole.
     fn draw(
         (ground, fog): (Res<'_, MinimapGround>, Option<Res<'_, MatchFog>>),
         mut view: ResMut<'_, Self>,
@@ -519,7 +525,13 @@ impl MinimapView {
             Res<'_, MatchColors>,
             Single<'_, '_, (Ref<'_, Camera>, Ref<'_, GlobalTransform>), With<Camera3d>>,
         ),
-        node: Single<'_, '_, Ref<'_, Visibility>, With<MinimapNode>>,
+        (node, events, tick, rate, mut marked): (
+            Single<'_, '_, Ref<'_, Visibility>, With<MinimapNode>>,
+            Res<'_, RadarEvents>,
+            Res<'_, SimTick>,
+            Option<Res<'_, MatchRate>>,
+            Local<'_, bool>,
+        ),
     ) {
         // Each frame reads every reader of the units that left, lived again or came out, so a
         // frame that shows again reads none of before.
@@ -531,7 +543,14 @@ impl MinimapView {
         }
         let (seen, explored) = (own.seen_cells(), own.explored_cells());
         let (camera, place) = &*camera;
+        let time = rate.map(|rate| EventTime {
+            now: tick.start(),
+            rate: *rate,
+        });
+        let shows = time.is_some_and(|time| events.shows(time));
         let changed = node.is_changed()
+            || events.is_changed()
+            || ((shows || *marked) && tick.is_changed())
             || units_changed
             || colors.is_changed()
             || fog.as_ref().is_some_and(DetectChanges::is_changed)
@@ -602,6 +621,10 @@ impl MinimapView {
             }
             ground.unit(texels, point, dot, colors.rgb(worn.wearer()));
         }
+        if let Some(time) = time {
+            events.draw(texels, &ground, time);
+        }
+        *marked = shows;
         if let Some(corners) = view_corners(camera, place) {
             ground.frame.outline(texels, side, corners, VIEW);
         }
@@ -674,6 +697,11 @@ fn view_corners(camera: &Camera, place: &GlobalTransform) -> Option<[Vec2; 4]> {
     Some(points)
 }
 
+/// A paint of a line in `color`.
+fn fill(color: [u8; 3]) -> impl FnMut(&mut [u8], f32) {
+    move |texel, _| texel.copy_from_slice(&color)
+}
+
 /// Fills a square of `dot` cells at `cell` of `texels`, `side` cells across, with `color`.
 fn square(texels: &mut [u8], side: usize, [column, row]: [usize; 2], dot: usize, color: [u8; 3]) {
     for near_row in row..(row + dot).min(side) {
@@ -684,17 +712,32 @@ fn square(texels: &mut [u8], side: usize, [column, row]: [usize; 2], dot: usize,
     }
 }
 
-/// Draws the line from cell `from` to cell `to` of `texels`, both cells of its grid of `side`
-/// cells across, in `color`, as Bresenham steps it: one cell more than the longer of its two
-/// spans, so at most `side` cells, each between its ends.
-fn line(texels: &mut [u8], side: usize, from: [usize; 2], to: [usize; 2], color: [u8; 3]) {
+/// Paints the line from cell `from` to cell `to` of `texels`, both cells of its grid of `side`
+/// cells across, as Bresenham steps it: one cell more than the longer of its two spans, so at most
+/// `side` cells, each between its ends. `paint` takes each cell's color and its share of the way
+/// from `from`, 0 there and 1 at `to`.
+fn line(
+    texels: &mut [u8],
+    side: usize,
+    from: [usize; 2],
+    to: [usize; 2],
+    mut paint: impl FnMut(&mut [u8], f32),
+) {
     debug_assert!(
         from.iter().chain(&to).all(|&at| at < side),
         "a line's ends are cells of the grid"
     );
+    let steps = to[0].abs_diff(from[0]).max(to[1].abs_diff(from[1]));
+    let mut step = 0;
     let mut write = |[x, y]: [usize; 2]| {
         let at = (y * side + x) * 4;
-        texels[at..at + 3].copy_from_slice(&color);
+        let share = if steps == 0 {
+            0.0
+        } else {
+            step as f32 / steps as f32
+        };
+        paint(&mut texels[at..at + 3], share);
+        step += 1;
     };
     let [mut x, mut y] = from;
     let (dx, dy) = (
@@ -723,6 +766,8 @@ fn line(texels: &mut [u8], side: usize, from: [usize; 2], to: [usize; 2], color:
     debug_assert_eq!([x, y], to, "the line ends at its end");
     write(to);
 }
+
+mod radar_events;
 
 #[cfg(feature = "internals")]
 pub(crate) mod bench;

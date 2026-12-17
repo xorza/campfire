@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 
 use campfire_codec::Toml;
 use campfire_common::DeclaredName;
@@ -7,6 +7,7 @@ use campfire_math::Num;
 use campfire_values::TextId;
 
 use super::*;
+use crate::hud_file::attack_mark::AttackMark;
 use crate::hud_file::control_bar::{BarWindows, ShortcutBar, ShortcutButton};
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
 use crate::hud_file::tag_icon::TagIcon;
@@ -272,6 +273,44 @@ fn a_minimap_gives_its_radar_cells_darkening_and_squares_and_refuses_what_does_n
     for wrong in ["dark = 101", "cells = 2\ndot = 3"] {
         let text = format!("[minimap]\n{wrong}");
         assert!(Toml::parse::<HudFile>(&text).is_err(), "{wrong}");
+    }
+    // Zero Hour's mark of an attack: red to light red, 4 s, fading over the last 0.5 s, from 76
+    // cells to 6, shrinking to nothing in 1.5 s and turning once in 1.5 s, the next 10 s after.
+    let mark = "[minimap.attack]\ncolors = [[255, 0, 0, 255], [255, 128, 128, 255]]\n\
+                life_ms = 4000\nfade_ms = 500\nradius = [76, 6]\nshrink_ms = 1500\n\
+                turn_ms = 1500\nquiet_ms = 10000";
+    let hud = Toml::parse::<HudFile>(mark).unwrap();
+    let ms = |ms| NonZeroU32::new(ms).unwrap();
+    let attack = AttackMark {
+        colors: [[255, 0, 0, 255], [255, 128, 128, 255]],
+        life_ms: 4000,
+        fade_ms: 500,
+        radius: [76, 6],
+        shrink_ms: ms(1500),
+        turn_ms: ms(1500),
+        quiet_ms: 10_000,
+    };
+    assert_eq!(hud.minimap.attack, Some(attack));
+    assert_eq!(Toml::parse::<HudFile>(&Toml::write(&hud)).unwrap(), hud);
+    // A fade of the whole life reads; one past it, or a mark of no turn, does not.
+    let fade = mark.replace("fade_ms = 500", "fade_ms = 4000");
+    assert_eq!(
+        Toml::parse::<HudFile>(&fade)
+            .unwrap()
+            .minimap
+            .attack
+            .unwrap()
+            .fade_ms,
+        4000
+    );
+    for (from, to) in [
+        ("fade_ms = 500", "fade_ms = 4001"),
+        ("turn_ms = 1500", "turn_ms = 0"),
+    ] {
+        assert!(
+            Toml::parse::<HudFile>(&mark.replace(from, to)).is_err(),
+            "{to}"
+        );
     }
 }
 

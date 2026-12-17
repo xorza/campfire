@@ -74,7 +74,7 @@ fn a_segment_is_cut_at_the_grids_edge_before_it_becomes_cells() {
         ([32, 54], [10, 32]),
         ([10, 32], [32, 10]),
     ] {
-        line(&mut texels, side, from, to, [9, 9, 9]);
+        line(&mut texels, side, from, to, fill([9, 9, 9]));
     }
     let cut: Vec<usize> = (0..side * side).filter(|&at| texels[at * 4] == 9).collect();
     assert_eq!(whole, cut);
@@ -98,12 +98,12 @@ fn a_square_and_a_line_fill_their_cells_within_the_grid() {
         ([2, 2], [2, 2], vec![10]),
     ] {
         let mut texels = vec![0; 4 * 4 * 4];
-        line(&mut texels, 4, from, to, [9, 9, 9]);
+        line(&mut texels, 4, from, to, fill([9, 9, 9]));
         assert_eq!(lit(&texels), cells, "{from:?} to {to:?}");
     }
     // Between opposite corners of a grid of 64, one cell a column: 64 cells.
     let mut texels = vec![0; 64 * 64 * 4];
-    line(&mut texels, 64, [0, 0], [63, 63], [9, 9, 9]);
+    line(&mut texels, 64, [0, 0], [63, 63], fill([9, 9, 9]));
     let lit: Vec<usize> = (0..64 * 64).filter(|&at| texels[at * 4] == 9).collect();
     assert_eq!(lit, (0..64).map(|at| at * 65).collect::<Vec<_>>());
 }
@@ -178,6 +178,7 @@ fn the_minimap_writes_its_image_only_as_what_it_draws_changes() {
         fog_cells: Vec::new(),
         shown: Vec::new(),
     });
+    app.insert_resource(RadarEvents::new(None));
     let camera = app
         .world_mut()
         .spawn((Camera3d::default(), GlobalTransform::default()))
