@@ -74,10 +74,7 @@ impl ScorchRun {
     /// on the ground is passed over (`W3DScorch::updateScorches`).
     pub(crate) fn build(&mut self, ground: Option<&GroundHeights>) {
         let quads = &mut self.quads;
-        quads.positions.clear();
-        quads.uvs.clear();
-        quads.colors.clear();
-        quads.indices.clear();
+        quads.clear();
         let most = usize::try_from(self.marks.vertices).expect("a u32 fits usize");
         for scorch in self.scorches.iter().rev() {
             let reach = Vec2::splat(scorch.radius);

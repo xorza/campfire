@@ -48,7 +48,9 @@ mod options_menu;
 mod orbit_look;
 mod panel_icon;
 mod panel_place;
+mod particle_draw;
 mod particle_system;
+mod particle_wind;
 mod perks_file;
 mod picking_file;
 mod pixel_rect;
@@ -148,9 +150,11 @@ pub use crate::options_menu::{OptionsMenu, OptionsMenuFields, SettingSlider};
 pub use crate::orbit_look::OrbitLook;
 pub use crate::panel_icon::PanelIcon;
 pub use crate::panel_place::{PanelButton, PanelCommand, PanelPlace, PanelPlaces, PanelUpgrade};
+pub use crate::particle_draw::{ParticleDraw, ParticleFacing};
 pub use crate::particle_system::{
     AlphaKey, ColorKey, EmissionVelocity, EmissionVolume, ParticleSystem, SlaveSystem,
 };
+pub use crate::particle_wind::{ParticleWind, WindTurn};
 pub use crate::perks_file::{PerkPage, PerkPlace, PerksFile};
 pub use crate::picking_file::{PickingFile, PixelRadius};
 pub use crate::pixel_rect::PixelRect;

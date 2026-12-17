@@ -7,6 +7,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 ## Research
 
 - **Client.** A match of the imported Zero Hour starts with 11 conditions of its looks over `UnitLooks::MOST_TESTS`, each logged and left untested, from `upgrade_chinaoverlordpropagandatower_created` to `using_weapon_c`.
+- **Import.** Retail's particle systems `MicrowaveEmitter` and `GPSMicrowaveScambler` name `SMUDGE.tga`, which the game draws as a smudge that blurs what lies behind it, and the import drops them as of a texture no archive holds.
 
 ## Ready
 

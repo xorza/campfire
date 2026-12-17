@@ -56,7 +56,7 @@ fn system(texture: &str, lifetime: u32, system_lifetime: u32) -> String {
         r#"
         blend = {{ mode = "alpha" }}
         texture = "client/textures/{texture}.ktx2"
-        ground_aligned = false
+        draw = {{ kind = "square", facing = "camera", layers = 1 }}
         up_towards_emitter = false
         above_ground_only = false
         angle = [0.0, 0.0]

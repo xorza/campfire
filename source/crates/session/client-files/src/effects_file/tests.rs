@@ -6,6 +6,8 @@ use super::*;
 use crate::light_pulse::LightPulse;
 use crate::list_scorch::ListScorch;
 use crate::list_tracer::ListTracer;
+use crate::particle_draw::{ParticleDraw, ParticleFacing};
+use crate::particle_wind::WindTurn;
 use crate::scorch_marks::ScorchCell;
 use crate::sound_event::{Hearers, SoundLimit, SoundPick, SoundRange};
 use crate::spread::Spread;
@@ -20,7 +22,7 @@ const SMOKE: &str = r#"
     rank = 3
     blend = { mode = "alpha" }
     texture = "client/textures/art/textures/exsmoke.ktx2"
-    ground_aligned = false
+    draw = { kind = "square", facing = "camera", layers = 1 }
     up_towards_emitter = false
     above_ground_only = false
     angle = [0.0, 6.2831855]
@@ -44,12 +46,13 @@ const SMOKE: &str = r#"
     velocity = { kind = "ortho", x = [0.0, 0.0], y = [0.5, 1.0], z = [0.0, 0.0] }
     volume = { kind = "cylinder", radius = 2.0, length = 0.0 }
     hollow = true
+    wind = { turn = { kind = "ping_pong", change = 0.15, changes = [0.15, 0.45], least = 0.005 }, start = [0.0, 0.5], end = [5.5, 6.0], push = [1.4, 2.6], full = 75.0, reach = 200.0 }
     slave = { system = "spark", offset = [0.0, 1.0, 0.0] }
 
     [systems.spark]
     blend = { mode = "add" }
     texture = "client/textures/art/textures/exspark.ktx2"
-    ground_aligned = false
+    draw = { kind = "streak", facing = "camera" }
     up_towards_emitter = false
     above_ground_only = false
     angle = [0.0, 0.0]
@@ -112,8 +115,23 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
         smoke.slave.as_ref().map(|slave| &slave.system),
         Some(&name("spark"))
     );
+    assert_eq!(
+        smoke.wind.map(|wind| wind.turn),
+        Some(WindTurn::PingPong {
+            change: 0.15,
+            changes: Spread {
+                low: 0.15,
+                high: 0.45
+            },
+            least: 0.005
+        })
+    );
     let spark = &file.systems()[&name("spark")];
     assert_eq!(spark.rank, None);
+    let streak = ParticleDraw::Streak {
+        facing: ParticleFacing::Camera,
+    };
+    assert_eq!((spark.draw, spark.wind), (streak, None));
     let entry = &file.lists()[&name("tank_hit")].systems[0];
     assert_eq!(
         (entry.count, entry.delay.map(|delay| delay.high)),
@@ -139,6 +157,19 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     assert!(refused("gravity = -0.01", "gravity = nan").contains("`smoke`"));
     assert!(refused("radius = [0.0, 3.0]", "radius = [0.0, inf]").contains("`tank_hit`"));
     assert!(refused("step = 0.033333335", "step = 0.0").contains("step"));
+    // A square of more layers than 16, and a wind to and fro that may end before it starts, are
+    // refused; of 16, and round, they hold.
+    let layers = |count: u8| {
+        format!("draw = {{ kind = \"square\", facing = \"camera\", layers = {count} }}")
+    };
+    let square = layers(1);
+    assert!(refused(&square, &layers(17)).contains("`smoke`"));
+    assert!(EffectsFile::decode(SMOKE.replacen(&square, &layers(16), 1).as_bytes()).is_ok());
+    assert!(refused("end = [5.5, 6.0]", "end = [0.5, 6.0]").contains("`smoke`"));
+    let round =
+        "turn = { kind = \"circular\", change = 0.15 }, start = [0.0, 0.5], end = [0.5, 6.0]";
+    let pong = "turn = { kind = \"ping_pong\", change = 0.15, changes = [0.15, 0.45], least = 0.005 }, start = [0.0, 0.5], end = [5.5, 6.0]";
+    assert!(EffectsFile::decode(SMOKE.replacen(pong, round, 1).as_bytes()).is_ok());
     // A file names how its wrecks meet the ground, none when it does not; one whose gravity
     // pulls up, or whose share passes 1, is refused.
     assert!(file.wrecks().is_none());

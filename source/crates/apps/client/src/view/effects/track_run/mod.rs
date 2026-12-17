@@ -112,10 +112,7 @@ impl TrackRun {
     /// (`TerrainTracksRenderObjClassSystem::flush`).
     pub(crate) fn build(&mut self) {
         for group in &mut self.groups {
-            group.positions.clear();
-            group.uvs.clear();
-            group.colors.clear();
-            group.indices.clear();
+            group.clear();
         }
         let marks = self.marks;
         let fading = f32::from(marks.edges - marks.opaque);

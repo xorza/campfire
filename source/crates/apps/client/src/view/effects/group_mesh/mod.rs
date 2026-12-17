@@ -21,7 +21,7 @@ use crate::view::effects::beam_run::{BeamRun, BeamView};
 use crate::view::effects::effect_book::{EffectBook, GroupId};
 use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::effect_steps::EffectSteps;
-use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ViewAxes};
+use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ParticleView, ViewAxes};
 use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::scorch_run::ScorchRun;
 use crate::view::effects::stream_run::{StreamRun, StreamView};
@@ -166,12 +166,16 @@ impl EffectsPlugin {
         mut meshes: ResMut<'_, Assets<Mesh>>,
         mut commands: Commands<'_, '_>,
     ) {
-        let view = ViewAxes {
-            right: camera.right().into(),
-            up: camera.up().into(),
+        let view = ParticleView {
+            axes: ViewAxes {
+                right: camera.right().into(),
+                up: camera.up().into(),
+            },
+            eye: camera.translation,
+            fraction: steps.fraction(book.step()),
         };
         let ParticleMeshes { quads, groups } = &mut *particles;
-        quads.build(&book, &run, view, steps.fraction(book.step()));
+        quads.build(&book, &run, view);
         for (at, group) in groups.iter_mut().enumerate() {
             group.show(quads.group_mut(GroupId::of(at)), &mut meshes, &mut commands);
         }

@@ -6,13 +6,14 @@ use serde::{Deserialize, Serialize};
 /// 09-zero-hour.md, The import hands the client consistent effects).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum EffectDropCause {
-    /// A system of streak, volume or drawable particles, or of none, which draws nothing.
+    /// A system of no particles' kind, which draws nothing, or of smudges, which blur what lies
+    /// behind them.
     Kind,
     /// A system of no shader, which the game draws in the shader drawn before it.
     Shader,
     /// A system, or a list's scorch, whose texture no archive holds.
     Texture,
-    /// A system's wind motion, which it moves without.
+    /// A system's wind to and fro whose start may pass its end, which it moves without.
     Wind,
     /// A list's nugget, a system's slave or its particles' system, of a name no system has.
     NoSystem,

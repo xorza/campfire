@@ -6,8 +6,9 @@ use bevy_math::{Quat, Vec2, Vec3};
 use campfire_client_files::{
     ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
     EffectList, EffectsFields, EmissionVelocity, EmissionVolume, LightPulse, ListScorch,
-    ListTracer, ListedSystem, LookDraw, OrbitLook, ParticleSystem, ScorchCell, ScorchMarks,
-    ShakeCarry, SlaveSystem, SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
+    ListTracer, ListedSystem, LookDraw, OrbitLook, ParticleDraw, ParticleFacing, ParticleSystem,
+    ParticleWind, ScorchCell, ScorchMarks, ShakeCarry, SlaveSystem, SoundEvent, Spread, StreamLook,
+    TrackLook, TreadLook, WindTurn,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -110,6 +111,23 @@ impl EffectsImport {
     /// `2 × PATHFIND_CELL_SIZE_F + 1`.
     const LEAST_PULSE: f32 = 21.0;
 
+    /// The layers a volume particle draws in, which retail sets for all
+    /// (`OPTIMUM_VOLUME_PARTICLE_DEPTH`).
+    const VOLUME_LAYERS: NonZeroU8 = NonZeroU8::new(6).unwrap();
+
+    /// A wind's change a step as it starts, which no field sets
+    /// (`ParticleSystemInfo::m_windAngleChange`), the least a wind to and fro changes
+    /// (`MINIMUM_CHANGE`), a particle's push, twice its draw of 0.7 to 1.3, and the distances
+    /// within which it is pushed whole and past which not at all (`Particle::doWindMotion`).
+    const WIND_CHANGE: f32 = 0.15;
+    const WIND_LEAST: f32 = 0.005;
+    const WIND_PUSH: Spread = Spread {
+        low: 1.4,
+        high: 2.6,
+    };
+    const WIND_FULL: f32 = 75.0;
+    const WIND_REACH: f32 = 200.0;
+
     /// The texture of the scorches (`ScorchTextureClass`), its cells three a row, 1.5 of a
     /// cell's side apart, of a quarter of the texture's side each (`W3DScorch::writeScorchToBuffer`).
     const SCORCH_TEXTURE: &str = "EXScorch01.tga";
@@ -142,10 +160,23 @@ impl EffectsImport {
         let scorched = (sources.texture)(Self::SCORCH_TEXTURE);
         let mut drawn = BTreeMap::new();
         for (name, system) in sources.systems.systems() {
+            // A drawable's particles draw nothing, as the game's draw passes over their system
+            // (effects-left.md, Streaks and volumes are particles drawn otherwise).
+            if system.kind == ParticleKind::Drawable {
+                continue;
+            }
             let cause = match (system.kind, system.shader) {
-                (ParticleKind::Particle, ParticleShader::None) => Some(EffectDropCause::Shader),
-                (ParticleKind::Particle, _) => None,
-                _ => Some(EffectDropCause::Kind),
+                (
+                    ParticleKind::Particle | ParticleKind::Streak | ParticleKind::VolumeParticle,
+                    ParticleShader::None,
+                ) => Some(EffectDropCause::Shader),
+                (
+                    ParticleKind::Particle | ParticleKind::Streak | ParticleKind::VolumeParticle,
+                    _,
+                ) => None,
+                (ParticleKind::None | ParticleKind::Drawable | ParticleKind::Smudge, _) => {
+                    Some(EffectDropCause::Kind)
+                }
             };
             let texture = (sources.texture)(&system.texture);
             match (cause, texture) {
@@ -272,6 +303,7 @@ impl EffectsImport {
                 .get(&system.slave)
                 .map_or([0.0; 3], |slave| slave.slave_offset);
             let texture_path = game_path::texture(&texture)?;
+            let wind = Self::wind(system, name, losses);
             let converted = Self::system(system, &texture_path, slave_offset, |named| {
                 if named.is_empty() {
                     return None;
@@ -284,11 +316,8 @@ impl EffectsImport {
                 }
                 Some(names[named].clone())
             });
-            if !matches!(system.wind, WindMotion::None | WindMotion::Unused) {
-                losses.drop(Dropped::of(name, EffectDropCause::Wind));
-            }
             textures.insert(texture);
-            systems.insert(names[name].clone(), converted);
+            systems.insert(names[name].clone(), ParticleSystem { wind, ..converted });
         }
         let any_scorch = lists.values().any(|list| !list.scorches.is_empty());
         let scorches = match scorched.filter(|_| any_scorch) {
@@ -963,6 +992,36 @@ impl EffectsImport {
         })
     }
 
+    /// The wind `system`, of `name`, moves its particles on, none for one it does not use; a
+    /// wind to and fro whose start may pass its end goes, as `updateWindMotion` asserts it never
+    /// does.
+    fn wind(system: &IniParticleSystem, name: &str, losses: &mut LossLog) -> Option<ParticleWind> {
+        let turn = match system.wind {
+            WindMotion::Unused => return None,
+            WindMotion::None => WindTurn::Still,
+            WindMotion::PingPong if system.wind_start.high >= system.wind_end.low => {
+                losses.drop(Dropped::of(name, EffectDropCause::Wind));
+                return None;
+            }
+            WindMotion::PingPong => WindTurn::PingPong {
+                change: Self::WIND_CHANGE,
+                changes: system.wind_change,
+                least: Self::WIND_LEAST,
+            },
+            WindMotion::Circular => WindTurn::Circular {
+                change: Self::WIND_CHANGE,
+            },
+        };
+        Some(ParticleWind {
+            turn,
+            start: system.wind_start,
+            end: system.wind_end,
+            push: Self::WIND_PUSH,
+            full: Self::WIND_FULL,
+            reach: Self::WIND_REACH,
+        })
+    }
+
     /// The engine's system of `system`, of the texture `texture`, its slave's particles
     /// `slave_offset` off its own, each system it names by its name `named` gives, none for one
     /// it drops.
@@ -1022,6 +1081,26 @@ impl EffectsImport {
             system: slave,
             offset: vector(slave_offset),
         });
+        let facing = if system.ground_aligned {
+            ParticleFacing::Ground
+        } else {
+            ParticleFacing::Camera
+        };
+        let draw = match system.kind {
+            ParticleKind::Particle => ParticleDraw::Square {
+                facing,
+                layers: NonZeroU8::MIN,
+            },
+            ParticleKind::VolumeParticle => ParticleDraw::Square {
+                facing,
+                layers: Self::VOLUME_LAYERS,
+            },
+            ParticleKind::Streak => ParticleDraw::Streak { facing },
+            ParticleKind::None | ParticleKind::Drawable | ParticleKind::Smudge => {
+                unreachable!("a system of no drawn kind is dropped")
+            }
+        };
+
         ParticleSystem {
             rank: Self::rank(system.priority),
             blend: match system.shader {
@@ -1032,7 +1111,7 @@ impl EffectsImport {
                 ParticleShader::None => unreachable!("a system of no shader is dropped"),
             },
             texture: texture.clone(),
-            ground_aligned: system.ground_aligned,
+            draw,
             up_towards_emitter: system.up_towards_emitter,
             above_ground_only: system.above_ground_only,
             angle: system.angle_z,
@@ -1066,6 +1145,7 @@ impl EffectsImport {
             velocity,
             volume,
             hollow: system.hollow,
+            wind: None,
             slave,
             attached: named(&system.attached),
         }

@@ -5,7 +5,7 @@ use bevy::ecs::resource::Resource;
 use bevy::math::Vec3;
 use campfire_client_files::ListTracer;
 
-use crate::view::effects::particle_quads::GroupQuads;
+use crate::view::effects::particle_quads::{GroupQuads, StripCross};
 use crate::view::view_dice::ViewDice;
 
 /// The tracers the effects shot toward their targets (effects-left.md, A tracer is a streak
@@ -109,10 +109,7 @@ impl TracerRun {
     )]
     pub(crate) fn build(&mut self, view: TracerView) {
         let quads = &mut self.quads;
-        quads.positions.clear();
-        quads.uvs.clear();
-        quads.colors.clear();
-        quads.indices.clear();
+        quads.clear();
         for tracer in &self.tracers {
             let run = tracer.run as f32 + view.fraction;
             let near = tracer.from + tracer.way * (tracer.pace * run);
@@ -122,18 +119,16 @@ impl TracerRun {
             let color = LinearRgba::from(Srgba::new(red, green, blue, alpha)).to_f32_array();
             let first = u32::try_from(quads.positions.len()).expect("the vertices fit u32");
             for (point, v) in [(near, 0.0), (far, 1.0)] {
-                let side = tracer.way.cross(view.eye - point).normalize_or_zero()
-                    * (tracer.spec.width * 0.5);
-                for (end, u) in [(point - side, 0.0), (point + side, 1.0)] {
-                    quads.positions.push(end.to_array());
-                    quads.uvs.push([u, v]);
-                    quads.colors.push(color);
-                }
+                let cross = StripCross {
+                    point,
+                    along: tracer.way,
+                    half: tracer.spec.width * 0.5,
+                    v,
+                    color,
+                };
+                quads.cross(cross, view.eye);
             }
-            let [right, next_left, next_right] = [first + 1, first + 2, first + 3];
-            quads
-                .indices
-                .extend_from_slice(&[first, right, next_left, next_left, right, next_right]);
+            quads.join(first, 2);
         }
     }
 

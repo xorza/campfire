@@ -1,4 +1,4 @@
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use std::fmt::Write;
 
 use campfire_client_files::{
@@ -431,6 +431,8 @@ End
 
 #[test]
 fn a_system_nothing_plays_goes_and_a_name_of_no_system_or_a_system_drawn_otherwise_drops() {
+    // A streak, a volume on the ground, a drawable and a smudge, and winds to and fro, one that
+    // may end before it starts.
     let systems = "ParticleSystem Shown
   Shader = ALPHA
   Type = PARTICLE
@@ -453,6 +455,29 @@ ParticleSystem Streaky
   Shader = ALPHA
   Type = STREAK
   ParticleName = Streak.tga
+End
+ParticleSystem Glow
+  Shader = ADDITIVE
+  Type = VOLUME_PARTICLE
+  ParticleName = Glow.tga
+  IsGroundAligned = Yes
+End
+ParticleSystem Shards
+  Shader = NONE
+  Type = DRAWABLE
+  ParticleName = GlassShard01
+End
+ParticleSystem Smudged
+  Shader = ADDITIVE
+  Type = SMUDGE
+  ParticleName = Smudge.tga
+End
+ParticleSystem Gusty
+  Shader = ALPHA
+  Type = PARTICLE
+  ParticleName = Gusty.tga
+  WindMotion = PingPong
+  WindPingPongStartAngleMax = 6
 End
 ParticleSystem Plain
   Type = PARTICLE
@@ -488,37 +513,86 @@ End
     Name = Shown
     Count = 0
   End
+  ParticleSystem
+    Name = Glow
+  End
+  ParticleSystem
+    Name = Shards
+  End
+  ParticleSystem
+    Name = Smudged
+  End
+  ParticleSystem
+    Name = Gusty
+  End
   TerrainScorch
   End
 End
 ";
     let mut losses = LossLog::default();
     let effects = effects(systems, lists, &mut losses);
-    // Each system drops by its cause as the systems read, then each list's nugget; the system
-    // nothing plays goes and is no loss.
+    // Each system drops by its cause as the systems read, then each list's nugget, then each
+    // system kept by its wind and its names; the system nothing plays goes and is no loss, and
+    // so does the drawable, which the game draws nothing of.
     assert_eq!(
         losses.finish(),
         [
             dropped("Faded", EffectDropCause::Texture),
             dropped("Plain", EffectDropCause::Shader),
-            dropped("Streaky", EffectDropCause::Kind),
+            dropped("Smudged", EffectDropCause::Kind),
             dropped("FX_Mixed", EffectDropCause::NoSystem),
             dropped("FX_Mixed", EffectDropCause::TerrainScorch),
+            dropped("Gusty", EffectDropCause::Wind),
             dropped("Shown", EffectDropCause::NoSystem),
-            dropped("Shown", EffectDropCause::Wind),
         ]
     );
     let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
-    assert_eq!(
-        file.systems().keys().collect::<Vec<_>>(),
-        [&declared("shown")]
-    );
-    // The shown system's entry alone, of count 0 none; its slave of no system and its
-    // particles' streaks go.
+    let kept = ["glow", "gusty", "shown", "streaky"].map(declared);
+    assert_eq!(file.systems().keys().collect::<Vec<_>>(), kept.each_ref());
+    // The shown system's entry, of count 0 none, the glow's and the gusty's; the shown's slave of
+    // no system goes, and its particles carry the streak.
     let mixed = &file.lists()[&declared("fx_mixed")].systems;
-    assert_eq!(mixed.len(), 1);
+    let entries = mixed.iter().map(|entry| &entry.system).collect::<Vec<_>>();
+    assert_eq!(entries, [&kept[2], &kept[0], &kept[1]]);
     let shown = &file.systems()[&declared("shown")];
-    assert_eq!((&shown.slave, &shown.attached), (&None, &None));
+    assert_eq!(
+        (&shown.slave, &shown.attached),
+        (&None, &Some(kept[3].clone()))
+    );
+    // A particle draws a square facing the camera, a volume one in the game's 6 layers, on the
+    // ground for one aligned to it, and a streak its strip.
+    let draws = kept.each_ref().map(|name| file.systems()[name].draw);
+    let square = |facing, layers| ParticleDraw::Square {
+        facing,
+        layers: NonZeroU8::new(layers).unwrap(),
+    };
+    let expected = [
+        square(ParticleFacing::Ground, 6),
+        square(ParticleFacing::Camera, 1),
+        square(ParticleFacing::Camera, 1),
+        ParticleDraw::Streak {
+            facing: ParticleFacing::Camera,
+        },
+    ];
+    assert_eq!(draws, expected);
+    // The shown's wind turns to and fro from 0.15 a step, by 0.15 to 0.45 at each end, at least
+    // 0.005, from 0 to π/4 and to 2π − π/4 to 2π, pushing 2 × 0.7 to 1.3 within 75 and none from
+    // 200; the gusty's, whose start may pass its end, goes, as does any of the others'.
+    let spread = |low, high| Spread { low, high };
+    let wind = ParticleWind {
+        turn: WindTurn::PingPong {
+            change: 0.15,
+            changes: spread(0.15, 0.45),
+            least: 0.005,
+        },
+        start: spread(0.0, FRAC_PI_4),
+        end: spread(TAU - FRAC_PI_4, TAU),
+        push: spread(1.4, 2.6),
+        full: 75.0,
+        reach: 200.0,
+    };
+    let winds = kept.each_ref().map(|name| file.systems()[name].wind);
+    assert_eq!(winds, [None, None, Some(wind), None]);
     // The game turns the entry's frame 90° about its y, then 90° about its z: about the engine's
     // −z, then its y. A point on the game's x turns about its z to its y, the engine's −z, which
     // the turn about its y keeps.

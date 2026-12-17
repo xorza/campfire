@@ -1,12 +1,13 @@
 use std::hint::black_box;
+use std::num::NonZeroU8;
 
 use bevy::math::{Affine3A, Vec3};
-use campfire_client_files::{ParticleSystem, Spread};
+use campfire_client_files::{ParticleDraw, ParticleFacing, ParticleSystem, Spread};
 use campfire_measure::{Kind, Scale};
 use campfire_values::PackagePath;
 use criterion::Criterion;
 
-use crate::view::effects::particle_quads::{ParticleQuads, ViewAxes};
+use crate::view::effects::particle_quads::{ParticleQuads, ParticleView, ViewAxes};
 use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::particle_run::internals::{book, name, system};
 
@@ -32,7 +33,14 @@ pub(crate) fn build(c: &mut Criterion) {
         let drawn = ParticleSystem {
             rank: None,
             texture: PackagePath::parse(&texture).expect("a texture's path"),
-            ground_aligned: at % 2 == 0,
+            draw: ParticleDraw::Square {
+                facing: if at % 2 == 0 {
+                    ParticleFacing::Ground
+                } else {
+                    ParticleFacing::Camera
+                },
+                layers: NonZeroU8::MIN,
+            },
             burst_count: burst,
             system_lifetime: 1,
             ..system()
@@ -46,14 +54,18 @@ pub(crate) fn build(c: &mut Criterion) {
         run.start(&book, id, Affine3A::from_translation(Vec3::ZERO));
     }
     run.step(&book, |_, _| 0.0);
-    let view = ViewAxes {
-        right: Vec3::X,
-        up: Vec3::Y,
+    let view = ParticleView {
+        axes: ViewAxes {
+            right: Vec3::X,
+            up: Vec3::Y,
+        },
+        eye: Vec3::new(0.0, 0.0, 100.0),
+        fraction: 0.5,
     };
     let mut quads = ParticleQuads::default();
     group.bench_function("build", |b| {
         b.iter(|| {
-            quads.build(&book, &run, black_box(view), 0.5);
+            quads.build(&book, &run, black_box(view));
             black_box(&quads);
         });
     });
