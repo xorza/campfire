@@ -26,8 +26,8 @@ pub(super) enum AimedCommand {
 }
 
 /// A command a point of the ground completes: an attack move, a rally or a guard of the selection,
-/// the cast of a unit's slot, of its action `action`, or the player's beacon (control-bar.md,
-/// Beacons).
+/// the cast of a unit's slot, of its action `action`, or the player's beacon
+/// (04-capabilities/control.md, Beacons).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PointCommand {
     AttackMove,

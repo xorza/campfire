@@ -67,7 +67,7 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// one unit at a time).
     Dock { target: R::Unit },
     /// Place its player's beacon at a point on the ground plane, whatever units the order names
-    /// (control-bar.md, Beacons).
+    /// (04-capabilities/control.md, Beacons).
     PlaceBeacon { at: R::Ground },
     /// Remove each of its units that is its player's beacon.
     RemoveBeacon,

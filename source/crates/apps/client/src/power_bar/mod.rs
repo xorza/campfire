@@ -29,8 +29,8 @@ use crate::view::view_systems::ViewSystems;
 /// The power bar, of a mode whose HUD file gives one: the player's power given as its fill, and its
 /// power used as its needle, as `W3DPowerDraw` draws Zero Hour's (02-engine-core.md, The panel
 /// shows the power bar); hidden until the player's power reaches the client; at the window's top,
-/// or in the control bar's window of it once the bar lays (control-bar.md, The HUD's parts draw in
-/// the bar's windows).
+/// or in the control bar's window of it once the bar lays (02-engine-core.md, The HUD's parts draw
+/// in the bar's windows).
 #[derive(Debug)]
 pub(crate) struct PowerBarPlugin;
 

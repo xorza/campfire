@@ -198,7 +198,7 @@ fn friendly_teams_share_vision_as_one_group_unless_their_vision_is_off() {
     // 3 m; team 40 at (6, 0) sees 2 m, so neither sees the other's cell; team 63 at (−2, 0), in
     // team 0's sight, sees nothing; team 1, far off at (9, 9), sees nothing either. A secret unit
     // of team 63 stands at (1, 0), in team 0's sight, and one of team 1 at (0, 1), in it too
-    // (control-bar.md, Beacons).
+    // (04-capabilities/control.md, Beacons).
     let mut game = vision_match_of_teams(64);
     let units = [
         (0, 0, 0, Some(3)),

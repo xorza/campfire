@@ -5,8 +5,8 @@ use campfire_declarations::{PatchError, Patched, Section, SectionTable};
 use campfire_script::{ApiVersion, DataSection, DataTable, Status};
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// The mode's `[beacons]` (control-bar.md, Beacons): the unit type a player's beacon is, and the
-/// most beacons a player holds at once.
+/// The mode's `[beacons]` (04-capabilities/control.md, Beacons): the unit type a player's beacon
+/// is, and the most beacons a player holds at once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ModeBeaconData {
     pub unit: DeclaredName,

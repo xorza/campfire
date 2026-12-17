@@ -14,8 +14,8 @@ pub(crate) struct LayoutFit {
 
 /// Where a layout stands in its window, on its root: centered, as a screen stands; on its bottom,
 /// centered across, as the control bar stands; or in its bottom right corner, as the powers'
-/// shortcut bar stands on the window's right edge (control-bar.md, The bar keeps its shape on the
-/// window's bottom; control-bar.md, The powers' shortcut bar).
+/// shortcut bar stands on the window's right edge (02-engine-core.md, The bar keeps its shape on
+/// the window's bottom; 02-engine-core.md, The powers' shortcut bar).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum LayoutAnchor {
     #[default]

@@ -23,8 +23,8 @@ use crate::panel_icon::PanelIcon;
 /// message, no chat and no diplomacy screen (02-engine-core.md, Bars in screen space;
 /// 02-engine-core.md, The mode chooses its hit mark; 02-engine-core.md, A look places its buttons;
 /// 02-engine-core.md, A level shows its icon; 02-engine-core.md, The panel shows the power bar;
-/// control-bar.md, A button's clock shows what remains; control-bar.md, The control bar is a
-/// layout; control-bar.md, Chat; control-bar.md, The diplomacy screen).
+/// 02-engine-core.md, A button's clock shows what remains; 02-engine-core.md, The control bar is a
+/// layout; 08-sessions.md, Chat; 02-engine-core.md, The diplomacy screen).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HudFile {

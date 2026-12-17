@@ -8,7 +8,7 @@ use crate::view::client_data::named_layout::NamedLayout;
 
 /// Where a player writes a line of chat, bound to its layout: the layout, the places of its entry
 /// field and of the text window that shows whom the line is to, and that window's text for each
-/// (control-bar.md, Chat).
+/// (08-sessions.md, Chat).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ChatBinding {
     pub(crate) layout: LayoutFile,

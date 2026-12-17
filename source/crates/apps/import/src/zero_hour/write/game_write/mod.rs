@@ -882,10 +882,10 @@ impl<'r> GameWrite<'r> {
     }
 
     /// A mark of the radar's events, as `W3DRadar::drawSingleGenericEvent` draws it
-    /// (control-bar.md, Radar events): the radar color table's `colors`; `life_ms`, faded over its
-    /// last 0.5 s, `secondsBeforeDieToFade`, its whole life when shorter; a radius from half the
-    /// radar's width at its creation resolution, `LeftHUD`'s 152 pixels fitted square, in its 128
-    /// cells, shrunk at the pace that ends it in 1.5 s to 6 cells at the least; and turned once
+    /// (02-engine-core.md, Radar events): the radar color table's `colors`; `life_ms`, faded over
+    /// its last 0.5 s, `secondsBeforeDieToFade`, its whole life when shorter; a radius from half
+    /// the radar's width at its creation resolution, `LeftHUD`'s 152 pixels fitted square, in its
+    /// 128 cells, shrunk at the pace that ends it in 1.5 s to 6 cells at the least; and turned once
     /// each 1.5 s, by `spin`.
     const fn radar_mark(colors: [[u8; 4]; 2], life_ms: u32, spin: RadarSpin) -> RadarMark {
         let ms = NonZeroU32::new(1500).expect("1500 is no zero");
@@ -901,8 +901,9 @@ impl<'r> GameWrite<'r> {
     }
 
     /// A beacon's pulse, as `BeaconClientUpdate` makes it and `W3DRadar::drawSingleBeaconEvent`
-    /// draws it (control-bar.md, Beacons): `pulse`'s period and life, the information's yellow,
-    /// from a tenth of the radar's width, 15 cells, and turning the other way of every other mark.
+    /// draws it (04-capabilities/control.md, Beacons): `pulse`'s period and life, the information's
+    /// yellow, from a tenth of the radar's width, 15 cells, and turning the other way of every
+    /// other mark.
     fn beacon_pulse(pulse: IniBeaconPulse) -> BeaconPulse {
         let generic = Self::radar_mark(YELLOW, pulse.life_ms(), RadarSpin::Counterclockwise);
         BeaconPulse {

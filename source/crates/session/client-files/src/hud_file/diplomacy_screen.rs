@@ -4,7 +4,7 @@ use campfire_common::DeclaredName;
 use campfire_values::TextId;
 use serde::{Deserialize, Serialize};
 
-/// The diplomacy screen (control-bar.md, The diplomacy screen): a layout, hidden until the keys
+/// The diplomacy screen (02-engine-core.md, The diplomacy screen): a layout, hidden until the keys
 /// file's chord or the control bar's button shows it, and hidden again by either or its button
 /// that closes it; its rows, from the first, one for each player in the order of their player
 /// slots; the text of each value of a choice its rows show as their players' sides, a row of a

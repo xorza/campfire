@@ -39,7 +39,7 @@ impl Presses<'_, '_> {
     }
 
     /// Starts placing the player's beacon, at the point the next left click on the ground picks
-    /// (control-bar.md, Beacons).
+    /// (04-capabilities/control.md, Beacons).
     pub(super) fn place_beacon(&mut self) {
         self.start(Some(Pressed::Aim(AimedCommand::Point(
             PointCommand::Beacon,

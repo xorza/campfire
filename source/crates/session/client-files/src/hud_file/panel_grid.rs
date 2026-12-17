@@ -34,7 +34,7 @@ pub enum PlaceOrder {
 
 /// A button's icon, the key that presses it, and the text its tooltip shows under its name, none
 /// of each for a button of its text, no key and no description (02-engine-core.md, A button's
-/// look is its action's; control-bar.md, A tooltip shows a description).
+/// look is its action's; 02-engine-core.md, A tooltip shows a description).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ButtonLook {

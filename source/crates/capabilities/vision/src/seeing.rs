@@ -78,8 +78,8 @@ impl Seeing {
     /// neutral, that team too where it explored its cell, as Zero Hour draws a neutral immobile
     /// object in the fog (04-capabilities/vision.md, A neutral building stands in the fog); but a
     /// unit its tags keep secret its own team and the teams friendly to it alone, wherever it
-    /// stands (control-bar.md, Beacons). A disguise that a team hostile to its unit's detects
-    /// ends. The groups follow the relations as they change.
+    /// stands (04-capabilities/control.md, Beacons). A disguise that a team hostile to its unit's
+    /// detects ends. The groups follow the relations as they change.
     pub(super) fn see(
         (vision, relations, tick): (
             Res<'_, VisionBook>,

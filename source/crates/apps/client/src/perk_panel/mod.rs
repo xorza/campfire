@@ -106,7 +106,7 @@ impl PerkPanelPlugin {
     }
 
     /// Has the control bar's window of the perks, enabled, open and close the panel as its key
-    /// does (control-bar.md, The HUD's parts draw in the bar's windows).
+    /// does (02-engine-core.md, The HUD's parts draw in the bar's windows).
     fn move_in(homes: Res<'_, BarHomes>, mut commands: Commands<'_, '_>) {
         commands
             .entity(homes.perks)

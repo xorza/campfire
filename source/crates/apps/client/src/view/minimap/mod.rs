@@ -112,9 +112,9 @@ enum Radar {
 struct MinimapNode;
 
 /// The minimap: a node at the window's bottom left, or in the control bar's window of it once the
-/// bar lays (control-bar.md, The HUD's parts draw in the bar's windows), of the terrain, the fog,
-/// the units its player sees and the camera's view, shown while its player holds a radar, which a
-/// click moves the camera from and a right click orders the selection's move from
+/// bar lays (02-engine-core.md, The HUD's parts draw in the bar's windows), of the terrain, the
+/// fog, the units its player sees and the camera's view, shown while its player holds a radar,
+/// which a click moves the camera from and a right click orders the selection's move from
 /// (02-engine-core.md, A minimap click moves the camera, a right click orders a move).
 #[derive(Debug)]
 pub(crate) struct MinimapPlugin;

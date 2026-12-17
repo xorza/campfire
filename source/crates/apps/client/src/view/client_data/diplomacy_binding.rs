@@ -6,7 +6,7 @@ use crate::view::client_data::named_layout::NamedLayout;
 
 /// The diplomacy screen bound to its layout: the layout, the places of its button that closes it
 /// and of each row's windows, the texts of its sides and of its players' states
-/// (control-bar.md, The diplomacy screen).
+/// (02-engine-core.md, The diplomacy screen).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DiplomacyBinding {
     pub(crate) layout: LayoutFile,

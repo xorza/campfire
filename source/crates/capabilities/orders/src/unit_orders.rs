@@ -78,23 +78,23 @@ impl UnitOrders {
     /// of its units, by stable id. An order to a unit its player does not control, that is dead or
     /// resets, is dropped, and so are a move of a unit that does not walk nor drive the units
     /// tied to it, any order but a move of a unit its player commands only by aims, an attack on
-    /// a unit that is not a living enemy or that none of its weapons selects, a forced attack on any unit but a
-    /// living one other than itself, or at a point, that none of its weapons selects
+    /// a unit that is not a living enemy or that none of its weapons selects, a forced attack on
+    /// any unit but a living one other than itself, or at a point, that none of its weapons selects
     /// (04-capabilities/combat.md, A forced attack regards its target as an enemy), a slot's action
     /// of a kind other than a cast, a train or a gather, a gather at no unit, a build of a slot
     /// that holds none, and an order whose unit target its player's vision group does not see: a
     /// client can send anything. A move of a driver that walks not, or of a unit that aims only, is
-    /// an aim, alone. A use goes on to `interaction`, which drops one by a unit with no
-    /// use slot or that the object's users do not select. A move, an attack-move, a waypoint, a
-    /// scatter or a formation goes to the units that walk as a group, as `OrderGroup` orders it, a
-    /// scatter of a mode of no `[scatter]` to none. An attack of a container goes to each of its
-    /// player's riders that fire from it and whose weapons select its aim too, and to the container
-    /// only when its own do, as Zero Hour's `TransportAIUpdate` passes its attack to its riders
+    /// an aim, alone. A use goes on to `interaction`, which drops one by a unit with no use slot or
+    /// that the object's users do not select. A move, an attack-move, a waypoint, a scatter or a
+    /// formation goes to the units that walk as a group, as `OrderGroup` orders it, a scatter of a
+    /// mode of no `[scatter]` to none. An attack of a container goes to each of its player's riders
+    /// that fire from it and whose weapons select its aim too, and to the container only when its
+    /// own do, as Zero Hour's `TransportAIUpdate` passes its attack to its riders
     /// (04-capabilities/interaction.md, A container's attack is its riders'). A beacon's place goes
     /// to its player, whose beacons, standing and placed before in the tick, are fewer than the
     /// mode's most, and its removal to each of its units that holds the beacon's tag; a mode of no
     /// `[beacons]` drops both, and a match that computes no state places and removes none
-    /// (control-bar.md, Beacons). Each drop goes in `dropped`, with its cause.
+    /// (04-capabilities/control.md, Beacons). Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
         (tick, map, scatter, guard, beacon): (
             Res<'_, SimTick>,

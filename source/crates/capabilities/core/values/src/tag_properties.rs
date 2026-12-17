@@ -63,7 +63,7 @@ impl TagProperties {
     }
 
     /// The property of a beacon's tag: its unit is seen by its team and the teams friendly to it
-    /// alone, whatever else sees its cell (control-bar.md, Beacons).
+    /// alone, whatever else sees its cell (04-capabilities/control.md, Beacons).
     #[must_use]
     pub const fn with_secret(self) -> Self {
         Self(self.0 | Self::SECRET)

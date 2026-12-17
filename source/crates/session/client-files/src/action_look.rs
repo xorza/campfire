@@ -14,8 +14,9 @@ use crate::panel_icon::PanelIcon;
 /// (02-engine-core.md, A sound is an effect); the beam its shot draws
 /// (02-engine-core.md, A beam is a look of its shot); its button's icon and key on the command
 /// panel (02-engine-core.md, A button's look is its action's); the text its button's tooltip shows
-/// under its name (control-bar.md, A tooltip shows a description); and the radius of the ring that
-/// follows the cursor while a player aims it (02-engine-core.md, An aimed action shows its radius).
+/// under its name (02-engine-core.md, A tooltip shows a description); and the radius of the ring
+/// that follows the cursor while a player aims it (02-engine-core.md, An aimed action shows its
+/// radius).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionLook {

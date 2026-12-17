@@ -41,11 +41,11 @@ use crate::window_layouts::drawn_window::DrawnWindow;
 use crate::window_layouts::layout_sources::LayoutSources;
 use crate::window_layouts::window_lines::WindowLines;
 
-/// The diplomacy screen (control-bar.md, The diplomacy screen): hidden until the keys file's chord
-/// or the control bar's button shows it, and hidden again by either or its close button; while it
-/// shows, a row of each player in the order of their player slots, its name, its side and its
-/// team in its color and its state in the state's, as Zero Hour's `PopulateInGameDiplomacyPopup`
-/// writes them, and the rows past the players hidden.
+/// The diplomacy screen (02-engine-core.md, The diplomacy screen): hidden until the keys file's
+/// chord or the control bar's button shows it, and hidden again by either or its close button;
+/// while it shows, a row of each player in the order of their player slots, its name, its side and
+/// its team in its color and its state in the state's, as Zero Hour's
+/// `PopulateInGameDiplomacyPopup` writes them, and the rows past the players hidden.
 #[derive(Debug)]
 pub(crate) struct DiplomacyPlugin;
 

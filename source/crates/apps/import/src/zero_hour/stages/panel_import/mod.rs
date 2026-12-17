@@ -345,7 +345,7 @@ impl PanelImport {
 
     /// The color of a button's clock, the first of `schemes`' by their names, as every side's
     /// scheme of the game's gives the same; a scheme of another written to `losses`; the game's
-    /// default of no scheme (control-bar.md, A button's clock shows what remains).
+    /// default of no scheme (02-engine-core.md, A button's clock shows what remains).
     pub(crate) fn clock(schemes: &ControlBarSchemeIni, losses: &mut LossLog) -> [u8; 4] {
         let mut schemes = schemes.schemes();
         let Some(first) = schemes.next() else {

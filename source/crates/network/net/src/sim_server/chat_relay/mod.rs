@@ -12,7 +12,7 @@ use campfire_values::{Relation, Relations, Team};
 use crate::net_protocol::MatchChannel;
 use crate::sim_server::seat::Seat;
 
-/// The server's chat (control-bar.md, Chat): a service beside the match, which no log holds and
+/// The server's chat (08-sessions.md, Chat): a service beside the match, which no log holds and
 /// no tick waits for. A link that plays a player slot says lines, each passed to those it is to:
 /// every player and spectator, or the players of its team and of the teams friendly to it; a line
 /// within `TALK_INTERVAL` of the link's last is dropped, as Source's `Host_Say` drops one within

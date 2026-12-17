@@ -32,7 +32,7 @@ pub enum OrderDropCause {
     /// (04-capabilities/airfields.md, A unit may aim only).
     AimOnly,
     /// A beacon's place by a player that holds the most beacons its mode lets it, those it placed
-    /// before in the tick among them (control-bar.md, Beacons).
+    /// before in the tick among them (04-capabilities/control.md, Beacons).
     TooManyBeacons,
     /// A beacon's removal of a unit that is no beacon.
     NoBeacon,

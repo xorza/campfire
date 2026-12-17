@@ -9,8 +9,8 @@ use crate::zero_hour::stages::layout_import::{self, LayoutImport};
 use crate::zero_hour::stages::shell_import::setup_import::SetupImport;
 use crate::zero_hour::stages::skirmish_start::SkirmishStart;
 
-/// The diplomacy screen (control-bar.md, The diplomacy screen): the layout of `Diplomacy.wnd`, by
-/// its name, and the HUD's screen, which names it, its button `ButtonHide`, the windows of its
+/// The diplomacy screen (02-engine-core.md, The diplomacy screen): the layout of `Diplomacy.wnd`,
+/// by its name, and the HUD's screen, which names it, its button `ButtonHide`, the windows of its
 /// rows, `StaticTextPlayer`, `StaticTextSide`, `StaticTextTeam` and `StaticTextStatus` of each
 /// number from 0, its factions' texts and its states', `GUI:PlayerAlive` in green and
 /// `GUI:PlayerDead` in red, as `PopulateInGameDiplomacyPopup` writes them.

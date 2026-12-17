@@ -9,7 +9,8 @@ use crate::view::client_data::named_layout::NamedLayout;
 /// The control bar bound to its layouts: the choice whose pick takes a player's layout, each
 /// value's layout by its place among them, the place of the layout of a player of no such pick,
 /// each layout with the places of the windows the HUD draws in, and the shortcut bar of each value
-/// of one (control-bar.md, The control bar is a layout; control-bar.md, The powers' shortcut bar).
+/// of one (02-engine-core.md, The control bar is a layout; 02-engine-core.md, The powers' shortcut
+/// bar).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BarBinding {
     pub(crate) choice: DeclaredName,

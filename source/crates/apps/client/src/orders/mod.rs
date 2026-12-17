@@ -199,7 +199,7 @@ impl OrdersPlugin {
     }
 
     /// Removes the selection's beacons, its player's, as Zero Hour's `MSG_REMOVE_BEACON` takes
-    /// those of the selection (control-bar.md, Beacons).
+    /// those of the selection (04-capabilities/control.md, Beacons).
     fn delete_beacon(selection: Res<'_, Selection>, mut orders: ResMut<'_, PendingOrders>) {
         if let Some(order) = selection.order(OrdersDirective::RemoveBeacon) {
             orders.push(order);

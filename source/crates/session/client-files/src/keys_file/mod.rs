@@ -46,7 +46,7 @@ pub struct KeysFile {
     /// The chords that select the player's army, its aircraft and its units of the selection's
     /// types, the next and the previous of its units and of its workers, its next idle worker
     /// and its hero, the one that looks at its base, and the one that looks at the minimap's last
-    /// event (02-engine-core.md, The mode names what each key takes; control-bar.md, Radar
+    /// event (02-engine-core.md, The mode names what each key takes; 02-engine-core.md, Radar
     /// events).
     pub select_army: Vec<Chord>,
     pub select_aircraft: Vec<Chord>,
@@ -64,14 +64,15 @@ pub struct KeysFile {
     pub scatter: Vec<Chord>,
     pub formation: Vec<Chord>,
     /// The chords that start placing the player's beacon and that remove the beacons of the
-    /// selection (control-bar.md, Beacons).
+    /// selection (04-capabilities/control.md, Beacons).
     pub place_beacon: Vec<Chord>,
     pub delete_beacon: Vec<Chord>,
     /// The chords that open the chat to everyone and to the player's allies, and send the line
-    /// written while it is open (control-bar.md, Chat).
+    /// written while it is open (08-sessions.md, Chat).
     pub chat_everyone: Vec<Chord>,
     pub chat_allies: Vec<Chord>,
-    /// The chords that show and hide the diplomacy screen (control-bar.md, The diplomacy screen).
+    /// The chords that show and hide the diplomacy screen (02-engine-core.md, The diplomacy
+    /// screen).
     pub diplomacy: Vec<Chord>,
     /// The chords that make, select, add and look at a control group, one for each group in
     /// their order, and the ones that save and recall a view of the camera, one for each view

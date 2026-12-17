@@ -11,7 +11,7 @@ use crate::zero_hour::format::ini::in_game_ui_ini::InGameUiIni;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::stages::layout_import::{self, LayoutImport};
 
-/// The chat (control-bar.md, Chat): the layout of `InGameChat.wnd`, by its name, and the HUD's
+/// The chat (08-sessions.md, Chat): the layout of `InGameChat.wnd`, by its name, and the HUD's
 /// entry, which names it, its entry field, its label of whom a line is to and the label's texts,
 /// `Chat:Everyone` and `Chat:Allies`, as `SetInGameChatType` sets them.
 #[derive(Debug)]

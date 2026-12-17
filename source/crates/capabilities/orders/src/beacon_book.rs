@@ -7,7 +7,7 @@ use campfire_values::{Named, TypeScope, UnitType, UnknownName};
 use crate::mode_beacon_data::ModeBeaconData;
 
 /// The mode's beacons, its `[beacons]` resolved; none for a mode of none, which refuses a
-/// beacon (control-bar.md, Beacons). Package data, not state.
+/// beacon (04-capabilities/control.md, Beacons). Package data, not state.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[component(immutable)]
 pub(crate) struct BeaconBook(pub(crate) Option<BeaconRule>);

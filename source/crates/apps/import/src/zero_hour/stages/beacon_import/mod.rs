@@ -9,8 +9,8 @@ use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::import_names::ImportNames;
 
-/// The mode's beacons of the install (control-bar.md, Beacons): the mode's `[beacons]`, the object
-/// the playable player templates name, `BeaconName`, a unit type of the mode, and
+/// The mode's beacons of the install (04-capabilities/control.md, Beacons): the mode's `[beacons]`,
+/// the object the playable player templates name, `BeaconName`, a unit type of the mode, and
 /// `MaxBeaconsPerPlayer`; and the radar pulse of that object, its `BeaconClientUpdate`, none of an
 /// object of none.
 #[derive(Debug)]

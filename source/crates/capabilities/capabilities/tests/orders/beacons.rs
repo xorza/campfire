@@ -1,5 +1,5 @@
-//! A player's beacons in `orders` (control-bar.md, Beacons): placed by a player's order, at most
-//! the mode's count each, and removed by their own player's.
+//! A player's beacons in `orders` (04-capabilities/control.md, Beacons): placed by a player's
+//! order, at most the mode's count each, and removed by their own player's.
 
 use std::num::NonZeroU8;
 

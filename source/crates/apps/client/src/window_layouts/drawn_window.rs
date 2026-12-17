@@ -77,7 +77,7 @@ struct TextShade {
 impl DrawnWindow {
     /// Takes back every key's press while an entry field holds the focus, so what the player
     /// types there reaches no chord: Bevy's text input reads the keyboard's messages, which this
-    /// leaves, not the keys' state (control-bar.md, Chat).
+    /// leaves, not the keys' state (08-sessions.md, Chat).
     pub(crate) fn hold_keys(
         focus: Res<'_, InputFocus>,
         fields: Query<'_, '_, (), With<EditableText>>,

@@ -107,7 +107,7 @@ impl NetProtocolPlugin {
             .add_direction(LinkDirection::ServerToClient);
         app.register_message::<WatchTeams>()
             .add_direction(LinkDirection::ClientToServer);
-        // A player's chat goes through its server, which passes each line on (control-bar.md,
+        // A player's chat goes through its server, which passes each line on (08-sessions.md,
         // Chat).
         app.register_message::<ChatSay>()
             .add_direction(LinkDirection::ClientToServer);

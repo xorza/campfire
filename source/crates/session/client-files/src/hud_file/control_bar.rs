@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 /// The control bar: a layout the client draws along the window's bottom, each player's that of
 /// its pick of a choice, as Zero Hour's takes its scheme by its player's side, the windows of each
 /// of its layouts the HUD draws its parts in, which the client binds as it loads, and the powers'
-/// shortcut bar of each value of the choice that has one, by the value's name (control-bar.md, The
-/// control bar is a layout; control-bar.md, The powers' shortcut bar).
+/// shortcut bar of each value of the choice that has one, by the value's name (02-engine-core.md,
+/// The control bar is a layout; 02-engine-core.md, The powers' shortcut bar).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlBar {

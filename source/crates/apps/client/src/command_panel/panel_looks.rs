@@ -42,7 +42,7 @@ pub(super) struct PanelLooks {
 }
 
 /// How a button shows the progress of its work: a bar along its foot, or a clock of its color
-/// over it (control-bar.md, A button's clock shows what remains).
+/// over it (02-engine-core.md, A button's clock shows what remains).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum ProgressLook {
     Bar,

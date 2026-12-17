@@ -52,7 +52,8 @@ const FORMATION_TO: [i64; 2] = [-400, 30];
 /// of a move and two waypoints; the second fires twice at the ground; it and a Humvee make a
 /// formation, move in it and break it; the first guards the end of its path against two Rebels
 /// that rush it, kills them and walks back to its post; and player 1 places a beacon past its most
-/// in player 2's base, which its team alone sees, and removes them (control-bar.md, Beacons).
+/// in player 2's base, which its team alone sees, and removes them (04-capabilities/control.md,
+/// Beacons).
 #[derive(Debug)]
 pub(crate) struct OrdersPlay;
 

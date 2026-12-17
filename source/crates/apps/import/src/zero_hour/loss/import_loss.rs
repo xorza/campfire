@@ -159,7 +159,7 @@ pub enum ImportLoss {
     Window(Dropped<WindowDropCause>),
     /// A playable template's beacon, by the template's name and the beacon's, other than the
     /// mode's one, which is the first playable template's, so its players place the mode's
-    /// (control-bar.md, What beacons leave out, planned).
+    /// (04-capabilities/control.md, What beacons leave out, planned).
     Beacon { template: String, beacon: String },
 }
 

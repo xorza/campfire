@@ -111,9 +111,9 @@ pub(crate) mod upgrade_conflicts;
 /// (02-engine-core.md, The client orders entries by the right click); an attack move and a rally
 /// take the point the next left click on the ground picks, a right click or the drop chord dropping
 /// it; the beacon's key, or a left click on the bar's window of it, takes the point of the
-/// player's beacon so (control-bar.md, Beacons). It stands in the window's bottom right corner, or
-/// in the control bar's windows once the bar lays (control-bar.md, The HUD's parts draw in the
-/// bar's windows).
+/// player's beacon so (04-capabilities/control.md, Beacons). It stands in the window's bottom right
+/// corner, or in the control bar's windows once the bar lays (02-engine-core.md, The HUD's parts
+/// draw in the bar's windows).
 #[derive(Debug)]
 pub(crate) struct CommandPanelPlugin;
 
@@ -175,8 +175,8 @@ struct PanelHome {
 }
 
 /// Where the panel's cells draw: in the rows of its own panel in the window's corner, which shows
-/// while it shows a unit; or in the control bar's windows (control-bar.md, The HUD's parts draw in
-/// the bar's windows).
+/// while it shows a unit; or in the control bar's windows (02-engine-core.md, The HUD's parts draw
+/// in the bar's windows).
 #[derive(Debug)]
 enum CellHome {
     Corner { root: Entity, rows: Entity },

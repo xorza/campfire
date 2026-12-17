@@ -8,7 +8,7 @@ use campfire_net_messages::{MessageReceiver, MessageSender};
 
 use crate::net_protocol::JoinChannel;
 
-/// A client's chat (control-bar.md, Chat): the lines its player says, which go to its server
+/// A client's chat (08-sessions.md, Chat): the lines its player says, which go to its server
 /// while it plays a player slot, each dropped otherwise, and the lines its server passes on,
 /// which its app takes each frame, the newest `MOST_HEARD` kept of those it leaves.
 #[derive(Resource, Debug, Default)]

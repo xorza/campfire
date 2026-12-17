@@ -51,7 +51,7 @@ pub(crate) struct SelectionKeysPlugin;
 struct IdleButton;
 
 /// The control bar's window of the idle workers, which takes the button's place, disabled while
-/// the player has none (control-bar.md, The HUD's parts draw in the bar's windows).
+/// the player has none (02-engine-core.md, The HUD's parts draw in the bar's windows).
 #[derive(Component, Debug)]
 struct IdleWindow;
 

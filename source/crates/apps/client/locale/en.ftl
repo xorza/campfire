@@ -26,5 +26,5 @@ idle-workers = idle workers: { $count }
 # (02-engine-core.md, A row names its player by number).
 player-name = Player { $number }
 # A line of chat, its player's name in brackets and what it said, as Zero Hour's
-# `ConnectionManager::processChat` writes it (control-bar.md, Chat).
+# `ConnectionManager::processChat` writes it (08-sessions.md, Chat).
 chat-line = [{ $name }] { $text }

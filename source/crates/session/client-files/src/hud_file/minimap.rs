@@ -14,8 +14,8 @@ use crate::hud_file::radar_mark::RadarMark;
 /// percent, its terrain loses from the map's highest ground to its lowest; and the side of a unit's
 /// square, in cells; and how it marks an attack on its player's units, a beacon of its player's or
 /// of a friend's that comes, and each such beacon that stands, each none for no mark
-/// (control-bar.md, Radar events; control-bar.md, Beacons). A mode of none shows 128 cells at all
-/// times, darkened by 60 % at the lowest, with squares of 2, and marks nothing.
+/// (02-engine-core.md, Radar events; 04-capabilities/control.md, Beacons). A mode of none shows 128
+/// cells at all times, darkened by 60 % at the lowest, with squares of 2, and marks nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Minimap {
     #[serde(skip_serializing_if = "Option::is_none")]

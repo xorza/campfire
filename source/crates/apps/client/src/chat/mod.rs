@@ -44,7 +44,7 @@ use crate::window_layouts::drawn_layout::DrawnLayout;
 use crate::window_layouts::drawn_window::DrawnWindow;
 use crate::window_layouts::layout_sources::LayoutSources;
 
-/// The chat (control-bar.md, Chat): the entry where the own player writes a line, which its
+/// The chat (08-sessions.md, Chat): the entry where the own player writes a line, which its
 /// chords open to everyone or to its allies, Enter sends and Escape closes, keeping the line;
 /// and the lines its server passed on, each in its speaker's color, as the HUD's messages show.
 #[derive(Debug)]

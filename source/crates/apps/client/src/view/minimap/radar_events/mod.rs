@@ -27,11 +27,11 @@ type NewTags<'w, 's> = Query<
     (Changed<StatusTags>, Allow<Unpredicted>),
 >;
 
-/// The minimap's events (control-bar.md, Radar events; control-bar.md, Beacons): the HUD's marks
-/// of an attack, of a beacon that comes and of a beacon's pulse, each none for no mark; the attacks
-/// on its player's units and the beacons that came, up to `MOST`, the oldest replaced, as Zero
-/// Hour's `Radar` keeps its `MAX_RADAR_EVENTS`; the place of the last, which a key looks at however
-/// long ago it came; and the beacons the client holds, up to `MOST`, which pulse.
+/// The minimap's events (02-engine-core.md, Radar events; 04-capabilities/control.md, Beacons): the
+/// HUD's marks of an attack, of a beacon that comes and of a beacon's pulse, each none for no mark;
+/// the attacks on its player's units and the beacons that came, up to `MOST`, the oldest replaced,
+/// as Zero Hour's `Radar` keeps its `MAX_RADAR_EVENTS`; the place of the last, which a key looks at
+/// however long ago it came; and the beacons the client holds, up to `MOST`, which pulse.
 #[derive(Resource, Debug)]
 pub(crate) struct RadarEvents {
     attack: Option<AttackMark>,
@@ -167,8 +167,8 @@ impl RadarEvents {
     /// Holds each beacon the client comes to hold, a unit whose status tags hold the beacon's tag,
     /// marking where it came with the information's mark, the last event, as Zero Hour's
     /// `onPlaceBeacon` makes a `RADAR_EVENT_INFORMATION` for its player and its allies, who alone
-    /// hold it (control-bar.md, Beacons); and lets go of each that left, or whose tag went. Past
-    /// `MOST` beacons a new one neither marks nor pulses.
+    /// hold it (04-capabilities/control.md, Beacons); and lets go of each that left, or whose tag
+    /// went. Past `MOST` beacons a new one neither marks nor pulses.
     pub(super) fn hear_beacons(
         tick: Res<'_, SimTick>,
         changed: NewTags<'_, '_>,

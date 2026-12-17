@@ -416,7 +416,7 @@ pub(super) fn cast_ready(
 /// The share of a cast's `cooldown` run with `left` ticks of it left, in whole percent rounded
 /// down, as `SpecialPowerModule::getPercentReady` reads a power's reload; 0 for no cooldown, and
 /// for more left than the cooldown, as its rank's shorter cooldown learned while it cools leaves
-/// (control-bar.md, A cast's clock is its cooldown's).
+/// (02-engine-core.md, A cast's clock is its cooldown's).
 pub(super) fn ready_percent(left: u64, cooldown: Ticks) -> u64 {
     run_percent(left, cooldown.get()).unwrap_or(0)
 }
@@ -430,7 +430,7 @@ fn run_percent(left: u64, time: u64) -> Option<u64> {
 /// The stops of the clock over a button whose work is `percent` done, in `color`, from twelve
 /// o'clock round as the hand sweeps: clear up to the hand, then `color` to twelve again, so it
 /// darkens what remains, the whole button at 0; all clear from 100 and for no work, as
-/// `drawRemainingRectClock` draws nothing past 99 (control-bar.md, A button's clock shows what
+/// `drawRemainingRectClock` draws nothing past 99 (02-engine-core.md, A button's clock shows what
 /// remains).
 pub(super) fn clock_stops(percent: Option<u64>, color: Color) -> [AngularColorStop; 4] {
     let clear = Color::NONE;

@@ -5,7 +5,7 @@ use campfire_common::DeclaredName;
 /// The windows of the laid powers' shortcut bar: its root, which shows while it shows a button,
 /// and each button's and its frame's, from the first it fills; and the actions it fills them with,
 /// by their names in the mode's package. Inserted once, in `BarSystems`, beside the bar's homes,
-/// for a player whose pick has one (control-bar.md, The powers' shortcut bar).
+/// for a player whose pick has one (02-engine-core.md, The powers' shortcut bar).
 #[derive(Resource, Debug)]
 pub(crate) struct ShortcutHomes {
     pub(crate) root: Entity,

@@ -12,9 +12,9 @@ use campfire_values::{Allegiance, EngineTag, TagProperties, Team};
 
 use crate::beacon_book::BeaconBook;
 
-/// The players' beacons (control-bar.md, Beacons): units of the mode's beacon type that their
-/// players place and remove by their orders, each holding the engine tag `beacon`, whose property
-/// keeps it secret to its team and the teams friendly to it.
+/// The players' beacons (04-capabilities/control.md, Beacons): units of the mode's beacon type that
+/// their players place and remove by their orders, each holding the engine tag `beacon`, whose
+/// property keeps it secret to its team and the teams friendly to it.
 #[derive(Debug)]
 pub struct Beacons;
 
