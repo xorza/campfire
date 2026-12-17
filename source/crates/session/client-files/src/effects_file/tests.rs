@@ -9,7 +9,7 @@ use crate::list_tracer::ListTracer;
 use crate::particle_draw::{ParticleDraw, ParticleFacing};
 use crate::particle_wind::WindTurn;
 use crate::scorch_marks::ScorchCell;
-use crate::sound_event::{Hearers, SoundLimit, SoundPick, SoundRange};
+use crate::sound_event::{Hearers, SoundLimit, SoundLoops, SoundPick, SoundRange};
 use crate::spread::Spread;
 use crate::tread_dust::SpeedScale;
 
@@ -421,12 +421,17 @@ fn a_list_shakes_pulses_scorches_and_shoots_tracers_and_one_that_does_not_hold_i
 
 #[test]
 fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refused() {
-    // The tank's hit plays its smoke and a sound of three files drawn in turn, 60 % loud, losing
+    // The tank's hit plays its smoke and a sound of three files drawn in turn, its start and its
+    // end, 10 to 30 ms apart, looping while held, 60 % loud, losing
     // up to 15 % of it a play, 2 % lower to 2 % higher, at most 3 at once, the fourth stopping the
     // oldest, full to 175 m and silent at 800, for everyone.
     let sound = r#"
         [sounds.tank_boom]
         files = ["client/sounds/a.wav", "client/sounds/b.wav", "client/sounds/c.wav"]
+        attack = ["client/sounds/start.wav"]
+        decay = ["client/sounds/end.wav"]
+        delay_ms = [10, 30]
+        loops = "held"
         pick = "in_turn"
         volume = 0.6
         loss = 0.15
@@ -453,6 +458,10 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
                 path("client/sounds/b.wav"),
                 path("client/sounds/c.wav"),
             ],
+            attack: vec![path("client/sounds/start.wav")],
+            decay: vec![path("client/sounds/end.wav")],
+            delay_ms: [10, 30],
+            loops: SoundLoops::Held,
             pick: SoundPick::InTurn,
             volume: 0.6,
             loss: 0.15,
@@ -474,6 +483,10 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
         file.sounds()[&name("click")],
         SoundEvent {
             files: vec![path("client/sounds/click.wav")],
+            attack: Vec::new(),
+            decay: Vec::new(),
+            delay_ms: [0, 0],
+            loops: SoundLoops::ONCE,
             pick: SoundPick::Random,
             volume: 1.0,
             loss: 0.0,
@@ -525,8 +538,9 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
         EffectsError::Tracks
     );
 
-    // A list's sound the file lacks, a sound of no file, a volume past 1, a pitch out of order
-    // or of no rate, and a range whose silence is not past its full volume are refused.
+    // A list's sound the file lacks, a sound of no file, a delay out of order, a volume past 1, a
+    // pitch out of order or of no rate, and a range whose silence is not past its full volume are
+    // refused.
     let refused = |from: &str, to: &str| {
         let text = text.replacen(from, to, 1);
         Toml::parse::<EffectsFile>(&text).unwrap_err().to_string()
@@ -534,6 +548,7 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
     assert!(refused("sounds = [\"tank_boom\"]", "sounds = [\"thud\"]").contains("`thud`"));
     let files = "files = [\"client/sounds/click.wav\"]";
     assert!(refused(files, "files = []").contains("`click`"));
+    assert!(refused("[10, 30]", "[30, 10]").contains("`tank_boom`"));
     assert!(refused("volume = 1.0", "volume = 1.5").contains("`click`"));
     assert!(refused("[0.98, 1.02]", "[1.02, 0.98]").contains("`tank_boom`"));
     assert!(refused("[0.98, 1.02]", "[0.0, 1.02]").contains("`tank_boom`"));

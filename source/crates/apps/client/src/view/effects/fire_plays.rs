@@ -13,9 +13,9 @@ use crate::view::effects::EffectsPlugin;
 use crate::view::effects::beam_run::{Beam, BeamRun};
 use crate::view::effects::drawing_follows::DrawingFollows;
 use crate::view::effects::effect_book::EffectBook;
-use crate::view::effects::effect_plays::EffectPlays;
+use crate::view::effects::effect_plays::{EffectPlays, FireSoundPlay};
 use crate::view::effects::muzzle_flashes::MuzzleFlashes;
-use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource};
+use crate::view::effects::particle_run::{HeardAt, HeldAt, ParticleRun, SoundSource};
 use crate::view::effects::tracer_run::TracerRun;
 use crate::view::fire_seen::{DrawnShot, FireSeen, SeenShots, ShotFrom};
 use crate::view::ground_heights::GroundHeights;
@@ -91,7 +91,8 @@ impl EffectsPlugin {
         });
     }
 
-    /// Plays each shot its drawing fired this frame: its fire's sound at its unit's drawing, its
+    /// Plays each shot its drawing fired this frame: its fire's sound at its unit's drawing, or a
+    /// loop of it the drawing holds that long past the shot (eva-and-sound.md, A loop is held), its
     /// fire effect where the shot fired, the systems it attaches following the drawing, the
     /// tracers it shoots toward the shot's end, as the beam's (02-engine-core.md, A tracer is a
     /// streak toward the target), its hit
@@ -128,15 +129,30 @@ impl EffectsPlugin {
             let Ok((progress, owner, &team)) = shooting.get(shot.unit) else {
                 continue;
             };
-            if let (Some(sound), Ok(place)) = (plays.fire_sound, places.get(root)) {
-                run.hear(HeardAt {
+            let source = Some(SoundSource {
+                owner: owner.map(|owner| owner.player_slot()),
+                team,
+            });
+            match plays.fire_sound {
+                Some(FireSoundPlay {
                     sound,
-                    at: place.translation(),
-                    source: Some(SoundSource {
-                        owner: owner.map(|owner| owner.player_slot()),
-                        team,
-                    }),
-                });
+                    held: Some(held),
+                }) => run.hold(HeldAt {
+                    sound,
+                    holder: root,
+                    source,
+                    until: time.elapsed() + held,
+                }),
+                Some(FireSoundPlay { sound, held: None }) => {
+                    if let Ok(place) = places.get(root) {
+                        run.hear(HeardAt {
+                            sound,
+                            at: place.translation(),
+                            source,
+                        });
+                    }
+                }
+                None => {}
             }
             let aim = match shot.from {
                 ShotFrom::Slot(_) => progress.attacking(),

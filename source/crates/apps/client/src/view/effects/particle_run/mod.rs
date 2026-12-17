@@ -1,6 +1,8 @@
 use std::f32::consts::{PI, TAU};
 use std::num::NonZeroUsize;
+use std::time::Duration;
 
+use bevy::ecs::entity::Entity;
 use bevy::ecs::resource::Resource;
 use bevy::math::{Affine3A, Vec2, Vec3};
 use campfire_client_files::{
@@ -39,6 +41,8 @@ pub(crate) struct ParticleRun {
     now: u64,
     /// The sounds the effects played since the sounds last took them, each at its place.
     heard: Vec<HeardAt>,
+    /// The sounds a holder asked to keep playing since the sounds last took them.
+    held: Vec<HeldAt>,
     /// The lists that shake the view, pulse lights or scorch the ground played since the steps
     /// last took them.
     felt: Vec<FeltAt>,
@@ -60,6 +64,18 @@ pub(crate) struct HeardAt {
     pub(crate) sound: SoundId,
     pub(crate) at: Vec3,
     pub(crate) source: Option<SoundSource>,
+}
+
+/// A sound a holder keeps playing (eva-and-sound.md, A loop is held): its id, the entity it
+/// plays at and follows, the player and the team of the unit it plays for, and the time of the
+/// view's clock until which it holds it; asked again, a play of it the holder still holds is held
+/// to the later time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct HeldAt {
+    pub(crate) sound: SoundId,
+    pub(crate) holder: Entity,
+    pub(crate) source: Option<SoundSource>,
+    pub(crate) until: Duration,
 }
 
 /// The unit a sound plays for: its player, none for no player's, and its team.
@@ -243,6 +259,7 @@ impl ParticleRun {
             attached: Vec::new(),
             now: 0,
             heard: Vec::new(),
+            held: Vec::new(),
             felt: Vec::new(),
         }
     }
@@ -252,14 +269,24 @@ impl ParticleRun {
         self.heard.push(heard);
     }
 
-    /// Whether no sound played since the last take.
+    /// Holds `held`.
+    pub(crate) fn hold(&mut self, held: HeldAt) {
+        self.held.push(held);
+    }
+
+    /// Whether no sound played or was held since the last take.
     pub(crate) const fn is_silent(&self) -> bool {
-        self.heard.is_empty()
+        self.heard.is_empty() && self.held.is_empty()
     }
 
     /// The sounds played since the last take, in the order they played, which the take empties.
     pub(crate) fn take_heard(&mut self) -> impl Iterator<Item = HeardAt> + '_ {
         self.heard.drain(..)
+    }
+
+    /// The sounds held since the last take, in the order they were held, which the take empties.
+    pub(crate) fn take_held(&mut self) -> impl Iterator<Item = HeldAt> + '_ {
+        self.held.drain(..)
     }
 
     /// The lists that shake or pulse played since the last take, in the order they played, which

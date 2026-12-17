@@ -18,14 +18,16 @@ pub(crate) struct AudioIni {
     pub(crate) unit_promoted: Option<String>,
 }
 
-/// An audio event's fields (`AudioEventInfo::m_audioEventInfo`): its file stems; `Volume`,
-/// `VolumeShift` and `MinVolume` as fractions of 1; `PitchShift` as rates, `1 + percent / 100`;
-/// `Delay` in milliseconds; `Limit`, 0 for none; `LoopCount`; its `Type` and `Control`; whether it
-/// names `Attack`, `Decay` or a time of day's sounds; `MinRange` and `MaxRange`; and
-/// `LowPassCutoff`, a fraction of 1, 0 for none.
+/// An audio event's fields (`AudioEventInfo::m_audioEventInfo`): its file stems, and those of its
+/// `Attack` and its `Decay`; `Volume`, `VolumeShift` and `MinVolume` as fractions of 1;
+/// `PitchShift` as rates, `1 + percent / 100`; `Delay` in milliseconds; `Limit`, 0 for none;
+/// `LoopCount`, 0 for a loop for good; its `Type` and `Control`; whether it names a time of day's
+/// sounds; `MinRange` and `MaxRange`; and `LowPassCutoff`, a fraction of 1, 0 for none.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct IniAudioEvent {
     pub(crate) sounds: Vec<String>,
+    pub(crate) attack: Vec<String>,
+    pub(crate) decay: Vec<String>,
     pub(crate) volume: f32,
     pub(crate) volume_shift: f32,
     pub(crate) min_volume: f32,
@@ -35,7 +37,6 @@ pub(crate) struct IniAudioEvent {
     pub(crate) loop_count: i32,
     pub(crate) types: SoundTypes,
     pub(crate) control: SoundControl,
-    pub(crate) attack_or_decay: bool,
     pub(crate) time_of_day: bool,
     pub(crate) min_range: f32,
     pub(crate) max_range: f32,
@@ -197,7 +198,8 @@ impl IniAudioEvent {
     fn field(&mut self, line: &IniLine<'_>) -> Result<(), IniError> {
         match line.word() {
             "sounds" => self.sounds = sounds(line),
-            "attack" | "decay" => self.attack_or_decay |= !sounds(line).is_empty(),
+            "attack" => self.attack = sounds(line),
+            "decay" => self.decay = sounds(line),
             "soundsnight" | "soundsevening" | "soundsmorning" => {
                 self.time_of_day |= !sounds(line).is_empty();
             }

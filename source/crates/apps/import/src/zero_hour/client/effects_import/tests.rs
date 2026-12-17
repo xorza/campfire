@@ -14,6 +14,7 @@ use crate::zero_hour::format::ini::particle_system_ini::samples::PARTICLE_SYSTEM
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::wav::samples::wav;
 use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::samples::declared;
 
 /// The audio of the sounds the samples name: the quiet list's hush and the cannon's fire, each a
@@ -1025,12 +1026,15 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
             &mut losses,
         )
         .unwrap();
-    // The cannon's fire plays its sound, whose loop over 80 ms is counted.
+    // The cannon's fire plays its sound, which each shot holds for 80 ms past it.
     let cannon = |look: ActionLook| {
         BTreeMap::from([(starting.clone(), look.clone()), (upgraded.clone(), look)])
     };
     let fired = ActionLook {
-        fire_sound: Some(declared("tankcannonfire")),
+        fire_sound: Some(FireSound {
+            sound: declared("tankcannonfire"),
+            held_ms: NonZeroU32::new(80),
+        }),
         ..ActionLook::default()
     };
     assert_eq!(looks, cannon(fired.clone()));
@@ -1085,8 +1089,7 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         &mut losses,
     );
     assert!(none.unwrap().is_empty());
-    let looped = Dropped::of("TankCannonFire", SoundDropCause::Loop);
-    assert_eq!(losses.losses()[listed..], [ImportLoss::Sound(looped)]);
+    assert_eq!(losses.losses()[listed..], []);
 
     // A tank's die plays its `FXListDie`'s list, and its way plays at its start its slow death's
     // `INITIAL` list, at its middle its `MIDPOINT`'s, which the file lacks, and at its end its

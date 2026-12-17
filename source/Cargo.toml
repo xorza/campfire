@@ -237,6 +237,8 @@ quinn-udp = { version = "=0.6.3", default-features = false }
 quote = { version = "=1.0.47", default-features = false }
 rhai = { version = "=1.27.0", default-features = false }
 rmcp = { version = "=3.12.1", default-features = false }
+# The version bevy_audio builds on, as a play is one of its sources.
+rodio = { version = "=0.22.2", default-features = false }
 rustls = { version = "=0.23.48", default-features = false }
 schemars = { version = "=1.2.3", default-features = false }
 # The version nostr builds on, as a key passes between the two.

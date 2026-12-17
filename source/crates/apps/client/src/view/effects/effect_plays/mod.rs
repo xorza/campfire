@@ -1,7 +1,7 @@
 pub(crate) mod damage_play;
 pub(crate) mod death_play;
 
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU64};
 use std::time::Duration;
 
 use bevy::ecs::resource::Resource;
@@ -62,8 +62,16 @@ pub(crate) struct TypePlays {
 pub(crate) struct ActionPlays {
     pub(crate) fire: Option<ListId>,
     pub(crate) hit: Option<ListId>,
-    pub(crate) fire_sound: Option<SoundId>,
+    pub(crate) fire_sound: Option<FireSoundPlay>,
     pub(crate) beam: Option<ShotBeamPlay>,
+}
+
+/// An action's fire's sound: its id, and how long past each shot its play lasts, none for a play
+/// no shot holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FireSoundPlay {
+    pub(crate) sound: SoundId,
+    pub(crate) held: Option<Duration>,
 }
 
 /// A shot's beam (02-engine-core.md, A beam is a look of its shot): its strips, by their place
@@ -224,7 +232,14 @@ impl EffectPlays {
             let of_action = ActionPlays {
                 fire: look.fire.as_ref().and_then(|name| book.list_id(name)),
                 hit: look.hit.as_ref().and_then(|name| book.list_id(name)),
-                fire_sound: (look.fire_sound.as_ref()).and_then(|name| book.sound_id(name)),
+                fire_sound: look.fire_sound.as_ref().and_then(|fire| {
+                    Some(FireSoundPlay {
+                        sound: book.sound_id(&fire.sound)?,
+                        held: fire
+                            .held_ms
+                            .map(|held| Duration::from_millis(NonZeroU64::from(held).get())),
+                    })
+                }),
                 beam,
             };
             Self::set(&mut plays.actions, action.index(), of_action);

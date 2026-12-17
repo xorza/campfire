@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
 use bevy::app::{App, Plugin, PostStartup, Update};
-use bevy::asset::{AssetPath, AssetServer, Handle};
+use bevy::asset::{AssetPath, AssetServer, Assets, Handle};
 use bevy::audio::{
-    AudioPlayer, AudioSinkPlayback, AudioSource, PlaybackSettings, SpatialAudioSink,
-    SpatialListener, Volume,
+    AddAudioSource, AudioPlayer, AudioSinkPlayback, AudioSource, PlaybackSettings,
+    SpatialAudioSink, SpatialListener, Volume,
 };
 use bevy::camera::Camera3d;
 use bevy::ecs::change_detection::{DetectChanges, Ref};
@@ -18,9 +18,11 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::common_conditions::resource_exists;
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::math::Vec3;
+use bevy::time::Time;
 use bevy::transform::components::{GlobalTransform, Transform};
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundFile, SoundLimit, SoundPick, SoundRange, SoundVolumes, ZoomBoost,
+    Hearers, Listener, Music, SoundFile, SoundLimit, SoundLoops, SoundRange, SoundVolumes,
+    ZoomBoost,
 };
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_mode::{ChoiceData, MatchPicks};
@@ -40,31 +42,43 @@ use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::level_rise::LevelRise;
 use crate::view::package_source::PackageAssets;
+use crate::view::sounds::event_files::EventFiles;
+use crate::view::sounds::file_pick::FilePick;
+use crate::view::sounds::held_plays::{HeldPlay, HeldPlays};
+use crate::view::sounds::play_portions::{PlayDraw, PlayPortions};
 use crate::view::sounds::playlist::Playlist;
+use crate::view::sounds::sound_play::{PlayStop, SoundPlay};
 use crate::view::view_dice::ViewDice;
 use crate::view::view_systems::ViewSystems;
 
+mod event_files;
+mod file_pick;
+mod held_plays;
+mod play_portions;
 mod playlist;
+mod sound_play;
 
 /// The match's sounds (02-engine-core.md, The client plays by Bevy's audio; 02-engine-core.md, A
 /// sound falls off as the release game's and fades to its range's end; 02-engine-core.md, The
 /// listener is the game's microphone; 02-engine-core.md, A look names its voices;
-/// 02-engine-core.md, Music by a choice): each sound an effect, a fire or a voice plays starts once
-/// the frame's effects ran, if its player hears it and its limit leaves room, of a file its pick
-/// draws, at a volume and a pitch drawn of its ranges; a positional one sounds from its place, its
-/// volume following the listener each frame by its fade and the zoom; a flat one sounds at its
-/// volume; and the music plays the playlist of the player's pick, one track after another, from its
-/// first again after its last.
+/// 02-engine-core.md, Music by a choice; eva-and-sound.md, A play is its portions;
+/// eva-and-sound.md, A loop is held): each sound an effect, a fire or a voice plays, or a holder
+/// holds, starts once the frame's effects ran, if its player hears it, its files loaded and its
+/// limit leaves room, its first file as its pick draws it, at a volume and a pitch drawn of its
+/// ranges, and plays its portions; a held one follows its holder, stops past its time and is cut as
+/// its holder goes; a positional one sounds from its place, its volume following the listener each
+/// frame by its fade and the zoom; a flat one sounds at its volume; and the music plays the
+/// playlist of the player's pick, one track after another, from its first again after its last.
 #[derive(Debug)]
 pub(crate) struct SoundsPlugin;
 
 /// The match's sounds: each sound's files, by the sound's id, the turn of each sound of files in
-/// turn and the last file each drew, the mode's sound file, each type's voices, the sound of a
-/// unit's rise, the playlist of the player's pick, once known, and its next track, the plays
-/// started, which order them by age, and the dice of the draws.
+/// turn and the first file each play of it drew last, the mode's sound file, each type's voices,
+/// the sound of a unit's rise, the playlist of the player's pick, once known, and its next track,
+/// the plays started, which order them by age, and the dice of the draws.
 #[derive(Resource, Debug)]
 struct MatchSounds {
-    files: Vec<Box<[Handle<AudioSource>]>>,
+    files: Vec<EventFiles>,
     picks: Vec<FilePick>,
     mix: SoundFile,
     voices: Vec<TypeVoices>,
@@ -73,12 +87,6 @@ struct MatchSounds {
     track: usize,
     started: u64,
     dice: ViewDice,
-}
-
-/// The file a sound's play draws next: the last drawn, none before the first.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct FilePick {
-    last: Option<usize>,
 }
 
 /// A type's voices, each by its sound's id.
@@ -90,14 +98,32 @@ struct TypeVoices {
     created: Option<SoundId>,
 }
 
-/// A sound playing: its id, its place, none for a flat one, the volume its draw gave, and the
-/// count of plays before it, its age.
+/// A sound playing: its id, its place, none for a flat one, the entity whose place it follows,
+/// none for none, the volume its draw gave, and the count of plays before it, its age.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 struct PlayingSound {
     sound: SoundId,
     at: Option<Vec3>,
+    follows: Option<Entity>,
     volume: f32,
     started: u64,
+}
+
+/// A play asked: its sound, its place, the entity that holds it, none for a play no holder holds,
+/// and the unit it plays for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PlayAsk {
+    sound: SoundId,
+    at: Vec3,
+    holder: Option<Entity>,
+    source: Option<SoundSource>,
+}
+
+/// A play started: its entity and its stop.
+#[derive(Debug, Clone)]
+struct StartedPlay {
+    entity: Entity,
+    stop: PlayStop,
 }
 
 /// A play alive this frame, of the plays before it and those it started: its entity, its sound
@@ -167,6 +193,8 @@ const EMITTER: f32 = 0.5;
 
 impl Plugin for SoundsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_audio_source::<SoundPlay>();
+        app.init_resource::<HeldPlays>();
         app.insert_resource(Hearing {
             at: Vec3::ZERO,
             zoom: 1.0,
@@ -179,7 +207,7 @@ impl Plugin for SoundsPlugin {
                 // A mode of no effects holds no sound of theirs: its looks name none, and it plays
                 // its music alone.
                 (
-                    (Self::voice, Self::play, Self::mix)
+                    (Self::voice, Self::play, Self::release, Self::mix)
                         .chain()
                         .run_if(resource_exists::<EffectBook>),
                     Self::music,
@@ -206,11 +234,11 @@ impl SoundsPlugin {
         mut commands: Commands<'_, '_>,
     ) {
         let book = book.as_deref();
-        let path = |path| mode_audio(&assets, path);
+        let path = |path: &PackagePath| mode_audio(&assets, path);
         let sounds = book.map_or(&[][..], EffectBook::sounds);
         let files = sounds
             .iter()
-            .map(|sound| sound.files.iter().map(path).collect())
+            .map(|sound| EventFiles::of(sound, path))
             .collect();
         let voices = origins
             .iter()
@@ -387,14 +415,19 @@ impl SoundsPlugin {
         }
     }
 
-    /// Starts each sound the frame's effects, fires and voices played that the player hears and
-    /// its limit leaves room for among the plays alive and those the frame started, the oldest of
-    /// an interrupting sound stopped in its place.
+    /// Starts each sound the frame's effects, fires and voices played, and each a holder holds that
+    /// plays for it no more, that the player hears, its files loaded, and its limit leaves room
+    /// for among the plays alive and those the frame started, the oldest of an interrupting sound
+    /// stopped in its place; a play its holder holds still it holds to the later time.
     fn play(
         own: OwnPlayer<'_, '_>,
         (book, mut run): (Res<'_, EffectBook>, ResMut<'_, ParticleRun>),
-        mut sounds: ResMut<'_, MatchSounds>,
-        playing: Query<'_, '_, (Entity, &PlayingSound)>,
+        (mut sounds, mut held): (ResMut<'_, MatchSounds>, ResMut<'_, HeldPlays>),
+        (sources, mut plays): (Res<'_, Assets<AudioSource>>, ResMut<'_, Assets<SoundPlay>>),
+        (playing, places): (
+            Query<'_, '_, (Entity, &PlayingSound)>,
+            Query<'_, '_, &GlobalTransform>,
+        ),
         mut commands: Commands<'_, '_>,
         mut live: Local<'_, Vec<LivePlay>>,
     ) {
@@ -408,46 +441,56 @@ impl SoundsPlugin {
             started: play.started,
         }));
         let relation = |team| own.relation_to(team);
-        for heard in run.take_heard() {
-            let event = book.sound(heard.sound);
-            if !hears(event.heard_by, heard.source, own.player_slot(), relation) {
-                continue;
+        let mut start = |ask: PlayAsk| {
+            let event = book.sound(ask.sound);
+            if !hears(event.heard_by, ask.source, own.player_slot(), relation) {
+                return None;
             }
-            // A sound of no file plays nothing, and takes no play's room.
-            let Some(count) = NonZeroUsize::new(sounds.files[heard.sound.index()].len()) else {
-                continue;
-            };
+            // A sound whose files have not loaded is not heard: late, it would be wrong.
+            let event_sources = sounds.files[ask.sound.index()].sources(&sources)?;
+            let count = NonZeroUsize::new(event_sources.files.len()).expect("a sound of a file");
             let same = live
                 .iter()
                 .enumerate()
-                .filter(|(_, play)| play.sound == heard.sound)
+                .filter(|(_, play)| play.sound == ask.sound)
                 .map(|(at, play)| (at, play.started));
             match room(event.limit, same) {
                 Room::Free => {}
-                Room::Full => continue,
+                Room::Full => return None,
                 Room::Oldest(at) => {
                     commands.entity(live.swap_remove(at).entity).despawn();
                 }
             }
             let sounds = &mut *sounds;
-            let files = &sounds.files[heard.sound.index()];
-            let pick = &mut sounds.picks[heard.sound.index()];
             let drawn = sounds.dice.below(count);
-            let at = pick.next(event.pick, count.get(), drawn);
+            let first = sounds.picks[ask.sound.index()].next(event.pick, count.get(), drawn);
             let loss = sounds.dice.share();
             let volume = event.volume * (1.0 - event.loss * loss);
             let rate = sounds.dice.share();
             let [low, high] = event.pitch;
             let speed = low + (high - low) * rate;
             sounds.started += 1;
+            let loops = match (event.loops, ask.holder) {
+                (SoundLoops::Held, None) => SoundLoops::ONCE,
+                (loops, _) => loops,
+            };
+            let draw = PlayDraw {
+                first,
+                loops,
+                dice: ViewDice::new(sounds.started),
+            };
+            let stop = PlayStop::default();
+            let portions = PlayPortions::new(event, draw);
+            let source = plays.add(SoundPlay::new(event_sources, portions, stop.clone()));
             let play = PlayingSound {
-                sound: heard.sound,
-                at: event.range.map(|_| heard.at),
+                sound: ask.sound,
+                at: event.range.map(|_| ask.at),
+                follows: ask.holder,
                 volume,
                 started: sounds.started,
             };
             let entity = commands.spawn((
-                AudioPlayer(files[at].clone()),
+                AudioPlayer(source),
                 PlaybackSettings {
                     volume: start_volume(volume, play.at, sounds.mix.volumes),
                     speed,
@@ -457,23 +500,81 @@ impl SoundsPlugin {
                 Transform::default(),
                 play,
             ));
+            let entity = entity.id();
             live.push(LivePlay {
-                entity: entity.id(),
-                sound: heard.sound,
+                entity,
+                sound: ask.sound,
                 started: sounds.started,
             });
+            Some(StartedPlay { entity, stop })
+        };
+        for heard in run.take_heard() {
+            start(PlayAsk {
+                sound: heard.sound,
+                at: heard.at,
+                holder: None,
+                source: heard.source,
+            });
+        }
+        for asked in run.take_held() {
+            if held.renew(asked.holder, asked.sound, asked.until) {
+                continue;
+            }
+            let Ok(place) = places.get(asked.holder) else {
+                continue;
+            };
+            let ask = PlayAsk {
+                sound: asked.sound,
+                at: place.translation(),
+                holder: Some(asked.holder),
+                source: asked.source,
+            };
+            if let Some(started) = start(ask) {
+                held.add(HeldPlay {
+                    holder: asked.holder,
+                    sound: asked.sound,
+                    play: started.entity,
+                    stop: started.stop,
+                    until: asked.until,
+                });
+            }
         }
     }
 
+    /// Releases the held plays as the view's clock stands: a play past its time stops, and one
+    /// whose holder is gone is cut (eva-and-sound.md, A loop is held).
+    fn release(
+        time: Res<'_, Time>,
+        mut held: ResMut<'_, HeldPlays>,
+        (playing, holders): (
+            Query<'_, '_, (), With<PlayingSound>>,
+            Query<'_, '_, (), With<GlobalTransform>>,
+        ),
+        mut commands: Commands<'_, '_>,
+    ) {
+        held.release(
+            time.elapsed(),
+            |play| playing.contains(play),
+            |holder| holders.contains(holder),
+            |play| commands.entity(play).despawn(),
+        );
+    }
+
     /// Sets each positional play's volume by its draw, its class, its fade from the listener and
-    /// the zoom, and stands its emitter in its direction from the listener; a flat play keeps
-    /// the volume it started at (`start_volume`).
+    /// the zoom, and stands its emitter in its direction from the listener, a play that follows
+    /// a holder at its holder's place while it stands; a flat play keeps the volume it started at
+    /// (`start_volume`).
     fn mix(
         (book, sounds, hearing): (Res<'_, EffectBook>, Res<'_, MatchSounds>, Res<'_, Hearing>),
-        mut positional: Query<'_, '_, (&PlayingSound, &mut SpatialAudioSink, &mut Transform)>,
+        mut positional: Query<'_, '_, (&mut PlayingSound, &mut SpatialAudioSink, &mut Transform)>,
+        places: Query<'_, '_, &GlobalTransform, Without<PlayingSound>>,
     ) {
         let volumes = sounds.mix.volumes;
-        for (play, mut sink, mut transform) in &mut positional {
+        for (mut play, mut sink, mut transform) in &mut positional {
+            let followed = play.follows.and_then(|holder| places.get(holder).ok());
+            if let (Some(at), Some(place)) = (&mut play.at, followed) {
+                *at = place.translation();
+            }
             let (Some(at), Some(range)) = (play.at, book.sound(play.sound).range) else {
                 continue;
             };
@@ -553,23 +654,6 @@ impl TypeVoices {
             SelectionVoice::Move => self.walk,
             SelectionVoice::Attack => self.attack,
         }
-    }
-}
-
-impl FilePick {
-    /// The file of `count` a play draws, `drawn` a place below `count` at random: of a random
-    /// pick, the drawn one, the next one in place of the last drawn of a list of more than two, as
-    /// `AudioEventRTS::generateFilename` draws it; of a pick in turn, the one after the last.
-    fn next(&mut self, pick: SoundPick, count: usize, drawn: usize) -> usize {
-        debug_assert!(drawn < count, "a place among the files");
-        let at = match (pick, self.last) {
-            (SoundPick::InTurn, Some(last)) => (last + 1) % count,
-            (SoundPick::InTurn, None) => 0,
-            (SoundPick::Random, last) if last == Some(drawn) && count > 2 => (drawn + 1) % count,
-            (SoundPick::Random, _) => drawn,
-        };
-        self.last = Some(at);
-        at
     }
 }
 

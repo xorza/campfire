@@ -2331,6 +2331,7 @@ dependencies = [
  "fluent-bundle",
  "fluent-syntax",
  "naga",
+ "rodio",
  "secp256k1",
  "serde",
  "thiserror 2.0.21",

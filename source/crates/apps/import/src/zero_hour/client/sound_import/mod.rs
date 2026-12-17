@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundEvent, SoundFile, SoundLimit, SoundPick, SoundRange,
+    Hearers, Listener, Music, SoundEvent, SoundFile, SoundLimit, SoundLoops, SoundPick, SoundRange,
     SoundVolumes, UnitVoices, ZoomBoost,
 };
 use campfire_common::DeclaredName;
@@ -192,8 +192,8 @@ where
         })
     }
 
-    /// The event `name` as a sound, its files read; none for one no file defines or of no file
-    /// that reads, written to `losses`.
+    /// The event `name` as a sound, its files, its attack's and its decay's read; none for one no
+    /// file defines or of no file that reads, written to `losses`.
     fn convert(
         &mut self,
         name: &str,
@@ -205,23 +205,34 @@ where
             return Ok(None);
         };
         let declared = self.taken.claim(name)?;
-        let mut files = Vec::new();
-        for stem in &event.sounds {
-            files.extend(self.sound(name, stem, losses)?);
-        }
+        let mut read = |stems: &[String]| {
+            let mut files = Vec::new();
+            for stem in stems {
+                files.extend(self.sound(name, stem, losses)?);
+            }
+            Ok::<_, ZeroHourError>(files)
+        };
+        let files = read(&event.sounds)?;
+        let attack = read(&event.attack)?;
+        let decay = read(&event.decay)?;
         if files.is_empty() {
             losses.drop(Dropped::of(name, SoundDropCause::NoFile));
             return Ok(None);
         }
-        let sound = Self::sound_event(event, files, &audio.settings, |cause| {
-            losses.drop(Dropped::of(name, cause));
-        });
+        let sound = SoundEvent {
+            attack,
+            decay,
+            ..Self::sound_event(event, files, &audio.settings, |cause| {
+                losses.drop(Dropped::of(name, cause));
+            })
+        };
         self.events.insert(declared.clone(), sound);
         Ok(Some(declared))
     }
 
-    /// The sound of `event` playing `files`, ranged by `settings` when it is `GLOBAL`, each part
-    /// it drops given to `drop`.
+    /// The sound of `event` playing `files`, of no attack or decay, ranged by `settings` when it is
+    /// `GLOBAL`, each part it drops given to `drop`: a loop of no count loops while held, one of a
+    /// count below 1 plays once, as `AudioEventRTS::hasMoreLoops` counts it.
     fn sound_event(
         event: &IniAudioEvent,
         files: Vec<PackagePath>,
@@ -230,10 +241,7 @@ where
     ) -> SoundEvent {
         let types = event.types;
         for (dropped, cause) in [
-            (event.control.looped, SoundDropCause::Loop),
-            (event.attack_or_decay, SoundDropCause::AttackDecay),
             (event.time_of_day, SoundDropCause::TimeOfDay),
-            (event.delay_ms != [0, 0], SoundDropCause::Delay),
             (event.low_pass > 0.0, SoundDropCause::LowPass),
             (types.shrouded, SoundDropCause::Shrouded),
         ] {
@@ -241,6 +249,26 @@ where
                 drop(cause);
             }
         }
+        let delay_ms = match event.delay_ms.map(u32::try_from) {
+            [Ok(soonest), Ok(latest)] if soonest <= latest => [soonest, latest],
+            _ => {
+                drop(SoundDropCause::Numbers);
+                [0, 0]
+            }
+        };
+        let loops = match event.loop_count {
+            _ if !event.control.looped => SoundLoops::ONCE,
+            0 => SoundLoops::Held,
+            count => {
+                let count = u16::try_from(count.clamp(1, i32::from(u16::MAX)));
+                SoundLoops::Times(
+                    count
+                        .ok()
+                        .and_then(NonZeroU16::new)
+                        .expect("a count of 1 on"),
+                )
+            }
+        };
         let [low, high] = event.pitch;
         let pitch = if low > 0.0 && low <= high && high.is_finite() {
             event.pitch
@@ -281,6 +309,10 @@ where
         };
         SoundEvent {
             files,
+            attack: Vec::new(),
+            decay: Vec::new(),
+            delay_ms,
+            loops,
             pick: if event.control.random {
                 SoundPick::Random
             } else {

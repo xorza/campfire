@@ -5,8 +5,10 @@ use crate::zero_hour::format::wav::samples::wav;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::samples::declared;
 
-/// The events and tracks the tests convert: a rifle of three stems, a voice, a looped engine of
-/// a global range, an event of no file, and America's two tracks and the silence.
+/// The events and tracks the tests convert: a rifle of three stems and a delay, a voice, an
+/// engine of a global range that loops while held, with its start and its stop, a horn of two
+/// loops and a delay out of order, an event of no file, and America's two tracks and the
+/// silence.
 const AUDIO: &str = "AudioEvent DefaultSoundEffect
   Volume = 100
   PitchShift = -0 0
@@ -23,6 +25,7 @@ AudioEvent RangerWeapon
   VolumeShift = -15
   Limit = 3
   Volume = 60
+  Delay = 10 20
   Type = world shrouded everyone
 End
 AudioEvent RangerVoiceSelect
@@ -32,8 +35,16 @@ AudioEvent RangerVoiceSelect
 End
 AudioEvent Engine
   Sounds = vengine
+  Attack = vengstart vengnone
+  Decay = vengine
   Control = loop
   Type = world global allies
+End
+AudioEvent Horn
+  Sounds = vengine
+  Control = loop
+  LoopCount = 2
+  Delay = 20 10
 End
 AudioEvent Silent
   Sounds = gone
@@ -62,7 +73,8 @@ fn archives() -> BTreeMap<ArchivePath, Vec<u8>> {
         ),
         ("data\\audio\\sounds\\iranweab.wav", adpcm),
         ("data\\audio\\sounds\\iransea.wav", pcm.clone()),
-        ("data\\audio\\sounds\\vengine.wav", pcm),
+        ("data\\audio\\sounds\\vengine.wav", pcm.clone()),
+        ("data\\audio\\sounds\\vengstart.wav", pcm),
         ("data\\audio\\tracks\\usa_01.mp3", b"ID3 one".to_vec()),
         ("data\\audio\\tracks\\usa_02.mp3", b"ID3 two".to_vec()),
         ("data\\audio\\tracks\\silence60.mp3", b"ID3 hush".to_vec()),
@@ -95,8 +107,8 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
     let name = declared;
     let path = |text: &str| PackagePath::parse(text).unwrap();
     // The rifle: its English first stem, its decoded second, its third of no file counted; its
-    // volume of 60 % losing up to 15 %, 2 % lower to higher, 3 at once, the fourth stopping the
-    // oldest, from 175 to 800, for everyone, and its shroud counted.
+    // delay of 10 to 20 ms, once; its volume of 60 % losing up to 15 %, 2 % lower to higher, 3 at
+    // once, the fourth stopping the oldest, from 175 to 800, for everyone, and its shroud counted.
     assert_eq!(
         sounds.event("RangerWeapon", &mut losses).unwrap(),
         Some(name("rangerweapon"))
@@ -113,6 +125,10 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
                 path("client/sounds/iranweaa.wav"),
                 path("client/sounds/iranweab.wav"),
             ],
+            attack: Vec::new(),
+            decay: Vec::new(),
+            delay_ms: [10, 20],
+            loops: SoundLoops::ONCE,
             pick: SoundPick::Random,
             volume: 0.6,
             loss: 0.15,
@@ -128,8 +144,10 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
             heard_by: Hearers::Everyone,
         }
     );
-    // The voice flat, for its owner; the engine of the global range, for its allies, its loop
-    // counted; no event, and an event of no file, none.
+    // The voice flat, for its owner; the engine of the global range, for its allies, looping while
+    // held, its start the file of its attack that reads, the missing one counted, its stop its own
+    // file; the horn's two loops and its delay out of order counted, of none; no event, and an
+    // event of no file, none.
     assert_eq!(
         sounds.event("RangerVoiceSelect", &mut losses).unwrap(),
         Some(name("rangervoiceselect"))
@@ -144,6 +162,16 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
     );
     let engine = &sounds.events()[&name("engine")];
     assert_eq!((engine.range, engine.heard_by), (None, Hearers::Allies));
+    assert_eq!(engine.loops, SoundLoops::Held);
+    assert_eq!(engine.attack, [path("client/sounds/vengstart.wav")]);
+    assert_eq!(engine.decay, [path("client/sounds/vengine.wav")]);
+    assert_eq!(
+        sounds.event("Horn", &mut losses).unwrap(),
+        Some(name("horn"))
+    );
+    let horn = &sounds.events()[&name("horn")];
+    assert_eq!(horn.loops, SoundLoops::Times(NonZeroU16::new(2).unwrap()));
+    assert_eq!(horn.delay_ms, [0, 0]);
     assert_eq!(sounds.event("Nothing", &mut losses).unwrap(), None);
     assert_eq!(sounds.event("Silent", &mut losses).unwrap(), None);
     // Each file read once, its language's tried first: the rifle's first found in English, its
@@ -163,6 +191,10 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
             general("iransea"),
             english("vengine"),
             general("vengine"),
+            english("vengstart"),
+            general("vengstart"),
+            english("vengnone"),
+            general("vengnone"),
             english("gone"),
             general("gone"),
         ]
@@ -195,8 +227,8 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
     );
     drop(sounds);
     // The files written, each once: the rifle's English first stem as it is, its ADPCM second as
-    // PCM of its five samples, the voice, the engine and the three tracks.
-    assert_eq!(written.len(), 7);
+    // PCM of its five samples, the voice, the engine and its start, and the three tracks.
+    assert_eq!(written.len(), 8);
     let decoded = WavFile::read(&written[&path("client/sounds/iranweab.wav")]).unwrap();
     assert_eq!(decoded.encoding, WavEncoding::Pcm16);
     assert_eq!(
@@ -210,8 +242,9 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
         [
             dropped("RangerWeapon", SoundDropCause::NoFile),
             dropped("RangerWeapon", SoundDropCause::Shrouded),
-            dropped("Engine", SoundDropCause::Loop),
+            dropped("Engine", SoundDropCause::NoFile),
             dropped("Engine", SoundDropCause::Numbers),
+            dropped("Horn", SoundDropCause::Numbers),
             dropped("Nothing", SoundDropCause::NoEvent),
             dropped("Silent", SoundDropCause::NoFile),
         ]

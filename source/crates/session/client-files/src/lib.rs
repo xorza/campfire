@@ -32,6 +32,7 @@ mod effect_list;
 mod effects_file;
 mod end_file;
 mod error;
+mod fire_sound;
 mod fog_file;
 mod hud_file;
 mod keys_file;
@@ -126,6 +127,7 @@ pub use crate::error::{
     RadiusDecalError, SettingsFileError, SetupMenuError, ShellFileError, SoundFileError,
     SwayLookError, TerrainFileError, TextureLevelsError, UntestedCondition,
 };
+pub use crate::fire_sound::FireSound;
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::attack_mark::AttackMark;
 pub use crate::hud_file::beacon_pulse::BeaconPulse;
@@ -186,7 +188,7 @@ pub use crate::setup_menu::{
 };
 pub use crate::shake_carry::ShakeCarry;
 pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens};
-pub use crate::sound_event::{Hearers, SoundEvent, SoundLimit, SoundPick, SoundRange};
+pub use crate::sound_event::{Hearers, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange};
 pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};
 pub use crate::spread::Spread;
 pub use crate::state_animation::{

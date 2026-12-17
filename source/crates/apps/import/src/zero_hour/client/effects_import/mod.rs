@@ -5,7 +5,7 @@ use std::num::{NonZeroU8, NonZeroU32};
 use bevy_math::{Quat, Vec2, Vec3};
 use campfire_client_files::{
     ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
-    DamageLook, EffectList, EffectsFields, EmissionVelocity, EmissionVolume, LightPulse,
+    DamageLook, EffectList, EffectsFields, EmissionVelocity, EmissionVolume, FireSound, LightPulse,
     ListScorch, ListTracer, ListedSystem, LookDraw, NodeSpread, OrbitLook, ParticleDraw,
     ParticleFacing, ParticleSystem, ParticleWind, ScorchCell, ScorchMarks, ShakeCarry, SlaveSystem,
     SoundEvent, Spread, StagePlay, StreamLook, TrackLook, TreadLook, WayLook, WindTurn,
@@ -44,7 +44,6 @@ use crate::zero_hour::looks::looks_import::ImportedLooks;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::loss_log::LossLog;
-use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -567,12 +566,12 @@ impl EffectsImport {
             let hit = list(&weapon.detonation_fx).transpose()?.flatten();
             let fire_sound = match &weapon.fire_sound {
                 None => None,
-                Some(sound) => {
-                    if weapon.fire_sound_loop_ms > 0 {
-                        losses.drop(Dropped::of(sound, SoundDropCause::Loop));
-                    }
-                    sounds.event(sound, losses)?
-                }
+                Some(sound) => sounds.event(sound, losses)?.map(|sound| FireSound {
+                    sound,
+                    held_ms: u32::try_from(weapon.fire_sound_loop_ms)
+                        .ok()
+                        .and_then(NonZeroU32::new),
+                }),
             };
             let beam = match (
                 &weapon.laser,

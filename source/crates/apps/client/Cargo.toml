@@ -152,6 +152,9 @@ clap = { workspace = true, features = [
     "usage",
 ] }
 fluent-bundle.workspace = true
+# For its sources alone: a play chains its files and its silences as one (eva-and-sound.md, A play
+# is one source).
+rodio.workspace = true
 secp256k1 = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }

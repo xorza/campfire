@@ -1,13 +1,20 @@
+use std::collections::BTreeSet;
 use std::num::{NonZeroU8, NonZeroU16};
+use std::sync::Arc;
+use std::time::Duration;
 
 use bevy::asset::AssetApp;
+use bevy::audio::Decodable;
 use bevy::ecs::world::World;
-use campfire_client_files::{ClientFile, EffectsFile, SoundEvent};
+use campfire_client_files::{ClientFile, EffectsFile, SoundEvent, SoundPick};
 use campfire_mode::{Offers, PlayerSlotPicks};
 use campfire_sim::IdAllocator;
 
 use super::*;
 use crate::test_app;
+use crate::view::effects::particle_run::HeldAt;
+use crate::view::sounds::event_files::EventSources;
+use crate::view::sounds::play_portions::Portion;
 
 /// A flat play starts at its draw times its class's volume, and a positional one silent, as the
 /// mix sets it from the listener.
@@ -50,17 +57,25 @@ fn a_track_is_asked_for_at_its_first_play_and_kept() {
     assert_eq!(Playlist::of(&[]).len(), 0);
 }
 
-/// A view app of the sounds of `effects`, an effects file, loud by half at a place, three
-/// quarters flat.
+/// A view app of the sounds of `effects`, an effects file, each file loaded, loud by half at a
+/// place, three quarters flat, its clock at 0.
 fn sounds_app(effects: &str) -> App {
     let mut app = test_app::view();
     app.init_asset::<AudioSource>();
+    app.init_asset::<SoundPlay>();
+    app.init_resource::<HeldPlays>();
     let book = EffectBook::new(&EffectsFile::decode(effects.as_bytes()).unwrap());
-    let assets = app.world().resource::<AssetServer>().clone();
-    let files = |sound: &SoundEvent| {
-        let files = sound.files.iter().map(|path| mode_audio(&assets, path));
-        files.collect::<Box<[_]>>()
-    };
+    let mut sources = app.world_mut().resource_mut::<Assets<AudioSource>>();
+    let files: Vec<_> = (book.sounds().iter())
+        .map(|sound: &SoundEvent| {
+            EventFiles::of(sound, |path| {
+                let bytes = path.as_str().as_bytes();
+                sources.add(AudioSource {
+                    bytes: bytes.into(),
+                })
+            })
+        })
+        .collect();
     let mix = SoundFile {
         volumes: SoundVolumes {
             positional: 0.5,
@@ -70,7 +85,7 @@ fn sounds_app(effects: &str) -> App {
         ..SoundFile::default()
     };
     app.insert_resource(MatchSounds {
-        files: book.sounds().iter().map(files).collect(),
+        files,
         picks: vec![FilePick::default(); book.sounds().len()],
         mix,
         voices: Vec::new(),
@@ -444,6 +459,256 @@ fn a_pick_draws_never_the_last_file_again_of_more_than_two_or_takes_each_in_turn
         [2, 2, 2, 2].map(|drawn| turn.next(SoundPick::InTurn, 3, drawn)),
         [0, 1, 2, 0]
     );
+}
+
+/// The portions of a play of `event`, its first file the second, in turn after it, of `loops`, a
+/// stop coming as the portion of place `stop_at` ends, none for none: each portion until the play
+/// is done, at most 32.
+fn portions(event: &str, loops: SoundLoops, stop_at: Option<usize>) -> Vec<Portion> {
+    let text =
+        format!("step = 0.03125\ncap = 100\n[sounds.it]\n{event}\nheard_by = \"everyone\"\n");
+    let file = EffectsFile::decode(text.as_bytes()).unwrap();
+    let event = &file.sounds()[&DeclaredName::new("it").unwrap()];
+    let draw = PlayDraw {
+        first: 1,
+        loops,
+        dice: ViewDice::new(7),
+    };
+    let mut play = PlayPortions::new(event, draw);
+    let mut steps = Vec::new();
+    while let Some(portion) = play.next(stop_at.is_some_and(|at| steps.len() > at)) {
+        steps.push(portion);
+        assert!(steps.len() <= 32, "a play that ends");
+    }
+    steps
+}
+
+#[test]
+fn a_play_plays_its_attack_its_files_after_their_delay_for_its_loops_and_its_decay() {
+    let twice = SoundLoops::Times(NonZeroU16::new(2).unwrap());
+    // Three files in turn from the second, one of an attack and one of a decay, of no delay: the
+    // attack, the second file and the third, the decay.
+    let event = r#"files = ["client/sounds/a.wav", "client/sounds/b.wav", "client/sounds/c.wav"]
+        attack = ["client/sounds/start.wav"]
+        decay = ["client/sounds/stop.wav"]
+        pick = "in_turn"
+        volume = 1.0"#;
+    let (attack, decay) = (Portion::Attack(0), Portion::Decay(0));
+    let [b, c, a] = [1, 2, 0].map(Portion::File);
+    assert_eq!(portions(event, twice, None), [attack, b, c, decay]);
+    // Once, the second file alone between them.
+    assert_eq!(portions(event, SoundLoops::ONCE, None), [attack, b, decay]);
+    // Held, the files in turn until a stop, which lets the file playing end: a stop as the
+    // fourth portion ends plays the decay after it.
+    assert_eq!(
+        portions(event, SoundLoops::Held, Some(3)),
+        [attack, b, c, a, decay]
+    );
+    // A stop as the attack plays ends the loops once a file played.
+    assert_eq!(
+        portions(event, SoundLoops::Held, Some(0)),
+        [attack, b, decay]
+    );
+    // A delay of exactly 40 ms waits before the attack and before each file but the first, a
+    // stop as a wait ends playing the decay; a stop as the first wait ends ends the play.
+    let delayed = format!("{event}\ndelay_ms = [40, 40]");
+    let wait = Portion::Wait(Duration::from_millis(40));
+    assert_eq!(
+        portions(&delayed, twice, None),
+        [wait, attack, b, wait, c, decay]
+    );
+    assert_eq!(
+        portions(&delayed, SoundLoops::Held, Some(3)),
+        [wait, attack, b, wait, decay]
+    );
+    assert_eq!(portions(&delayed, twice, Some(0)), [wait]);
+    // Of no attack, no decay and no delay, the files alone.
+    let bare = r#"files = ["client/sounds/a.wav", "client/sounds/b.wav", "client/sounds/c.wav"]
+        pick = "in_turn"
+        volume = 1.0"#;
+    assert_eq!(portions(bare, twice, None), [b, c]);
+    // A delay of 0 to 2 ms draws each of its three times, a draw of 0 waiting not at all.
+    let drawn = format!("{bare}\ndelay_ms = [0, 2]");
+    let many = SoundLoops::Times(NonZeroU16::new(12).unwrap());
+    let waits: BTreeSet<_> = portions(&drawn, many, None)
+        .into_iter()
+        .filter_map(|portion| match portion {
+            Portion::Wait(wait) => Some(wait.as_millis()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(waits, BTreeSet::from([1, 2]));
+}
+
+/// A WAV file of `samples`, 16-bit PCM, mono at 8 kHz.
+fn wav(samples: &[i16]) -> AudioSource {
+    let data = u32::try_from(samples.len() * 2).unwrap();
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16_u32.to_le_bytes());
+    for half in [1_u16, 1] {
+        bytes.extend_from_slice(&half.to_le_bytes());
+    }
+    for word in [8_000_u32, 16_000] {
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    for half in [2_u16, 16] {
+        bytes.extend_from_slice(&half.to_le_bytes());
+    }
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data.to_le_bytes());
+    for sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    AudioSource {
+        bytes: bytes.into(),
+    }
+}
+
+#[test]
+fn a_plays_source_chains_its_portions_samples_and_ends_at_a_stop() {
+    let text = r#"step = 0.03125
+        cap = 100
+        [sounds.it]
+        files = ["client/sounds/a.wav"]
+        attack = ["client/sounds/start.wav"]
+        decay = ["client/sounds/stop.wav"]
+        delay_ms = [1, 1]
+        volume = 1.0
+        heard_by = "everyone""#;
+    let file = EffectsFile::decode(text.as_bytes()).unwrap();
+    let event = &file.sounds()[&DeclaredName::new("it").unwrap()];
+    let sources = Arc::new(EventSources {
+        files: Box::new([wav(&[1000, 2000])]),
+        attack: Box::new([wav(&[3000])]),
+        decay: Box::new([wav(&[4000])]),
+    });
+    let play = |loops, stop: &PlayStop| {
+        let draw = PlayDraw {
+            first: 0,
+            loops,
+            dice: ViewDice::new(3),
+        };
+        let portions = PlayPortions::new(event, draw);
+        SoundPlay::new(Arc::clone(&sources), portions, stop.clone()).decoder()
+    };
+    // Once: a millisecond's silence at 48 kHz, then the attack's sample, the file's two and the
+    // decay's, each a 16-bit sample over 2¹⁵, one after another with no gap.
+    let samples: Vec<f32> = play(SoundLoops::ONCE, &PlayStop::default()).collect();
+    let tail = [3000.0, 1000.0, 2000.0, 4000.0].map(|sample: f32| sample / 32_768.0);
+    assert_eq!(samples.len(), 48 + 4);
+    assert!(samples[..48].iter().all(|&sample| sample == 0.0));
+    assert_eq!(samples[48..], tail);
+    // Held, it plays its file again after each silence until a stop: stopped as its silence
+    // waits, it plays nothing more; stopped after its attack, its file and its decay.
+    let stop = PlayStop::default();
+    let mut held = play(SoundLoops::Held, &stop);
+    let first: Vec<f32> = held.by_ref().take(49).collect();
+    assert_eq!(first[48], tail[0]);
+    stop.stop();
+    assert_eq!(held.collect::<Vec<_>>(), tail[1..]);
+    let stopped = PlayStop::default();
+    stopped.stop();
+    let waited: Vec<f32> = play(SoundLoops::Held, &stopped).collect();
+    assert_eq!(waited, [0.0; 48]);
+}
+
+#[test]
+fn a_shot_holds_its_loop_which_stops_past_its_time_and_is_cut_as_its_holder_goes() {
+    let effects = r#"
+        step = 0.03125
+        cap = 100
+
+        [sounds.hum]
+        files = ["client/sounds/hum.wav"]
+        loops = "held"
+        volume = 0.5
+        range = { full = 10.0, silent = 20.0 }
+        heard_by = "everyone"
+    "#;
+    let mut app = sounds_app(effects);
+    let hum = id(&app, "hum");
+    let holder = app
+        .world_mut()
+        .spawn(GlobalTransform::from_xyz(3.0, 0.0, 4.0))
+        .id();
+    let hold = |app: &mut App, until_ms| {
+        let held = HeldAt {
+            sound: hum,
+            holder,
+            source: None,
+            until: Duration::from_millis(until_ms),
+        };
+        app.world_mut().resource_mut::<ParticleRun>().hold(held);
+        app.world_mut()
+            .run_system_cached(SoundsPlugin::play)
+            .unwrap();
+        let world = app.world_mut();
+        let mut playing = world.query::<(Entity, &PlayingSound)>();
+        let plays: Vec<_> = playing
+            .iter(world)
+            .map(|(entity, play)| (entity, *play))
+            .collect();
+        let held = world.resource::<HeldPlays>().plays();
+        (plays, held)
+    };
+    // A shot starts the loop at its holder, which it follows; a later shot holds it longer and
+    // starts none.
+    let (plays, held) = hold(&mut app, 100);
+    let [(play, playing)] = plays[..] else {
+        panic!("one play: {plays:?}")
+    };
+    assert_eq!(playing.at, Some(Vec3::new(3.0, 0.0, 4.0)));
+    assert_eq!(playing.follows, Some(holder));
+    assert_eq!(held, [play]);
+    let (plays, held) = hold(&mut app, 250);
+    assert_eq!((plays.len(), held), (1, vec![play]));
+    // Released at 250 ms it is held still, past it stopped and forgotten; its source stops after
+    // its file, a stop the play's own source reads.
+    let mut held = HeldPlays::default();
+    let stop = PlayStop::default();
+    let other = PlayStop::default();
+    let [first, second, third] = [10, 11, 12].map(Entity::from_raw_u32).map(Option::unwrap);
+    let [one, two] = [20, 21].map(Entity::from_raw_u32).map(Option::unwrap);
+    let entry = |play, holder, stop: &PlayStop, until_ms| HeldPlay {
+        holder,
+        sound: hum,
+        play,
+        stop: stop.clone(),
+        until: Duration::from_millis(until_ms),
+    };
+    held.add(entry(first, one, &stop, 250));
+    held.add(entry(second, two, &other, 400));
+    let mut cut = Vec::new();
+    let all = |_: Entity| true;
+    held.release(Duration::from_millis(250), all, all, |play| cut.push(play));
+    assert_eq!(
+        (held.plays(), stop.is_stopped()),
+        (vec![first, second], false)
+    );
+    held.release(Duration::from_millis(251), all, all, |play| cut.push(play));
+    assert_eq!((held.plays(), stop.is_stopped()), (vec![second], true));
+    // Its holder gone, a play is cut, not stopped; a play gone of itself is forgotten.
+    held.release(
+        Duration::ZERO,
+        all,
+        |holder| holder != two,
+        |play| cut.push(play),
+    );
+    assert_eq!(
+        (held.plays(), cut, other.is_stopped()),
+        (vec![], vec![second], false)
+    );
+    held.add(entry(third, one, &other, 400));
+    held.release(
+        Duration::ZERO,
+        |play| play != third,
+        all,
+        |_| unreachable!(),
+    );
+    assert_eq!(held.plays(), []);
 }
 
 #[test]

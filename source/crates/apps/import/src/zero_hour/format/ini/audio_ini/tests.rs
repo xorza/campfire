@@ -28,6 +28,7 @@ End
 AudioEvent Engine
   Sounds = vengine
   Attack = vengstart
+  Decay = vengstopa vengstopb
   SoundsNight = vengnight
   LowPassCutoff = 50
   Control = loop
@@ -95,7 +96,7 @@ fn an_event_starts_from_the_default_and_takes_its_own_fields() {
                 interrupt: true,
                 ..SoundControl::default()
             },
-            ..default
+            ..default.clone()
         })
     );
     assert_eq!(
@@ -108,11 +109,14 @@ fn an_event_starts_from_the_default_and_takes_its_own_fields() {
                 player: true,
                 ..SoundTypes::default()
             },
-            ..default
+            ..default.clone()
         })
     );
     let engine = ini.event("Engine").unwrap();
-    assert!(engine.control.looped && engine.attack_or_decay && engine.time_of_day);
+    assert!(engine.control.looped);
+    assert!(engine.time_of_day);
+    assert_eq!(engine.attack, stems(&["vengstart"]));
+    assert_eq!(engine.decay, stems(&["vengstopa", "vengstopb"]));
     assert_eq!(engine.low_pass, 0.5);
     // A name matches its case alone, as the game's hash finds it.
     assert_eq!(ini.event("rangerweapon"), None);
