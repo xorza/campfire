@@ -6,8 +6,8 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::resource::Resource;
 use bevy::math::{Quat, Vec3};
 use campfire_client_files::{
-    AirRide, Axle, Bounce, Chassis, ChassisRide, SprungChassis, Suspension, Sway, ThrustChassis,
-    WheelRide, WheelSide, Wobble,
+    AirRide, Axle, Bounce, Chassis, ChassisRide, Rock, SprungChassis, Suspension, Sway,
+    ThrustChassis, WheelRide, WheelSide, Wobble,
 };
 use campfire_navigation::Turning;
 
@@ -23,13 +23,15 @@ pub(crate) mod overlap;
 /// by its thrust, each step of the effects file, as Zero Hour's `Drawable::calcPhysicsXform`
 /// moves a unit's every frame, and the wheels of each on springs steered, lowered and rolled
 /// (02-engine-core.md, A chassis follows the ground on springs; 02-engine-core.md, A chassis
-/// rides its locomotor's way; 02-engine-core.md, A suspension steers and lowers its wheels).
-/// Its dice draw a wheel's bounces.
+/// rides its locomotor's way; 02-engine-core.md, A suspension steers and lowers its wheels),
+/// and those that float rocked by the steps it ran since the match's start (world-drawn.md, A
+/// floating drawing rocks with the match's steps). Its dice draw a wheel's bounces.
 #[derive(Resource, Debug)]
 pub(crate) struct ChassisRun {
     sprung: Vec<Sprung>,
     thrusts: Vec<Thrusting>,
     dice: ViewDice,
+    steps: u64,
 }
 
 /// On a drawing's root that its chassis tilts: the chassis turns it by its yaw and its tilt, and
@@ -57,6 +59,14 @@ pub(crate) struct SprungPlay {
     pub(crate) accelerating: f32,
     pub(crate) braking: f32,
     pub(crate) ride: RidePlay,
+    pub(crate) rock: Option<RockPlay>,
+}
+
+/// A `Rock` in floats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RockPlay {
+    pub(crate) pitch: SwayPlay,
+    pub(crate) roll: SwayPlay,
 }
 
 /// A chassis's `ChassisRide` in floats.
@@ -136,12 +146,14 @@ pub(crate) struct Ride {
     pub(crate) over: Option<Overlap>,
 }
 
-/// A drawing's chassis as drawn: its root, its pose, and of a chassis on springs its wheels.
+/// A drawing's chassis as drawn: its root, its pose, of a chassis on springs its wheels, and its
+/// rock, which turns it before its pose, none of a drawing that does not float.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ChassisDrawn {
     pub(crate) root: Entity,
     pub(crate) pose: Pose,
     pub(crate) wheels: Option<WheelPose>,
+    pub(crate) rock: Quat,
 }
 
 /// A pitch or a roll and its rate, in radians and radians a step.
@@ -225,6 +237,7 @@ impl ChassisRun {
             sprung: Vec::new(),
             thrusts: Vec::new(),
             dice: ViewDice::new(seed),
+            steps: 0,
         }
     }
 
@@ -260,6 +273,7 @@ impl ChassisRun {
     /// Steps each chassis a step of `step` seconds, its drawing as `ride` gives it; a drawing
     /// `ride` gives none of went, and its chassis with it.
     pub(crate) fn step(&mut self, step: f32, ride: impl Fn(Entity) -> Option<Ride>) {
+        self.steps += 1;
         let dice = &mut self.dice;
         self.sprung.retain_mut(|sprung| {
             let Some(ridden) = ride(sprung.root) else {
@@ -278,11 +292,19 @@ impl ChassisRun {
     }
 
     /// Each drawing's chassis, `fraction` of the way from its pose and its wheels at the step
-    /// before the last to those at the last, as Zero Hour draws between its frames.
+    /// before the last to those at the last, as Zero Hour draws between its frames, and of one
+    /// that floats its rock there.
     pub(crate) fn poses(&self, fraction: f32) -> impl Iterator<Item = ChassisDrawn> + '_ {
+        // The steps run before the last, and the share of the last, in a whole turn's phase,
+        // which an f64 holds to a match's end and a sway's rate makes no wider than an f32's.
+        let at = self.steps.saturating_sub(1) as f64 + f64::from(fraction);
         let sprung = self.sprung.iter().map(move |sprung| ChassisDrawn {
             root: sprung.root,
             pose: Pose::between(sprung.before, sprung.now, fraction),
+            rock: sprung
+                .play
+                .rock
+                .map_or(Quat::IDENTITY, |rock| rock.turn(at)),
             wheels: Some(WheelPose::between(
                 sprung.wheels.before,
                 sprung.wheels.now,
@@ -292,6 +314,7 @@ impl ChassisRun {
         let thrusts = self.thrusts.iter().map(move |thrust| ChassisDrawn {
             root: thrust.root,
             pose: Pose::between(thrust.before, thrust.now, fraction),
+            rock: Quat::IDENTITY,
             wheels: None,
         });
         sprung.chain(thrusts)
@@ -366,7 +389,28 @@ impl SprungPlay {
                 ChassisRide::Motorcycle(ride) => RidePlay::Motorcycle(wheels(ride)),
                 ChassisRide::Air(ride) => RidePlay::Air(air(ride)),
             },
+            rock: chassis.rock.map(|rock: Rock| RockPlay {
+                pitch: sway(rock.pitch),
+                roll: sway(rock.roll),
+            }),
         }
+    }
+}
+
+impl RockPlay {
+    /// Its turn `steps` steps since the match's start: its pitch and its roll each its angle by
+    /// the sine of its phase there, turned as a chassis's pose turns.
+    fn turn(self, steps: f64) -> Quat {
+        let angle = |sway: SwayPlay| {
+            let phase = (steps * f64::from(sway.rate)).rem_euclid(std::f64::consts::TAU);
+            sway.angle * (phase as f32).sin()
+        };
+        let pose = Pose {
+            pitch: angle(self.pitch),
+            roll: angle(self.roll),
+            ..Pose::default()
+        };
+        pose.turn()
     }
 }
 

@@ -16,7 +16,8 @@ pub enum Chassis {
 /// stiffness and the damping of its pitch's and its roll's springs, each a share a step, the
 /// share of each step's change its axes keep, the pitch and the roll a step's change of velocity
 /// along and across its facing, in metres a step, kicks it by, the most it pitches up as it
-/// accelerates and down as it brakes, in radians, and what it rides on.
+/// accelerates and down as it brakes, in radians, what it rides on, and its rock as it floats,
+/// none of a drawing that does not float.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SprungChassis {
@@ -30,6 +31,19 @@ pub struct SprungChassis {
     pub accelerating: Num,
     pub braking: Num,
     pub ride: ChassisRide,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rock: Option<Rock>,
+}
+
+/// A floating drawing's rock (world-drawn.md, A floating drawing rocks with the match's
+/// steps): its pitch's and its roll's sways, each along a sine of the effects' steps since the
+/// match's start, so every floating drawing rocks with every other, turned before its springs'
+/// pose, as Zero Hour's `FloatUpdate` sets its drawing's instance matrix each frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rock {
+    pub pitch: Sway,
+    pub roll: Sway,
 }
 
 /// A thrust's chassis, as `calcPhysicsXformThrust` moves a missile's drawing: its wobble, none

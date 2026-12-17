@@ -33,6 +33,7 @@ use crate::zero_hour::format::ini::object_ini::ini_fire_collide::IniFireCollide;
 use crate::zero_hour::format::ini::object_ini::ini_fire_spread::IniFireSpread;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_float::IniFloat;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
 use crate::zero_hour::format::ini::object_ini::ini_gunship::IniGunship;
 use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
@@ -214,6 +215,8 @@ pub(crate) struct IniObject {
     pub(super) minefield: Option<IniMinefield>,
     pub(super) crush: IniCrush,
     pub(super) topple: Option<IniTopple>,
+    /// Its last `FloatUpdate`, which rocks its drawing.
+    pub(super) float: Option<IniFloat>,
     pub(super) collapse: Option<IniCollapse>,
     pub(super) poisoned: Option<IniPoisoned>,
     pub(super) steering: Option<IniSteering>,
@@ -373,6 +376,7 @@ impl IniObject {
             minefield: None,
             crush: IniCrush::default(),
             topple: None,
+            float: None,
             collapse: None,
             poisoned: None,
             steering: None,
@@ -790,6 +794,11 @@ impl IniObject {
     /// `PartitionData::collidesWith` tests it.
     pub(crate) const fn collides(&self) -> bool {
         !self.kinds.holds(ObjectKind::NoCollide)
+    }
+
+    /// Its last `FloatUpdate`, none when it has none.
+    pub(crate) const fn float(&self) -> Option<IniFloat> {
+        self.float
     }
 
     /// Whether it wanders, of a `WanderAIUpdate`.

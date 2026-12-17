@@ -8,8 +8,9 @@ use crate::zero_hour::samples::declared;
 /// A tank, a boxed car, a round bike, a helicopter, a still car and a soldier, each of its own
 /// normal locomotor, the helicopter's after a soldier's, a tank of no look, a tank whose pitch
 /// stiffness no `Num` holds, three missiles: one that wobbles and spins, one that spins and one
-/// that does neither, and a jeep of no locomotor, of two chassis, a car of its own box and a
-/// bike.
+/// that does neither, a jeep of no locomotor, of two chassis, a car of its own box and a bike,
+/// and three floats: a boat of wheels, a raft of wheels that lifts it onto the water, and a buoy
+/// of no locomotor.
 const OBJECTS: &str = "Object Tank
   Locomotor = SET_NORMAL Treads
 End
@@ -60,6 +61,22 @@ Object JeepOne
 End
 Object JeepTwo
   Locomotor = SET_NORMAL Bike
+End
+Object Boat
+  Locomotor = SET_NORMAL Still
+  Behavior = FloatUpdate ModuleTag_01
+    Enabled = No
+  End
+End
+Object Raft
+  Locomotor = SET_NORMAL Still
+  Behavior = FloatUpdate ModuleTag_01
+    Enabled = Yes
+  End
+End
+Object Buoy
+  Behavior = FloatUpdate ModuleTag_01
+  End
 End
 ";
 
@@ -147,7 +164,7 @@ fn a_tracked_or_wheeled_look_takes_its_locomotors_chassis() {
     let name = declared;
     let named = [
         "tank", "car", "bike", "heli", "parked", "soldier", "broken", "scud", "spinner", "dart",
-        "jeep",
+        "jeep", "boat", "raft", "buoy",
     ];
     let mut looks: BTreeMap<DeclaredName, ClientUnit> = named
         .map(|look| (name(look), ClientUnit::new(Vec::new())))
@@ -169,6 +186,7 @@ fn a_tracked_or_wheeled_look_takes_its_locomotors_chassis() {
             accelerating: num(3.0_f32.to_radians()),
             braking: num(6.0_f32.to_radians()),
             ride: ChassisRide::Treads,
+            rock: None,
         }))
     );
     // The car's, the template's defaults: stiffness 0.1, damping 0.9, its axes kept whole, and
@@ -187,6 +205,7 @@ fn a_tracked_or_wheeled_look_takes_its_locomotors_chassis() {
             accelerating: Num::ZERO,
             braking: Num::ZERO,
             ride,
+            rock: None,
         })
     };
     let wheels = |bounce, length, width| WheelRide {
@@ -253,8 +272,34 @@ fn a_tracked_or_wheeled_look_takes_its_locomotors_chassis() {
     // Legs carry no chassis, and an object of no look gains none.
     assert_eq!(looks[&name("soldier")].chassis, None);
     assert!(!looks.contains_key(&name("unseen")));
+    // A boat rocks on its parked car's springs, 0.05 rad by the sines of the step times 0.0291
+    // and 0.0515; a raft that the float lifts rocks alike, its lift counted; and a buoy of no
+    // chassis rocks none, counted.
+    let sway = |rate| Sway {
+        angle: num(0.05),
+        rate: num(rate),
+    };
+    let rock = Rock {
+        pitch: sway(0.0291),
+        roll: sway(0.0515),
+    };
+    let mut rocking = defaults(ChassisRide::Wheels(wheels(None, 1, 1)));
+    let Chassis::Sprung(sprung) = &mut rocking else {
+        unreachable!("a parked car's chassis is on springs");
+    };
+    sprung.rock = Some(rock);
+    assert_eq!(looks[&name("boat")].chassis, Some(rocking));
+    assert_eq!(looks[&name("raft")].chassis, Some(rocking));
+    assert_eq!(looks[&name("buoy")].chassis, None);
     // A stiffness of 10⁴⁰ drops the broken tank's chassis alone, counted.
     assert_eq!(looks[&name("broken")].chassis, None);
-    let broken = Dropped::of("Broken", EffectDropCause::Number);
-    assert_eq!(losses.finish(), [ImportLoss::Effect(broken)]);
+    let dropped = |name, cause| ImportLoss::Effect(Dropped::of(name, cause));
+    assert_eq!(
+        losses.finish(),
+        [
+            dropped("Broken", EffectDropCause::Number),
+            dropped("Buoy", EffectDropCause::FloatChassis),
+            dropped("Raft", EffectDropCause::FloatLift),
+        ]
+    );
 }

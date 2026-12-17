@@ -278,6 +278,7 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         accelerating: 0.0,
         braking: 0.0,
         ride,
+        rock: None,
     };
     let wheels = RidePlay::Wheels(WheelPlay {
         bounce: Some(BouncePlay {
@@ -331,6 +332,7 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
             accelerating: 0.0625,
             braking: 0.125,
             ride: RidePlay::Treads,
+            rock: None,
         })),
         ..treads(TreadPlay {
             systems: vec![smoke],

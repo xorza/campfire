@@ -22,6 +22,8 @@ pub(crate) enum ModuleClass {
     Minefield,
     SquishCollide,
     Topple,
+    /// A `FloatUpdate`, whose object's drawing rocks as it floats.
+    Float,
     Poisoned,
     /// An `AnimationSteeringUpdate`, whose object's look steers through its turns.
     Steering,
@@ -238,6 +240,7 @@ impl ModuleClass {
         ("minefieldbehavior", Self::Minefield),
         ("squishcollide", Self::SquishCollide),
         ("toppleupdate", Self::Topple),
+        ("floatupdate", Self::Float),
         ("poisonedbehavior", Self::Poisoned),
         ("animationsteeringupdate", Self::Steering),
         ("flammableupdate", Self::Flammable),

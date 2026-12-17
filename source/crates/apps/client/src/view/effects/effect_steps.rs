@@ -91,7 +91,7 @@ impl EffectsPlugin {
     /// the falls, each hit and blow-up played where it happens, a blown up drawing gone, then the
     /// view's shake, the pulses and the tracers, of what the lists played shook, pulsed and shot,
     /// and the scorches they marked; then turns
-    /// each drawing of a chassis by its pose past its heading, a shot's along its flight, a
+    /// each drawing of a chassis by its rock and its pose past its heading, a shot's along its flight, a
     /// unit's by its yaw, lifts it by its pose's height over the place its glide gave it, and
     /// gives one whose look turns tires its wheels, and places each wreck piece and each falling
     /// drawing, between its last two steps (02-engine-core.md, Particles, wreck pieces and falls
@@ -201,7 +201,13 @@ impl EffectsPlugin {
             spawns.commands.entity(entity).despawn();
         }
         let fraction = steps.fraction(step);
-        for ChassisDrawn { root, pose, wheels } in chassis.poses(fraction) {
+        for ChassisDrawn {
+            root,
+            pose,
+            wheels,
+            rock,
+        } in chassis.poses(fraction)
+        {
             if let (Some(wheels), Ok(mut held)) = (wheels, wheel_poses.get_mut(root)) {
                 held.set_if_neq(wheels);
             }
@@ -212,7 +218,9 @@ impl EffectsPlugin {
                 |_| Quat::from_rotation_y(glide.at(frame).yaw),
                 |heading| heading.turn,
             );
-            let rotation = heading * pose.turn();
+            // Its rock turns it before its springs, as the game's instance matrix comes before
+            // its physics in `Drawable::draw`.
+            let rotation = heading * rock * pose.turn();
             if place.rotation != rotation {
                 place.rotation = rotation;
             }

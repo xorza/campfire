@@ -92,7 +92,7 @@ pub use crate::animation_extras::{AnimationExtras, HiddenFrames};
 pub use crate::beam_look::{BeamLayer, BeamLook, BeamStrips, BeamTiles};
 pub use crate::camera_file::{CameraFile, CameraHeight};
 pub use crate::chassis::{
-    AirRide, Bounce, Chassis, ChassisRide, SprungChassis, Suspension, Sway, ThrustChassis,
+    AirRide, Bounce, Chassis, ChassisRide, Rock, SprungChassis, Suspension, Sway, ThrustChassis,
     WheelRide, Wobble,
 };
 pub use crate::client_file::{ClientFile, ClientFormat};

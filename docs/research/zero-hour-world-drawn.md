@@ -19,6 +19,8 @@ What Zero Hour draws of its world past its terrain and its objects, read on 17 D
 ## Objects of the world
 
 - **Retail's modules.** `WaveGuideUpdate` on 2 objects, `WaveGuide` and `WaveGuideGLA01`; `FloatUpdate` on 5 civilian boats; `SwayClientUpdate` on `GenericTree`, `TreeFir01B` and two cherry blossoms, whose reskins inherit it; `RadiusDecalUpdate` on the 7 Scud Storms.
+- **A float rocks its drawing.** `FloatUpdate::update` sets its drawing's instance matrix each logic frame to its turn about its up, then about its left by `0.05 · sin(0.0291 f)` and about its facing by `0.05 · sin(0.0515 f)`, of the logic frame `f`; `Enabled`, which also snaps the object to the water's height, is `No` on all five boats, and each of them moves by `BasicCarLocomotor`, whose four wheels' springs pose it. `Drawable::draw` multiplies the object's matrix by the instance matrix before it applies its physics' pose.
+- **A wave guide waits for a script.** `WaveGuideUpdate` does nothing until a script enables its object and moves it along a waypoint path; it then pushes the water up along its front, topples and kills what it crosses and splashes at bridges. No shipped multiplayer map places either wave guide.
 
 ## Weather
 

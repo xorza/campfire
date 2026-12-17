@@ -46,6 +46,7 @@ pub(crate) mod ini_fire_collide;
 pub(crate) mod ini_fire_spread;
 pub(crate) mod ini_fire_weapon;
 pub(crate) mod ini_flammable;
+pub(crate) mod ini_float;
 pub(crate) mod ini_grant_stealth;
 pub(crate) mod ini_gunship;
 pub(crate) mod ini_gunship_deployment;

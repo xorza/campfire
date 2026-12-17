@@ -84,4 +84,9 @@ pub enum EffectDropCause {
     DamageNodes,
     /// An object's effect by its damage plays a list of a name no list has.
     NoList,
+    /// An object's `FloatUpdate` lifts it onto the water, which its drawing's rock leaves.
+    FloatLift,
+    /// An object's `FloatUpdate` rocks a drawing of no chassis on springs, which its look rocks
+    /// none of.
+    FloatChassis,
 }
