@@ -11,7 +11,8 @@ use campfire_client_files::MapLights;
 /// fixed-function renderer's does: the camera's exposure divides every light, and a directional
 /// light's diffuse term divides it by π more, so each light's strength is the inverse of both.
 /// A game's light colors are added to sRGB codes, so each is an sRGB code itself, which linear
-/// light multiplies as the codes do.
+/// light multiplies as the codes do. They light no ground of a baked light, as the ground's own
+/// lights are in its bake (02-engine-core.md, The terrain's light is baked at its samples).
 #[derive(Debug, Clone)]
 pub(crate) struct SceneLights {
     pub(crate) ambient: GlobalAmbientLight,
@@ -49,6 +50,7 @@ impl SceneLights {
                     light: DirectionalLight {
                         color: color(sun.color),
                         illuminance: PI * full,
+                        affects_lightmapped_mesh_diffuse: false,
                         ..DirectionalLight::default()
                     },
                     transform: Transform::default().looking_to(way, up),
@@ -59,7 +61,7 @@ impl SceneLights {
             ambient: GlobalAmbientLight {
                 color: color(lights.ambient()),
                 brightness: full,
-                ..GlobalAmbientLight::default()
+                affects_lightmapped_meshes: false,
             },
             suns,
         }

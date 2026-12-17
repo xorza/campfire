@@ -11,9 +11,9 @@ use bevy::ecs::schedule::common_conditions::resource_exists;
 use bevy::ecs::system::{Query, Res, ResMut};
 use bevy::ecs::world::{Mut, World};
 use bevy::image::{Image, ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
-use bevy::math::{Affine2, Vec2};
+use bevy::math::{Affine2, Rect, Vec2};
 use bevy::mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology};
-use bevy::pbr::{MeshMaterial3d, StandardMaterial};
+use bevy::pbr::{Lightmap, MeshMaterial3d, StandardMaterial};
 use bevy::time::Time;
 use campfire_client_files::{Minimap, TerrainFile, WaterSurface};
 use campfire_units::HeightGrid;
@@ -24,6 +24,7 @@ use crate::view::ground_heights::GroundHeights;
 use crate::view::match_hud::MatchHud;
 use crate::view::minimap::{MinimapGround, TerrainSource};
 use crate::view::package_source::PackageAssets;
+use crate::view::scene_lights::EXPOSURE;
 use crate::view::terrain_meshes::TerrainMeshes;
 
 /// Draws a map's terrain, its file and its composed texture as the client data keeps them
@@ -45,6 +46,7 @@ struct DrawnTerrain {
     grid: HeightGrid,
     ground: Handle<Mesh>,
     overlay: Option<Handle<Mesh>>,
+    light: Handle<Image>,
 }
 
 /// A water surface's flow, in repeats of its texture a second, which moves its material's
@@ -88,12 +90,19 @@ impl TerrainViewPlugin {
                 grid,
             };
             let minimap = MinimapGround::of(terrain, &look);
-            let TerrainMeshes { ground, overlay } = TerrainMeshes::of(file, grid);
+            let TerrainMeshes {
+                ground,
+                overlay,
+                light,
+            } = TerrainMeshes::of(file, grid);
             let laid = grid.clone();
             world.insert_resource(minimap);
             let texture = world
                 .resource_mut::<Assets<Image>>()
                 .add(image.into_image());
+            let light = world
+                .resource_mut::<Assets<Image>>()
+                .add(light.into_image());
             let surface = file.surface();
             // The surface's reflectance is half its specular factor, as Bevy's glTF loader reads
             // `KHR_materials_specular`.
@@ -102,6 +111,7 @@ impl TerrainViewPlugin {
                 metallic: surface.metallic,
                 perceptual_roughness: surface.roughness,
                 reflectance: surface.specular * 0.5,
+                lightmap_exposure: 1.0 / EXPOSURE.exposure(),
                 ..StandardMaterial::default()
             };
             let overlay_material = FileBlend::ground(ground_material.clone(), OVERLAY_BIAS);
@@ -111,9 +121,24 @@ impl TerrainViewPlugin {
             let mut meshes = world.resource_mut::<Assets<Mesh>>();
             let ground = meshes.add(ground.into_mesh());
             let overlay = (!overlay.indices.is_empty()).then(|| meshes.add(overlay.into_mesh()));
-            world.spawn((Mesh3d(ground.clone()), MeshMaterial3d(ground_material)));
+            // Its baked light over the whole grid, a sample a texel (02-engine-core.md, The
+            // terrain's light is baked at its samples).
+            let lightmap = Lightmap {
+                image: light.clone(),
+                uv_rect: Rect::new(0.0, 0.0, 1.0, 1.0),
+                bicubic_sampling: false,
+            };
+            world.spawn((
+                Mesh3d(ground.clone()),
+                MeshMaterial3d(ground_material),
+                lightmap.clone(),
+            ));
             if let Some(overlay) = &overlay {
-                world.spawn((Mesh3d(overlay.clone()), MeshMaterial3d(overlay_material)));
+                world.spawn((
+                    Mesh3d(overlay.clone()),
+                    MeshMaterial3d(overlay_material),
+                    lightmap,
+                ));
             }
             for surface in file.water() {
                 Self::draw_water(world, surface);
@@ -123,6 +148,7 @@ impl TerrainViewPlugin {
                 grid: laid,
                 ground,
                 overlay,
+                light,
             });
         });
     }
@@ -197,13 +223,22 @@ impl TerrainViewPlugin {
         heights: Res<'_, GroundHeights>,
         mut drawn: ResMut<'_, DrawnTerrain>,
         mut meshes: ResMut<'_, Assets<Mesh>>,
+        mut images: ResMut<'_, Assets<Image>>,
     ) {
         if !heights.is_changed() || drawn.grid == *heights.grid() {
             return;
         }
         let drawn = &mut *drawn;
         drawn.grid.clone_from(heights.grid());
-        let TerrainMeshes { ground, overlay } = TerrainMeshes::of(&drawn.file, &drawn.grid);
+        let TerrainMeshes {
+            ground,
+            overlay,
+            light,
+        } = TerrainMeshes::of(&drawn.file, &drawn.grid);
+        // Of one size and format, the image keeps its texture, which the lightmap holds.
+        images
+            .insert(&drawn.light, light.into_image())
+            .expect("the terrain's light is of its own assets");
         meshes
             .insert(&drawn.ground, ground.into_mesh())
             .expect("the terrain's mesh is of its own assets");

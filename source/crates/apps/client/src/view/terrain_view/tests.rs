@@ -2,8 +2,8 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::math::{UVec2, Vec3};
 use bevy::mesh::VertexAttributeValues;
 use campfire_client_files::{
-    GroundQuad, Overlay, TerrainDecals, TerrainFileFields, TerrainQuads, TerrainSurface,
-    TerrainTexture, WaterVertex,
+    GroundQuad, MapLight, MapLights, Overlay, TerrainDecals, TerrainFileFields, TerrainQuads,
+    TerrainSurface, TerrainTexture, WaterVertex,
 };
 use campfire_math::Num;
 
@@ -38,6 +38,14 @@ fn terrain(overlays: Vec<Overlay>, water: Vec<WaterSurface>) -> (TerrainFile, Gr
             roughness: 0.5,
             specular: 0.5,
         },
+        lights: MapLights::new(
+            [0.0; 3],
+            [MapLight {
+                color: [1.0; 3],
+                direction: Vec3::NEG_Y,
+            }],
+        )
+        .unwrap(),
         water,
     };
     let file = TerrainFile::new(fields).unwrap();
@@ -90,10 +98,12 @@ fn the_start_draws_the_ground_of_the_terrain_kept_and_its_overlays_of_its_textur
         TerrainViewPlugin::draw(&mut world);
         // The ground, and one mesh of every overlay, each of the file's surface.
         assert_eq!(drawn(&mut world), vec![surface; meshes]);
-        // The one texture, the start's, taken from its files; and the minimap's ground of it.
+        // The one texture, the start's, taken from its files, and the light baked at the 3 × 2
+        // samples; and the minimap's ground of it.
         let images = world.resource::<Assets<Image>>();
-        let sizes: Vec<_> = images.iter().map(|(_, image)| image.size()).collect();
-        assert_eq!(sizes, [UVec2::splat(4)]);
+        let mut sizes: Vec<_> = images.iter().map(|(_, image)| image.size()).collect();
+        sizes.sort_by_key(UVec2::to_array);
+        assert_eq!(sizes, [UVec2::new(3, 2), UVec2::splat(4)]);
         assert!(world.resource::<ClientLoad>().terrain_image.is_none());
         assert!(world.contains_resource::<MinimapGround>());
         // Heights that change, the first sample up a step of 0.625 m, lay the ground's mesh, and
@@ -121,6 +131,18 @@ fn the_start_draws_the_ground_of_the_terrain_kept_and_its_overlays_of_its_textur
         world.insert_resource(GroundHeights::of(grid, Some(file.quads())));
         world.run_system_once(TerrainViewPlugin::follow).unwrap();
         assert_eq!(heights(&world), [0.0, 0.625]);
+        // Each drawn mesh lies under the light's one image, baked again in its place: level, a
+        // sun of 1 straight down gives 255; the first sample's raise tilts it and its east and
+        // south neighbors, the first's by 0.0625 on both axes, a share of 1 / √1.0078 = 0.9961,
+        // 254.0 truncated to 254, the others' by 0.0625 over two cells or one, 254 too.
+        let mut lightmaps = world.query::<&Lightmap>();
+        let lit: Vec<_> = lightmaps.iter(&world).map(|map| map.image.id()).collect();
+        assert_eq!(lit.len(), meshes);
+        assert!(lit.iter().all(|&image| image == lit[0]));
+        let images = world.resource::<Assets<Image>>();
+        let texels = images.get(lit[0]).unwrap().data.as_ref().unwrap();
+        let reds: Vec<u8> = texels.iter().step_by(4).copied().collect();
+        assert_eq!(reds, [254, 254, 255, 254, 255, 255]);
     }
     // A map of no terrain, or of no heights, draws none.
     let mut bare = world_of(ClientLoad::default());

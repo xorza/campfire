@@ -211,10 +211,10 @@ impl MapImport {
     /// its heights and each unit's body whole; its waypoints within them as markers, and the names
     /// of those past them, which it drops; the walls of its cliffs and its water within them
     /// (09-zero-hour.md, Cliffs are walls; world-drawn.md, Water walls the ground layer); its
-    /// first `lights` object lights, as the game draws `NumberGlobalLights` of each, which the
-    /// terrain is lit by too; their ambient color is the first light's, as the game takes it;
-    /// its roads as the terrain's decals, after its overlays; and its water as the terrain's
-    /// surfaces, lit by its first `lights` terrain lights.
+    /// first `lights` object lights, as the game draws `NumberGlobalLights` of each, and its first
+    /// `lights` terrain lights as the terrain's, each set's ambient color its first light's, as
+    /// the game takes it; its roads as the terrain's decals, after its overlays; and its water as
+    /// the terrain's surfaces, lit by its terrain lights.
     pub(crate) fn new(file: &ZeroHourMap, sources: MapSources<'_, '_>) -> Result<Self, MapError> {
         let MapSources {
             rules,
@@ -240,6 +240,17 @@ impl MapImport {
         let map_lights = MapLights::new(
             file.lights[0].ambient,
             file.lights[..lights].iter().map(|light| MapLight {
+                color: light.diffuse,
+                direction: Vec3::from_array(axes::y_up(light.position)),
+            }),
+        )
+        .ok_or(MapError::LightDirection)?;
+        // The ground's own lights, as `doTheLight` lights each terrain vertex by the first
+        // terrain light's ambient and each drawn terrain light's diffuse (02-engine-core.md, The
+        // terrain's light is baked at its samples).
+        let terrain_lights = MapLights::new(
+            file.terrain_lights[0].ambient,
+            file.terrain_lights[..lights].iter().map(|light| MapLight {
                 color: light.diffuse,
                 direction: Vec3::from_array(axes::y_up(light.position)),
             }),
@@ -271,6 +282,7 @@ impl MapImport {
             decals: drawn.decals.into_decals(),
             texture: atlas.into_texture(),
             surface: SURFACE,
+            lights: terrain_lights,
             water,
         })
         .map_err(MapError::TerrainFile)?;

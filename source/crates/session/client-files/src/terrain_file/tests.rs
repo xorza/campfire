@@ -1,6 +1,7 @@
 use campfire_codec::{Binary, BinaryError};
 
 use super::*;
+use crate::map_lights::MapLight;
 use crate::water_surface::WaterVertex;
 
 /// A grid of 3 × 2 samples, two cells, with an overlay over the second and a decal triangle; a
@@ -73,6 +74,14 @@ fn fields() -> TerrainFileFields {
         decals,
         texture,
         surface,
+        lights: MapLights::new(
+            [0.25, 0.25, 0.25],
+            [MapLight {
+                color: [0.75, 0.75, 0.5],
+                direction: Vec3::new(1.0, -1.0, 0.0),
+            }],
+        )
+        .unwrap(),
         water: vec![water],
     }
 }

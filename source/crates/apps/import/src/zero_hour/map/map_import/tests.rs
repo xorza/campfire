@@ -156,20 +156,33 @@ fn a_map_s_lights_are_its_time_of_day_s_on_the_engine_s_axes() {
     let imported = fixture.import(&file, &mut names, 3).unwrap();
     // The afternoon's lights: light `l` of time 2 has ambient [2, l, 0], diffuse [2, l, 1]
     // and position [2, l, 2], which is the engine's [2, 2, −l]. The objects' lights are 3 to
-    // 5, after the terrain's 0 to 2, which the import drops; their ambient is light 3's.
-    let object_light = |at: f32| MapLight {
+    // 5, their ambient light 3's; the terrain's, 0 to 2, are its file's, their ambient light 0's.
+    let light = |at: f32| MapLight {
         color: [2.0, at, 1.0],
         direction: Vec3::new(2.0, 2.0, -at),
     };
     assert_eq!(
         MapLights::decode(&imported.lights).unwrap(),
-        MapLights::new([2.0, 3.0, 0.0], [3.0, 4.0, 5.0].map(object_light)).unwrap()
+        MapLights::new([2.0, 3.0, 0.0], [3.0, 4.0, 5.0].map(light)).unwrap()
+    );
+    let terrain = TerrainFile::decode(&imported.terrain).unwrap();
+    assert_eq!(
+        *terrain.lights(),
+        MapLights::new([2.0, 0.0, 0.0], [0.0, 1.0, 2.0].map(light)).unwrap()
     );
     // Drawn in two lights, each keeps its first two.
     let two = fixture.import(&file, &mut names, 2).unwrap();
     assert_eq!(MapLights::decode(&two.lights).unwrap().lights().len(), 2);
+    let terrain = TerrainFile::decode(&two.terrain).unwrap();
+    assert_eq!(terrain.lights().lights().len(), 2);
     // An object light it draws that goes no way is refused; one it does not draw is not.
     file.lights[1].position = [0.0; 3];
+    let refused = fixture.import(&file, &mut names, 3).map(drop);
+    assert_eq!(refused, Err(MapError::LightDirection));
+    assert!(fixture.import(&file, &mut names, 1).is_ok());
+    // So is a terrain light.
+    file.lights[1].position = [1.0; 3];
+    file.terrain_lights[1].position = [0.0; 3];
     let refused = fixture.import(&file, &mut names, 3).map(drop);
     assert_eq!(refused, Err(MapError::LightDirection));
     assert!(fixture.import(&file, &mut names, 1).is_ok());

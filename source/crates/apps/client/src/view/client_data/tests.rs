@@ -158,6 +158,7 @@ fn a_map_keeps_its_terrain_over_its_heights_and_splits_their_cells_as_it_draws_t
             decals: TerrainDecals::default(),
             texture,
             surface,
+            lights: MapLights::new([0.5; 3], []).unwrap(),
             water: Vec::new(),
         };
         Binary::encode(&TerrainFile::new(fields).unwrap())

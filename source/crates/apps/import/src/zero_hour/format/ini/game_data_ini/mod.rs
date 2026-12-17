@@ -508,7 +508,8 @@ impl GameDataIni {
         Ok(())
     }
 
-    /// How many of each map's object lights the terrain and the objects are drawn in.
+    /// How many of each map's terrain lights and object lights the terrain and the objects are drawn
+    /// in.
     pub(crate) const fn global_lights(&self) -> usize {
         self.global_lights
     }
