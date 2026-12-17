@@ -1,18 +1,19 @@
 use bevy::ecs::system::RunSystemOnce;
-use bevy::math::{UVec2, Vec2};
+use bevy::math::{UVec2, Vec3};
 use bevy::mesh::VertexAttributeValues;
 use campfire_client_files::{
     GroundQuad, Overlay, TerrainDecals, TerrainFileFields, TerrainQuads, TerrainSurface,
-    TerrainTexture,
+    TerrainTexture, WaterVertex,
 };
 use campfire_math::Num;
 
 use super::*;
 use crate::view::client_data::terrain_image::TerrainImage;
+use crate::view::file_material::Factors;
 
 /// A terrain of the two cells of 3 × 2 samples 10 m apart, of a texture of 4 × 4 texels, with
-/// `overlays`; and its heights.
-fn terrain(overlays: Vec<Overlay>) -> (TerrainFile, GroundHeights) {
+/// `overlays` and the water's surfaces `water`; and its heights.
+fn terrain(overlays: Vec<Overlay>, water: Vec<WaterSurface>) -> (TerrainFile, GroundHeights) {
     let step = Num::from_bits(5 << (Num::FRAC_BITS - 3));
     let grid = HeightGrid::new([Num::ZERO; 2], Num::int(10), step, 3, vec![0; 6]).unwrap();
     let ground = GroundQuad {
@@ -37,6 +38,7 @@ fn terrain(overlays: Vec<Overlay>) -> (TerrainFile, GroundHeights) {
             roughness: 0.5,
             specular: 0.5,
         },
+        water,
     };
     let file = TerrainFile::new(fields).unwrap();
     let heights = GroundHeights::of(grid, Some(file.quads()));
@@ -77,7 +79,7 @@ fn the_start_draws_the_ground_of_the_terrain_kept_and_its_overlays_of_its_textur
     // The surface of each: its reflectance half its specular factor.
     let surface = [0.25, 0.5, 0.25];
     for (overlays, meshes) in [(vec![], 1), (vec![overlay], 2)] {
-        let (file, heights) = terrain(overlays);
+        let (file, heights) = terrain(overlays, Vec::new());
         let image = TerrainImage::of_texels(UVec2::splat(4), [9, 8, 7, 255].repeat(16));
         let mut world = world_of(ClientLoad {
             terrain: Some(file),
@@ -112,7 +114,7 @@ fn the_start_draws_the_ground_of_the_terrain_kept_and_its_overlays_of_its_textur
             heights
         };
         assert_eq!(heights(&world), [0.0]);
-        let (file, _) = terrain(Vec::new());
+        let (file, _) = terrain(Vec::new(), Vec::new());
         let step = world.resource::<GroundHeights>().grid().step();
         let samples = vec![1, 0, 0, 0, 0, 0];
         let grid = HeightGrid::new([Num::ZERO; 2], Num::int(10), step, 3, samples).unwrap();
@@ -125,4 +127,92 @@ fn the_start_draws_the_ground_of_the_terrain_kept_and_its_overlays_of_its_textur
     TerrainViewPlugin::draw(&mut bare);
     assert!(drawn(&mut bare).is_empty());
     assert!(!bare.contains_resource::<MinimapGround>());
+}
+
+#[test]
+fn a_water_surface_draws_its_triangles_in_its_color_over_the_ground_and_flows() {
+    let surface = |color: [f32; 3], flow: Vec2| WaterSurface {
+        texture: None,
+        color,
+        flow,
+        vertices: [([0.0, 0.0], 0.0), ([10.0, 0.0], 0.5), ([10.0, -10.0], 1.0)]
+            .map(|([x, z], opacity)| WaterVertex {
+                position: Vec3::new(x, 7.0, z),
+                uv: Vec2::new(x / 150.0, z / 150.0),
+                opacity,
+            })
+            .to_vec(),
+        triangles: vec![[0, 1, 2]],
+    };
+    let still = surface([0.5, 0.25, 1.0], Vec2::ZERO);
+    let flowing = surface([1.0; 3], Vec2::new(0.5, -0.25));
+    let (file, heights) = terrain(Vec::new(), vec![still, flowing]);
+    let image = TerrainImage::of_texels(UVec2::splat(4), [9, 8, 7, 255].repeat(16));
+    let mut world = world_of(ClientLoad {
+        terrain: Some(file),
+        terrain_image: Some(image),
+        ..ClientLoad::default()
+    });
+    world.insert_resource(heights);
+    TerrainViewPlugin::draw(&mut world);
+    // The ground, then each surface: its color unlit, blended after the ground's marks, and its
+    // vertices' opacities as their colors' alpha; the flowing one flows.
+    let mut drawn = world.query::<(&Mesh3d, &MeshMaterial3d<FileMaterial>, Option<&WaterFlow>)>();
+    let materials = world.resource::<Assets<FileMaterial>>();
+    let meshes = world.resource::<Assets<Mesh>>();
+    let mut water: Vec<_> = drawn
+        .iter(&world)
+        .filter_map(|(mesh, material, flow)| {
+            let material = materials.get(&material.0).unwrap();
+            material.base.unlit.then(|| {
+                let mesh = meshes.get(&mesh.0).unwrap();
+                let Some(VertexAttributeValues::Float32x4(colors)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+                else {
+                    panic!("a water surface's mesh has colors");
+                };
+                let alphas: Vec<f32> = colors.iter().map(|color| color[3]).collect();
+                let indices: Vec<usize> = mesh.indices().unwrap().iter().collect();
+                assert_eq!(material.base.depth_bias, f32::MIN / 4.0);
+                assert_eq!(material.extension.factors, Factors::Alpha);
+                (material.base.base_color, alphas, indices, flow.copied())
+            })
+        })
+        .collect();
+    water.sort_by_key(|(.., flow)| flow.is_some());
+    assert_eq!(
+        water,
+        [
+            (
+                Color::srgb(0.5, 0.25, 1.0),
+                vec![0.0, 0.5, 1.0],
+                vec![0, 1, 2],
+                None
+            ),
+            (
+                Color::srgb(1.0, 1.0, 1.0),
+                vec![0.0, 0.5, 1.0],
+                vec![0, 1, 2],
+                Some(WaterFlow(Vec2::new(0.5, -0.25)))
+            ),
+        ]
+    );
+    // After 5 s, the flowing surface's texture has moved 2.5 repeats across, 0.5 within one,
+    // and -1.25 along, 0.75 within one; the still one has not moved.
+    let mut time = Time::<()>::default();
+    time.advance_by(Duration::from_secs(5));
+    world.insert_resource(time);
+    world.run_system_once(TerrainViewPlugin::flow).unwrap();
+    let mut moved: Vec<Vec2> = world
+        .resource::<Assets<FileMaterial>>()
+        .iter()
+        .filter(|(_, material)| material.base.unlit)
+        .map(|(_, material)| material.base.uv_transform.translation)
+        .collect();
+    moved.sort_by(|a, b| a.x.total_cmp(&b.x));
+    assert_eq!(moved, [Vec2::ZERO, Vec2::new(0.5, 0.75)]);
+    assert_eq!(
+        WaterFlow(Vec2::new(0.5, -0.25)).offset(Duration::ZERO),
+        Vec2::ZERO
+    );
 }

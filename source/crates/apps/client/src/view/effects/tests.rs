@@ -34,7 +34,8 @@ use campfire_projectiles::{Flight, Payload, Projectile};
 use campfire_sim::{IdAllocator, MatchRate, Position, Unpredicted};
 use campfire_units::{Body, BodyUnit, Dead, Facing, Life, Meter, MoveStep, TypeOrigin};
 use campfire_values::{
-    ActionId, DamageKind, DeathKind, NameId, Names, Rank, Tag, TagSet, Team, UnitTags, UnitType,
+    ActionId, DamageKind, DeathKind, NameId, Names, PackageIndex, Rank, Tag, TagSet, Team,
+    UnitTags, UnitType,
 };
 
 use super::*;

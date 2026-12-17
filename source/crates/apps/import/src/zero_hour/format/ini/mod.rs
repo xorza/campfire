@@ -33,6 +33,7 @@ pub(crate) mod science_ini;
 pub(crate) mod special_power_ini;
 pub(crate) mod terrain_ini;
 pub(crate) mod upgrade_ini;
+pub(crate) mod water_ini;
 pub(crate) mod weapon_bonus;
 pub(crate) mod weapon_ini;
 pub(crate) mod weapon_slot;

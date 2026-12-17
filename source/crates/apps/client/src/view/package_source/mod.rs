@@ -12,6 +12,8 @@ use bevy::asset::io::{
     AssetReader, AssetReaderError, AssetReaderFuture, AssetSourceBuilder, PathStream, Reader,
     ReaderNotSeekableError, STACK_FUTURE_SIZE, SeekableReader, StackFuture, VecReader,
 };
+use bevy::asset::{AssetPath, AssetServer, Handle, RenderAssetUsages};
+use bevy::image::{Image, ImageLoaderSettings, ImageSampler};
 use bevy::tasks::ConditionalSendFuture;
 use bevy::tasks::futures_lite::AsyncRead;
 use campfire_common::ErrorReport;
@@ -98,6 +100,23 @@ impl PackageAssets {
     fn is_model(path: &Path) -> bool {
         path.extension()
             .is_some_and(|extension| extension == "glb" || extension == "gltf")
+    }
+
+    /// The handle of the mode package's texture at `path`, sampled by `sampler`, its load
+    /// started, for the GPU alone, as nothing reads a drawn texture's texels.
+    pub(crate) fn mode_texture(
+        assets: &AssetServer,
+        path: &PackagePath,
+        sampler: ImageSampler,
+    ) -> Handle<Image> {
+        let path = Self::asset_path(PackageIndex::MODE, path);
+        assets
+            .load_builder()
+            .with_settings(move |settings: &mut ImageLoaderSettings| {
+                settings.asset_usage = RenderAssetUsages::RENDER_WORLD;
+                settings.sampler = sampler.clone();
+            })
+            .load(AssetPath::from(path))
     }
 
     /// The asset path of the file at `path` in the package at `place`.

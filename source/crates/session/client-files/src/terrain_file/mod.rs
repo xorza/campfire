@@ -7,11 +7,13 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
 use crate::error::TerrainFileError;
+use crate::water_surface::WaterSurface;
 
 /// A map's terrain, `client/maps/<name>/terrain.bin`, through `Binary` (02-engine-core.md, Client):
 /// a ground quad for each cell of the map's height grid and the overlays drawn over them, each with
 /// its own coordinates in its texture; the decals drawn over both; the texture, composed of package
-/// textures as the client loads it; and the surface it is lit as. It names no rule of a game.
+/// textures as the client loads it; the surface it is lit as; and its water's surfaces, in drawing
+/// order. It names no rule of a game.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct TerrainFile {
@@ -25,6 +27,7 @@ pub struct TerrainFileFields {
     pub decals: TerrainDecals,
     pub texture: TerrainTexture,
     pub surface: TerrainSurface,
+    pub water: Vec<WaterSurface>,
 }
 
 /// The quads over a height grid of `columns` samples a row: a ground quad for each of its cells,
@@ -119,13 +122,15 @@ impl TerrainFile {
     /// The terrain of `fields`; an error unless its ground quads fill whole rows of its grid's
     /// cells, every overlay names one of them, every coordinate and point is finite, every decal
     /// triangle names its vertices, every copy and border wrap lies within the texture, each place
-    /// and size on texels each level halves to, and every factor of its surface is from 0 to 1.
+    /// and size on texels each level halves to, every factor of its surface is from 0 to 1, and
+    /// each water surface holds.
     pub fn new(fields: TerrainFileFields) -> Result<Self, TerrainFileError> {
         let TerrainFileFields {
             quads,
             decals,
             texture,
             surface,
+            water,
         } = &fields;
         let cells = quads.columns.checked_sub(1).filter(|&cells| cells > 0);
         let Some(cells) = cells.map(|cells| cells as usize) else {
@@ -156,6 +161,9 @@ impl TerrainFile {
         if !factors.iter().all(|factor| (0.0..=1.0).contains(factor)) {
             return Err(TerrainFileError::Surface);
         }
+        for surface in water {
+            surface.check()?;
+        }
         Ok(Self { fields })
     }
 
@@ -173,6 +181,10 @@ impl TerrainFile {
 
     pub const fn surface(&self) -> TerrainSurface {
         self.fields.surface
+    }
+
+    pub fn water(&self) -> &[WaterSurface] {
+        &self.fields.water
     }
 
     /// The file of the map `map`.

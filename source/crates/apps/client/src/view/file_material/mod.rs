@@ -224,6 +224,21 @@ impl FileBlend {
         marks
     }
 
+    /// The material a water surface draws in over the ground, of `base`, blended by its alpha,
+    /// unlit and of both faces: as the ground's marks, but after them.
+    pub(crate) fn water(base: StandardMaterial) -> FileMaterial {
+        let mut water = Self::ground(
+            StandardMaterial {
+                unlit: true,
+                cull_mode: None,
+                ..base
+            },
+            0,
+        );
+        water.base.depth_bias = f32::MIN / 4.0;
+        water
+    }
+
     /// The material particles of `texture` draw in, in `blend` (02-engine-core.md, Particles run on
     /// the CPU and draw as billboards of the one material): the texture tinted by each vertex's
     /// color, unlit, of both faces, writing no depth, and painted by no team.

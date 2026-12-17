@@ -27,6 +27,7 @@ use crate::zero_hour::format::ini::science_ini::ScienceIni;
 use crate::zero_hour::format::ini::special_power_ini::SpecialPowerIni;
 use crate::zero_hour::format::ini::terrain_ini::TerrainIni;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeIni;
+use crate::zero_hour::format::ini::water_ini::WaterIni;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::install::Install;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
@@ -46,6 +47,7 @@ pub(crate) struct ZeroHourRules {
     pub(crate) roads: RoadsIni,
     pub(crate) game_data: GameDataIni,
     pub(crate) mouse: MouseIni,
+    pub(crate) water: WaterIni,
     pub(crate) command_map: CommandMapIni,
     pub(crate) objects: ObjectIni,
     pub(crate) variations: VariationImport,
@@ -112,6 +114,7 @@ impl ZeroHourRules {
             roads: install.read_inis("Roads", RoadsIni::default(), RoadsIni::read)?,
             game_data: install.read_inis("GameData", GameDataIni::default(), GameDataIni::read)?,
             mouse: install.read_inis("Mouse", MouseIni::default(), MouseIni::read)?,
+            water: install.read_inis("Water", WaterIni::default(), WaterIni::read)?,
             command_map: Self::command_map(install)?,
             locomotors: install.read_inis(
                 "Locomotor",

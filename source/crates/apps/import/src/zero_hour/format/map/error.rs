@@ -86,6 +86,9 @@ pub enum MapReadError {
     /// A number of its lighting is not finite.
     #[error("a number of its lighting is not finite")]
     Lighting,
+    /// A river starts at a negative point.
+    #[error("a river starts at point {0}")]
+    RiverStart(i32),
 }
 
 /// Why a map's terrain is not one the import converts: a count or an index that reaches past
@@ -150,6 +153,7 @@ pub enum Chunk {
     Object,
     GlobalLighting,
     WorldInfo,
+    PolygonTriggers,
 }
 
 impl Chunk {
@@ -162,6 +166,7 @@ impl Chunk {
             Self::Object => "Object",
             Self::GlobalLighting => "GlobalLighting",
             Self::WorldInfo => "WorldInfo",
+            Self::PolygonTriggers => "PolygonTriggers",
         }
     }
 }

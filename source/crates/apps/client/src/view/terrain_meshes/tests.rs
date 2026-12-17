@@ -86,6 +86,7 @@ fn file() -> TerrainFile {
         decals,
         texture,
         surface,
+        water: Vec::new(),
     })
     .unwrap()
 }

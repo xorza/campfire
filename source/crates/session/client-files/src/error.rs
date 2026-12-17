@@ -133,6 +133,16 @@ pub enum TerrainFileError {
     /// A factor of its surface is not from 0 to 1.
     #[error("a factor of its surface is not from 0 to 1")]
     Surface,
+    /// A water surface's color is not from 0 to 1.
+    #[error("a water surface's color is not from 0 to 1")]
+    WaterColor,
+    /// A water surface's flow, point or coordinate is not finite, or an opacity is not from 0
+    /// to 1.
+    #[error("a water surface's flow, point, coordinate or opacity does not hold")]
+    WaterVertex,
+    /// A water surface's triangle, by its index, names a vertex past the surface's.
+    #[error("water triangle {0} names a vertex past its surface's")]
+    WaterTriangle(usize),
 }
 
 /// Why a texture of the package is none a composed texture takes.

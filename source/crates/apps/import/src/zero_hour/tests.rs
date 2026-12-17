@@ -71,6 +71,7 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::player_template_ini::samples::PLAYER_TEMPLATES;
 use crate::zero_hour::format::ini::upgrade_ini::samples::UPGRADES;
+use crate::zero_hour::format::ini::water_ini::WaterTransparency;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::format::map::map_file::samples::map;
@@ -1283,6 +1284,8 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         road_textures: &[],
         bridge_models: &BridgeModels::default(),
         bridge_look: &DeclaredName::new("bridges_0").unwrap(),
+        water: &WaterTransparency::default(),
+        water_texture: None,
     };
     let expected = MapImport::new(&file, sources).unwrap();
     assert_eq!(
@@ -1601,7 +1604,8 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             },
         ]
     );
-    // The flash's texture is in no archive: its triangle is untextured, and the import says so.
+    // The flash's texture is in no archive: its triangle is untextured, and the import says so;
+    // as the water's, which the fixture map's pond draws, is in none either.
     let textures: Vec<&str> = imported
         .losses
         .iter()
@@ -1610,7 +1614,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             _ => None,
         })
         .collect();
-    assert_eq!(textures, ["gone.tga"]);
+    assert_eq!(textures, ["TWWater01.tga", "gone.tga"]);
     // The rocks, a fence 10 m long at a scale of 2, draw the rock moved 5 m back from the middle
     // of their line, 2.5 at their scale (09-zero-hour.md, A fence is a line).
     assert_eq!(

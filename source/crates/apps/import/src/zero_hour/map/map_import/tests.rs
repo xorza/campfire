@@ -4,7 +4,6 @@ use bevy_math::UVec2;
 use campfire_codec::TomlTable;
 use campfire_declarations::SectionReaders;
 use campfire_units::{GroundError, MetricData};
-use campfire_values::PackagePath;
 
 use super::*;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
@@ -142,6 +141,8 @@ impl MapFixture {
             road_textures: &road_textures,
             bridge_models: &BridgeModels::default(),
             bridge_look: &DeclaredName::new("bridges_0").unwrap(),
+            water: &WaterTransparency::default(),
+            water_texture: None,
         };
         MapImport::new(file, sources)
     }

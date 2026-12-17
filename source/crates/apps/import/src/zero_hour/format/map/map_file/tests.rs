@@ -5,7 +5,7 @@ use miniz_oxide::deflate::compress_to_vec_zlib;
 
 use super::*;
 use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
-use crate::zero_hour::format::map::map_file::samples::{HEIGHTS, map};
+use crate::zero_hour::format::map::map_file::samples::{HEIGHTS, map, polygons};
 use crate::zero_hour::format::map::map_object::Waypoint;
 use crate::zero_hour::format::ref_pack::error::RefPackError;
 use crate::zero_hour::format::ref_pack::samples::literal;
@@ -28,14 +28,18 @@ fn lighting_of_an_older_version_keeps_the_game_s_dark_lights_and_needs_a_time_of
         );
     }
     let lighting = read(1, &one).unwrap();
-    let lights = lighting.lights;
-    // The night, the fourth: its first terrain light is floats 0 to 8, which the import drops,
-    // its first object light 9 to 17; the others as the game starts them. Its models follow
-    // the night; at the evening, the third, they do not.
-    assert!(lighting.night);
+    let lights = lighting.lit.objects;
+    // The night, the fourth: its first terrain light is floats 0 to 8, its first object light
+    // 9 to 17; the others as the game starts them. At the evening, the third, the evening's.
+    assert_eq!(lighting.time, TimeOfDay::Night);
     let mut evening = one.clone();
     evening[..4].copy_from_slice(&3_i32.to_le_bytes());
-    assert!(!read(1, &evening).unwrap().night);
+    let evening = read(1, &evening).unwrap();
+    assert_eq!(evening.time, TimeOfDay::Evening);
+    assert_eq!(evening.lit.terrain[0].ambient, [3.0, 3.03125, 3.0625]);
+    assert_eq!(lighting.lit.terrain[0].ambient, [4.0, 4.03125, 4.0625]);
+    assert_eq!(lighting.lit.terrain[0].position, [4.1875, 4.21875, 4.25]);
+    assert_eq!(lighting.lit.terrain[1..], [GameLight::DARK; 2]);
     assert_eq!(lights[0].ambient, [4.28125, 4.3125, 4.34375]);
     assert_eq!(lights[0].position, [4.468_75, 4.5, 4.531_25]);
     assert_eq!(lights[1..], [GameLight::DARK; 2]);
@@ -232,6 +236,69 @@ fn a_map_reads_its_heights_terrain_and_kept_objects_packed_or_not() {
         }
     };
     assert_eq!(read.lights, [3, 4, 5].map(light));
+    assert_eq!(read.terrain_lights, [0, 1, 2].map(light));
+    assert_eq!(read.time, TimeOfDay::Afternoon);
+    // Its water areas: the pond and the stream, the script's area and the polygon of one point
+    // dropped, each at its first point's height.
+    assert_eq!(
+        read.water,
+        [
+            WaterArea::new(
+                1,
+                vec![[-15, -15], [5, -15], [5, -5], [-15, -5]],
+                WaterKind::Standing
+            ),
+            WaterArea::new(
+                5,
+                vec![[100, 0], [110, 0], [110, 50], [100, 50]],
+                WaterKind::River { start: 0 }
+            ),
+        ]
+    );
+}
+
+#[test]
+fn water_areas_are_read_by_their_version_and_a_river_starts_at_a_point() {
+    let read = |version: u16, bytes: &[u8]| {
+        ZeroHourMap::water(RawChunk {
+            id: 0,
+            version,
+            body: ChunkReader::new(bytes),
+        })
+    };
+    // Version 2: a name, an id and the water's byte, no layer and no river; its height its
+    // first point's, the second's 9 not read.
+    let two = [
+        &1_i32.to_le_bytes()[..],
+        &ChunkWriter::text(b"Lake"),
+        &3_i32.to_le_bytes(),
+        &[1],
+        &2_i32.to_le_bytes(),
+        &[4_i32, 5, 6, 7, 8, 9].map(i32::to_le_bytes).concat(),
+    ]
+    .concat();
+    assert_eq!(
+        read(2, &two),
+        Ok(vec![WaterArea::new(
+            6,
+            vec![[4, 5], [7, 8]],
+            WaterKind::Standing
+        )])
+    );
+    // A river that starts before its first point is refused; a version past 4 or before 2 too.
+    let mut river = polygons();
+    let at = river.len() - 4 * 13 - 4;
+    river[at..at + 4].copy_from_slice(&(-1_i32).to_le_bytes());
+    assert_eq!(read(4, &river), Err(MapReadError::RiverStart(-1)));
+    for version in [1, 5] {
+        assert_eq!(
+            read(version, &polygons()),
+            Err(MapReadError::Version {
+                chunk: Chunk::PolygonTriggers,
+                version
+            })
+        );
+    }
 }
 
 #[test]

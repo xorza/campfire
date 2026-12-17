@@ -1,15 +1,21 @@
+use std::time::Duration;
+
 use bevy::app::{App, Plugin, Startup, Update};
-use bevy::asset::{Assets, Handle};
+use bevy::asset::{AssetServer, Assets, Handle, RenderAssetUsages};
+use bevy::color::Color;
 use bevy::ecs::change_detection::DetectChanges;
+use bevy::ecs::component::Component;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::common_conditions::resource_exists;
-use bevy::ecs::system::{Res, ResMut};
+use bevy::ecs::system::{Query, Res, ResMut};
 use bevy::ecs::world::{Mut, World};
-use bevy::image::Image;
-use bevy::mesh::{Mesh, Mesh3d};
+use bevy::image::{Image, ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::math::{Affine2, Vec2};
+use bevy::mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology};
 use bevy::pbr::{MeshMaterial3d, StandardMaterial};
-use campfire_client_files::{Minimap, TerrainFile};
+use bevy::time::Time;
+use campfire_client_files::{Minimap, TerrainFile, WaterSurface};
 use campfire_units::HeightGrid;
 
 use crate::view::client_data::ClientLoad;
@@ -17,11 +23,13 @@ use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::match_hud::MatchHud;
 use crate::view::minimap::{MinimapGround, TerrainSource};
+use crate::view::package_source::PackageAssets;
 use crate::view::terrain_meshes::TerrainMeshes;
 
 /// Draws a map's terrain, its file and its composed texture as the client data keeps them
 /// (02-engine-core.md, Client): lays its ground, its overlays and its decals over the map's
-/// heights, lit by the map's lights as every model is. A map with no terrain draws none.
+/// heights, lit by the map's lights as every model is, and its water's surfaces over them, their
+/// textures flowing. A map with no terrain draws none.
 #[derive(Debug)]
 pub(crate) struct TerrainViewPlugin;
 
@@ -39,12 +47,17 @@ struct DrawnTerrain {
     overlay: Option<Handle<Mesh>>,
 }
 
+/// A water surface's flow, in repeats of its texture a second, which moves its material's
+/// texture each frame.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+struct WaterFlow(Vec2);
+
 impl Plugin for TerrainViewPlugin {
     fn build(&self, app: &mut App) {
         FileMaterialPlugin::require(app);
         app.add_systems(Startup, Self::draw);
         let follow = Self::follow.run_if(resource_exists::<DrawnTerrain>);
-        app.add_systems(Update, follow.after(GroundHeights::follow));
+        app.add_systems(Update, (follow.after(GroundHeights::follow), Self::flow));
     }
 }
 
@@ -102,6 +115,9 @@ impl TerrainViewPlugin {
             if let Some(overlay) = &overlay {
                 world.spawn((Mesh3d(overlay.clone()), MeshMaterial3d(overlay_material)));
             }
+            for surface in file.water() {
+                Self::draw_water(world, surface);
+            }
             world.insert_resource(DrawnTerrain {
                 file: file.clone(),
                 grid: laid,
@@ -109,6 +125,69 @@ impl TerrainViewPlugin {
                 overlay,
             });
         });
+    }
+
+    /// Spawns the mesh of the water surface `surface`, in its color, unlit, its texture repeated
+    /// and loaded by the asset server, and its flow when it flows.
+    fn draw_water(world: &mut World, surface: &WaterSurface) {
+        let repeated = ImageSampler::Descriptor(ImageSamplerDescriptor {
+            address_mode_u: ImageAddressMode::Repeat,
+            address_mode_v: ImageAddressMode::Repeat,
+            ..ImageSamplerDescriptor::linear()
+        });
+        let texture = (surface.texture.as_ref()).map(|path| {
+            PackageAssets::mode_texture(world.resource::<AssetServer>(), path, repeated)
+        });
+        let [red, green, blue] = surface.color;
+        let material = FileBlend::water(StandardMaterial {
+            base_color: Color::srgb(red, green, blue),
+            base_color_texture: texture,
+            ..StandardMaterial::default()
+        });
+        let material = world.resource_mut::<Assets<FileMaterial>>().add(material);
+        let mesh = Self::water_mesh(surface);
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh);
+        let mut water = world.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
+        if surface.flow != Vec2::ZERO {
+            water.insert(WaterFlow(surface.flow));
+        }
+    }
+
+    /// The mesh of `surface`: its vertices, facing up, each of its opacity as its color's alpha,
+    /// and its triangles, in the render world alone.
+    fn water_mesh(surface: &WaterSurface) -> Mesh {
+        let vertices = &surface.vertices;
+        let positions: Vec<[f32; 3]> = vertices.iter().map(|at| at.position.to_array()).collect();
+        let uvs: Vec<[f32; 2]> = vertices.iter().map(|at| at.uv.to_array()).collect();
+        let colors: Vec<[f32; 4]> = (vertices.iter())
+            .map(|at| [1.0, 1.0, 1.0, at.opacity])
+            .collect();
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_NORMAL,
+            vec![[0.0, 1.0, 0.0]; vertices.len()],
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+        .with_inserted_indices(Indices::U32(surface.triangles.as_flattened().to_vec()))
+    }
+
+    /// Moves each flowing water surface's texture by its flow over the time since the start,
+    /// within one repeat, so its offset keeps its precision however long the match runs.
+    fn flow(
+        time: Res<'_, Time>,
+        waters: Query<'_, '_, (&WaterFlow, &MeshMaterial3d<FileMaterial>)>,
+        mut materials: ResMut<'_, Assets<FileMaterial>>,
+    ) {
+        for (flow, material) in &waters {
+            let mut material = (materials.get_mut(&material.0))
+                .expect("a water surface's material is of its own assets");
+            material.base.uv_transform = Affine2::from_translation(flow.offset(time.elapsed()));
+        }
     }
 
     /// Lays the terrain's meshes again over the ground's heights where they changed from those
@@ -133,6 +212,15 @@ impl TerrainViewPlugin {
                 .insert(handle, overlay.into_mesh())
                 .expect("the terrain's mesh is of its own assets");
         }
+    }
+}
+
+impl WaterFlow {
+    /// Its texture's offset after `elapsed`, within one repeat.
+    fn offset(self, elapsed: Duration) -> Vec2 {
+        let seconds = elapsed.as_secs_f64();
+        let within = |flow: f32| (f64::from(flow) * seconds).rem_euclid(1.0) as f32;
+        Vec2::new(within(self.0.x), within(self.0.y))
     }
 }
 

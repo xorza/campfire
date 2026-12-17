@@ -16,13 +16,14 @@ use campfire_navigation::MapNavigationData;
 use campfire_units::{
     BoundsData, CellSplit, CoarseSpan, Ground, GroundData, HeightGrid, MapPoint, PlayData,
 };
-use campfire_values::Scalar;
+use campfire_values::{PackagePath, Scalar};
 use campfire_vision::{GridData, GridLooks};
 
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
 use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
+use crate::zero_hour::format::ini::water_ini::WaterTransparency;
 use crate::zero_hour::format::map::PATHFIND_CELL;
 use crate::zero_hour::format::map::map_file::{MapHeights, ZeroHourMap};
 use crate::zero_hour::format::map::map_object::ObjectPlace;
@@ -34,7 +35,7 @@ use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::bridge_towers::{BridgeTowers, PlacedBridge, TowerSources};
-use crate::zero_hour::map::cliff_walls::CliffWalls;
+use crate::zero_hour::map::ground_walls::GroundWalls;
 use crate::zero_hour::map::map_bridges::{BridgeSources, LaidBridges, MapBridges};
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::road_buffer::RoadBuffer;
@@ -42,6 +43,8 @@ use crate::zero_hour::map::road_mesh::RoadGround;
 use crate::zero_hour::map::road_pieces::RoadPieces;
 use crate::zero_hour::map::terrain_atlas::{PackageTexture, TerrainAtlas};
 use crate::zero_hour::map::terrain_cells::TerrainCells;
+use crate::zero_hour::map::water_areas::WaterAreas;
+use crate::zero_hour::map::water_mesh::{WaterGround, WaterLook, WaterMesh};
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
@@ -173,6 +176,10 @@ pub(crate) struct MapSources<'a, 'r> {
     /// The models of the drawn bridges, and the look the map's drawn bridges take.
     pub(crate) bridge_models: &'a BridgeModels,
     pub(crate) bridge_look: &'a DeclaredName,
+    /// The map's water settings, its `map.ini`'s over `Water.ini`'s, and the package's texture
+    /// of their standing water's, none of one no archive holds.
+    pub(crate) water: &'a WaterTransparency,
+    pub(crate) water_texture: Option<PackagePath>,
 }
 
 /// The terrain's surface, rough, of no metal or specular, as the import's materials are
@@ -202,11 +209,12 @@ impl MapImport {
     /// objects, of a look of `object_looks`, or none when it has none, and every other as a unit of
     /// the type `names` gives it, the bridge-like ones first, in the map's order; bounds that hold
     /// its heights and each unit's body whole; its waypoints within them as markers, and the names
-    /// of those past them, which it drops; the walls of its cliffs within them (09-zero-hour.md,
-    /// Cliffs are walls); and its first `lights` object lights, as the game draws
-    /// `NumberGlobalLights` of each, which the terrain is lit by too; their ambient color is the
-    /// first light's, as the game takes it; and its roads as the terrain's decals, after its
-    /// overlays.
+    /// of those past them, which it drops; the walls of its cliffs and its water within them
+    /// (09-zero-hour.md, Cliffs are walls; world-drawn.md, Water walls the ground layer); its
+    /// first `lights` object lights, as the game draws `NumberGlobalLights` of each, which the
+    /// terrain is lit by too; their ambient color is the first light's, as the game takes it;
+    /// its roads as the terrain's decals, after its overlays; and its water as the terrain's
+    /// surfaces, lit by its first `lights` terrain lights.
     pub(crate) fn new(file: &ZeroHourMap, sources: MapSources<'_, '_>) -> Result<Self, MapError> {
         let MapSources {
             rules,
@@ -219,6 +227,8 @@ impl MapImport {
             road_textures,
             bridge_models,
             bridge_look,
+            water,
+            water_texture,
         } = sources;
         let ini = &rules.objects;
         let heights = Self::heights(&file.heights)?;
@@ -245,11 +255,23 @@ impl MapImport {
             quads: &quads,
         };
         let drawn = RoadBuffer::of(roads).draw(&rules.roads, road_ground, atlas.roads());
+        let water_look = WaterLook::new(
+            water,
+            rules.water.diffuse[file.time.index()],
+            &file.terrain_lights[..lights],
+            water_texture,
+        );
+        let water_ground = WaterGround {
+            heights: &file.heights,
+            quads: &quads.ground,
+        };
+        let water = WaterMesh::draw(&file.water, water_ground, &water_look);
         let terrain = TerrainFile::new(TerrainFileFields {
             quads,
             decals: drawn.decals.into_decals(),
             texture: atlas.into_texture(),
             surface: SURFACE,
+            water,
         })
         .map_err(MapError::TerrainFile)?;
         let mut low = heights.origin();
@@ -463,7 +485,8 @@ impl MapImport {
             .map(|cell| cell.cliff)
             .collect();
         let frame = Self::frame(&file.heights);
-        let walls = CliffWalls::of(&cliffs, file.heights.width).walls(frame, bounds);
+        let water = WaterAreas::new(&file.water).cells(&file.heights);
+        let walls = GroundWalls::of(&cliffs, &water, file.heights.width).walls(frame, bounds);
         // A planar map of its bounds, its ground, its navigation and its grid of the partition's
         // cells from the world's origin, which the shroud is drawn at and sight looks by,
         // shrouded as `UseShroud` says a skirmish starts (09-zero-hour.md, Zero Hour sees by the

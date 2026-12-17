@@ -4,6 +4,8 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Decide
 
+- **Navigation.** A unit whose locomotor moves on water walks as a ground unit and goes round the water walls of an imported Zero Hour map, as the spy drone in a skirmish and the civilian boats; the options are a kind of walker of its own that the water's walls do not hold, or a layer of water beside the ground's.
+
 ## Research
 
 - **Client.** A match of the imported Zero Hour starts with 11 conditions of its looks over `UnitLooks::MOST_TESTS`, each logged and left untested, from `upgrade_chinaoverlordpropagandatower_created` to `using_weapon_c`.

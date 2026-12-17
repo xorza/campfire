@@ -60,6 +60,13 @@ pub(crate) struct InstallMap {
 }
 
 impl InstallMap {
+    /// The path of its settings, the `map.ini` beside it, as `GameLogic::startNewGame` reads it.
+    pub(crate) fn ini(&self) -> ArchivePath {
+        let path = self.path.as_str();
+        let name = self.path.file_name();
+        ArchivePath::of(&format!("{}map.ini", &path[..path.len() - name.len()]))
+    }
+
     /// The path of its picture, the `.tga` beside it of its name, as `getMapPreviewImage` finds
     /// it.
     pub(crate) fn picture(&self) -> ArchivePath {

@@ -502,6 +502,26 @@ impl<'r> GameWrite<'r> {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             bridge_models.load(&file.objects, &game.roads, &mut assets)?;
+            // The map's water over the game's (`GameLogic::startNewGame` reads its `map.ini`
+            // with overrides), its texture as the game finds it.
+            let ini = map.ini();
+            let water = if self.install.contains(&ini) {
+                let bytes = self.install.read(&ini)?;
+                (game.water.transparency.of_map(&bytes))
+                    .map_err(|error| ZeroHourError::Ini { path: ini, error })?
+            } else {
+                game.water.transparency.clone()
+            };
+            let water_texture = if file.water.is_empty() {
+                None
+            } else if let Some(path) = self.art.texture(&water.texture) {
+                let texture = game_path::texture(&path)?;
+                written.textures.insert(path);
+                Some(texture)
+            } else {
+                losses.drop(ImportLoss::Texture(water.texture.clone()));
+                None
+            };
             let bridge_look = DeclaredName::new(&format!("bridges_{place}"))
                 .expect("`bridges_` and digits are a name");
             let sources = MapSources {
@@ -515,6 +535,8 @@ impl<'r> GameWrite<'r> {
                 textures: &textures,
                 roads: &map_roads,
                 road_textures: &road_textures,
+                water: &water,
+                water_texture,
             };
             let imported = MapImport::new(&file, sources).map_err(in_map)?;
             self.writer

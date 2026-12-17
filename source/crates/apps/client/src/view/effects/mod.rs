@@ -1,14 +1,12 @@
 use bevy::app::{App, FixedPostUpdate, Plugin, Startup, Update};
-use bevy::asset::{AssetPath, AssetServer, Assets, Handle, RenderAssetUsages};
+use bevy::asset::{AssetPath, AssetServer, Assets, Handle};
 use bevy::camera::visibility::Visibility;
 use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut};
 use bevy::ecs::entity::Entity;
 use bevy::ecs::schedule::common_conditions::{not, resource_exists};
 use bevy::ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
-use bevy::image::{
-    Image, ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
-};
+use bevy::image::{Image, ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::PointLight;
 use bevy::pbr::StandardMaterial;
 use bevy::transform::components::Transform;
@@ -16,7 +14,7 @@ use bevy::world_serialization::WorldAssetRoot;
 use campfire_client_files::{Blend, TerrainFile};
 use campfire_names::MatchNames;
 use campfire_units::TypeOriginBook;
-use campfire_values::{PackageIndex, PackagePath};
+use campfire_values::PackagePath;
 
 use crate::view::client_data::ClientLoad;
 use crate::view::effects::beam_run::BeamRun;
@@ -199,7 +197,8 @@ impl EffectsPlugin {
             .groups()
             .iter()
             .map(|group| {
-                let texture = mode_texture(&assets, &group.texture, ImageSampler::Default);
+                let texture =
+                    PackageAssets::mode_texture(&assets, &group.texture, ImageSampler::Default);
                 let material = materials.add(FileBlend::particles(texture, group.blend));
                 GroupMesh::new(material, GroupKind::Particles)
             })
@@ -209,7 +208,11 @@ impl EffectsPlugin {
         let surface = load.terrain.as_ref().map(TerrainFile::surface);
         let mut mark = |path: &PackagePath| {
             let base = StandardMaterial {
-                base_color_texture: Some(mode_texture(&assets, path, ImageSampler::Default)),
+                base_color_texture: Some(PackageAssets::mode_texture(
+                    &assets,
+                    path,
+                    ImageSampler::Default,
+                )),
                 ..StandardMaterial::default()
             };
             let base = match surface {
@@ -242,7 +245,7 @@ impl EffectsPlugin {
             let material = materials.add(FileBlend::particles(texture, Blend::Add));
             GroupMesh::new(material, GroupKind::Particles)
         };
-        let texture = |path| mode_texture(&assets, path, repeated.clone());
+        let texture = |path| PackageAssets::mode_texture(&assets, path, repeated.clone());
         let stream_meshes: Vec<GroupMesh> = (plays.stream_textures().iter())
             .map(|path| additive(texture(path)))
             .collect();
@@ -331,19 +334,6 @@ impl EffectsPlugin {
     fn ground(heights: Option<&GroundHeights>) -> impl Fn(f32, f32) -> f32 + '_ {
         move |x, z| heights.map_or(0.0, |heights| heights.at(x, z))
     }
-}
-
-/// The handle of the mode package's texture at `path`, sampled by `sampler`, its load started, for
-/// the GPU alone, as nothing reads an effect's texels.
-fn mode_texture(assets: &AssetServer, path: &PackagePath, sampler: ImageSampler) -> Handle<Image> {
-    let path = PackageAssets::asset_path(PackageIndex::MODE, path);
-    assets
-        .load_builder()
-        .with_settings(move |settings: &mut ImageLoaderSettings| {
-            settings.asset_usage = RenderAssetUsages::RENDER_WORLD;
-            settings.sampler = sampler.clone();
-        })
-        .load(AssetPath::from(path))
 }
 
 impl WreckSpawns<'_, '_> {
