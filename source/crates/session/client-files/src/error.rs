@@ -145,6 +145,14 @@ pub enum TerrainFileError {
     WaterTriangle(usize),
 }
 
+/// Why a decal is none the ground shows (world-drawn.md, A radius is a decal on the ground).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum RadiusDecalError {
+    /// Its opacity is below 0 or past 1.
+    #[error("its opacity is below 0 or past 1")]
+    Opacity,
+}
+
 /// Why a look's sway is none a drawing sways by (world-drawn.md, A drawing sways in the breeze).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum SwayLookError {

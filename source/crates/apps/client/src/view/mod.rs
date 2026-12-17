@@ -34,6 +34,7 @@ pub(crate) mod fog;
 pub(crate) mod footing;
 pub(crate) mod ghost;
 pub(crate) mod glide;
+pub(crate) mod ground_decals;
 pub(crate) mod ground_heights;
 pub(crate) mod guise;
 pub(crate) mod level_rise;

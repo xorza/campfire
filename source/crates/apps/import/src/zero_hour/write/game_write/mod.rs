@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU8, NonZeroU32};
 use std::path::Path;
@@ -9,12 +10,12 @@ use campfire_client_files::{
     KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, Minimap, ModelScale, ModelTop,
     ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile,
     PixelRadius, PlaceOrder, PowerBar, PowerFills, PromotionMark, RadarMark, RadarShown, RadarSpin,
-    SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TerrainFile,
-    TrackMarks, TreadDust, WreckGround,
+    SelectingFile, ShellFile, ShownBars, SizedDecal, SoundFile, SpeedScale, TagIcon, TagMark,
+    TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_package::{MapFile, ModeFile, UnitsFile};
 use campfire_package_disk::{PackageWriter, WrittenPackage};
 use campfire_package_format::PackageFiles;
@@ -33,6 +34,7 @@ use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
 use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
+use crate::zero_hour::format::ini::radius_cursor_type::RadiusCursorType;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::install::Install;
 use crate::zero_hour::install::art_paths::ArtPaths;
@@ -46,6 +48,7 @@ use crate::zero_hour::looks::model_converter::ConvertedFiles;
 use crate::zero_hour::looks::model_import::laid_model::LaidModel;
 use crate::zero_hour::looks::wreck_import::WreckSources;
 use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::image_miss::ImageMiss;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
@@ -312,8 +315,8 @@ impl<'r> GameWrite<'r> {
             look.key = button.key;
             look.description = button.description;
         }
-        for (action, radius) in panel.cursor_radii {
-            effects.actions.entry(action).or_default().cursor_radius = Some(radius);
+        for (action, cursor) in panel.cursors {
+            effects.actions.entry(action).or_default().cursor = Some(cursor);
         }
         let units = ClientUnits::new(ClientUnitsFields {
             units: looks.units,
@@ -659,7 +662,30 @@ impl<'r> GameWrite<'r> {
             |name| art.texture(name),
             losses,
         )?;
-        panel.cursor_radii = production.panel.cursor_radii(&game.powers, losses);
+        // Each cursor's decal, of each type an action aims by and of a guard's, each once
+        // (02-engine-core.md, An aimed action shows its radius).
+        let cursors = production.panel.cursors(&game.powers, losses);
+        let mut decals = BTreeMap::new();
+        let kinds = cursors.values().map(|cursor| cursor.kind);
+        for kind in kinds.chain([RadiusCursorType::GuardArea]) {
+            if let Entry::Vacant(vacant) = decals.entry(kind) {
+                let decal = match game.in_game_ui.cursors.get(&kind) {
+                    Some(decal) => {
+                        panel.decal(decal, kind.block(), |name| art.texture(name), losses)?
+                    }
+                    None => None,
+                };
+                vacant.insert(decal);
+            }
+        }
+        panel.cursors = (cursors.into_iter())
+            .filter_map(|(action, cursor)| {
+                let decal = decals.get(&cursor.kind)?.clone()?;
+                let radius = cursor.radius;
+                Some((action, SizedDecal { radius, decal }))
+            })
+            .collect();
+        let guard_cursor = decals.remove(&RadiusCursorType::GuardArea).flatten();
         // The panel of perks: each faction's purchase sets, each at its places on the game's
         // grid of 5 columns of 3, down each column, its buttons' icons (02-engine-core.md, The perk
         // panel by a choice).
@@ -723,6 +749,27 @@ impl<'r> GameWrite<'r> {
                 look.icon = Some(icon);
             }
         }
+        // The decal of each type's attack its power orders (world-drawn.md, A radius is a decal
+        // on the ground).
+        for object in game.objects.objects() {
+            let Some(attack) = object.attack_decal(&game.creation_lists) else {
+                continue;
+            };
+            let name = TypeName::of(object)?;
+            let Some(look) = looks.get_mut(name.declared()) else {
+                continue;
+            };
+            let texture = |name: &str| art.texture(name);
+            let decal = panel.decal(&attack.decal, &object.name, texture, losses)?;
+            let radius = game_float::to_num(attack.decal_radius)
+                .ok()
+                .and_then(Distance::new);
+            let Some(radius) = radius else {
+                losses.drop(Dropped::of(&object.name, EffectDropCause::Decal));
+                continue;
+            };
+            look.attack_decal = decal.map(|decal| SizedDecal { radius, decal });
+        }
         let found =
             |name: Option<&str>| PanelImport::found(&game.images, |name| art.texture(name), name);
         let disabled = game.animations.get(DISABLED_ANIMATION);
@@ -761,6 +808,7 @@ impl<'r> GameWrite<'r> {
             chat: None,
             diplomacy: None,
             promotion,
+            guard_cursor,
         };
         let shortcuts = ShortcutImport::of(game, &production.panel.actions, losses)?;
         Ok(Panels {

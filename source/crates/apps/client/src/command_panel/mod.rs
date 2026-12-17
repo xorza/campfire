@@ -298,7 +298,6 @@ impl Plugin for CommandPanelPlugin {
             Startup,
             (Self::set_up, Self::load_looks, Self::spawn).chain(),
         );
-        app.add_systems(Startup, RadiusCursor::add_tint);
         app.add_systems(PreUpdate, Self::press_keys.after(InputSystems));
         app.add_systems(
             Update,

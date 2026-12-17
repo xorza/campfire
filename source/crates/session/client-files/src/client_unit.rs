@@ -13,6 +13,7 @@ use crate::die_look::DieLook;
 use crate::orbit_look::OrbitLook;
 use crate::panel_icon::PanelIcon;
 use crate::panel_place::{PanelPlaces, PanelUpgrade};
+use crate::radius_decal::SizedDecal;
 use crate::ridden::Ridden;
 use crate::set_match::SetMatch;
 use crate::state_animation::{AnimationMode, StateAnimation};
@@ -91,6 +92,11 @@ pub struct ClientUnit {
     /// How its drawing sways in the breeze while its unit lives, of a type that sways.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sway: Option<SwayLook>,
+    /// The decal its owner sees about the point of the ground its unit attacks, while it does,
+    /// of a type whose power orders it an attack (world-drawn.md, A radius is a decal on the
+    /// ground).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_decal: Option<SizedDecal>,
     /// How a chassis on treads rides over its unit, of a type a crusher drives over; none for one
     /// driven through (02-engine-core.md, A type says how it is ridden).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -356,6 +362,7 @@ impl ClientUnit {
             },
             chassis: None,
             sway: None,
+            attack_decal: None,
             ridden: None,
             steer_ms: None,
             door: None,
@@ -395,6 +402,7 @@ impl ClientUnit {
             tread: _,
             chassis: _,
             sway: _,
+            attack_decal: _,
             ridden: _,
             steer_ms: _,
             door: _,

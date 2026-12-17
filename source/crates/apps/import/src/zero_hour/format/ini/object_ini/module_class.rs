@@ -63,6 +63,8 @@ pub(crate) enum ModuleClass {
     Slaved,
     /// A `WanderAIUpdate`, whose object walks about while idle.
     Wander,
+    /// A `RadiusDecalUpdate`, whose object shows the decal of an attack its power orders.
+    RadiusDecal,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
     UpgradeDie,
     /// A `CreateObjectDie`, whose object makes a creation list as it dies.
@@ -360,6 +362,7 @@ impl ModuleClass {
         ("hordeupdate", Self::Horde),
         ("slavedupdate", Self::Slaved),
         ("wanderaiupdate", Self::Wander),
+        ("radiusdecalupdate", Self::RadiusDecal),
         ("upgradedie", Self::UpgradeDie),
         ("createobjectdie", Self::CreateDie),
         ("instantdeathbehavior", Self::InstantDeath),

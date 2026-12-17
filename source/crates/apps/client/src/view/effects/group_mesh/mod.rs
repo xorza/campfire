@@ -64,7 +64,7 @@ pub(super) struct BeamMeshes {
 
 /// A draw group: its material, what it draws, by its place among the groups, and its mesh.
 #[derive(Debug)]
-pub(super) struct GroupMesh {
+pub(crate) struct GroupMesh {
     material: Handle<FileMaterial>,
     kind: GroupKind,
     drawn: GroupDrawn,
@@ -73,7 +73,7 @@ pub(super) struct GroupMesh {
 /// What a group draws: particles, which no shadow falls on, and which the blended meshes are
 /// ordered among by where they are, or a ground's marks, which take the shadows the ground takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum GroupKind {
+pub(crate) enum GroupKind {
     Particles,
     Marks,
 }
@@ -265,7 +265,7 @@ impl EffectsPlugin {
 
 impl GroupMesh {
     /// A group of `kind` drawn with `material`, of no mesh until it first holds a quad.
-    pub(super) const fn new(material: Handle<FileMaterial>, kind: GroupKind) -> Self {
+    pub(crate) const fn new(material: Handle<FileMaterial>, kind: GroupKind) -> Self {
         Self {
             material,
             kind,
@@ -276,7 +276,7 @@ impl GroupMesh {
     /// Draws `quads`: its mesh takes their buffers and gives the last frame's for them, which
     /// the next frame fills again, so no frame copies a group; made with its entity as it first
     /// holds a quad, hidden while it holds none.
-    pub(super) fn show(
+    pub(crate) fn show(
         &mut self,
         quads: &mut GroupQuads,
         meshes: &mut Assets<Mesh>,

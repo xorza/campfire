@@ -339,6 +339,10 @@ impl OpenObject {
                 self.object.wanders = true;
                 return None;
             }
+            ModuleClass::RadiusDecal => {
+                self.object.radius_decal = true;
+                return None;
+            }
             ModuleClass::Topple => {
                 self.object.topple = Some(IniTopple::default());
                 ReadBlock::Topple

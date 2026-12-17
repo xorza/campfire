@@ -585,7 +585,7 @@ impl PowerImport {
             if !first {
                 return Err(PowerDropCause::OtherLists);
             }
-            self.attack(cx, needed, producer, &at, *attack)?
+            self.attack(cx, needed, producer, &at, attack)?
         } else if let Some(weapon) = module.fired(&rules.creation_lists) {
             if !first {
                 return Err(PowerDropCause::OtherLists);
@@ -1148,7 +1148,7 @@ impl PowerImport {
         needed: &mut NeededUpgrades,
         producer: &NamedObject<'r>,
         at: &PowerAt<'r, '_>,
-        attack: IniAttack,
+        attack: &IniAttack,
     ) -> Result<MadePower<'r>, PowerDropCause> {
         let rules = cx.rules;
         if CombatImport::fired_lock(producer.object, rules) != Some(attack.slot) {

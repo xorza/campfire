@@ -1,13 +1,13 @@
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
-use std::ops::Range;
 
 use bevy::ecs::resource::Resource;
 use bevy::math::{Vec2, Vec3};
 use campfire_client_files::{ListScorch, ScorchMarks};
 
+use crate::view::effects::ground_lattice::{GroundLattice, LaidSquare};
 use crate::view::effects::particle_quads::GroupQuads;
-use crate::view::ground_heights::{GridSpan, GroundHeights};
+use crate::view::ground_heights::GroundHeights;
 use crate::view::view_dice::ViewDice;
 
 /// The scorches the effects marked the ground with (02-engine-core.md, A scorch is a mark of the
@@ -27,16 +27,6 @@ struct Scorch {
     at: Vec2,
     radius: f32,
     cell: usize,
-}
-
-/// The lattice a scorch lies over: the samples of the ground's grid whose cells meet its square,
-/// or, over level ground at 0 of no grid, its square's corners.
-#[derive(Debug)]
-struct Lattice<'a> {
-    ground: Option<&'a GroundHeights>,
-    span: GridSpan,
-    low: Vec2,
-    high: Vec2,
 }
 
 impl ScorchRun {
@@ -78,99 +68,29 @@ impl ScorchRun {
         let most = usize::try_from(self.marks.vertices).expect("a u32 fits usize");
         for scorch in self.scorches.iter().rev() {
             let reach = Vec2::splat(scorch.radius);
-            let lattice = Lattice::of(ground, scorch.at - reach, scorch.at + reach);
-            let GridSpan { columns, rows } = &lattice.span;
-            if columns.len() < 2 || rows.len() < 2 {
+            let lattice = GroundLattice::of(ground, scorch.at - reach, scorch.at + reach);
+            let vertices = lattice.vertices();
+            if vertices == 0 {
                 continue;
             }
-            if quads.positions.len() + columns.len() * rows.len() > most {
+            if quads.positions.len() + vertices > most {
                 break;
             }
             let cell = self.marks.cells[scorch.cell];
-            let [low, high] = [Vec2::from(cell.low), Vec2::from(cell.high)];
-            let first = u32::try_from(quads.positions.len()).expect("the vertices fit u32");
-            for row in rows.clone() {
-                for column in columns.clone() {
-                    let point = lattice.point(column, row);
-                    let across = (Vec2::new(point.x, point.z) - lattice.low) / (2.0 * reach);
-                    quads
-                        .positions
-                        .push([point.x, point.y + self.marks.lift, point.z]);
-                    quads.uvs.push((low + (high - low) * across).to_array());
-                    quads.colors.push([1.0; 4]);
-                }
-            }
-            let width = u32::try_from(columns.len()).expect("a lattice's columns fit u32");
-            let index = |column: usize, row: usize| {
-                let [column, row] = [column - columns.start, row - rows.start]
-                    .map(|at| u32::try_from(at).expect("a lattice fits u32"));
-                first + row * width + column
-            };
-            for row in Self::cells(rows) {
-                for column in Self::cells(columns) {
-                    let corners = [
-                        index(column, row),
-                        index(column + 1, row),
-                        index(column + 1, row + 1),
-                        index(column, row + 1),
-                    ];
-                    // Counter-clockwise seen from above, `x` along the cell's first side and `z`
-                    // along its last.
-                    let [a, b, c, d] = corners;
-                    let triangles = if lattice.is_flipped(column, row) {
-                        [a, d, b, b, d, c]
-                    } else {
-                        [a, c, b, a, d, c]
-                    };
-                    quads.indices.extend_from_slice(&triangles);
-                }
-            }
+            lattice.lay(
+                quads,
+                LaidSquare {
+                    lift: self.marks.lift,
+                    uv: [Vec2::from(cell.low), Vec2::from(cell.high)],
+                    color: [1.0; 4],
+                },
+            );
         }
-    }
-
-    /// The cells between the samples of `samples`, by their first.
-    const fn cells(samples: &Range<usize>) -> Range<usize> {
-        samples.start..samples.end - 1
     }
 
     /// Its quads, which its mesh takes and gives its last build's for.
     pub(crate) const fn quads_mut(&mut self) -> &mut GroupQuads {
         &mut self.quads
-    }
-}
-
-impl<'a> Lattice<'a> {
-    /// The lattice under the square from `low` to `high` over `ground`.
-    fn of(ground: Option<&'a GroundHeights>, low: Vec2, high: Vec2) -> Self {
-        let span = ground.map_or(
-            GridSpan {
-                columns: 0..2,
-                rows: 0..2,
-            },
-            |ground| ground.span(low, high),
-        );
-        Self {
-            ground,
-            span,
-            low,
-            high,
-        }
-    }
-
-    /// The point of the sample of `column` and `row`.
-    fn point(&self, column: usize, row: usize) -> Vec3 {
-        if let Some(ground) = self.ground {
-            return ground.point(column, row);
-        }
-        let corner = |at: usize, low: f32, high: f32| if at == 0 { low } else { high };
-        let x = corner(column, self.low.x, self.high.x);
-        Vec3::new(x, 0.0, corner(row, self.low.y, self.high.y))
-    }
-
-    /// Whether the cell from the sample of `column` and `row` splits from its corner 1 to 3.
-    fn is_flipped(&self, column: usize, row: usize) -> bool {
-        self.ground
-            .is_some_and(|ground| ground.is_flipped(column, row))
     }
 }
 

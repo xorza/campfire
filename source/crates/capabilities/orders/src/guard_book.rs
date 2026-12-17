@@ -60,6 +60,12 @@ impl Book for GuardBook {
 }
 
 impl GuardBook {
+    /// The inner range of a guard of a unit of `sight`, its rule's ratio of it, which a client
+    /// shows about the point a player aims a guard at; none for a mode of no guard.
+    pub fn inner_range(&self, sight: Num) -> Option<Distance> {
+        Some(self.0?.run(sight).inner)
+    }
+
     /// The mode's `[guard]`; an error for a negative ratio, an outer one below the inner, or a
     /// time too long to count.
     pub fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
@@ -85,5 +91,32 @@ impl GuardBook {
             scan: time(data.scan_ms)?,
             return_scan: time(data.return_scan_ms)?,
         })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_common::Ticks;
+    use campfire_math::{Distance, Num};
+
+    use crate::guard_book::{GuardBook, GuardRule};
+
+    #[test]
+    fn a_guard_s_inner_range_is_its_ratio_of_the_sight_rounded_down() {
+        // A ratio of 1.5 of a sight of 100 is 150; of a sight of one step past 3, 4.5 and a step
+        // and a half, rounded down to 4.5 and a step. A mode of no guard gives none.
+        let tick = Ticks::new(1);
+        let book = GuardBook(Some(GuardRule {
+            inner: Num::int(3) / 2,
+            outer: Num::int(2),
+            chase: tick,
+            scan: tick,
+            return_scan: tick,
+        }));
+        let range = |sight| book.inner_range(sight).map(Distance::get);
+        assert_eq!(range(Num::int(100)), Some(Num::int(150)));
+        let sight = Num::int(3) + Num::EPSILON;
+        assert_eq!(range(sight), Some(Num::int(9) / 2 + Num::EPSILON));
+        assert_eq!(GuardBook(None).inner_range(Num::int(100)), None);
     }
 }

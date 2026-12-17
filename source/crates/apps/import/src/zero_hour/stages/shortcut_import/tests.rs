@@ -48,7 +48,7 @@ fn face(button: &str) -> ButtonFace {
         button: button.to_owned(),
         image: None,
         key: None,
-        cursor_power: None,
+        cursor: None,
         description: None,
     }
 }

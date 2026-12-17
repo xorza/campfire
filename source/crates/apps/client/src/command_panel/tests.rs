@@ -13,7 +13,7 @@ use campfire_client_files::{
 use campfire_codec::Toml;
 use campfire_common::Tick;
 use campfire_declarations::{ByIdBuilder, Role};
-use campfire_math::{Distance, Num, Vec3};
+use campfire_math::{Num, Vec3};
 use campfire_names::{Filter, TagNames};
 use campfire_orders::GuardTargets;
 use campfire_players::{OrderUnits, ResourceAmount};
@@ -323,7 +323,6 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
         description = "tip-action-train-ranger"
 
         [actions.power_bomb]
-        cursor_radius = "170"
         description = "tip-action-power-bomb"
     "#;
     let load = ClientLoad::of_looks([Toml::parse::<ClientUnits>(text).unwrap()]);
@@ -392,15 +391,13 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
             key: Some(Key::KeyR),
         })
     );
-    // The bomb's look gives the radius of its cursor and a description of no text, so its button
-    // shows no face and no description.
+    // The bomb's look gives a description of no text, so its button shows no face and no
+    // description.
     assert_eq!(looks.action(bomb), None);
     assert_eq!(
         [looks.description(train), looks.description(bomb)],
         [Some("Strong vs. infantry"), None]
     );
-    let radius = |action| looks.cursor_radius(action).map(Distance::get);
-    assert_eq!([radius(train), radius(bomb)], [None, Some(Num::int(170))]);
     assert_eq!(
         loaded,
         [(PackageIndex::MODE, "client/textures/atlas.ktx2".to_owned())]

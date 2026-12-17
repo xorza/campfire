@@ -13,21 +13,23 @@ use crate::hud_file::power_bar::PowerBar;
 use crate::hud_file::promotion_mark::PromotionMark;
 use crate::hud_file::tag_mark::TagMark;
 use crate::panel_icon::PanelIcon;
+use crate::radius_decal::RadiusDecal;
 
 /// A mode's `client/hud.toml`: which units show their bars, how a hit shows, the command panel's
 /// grid, how a button shows the progress of its work, the minimap, the icon each level from 2
 /// shows beside its unit's bars, the power bar, the marks of tags, the idle workers' button, and
 /// the control bar its parts show in, the lines of its messages, where a player writes a line of
-/// chat, the diplomacy screen and what shows over a unit as its level rises; a mode of no file, or
+/// chat, the diplomacy screen, what shows over a unit as its level rises, and the decal of the
+/// radius a guard's aim shows; a mode of no file, or
 /// a field the file does not give, shows every unit's bars, a ring for each hit, the default grid,
 /// a bar of progress, the default minimap, no level, no power bar, no button and no control bar,
-/// each part in its corner, no message, no chat, no diplomacy screen and nothing over a unit that
-/// rises (02-engine-core.md, Bars in screen space;
+/// each part in its corner, no message, no chat, no diplomacy screen, nothing over a unit that
+/// rises and no guard's radius (02-engine-core.md, Bars in screen space;
 /// 02-engine-core.md, The mode chooses its hit mark; 02-engine-core.md, A look places its buttons;
 /// 02-engine-core.md, A level shows its icon; 02-engine-core.md, The panel shows the power bar;
 /// 02-engine-core.md, A button's clock shows what remains; 02-engine-core.md, The control bar is a
 /// layout; 08-sessions.md, Chat; 02-engine-core.md, The diplomacy screen; 02-engine-core.md, A
-/// level's rise shows over its unit).
+/// level's rise shows over its unit; 02-engine-core.md, An aimed action shows its radius).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HudFile {
@@ -55,6 +57,8 @@ pub struct HudFile {
     pub diplomacy: Option<DiplomacyScreen>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub promotion: Option<PromotionMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub guard_cursor: Option<RadiusDecal>,
 }
 
 impl HudFile {

@@ -239,6 +239,21 @@ impl FileBlend {
         water
     }
 
+    /// The material the decals of radii draw in over the ground, of `texture` tinted by each
+    /// vertex's color, blended by its alpha and unlit: as the ground's marks, but after the water,
+    /// its depth biased by `bias` over the ground's quads (world-drawn.md, A radius is a decal on
+    /// the ground).
+    pub(crate) fn decals(texture: Handle<Image>, bias: i32) -> FileMaterial {
+        let base = StandardMaterial {
+            base_color_texture: Some(texture),
+            unlit: true,
+            ..StandardMaterial::default()
+        };
+        let mut decals = Self::ground(base, bias);
+        decals.base.depth_bias = f32::MIN / 8.0;
+        decals
+    }
+
     /// The material particles of `texture` draw in, in `blend` (02-engine-core.md, Particles run on
     /// the CPU and draw as billboards of the one material): the texture tinted by each vertex's
     /// color, unlit, of both faces, writing no depth, and painted by no team.

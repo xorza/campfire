@@ -58,6 +58,7 @@ mod perks_file;
 mod picking_file;
 mod pixel_rect;
 mod player_setting;
+mod radius_decal;
 mod ridden;
 mod scorch_marks;
 mod selecting_file;
@@ -120,7 +121,7 @@ pub use crate::effects_file::{EffectsFields, EffectsFile};
 pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
     ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
-    FogFileError, LayoutError, LobbyMenuError, MapPreviewError, OptionsMenuError,
+    FogFileError, LayoutError, LobbyMenuError, MapPreviewError, OptionsMenuError, RadiusDecalError,
     SettingsFileError, SetupMenuError, ShellFileError, SoundFileError, SwayLookError,
     TerrainFileError, TextureLevelsError, UntestedCondition,
 };
@@ -171,6 +172,7 @@ pub use crate::perks_file::{PerkPage, PerkPlace, PerksFile};
 pub use crate::picking_file::{PickingFile, PixelRadius};
 pub use crate::pixel_rect::PixelRect;
 pub use crate::player_setting::PlayerSetting;
+pub use crate::radius_decal::{RadiusDecal, RadiusDecalFields, SizedDecal};
 pub use crate::ridden::Ridden;
 pub use crate::scorch_marks::{ScorchCell, ScorchMarks};
 pub use crate::selecting_file::SelectingFile;

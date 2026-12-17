@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use campfire_client_files::{ModelScale, SwayFrame};
 
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::creation_list_ini::{CreationListIni, IniAttack};
 use crate::zero_hour::format::ini::object_ini::draw_module::{DrawKind, DrawModule};
 use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, FightData, IniBody};
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
@@ -140,6 +141,8 @@ pub(crate) struct IniObject {
     pub(super) slaved: Option<IniSlaved>,
     /// Whether it has a `WanderAIUpdate`.
     pub(super) wanders: bool,
+    /// Whether it has a `RadiusDecalUpdate`.
+    pub(super) radius_decal: bool,
     /// Its `UpgradeDie`s, in the order it gives them.
     pub(super) upgrade_dies: Vec<IniUpgradeDie>,
     /// Its `CreateObjectDie`s, in the order it gives them.
@@ -339,6 +342,7 @@ impl IniObject {
             beacon_pulse: None,
             slaved: None,
             wanders: false,
+            radius_decal: false,
             upgrade_dies: Vec::new(),
             create_dies: Vec::new(),
             instant_deaths: Vec::new(),
@@ -818,6 +822,23 @@ impl IniObject {
     /// Whether it wanders, of a `WanderAIUpdate`.
     pub(crate) const fn wanders(&self) -> bool {
         self.wanders
+    }
+
+    /// The decal its power's attack shows about its point while it attacks, of a
+    /// `RadiusDecalUpdate` and a power whose list of `lists` orders it the attack, as
+    /// `AttackNugget::create` hands its `RadiusDecalUpdate` the decal (world-drawn.md, A radius is
+    /// a decal on the ground); none of no texture or of no radius past 0, which
+    /// `createRadiusDecal` draws none of.
+    pub(crate) fn attack_decal<'l>(&self, lists: &'l CreationListIni) -> Option<&'l IniAttack> {
+        if !self.radius_decal {
+            return None;
+        }
+        let attack = self
+            .powers
+            .ocl
+            .iter()
+            .find_map(|power| power.attack(lists))?;
+        (!attack.decal.texture.is_empty() && attack.decal_radius > 0.0).then_some(attack)
     }
 
     /// Whether it is a dozer, of `KindOf`.

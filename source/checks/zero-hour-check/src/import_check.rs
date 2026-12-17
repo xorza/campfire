@@ -670,7 +670,7 @@ impl ImportCheck<'_> {
         info!(%healed, "the regenerating and healing types");
     }
 
-    /// The panel: the actions' icons, keys and cursors' radii, the looks' places, the grid's
+    /// The panel: the actions' icons, keys and cursors, the looks' places, the grid's
     /// commands of an icon, and the buttons dropped or shown in part, by cause.
     pub(crate) fn panel(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
@@ -681,7 +681,7 @@ impl ImportCheck<'_> {
         let panel = PanelCounts {
             icons: actions.clone().filter(|look| look.icon.is_some()).count(),
             keys: actions.clone().filter(|look| look.key.is_some()).count(),
-            cursors: actions.filter(|look| look.cursor_radius.is_some()).count(),
+            cursors: actions.filter(|look| look.cursor.is_some()).count(),
             panels: looks.clone().count(),
             places: looks.map(|look| look.panel.iter().count()).sum(),
             commands: (hud.panel.commands.values())

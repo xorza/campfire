@@ -51,6 +51,7 @@ use crate::view::client_data::ClientFilesPlugin;
 use crate::view::effects::EffectsPlugin;
 use crate::view::effects::topple_plays::TopplePlaysPlugin;
 use crate::view::fog::FogPlugin;
+use crate::view::ground_decals::GroundDecalsPlugin;
 use crate::view::look_states::LookStatesPlugin;
 use crate::view::minimap::MinimapPlugin;
 use crate::view::package_source::PackageAssets;
@@ -99,6 +100,7 @@ pub(crate) enum ClientModule {
     Fog,
     Minimap,
     Effects,
+    GroundDecals,
     TopplePlays,
     Sounds,
     Hud,
@@ -224,6 +226,7 @@ impl ClientModule {
             | Self::TerrainView
             | Self::Minimap
             | Self::Effects
+            | Self::GroundDecals
             | Self::Sounds
             | Self::Hud
             | Self::ControlBar
@@ -261,6 +264,7 @@ impl ClientModule {
             | Self::Fog
             | Self::Minimap
             | Self::Effects
+            | Self::GroundDecals
             | Self::TopplePlays
             | Self::Sounds
             | Self::Hud
@@ -443,6 +447,9 @@ impl ClientModule {
             }
             Self::Effects => {
                 app.add_plugins(EffectsPlugin);
+            }
+            Self::GroundDecals => {
+                app.add_plugins(GroundDecalsPlugin);
             }
             Self::TopplePlays => {
                 app.add_plugins(TopplePlaysPlugin);

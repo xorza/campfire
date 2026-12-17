@@ -1,6 +1,7 @@
+use campfire_values::PackagePath;
+
 use super::*;
 use crate::zero_hour::format::csf::string_table::samples::csf;
-use crate::zero_hour::loss::import_loss::ImportLoss;
 
 /// The labels of the buttons: the dozer's marks `d`, the sell's `s`, the stop's a digit, and the
 /// guard's nothing; and the dozer's description.
@@ -97,7 +98,7 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
             button: "Command_ConstructAmericaDozer".to_owned(),
             image: Some("SACDozer".to_owned()),
             key: Some(Key::KeyD),
-            cursor_power: None,
+            cursor: None,
             description: Some("Builds\nRepairs".to_owned()),
         }
     );
@@ -206,23 +207,25 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
 fn an_action_s_cursor_takes_the_radius_of_the_power_its_button_s_cursor_sizes_by() {
     // Five casts of the center: a bomb of a power's cursor, of the radius 170; a scan of the same
     // power but a weapon's cursor; a drop of a power's cursor of a power of no radius; a strike of
-    // one whose radius is past what a number holds; and a hack of a power no file defines.
+    // one whose radius is past what a number holds; and a hack of a power no file defines. Each
+    // cursor keeps its type.
     let strings = strings();
     let center = TypeName::named("americacommandcenter");
     let mut buttons = PanelButtons::default();
     let mut losses = LossLog::default();
-    let cast = |power: &str, power_cursor| CommandButton {
+    let cast = |power: &str, cursor| CommandButton {
         power: Some(power.to_owned()),
-        power_cursor,
+        cursor: Some(cursor),
         ..button(ButtonCommand::SpecialPower, "CONTROLBAR:Dozer", None)
     };
+    let daisy = RadiusCursorType::DaisyCutter;
     let action = |name: &str| DeclaredName::new(name).unwrap();
     let casts = [
-        ("Bomb", cast("Bomb", true)),
-        ("Scan", cast("Bomb", false)),
-        ("Drop", cast("Drop", true)),
-        ("Strike", cast("Strike", true)),
-        ("Hack", cast("Hack", true)),
+        ("Bomb", cast("Bomb", daisy)),
+        ("Scan", cast("Bomb", RadiusCursorType::AttackScatterArea)),
+        ("Drop", cast("Drop", RadiusCursorType::Paradrop)),
+        ("Strike", cast("Strike", RadiusCursorType::A10Strike)),
+        ("Hack", cast("Hack", RadiusCursorType::Radar)),
     ];
     for (at, (name, button)) in (1..).zip(&casts) {
         let made = Some(action(&name.to_lowercase()));
@@ -243,13 +246,84 @@ End
         )
         .unwrap();
     let mut losses = LossLog::default();
-    let radii = buttons.cursor_radii(&powers, &mut losses);
+    let cursors = buttons.cursors(&powers, &mut losses);
     let radius = Distance::new(Num::int(170)).unwrap();
-    assert_eq!(radii, BTreeMap::from([(action("bomb"), radius)]));
+    let bomb = PowerCursor {
+        kind: daisy,
+        radius,
+    };
+    assert_eq!(cursors, BTreeMap::from([(action("bomb"), bomb)]));
     assert_eq!(
         causes(losses),
         [("Strike".to_owned(), PanelDropCause::CursorRadius)]
     );
+}
+
+#[test]
+fn a_decal_draws_its_texture_by_its_alpha_to_its_owner_and_drops_the_rest() {
+    // The game's guard: its `.tga` found, of its color and its opacity throbbing each second.
+    let guard = IniDecal {
+        texture: "SCCGuard".to_owned(),
+        opacity: [0.5, 1.0],
+        color: [240, 240, 240, 255],
+        ..IniDecal::new()
+    };
+    let found =
+        |name: &str| (name == "SCCGuard.tga").then(|| ArchivePath::of("art/textures/sccguard.tga"));
+    // Each decal read into a panel of its own: what it draws, and what it loses.
+    let read = |decal: &IniDecal| {
+        let mut panel = PanelImport::default();
+        let mut losses = LossLog::default();
+        let drawn = panel.decal(decal, "guard", found, &mut losses).unwrap();
+        (drawn, losses.finish(), panel.textures)
+    };
+    let drawn = RadiusDecal::new(RadiusDecalFields {
+        texture: PackagePath::parse("client/textures/art/textures/sccguard.ktx2").unwrap(),
+        color: Some([240, 240, 240]),
+        opacity: [Num::HALF, Num::ONE],
+        throb_ms: NonZeroU32::new(1000).unwrap(),
+    })
+    .unwrap();
+    // The panel writes the found texture.
+    let sccguard = BTreeSet::from([ArchivePath::of("art/textures/sccguard.tga")]);
+    assert_eq!(read(&guard), (Some(drawn), Vec::new(), sccguard));
+    // One of no texture draws none, and loses nothing.
+    assert_eq!(read(&IniDecal::new()), (None, Vec::new(), BTreeSet::new()));
+    // One of another style, seen by every player, of no throb, or of an opacity past 1 is lost
+    // as a decal, and one of a texture no archive holds as its texture.
+    let dropped = || {
+        vec![ImportLoss::from(Dropped::of(
+            "guard",
+            EffectDropCause::Decal,
+        ))]
+    };
+    let lost = [
+        IniDecal {
+            style: DecalStyle::Other,
+            ..guard.clone()
+        },
+        IniDecal {
+            seen: DecalSeen::All,
+            ..guard.clone()
+        },
+        IniDecal {
+            throb_ms: 0.0,
+            ..guard.clone()
+        },
+        IniDecal {
+            opacity: [0.5, 1.5],
+            ..guard.clone()
+        },
+    ];
+    for decal in &lost {
+        assert_eq!(read(decal), (None, dropped(), BTreeSet::new()));
+    }
+    let gone = IniDecal {
+        texture: "SCCGone".to_owned(),
+        ..guard
+    };
+    let texture = vec![ImportLoss::Texture("SCCGone.tga".to_owned())];
+    assert_eq!(read(&gone), (None, texture, BTreeSet::new()));
 }
 
 #[test]

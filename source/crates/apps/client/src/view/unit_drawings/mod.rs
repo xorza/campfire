@@ -34,6 +34,7 @@ use crate::view::footing::Footing;
 use crate::view::ghost::LeavesGhost;
 use crate::view::glide::state_track::StateStop;
 use crate::view::glide::{Follows, FrameClocks, Glide, Spot};
+use crate::view::ground_decals::{GroundDecals, ShownDecal};
 use crate::view::look::{Condition, Look, Pose, ShapeKind, UnitShape};
 use crate::view::look_states::LookStates;
 use crate::view::map_metric::{self, Lifts};
@@ -136,7 +137,11 @@ impl UnitDrawings {
         newest: Res<'_, ReceivedTick>,
         units: NewUnits<'_, '_>,
         looks: Res<'_, UnitLooks>,
-        (lifts, colors): (Lifts<'_>, Res<'_, MatchColors>),
+        (lifts, colors, decals): (
+            Lifts<'_>,
+            Res<'_, MatchColors>,
+            Option<Res<'_, GroundDecals>>,
+        ),
         mut meshes: ResMut<'_, Assets<Mesh>>,
         mut capsules: Local<'_, BTreeMap<[u32; 2], Handle<Mesh>>>,
         mut cuboids: Local<'_, BTreeMap<[u32; 3], Handle<Mesh>>>,
@@ -207,6 +212,11 @@ impl UnitDrawings {
                     if let Some(sway) = looks.sway(unit_type) {
                         let mut dice = ViewDice::new(unit.to_bits());
                         drawing.insert(DrawingSway::new(sway, &mut dice));
+                    }
+                    // The decal of its power's attack, hidden until it attacks the ground.
+                    if let Some(sized) = decals.as_ref().and_then(|decals| decals.attack(unit_type))
+                    {
+                        drawing.insert(ShownDecal { sized, at: None });
                     }
                     continue;
                 }

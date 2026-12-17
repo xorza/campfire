@@ -17,6 +17,7 @@ use crate::hud_file::tag_icon::TagIcon;
 use crate::keys_file::Key;
 use crate::panel_place::PanelCommand;
 use crate::pixel_rect::PixelRect;
+use crate::radius_decal::RadiusDecalFields;
 
 #[test]
 fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
@@ -35,6 +36,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         chat: None,
         diplomacy: None,
         promotion: None,
+        guard_cursor: None,
     };
     assert_eq!(
         Toml::parse::<HudFile>("bars = \"selected\"").unwrap(),
@@ -281,8 +283,17 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     assert_eq!([mark.show_ms().get(), mark.fade_ms()], [4000, 1000]);
     assert_eq!([mark.rise(), mark.scale()], [rise, scale]);
     assert_eq!(mark.icon(), &icon);
+    // A guard's aim shows its decal.
+    let guard = RadiusDecal::new(RadiusDecalFields {
+        texture: PackagePath::parse("client/textures/guard.ktx2").unwrap(),
+        color: None,
+        opacity: [Num::HALF, Num::ONE],
+        throb_ms: NonZeroU32::new(1000).unwrap(),
+    })
+    .unwrap();
     let promoted = HudFile {
         promotion: Some(mark),
+        guard_cursor: Some(guard),
         ..HudFile::default()
     };
     assert_eq!(
@@ -315,7 +326,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert_eq!(
         refusal("rings = \"all\""),
-        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `chat`, `diplomacy`, `promotion`"
+        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `chat`, `diplomacy`, `promotion`, `guard_cursor`"
     );
 }
 

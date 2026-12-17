@@ -1,10 +1,11 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 
 use campfire_client_files::{
     ButtonLook, EmptyUpgrade, Key, PanelButton, PanelCommand, PanelGrid, PanelIcon, PanelPlace,
-    PanelPlaces, PanelUpgrade, PixelRect, PlaceOrder, TagIcon,
+    PanelPlaces, PanelUpgrade, PixelRect, PlaceOrder, RadiusDecal, RadiusDecalFields, SizedDecal,
+    TagIcon,
 };
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num};
@@ -17,13 +18,18 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::animation_2d_ini::{Anim2dMode, IniAnimation};
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
 use crate::zero_hour::format::ini::control_bar_scheme_ini::{ControlBarSchemeIni, DEFAULT_CLOCK};
+use crate::zero_hour::format::ini::ini_decal::{DecalSeen, DecalStyle, IniDecal};
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
+use crate::zero_hour::format::ini::radius_cursor_type::RadiusCursorType;
 use crate::zero_hour::format::ini::special_power_ini::SpecialPowerIni;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::image_miss::ImageMiss;
+use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::type_name::TypeName;
 
 /// The buttons of the install's command sets as its producers' panels place them
@@ -41,18 +47,32 @@ pub(crate) struct PanelButtons {
 }
 
 /// What a button shows: its name, for what it loses, its mapped image's name, its key, the
-/// power whose `RadiusCursorRadius` sizes the cursor that aims it, none for a button of no
-/// power's cursor, and the text of its description, none for a button of none.
+/// cursor that aims it, of its power's size, none for a button of no power's cursor, and the
+/// text of its description, none for a button of none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ButtonFace {
     pub(crate) button: String,
     pub(crate) image: Option<String>,
     pub(crate) key: Option<Key>,
-    pub(crate) cursor_power: Option<String>,
+    pub(crate) cursor: Option<FaceCursor>,
     pub(crate) description: Option<String>,
 }
 
-/// The panel the client draws of the buttons: each action's icon, key and description, the radius
+/// The cursor a button aims by: its type, and the power whose `RadiusCursorRadius` sizes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FaceCursor {
+    pub(crate) kind: RadiusCursorType,
+    pub(crate) power: String,
+}
+
+/// The cursor that aims an action: its type, whose decal it draws, and its radius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PowerCursor {
+    pub(crate) kind: RadiusCursorType,
+    pub(crate) radius: Distance,
+}
+
+/// The panel the client draws of the buttons: each action's icon, key and description, the decal
 /// of the cursor that aims each action whose button's power sizes one, the grid, its commands'
 /// icons, keys and descriptions, the descriptions' texts by their messages, and the atlases its
 /// icons draw from, each once, to convert.
@@ -60,7 +80,7 @@ pub(crate) struct ButtonFace {
 pub(crate) struct PanelImport {
     pub(crate) actions: BTreeMap<DeclaredName, ButtonLook>,
     pub(crate) texts: BTreeMap<String, String>,
-    pub(crate) cursor_radii: BTreeMap<DeclaredName, Distance>,
+    pub(crate) cursors: BTreeMap<DeclaredName, SizedDecal>,
     pub(crate) grid: PanelGrid,
     pub(crate) textures: BTreeSet<ArchivePath>,
     /// The icons of a veteran, an elite and a heroic unit, as `Drawable` draws `SCVeter1` to
@@ -115,21 +135,19 @@ impl PanelButtons {
         }
     }
 
-    /// The radius of the cursor that aims each action whose button's cursor sizes by its power,
-    /// that power's `RadiusCursorRadius` in `powers`, as `InGameUI::setRadiusCursor` sizes it
+    /// The cursor that aims each action whose button's cursor sizes by its power, of that
+    /// power's `RadiusCursorRadius` in `powers`, as `InGameUI::setRadiusCursor` sizes it
     /// (02-engine-core.md, An aimed action shows its radius); none for a power of none past 0, as
     /// it draws none, or of one no number holds, written to `losses`.
-    pub(crate) fn cursor_radii(
+    pub(crate) fn cursors(
         &self,
         powers: &SpecialPowerIni,
         losses: &mut LossLog,
-    ) -> BTreeMap<DeclaredName, Distance> {
-        let mut radii = BTreeMap::new();
+    ) -> BTreeMap<DeclaredName, PowerCursor> {
+        let mut cursors = BTreeMap::new();
         for (action, face) in &self.actions {
-            let Some(power) = face
-                .cursor_power
-                .as_deref()
-                .and_then(|name| powers.named(name))
+            let Some((cursor, power)) = (face.cursor.as_ref())
+                .and_then(|cursor| Some((cursor, powers.named(&cursor.power)?)))
             else {
                 continue;
             };
@@ -138,13 +156,12 @@ impl PanelButtons {
                 continue;
             };
             if radius > Num::ZERO {
-                radii.insert(
-                    action.clone(),
-                    Distance::new(radius).expect("a radius past 0"),
-                );
+                let radius = Distance::new(radius).expect("a radius past 0");
+                let kind = cursor.kind;
+                cursors.insert(action.clone(), PowerCursor { kind, radius });
             }
         }
-        radii
+        cursors
     }
 
     /// The action `producer`'s buttons made of the button `name`, when they made one.
@@ -255,7 +272,11 @@ impl PanelButtons {
                 button: name.to_owned(),
                 image: button.image.clone(),
                 key: Self::key(strings, button),
-                cursor_power: button.power.clone().filter(|_| button.power_cursor),
+                cursor: button
+                    .cursor
+                    .filter(|kind| kind.sizes_by_power())
+                    .zip(button.power.clone())
+                    .map(|(kind, power)| FaceCursor { kind, power }),
                 description: description.map(str::to_owned),
             }
         };
@@ -440,6 +461,51 @@ impl PanelImport {
                 Ok(None)
             }
         }
+    }
+
+    /// The decal of `decal`, its texture among those the panel writes, as
+    /// `RadiusDecalTemplate::createRadiusDecal` draws it (world-drawn.md, A radius is a decal on
+    /// the ground): none of no texture, which draws none; or one the client cannot draw as the
+    /// game does, of a style but the alpha decal's, a throb of no frame, an opacity past 0 to 1
+    /// or seen by every player, dropped as `item`'s, or of a texture no archive holds, its name
+    /// that of the game's `.tga`, each written to `losses`.
+    pub(crate) fn decal(
+        &mut self,
+        decal: &IniDecal,
+        item: &str,
+        texture: impl Fn(&str) -> Option<ArchivePath>,
+        losses: &mut LossLog,
+    ) -> Result<Option<RadiusDecal>, ZeroHourError> {
+        if decal.texture.is_empty() {
+            return Ok(None);
+        }
+        let throb_ms = game_time::of_duration(decal.throb_ms).ok();
+        let throb_ms = throb_ms.and_then(|ms| NonZeroU32::new(u32::try_from(ms).ok()?));
+        let opacity = decal
+            .opacity
+            .map(|opacity| game_float::to_num(opacity).ok());
+        let (DecalStyle::Alpha, DecalSeen::Owner, Some(throb_ms), [Some(low), Some(high)]) =
+            (decal.style, decal.seen, throb_ms, opacity)
+        else {
+            losses.drop(Dropped::of(item, EffectDropCause::Decal));
+            return Ok(None);
+        };
+        let name = format!("{}.tga", decal.texture);
+        let Some(path) = texture(&name) else {
+            losses.drop(ImportLoss::Texture(name));
+            return Ok(None);
+        };
+        let Ok(made) = RadiusDecal::new(RadiusDecalFields {
+            texture: game_path::texture(&path)?,
+            color: decal.rgb(),
+            opacity: [low, high],
+            throb_ms,
+        }) else {
+            losses.drop(Dropped::of(item, EffectDropCause::Decal));
+            return Ok(None);
+        };
+        self.textures.insert(path);
+        Ok(Some(made))
     }
 
     /// The image of `found`, its texture among those the panel writes.

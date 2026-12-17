@@ -89,4 +89,7 @@ pub enum EffectDropCause {
     /// An object's `FloatUpdate` rocks a drawing of no chassis on springs, which its look rocks
     /// none of.
     FloatChassis,
+    /// A radius decal of a style but the alpha decal's, of a throb of no time, or that every
+    /// player sees, which the client draws by its alpha, for its owner alone.
+    Decal,
 }

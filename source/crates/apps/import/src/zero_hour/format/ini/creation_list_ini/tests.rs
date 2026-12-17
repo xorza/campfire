@@ -163,17 +163,25 @@ fn a_list_reads_its_creations_and_counts_the_rest_by_kind() {
             ..Creation::new()
         })]
     );
-    // An attack reads its slot and its shots, of `PRIMARY` and 1 by default, past its decal.
+    // An attack reads its slot, its shots and its decal of its radius, of `PRIMARY`, 1 and none
+    // of 0 by default.
     assert_eq!(
         ini.lists()["OCL_Storm"],
         [
             CreationNugget::Attack(IniAttack {
                 slot: WeaponSlot::Secondary,
                 shots: 9,
+                decal: IniDecal {
+                    texture: "Storm".to_owned(),
+                    ..IniDecal::new()
+                },
+                decal_radius: 200.0,
             }),
             CreationNugget::Attack(IniAttack {
                 slot: WeaponSlot::Primary,
                 shots: 1,
+                decal: IniDecal::new(),
+                decal_radius: 0.0,
             }),
         ]
     );

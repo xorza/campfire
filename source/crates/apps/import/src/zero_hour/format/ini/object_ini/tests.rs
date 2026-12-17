@@ -3,6 +3,7 @@ use campfire_math::Num;
 
 use super::*;
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::creation_list_ini::CreationListIni;
 use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     BoneSystem, DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
@@ -1975,4 +1976,48 @@ fn a_steering_update_reads_its_hold_and_an_object_of_none_has_none() {
             None,
         ]
     );
+}
+
+#[test]
+fn a_radius_decal_shows_the_decal_its_powers_attack_orders() {
+    // The storm's power orders a list of one attack of a decal of radius 200: of a
+    // `RadiusDecalUpdate`, its decal; of none, as the bare storm, none. An attack of no texture
+    // or of no radius shows none either.
+    let mut lists = CreationListIni::default();
+    let attack = |name: &str, radius: &str, texture: &str| {
+        format!(
+            "ObjectCreationList {name}\n Attack\n  DeliveryDecalRadius = {radius}\n  DeliveryDecal\n{texture}  End\n End\nEnd\n"
+        )
+    };
+    let storm = "   Texture = Storm\n";
+    let text = [
+        attack("OCL_Storm", "200", storm),
+        attack("OCL_Blank", "200", ""),
+        attack("OCL_Point", "0", storm),
+    ]
+    .concat();
+    lists.read(text.as_bytes()).unwrap();
+    let object = |name: &str, list: &str, decal: &str| {
+        format!(
+            "Object {name}\n Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Storm\n  OCL = {list}\n End\n{decal}End\n"
+        )
+    };
+    let decal = " Behavior = RadiusDecalUpdate M2\n End\n";
+    let text = [
+        object("Storm", "OCL_Storm", decal),
+        object("BareStorm", "OCL_Storm", ""),
+        object("Blank", "OCL_Blank", decal),
+        object("Point", "OCL_Point", decal),
+    ]
+    .concat();
+    let mut ini = ObjectFiles::default();
+    ini.read(text.as_bytes()).unwrap();
+    let shown = |name: &str| {
+        let attack = ini.named(name).unwrap().attack_decal(&lists)?;
+        Some((attack.decal.texture.clone(), attack.decal_radius))
+    };
+    assert_eq!(shown("Storm"), Some(("Storm".to_owned(), 200.0)));
+    assert_eq!(shown("BareStorm"), None);
+    assert_eq!(shown("Blank"), None);
+    assert_eq!(shown("Point"), None);
 }
