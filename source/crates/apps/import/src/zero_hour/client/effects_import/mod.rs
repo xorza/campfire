@@ -163,7 +163,7 @@ impl EffectsImport {
         let mut drawn = BTreeMap::new();
         for (name, system) in sources.systems.systems() {
             // A drawable's particles draw nothing, as the game's draw passes over their system
-            // (effects-left.md, Streaks and volumes are particles drawn otherwise).
+            // (02-engine-core.md, Streaks and volumes are particles drawn otherwise).
             if system.kind == ParticleKind::Drawable {
                 continue;
             }
@@ -873,7 +873,7 @@ impl EffectsImport {
         }
     }
 
-    /// The pulse of the list `list` that `nugget` makes (effects-left.md, A light pulse is a Bevy
+    /// The pulse of the list `list` that `nugget` makes (02-engine-core.md, A light pulse is a Bevy
     /// point light): its color's channels as shares of 255, its times in frames, as the game turns
     /// them; none, counted, for one too small to light anything, whose inner radius of 1 and
     /// radius add to less than `LEAST_PULSE`, or that never falls, of a fall of no frame. A pulse
@@ -909,7 +909,7 @@ impl EffectsImport {
         })
     }
 
-    /// The scorch of the list `list` that `nugget` makes (effects-left.md, A scorch is a mark of
+    /// The scorch of the list `list` that `nugget` makes (02-engine-core.md, A scorch is a mark of
     /// the ground): of its cell, or of the four scorches' at random, as
     /// `TerrainScorchFXNugget::doFXPos` draws one from `SCORCH_1` to `SCORCH_4`; none, counted, for
     /// one of no radius, which draws nothing a mark can show, or of a radius not finite.
@@ -937,7 +937,7 @@ impl EffectsImport {
         })
     }
 
-    /// The tracer of the list `list` that `nugget` makes (effects-left.md, A tracer is a streak
+    /// The tracer of the list `list` that `nugget` makes (02-engine-core.md, A tracer is a streak
     /// toward the target): its color's channels as shares of 255, its chance at most 1, its speed
     /// its own, or that of the first of `speeds`, the speeds of the weapons that fire the list,
     /// counted where they differ; none, counted, for one that never shows, of no chance, no

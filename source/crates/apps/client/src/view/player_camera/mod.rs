@@ -275,8 +275,8 @@ impl PlayerCameraPlugin {
     }
 
     /// Puts the camera where the rig says, its pivot on the ground, moved with its pivot by the
-    /// view's shake, in a mode of effects (effects-left.md, A shake is an effect's), and its field
-    /// of view on the window's shape.
+    /// view's shake, in a mode of effects (02-engine-core.md, A shake is an effect's), and its
+    /// field of view on the window's shape.
     fn place(
         (rig, shake): (Res<'_, CameraRig>, Option<Res<'_, ViewShake>>),
         heights: Option<Res<'_, GroundHeights>>,

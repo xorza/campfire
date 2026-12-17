@@ -14,7 +14,7 @@ use crate::view::drawing::Drawing;
 use crate::view::ghost::Ghost;
 
 /// A unit the player sees whose level rose: the unit, and where its drawing stood as it rose
-/// (effects-left.md, A level's rise shows over its unit).
+/// (02-engine-core.md, A level's rise shows over its unit).
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LevelRise {
     pub(crate) unit: Entity,

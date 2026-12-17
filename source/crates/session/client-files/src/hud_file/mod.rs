@@ -26,7 +26,7 @@ use crate::panel_icon::PanelIcon;
 /// 02-engine-core.md, The mode chooses its hit mark; 02-engine-core.md, A look places its buttons;
 /// 02-engine-core.md, A level shows its icon; 02-engine-core.md, The panel shows the power bar;
 /// 02-engine-core.md, A button's clock shows what remains; 02-engine-core.md, The control bar is a
-/// layout; 08-sessions.md, Chat; 02-engine-core.md, The diplomacy screen; effects-left.md, A
+/// layout; 08-sessions.md, Chat; 02-engine-core.md, The diplomacy screen; 02-engine-core.md, A
 /// level's rise shows over its unit).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

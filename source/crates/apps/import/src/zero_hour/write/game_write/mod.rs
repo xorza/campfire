@@ -874,7 +874,7 @@ impl<'r> GameWrite<'r> {
         }
     }
 
-    /// The mark over a unit whose level rose, of `GameData.ini`'s level gain (effects-left.md, A
+    /// The mark over a unit whose level rose, of `GameData.ini`'s level gain (02-engine-core.md, A
     /// level's rise shows over its unit): its animation, as `found` finds its images, in a loop;
     /// shown for the whole frames `addWorldAnimation` keeps it, its seconds at 30 a second
     /// truncated, and faded over its last 30 (`FRAMES_BEFORE_EXPIRE_TO_FADE`); rising its rise a
@@ -1027,7 +1027,7 @@ impl<'r> GameWrite<'r> {
         let bones = game.objects.objects().flat_map(IniObject::draws);
         trails.extend(bones.flat_map(DrawModule::bone_systems));
         // And the systems an object plays by its damage, and those a body spreads over its bones
-        // (effects-left.md, A look plays effects by its unit's damage).
+        // (02-engine-core.md, A look plays effects by its unit's damage).
         let damage = game.objects.objects().flat_map(IniObject::damage_fx);
         trails.extend(damage.flat_map(IniDamageFx::systems));
         let body = game.game_data.body_systems.iter();

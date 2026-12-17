@@ -11,7 +11,7 @@ use crate::view::effects::particle_run::{Particle, ParticleRun};
 /// (02-engine-core.md, Particles run on the CPU and draw as billboards of the one material): each
 /// particle a square of its size about its place, turned by its angle, facing the camera or lying
 /// on the ground, its texture whole across it, tinted by its color and its alpha, in its layers;
-/// a streak's particles one strip (effects-left.md, Streaks and volumes are particles drawn
+/// a streak's particles one strip (02-engine-core.md, Streaks and volumes are particles drawn
 /// otherwise). Its lists are the scratch of each frame in turn.
 #[derive(Debug, Default)]
 pub(crate) struct ParticleQuads {

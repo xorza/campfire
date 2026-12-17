@@ -398,7 +398,7 @@ impl PanelImport {
     /// The icon of `animation`, the 2D animation `name`, each of its images as `found` finds it,
     /// a frame each `AnimationDelay`, in a loop, as `Drawable::drawDisabled` draws
     /// `DISABLED_ANIMATION` over a disabled unit's bars (09-zero-hour.md, A disabled unit shows
-    /// its lightning) and `createVeterancyLevelFX` the level's gain over a unit (effects-left.md,
+    /// its lightning) and `createVeterancyLevelFX` the level's gain over a unit (02-engine-core.md,
     /// A level's rise shows over its unit); none, written to `losses`, of no animation, of one of
     /// another mode or count of images, or of an image the panel does not draw.
     pub(crate) fn looped_icon(

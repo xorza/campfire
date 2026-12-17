@@ -61,7 +61,7 @@ pub struct ClientUnit {
     /// phases).
     #[serde(default, skip_serializing_if = "DeathLook::is_empty")]
     pub death: DeathLook,
-    /// The effects its unit plays by its damage, none for a type of none (effects-left.md, A look
+    /// The effects its unit plays by its damage, none for a type of none (02-engine-core.md, A look
     /// plays effects by its unit's damage).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage: Option<DamageLook>,

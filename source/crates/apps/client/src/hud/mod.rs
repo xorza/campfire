@@ -45,7 +45,7 @@ mod unit_ring;
 /// ring where each hit lands; and one overlay of rings under units, one under each unit the player
 /// selected and a wider one under the unit the own avatar attacks; the path of each selected
 /// unit of the player's on waypoints, while the waypoints' modifier is held; and the mark the HUD
-/// file gives a unit whose level rose (effects-left.md, A level's rise shows over its unit). It
+/// file gives a unit whose level rose (02-engine-core.md, A level's rise shows over its unit). It
 /// reads the sim's components and changes none, and keeps its own on its drawings.
 #[derive(Debug)]
 pub(crate) struct HudPlugin;

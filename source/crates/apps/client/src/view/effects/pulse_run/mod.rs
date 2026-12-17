@@ -8,7 +8,7 @@ use campfire_client_files::LightPulse;
 
 use crate::view::scene_lights::EXPOSURE;
 
-/// The light pulses the effects play (effects-left.md, A light pulse is a Bevy point light): a
+/// The light pulses the effects play (02-engine-core.md, A light pulse is a Bevy point light): a
 /// light of the pool for each pulse alive, at most the effects file's most, each stepping its
 /// share as `W3DDynamicLight::On_Frame_Update` does. A pulse past the most lights nothing.
 #[derive(Resource, Debug)]

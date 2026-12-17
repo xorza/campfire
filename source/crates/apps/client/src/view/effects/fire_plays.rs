@@ -93,7 +93,7 @@ impl EffectsPlugin {
 
     /// Plays each shot its drawing fired this frame: its fire's sound at its unit's drawing, its
     /// fire effect where the shot fired, the systems it attaches following the drawing, the
-    /// tracers it shoots toward the shot's end, as the beam's (effects-left.md, A tracer is a
+    /// tracers it shoots toward the shot's end, as the beam's (02-engine-core.md, A tracer is a
     /// streak toward the target), its hit
     /// of a weapon of no projectile at its target's drawing (02-engine-core.md, A shot's effect at
     /// its barrel), and its beam from where it fired to its target's drawing, or to the ground

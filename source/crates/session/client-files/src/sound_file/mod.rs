@@ -12,7 +12,7 @@ use crate::error::SoundFileError;
 /// A mode's `client/sound.toml`: the volume of each class of sound, where the listener stands, how
 /// a near camera raises the positional sounds, the music, and the sound of the effects a unit
 /// plays as its level rises (02-engine-core.md, The listener is the game's microphone;
-/// 02-engine-core.md, Music by a choice; effects-left.md, A level's rise shows over its unit). A
+/// 02-engine-core.md, Music by a choice; 02-engine-core.md, A level's rise shows over its unit). A
 /// mode of no file plays each class at its full volume, hears at the camera, raises nothing, and
 /// plays no music and no rise.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]

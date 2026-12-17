@@ -27,7 +27,7 @@ use crate::view::match_hud::MatchHud;
 use crate::view::package_source::PackageAssets;
 
 /// The mark a unit's rise shows over it, of the HUD file, and the marks shown, the oldest first
-/// (effects-left.md, A level's rise shows over its unit): each a root that rises from where its
+/// (02-engine-core.md, A level's rise shows over its unit): each a root that rises from where its
 /// unit stood, a stand on it that faces the camera at a pixel a unit, as a unit's bars do
 /// (02-engine-core.md, Bars in screen space), and a quad on the stand of its own material, whose
 /// frame and alpha change as it shows. At most `MOST_SHOWN` show, a new one past them taking the

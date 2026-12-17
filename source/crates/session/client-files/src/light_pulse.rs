@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
-/// A light an effect pulses at its place (effects-left.md, A light pulse is a Bevy point light):
+/// A light an effect pulses at its place (02-engine-core.md, A light pulse is a Bevy point light):
 /// its color, an sRGB code of each channel from 0 to 1, lighting up to 1 plus `radius` world units
 /// round it, rising to its full over `rise` steps, then falling over `fall`, gone at its end.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

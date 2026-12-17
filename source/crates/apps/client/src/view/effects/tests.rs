@@ -504,7 +504,7 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     let shaken = stage.app.world().resource::<ViewShake>().offset();
     assert!((shaken.length() - 2.5).abs() < 1e-6);
     // Of range 1 + 30, a light's strength is π² × 31² × (1/2) / (15/16)² over the exposure
-    // (effects-left.md, A light pulse is a Bevy point light), at half of it.
+    // (02-engine-core.md, A light pulse is a Bevy point light), at half of it.
     let full = PI * PI * 961.0 * 0.5 / (225.0 / 256.0) / EXPOSURE.exposure();
     let (strengths, hidden) = stage.lights();
     assert_eq!(hidden, 0);

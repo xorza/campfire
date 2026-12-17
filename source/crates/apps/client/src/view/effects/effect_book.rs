@@ -16,9 +16,9 @@ use crate::view::system_id::SystemId;
 /// resolved once, as the file loads, each sound by its id, and each list by its id, each entry's
 /// system and each of its sounds resolved (02-engine-core.md, A sound is an effect), with what it
 /// makes felt at its place: its shake, its pulses and its scorches, and the tracers it shoots
-/// toward a target, all but its shake of all the lists in one run each (effects-left.md, A shake
-/// is an effect's; effects-left.md, A light pulse is a Bevy point light; effects-left.md, A scorch
-/// is a mark of the ground; effects-left.md, A tracer is a streak toward the target).
+/// toward a target, all but its shake of all the lists in one run each (02-engine-core.md, A shake
+/// is an effect's; 02-engine-core.md, A light pulse is a Bevy point light; 02-engine-core.md, A
+/// scorch is a mark of the ground; 02-engine-core.md, A tracer is a streak toward the target).
 #[derive(Resource, Debug)]
 pub(crate) struct EffectBook {
     step: f32,

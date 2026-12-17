@@ -38,7 +38,7 @@ pub(crate) struct LookModel {
     rounds: Box<[ClipNodes]>,
     stock: Box<[NodeMask]>,
     /// The place of each name of its look's damage nodes, by the name's place among them, none
-    /// past the names its scene holds (effects-left.md, A look plays effects by its unit's
+    /// past the names its scene holds (02-engine-core.md, A look plays effects by its unit's
     /// damage).
     damage: Box<[Option<NodePlace>]>,
 }

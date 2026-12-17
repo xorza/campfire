@@ -317,7 +317,7 @@ impl SoundsPlugin {
     /// Asks each voice of the frame: each voice the player's pick and orders ask of the
     /// selection, of its first unit of one, the created voice of each unit of the player's
     /// that a producer made, and the sound of each unit's rise, at the unit, its owner's
-    /// (effects-left.md, A level's rise shows over its unit).
+    /// (02-engine-core.md, A level's rise shows over its unit).
     fn voice(
         own: OwnPlayer<'_, '_>,
         (selection, index): (Res<'_, Selection>, Res<'_, EntityIndex>),

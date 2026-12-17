@@ -30,7 +30,7 @@ use crate::view::unit_looks::{Showing, UnitLooks};
 use crate::view::unit_models::dressed::Dressed;
 use crate::view::view_dice::ViewDice;
 
-/// The effects each drawing of a look of damage plays (effects-left.md, A look plays effects by
+/// The effects each drawing of a look of damage plays (02-engine-core.md, A look plays effects by
 /// its unit's damage): of each, its stage, what waits for its models, the systems its stage and
 /// its spreads started and its stage's timed effects; and the dice their delays and nodes are
 /// drawn of, which no sim reads. A drawing gone takes its systems along, their particles living
@@ -347,7 +347,7 @@ impl EffectsPlugin {
     /// spreads anew, as `ActiveBody::updateBodyParticleSystems` does; each start waits for its
     /// drawing's models. It plays each timed effect as its time comes, places each system on its
     /// drawing, and stops them while it is hidden or a ghost in the fog; a drawing gone destroys
-    /// its systems (effects-left.md, A look plays effects by its unit's damage).
+    /// its systems (02-engine-core.md, A look plays effects by its unit's damage).
     pub(super) fn run_damage(
         (book, plays, looks): (
             Res<'_, EffectBook>,

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// A tracer an effect fired at a target shoots (effects-left.md, A tracer is a streak toward the
+/// A tracer an effect fired at a target shoots (02-engine-core.md, A tracer is a streak toward the
 /// target): a streak `length` world units long and `width` wide, of its color, an sRGB code of
 /// each channel from 0 to 1, from the effect's place toward its target at `speed` world units a
 /// second, fading out over `decay` of the time it takes to reach the target; shot by a play

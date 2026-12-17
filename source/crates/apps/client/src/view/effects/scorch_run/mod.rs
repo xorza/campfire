@@ -10,7 +10,7 @@ use crate::view::effects::particle_quads::GroupQuads;
 use crate::view::ground_heights::{GridSpan, GroundHeights};
 use crate::view::view_dice::ViewDice;
 
-/// The scorches the effects marked the ground with (effects-left.md, A scorch is a mark of the
+/// The scorches the effects marked the ground with (02-engine-core.md, A scorch is a mark of the
 /// ground), the oldest first, at most the marks' most, as `W3DScorch` keeps them, and the quads
 /// they draw as.
 #[derive(Resource, Debug)]

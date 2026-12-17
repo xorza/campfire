@@ -205,7 +205,7 @@ impl EffectsPlugin {
             })
             .collect();
         // A track and a scorch draw as the ground they lie on, each of its own texture
-        // (effects-left.md, A scorch is a mark of the ground).
+        // (02-engine-core.md, A scorch is a mark of the ground).
         let surface = load.terrain.as_ref().map(TerrainFile::surface);
         let mut mark = |path: &PackagePath| {
             let base = StandardMaterial {

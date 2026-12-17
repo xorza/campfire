@@ -24,9 +24,9 @@ use crate::wreck_ground::WreckGround;
 /// a wreck meets the ground (02-engine-core.md, Wrecks move by the client's step); how a tread
 /// throws its dust and lays its track (02-engine-core.md, A tread throws dust while it drives;
 /// 02-engine-core.md, A tread lays track marks); how a shake of the view carries
-/// (effects-left.md, A shake is an effect's); the most light pulses alive at once
-/// (effects-left.md, A light pulse is a Bevy point light); and how its scorches mark the ground,
-/// none for a file of no scorch (effects-left.md, A scorch is a mark of the ground).
+/// (02-engine-core.md, A shake is an effect's); the most light pulses alive at once
+/// (02-engine-core.md, A light pulse is a Bevy point light); and how its scorches mark the ground,
+/// none for a file of no scorch (02-engine-core.md, A scorch is a mark of the ground).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EffectsFile {
     step: f32,

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// How a shake of the view carries (effects-left.md, A shake is an effect's): it reaches `range`
+/// How a shake of the view carries (02-engine-core.md, A shake is an effect's): it reaches `range`
 /// world units from its epicenter, the view's strength reaches at most `most`, each step keeps
 /// the share `keep` of it, and a strength at or below `still` stills.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]

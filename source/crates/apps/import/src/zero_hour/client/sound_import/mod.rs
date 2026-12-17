@@ -148,7 +148,7 @@ where
     /// The sound file of its settings and `music`: the positional sounds at their volume, the
     /// flat ones at theirs less their share past the positional ones, as the options apply
     /// `Relative2DVolume`, the music at its; the microphone; the zoom's boost; and the event of a
-    /// unit's rise, converted, none written to `losses` (effects-left.md, A level's rise shows
+    /// unit's rise, converted, none written to `losses` (02-engine-core.md, A level's rise shows
     /// over its unit).
     pub(crate) fn sound_file(
         &mut self,

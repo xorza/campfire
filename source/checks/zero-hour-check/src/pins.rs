@@ -1572,7 +1572,7 @@ pub(crate) struct HealCounts {
 /// and a death effect, how many look states a weapon slot's fire bone, and how many unit looks
 /// play effects by their damage's stages and how many spread systems over their nodes; and how many
 /// systems and lists it drops one or more parts of for each cause, in the order of
-/// `EffectDropCause::ALL` (09-zero-hour.md, Particles and effects; effects-left.md, A look plays
+/// `EffectDropCause::ALL` (09-zero-hour.md, Particles and effects; 02-engine-core.md, A look plays
 /// effects by its unit's damage).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(

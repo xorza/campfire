@@ -1,7 +1,7 @@
 use campfire_values::PackagePath;
 use serde::{Deserialize, Serialize};
 
-/// How the effects mark the ground with scorches (effects-left.md, A scorch is a mark of the
+/// How the effects mark the ground with scorches (02-engine-core.md, A scorch is a mark of the
 /// ground): the texture of the marks, the cells of it each mark may draw, at most `most` marks
 /// at once, past which the oldest goes, drawn `lift` metres above the drawn ground over at most
 /// `vertices` vertices in all, the newest first, so a mark past them goes undrawn while it

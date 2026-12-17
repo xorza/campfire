@@ -11,7 +11,7 @@ use crate::view::effects::effect_book::{EffectBook, ListId};
 use crate::view::float_num::FloatNum;
 use crate::view::system_id::SystemId;
 
-/// What a type's look plays by its unit's damage, each name resolved once (effects-left.md, A
+/// What a type's look plays by its unit's damage, each name resolved once (02-engine-core.md, A
 /// look plays effects by its unit's damage): its stages, from the least hurt, and its spreads.
 /// A node is named by its place among its look's damage nodes, which each look model places in
 /// its scene.
