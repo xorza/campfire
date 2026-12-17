@@ -19,6 +19,7 @@ pub(crate) struct BarHomes {
     pub(crate) power_bar_size: [f32; 2],
     pub(crate) idle_workers: Entity,
     pub(crate) perks: Entity,
+    pub(crate) beacon: Entity,
 }
 
 /// The systems that lay the bar and insert its homes, which the parts that move into it run after.

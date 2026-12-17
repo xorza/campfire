@@ -224,6 +224,7 @@ book orders RetaliationBook
 book orders ById<UnitType, Retaliate>
 book orders ById<UnitType, WanderData>
 book orders ScatterBook
+book orders BeaconBook
 book orders ById<UnitType, Ai>
 observer Scripts::refill_view
 observer ViewReader::disabled
@@ -313,3 +314,4 @@ engine_tag afterburner
 engine_tag attack_drive
 engine_tag home_drive
 engine_tag holding
+engine_tag beacon

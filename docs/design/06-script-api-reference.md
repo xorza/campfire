@@ -385,6 +385,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `guard` | orders | since 1.0 |
 | `retaliation` | orders | since 1.0 |
 | `scatter` | orders | since 1.0 |
+| `beacons` | orders | since 1.0 |
 | `name` | core | since 1.0 |
 | `choices` | core | since 1.0 |
 | `inputs` | core | since 1.0 |

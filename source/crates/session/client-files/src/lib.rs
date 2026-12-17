@@ -108,10 +108,12 @@ pub use crate::error::{
 };
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::attack_mark::AttackMark;
+pub use crate::hud_file::beacon_pulse::BeaconPulse;
 pub use crate::hud_file::control_bar::{BarWindows, ControlBar, ShortcutBar, ShortcutButton};
 pub use crate::hud_file::minimap::Minimap;
 pub use crate::hud_file::panel_grid::{ButtonLook, GridCell, PanelGrid, PlaceOrder};
 pub use crate::hud_file::power_bar::{PowerBar, PowerFills};
+pub use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
 pub use crate::hud_file::tag_icon::TagIcon;
 pub use crate::hud_file::tag_mark::TagMark;
 pub use crate::hud_file::{ButtonProgress, HitMark, HudFile, IdleWorkers, ShownBars};

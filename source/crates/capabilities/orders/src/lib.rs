@@ -23,6 +23,8 @@ use campfire_values::UnitType;
 use campfire_vision::{ByHolding, ByVision, TeamSight};
 
 use crate::ai::OnThink;
+use crate::beacon_book::BeaconBook;
+use crate::beacons::BeaconQueue;
 use crate::thinking::ThinkDue;
 use crate::wandering::Wandering;
 
@@ -32,12 +34,15 @@ mod acquiring;
 mod ai;
 mod ai_data;
 mod attack_move;
+mod beacon_book;
+mod beacons;
 mod destinations;
 mod error;
 mod formation;
 mod guard;
 mod guard_book;
 mod guarding;
+mod mode_beacon_data;
 mod mode_guard_data;
 mod mode_retaliation_data;
 mod mode_scatter_data;
@@ -69,6 +74,7 @@ pub use crate::acquiring::Acquiring;
 pub use crate::ai::{Ai, NextThink};
 pub use crate::ai_data::AiData;
 pub use crate::attack_move::AttackMove;
+pub use crate::beacons::Beacons;
 pub use crate::destinations::Destinations;
 pub use crate::error::{
     AcquireError, AiError, GuardError, InvertedRange, OrdersRefusal, RetaliationError, WanderError,
@@ -77,6 +83,7 @@ pub use crate::formation::{Formation, FormationKey, FormationPlace};
 pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSweep, GuardTargets};
 pub use crate::guard_book::GuardBook;
 pub use crate::guarding::Guarding;
+pub use crate::mode_beacon_data::{ModeBeaconData, ModeBeaconPatch};
 pub use crate::mode_guard_data::{ModeGuardData, ModeGuardPatch};
 pub use crate::mode_retaliation_data::{ModeRetaliationData, ModeRetaliationPatch};
 pub use crate::mode_scatter_data::{ModeScatterData, ModeScatterPatch};
@@ -173,6 +180,9 @@ impl Module for Orders {
         d.part::<BodyUnit, Wanders>(|at| at.of_type::<WanderData>().map(|_| Wanders));
         d.section::<ModeScatterData>();
         d.book::<ScatterBook>(ScatterBook::build);
+        d.section::<ModeBeaconData>();
+        d.book::<BeaconBook>(BeaconBook::build);
+        d.engine_tags(&[Beacons::TAG]);
         d.component::<Waypoints>();
         d.timed::<Waypoints>();
         d.require::<MoveStep, Waypoints>();
@@ -187,6 +197,7 @@ impl Module for Orders {
         d.component::<Resetting>();
         d.state::<BodyUnit, Resetting>();
         d.scratch::<OrderQueue>();
+        d.scratch::<BeaconQueue>();
         d.report::<DroppedOrders<OrderDropCause>>();
         d.scratch::<Due<ThinkDue>>();
         d.book::<ById<UnitType, Ai>>(Ai::book);
@@ -198,13 +209,13 @@ impl Module for Orders {
     }
 
     /// Adds orders to a match: in Inputs, after the orders of the capabilities before it, the
-    /// units on a move that stand walk on along their paths, and the tick's orders are checked and
-    /// become current; in Think, the units that attack-move and stand walk on, then, on a match
-    /// that computes the state, the guards due watch, and the idle units due scan for a target,
-    /// then
-    /// the resets whose units arrived end, and the
-    /// units due this tick think; in Resolve, once its dead died, on a server of a mode of
-    /// `[retaliation]`, the units the tick's damage struck call their allies; in Act, before combat starts attacks, after path walkers
+    /// units on a move that stand walk on along their paths, the tick's orders are checked and
+    /// become current, and, on a server of a mode of `[beacons]`, the beacons they place and
+    /// remove come and go; in Think, the units that attack-move and stand walk on, then, on a
+    /// match that computes the state, the guards due watch, and the idle units due scan for a
+    /// target, then the resets whose units arrived end, and the units due this tick think; in
+    /// Resolve, once its dead died, on a server of a mode of `[retaliation]`, the units the tick's
+    /// damage struck call their allies; in Act, before combat starts attacks, after path walkers
     /// walk, units chase their targets. It builds on the core `Units` installs, on navigation and
     /// on stats. Without the core's scripts, as on a client, no unit thinks. An order's targets are
     /// checked as the server's vision sees them, or, on a predicting client, as the units it holds.
@@ -235,6 +246,15 @@ impl Module for Orders {
             cx.server(
                 OrdersSystems::Scan,
                 Wandering::wander.after(Acquiring::scan),
+            );
+        }
+        let beacons = cx
+            .book::<BeaconBook>()
+            .is_some_and(|beacon| beacon.0.is_some());
+        if beacons {
+            cx.server(
+                OrdersSystems::Commands,
+                Beacons::apply.after(UnitOrders::apply_player_orders),
             );
         }
         let retaliates = cx
@@ -276,6 +296,7 @@ impl Orders {
 #[cfg(feature = "internals")]
 pub mod internals {
     use std::mem;
+    use std::num::NonZeroU8;
 
     use bevy_ecs::world::World;
     use campfire_actions::{ActionProgress, InProgress, SlotTimes};
@@ -294,6 +315,7 @@ pub mod internals {
     use crate::acquire::Acquire;
     use crate::ai::Ai;
     use crate::ai_data::AiData;
+    use crate::beacon_book::{BeaconBook, BeaconRule};
     use crate::error::AiError;
     use crate::guard_book::{GuardBook, GuardRule};
     use crate::retaliate::Retaliate;
@@ -400,6 +422,11 @@ pub mod internals {
         /// Gives the match the mode's `[scatter]`, of `radii`.
         pub fn load_scatter(world: &mut World, radii: u8) {
             ScatterBook::amend(world, |_, book| book.0 = Some(radii));
+        }
+
+        /// Gives the match the mode's `[beacons]`: beacons of `unit`, `most` a player at once.
+        pub fn load_beacons(world: &mut World, unit: UnitType, most: NonZeroU8) {
+            BeaconBook::amend(world, |_, book| book.0 = Some(BeaconRule { unit, most }));
         }
 
         /// A test's length of `meters`, which is none below 0.

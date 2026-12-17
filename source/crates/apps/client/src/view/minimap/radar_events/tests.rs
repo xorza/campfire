@@ -2,7 +2,6 @@ use std::num::NonZeroU32;
 
 use bevy::app::App;
 use bevy::asset::Handle;
-use campfire_client_files::Minimap;
 use campfire_common::PlayerSlot;
 use campfire_sim::IdAllocator;
 
@@ -10,18 +9,35 @@ use super::*;
 use crate::test_app;
 use crate::view::minimap::{Frame, Radar, fill};
 
-/// A mark of one color, red, and no quiet, which lives 1 s, fades over its last 0.5 s, stands 4
-/// cells from its event, never shrinking, and turns once a second.
-fn red() -> AttackMark {
+/// A mark of one color, red, which lives 1 s, fades over its last 0.5 s, stands 4 cells from its
+/// event, never shrinking, and turns clockwise once a second.
+fn red() -> RadarMark {
     let ms = |ms| NonZeroU32::new(ms).unwrap();
-    AttackMark {
+    RadarMark {
         colors: [[255, 0, 0, 255]; 2],
         life_ms: 1000,
         fade_ms: 500,
         radius: [4, 4],
         shrink_ms: ms(1000),
         turn_ms: ms(1000),
-        quiet_ms: 0,
+        spin: RadarSpin::Clockwise,
+    }
+}
+
+/// The events of a minimap that marks an attack by `mark`, after `quiet_ms`.
+fn attacks(mark: RadarMark, quiet_ms: u32) -> RadarEvents {
+    RadarEvents::new(&Minimap {
+        attack: Some(AttackMark { mark, quiet_ms }),
+        ..Minimap::default()
+    })
+}
+
+/// An attack's event at `at`, at tick `tick`.
+const fn attack(at: Vec2, tick: u64) -> RadarEvent {
+    RadarEvent {
+        at,
+        tick: Tick::new(tick),
+        kind: EventKind::Attack,
     }
 }
 
@@ -42,13 +58,10 @@ fn ground() -> MinimapGround {
     }
 }
 
-/// The events of `mark`, one at the minimap's centre, (80, 80), at tick 0.
-fn centred(mark: AttackMark) -> RadarEvents {
-    let mut events = RadarEvents::new(Some(mark));
-    events.push(RadarEvent {
-        at: Vec2::splat(80.0),
-        tick: Tick::new(0),
-    });
+/// The events of an attack's `mark`, one at the minimap's centre, (80, 80), at tick 0.
+fn centred(mark: RadarMark) -> RadarEvents {
+    let mut events = attacks(mark, 0);
+    events.push(attack(Vec2::splat(80.0), 0));
     events
 }
 
@@ -93,7 +106,7 @@ fn a_mark_is_a_triangle_round_its_event_that_turns_shrinks_and_fades() {
     // cell: whole at tick 0, 255; at tick 24, 800 ms, 0.2 s before its end, each laid at 0.2 / 0.5
     // of its alpha over the last, 0 → 102 → 163.2 → 199.8, rounded at each: 102, 163, 200. At
     // its end, tick 30, nothing is drawn.
-    let point = centred(AttackMark {
+    let point = centred(RadarMark {
         radius: [0, 0],
         ..red()
     });
@@ -104,7 +117,7 @@ fn a_mark_is_a_triangle_round_its_event_that_turns_shrinks_and_fades() {
     assert_eq!(drawn(&events, 30), vec![0; 16 * 16 * 4]);
     // A mark from 8 cells, which would shrink to nothing in 1 s, to 2 at the least: at tick 15,
     // 0.5 s, it stands 4 cells away, at (120, 80); at tick 27, 0.9 s, 2, at (100, 80).
-    let shrinking = centred(AttackMark {
+    let shrinking = centred(RadarMark {
         radius: [8, 2],
         turn_ms: NonZeroU32::new(1_000_000_000).unwrap(),
         fade_ms: 0,
@@ -115,7 +128,7 @@ fn a_mark_is_a_triangle_round_its_event_that_turns_shrinks_and_fades() {
     // A side shades from its first color to its second, red to blue; each corner takes the
     // color of the side drawn last through it: the first corner ends the last side, blue, the
     // second and the third start the second and the last, red.
-    let shaded = centred(AttackMark {
+    let shaded = centred(RadarMark {
         colors: [[255, 0, 0, 255], [0, 0, 255, 255]],
         ..red()
     });
@@ -130,11 +143,8 @@ fn a_mark_is_a_triangle_round_its_event_that_turns_shrinks_and_fades() {
     };
     assert!(events.shows(time(29)));
     assert!(!events.shows(time(30)));
-    let mut none = RadarEvents::new(None);
-    none.push(RadarEvent {
-        at: Vec2::ZERO,
-        tick: Tick::new(0),
-    });
+    let mut none = RadarEvents::new(&Minimap::default());
+    none.push(attack(Vec2::ZERO, 0));
     assert!(!none.shows(time(0)));
     assert_eq!(drawn(&none, 0), vec![0; 16 * 16 * 4]);
 }
@@ -142,12 +152,9 @@ fn a_mark_is_a_triangle_round_its_event_that_turns_shrinks_and_fades() {
 #[test]
 fn the_events_keep_the_newest_64_and_the_last_s_place() {
     // 65 events, the n-th at (n, 0) and tick n: the 65th replaces the first.
-    let mut events = RadarEvents::new(Some(red()));
+    let mut events = attacks(red(), 0);
     for n in 0..65_u16 {
-        events.push(RadarEvent {
-            at: Vec2::new(f32::from(n), 0.0),
-            tick: Tick::new(u64::from(n)),
-        });
+        events.push(attack(Vec2::new(f32::from(n), 0.0), u64::from(n)));
     }
     assert_eq!(events.events.len(), 64);
     assert_eq!(events.events[0].at, Vec2::new(64.0, 0.0));
@@ -158,6 +165,15 @@ fn the_events_keep_the_newest_64_and_the_last_s_place() {
     assert!(events.is_quiet(Tick::new(70), Ticks::new(7)));
     assert!(!events.is_quiet(Tick::new(70), Ticks::new(6)));
     assert!(events.is_quiet(Tick::new(10), Ticks::new(1)));
+    // A beacon's event, at tick 70, is the last, and no attack's quiet: at tick 71 the attack of
+    // tick 64 is 7 ticks old.
+    events.push(RadarEvent {
+        at: Vec2::new(5.0, 5.0),
+        tick: Tick::new(70),
+        kind: EventKind::Information,
+    });
+    assert_eq!(events.last, Some(Vec2::new(5.0, 5.0)));
+    assert!(!events.is_quiet(Tick::new(71), Ticks::new(7)));
 }
 
 #[test]
@@ -174,11 +190,7 @@ fn a_drop_of_the_player_s_unit_s_life_marks_an_attack_after_the_quiet() {
         fog_cells: Vec::new(),
         shown: vec![RadarShown::Everyone, RadarShown::Never],
     });
-    let quiet = AttackMark {
-        quiet_ms: 1000,
-        ..red()
-    };
-    app.insert_resource(RadarEvents::new(Some(quiet)));
+    app.insert_resource(attacks(red(), 1000));
     let life = |life| Life::full(Num::int(life));
     let mut ids = IdAllocator::default();
     let mut unit = |app: &mut App, player_slot, unit_type, at: (i32, i32, i32)| {
@@ -228,4 +240,92 @@ fn a_drop_of_the_player_s_unit_s_life_marks_an_attack_after_the_quiet() {
     assert_eq!(hear(&mut app), (2, Some(Vec2::splat(9.0))));
     app.world_mut().entity_mut(theirs).insert(life(40));
     assert_eq!(hear(&mut app), (3, Some(Vec2::splat(5.0))));
+}
+
+#[test]
+fn a_beacon_held_marks_where_it_came_and_pulses_until_it_goes() {
+    // A minimap whose beacon's coming is marked yellow and whose beacons pulse each 2 s, a mark of
+    // red that turns counterclockwise and never fades. A beacon at the centre, (80, 80), and a unit
+    // of no beacon's tag.
+    let mut app = test_app::view();
+    let yellow = RadarMark {
+        colors: [[255, 255, 0, 255]; 2],
+        ..red()
+    };
+    let pulse = BeaconPulse {
+        mark: RadarMark {
+            fade_ms: 0,
+            spin: RadarSpin::Counterclockwise,
+            ..red()
+        },
+        every_ms: NonZeroU32::new(2000).unwrap(),
+    };
+    let look = Minimap {
+        information: Some(yellow),
+        pulse: Some(pulse),
+        ..Minimap::default()
+    };
+    app.insert_resource(RadarEvents::new(&look));
+    app.insert_resource(SimTick::new(Tick::new(0)));
+    let tagged = StatusTags::from([Beacons::TAG]);
+    let beacon = app
+        .world_mut()
+        .spawn((tagged, Position::from((80, 0, 80))))
+        .id();
+    app.world_mut()
+        .spawn((StatusTags::default(), Position::from((10, 0, 10))));
+    let hear = |app: &mut App| {
+        app.world_mut()
+            .run_system_cached(RadarEvents::hear_beacons)
+            .unwrap();
+    };
+    // The beacon comes at tick 0: its event, the last, and it is held from then; a frame after,
+    // nothing more.
+    hear(&mut app);
+    hear(&mut app);
+    let events = app.world().resource::<RadarEvents>();
+    let centre = Vec2::splat(80.0);
+    assert_eq!(
+        events.events,
+        [RadarEvent {
+            at: centre,
+            tick: Tick::new(0),
+            kind: EventKind::Information,
+        }]
+    );
+    assert_eq!(events.last, Some(centre));
+    assert_eq!(
+        events.beacons,
+        [HeldBeacon {
+            entity: beacon,
+            at: centre,
+            first: Tick::new(0),
+        }]
+    );
+    // Its coming draws yellow at tick 0, where the attack's red stood: (12, 8).
+    assert_eq!(at(&drawn(events, 0), [12, 8]), [255, 255, 0]);
+    // It pulses 2 s after it came, not before: at tick 60 its corner stands at (120, 80), and at
+    // tick 68, 266.7 ms into the pulse, the first corner has turned counterclockwise past straight
+    // up, −96°: (80 − 4.18, 80 − 39.78), the cell (7, 4), where a clockwise mark stood at (7, 11).
+    // The yellow mark has ended by then.
+    assert_eq!(drawn(events, 59), vec![0; 16 * 16 * 4]);
+    assert_eq!(at(&drawn(events, 60), [12, 8]), [255, 0, 0]);
+    let turned = drawn(events, 68);
+    assert_eq!(at(&turned, [7, 4]), [255, 0, 0]);
+    assert_eq!(at(&turned, [7, 11]), [0; 3]);
+    // It shows while the beacon stands, past every event's life.
+    let time = EventTime {
+        now: Tick::new(59),
+        rate: rate(),
+    };
+    assert!(events.shows(time));
+    // Its tag gone, it pulses no more, nor shows.
+    app.world_mut()
+        .entity_mut(beacon)
+        .insert(StatusTags::default());
+    hear(&mut app);
+    let events = app.world().resource::<RadarEvents>();
+    assert_eq!(events.beacons, []);
+    assert!(!events.shows(time));
+    assert_eq!(drawn(events, 60), vec![0; 16 * 16 * 4]);
 }

@@ -175,6 +175,7 @@ fn each_side_takes_its_scheme_s_layout_and_one_of_none_the_observer_s() {
             power_bar: declared("power_window"),
             idle_workers: declared("button_idle_worker"),
             perks: declared("button_general"),
+            beacon: declared("button_place_beacon"),
         }
     );
     // America's options button at its scheme's corners, of its enabled and highlighted images,

@@ -178,7 +178,7 @@ fn the_minimap_writes_its_image_only_as_what_it_draws_changes() {
         fog_cells: Vec::new(),
         shown: Vec::new(),
     });
-    app.insert_resource(RadarEvents::new(None));
+    app.insert_resource(RadarEvents::new(&Minimap::default()));
     let camera = app
         .world_mut()
         .spawn((Camera3d::default(), GlobalTransform::default()))

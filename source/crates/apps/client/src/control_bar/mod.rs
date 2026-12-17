@@ -138,6 +138,7 @@ impl ControlBarPlugin {
             power_bar,
             idle_workers,
             perks,
+            beacon,
         } = &bound.places;
         let [left, top, right, bottom] = bound.layout.windows()[*power_bar].rect.edges();
         commands.insert_resource(BarHomes {
@@ -153,6 +154,7 @@ impl ControlBarPlugin {
             power_bar_size: [f32::from(right - left), f32::from(bottom - top)],
             idle_workers: window(*idle_workers),
             perks: window(*perks),
+            beacon: window(*beacon),
         });
         if let Some(laid) = &laid.shortcuts {
             let bound = &binding.shortcuts[&laid.value];

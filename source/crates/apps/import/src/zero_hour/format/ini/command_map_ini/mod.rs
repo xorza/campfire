@@ -64,6 +64,8 @@ pub enum OwnEvent {
     Stop,
     Scatter,
     CreateFormation,
+    PlaceBeacon,
+    DeleteBeacon,
     #[name = "begin_forceattack"]
     BeginForceAttack,
     BeginWaypoints,

@@ -389,6 +389,8 @@ pub(crate) struct DroppedCounts {
     pub(crate) no_rule: u64,
     pub(crate) no_scan: u64,
     pub(crate) aim_only: u64,
+    pub(crate) too_many_beacons: u64,
+    pub(crate) no_beacon: u64,
 }
 
 impl UnsentCounts {
@@ -433,6 +435,8 @@ impl DropCause for OrderDropCause {
             Self::NoRule => &mut counts.no_rule,
             Self::NoScan => &mut counts.no_scan,
             Self::AimOnly => &mut counts.aim_only,
+            Self::TooManyBeacons => &mut counts.too_many_beacons,
+            Self::NoBeacon => &mut counts.no_beacon,
         };
         *counted += 1;
     }

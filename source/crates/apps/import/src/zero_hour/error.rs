@@ -262,6 +262,16 @@ pub enum ZeroHourError {
         #[source]
         error: TypeError,
     },
+    /// The beacon a player template names, by its name, is no object of the INI files.
+    #[error("beacon {0} is no object of the INI files")]
+    NoBeaconObject(String),
+    /// The beacon a player template names gives no unit type.
+    #[error("beacon {object}")]
+    BeaconType {
+        object: String,
+        #[source]
+        error: TypeError,
+    },
     /// A weapon's projectile object gives no unit type.
     #[error("projectile {object}")]
     ProjectileType {

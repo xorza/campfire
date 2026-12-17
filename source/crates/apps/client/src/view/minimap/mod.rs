@@ -156,6 +156,7 @@ impl Plugin for MinimapPlugin {
                     .after(BarSystems),
                 MinimapView::show,
                 RadarEvents::hear.run_if(resource_exists::<MatchRate>),
+                RadarEvents::hear_beacons,
                 MinimapView::draw,
                 MinimapView::click,
                 RadarEvents::view_last.run_if(InputMap::on(&[Act::ViewEvent])),
@@ -432,7 +433,7 @@ impl MinimapView {
             Some(_) => Radar::Unresolved,
             None => Radar::None,
         };
-        commands.insert_resource(RadarEvents::new(look.attack));
+        commands.insert_resource(RadarEvents::new(&look));
         commands.insert_resource(Self {
             look,
             image,

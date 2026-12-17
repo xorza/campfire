@@ -48,6 +48,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             start_money: &money,
             retaliation: None,
             guard: &ModeGuardPatch::default(),
+            beacons: None,
             heals: &HealImport::default(),
             modifiers,
             energy: &EnergyImport::default(),
@@ -137,6 +138,10 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             ),
         ]),
     };
+    let beacons = ModeBeaconPatch {
+        unit: Some(name("multiplayerbeacon")),
+        most: NonZeroU8::new(3),
+    };
     let written = ModeImport {
         start: &start,
         colors: &ColorChoice::default(),
@@ -149,6 +154,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         start_money: &money,
         retaliation: Some(&patch),
         guard: &guard(ai).unwrap(),
+        beacons: Some(&beacons),
         heals: &HealImport {
             struck: Some(names.struck.clone()),
         },
@@ -173,6 +179,12 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         "{written}"
     );
     assert!(!none.contains("[guard]"), "{none}");
+    // The beacons, of their unit type and their most; a mode of none writes no `[beacons]`.
+    assert!(
+        written.contains("[beacons]\nmost = 3\nunit = \"multiplayerbeacon\"\n"),
+        "{written}"
+    );
+    assert!(!none.contains("[beacons]"), "{none}");
     // The struck modifier of the heals is the combat's; a mode of none writes no `[combat]`.
     assert!(
         written.contains("[combat]\nstruck = \"struck\"\n"),

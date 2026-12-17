@@ -12,6 +12,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
+use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
 use crate::zero_hour::format::ini::object_ini::ini_cleanup::IniCleanup;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
@@ -170,6 +171,8 @@ pub(super) enum ReadBlock {
     Propaganda,
     /// A `HordeUpdate`, whose objects fire faster together.
     Horde,
+    /// A `BeaconClientUpdate`, whose radar pulse the minimap draws.
+    BeaconPulse,
     /// A `SlavedUpdate`, whose object follows its master.
     Slaved,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
@@ -650,6 +653,7 @@ impl Reading {
             | ReadBlock::CrateDie
             | ReadBlock::Propaganda
             | ReadBlock::Horde
+            | ReadBlock::BeaconPulse
             | ReadBlock::Slaved
             | ReadBlock::UpgradeDie
             | ReadBlock::CreateDie
@@ -993,6 +997,14 @@ impl Reading {
                 let horde = open.object.horde.as_mut();
                 let horde = horde.expect("a horde block opened its module");
                 if !horde.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::BeaconPulse => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let pulse = open.object.beacon_pulse.as_mut();
+                let pulse = pulse.expect("a beacon's block opened its module");
+                if !pulse.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }
@@ -1454,6 +1466,15 @@ impl Reading {
                 {
                     open.object.bone_update = true;
                     self.stack.push(ReadBlock::Other);
+                    return Ok(());
+                }
+                if word == "clientupdate"
+                    && tokens
+                        .get(1)
+                        .is_some_and(|class| class.eq_ignore_ascii_case("BeaconClientUpdate"))
+                {
+                    open.object.beacon_pulse = Some(IniBeaconPulse::default());
+                    self.stack.push(ReadBlock::BeaconPulse);
                     return Ok(());
                 }
                 if open.object.voices.field(word, at)? {

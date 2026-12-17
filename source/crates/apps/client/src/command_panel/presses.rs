@@ -6,6 +6,7 @@ use campfire_net::PendingOrders;
 use campfire_sim::StableId;
 use campfire_values::ActionId;
 
+use crate::command_panel::aimed_command::{AimedCommand, PointCommand};
 use crate::command_panel::button::{Button, Pressed};
 use crate::input_mode::InputMode;
 use crate::orders::cast_takes::CastTakes;
@@ -35,6 +36,14 @@ impl Presses<'_, '_> {
     /// button of it does.
     pub(super) fn cast(&mut self, unit: StableId, slot: u8, action: ActionId, takes: CastTakes) {
         self.start(Some(Pressed::cast(unit, slot, action, takes)));
+    }
+
+    /// Starts placing the player's beacon, at the point the next left click on the ground picks
+    /// (control-bar.md, Beacons).
+    pub(super) fn place_beacon(&mut self) {
+        self.start(Some(Pressed::Aim(AimedCommand::Point(
+            PointCommand::Beacon,
+        ))));
     }
 
     /// Starts what a press does, none for a press that does nothing.

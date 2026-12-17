@@ -32,12 +32,12 @@ pub(crate) mod cast_takes;
 /// selection, as one group order, to attack an enemy under the cursor, and anywhere else but the
 /// UI to walk there, or by a click with a modifier held, before any module, to force an attack or
 /// send a waypoint; the stop chord stops it (02-engine-core.md, A selection of the player's own
-/// units), and the scatter's and the formation's chords scatter it and make or break its
-/// formation; while the player places a build, the right click is the preview's. The key map's cast
-/// chords cast the avatar's abilities, the slots of the kinds whose ranks the player learns, in
-/// order, as the item chords find the inventory's slots by its kind and cast their actions. A
-/// chord aims as its slot's action takes: at the unit under the cursor, at the ground point under
-/// it, or at nothing.
+/// units), the scatter's and the formation's chords scatter it and make or break its formation,
+/// and the beacon's delete chord removes its beacons; while the player places a build, the right
+/// click is the preview's. The key map's cast chords cast the avatar's abilities, the slots of the
+/// kinds whose ranks the player learns, in order, as the item chords find the inventory's slots by
+/// its kind and cast their actions. A chord aims as its slot's action takes: at the unit under the
+/// cursor, at the ground point under it, or at nothing.
 #[derive(Debug)]
 pub(crate) struct OrdersPlugin;
 
@@ -83,6 +83,9 @@ impl Plugin for OrdersPlugin {
                     .in_set(OrderSystems),
                 Self::formation
                     .run_if(InputMap::on(&[Act::Formation]))
+                    .in_set(OrderSystems),
+                Self::delete_beacon
+                    .run_if(InputMap::on(&[Act::DeleteBeacon]))
                     .in_set(OrderSystems),
             ),
         );
@@ -191,6 +194,14 @@ impl OrdersPlugin {
 
     fn formation(selection: Res<'_, Selection>, mut orders: ResMut<'_, PendingOrders>) {
         if let Some(order) = selection.order(OrdersDirective::Formation) {
+            orders.push(order);
+        }
+    }
+
+    /// Removes the selection's beacons, its player's, as Zero Hour's `MSG_REMOVE_BEACON` takes
+    /// those of the selection (control-bar.md, Beacons).
+    fn delete_beacon(selection: Res<'_, Selection>, mut orders: ResMut<'_, PendingOrders>) {
+        if let Some(order) = selection.order(OrdersDirective::RemoveBeacon) {
             orders.push(order);
         }
     }

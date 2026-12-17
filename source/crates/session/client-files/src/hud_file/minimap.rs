@@ -5,14 +5,17 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::hud_file::attack_mark::AttackMark;
+use crate::hud_file::beacon_pulse::BeaconPulse;
+use crate::hud_file::radar_mark::RadarMark;
 
 /// The minimap's look (02-engine-core.md, A minimap by a radar tag; 02-engine-core.md, The minimap
 /// is drawn from the terrain at load): the tag of a unit that gives its player a radar, none for a
 /// minimap at all times; its cells across and down, over the map; the share of its light, in
 /// percent, its terrain loses from the map's highest ground to its lowest; and the side of a unit's
-/// square, in cells; and how it marks an attack on its player's units, none for no mark. A mode of
-/// none shows 128 cells at all times, darkened by 60 % at the lowest, with squares of 2, and marks
-/// no attack.
+/// square, in cells; and how it marks an attack on its player's units, a beacon of its player's or
+/// of a friend's that comes, and each such beacon that stands, each none for no mark
+/// (control-bar.md, Radar events; control-bar.md, Beacons). A mode of none shows 128 cells at all
+/// times, darkened by 60 % at the lowest, with squares of 2, and marks nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Minimap {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -22,6 +25,10 @@ pub struct Minimap {
     pub dot: NonZeroU8,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attack: Option<AttackMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub information: Option<RadarMark>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pulse: Option<BeaconPulse>,
 }
 
 impl Default for Minimap {
@@ -32,6 +39,8 @@ impl Default for Minimap {
             dark: 60,
             dot: NonZeroU8::new(2).expect("2 is no zero"),
             attack: None,
+            information: None,
+            pulse: None,
         }
     }
 }
@@ -47,6 +56,8 @@ impl<'de> Deserialize<'de> for Minimap {
             dark: u8,
             dot: NonZeroU8,
             attack: Option<AttackMark>,
+            information: Option<RadarMark>,
+            pulse: Option<BeaconPulse>,
         }
         impl Default for Fields {
             fn default() -> Self {
@@ -56,6 +67,8 @@ impl<'de> Deserialize<'de> for Minimap {
                     dark,
                     dot,
                     attack,
+                    information,
+                    pulse,
                 } = Minimap::default();
                 Self {
                     radar,
@@ -63,6 +76,8 @@ impl<'de> Deserialize<'de> for Minimap {
                     dark,
                     dot,
                     attack,
+                    information,
+                    pulse,
                 }
             }
         }
@@ -72,6 +87,8 @@ impl<'de> Deserialize<'de> for Minimap {
             dark,
             dot,
             attack,
+            information,
+            pulse,
         } = Fields::deserialize(deserializer)?;
         if dark > 100 {
             return Err(D::Error::custom("a minimap darkens by at most 100 %"));
@@ -85,6 +102,8 @@ impl<'de> Deserialize<'de> for Minimap {
             dark,
             dot,
             attack,
+            information,
+            pulse,
         })
     }
 }

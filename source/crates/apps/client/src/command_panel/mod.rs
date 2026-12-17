@@ -31,7 +31,8 @@ use bevy::state::state::{NextState, OnExit};
 use bevy::text::TextColor;
 use bevy::ui::widget::{ImageNode, Text};
 use bevy::ui::{
-    BackgroundColor, BackgroundGradient, GlobalZIndex, Node, PositionType, UiRect, Val,
+    BackgroundColor, BackgroundGradient, GlobalZIndex, InteractionDisabled, Node, PositionType,
+    UiRect, Val,
 };
 use campfire_actions::{
     Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes,
@@ -109,8 +110,10 @@ pub(crate) mod upgrade_conflicts;
 /// order the selection at once; a rider's button orders its container to let it out
 /// (02-engine-core.md, The client orders entries by the right click); an attack move and a rally
 /// take the point the next left click on the ground picks, a right click or the drop chord dropping
-/// it. It stands in the window's bottom right corner, or in the control bar's windows once the bar
-/// lays (control-bar.md, The HUD's parts draw in the bar's windows).
+/// it; the beacon's key, or a left click on the bar's window of it, takes the point of the
+/// player's beacon so (control-bar.md, Beacons). It stands in the window's bottom right corner, or
+/// in the control bar's windows once the bar lays (control-bar.md, The HUD's parts draw in the
+/// bar's windows).
 #[derive(Debug)]
 pub(crate) struct CommandPanelPlugin;
 
@@ -322,6 +325,7 @@ impl Plugin for CommandPanelPlugin {
             Update,
             (
                 Self::show.after(SelectionSystems),
+                Self::place_beacon.run_if(InputMap::on(&[Act::PlaceBeacon])),
                 Self::aim
                     .run_if(in_state(InputMode::Aim))
                     .after(SelectionSystems)
@@ -820,7 +824,23 @@ impl CommandPanelPlugin {
             progress: bar.site_text,
         });
         commands.entity(bar.site_cancel).observe(Self::cancel_build);
+        commands
+            .entity(bar.beacon)
+            .remove::<InteractionDisabled>()
+            .observe(Self::click_beacon);
         shown.lay(&mut commands, iter::empty(), &home.cells, &looks, &names);
+    }
+
+    /// The beacon's key starts placing the player's beacon.
+    fn place_beacon(mut presses: Presses<'_, '_>) {
+        presses.place_beacon();
+    }
+
+    /// A left click on the bar's window of the beacon starts placing the player's beacon.
+    fn click_beacon(click: On<'_, '_, PointerClick>, mut presses: Presses<'_, '_>) {
+        if click.button == PointerButton::Primary {
+            presses.place_beacon();
+        }
     }
 
     /// A left click on a site's row cancels the site.

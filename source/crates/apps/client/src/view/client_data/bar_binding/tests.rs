@@ -14,7 +14,7 @@ use crate::view::client_data::bar_binding::{
 use crate::view::client_data::end_binding::samples::name;
 
 /// The windows of a bar of 2 places and 1 entry of the queue, in the order `layout` lays them.
-const WINDOWS: [&str; 12] = [
+const WINDOWS: [&str; 13] = [
     "panel",
     "place1",
     "place2",
@@ -27,6 +27,7 @@ const WINDOWS: [&str; 12] = [
     "power_bar",
     "idle_workers",
     "perks",
+    "beacon",
 ];
 
 /// A layout `width` wide of a root and each of `windows` under it, `texts` of a text.
@@ -76,6 +77,7 @@ fn bar() -> ControlBar {
             power_bar: name("power_bar"),
             idle_workers: name("idle_workers"),
             perks: name("perks"),
+            beacon: name("beacon"),
         },
         shortcuts: BTreeMap::from([(
             name("america"),
@@ -165,6 +167,7 @@ fn a_bar_binds_each_layout_once_and_a_player_takes_its_pick_s_or_the_unpicked_on
             power_bar: 10,
             idle_workers: 11,
             perks: 12,
+            beacon: 13,
         }
     );
 }

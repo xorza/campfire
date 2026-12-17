@@ -16,7 +16,7 @@ use campfire_declarations::{ByIdBuilder, Role};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, TagNames};
 use campfire_orders::GuardTargets;
-use campfire_players::ResourceAmount;
+use campfire_players::{OrderUnits, ResourceAmount};
 use campfire_production::internals::TestBuild;
 use campfire_production::{
     BuildStart, HeadTimes, NewBuild, Production, QueuePace, Queued, RallyTarget, ResearchHolder,
@@ -591,6 +591,17 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
             .into()
         )
     );
+    // A beacon's is its player's, to no unit, whatever the selection.
+    let beacon = Order {
+        units: OrderUnits::NONE,
+        directive: OrdersDirective::PlaceBeacon { at: to }.into(),
+    };
+    for selected in [&selection, &Selection::default()] {
+        assert_eq!(
+            PointCommand::Beacon.order(to, at, selected),
+            Some(beacon.clone())
+        );
+    }
     assert_eq!(
         PointCommand::Rally.order(to, at, &selection),
         ordered(

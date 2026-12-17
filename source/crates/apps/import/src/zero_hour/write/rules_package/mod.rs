@@ -12,7 +12,10 @@ use campfire_mode::{
     ChoiceData, ListEntry, ModeData, ModeParam, ModePatch, Offers, OptionData, RelationData,
     TeamData, TeamManifest,
 };
-use campfire_orders::{ModeGuardData, ModeGuardPatch, ModeRetaliationData, ModeRetaliationPatch};
+use campfire_orders::{
+    ModeBeaconData, ModeBeaconPatch, ModeGuardData, ModeGuardPatch, ModeRetaliationData,
+    ModeRetaliationPatch,
+};
 use campfire_package::{
     BotData, BotList, Dependency, Language, ModeManifest, PackageHeader, ScriptOrder, TickRange,
 };
@@ -199,6 +202,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) start_money: &'a MoneyChoices,
     pub(crate) retaliation: Option<&'a ModeRetaliationPatch>,
     pub(crate) guard: &'a ModeGuardPatch,
+    pub(crate) beacons: Option<&'a ModeBeaconPatch>,
     pub(crate) heals: &'a HealImport,
     pub(crate) modifiers: &'a ModeModifiers,
     pub(crate) energy: &'a EnergyImport,
@@ -234,6 +238,7 @@ impl ModeImport<'_> {
             start_money,
             retaliation,
             guard,
+            beacons,
             heals,
             modifiers,
             energy,
@@ -417,6 +422,9 @@ impl ModeImport<'_> {
         }
         if *guard != ModeGuardPatch::default() {
             writer.patch::<ModeGuardData>(guard);
+        }
+        if let Some(beacons) = beacons {
+            writer.patch::<ModeBeaconData>(beacons);
         }
         if energy.power != ModePowerPatch::default() {
             writer.patch::<ModePowerData>(&energy.power);

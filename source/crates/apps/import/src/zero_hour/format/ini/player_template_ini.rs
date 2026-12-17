@@ -17,8 +17,8 @@ pub(crate) struct PlayerTemplateIni {
 /// with, its `StartingBuilding` and its `StartingUnit0` to `StartingUnit9`, the sciences its
 /// player holds from the start, `IntrinsicSciences`, and the command sets of the sciences it buys,
 /// `PurchaseScienceCommandSetRank1`, `Rank3` and `Rank8`, its faction's icon, its
-/// `SideIconImage`, and its powers' shortcut bar, each none or no when absent, as the template
-/// starts.
+/// `SideIconImage`, its powers' shortcut bar, and the object its player's beacon is,
+/// `BeaconName`, each none or no when absent, as the template starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PlayerTemplate {
     pub(crate) playable: bool,
@@ -31,6 +31,7 @@ pub(crate) struct PlayerTemplate {
     pub(crate) purchases: [Option<String>; 3],
     pub(crate) side_icon: Option<String>,
     pub(crate) shortcuts: ShortcutFields,
+    pub(crate) beacon: Option<String>,
 }
 
 /// A template's powers' shortcut bar: its command set, `SpecialPowerShortcutCommandSet`, its
@@ -131,6 +132,7 @@ impl PlayerTemplate {
                 self.purchases[2] = Some(at.value()?.to_owned());
             }
             ("sideiconimage", _) => self.side_icon = Some(at.value()?.to_owned()),
+            ("beaconname", _) => self.beacon = Some(at.value()?.to_owned()),
             ("specialpowershortcutcommandset", _) => {
                 self.shortcuts.set = Some(at.value()?.to_owned());
             }

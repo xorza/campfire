@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "82ce257e6875bc8f70404eb910ccf73a0d4737e68130d49811b6e3dd514fee9d"
+game = "46ecc1da42dc6e9e35a0d5f8fe723c66a11080c4efac1a4aebd8090f8b3aff4d"
 rules = "2774054407746b2bc3047f2500a36400877739919d5589d200ce682b9cf375f3"
 
 [map]
@@ -419,6 +419,8 @@ path_full = 0
 no_rule = 0
 no_scan = 0
 aim_only = 0
+too_many_beacons = 0
+no_beacon = 0
 
 [base.drops.production]
 no_unit = 0
@@ -464,6 +466,8 @@ path_full = 0
 no_rule = 0
 no_scan = 0
 aim_only = 0
+too_many_beacons = 0
+no_beacon = 0
 
 [base.drops.production]
 no_unit = 0
@@ -525,6 +529,8 @@ path_full = 0
 no_rule = 0
 no_scan = 0
 aim_only = 0
+too_many_beacons = 0
+no_beacon = 0
 
 [attack.drops.production]
 no_unit = 0
@@ -570,6 +576,8 @@ path_full = 0
 no_rule = 0
 no_scan = 0
 aim_only = 0
+too_many_beacons = 0
+no_beacon = 0
 
 [attack.drops.production]
 no_unit = 0

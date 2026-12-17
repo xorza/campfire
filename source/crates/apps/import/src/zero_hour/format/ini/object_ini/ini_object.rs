@@ -9,6 +9,7 @@ use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
+use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_cleanup::IniCleanup;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
@@ -125,6 +126,8 @@ pub(crate) struct IniObject {
     pub(super) propaganda: Option<IniPropaganda>,
     /// Its last `HordeUpdate`, none when it has none.
     pub(super) horde: Option<IniHorde>,
+    /// Its last `BeaconClientUpdate`, none when it has none.
+    pub(super) beacon_pulse: Option<IniBeaconPulse>,
     /// Its last `SlavedUpdate`, none when it has none.
     pub(super) slaved: Option<IniSlaved>,
     /// Whether it has a `WanderAIUpdate`.
@@ -319,6 +322,7 @@ impl IniObject {
             crate_dies: Vec::new(),
             propaganda: None,
             horde: None,
+            beacon_pulse: None,
             slaved: None,
             wanders: false,
             upgrade_dies: Vec::new(),
@@ -852,6 +856,11 @@ impl IniObject {
     /// Its last `HordeUpdate`, none when it has none.
     pub(crate) const fn horde(&self) -> Option<&IniHorde> {
         self.horde.as_ref()
+    }
+
+    /// Its last `BeaconClientUpdate`, its radar's pulse, none when it has none.
+    pub(crate) const fn beacon_pulse(&self) -> Option<IniBeaconPulse> {
+        self.beacon_pulse
     }
 
     /// Its last `SlavedUpdate`, none when it has none.

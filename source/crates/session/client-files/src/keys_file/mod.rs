@@ -63,6 +63,10 @@ pub struct KeysFile {
     /// holds (02-engine-core.md, Scatter and formation are acts of the keys file).
     pub scatter: Vec<Chord>,
     pub formation: Vec<Chord>,
+    /// The chords that start placing the player's beacon and that remove the beacons of the
+    /// selection (control-bar.md, Beacons).
+    pub place_beacon: Vec<Chord>,
+    pub delete_beacon: Vec<Chord>,
     /// The chords that make, select, add and look at a control group, one for each group in
     /// their order, and the ones that save and recall a view of the camera, one for each view
     /// (02-engine-core.md, Groups and saved views are the client's).
@@ -157,6 +161,8 @@ struct Unchecked {
     view_event: Vec<Chord>,
     scatter: Vec<Chord>,
     formation: Vec<Chord>,
+    place_beacon: Vec<Chord>,
+    delete_beacon: Vec<Chord>,
     group_make: Vec<Chord>,
     group_select: Vec<Chord>,
     group_add: Vec<Chord>,
@@ -421,6 +427,8 @@ impl KeysFile {
             view_event,
             scatter,
             formation,
+            place_beacon,
+            delete_beacon,
             group_make,
             group_select,
             group_add,
@@ -471,6 +479,8 @@ impl KeysFile {
             view_event,
             scatter,
             formation,
+            place_beacon,
+            delete_beacon,
             group_make,
             group_select,
             group_add,
@@ -514,9 +524,9 @@ impl KeysFile {
 /// Hour's do (02-engine-core.md, Every key on a keyboard with no keypad); and a right click with
 /// Control forces an attack and with Shift sends a waypoint, as OpenRA's and StarCraft II's do
 /// (02-engine-core.md, Two held modifiers change a click's order). The selection's sets, its
-/// groups, the camera's views, the scatter and the formation take none, as a MOBA has no group and
-/// its items take the digits (02-engine-core.md, The selection's and the camera's keys are acts of
-/// the keys file).
+/// groups, the camera's views, the scatter, the formation and the beacons take none, as a MOBA has
+/// no group and its items take the digits (02-engine-core.md, The selection's and the camera's
+/// keys are acts of the keys file).
 impl Default for KeysFile {
     fn default() -> Self {
         let alt = KeyModifiers {
@@ -569,6 +579,8 @@ impl Default for KeysFile {
             view_event: Vec::new(),
             scatter: Vec::new(),
             formation: Vec::new(),
+            place_beacon: Vec::new(),
+            delete_beacon: Vec::new(),
             group_make: Vec::new(),
             group_select: Vec::new(),
             group_add: Vec::new(),

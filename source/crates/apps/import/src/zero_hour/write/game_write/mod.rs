@@ -3,13 +3,14 @@ use std::num::{NonZeroU8, NonZeroU32};
 use std::path::Path;
 
 use campfire_client_files::{
-    ActionLook, AttackMark, ButtonLook, ButtonProgress, CameraFile, ClientFile, ClientModel,
-    ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile, EffectsFields,
-    EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key, KeysFile,
-    LayoutFile, MapConditions, MapLights, MapPreview, Minimap, ModelScale, ModelTop, ObjectLook,
-    PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius,
-    PlaceOrder, PowerBar, PowerFills, RadarShown, SelectingFile, ShellFile, ShownBars, SoundFile,
-    SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
+    ActionLook, AttackMark, BeaconPulse, ButtonLook, ButtonProgress, CameraFile, ClientFile,
+    ClientModel, ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile,
+    EffectsFields, EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key,
+    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, Minimap, ModelScale, ModelTop,
+    ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile,
+    PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarMark, RadarShown, RadarSpin, SelectingFile,
+    ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks,
+    TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -29,6 +30,7 @@ use crate::zero_hour::error::{NameClash, NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
+use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::install::Install;
@@ -53,6 +55,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::beacon_import::BeaconImport;
 use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
@@ -92,6 +95,13 @@ use crate::zero_hour::write::rules_package::ModeImport;
 /// The player template of the neutral player, whose color the neutral team takes.
 const CIVILIAN: &str = "FactionCivilian";
 
+/// The radar color table's colors of `RADAR_EVENT_UNDER_ATTACK`, red to light red.
+const RED: [[u8; 4]; 2] = [[255, 0, 0, 255], [255, 128, 128, 255]];
+
+/// The radar color table's colors of `RADAR_EVENT_INFORMATION` and `RADAR_EVENT_BEACON_PULSE`,
+/// yellow to light yellow.
+const YELLOW: [[u8; 4]; 2] = [[255, 255, 0, 255], [255, 255, 128, 255]];
+
 /// One write of an install's package, stage by stage, each stage's data dropped as it ends: the
 /// install and its rules, where its art lies, and the package's writer.
 #[derive(Debug)]
@@ -121,6 +131,14 @@ struct Panels {
     panel: PanelImport,
     hud: HudFile,
     shortcuts: ShortcutImport,
+}
+
+/// What the panels' write reads of the stages before it: the production's panel, and the mode's
+/// beacons, none of a mode of none.
+#[derive(Debug, Clone, Copy)]
+struct ImportedPanels<'i> {
+    production: &'i ProductionImport,
+    beacons: Option<&'i BeaconImport>,
 }
 
 /// The units' looks and the types' first names, the models and the animations they draw,
@@ -199,6 +217,7 @@ impl<'r> GameWrite<'r> {
         } = self.look_units(&mut stores)?;
         let maps = self.write_maps(&mut names, &mut looks.objects, assets, &mut stores.losses)?;
         let start = SkirmishStart::of(game, &mut names)?;
+        let beacons = BeaconImport::of(game, &mut names, &mut stores.losses)?;
         start.declare(&mut stores.modifiers)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();
@@ -213,7 +232,11 @@ impl<'r> GameWrite<'r> {
         Ejection::plan(game, &mut names)?;
         UpgradeImport::plan(game, &mut names)?;
         DroneImport::plan(game, &mut names)?;
-        let mut panels = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
+        let imported = ImportedPanels {
+            production: &production,
+            beacons: beacons.as_ref(),
+        };
+        let mut panels = self.write_panels(imported, &mut looks.units, &mut stores.losses)?;
         for (producer, door) in &production.doors {
             if let Some(look) = looks.units.get_mut(producer.declared()) {
                 look.door = Some(door.clone());
@@ -318,6 +341,7 @@ impl<'r> GameWrite<'r> {
             start_money: &money,
             retaliation: retaliation.as_ref(),
             guard: &guard,
+            beacons: beacons.as_ref().map(|beacons| &beacons.patch),
             heals: &heals,
             modifiers: &stores.modifiers,
             energy: &energy,
@@ -585,16 +609,18 @@ impl<'r> GameWrite<'r> {
         Ok(written)
     }
 
-    /// Writes the panel of `production`'s buttons and its perks, gives each look of `looks` its
-    /// buttons' places and its type's icon, and gives the HUD, which the layouts' write completes;
-    /// a button, a perk and an icon it shows otherwise than whole join `losses`.
+    /// Writes the panel of `imported`'s production's buttons and its perks, gives each look of
+    /// `looks` its buttons' places and its type's icon, and gives the HUD, with the marks of its
+    /// beacons, which the layouts' write completes; a button, a perk and an icon it shows
+    /// otherwise than whole join `losses`.
     fn write_panels(
         &mut self,
-        production: &ProductionImport,
+        imported: ImportedPanels<'_>,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
         losses: &mut LossLog,
     ) -> Result<Panels, ZeroHourError> {
         let (game, art) = (self.game, self.art);
+        let production = imported.production;
         // The panel's icons and keys, its grid, and the atlases its icons draw from
         // (02-engine-core.md, A button's look is its action's).
         let mut panel = PanelImport::of(
@@ -684,7 +710,15 @@ impl<'r> GameWrite<'r> {
             progress: ButtonProgress::Clock(PanelImport::clock(&game.schemes, losses)),
             minimap: Minimap {
                 radar: Some(game.names.radar.clone()),
-                attack: Some(Self::attack_mark()),
+                attack: Some(AttackMark {
+                    mark: Self::radar_mark(RED, 4000, RadarSpin::Clockwise),
+                    quiet_ms: 10_000,
+                }),
+                information: (imported.beacons)
+                    .map(|_| Self::radar_mark(YELLOW, 4000, RadarSpin::Clockwise)),
+                pulse: (imported.beacons)
+                    .and_then(|beacons| beacons.pulse)
+                    .map(Self::beacon_pulse),
                 ..Minimap::default()
             },
             level_icons: panel.level_icons.clone(),
@@ -826,23 +860,37 @@ impl<'r> GameWrite<'r> {
         }
     }
 
-    /// The mark of an attack on the player's units, as `Radar::tryUnderAttackEvent` makes and
-    /// `W3DRadar::drawSingleGenericEvent` draws it (control-bar.md, Radar events): the radar color
-    /// table's `RADAR_EVENT_UNDER_ATTACK` red and light red; `createEvent`'s 4 s, faded over its
-    /// last 0.5 s; a radius from half the radar's width at its creation resolution, `LeftHUD`'s 152
-    /// pixels fitted square, in its 128 cells, shrunk at the pace that ends it in 1.5 s to 6 cells
-    /// at the least; turned once each 1.5 s; and retail's 10 s with no other attack's event over
-    /// the whole map, `PRESERVE_RADAR_WARNING_SUPPRESSION`.
-    const fn attack_mark() -> AttackMark {
+    /// A mark of the radar's events, as `W3DRadar::drawSingleGenericEvent` draws it
+    /// (control-bar.md, Radar events): the radar color table's `colors`; `life_ms`, faded over its
+    /// last 0.5 s, `secondsBeforeDieToFade`, its whole life when shorter; a radius from half the
+    /// radar's width at its creation resolution, `LeftHUD`'s 152 pixels fitted square, in its 128
+    /// cells, shrunk at the pace that ends it in 1.5 s to 6 cells at the least; and turned once
+    /// each 1.5 s, by `spin`.
+    const fn radar_mark(colors: [[u8; 4]; 2], life_ms: u32, spin: RadarSpin) -> RadarMark {
         let ms = NonZeroU32::new(1500).expect("1500 is no zero");
-        AttackMark {
-            colors: [[255, 0, 0, 255], [255, 128, 128, 255]],
-            life_ms: 4000,
-            fade_ms: 500,
+        RadarMark {
+            colors,
+            life_ms,
+            fade_ms: if life_ms < 500 { life_ms } else { 500 },
             radius: [76, 6],
             shrink_ms: ms,
             turn_ms: ms,
-            quiet_ms: 10_000,
+            spin,
+        }
+    }
+
+    /// A beacon's pulse, as `BeaconClientUpdate` makes it and `W3DRadar::drawSingleBeaconEvent`
+    /// draws it (control-bar.md, Beacons): `pulse`'s period and life, the information's yellow,
+    /// from a tenth of the radar's width, 15 cells, and turning the other way of every other mark.
+    fn beacon_pulse(pulse: IniBeaconPulse) -> BeaconPulse {
+        let generic = Self::radar_mark(YELLOW, pulse.life_ms(), RadarSpin::Counterclockwise);
+        BeaconPulse {
+            mark: RadarMark {
+                radius: [15, 6],
+                ..generic
+            },
+            every_ms: NonZeroU32::new(pulse.every_ms())
+                .expect("a pulse comes a frame after the last at the soonest"),
         }
     }
 

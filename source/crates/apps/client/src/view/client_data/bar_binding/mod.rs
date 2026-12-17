@@ -57,6 +57,7 @@ pub(crate) struct BarPlaces {
     pub(crate) power_bar: usize,
     pub(crate) idle_workers: usize,
     pub(crate) perks: usize,
+    pub(crate) beacon: usize,
 }
 
 impl BarBinding {
@@ -195,6 +196,7 @@ impl BarPlaces {
             power_bar: place(&windows.power_bar)?,
             idle_workers: place(&windows.idle_workers)?,
             perks: place(&windows.perks)?,
+            beacon: place(&windows.beacon)?,
         })
     }
 }

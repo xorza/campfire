@@ -46,7 +46,7 @@ pub struct ShortcutButton {
 /// shows a unit's buttons; that of each place of its grid, in the order of its places; that of
 /// each entry of a queue, from its head; the site's, which shows while it shows a site, with its
 /// text and its button that cancels it; the text of the player's amounts; the minimap's; the power
-/// bar's; and the buttons of the idle workers and of the perks.
+/// bar's; and the buttons of the idle workers, of the perks and of the beacon's placing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BarWindows {
@@ -61,4 +61,5 @@ pub struct BarWindows {
     pub power_bar: DeclaredName,
     pub idle_workers: DeclaredName,
     pub perks: DeclaredName,
+    pub beacon: DeclaredName,
 }

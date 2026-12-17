@@ -7,13 +7,14 @@ use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniLine, IniText};
 /// as `parseMultiplayerStartingMoneyChoiceDefinition` adds them, each with whether it is the
 /// default a skirmish starts with; and the players' colors, each `MultiplayerColor` as
 /// `parseMultiplayerColorDefinition` adds them, in the files' order, as its search by name
-/// matches a tooltip's name and finds none; and `MultiplayerSettings`' `UseShroud`, none until a
-/// file sets it.
+/// matches a tooltip's name and finds none; and `MultiplayerSettings`' `UseShroud` and
+/// `MaxBeaconsPerPlayer`, none until a file sets them.
 #[derive(Debug, Default)]
 pub(crate) struct MultiplayerIni {
     money: Vec<MoneyChoice>,
     colors: Vec<MultiplayerColor>,
     use_shroud: Option<bool>,
+    max_beacons: Option<u8>,
 }
 
 /// A `MultiplayerColor`: its name, its `RGBColor`, and its `TooltipName`, the label of its name
@@ -50,8 +51,17 @@ impl MultiplayerIni {
                 "multiplayerstartingmoneychoice" => {}
                 "multiplayersettings" => {
                     for line in &block.fields {
-                        if line.word() == "useshroud" {
-                            self.use_shroud = Some(line.yes()?);
+                        match line.word() {
+                            "useshroud" => self.use_shroud = Some(line.yes()?),
+                            // A most below 0 refuses every beacon, as a most of 0 does.
+                            "maxbeaconsperplayer" => {
+                                let most = line.int()?.max(0);
+                                self.max_beacons = Some(
+                                    u8::try_from(most)
+                                        .map_err(|_| IniError::Range { line: line.number })?,
+                                );
+                            }
+                            _ => {}
                         }
                     }
                     continue;
@@ -88,6 +98,12 @@ impl MultiplayerIni {
     /// (`GameLogic::startNewGame`, `revealMapForPlayer`), every cell explored.
     pub(crate) fn uses_shroud(&self) -> bool {
         self.use_shroud.unwrap_or(true)
+    }
+
+    /// The most beacons a player holds at once, `MaxBeaconsPerPlayer`, as `MultiplayerSettings`
+    /// starts it 3; a most of 0 refuses every beacon.
+    pub(crate) fn max_beacons(&self) -> u8 {
+        self.max_beacons.unwrap_or(3)
     }
 
     /// The players' colors, in the files' order.
@@ -207,6 +223,17 @@ mod tests {
             .read(b"MultiplayerSettings\n UseShroud = No\nEnd\n")
             .unwrap();
         assert!(!whole.uses_shroud());
+        // Three beacons a player until a file's settings give another most, a most below 0 none,
+        // and one past a byte refused.
+        assert_eq!(whole.max_beacons(), 3);
+        for (most, read) in [("5", 5), ("0", 0), ("-2", 0)] {
+            let text = format!("MultiplayerSettings\n MaxBeaconsPerPlayer = {most}\nEnd\n");
+            whole.read(text.as_bytes()).unwrap();
+            assert_eq!(whole.max_beacons(), read, "{most}");
+        }
+        let past = MultiplayerIni::default()
+            .read(b"MultiplayerSettings\n MaxBeaconsPerPlayer = 256\nEnd\n");
+        assert!(matches!(past, Err(IniError::Range { line: 2 })));
         for wrong in ["R:256 G:0 B:0", "R:-1 G:0 B:0"] {
             let text = format!("MultiplayerColor Wrong\n RGBColor = {wrong}\nEnd\n");
             let read = MultiplayerIni::default().read(text.as_bytes());

@@ -8,8 +8,10 @@ use campfire_values::TextId;
 
 use super::*;
 use crate::hud_file::attack_mark::AttackMark;
+use crate::hud_file::beacon_pulse::BeaconPulse;
 use crate::hud_file::control_bar::{BarWindows, ShortcutBar, ShortcutButton};
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
+use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
 use crate::hud_file::tag_icon::TagIcon;
 use crate::keys_file::Key;
 use crate::panel_place::PanelCommand;
@@ -70,6 +72,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         power_bar = "power_window"
         idle_workers = "button_idle_worker"
         perks = "button_general"
+        beacon = "button_place_beacon"
         [control_bar.shortcuts.america]
         layout = "shortcuts_us"
         root = "shortcuts"
@@ -96,6 +99,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
             power_bar: name("power_window"),
             idle_workers: name("button_idle_worker"),
             perks: name("button_general"),
+            beacon: name("button_place_beacon"),
         },
         shortcuts: BTreeMap::from([(
             name("america"),
@@ -275,40 +279,69 @@ fn a_minimap_gives_its_radar_cells_darkening_and_squares_and_refuses_what_does_n
         assert!(Toml::parse::<HudFile>(&text).is_err(), "{wrong}");
     }
     // Zero Hour's mark of an attack: red to light red, 4 s, fading over the last 0.5 s, from 76
-    // cells to 6, shrinking to nothing in 1.5 s and turning once in 1.5 s, the next 10 s after.
-    let mark = "[minimap.attack]\ncolors = [[255, 0, 0, 255], [255, 128, 128, 255]]\n\
-                life_ms = 4000\nfade_ms = 500\nradius = [76, 6]\nshrink_ms = 1500\n\
-                turn_ms = 1500\nquiet_ms = 10000";
-    let hud = Toml::parse::<HudFile>(mark).unwrap();
+    // cells to 6, shrinking to nothing in 1.5 s and turning clockwise once in 1.5 s, the next 10 s
+    // after; its beacon's information, yellow, the same but for its colors; and its beacon's pulse,
+    // each 1033 ms, of 0.5 s, all of it fading, from 15 cells and turning the other way.
+    let marks = "[minimap.attack]\nquiet_ms = 10000\n\
+                 [minimap.attack.mark]\ncolors = [[255, 0, 0, 255], [255, 128, 128, 255]]\n\
+                 life_ms = 4000\nfade_ms = 500\nradius = [76, 6]\nshrink_ms = 1500\n\
+                 turn_ms = 1500\nspin = \"clockwise\"\n\
+                 [minimap.information]\ncolors = [[255, 255, 0, 255], [255, 255, 128, 255]]\n\
+                 life_ms = 4000\nfade_ms = 500\nradius = [76, 6]\nshrink_ms = 1500\n\
+                 turn_ms = 1500\nspin = \"clockwise\"\n\
+                 [minimap.pulse]\nevery_ms = 1033\n\
+                 [minimap.pulse.mark]\ncolors = [[255, 255, 0, 255], [255, 255, 128, 255]]\n\
+                 life_ms = 500\nfade_ms = 500\nradius = [15, 6]\nshrink_ms = 1500\n\
+                 turn_ms = 1500\nspin = \"counterclockwise\"";
+    let hud = Toml::parse::<HudFile>(marks).unwrap();
     let ms = |ms| NonZeroU32::new(ms).unwrap();
-    let attack = AttackMark {
+    let red = RadarMark {
         colors: [[255, 0, 0, 255], [255, 128, 128, 255]],
         life_ms: 4000,
         fade_ms: 500,
         radius: [76, 6],
         shrink_ms: ms(1500),
         turn_ms: ms(1500),
-        quiet_ms: 10_000,
+        spin: RadarSpin::Clockwise,
     };
-    assert_eq!(hud.minimap.attack, Some(attack));
-    assert_eq!(Toml::parse::<HudFile>(&Toml::write(&hud)).unwrap(), hud);
-    // A fade of the whole life reads; one past it, or a mark of no turn, does not.
-    let fade = mark.replace("fade_ms = 500", "fade_ms = 4000");
+    let yellow = RadarMark {
+        colors: [[255, 255, 0, 255], [255, 255, 128, 255]],
+        ..red
+    };
     assert_eq!(
-        Toml::parse::<HudFile>(&fade)
-            .unwrap()
-            .minimap
-            .attack
-            .unwrap()
-            .fade_ms,
-        4000
+        hud.minimap.attack,
+        Some(AttackMark {
+            mark: red,
+            quiet_ms: 10_000,
+        })
     );
+    assert_eq!(hud.minimap.information, Some(yellow));
+    assert_eq!(
+        hud.minimap.pulse,
+        Some(BeaconPulse {
+            mark: RadarMark {
+                life_ms: 500,
+                radius: [15, 6],
+                spin: RadarSpin::Counterclockwise,
+                ..yellow
+            },
+            every_ms: ms(1033),
+        })
+    );
+    assert_eq!(Toml::parse::<HudFile>(&Toml::write(&hud)).unwrap(), hud);
+    // A fade of the whole life reads, as the pulse's does; one past it, a mark of no turn, of no
+    // spin, or a pulse of no period, does not.
+    let fade = marks.replacen("fade_ms = 500", "fade_ms = 4000", 1);
+    let faded = Toml::parse::<HudFile>(&fade).unwrap().minimap.attack;
+    assert_eq!(faded.map(|attack| attack.mark.fade_ms), Some(4000));
     for (from, to) in [
         ("fade_ms = 500", "fade_ms = 4001"),
         ("turn_ms = 1500", "turn_ms = 0"),
+        ("spin = \"clockwise\"", "spin = \"left\""),
+        ("every_ms = 1033", "every_ms = 0"),
     ] {
         assert!(
-            Toml::parse::<HudFile>(&mark.replace(from, to)).is_err(),
+            Toml::parse::<HudFile>(&marks.replacen(from, to, 1)).is_err(),
             "{to}"
         );
     }

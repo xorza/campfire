@@ -111,6 +111,7 @@ impl ControlBarImport {
             power_bar: name("PowerWindow")?,
             idle_workers: name("ButtonIdleWorker")?,
             perks: name("ButtonGeneral")?,
+            beacon: name("ButtonPlaceBeacon")?,
         };
         let mut drawn = laid.layouts;
         let shortcuts = Self::shortcuts(layouts, shortcuts, &mut drawn, import)?;

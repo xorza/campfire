@@ -157,6 +157,10 @@ pub enum ImportLoss {
     /// A window of a layout, or a part of one, by the window's name, the import does not convert
     /// (09-zero-hour.md, A layout converts what the client draws).
     Window(Dropped<WindowDropCause>),
+    /// A playable template's beacon, by the template's name and the beacon's, other than the
+    /// mode's one, which is the first playable template's, so its players place the mode's
+    /// (control-bar.md, What beacons leave out, planned).
+    Beacon { template: String, beacon: String },
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -303,6 +307,11 @@ impl Display for ImportLoss {
                 )
             }
             Self::Window(dropped) => write!(f, "a window is not drawn whole: {dropped}"),
+            Self::Beacon { template, beacon } => write!(
+                f,
+                "a faction's beacon is not the mode's, and its players place the mode's: \
+                 {template}, {beacon}"
+            ),
         }
     }
 }
