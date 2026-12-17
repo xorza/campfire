@@ -8,7 +8,7 @@ use crate::sim_server::server_session::ServerSession;
 
 /// Where the server's session stands for a player who looks for one, as its listing says: its
 /// phase, and the player slots of its lobby no player took, which its change marks for a lister
-/// to sign again (lobby.md, A listing carries a join; lobby.md, A listing expires).
+/// to sign again (05-protocol-spec.md, A listing carries a join; 05-protocol-spec.md, A listing expires).
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionStanding {
     pub phase: ListingPhase,

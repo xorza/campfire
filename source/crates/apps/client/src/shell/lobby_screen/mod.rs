@@ -35,7 +35,7 @@ use crate::window_layouts::row_taken::RowTaken;
 
 /// The shell's lobby, of a mode whose shell file gives one: the sessions of the mode its servers
 /// list on the player's relays, read while it shows, and its join, which plays the chosen one in
-/// a process of its own (lobby.md, The lobby is a screen of the shell; 02-engine-core.md, A match
+/// a process of its own (02-engine-core.md, The lobby is a screen of the shell; 02-engine-core.md, A match
 /// is the shell's child process).
 #[derive(Debug)]
 pub(crate) struct LobbyScreenPlugin;

@@ -3,7 +3,7 @@ use serde::{Serialize, Serializer};
 
 /// What a subscription asks a relay for, NIP-01's filter: the events of these kinds, each with a
 /// tag of one of these values for each tag filter. A relay may send others: a reader checks what
-/// it takes (lobby.md, A relay is trusted for nothing).
+/// it takes (05-protocol-spec.md, A relay is trusted for nothing).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NostrFilter {
     pub kinds: Vec<u16>,

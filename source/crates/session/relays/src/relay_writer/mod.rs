@@ -11,7 +11,7 @@ use crate::relay_message::RelayMessage;
 /// Publishes the newest event it is given to each of its relays, on a worker of its own, so no
 /// frame waits on a relay: an event it has not sent yet is replaced by a newer one, a relay's
 /// link is opened again for each event while it fails, and its close sends the event it holds
-/// within a wait, as a server's last listing (lobby.md, A listing expires).
+/// within a wait, as a server's last listing (05-protocol-spec.md, A listing expires).
 #[derive(Debug)]
 pub struct RelayWriter {
     writer: LatestWriter<NostrEvent, RelayPublishError>,

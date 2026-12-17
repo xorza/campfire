@@ -20,7 +20,7 @@ pub(crate) mod error;
 /// one spelling it writes, the fields in NIP-01's order with no space between tokens and each
 /// text escaped as `codec`'s JSON escapes it, which is the spelling `nostr` 0.45 writes and the
 /// one its id hashes; as a delegation's and a server's listing are (05-protocol-spec.md, Session
-/// key delegation; lobby.md, A listing is an addressable event). It serializes as that object, so
+/// key delegation; 05-protocol-spec.md, A listing is an addressable event). It serializes as that object, so
 /// a relay's message carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NostrEvent {

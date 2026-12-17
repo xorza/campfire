@@ -12,7 +12,7 @@ use tracing::warn;
 
 /// Lists the server's session on its relays: signs its listing as the session opens, each time
 /// its standing changes, and again before the last one expires, and hands each to a writer of its
-/// own, which publishes the newest (lobby.md, A session is listed by its server; lobby.md, A
+/// own, which publishes the newest (08-sessions.md, A session is listed by its server; 05-protocol-spec.md, A
 /// listing expires).
 #[derive(Resource, Debug)]
 pub(crate) struct SessionLister {

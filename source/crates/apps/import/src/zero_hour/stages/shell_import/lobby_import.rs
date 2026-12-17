@@ -7,7 +7,7 @@ use crate::zero_hour::format::wnd::wnd_file::WndKind;
 use crate::zero_hour::rules::shell_layouts::ShellLayouts;
 use crate::zero_hour::stages::layout_import::{self, LayoutImport};
 
-/// The lobby and its layout, the game's LAN lobby (lobby.md, Zero Hour's lobby is its LAN lobby).
+/// The lobby and its layout, the game's LAN lobby (09-zero-hour.md, Zero Hour's lobby is its LAN lobby).
 #[derive(Debug)]
 pub(super) struct LobbyImport {
     pub(super) name: DeclaredName,

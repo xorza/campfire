@@ -17,7 +17,7 @@ use crate::relay_message::RelayMessage;
 /// them for its holder to take: a relay's link that fails or that the relay closes is opened
 /// again after a wait drawn by full jitter, and the events past its bound that its holder has not
 /// taken are dropped, the oldest first, and counted. It trusts no event: its holder checks each
-/// (lobby.md, A relay is trusted for nothing).
+/// (05-protocol-spec.md, A relay is trusted for nothing).
 #[derive(Debug)]
 pub struct RelayReader {
     shared: Arc<ReaderShared>,

@@ -1,7 +1,7 @@
 //! Links to Nostr relays: NIP-01's messages on a WebSocket of tungstenite over TCP and, for
 //! `wss`, rustls, a writer that publishes the newest of its events to each of its relays and a
 //! reader that holds a subscription's events from each of its relays, each on workers of its own
-//! (lobby.md, The relays' link is tungstenite over rustls).
+//! (02-engine-core.md, The relays' link is tungstenite over rustls).
 
 mod error;
 mod nostr_filter;

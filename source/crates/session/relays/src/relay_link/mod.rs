@@ -22,7 +22,7 @@ use crate::relay_message::{MaybeRelayMessage, RelayMessage};
 pub(crate) mod relay_stream;
 
 /// A WebSocket to one relay, which sends NIP-01's messages and reads the relay's, each read
-/// waiting at most as long as its caller asks (lobby.md, The relays' link is tungstenite over
+/// waiting at most as long as its caller asks (02-engine-core.md, The relays' link is tungstenite over
 /// rustls).
 #[derive(Debug)]
 pub(crate) struct RelayLink {

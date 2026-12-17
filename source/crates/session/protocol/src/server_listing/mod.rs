@@ -20,7 +20,7 @@ pub(crate) mod listing_tag;
 
 /// What a server lists of its session: its id, what a player joins it by, its server's address,
 /// TLS key and tick rate, what the player's client must hold, the engine's release, the mode and
-/// its map, and how many of its player slots are open in its phase (lobby.md, A listing carries
+/// its map, and how many of its player slots are open in its phase (05-protocol-spec.md, A listing carries
 /// a join).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListingFields {
@@ -39,7 +39,7 @@ pub struct ListingFields {
 
 /// A server's listing of its session: a Nostr event of the listing's kind, addressable by its
 /// session's id, signed by the server's key, which a join pins, and expiring by NIP-40's tag
-/// (lobby.md, A listing is an addressable event; lobby.md, A listing expires).
+/// (05-protocol-spec.md, A listing is an addressable event; 05-protocol-spec.md, A listing expires).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerListing {
     event: NostrEvent,

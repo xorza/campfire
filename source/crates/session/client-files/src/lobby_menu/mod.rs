@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::error::LobbyMenuError;
 
 /// The shell's lobby: its layout, its list of the sessions listed on the player's relays, and its
-/// buttons that join the chosen session and go back to the main menu (lobby.md, The lobby is a
+/// buttons that join the chosen session and go back to the main menu (02-engine-core.md, The lobby is a
 /// screen of the shell).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]

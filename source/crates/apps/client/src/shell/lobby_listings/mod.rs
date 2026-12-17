@@ -8,8 +8,8 @@ use crate::shell::shell_maps::ShellMaps;
 
 /// The listings the lobby holds: of each server's session the newest that the lobby takes, as a
 /// relay keeps the newest of an addressable event, an ended one too, which takes the last one's
-/// place until it expires; at most `MOST` sessions (lobby.md, A listing is an addressable event;
-/// lobby.md, A relay is trusted for nothing).
+/// place until it expires; at most `MOST` sessions (05-protocol-spec.md, A listing is an addressable event;
+/// 05-protocol-spec.md, A relay is trusted for nothing).
 #[derive(Debug, Default)]
 pub(crate) struct LobbyListings {
     held: Vec<ServerListing>,

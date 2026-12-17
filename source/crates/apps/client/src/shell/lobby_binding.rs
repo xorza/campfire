@@ -8,7 +8,7 @@ use crate::shell::shell_binding::ShellBinding;
 
 /// The lobby of the mode's shell file bound to its layout: the layout, each button of no action
 /// disabled, the window of its list of sessions and of each of its buttons, each found once, and
-/// how many columns the list has, as the shell opens (lobby.md, The lobby is a screen of the
+/// how many columns the list has, as the shell opens (02-engine-core.md, The lobby is a screen of the
 /// shell).
 #[derive(Resource, Debug)]
 pub(crate) struct LobbyBinding {
