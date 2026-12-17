@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::action_door::ActionDoor;
 use crate::chassis::Chassis;
 use crate::client_model::{ClientModel, ModelTop};
+use crate::damage_look::DamageLook;
 use crate::death_fall::DeathFall;
 use crate::death_motion::DeathMotion;
 use crate::orbit_look::OrbitLook;
@@ -59,6 +60,10 @@ pub struct ClientUnit {
     /// phases).
     #[serde(default, skip_serializing_if = "DeathLook::is_empty")]
     pub death: DeathLook,
+    /// The effects its unit plays by its damage, none for a type of none (effects-left.md, A look
+    /// plays effects by its unit's damage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage: Option<DamageLook>,
     /// How its unit's drawing falls once felled, of a type that topples (02-engine-core.md, A
     /// dying look may sink, collapse or fall).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -379,6 +384,7 @@ impl ClientUnit {
             tires: None,
             weapons: Vec::new(),
             death: DeathLook::NONE,
+            damage: None,
             topple: None,
             end: None,
             trail: None,
@@ -419,6 +425,7 @@ impl ClientUnit {
             tires: _,
             weapons: _,
             death,
+            damage: _,
             topple: _,
             end: _,
             trail: _,

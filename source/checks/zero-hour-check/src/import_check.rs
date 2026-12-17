@@ -850,6 +850,7 @@ impl ImportCheck<'_> {
             .clone()
             .flat_map(ClientUnit::every_draw)
             .flat_map(LookDraw::states);
+        let damages = looks.clone().filter_map(|look| look.damage.as_ref());
         let effects = EffectCounts {
             systems: file.systems().len(),
             lists: file.lists().len(),
@@ -858,8 +859,15 @@ impl ImportCheck<'_> {
             hits: named(|look| look.hit.is_some()),
             trails: looks.clone().filter(|look| look.trail.is_some()).count(),
             ends: looks.clone().filter(|look| look.end.is_some()).count(),
-            deaths: looks.filter(|look| !look.death.is_empty()).count(),
+            deaths: looks.clone().filter(|look| !look.death.is_empty()).count(),
             bones: states.filter(|state| !state.fire_bones.is_empty()).count(),
+            staged: damages
+                .clone()
+                .filter(|damage| !damage.stages().iter().all(|stage| stage.effects.is_empty()))
+                .count(),
+            spreading: damages
+                .filter(|damage| !damage.spreads().is_empty())
+                .count(),
             dropped: self.dropped(EffectDropCause::ALL, |loss| match loss {
                 ImportLoss::Effect(effect) => Some(effect.cause),
                 _ => None,

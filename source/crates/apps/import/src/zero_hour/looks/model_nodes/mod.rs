@@ -358,6 +358,14 @@ impl ModelNodes {
             .collect()
     }
 
+    /// The names of its pivots named `prefix` and a number from 01, as their nodes are named, up
+    /// to the first number it lacks, as `getPristineBonePositionsForConditionState` finds them.
+    pub(crate) fn numbered(&self, prefix: &str) -> Vec<&str> {
+        (1..=99)
+            .map_while(|number| self.pivot_name(&format!("{prefix}{number:02}")))
+            .collect()
+    }
+
     /// The name of its pivot `name`, of either case, as its node is named.
     pub(crate) fn pivot_name(&self, name: &str) -> Option<&str> {
         Some(self.pivots[self.pivot(name)?].name.as_str())

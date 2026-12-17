@@ -65,6 +65,11 @@ pub(crate) struct FlagCondition {
 }
 
 impl LookFlags {
+    /// The shares of its most life at or below which a unit is damaged and really damaged.
+    pub(crate) const fn damage_shares(&self) -> [Num; 2] {
+        [self.damaged.at_most(), self.really_damaged.at_most()]
+    }
+
     /// `MOVING` clears once its object is held up for more than a quarter of a second,
     /// `getNumFramesBlocked() > LOGICFRAMES_PER_SECOND / 4` (`AIInternalMoveToState::update`).
     const STILL_MS: u32 = 250;

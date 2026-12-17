@@ -67,4 +67,13 @@ pub enum EffectDropCause {
     /// A carried structure's state runs particle systems, which the look of its carrier, which
     /// draws its model, does not.
     CarriedSystem,
+    /// An object's effect by its damage makes objects of a creation list, which a look does not.
+    DamageCreation,
+    /// An object's effects by its damage play for some types of damage alone, which a look plays
+    /// for any.
+    DamageKinds,
+    /// An object's effects by its damage name more nodes than a look's damage holds.
+    DamageNodes,
+    /// An object's effect by its damage plays a list of a name no list has.
+    NoList,
 }

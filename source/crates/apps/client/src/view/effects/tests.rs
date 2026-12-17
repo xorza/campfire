@@ -27,12 +27,12 @@ use campfire_common::{Tick, Ticks};
 use campfire_declarations::ByIdBuilder;
 use campfire_host::ReceivedTick;
 use campfire_math::{Distance, Num};
-use campfire_names::Filters;
+use campfire_names::{Filters, TagNames};
 use campfire_navigation::{DrivenOver, Toppled};
 use campfire_projectiles::{Flight, Payload, Projectile};
 use campfire_sim::{IdAllocator, MatchRate, Position, Unpredicted};
-use campfire_units::{Body, BodyUnit, Dead, Facing, MoveStep, TypeOrigin};
-use campfire_values::{ActionId, DamageKind, Names, Rank, Team, UnitType};
+use campfire_units::{Body, BodyUnit, Dead, Facing, Life, Meter, MoveStep, TypeOrigin};
+use campfire_values::{ActionId, DamageKind, Names, Rank, Tag, TagSet, Team, UnitTags, UnitType};
 
 use super::*;
 use crate::test_app;
@@ -150,8 +150,10 @@ fn effects() -> EffectsFile {
 /// felled at 0.0625 rad/s² for each m/s of its feller's speed to lie at 1 rad; and a shell that
 /// trails the smoke and ends in a blast, and draws a beam of the zap's texture from 100 m above it
 /// as it swells; and a depot that smokes from its chimney and its root, and flares once fallen,
-/// and smokes from its chimney again by a draw whose systems follow their nodes; and a roller on
-/// treads, which rides over a tank its body's height.
+/// and smokes from its chimney again by a draw whose systems follow their nodes; a roller on
+/// treads, which rides over a tank its body's height; and a bunker which, as its life falls below
+/// half, blasts at its vent and smokes 1 m above its root, and flares at its first fire every
+/// 62 ms, and which smokes from its fires while it is not burning.
 const UNITS: &str = r#"
     [units.tank]
     weapons = [["cannon"]]
@@ -177,6 +179,19 @@ const UNITS: &str = r#"
     [units.roller]
     draws = [{ states = [{ sets = [[]], models = [{ model = "tank.glb" }] }] }]
     chassis = { sprung = { pitch_stiffness = "0.5", roll_stiffness = "0.5", pitch_damping = "0.5", roll_damping = "0.5", axial_damping = "1", forward_pitch = "0", lateral_roll = "0", accelerating = "0", braking = "0", ride = "treads" } }
+    [units.bunker]
+    draws = [{ states = [{ sets = [[]], models = [{ model = "bunker.glb" }] }] }]
+    damage = { stages = [
+        { above = "0.5" },
+        { above = "0", effects = [
+            { play = { list = "blast" }, at = { node = "vent" }, when = { kind = "falls" } },
+            { play = { system = "smoke" }, at = { unit = ["0", "1", "0"] }, when = { kind = "falls" } },
+            { play = { system = "flare" }, at = { any_of = ["fire01", "fire03"] }, when = { kind = "every", delay_ms = [62, 62] } },
+        ] },
+        {},
+    ], spreads = [
+        { system = "smoke", nodes = ["fire01", "fire02", "fire03"], most = 3, tag = { lacks = "burning" } },
+    ] }
     [conditions]
     fallen = { test = "dead" }
     [actions.cannon]
@@ -197,6 +212,8 @@ struct Stage {
     shell: UnitType,
     depot: UnitType,
     roller: UnitType,
+    bunker: UnitType,
+    burning: Tag,
     cannon: ActionId,
     zap: ActionId,
     ids: IdAllocator,
@@ -219,19 +236,23 @@ impl Stage {
         ));
         let mut data = ClientLoad::of_looks([Toml::parse::<ClientUnits>(UNITS).unwrap()]);
         data.effects = effects;
-        let origins: TypeOriginBook = ["tank", "shell", "depot", "roller"]
+        let origins: TypeOriginBook = ["tank", "shell", "depot", "roller", "bunker"]
             .map(|name| TypeOrigin {
                 package: PackageIndex::MODE,
                 name: name.into(),
             })
             .into_iter()
             .collect();
-        let [tank, shell, depot, roller] = [0, 1, 2, 3].map(|at| origins.iter().nth(at).unwrap().0);
+        let [tank, shell, depot, roller, bunker] =
+            [0, 1, 2, 3, 4].map(|at| origins.iter().nth(at).unwrap().0);
         let mut actions = Names::<ActionId>::default();
         let cannon = actions.add((PackageIndex::MODE, "cannon"));
         let zap = actions.add((PackageIndex::MODE, "zap"));
         let mut names = MatchNames::default();
         names.set_table(Arc::new(actions));
+        let mut tags = TagNames::default();
+        let burning = tags.names_mut().add("burning");
+        names.set_tags(tags);
         let types = LookTypes {
             origins: &origins,
             variations: None,
@@ -279,6 +300,8 @@ impl Stage {
             shell,
             depot,
             roller,
+            bunker,
+            burning,
             cannon,
             zap,
             ids: IdAllocator::default(),
@@ -350,6 +373,14 @@ impl Stage {
         world
             .resource::<StateRun>()
             .placed(world.resource::<ParticleRun>())
+    }
+
+    /// Where each particle alive stands, from the least `x`, then `y`, then `z`, past the first
+    /// `from`.
+    fn particles_from(&self, from: usize) -> Vec<Vec3> {
+        let mut particles = self.particles().split_off(from);
+        particles.sort_unstable_by(|a, b| a.to_array().partial_cmp(&b.to_array()).unwrap());
+        particles
     }
 
     /// The drawings whose states run systems.
@@ -797,4 +828,117 @@ fn a_state_runs_its_systems_at_its_bones_while_it_is_shown_and_seen() {
     let count = stage.particles().len();
     stage.frame();
     assert_eq!(stage.particles().len(), count);
+}
+
+#[test]
+fn a_look_plays_its_effects_by_its_units_damage_at_its_nodes() {
+    let mut stage = Stage::new(Some(effects()));
+    let id = stage.ids.allocate();
+    let parts = (id, BodyUnit, Position::from((0, 0, 0)), Team::new(0));
+    let life = Life::new(Meter::new(Num::int(8)).unwrap());
+    let world = stage.app.world_mut();
+    let unit = (parts, stage.bunker, life, UnitTags::default(), Unpredicted);
+    let unit = world.spawn(unit).id();
+    stage.frame();
+    let world = stage.app.world_mut();
+    let root = world.get::<Drawing>(unit).unwrap().root();
+    let model = world.get::<Children>(root).unwrap()[0];
+    let scene = world.get::<LookNodes>(model).unwrap().scene;
+    // Until its model is dressed, its spreads wait.
+    stage.frame();
+    assert_eq!(stage.particles(), []);
+    let counts = |stage: &Stage| stage.app.world().resource::<DamageRun>().counts();
+    assert_eq!(counts(&stage), [1, 0, 0]);
+    // Dressed of its vent and its first two fires, its third missing: whole, its smoke spreads
+    // over the two fires it holds in a row, of the three it may.
+    let vent = Vec3::new(2.0, 0.0, 0.0);
+    let fires = [Vec3::new(0.0, 3.0, 0.0), Vec3::new(0.0, 4.0, 0.0)];
+    let world = stage.app.world_mut();
+    let [vent_node, first, second] = [vent, fires[0], fires[1]]
+        .map(|at| world.spawn(GlobalTransform::from_translation(at)).id());
+    let scenes = world.resource::<LookScenes>();
+    let place = |name| scenes.place(scene, name).unwrap();
+    let mut placed = [
+        (place("vent"), vent_node),
+        (place("fire01"), first),
+        (place("fire02"), second),
+    ];
+    let dressed = Dressed::naming(scenes.names(scene).len(), &mut placed);
+    world.entity_mut(model).insert(dressed);
+    stage.frame();
+    assert_eq!(stage.particles_from(0), fires);
+    assert_eq!(counts(&stage), [1, 0, 2]);
+    // At 3 of 8, below half, its life falls into its second stage: the blast's flare at its vent,
+    // the smoke 1 m above its root, and its spreads anew, each a particle of this step.
+    let hurt = |stage: &mut Stage, by: i64| {
+        let mut life = stage.app.world_mut().get_mut::<Life>(unit).unwrap();
+        life.take(Num::int(by));
+        stage.frame();
+    };
+    let count = stage.particles().len();
+    hurt(&mut stage, 5);
+    let above = Vec3::new(0.0, 1.0, 0.0);
+    assert_eq!(
+        stage.particles_from(count),
+        [above, fires[0], fires[1], vent]
+    );
+    assert_eq!(counts(&stage), [1, 1, 2]);
+    // A step on, its three smokes; at 62.5 ms, past its 62, the flare at its first fire, the
+    // one of its two it holds, with them.
+    let count = stage.particles().len();
+    stage.frame();
+    assert_eq!(stage.particles().len(), count + 3);
+    let count = stage.particles().len();
+    stage.frame();
+    assert_eq!(
+        stage.particles_from(count),
+        [above, fires[0], fires[0], fires[1]]
+    );
+    // Hidden, its systems stop; seen again, at 125 ms, past 62.5 + 62, it flares again.
+    stage
+        .app
+        .world_mut()
+        .entity_mut(root)
+        .insert(Visibility::Hidden);
+    let count = stage.particles().len();
+    stage.frame();
+    assert_eq!(stage.particles().len(), count);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(root)
+        .insert(Visibility::Inherited);
+    stage.frame();
+    assert_eq!(
+        stage.particles_from(count),
+        [above, fires[0], fires[0], fires[1]]
+    );
+    // Burning, its spreads stop, its stage's smoke on, and its two flares, whose particles live.
+    let burning = UnitTags {
+        tags: TagSet::default().with(stage.burning),
+        ..UnitTags::default()
+    };
+    stage.app.world_mut().entity_mut(unit).insert(burning);
+    let count = stage.particles().len();
+    stage.frame();
+    assert_eq!(stage.particles_from(count), [above]);
+    assert_eq!(counts(&stage), [1, 3, 0]);
+    // At 0, rubble: its stage's systems end, and its flare with them, which would have played
+    // at 187.5 ms, past 125 + 62.
+    let count = stage.particles().len();
+    hurt(&mut stage, 3);
+    assert_eq!(stage.particles().len(), count);
+    assert_eq!(counts(&stage), [1, 0, 0]);
+    // Whole again, not burning, it rises to its first stage, which plays no fall: its spreads
+    // start anew.
+    let world = stage.app.world_mut();
+    world.get_mut::<Life>(unit).unwrap().meter_mut().fill();
+    world.entity_mut(unit).insert(UnitTags::default());
+    stage.frame();
+    assert_eq!(stage.particles_from(count), fires);
+    // Its drawing gone, it is let go, and its systems with it.
+    stage.app.world_mut().entity_mut(unit).despawn();
+    stage.frame();
+    stage.frame();
+    assert_eq!(counts(&stage), [0, 0, 0]);
 }

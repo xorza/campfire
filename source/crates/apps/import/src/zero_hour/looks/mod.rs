@@ -6,6 +6,7 @@ pub(crate) mod barrel_recoil;
 pub(super) mod carried_structure;
 pub(crate) mod chassis_import;
 pub(crate) mod converted_models;
+mod damage_import;
 pub(crate) mod draw_sets;
 pub(crate) mod look_flags;
 pub(crate) mod looks_import;

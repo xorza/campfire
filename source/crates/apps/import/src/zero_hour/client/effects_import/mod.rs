@@ -5,10 +5,10 @@ use std::num::{NonZeroU8, NonZeroU32};
 use bevy_math::{Quat, Vec2, Vec3};
 use campfire_client_files::{
     ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
-    EffectList, EffectsFields, EmissionVelocity, EmissionVolume, LightPulse, ListScorch,
-    ListTracer, ListedSystem, LookDraw, OrbitLook, ParticleDraw, ParticleFacing, ParticleSystem,
-    ParticleWind, ScorchCell, ScorchMarks, ShakeCarry, SlaveSystem, SoundEvent, Spread, StreamLook,
-    TrackLook, TreadLook, WindTurn,
+    DamageLook, EffectList, EffectsFields, EmissionVelocity, EmissionVolume, LightPulse,
+    ListScorch, ListTracer, ListedSystem, LookDraw, NodeSpread, OrbitLook, ParticleDraw,
+    ParticleFacing, ParticleSystem, ParticleWind, ScorchCell, ScorchMarks, ShakeCarry, SlaveSystem,
+    SoundEvent, Spread, StagePlay, StreamLook, TrackLook, TreadLook, WindTurn,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -463,6 +463,37 @@ impl EffectsImport {
                 for _ in systems.len()..before {
                     losses.drop(Dropped::of(name, EffectDropCause::NoSystem));
                 }
+            }
+            // A damage's effect or spread of a list or a system the effects lack plays not,
+            // counted, and a damage of none left goes.
+            if let Some(damage) = &mut look.damage {
+                let (lists, systems) = (&self.lists, &self.systems);
+                let spread = |spread: &NodeSpread| systems.contains_key(&spread.system);
+                let spreads = damage.spreads().iter().filter(|held| !spread(held));
+                let mut lacked: Vec<_> = spreads.map(|_| EffectDropCause::NoSystem).collect();
+                damage.retain(
+                    |effect| {
+                        let (held, cause) = match &effect.play {
+                            StagePlay::List(list) => {
+                                (lists.contains_key(list), EffectDropCause::NoList)
+                            }
+                            StagePlay::System(system) => {
+                                (systems.contains_key(system), EffectDropCause::NoSystem)
+                            }
+                        };
+                        if !held {
+                            lacked.push(cause);
+                        }
+                        held
+                    },
+                    spread,
+                );
+                for cause in lacked {
+                    losses.drop(Dropped::of(name, cause));
+                }
+            }
+            if look.damage.as_ref().is_some_and(DamageLook::is_empty) {
+                look.damage = None;
             }
         }
         Ok(())

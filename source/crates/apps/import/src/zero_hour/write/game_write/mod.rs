@@ -31,6 +31,7 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
 use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
+use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::install::Install;
@@ -970,6 +971,15 @@ impl<'r> GameWrite<'r> {
         // systems at its bones).
         let bones = game.objects.objects().flat_map(IniObject::draws);
         trails.extend(bones.flat_map(DrawModule::bone_systems));
+        // And the systems an object plays by its damage, and those a body spreads over its bones
+        // (effects-left.md, A look plays effects by its unit's damage).
+        let damage = game.objects.objects().flat_map(IniObject::damage_fx);
+        trails.extend(damage.flat_map(IniDamageFx::systems));
+        let body = game.game_data.body_systems.iter();
+        trails.extend(
+            body.map(|body| body.system.as_str())
+                .filter(|name| !name.is_empty()),
+        );
         // Each sound a weapon, an effect or a look names, its files read once and written as each
         // converts (09-zero-hour.md, A sound is PCM, the music the game's MP3).
         let install = self.install;

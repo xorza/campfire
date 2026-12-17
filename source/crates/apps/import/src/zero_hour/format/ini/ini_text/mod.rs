@@ -343,7 +343,7 @@ impl<'a> IniLine<'a> {
     }
 
     /// `value` as a real number, as `real` reads a field's, of the line `line`.
-    fn real_of(value: &str, line: usize) -> Result<f32, IniError> {
+    pub(crate) fn real_of(value: &str, line: usize) -> Result<f32, IniError> {
         let real = value
             .parse()
             .or_else(|_| value[..IniLine::real_prefix(value)].parse());

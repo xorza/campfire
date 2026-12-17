@@ -1,3 +1,5 @@
+pub(crate) mod damage_play;
+
 use std::num::NonZeroU8;
 use std::time::Duration;
 
@@ -12,6 +14,7 @@ use crate::view::dying::dying_play::{DyingPlay, TopplePlay};
 use crate::view::effects::chassis_run::ChassisPlay;
 use crate::view::effects::chassis_run::overlap::RiddenPlay;
 use crate::view::effects::effect_book::{EffectBook, ListId, SoundId};
+use crate::view::effects::effect_plays::damage_play::DamagePlay;
 use crate::view::effects::fall_run::FallPlay;
 use crate::view::effects::wreck_run::WreckPlay;
 use crate::view::float_num::FloatNum;
@@ -34,12 +37,14 @@ pub(crate) struct EffectPlays {
 }
 
 /// What a unit type plays: its death and its fall, how its drawing moves as it dies and as it is
-/// felled, its treads and its chassis, its projectile's end, trail and stream, each if its look
-/// gives one the book holds, its beam from orbit, whether its look or a variation's turns tires,
-/// whose wheels its chassis gives it, and how a chassis on treads rides over its unit.
+/// felled, what it plays by its damage, its treads and its chassis, its projectile's end, trail
+/// and stream, each if its look gives one the book holds, its beam from orbit, whether its look
+/// or a variation's turns tires, whose wheels its chassis gives it, and how a chassis on treads
+/// rides over its unit.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TypePlays {
     pub(crate) death: Option<DeathPlays>,
+    pub(crate) damage: Option<DamagePlay>,
     pub(crate) fall: Option<FallPlay>,
     pub(crate) dying: Option<DyingPlay>,
     pub(crate) topple: Option<TopplePlay>,
@@ -220,6 +225,7 @@ impl EffectPlays {
             });
             let of_type = TypePlays {
                 death: (death != DeathPlays::default()).then_some(death),
+                damage: (look.damage.as_ref()).map(|damage| DamagePlay::of(damage, book, names)),
                 fall: (look.death.fall.as_ref()).map(|fall| FallPlay::of(fall, book)),
                 dying: look.death.motion.as_ref().map(DyingPlay::of),
                 topple: look.topple.as_ref().map(TopplePlay::of),

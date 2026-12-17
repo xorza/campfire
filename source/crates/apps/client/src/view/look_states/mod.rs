@@ -303,6 +303,10 @@ impl LookStates {
         })
     }
 
+    pub(crate) const fn unit_type(&self) -> UnitType {
+        self.unit_type
+    }
+
     /// Each of its draws, of its look in `looks`, with how it shows it; none for a type of no
     /// look.
     pub(crate) fn shows<'l>(

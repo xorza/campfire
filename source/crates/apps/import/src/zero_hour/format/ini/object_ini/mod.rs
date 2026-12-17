@@ -31,6 +31,7 @@ pub(crate) mod ini_crate_die;
 pub(crate) mod ini_crate_template;
 pub(crate) mod ini_create_die;
 pub(crate) mod ini_crush;
+pub(crate) mod ini_damage_fx;
 pub(crate) mod ini_death;
 pub(crate) mod ini_death_weapon;
 pub(crate) mod ini_demo_trap;

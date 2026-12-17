@@ -29,6 +29,7 @@ use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::barrel_recoil::BarrelRecoil;
 use crate::zero_hour::looks::carried_structure::CarriedStructure;
+use crate::zero_hour::looks::damage_import::{DamageBones, DamageImport};
 use crate::zero_hour::looks::draw_sets::DrawSets;
 use crate::zero_hour::looks::look_flags::{FlagCondition, LookFlags};
 use crate::zero_hour::looks::model_assets::ModelAssets;
@@ -186,6 +187,11 @@ impl LooksImport<'_, '_> {
         flags: &LookFlags,
     ) -> Result<ImportedLooks, ZeroHourError> {
         let ini = &rules.objects;
+        let damage = DamageImport {
+            shares: flags.damage_shares(),
+            body: &rules.game_data.body_systems,
+            aflame: &rules.names.aflame,
+        };
         let mut units = BTreeMap::new();
         let mut objects = BTreeMap::new();
         let mut track_widths = BTreeMap::new();
@@ -211,6 +217,18 @@ impl LooksImport<'_, '_> {
                 }
             }
             let mut unit_look = ClientUnit::new(own);
+            let mut bones = DamageBones::of(object, damage.body);
+            if bones != DamageBones::default() {
+                let mut models: Vec<&str> = draws.iter().flat_map(DrawModule::models).collect();
+                models.sort_unstable();
+                models.dedup();
+                for model in models {
+                    if let NamedModel::Nodes { nodes, .. } = self.model(model)? {
+                        bones.add(nodes);
+                    }
+                }
+            }
+            unit_look.damage = damage.look(object, &bones, &mut self.stores.losses)?;
             // A preview of its build stands at the angle the original's cursor shows it at.
             unit_look.placement_angle = object.build().placement_angle;
             // Its steer holds each stage the frames of its `MinTransitionTime` (02-engine-core.md,

@@ -659,6 +659,7 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
         turret: TurretNames::of(None, None),
         tires: None,
         known: Some(&known),
+        damage: &[],
     };
     let mut scenes = LookScenes::default();
     let models = LookModel::all(source, &[tank], &mut scenes);

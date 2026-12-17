@@ -21,6 +21,7 @@ use crate::zero_hour::format::ini::object_ini::ini_convert::IniConvert;
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_create_die::IniCreateDie;
+use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
@@ -211,6 +212,8 @@ pub(super) enum ReadBlock {
     FireSpread,
     /// A `FireWeaponCollide`, whose object fires at what touches it.
     FireCollide,
+    /// A `TransitionDamageFX` or a `BoneFXUpdate`, the object's last.
+    DamageFx,
     /// A `FireWeaponUpdate`, the object's last, whose weapon it fires at its place.
     FireWeapon,
     /// A `FireWeaponWhenDeadBehavior`, the object's last, whose weapon it fires as it dies.
@@ -353,6 +356,10 @@ impl OpenObject {
             ModuleClass::FireCollide => {
                 self.object.fire_collides.push(IniFireCollide::default());
                 ReadBlock::FireCollide
+            }
+            ModuleClass::DamageFx(kind) => {
+                self.object.damage_fx.push(IniDamageFx::new(kind));
+                ReadBlock::DamageFx
             }
             ModuleClass::FireWeapon => {
                 self.object.fire_weapons.push(IniFireWeapon::default());
@@ -673,6 +680,7 @@ impl Reading {
             | ReadBlock::Flammable
             | ReadBlock::FireSpread
             | ReadBlock::FireCollide
+            | ReadBlock::DamageFx
             | ReadBlock::FireWeapon
             | ReadBlock::DeathWeapon
             | ReadBlock::EjectPilot
@@ -1145,6 +1153,14 @@ impl Reading {
                 let spread = open.object.fire_spread.as_mut();
                 let spread = spread.expect("a fire spread's block opened its module");
                 if !spread.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::DamageFx => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.damage_fx.last_mut();
+                let module = module.expect("a damage effects' block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

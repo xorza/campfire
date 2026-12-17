@@ -8,6 +8,7 @@ use super::*;
 use crate::client_model::{ModelScale, ModelTop};
 use crate::client_unit::{BarrelFlash, DeathLook, FireBarrel, FireBone, MarkedClips, UnitVoices};
 use crate::condition_test::{LifeShare, SiteStage};
+use crate::damage_look::{StagePlace, StagePlay, StageWhen, TagWhen};
 use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, Spiral};
 use crate::keys_file::Key;
 use crate::panel_place::{PanelButton, PanelCommand, PanelPlace};
@@ -742,4 +743,103 @@ fn the_looks_name_each_model_animation_and_wreck_model_and_no_texture() {
         ]
     );
     assert_eq!(ClientUnits::default().model_files().count(), 0);
+}
+
+#[test]
+fn a_looks_damage_writes_and_reads_back_and_refuses_stages_out_of_order() {
+    let damage = |damage: &str| format!("[units.a]\ndraws = []\ndamage = {damage}");
+    let text = damage(
+        r#"{ stages = [
+            { above = "0.5", effects = [
+                { play = { system = "smoke" }, at = { node = "smoke01" }, when = { kind = "every", delay_ms = [100, 300] } },
+            ] },
+            { above = "0", effects = [
+                { play = { list = "blast" }, at = { unit = ["-7", "0", "0"] }, when = { kind = "falls" } },
+                { play = { system = "fire" }, at = { any_of = ["fire01", "fire02"] }, when = { kind = "after", delay_ms = [0, 0] } },
+            ] },
+            {},
+        ], spreads = [
+            { system = "embers", nodes = ["fire01", "fires01"], most = 2, tag = { holds = "aflame" } },
+        ] }"#,
+    );
+    let units: ClientUnits = Toml::parse(&text).unwrap();
+    assert_eq!(
+        Toml::parse::<ClientUnits>(&Toml::write(&units)).unwrap(),
+        units
+    );
+    let look = units.units["a"].damage.as_ref().unwrap();
+    let half = Num::from_bits(Num::ONE.to_bits() / 2);
+    let aboves: Vec<_> = look.stages().iter().map(|stage| stage.above).collect();
+    assert_eq!(aboves, [Some(half), Some(Num::ZERO), None]);
+    let falls = &look.stages()[1].effects[0];
+    assert_eq!(
+        falls.play,
+        StagePlay::List(DeclaredName::new("blast").unwrap())
+    );
+    assert_eq!(
+        falls.at,
+        StagePlace::Unit([Num::int(-7), Num::ZERO, Num::ZERO])
+    );
+    assert_eq!(falls.when, StageWhen::Falls);
+    assert_eq!(
+        look.stages()[0].effects[0].when,
+        StageWhen::Every {
+            delay_ms: [100, 300]
+        }
+    );
+    let spread = &look.spreads()[0];
+    assert_eq!(spread.most, NonZeroU8::new(2).unwrap());
+    assert_eq!(
+        spread.tag,
+        Some(TagWhen::Holds(DeclaredName::new("aflame").unwrap()))
+    );
+    // Each name once, the stages' first, then the spreads' new ones.
+    assert_eq!(look.nodes(), ["smoke01", "fire01", "fire02", "fires01"]);
+
+    let refused = |damage_text: &str| Toml::parse::<ClientUnits>(&damage(damage_text)).is_err();
+    let each = r#"play = { list = "l" }, at = { node = "n" }"#;
+    // The last stage of a share, a share at 1, shares that rise, a stage of no share before the
+    // last, and no stage at all.
+    for stages in [
+        r#"[{ above = "0.5" }]"#,
+        r#"[{ above = "1" }, {}]"#,
+        r#"[{ above = "0.1" }, { above = "0.5" }, {}]"#,
+        r#"[{ above = "-0.5" }, {}]"#,
+        "[{}, {}]",
+        "[]",
+    ] {
+        assert!(refused(&format!("{{ stages = {stages} }}")), "{stages}");
+    }
+    // A fall into the first stage, a delay out of order, an empty node, an empty list and one
+    // past 32.
+    let past: Vec<String> = (0..33).map(|at| format!("\"n{at}\"")).collect();
+    for effect in [
+        format!(r#"{{ {each}, when = {{ kind = "falls" }} }}"#),
+        format!(r#"{{ {each}, when = {{ kind = "after", delay_ms = [2, 1] }} }}"#),
+        r#"{ play = { list = "l" }, at = { node = "" }, when = { kind = "after", delay_ms = [0, 0] } }"#.to_owned(),
+        r#"{ play = { list = "l" }, at = { any_of = [] }, when = { kind = "after", delay_ms = [0, 0] } }"#.to_owned(),
+        format!(
+            r#"{{ play = {{ list = "l" }}, at = {{ any_of = [{}] }}, when = {{ kind = "after", delay_ms = [0, 0] }} }}"#,
+            past.join(", ")
+        ),
+    ] {
+        assert!(
+            refused(&format!(r#"{{ stages = [{{ above = "0", effects = [{effect}] }}, {{}}] }}"#)),
+            "{effect}"
+        );
+    }
+    // 32 names hold; a fall into a later stage does.
+    let most = (0..32).map(|at| format!("\"n{at}\"")).collect::<Vec<_>>();
+    let held = format!(
+        r#"{{ stages = [{{ above = "0" }}, {{ effects = [{{ play = {{ list = "l" }}, at = {{ any_of = [{}] }}, when = {{ kind = "falls" }} }}] }}] }}"#,
+        most.join(", ")
+    );
+    assert!(!refused(&held));
+    // A spread of no node, and one of none of most.
+    assert!(refused(
+        r#"{ stages = [{}], spreads = [{ system = "s", nodes = [], most = 1 }] }"#
+    ));
+    assert!(refused(
+        r#"{ stages = [{}], spreads = [{ system = "s", nodes = ["n"], most = 0 }] }"#
+    ));
 }

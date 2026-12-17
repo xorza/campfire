@@ -1569,13 +1569,16 @@ pub(crate) struct HealCounts {
 
 /// How many particle systems and effect lists the import converts, how many textures the systems
 /// draw; how many actions name a fire effect and a hit effect, how many unit looks a trail, an end
-/// and a death effect, and how many look states a weapon slot's fire bone; and how many systems and
-/// lists it drops one or more parts of for each cause, in the order of `EffectDropCause::ALL`
-/// (09-zero-hour.md, Particles and effects).
+/// and a death effect, how many look states a weapon slot's fire bone, and how many unit looks
+/// play effects by their damage's stages and how many spread systems over their nodes; and how many
+/// systems and lists it drops one or more parts of for each cause, in the order of
+/// `EffectDropCause::ALL` (09-zero-hour.md, Particles and effects; effects-left.md, A look plays
+/// effects by its unit's damage).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{systems} systems, {lists} lists, {textures} textures, {fires} fires, {hits} hits, \
-     {trails} trails, {ends} ends, {deaths} deaths, {bones} states of fire bones, dropped {:?}",
+     {trails} trails, {ends} ends, {deaths} deaths, {bones} states of fire bones, {staged} \
+     staged, {spreading} spreading, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
@@ -1589,6 +1592,8 @@ pub(crate) struct EffectCounts {
     pub(crate) ends: usize,
     pub(crate) deaths: usize,
     pub(crate) bones: usize,
+    pub(crate) staged: usize,
+    pub(crate) spreading: usize,
     pub(crate) dropped: CauseCounts<{ EffectDropCause::ALL.len() }>,
 }
 

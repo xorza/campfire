@@ -23,6 +23,7 @@ mod client_unit;
 mod client_units;
 mod colors_file;
 mod condition_test;
+mod damage_look;
 mod death_fall;
 mod death_motion;
 mod effect_list;
@@ -101,6 +102,9 @@ pub use crate::client_units::{ClientUnits, ClientUnitsFields};
 pub use crate::colors_file::{ColorsFile, PlayerColors};
 pub use crate::condition_test::{
     AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage, SteerStage,
+};
+pub use crate::damage_look::{
+    DamageLook, DamageStage, NodeSpread, StageEffect, StagePlace, StagePlay, StageWhen, TagWhen,
 };
 pub use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, Spiral};
 pub use crate::death_motion::{Collapse, DeathMotion};

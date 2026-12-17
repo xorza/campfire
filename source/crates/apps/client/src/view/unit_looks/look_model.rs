@@ -23,7 +23,7 @@ use crate::view::wheel_pose::WheelPose;
 /// A model a look is drawn with, by places in the names of its scene, no name of its own: its
 /// scene, the factor it is drawn at, the nodes its state hides, the node it stands at, the nodes
 /// its unit's turret turns, its tires, the nodes its upgrades show and hide, those that show its
-/// clips' rounds, and those of each box of its unit's node.
+/// clips' rounds, those of each box of its unit's node, and those its look's damage names.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LookModel {
     pub(crate) scene: SceneId,
@@ -37,6 +37,10 @@ pub(crate) struct LookModel {
     upgrades: Box<[ModelUpgrade]>,
     rounds: Box<[ClipNodes]>,
     stock: Box<[NodeMask]>,
+    /// The place of each name of its look's damage nodes, by the name's place among them, none
+    /// past the names its scene holds (effects-left.md, A look plays effects by its unit's
+    /// damage).
+    damage: Box<[Option<NodePlace>]>,
 }
 
 /// What a unit's node holds: what is left of it, and what its type holds at most, above 0
@@ -82,14 +86,15 @@ struct ModelUpgrade {
 }
 
 /// Where a look's models come from: their package, the nodes they turn by their unit's turret,
-/// their tires, and their package's conditions, which their upgrades name, none for models no
-/// unit draws.
+/// their tires, their package's conditions, which their upgrades name, none for models no unit
+/// draws, and the names of the nodes its damage plays at.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ModelSource<'a> {
     pub(super) package: PackageIndex,
     pub(super) turret: TurretNames<'a>,
     pub(super) tires: Option<&'a TireLook>,
     pub(super) known: Option<&'a BTreeMap<DeclaredName, Known>>,
+    pub(super) damage: &'a [&'a str],
 }
 
 /// The names of the nodes a look turns by its unit's turret: by its angle and by its pitch, each
@@ -146,13 +151,14 @@ impl NodeStock {
 
 impl ModelSource<'_> {
     /// The source of models of the package at `package` no unit draws, of no turret and no
-    /// tire, whose upgrades none holds.
+    /// tire, whose upgrades none holds, and of no damage.
     pub(crate) const fn still(package: PackageIndex) -> Self {
         Self {
             package,
             turret: TurretNames::of(None, None),
             tires: None,
             known: None,
+            damage: &[],
         }
     }
 }
@@ -230,6 +236,12 @@ impl LookModel {
         !self.rounds.is_empty()
     }
 
+    /// The place in its scene of its look's damage node at `at` among their names, none for a
+    /// name its scene holds no place for.
+    pub(crate) fn damage_node(&self, at: usize) -> Option<NodePlace> {
+        self.damage.get(at).copied().flatten()
+    }
+
     /// Whether it shows its unit's node's stock.
     pub(crate) fn shows_stock(&self) -> bool {
         !self.stock.is_empty()
@@ -271,6 +283,7 @@ impl LookModel {
             turret,
             tires,
             known,
+            damage,
         } = source;
         let scene_of = |scenes: &mut LookScenes, model: &ClientModel| {
             let file = PackageAssets::asset_path(package, &model.model);
@@ -337,6 +350,9 @@ impl LookModel {
                     upgrades,
                     rounds,
                     stock,
+                    damage: (damage.iter())
+                        .map(|name| scenes.node(scene, name))
+                        .collect(),
                 }
             })
             .collect()

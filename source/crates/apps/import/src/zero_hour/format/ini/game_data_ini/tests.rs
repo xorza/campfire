@@ -142,6 +142,23 @@ End
     ini.read(b"GameData\n  MaxParticleCount = 2500\nEnd\n")
         .unwrap();
     assert_eq!(ini.max_particles, 2500);
+    // No body system by default; a file's small fire and aflame, each of its three fields, the
+    // others left as they were.
+    assert_eq!(ini.body_systems, <[BodySystem; 7]>::default());
+    let text = b"GameData\n  AutoFireParticleSmallPrefix = FireS\n  AutoFireParticleSmallSystem = FireFactionSmall\n  AutoFireParticleSmallMax = 2\n  AutoAflameParticleMax = 4\nEnd\n";
+    ini.read(text).unwrap();
+    let fire = BodySystem {
+        prefix: "FireS".to_owned(),
+        system: "FireFactionSmall".to_owned(),
+        most: 2,
+    };
+    let aflame = BodySystem {
+        most: 4,
+        ..BodySystem::default()
+    };
+    assert_eq!(ini.body_systems[0], fire);
+    assert_eq!(ini.body_systems[6], aflame);
+    assert_eq!(ini.body_systems[1..6], <[BodySystem; 5]>::default());
     // Gravity: −1 a frame squared by default, −900 a second squared at 30 frames a second; the
     // shipped −64 once it reads.
     assert_eq!(ini.gravity, -900.0);

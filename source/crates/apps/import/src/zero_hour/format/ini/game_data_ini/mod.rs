@@ -35,6 +35,11 @@ pub(crate) struct GameDataIni {
     pub(crate) really_damaged_threshold: f32,
     /// `MaxParticleCount`: the most particles alive at once.
     pub(crate) max_particles: u32,
+    /// The systems a body spreads over its model's bones of their prefixes, by `BodySystem`'s
+    /// order: `AutoFireParticleSmall`, `Medium`, `Large`, `AutoSmokeParticleSmall`, `Medium`,
+    /// `Large`, then `AutoAflameParticle`, each of its `Prefix`, `System` and `Max`
+    /// (`ActiveBody::updateBodyParticleSystems`).
+    pub(crate) body_systems: [BodySystem; 7],
     /// `MaxTunnelCapacity`: how many riders a player's tunnel network holds, 0 by default.
     pub(crate) tunnel_capacity: u32,
     /// `Gravity`: the acceleration a falling object takes, in world units a second squared, as
@@ -103,6 +108,29 @@ pub(crate) struct IniShakes {
     pub(crate) intensities: [f32; 6],
     pub(crate) most: f32,
     pub(crate) range: f32,
+}
+
+/// A system a body spreads over its model's bones: their prefix, the system's name and the most
+/// of it, of no prefix, no name and none by default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct BodySystem {
+    pub(crate) prefix: String,
+    pub(crate) system: String,
+    pub(crate) most: i32,
+}
+
+impl BodySystem {
+    /// The words of each system's fields, by their order, each the prefix of its `Prefix`,
+    /// `System` and `Max`.
+    const WORDS: [&str; 7] = [
+        "autofireparticlesmall",
+        "autofireparticlemedium",
+        "autofireparticlelarge",
+        "autosmokeparticlesmall",
+        "autosmokeparticlemedium",
+        "autosmokeparticlelarge",
+        "autoaflameparticle",
+    ];
 }
 
 /// A short player's production speed's bounds and its penalty, each 0 by default.
@@ -205,6 +233,7 @@ impl Default for GameDataIni {
             damaged_threshold: 0.5,
             really_damaged_threshold: 0.1,
             max_particles: 0,
+            body_systems: Default::default(),
             tunnel_capacity: 0,
             gravity: -(game_frames::PER_SECOND * game_frames::PER_SECOND),
             ground_stiffness: 0.5,
@@ -399,6 +428,21 @@ impl GameDataIni {
                         .expect("one of the levels");
                         // `INI::parsePercentToReal`.
                         self.veterancy[at].health = line.real()? / 100.0;
+                    }
+                    word if word.starts_with("auto")
+                        && BodySystem::WORDS.iter().any(|head| word.starts_with(head)) =>
+                    {
+                        let (at, field) = (0..)
+                            .zip(BodySystem::WORDS)
+                            .find_map(|(at, head)| Some((at, word.strip_prefix(head)?)))
+                            .expect("one of the systems");
+                        let system = &mut self.body_systems[at];
+                        match field {
+                            "prefix" => line.value()?.clone_into(&mut system.prefix),
+                            "system" => line.value()?.clone_into(&mut system.system),
+                            "max" => system.most = line.int()?,
+                            _ => {}
+                        }
                     }
                     level @ ("clearalpha" | "fogalpha" | "shroudalpha") => {
                         let at = ["clearalpha", "fogalpha", "shroudalpha"]

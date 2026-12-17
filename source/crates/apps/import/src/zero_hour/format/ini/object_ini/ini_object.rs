@@ -19,6 +19,7 @@ use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollid
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_create_die::IniCreateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
+use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
@@ -214,6 +215,7 @@ pub(crate) struct IniObject {
     pub(super) fire_spread: Option<IniFireSpread>,
     /// Its `FireWeaponCollide`s, in the order it gives them.
     pub(super) fire_collides: Vec<IniFireCollide>,
+    pub(super) damage_fx: Vec<IniDamageFx>,
     /// Its `FireWeaponUpdate`s, in the order it gives them.
     pub(super) fire_weapons: Vec<IniFireWeapon>,
     pub(super) death_weapons: Vec<IniDeathWeapon>,
@@ -370,6 +372,7 @@ impl IniObject {
             flammable: None,
             fire_spread: None,
             fire_collides: Vec::new(),
+            damage_fx: Vec::new(),
             fire_weapons: Vec::new(),
             death_weapons: Vec::new(),
             eject_pilots: Vec::new(),
@@ -550,6 +553,11 @@ impl IniObject {
     /// Its `FireWeaponCollide`s, in the order it gives them.
     pub(crate) fn fire_collides(&self) -> &[IniFireCollide] {
         &self.fire_collides
+    }
+
+    /// Its `TransitionDamageFX` and `BoneFXUpdate` modules, in its order.
+    pub(crate) fn damage_fx(&self) -> &[IniDamageFx] {
+        &self.damage_fx
     }
 
     /// How it falls once felled, of an object of a `ToppleUpdate`, whatever its life, with the

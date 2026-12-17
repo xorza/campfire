@@ -21,6 +21,7 @@ use campfire_values::{PackageIndex, PackagePath};
 use crate::view::client_data::ClientLoad;
 use crate::view::effects::beam_run::BeamRun;
 use crate::view::effects::chassis_run::ChassisRun;
+use crate::view::effects::damage_run::DamageRun;
 use crate::view::effects::death_plays::DeathsUnderWay;
 use crate::view::effects::drawing_follows::DrawingFollows;
 use crate::view::effects::effect_book::EffectBook;
@@ -54,6 +55,7 @@ use crate::view::view_systems::{DrawSystems, ViewSystems};
 
 pub(crate) mod beam_run;
 pub(crate) mod chassis_run;
+pub(crate) mod damage_run;
 pub(crate) mod death_keeps;
 mod death_plays;
 mod drawing_follows;
@@ -147,6 +149,7 @@ impl Plugin for EffectsPlugin {
                     Self::follow,
                     Self::drive,
                     Self::run_states,
+                    Self::run_damage,
                     Self::step,
                     Self::light,
                     Self::draw,
@@ -283,6 +286,7 @@ impl EffectsPlugin {
         commands.insert_resource(BeamMeshes::new(beam_meshes, beam_textures));
         commands.insert_resource(DrawingFollows::default());
         commands.insert_resource(StateRun::default());
+        commands.insert_resource(DamageRun::new(SEED));
         commands.insert_resource(DeathsUnderWay::default());
         commands.insert_resource(plays);
         commands.insert_resource(book);

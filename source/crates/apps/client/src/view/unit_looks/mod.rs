@@ -4,9 +4,9 @@ use std::time::Duration;
 use bevy::asset::AssetPath;
 use bevy::ecs::resource::Resource;
 use campfire_client_files::{
-    AnimationMode, AttackPhase, ClientModel, ConditionTest, DoorStage, LifeShare, LookDraw,
-    LookShown, MarkedClips, ModelTop, SetMatch, SiteStage, StartFrame, StateAnimation, StateSet,
-    StateSystem, SteerStage, SystemBones,
+    AnimationMode, AttackPhase, ClientModel, ConditionTest, DamageLook, DoorStage, LifeShare,
+    LookDraw, LookShown, MarkedClips, ModelTop, SetMatch, SiteStage, StartFrame, StateAnimation,
+    StateSet, StateSystem, SteerStage, SystemBones,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::ById;
@@ -266,12 +266,15 @@ impl UnitLooks {
                 let systems = mode_systems
                     .as_ref()
                     .filter(|_| package == PackageIndex::MODE);
+                let damage = unit.damage.as_ref().map(DamageLook::nodes);
+                let damage = damage.as_deref().unwrap_or_default();
                 let mut load = |draws: &[LookDraw], turret: TurretNames<'_>, tires| {
                     let source = ModelSource {
                         package,
                         turret,
                         tires,
                         known: Some(known),
+                        damage,
                     };
                     LookDraws::load(source, draws, known, systems, scenes)
                 };

@@ -1,5 +1,6 @@
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_convert::ConvertKind;
+use crate::zero_hour::format::ini::object_ini::ini_damage_fx::DamageFxKind;
 use crate::zero_hour::format::ini::object_ini::ini_sabotage::SabotageKind;
 
 /// The class a `Behavior` line of an object names, of those the import reads: the one reader of
@@ -29,6 +30,9 @@ pub(crate) enum ModuleClass {
     FireSpread,
     /// A `FireWeaponCollide`, whose weapon its object fires at what touches it.
     FireCollide,
+    /// A `TransitionDamageFX` or a `BoneFXUpdate`, whose effects its object plays by its body
+    /// state.
+    DamageFx(DamageFxKind),
     FireWeapon,
     /// A `FireWeaponWhenDeadBehavior`, whose weapon its object fires as it dies.
     DeathWeapon,
@@ -236,6 +240,11 @@ impl ModuleClass {
         ("flammableupdate", Self::Flammable),
         ("firespreadupdate", Self::FireSpread),
         ("fireweaponcollide", Self::FireCollide),
+        (
+            "transitiondamagefx",
+            Self::DamageFx(DamageFxKind::Transition),
+        ),
+        ("bonefxupdate", Self::DamageFx(DamageFxKind::Bones)),
         ("fireweaponupdate", Self::FireWeapon),
         ("fireweaponwhendeadbehavior", Self::DeathWeapon),
         ("ejectpilotdie", Self::EjectPilot),
