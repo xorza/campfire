@@ -753,8 +753,8 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     // The names, of the string table's labels, their hotkeys' markers dropped and `&&` an
     // `&`, braces escaped as Fluent reads them; the power plant's, the ranger's and the
     // pathfinder's labels the table lacks, so their objects' names; the dozer's description, its
-    // second line indented; then the labels the end's windows show, and the texts of the setup's
-    // rows, none of them in the table.
+    // second line indented; then the chat's labels, the labels the end's windows show, and the
+    // texts of the setup's rows, none of them in the table.
     assert_eq!(
         test_dir.read_text("one/game/locale/en.ftl"),
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
@@ -770,6 +770,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          action-train-americainfantryranger = AmericaInfantryRanger\n\
          action-train-americavehicledozer = Dozer\n\
          tip-action-train-americavehicledozer = Builds structures\n    Repairs them\n\
+         chat-allies = Allies\nchat-everyone = Everyone\n\
          label-gui-mainmenu = Main Menu\n\
          label-gui-unitsbuilt = Units Built\n\
          setup-color-gold = Gold\n\
@@ -1446,15 +1447,16 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
         values: BTreeMap::from([(declared("gold"), gold), (declared("red"), red)]),
     };
     assert_eq!(colors.players(), Some(&players));
-    // The control bar's layouts; the end's screens: its three layouts, and its file, which names
-    // them, its one row and its faction's icon; and the shell's main menu, its options, its
-    // skirmish's setup and its maps, its lobby, and its file.
+    // The control bar's layouts and the chat's; the end's screens: its three layouts, and its
+    // file, which names them, its one row and its faction's icon; and the shell's main menu, its
+    // options, its skirmish's setup and its maps, its lobby, and its file.
     assert_eq!(
         test_dir.names("one/game/client/layouts"),
         [
             "control_bar_america8x6.toml",
             "control_bar_observer8x6.toml",
             "defeat.toml",
+            "in_game_chat.toml",
             "lan_lobby.toml",
             "main_menu.toml",
             "options_menu.toml",

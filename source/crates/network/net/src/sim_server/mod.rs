@@ -22,6 +22,7 @@ use campfire_runner::Session;
 
 use crate::local_pace::PaceSystems;
 use crate::net_protocol::NetProtocolPlugin;
+use crate::sim_server::chat_relay::ChatRelay;
 use crate::sim_server::data_filter::DataFilters;
 use crate::sim_server::door::Door;
 use crate::sim_server::input_record::InputRecord;
@@ -39,6 +40,7 @@ use crate::sim_server::spectators::Spectators;
 use crate::sim_server::team_rooms::TeamRooms;
 
 pub(crate) mod ack_sender;
+mod chat_relay;
 pub(crate) mod data_filter;
 pub(crate) mod door;
 mod input_record;
@@ -115,6 +117,7 @@ impl Plugin for SimServerPlugin {
             (
                 ServerSession::open_waiting.run_if(ServerSession::waits),
                 Spectators::choose_teams,
+                ChatRelay::relay,
                 Seat::take_leaves,
             )
                 .chain()

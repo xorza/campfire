@@ -17,6 +17,7 @@ pub(crate) mod deliver_payload_ini;
 pub(crate) mod error;
 pub(crate) mod fx_list_ini;
 pub(crate) mod game_data_ini;
+pub(crate) mod in_game_ui_ini;
 pub(crate) mod ini_text;
 pub(crate) mod locomotor_ini;
 pub(crate) mod mapped_image_ini;

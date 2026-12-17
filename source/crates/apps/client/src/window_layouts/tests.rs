@@ -13,6 +13,9 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Local, Res, ResMut};
 use bevy::ecs::world::World;
 use bevy::image::Image;
+use bevy::input::ButtonInput;
+use bevy::input::keyboard::KeyCode;
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::math::Vec2;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
@@ -562,6 +565,26 @@ fn a_layouts_widgets_draw_their_parts_and_change_their_own_values() {
         world.get::<EditableText>(input).unwrap().max_characters,
         Some(12)
     );
+    // While it holds the focus, a key held reads as no press; with the focus elsewhere, it reads.
+    let held = |app: &mut App, focus: Option<Entity>| {
+        let world = app.world_mut();
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::KeyA);
+        let mut focused = world.resource_mut::<InputFocus>();
+        match focus {
+            Some(entity) => focused.set(entity, FocusCause::Navigated),
+            None => focused.clear(),
+        }
+        app.update();
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        (
+            keys.pressed(KeyCode::KeyA),
+            keys.just_pressed(KeyCode::KeyA),
+        )
+    };
+    assert_eq!(held(&mut app, Some(input)), (false, false));
+    assert_eq!(held(&mut app, Some(entry)), (true, true));
+    assert_eq!(held(&mut app, None), (true, true));
 }
 
 #[test]

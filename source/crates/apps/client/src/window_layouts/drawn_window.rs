@@ -6,8 +6,11 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::lifecycle::{Insert, Remove};
 use bevy::ecs::observer::On;
-use bevy::ecs::query::{Changed, Has, Or};
-use bevy::ecs::system::{Commands, Query};
+use bevy::ecs::query::{Changed, Has, Or, With};
+use bevy::ecs::system::{Commands, Query, Res, ResMut};
+use bevy::input::ButtonInput;
+use bevy::input::keyboard::KeyCode;
+use bevy::input_focus::InputFocus;
 use bevy::math::Vec2;
 use bevy::picking::Pickable;
 use bevy::picking::hover::Hovered;
@@ -72,6 +75,19 @@ struct TextShade {
 }
 
 impl DrawnWindow {
+    /// Takes back every key's press while an entry field holds the focus, so what the player
+    /// types there reaches no chord: Bevy's text input reads the keyboard's messages, which this
+    /// leaves, not the keys' state (control-bar.md, Chat).
+    pub(crate) fn hold_keys(
+        focus: Res<'_, InputFocus>,
+        fields: Query<'_, '_, (), With<EditableText>>,
+        mut keys: ResMut<'_, ButtonInput<KeyCode>>,
+    ) {
+        if focus.get().is_some_and(|entity| fields.contains(entity)) {
+            keys.reset_all();
+        }
+    }
+
     /// Spawns the window `window`, whose parent's rectangle is `parent_rect`, none for a root, as
     /// a child of `parent`, hidden when it starts hidden, passing the pointer when it passes: its
     /// skins, a check box's box, a slider's

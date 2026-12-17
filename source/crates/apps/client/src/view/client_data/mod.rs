@@ -20,6 +20,7 @@ use tracing::error;
 use crate::client_packages::ClientPackages;
 use crate::input_map::InputMap;
 use crate::view::client_data::bar_binding::BarBinding;
+use crate::view::client_data::chat_binding::ChatBinding;
 use crate::view::client_data::end_binding::EndBinding;
 use crate::view::client_data::terrain_image::TerrainImage;
 use crate::view::ground_heights::GroundHeights;
@@ -31,6 +32,7 @@ use crate::view::match_selecting::MatchSelecting;
 use crate::view::view_systems::ViewSystems;
 
 pub(crate) mod bar_binding;
+pub(crate) mod chat_binding;
 pub(crate) mod end_binding;
 pub(crate) mod terrain_image;
 
@@ -73,7 +75,8 @@ pub(crate) struct ClientLoad {
 /// map's heightmap, which the packages hold, none for a map of none; how the map reads a
 /// position; and the mode's own package's HUD, `client/hud.toml`, picking,
 /// `client/picking.toml`, selecting, `client/selecting.toml`, and team colors,
-/// `client/colors.toml`, each its default for a package of none; its perks and its end.
+/// `client/colors.toml`, each its default for a package of none; its perks, its end, its control
+/// bar and its chat's entry.
 #[derive(Debug)]
 pub(crate) struct ClientFiles {
     pub(crate) load: ClientLoad,
@@ -86,6 +89,7 @@ pub(crate) struct ClientFiles {
     pub(crate) perks: MatchPerks,
     pub(crate) ending: MatchEnding,
     pub(crate) bar: MatchBar,
+    pub(crate) chat: MatchChat,
 }
 
 /// The mode's own package's perks, `client/perks.toml`, none for a package of none, which shows
@@ -102,6 +106,11 @@ pub(crate) struct MatchEnding(pub(crate) Option<EndBinding>);
 /// layouts do not read or bind, which shows each of the HUD's parts in its corner.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct MatchBar(pub(crate) Option<BarBinding>);
+
+/// The HUD's entry of a line of chat, bound to its layout; none for a HUD of none, or, logged, of
+/// one whose layout does not read or bind, where a player writes no line.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct MatchChat(pub(crate) Option<ChatBinding>);
 
 /// A package's client data: its unit looks, `client/units.toml`.
 #[derive(Debug, Default)]
@@ -131,6 +140,7 @@ impl Plugin for ClientFilesPlugin {
             perks,
             ending,
             bar,
+            chat,
         } = ClientLoad::read(&self.packages);
         app.insert_resource(ClientLoad {
             settings: self.settings.clone(),
@@ -148,6 +158,7 @@ impl Plugin for ClientFilesPlugin {
         app.insert_resource(perks);
         app.insert_resource(ending);
         app.insert_resource(bar);
+        app.insert_resource(chat);
         app.add_systems(PostStartup, ClientLoad::drop);
         app.add_systems(Update, MatchColors::wear.before(ViewSystems));
         app.insert_resource(ClientPackages::of(&self.packages));
@@ -170,6 +181,7 @@ impl ClientLoad {
         let hud: HudFile = Self::file(mode, &HudFile::path()).unwrap_or_default();
         let colors = Self::file(mode, &ColorsFile::path()).unwrap_or_default();
         let bar = MatchBar(Self::bar(mode, &hud));
+        let chat = MatchChat(Self::chat(mode, &hud));
         let player_slots = usize::try_from(packages.manifest().most_players())
             .expect("a manifest's player slots fit usize");
         ClientFiles {
@@ -183,6 +195,7 @@ impl ClientLoad {
             perks: MatchPerks(Self::file(mode, &PerksFile::path())),
             ending: MatchEnding(Self::end(mode)),
             bar,
+            chat,
         }
     }
 
@@ -204,6 +217,18 @@ impl ClientLoad {
         let bar = hud.control_bar.clone()?;
         let cells = usize::from(hud.panel.columns.get()) * usize::from(hud.panel.rows.get());
         let bound = BarBinding::bind(bar, cells, |name| {
+            let path = LayoutFile::path(name);
+            let bytes = Self::read_file(mode, &path)?;
+            Self::logged(&path, LayoutFile::decode(&bytes))
+        });
+        Self::logged(&HudFile::path(), bound)
+    }
+
+    /// The HUD's chat entry of `hud`, bound to its layout of `mode`'s; none for a HUD of none, and
+    /// none, logged, for one whose layout does not read or bind.
+    fn chat(mode: &PackageReader, hud: &HudFile) -> Option<ChatBinding> {
+        let chat = hud.chat.clone()?;
+        let bound = ChatBinding::bind(chat, |name| {
             let path = LayoutFile::path(name);
             let bytes = Self::read_file(mode, &path)?;
             Self::logged(&path, LayoutFile::decode(&bytes))

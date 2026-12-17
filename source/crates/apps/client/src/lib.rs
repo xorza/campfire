@@ -40,6 +40,7 @@ use crate::shell::ShellPlugin;
 
 mod action_names;
 mod build_preview;
+mod chat;
 mod client_module;
 mod client_packages;
 mod client_vitals;

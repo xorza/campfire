@@ -1,6 +1,7 @@
 //! The stages that give the types their actions, their weapons and their rules.
 
 pub(crate) mod beacon_import;
+pub(crate) mod chat_import;
 pub(crate) mod color_choice;
 pub(crate) mod combat_import;
 pub(crate) mod contain_import;

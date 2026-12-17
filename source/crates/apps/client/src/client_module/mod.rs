@@ -19,6 +19,7 @@ use campfire_sim::Capability;
 
 use crate::action_names::ActionNamesPlugin;
 use crate::build_preview::BuildPreviewPlugin;
+use crate::chat::ChatPlugin;
 use crate::command_panel::CommandPanelPlugin;
 use crate::command_panel::upgrade_conflicts::UpgradeConflictsPlugin;
 use crate::control_bar::ControlBarPlugin;
@@ -104,6 +105,8 @@ pub(crate) enum ClientModule {
     Hud,
     /// The control bar, of a HUD file that gives one, whose windows the HUD's parts move into.
     ControlBar,
+    /// The chat's entry and its lines.
+    Chat,
     Selecting,
     ControlGroups,
     SelectionKeys,
@@ -223,6 +226,7 @@ impl ClientModule {
             | Self::Sounds
             | Self::Hud
             | Self::ControlBar
+            | Self::Chat
             | Self::Selecting
             | Self::ControlGroups
             | Self::SelectionKeys
@@ -260,6 +264,7 @@ impl ClientModule {
             | Self::Sounds
             | Self::Hud
             | Self::ControlBar
+            | Self::Chat
             | Self::Selecting
             | Self::ControlGroups
             | Self::SelectionKeys
@@ -451,6 +456,9 @@ impl ClientModule {
             }
             Self::ControlBar => {
                 app.add_plugins(ControlBarPlugin);
+            }
+            Self::Chat => {
+                app.add_plugins(ChatPlugin);
             }
             Self::Selecting => {
                 app.add_plugins(SelectingPlugin {

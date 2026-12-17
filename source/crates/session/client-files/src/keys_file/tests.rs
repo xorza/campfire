@@ -122,6 +122,8 @@ fn a_chord_does_one_act() {
         formation = ["Control+KeyF"]
         place_beacon = ["Control+KeyB"]
         delete_beacon = ["Delete"]
+        chat_everyone = ["Enter"]
+        chat_allies = ["Backspace"]
         group_make = ["Control+Digit1", "Control+Digit2"]
         group_select = ["Digit1", "Digit2"]
         view_recall = ["F1"]
@@ -138,6 +140,8 @@ fn a_chord_does_one_act() {
     assert_eq!(file.formation[0].to_string(), "Control+KeyF");
     assert_eq!(file.place_beacon[0].to_string(), "Control+KeyB");
     assert_eq!(file.delete_beacon, [Chord::plain(Key::Delete)]);
+    assert_eq!(file.chat_everyone, [Chord::plain(Key::Enter)]);
+    assert_eq!(file.chat_allies, [Chord::plain(Key::Backspace)]);
     assert_eq!(Toml::parse::<KeysFile>(&Toml::write(&file)).unwrap(), file);
     let engine = KeysFile::default();
     let none = [
@@ -156,6 +160,8 @@ fn a_chord_does_one_act() {
         &engine.formation,
         &engine.place_beacon,
         &engine.delete_beacon,
+        &engine.chat_everyone,
+        &engine.chat_allies,
         &engine.group_make,
         &engine.group_select,
         &engine.group_add,

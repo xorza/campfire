@@ -29,6 +29,7 @@ pub use crate::net_protocol::{InputChannel, NetProtocolPlugin};
 pub use crate::net_vitals::{NetSection, NetVitals};
 pub use crate::paced_runner::PacedRunnerPlugin;
 pub use crate::sim_client::SimClientPlugin;
+pub use crate::sim_client::client_chat::ClientChat;
 pub use crate::sim_client::client_console::{ClientConsole, ViewAsk, ViewRequest, VitalsRequest};
 pub use crate::sim_client::join_link::{LeaveRequest, PendingJournalCommands};
 pub use crate::sim_client::pending_orders::PendingOrders;

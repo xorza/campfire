@@ -154,10 +154,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
         let kind = match window.kind {
             WndKind::User | WndKind::StaticText => WindowKind::Plain,
             WndKind::PushButton => WindowKind::Button,
-            WndKind::CheckBox
-            | WndKind::RadioButton
-            | WndKind::HorzSlider
-            | WndKind::EntryField
+            WndKind::CheckBox | WndKind::RadioButton | WndKind::HorzSlider
                 if !window.status.image =>
             {
                 self.drop(window, WindowDropCause::Colors);
@@ -502,8 +499,10 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
     /// What the window draws in each state, as `W3DGameWinDefaultDraw` and the gadgets' draws
     /// draw it: nothing of one see-through or of `W3DNoDraw`, nor of a check box or a slider, whose kind draws its
     /// looks; a bar of three images of a state, a push button's when its enabled state names a
-    /// middle one, a radio button's and an entry field's; else its state's first image, of the
-    /// `IMAGE` status; else its first color and border, nothing when neither has alpha. A state
+    /// middle one, a radio button's and an entry field's of the `IMAGE` status; else its state's
+    /// first image, of the `IMAGE` status; else its first color and border, as
+    /// `W3DGadgetTextEntryDraw` fills an entry field of no images, nothing when neither has
+    /// alpha. A state
     /// that names no image draws nothing, as the game's does.
     fn draws(&mut self, window: &WndWindow) -> Result<ByState<WindowDraw>, ZeroHourError> {
         let bar = match window.kind {
@@ -517,7 +516,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
                 Some(BAR)
             }
             WndKind::RadioButton => Some(RADIO_BAR),
-            WndKind::EntryField => Some(ENTRY_BAR),
+            WndKind::EntryField if window.status.image => Some(ENTRY_BAR),
             _ => None,
         };
         let mut draw = |draws: &[WndDraw]| -> Result<WindowDraw, ZeroHourError> {

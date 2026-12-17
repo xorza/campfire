@@ -8,8 +8,8 @@ pub enum WindowDropCause {
     /// A window of a kind a layout holds none of, as a slider of its own up and down, a progress
     /// bar or a tab control, with its children.
     Kind,
-    /// A check box, a radio button, a slider, an entry field or a combo box drawn in colors, where
-    /// the client draws a widget in images alone, with its children.
+    /// A check box, a radio button, a slider or a combo box drawn in colors, where the client
+    /// draws such a widget in images alone, with its children.
     Colors,
     /// A widget of no data of its kind, or of data past what its kind holds, as a slider whose
     /// least value is not below its most, a list that takes several rows or whose track draws an

@@ -109,7 +109,9 @@ pub use crate::error::{
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::attack_mark::AttackMark;
 pub use crate::hud_file::beacon_pulse::BeaconPulse;
+pub use crate::hud_file::chat_entry::ChatEntry;
 pub use crate::hud_file::control_bar::{BarWindows, ControlBar, ShortcutBar, ShortcutButton};
+pub use crate::hud_file::message_lines::MessageLines;
 pub use crate::hud_file::minimap::Minimap;
 pub use crate::hud_file::panel_grid::{ButtonLook, GridCell, PanelGrid, PlaceOrder};
 pub use crate::hud_file::power_bar::{PowerBar, PowerFills};

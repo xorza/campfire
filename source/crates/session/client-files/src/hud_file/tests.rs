@@ -30,6 +30,8 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         tag_marks: Vec::new(),
         idle_workers: IdleWorkers::Hidden,
         control_bar: None,
+        messages: None,
+        chat: None,
     };
     assert_eq!(
         Toml::parse::<HudFile>("bars = \"selected\"").unwrap(),
@@ -125,6 +127,45 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     plain.control_bar.as_mut().unwrap().shortcuts.clear();
     assert!(!Toml::write(&plain).contains("shortcuts"));
     assert_eq!(Toml::parse::<HudFile>(&Toml::write(&plain)).unwrap(), plain);
+    // The chat's lines and its entry; none writes nothing.
+    let text = r#"
+        [messages]
+        at = [10, 10]
+        points = 10
+        most = 6
+        life_ms = 75000
+        fade_ms = 400
+        [chat]
+        layout = "in_game_chat"
+        entry = "text_entry_chat"
+        label = "static_text_chat_type"
+        everyone = "chat-everyone"
+        allies = "chat-allies"
+    "#;
+    let chatty = Toml::parse::<HudFile>(text).unwrap();
+    let count = |count: u8| NonZeroU8::new(count).unwrap();
+    let lines = MessageLines {
+        at: [10, 10],
+        points: count(10),
+        most: count(6),
+        life_ms: 75000,
+        fade_ms: 400,
+    };
+    assert_eq!(chatty.messages, Some(lines));
+    let entry = ChatEntry {
+        layout: name("in_game_chat"),
+        entry: name("text_entry_chat"),
+        label: name("static_text_chat_type"),
+        everyone: TextId::new("chat-everyone").unwrap(),
+        allies: TextId::new("chat-allies").unwrap(),
+    };
+    assert_eq!(chatty.chat.as_ref(), Some(&entry));
+    assert_eq!(
+        Toml::parse::<HudFile>(&Toml::write(&chatty)).unwrap(),
+        chatty
+    );
+    assert!(!Toml::write(&selected).contains("messages"));
+    assert!(!Toml::write(&selected).contains("chat"));
     assert_eq!(Toml::parse::<HudFile>("").unwrap(), HudFile::default());
     assert_eq!(
         (HudFile::default().bars, HudFile::default().hit_mark),
@@ -191,7 +232,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert_eq!(
         refusal("rings = \"all\""),
-        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`"
+        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `chat`"
     );
 }
 

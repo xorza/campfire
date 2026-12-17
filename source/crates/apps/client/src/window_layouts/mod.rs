@@ -1,5 +1,7 @@
-use bevy::app::{App, Plugin, PostUpdate};
+use bevy::app::{App, Plugin, PostUpdate, PreUpdate};
 use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::input::InputSystems;
+use bevy::input_focus::InputFocus;
 use bevy::ui::UiSystems;
 
 use crate::window_layouts::drawn_layout::DrawnLayout;
@@ -28,12 +30,15 @@ pub(crate) mod window_state;
 /// spawns and as the window changes (02-engine-core.md, A layout keeps its shape), and each window
 /// drawn in its state, a button or a widget highlighted under the pointer (02-engine-core.md, What
 /// a window draws), each widget Bevy's, which its own plugins, of Bevy's defaults, run
-/// (02-engine-core.md, Widgets are Bevy's).
+/// (02-engine-core.md, Widgets are Bevy's), an entry field holding the keys while it holds the
+/// focus.
 #[derive(Debug)]
 pub(crate) struct WindowLayoutsPlugin;
 
 impl Plugin for WindowLayoutsPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<InputFocus>();
+        app.add_systems(PreUpdate, DrawnWindow::hold_keys.after(InputSystems));
         app.add_systems(
             PostUpdate,
             (

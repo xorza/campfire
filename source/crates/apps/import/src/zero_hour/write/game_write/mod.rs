@@ -56,6 +56,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::beacon_import::BeaconImport;
+use crate::zero_hour::stages::chat_import::ChatImport;
 use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
@@ -726,6 +727,8 @@ impl<'r> GameWrite<'r> {
             tag_marks: vec![Self::disabled_mark(&game.names, disabled)],
             idle_workers: IdleWorkers::Counted,
             control_bar: None,
+            messages: Some(ChatImport::messages(&game.in_game_ui)),
+            chat: None,
         };
         let shortcuts = ShortcutImport::of(game, &production.panel.actions, losses)?;
         Ok(Panels {
@@ -735,10 +738,11 @@ impl<'r> GameWrite<'r> {
         })
     }
 
-    /// Writes the layouts of a match's end, of the shell and of the control bar with its shortcut
-    /// bars, and their files, their images among `panels`' panel's, the shell's setup picking of
-    /// `sources`, and `panels`' HUD with its control bar, and gives the text of each label they
-    /// show, by its id; of a test's rules, which read no layout, it writes the HUD alone.
+    /// Writes the layouts of a match's end, of the shell, of the control bar with its shortcut
+    /// bars and of the chat, and their files, their images among `panels`' panel's, the shell's
+    /// setup picking of `sources`, and `panels`' HUD with its control bar and its chat, and gives
+    /// the text of each label they show, by its id; of a test's rules, which read no layout, it
+    /// writes the HUD alone.
     fn write_layouts(
         &mut self,
         sources: SetupSources<'_>,
@@ -798,6 +802,12 @@ impl<'r> GameWrite<'r> {
                 }
                 hud.control_bar = Some(bar.bar);
             }
+        }
+        if let Some(layout) = &game.chat_layout {
+            let chat = ChatImport::convert(layout, &mut import)?;
+            self.writer
+                .write(LayoutFile::path(&chat.name), &chat.layout.encode())?;
+            hud.chat = Some(chat.entry);
         }
         self.writer.write(HudFile::path(), &hud.encode())?;
         Ok(import.texts)

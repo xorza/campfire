@@ -1,5 +1,8 @@
 //! The messages of a session between a client and its server, which `net` sends on the stack.
 
+pub(crate) mod chat_heard;
+pub(crate) mod chat_say;
+pub(crate) mod chat_text;
 pub(crate) mod dismissed;
 pub(crate) mod input_ack;
 pub(crate) mod input_message;

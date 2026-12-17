@@ -1347,6 +1347,49 @@ pub(crate) mod samples {
         )
     }
 
+    /// The chat's layout, as `InGameChat.wnd` lays it: its parent, its entry field of 64
+    /// characters drawn in colors, its label of whom a line is to, and its clear button.
+    pub(crate) fn in_game_chat() -> String {
+        let named = |own: &str| format!("InGameChat.wnd:{own}");
+        let entry = window(
+            "ENTRYFIELD",
+            &named("TextEntryChat"),
+            [96, 384, 568, 408],
+            "ENABLED",
+            "  TEXT = \"Entry\";\n  TEXTENTRYDATA = MAXLEN: 64, SECRETTEXT: 0, \
+             NUMERICALONLY: 0, ALPHANUMERICALONLY: 0, ASCIIONLY: 0;\n  \
+             ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 2 2 2 102, BORDERCOLOR: 2 2 2 255;\n",
+            &[],
+        );
+        let label = window(
+            "STATICTEXT",
+            &named("StaticTextChatType"),
+            [16, 384, 96, 408],
+            "ENABLED",
+            "  TEXT = \"Static Text\";\n",
+            &[],
+        );
+        let clear = window(
+            "PUSHBUTTON",
+            &named("ButtonClear"),
+            [572, 384, 648, 408],
+            "ENABLED",
+            "  TEXT = \"GUI:Clear\";\n",
+            &[],
+        );
+        let root = window(
+            "USER",
+            &named("ParentInGameChat"),
+            [8, 376, 656, 416],
+            "ENABLED",
+            "",
+            &[entry, label, clear],
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
     pub(crate) const IMAGES: &str = "MappedImage Victorious\n Texture = Sign.tga\n \
         Coords = Left:0 Top:0 Right:4 Bottom:2\nEnd\n\
         MappedImage Defeat\n Texture = Sign.tga\n Coords = Left:0 Top:2 Right:4 Bottom:4\nEnd\n\

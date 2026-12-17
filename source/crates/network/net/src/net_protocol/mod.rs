@@ -27,6 +27,7 @@ use campfire_host::MatchStart;
 use campfire_host::SessionOffer;
 use campfire_host::WatchStart;
 use campfire_host::WatchTeams;
+use campfire_host::{ChatHeard, ChatSay};
 
 /// Carries player inputs to the server. Reliable and ordered: the log refuses an input that does
 /// not link to the one before it.
@@ -106,6 +107,12 @@ impl NetProtocolPlugin {
             .add_direction(LinkDirection::ServerToClient);
         app.register_message::<WatchTeams>()
             .add_direction(LinkDirection::ClientToServer);
+        // A player's chat goes through its server, which passes each line on (control-bar.md,
+        // Chat).
+        app.register_message::<ChatSay>()
+            .add_direction(LinkDirection::ClientToServer);
+        app.register_message::<ChatHeard>()
+            .add_direction(LinkDirection::ServerToClient);
         // A local client's console asks its server, and the server answers it (02-engine-core.md, A
         // game's console is its standard streams).
         app.register_message::<Request>()

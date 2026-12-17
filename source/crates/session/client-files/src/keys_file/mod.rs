@@ -67,6 +67,10 @@ pub struct KeysFile {
     /// selection (control-bar.md, Beacons).
     pub place_beacon: Vec<Chord>,
     pub delete_beacon: Vec<Chord>,
+    /// The chords that open the chat to everyone and to the player's allies, and send the line
+    /// written while it is open (control-bar.md, Chat).
+    pub chat_everyone: Vec<Chord>,
+    pub chat_allies: Vec<Chord>,
     /// The chords that make, select, add and look at a control group, one for each group in
     /// their order, and the ones that save and recall a view of the camera, one for each view
     /// (02-engine-core.md, Groups and saved views are the client's).
@@ -163,6 +167,8 @@ struct Unchecked {
     formation: Vec<Chord>,
     place_beacon: Vec<Chord>,
     delete_beacon: Vec<Chord>,
+    chat_everyone: Vec<Chord>,
+    chat_allies: Vec<Chord>,
     group_make: Vec<Chord>,
     group_select: Vec<Chord>,
     group_add: Vec<Chord>,
@@ -429,6 +435,8 @@ impl KeysFile {
             formation,
             place_beacon,
             delete_beacon,
+            chat_everyone,
+            chat_allies,
             group_make,
             group_select,
             group_add,
@@ -481,6 +489,8 @@ impl KeysFile {
             formation,
             place_beacon,
             delete_beacon,
+            chat_everyone,
+            chat_allies,
             group_make,
             group_select,
             group_add,
@@ -581,6 +591,8 @@ impl Default for KeysFile {
             formation: Vec::new(),
             place_beacon: Vec::new(),
             delete_beacon: Vec::new(),
+            chat_everyone: Vec::new(),
+            chat_allies: Vec::new(),
             group_make: Vec::new(),
             group_select: Vec::new(),
             group_add: Vec::new(),

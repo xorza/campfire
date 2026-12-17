@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::control_bar_scheme_ini::ControlBarSchemeIni;
 use crate::zero_hour::format::ini::creation_list_ini::CreationListIni;
 use crate::zero_hour::format::ini::fx_list_ini::FxListIni;
 use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
+use crate::zero_hour::format::ini::in_game_ui_ini::InGameUiIni;
 use crate::zero_hour::format::ini::locomotor_ini::LocomotorIni;
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::format::ini::mouse_ini::MouseIni;
@@ -28,6 +29,7 @@ use crate::zero_hour::format::ini::terrain_ini::TerrainIni;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeIni;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::install::Install;
+use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::rules::bar_layouts::BarLayouts;
 use crate::zero_hour::rules::end_layouts::EndLayouts;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
@@ -76,6 +78,10 @@ pub(crate) struct ZeroHourRules {
     pub(crate) shell_layouts: Option<ShellLayouts>,
     /// The control bar's layouts; none in a test's rules, which converts no control bar.
     pub(crate) control_bar: Option<BarLayouts>,
+    /// The `InGameUI` block, of the look of the HUD's messages.
+    pub(crate) in_game_ui: InGameUiIni,
+    /// The chat's layout; none in a test's rules, which converts no chat.
+    pub(crate) chat_layout: Option<ArchiveLayout>,
     pub(crate) names: RulesNames,
 }
 
@@ -111,6 +117,8 @@ impl ZeroHourRules {
                 LocomotorIni::read,
             )?,
             control_bar: Some(BarLayouts::read(install, &templates)?),
+            in_game_ui: install.read_inis("InGameUI", InGameUiIni::default(), InGameUiIni::read)?,
+            chat_layout: Some(ArchiveLayout::read(install, "ingamechat.wnd")?),
             templates,
             sets: install.read_inis("CommandSet", CommandSetIni::default(), CommandSetIni::read)?,
             buttons: install.read_inis(

@@ -74,6 +74,8 @@ fn the_selection_s_acts_and_rows_take_the_file_s_chords() {
         Act::ViewEvent,
         Act::PlaceBeacon,
         Act::DeleteBeacon,
+        Act::ChatEveryone,
+        Act::ChatAllies,
     ];
     let rows = [
         ChordRow::GroupMake,
@@ -116,6 +118,8 @@ fn the_selection_s_acts_and_rows_take_the_file_s_chords() {
             modifiers: control,
         }],
         delete_beacon: vec![Chord::plain(Key::Delete)],
+        chat_everyone: vec![Chord::plain(Key::Enter)],
+        chat_allies: vec![Chord::plain(Key::Backspace)],
         ..KeysFile::default()
     });
     assert_eq!(input.chords(Act::SelectArmy), [Chord::plain(Key::KeyQ)]);
@@ -125,6 +129,11 @@ fn the_selection_s_acts_and_rows_take_the_file_s_chords() {
         "Control+KeyB"
     );
     assert_eq!(input.chords(Act::DeleteBeacon), [Chord::plain(Key::Delete)]);
+    assert_eq!(input.chords(Act::ChatEveryone), [Chord::plain(Key::Enter)]);
+    assert_eq!(
+        input.chords(Act::ChatAllies),
+        [Chord::plain(Key::Backspace)]
+    );
     assert_eq!(input.chords(Act::IdleWorker)[0].to_string(), "Control+KeyI");
     assert_eq!(input.row(ChordRow::ViewRecall), [Chord::plain(Key::F1)]);
     let mut keys = ButtonInput::<KeyCode>::default();
