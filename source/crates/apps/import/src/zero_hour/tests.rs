@@ -22,8 +22,8 @@ use campfire_client_files::{
 };
 use campfire_codec::Toml;
 use campfire_combat::{
-    ArmorShare, AttackData, BarrelData, BonusData, ClipData, ClipRefill, CombatData,
-    ModeCombatData, OnDeath, PitchData, ScatterData, SplashData, TurretData, UnitOffset,
+    ArmorShare, AttackData, BarrelData, BonusData, ClipData, ClipRefill, CombatData, DeathWayData,
+    ModeCombatData, OnDeathData, PitchData, ScatterData, SplashData, TurretData, UnitOffset,
     WeaponValue,
 };
 use campfire_common::DeclaredName;
@@ -944,7 +944,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     // A type's death and its turret's tolerance and slot kind are Zero Hour's rules data, which
     // lies under each type's own.
     let combat = |armor: Option<&str>| CombatData {
-        on_death: OnDeath::Despawn,
+        on_death: OnDeathData::Despawn,
         armor: armor.map(declared),
         armors: Vec::new(),
         deaths: Vec::new(),
@@ -959,9 +959,10 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     let lives = Some(all_declared(&["life"]));
     // The ranger's slow death keeps it 1001 ms, ⌈1001 · 0.03⌉ = 31 of the game's frames, 1033 ms.
     let kept = CombatData {
-        on_death: OnDeath::Keep {
-            ms: NonZeroU32::new(1033).unwrap(),
-        },
+        on_death: OnDeathData::Ways(vec![DeathWayData {
+            weight: NonZeroU32::new(10).unwrap(),
+            ..DeathWayData::kept(1033)
+        }]),
         ..combat(Some("humanarmor"))
     };
     assert_eq!(

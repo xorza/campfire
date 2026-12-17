@@ -49,7 +49,6 @@ use crate::view::ViewPlugin;
 use crate::view::area_view::AreaViewPlugin;
 use crate::view::client_data::ClientFilesPlugin;
 use crate::view::effects::EffectsPlugin;
-use crate::view::effects::death_keeps::DeathKeepsPlugin;
 use crate::view::effects::topple_plays::TopplePlaysPlugin;
 use crate::view::fog::FogPlugin;
 use crate::view::look_states::LookStatesPlugin;
@@ -100,7 +99,6 @@ pub(crate) enum ClientModule {
     Fog,
     Minimap,
     Effects,
-    DeathKeeps,
     TopplePlays,
     Sounds,
     Hud,
@@ -204,7 +202,7 @@ impl ClientModule {
             | Self::RallyClick => &[Capability::Production],
             Self::RepairClick => &[Capability::Production, Capability::Navigation],
             Self::UseClick => &[Capability::Interaction],
-            Self::DeathKeeps | Self::WeaponClips => &[Capability::Combat],
+            Self::WeaponClips => &[Capability::Combat],
             Self::TopplePlays => &[Capability::Navigation],
             Self::ProducerDoors => &[Capability::Production],
             Self::ShotStandIns => &[Capability::Combat, Capability::Projectiles],
@@ -263,7 +261,6 @@ impl ClientModule {
             | Self::Fog
             | Self::Minimap
             | Self::Effects
-            | Self::DeathKeeps
             | Self::TopplePlays
             | Self::Sounds
             | Self::Hud
@@ -446,9 +443,6 @@ impl ClientModule {
             }
             Self::Effects => {
                 app.add_plugins(EffectsPlugin);
-            }
-            Self::DeathKeeps => {
-                app.add_plugins(DeathKeepsPlugin);
             }
             Self::TopplePlays => {
                 app.add_plugins(TopplePlaysPlugin);

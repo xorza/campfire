@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use campfire_combat::DeathWayId;
+use campfire_values::UnitType;
+
 use super::*;
 
 /// A step of 1/32 s, exact in binary.
@@ -37,8 +40,11 @@ fn play(spiral: Option<SpiralPlay>, roll: f32, ground: Option<GroundPlay>) -> Fa
 
 #[test]
 fn an_aircraft_falls_by_its_share_hits_the_ground_and_blows_up_after() {
-    let jet = UnitType::new(1);
-    let heli = UnitType::new(2);
+    let way = |unit_type| TypeWay {
+        unit_type: UnitType::new(unit_type),
+        way: DeathWayId::new(0),
+    };
+    let [jet, heli] = [way(1), way(2)];
     let plays = BTreeMap::from([
         (
             jet,
@@ -53,12 +59,12 @@ fn an_aircraft_falls_by_its_share_hits_the_ground_and_blows_up_after() {
         ),
         (heli, play(Some(SPIRAL), 0.0, None)),
     ]);
-    let play_of = |unit_type: UnitType| &plays[&unit_type];
+    let play_of = |way: TypeWay| &plays[&way];
     let mut run = FallRun::default();
     let [jet_root, heli_root, parked] = [1, 2, 3].map(Entity::from_raw_u32).map(Option::unwrap);
-    let from = |root, unit_type, y| FallFrom {
+    let from = |root, way, y| FallFrom {
         root,
-        unit_type,
+        way,
         at: Affine3A::from_translation(Vec3::new(0.0, y, 0.0)),
         velocity: Vec3::new(4.0, 0.0, 0.0),
     };
@@ -98,17 +104,10 @@ fn an_aircraft_falls_by_its_share_hits_the_ground_and_blows_up_after() {
     let hit = Transform::from_xyz(1.0, 0.0, 0.0)
         .with_rotation(Quat::from_rotation_x(FRAC_PI_2 * 8.0 / 32.0))
         .compute_affine();
-    let [
-        FallEvent::Hit {
-            root,
-            unit_type,
-            at,
-        },
-    ] = events.as_slice()
-    else {
+    let [FallEvent::Hit { root, way, at }] = events.as_slice() else {
         panic!("{events:?}");
     };
-    assert_eq!((*root, *unit_type), (jet_root, jet));
+    assert_eq!((*root, *way), (jet_root, jet));
     assert!(at.abs_diff_eq(hit, 1e-5), "{at:?}");
     // A quarter second after its hit, 8 steps, the jet blows up where it lies, and goes.
     events.clear();
@@ -128,7 +127,10 @@ fn a_helicopter_spirals_by_its_push_its_brake_and_its_spin() {
         let mut run = FallRun::default();
         let from = FallFrom {
             root: Entity::from_raw_u32(1).unwrap(),
-            unit_type: UnitType::new(1),
+            way: TypeWay {
+                unit_type: UnitType::new(1),
+                way: DeathWayId::new(0),
+            },
             at: Affine3A::from_translation(Vec3::new(0.0, 100.0, 0.0)),
             velocity,
         };
@@ -216,7 +218,10 @@ fn a_spirals_spin_swings_between_its_least_and_its_most() {
     let mut run = FallRun::default();
     let from = FallFrom {
         root: Entity::from_raw_u32(1).unwrap(),
-        unit_type: UnitType::new(1),
+        way: TypeWay {
+            unit_type: UnitType::new(1),
+            way: DeathWayId::new(0),
+        },
         at: Affine3A::from_translation(Vec3::new(0.0, 100.0, 0.0)),
         velocity: Vec3::ZERO,
     };

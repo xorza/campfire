@@ -5,7 +5,10 @@ use bevy_ecs::world::World;
 use campfire_actions::{ActionProgress, ProgressIndexes};
 use campfire_common::Ticks;
 use campfire_declarations::ById;
-use campfire_sim::{DueIndex, DueUnit, Keyed, MatchRate, Ordered, Position, SimTick, StableId};
+use campfire_math::{Num, RngStream};
+use campfire_sim::{
+    DueIndex, DueUnit, Keyed, MatchRate, Ordered, Position, SimRng, SimTick, StableId,
+};
 use campfire_stats::UnitPools;
 use campfire_units::{Avatar, Dead, Died, Life, Owner, SpawnPoint, Teleported};
 use campfire_units::{DeathRecord, Deaths, Fallen, UnitsWorld};
@@ -14,9 +17,10 @@ use campfire_values::{DeathKind, TagSet};
 use campfire_values::{Team, UnitType};
 
 use crate::decay::Decay;
+use crate::demise::{Demise, TakenWay};
 use crate::in_second_life::InSecondLife;
 use crate::kept::Kept;
-use crate::on_death::OnDeath;
+use crate::on_death::{FellBy, OnDeath};
 use crate::recent_attackers::RecentAttackers;
 use crate::respawn::Respawn;
 
@@ -25,20 +29,26 @@ use crate::respawn::Respawn;
 pub struct Dying;
 
 impl Dying {
+    /// The stream a death draws its way and its keep on.
+    const WAY_STREAM: RngStream = RngStream::new("combat.death_way");
+
     /// A unit at zero life dies: its attack target, and the action it ordered or has under way,
     /// end, so nothing it began goes on after a respawn, and the Mode stage learns of it; one no
-    /// strike took there died with no killer; one whose type keeps it or despawns it decays when
-    /// its time ends, `SimTick::FRAME_MOST` ticks at the least, so a frame's send holds its death
-    /// (04-capabilities/combat.md, A death replicates before its unit goes). They die in
+    /// strike took there died with no killer, of the first kind; it takes a way of its type's
+    /// death by its kind, its tags and its overkill, and one whose type keeps it or despawns it
+    /// decays when its way's time ends, `SimTick::FRAME_MOST` ticks at the least, so a frame's
+    /// send holds its death (04-capabilities/combat.md, A death takes a way of its type;
+    /// 04-capabilities/combat.md, A death replicates before its unit goes). They die in
     /// stable-id order, which the record of deaths keeps for the hooks the mode runs and the
     /// deaths it carries to the next tick.
     pub(super) fn die(
         mut commands: Commands<'_, '_>,
-        (mut deaths, on_death, tick, rate): (
+        (mut deaths, type_deaths, tick, rate, rng): (
             ResMut<'_, Deaths>,
             Res<'_, ById<UnitType, OnDeath>>,
             Res<'_, SimTick>,
             Res<'_, MatchRate>,
+            Res<'_, SimRng>,
         ),
         mut units: Query<
             '_,
@@ -73,31 +83,46 @@ impl Dying {
                 progress.set_turret_target(None, dues);
                 progress.end(dues);
             }
-            let kept = unit_type
-                .and_then(|&unit_type| on_death.get(unit_type))
-                .and_then(|&death| death.kept(*rate));
-            if let Some(ticks) = kept {
-                let at = tick.start().after(ticks);
-                commands.entity(entity).insert((Dead, Decay { at }));
-            } else {
-                commands.entity(entity).insert(Dead);
-            }
-            commands.trigger(Died { id });
-            if !deaths.killed(id) {
+            let tags = tags.map_or(TagSet::NONE, |tags| tags.tags);
+            let killing = deaths.killing(id).map(|death| (death.kind, death.overkill));
+            let (kind, overkill) = killing.unwrap_or((DeathKind::FIRST, Num::ZERO));
+            if killing.is_none() {
                 let fallen = Fallen {
                     id,
                     team: team.copied(),
                     owner: owner.map(|owner| owner.player_slot()),
                     avatar,
-                    tags: tags.map_or(TagSet::NONE, |tags| tags.tags),
+                    tags,
                 };
                 let record = DeathRecord {
                     fallen,
                     killer: None,
-                    kind: DeathKind::FIRST,
+                    kind,
+                    overkill,
                 };
                 deaths.push(record, []);
             }
+            let fell = FellBy {
+                kind,
+                tags,
+                overkill,
+            };
+            // A type the book lacks, as one of no `combat` section, stays.
+            let death = unit_type.and_then(|&unit_type| type_deaths.get(unit_type));
+            let death = death.unwrap_or(&OnDeath::Stay);
+            let taken = death.take(fell, *rate, || rng.open(Self::WAY_STREAM, id));
+            let way = taken.way.map(|way| TakenWay {
+                id: way.id,
+                middle: tick.start().after(way.middle),
+            });
+            let demise = Demise { kind, way };
+            if let Some(ticks) = taken.kept {
+                let at = tick.start().after(ticks);
+                commands.entity(entity).insert((Dead, demise, Decay { at }));
+            } else {
+                commands.entity(entity).insert((Dead, demise));
+            }
+            commands.trigger(Died { id });
         }
     }
 
@@ -157,7 +182,7 @@ impl Dying {
             *position = Position::from(spawn.get());
             commands
                 .entity(entity)
-                .remove::<(Dead, Respawn, Decay, InSecondLife)>();
+                .remove::<(Dead, Demise, Respawn, Decay, InSecondLife)>();
             commands.trigger(Teleported { id });
         }
     }

@@ -254,7 +254,7 @@ impl<'r> StartEnd<'r> {
         let [die] = start.create_dies() else {
             return Err(PowerDropCause::Construct);
         };
-        if die.deaths != DeathTypes::ALL || die.filtered {
+        if die.mux.deaths != DeathTypes::ALL || die.mux.filtered() {
             return Err(PowerDropCause::Construct);
         }
         let list = die.list.as_deref().ok_or(PowerDropCause::Construct)?;

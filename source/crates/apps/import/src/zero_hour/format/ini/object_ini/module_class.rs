@@ -65,6 +65,9 @@ pub(crate) enum ModuleClass {
     UpgradeDie,
     /// A `CreateObjectDie`, whose object makes a creation list as it dies.
     CreateDie,
+    /// An `InstantDeathBehavior`, whose object plays an effect list, makes a creation list and
+    /// fires a weapon as it dies.
+    InstantDeath,
     Overcharge,
     /// A `MissileLauncherBuildingUpdate`, whose door its power's ready frame drives.
     LauncherDoor,
@@ -356,6 +359,7 @@ impl ModuleClass {
         ("wanderaiupdate", Self::Wander),
         ("upgradedie", Self::UpgradeDie),
         ("createobjectdie", Self::CreateDie),
+        ("instantdeathbehavior", Self::InstantDeath),
         ("overchargebehavior", Self::Overcharge),
         ("missilelauncherbuildingupdate", Self::LauncherDoor),
         ("neutronblastbehavior", Self::NeutronBlast),

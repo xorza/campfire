@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::num::{NonZeroI64, NonZeroU16, NonZeroU32};
+use std::num::{NonZeroI64, NonZeroU16};
 
 use bevy_ecs::bundle::{Bundle, NoBundleEffect};
 use bevy_ecs::change_detection::DetectChanges;
@@ -1441,9 +1441,7 @@ fn a_kept_dead_unit_stays_its_time_of_no_target_or_order_and_then_despawns() {
     // Kept 500 ms, 15 ticks at 30 a second, ⌈500 · 30 / 1000⌉, it decays at the end of the 15th
     // tick after; kept 100 ms, 3 ticks, or despawned at its death, at the end of the 9th, the
     // most a server frame runs, so a frame's send holds its death; one that stays, never.
-    let keep = |ms| OnDeath::Keep {
-        ms: NonZeroU32::new(ms).unwrap(),
-    };
+    let keep = OnDeath::kept;
     let decays =
         [keep(500), keep(100), OnDeath::Despawn, OnDeath::Stay].map(|on_death| killed(on_death).4);
     assert_eq!(decays, [Some(15), Some(9), Some(9), None]);

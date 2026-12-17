@@ -26,6 +26,8 @@ mod condition_test;
 mod damage_look;
 mod death_fall;
 mod death_motion;
+mod death_wrecks;
+mod die_look;
 mod effect_list;
 mod effects_file;
 mod end_file;
@@ -79,6 +81,7 @@ mod topple_look;
 mod track_marks;
 mod tread_dust;
 mod tread_look;
+mod way_look;
 mod wreck;
 mod wreck_ground;
 
@@ -95,8 +98,8 @@ pub use crate::client_file::{ClientFile, ClientFormat};
 pub use crate::client_model::{ClientModel, ClipRounds, ModelScale, ModelTop, NodeUpgrade};
 pub use crate::client_objects::{ClientObject, ClientObjects};
 pub use crate::client_unit::{
-    BarrelFlash, ClientUnit, DeathLook, DeathWrecks, FireBarrel, FireBone, LookDraw, LookShown,
-    LookState, LookTransition, LookVariation, MarkedClips, RadarShown, UnitVoices,
+    BarrelFlash, ClientUnit, DeathLook, FireBarrel, FireBone, LookDraw, LookShown, LookState,
+    LookTransition, LookVariation, MarkedClips, RadarShown, UnitVoices,
 };
 pub use crate::client_units::{ClientUnits, ClientUnitsFields};
 pub use crate::colors_file::{ColorsFile, PlayerColors};
@@ -108,6 +111,8 @@ pub use crate::damage_look::{
 };
 pub use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, Spiral};
 pub use crate::death_motion::{Collapse, DeathMotion};
+pub use crate::death_wrecks::DeathWrecks;
+pub use crate::die_look::DieLook;
 pub use crate::effect_list::{EffectList, ListedSystem};
 pub use crate::effects_file::{EffectsFields, EffectsFile};
 pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
@@ -195,5 +200,6 @@ pub use crate::topple_look::ToppleLook;
 pub use crate::track_marks::TrackMarks;
 pub use crate::tread_dust::{SpeedScale, TreadDust};
 pub use crate::tread_look::{TrackLook, TreadLook};
+pub use crate::way_look::WayLook;
 pub use crate::wreck::{Wreck, WreckLaunch, WreckList, WreckSink};
 pub use crate::wreck_ground::WreckGround;

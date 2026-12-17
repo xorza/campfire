@@ -8,6 +8,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 - **Client.** A match of the imported Zero Hour starts with 11 conditions of its looks over `UnitLooks::MOST_TESTS`, each logged and left untested, from `upgrade_chinaoverlordpropagandatower_created` to `using_weapon_c`.
 - **Import.** Retail's particle systems `MicrowaveEmitter` and `GPSMicrowaveScambler` name `SMUDGE.tga`, which the game draws as a smudge that blurs what lies behind it, and the import drops them as of a texture no archive holds.
+- **Relays.** `relay_writer::tests::a_relay_takes_an_event_it_holds_one_in_the_place_of_and_refuses_one_that_expired` failed once at its line 45 in a full `cargo xtask test` run and passed alone, its expired event's refusal not reached.
 
 ## Ready
 

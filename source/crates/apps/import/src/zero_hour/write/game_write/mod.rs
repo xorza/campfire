@@ -430,6 +430,7 @@ impl<'r> GameWrite<'r> {
         let mut looks = models.units(game, &mut names, &flags)?;
         let sources = WreckSources {
             objects: &game.objects,
+            names: &game.names,
             lists: &game.creation_lists,
             locomotors: &game.locomotors,
             gravity: game.game_data.gravity,

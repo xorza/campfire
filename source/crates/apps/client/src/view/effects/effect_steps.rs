@@ -24,6 +24,7 @@ use crate::view::effects::pulse_run::PulseRun;
 use crate::view::effects::scorch_run::ScorchRun;
 use crate::view::effects::step_clock::StepClock;
 use crate::view::effects::tracer_run::TracerRun;
+use crate::view::effects::type_way::TypeWay;
 use crate::view::effects::wreck_run::WreckRun;
 use crate::view::effects::{EffectsPlugin, WreckSpawns};
 use crate::view::float_num::FloatNum;
@@ -152,10 +153,9 @@ impl EffectsPlugin {
                 over,
             })
         };
-        let fall_of = |unit_type: UnitType| {
-            let plays = plays.of_type(unit_type);
-            let fall = plays.and_then(|plays| plays.fall.as_ref());
-            fall.expect("a falling drawing's type falls")
+        let fall_of = |way: TypeWay| {
+            let fall = plays.of_way(way).and_then(|way| way.fall.as_ref());
+            fall.expect("a falling drawing's way falls")
         };
         let view = shake.bypass_change_detection();
         let offset = view.offset();
@@ -166,14 +166,10 @@ impl EffectsPlugin {
             falls.step(step, physics.gravity, &fall_of, &ground, &mut events);
             for event in events.drain(..) {
                 let (moment, at) = match event {
-                    FallEvent::Hit { unit_type, at, .. } => (&fall_of(unit_type).hit, at),
-                    FallEvent::BlowUp {
-                        root,
-                        unit_type,
-                        at,
-                    } => {
+                    FallEvent::Hit { way, at, .. } => (&fall_of(way).hit, at),
+                    FallEvent::BlowUp { root, way, at } => {
                         gone.push(root);
-                        (&fall_of(unit_type).blow_up, at)
+                        (&fall_of(way).blow_up, at)
                     }
                 };
                 run.play_one(&book, &moment.lists, at, &ground);

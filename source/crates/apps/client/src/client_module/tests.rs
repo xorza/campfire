@@ -131,7 +131,7 @@ fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
     let stats = [Capability::Production, Capability::Stats];
     let conflicts = [&panel[..], &[ClientModule::UpgradeConflicts]].concat();
     assert_eq!(of(remote, &stats), with(&conflicts, remote));
-    let combat = [ClientModule::WeaponClips, ClientModule::DeathKeeps];
+    let combat = [ClientModule::WeaponClips];
     assert_eq!(of(remote, &[Capability::Combat]), with(&combat, remote));
     let shots = [Capability::Combat, Capability::Projectiles];
     let stand_ins = [&combat[..], &[ClientModule::ShotStandIns]].concat();

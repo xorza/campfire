@@ -2,7 +2,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use std::fmt::Write;
 
 use campfire_client_files::{
-    DeathFall, DeathLook, EffectsFile, FallStage, GroundDeath, StateSystem,
+    DeathFall, DeathLook, DieLook, EffectsFile, FallStage, GroundDeath, StateSystem,
 };
 
 use super::*;
@@ -1088,15 +1088,15 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     let looped = Dropped::of("TankCannonFire", SoundDropCause::Loop);
     assert_eq!(losses.losses()[listed..], [ImportLoss::Sound(looped)]);
 
-    // A tank's death plays at its start its first `FXListDie`'s list and its slow death's first
-    // `INITIAL` list, at its middle its `MIDPOINT`'s, which the file lacks, and at its end the
-    // first of its two `FINAL` lists, each the file holds; a look of no object, or an object of
-    // no look, names none. Its tread throws the game's dirt, which the file lacks, and lays the
-    // track marks of a texture an archive holds, which the import converts. The phase's other
-    // list, its weapon and its tread's systems are counted, once each, as is the rock's state's
-    // system the file lacks; its hulk is the wrecks' import's. A jet's death plays at its start its `FXListDie`'s list alone, and its fall,
-    // which the wrecks' import named, plays its own at its start, its hit and on the ground; its
-    // slow death's own phase is counted.
+    // A tank's die plays its `FXListDie`'s list, and its way plays at its start its slow death's
+    // `INITIAL` list, at its middle its `MIDPOINT`'s, which the file lacks, and at its end its
+    // `FINAL` lists the file holds; a look of no object, or an object of no look, names none. Its
+    // tread throws the game's dirt, which the file lacks, and lays the track marks of a texture
+    // an archive holds, which the import converts. Its tread's systems are counted, as is the
+    // rock's state's system the file lacks; its ways, its dies and its hulk are the wrecks'
+    // import's. A jet's die plays its `FXListDie`'s list, and its way's fall, which the wrecks'
+    // import named, plays its own at its start, its hit and on the ground; its slow death's own
+    // phase is counted.
     let tank = "Object Tank\n  Draw = W3DTankDraw D\n    TrackMarks = EXTnkTrack.tga\n  End\n  \
                 Behavior = FXListDie M\n    DeathFX = FX_TankHit\n  End\n  \
                 Behavior = SlowDeathBehavior S\n    FX = INITIAL FX_TankHit\n    \
@@ -1145,7 +1145,17 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
             stage: FallStage::default(),
         }),
     };
-    units.get_mut(&declared("jet")).unwrap().death.fall = Some(fall.clone());
+    units.get_mut(&declared("jet")).unwrap().death = DeathLook {
+        ways: vec![WayLook {
+            fall: Some(fall.clone()),
+            ..WayLook::NONE
+        }],
+        dies: vec![DieLook::default()],
+    };
+    units.get_mut(&declared("tank")).unwrap().death = DeathLook {
+        ways: vec![WayLook::NONE],
+        dies: vec![DieLook::default()],
+    };
     let before = losses.losses().len();
     let track = ArchivePath::of("art\\textures\\extnktrack.tga");
     let found = |name: &str| (name == "EXTnkTrack.tga").then(|| track.clone());
@@ -1166,44 +1176,51 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     assert_eq!(units[&declared("tank")].tread, laid("17.5"));
     assert_eq!(units[&declared("rock")].tread, laid("14"));
     let hit = declared("fx_tankhit");
+    let die = DieLook {
+        effects: vec![hit.clone()],
+        ..DieLook::default()
+    };
     assert_eq!(
         units[&declared("tank")].death,
         DeathLook {
-            start: vec![hit.clone(), hit.clone()],
-            end: vec![hit.clone()],
-            ..DeathLook::NONE
+            ways: vec![WayLook {
+                start: vec![hit.clone()],
+                end: vec![hit.clone()],
+                ..WayLook::NONE
+            }],
+            dies: vec![die.clone()],
         }
     );
     let played = FallStage {
-        effects: vec![hit.clone()],
+        effects: vec![hit],
         wrecks: Vec::new(),
     };
     assert_eq!(
         units[&declared("jet")].death,
         DeathLook {
-            start: vec![hit],
-            fall: Some(DeathFall {
-                start: played.clone(),
-                hit: played.clone(),
-                ground: Some(GroundDeath {
-                    height: Num::ONE,
-                    stage: played,
+            ways: vec![WayLook {
+                fall: Some(DeathFall {
+                    start: played.clone(),
+                    hit: played.clone(),
+                    ground: Some(GroundDeath {
+                        height: Num::ONE,
+                        stage: played,
+                    }),
+                    ..fall
                 }),
-                ..fall
-            }),
-            ..DeathLook::NONE
+                ..WayLook::NONE
+            }],
+            dies: vec![die],
         }
     );
     assert!(units[&declared("rock")].death.is_empty());
     let states = units[&declared("rock")].draws[0].states();
     assert_eq!(states[0].systems, [state_system("exhaust")]);
-    let tank_losses = [EffectDropCause::DeathChoice, EffectDropCause::NoSystem]
-        .map(|cause| dropped("Tank", cause));
     let mut expected = vec![
         dropped("Jet", EffectDropCause::FallPhase),
         dropped("Rock", EffectDropCause::NoSystem),
+        dropped("Tank", EffectDropCause::NoSystem),
     ];
-    expected.extend(tank_losses);
     let mut seen = losses.losses()[before..].to_vec();
     seen.sort();
     expected.sort();

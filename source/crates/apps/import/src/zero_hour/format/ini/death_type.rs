@@ -107,6 +107,16 @@ impl DeathTypes {
         self.0 & other.0 != 0
     }
 
+    /// The engine's death kinds it takes, in the order of `ALL`: none when it holds every type,
+    /// as a list of no kind takes every death.
+    pub(crate) fn kinds(self) -> Vec<DeclaredName> {
+        if self == Self::ALL {
+            Vec::new()
+        } else {
+            self.iter().map(DeathType::kind).collect()
+        }
+    }
+
     /// The types it holds, in the order of `ALL`.
     pub(crate) fn iter(self) -> impl Iterator<Item = DeathType> {
         DeathType::ALL
@@ -162,6 +172,19 @@ mod tests {
         assert_eq!(
             line("DeathTypes = NONE +MELTED", set),
             Err(IniError::NotListed { line: 1 })
+        );
+        // Its kinds: none of every type, as a list of no kind takes every death; else each.
+        let kinds = |text: &str| {
+            let text = IniText::of(text.as_bytes());
+            let lines = text.lines();
+            DeathTypes::read(&lines.iter().next().unwrap())
+                .unwrap()
+                .kinds()
+        };
+        assert_eq!(kinds("DeathTypes = ALL"), Vec::<DeclaredName>::new());
+        assert_eq!(
+            kinds("DeathTypes = NONE +SPLATTED +CRUSHED"),
+            [DeathType::Crushed.kind(), DeathType::Splatted.kind()]
         );
     }
 }

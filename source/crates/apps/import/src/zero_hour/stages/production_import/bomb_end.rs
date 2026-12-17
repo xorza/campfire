@@ -81,7 +81,7 @@ impl<'r> BombEnd<'r> {
             return Err(PowerDropCause::Bomb);
         };
         let list = die.list.as_deref().ok_or(PowerDropCause::Bomb)?;
-        if die.deaths != DeathTypes::ALL || die.filtered {
+        if die.mux.deaths != DeathTypes::ALL || die.mux.filtered() {
             return Err(PowerDropCause::Bomb);
         }
         let nuggets = rules.creation_lists.lists().get(list);

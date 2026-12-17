@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::zero_hour::error::{NameError, ZeroHourError};
 use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
-use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
+use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
@@ -86,11 +86,7 @@ impl Ejection {
             when: self.when.clone(),
             ..ActionKeys::new(Targeting::None)
         };
-        let deaths = if self.deaths == DeathTypes::ALL {
-            Vec::new()
-        } else {
-            self.deaths.iter().map(DeathType::kind).collect()
-        };
+        let deaths = self.deaths.kinds();
         let mut table = keys.table(&DeathActionData { deaths });
         let eject = Eject {
             spawn: EjectSpawn {

@@ -507,12 +507,20 @@ impl DamagePass {
                 .map(|attack| attack.source);
             scratch.assisters.clear();
             scratch.assisters.extend(assisters);
+            // What the damage passed the life by, of the most life, as Zero Hour's
+            // `getProbabilityModifier` weighs a slow death by its overkill.
+            let most = world
+                .get::<Life>(entity)
+                .expect("a unit that takes damage")
+                .max();
+            let overkill = (left - taken).checked_div(most, Rounding::NearestEven);
             let record = DeathRecord {
                 fallen: Fallen::of(world.entity(entity)),
                 killer: source,
                 kind: world
                     .get_resource::<ById<ActionId, Weapon>>()
                     .map_or(DeathKind::FIRST, |weapons| damage.death(weapons)),
+                overkill: overkill.unwrap_or(Num::ZERO),
             };
             let mut deaths = world.resource_mut::<Deaths>();
             deaths.push(record, scratch.assisters.iter().copied())

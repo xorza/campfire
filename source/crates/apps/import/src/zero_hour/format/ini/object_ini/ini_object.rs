@@ -24,10 +24,11 @@ use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
+use crate::zero_hour::format::ini::object_ini::ini_die::{DieLeft, IniDie};
+use crate::zero_hour::format::ini::object_ini::ini_die_mux::IniDieMux;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
-use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_collide::IniFireCollide;
 use crate::zero_hour::format::ini::object_ini::ini_fire_spread::IniFireSpread;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
@@ -38,6 +39,7 @@ use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshi
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
+use crate::zero_hour::format::ini::object_ini::ini_instant_death::IniInstantDeath;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
@@ -58,6 +60,7 @@ use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_slaved::IniSlaved;
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
+use crate::zero_hour::format::ini::object_ini::ini_status_test::ObjectStatus;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_steering::IniSteering;
 use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
@@ -70,6 +73,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
 };
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
+use crate::zero_hour::format::ini::object_ini::ini_way::IniWay;
 use crate::zero_hour::format::ini::object_ini::ini_weapon_bonus::IniWeaponBonus;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition;
@@ -137,6 +141,8 @@ pub(crate) struct IniObject {
     pub(super) upgrade_dies: Vec<IniUpgradeDie>,
     /// Its `CreateObjectDie`s, in the order it gives them.
     pub(super) create_dies: Vec<IniCreateDie>,
+    /// Its `InstantDeathBehavior`s, in the order it gives them.
+    pub(super) instant_deaths: Vec<IniInstantDeath>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
     /// Its `MissileLauncherBuildingUpdate`, none when it has none.
@@ -329,6 +335,7 @@ impl IniObject {
             wanders: false,
             upgrade_dies: Vec::new(),
             create_dies: Vec::new(),
+            instant_deaths: Vec::new(),
             overcharge: None,
             launcher_door: None,
             neutron_blast: None,
@@ -578,26 +585,95 @@ impl IniObject {
         self.collapse.as_ref()
     }
 
-    /// The fall a normal death of it takes, its first aircraft's slow death that applies; none
-    /// when none does.
-    pub(crate) fn fall(&self) -> Option<&IniFall> {
-        self.fall_death()?.fall.as_ref()
+    /// Its die modules whose look plays as its death starts, in the order of their kinds,
+    /// `FXListDie`s, `InstantDeathBehavior`s and `CreateObjectDie`s, each in its order, or why
+    /// its look leaves one; an `FXListDie` of no list and a `CreateObjectDie` of none play
+    /// nothing, and are left out.
+    pub(crate) fn dies(&self) -> impl Iterator<Item = Result<IniDie<'_>, DieLeft>> {
+        let effects = self.deaths.iter().filter(|death| {
+            death
+                .effect
+                .as_deref()
+                .is_some_and(|effect| !effect.is_empty() && !effect.eq_ignore_ascii_case("none"))
+        });
+        let instants = self.instant_deaths.iter().enumerate().map(|(at, death)| {
+            let earlier = self.instant_deaths[..at].iter();
+            let taken = earlier.filter(|earlier| self.takes_die(&earlier.mux).is_ok());
+            if taken
+                .into_iter()
+                .any(|earlier| earlier.mux.deaths.overlaps(death.mux.deaths))
+            {
+                return Err(DieLeft::Overlap);
+            }
+            Ok(IniDie::Instant(death))
+        });
+        let creates = self.create_dies.iter().filter(|die| die.list.is_some());
+        let dies = effects.map(|death| Ok(IniDie::Effect(death)));
+        let dies = dies
+            .chain(instants)
+            .chain(creates.map(|die| Ok(IniDie::Create(die))));
+        dies.map(|die| {
+            let die = die?;
+            self.takes_die(die.mux())?;
+            Ok(die)
+        })
     }
 
-    /// The aircraft's slow death a normal death of it takes, its first that applies; none when
-    /// none does.
-    pub(crate) fn fall_death(&self) -> Option<&IniDeath> {
-        let mut applies = self.deaths.iter().filter(|death| death.applies());
-        applies.find(|death| death.fall.is_some())
+    /// Whether its look takes a die module of the test `mux`: one of every level, each of whose
+    /// required statuses a tag says.
+    fn takes_die(&self, mux: &IniDieMux) -> Result<(), DieLeft> {
+        if !mux.every_level() {
+            return Err(DieLeft::Level);
+        }
+        if !self.says_each(&mux.status.required) {
+            return Err(DieLeft::Status);
+        }
+        Ok(())
     }
 
-    /// The effect list a normal death of it plays: the `DeathFX` of its first `FXListDie` that
-    /// applies and names one (09-zero-hour.md, Particles and effects); none when none does.
-    pub(crate) fn death_effect(&self) -> Option<&str> {
-        let effects = self.deaths.iter().filter(|death| death.applies());
-        effects
-            .filter_map(|death| death.effect.as_deref())
-            .find(|effect| !effect.is_empty() && !effect.eq_ignore_ascii_case("none"))
+    /// The ways of its type's death, in its order: each slow death it takes a way of, or, of a
+    /// building of none that collapses, its collapse.
+    pub(crate) fn death_ways(&self) -> impl Iterator<Item = IniWay<'_>> {
+        let slow = self
+            .slow_deaths()
+            .filter(|death| self.takes_way(death).is_ok());
+        let collapse =
+            (self.collapse.is_some() && slow.clone().next().is_none()).then_some(IniWay::Collapse);
+        slow.map(IniWay::Slow).chain(collapse)
+    }
+
+    /// Whether its slow death `death` is a way of its type's death, or why it is not: one of
+    /// every level, as no retail slow death tests a level, each of whose required statuses a tag
+    /// says, as one no tag says is never held.
+    pub(crate) fn takes_way(&self, death: &IniDeath) -> Result<(), DieLeft> {
+        self.takes_die(&death.mux)
+    }
+
+    /// Whether a tag says `status` of it: a site's, a flame's, and a rider's its rider change
+    /// gives a weapon set condition for.
+    pub(crate) fn says(&self, status: ObjectStatus) -> bool {
+        match status {
+            ObjectStatus::UnderConstruction | ObjectStatus::Aflame => true,
+            ObjectStatus::Rider(_) => self.rider_condition(status).is_some(),
+            ObjectStatus::Unread => false,
+        }
+    }
+
+    /// Whether a tag says each of `statuses` of it.
+    fn says_each(&self, statuses: &[ObjectStatus]) -> bool {
+        statuses.iter().all(|&status| self.says(status))
+    }
+
+    /// The weapon set condition its rider change gives its container as a rider of the status
+    /// `status` rides, none of none.
+    pub(crate) fn rider_condition(&self, status: ObjectStatus) -> Option<SetCondition> {
+        let changes = (self.contain.as_ref())
+            .filter(|contain| contain.class == ContainClass::RiderChange)
+            .map_or(&[][..], |contain| &contain.changes);
+        changes
+            .iter()
+            .find(|change| change.status == Some(status))?
+            .weapon
     }
 
     /// Its upgrade modules, in the order it gives them.

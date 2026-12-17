@@ -3,9 +3,10 @@ use bevy::ecs::resource::Resource;
 use bevy::math::{Affine3A, Quat, Vec3};
 use bevy::transform::components::Transform;
 use campfire_client_files::{DeathFall, FallStage};
-use campfire_values::{PackageIndex, UnitType};
+use campfire_values::PackageIndex;
 
 use crate::view::effects::effect_book::{EffectBook, ListId};
+use crate::view::effects::type_way::TypeWay;
 use crate::view::effects::wreck_run::WreckPlay;
 use crate::view::float_num::FloatNum;
 
@@ -83,13 +84,13 @@ pub(crate) struct MomentPlay {
     pub(crate) wrecks: Vec<Vec<WreckPlay>>,
 }
 
-/// A drawing that falls: its root, its type, where it stands, its velocity and its turn, where
+/// A drawing that falls: its root, its type's way of death, where it stands, its velocity and its turn, where
 /// it stood and how it turned before its last step, its spiral's orbit, its age, and the age it
 /// met the ground at, once it did.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Falling {
     pub(crate) root: Entity,
-    pub(crate) unit_type: UnitType,
+    pub(crate) way: TypeWay,
     pub(crate) at: Vec3,
     pub(crate) velocity: Vec3,
     pub(crate) turn: Quat,
@@ -99,11 +100,12 @@ pub(crate) struct Falling {
     down: Option<f32>,
 }
 
-/// A drawing whose fall starts: its root, its type, where it stands and the velocity it moves at.
+/// A drawing whose fall starts: its root, its type's way of death, where it stands and the
+/// velocity it moves at.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FallFrom {
     pub(crate) root: Entity,
-    pub(crate) unit_type: UnitType,
+    pub(crate) way: TypeWay,
     pub(crate) at: Affine3A,
     pub(crate) velocity: Vec3,
 }
@@ -114,12 +116,12 @@ pub(crate) struct FallFrom {
 pub(crate) enum FallEvent {
     Hit {
         root: Entity,
-        unit_type: UnitType,
+        way: TypeWay,
         at: Affine3A,
     },
     BlowUp {
         root: Entity,
-        unit_type: UnitType,
+        way: TypeWay,
         at: Affine3A,
     },
 }
@@ -162,7 +164,7 @@ impl FallRun {
         });
         self.falls.push(Falling {
             root: from.root,
-            unit_type: from.unit_type,
+            way: from.way,
             at,
             velocity: from.velocity,
             turn,
@@ -174,38 +176,30 @@ impl FallRun {
         FallStart::Falls(&play.start)
     }
 
-    /// Steps each falling drawing `step` seconds by its type's play, as `play_of` gives it for
-    /// every type that falls, at `gravity` times its share, over a ground of `ground`'s heights;
+    /// Steps each falling drawing `step` seconds by its way's play, as `play_of` gives it for
+    /// every way that falls, at `gravity` times its share, over a ground of `ground`'s heights;
     /// each hit and each blow-up into `events`, the blown up let go.
     pub(crate) fn step<'p>(
         &mut self,
         step: f32,
         gravity: f32,
-        play_of: &impl Fn(UnitType) -> &'p FallPlay,
+        play_of: &impl Fn(TypeWay) -> &'p FallPlay,
         ground: &impl Fn(f32, f32) -> f32,
         events: &mut Vec<FallEvent>,
     ) {
         self.falls.retain_mut(|fall| {
-            let play = play_of(fall.unit_type);
+            let play = play_of(fall.way);
             let stepped = fall.step(step, gravity, play, ground(fall.at.x, fall.at.z));
-            let (root, unit_type) = (fall.root, fall.unit_type);
+            let (root, way) = (fall.root, fall.way);
             let at = fall.transform(1.0).compute_affine();
             match stepped {
                 FallStep::Falls => true,
                 FallStep::Hits => {
-                    events.push(FallEvent::Hit {
-                        root,
-                        unit_type,
-                        at,
-                    });
+                    events.push(FallEvent::Hit { root, way, at });
                     true
                 }
                 FallStep::BlowsUp => {
-                    events.push(FallEvent::BlowUp {
-                        root,
-                        unit_type,
-                        at,
-                    });
+                    events.push(FallEvent::BlowUp { root, way, at });
                     false
                 }
             }

@@ -34,9 +34,17 @@ pub enum EffectDropCause {
     TerrainScorch,
     /// A list's nugget of a list played at a model's bones.
     AtBone,
-    /// An object's slow death names a phase's FX lists past its first, of which the game draws
-    /// one at random and the import takes the first.
-    DeathChoice,
+    /// An object's slow death or die module tests a veterancy level other than every one.
+    DieLevel,
+    /// An object's slow death or die module requires a status no tag says, which no unit holds.
+    DieStatus,
+    /// An object's `InstantDeathBehavior` takes a death an earlier one takes, which the game
+    /// plays not.
+    DieOverlap,
+    /// An object's `InstantDeathBehavior` fires a weapon, which its look leaves.
+    DieWeapon,
+    /// An object's slow death or die module exempts a status no tag says, which its test leaves.
+    ExemptStatus,
     /// A death names an object creation list no list holds.
     NoCreationList,
     /// A creation list makes an object of gameplay, no hulk.

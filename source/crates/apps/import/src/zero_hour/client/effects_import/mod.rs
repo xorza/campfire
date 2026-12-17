@@ -8,7 +8,7 @@ use campfire_client_files::{
     DamageLook, EffectList, EffectsFields, EmissionVelocity, EmissionVolume, LightPulse,
     ListScorch, ListTracer, ListedSystem, LookDraw, NodeSpread, OrbitLook, ParticleDraw,
     ParticleFacing, ParticleSystem, ParticleWind, ScorchCell, ScorchMarks, ShakeCarry, SlaveSystem,
-    SoundEvent, Spread, StagePlay, StreamLook, TrackLook, TreadLook, WindTurn,
+    SoundEvent, Spread, StagePlay, StreamLook, TrackLook, TreadLook, WayLook, WindTurn,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -27,8 +27,10 @@ use crate::zero_hour::format::ini::fx_list_ini::{
 use crate::zero_hour::format::ini::game_data_ini::IniShakes;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_death::DeathPhase;
+use crate::zero_hour::format::ini::object_ini::ini_die::IniDie;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::ini_way::IniWay;
 use crate::zero_hour::format::ini::object_ini::neutron_blast::NeutronBlast;
 use crate::zero_hour::format::ini::particle_system_ini::{
     IniKey, IniParticleSystem, KEYS, ParticleKind, ParticlePriority, ParticleShader,
@@ -360,16 +362,17 @@ impl EffectsImport {
     }
 
     /// Names, in `looks`, the effects each unit type of an object of `objects` plays as it dies, of
-    /// the lists it holds: at its start the `DeathFX` of its first `FXListDie` that applies and the
-    /// first FX list of the `INITIAL` phase of the slow death a normal death most likely takes, and
-    /// at its middle and its end that death's `MIDPOINT` and `FINAL` (02-engine-core.md, A death
-    /// plays its phases); an aircraft's fall's, of the fall the wrecks' import named; and what its
+    /// the lists it holds: each way's, as the wrecks' import named its ways, the FX lists of its
+    /// slow death's `INITIAL`, `MIDPOINT` and `FINAL` phases (02-engine-core.md, A death plays its
+    /// phases), or an aircraft's fall's; each die's, an `FXListDie`'s `DeathFX` and an
+    /// `InstantDeathBehavior`'s FX lists, a die that plays nothing left (02-engine-core.md, A
+    /// death plays by its kind), and its ways left when none plays anything; and what its
     /// treads do, their particle systems of the file and their track: its marks' texture, which
     /// `texture` finds and the import converts, of the look's width, or the game's
     /// `DEFAULT_TRACK_SPACING` for a model of no tread bones (02-engine-core.md, A tread throws
     /// dust while it drives; 02-engine-core.md, A tread lays track marks). It counts what it leaves
-    /// of each: a phase's other lists and its weapons, a tread's system the file lacks and a
-    /// texture no archive holds. An error for an object of no name a package holds.
+    /// of each: a fall's phases, a tread's system the file lacks and a texture no archive holds.
+    /// An error for an object of no name a package holds.
     pub(crate) fn name_deaths(
         &mut self,
         objects: &ObjectIni,
@@ -388,36 +391,58 @@ impl EffectsImport {
             let Some(look) = looks.get_mut(declared) else {
                 continue;
             };
-            let phases = object.slow_death().map(|death| &death.phases);
-            let firsts = phases.map(|phases| {
-                phases
-                    .each_ref()
-                    .map(|phase| phase.effects.first().map(String::as_str))
-            });
-            let [initial, midpoint, last] = firsts.unwrap_or_default();
-            let death = &mut look.death;
-            death.start = self.lists(object.death_effect().into_iter().chain(initial))?;
-            death.middle = self.lists(midpoint)?;
-            death.end = self.lists(last)?;
-            if let (Some(falls), Some(fall)) = (&mut death.fall, object.fall()) {
-                falls.start.effects = self.lists(fall.start.effect.as_deref())?;
-                falls.hit.effects = self.lists(fall.hit.effect.as_deref())?;
-                falls.blow_up.effects = self.lists(fall.blow_up.effect.as_deref())?;
-                if let Some(ground) = &mut falls.ground {
-                    ground.stage.effects = self.lists(fall.ground.effect.as_deref())?;
-                }
-            }
             let name = &object.name;
-            let fall_phases = object.fall_death().map(|death| &death.phases);
-            if fall_phases
-                .is_some_and(|phases| phases.iter().any(|phase| *phase != DeathPhase::NONE))
-            {
-                losses.drop(Dropped::of(name, EffectDropCause::FallPhase));
-            }
-            for phase in phases.into_iter().flatten() {
-                if phase.effects.len() > 1 {
-                    losses.drop(Dropped::of(name, EffectDropCause::DeathChoice));
+            let death = &mut look.death;
+            assert_eq!(
+                death.ways.len(),
+                object.death_ways().count(),
+                "the wrecks named each way"
+            );
+            assert_eq!(
+                death.dies.len(),
+                object.dies().flatten().count(),
+                "the wrecks named each die"
+            );
+            for (way, taken) in death.ways.iter_mut().zip(object.death_ways()) {
+                let IniWay::Slow(slow) = taken else {
+                    continue;
+                };
+                let phases = &slow.phases;
+                let Some(falls) = &slow.fall else {
+                    let [start, middle, end] = phases
+                        .each_ref()
+                        .map(|phase| phase.effects.iter().map(String::as_str));
+                    way.start = self.lists(start)?;
+                    way.middle = self.lists(middle)?;
+                    way.end = self.lists(end)?;
+                    continue;
+                };
+                if let Some(fall) = &mut way.fall {
+                    fall.start.effects = self.lists(falls.start.effect.as_deref())?;
+                    fall.hit.effects = self.lists(falls.hit.effect.as_deref())?;
+                    fall.blow_up.effects = self.lists(falls.blow_up.effect.as_deref())?;
+                    if let Some(ground) = &mut fall.ground {
+                        ground.stage.effects = self.lists(falls.ground.effect.as_deref())?;
+                    }
                 }
+                if phases.iter().any(|phase| *phase != DeathPhase::NONE) {
+                    losses.drop(Dropped::of(name, EffectDropCause::FallPhase));
+                }
+            }
+            for (die, taken) in death.dies.iter_mut().zip(object.dies().flatten()) {
+                die.effects = match taken {
+                    IniDie::Effect(death) => self.lists(death.effect.as_deref())?,
+                    IniDie::Instant(death) => {
+                        self.lists(death.effects.iter().map(String::as_str))?
+                    }
+                    IniDie::Create(_) => Vec::new(),
+                };
+            }
+            death
+                .dies
+                .retain(|die| !(die.effects.is_empty() && die.wrecks.is_empty()));
+            if death.ways.iter().all(|way| *way == WayLook::NONE) {
+                death.ways.clear();
             }
             let mut tread = TreadLook::default();
             for draw in object.draws() {

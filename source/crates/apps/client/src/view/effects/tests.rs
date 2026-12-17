@@ -21,7 +21,8 @@ use campfire_actions::{
 use campfire_client_files::{ClientUnits, EffectsFile};
 use campfire_codec::Toml;
 use campfire_combat::{
-    Decay, Defense, DefenseShot, DefenseShots, Pulse, PulseAim, Pulses, Swell, Swelling,
+    DeathWayId, Decay, Defense, DefenseShot, DefenseShots, Demise, Pulse, PulseAim, Pulses, Swell,
+    Swelling, TakenWay,
 };
 use campfire_common::{Tick, Ticks};
 use campfire_declarations::ByIdBuilder;
@@ -32,7 +33,9 @@ use campfire_navigation::{DrivenOver, Toppled};
 use campfire_projectiles::{Flight, Payload, Projectile};
 use campfire_sim::{IdAllocator, MatchRate, Position, Unpredicted};
 use campfire_units::{Body, BodyUnit, Dead, Facing, Life, Meter, MoveStep, TypeOrigin};
-use campfire_values::{ActionId, DamageKind, Names, Rank, Tag, TagSet, Team, UnitTags, UnitType};
+use campfire_values::{
+    ActionId, DamageKind, DeathKind, NameId, Names, Rank, Tag, TagSet, Team, UnitTags, UnitType,
+};
 
 use super::*;
 use crate::test_app;
@@ -160,7 +163,7 @@ const UNITS: &str = r#"
     draws = [{ states = [
         { sets = [[]], models = [{ model = "tank.glb" }], fire_bones = [{ slot = 0, model = 0, barrels = [{ bone = "muzzle", flash = { node = "flash", ms = 100 } }] }] },
     ] }]
-    death = { start = ["blast"], end = ["blast"], motion = { sink = { delay = ["0", "0"], rate = "2" } } }
+    death = { ways = [{ start = ["blast"], end = ["blast"], motion = { sink = { delay = ["0", "0"], rate = "2" } } }] }
     topple = { velocity = "0", acceleration = "0.0625", bounce = 0, rest = "0", angle = "1" }
     ridden = "over"
     [units.shell]
@@ -217,6 +220,17 @@ struct Stage {
     cannon: ActionId,
     zap: ActionId,
     ids: IdAllocator,
+}
+
+/// A death of the match's first kind by its type's first way, whose middle the tank's way lacks.
+fn demise() -> Demise {
+    Demise {
+        kind: DeathKind::at(0),
+        way: Some(TakenWay {
+            id: DeathWayId::new(0),
+            middle: Tick::new(25),
+        }),
+    }
 }
 
 impl Stage {
@@ -473,7 +487,11 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     // Its death plays its start where its drawing stood, its flare's particle in the slot the
     // puff's left, and waits for its end.
     let decay = Decay { at: Tick::new(50) };
-    stage.app.world_mut().entity_mut(unit).insert((Dead, decay));
+    stage
+        .app
+        .world_mut()
+        .entity_mut(unit)
+        .insert((Dead, demise(), decay));
     stage.frame();
     let at_muzzle = Vec3::new(5.0, 1.0, 0.0);
     assert_eq!(stage.particles(), [Vec3::ZERO, at_muzzle]);
@@ -655,7 +673,11 @@ fn a_mode_of_no_effects_shows_a_shot_s_flash_and_drops_its_deaths() {
     let [unit, root, _, flash] = stage.tank();
     // A shot and a death seen in one frame: the flash shows, the shot is fired for the frame,
     // and the death is dropped unplayed.
-    stage.app.world_mut().entity_mut(unit).insert(Dead);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(unit)
+        .insert((Dead, demise()));
     assert_eq!(stage.app.world().resource::<SeenDeaths>().0.len(), 1);
     stage.fire(unit, 20);
     let world = stage.app.world();
@@ -694,10 +716,18 @@ fn a_felled_drawing_falls_away_from_its_feller_and_stands_again_as_it_lives_agai
         Quat::IDENTITY
     );
     // A death that sinks it ends as it lives again.
-    stage.app.world_mut().entity_mut(unit).insert(Dead);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(unit)
+        .insert((Dead, demise()));
     stage.frame();
     assert!(stage.app.world().get::<DyingDrawing>(root).is_some());
-    stage.app.world_mut().entity_mut(unit).remove::<Dead>();
+    stage
+        .app
+        .world_mut()
+        .entity_mut(unit)
+        .remove::<(Dead, Demise)>();
     stage.frame();
     assert_eq!(stage.app.world().get::<DyingDrawing>(root), None);
 }
@@ -811,7 +841,11 @@ fn a_state_runs_its_systems_at_its_bones_while_it_is_shown_and_seen() {
     // Fallen, the first draw shows its other state: its smokes stop and its flare starts at its
     // root, its one particle beside the second draw's smoke's, of the system emitted first; the
     // second draw shows its state on.
-    stage.app.world_mut().entity_mut(unit).insert(Dead);
+    stage
+        .app
+        .world_mut()
+        .entity_mut(unit)
+        .insert((Dead, demise()));
     stage.frame();
     assert_eq!(stage.particles()[6..], [chimney, Vec3::ZERO]);
     let placements = stage.states();

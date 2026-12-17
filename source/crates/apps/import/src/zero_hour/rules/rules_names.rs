@@ -3,6 +3,9 @@ use campfire_values::{AnyOf, FilterData, FilterTag, RelationSet, Stat, TagFilter
 
 use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
+use crate::zero_hour::format::ini::object_ini::ini_die_mux::IniDieMux;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::ini_status_test::ObjectStatus;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
@@ -479,6 +482,48 @@ impl RulesNames {
 }
 
 impl RulesNames {
+    /// The engine's tag that says `object` holds the status `status`: a site's for
+    /// `UNDER_CONSTRUCTION`, a flame's for `AFLAME`, and for a rider's, the weapon set condition
+    /// its rider change gives it; none for a status no tag says.
+    pub(crate) fn status_tag(
+        &self,
+        status: ObjectStatus,
+        object: &IniObject,
+    ) -> Option<&DeclaredName> {
+        match status {
+            ObjectStatus::UnderConstruction => Some(&self.constructing),
+            ObjectStatus::Aflame => Some(&self.aflame),
+            ObjectStatus::Rider(_) => object
+                .rider_condition(status)
+                .map(|condition| self.set_condition(SetKind::Weapon, condition)),
+            ObjectStatus::Unread => None,
+        }
+    }
+
+    /// The test of a way's or a die's die test `mux` of `object`, its required statuses each a
+    /// tag and its exempt statuses each a negated tag; an exempt status no tag says is left out,
+    /// as no unit holds what no tag says; none for a test of no tag. Each of its required
+    /// statuses a tag says, as `IniObject::takes_way` takes a way and `IniObject::dies` a die.
+    pub(crate) fn die_when(&self, mux: &IniDieMux, object: &IniObject) -> Option<TagFilterData> {
+        let required = mux.status.required.iter().map(|&status| {
+            let name = self.status_tag(status, object);
+            let name = name.expect("each required status is said");
+            FilterTag {
+                name: name.clone(),
+                negated: false,
+            }
+        });
+        let exempt = mux.status.exempt.iter().filter_map(|&status| {
+            let name = self.status_tag(status, object)?;
+            Some(FilterTag {
+                name: name.clone(),
+                negated: true,
+            })
+        });
+        let tags: Vec<FilterTag> = required.chain(exempt).collect();
+        (!tags.is_empty()).then(|| TagFilterData::new(tags))
+    }
+
     /// The tag of `condition` in a set of `kind`: the armor set's `PLAYER_UPGRADE` its own, and
     /// every other condition's one of both kinds, as a salvage crate sets the weapon's and the
     /// armor's levels together (`SalvageCrateCollide`).

@@ -4,22 +4,26 @@ use bevy::asset::AssetPath;
 use bevy::math::Vec3;
 use campfire_client_files::{EffectsFile, WreckLaunch};
 use campfire_codec::Toml;
+use campfire_combat::DeathWayId;
 use campfire_common::DeclaredName;
+use campfire_names::{Filter, TagNames};
 use campfire_units::TypeOrigin;
-use campfire_values::Names;
+use campfire_values::{Bits256, DeathKind, FilterData, Names, TagSet};
 
 use super::*;
 use crate::view::effects::chassis_run::{
     AirPlay, BouncePlay, RidePlay, SprungPlay, SuspensionPlay, SwayPlay, ThrustPlay, WheelPlay,
     WobblePlay,
 };
-use crate::view::effects::wreck_run::WreckEnd;
+use crate::view::effects::effect_plays::death_play::DiePlay;
+use crate::view::effects::wreck_run::{WreckEnd, WreckPlay};
 
 #[test]
 fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_holds() {
-    // The book holds the blast and the smoke; the bunker's death names the blast at its start
-    // and its end, and a list the book lacks at its end too, which it plays none of; the tank
-    // names a death of no list, so it plays none.
+    // The book holds the blast and the smoke; the bunker's way names the blast at its start and
+    // its end, and a list the book lacks at its end too, which it plays none of, and its crush of
+    // no site plays the blast, but a die of a kind of no name plays not; the tank names a death
+    // of no list, so it plays none.
     let effects: EffectsFile = Toml::parse(
         r#"
         step = 0.033333335
@@ -70,13 +74,13 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         r#"
         [units.bunker]
         draws = []
-        death = { start = ["blast"], end = ["fizzle", "blast"], wrecks = { end = [[{ models = ["client/models/hulk.glb"], count = 1, offset = ["0", "0", "0"], launch = "still", spin = "0", sink = { delay = "1", rate = "1", gone = "2" } }]] } }
+        death = { ways = [{ start = ["blast"], end = ["fizzle", "blast"], wrecks = { end = [[{ models = ["client/models/hulk.glb"], count = 1, offset = ["0", "0", "0"], launch = "still", spin = "0", sink = { delay = "1", rate = "1", gone = "2" } }]] } }], dies = [{ deaths = ["crushed"], when = "all:!site", effects = ["fizzle", "blast"] }, { deaths = ["drowned"], effects = ["blast"] }] }
         [units.tank]
         draws = [{ states = [
             { sets = [[]], models = [] },
             { sets = [["damaged"]], models = [], fire_bones = [{ slot = 1, model = 0, barrels = [{ bone = "MuzzleFX01" }] }] },
         ] }]
-        death = { start = ["fizzle"] }
+        death = { ways = [{ start = ["fizzle"] }] }
         tread = { systems = ["smoke", "dirt"], track = { texture = "client/tracks/tank.ktx2", width = "14.5" } }
         chassis = { sprung = { pitch_stiffness = "0.0625", roll_stiffness = "0.03125", pitch_damping = "0.75", roll_damping = "0.25", axial_damping = "1", forward_pitch = "0.5", lateral_roll = "0.25", accelerating = "0.0625", braking = "0.125", ride = "treads" } }
         [units.jeep]
@@ -117,8 +121,14 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         .collect();
     let mut actions = Names::<ActionId>::default();
     let [zap, lance] = ["zap", "lance"].map(|name| actions.add((PackageIndex::MODE, name)));
+    let mut kinds = Names::<DeathKind>::default();
+    let [_, crushed] = ["normal", "crushed"].map(|name| kinds.add(name));
     let mut names = MatchNames::default();
     names.set_table(Arc::new(actions));
+    names.set_table(Arc::new(kinds));
+    let mut tags = TagNames::default();
+    let site = tags.names_mut().add("site");
+    names.set_tags(tags);
     let plays = EffectPlays::of(PlaySources {
         book: &book,
         looks: &looks,
@@ -143,13 +153,39 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
             gone: 2.0,
         },
     };
-    let bunker_death = DeathPlays {
+    let way = WayPlay {
         start: vec![blast],
         middle: Vec::new(),
         end: vec![blast],
         wrecks: [Vec::new(), Vec::new(), vec![vec![hulk]]],
-        kept: None,
+        fall: None,
+        dying: None,
     };
+    let when = Filter::resolve(&FilterData::parse("all:!site").unwrap(), names.tags()).unwrap();
+    let crush = DiePlay {
+        deaths: Bits256::NONE.with(crushed.index()),
+        when: Some(when),
+        effects: vec![blast],
+        wrecks: Vec::new(),
+    };
+    let bunker_death = DeathPlay {
+        ways: Box::new([way.clone()]),
+        dies: Box::new([crush]),
+    };
+    // Its way by its place; a crush of a unit of no site plays its die, of a site or a death of
+    // another kind none.
+    assert_eq!(bunker_death.way(DeathWayId::new(0)), Some(&way));
+    assert_eq!(bunker_death.way(DeathWayId::new(1)), None);
+    let dies = |kind: DeathKind, tags: TagSet| bunker_death.dies(kind, tags).count();
+    let sited = TagSet::NONE.with(site);
+    assert_eq!(
+        [
+            dies(crushed, TagSet::NONE),
+            dies(crushed, sited),
+            dies(DeathKind::at(0), TagSet::NONE)
+        ],
+        [1, 0, 0]
+    );
     let of_bunker = TypePlays {
         death: Some(bunker_death),
         ..TypePlays::default()

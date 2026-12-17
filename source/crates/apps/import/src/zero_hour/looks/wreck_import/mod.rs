@@ -3,8 +3,9 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::fmt::{self, Debug, Formatter};
 
 use campfire_client_files::{
-    ClientUnit, Collapse, DeathFall, DeathMotion, DeathWrecks, FallStage, GroundDeath, ModelSink,
-    SelfSpin, Spiral, ToppleLook, Wreck, WreckLaunch, WreckList, WreckSink,
+    ClientUnit, Collapse, DeathFall, DeathLook, DeathMotion, DeathWrecks, DieLook, FallStage,
+    GroundDeath, ModelSink, SelfSpin, Spiral, ToppleLook, WayLook, Wreck, WreckLaunch, WreckList,
+    WreckSink,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -17,8 +18,10 @@ use crate::zero_hour::format::ini::creation_list_ini::{Creation, CreationListIni
 use crate::zero_hour::format::ini::locomotor_ini::LocomotorIni;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
+use crate::zero_hour::format::ini::object_ini::ini_die::{DieLeft, IniDie};
 use crate::zero_hour::format::ini::object_ini::ini_fall::{FallKind, IniFall};
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniFelled, IniObject};
+use crate::zero_hour::format::ini::object_ini::ini_way::IniWay;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -26,6 +29,7 @@ use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::part_error::PartError;
 use crate::zero_hour::rules::game_time;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 
 /// The wrecks of the install's deaths, as each look names them (02-engine-core.md, A death names
@@ -34,6 +38,7 @@ use crate::zero_hour::rules::type_name::TypeName;
 /// own; each model a wreck draws converted as a look's; and what it leaves, written to the losses.
 pub(crate) struct WreckImport<'a> {
     objects: &'a ObjectIni,
+    names: &'a RulesNames,
     lists: &'a CreationListIni,
     locomotors: &'a LocomotorIni,
     /// How a piece of debris sinks once it rests, as the game's `GenericDebris` does.
@@ -51,23 +56,23 @@ pub(crate) struct WreckImport<'a> {
     losses: &'a mut LossLog,
 }
 
-/// What a wreck import reads of an install: its objects, its creation lists, the locomotors its
-/// aircraft fly by, and the game's gravity in world units a second squared.
+/// What a wreck import reads of an install: its objects, the tags its dies' tests name, its
+/// creation lists, the locomotors its aircraft fly by, and the game's gravity in world units a
+/// second squared.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WreckSources<'a> {
     pub(crate) objects: &'a ObjectIni,
+    pub(crate) names: &'a RulesNames,
     pub(crate) lists: &'a CreationListIni,
     pub(crate) locomotors: &'a LocomotorIni,
     pub(crate) gravity: f32,
 }
 
-/// What an object's death throws: the wrecks of each of its phases, and its fall; and how its
-/// drawing moves as it dies and as it is felled.
+/// What an object's death throws: each way's wrecks, fall and motion, and each die's wrecks; and
+/// how its drawing moves as it is felled.
 #[derive(Debug)]
 struct Thrown {
-    wrecks: DeathWrecks,
-    fall: Option<DeathFall>,
-    motion: Option<DeathMotion>,
+    death: DeathLook,
     topple: Option<ToppleLook>,
 }
 
@@ -97,6 +102,7 @@ impl<'a> WreckImport<'a> {
     ) -> Result<Self, ZeroHourError> {
         let WreckSources {
             objects,
+            names,
             lists,
             locomotors,
             gravity,
@@ -114,6 +120,7 @@ impl<'a> WreckImport<'a> {
         let frame = gravity / (game_frames::PER_SECOND * game_frames::PER_SECOND);
         Ok(Self {
             objects,
+            names,
             lists,
             locomotors,
             debris,
@@ -125,7 +132,12 @@ impl<'a> WreckImport<'a> {
         })
     }
 
-    /// Names in `looks` the wrecks each phase of each object's death throws, and its fall.
+    /// Names in `looks` each way of each object's death, its wrecks, its fall and its motion, and
+    /// each die that plays as its death starts, its test and its wrecks; a look of a way or a die
+    /// whose part the engine cannot hold keeps its ways and its dies, of no wrecks
+    /// (04-capabilities/combat.md, A death takes a way of its type; 02-engine-core.md, A death
+    /// plays by its kind). It counts each slow death and each die it leaves, each exempt status
+    /// no tag says, and each weapon of an instant death.
     pub(crate) fn name(
         mut self,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
@@ -134,22 +146,22 @@ impl<'a> WreckImport<'a> {
             let Some(look) = looks.get_mut(TypeName::of(object)?.declared()) else {
                 continue;
             };
+            self.count_left(object);
             match self.throw(object) {
-                Ok(Thrown {
-                    wrecks,
-                    fall,
-                    motion,
-                    topple,
-                }) => {
-                    look.death.wrecks = wrecks;
-                    look.death.fall = fall;
-                    look.death.motion = motion;
+                Ok(Thrown { death, topple }) => {
+                    look.death = death;
                     look.topple = topple;
                 }
                 // A number of one object's wrecks the engine cannot hold drops its wrecks and its
                 // fall alone (09-zero-hour.md, A fault of one object drops its part).
                 Err(PartError::Dropped(cause)) => {
                     self.losses.drop(Dropped::of(&object.name, cause));
+                    look.death = DeathLook {
+                        ways: object.death_ways().map(|_| WayLook::NONE).collect(),
+                        dies: (object.dies().flatten())
+                            .map(|die| self.die_look(object, die))
+                            .collect(),
+                    };
                 }
                 Err(PartError::Stopped(error)) => return Err(error),
             }
@@ -157,22 +169,93 @@ impl<'a> WreckImport<'a> {
         Ok(())
     }
 
-    /// The wrecks each phase of `object`'s death throws, and its fall.
-    fn throw(&mut self, object: &IniObject) -> Result<Thrown, PartError<EffectDropCause>> {
-        let mut wrecks = DeathWrecks::NONE;
-        if let Some(phases) = object.slow_death().map(|death| &death.phases) {
-            let [start, middle, end] = phases.each_ref().map(|phase| &phase.objects);
-            wrecks.start = self.lists(&object.name, start)?;
-            wrecks.middle = self.lists(&object.name, middle)?;
-            wrecks.end = self.lists(&object.name, end)?;
+    /// Counts what `object`'s death leaves: each slow death no way takes, each die its look
+    /// leaves, each exempt status no tag says of a way or a die, and each instant death's weapons.
+    fn count_left(&mut self, object: &IniObject) {
+        let name = object.name.as_str();
+        let left = |left: DieLeft| match left {
+            DieLeft::Level => EffectDropCause::DieLevel,
+            DieLeft::Status => EffectDropCause::DieStatus,
+            DieLeft::Overlap => EffectDropCause::DieOverlap,
+        };
+        let mut muxes = Vec::new();
+        for death in object.slow_deaths() {
+            match object.takes_way(death) {
+                Ok(()) => muxes.push(&death.mux),
+                Err(cause) => self.losses.drop(Dropped::of(name, left(cause))),
+            }
         }
-        let fall = object.fall().map(|fall| self.fall(object, fall));
+        for die in object.dies() {
+            match die {
+                Ok(die) => {
+                    if let IniDie::Instant(death) = die
+                        && !death.weapons.is_empty()
+                    {
+                        self.losses
+                            .drop(Dropped::of(name, EffectDropCause::DieWeapon));
+                    }
+                    muxes.push(die.mux());
+                }
+                Err(cause) => self.losses.drop(Dropped::of(name, left(cause))),
+            }
+        }
+        let exempt = muxes.iter().flat_map(|mux| &mux.status.exempt);
+        for _ in exempt.filter(|&&status| !object.says(status)) {
+            self.losses
+                .drop(Dropped::of(name, EffectDropCause::ExemptStatus));
+        }
+    }
+
+    /// What `object`'s death throws: each way's wrecks by phase, but a fall's, whose phases its
+    /// fall leaves, its fall and its motion; each die's test and its wrecks; and how its drawing
+    /// is felled.
+    fn throw(&mut self, object: &IniObject) -> Result<Thrown, PartError<EffectDropCause>> {
+        let name = object.name.as_str();
+        let mut ways = Vec::new();
+        for way in object.death_ways() {
+            let mut look = WayLook::NONE;
+            if let IniWay::Slow(death) = way {
+                if death.fall.is_none() {
+                    let [start, middle, end] = death.phases.each_ref().map(|phase| &phase.objects);
+                    look.wrecks = DeathWrecks {
+                        start: self.lists(name, start)?,
+                        middle: self.lists(name, middle)?,
+                        end: self.lists(name, end)?,
+                    };
+                }
+                let fall = death.fall.as_ref().map(|fall| self.fall(object, fall));
+                look.fall = fall.transpose()?;
+            }
+            look.motion = self.motion(object, way)?;
+            ways.push(look);
+        }
+        let mut dies = Vec::new();
+        for die in object.dies().flatten() {
+            let mut look = self.die_look(object, die);
+            look.wrecks = match die {
+                IniDie::Effect(_) => Vec::new(),
+                IniDie::Instant(death) => self.lists(name, &death.objects)?,
+                IniDie::Create(die) => self.lists(name, die.list.as_slice())?,
+            };
+            dies.push(look);
+        }
         Ok(Thrown {
-            wrecks,
-            fall: fall.transpose()?,
-            motion: self.motion(object)?,
+            death: DeathLook { ways, dies },
             topple: Self::topple(object)?,
         })
+    }
+
+    /// The look of `object`'s die `die` of no effect and no wreck: the deaths it takes, every
+    /// one when it takes each, and its test of its unit's tags.
+    fn die_look(&self, object: &IniObject, die: IniDie<'_>) -> DieLook {
+        let mux = die.mux();
+        let deaths = mux.deaths.kinds();
+        DieLook {
+            deaths,
+            when: self.names.die_when(mux, object),
+            effects: Vec::new(),
+            wrecks: Vec::new(),
+        }
     }
 
     /// The fall of `fall`, of `object`, its stages' wrecks alone, their effects named after; a
@@ -446,12 +529,16 @@ impl<'a> WreckImport<'a> {
         Self::num(frames as f32 / 1000.0)
     }
 
-    /// How `object`'s drawing moves while its death keeps it: it collapses by its
+    /// How `object`'s drawing moves while its death's way `way` keeps it: it collapses by its
     /// `StructureCollapseUpdate`, its drop's speed growing by the game's gravity less its damping
     /// and its shudder drawn each frame, as `StructureCollapseUpdate::update` steps it; or it
-    /// sinks by its slow death, of one that sinks; none else (09-zero-hour.md, A slow death
+    /// sinks by its way's slow death, of one that sinks; none else (09-zero-hour.md, A slow death
     /// sinks).
-    fn motion(&self, object: &IniObject) -> Result<Option<DeathMotion>, EffectDropCause> {
+    fn motion(
+        &self,
+        object: &IniObject,
+        way: IniWay<'_>,
+    ) -> Result<Option<DeathMotion>, EffectDropCause> {
         if let Some(collapse) = object.collapse() {
             let [least, most] = collapse.delay_ms;
             return Ok(Some(DeathMotion::Collapse(Collapse {
@@ -461,7 +548,10 @@ impl<'a> WreckImport<'a> {
                 every: Self::num(game_frames::SECONDS)?,
             })));
         }
-        let sinks = object.slow_death().filter(|death| death.sink_rate > 0.0);
+        let IniWay::Slow(death) = way else {
+            return Ok(None);
+        };
+        let sinks = Some(death).filter(|death| death.sink_rate > 0.0);
         sinks
             .map(|death| Self::model_sink(death).map(DeathMotion::Sink))
             .transpose()

@@ -56,7 +56,6 @@ use crate::view::view_systems::{DrawSystems, ViewSystems};
 pub(crate) mod beam_run;
 pub(crate) mod chassis_run;
 pub(crate) mod damage_run;
-pub(crate) mod death_keeps;
 mod death_plays;
 mod drawing_follows;
 mod drives;
@@ -80,6 +79,7 @@ pub(crate) mod topple_plays;
 mod tracer_run;
 pub(crate) mod track_run;
 pub(crate) mod tread_run;
+pub(crate) mod type_way;
 pub(crate) mod wreck_run;
 
 /// Steps and draws the match's effects (02-engine-core.md, Particles run on the CPU and draw as

@@ -1,6 +1,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{Mut, World};
 use campfire_common::{Tick, Ticks};
+use campfire_math::Num;
 use campfire_sim::{SimWorld, StableId};
 use campfire_values::{Allegiance, DeathKind, Relations, Team};
 
@@ -112,6 +113,7 @@ impl UnitsWorld for World {
             fallen: Fallen::of(self.entity(entity)),
             killer,
             kind: DeathKind::FIRST,
+            overkill: Num::ZERO,
         };
         self.resource_mut::<Deaths>().push(record, []);
         self.entity_mut(entity).insert(Dead);

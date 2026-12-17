@@ -5,7 +5,7 @@ use campfire_common::DeclaredName;
 use campfire_values::TagFilterData;
 use serde::Serialize;
 
-use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
+use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
@@ -68,11 +68,7 @@ impl HoleDeath {
             when: Some(built.clone()),
             ..ActionKeys::new(Targeting::None)
         };
-        let deaths = if self.deaths == DeathTypes::ALL {
-            Vec::new()
-        } else {
-            self.deaths.iter().map(DeathType::kind).collect()
-        };
+        let deaths = self.deaths.kinds();
         let mut table = keys.table(&DeathActionData { deaths });
         let leaves = Leaves {
             spawn: LeftHole {

@@ -39,6 +39,7 @@ use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshi
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
+use crate::zero_hour::format::ini::object_ini::ini_instant_death::IniInstantDeath;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
@@ -180,6 +181,8 @@ pub(super) enum ReadBlock {
     UpgradeDie,
     /// A `CreateObjectDie`, whose object makes a creation list as it dies.
     CreateDie,
+    /// An `InstantDeathBehavior`, whose object plays its lists as it dies.
+    InstantDeath,
     /// An `OverchargeBehavior`, which its plant toggles.
     Overcharge,
     /// A `MissileLauncherBuildingUpdate`, whose door its power drives.
@@ -454,6 +457,10 @@ impl OpenObject {
                 self.object.create_dies.push(IniCreateDie::default());
                 ReadBlock::CreateDie
             }
+            ModuleClass::InstantDeath => {
+                self.object.instant_deaths.push(IniInstantDeath::default());
+                ReadBlock::InstantDeath
+            }
             ModuleClass::Overcharge => {
                 self.object.overcharge = Some(IniOvercharge::default());
                 ReadBlock::Overcharge
@@ -664,6 +671,7 @@ impl Reading {
             | ReadBlock::Slaved
             | ReadBlock::UpgradeDie
             | ReadBlock::CreateDie
+            | ReadBlock::InstantDeath
             | ReadBlock::Overcharge
             | ReadBlock::LauncherDoor
             | ReadBlock::NeutronBlast
@@ -1036,6 +1044,14 @@ impl Reading {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let module = open.object.create_dies.last_mut();
                 let module = module.expect("a creation death's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::InstantDeath => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.instant_deaths.last_mut();
+                let module = module.expect("an instant death's block opened its module");
                 if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }

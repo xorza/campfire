@@ -1,7 +1,7 @@
 use campfire_codec::Toml;
 use campfire_combat::UnitOffset;
 use campfire_navigation::{LocomotorAppearance, ZeroHourLocomotor};
-use campfire_values::{AnyOf, FilterData, TagFilterData};
+use campfire_values::{AnyOf, FilterData, FilterTag, TagFilterData};
 use campfire_vision::StealthData;
 
 use super::*;
@@ -1201,9 +1201,10 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     let mut patriot = lives(100, Some("projectilearmor"), vec!["small_missile"]).into_unit();
     patriot.combat = Some(CombatPatch {
         armor: Some(declared("projectilearmor")),
-        on_death: Some(OnDeath::Keep {
-            ms: NonZeroU32::new(100).unwrap(),
-        }),
+        on_death: Some(OnDeathData::Ways(vec![DeathWayData {
+            weight: NonZeroU32::new(10).unwrap(),
+            ..DeathWayData::kept(100)
+        }])),
         ..CombatPatch::default()
     });
     let living = ImportedType::Projectile {
@@ -1561,6 +1562,26 @@ Object Shack
     DestructionDelay = 3000
   End
 End
+Object Hut
+  Body = StructureBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  Behavior = SlowDeathBehavior ModuleTag_03
+    DeathTypes = NONE +CRUSHED
+    ExemptStatus = UNDER_CONSTRUCTION
+    ProbabilityModifier = 5
+    ModifierBonusPerOverkillPercent = 20%
+    DestructionDelay = 1000
+    DestructionDelayVariance = 500
+  End
+  Behavior = SlowDeathBehavior ModuleTag_04
+    RequiredStatus = SOLD
+  End
+  Behavior = SlowDeathBehavior ModuleTag_05
+    ProbabilityModifier = 0
+    DestructionDelay = 2000
+  End
+End
 "]));
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
@@ -1662,9 +1683,30 @@ End
         let combat = of(name).unwrap().into_unit().combat.unwrap();
         combat.on_death.unwrap()
     };
-    let ms = |ms| OnDeath::Keep {
-        ms: NonZeroU32::new(ms).unwrap(),
+    // Each of the slow death's default weight, 10.
+    let ms = |ms| {
+        OnDeathData::Ways(vec![DeathWayData {
+            weight: NonZeroU32::new(10).unwrap(),
+            ..DeathWayData::kept(ms)
+        }])
     };
     assert_eq!(kept("House"), ms(2000));
     assert_eq!(kept("Shack"), ms(3000));
+    // A hut's crush, but of a site, of weight 5 and 20 hundredths for each whole most life of
+    // overkill, kept 1,000 ms and up to 500 more, 30 and 15 frames; its way of a sale it never
+    // holds left; and one of every death of weight 0, at least 1, kept 2,000 ms.
+    let site = FilterTag {
+        name: rules.names.constructing.clone(),
+        negated: true,
+    };
+    let crush = DeathWayData {
+        deaths: vec![declared("crushed")],
+        when: Some(TagFilterData::new([site])),
+        weight: NonZeroU32::new(5).unwrap(),
+        overkill_percent: Num::int(20),
+        keep_ms: 1000,
+        spread_ms: 500,
+    };
+    let ways = OnDeathData::Ways(vec![crush, DeathWayData::kept(2000)]);
+    assert_eq!(kept("Hut"), ways);
 }

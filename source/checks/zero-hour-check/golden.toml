@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "e7ee48e34454f7b0dfcafcbd30506a2be18e40881d06aaf23f92728d815a44cc"
+game = "9e2e65d140d4673a3c24b15ab82e7d38cb254731802b454c2a91d2863297e16e"
 rules = "2774054407746b2bc3047f2500a36400877739919d5589d200ce682b9cf375f3"
 
 [map]
@@ -127,11 +127,11 @@ fires = 191
 hits = 3
 trails = 51
 ends = 82
-deaths = 1011
+deaths = 1094
 bones = 2366
 staged = 633
 spreading = 380
-dropped = [0, 0, 8, 0, 13, 0, 0, 0, 26, 5, 0, 5, 0, 1, 11, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0]
+dropped = [0, 0, 8, 0, 13, 0, 0, 0, 26, 5, 0, 5, 0, 0, 0, 0, 0, 6, 49, 9, 0, 23, 77, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0]
 
 [panel]
 icons = 734
@@ -386,7 +386,7 @@ ended = 14124
 standing = [18, 0]
 ranks = [4, 4]
 perks = [5, 5]
-think_ops = 19273
+think_ops = 19393
 stalls = 465
 
 [base.result]
@@ -1489,7 +1489,7 @@ action = 0
 modifier = 0
 mode = 3988
 ai = 0
-bot = 1510399
+bot = 1538847
 
 [work.base.routes]
 work = 76182446

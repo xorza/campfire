@@ -18,6 +18,7 @@ use crate::zero_hour::format::ini::object_ini::ini_cash_hack::{CashHackUpgrade, 
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::{CrateGift, IniCrateCollide};
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
+use crate::zero_hour::format::ini::object_ini::ini_die::{DieLeft, IniDie};
 use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::{IniExperience, IniStart};
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
@@ -40,6 +41,7 @@ use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
+use crate::zero_hour::format::ini::object_ini::ini_way::IniWay;
 use crate::zero_hour::format::ini::object_ini::module_class::CrateClass;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKinds;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind};
@@ -1538,35 +1540,85 @@ fn an_object_keeps_the_slow_death_a_normal_death_most_likely_takes() {
         Err(IniError::NoValue { line: 3 })
     );
 
-    // An `FXListDie` is no slow death; a normal death plays the list of its first that applies
-    // and names one: not the crush's, nor one of `NONE`, but the blast's.
-    let effect = |modules: &str| {
+    // An object's ways are its slow deaths of every level each of whose required statuses a tag
+    // says, a status of a sale none; its dies its `FXListDie`s of a list, its instant deaths but
+    // one of a level or of a death an earlier one takes, and its creation deaths of a list, of
+    // each kind in its order.
+    let read = |modules: &str| {
         let text = format!("Object A\n{modules}End\n");
         let mut files = ObjectFiles::default();
         files.read(text.as_bytes()).unwrap();
-        let object = files.objects().next().unwrap();
-        (
-            object.death_effect().map(str::to_owned),
-            object.slow_death().is_some(),
-        )
+        files.finish()
     };
     let fx = |fields: &str| format!("  Behavior = FXListDie M\n{fields}  End\n");
+    let instant = |fields: &str| format!("  Behavior = InstantDeathBehavior I\n{fields}  End\n");
+    let create = |fields: &str| format!("  Behavior = CreateObjectDie C\n{fields}  End\n");
     let modules = [
         fx("    DeathTypes = NONE +CRUSHED\n    DeathFX = FX_Crush\n"),
         fx("    DeathFX = NONE\n"),
-        fx("    DeathFX = FX_Blast\n"),
-        fx("    DeathFX = FX_Later\n"),
-    ]
-    .concat();
-    assert_eq!(effect(&modules), (Some("FX_Blast".to_owned()), false));
-    let modules = [
-        fx("    DeathTypes = NONE +CRUSHED\n    DeathFX = FX_Crush\n"),
-        fx("    DeathFX = FX_Blast\n"),
-        fx("    DeathFX = FX_Later\n"),
+        create("    CreationList = OCL_A\n"),
+        create(""),
+        instant("    FX = FX_X\n    VeterancyLevels = NONE +ELITE\n"),
+        instant("    FX = FX_A FX_B\n    FX = FX_C\n    OCL = OCL_B\n    Weapon = W\n"),
+        instant("    DeathTypes = NONE +BURNED\n"),
+        module("    RequiredStatus = SOLD\n"),
         module(""),
+        module("    VeterancyLevels = ALL -REGULAR\n"),
+        module("    ModifierBonusPerOverkillPercent = 20%\n    DestructionDelayVariance = 300\n"),
     ]
     .concat();
-    assert_eq!(effect(&modules), (Some("FX_Blast".to_owned()), true));
+    let objects = read(&modules);
+    let object = objects.objects().next().unwrap();
+    let dies: Vec<Result<String, DieLeft>> = (object.dies())
+        .map(|die| {
+            die.map(|die| match die {
+                IniDie::Effect(death) => death.effect.clone().unwrap(),
+                IniDie::Instant(death) => {
+                    let names = [&*death.effects, &death.objects, &death.weapons].concat();
+                    names.join(" ")
+                }
+                IniDie::Create(die) => die.list.clone().unwrap(),
+            })
+        })
+        .collect();
+    let named = |text: &str| Ok(text.to_owned());
+    assert_eq!(
+        dies,
+        [
+            named("FX_Crush"),
+            Err(DieLeft::Level),
+            named("FX_A FX_B FX_C OCL_B W"),
+            Err(DieLeft::Overlap),
+            named("OCL_A"),
+        ]
+    );
+    let taken: Vec<Result<(), DieLeft>> = object
+        .slow_deaths()
+        .map(|death| object.takes_way(death))
+        .collect();
+    assert_eq!(
+        taken,
+        [Err(DieLeft::Status), Ok(()), Err(DieLeft::Level), Ok(())]
+    );
+    let ways: Vec<[f32; 2]> = (object.death_ways())
+        .map(|way| match way {
+            IniWay::Slow(death) => [death.overkill_percent, death.delay_variance_ms],
+            IniWay::Collapse => panic!("a slow death's way"),
+        })
+        .collect();
+    assert_eq!(ways, [[0.0, 0.0], [20.0, 300.0]]);
+    // A building that collapses of no slow death takes its collapse's way; of one, its slow
+    // death's.
+    let collapse = "  Behavior = StructureCollapseUpdate C\n  End\n";
+    let objects = read(collapse);
+    let ways: Vec<IniWay<'_>> = objects.objects().next().unwrap().death_ways().collect();
+    assert_eq!(ways, [IniWay::Collapse]);
+    let objects = read(&[collapse, &module("")].concat());
+    let object = objects.objects().next().unwrap();
+    assert!(matches!(
+        object.death_ways().collect::<Vec<_>>()[..],
+        [IniWay::Slow(_)]
+    ));
 }
 
 #[test]

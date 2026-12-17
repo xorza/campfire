@@ -16,7 +16,7 @@ use serde::Serialize;
 use crate::zero_hour::error::{NameError, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::creation_list_ini::CreationNugget;
-use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
+use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_slaved::IniSlaved;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
@@ -316,11 +316,7 @@ impl DroneImport {
     /// `upgrade` from its unit's maker, as `UpgradeDie::onDie` removes its upgrade from its
     /// producer (09-zero-hour.md, A drone's death frees its upgrade).
     fn release(deaths: DeathTypes, upgrade: &DeclaredName) -> TomlTable {
-        let deaths = if deaths == DeathTypes::ALL {
-            Vec::new()
-        } else {
-            deaths.iter().map(DeathType::kind).collect()
-        };
+        let deaths = deaths.kinds();
         let mut table = ActionKeys::new(Targeting::None).table(&DeathActionData { deaths });
         let release = Freed {
             purge: FreedPurge { modifier: upgrade },
