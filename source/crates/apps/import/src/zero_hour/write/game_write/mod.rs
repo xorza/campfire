@@ -652,7 +652,7 @@ impl<'r> GameWrite<'r> {
 
     /// Writes the weather the map `map`'s snow `weather` falls as, its texture as the game finds
     /// it; a texture no archive holds, and a weather of numbers no weather holds, join `losses`
-    /// and fall as none (world-drawn.md, Weather falls about the camera).
+    /// and fall as none (02-engine-core.md, Weather falls about the camera).
     fn write_weather(
         &mut self,
         map: &MapName,
@@ -780,7 +780,7 @@ impl<'r> GameWrite<'r> {
                 look.icon = Some(icon);
             }
         }
-        // The decal of each type's attack its power orders (world-drawn.md, A radius is a decal
+        // The decal of each type's attack its power orders (02-engine-core.md, A radius is a decal
         // on the ground).
         for object in game.objects.objects() {
             let Some(attack) = object.attack_decal(&game.creation_lists) else {

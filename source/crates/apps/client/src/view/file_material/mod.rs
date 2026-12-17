@@ -241,8 +241,8 @@ impl FileBlend {
 
     /// The material the decals of radii draw in over the ground, of `texture` tinted by each
     /// vertex's color, blended by its alpha and unlit: as the ground's marks, but after the water,
-    /// its depth biased by `bias` over the ground's quads (world-drawn.md, A radius is a decal on
-    /// the ground).
+    /// its depth biased by `bias` over the ground's quads (02-engine-core.md, A radius is a decal
+    /// on the ground).
     pub(crate) fn decals(texture: Handle<Image>, bias: i32) -> FileMaterial {
         let base = StandardMaterial {
             base_color_texture: Some(texture),

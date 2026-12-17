@@ -9,7 +9,7 @@ use campfire_units::MapPoint;
 use crate::zero_hour::looks::axes::cell_frame::CellFrame;
 
 /// A map's cliffs and water as the pathfinder blocks the ground with them (09-zero-hour.md,
-/// Cliffs are walls; world-drawn.md, Water walls the ground layer): each cliff cell of the
+/// Cliffs are walls; 09-zero-hour.md, Water walls the ground layer): each cliff cell of the
 /// game's, and each cell of the eight round one, as `Pathfinder::classifyMap` grows them, and
 /// each water cell, which grows none; merged row by row into rectangles of whole cells, each a
 /// run of one row's cells and the same run of the rows after it.

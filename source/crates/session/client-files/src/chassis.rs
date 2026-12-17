@@ -35,7 +35,7 @@ pub struct SprungChassis {
     pub rock: Option<Rock>,
 }
 
-/// A floating drawing's rock (world-drawn.md, A floating drawing rocks with the match's
+/// A floating drawing's rock (02-engine-core.md, A floating drawing rocks with the match's
 /// steps): its pitch's and its roll's sways, each along a sine of the effects' steps since the
 /// match's start, so every floating drawing rocks with every other, turned before its springs'
 /// pose, as Zero Hour's `FloatUpdate` sets its drawing's instance matrix each frame.

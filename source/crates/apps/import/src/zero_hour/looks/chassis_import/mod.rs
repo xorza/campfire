@@ -30,7 +30,7 @@ impl ChassisImport {
     /// type moves by (09-zero-hour.md, A variation varies the body and the look alone); one of a
     /// number the engine cannot hold goes, written to `losses`; and the rock of each that floats,
     /// of its chassis on springs, a float that lifts its object or of no such chassis written to
-    /// `losses` (world-drawn.md, A floating drawing rocks with the match's steps).
+    /// `losses` (02-engine-core.md, A floating drawing rocks with the match's steps).
     pub(crate) fn name(
         rules: &ZeroHourRules,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,

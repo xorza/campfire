@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::RadiusDecalError;
 
-/// A decal laid on the ground about a point (world-drawn.md, A radius is a decal on the ground):
+/// A decal laid on the ground about a point (02-engine-core.md, A radius is a decal on the ground):
 /// its texture, stretched over the square its radius bounds about the point; its color, none for
 /// its owner's; and its opacity, which throbs from its low to its high and back along a sine of
 /// its period, as `RadiusDecal::update` throbs it. A file's decal of an opacity past 0 to 1 fails

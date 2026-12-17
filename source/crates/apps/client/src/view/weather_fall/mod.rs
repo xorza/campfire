@@ -23,7 +23,7 @@ use crate::view::package_source::PackageAssets;
 use crate::view::pixel_scale::PixelScale;
 use crate::view::view_dice::ViewDice;
 
-/// Draws a map's weather (world-drawn.md, Weather falls about the camera).
+/// Draws a map's weather (02-engine-core.md, Weather falls about the camera).
 #[derive(Debug)]
 pub(crate) struct WeatherFallPlugin;
 

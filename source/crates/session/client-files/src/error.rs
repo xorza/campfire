@@ -145,7 +145,7 @@ pub enum TerrainFileError {
     WaterTriangle(usize),
 }
 
-/// Why a decal is none the ground shows (world-drawn.md, A radius is a decal on the ground).
+/// Why a decal is none the ground shows (02-engine-core.md, A radius is a decal on the ground).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum RadiusDecalError {
     /// Its opacity is below 0 or past 1.
@@ -153,7 +153,7 @@ pub enum RadiusDecalError {
     Opacity,
 }
 
-/// Why a map's weather is none that falls (world-drawn.md, Weather falls about the camera).
+/// Why a map's weather is none that falls (02-engine-core.md, Weather falls about the camera).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum MapWeatherError {
     /// Its side, its spacing or its speed is none or less.
@@ -170,7 +170,7 @@ pub enum MapWeatherError {
     Columns,
 }
 
-/// Why a look's sway is none a drawing sways by (world-drawn.md, A drawing sways in the breeze).
+/// Why a look's sway is none a drawing sways by (02-engine-core.md, A drawing sways in the breeze).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum SwayLookError {
     /// Its way has no length.

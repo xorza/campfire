@@ -210,7 +210,7 @@ impl MapImport {
     /// the type `names` gives it, the bridge-like ones first, in the map's order; bounds that hold
     /// its heights and each unit's body whole; its waypoints within them as markers, and the names
     /// of those past them, which it drops; the walls of its cliffs and its water within them
-    /// (09-zero-hour.md, Cliffs are walls; world-drawn.md, Water walls the ground layer); its
+    /// (09-zero-hour.md, Cliffs are walls; 09-zero-hour.md, Water walls the ground layer); its
     /// first `lights` object lights, as the game draws `NumberGlobalLights` of each, and its first
     /// `lights` terrain lights as the terrain's, each set's ambient color its first light's, as
     /// the game takes it; its roads as the terrain's decals, after its overlays; and its water as

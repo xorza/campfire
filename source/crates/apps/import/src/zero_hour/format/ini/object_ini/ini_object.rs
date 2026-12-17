@@ -826,8 +826,8 @@ impl IniObject {
 
     /// The decal its power's attack shows about its point while it attacks, of a
     /// `RadiusDecalUpdate` and a power whose list of `lists` orders it the attack, as
-    /// `AttackNugget::create` hands its `RadiusDecalUpdate` the decal (world-drawn.md, A radius is
-    /// a decal on the ground); none of no texture or of no radius past 0, which
+    /// `AttackNugget::create` hands its `RadiusDecalUpdate` the decal (02-engine-core.md, A radius
+    /// is a decal on the ground); none of no texture or of no radius past 0, which
     /// `createRadiusDecal` draws none of.
     pub(crate) fn attack_decal<'l>(&self, lists: &'l CreationListIni) -> Option<&'l IniAttack> {
         if !self.radius_decal {

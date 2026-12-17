@@ -93,7 +93,7 @@ pub struct ClientUnit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sway: Option<SwayLook>,
     /// The decal its owner sees about the point of the ground its unit attacks, while it does,
-    /// of a type whose power orders it an attack (world-drawn.md, A radius is a decal on the
+    /// of a type whose power orders it an attack (02-engine-core.md, A radius is a decal on the
     /// ground).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack_decal: Option<SizedDecal>,

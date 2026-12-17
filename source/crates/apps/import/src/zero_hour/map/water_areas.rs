@@ -3,7 +3,7 @@ use crate::zero_hour::format::map::map_file::MapHeights;
 use crate::zero_hour::format::map::water_area::WaterArea;
 
 /// A map's water areas, as the game finds the water at a point and the pathfinder its water
-/// cells (world-drawn.md, Water walls the ground layer).
+/// cells (09-zero-hour.md, Water walls the ground layer).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WaterAreas<'a> {
     areas: &'a [WaterArea],

@@ -464,7 +464,7 @@ impl PanelImport {
     }
 
     /// The decal of `decal`, its texture among those the panel writes, as
-    /// `RadiusDecalTemplate::createRadiusDecal` draws it (world-drawn.md, A radius is a decal on
+    /// `RadiusDecalTemplate::createRadiusDecal` draws it (02-engine-core.md, A radius is a decal on
     /// the ground): none of no texture, which draws none; or one the client cannot draw as the
     /// game does, of a style but the alpha decal's, a throb of no frame, an opacity past 0 to 1
     /// or seen by every player, dropped as `item`'s, or of a texture no archive holds, its name

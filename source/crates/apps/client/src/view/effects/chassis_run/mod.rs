@@ -24,7 +24,7 @@ pub(crate) mod overlap;
 /// moves a unit's every frame, and the wheels of each on springs steered, lowered and rolled
 /// (02-engine-core.md, A chassis follows the ground on springs; 02-engine-core.md, A chassis
 /// rides its locomotor's way; 02-engine-core.md, A suspension steers and lowers its wheels),
-/// and those that float rocked by the steps it ran since the match's start (world-drawn.md, A
+/// and those that float rocked by the steps it ran since the match's start (02-engine-core.md, A
 /// floating drawing rocks with the match's steps). Its dice draw a wheel's bounces.
 #[derive(Resource, Debug)]
 pub(crate) struct ChassisRun {

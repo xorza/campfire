@@ -405,7 +405,7 @@ impl UnitLooks {
     }
 
     /// How `unit_type`'s look sways in the breeze; none for a type of a look that does not sway,
-    /// or of no look (world-drawn.md, A drawing sways in the breeze).
+    /// or of no look (02-engine-core.md, A drawing sways in the breeze).
     pub(crate) fn sway(&self, unit_type: UnitType) -> Option<&SwayLook> {
         self.looks.get(unit_type.index())?.as_ref()?.sway.as_ref()
     }
