@@ -311,6 +311,7 @@ impl<'r> GameWrite<'r> {
             start: &start,
             types: &types,
             sciences: &sciences,
+            production: &production,
         };
         let skirmish = SkirmishAiFile::convert(skirmish, &mut stores.losses)?;
         self.writer

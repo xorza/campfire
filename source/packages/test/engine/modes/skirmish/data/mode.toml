@@ -106,7 +106,26 @@ default = 100
 values = [0, 1]
 default = 0
 
-# Zero Hour's bots, as the import names them.
+# Zero Hour's bots, as the import names them: the skirmish AI of each level, whose data holds no
+# faction, so it plays nothing, and the bots the Zero Hour check plays.
+[bots.easy]
+script = { package = "zero-hour", path = "scripts/bot.rhai" }
+think_ms = 1000
+params = { level = 0, place_gap = 10, place_steps = 64 }
+data = "data/skirmish_ai.toml"
+
+[bots.medium]
+script = { package = "zero-hour", path = "scripts/bot.rhai" }
+think_ms = 1000
+params = { level = 1, place_gap = 10, place_steps = 64 }
+data = "data/skirmish_ai.toml"
+
+[bots.hard]
+script = { package = "zero-hour", path = "scripts/bot.rhai" }
+think_ms = 1000
+params = { level = 2, place_gap = 10, place_steps = 64 }
+data = "data/skirmish_ai.toml"
+
 [bots.builder]
 script = { package = "zero-hour", path = "scripts/bot.rhai" }
 think_ms = 10000

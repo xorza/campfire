@@ -1148,12 +1148,34 @@ fn action_message(id: &DeclaredName) -> String {
 
 #[cfg(test)]
 pub(crate) mod samples {
+    use campfire_actions::{ActionKeys, ActionKind, Targeting};
     use campfire_common::DeclaredName;
+    use campfire_production::{ResearchData, ResearchHolder};
 
+    use crate::zero_hour::rules::import_name::ImportName;
     use crate::zero_hour::rules::type_name::TypeName;
-    use crate::zero_hour::stages::production_import::ProductionImport;
+    use crate::zero_hour::stages::production_import::{
+        ImportedAction, MadeSection, ProductionImport,
+    };
 
     impl ProductionImport {
+        /// Production that made the research of the player upgrade `upgrade` alone, as its button
+        /// names the action and the modifier.
+        pub(crate) fn researching(upgrade: &str) -> Self {
+            let name = ImportName::latin(upgrade);
+            let action = ImportedAction {
+                keys: ActionKeys::new(Targeting::None),
+                made: MadeSection::Research(ResearchData {
+                    modifier: name.declared().unwrap(),
+                    holder: ResearchHolder::Player,
+                    requires: None,
+                }),
+            };
+            let mut made = Self::default();
+            (made.actions).insert(name.id(ActionKind::Research.name()).unwrap(), action);
+            made
+        }
+
         /// Production that made the action `action` of the power `power` of `producer` alone.
         pub(crate) fn powered(producer: TypeName, power: &str, action: DeclaredName) -> Self {
             let mut made = Self::default();

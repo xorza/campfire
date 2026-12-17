@@ -791,6 +791,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          setup-money-5000 = $5000\n\
          setup-player-closed = Closed\n\
          setup-player-easy = EasyAI\n\
+         setup-player-hard = HardAI\n\
          setup-player-medium = MediumAI\n\
          setup-player-open = Open\n\
          setup-random = Random\n\

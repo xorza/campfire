@@ -87,6 +87,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `take_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | takes `amount`, at least 0, of the player resource `name` from `player`, which must hold it |
 | `teams` | read, gives a list of team names | every role | core | since 1.0 | the playing teams' names, the teams with slots |
 | `teleport` | `(unit: Unit, position: Vector)` | every role of the sim | navigation | since 1.0 | puts `unit` at `position` at once, or at the nearest place it may stand |
+| `time_ms` | read | bot | orders | since 1.0 | the match's time as the think began, in ms from its first tick, rounded down |
 | `units_tagged` | `(tag: text)`, `tag` a tag | every role of the sim | core | since 1.0 | the living units of a tag, by stable id |
 | `win` | `(team: text)`, `team` a team | mode's own script | core | since 1.0 | ends the match, which `team` wins; a call once it ended does nothing |
 
@@ -113,6 +114,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `get` | `(key: text)` | orders | since 1.0 | the value of its table's entry `key`, a table or a list as a `Data`; `()` for a key it lacks, or of a list |
 | `keys` | `()` | orders | since 1.0 | its table's keys, in order; none of a list |
 | `len` | `()` | orders | since 1.0 | the count of its table's entries or its list's items |
+| `text_at` | `(index: int)` | orders | since 1.0 | its list's item at `index` when it is a text; `()` for any other value, past its items, or of a table |
 
 ## Heal `h`
 

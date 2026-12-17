@@ -1,5 +1,7 @@
 use rhai::{Dynamic, Map};
 
+use crate::script_host::ScriptHost;
+
 /// A table a script keeps from one call to the next, which the call reads and writes as `this`, as
 /// a bot keeps its memory between thinks: of at most `MOST_VALUES` values, its own and those of
 /// its lists and tables below it, at most `MOST_DEPTH` deep (skirmish-ai.md, A bot keeps a memory
@@ -15,8 +17,8 @@ pub enum MemoryRefusal {
 }
 
 impl ScriptMemory {
-    /// The most values a memory holds.
-    pub const MOST_VALUES: usize = 16_384;
+    /// The most values a memory holds, as many as a value of the host holds in its arrays.
+    pub const MOST_VALUES: usize = ScriptHost::MOST_VALUES;
     /// The most tables and lists a memory nests, its own table the first, as many as a call's
     /// levels.
     pub const MOST_DEPTH: usize = 32;

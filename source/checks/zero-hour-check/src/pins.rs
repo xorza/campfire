@@ -1,6 +1,8 @@
 //! What the check expects: what the game's data gives by a closed form, and the shapes of what
 //! it measures, which `golden.toml` pins.
 
+use std::collections::BTreeMap;
+
 use campfire_bots::OrderUnsent;
 use campfire_client_files::{ClientUnits, StateAnimation};
 use campfire_common::{DeclaredName, PackageFingerprint};
@@ -1232,6 +1234,17 @@ pub(crate) struct AllianceEnd {
     pub(crate) ended: Option<u64>,
     pub(crate) result: Option<MatchResult>,
     pub(crate) scores: Vec<FinalScore>,
+}
+
+/// How the skirmish AI play's bots stood after its time: how many units of each type each held,
+/// each whole and alive, by the type's name; the most operations one think ran; and what each
+/// bot's orders dropped (skirmish-ai.md, Three levels).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SkirmishAiBases {
+    pub(crate) held: Vec<BTreeMap<String, usize>>,
+    pub(crate) think_ops: u64,
+    pub(crate) drops: Vec<BotDrops>,
 }
 
 /// A player's row of the score screen as its match ends: its units built, lost and destroyed, its

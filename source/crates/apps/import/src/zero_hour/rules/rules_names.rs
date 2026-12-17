@@ -10,7 +10,9 @@ use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKi
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
-/// The mode's bots, and its option of the money each player starts with, by their names.
+/// The mode's bots, and its option of the money each player starts with, by their names: the
+/// skirmish AI at each of its levels, and the builder and the attacker the Zero Hour check plays.
+pub(crate) const LEVELS: [&str; 3] = ["easy", "medium", "hard"];
 pub(crate) const BUILDER: &str = "builder";
 pub(crate) const ATTACKER: &str = "attacker";
 pub(crate) const START_MONEY: &str = "start_money";

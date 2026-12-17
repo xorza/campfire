@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "a93465a628c0225dd6a83207f83d10391b19b6181df44fb37c5500b26d6c4ef6"
-rules = "2774054407746b2bc3047f2500a36400877739919d5589d200ce682b9cf375f3"
+game = "45fbb8a0926978420ae2a813a244d24627e5f8ccde347e6e310062642edb68c1"
+rules = "5de270b204fcb5ae1671d776610432146f8fc5ef418bcdeea6f38b9c21c37a78"
 
 [map]
 heights = [270, 340]
@@ -180,7 +180,7 @@ scripts = 0
 grouped = 3873
 groups = 371
 teams = 1338
-dropped = [19, 0, 0]
+dropped = [19, 0, 0, 0, 57]
 
 [fought]
 weapons = 304
@@ -395,7 +395,7 @@ ended = 14124
 standing = [18, 0]
 ranks = [4, 4]
 perks = [5, 5]
-think_ops = 19393
+think_ops = 19411
 stalls = 465
 
 [base.result]
@@ -505,7 +505,7 @@ ended = 13526
 standing = [6, 0]
 ranks = [1, 1]
 perks = [2, 2]
-think_ops = 9691
+think_ops = 9709
 stalls = 117
 
 [attack.result]
@@ -634,6 +634,166 @@ score = 0
 [[alliance.scores]]
 counts = [0, 1, 0, 0, 1, 0, 0]
 score = 0
+
+[skirmish_ai_bases]
+think_ops = 82711
+
+[[skirmish_ai_bases.held]]
+americabarracks = 1
+americacommandcenter = 1
+americavehicledozer = 1
+
+[[skirmish_ai_bases.held]]
+chinabarracks = 1
+chinacommandcenter = 1
+chinapowerplant = 1
+chinavehicledozer = 1
+
+[[skirmish_ai_bases.held]]
+glabarracks = 1
+glacommandcenter = 1
+glainfantryworker = 1
+
+[[skirmish_ai_bases.drops]]
+unread = 0
+untaken = 6
+
+[skirmish_ai_bases.drops.unsent]
+no_avatar = 0
+no_unit = 0
+no_slot = 0
+no_target = 0
+no_place = 0
+no_stack = 0
+
+[skirmish_ai_bases.drops.refused]
+ahead_of_time = 0
+log_full = 0
+
+[skirmish_ai_bases.drops.dropped]
+no_unit = 0
+no_walker = 0
+no_weapon = 0
+itself = 0
+hidden = 0
+slot_kind = 0
+no_build = 0
+unusable = 0
+path_full = 0
+no_rule = 0
+no_scan = 0
+aim_only = 0
+too_many_beacons = 0
+no_beacon = 0
+
+[skirmish_ai_bases.drops.production]
+no_unit = 0
+no_entry = 0
+no_site = 0
+no_room = 0
+no_rally = 0
+hidden = 0
+no_sale = 0
+
+[skirmish_ai_bases.drops.progression]
+no_unit = 0
+not_learnable = 0
+no_perk = 0
+perk_refused = 6
+
+[[skirmish_ai_bases.drops]]
+unread = 0
+untaken = 6
+
+[skirmish_ai_bases.drops.unsent]
+no_avatar = 0
+no_unit = 0
+no_slot = 0
+no_target = 0
+no_place = 0
+no_stack = 0
+
+[skirmish_ai_bases.drops.refused]
+ahead_of_time = 0
+log_full = 0
+
+[skirmish_ai_bases.drops.dropped]
+no_unit = 0
+no_walker = 0
+no_weapon = 0
+itself = 0
+hidden = 0
+slot_kind = 0
+no_build = 0
+unusable = 0
+path_full = 0
+no_rule = 0
+no_scan = 0
+aim_only = 0
+too_many_beacons = 0
+no_beacon = 0
+
+[skirmish_ai_bases.drops.production]
+no_unit = 0
+no_entry = 0
+no_site = 0
+no_room = 0
+no_rally = 0
+hidden = 0
+no_sale = 0
+
+[skirmish_ai_bases.drops.progression]
+no_unit = 0
+not_learnable = 0
+no_perk = 0
+perk_refused = 6
+
+[[skirmish_ai_bases.drops]]
+unread = 0
+untaken = 6
+
+[skirmish_ai_bases.drops.unsent]
+no_avatar = 0
+no_unit = 0
+no_slot = 0
+no_target = 0
+no_place = 0
+no_stack = 0
+
+[skirmish_ai_bases.drops.refused]
+ahead_of_time = 0
+log_full = 0
+
+[skirmish_ai_bases.drops.dropped]
+no_unit = 0
+no_walker = 0
+no_weapon = 0
+itself = 0
+hidden = 0
+slot_kind = 0
+no_build = 0
+unusable = 0
+path_full = 0
+no_rule = 0
+no_scan = 0
+aim_only = 0
+too_many_beacons = 0
+no_beacon = 0
+
+[skirmish_ai_bases.drops.production]
+no_unit = 0
+no_entry = 0
+no_site = 0
+no_room = 0
+no_rally = 0
+hidden = 0
+no_sale = 0
+
+[skirmish_ai_bases.drops.progression]
+no_unit = 0
+not_learnable = 0
+no_perk = 0
+perk_refused = 6
 
 [work.skirmish]
 pairs = 118201
@@ -1498,7 +1658,7 @@ action = 0
 modifier = 0
 mode = 3988
 ai = 0
-bot = 1538847
+bot = 1540584
 
 [work.base.routes]
 work = 76182446
@@ -1513,7 +1673,7 @@ action = 0
 modifier = 0
 mode = 1063
 ai = 0
-bot = 362035
+bot = 363718
 
 [work.attack.routes]
 work = 17100508
@@ -1528,12 +1688,27 @@ action = 0
 modifier = 0
 mode = 2007
 ai = 0
-bot = 508954
+bot = 510412
 
 [work.alliance.routes]
 work = 17166516
 searches = 9166
 cells = 567297
+
+[work.skirmish-ai]
+pairs = 109
+
+[work.skirmish-ai.scripts]
+action = 0
+modifier = 0
+mode = 1563
+ai = 0
+bot = 14944901
+
+[work.skirmish-ai.routes]
+work = 1104166
+searches = 287
+cells = 3459
 
 [work.drive]
 pairs = 27

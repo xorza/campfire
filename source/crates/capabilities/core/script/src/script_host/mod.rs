@@ -34,9 +34,14 @@ const HASHING_SEED: [u64; 4] = [0x6361_6d70_6669_7265, 0x7363_7269_7074, 1, 2];
 const MAX_CALL_LEVELS: usize = 32;
 const MAX_EXPR_DEPTH: usize = 64;
 const MAX_FUNCTION_EXPR_DEPTH: usize = 32;
-const MAX_STRING_SIZE: usize = 1024;
-const MAX_ARRAY_SIZE: usize = 1024;
-const MAX_MAP_SIZE: usize = 256;
+/// Rhai bounds a value with every value below it, and checks a method's object whole after each
+/// call, so a bot's memory, `this`, meets these bounds after each of its methods: a value holds as
+/// many items in its arrays, and as many in its maps, as a memory holds values, and 64 KiB of
+/// text, past the names of the largest side's skirmish scripts (skirmish-ai.md, A bot keeps a
+/// memory between thinks).
+const MAX_STRING_SIZE: usize = 1 << 16;
+const MAX_ARRAY_SIZE: usize = ScriptHost::MOST_VALUES;
+const MAX_MAP_SIZE: usize = ScriptHost::MOST_VALUES;
 const MAX_VARIABLES: usize = 256;
 const MAX_FUNCTIONS: usize = 256;
 
@@ -89,6 +94,10 @@ pub struct ScriptHost {
 }
 
 impl ScriptHost {
+    /// The most items a value holds in its arrays, and the most in its maps, with those below
+    /// them.
+    pub(crate) const MOST_VALUES: usize = 16_384;
+
     /// A host whose calls each run at most `per_call` operations, counted on a meter of its own:
     /// one no view serves, as the load's parser, the script API's binding and a test.
     pub fn new(per_call: NonZeroU64) -> Self {

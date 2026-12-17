@@ -292,7 +292,7 @@ pub(crate) mod samples {
   SkirmishBuildList America\r
     Structure AmericaCommandCenter\r
       Location = X:501.25 Y:546.25\r
-      Rebuilds = 0\r
+      Rebuilds = -1\r
       Angle = -135.00\r
       InitiallyBuilt = No\r
       AutomaticallyBuild = Yes\r
@@ -343,7 +343,7 @@ mod tests {
                     object: "AmericaCommandCenter".to_owned(),
                     location: [501.25, 546.25],
                     degrees: -135.0,
-                    rebuilds: 0,
+                    rebuilds: -1,
                     initially_built: false,
                     automatic: true,
                 },

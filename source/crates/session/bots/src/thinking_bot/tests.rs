@@ -175,15 +175,24 @@ fn a_bot_reads_its_data_file_and_keeps_its_memory_between_thinks() {
     // The walker reads `data/walker.toml` of the mode's package, its tables, lists and values,
     // and counts its thinks in its memory, `this`: each think moves its hero to (10 × the count
     // + the army, the second coordinate of the first build), (13, 2) and then (23, 2), as a think
-    // that counts and then spends its budget leaves the memory as it found it.
+    // that counts and then spends its budget leaves the memory as it found it. The memory keeps
+    // 2,000 names of 8 to 11 bytes, past 1,024 items and 1,024 bytes of text, which each think
+    // reads back.
     let data = "army = 3\nname = \"west\"\nflag = true\nrate = \"0.5\"\n\
                 build = [{ kind = \"barracks\", at = [1, 2] }, { kind = \"guard\" }]\n";
     let script = r#"
 fn on_bot_think(ctx) {
     if !("thinks" in this) {
-        this += #{ thinks: 0 };
+        let names = [];
+        for i in 0..2000 {
+            names.push(`script_${i}`);
+        }
+        this += #{ thinks: 0, names: names };
     }
     this.thinks += 1;
+    if this.names.len() != 2000 || this.names[1999] != "script_1999" {
+        return;
+    }
     let d = ctx.data;
     let build = d.get("build");
     if d.len() != 5 || d.keys() != ["army", "build", "flag", "name", "rate"]

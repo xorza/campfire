@@ -17,8 +17,9 @@ use crate::pins::{
     EndCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts, HelicopterTicks,
     JetTicks, LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts, PlanSteps, PowerSteps,
     ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps, ShellCounts, ShieldSteps,
-    SkirmishAiCounts, SkirmishTicks, SoundCounts, StealthCounts, SuperweaponMeasures,
-    SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks, UpgradedCounts,
+    SkirmishAiBases, SkirmishAiCounts, SkirmishTicks, SoundCounts, StealthCounts,
+    SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks,
+    UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -94,6 +95,7 @@ pub(crate) struct Golden {
     pub(crate) base: BotMatchEnd,
     pub(crate) attack: BotMatchEnd,
     pub(crate) alliance: AllianceEnd,
+    pub(crate) skirmish_ai_bases: SkirmishAiBases,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -153,6 +155,7 @@ pub(crate) struct Measured {
     pub(crate) base: Option<BotMatchEnd>,
     pub(crate) attack: Option<BotMatchEnd>,
     pub(crate) alliance: Option<AllianceEnd>,
+    pub(crate) skirmish_ai_bases: Option<SkirmishAiBases>,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -253,6 +256,7 @@ impl Measured {
             base: self.base?,
             attack: self.attack?,
             alliance: self.alliance?,
+            skirmish_ai_bases: self.skirmish_ai_bases?,
             work: self.work,
         })
     }

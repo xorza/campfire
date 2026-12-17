@@ -190,6 +190,7 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
             ("setup-money-5000", "$5000"),
             ("setup-player-closed", "Closed"),
             ("setup-player-easy", "EasyAI"),
+            ("setup-player-hard", "HardAI"),
             ("setup-player-medium", "MediumAI"),
             ("setup-player-open", "Open"),
             ("setup-random", "Random"),
@@ -214,7 +215,10 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
     let bots: Vec<Option<&str>> = (setup.players.iter())
         .map(|player| player.bot.as_ref().map(DeclaredName::as_str))
         .collect();
-    assert_eq!(bots, [None, None, Some("builder"), Some("attacker")]);
+    assert_eq!(
+        bots,
+        [None, None, Some("easy"), Some("medium"), Some("hard")]
+    );
     let teams: Vec<&str> = (setup.teams.teams.iter())
         .map(|team| team.name.as_str())
         .collect();

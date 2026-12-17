@@ -6,7 +6,7 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::map::skirmish_scripts::SkirmishScripts;
 use crate::zero_hour::format::map::skirmish_scripts::samples::skirmish_scripts;
 use crate::zero_hour::loss::import_loss::ImportLoss;
-use crate::zero_hour::stages::skirmish_ai_file::ai_script::{AiCall, AiParam};
+use crate::zero_hour::stages::skirmish_ai_file::ai_script::{AiCall, AiParam, LostName};
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::types::imported_type::ImportedType;
 
@@ -101,11 +101,13 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         perks: BTreeMap::from([(name("science_paradrop1"), perk)]),
         ..ScienceImport::default()
     };
+    let production = ProductionImport::researching("Upgrade_AmericaTOWMissile");
     let sources = SkirmishAiSources {
         rules: &rules,
         start: &start,
         types: &types,
         sciences: &sciences,
+        production: &production,
     };
     let mut losses = LossLog::default();
     let file = SkirmishAiFile::convert(sources, &mut losses).unwrap();
@@ -139,12 +141,14 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     assert!(china.scripts.is_empty());
     assert!(china.teams.is_empty());
     let america = &file.factions[&name("america")];
+    assert_eq!(america.side, "America");
     assert_eq!(america.gatherers, [2, 3, 4]);
     // The Patriot of no object is none.
     assert_eq!(america.base_defense, None);
     // The power plant's offset from the center, (269.25, 181.5), turned: −450.75/√2 and
-    // 87.75/√2, whose bits are 5,347,374,904.3… and 1,041,003,100.6…; the center is initially
-    // built at no offset, its angle not turned.
+    // 87.75/√2, whose bits are 5,347,374,904.3… and 1,041,003,100.6…, its north the engine's −z;
+    // the center is initially built at no offset, its angle not turned, and its rebuilds of all
+    // ones are no bound; the plant's 2 rebuilds are 3 builds, its first among them.
     assert_eq!(
         america.build_list,
         [
@@ -152,7 +156,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
                 kind: name("americacommandcenter"),
                 offset: [Num::ZERO; 2],
                 degrees: Num::int(-135),
-                rebuilds: 0,
+                builds: None,
                 initially_built: true,
                 automatic: true,
             },
@@ -160,19 +164,24 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
                 kind: name("americapowerplant"),
                 offset: [
                     Num::from_bits(-5_347_374_904),
-                    Num::from_bits(1_041_003_101)
+                    Num::from_bits(-1_041_003_101)
                 ],
                 degrees: Num::int(-45),
-                rebuilds: 2,
+                builds: Some(3),
                 initially_built: false,
                 automatic: false,
             },
         ]
     );
     // Each parameter by its type: the counter's name, the comparison's operator, the integer,
-    // the object type's unit type, the point, the perk, the science of no perk by its own name,
-    // the flag and the real.
+    // the object type's unit type, the point, the perk, the science of no perk lost, the
+    // upgrade's modifier, the upgrade of no research lost, the flag and the real.
     let text = |text: &str| AiParam::Text(text.to_owned());
+    let lost = |lost: &str| {
+        AiParam::Lost(LostName {
+            lost: lost.to_owned(),
+        })
+    };
     let top = &america.scripts[0];
     assert_eq!((top.name.as_str(), top.delay_s), ("Top", 5));
     assert_eq!(top.levels, [true; 3]);
@@ -196,7 +205,9 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         [
             AiParam::Point([decimal("1.5"), decimal("-2"), decimal("0.25")]),
             text("science_paradrop1"),
-            text("SCIENCE_Gone"),
+            lost("SCIENCE_Gone"),
+            text("upgrade_americatowmissile"),
+            lost("Upgrade_Gone"),
             AiParam::Flag(true),
             AiParam::Decimal(decimal("2.5")),
         ]
@@ -229,6 +240,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         losses.losses(),
         [
             dropped("SCIENCE_Gone", SkirmishDropCause::NoPerk),
+            dropped("Upgrade_Gone", SkirmishDropCause::NoResearch),
+            dropped("move_to", SkirmishDropCause::NotRun),
             dropped("AmericaVehicleHumvee", SkirmishDropCause::NoType),
             dropped("AmericaPatriotBattery", SkirmishDropCause::NoObject),
         ]
@@ -240,7 +253,9 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         "{toml}"
     );
     assert!(
-        toml.contains(r#"params = [["1.5", "-2", "0.25"], "science_paradrop1""#),
+        toml.contains(
+            r#"params = [["1.5", "-2", "0.25"], "science_paradrop1", { lost = "SCIENCE_Gone" }"#
+        ),
         "{toml}"
     );
 }
@@ -253,11 +268,13 @@ fn a_text_that_reads_as_a_number_is_refused() {
     };
     let types = ImportedTypes::new(BTreeMap::new());
     let sciences = ScienceImport::default();
+    let production = ProductionImport::default();
     let sources = SkirmishAiSources {
         rules: &rules,
         start: &start,
         types: &types,
         sciences: &sciences,
+        production: &production,
     };
     let mut losses = LossLog::default();
     let names = AiNames {

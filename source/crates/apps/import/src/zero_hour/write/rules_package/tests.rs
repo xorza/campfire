@@ -13,6 +13,7 @@ use super::*;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
+use crate::zero_hour::stages::skirmish_ai_file::ai_script::AiCall;
 
 #[test]
 fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
@@ -461,4 +462,18 @@ fn two_stages_actions_of_one_id_are_a_logic_error() {
     let fire = DeclaredName::new("weapon_gun").unwrap();
     let table = TomlTable::default;
     drop(merged_actions([(&fire, table()), (&fire, table())]));
+}
+
+#[test]
+fn the_bot_runs_each_kind_the_import_counts_as_run() {
+    let (_, script) = RULES_FILES
+        .iter()
+        .find(|(path, _)| *path == "scripts/bot.rhai")
+        .unwrap();
+    let script = std::str::from_utf8(script).unwrap();
+    for kind in AiCall::RUN {
+        assert!(script.contains(&format!("\"{kind}\"")), "{kind}");
+    }
+    // A kind the bot does not name is none of them.
+    assert!(!script.contains("\"move_to\""));
 }

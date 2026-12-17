@@ -13,11 +13,13 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::{BuildEntry, SkirmishAi};
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::map::skirmish_scripts::team_template::TeamTemplate;
+use crate::zero_hour::looks::axes;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::skirmish_drop_cause::SkirmishDropCause;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::science_import::ScienceImport;
 use crate::zero_hour::stages::skirmish_ai_file::ai_script::{AiGroup, AiScript, AiScripts};
 use crate::zero_hour::stages::skirmish_start::SkirmishStart;
@@ -50,10 +52,12 @@ pub(crate) struct AiValues {
     pub(crate) rebuild_delay_s: i64,
 }
 
-/// A faction's skirmish AI, of its side's: its resource gatherers at the easy, the normal and
-/// the hard level, its base defense, its build list, its scripts and its groups, and its teams.
+/// A faction's skirmish AI, of its side's: the side, as a script's faction names it, its resource
+/// gatherers at the easy, the normal and the hard level, its base defense, its build list, its
+/// scripts and its groups, and its teams.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct FactionAi {
+    pub(crate) side: String,
     pub(crate) gatherers: [i64; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) base_defense: Option<DeclaredName>,
@@ -64,14 +68,16 @@ pub(crate) struct FactionAi {
 }
 
 /// A structure of a build list: its unit type, its offset from the list's command center, turned
-/// as `AISkirmishPlayer::adjustBuildList` turns it, its own angle in degrees, which is not turned,
-/// its rebuilds, and whether it is initially built and built automatically.
+/// as `AISkirmishPlayer::adjustBuildList` turns it, on the engine's ground plane as `axes::ground`
+/// lays a point, its own angle in degrees, which is not turned, how many times the bot may build
+/// it, none for no bound, and whether it is initially built and built automatically.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct BuildSpot {
     pub(crate) kind: DeclaredName,
     pub(crate) offset: [Num; 2],
     pub(crate) degrees: Num,
-    pub(crate) rebuilds: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) builds: Option<i64>,
     pub(crate) initially_built: bool,
     pub(crate) automatic: bool,
 }
@@ -114,13 +120,14 @@ pub(crate) struct AiTeamUnits {
 }
 
 /// What the skirmish AI's data is converted from: the rules, the factions of the start, the unit
-/// types the import made, and the perks.
+/// types the import made, the perks, and the researches.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SkirmishAiSources<'a> {
     pub(crate) rules: &'a ZeroHourRules,
     pub(crate) start: &'a SkirmishStart,
     pub(crate) types: &'a ImportedTypes,
     pub(crate) sciences: &'a ScienceImport,
+    pub(crate) production: &'a ProductionImport,
 }
 
 /// The names a conversion turns into the match's, and the losses it writes down.
@@ -169,6 +176,7 @@ impl SkirmishAiFile {
             factions.insert(
                 faction.name.clone(),
                 FactionAi {
+                    side: side.clone(),
                     gatherers: info.map_or([0; 3], |info| info.gatherers.map(i64::from)),
                     base_defense: base_defense.and_then(|object| names.listed(object)),
                     build_list: BuildSpot::convert(build_list, &mut names)?,
@@ -243,18 +251,28 @@ impl BuildSpot {
                 continue;
             };
             let [x, y] = entry.location.map(number);
-            let offset = [x? - x0, y? - y0];
+            let turned = Self::turned([x? - x0, y? - y0]);
+            let offset = axes::ground(turned).ok_or(ZeroHourError::SkirmishValue("Location"))?;
+            let initially_built = entry.initially_built || std::ptr::eq(entry, center);
             spots.push(Self {
                 kind,
-                offset: Self::turned(offset),
+                offset,
                 degrees: game_float::to_num(entry.degrees)
                     .map_err(|_| ZeroHourError::SkirmishValue("Angle"))?,
-                rebuilds: i64::from(entry.rebuilds),
-                initially_built: entry.initially_built || std::ptr::eq(entry, center),
+                builds: Self::builds(entry.rebuilds, initially_built),
+                initially_built,
                 automatic: entry.automatic,
             });
         }
         Ok(spots)
+    }
+
+    /// The builds of an entry of `rebuilds`, the game's `UnsignedInt` written as an `Int`, whose
+    /// all ones is `UNLIMITED_REBUILDS`, none: as `newMap` adds one to an entry not initially
+    /// built, since its first build takes one, and builds an initially built one at once.
+    fn builds(rebuilds: i32, initially_built: bool) -> Option<i64> {
+        let rebuilds = u32::from_ne_bytes(rebuilds.to_ne_bytes());
+        (rebuilds != u32::MAX).then(|| i64::from(rebuilds) + i64::from(!initially_built))
     }
 
     /// `offset` turned by 135° from `x` towards `y`, each axis rounded once to nearest: as

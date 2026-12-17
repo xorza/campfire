@@ -236,17 +236,29 @@ impl DataNode {
     /// The value of its list's item at `index`; `()` for an index past its items, or for a
     /// table, as `get` reads a missing key.
     pub(crate) fn at(&self, index: i64) -> ScriptValue {
+        self.item(index)
+            .map_or(ScriptValue::UNIT, |node| DataTree::read(&self.tree, node))
+    }
+
+    /// Its list's item at `index` when it is a text; `()` for any other, so a script tells a text
+    /// from a table, which no other read of a value tells.
+    pub(crate) fn text_at(&self, index: i64) -> ScriptValue {
+        match self.item(index).map(|node| &self.tree.nodes[node as usize]) {
+            Some(TreeNode::Value(TreeValue::Text(text))) => {
+                ScriptValue::of(ScriptText::from(&**text))
+            }
+            _ => ScriptValue::UNIT,
+        }
+    }
+
+    /// The node of its list's item at `index`; none past its items, or for a table.
+    fn item(&self, index: i64) -> Option<u32> {
         let TreeNode::List(run) = self.tree.nodes[self.node as usize] else {
-            return ScriptValue::UNIT;
+            return None;
         };
         let items = &self.tree.items[run.start as usize..run.end as usize];
-        match usize::try_from(index)
-            .ok()
-            .and_then(|index| items.get(index))
-        {
-            Some(&node) => DataTree::read(&self.tree, node),
-            None => ScriptValue::UNIT,
-        }
+        let index = usize::try_from(index).ok()?;
+        items.get(index).copied()
     }
 
     /// The count of its table's entries or its list's items.

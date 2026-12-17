@@ -1834,6 +1834,18 @@ impl ImportCheck<'_> {
                     .extend(Differs::of(alliance.clone(), expected).map(CheckFailure::Alliance));
                 self.measured.alliance = Some(alliance);
             }
+            PlayOutcome::SkirmishAi(end) => {
+                info!(
+                    held = ?end.held,
+                    think_ops = end.think_ops,
+                    drops = ?end.drops,
+                    "the skirmish AI built its bases"
+                );
+                let expected = self.pinned(|golden| golden.skirmish_ai_bases.clone(), end.clone());
+                self.failures
+                    .extend(Differs::of(end.clone(), expected).map(CheckFailure::SkirmishAiBases));
+                self.measured.skirmish_ai_bases = Some(end);
+            }
             PlayOutcome::Drive(drive) => {
                 let golden = self.golden.as_ref();
                 let expected = golden.map_or(drive.ticks, |golden| golden.drive_ticks);

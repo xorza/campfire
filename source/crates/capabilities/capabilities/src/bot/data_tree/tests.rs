@@ -50,6 +50,14 @@ fn a_tree_reads_its_tables_lists_and_values_in_place() {
     assert_eq!(at.at(0).as_int(), Some(1));
     assert_eq!(at.at(1).as_int(), Some(2));
     assert_eq!(text(node(build.at(1)).get("kind")), "guard");
+    // A text read as one; an integer, a table and an item past the list's none.
+    let names =
+        node(DataNode::root(tree("names = [\"guard\", 4, { lost = \"Gone\" }]")).get("names"));
+    assert_eq!(text(names.text_at(0)), "guard");
+    assert!(names.text_at(1).is_unit());
+    assert!(names.text_at(2).is_unit());
+    assert!(names.text_at(3).is_unit());
+    assert_eq!(text(node(names.at(2)).get("lost")), "Gone");
     // An empty file is an empty table.
     let empty = DataNode::root(tree(""));
     assert_eq!(empty.len(), 0);

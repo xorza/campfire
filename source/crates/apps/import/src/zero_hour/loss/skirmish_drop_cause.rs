@@ -12,4 +12,8 @@ pub enum SkirmishDropCause {
     NoObject,
     /// A science a script names of no perk of the import.
     NoPerk,
+    /// An upgrade a script names of no research of the import.
+    NoResearch,
+    /// A condition or an action of a kind the rules package's bot does not run, kept.
+    NotRun,
 }

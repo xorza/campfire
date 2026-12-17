@@ -45,6 +45,7 @@ use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
 use crate::zero_hour::stages::science_import::ScienceImport;
+use crate::zero_hour::stages::skirmish_ai_file::SkirmishAiFile;
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart, StartPlaces};
 use crate::zero_hour::stages::upgrade_import::UpgradeImport;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
@@ -55,7 +56,7 @@ use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
 /// of the Zero Hour check's bots runs, rounded up, as a longer match's bases grow
 /// (09-zero-hour.md, The bots' limits are measured).
-const BOT_LIMIT: u64 = 50_000;
+const BOT_LIMIT: u64 = 170_000;
 
 /// How many of each unit type a player slot that starts with a base gets (09-zero-hour.md, A base
 /// start).
@@ -85,29 +86,37 @@ pub(crate) const RULES_FILES: [(&str, &[u8]); 4] = [
     ),
 ];
 
-/// The mode's bots, both of the rules package's bot script, each thinking every 10 s, as a move
-/// each second restarts the army's paths before it gets far, and each keeping 3 gatherers for
-/// each drop-off: the `builder`, which builds its base and trains no army, and the `attacker`,
-/// which also sends an army of 30 at the enemy, as 12 die against a base's defenses, guarding 400
-/// round its start while it gathers, going at the nearest enemy it sees within 5,000, all of a map
-/// with no vision, and attacking within 300 of it; each searches its builds' places on a grid of
-/// the pathfind cell, 10, within 64 cells, as the mode's script finds a start's room
-/// (09-zero-hour.md, A builder and an attacker; 04-capabilities/control.md, A bot gathers).
+/// The mode's bots, all of the rules package's bot script, each searching its builds' places on a
+/// grid of the pathfind cell, 10, within 64 cells, as the mode's script finds a start's room: the
+/// skirmish AI at each level, `easy`, `medium` and `hard`, which runs the skirmish data's scripts
+/// and thinks each second, as its scripts' delays and timers count seconds (skirmish-ai.md, Three
+/// levels); and two the Zero Hour check plays, each thinking every 10 s, as a move each second
+/// restarts the army's paths before it gets far, and each keeping 3 gatherers for each drop-off:
+/// the `builder`, which builds its base and trains no army, and the `attacker`, which also sends
+/// an army of 30 at the enemy, as 12 die against a base's defenses, guarding 400 round its start
+/// while it gathers, going at the nearest enemy it sees within 5,000, all of a map with no vision,
+/// and attacking within 300 of it (09-zero-hour.md, A builder and an attacker;
+/// 04-capabilities/control.md, A bot gathers).
 fn bots() -> BotList {
     let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
     let script = ScriptSource::Rules {
         package: PackageName::new(RULES).expect("the rules package's name"),
         path: PackagePath::parse("scripts/bot.rhai").expect("the rules' bot script's path"),
     };
-    let bot = |params: &[(&str, i64)]| BotData {
+    let bot = |think_ms: u32, params: &[(&str, i64)], data: Option<PackagePath>| BotData {
         script: script.clone(),
-        think_ms: NonZeroU32::new(10000).expect("10 s is no zero"),
+        think_ms: NonZeroU32::new(think_ms).expect("a think's time is no zero"),
         params: params
             .iter()
             .map(|&(name, value)| (declared(name), ModeParam::Value(Scalar::Int(value))))
             .collect(),
-        data: None,
+        data,
     };
+    let skirmish = SkirmishAiFile::path();
+    let levels = (rules_names::LEVELS.iter().zip(0..)).map(|(&name, level)| {
+        let params = [("level", level), ("place_gap", 10), ("place_steps", 64)];
+        (declared(name), bot(1000, &params, Some(skirmish.clone())))
+    });
     let builder = [
         ("army", 0),
         ("gatherers", 3),
@@ -123,10 +132,14 @@ fn bots() -> BotList {
         ("place_gap", 10),
         ("place_steps", 64),
     ];
-    BotList::new(BTreeMap::from([
-        (declared(rules_names::BUILDER), bot(&builder)),
-        (declared(rules_names::ATTACKER), bot(&attacker)),
-    ]))
+    let checked = [
+        (declared(rules_names::BUILDER), bot(10_000, &builder, None)),
+        (
+            declared(rules_names::ATTACKER),
+            bot(10_000, &attacker, None),
+        ),
+    ];
+    BotList::new(levels.chain(checked).collect())
 }
 
 /// The imported package's manifest: a mode of eight players, each on a team of its own unless its
@@ -174,8 +187,8 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
             .expect("a range of one rate holds it"),
         teams,
         max_move_speed,
-        // A bot's think of the check's plays runs up to 22,839 operations, and each pool holds a
-        // whole call (09-zero-hour.md, The bots' limits are measured).
+        // A bot's think of the check's plays runs up to 82,711 operations, the skirmish AI's first,
+        // and each pool holds a whole call (09-zero-hour.md, The bots' limits are measured).
         script_limits: ScriptLimits::new(ScriptLimitsData {
             per_call: NonZeroU64::new(BOT_LIMIT).expect("a limit is no zero"),
             player: BOT_LIMIT,

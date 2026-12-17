@@ -165,16 +165,17 @@ impl SetupImport {
         })
     }
 
-    /// What another slot's player may be: none, of a slot left open or closed, or a bot, whose
-    /// names are its difficulties'; the hard one is a loss until the skirmish AI's.
+    /// What another slot's player may be: none, of a slot left open or closed, or the skirmish AI
+    /// at each of its levels (skirmish-ai.md, Three levels).
     fn players<F: Fn(&str) -> Option<ArchivePath>>(
         import: &mut LayoutImport<'_, F>,
     ) -> Vec<SetupPlayer> {
         [
             ("open", "GUI:Open", None),
             ("closed", "GUI:Closed", None),
-            ("easy", "GUI:EasyAI", Some(rules_names::BUILDER)),
-            ("medium", "GUI:MediumAI", Some(rules_names::ATTACKER)),
+            ("easy", "GUI:EasyAI", Some(rules_names::LEVELS[0])),
+            ("medium", "GUI:MediumAI", Some(rules_names::LEVELS[1])),
+            ("hard", "GUI:HardAI", Some(rules_names::LEVELS[2])),
         ]
         .map(|(id, label, bot)| SetupPlayer {
             text: import.row_text(Self::text_id(&format!("player-{id}")), label),

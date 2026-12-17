@@ -49,6 +49,8 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
                 ScriptParam::Point([1.5, -2.0, 0.25]),
                 value(ParamType::Science, 0, "SCIENCE_Paradrop1"),
                 value(ParamType::Science, 0, "SCIENCE_Gone"),
+                value(ParamType::Upgrade, 0, "Upgrade_AmericaTOWMissile"),
+                value(ParamType::Upgrade, 0, "Upgrade_Gone"),
                 value(ParamType::Boolean, 1, ""),
                 ScriptParam::Value {
                     kind: ParamType::Real,

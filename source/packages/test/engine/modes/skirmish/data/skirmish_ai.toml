@@ -1,0 +1,5 @@
+# The skirmish AI's data of no faction, which the test mode's skirmish bots read.
+factions = {}
+
+[values]
+rebuild_delay_s = 30

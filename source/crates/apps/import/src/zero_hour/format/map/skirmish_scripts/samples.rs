@@ -2,7 +2,7 @@ use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
 
 /// The fixture install's skirmish scripts: America's list of a script `Top` of version 2, every 5
 /// seconds, which holds when its counter `Count` is at least 3 or always, then marks a power plant
-/// and else moves to a point with two sciences, a boolean and a real, and of a group `Group`, active and a subroutine, of a script
+/// and else moves to a point with two sciences, two upgrades, a boolean and a real, and of a group `Group`, active and a subroutine, of a script
 /// `Inner` of version 1, inactive and on hard alone; China's list, empty; their sides, America's
 /// with a dictionary; and America's team `USA Team`, of two to four rangers, a tank of no count,
 /// a third's count of no type and one Humvee at most, whose idle script is `Inner`.
@@ -75,6 +75,8 @@ pub(crate) fn skirmish_scripts_of(sides: &[&[u8]]) -> Vec<u8> {
             point,
             typed(31, 0, b"SCIENCE_Paradrop1"),
             typed(31, 0, b"SCIENCE_Gone"),
+            typed(32, 0, b"Upgrade_AmericaTOWMissile"),
+            typed(32, 0, b"Upgrade_Gone"),
             typed(8, 1, b""),
             real,
         ],

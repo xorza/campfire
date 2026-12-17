@@ -87,6 +87,7 @@ mod science_play;
 mod scrambler_play;
 mod sets_play;
 mod shield_play;
+mod skirmish_ai_play;
 mod skirmish_play;
 mod spawn_play;
 mod spy_play;
