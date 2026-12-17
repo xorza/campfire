@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 /// volume, from 0 to 1, and the share of it a play may lose, a play's volume drawn between
 /// `volume × (1 − loss)` and `volume`; its pitch's range, a play's rate drawn between its two, 1
 /// the file's own; its limit of plays at once, none for no limit; its range, none for a flat
-/// sound; who hears it (eva-and-sound.md, A play is its portions), and which of its positional plays
+/// sound; its class (eva-and-sound.md, The speech is a class of its own); who hears it
+/// (eva-and-sound.md, A play is its portions), and which of its positional plays
 /// the player does not hear (eva-and-sound.md, A sound is not heard past its range or where its
 /// player does not see); and the low pass of a
 /// positional play that starts off the screen, the share of its file's highest frequency it lets
@@ -38,6 +39,8 @@ pub struct SoundEvent {
     pub limit: Option<SoundLimit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<SoundRange>,
+    #[serde(default, skip_serializing_if = "SoundClass::is_effect")]
+    pub class: SoundClass,
     pub heard_by: Hearers,
     #[serde(default, skip_serializing_if = "SoundCull::is_never")]
     pub cull: SoundCull,
@@ -56,6 +59,17 @@ pub enum SoundCull {
     Never,
     Far,
     FarOrUnseen,
+}
+
+/// The class a sound plays in, whose volume it takes: an effect's, flat or positional by its
+/// range, or the speech's, flat, as Zero Hour's dialog streams at the speech's volume
+/// (eva-and-sound.md, The speech is a class of its own).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundClass {
+    #[default]
+    Effect,
+    Speech,
 }
 
 /// How a play draws its file: at random, never the last one again of a list of more than two, as
@@ -111,7 +125,8 @@ pub enum Hearers {
 impl SoundEvent {
     /// Whether it holds: a file at least, a delay's range in order, a volume and a loss of 0 to 1,
     /// a pitch's range of rates above 0 in order, a range from no distance below 0 to one past
-    /// it, each finite, a cull of a range alone, and a low pass above 0 to 1.
+    /// it, each finite, a cull of a range alone, a speech of no range, and a low pass above 0 to
+    /// 1.
     pub fn holds(&self) -> bool {
         let share = |share: f32| (0.0..=1.0).contains(&share);
         let [low, high] = self.pitch;
@@ -125,6 +140,7 @@ impl SoundEvent {
             && high.is_finite()
             && self.range.is_none_or(SoundRange::holds)
             && (self.range.is_some() || self.cull.is_never())
+            && (self.range.is_none() || self.class.is_effect())
             && self
                 .low_pass
                 .is_none_or(|share| share > 0.0 && share <= 1.0)
@@ -143,6 +159,17 @@ impl SoundCull {
     )]
     const fn is_never(&self) -> bool {
         matches!(self, Self::Never)
+    }
+}
+
+impl SoundClass {
+    /// Whether it is an effect's, which the file leaves out.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `skip_serializing_if` passes a reference"
+    )]
+    const fn is_effect(&self) -> bool {
+        matches!(self, Self::Effect)
     }
 }
 

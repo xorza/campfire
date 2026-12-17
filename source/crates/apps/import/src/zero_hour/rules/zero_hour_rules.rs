@@ -11,6 +11,7 @@ use crate::zero_hour::format::ini::command_map_ini::CommandMapIni;
 use crate::zero_hour::format::ini::command_set_ini::CommandSetIni;
 use crate::zero_hour::format::ini::control_bar_scheme_ini::ControlBarSchemeIni;
 use crate::zero_hour::format::ini::creation_list_ini::CreationListIni;
+use crate::zero_hour::format::ini::eva_ini::EvaIni;
 use crate::zero_hour::format::ini::fx_list_ini::FxListIni;
 use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::in_game_ui_ini::InGameUiIni;
@@ -75,6 +76,7 @@ pub(crate) struct ZeroHourRules {
     pub(crate) effects: FxListIni,
     pub(crate) creation_lists: CreationListIni,
     pub(crate) audio: AudioIni,
+    pub(crate) eva: EvaIni,
     pub(crate) strings: StringTable,
     /// The layouts of the match's end; none in a test's rules, which converts no end.
     pub(crate) end_layouts: Option<EndLayouts>,
@@ -179,6 +181,7 @@ impl ZeroHourRules {
                 CreationListIni::read,
             )?,
             audio: Self::audio(install)?,
+            eva: install.read_inis("Eva", EvaIni::default(), EvaIni::read)?,
             strings: Self::string_table(install)?,
             end_layouts: Some(EndLayouts::read(install)?),
             shell_layouts: Some(ShellLayouts::read(install)?),
@@ -203,11 +206,12 @@ impl ZeroHourRules {
         install.read_inis("AIData", ai, AiDataIni::read)
     }
 
-    /// The install's audio events, of its sound effects and its voices, its music, its
-    /// settings, and its misc audio's, as `AudioManager::init` reads them.
+    /// The install's audio events, of its sound effects, its voices and its speech, its music,
+    /// its settings, and its misc audio's, as `AudioManager::init` reads them.
     fn audio(install: &Install) -> Result<AudioIni, ZeroHourError> {
         let audio = install.read_inis("SoundEffects", AudioIni::default(), AudioIni::read)?;
         let audio = install.read_inis("Voice", audio, AudioIni::read)?;
+        let audio = install.read_inis("Speech", audio, AudioIni::read)?;
         let audio = install.read_inis("Music", audio, AudioIni::read)?;
         let audio = install.read_inis("AudioSettings", audio, AudioIni::read_settings)?;
         install.read_inis("MiscAudio", audio, AudioIni::read_misc)

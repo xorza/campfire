@@ -17,7 +17,7 @@ fn the_settings_read_as_the_options_write_them_and_as_the_mode_s_own_of_no_file_
     player_settings::write(&data, &settings).unwrap();
     assert_eq!(
         dir.read_text("data/settings.toml"),
-        "sounds = 1.0\nmusic = 0.5\nscroll = 1.0\n\
+        "sounds = 1.0\nspeech = 1.0\nmusic = 0.5\nscroll = 1.0\n\
          relays = [\"wss://relay.damus.io\", \"wss://nos.lol\", \"wss://relay.primal.net\"]\n"
     );
     assert_eq!(player_settings::read(&layout), settings);
@@ -32,12 +32,14 @@ fn the_settings_read_as_the_options_write_them_and_as_the_mode_s_own_of_no_file_
 fn the_settings_scale_the_mode_s_own_volumes_and_scroll() {
     let mut settings = SettingsFile::default();
     settings.set(PlayerSetting::Sounds, 1.25).unwrap();
+    settings.set(PlayerSetting::Speech, 0.5).unwrap();
     settings.set(PlayerSetting::Music, 0.5).unwrap();
     settings.set(PlayerSetting::Scroll, 2.5).unwrap();
-    // 0.8 × 1.25 = 1, 0.75 × 1.25 = 0.9375, 0.55 × 0.5 = 0.275.
+    // 0.8 × 1.25 = 1, 0.75 × 1.25 = 0.9375, 0.7 × 0.5 = 0.35, 0.55 × 0.5 = 0.275.
     let own = SoundVolumes {
         positional: 0.8,
         flat: 0.75,
+        speech: 0.7,
         music: 0.55,
     };
     assert_eq!(
@@ -45,6 +47,7 @@ fn the_settings_scale_the_mode_s_own_volumes_and_scroll() {
         SoundVolumes {
             positional: 1.0,
             flat: 0.9375,
+            speech: 0.7 * 0.5,
             music: 0.275,
         }
     );

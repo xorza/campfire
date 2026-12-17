@@ -27,7 +27,9 @@ use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
 use crate::zero_hour::client::effects_import::{ActionSources, EffectSources, EffectsImport};
 use crate::zero_hour::client::press_import;
-use crate::zero_hour::client::sound_import::{SoundImport, UnitSoundSources};
+use crate::zero_hour::client::sound_import::{
+    AnnouncedTags, AnnouncerSources, SoundImport, UnitSoundSources,
+};
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
@@ -37,6 +39,7 @@ use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::radius_cursor_type::RadiusCursorType;
+use crate::zero_hour::format::ini::special_power_ini::Superweapon;
 use crate::zero_hour::format::ini::weather_ini::WeatherIni;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::install::Install;
@@ -1228,8 +1231,37 @@ impl<'r> GameWrite<'r> {
             Some((faction.name.clone(), side))
         });
         let choice = FactionStart::choice();
-        let music = sounds.music(choice, factions)?;
-        let sound_file = sounds.sound_file(Some(music), losses)?;
+        let music = sounds.music(choice.clone(), factions)?;
+        // EVA's messages in each faction's voice, of the superweapons' public powers' actions
+        // (eva-and-sound.md, An announcer tells the player's events).
+        let mut superweapons = BTreeMap::<Superweapon, Vec<DeclaredName>>::new();
+        for (power, action) in production.power_actions() {
+            let Some(template) = game.powers.named(power) else {
+                continue;
+            };
+            if let (Some(superweapon), true) = (template.superweapon, template.public) {
+                let actions = superweapons.entry(superweapon).or_default();
+                if !actions.contains(action) {
+                    actions.push(action.clone());
+                }
+            }
+        }
+        let names = &game.names;
+        let announcer = AnnouncerSources {
+            eva: &game.eva,
+            choice,
+            factions: (start.factions.iter())
+                .filter_map(|faction| Some((faction.name.clone(), faction.side.as_deref()?)))
+                .collect(),
+            tags: AnnouncedTags {
+                victory: names.counts_for_victory.clone(),
+                infantry: names.infantry.clone(),
+                vehicle: names.vehicle.clone(),
+            },
+            superweapons,
+        };
+        let announcer = sounds.announcer(&announcer, losses)?;
+        let sound_file = sounds.sound_file(Some(music), announcer, losses)?;
         let textures = std::mem::take(&mut effects.textures);
         let file = EffectsFile::new(EffectsFields {
             wrecks: Self::wreck_ground(game),

@@ -5,16 +5,18 @@ use campfire_values::PackagePath;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::announcer::Announcer;
 use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
 use crate::error::SoundFileError;
 
 /// A mode's `client/sound.toml`: the volume of each class of sound, where the listener stands, how
-/// a near camera raises the positional sounds, the music, and the sound of the effects a unit
-/// plays as its level rises (02-engine-core.md, The listener is the game's microphone;
-/// 02-engine-core.md, Music by a choice; 02-engine-core.md, A level's rise shows over its unit). A
-/// mode of no file plays each class at its full volume, hears at the camera, raises nothing, and
-/// plays no music and no rise.
+/// a near camera raises the positional sounds, the music, the sound of the effects a unit plays as
+/// its level rises, and the announcer (02-engine-core.md, The listener is the game's microphone;
+/// 02-engine-core.md, Music by a choice; 02-engine-core.md, A level's rise shows over its unit;
+/// eva-and-sound.md, An announcer tells the player's events). A mode of no file plays each class at
+/// its full volume, hears at the camera, raises nothing, and plays no music, no rise and no
+/// announcement.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SoundFile {
     pub volumes: SoundVolumes,
@@ -27,15 +29,18 @@ pub struct SoundFile {
     pub music: Option<Music>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub promoted: Option<DeclaredName>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub announcer: Option<Announcer>,
 }
 
 /// The volume of each class of sound, from 0 to 1: the sounds that play at a place, those that
-/// play flat, and the music.
+/// play flat, the speech, and the music.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SoundVolumes {
     pub positional: f32,
     pub flat: f32,
+    pub speech: f32,
     pub music: f32,
 }
 
@@ -71,15 +76,17 @@ pub struct Music {
 
 impl SoundFile {
     /// Whether it holds; refused for a volume or a share past 0 to 1, a height below 0, a zoom
-    /// whose far is not past its near, or a playlist of no track, each number finite.
+    /// whose far is not past its near, a playlist of no track, each number finite, or an
+    /// announcer that does not hold.
     pub fn check(&self) -> Result<(), SoundFileError> {
         let share = |share: f32| (0.0..=1.0).contains(&share);
         let SoundVolumes {
             positional,
             flat,
+            speech,
             music,
         } = self.volumes;
-        if ![positional, flat, music].into_iter().all(share) {
+        if ![positional, flat, speech, music].into_iter().all(share) {
             return Err(SoundFileError::Volume);
         }
         let listener = |at: Listener| at.height >= 0.0 && at.height.is_finite() && share(at.share);
@@ -96,7 +103,7 @@ impl SoundFile {
         if let Some((value, _)) = playlists.into_iter().find(|(_, tracks)| tracks.is_empty()) {
             return Err(SoundFileError::Playlist(value.clone()));
         }
-        Ok(())
+        self.announcer.as_ref().map_or(Ok(()), Announcer::check)
     }
 
     /// Where a mode's package holds it.
@@ -111,6 +118,7 @@ impl Default for SoundVolumes {
         Self {
             positional: 1.0,
             flat: 1.0,
+            speech: 1.0,
             music: 1.0,
         }
     }
@@ -136,6 +144,8 @@ impl<'de> Deserialize<'de> for SoundFile {
             music: Option<Music>,
             #[serde(default)]
             promoted: Option<DeclaredName>,
+            #[serde(default)]
+            announcer: Option<Announcer>,
         }
         let Fields {
             volumes,
@@ -143,6 +153,7 @@ impl<'de> Deserialize<'de> for SoundFile {
             zoom,
             music,
             promoted,
+            announcer,
         } = Fields::deserialize(deserializer)?;
         let file = Self {
             volumes,
@@ -150,6 +161,7 @@ impl<'de> Deserialize<'de> for SoundFile {
             zoom,
             music,
             promoted,
+            announcer,
         };
         file.check().map_err(D::Error::custom)?;
         Ok(file)

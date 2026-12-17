@@ -23,20 +23,23 @@ use crate::view::sounds::play_portions::Portion;
 use crate::view::sounds::sound_play::cutoff_hz;
 use crate::view::sounds::type_sounds::SoundTest;
 
-/// A flat play starts at its draw times its class's volume, and a positional one silent, as the
-/// mix sets it from the listener.
+/// A flat play starts at its draw times its class's volume, the flat sounds' or the speech's, and
+/// a positional one silent, as the mix sets it from the listener.
 #[test]
 fn a_flat_play_starts_at_its_volume_and_a_positional_one_silent() {
     let volumes = |flat| SoundVolumes {
         positional: 0.5,
         flat,
-        music: 0.25,
+        speech: 0.25,
+        music: 0.125,
     };
-    let start = |volume, at, flat| start_volume(volume, at, volumes(flat));
-    assert_eq!(start(0.5, None, 0.75), Volume::Linear(0.375));
-    assert_eq!(start(0.25, None, 0.75), Volume::Linear(0.1875));
-    assert_eq!(start(0.5, None, 1.0), Volume::Linear(0.5));
-    assert_eq!(start(0.5, Some(Vec3::ZERO), 0.75), Volume::Linear(0.0));
+    let effect = |volume, at, flat| start_volume(volume, at, SoundClass::Effect, volumes(flat));
+    assert_eq!(effect(0.5, None, 0.75), Volume::Linear(0.375));
+    assert_eq!(effect(0.25, None, 0.75), Volume::Linear(0.1875));
+    assert_eq!(effect(0.5, None, 1.0), Volume::Linear(0.5));
+    assert_eq!(effect(0.5, Some(Vec3::ZERO), 0.75), Volume::Linear(0.0));
+    let speech = start_volume(0.5, None, SoundClass::Speech, volumes(0.75));
+    assert_eq!(speech, Volume::Linear(0.125));
 }
 
 #[test]
@@ -87,6 +90,7 @@ fn sounds_app(effects: &str) -> App {
         volumes: SoundVolumes {
             positional: 0.5,
             flat: 0.75,
+            speech: 0.5,
             music: 1.0,
         },
         ..SoundFile::default()

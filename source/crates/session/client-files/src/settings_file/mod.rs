@@ -14,6 +14,7 @@ use crate::player_setting::PlayerSetting;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SettingsFile {
     sounds: f32,
+    speech: f32,
     music: f32,
     scroll: f32,
     relays: Vec<RelayUrl>,
@@ -56,6 +57,7 @@ impl SettingsFile {
     pub const fn share(&self, setting: PlayerSetting) -> f32 {
         match setting {
             PlayerSetting::Sounds => self.sounds,
+            PlayerSetting::Speech => self.speech,
             PlayerSetting::Music => self.music,
             PlayerSetting::Scroll => self.scroll,
         }
@@ -69,6 +71,7 @@ impl SettingsFile {
         }
         *match setting {
             PlayerSetting::Sounds => &mut self.sounds,
+            PlayerSetting::Speech => &mut self.speech,
             PlayerSetting::Music => &mut self.music,
             PlayerSetting::Scroll => &mut self.scroll,
         } = share;
@@ -81,6 +84,7 @@ impl Default for SettingsFile {
     fn default() -> Self {
         Self {
             sounds: 1.0,
+            speech: 1.0,
             music: 1.0,
             scroll: 1.0,
             relays: (Self::DEFAULT_RELAYS.iter())
@@ -99,12 +103,14 @@ impl<'de> Deserialize<'de> for SettingsFile {
         #[serde(deny_unknown_fields)]
         struct Fields {
             sounds: Option<f32>,
+            speech: Option<f32>,
             music: Option<f32>,
             scroll: Option<f32>,
             relays: Option<Vec<RelayUrl>>,
         }
         let Fields {
             sounds,
+            speech,
             music,
             scroll,
             relays,
@@ -115,6 +121,7 @@ impl<'de> Deserialize<'de> for SettingsFile {
         }
         for (setting, share) in [
             (PlayerSetting::Sounds, sounds),
+            (PlayerSetting::Speech, speech),
             (PlayerSetting::Music, music),
             (PlayerSetting::Scroll, scroll),
         ] {

@@ -231,6 +231,7 @@ fn demise() -> Demise {
             id: DeathWayId::new(0),
             middle: Tick::new(25),
         }),
+        by_itself: false,
     }
 }
 

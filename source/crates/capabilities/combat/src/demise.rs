@@ -13,15 +13,18 @@ use serde::{Deserialize, Serialize};
 use crate::death_way_id::DeathWayId;
 use crate::on_death::OnDeath;
 
-/// How a dead unit died: the kind of its death and the way of its type's death it took, none of a
-/// death no way took (04-capabilities/combat.md, A death takes a way of its type). It is inserted
-/// as the unit dies, never changed in place, and reaches each client that holds its unit, which
-/// plays the way's look and the effects of its kind.
+/// How a dead unit died: the kind of its death, the way of its type's death it took, none of a
+/// death no way took (04-capabilities/combat.md, A death takes a way of its type), and whether its
+/// own damage killed it, as a suicide does (04-capabilities/combat.md, A death says whether its
+/// unit killed itself). It is inserted as the unit dies, never changed in place, and reaches each
+/// client that holds its unit, which plays the way's look and the effects of its kind, and tells
+/// its player of a unit lost to another's hand.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable)]
 pub struct Demise {
     pub kind: DeathKind,
     pub way: Option<TakenWay>,
+    pub by_itself: bool,
 }
 
 /// A way a death took, and the tick its middle plays at, which the server draws as Zero Hour's

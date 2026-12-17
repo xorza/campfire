@@ -45,7 +45,7 @@ use crate::view::fog::{FogSight, MatchFog};
 use crate::view::guise::Guise;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
-use crate::view::minimap::radar_events::{EventTime, RadarEvents};
+use crate::view::minimap::radar_events::{AttackMarked, EventTime, RadarEvents};
 use crate::view::worn::{ChangedWorn, Worn};
 
 /// The minimap's terrain, as the client composes it at load (02-engine-core.md, The minimap is
@@ -147,6 +147,7 @@ type ChangedUnits<'w, 's> = Query<
 
 impl Plugin for MinimapPlugin {
     fn build(&self, app: &mut App) {
+        app.add_message::<AttackMarked>();
         app.add_systems(PostStartup, MinimapView::spawn.before(ClientLoad::drop));
         app.add_systems(
             Update,
@@ -768,7 +769,7 @@ fn line(
     write(to);
 }
 
-mod radar_events;
+pub(super) mod radar_events;
 
 #[cfg(feature = "internals")]
 pub(crate) mod bench;

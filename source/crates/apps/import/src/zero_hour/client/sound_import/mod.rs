@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU32};
 
 use campfire_client_files::LifeShare;
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundCull, SoundEvent, SoundFile, SoundLimit, SoundLoops, SoundPick,
-    SoundRange, SoundVolumes, SoundWhen, UnitSound, UnitVoices, ZoomBoost,
+    AnnounceWhen, Announcement, Announcer, Hearers, Listener, Music, SoundClass, SoundCull,
+    SoundEvent, SoundFile, SoundLimit, SoundLoops, SoundPick, SoundRange, SoundVolumes, SoundWhen,
+    UnitSound, UnitVoices, Whose, ZoomBoost,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -14,8 +15,10 @@ use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::NameSpace;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::ini::audio_ini::{AudioIni, AudioSettings, IniAudioEvent};
+use crate::zero_hour::format::ini::eva_ini::EvaIni;
 use crate::zero_hour::format::ini::object_ini::ini_unit_sounds::IniUnitSounds;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
+use crate::zero_hour::format::ini::special_power_ini::Superweapon;
 use crate::zero_hour::format::wav::{WavEncoding, WavFile};
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::loss::dropped::Dropped;
@@ -55,6 +58,32 @@ pub(crate) struct UnitSoundSources<'a> {
     pub(crate) burns: Option<DeclaredName>,
     pub(crate) bands: [LifeShare; 2],
 }
+
+/// What an announcer converts of: EVA's messages; the music's choice, whose values the factions
+/// are; each faction, a value and its template's `Side`, by which a message's sounds are picked;
+/// the tags of a unit whose attack or death a message tells; and the actions of each superweapon's
+/// public powers.
+#[derive(Debug)]
+pub(crate) struct AnnouncerSources<'a> {
+    pub(crate) eva: &'a EvaIni,
+    pub(crate) choice: DeclaredName,
+    pub(crate) factions: Vec<(DeclaredName, &'a str)>,
+    pub(crate) tags: AnnouncedTags,
+    pub(crate) superweapons: BTreeMap<Superweapon, Vec<DeclaredName>>,
+}
+
+/// The tags of the units EVA tells of: a building that counts for victory, as
+/// `KINDOF_MP_COUNT_FOR_VICTORY` marks one, which a base's attack and a building's loss test, and
+/// an infantry's and a vehicle's, which a unit's loss tests.
+#[derive(Debug)]
+pub(crate) struct AnnouncedTags {
+    pub(crate) victory: DeclaredName,
+    pub(crate) infantry: DeclaredName,
+    pub(crate) vehicle: DeclaredName,
+}
+
+/// An announcement of a public cooldown's moment, of its actions and whose it is.
+type Timed = fn(Vec<DeclaredName>, Whose) -> AnnounceWhen;
 
 /// The base sides whose skirmish music the scripts play, each by the name its `Game_` tracks
 /// take (`SkirmishScripts.scb`).
@@ -256,19 +285,131 @@ where
         Ok(Music { choice, playlists })
     }
 
+    /// The announcer of `of` (eva-and-sound.md, An announcer tells the player's events): each of
+    /// EVA's messages it tells, in their order, of its priority, its pause and its expiry, each
+    /// faction's voice its side's sounds, matched by the side's name in either case as
+    /// `Eva::processPlayingMessages` matches it, each converted, a `NoSound` none, as
+    /// `GameAudio::addAudioEvent` plays nothing of it; none of a message of no sound, or of a
+    /// priority of 0, which never plays, and none of no message.
+    pub(crate) fn announcer(
+        &mut self,
+        of: &AnnouncerSources<'_>,
+        losses: &mut LossLog,
+    ) -> Result<Option<Announcer>, ZeroHourError> {
+        let mut announcements = Vec::new();
+        for event in of.eva.events() {
+            let Some(when) = Self::announced(&event.name, of) else {
+                continue;
+            };
+            let Some(priority) = NonZeroU32::new(event.priority) else {
+                continue;
+            };
+            let mut voices = BTreeMap::new();
+            for (value, side) in &of.factions {
+                let mut sides = event.sides.iter();
+                let Some(sounds) = sides.find(|at| at.side.eq_ignore_ascii_case(side)) else {
+                    continue;
+                };
+                let mut voice = Vec::new();
+                for name in &sounds.sounds {
+                    if !name.eq_ignore_ascii_case("NoSound") {
+                        voice.extend(self.event(name, losses)?);
+                    }
+                }
+                if !voice.is_empty() {
+                    voices.insert(value.clone(), voice);
+                }
+            }
+            if !voices.is_empty() {
+                announcements.push(Announcement {
+                    when,
+                    priority,
+                    pause_ms: event.pause_ms,
+                    expiry_ms: event.expiry_ms,
+                    voices,
+                });
+            }
+        }
+        Ok((!announcements.is_empty()).then(|| Announcer {
+            choice: of.choice.clone(),
+            announcements,
+        }))
+    }
+
+    /// What EVA's message `name` tells, of `of`'s tags and actions, as each message's
+    /// `setShouldPlay` calls it: low power; an attack on a building that counts for victory, as
+    /// `Radar::tryUnderAttackEvent` tells it; a lost building of the same and a lost infantry or
+    /// vehicle, as `Object::onDie` tells them; and a superweapon's public power's detection as its
+    /// building completes, its launch and its readiness, each of its player as the player regards
+    /// it. None of another message, or of a superweapon of no public power: an ally's attack, which
+    /// `tryUnderAttackEvent` never tells, as only the player's own objects call it; and the
+    /// messages of what the engine does not tell (09-zero-hour.md, Sound).
+    fn announced(name: &str, of: &AnnouncerSources<'_>) -> Option<AnnounceWhen> {
+        let tags = &of.tags;
+        let name = name.to_ascii_lowercase();
+        match name.as_str() {
+            "lowpower" => return Some(AnnounceWhen::PowerShort),
+            "baseunderattack" => {
+                let tags = vec![tags.victory.clone()];
+                return Some(AnnounceWhen::Attacked { tags });
+            }
+            "buildinglost" => {
+                let tags = vec![tags.victory.clone()];
+                return Some(AnnounceWhen::Lost { tags });
+            }
+            "unitlost" => {
+                let tags = vec![tags.infantry.clone(), tags.vehicle.clone()];
+                return Some(AnnounceWhen::Lost { tags });
+            }
+            _ => {}
+        }
+        let rest = name.strip_prefix("superweapon")?;
+        let moments: [(&str, Timed); 3] = [
+            ("detected_", |actions, whose| AnnounceWhen::TimerCame {
+                actions,
+                whose,
+            }),
+            ("launched_", |actions, whose| AnnounceWhen::TimerUsed {
+                actions,
+                whose,
+            }),
+            ("ready_", |actions, whose| AnnounceWhen::TimerReady {
+                actions,
+                whose,
+            }),
+        ];
+        let &(moment, timed) = moments
+            .iter()
+            .find(|(moment, _)| rest.starts_with(moment))?;
+        let rest = &rest[moment.len()..];
+        let owners = [
+            ("own_", Whose::Own),
+            ("ally_", Whose::Ally),
+            ("enemy_", Whose::Enemy),
+        ];
+        let &(owner, whose) = owners.iter().find(|(owner, _)| rest.starts_with(owner))?;
+        let rest = &rest[owner.len()..];
+        let superweapon = Superweapon::ALL
+            .into_iter()
+            .find(|superweapon| superweapon.message().eq_ignore_ascii_case(rest))?;
+        let actions = of.superweapons.get(&superweapon)?.clone();
+        Some(timed(actions, whose))
+    }
+
     /// The events the import made, by their package's names, every file of a sound written.
     pub(crate) fn finish(self) -> BTreeMap<DeclaredName, SoundEvent> {
         self.events
     }
 
-    /// The sound file of its settings and `music`: the positional sounds at their volume, the
-    /// flat ones at theirs less their share past the positional ones, as the options apply
-    /// `Relative2DVolume`, the music at its; the microphone; the zoom's boost; and the event of a
-    /// unit's rise, converted, none written to `losses` (02-engine-core.md, A level's rise shows
-    /// over its unit).
+    /// The sound file of its settings, `music` and `announcer`: the positional sounds at their
+    /// volume, the flat ones at theirs less their share past the positional ones, as the options
+    /// apply `Relative2DVolume`, the speech and the music at theirs; the microphone; the zoom's
+    /// boost; and the event of a unit's rise, converted, none written to `losses`
+    /// (02-engine-core.md, A level's rise shows over its unit).
     pub(crate) fn sound_file(
         &mut self,
         music: Option<Music>,
+        announcer: Option<Announcer>,
         losses: &mut LossLog,
     ) -> Result<SoundFile, ZeroHourError> {
         let promoted = match self.audio.unit_promoted.as_deref() {
@@ -292,6 +433,7 @@ where
             volumes: SoundVolumes {
                 positional,
                 flat,
+                speech: settings.speech_volume,
                 music: settings.music_volume,
             },
             listener: Some(Listener {
@@ -305,6 +447,7 @@ where
             }),
             music,
             promoted,
+            announcer,
         })
     }
 
@@ -321,10 +464,15 @@ where
             return Ok(None);
         };
         let declared = self.taken.claim(name)?;
+        let class = if event.speech {
+            SoundClass::Speech
+        } else {
+            SoundClass::Effect
+        };
         let mut read = |stems: &[String]| {
             let mut files = Vec::new();
             for stem in stems {
-                files.extend(self.sound(name, stem, losses)?);
+                files.extend(self.sound(name, stem, class, losses)?);
             }
             Ok::<_, ZeroHourError>(files)
         };
@@ -350,7 +498,9 @@ where
     /// `GLOBAL`, each part it drops given to `drop`: a loop of no count loops while held, one of a
     /// count below 1 plays once, as `AudioEventRTS::hasMoreLoops` counts it; unheard far or where
     /// its player does not see, and muffled off the screen, as the original's positional plays
-    /// are.
+    /// are; a dialog's speech, flat, as `Speech.ini` holds no dialog of the world, and at its own
+    /// pitch, as `MilesAudioManager::playStream` sets none (eva-and-sound.md, The speech is a class
+    /// of its own).
     fn sound_event(
         event: &IniAudioEvent,
         files: Vec<PackagePath>,
@@ -382,7 +532,9 @@ where
             }
         };
         let [low, high] = event.pitch;
-        let pitch = if low > 0.0 && low <= high && high.is_finite() {
+        let pitch = if event.speech {
+            [1.0, 1.0]
+        } else if low > 0.0 && low <= high && high.is_finite() {
             event.pitch
         } else {
             drop(SoundDropCause::Numbers);
@@ -394,7 +546,7 @@ where
             [event.min_range, event.max_range]
         };
         let range = SoundRange { full, silent };
-        let range = if !types.world {
+        let range = if !types.world || event.speech {
             None
         } else if range.holds() {
             Some(range)
@@ -455,23 +607,34 @@ where
             pitch,
             limit,
             range,
+            class: if event.speech {
+                SoundClass::Speech
+            } else {
+                SoundClass::Effect
+            },
             heard_by,
             cull,
             low_pass,
         }
     }
 
-    /// The package's path of the sound of the stem `stem` of the event `event`, its file read
-    /// and converted as it is first named; none for a file no archive holds or that does not
-    /// decode, written to `losses` for the event.
+    /// The package's path of the sound of the stem `stem` of the event `event` of `class`, its
+    /// file read and converted as it is first named, from `Speech`'s folder for speech and
+    /// `Sounds`' for another, as `AudioManager::getInfoForAudioEvent` finds a streamed dialog's;
+    /// none for a file no archive holds or that does not decode, written to `losses` for the event.
     fn sound(
         &mut self,
         event: &str,
         stem: &str,
+        class: SoundClass,
         losses: &mut LossLog,
     ) -> Result<Option<PackagePath>, ZeroHourError> {
         let stem = stem.to_ascii_lowercase();
-        let path = game_path::package_path(format!("client/sounds/{stem}.wav"))?;
+        let folder = match class {
+            SoundClass::Effect => "sounds",
+            SoundClass::Speech => "speech",
+        };
+        let path = game_path::package_path(format!("client/{folder}/{stem}.wav"))?;
         if let Some(&read) = self.files.get(&path) {
             if !read {
                 losses.drop(Dropped::of(event, SoundDropCause::Encoding));
@@ -479,9 +642,9 @@ where
             return Ok(read.then_some(path));
         }
         let localized = self.language.map(|language| {
-            ArchivePath::of(&format!("data\\audio\\sounds\\{language}\\{stem}.wav"))
+            ArchivePath::of(&format!("data\\audio\\{folder}\\{language}\\{stem}.wav"))
         });
-        let general = ArchivePath::of(&format!("data\\audio\\sounds\\{stem}.wav"));
+        let general = ArchivePath::of(&format!("data\\audio\\{folder}\\{stem}.wav"));
         let mut bytes = None;
         for from in localized.iter().chain([&general]) {
             bytes = (self.read)(from)?;

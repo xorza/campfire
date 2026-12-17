@@ -87,6 +87,15 @@ pub enum SoundFileError {
     /// The playlist of this value holds no track.
     #[error("the playlist of `{0}` holds no track")]
     Playlist(DeclaredName),
+    /// The announcer holds this many announcements, past its most.
+    #[error("the announcer holds {0} announcements, past its most")]
+    Announcements(usize),
+    /// The announcement at this place tests an empty list of tags or actions.
+    #[error("the announcement at {0} tests nothing")]
+    Untested(usize),
+    /// The announcement at this place gives a value a voice of no sound.
+    #[error("the announcement at {0} gives a value no sound")]
+    Voiceless(usize),
 }
 
 /// Why a fog file is none the client draws (02-engine-core.md, The fog is the one material's).

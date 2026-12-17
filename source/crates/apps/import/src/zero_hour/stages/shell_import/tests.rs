@@ -72,11 +72,12 @@ impl Offered {
             limits: LimitImport {
                 limits: BTreeMap::new(),
             },
-            // The flat sounds at 80 %, the positional at 60 %, the music silent, and the scroll at
-            // half its factor.
+            // The flat sounds at 80 %, the positional at 60 %, the speech at 70 %, the music
+            // silent, and the scroll at half its factor.
             audio: AudioSettings {
                 sound_volume: 0.8,
                 sound_3d_volume: 0.6,
+                speech_volume: 0.7,
                 ..AudioSettings::default()
             },
             game_data: GameDataIni::default(),
@@ -278,8 +279,8 @@ fn the_options_bind_the_sliders_of_the_settings_the_engine_holds_and_disable_the
         [&name("button_accept"), &name("button_back")]
     );
     assert_eq!(options.defaults, Some(name("button_defaults")));
-    // The sounds' own is the louder of 80 % and 60 %, the scroll's half its factor; the music,
-    // silent, takes no slider, nor the voices, which the engine does not play.
+    // The sounds' own is the louder of 80 % and 60 %, the voices' the speech's 70 %, the scroll's
+    // half its factor; the music, silent, takes no slider.
     let sliders: Vec<(&str, PlayerSetting, f32)> = (options.sliders.iter())
         .map(|slider| (slider.window.as_str(), slider.setting, slider.own))
         .collect();
@@ -287,6 +288,7 @@ fn the_options_bind_the_sliders_of_the_settings_the_engine_holds_and_disable_the
         sliders,
         [
             ("slider_sfxvolume", PlayerSetting::Sounds, 80.0),
+            ("slider_voice_volume", PlayerSetting::Speech, 70.0),
             ("slider_scroll_speed", PlayerSetting::Scroll, 50.0),
         ]
     );
@@ -301,7 +303,6 @@ fn the_options_bind_the_sliders_of_the_settings_the_engine_holds_and_disable_the
         disabled,
         [
             "slider_music_volume",
-            "slider_voice_volume",
             "check_alternate_mouse",
             "check3_dshadows"
         ]
@@ -320,7 +321,7 @@ fn the_options_bind_the_sliders_of_the_settings_the_engine_holds_and_disable_the
         .iter()
         .map(|slider| slider.setting)
         .collect();
-    assert_eq!(settings, [PlayerSetting::Scroll]);
+    assert_eq!(settings, [PlayerSetting::Speech, PlayerSetting::Scroll]);
     let refused = ShellImport::convert(&layouts(&["ButtonAccept"]), offered.sources(), &mut import);
     assert!(
         matches!(&refused, Err(ZeroHourError::NoWindow { window, .. }) if window == "ButtonAccept"),

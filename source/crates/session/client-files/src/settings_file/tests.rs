@@ -4,25 +4,27 @@ use super::*;
 
 #[test]
 fn a_settings_file_gives_its_shares_and_reads_as_it_writes() {
-    // The options menu of Zero Hour: the sounds at 100 of 80, the music at
-    // 100 of 55 halved and the scroll at 125 of 50.
+    // The options menu of Zero Hour: the sounds at 100 of 80, the speech at 35 of 70, the music
+    // at 100 of 55 halved and the scroll at 125 of 50.
     let mut settings = SettingsFile::default();
     settings.set(PlayerSetting::Sounds, 1.25).unwrap();
+    settings.set(PlayerSetting::Speech, 0.5).unwrap();
     settings.set(PlayerSetting::Music, 0.5).unwrap();
     settings.set(PlayerSetting::Scroll, 2.5).unwrap();
     assert_eq!(
         [
             PlayerSetting::Sounds,
+            PlayerSetting::Speech,
             PlayerSetting::Music,
             PlayerSetting::Scroll
         ]
         .map(|setting| settings.share(setting)),
-        [1.25, 0.5, 2.5]
+        [1.25, 0.5, 0.5, 2.5]
     );
     let text = Toml::write(&settings);
     assert_eq!(
         text,
-        "sounds = 1.25\nmusic = 0.5\nscroll = 2.5\n\
+        "sounds = 1.25\nspeech = 0.5\nmusic = 0.5\nscroll = 2.5\n\
          relays = [\"wss://relay.damus.io\", \"wss://nos.lol\", \"wss://relay.primal.net\"]\n"
     );
     assert_eq!(Toml::parse::<SettingsFile>(&text).unwrap(), settings);

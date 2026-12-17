@@ -32,6 +32,7 @@ fn a_death_is_seen_as_dead_reaches_its_unit_and_plays_unless_a_rollback_takes_it
             id: DeathWayId::new(2),
             middle: Tick::new(9),
         }),
+        by_itself: false,
     };
     let tags = UnitTags {
         tags: site,

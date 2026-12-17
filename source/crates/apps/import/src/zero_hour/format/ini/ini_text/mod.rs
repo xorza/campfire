@@ -552,6 +552,16 @@ impl<'a> IniLine<'a> {
         let value = self.value()?;
         Ok((!value.eq_ignore_ascii_case("none")).then_some(value))
     }
+
+    /// The names of a field of sounds, as `parseSoundsList` reads them, cut at every space, tab,
+    /// `,` and `=`.
+    pub(crate) fn sounds(&self) -> Vec<String> {
+        let tokens = self.tokens[1..].iter().flat_map(|token| token.split(','));
+        tokens
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
 }
 
 /// The list of the head word `kind` whose first line is `head`, its nuggets' lines the next of

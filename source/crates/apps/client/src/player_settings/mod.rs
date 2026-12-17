@@ -38,12 +38,13 @@ pub(crate) fn read(layout: &ClientLayout) -> SettingsFile {
 }
 
 /// The volumes of the mode's own `own`, each of its share of `settings`: the sounds', flat and
-/// positional alike, and the music's.
+/// positional alike, the speech's and the music's.
 pub(crate) fn volumes(settings: &SettingsFile, own: SoundVolumes) -> SoundVolumes {
     let sounds = settings.share(PlayerSetting::Sounds);
     SoundVolumes {
         positional: own.positional * sounds,
         flat: own.flat * sounds,
+        speech: own.speech * settings.share(PlayerSetting::Speech),
         music: own.music * settings.share(PlayerSetting::Music),
     }
 }

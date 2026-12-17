@@ -84,7 +84,9 @@ impl Dying {
                 progress.end(dues);
             }
             let tags = tags.map_or(TagSet::NONE, |tags| tags.tags);
-            let killing = deaths.killing(id).map(|death| (death.kind, death.overkill));
+            let killing = deaths.killing(id);
+            let by_itself = killing.is_some_and(|death| death.killer == Some(id));
+            let killing = killing.map(|death| (death.kind, death.overkill));
             let (kind, overkill) = killing.unwrap_or((DeathKind::FIRST, Num::ZERO));
             if killing.is_none() {
                 let fallen = Fallen {
@@ -115,7 +117,11 @@ impl Dying {
                 id: way.id,
                 middle: tick.start().after(way.middle),
             });
-            let demise = Demise { kind, way };
+            let demise = Demise {
+                kind,
+                way,
+                by_itself,
+            };
             if let Some(ticks) = taken.kept {
                 let at = tick.start().after(ticks);
                 commands.entity(entity).insert((Dead, demise, Decay { at }));

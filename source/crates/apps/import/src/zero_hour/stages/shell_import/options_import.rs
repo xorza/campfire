@@ -28,10 +28,11 @@ pub(super) struct OptionsImport {
 }
 
 /// The sliders of the settings the engine holds, each its window's own name: the sounds', which
-/// `OptionsMenu.cpp` sets for the flat and the positional sounds alike, the music's and the
-/// scroll's; the voices' slider sets the speech, which the engine does not yet play.
-const SLIDERS: [(&str, PlayerSetting); 3] = [
+/// `OptionsMenu.cpp` sets for the flat and the positional sounds alike, the voices', which sets
+/// the speech, the music's and the scroll's.
+const SLIDERS: [(&str, PlayerSetting); 4] = [
     ("SliderSFXVolume", PlayerSetting::Sounds),
+    ("SliderVoiceVolume", PlayerSetting::Speech),
     ("SliderMusicVolume", PlayerSetting::Music),
     ("SliderScrollSpeed", PlayerSetting::Scroll),
 ];
@@ -103,6 +104,7 @@ impl OptionsImport {
         let audio = sources.audio;
         let default = match setting {
             PlayerSetting::Sounds => audio.sound_volume.max(audio.sound_3d_volume),
+            PlayerSetting::Speech => audio.speech_volume,
             PlayerSetting::Music => audio.music_volume,
             PlayerSetting::Scroll => sources.game_data.default_scroll,
         };

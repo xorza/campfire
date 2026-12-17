@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use bevy::app::App;
 use bevy::asset::Handle;
+use bevy::ecs::message::Messages;
 use campfire_common::PlayerSlot;
 use campfire_sim::IdAllocator;
 
@@ -179,8 +180,9 @@ fn the_events_keep_the_newest_64_and_the_last_s_place() {
 #[test]
 fn a_drop_of_the_player_s_unit_s_life_marks_an_attack_after_the_quiet() {
     // The client plays player slot 1. A mark of a quiet of 1 s, 30 ticks; type 1 is never on
-    // the minimap.
+    // the minimap. Each mark tells its unit.
     let mut app = test_app::view();
+    app.add_message::<AttackMarked>();
     test_app::play(&mut app);
     app.insert_resource(rate());
     app.insert_resource(MinimapView {
@@ -209,6 +211,10 @@ fn a_drop_of_the_player_s_unit_s_life_marks_an_attack_after_the_quiet() {
         let events = app.world().resource::<RadarEvents>();
         (events.events.len(), events.last)
     };
+    let marked = |app: &mut App| -> Vec<Entity> {
+        let mut marked = app.world_mut().resource_mut::<Messages<AttackMarked>>();
+        marked.drain().map(|marked| marked.unit).collect()
+    };
     // The first frame hears the player's units' lives and marks nothing.
     assert_eq!(hear(&mut app), (0, None));
     assert!(app.world().get::<LifeHeard>(mine).is_some());
@@ -219,9 +225,11 @@ fn a_drop_of_the_player_s_unit_s_life_marks_an_attack_after_the_quiet() {
         app.world_mut().entity_mut(drop).insert(life(50));
     }
     assert_eq!(hear(&mut app), (0, None));
+    assert_eq!(marked(&mut app), []);
     app.world_mut().entity_mut(mine).insert(life(90));
     let first = Some(Vec2::new(3.0, -2.0));
     assert_eq!(hear(&mut app), (1, first));
+    assert_eq!(marked(&mut app), [mine]);
     // Within the quiet, at tick 29, a drop marks nothing, nor does a rise; at tick 30 a drop of
     // the unit moved to (9, 0, 9) marks there.
     app.insert_resource(SimTick::new(Tick::new(29)));
@@ -230,9 +238,11 @@ fn a_drop_of_the_player_s_unit_s_life_marks_an_attack_after_the_quiet() {
     app.insert_resource(SimTick::new(Tick::new(30)));
     app.world_mut().entity_mut(mine).insert(life(95));
     assert_eq!(hear(&mut app), (1, first));
+    assert_eq!(marked(&mut app), []);
     let moved = Position::from((9, 0, 9));
     app.world_mut().entity_mut(mine).insert((moved, life(70)));
     assert_eq!(hear(&mut app), (2, Some(Vec2::splat(9.0))));
+    assert_eq!(marked(&mut app), [mine]);
     // A unit that becomes the player's hears its life from then on: its first drop marks.
     app.insert_resource(SimTick::new(Tick::new(60)));
     let taken = Owner::new(PlayerSlot::new(1));
@@ -240,6 +250,7 @@ fn a_drop_of_the_player_s_unit_s_life_marks_an_attack_after_the_quiet() {
     assert_eq!(hear(&mut app), (2, Some(Vec2::splat(9.0))));
     app.world_mut().entity_mut(theirs).insert(life(40));
     assert_eq!(hear(&mut app), (3, Some(Vec2::splat(5.0))));
+    assert_eq!(marked(&mut app), [theirs]);
 }
 
 #[test]

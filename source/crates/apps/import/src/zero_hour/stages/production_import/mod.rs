@@ -957,6 +957,14 @@ impl ProductionImport {
         self.powered.get(&(producer.clone(), power.to_owned()))
     }
 
+    /// Each power of each producer, as the game names it, and the action a button of the
+    /// producer made of it, of each action it made, in order.
+    pub(crate) fn power_actions(&self) -> impl Iterator<Item = (&str, &DeclaredName)> {
+        (self.powered.iter())
+            .filter(|(_, action)| self.actions.contains_key(*action))
+            .map(|((_, power), action)| (power.as_str(), action))
+    }
+
     /// Converts the research button `named` of the set of `producer`: its action,
     /// made once, of the modifier its upgrade's name gives, for its producer's player or for its
     /// producer as the upgrade's type says, at its cost and after its time, and the producer's

@@ -2,6 +2,7 @@ use std::f32::consts::TAU;
 
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
+use bevy::ecs::message::{Message, MessageWriter};
 use bevy::ecs::query::{Allow, Changed, Or};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
@@ -75,6 +76,13 @@ pub(super) struct EventTime {
     pub(super) rate: MatchRate,
 }
 
+/// An attack's event the minimap marked on a unit of the player's, which the announcer tells
+/// (eva-and-sound.md, An announcement tells what its player's client sees).
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AttackMarked {
+    pub(crate) unit: Entity,
+}
+
 /// On a unit of the player's: its life when its life last changed, which a drop from marks an
 /// attack. In a sparse set, as it comes to a unit after its spawn.
 #[derive(Component, Debug)]
@@ -104,8 +112,9 @@ impl RadarEvents {
 
     /// Marks an attack on each of the player's units whose life dropped since it last changed, of
     /// a type the minimap shows, but within the mark's quiet after the last, over the whole map,
-    /// as retail Zero Hour's `tryEvent` keeps it; a unit that becomes the player's hears its life
-    /// from then on.
+    /// as retail Zero Hour's `tryEvent` keeps it, each mark written to `marked`, as
+    /// `tryUnderAttackEvent` tells EVA of the event it made; a unit that becomes the player's hears
+    /// its life from then on.
     #[expect(
         clippy::type_complexity,
         reason = "a Bevy query names its data and its filters in one type"
@@ -130,7 +139,7 @@ impl RadarEvents {
             ),
             (Or<(Changed<Life>, Changed<Owner>)>, Allow<Unpredicted>),
         >,
-        mut events: ResMut<'_, Self>,
+        (mut events, mut marked): (ResMut<'_, Self>, MessageWriter<'_, AttackMarked>),
         mut commands: Commands<'_, '_>,
     ) {
         let Some(mark) = events.attack else {
@@ -159,6 +168,7 @@ impl RadarEvents {
                         tick: now,
                         kind: EventKind::Attack,
                     });
+                    marked.write(AttackMarked { unit });
                 }
             }
         }

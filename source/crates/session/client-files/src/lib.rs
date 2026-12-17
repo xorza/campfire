@@ -12,6 +12,7 @@
 mod action_door;
 mod action_look;
 mod animation_extras;
+mod announcer;
 mod beam_look;
 mod camera_file;
 mod chassis;
@@ -94,6 +95,7 @@ mod wreck_ground;
 pub use crate::action_door::{ActionDoor, DoorDrive};
 pub use crate::action_look::ActionLook;
 pub use crate::animation_extras::{AnimationExtras, HiddenFrames};
+pub use crate::announcer::{AnnounceWhen, Announcement, Announcer, Whose};
 pub use crate::beam_look::{BeamLayer, BeamLook, BeamStrips, BeamTiles};
 pub use crate::camera_file::{CameraFile, CameraHeight};
 pub use crate::chassis::{
@@ -190,7 +192,7 @@ pub use crate::setup_menu::{
 pub use crate::shake_carry::ShakeCarry;
 pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens};
 pub use crate::sound_event::{
-    Hearers, SoundCull, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange,
+    Hearers, SoundClass, SoundCull, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange,
 };
 pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};
 pub use crate::spread::Spread;

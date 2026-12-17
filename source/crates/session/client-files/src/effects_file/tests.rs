@@ -9,7 +9,9 @@ use crate::list_tracer::ListTracer;
 use crate::particle_draw::{ParticleDraw, ParticleFacing};
 use crate::particle_wind::WindTurn;
 use crate::scorch_marks::ScorchCell;
-use crate::sound_event::{Hearers, SoundCull, SoundLimit, SoundLoops, SoundPick, SoundRange};
+use crate::sound_event::{
+    Hearers, SoundClass, SoundCull, SoundLimit, SoundLoops, SoundPick, SoundRange,
+};
 use crate::spread::Spread;
 use crate::tread_dust::SpeedScale;
 
@@ -447,6 +449,12 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
         files = ["client/sounds/click.wav"]
         volume = 1.0
         heard_by = "owner"
+
+        [sounds.lowpower]
+        files = ["client/speech/eupower.wav"]
+        volume = 1.0
+        class = "speech"
+        heard_by = "everyone"
     "#;
     let text = format!("{SMOKE}\n    [lists.tank_hit]\n    sounds = [\"tank_boom\"]\n{sound}");
     let file = EffectsFile::decode(text.as_bytes()).unwrap();
@@ -477,13 +485,14 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
                 full: 175.0,
                 silent: 800.0,
             }),
+            class: SoundClass::Effect,
             heard_by: Hearers::Everyone,
             cull: SoundCull::FarOrUnseen,
             low_pass: Some(0.5),
         }
     );
     // A sound of no field it may leave out draws at random, loses nothing, plays at its own
-    // pitch with no limit, and flat.
+    // pitch with no limit, and flat; one of speech plays in its class.
     assert_eq!(
         file.sounds()[&name("click")],
         SoundEvent {
@@ -498,10 +507,16 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
             pitch: [1.0, 1.0],
             limit: None,
             range: None,
+            class: SoundClass::Effect,
             heard_by: Hearers::Owner,
             cull: SoundCull::Never,
             low_pass: None,
         }
+    );
+    let speech = &file.sounds()[&name("lowpower")];
+    assert_eq!(
+        (speech.class, speech.range, speech.heard_by),
+        (SoundClass::Speech, None, Hearers::Everyone)
     );
     assert_eq!(EffectsFile::decode(&file.encode()).unwrap(), file);
     // The one way in refuses each part that does not hold, a writer's as a read's: a step of no
@@ -547,7 +562,7 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
 
     // A list's sound the file lacks, a sound of no file, a delay out of order, a volume past 1, a
     // pitch out of order or of no rate, a range whose silence is not past its full volume, a low
-    // pass of nothing or past all, and a flat sound's cull are refused.
+    // pass of nothing or past all, a flat sound's cull, and a speech of a range are refused.
     let refused = |from: &str, to: &str| {
         let text = text.replacen(from, to, 1);
         Toml::parse::<EffectsFile>(&text).unwrap_err().to_string()
@@ -566,4 +581,6 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
     let owner = "heard_by = \"owner\"";
     let culled = "heard_by = \"owner\"\n        cull = \"far\"";
     assert!(refused(owner, culled).contains("`click`"));
+    let ranged = "class = \"speech\"\n        range = { full = 1.0, silent = 2.0 }";
+    assert!(refused("class = \"speech\"", ranged).contains("`lowpower`"));
 }

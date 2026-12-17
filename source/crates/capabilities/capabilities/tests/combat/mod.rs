@@ -1355,8 +1355,11 @@ fn a_death_names_its_killer_and_assisters_and_the_dead_come_back_at_their_spawn(
             ],
             "{window:?}"
         );
-        // The hero stays, dead; the creep too, until its decay a frame's ticks on.
+        // The hero stays, dead; the creep too, until its decay a frame's ticks on. Neither died by
+        // its own damage.
         assert!(game.try_part::<Dead>(hero).is_some());
+        let by_itself = [hero, creep].map(|id| game.try_part::<Demise>(id).map(|d| d.by_itself));
+        assert_eq!(by_itself, [Some(false); 2]);
         assert!(game.try_part::<Decay>(creep).is_some());
     }
 
