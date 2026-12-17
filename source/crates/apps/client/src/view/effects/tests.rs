@@ -107,14 +107,21 @@ fn listed(list: &str, system: &str, attached: bool) -> String {
 /// Effects of steps of 1/32 s: the smoke, which emits for ever; the puff, which emits for 2
 /// steps particles of one step, so it is gone after its second; and the flare, which emits one
 /// particle of 100 steps. A burst is a puff on its object and a flare; a blast is a flare, which
-/// shakes the view by 2.5 and pulses a white light of 30 that falls over 2 steps, of shakes that
-/// reach 150 and of one pulse at once.
+/// shakes the view by 2.5, pulses a white light of 30 that falls over 2 steps and scorches the
+/// ground 5 round, of shakes that reach 150, of one pulse at once and of scorches of one cell.
 fn effects() -> EffectsFile {
     let text = [
         "step = 0.03125\ncap = 100\npulses = 1".to_owned(),
         "shakes = { range = 150.0, most = 10.0, keep = 0.75, still = 0.01 }".to_owned(),
+        concat!(
+            r#"scorches = { texture = "client/textures/scorch.ktx2", "#,
+            "cells = [{ low = [0.0, 0.25], high = [0.25, 0.0] }], ",
+            "most = 500, vertices = 32768, lift = 0.0625 }"
+        )
+        .to_owned(),
         "[lists.blast]\nshake = 2.5".to_owned(),
         "pulses = [{ color = [1.0, 1.0, 1.0], radius = 30.0, rise = 0, fall = 2 }]".to_owned(),
+        "scorches = [{ radius = 5.0, first = 0, last = 0 }]".to_owned(),
         "[systems.smoke]".to_owned(),
         system("smoke", 100, 0),
         "[systems.puff]".to_owned(),
@@ -431,8 +438,11 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     let at_muzzle = Vec3::new(5.0, 1.0, 0.0);
     assert_eq!(stage.particles(), [Vec3::ZERO, at_muzzle]);
     assert_eq!(stage.app.world().resource::<DeathsUnderWay>().len(), 1);
-    // Its blast shakes the view by its 2.5 at the camera's pivot, and pulses its light, half way
-    // down its fall of 2 at the step it played in; the burst of the shot did neither.
+    // Its blast scorches the ground where it played, shakes the view by its 2.5 at the camera's
+    // pivot, and pulses its light, half way down its fall of 2 at the step it played in; the
+    // burst of the shot did none of them.
+    let scorched = stage.app.world().resource::<ScorchRun>().places();
+    assert_eq!(scorched, [Vec2::ZERO]);
     let shaken = stage.app.world().resource::<ViewShake>().offset();
     assert!((shaken.length() - 2.5).abs() < 1e-6);
     // Of range 1 + 30, a light's strength is π² × 31² × (1/2) / (15/16)² over the exposure
@@ -463,9 +473,13 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     stage.frame();
     assert_eq!(stage.particles(), [Vec3::ZERO, at_muzzle, Vec3::ZERO]);
     assert_eq!(stage.app.world().resource::<DeathsUnderWay>().len(), 0);
-    // The flares' group draws its 3 particles, a quad each: 4 vertices and 2 triangles. The
-    // puffs' group, whose particles each lived one step, never held one, so it has no mesh.
-    assert_eq!(stage.meshes(), [[12, 18]]);
+    // Its end scorches the ground again. The scorches draw their two marks on level ground,
+    // their squares' corners and two triangles each; the flares' group its 3 particles, a quad
+    // each: 4 vertices and 2 triangles. The puffs' group, whose particles each lived one step,
+    // never held one, so it has no mesh.
+    let scorched = stage.app.world().resource::<ScorchRun>().places();
+    assert_eq!(scorched, [Vec2::ZERO; 2]);
+    assert_eq!(stage.meshes(), [[8, 12], [12, 18]]);
 }
 
 #[test]
@@ -574,8 +588,11 @@ fn a_projectile_trails_its_system_and_ends_in_its_list_where_it_stood() {
     assert_eq!(stage.particles(), [stood; 3]);
     stage.frame();
     assert_eq!(stage.particles(), [stood; 3]);
-    // The smoke's group draws 2 particles and the flare's 1.
-    assert_eq!(stage.meshes(), [[4, 6], [8, 12]]);
+    // The smoke's group draws 2 particles and the flare's 1, and the end's blast scorched the
+    // ground where the shell stood, its square on level ground.
+    let scorched = stage.app.world().resource::<ScorchRun>().places();
+    assert_eq!(scorched, [Vec2::new(stood.x, stood.z)]);
+    assert_eq!(stage.meshes(), [[4, 6], [4, 6], [8, 12]]);
 }
 
 #[test]

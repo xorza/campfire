@@ -4,6 +4,8 @@ use campfire_codec::Toml;
 
 use super::*;
 use crate::light_pulse::LightPulse;
+use crate::list_scorch::ListScorch;
+use crate::scorch_marks::ScorchCell;
 use crate::sound_event::{Hearers, SoundLimit, SoundPick, SoundRange};
 use crate::spread::Spread;
 use crate::tread_dust::SpeedScale;
@@ -218,17 +220,21 @@ fn tank_hit(fields: &mut EffectsFields) -> &mut EffectList {
 }
 
 #[test]
-fn a_list_shakes_the_view_and_pulses_lights_and_a_carry_shake_or_pulse_that_does_not_hold_is_refused()
- {
+fn a_list_shakes_pulses_and_scorches_and_one_that_does_not_hold_is_refused() {
     // Shakes reach 150 units, at most 10 strong, keep 3/4 a step and still at 0.01; at most 20
-    // pulses at once. The tank's hit shakes by 2.5 and pulses a yellow light of 30 that rises
-    // over 2 steps and falls over 15.
-    let shakes =
-        "    shakes = { range = 150.0, most = 10.0, keep = 0.75, still = 0.01 }\n    pulses = 20\n";
+    // pulses at once; up to 500 scorches of two cells, over 32768 vertices 0.0625 above the
+    // ground. The tank's hit shakes by 2.5, pulses a yellow light of 30 that rises over 2 steps
+    // and falls over 15, and scorches 15 round of either cell.
+    let shakes = r#"
+    shakes = { range = 150.0, most = 10.0, keep = 0.75, still = 0.01 }
+    pulses = 20
+    scorches = { texture = "client/textures/art/textures/exscorch01.ktx2", cells = [{ low = [0.0, 0.25], high = [0.25, 0.0] }, { low = [0.375, 0.25], high = [0.625, 0.0] }], most = 500, vertices = 32768, lift = 0.0625 }
+"#;
     let list = "
     [lists.tank_hit]
     shake = 2.5
     pulses = [{ color = [1.0, 1.0, 0.5], radius = 30.0, rise = 2, fall = 15 }]
+    scorches = [{ radius = 15.0, first = 0, last = 1 }]
 ";
     let text = format!("{shakes}{SMOKE}{list}");
     let file = EffectsFile::decode(text.as_bytes()).unwrap();
@@ -253,14 +259,46 @@ fn a_list_shakes_the_view_and_pulses_lights_and_a_carry_shake_or_pulse_that_does
             fall: NonZeroU32::new(15).unwrap(),
         }]
     );
+    assert_eq!(
+        hit.scorches,
+        [ListScorch {
+            radius: 15.0,
+            first: 0,
+            last: 1,
+        }]
+    );
+    let marks = file.scorches().unwrap();
+    assert_eq!(
+        (
+            marks.texture.as_str(),
+            marks.most,
+            marks.vertices,
+            marks.lift
+        ),
+        (
+            "client/textures/art/textures/exscorch01.ktx2",
+            500,
+            32768,
+            0.0625
+        )
+    );
+    assert_eq!(
+        marks.cells[1],
+        ScorchCell {
+            low: [0.375, 0.25],
+            high: [0.625, 0.0],
+        }
+    );
     assert_eq!(EffectsFile::decode(&file.encode()).unwrap(), file);
-    // A file of neither leaves both out as it writes, and reads back as none.
+    // A file of none leaves them out as it writes, and reads back as none.
     let plain = EffectsFile::decode(SMOKE.as_bytes()).unwrap();
     assert_eq!(plain.shakes(), ShakeCarry::NONE);
     assert_eq!(plain.pulses(), 0);
+    assert_eq!(plain.scorches(), None);
     let written = String::from_utf8(plain.encode()).unwrap();
     assert!(!written.contains("shakes"));
     assert!(!written.contains("pulses"));
+    assert!(!written.contains("scorches"));
 
     let fields = || Toml::parse::<EffectsFields>(&text).unwrap();
     let refused = |change: fn(&mut EffectsFields)| {
@@ -295,6 +333,34 @@ fn a_list_shakes_the_view_and_pulses_lights_and_a_carry_shake_or_pulse_that_does
     assert_eq!(
         refused(|fields| tank_hit(fields).pulses[0].color[2] = 1.5),
         list
+    );
+    // A scorch of no radius, of its cells backwards, of a cell past the marks', or of a file of
+    // no marks.
+    assert_eq!(
+        refused(|fields| tank_hit(fields).scorches[0].radius = 0.0),
+        list
+    );
+    assert_eq!(
+        refused(|fields| tank_hit(fields).scorches[0].first = 2),
+        list
+    );
+    assert_eq!(
+        refused(|fields| tank_hit(fields).scorches[0].last = 2),
+        list
+    );
+    assert_eq!(refused(|fields| fields.scorches = None), list);
+    // Marks of no cell, no mark or a lift not finite.
+    assert_eq!(
+        refused(|fields| fields.scorches.as_mut().unwrap().cells.clear()),
+        list
+    );
+    assert_eq!(
+        refused(|fields| fields.scorches.as_mut().unwrap().most = 0),
+        EffectsError::Scorches
+    );
+    assert_eq!(
+        refused(|fields| fields.scorches.as_mut().unwrap().lift = f32::NAN),
+        EffectsError::Scorches
     );
 }
 

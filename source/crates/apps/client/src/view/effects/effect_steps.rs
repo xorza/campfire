@@ -21,6 +21,7 @@ use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::fall_run::{FallEvent, FallRun};
 use crate::view::effects::particle_run::{FeltAt, ParticleRun};
 use crate::view::effects::pulse_run::PulseRun;
+use crate::view::effects::scorch_run::ScorchRun;
 use crate::view::effects::step_clock::StepClock;
 use crate::view::effects::wreck_run::WreckRun;
 use crate::view::effects::{EffectsPlugin, WreckSpawns};
@@ -48,13 +49,15 @@ type Riders<'w, 's> = (
     Res<'w, EntityIndex>,
 );
 
-/// The runs a step writes: the particles, the wrecks, the falls, the chassis and the pulses.
+/// The runs a step writes: the particles, the wrecks, the falls, the chassis, the pulses and the
+/// scorches, none of a file of no scorch.
 type StepRuns<'w> = (
     ResMut<'w, ParticleRun>,
     ResMut<'w, WreckRun>,
     ResMut<'w, FallRun>,
     ResMut<'w, ChassisRun>,
     ResMut<'w, PulseRun>,
+    Option<ResMut<'w, ScorchRun>>,
 );
 
 /// Where a step's effects stand: the ground's heights, none on a map of none, the view's shake,
@@ -84,7 +87,8 @@ impl EffectsPlugin {
     /// Runs the steps the frame's time owes, each of the book's length, over the ground's
     /// heights, or level ground at 0 on a map of none: the chassis, the particles, the wrecks, and
     /// the falls, each hit and blow-up played where it happens, a blown up drawing gone, then the
-    /// view's shake and the pulses, of what the lists played shook and pulsed; then turns
+    /// view's shake and the pulses, of what the lists played shook and pulsed, and the scorches
+    /// they marked; then turns
     /// each drawing of a chassis by its pose past its heading, a shot's along its flight, a
     /// unit's by its yaw, lifts it by its pose's height over the place its glide gave it, and
     /// gives one whose look turns tires its wheels, and places each wreck piece and each falling
@@ -97,7 +101,7 @@ impl EffectsPlugin {
             Res<'_, EffectPlays>,
             ResMut<'_, EffectSteps>,
         ),
-        (mut run, mut wrecks, mut falls, mut chassis, mut pulses): StepRuns<'_>,
+        (mut run, mut wrecks, mut falls, mut chassis, mut pulses, mut scorches): StepRuns<'_>,
         (heights, mut shake, rig): StepView<'_>,
         (mut places, glides, headings, mut wheel_poses, (drawings, riders, bodies, index)): (
             Query<'_, '_, &mut Transform>,
@@ -180,6 +184,11 @@ impl EffectsPlugin {
                 }
                 for &pulse in book.list_pulses(list) {
                     pulses.start(pulse, at);
+                }
+                if let Some(scorches) = &mut scorches {
+                    for &scorch in book.list_scorches(list) {
+                        scorches.add(scorch, at);
+                    }
                 }
             }
             view.step();

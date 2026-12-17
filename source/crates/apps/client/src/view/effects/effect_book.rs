@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use bevy::ecs::resource::Resource;
 use campfire_client_files::{
-    Blend, EffectsFile, LightPulse, ListedSystem, ParticleSystem, SoundEvent,
+    Blend, EffectsFile, LightPulse, ListScorch, ListedSystem, ParticleSystem, SoundEvent,
 };
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -12,9 +13,10 @@ use crate::view::system_id::SystemId;
 /// An effects file as the client plays it (02-engine-core.md, Effects are a format of the engine):
 /// its step and its cap, each system by its id, the systems it names and the group it draws in
 /// resolved once, as the file loads, each sound by its id, and each list by its id, each entry's
-/// system and each of its sounds resolved (02-engine-core.md, A sound is an effect), with its
-/// shake and its pulses (effects-left.md, A shake is an effect's; effects-left.md, A light pulse
-/// is a Bevy point light).
+/// system and each of its sounds resolved (02-engine-core.md, A sound is an effect), with what it
+/// makes felt at its place: its shake, its pulses and its scorches, these two of all the lists in
+/// one run each (effects-left.md, A shake is an effect's; effects-left.md, A light pulse is a Bevy
+/// point light; effects-left.md, A scorch is a mark of the ground).
 #[derive(Resource, Debug)]
 pub(crate) struct EffectBook {
     step: f32,
@@ -26,8 +28,9 @@ pub(crate) struct EffectBook {
     sound_ids: BTreeMap<DeclaredName, SoundId>,
     lists: Vec<Vec<BookEntry>>,
     list_sounds: Vec<Vec<SoundId>>,
-    list_shakes: Vec<Option<f32>>,
-    list_pulses: Vec<Vec<LightPulse>>,
+    list_felt: Vec<ListFelt>,
+    pulses: Vec<LightPulse>,
+    scorches: Vec<ListScorch>,
     list_ids: BTreeMap<DeclaredName, ListId>,
 }
 
@@ -36,6 +39,15 @@ pub(crate) struct EffectBook {
 pub(crate) struct BookEntry {
     pub(crate) system: SystemId,
     pub(crate) spec: ListedSystem,
+}
+
+/// What a list makes felt at its place: its shake, and its pulses' and its scorches' places in
+/// the book's runs of them.
+#[derive(Debug)]
+struct ListFelt {
+    shake: Option<f32>,
+    pulses: Range<usize>,
+    scorches: Range<usize>,
 }
 
 /// A list's place among a book's.
@@ -116,6 +128,20 @@ impl EffectBook {
                 entries.collect()
             })
             .collect();
+        let mut pulses = Vec::new();
+        let mut scorches = Vec::new();
+        let list_felt = (file.lists().values())
+            .map(|list| {
+                let start = [pulses.len(), scorches.len()];
+                pulses.extend_from_slice(&list.pulses);
+                scorches.extend_from_slice(&list.scorches);
+                ListFelt {
+                    shake: list.shake,
+                    pulses: start[0]..pulses.len(),
+                    scorches: start[1]..scorches.len(),
+                }
+            })
+            .collect();
         let list_ids = file
             .lists()
             .keys()
@@ -135,10 +161,9 @@ impl EffectBook {
             sound_ids,
             lists,
             list_sounds,
-            list_shakes: file.lists().values().map(|list| list.shake).collect(),
-            list_pulses: (file.lists().values())
-                .map(|list| list.pulses.clone())
-                .collect(),
+            list_felt,
+            pulses,
+            scorches,
             list_ids,
         }
     }
@@ -164,16 +189,31 @@ impl EffectBook {
         &self.list_sounds[usize::try_from(at).expect("a u32 fits usize")]
     }
 
+    /// Whether the list `id` shakes the view, pulses a light or scorches the ground.
+    pub(crate) fn is_felt(&self, id: ListId) -> bool {
+        let felt = self.felt(id);
+        felt.shake.is_some() || !felt.pulses.is_empty() || !felt.scorches.is_empty()
+    }
+
     /// The strength the list `id` shakes the view by, none for a list that shakes nothing.
     pub(crate) fn list_shake(&self, id: ListId) -> Option<f32> {
-        let ListId(at) = id;
-        self.list_shakes[usize::try_from(at).expect("a u32 fits usize")]
+        self.felt(id).shake
     }
 
     /// The lights the list `id` pulses.
     pub(crate) fn list_pulses(&self, id: ListId) -> &[LightPulse] {
+        &self.pulses[self.felt(id).pulses.clone()]
+    }
+
+    /// The scorches the list `id` marks the ground with.
+    pub(crate) fn list_scorches(&self, id: ListId) -> &[ListScorch] {
+        &self.scorches[self.felt(id).scorches.clone()]
+    }
+
+    /// What the list `id` makes felt.
+    fn felt(&self, id: ListId) -> &ListFelt {
         let ListId(at) = id;
-        &self.list_pulses[usize::try_from(at).expect("a u32 fits usize")]
+        &self.list_felt[usize::try_from(at).expect("a u32 fits usize")]
     }
 
     /// The id of the list of `name`; none for a name the file does not hold.

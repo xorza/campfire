@@ -10,6 +10,7 @@ use crate::client_path;
 use crate::effect_list::EffectList;
 use crate::error::EffectsError;
 use crate::particle_system::ParticleSystem;
+use crate::scorch_marks::ScorchMarks;
 use crate::shake_carry::ShakeCarry;
 use crate::sound_event::SoundEvent;
 use crate::track_marks::TrackMarks;
@@ -23,8 +24,9 @@ use crate::wreck_ground::WreckGround;
 /// a wreck meets the ground (02-engine-core.md, Wrecks move by the client's step); how a tread
 /// throws its dust and lays its track (02-engine-core.md, A tread throws dust while it drives;
 /// 02-engine-core.md, A tread lays track marks); how a shake of the view carries
-/// (effects-left.md, A shake is an effect's); and the most light pulses alive at once
-/// (effects-left.md, A light pulse is a Bevy point light).
+/// (effects-left.md, A shake is an effect's); the most light pulses alive at once
+/// (effects-left.md, A light pulse is a Bevy point light); and how its scorches mark the ground,
+/// none for a file of no scorch (effects-left.md, A scorch is a mark of the ground).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EffectsFile {
     step: f32,
@@ -38,6 +40,8 @@ pub struct EffectsFile {
     shakes: ShakeCarry,
     #[serde(skip_serializing_if = "is_zero")]
     pulses: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scorches: Option<ScorchMarks>,
     cap: u32,
     systems: BTreeMap<DeclaredName, ParticleSystem>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -61,6 +65,8 @@ pub struct EffectsFields {
     pub shakes: ShakeCarry,
     #[serde(default)]
     pub pulses: u16,
+    #[serde(default)]
+    pub scorches: Option<ScorchMarks>,
     pub cap: u32,
     #[serde(default)]
     pub systems: BTreeMap<DeclaredName, ParticleSystem>,
@@ -81,6 +87,7 @@ impl EffectsFields {
             tracks: TrackMarks::NONE,
             shakes: ShakeCarry::NONE,
             pulses: 0,
+            scorches: None,
             cap,
             systems: BTreeMap::new(),
             sounds: BTreeMap::new(),
@@ -91,9 +98,10 @@ impl EffectsFields {
 
 impl EffectsFile {
     /// The effects of `fields`; refused for a step not above 0 or not finite, a system or a
-    /// list's entry of a number not finite or of keys out of order, a list's shake or pulse that
-    /// does not hold, a sound that does not hold, a name of a system or a sound it does not hold,
-    /// or a ground, a dust, tracks or a shake's carry that do not hold, as a read refuses it.
+    /// list's entry of a number not finite or of keys out of order, a list's shake, pulse or
+    /// scorch that does not hold, a sound that does not hold, a name of a system or a sound it does not hold,
+    /// or a ground, a dust, tracks, a shake's carry or scorch marks that do not hold, as a read
+    /// refuses it.
     pub fn new(fields: EffectsFields) -> Result<Self, EffectsError> {
         let EffectsFields {
             step,
@@ -102,6 +110,7 @@ impl EffectsFile {
             tracks,
             shakes,
             pulses,
+            scorches,
             cap,
             systems,
             sounds,
@@ -113,7 +122,8 @@ impl EffectsFile {
         if let Some((name, _)) = systems.iter().find(|(_, system)| !system.holds()) {
             return Err(EffectsError::System(name.clone()));
         }
-        if let Some((name, _)) = lists.iter().find(|(_, list)| !list.holds()) {
+        let cells = scorches.as_ref().map_or(0, |scorches| scorches.cells.len());
+        if let Some((name, _)) = lists.iter().find(|(_, list)| !list.holds(cells)) {
             return Err(EffectsError::List(name.clone()));
         }
         let entries = lists
@@ -150,6 +160,9 @@ impl EffectsFile {
         if !shakes.holds() {
             return Err(EffectsError::Shakes);
         }
+        if scorches.as_ref().is_some_and(|scorches| !scorches.holds()) {
+            return Err(EffectsError::Scorches);
+        }
         Ok(Self {
             step,
             wrecks,
@@ -157,6 +170,7 @@ impl EffectsFile {
             tracks,
             shakes,
             pulses,
+            scorches,
             cap,
             systems,
             sounds,
@@ -187,6 +201,11 @@ impl EffectsFile {
     /// The most light pulses alive at once.
     pub const fn pulses(&self) -> u16 {
         self.pulses
+    }
+
+    /// How its scorches mark the ground, none for a file of no scorch.
+    pub const fn scorches(&self) -> Option<&ScorchMarks> {
+        self.scorches.as_ref()
     }
 
     /// Where a package holds it.

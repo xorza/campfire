@@ -10,7 +10,7 @@ pub enum EffectDropCause {
     Kind,
     /// A system of no shader, which the game draws in the shader drawn before it.
     Shader,
-    /// A system whose texture no archive holds.
+    /// A system, or a list's scorch, whose texture no archive holds.
     Texture,
     /// A system's wind motion, which it moves without.
     Wind,
@@ -25,7 +25,7 @@ pub enum EffectDropCause {
     LightPulse,
     /// A list's pulse of light sized by its object, which takes its `Radius`.
     PulseSize,
-    /// A list's nugget of a scorch on the terrain.
+    /// A list's scorch of no radius, which marks nothing.
     TerrainScorch,
     /// A list's nugget of a list played at a model's bones.
     AtBone,

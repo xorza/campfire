@@ -3,13 +3,15 @@ use campfire_common::DeclaredName;
 use serde::{Deserialize, Serialize};
 
 use crate::light_pulse::LightPulse;
+use crate::list_scorch::ListScorch;
 use crate::spread::Spread;
 
 /// An effect a weapon or a death plays: the particle systems it starts, each as its entry says,
 /// in their order, the sounds it plays at its place, each by its name in the effects file
 /// (02-engine-core.md, A sound is an effect), the strength it shakes the view by at its place
-/// (effects-left.md, A shake is an effect's), and the lights it pulses there (effects-left.md, A
-/// light pulse is a Bevy point light).
+/// (effects-left.md, A shake is an effect's), the lights it pulses there (effects-left.md, A
+/// light pulse is a Bevy point light), and the scorches it marks the ground with there
+/// (effects-left.md, A scorch is a mark of the ground).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EffectList {
@@ -21,6 +23,8 @@ pub struct EffectList {
     pub shake: Option<f32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pulses: Vec<LightPulse>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scorches: Vec<ListScorch>,
 }
 
 /// A particle system an effect starts, `count` times: each at the effect's point plus `offset`,
@@ -51,11 +55,13 @@ pub struct ListedSystem {
 }
 
 impl EffectList {
-    /// Whether its shake and its pulses hold: a shake above 0 and finite, and pulses that hold.
-    pub(crate) fn holds(&self) -> bool {
+    /// Whether its shake, its pulses and its scorches hold among `cells` cells of scorches: a
+    /// shake above 0 and finite, and pulses and scorches that hold.
+    pub(crate) fn holds(&self, cells: usize) -> bool {
         self.shake
             .is_none_or(|shake| shake > 0.0 && shake.is_finite())
             && self.pulses.iter().all(LightPulse::holds)
+            && self.scorches.iter().all(|scorch| scorch.holds(cells))
     }
 }
 

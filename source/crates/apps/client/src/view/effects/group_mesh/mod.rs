@@ -2,6 +2,7 @@ use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::camera::Camera3d;
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, Visibility};
+use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::query::{With, Without};
 use bevy::ecs::resource::Resource;
@@ -22,9 +23,11 @@ use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::effect_steps::EffectSteps;
 use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ViewAxes};
 use crate::view::effects::particle_run::ParticleRun;
+use crate::view::effects::scorch_run::ScorchRun;
 use crate::view::effects::stream_run::{StreamRun, StreamView};
 use crate::view::effects::track_run::TrackRun;
 use crate::view::file_material::FileMaterial;
+use crate::view::ground_heights::GroundHeights;
 
 /// The particles' draw groups, by the book's groups: the frame's quads, and each group's mesh.
 #[derive(Resource, Debug)]
@@ -36,6 +39,10 @@ pub(super) struct ParticleMeshes {
 /// The tracks' draw groups, by their textures' places: each group's mesh.
 #[derive(Resource, Debug)]
 pub(super) struct TrackMeshes(Vec<GroupMesh>);
+
+/// The scorches' draw group, of the marks' texture.
+#[derive(Resource, Debug)]
+pub(super) struct ScorchMesh(GroupMesh);
 
 /// The streams' draw groups, by their textures' places: each group's mesh.
 #[derive(Resource, Debug)]
@@ -95,6 +102,12 @@ impl ParticleMeshes {
 impl TrackMeshes {
     pub(super) const fn new(groups: Vec<GroupMesh>) -> Self {
         Self(groups)
+    }
+}
+
+impl ScorchMesh {
+    pub(super) const fn new(group: GroupMesh) -> Self {
+        Self(group)
     }
 }
 
@@ -165,6 +178,23 @@ impl EffectsPlugin {
         for (at, group) in stream_meshes.0.iter_mut().enumerate() {
             group.show(streams.group_mut(at), &mut meshes, &mut commands);
         }
+    }
+
+    /// Writes the scorches' mesh, after a scorch marked the ground or the ground moved under
+    /// them, and shows it while it holds any.
+    pub(super) fn draw_scorches(
+        (mut scorches, mut mesh): (ResMut<'_, ScorchRun>, ResMut<'_, ScorchMesh>),
+        heights: Option<Res<'_, GroundHeights>>,
+        mut meshes: ResMut<'_, Assets<Mesh>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let moved = heights.as_ref().is_some_and(DetectChanges::is_changed);
+        if !scorches.is_changed() && !moved {
+            return;
+        }
+        scorches.build(heights.as_deref());
+        mesh.0
+            .show(scorches.quads_mut(), &mut meshes, &mut commands);
     }
 
     /// Writes each beams' draw group's mesh of its beams' strips, facing the camera, and shows

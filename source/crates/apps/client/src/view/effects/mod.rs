@@ -28,11 +28,12 @@ use crate::view::effects::effect_plays::{EffectPlays, PlaySources};
 use crate::view::effects::effect_steps::EffectSteps;
 use crate::view::effects::fall_run::FallRun;
 use crate::view::effects::group_mesh::{
-    BeamMeshes, GroupKind, GroupMesh, ParticleMeshes, StreamMeshes, TrackMeshes,
+    BeamMeshes, GroupKind, GroupMesh, ParticleMeshes, ScorchMesh, StreamMeshes, TrackMeshes,
 };
 use crate::view::effects::muzzle_flashes::MuzzleFlashes;
 use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::pulse_run::{PulseDraw, PulseLight, PulseRun};
+use crate::view::effects::scorch_run::ScorchRun;
 use crate::view::effects::seen_deaths::SeenDeaths;
 use crate::view::effects::state_run::StateRun;
 use crate::view::effects::stream_run::StreamRun;
@@ -66,6 +67,7 @@ mod orbit_beams;
 pub(crate) mod particle_quads;
 pub(crate) mod particle_run;
 mod pulse_run;
+mod scorch_run;
 pub(crate) mod seen_deaths;
 mod state_run;
 pub(crate) mod step_clock;
@@ -99,9 +101,9 @@ struct WreckSpawns<'w, 's> {
     assets: Res<'w, AssetServer>,
 }
 
-/// A track's lift over the ground's quads, past the overlays' 1, so it draws over them where it
-/// shares a depth with them.
-const TRACK_BIAS: i32 = 2;
+/// A track's and a scorch's lift over the ground's quads, past the overlays' 1, so they draw over
+/// them where they share a depth with them.
+const MARK_BIAS: i32 = 2;
 
 /// The draws a particle run makes from, the same in every match.
 const SEED: u64 = 0x5EED_5EED_5EED_5EED;
@@ -145,6 +147,7 @@ impl Plugin for EffectsPlugin {
                     Self::step,
                     Self::light,
                     Self::draw,
+                    Self::draw_scorches.run_if(resource_exists::<ScorchRun>),
                     Self::stand_orbits,
                     Self::draw_beams,
                 )
@@ -194,31 +197,33 @@ impl EffectsPlugin {
                 GroupMesh::new(material, GroupKind::Particles)
             })
             .collect();
-        // A track draws as the ground it lies on, of its own texture.
+        // A track and a scorch draw as the ground they lie on, each of its own texture
+        // (effects-left.md, A scorch is a mark of the ground).
         let surface = load.terrain.as_ref().map(TerrainFile::surface);
-        let track_meshes: Vec<GroupMesh> = plays
-            .track_textures()
-            .iter()
-            .map(|path| {
-                let base = StandardMaterial {
-                    base_color_texture: Some(mode_texture(&assets, path, ImageSampler::Default)),
-                    ..StandardMaterial::default()
-                };
-                let base = match surface {
-                    Some(surface) => StandardMaterial {
-                        metallic: surface.metallic,
-                        perceptual_roughness: surface.roughness,
-                        reflectance: surface.specular * 0.5,
-                        ..base
-                    },
-                    None => base,
-                };
-                GroupMesh::new(
-                    materials.add(FileBlend::marks(base, TRACK_BIAS)),
-                    GroupKind::Marks,
-                )
-            })
-            .collect();
+        let mut mark = |path: &PackagePath| {
+            let base = StandardMaterial {
+                base_color_texture: Some(mode_texture(&assets, path, ImageSampler::Default)),
+                ..StandardMaterial::default()
+            };
+            let base = match surface {
+                Some(surface) => StandardMaterial {
+                    metallic: surface.metallic,
+                    perceptual_roughness: surface.roughness,
+                    reflectance: surface.specular * 0.5,
+                    ..base
+                },
+                None => base,
+            };
+            GroupMesh::new(
+                materials.add(FileBlend::marks(base, MARK_BIAS)),
+                GroupKind::Marks,
+            )
+        };
+        let track_meshes: Vec<GroupMesh> = plays.track_textures().iter().map(&mut mark).collect();
+        if let Some(marks) = file.scorches() {
+            commands.insert_resource(ScorchMesh::new(mark(&marks.texture)));
+            commands.insert_resource(ScorchRun::new(marks.clone(), SEED));
+        }
         // A stream adds its texture, repeated along it, as `W3DProjectileStreamDraw` draws with
         // `ShaderClass::_PresetAdditiveShader`.
         let repeated = ImageSampler::Descriptor(ImageSamplerDescriptor {

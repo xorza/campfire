@@ -93,6 +93,8 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     let textures = effects.textures.clone();
     let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
     assert_eq!((file.step(), file.cap()), (1.0 / 30.0, 2500));
+    // Of lists that scorch nothing, the file holds no marks.
+    assert_eq!(file.scorches(), None);
     assert_eq!(
         file.lists().keys().collect::<Vec<_>>(),
         [&declared("fx_tankhit")]
@@ -218,11 +220,24 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
 }
 
 #[test]
-fn a_list_s_shakes_add_and_its_pulses_light_in_frames_or_drop_as_the_game_draws_them() {
+fn a_list_s_shakes_add_its_pulses_light_in_frames_and_its_scorches_mark_or_drop_as_the_game_draws_them()
+ {
     // A severe and a strong shake, 5 and 2.5; a pulse of 30 that rises over 100 ms and falls over
     // 500, 3 and 15 frames; one of 19, which the game lights none of, and of 20, which it does;
-    // one sized by its object, of a `Radius` of 100; and one that never falls.
+    // one sized by its object, of a `Radius` of 100; one that never falls; a scorch of 15 at
+    // random, one of the shadow's 250, and one of no radius.
     let lists = "FXList FX_Blast
+  TerrainScorch
+    Type = RANDOM
+    Radius = 15
+  End
+  TerrainScorch
+    Type = SHADOW_SCORCH
+    Radius = 250
+  End
+  TerrainScorch
+    Type = SCORCH_2
+  End
   ViewShake
     Type = SEVERE
   End
@@ -264,12 +279,52 @@ End
     assert_eq!(
         losses.finish(),
         [
+            dropped("FX_Blast", EffectDropCause::TerrainScorch),
             dropped("FX_Blast", EffectDropCause::LightPulse),
             dropped("FX_Blast", EffectDropCause::PulseSize),
             dropped("FX_Dark", EffectDropCause::LightPulse),
         ]
     );
+    // The scorches' texture converts with the systems'.
+    assert!(
+        effects
+            .textures
+            .contains(&ArchivePath::of("art\\textures\\EXScorch01.tga"))
+    );
     let file = EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
+    // Up to 500 scorches over 32768 vertices, 0.625 / 10 m up; five cells, the fifth, the
+    // shadow's, the second of the second row: `u` from 1 × 1.5 / 4 = 0.375 to 0.625, and `v`
+    // from 0.625 at the least `z`, the game's most `y`, down to 0.375.
+    let marks = file.scorches().unwrap();
+    assert_eq!(
+        (
+            marks.texture.as_str(),
+            marks.most,
+            marks.vertices,
+            marks.lift
+        ),
+        (
+            "client/textures/art/textures/exscorch01.ktx2",
+            500,
+            32768,
+            0.0625
+        )
+    );
+    assert_eq!(marks.cells.len(), 5);
+    assert_eq!(
+        marks.cells[0],
+        ScorchCell {
+            low: [0.0, 0.25],
+            high: [0.25, 0.0],
+        }
+    );
+    assert_eq!(
+        marks.cells[4],
+        ScorchCell {
+            low: [0.375, 0.625],
+            high: [0.625, 0.375],
+        }
+    );
     // The shakes reach the game's 150, at most its 10, keeping 3/4 a step to 0.01; 20 pulses.
     assert_eq!(
         file.shakes(),
@@ -288,6 +343,13 @@ End
     );
     let blast = &file.lists()[&declared("fx_blast")];
     assert_eq!(blast.shake, Some(7.5));
+    // The random scorch draws from the four scorches, the shadow's is the fifth cell alone.
+    let scorch = |radius, first, last| ListScorch {
+        radius,
+        first,
+        last,
+    };
+    assert_eq!(blast.scorches, [scorch(15.0, 0, 3), scorch(250.0, 4, 4)]);
     // ⌈1 ms × 0.03⌉ is a frame; ⌈2333 × 0.03⌉ = ⌈69.99⌉ = 70.
     let fall = |frames| NonZeroU32::new(frames).unwrap();
     assert_eq!(

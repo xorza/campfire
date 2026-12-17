@@ -418,6 +418,7 @@ fn a_list_starts_its_systems_turned_and_offset_as_its_source_and_delayed_as_it_s
         sounds: Vec::new(),
         shake: None,
         pulses: Vec::new(),
+        scorches: Vec::new(),
     };
     let hit = EffectList {
         systems: vec![smoke, flash],

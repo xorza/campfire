@@ -40,6 +40,43 @@ fn quads(flipped: [bool; 4]) -> TerrainQuads {
 }
 
 #[test]
+fn a_span_holds_the_samples_whose_cells_meet_a_rectangle_clamped_to_the_grid() {
+    let heights = GroundHeights::of(grid(), Some(&quads([false, true, false, false])));
+    // x from −7 to 3 lies from sample 0 (−10) to 2 (10); z from −20 to −15 from 0 (−20) to 1
+    // (−10): a rectangle on a sample takes it alone on that side.
+    let span = heights.span(Vec2::new(-7.0, -20.0), Vec2::new(3.0, -15.0));
+    assert_eq!(
+        span,
+        GridSpan {
+            columns: 0..3,
+            rows: 0..2,
+        }
+    );
+    let span = heights.span(Vec2::new(-10.0, -20.0), Vec2::new(-10.0, -10.0));
+    assert_eq!(
+        span,
+        GridSpan {
+            columns: 0..1,
+            rows: 0..2,
+        }
+    );
+    // Past the grid, the span clamps to its edge samples, one a side for a rectangle wholly off.
+    let span = heights.span(Vec2::new(-100.0, 5.0), Vec2::new(100.0, 50.0));
+    assert_eq!(
+        span,
+        GridSpan {
+            columns: 0..3,
+            rows: 2..3,
+        }
+    );
+    // The sample [2, 0] stands at (10, 20 m, −20); [1, 2] at (0, 0, 0); cell 1 is flipped.
+    assert_eq!(heights.point(2, 0), Vec3::new(10.0, 20.0, -20.0));
+    assert_eq!(heights.point(1, 2), Vec3::new(0.0, 0.0, 0.0));
+    assert!(heights.is_flipped(1, 0));
+    assert!(!heights.is_flipped(0, 1));
+}
+
+#[test]
 fn a_height_lies_on_the_triangle_its_cell_draws_and_the_grids_edge_runs_on_past_it() {
     let grid = grid();
     let unflipped = GroundHeights::of(grid.clone(), Some(&quads([false; 4])));

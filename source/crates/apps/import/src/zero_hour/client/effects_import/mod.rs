@@ -2,12 +2,12 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU8, NonZeroU32};
 
-use bevy_math::{Quat, Vec3};
+use bevy_math::{Quat, Vec2, Vec3};
 use campfire_client_files::{
     ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
-    EffectList, EffectsFields, EmissionVelocity, EmissionVolume, LightPulse, ListedSystem,
-    LookDraw, OrbitLook, ParticleSystem, ShakeCarry, SlaveSystem, SoundEvent, Spread, StreamLook,
-    TrackLook, TreadLook,
+    EffectList, EffectsFields, EmissionVelocity, EmissionVolume, LightPulse, ListScorch,
+    ListedSystem, LookDraw, OrbitLook, ParticleSystem, ScorchCell, ScorchMarks, ShakeCarry,
+    SlaveSystem, SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -20,7 +20,7 @@ use crate::zero_hour::error::{NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::fx_list_ini::{
-    FxListIni, FxNugget, NuggetKind, ParticleNugget, PulseNugget,
+    FxListIni, FxNugget, NuggetKind, ParticleNugget, PulseNugget, ScorchKind, ScorchNugget,
 };
 use crate::zero_hour::format::ini::game_data_ini::IniShakes;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
@@ -61,6 +61,8 @@ pub(crate) struct EffectsImport {
     cap: u32,
     /// How a shake of the view carries.
     shakes: ShakeCarry,
+    /// How the scorches mark the ground, none of an install whose lists scorch nothing.
+    scorches: Option<ScorchMarks>,
     pub(crate) textures: BTreeSet<ArchivePath>,
 }
 
@@ -105,6 +107,21 @@ impl EffectsImport {
     /// `2 × PATHFIND_CELL_SIZE_F + 1`.
     const LEAST_PULSE: f32 = 21.0;
 
+    /// The texture of the scorches (`ScorchTextureClass`), its cells three a row, 1.5 of a
+    /// cell's side apart, of a quarter of the texture's side each (`W3DScorch::writeScorchToBuffer`).
+    const SCORCH_TEXTURE: &str = "EXScorch01.tga";
+    const SCORCHES_A_ROW: u8 = 3;
+    const SCORCH_PITCH: f32 = 1.5;
+    const SCORCH_SIDE: f32 = 0.25;
+
+    /// The most scorches at once (`MAX_SCORCH_MARKS`) and the most vertices they draw over
+    /// (`MAX_SCORCH_VERTEX`).
+    const MOST_SCORCHES: u16 = 500;
+    const SCORCH_VERTICES: u32 = 32768;
+
+    /// A scorch's lift over the terrain, a tenth of a height step, `MAP_HEIGHT_SCALE / 10`.
+    const SCORCH_LIFT: f32 = 10.0 / 16.0 / 10.0;
+
     /// The effects of `sources`, each list's sounds of `sounds` (02-engine-core.md, A sound is an
     /// effect); an error for two systems or two lists whose names give one, a texture of a name no
     /// package path holds, or a number not finite.
@@ -119,6 +136,7 @@ impl EffectsImport {
         W: FnMut(&PackagePath, &[u8]) -> Result<(), ZeroHourError>,
     {
         let names = Self::names(NameSpace::System, sources.systems.systems().keys())?;
+        let scorched = (sources.texture)(Self::SCORCH_TEXTURE);
         let mut drawn = BTreeMap::new();
         for (name, system) in sources.systems.systems() {
             let cause = match (system.kind, system.shader) {
@@ -143,6 +161,7 @@ impl EffectsImport {
             let mut heard = Vec::new();
             let mut shake = None;
             let mut pulses = Vec::new();
+            let mut scorches = Vec::new();
             for nugget in nuggets {
                 let particles = match nugget {
                     FxNugget::ParticleSystem(particles) => particles,
@@ -162,6 +181,14 @@ impl EffectsImport {
                         pulses.extend(Self::pulse(name, pulse, losses));
                         continue;
                     }
+                    FxNugget::Scorch(scorch) => {
+                        if scorched.is_none() {
+                            losses.drop(Dropped::of(name, EffectDropCause::Texture));
+                        } else {
+                            scorches.extend(Self::scorch(name, *scorch, losses));
+                        }
+                        continue;
+                    }
                     FxNugget::Other(kind) => {
                         losses.drop(Dropped::of(name, Self::nugget_cause(*kind)));
                         continue;
@@ -178,12 +205,14 @@ impl EffectsImport {
                     systems.push(entry);
                 }
             }
-            if !systems.is_empty() || !heard.is_empty() || shake.is_some() || !pulses.is_empty() {
+            let felt = shake.is_some() || !pulses.is_empty() || !scorches.is_empty();
+            if !systems.is_empty() || !heard.is_empty() || felt {
                 let list = EffectList {
                     systems,
                     sounds: heard,
                     shake,
                     pulses,
+                    scorches,
                 };
                 lists.insert(list_names[name.as_str()].clone(), list);
             }
@@ -237,6 +266,15 @@ impl EffectsImport {
             textures.insert(texture);
             systems.insert(names[name].clone(), converted);
         }
+        let any_scorch = lists.values().any(|list| !list.scorches.is_empty());
+        let scorches = match scorched.filter(|_| any_scorch) {
+            Some(texture) => {
+                let marks = Self::scorch_marks(game_path::texture(&texture)?);
+                textures.insert(texture);
+                Some(marks)
+            }
+            None => None,
+        };
         Ok(Self {
             systems,
             lists,
@@ -247,6 +285,7 @@ impl EffectsImport {
                 keep: Self::SHAKE_KEEP,
                 still: Self::SHAKE_STILL,
             },
+            scorches,
             textures,
         })
     }
@@ -262,6 +301,7 @@ impl EffectsImport {
             lists: self.lists,
             shakes: self.shakes,
             pulses: Self::MOST_PULSES,
+            scorches: self.scorches,
             ..EffectsFields::new(game_frames::SECONDS, self.cap)
         }
     }
@@ -721,7 +761,6 @@ impl EffectsImport {
         match kind {
             NuggetKind::RayEffect => EffectDropCause::RayEffect,
             NuggetKind::Tracer => EffectDropCause::Tracer,
-            NuggetKind::TerrainScorch => EffectDropCause::TerrainScorch,
             NuggetKind::FxListAtBonePos => EffectDropCause::AtBone,
         }
     }
@@ -760,6 +799,58 @@ impl EffectsImport {
             rise: frames(nugget.increase_ms),
             fall,
         })
+    }
+
+    /// The scorch of the list `list` that `nugget` makes (effects-left.md, A scorch is a mark of
+    /// the ground): of its cell, or of the four scorches' at random, as
+    /// `TerrainScorchFXNugget::doFXPos` draws one from `SCORCH_1` to `SCORCH_4`; none, counted, for
+    /// one of no radius, which draws nothing a mark can show, or of a radius not finite.
+    fn scorch(list: &str, nugget: ScorchNugget, losses: &mut LossLog) -> Option<ListScorch> {
+        if !nugget.radius.is_finite() {
+            losses.drop(Dropped::of(list, EffectDropCause::Number));
+            return None;
+        }
+        if nugget.radius <= 0.0 {
+            losses.drop(Dropped::of(list, EffectDropCause::TerrainScorch));
+            return None;
+        }
+        let (first, last) = match nugget.kind {
+            ScorchKind::Scorch1 => (0, 0),
+            ScorchKind::Scorch2 => (1, 1),
+            ScorchKind::Scorch3 => (2, 2),
+            ScorchKind::Scorch4 => (3, 3),
+            ScorchKind::Shadow => (4, 4),
+            ScorchKind::Random => (0, 3),
+        };
+        Some(ListScorch {
+            radius: nugget.radius,
+            first,
+            last,
+        })
+    }
+
+    /// The scorches' marks, of the texture `texture`: a cell of each kind a scorch names, its
+    /// texture's `v` running down as the game's `y` runs up, so up as the engine's `z` does not.
+    fn scorch_marks(texture: PackagePath) -> ScorchMarks {
+        let cells = (0..=4)
+            .map(|kind: u8| {
+                let corner = Vec2::new(
+                    f32::from(kind % Self::SCORCHES_A_ROW),
+                    f32::from(kind / Self::SCORCHES_A_ROW),
+                ) * (Self::SCORCH_PITCH * Self::SCORCH_SIDE);
+                ScorchCell {
+                    low: [corner.x, corner.y + Self::SCORCH_SIDE],
+                    high: [corner.x + Self::SCORCH_SIDE, corner.y],
+                }
+            })
+            .collect();
+        ScorchMarks {
+            texture,
+            cells,
+            most: Self::MOST_SCORCHES,
+            vertices: Self::SCORCH_VERTICES,
+            lift: Self::SCORCH_LIFT,
+        }
     }
 
     /// The entry of a list that `nugget` makes, of a system `names` gives; none for a count

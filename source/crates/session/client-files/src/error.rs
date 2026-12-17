@@ -48,12 +48,18 @@ pub enum EffectsError {
     /// is below 0 or not below the most, or a number is not finite.
     #[error("its shakes' carry does not hold")]
     Shakes,
+    /// Its scorches hold no cell, no mark or no vertex, or a number not finite.
+    #[error("its scorch marks do not hold")]
+    Scorches,
     /// The system of this name holds a number not finite, or keys out of order, or none.
     #[error("the particle system `{0}` holds a number not finite or keys out of order")]
     System(DeclaredName),
-    /// An entry of the list of this name holds a number not finite, or its shake or a pulse does
-    /// not hold.
-    #[error("the effect `{0}` holds a number not finite or a shake or a pulse that does not hold")]
+    /// An entry of the list of this name holds a number not finite, or its shake, a pulse or a
+    /// scorch does not hold, a scorch of a cell the file's marks do not hold or of a file of no
+    /// marks among them.
+    #[error(
+        "the effect `{0}` holds a number not finite or a shake, a pulse or a scorch that does not hold"
+    )]
     List(DeclaredName),
     /// A list or a system names a system of this name, which the file does not hold.
     #[error("the particle system `{0}` is named and not held")]

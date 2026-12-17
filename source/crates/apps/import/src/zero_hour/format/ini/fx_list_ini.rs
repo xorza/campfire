@@ -14,14 +14,15 @@ pub(crate) struct FxListIni {
 
 /// A nugget of a list: a particle system it starts, the audio event a sound plays, by its `Name`
 /// (`SoundFXNugget`), the kind of a shake of the view (`ViewShakeFXNugget`), a pulse of light
-/// (`LightPulseFXNugget`), or a nugget of another kind, which the import does not read past its
-/// kind.
+/// (`LightPulseFXNugget`), a scorch of the terrain (`TerrainScorchFXNugget`), or a nugget of
+/// another kind, which the import does not read past its kind.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum FxNugget {
     ParticleSystem(ParticleNugget),
     Sound(String),
     Shake(ShakeKind),
     Pulse(PulseNugget),
+    Scorch(ScorchNugget),
     Other(NuggetKind),
 }
 
@@ -30,8 +31,26 @@ pub(crate) enum FxNugget {
 pub(crate) enum NuggetKind {
     RayEffect,
     Tracer,
-    TerrainScorch,
     FxListAtBonePos,
+}
+
+/// A scorch of the terrain: its `Type`, `Random` by default, and its `Radius`, 0 by default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ScorchNugget {
+    pub(crate) kind: ScorchKind,
+    pub(crate) radius: f32,
+}
+
+/// A scorch's `Type` (`Scorches`): one of the four scorches, the shadow's mark, or one of the
+/// four drawn at random.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ScorchKind {
+    Scorch1,
+    Scorch2,
+    Scorch3,
+    Scorch4,
+    Shadow,
+    Random,
 }
 
 /// A shake's `Type` (`View::CameraShakeType`), `Normal` by default.
@@ -135,9 +154,22 @@ impl FxNugget {
                 }
                 return Ok(Self::Pulse(pulse));
             }
+            "terrainscorch" => {
+                let mut scorch = ScorchNugget {
+                    kind: ScorchKind::Random,
+                    radius: 0.0,
+                };
+                for line in &block.fields {
+                    match line.word() {
+                        "type" => scorch.kind = line.listed(ScorchKind::NAMES)?,
+                        "radius" => scorch.radius = line.real()?,
+                        _ => return Err(IniError::NotListed { line: line.number }),
+                    }
+                }
+                return Ok(Self::Scorch(scorch));
+            }
             "rayeffect" => NuggetKind::RayEffect,
             "tracer" => NuggetKind::Tracer,
-            "terrainscorch" => NuggetKind::TerrainScorch,
             "fxlistatbonepos" => NuggetKind::FxListAtBonePos,
             _ => {
                 let line = block.head.number;
@@ -157,6 +189,18 @@ impl ShakeKind {
         ("SEVERE", Self::Severe),
         ("CINE_EXTREME", Self::CineExtreme),
         ("CINE_INSANE", Self::CineInsane),
+    ];
+}
+
+impl ScorchKind {
+    /// Each kind by its name (`parseScorchType`).
+    const NAMES: &[(&str, Self)] = &[
+        ("SCORCH_1", Self::Scorch1),
+        ("SCORCH_2", Self::Scorch2),
+        ("SCORCH_3", Self::Scorch3),
+        ("SCORCH_4", Self::Scorch4),
+        ("SHADOW_SCORCH", Self::Shadow),
+        ("RANDOM", Self::Random),
     ];
 }
 
@@ -359,8 +403,14 @@ mod tests {
     }
 
     #[test]
-    fn a_shake_takes_its_kind_and_a_pulse_its_fields() {
+    fn a_shake_takes_its_kind_a_pulse_and_a_scorch_their_fields() {
         let text = "FXList FX_Blast
+  TerrainScorch
+    Type = SHADOW_SCORCH
+    Radius = 15
+  End
+  TerrainScorch
+  End
   ViewShake
   End
   ViewShake
@@ -379,10 +429,19 @@ End
 ";
         let mut ini = FxListIni::default();
         ini.read(text.as_bytes()).unwrap();
-        // A shake of no type is normal; a pulse of no field black, of no radius and no time.
+        // A scorch of no field is random, of no radius; a shake of no type is normal; a pulse of
+        // no field black, of no radius and no time.
         assert_eq!(
             ini.lists()["FX_Blast"],
             [
+                FxNugget::Scorch(ScorchNugget {
+                    kind: ScorchKind::Shadow,
+                    radius: 15.0,
+                }),
+                FxNugget::Scorch(ScorchNugget {
+                    kind: ScorchKind::Random,
+                    radius: 0.0,
+                }),
                 FxNugget::Shake(ShakeKind::Normal),
                 FxNugget::Shake(ShakeKind::CineInsane),
                 FxNugget::Pulse(PulseNugget {
@@ -395,9 +454,11 @@ End
                 FxNugget::Pulse(PulseNugget::default()),
             ]
         );
-        // A shake of a kind of no name, a field neither reads, a channel past 255 and a time
-        // below 0 are refused.
+        // A scorch or a shake of a kind of no name, a field none reads, a channel past 255 and a
+        // time below 0 are refused.
         for (from, to) in [
+            ("SHADOW_SCORCH", "SCORCH_5"),
+            ("Radius = 15", "Size = 15"),
             ("Type = CINE_INSANE", "Type = GENTLE"),
             ("Type = CINE_INSANE", "Kind = SUBTLE"),
             ("Radius = 30", "Size = 30"),
