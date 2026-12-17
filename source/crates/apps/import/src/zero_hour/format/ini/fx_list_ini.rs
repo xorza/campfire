@@ -13,23 +13,49 @@ pub(crate) struct FxListIni {
 }
 
 /// A nugget of a list: a particle system it starts, the audio event a sound plays, by its `Name`
-/// (`SoundFXNugget`), or a nugget of another kind, which the import does not read past its kind.
+/// (`SoundFXNugget`), the kind of a shake of the view (`ViewShakeFXNugget`), a pulse of light
+/// (`LightPulseFXNugget`), or a nugget of another kind, which the import does not read past its
+/// kind.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum FxNugget {
     ParticleSystem(ParticleNugget),
     Sound(String),
+    Shake(ShakeKind),
+    Pulse(PulseNugget),
     Other(NuggetKind),
 }
 
-/// A kind of nugget past a particle system's and a sound's (`TheFXListFieldParse`).
+/// A kind of nugget past those the import reads (`TheFXListFieldParse`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum NuggetKind {
     RayEffect,
     Tracer,
-    LightPulse,
-    ViewShake,
     TerrainScorch,
     FxListAtBonePos,
+}
+
+/// A shake's `Type` (`View::CameraShakeType`), `Normal` by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ShakeKind {
+    Subtle,
+    Normal,
+    Strong,
+    Severe,
+    CineExtreme,
+    CineInsane,
+}
+
+/// A pulse of light, each field as `LightPulseFXNugget::parse` reads it: its color, each channel
+/// a whole number from 0 to 255; its `Radius`, in world units; its `RadiusAsPercentOfObjectSize`,
+/// a share; and its `IncreaseTime` and `DecreaseTime` in milliseconds, which the game turns into
+/// frames. Each is 0 by default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PulseNugget {
+    pub(crate) color: [u8; 3],
+    pub(crate) radius: f32,
+    pub(crate) of_size: f32,
+    pub(crate) increase_ms: u32,
+    pub(crate) decrease_ms: u32,
 }
 
 /// A particle system nugget, each field as `ParticleSystemFXNugget::parse` reads it: `Offset` in
@@ -92,10 +118,25 @@ impl FxNugget {
                 }
                 return Ok(Self::Sound(name));
             }
+            "viewshake" => {
+                let mut kind = ShakeKind::Normal;
+                for line in &block.fields {
+                    match line.word() {
+                        "type" => kind = line.listed(ShakeKind::NAMES)?,
+                        _ => return Err(IniError::NotListed { line: line.number }),
+                    }
+                }
+                return Ok(Self::Shake(kind));
+            }
+            "lightpulse" => {
+                let mut pulse = PulseNugget::default();
+                for line in &block.fields {
+                    pulse.set(line)?;
+                }
+                return Ok(Self::Pulse(pulse));
+            }
             "rayeffect" => NuggetKind::RayEffect,
             "tracer" => NuggetKind::Tracer,
-            "lightpulse" => NuggetKind::LightPulse,
-            "viewshake" => NuggetKind::ViewShake,
             "terrainscorch" => NuggetKind::TerrainScorch,
             "fxlistatbonepos" => NuggetKind::FxListAtBonePos,
             _ => {
@@ -104,6 +145,50 @@ impl FxNugget {
             }
         };
         Ok(Self::Other(other))
+    }
+}
+
+impl ShakeKind {
+    /// Each kind by its name (`parseShakeType`).
+    const NAMES: &[(&str, Self)] = &[
+        ("SUBTLE", Self::Subtle),
+        ("NORMAL", Self::Normal),
+        ("STRONG", Self::Strong),
+        ("SEVERE", Self::Severe),
+        ("CINE_EXTREME", Self::CineExtreme),
+        ("CINE_INSANE", Self::CineInsane),
+    ];
+}
+
+impl Default for PulseNugget {
+    /// A pulse before its block sets it: black, of no radius and no time (its constructor).
+    fn default() -> Self {
+        Self {
+            color: [0; 3],
+            radius: 0.0,
+            of_size: 0.0,
+            increase_ms: 0,
+            decrease_ms: 0,
+        }
+    }
+}
+
+impl PulseNugget {
+    /// Sets the field `line` names; one it does not name is an error, as the game's table
+    /// refuses it.
+    fn set(&mut self, line: &IniLine<'_>) -> Result<(), IniError> {
+        let ms = |line: &IniLine<'_>| {
+            u32::try_from(line.int()?).map_err(|_| IniError::Range { line: line.number })
+        };
+        match line.word() {
+            "color" => self.color = line.rgb()?,
+            "radius" => self.radius = line.real()?,
+            "radiusaspercentofobjectsize" => self.of_size = line.percent()?,
+            "increasetime" => self.increase_ms = ms(line)?,
+            "decreasetime" => self.decrease_ms = ms(line)?,
+            _ => return Err(IniError::NotListed { line: line.number }),
+        }
+        Ok(())
     }
 }
 
@@ -209,7 +294,7 @@ mod tests {
         );
         let hit = &ini.lists()["FX_TankHit"];
         assert_eq!(hit.len(), 3);
-        assert_eq!(hit[1], FxNugget::Other(NuggetKind::ViewShake));
+        assert_eq!(hit[1], FxNugget::Shake(ShakeKind::Subtle));
         let FxNugget::ParticleSystem(spark) = &hit[0] else {
             panic!("the first is a particle system's");
         };
@@ -271,5 +356,57 @@ mod tests {
         );
         assert_eq!(fails(b"FXList A\n  Sound\n  End\n"), IniError::Unclosed);
         assert_eq!(fails(b"End\n"), IniError::StrayEnd { line: 1 });
+    }
+
+    #[test]
+    fn a_shake_takes_its_kind_and_a_pulse_its_fields() {
+        let text = "FXList FX_Blast
+  ViewShake
+  End
+  ViewShake
+    Type = CINE_INSANE
+  End
+  LightPulse
+    Color = R:255 G:255 B:128
+    Radius = 30
+    RadiusAsPercentOfObjectSize = 150%
+    IncreaseTime = 100
+    DecreaseTime = 500
+  End
+  LightPulse
+  End
+End
+";
+        let mut ini = FxListIni::default();
+        ini.read(text.as_bytes()).unwrap();
+        // A shake of no type is normal; a pulse of no field black, of no radius and no time.
+        assert_eq!(
+            ini.lists()["FX_Blast"],
+            [
+                FxNugget::Shake(ShakeKind::Normal),
+                FxNugget::Shake(ShakeKind::CineInsane),
+                FxNugget::Pulse(PulseNugget {
+                    color: [255, 255, 128],
+                    radius: 30.0,
+                    of_size: 1.5,
+                    increase_ms: 100,
+                    decrease_ms: 500,
+                }),
+                FxNugget::Pulse(PulseNugget::default()),
+            ]
+        );
+        // A shake of a kind of no name, a field neither reads, a channel past 255 and a time
+        // below 0 are refused.
+        for (from, to) in [
+            ("Type = CINE_INSANE", "Type = GENTLE"),
+            ("Type = CINE_INSANE", "Kind = SUBTLE"),
+            ("Radius = 30", "Size = 30"),
+            ("B:128", "B:256"),
+            ("DecreaseTime = 500", "DecreaseTime = -1"),
+        ] {
+            let mut ini = FxListIni::default();
+            let wrong = text.replacen(from, to, 1);
+            assert!(ini.read(wrong.as_bytes()).is_err(), "{to}");
+        }
     }
 }

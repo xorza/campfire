@@ -297,6 +297,17 @@ impl<'a> IniLine<'a> {
         Ok(color)
     }
 
+    /// The value of a color field of three channels, as `INI::parseRGBColor` reads `R:255 G:200
+    /// B:0`: each a whole number from 0 to 255; `Range` for one past them.
+    pub(crate) fn rgb(&self) -> Result<[u8; 3], IniError> {
+        let channels = self.int_coord(["R", "G", "B"])?;
+        let mut color = [0; 3];
+        for (at, channel) in color.iter_mut().zip(channels) {
+            *at = u8::try_from(channel).map_err(|_| IniError::Range { line: self.number })?;
+        }
+        Ok(color)
+    }
+
     /// The value of a field of names by label, as `parseFactionObjectCreationList` reads
     /// `Faction:America OCL:OCL_Pad`: the labels as `coord` reads them, each name as it stands.
     pub(crate) fn names_by<const N: usize>(

@@ -20,6 +20,23 @@ fn a_field_keeps_the_default_until_a_file_sets_it_and_the_last_file_wins() {
     ini.read(b"GameData\n  adjustclifftextures = NO\n  Use3WayTerrainBlends = 2\nEnd\n")
         .unwrap();
     assert_eq!(fields(&ini), (false, true));
+    // The shakes: the game's defaults, then retail's cinematic 7.5 and range of 200 once read.
+    let shakes = IniShakes {
+        intensities: [0.5, 1.0, 2.5, 5.0, 8.0, 12.0],
+        most: 10.0,
+        range: 150.0,
+    };
+    assert_eq!(ini.shakes, shakes);
+    ini.read(b"GameData\n  ShakeCineExtremeIntensity = 7.5\n  MaxShakeRange = 200.0\nEnd\n")
+        .unwrap();
+    assert_eq!(
+        ini.shakes,
+        IniShakes {
+            intensities: [0.5, 1.0, 2.5, 5.0, 7.5, 12.0],
+            range: 200.0,
+            ..shakes
+        }
+    );
     // No veterancy or garrison bonus by default; the shipped veteran's 110 % damage, 120 % rate
     // of fire and 120 % health, a heroic's 150 % health, and a garrison's 133 % range, once they
     // read; the other conditions and a garrison's other fields pass over.

@@ -8,6 +8,7 @@ use campfire_client_files::{
 use super::*;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
 use crate::zero_hour::format::ini::fx_list_ini::samples::FX_LISTS;
+use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::format::ini::particle_system_ini::samples::PARTICLE_SYSTEMS;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
@@ -65,6 +66,7 @@ where
         lists: &effects,
         trails,
         cap: 2500,
+        shakes: GameDataIni::default().shakes,
         texture: |name: &str| {
             (!name.starts_with("Lost")).then(|| ArchivePath::of(&format!("art\\textures\\{name}")))
         },
@@ -80,14 +82,13 @@ fn dropped(name: &str, cause: EffectDropCause) -> ImportLoss {
 fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_counted() {
     let mut losses = LossLog::default();
     let effects = effects(PARTICLE_SYSTEMS, FX_LISTS, &mut losses);
-    // The quiet list holds a sound of no event alone, so it goes, its sound and the hit's shake
-    // written down.
+    // The quiet list holds a sound of no event alone, so it goes, its sound written down.
     assert_eq!(
         losses.finish(),
-        [
-            ImportLoss::Sound(Dropped::of("Hush", SoundDropCause::NoEvent)),
-            dropped("FX_TankHit", EffectDropCause::ViewShake),
-        ]
+        [ImportLoss::Sound(Dropped::of(
+            "Hush",
+            SoundDropCause::NoEvent
+        ))]
     );
     let textures = effects.textures.clone();
     let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
@@ -119,7 +120,10 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     assert_eq!(heard.sounds()[&declared("hush")].volume, 0.5);
     let unheard = carried(samples, &[], &mut sounds, &mut losses);
     assert!(EffectsFile::new(unheard.finish(BTreeMap::new())).is_err());
-    let hit = &file.lists()[&declared("fx_tankhit")].systems;
+    // The hit shakes the view by a subtle shake's 0.5 and pulses nothing.
+    let tank_hit = &file.lists()[&declared("fx_tankhit")];
+    assert_eq!((tank_hit.shake, tank_hit.pulses.len()), (Some(0.5), 0));
+    let hit = &tank_hit.systems;
     assert_eq!(hit.len(), 2);
     assert_eq!(
         (&hit[0].system, hit[0].count, hit[0].delay),
@@ -211,6 +215,104 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
         })
     );
     assert_eq!(spark.alpha.len(), 1);
+}
+
+#[test]
+fn a_list_s_shakes_add_and_its_pulses_light_in_frames_or_drop_as_the_game_draws_them() {
+    // A severe and a strong shake, 5 and 2.5; a pulse of 30 that rises over 100 ms and falls over
+    // 500, 3 and 15 frames; one of 19, which the game lights none of, and of 20, which it does;
+    // one sized by its object, of a `Radius` of 100; and one that never falls.
+    let lists = "FXList FX_Blast
+  ViewShake
+    Type = SEVERE
+  End
+  ViewShake
+    Type = STRONG
+  End
+  LightPulse
+    Color = R:255 G:0 B:51
+    Radius = 30
+    IncreaseTime = 100
+    DecreaseTime = 500
+  End
+  LightPulse
+    Radius = 19
+    DecreaseTime = 500
+  End
+  LightPulse
+    Radius = 20
+    DecreaseTime = 1
+  End
+  LightPulse
+    Radius = 100
+    RadiusAsPercentOfObjectSize = 150%
+    DecreaseTime = 2333
+  End
+  LightPulse
+    Radius = 60
+  End
+End
+FXList FX_Dark
+  LightPulse
+    Radius = 10
+    DecreaseTime = 500
+  End
+End
+";
+    let mut losses = LossLog::default();
+    let effects = effects(PARTICLE_SYSTEMS, lists, &mut losses);
+    assert_eq!(
+        losses.finish(),
+        [
+            dropped("FX_Blast", EffectDropCause::LightPulse),
+            dropped("FX_Blast", EffectDropCause::PulseSize),
+            dropped("FX_Dark", EffectDropCause::LightPulse),
+        ]
+    );
+    let file = EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
+    // The shakes reach the game's 150, at most its 10, keeping 3/4 a step to 0.01; 20 pulses.
+    assert_eq!(
+        file.shakes(),
+        ShakeCarry {
+            range: 150.0,
+            most: 10.0,
+            keep: 0.75,
+            still: 0.01,
+        }
+    );
+    assert_eq!(file.pulses(), 20);
+    // The dark list, of no pulse left, goes.
+    assert_eq!(
+        file.lists().keys().collect::<Vec<_>>(),
+        [&declared("fx_blast")]
+    );
+    let blast = &file.lists()[&declared("fx_blast")];
+    assert_eq!(blast.shake, Some(7.5));
+    // ⌈1 ms × 0.03⌉ is a frame; ⌈2333 × 0.03⌉ = ⌈69.99⌉ = 70.
+    let fall = |frames| NonZeroU32::new(frames).unwrap();
+    assert_eq!(
+        blast.pulses,
+        [
+            LightPulse {
+                color: [1.0, 0.0, 0.2],
+                radius: 30.0,
+                rise: 3,
+                fall: fall(15),
+            },
+            LightPulse {
+                color: [0.0; 3],
+                radius: 20.0,
+                rise: 0,
+                fall: fall(1),
+            },
+            LightPulse {
+                color: [0.0; 3],
+                radius: 100.0,
+                rise: 0,
+                fall: fall(70),
+            },
+        ]
+    );
 }
 
 #[test]

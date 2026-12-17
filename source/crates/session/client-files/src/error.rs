@@ -44,11 +44,16 @@ pub enum EffectsError {
     /// than all, or a number is not finite.
     #[error("its tracks do not hold")]
     Tracks,
+    /// Its shakes' range or most is not above 0, the share they keep is past 0 to 1, their still
+    /// is below 0 or not below the most, or a number is not finite.
+    #[error("its shakes' carry does not hold")]
+    Shakes,
     /// The system of this name holds a number not finite, or keys out of order, or none.
     #[error("the particle system `{0}` holds a number not finite or keys out of order")]
     System(DeclaredName),
-    /// An entry of the list of this name holds a number not finite.
-    #[error("an entry of the effect `{0}` holds a number not finite")]
+    /// An entry of the list of this name holds a number not finite, or its shake or a pulse does
+    /// not hold.
+    #[error("the effect `{0}` holds a number not finite or a shake or a pulse that does not hold")]
     List(DeclaredName),
     /// A list or a system names a system of this name, which the file does not hold.
     #[error("the particle system `{0}` is named and not held")]

@@ -3,7 +3,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::query::Allow;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Query, Res, ResMut};
-use bevy::math::{Quat, Vec3};
+use bevy::math::{Quat, Vec2, Vec3};
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_client_files::WreckGround;
@@ -12,13 +12,15 @@ use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::Body;
 use campfire_values::UnitType;
 
+use crate::view::camera_rig::CameraRig;
 use crate::view::drawing::DrawingOf;
 use crate::view::effects::chassis_run::overlap::Overlap;
 use crate::view::effects::chassis_run::{ChassisDrawn, ChassisRun, Ride};
 use crate::view::effects::effect_book::EffectBook;
 use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::fall_run::{FallEvent, FallRun};
-use crate::view::effects::particle_run::ParticleRun;
+use crate::view::effects::particle_run::{FeltAt, ParticleRun};
+use crate::view::effects::pulse_run::PulseRun;
 use crate::view::effects::step_clock::StepClock;
 use crate::view::effects::wreck_run::WreckRun;
 use crate::view::effects::{EffectsPlugin, WreckSpawns};
@@ -26,6 +28,7 @@ use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::shot_heading::ShotHeading;
+use crate::view::view_shake::ViewShake;
 use crate::view::wheel_pose::WheelPose;
 
 /// The effects' steps: the time the frames owe them, and how the wrecks and the falls meet the
@@ -45,12 +48,21 @@ type Riders<'w, 's> = (
     Res<'w, EntityIndex>,
 );
 
-/// The runs a step writes: the particles, the wrecks, the falls and the chassis.
+/// The runs a step writes: the particles, the wrecks, the falls, the chassis and the pulses.
 type StepRuns<'w> = (
     ResMut<'w, ParticleRun>,
     ResMut<'w, WreckRun>,
     ResMut<'w, FallRun>,
     ResMut<'w, ChassisRun>,
+    ResMut<'w, PulseRun>,
+);
+
+/// Where a step's effects stand: the ground's heights, none on a map of none, the view's shake,
+/// and the camera the shake falls off from, none in a view of no camera, which shakes none.
+type StepView<'w> = (
+    Option<Res<'w, GroundHeights>>,
+    ResMut<'w, ViewShake>,
+    Option<Res<'w, CameraRig>>,
 );
 
 impl EffectSteps {
@@ -71,7 +83,8 @@ impl EffectSteps {
 impl EffectsPlugin {
     /// Runs the steps the frame's time owes, each of the book's length, over the ground's
     /// heights, or level ground at 0 on a map of none: the chassis, the particles, the wrecks, and
-    /// the falls, each hit and blow-up played where it happens, a blown up drawing gone; then turns
+    /// the falls, each hit and blow-up played where it happens, a blown up drawing gone, then the
+    /// view's shake and the pulses, of what the lists played shook and pulsed; then turns
     /// each drawing of a chassis by its pose past its heading, a shot's along its flight, a
     /// unit's by its yaw, lifts it by its pose's height over the place its glide gave it, and
     /// gives one whose look turns tires its wheels, and places each wreck piece and each falling
@@ -84,8 +97,8 @@ impl EffectsPlugin {
             Res<'_, EffectPlays>,
             ResMut<'_, EffectSteps>,
         ),
-        (mut run, mut wrecks, mut falls, mut chassis): StepRuns<'_>,
-        heights: Option<Res<'_, GroundHeights>>,
+        (mut run, mut wrecks, mut falls, mut chassis, mut pulses): StepRuns<'_>,
+        (heights, mut shake, rig): StepView<'_>,
         (mut places, glides, headings, mut wheel_poses, (drawings, riders, bodies, index)): (
             Query<'_, '_, &mut Transform>,
             Query<'_, '_, &Glide>,
@@ -137,6 +150,8 @@ impl EffectsPlugin {
             let fall = plays.and_then(|plays| plays.fall.as_ref());
             fall.expect("a falling drawing's type falls")
         };
+        let view = shake.bypass_change_detection();
+        let offset = view.offset();
         for _ in 0..owed {
             chassis.step(step, ride);
             run.step(&book, &ground);
@@ -159,6 +174,19 @@ impl EffectsPlugin {
                     spawns.spawn(scene, place)
                 });
             }
+            for FeltAt { list, at } in run.take_felt() {
+                if let (Some(strength), Some(rig)) = (book.list_shake(list), &rig) {
+                    view.add(strength, Vec2::new(at.x, at.z), rig.pivot());
+                }
+                for &pulse in book.list_pulses(list) {
+                    pulses.start(pulse, at);
+                }
+            }
+            view.step();
+            pulses.step();
+        }
+        if view.offset() != offset {
+            shake.set_changed();
         }
         for entity in gone.drain(..) {
             spawns.commands.entity(entity).despawn();

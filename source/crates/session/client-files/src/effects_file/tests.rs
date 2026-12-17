@@ -1,8 +1,9 @@
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU32};
 
 use campfire_codec::Toml;
 
 use super::*;
+use crate::light_pulse::LightPulse;
 use crate::sound_event::{Hearers, SoundLimit, SoundPick, SoundRange};
 use crate::spread::Spread;
 use crate::tread_dust::SpeedScale;
@@ -210,6 +211,91 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
         &treads.replace("opaque = 25", "opaque = 101"),
     );
     assert!(opaque.contains("tracks"), "{opaque}");
+}
+
+fn tank_hit(fields: &mut EffectsFields) -> &mut EffectList {
+    fields.lists.get_mut(&declared("tank_hit")).unwrap()
+}
+
+#[test]
+fn a_list_shakes_the_view_and_pulses_lights_and_a_carry_shake_or_pulse_that_does_not_hold_is_refused()
+ {
+    // Shakes reach 150 units, at most 10 strong, keep 3/4 a step and still at 0.01; at most 20
+    // pulses at once. The tank's hit shakes by 2.5 and pulses a yellow light of 30 that rises
+    // over 2 steps and falls over 15.
+    let shakes =
+        "    shakes = { range = 150.0, most = 10.0, keep = 0.75, still = 0.01 }\n    pulses = 20\n";
+    let list = "
+    [lists.tank_hit]
+    shake = 2.5
+    pulses = [{ color = [1.0, 1.0, 0.5], radius = 30.0, rise = 2, fall = 15 }]
+";
+    let text = format!("{shakes}{SMOKE}{list}");
+    let file = EffectsFile::decode(text.as_bytes()).unwrap();
+    assert_eq!(
+        file.shakes(),
+        ShakeCarry {
+            range: 150.0,
+            most: 10.0,
+            keep: 0.75,
+            still: 0.01,
+        }
+    );
+    assert_eq!(file.pulses(), 20);
+    let hit = &file.lists()[&declared("tank_hit")];
+    assert_eq!(hit.shake, Some(2.5));
+    assert_eq!(
+        hit.pulses,
+        [LightPulse {
+            color: [1.0, 1.0, 0.5],
+            radius: 30.0,
+            rise: 2,
+            fall: NonZeroU32::new(15).unwrap(),
+        }]
+    );
+    assert_eq!(EffectsFile::decode(&file.encode()).unwrap(), file);
+    // A file of neither leaves both out as it writes, and reads back as none.
+    let plain = EffectsFile::decode(SMOKE.as_bytes()).unwrap();
+    assert_eq!(plain.shakes(), ShakeCarry::NONE);
+    assert_eq!(plain.pulses(), 0);
+    let written = String::from_utf8(plain.encode()).unwrap();
+    assert!(!written.contains("shakes"));
+    assert!(!written.contains("pulses"));
+
+    let fields = || Toml::parse::<EffectsFields>(&text).unwrap();
+    let refused = |change: fn(&mut EffectsFields)| {
+        let mut fields = fields();
+        change(&mut fields);
+        EffectsFile::new(fields).unwrap_err()
+    };
+    // A carry of no range, of a share kept of 1 or of a still at its most.
+    assert_eq!(
+        refused(|fields| fields.shakes.range = 0.0),
+        EffectsError::Shakes
+    );
+    assert_eq!(
+        refused(|fields| fields.shakes.keep = 1.0),
+        EffectsError::Shakes
+    );
+    assert_eq!(
+        refused(|fields| fields.shakes.still = 10.0),
+        EffectsError::Shakes
+    );
+    // A shake of none or of no finite strength, a pulse of no radius or of a channel past 1.
+    let list = EffectsError::List(declared("tank_hit"));
+    assert_eq!(refused(|fields| tank_hit(fields).shake = Some(0.0)), list);
+    assert_eq!(
+        refused(|fields| tank_hit(fields).shake = Some(f32::INFINITY)),
+        list
+    );
+    assert_eq!(
+        refused(|fields| tank_hit(fields).pulses[0].radius = 0.0),
+        list
+    );
+    assert_eq!(
+        refused(|fields| tank_hit(fields).pulses[0].color[2] = 1.5),
+        list
+    );
 }
 
 #[test]

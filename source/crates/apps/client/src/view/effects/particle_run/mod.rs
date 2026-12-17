@@ -38,6 +38,15 @@ pub(crate) struct ParticleRun {
     now: u64,
     /// The sounds the effects played since the sounds last took them, each at its place.
     heard: Vec<HeardAt>,
+    /// The lists that shake the view or pulse lights played since the steps last took them.
+    felt: Vec<FeltAt>,
+}
+
+/// A list played that shakes the view or pulses lights, and the place it played at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FeltAt {
+    pub(crate) list: ListId,
+    pub(crate) at: Vec3,
 }
 
 /// A sound an effect, a fire or a voice played: its id, the place it plays at, and the player and
@@ -200,6 +209,7 @@ impl ParticleRun {
             attached: Vec::new(),
             now: 0,
             heard: Vec::new(),
+            felt: Vec::new(),
         }
     }
 
@@ -216,6 +226,12 @@ impl ParticleRun {
     /// The sounds played since the last take, in the order they played, which the take empties.
     pub(crate) fn take_heard(&mut self) -> impl Iterator<Item = HeardAt> + '_ {
         self.heard.drain(..)
+    }
+
+    /// The lists that shake or pulse played since the last take, in the order they played, which
+    /// the take empties.
+    pub(crate) fn take_felt(&mut self) -> impl Iterator<Item = FeltAt> + '_ {
+        self.felt.drain(..)
     }
 
     /// Plays one of `lists`, drawn at random, as `play` plays it; none of no list.
@@ -238,7 +254,7 @@ impl ParticleRun {
     /// gives; turned by its rotation, after the source's turn when it orients to it; its delay,
     /// rounded up, in place of the system's own, when it has one and draws one not below 0.
     /// The systems that follow their object are its `attached` until the next play. Its sounds
-    /// play at the source's place.
+    /// play at the source's place, and its shake and its pulses are felt there.
     pub(crate) fn play(
         &mut self,
         book: &EffectBook,
@@ -254,6 +270,9 @@ impl ParticleRun {
             source: None,
         });
         self.heard.extend(heard);
+        if book.list_shake(list).is_some() || !book.list_pulses(list).is_empty() {
+            self.felt.push(FeltAt { list, at: place });
+        }
         for entry in book.list(list) {
             let spec = &entry.spec;
             let offset = turn * spec.offset;

@@ -69,6 +69,7 @@ pub(crate) mod unit_looks;
 pub(crate) mod unit_models;
 pub(crate) mod view_console;
 pub(crate) mod view_dice;
+pub(crate) mod view_shake;
 pub(crate) mod view_systems;
 pub(crate) mod weapon_clips;
 pub(crate) mod wearer;

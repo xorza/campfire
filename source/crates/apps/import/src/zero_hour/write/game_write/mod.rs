@@ -988,6 +988,7 @@ impl<'r> GameWrite<'r> {
             lists: &game.effects,
             trails: &trails,
             cap: game.game_data.max_particles,
+            shakes: game.game_data.shakes,
             texture: |name: &str| art.texture(name),
         };
         let mut effects = EffectsImport::of(effect_sources, &mut sounds, losses)?;

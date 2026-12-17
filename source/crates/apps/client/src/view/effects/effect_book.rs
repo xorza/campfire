@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
 use bevy::ecs::resource::Resource;
-use campfire_client_files::{Blend, EffectsFile, ListedSystem, ParticleSystem, SoundEvent};
+use campfire_client_files::{
+    Blend, EffectsFile, LightPulse, ListedSystem, ParticleSystem, SoundEvent,
+};
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
 
@@ -10,7 +12,9 @@ use crate::view::system_id::SystemId;
 /// An effects file as the client plays it (02-engine-core.md, Effects are a format of the engine):
 /// its step and its cap, each system by its id, the systems it names and the group it draws in
 /// resolved once, as the file loads, each sound by its id, and each list by its id, each entry's
-/// system and each of its sounds resolved (02-engine-core.md, A sound is an effect).
+/// system and each of its sounds resolved (02-engine-core.md, A sound is an effect), with its
+/// shake and its pulses (effects-left.md, A shake is an effect's; effects-left.md, A light pulse
+/// is a Bevy point light).
 #[derive(Resource, Debug)]
 pub(crate) struct EffectBook {
     step: f32,
@@ -22,6 +26,8 @@ pub(crate) struct EffectBook {
     sound_ids: BTreeMap<DeclaredName, SoundId>,
     lists: Vec<Vec<BookEntry>>,
     list_sounds: Vec<Vec<SoundId>>,
+    list_shakes: Vec<Option<f32>>,
+    list_pulses: Vec<Vec<LightPulse>>,
     list_ids: BTreeMap<DeclaredName, ListId>,
 }
 
@@ -129,6 +135,10 @@ impl EffectBook {
             sound_ids,
             lists,
             list_sounds,
+            list_shakes: file.lists().values().map(|list| list.shake).collect(),
+            list_pulses: (file.lists().values())
+                .map(|list| list.pulses.clone())
+                .collect(),
             list_ids,
         }
     }
@@ -152,6 +162,18 @@ impl EffectBook {
     pub(crate) fn list_sounds(&self, id: ListId) -> &[SoundId] {
         let ListId(at) = id;
         &self.list_sounds[usize::try_from(at).expect("a u32 fits usize")]
+    }
+
+    /// The strength the list `id` shakes the view by, none for a list that shakes nothing.
+    pub(crate) fn list_shake(&self, id: ListId) -> Option<f32> {
+        let ListId(at) = id;
+        self.list_shakes[usize::try_from(at).expect("a u32 fits usize")]
+    }
+
+    /// The lights the list `id` pulses.
+    pub(crate) fn list_pulses(&self, id: ListId) -> &[LightPulse] {
+        let ListId(at) = id;
+        &self.list_pulses[usize::try_from(at).expect("a u32 fits usize")]
     }
 
     /// The id of the list of `name`; none for a name the file does not hold.

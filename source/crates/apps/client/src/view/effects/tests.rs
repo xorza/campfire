@@ -1,3 +1,4 @@
+use std::f32::consts::PI;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -5,10 +6,9 @@ use bevy::animation::AnimationClip;
 use bevy::animation::graph::AnimationGraph;
 use bevy::asset::AssetApp;
 use bevy::camera::Camera3d;
-use bevy::camera::visibility::Visibility;
 use bevy::ecs::hierarchy::Children;
 use bevy::ecs::query::With;
-use bevy::math::{Affine3A, Quat, Vec3};
+use bevy::math::{Affine3A, Quat, Vec2, Vec3};
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::MeshMaterial3d;
 use bevy::render::storage::ShaderBuffer;
@@ -37,11 +37,13 @@ use campfire_values::{ActionId, DamageKind, Names, Rank, Team, UnitType};
 use super::*;
 use crate::test_app;
 use crate::view::ViewPlugin;
+use crate::view::camera_rig::CameraRig;
 use crate::view::drawing::Drawing;
 use crate::view::dying::DyingDrawing;
 use crate::view::effects::topple_plays::TopplePlaysPlugin;
 use crate::view::fire_seen::{DrawnShot, ShotFrom, ShotSeen};
 use crate::view::look_states::LookStatesPlugin;
+use crate::view::scene_lights::EXPOSURE;
 use crate::view::unit_looks::look_model::LookNodes;
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::{LookTypes, UnitLooks};
@@ -104,10 +106,16 @@ fn listed(list: &str, system: &str, attached: bool) -> String {
 
 /// Effects of steps of 1/32 s: the smoke, which emits for ever; the puff, which emits for 2
 /// steps particles of one step, so it is gone after its second; and the flare, which emits one
-/// particle of 100 steps. A burst is a puff on its object and a flare; a blast is a flare.
+/// particle of 100 steps. A burst is a puff on its object and a flare; a blast is a flare, which
+/// shakes the view by 2.5 and pulses a white light of 30 that falls over 2 steps, of shakes that
+/// reach 150 and of one pulse at once.
 fn effects() -> EffectsFile {
     let text = [
-        "step = 0.03125\ncap = 100\n[systems.smoke]".to_owned(),
+        "step = 0.03125\ncap = 100\npulses = 1".to_owned(),
+        "shakes = { range = 150.0, most = 10.0, keep = 0.75, still = 0.01 }".to_owned(),
+        "[lists.blast]\nshake = 2.5".to_owned(),
+        "pulses = [{ color = [1.0, 1.0, 1.0], radius = 30.0, rise = 0, fall = 2 }]".to_owned(),
+        "[systems.smoke]".to_owned(),
         system("smoke", 100, 0),
         "[systems.puff]".to_owned(),
         system("puff", 1, 2),
@@ -248,6 +256,7 @@ impl Stage {
         pulses.set(shell, Pulses::from([swelling]));
         app.insert_resource(pulses.build());
         app.world_mut().spawn(Camera3d::default());
+        app.insert_resource(CameraRig::new(CameraRig::DEFAULT, Vec2::ZERO, None));
         let mut stage = Self {
             app,
             tank,
@@ -332,6 +341,20 @@ impl Stage {
         self.app.world().resource::<StateRun>().drawings()
     }
 
+    /// The strength of each pulse's light shown, and how many lights are hidden.
+    fn lights(&mut self) -> (Vec<f32>, usize) {
+        let world = self.app.world_mut();
+        let mut lights = world.query::<(&PointLight, &Visibility)>();
+        let shown = lights
+            .iter(world)
+            .filter(|&(_, &shown)| shown != Visibility::Hidden);
+        let strengths = shown.map(|(light, _)| light.intensity).collect();
+        let hidden = lights
+            .iter(world)
+            .filter(|&(_, &shown)| shown == Visibility::Hidden);
+        (strengths, hidden.count())
+    }
+
     /// The systems that follow a drawing on its object, and the projectiles in flight.
     fn follows(&self) -> [usize; 2] {
         self.app.world().resource::<DrawingFollows>().counts()
@@ -408,6 +431,17 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     let at_muzzle = Vec3::new(5.0, 1.0, 0.0);
     assert_eq!(stage.particles(), [Vec3::ZERO, at_muzzle]);
     assert_eq!(stage.app.world().resource::<DeathsUnderWay>().len(), 1);
+    // Its blast shakes the view by its 2.5 at the camera's pivot, and pulses its light, half way
+    // down its fall of 2 at the step it played in; the burst of the shot did neither.
+    let shaken = stage.app.world().resource::<ViewShake>().offset();
+    assert!((shaken.length() - 2.5).abs() < 1e-6);
+    // Of range 1 + 30, a light's strength is π² × 31² × (1/2) / (15/16)² over the exposure
+    // (effects-left.md, A light pulse is a Bevy point light), at half of it.
+    let full = PI * PI * 961.0 * 0.5 / (225.0 / 256.0) / EXPOSURE.exposure();
+    let (strengths, hidden) = stage.lights();
+    assert_eq!(hidden, 0);
+    assert_eq!(strengths.len(), 1);
+    assert!((strengths[0] - full / 2.0).abs() <= full * 1e-6);
     // Its drawing starts to sink as its death starts, and its glide sets it a frame's 2 m/s
     // down the next frame: 2 × 0.03125 = 0.0625 m.
     stage.frame();
@@ -418,6 +452,8 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
         .unwrap()
         .translation;
     assert_eq!(sunk, Vec3::new(0.0, -0.0625, 0.0));
+    // That step its pulse's fall ends, and its light goes.
+    assert_eq!(stage.lights(), (Vec::new(), 1));
     // Its unit gone with the state of a tick past its decay: its end plays, and its death is
     // done.
     stage

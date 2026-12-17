@@ -34,6 +34,7 @@ mod hud_file;
 mod keys_file;
 mod ktx2_image;
 mod layout_file;
+mod light_pulse;
 mod lobby_menu;
 mod map_conditions;
 mod map_lights;
@@ -55,6 +56,7 @@ mod selecting_file;
 mod set_match;
 mod settings_file;
 mod setup_menu;
+mod shake_carry;
 mod shell_file;
 mod sound_event;
 mod sound_file;
@@ -129,6 +131,7 @@ pub use crate::layout_file::window_kind::{
 pub use crate::layout_file::{
     ByState, LayoutFile, LayoutWindow, TextAlign, TextColor, WindowDraw, WindowText,
 };
+pub use crate::light_pulse::LightPulse;
 pub use crate::lobby_menu::{LobbyMenu, LobbyMenuFields};
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
@@ -155,6 +158,7 @@ pub use crate::setup_menu::{
     NamedRow, OptionValues, SetupMap, SetupMapList, SetupMenu, SetupMenuFields, SetupOption,
     SetupPick, SetupPlayer, SetupSlot, SetupTeams, ValueRow,
 };
+pub use crate::shake_carry::ShakeCarry;
 pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens};
 pub use crate::sound_event::{Hearers, SoundEvent, SoundLimit, SoundPick, SoundRange};
 pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};

@@ -2,11 +2,14 @@ use bevy_math::{Quat, Vec3};
 use campfire_common::DeclaredName;
 use serde::{Deserialize, Serialize};
 
+use crate::light_pulse::LightPulse;
 use crate::spread::Spread;
 
 /// An effect a weapon or a death plays: the particle systems it starts, each as its entry says,
-/// in their order, and the sounds it plays at its place, each by its name in the effects file
-/// (02-engine-core.md, A sound is an effect).
+/// in their order, the sounds it plays at its place, each by its name in the effects file
+/// (02-engine-core.md, A sound is an effect), the strength it shakes the view by at its place
+/// (effects-left.md, A shake is an effect's), and the lights it pulses there (effects-left.md, A
+/// light pulse is a Bevy point light).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EffectList {
@@ -14,6 +17,10 @@ pub struct EffectList {
     pub systems: Vec<ListedSystem>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sounds: Vec<DeclaredName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shake: Option<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pulses: Vec<LightPulse>,
 }
 
 /// A particle system an effect starts, `count` times: each at the effect's point plus `offset`,
@@ -41,6 +48,15 @@ pub struct ListedSystem {
     pub at_ground: bool,
     pub callers_radius: bool,
     pub ricochet: bool,
+}
+
+impl EffectList {
+    /// Whether its shake and its pulses hold: a shake above 0 and finite, and pulses that hold.
+    pub(crate) fn holds(&self) -> bool {
+        self.shake
+            .is_none_or(|shake| shake > 0.0 && shake.is_finite())
+            && self.pulses.iter().all(LightPulse::holds)
+    }
 }
 
 impl ListedSystem {

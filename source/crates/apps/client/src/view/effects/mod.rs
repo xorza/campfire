@@ -1,12 +1,15 @@
 use bevy::app::{App, FixedPostUpdate, Plugin, Startup, Update};
 use bevy::asset::{AssetPath, AssetServer, Assets, Handle, RenderAssetUsages};
+use bevy::camera::visibility::Visibility;
+use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut};
 use bevy::ecs::entity::Entity;
 use bevy::ecs::schedule::common_conditions::{not, resource_exists};
 use bevy::ecs::schedule::{IntoScheduleConfigs, SystemSet};
-use bevy::ecs::system::{Commands, Res, ResMut, SystemParam};
+use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
 use bevy::image::{
     Image, ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
 };
+use bevy::light::PointLight;
 use bevy::pbr::StandardMaterial;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::WorldAssetRoot;
@@ -29,6 +32,7 @@ use crate::view::effects::group_mesh::{
 };
 use crate::view::effects::muzzle_flashes::MuzzleFlashes;
 use crate::view::effects::particle_run::ParticleRun;
+use crate::view::effects::pulse_run::{PulseDraw, PulseLight, PulseRun};
 use crate::view::effects::seen_deaths::SeenDeaths;
 use crate::view::effects::state_run::StateRun;
 use crate::view::effects::stream_run::StreamRun;
@@ -42,6 +46,7 @@ use crate::view::match_colors::Paint;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::package_source::PackageAssets;
 use crate::view::unit_models::DressSystems;
+use crate::view::view_shake::ViewShake;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
 
 pub(crate) mod beam_run;
@@ -60,6 +65,7 @@ pub(crate) mod muzzle_flashes;
 mod orbit_beams;
 pub(crate) mod particle_quads;
 pub(crate) mod particle_run;
+mod pulse_run;
 pub(crate) mod seen_deaths;
 mod state_run;
 pub(crate) mod step_clock;
@@ -137,6 +143,7 @@ impl Plugin for EffectsPlugin {
                     Self::drive,
                     Self::run_states,
                     Self::step,
+                    Self::light,
                     Self::draw,
                     Self::stand_orbits,
                     Self::draw_beams,
@@ -231,6 +238,19 @@ impl EffectsPlugin {
         // strips may tile by.
         let beam_textures: Vec<Handle<Image>> = plays.beam_textures().iter().map(texture).collect();
         let beam_meshes: Vec<GroupMesh> = beam_textures.iter().cloned().map(additive).collect();
+        // The pool of the pulses' lights, idle, so a pulse moves no entity between archetypes.
+        let lights: Vec<Entity> = (0..file.pulses())
+            .map(|_| {
+                let parts = (
+                    PointLight::default(),
+                    Transform::default(),
+                    Visibility::Hidden,
+                );
+                commands.spawn(parts).id()
+            })
+            .collect();
+        commands.insert_resource(PulseRun::new(lights));
+        commands.insert_resource(ViewShake::new(file.shakes(), SEED));
         commands.insert_resource(ParticleRun::new(SEED));
         commands.insert_resource(WreckRun::new(SEED));
         commands.insert_resource(FallRun::default());
@@ -249,6 +269,40 @@ impl EffectsPlugin {
         commands.insert_resource(DeathsUnderWay::default());
         commands.insert_resource(plays);
         commands.insert_resource(book);
+    }
+
+    /// Draws each light of the pulses' pool as their run says, after a step changed it: a pulse's
+    /// at its place, of its color, range and strength, an idle one hidden.
+    fn light(
+        pulses: Res<'_, PulseRun>,
+        mut lights: Query<'_, '_, (&mut Transform, &mut PointLight, &mut Visibility)>,
+    ) {
+        if !pulses.is_changed() {
+            return;
+        }
+        for PulseDraw { light, shown } in pulses.draws() {
+            let (mut place, mut point, mut visibility) =
+                lights.get_mut(light).expect("a pulse's light is spawned");
+            let Some(PulseLight {
+                at,
+                color,
+                intensity,
+                range,
+            }) = shown
+            else {
+                visibility.set_if_neq(Visibility::Hidden);
+                continue;
+            };
+            if place.translation != at {
+                place.translation = at;
+            }
+            if point.color != color || point.intensity != intensity || point.range != range {
+                point.color = color;
+                point.intensity = intensity;
+                point.range = range;
+            }
+            visibility.set_if_neq(Visibility::Inherited);
+        }
     }
 
     /// The ground's height under a point's `x` and `z`, of the map's heights, 0 on a map of

@@ -119,11 +119,7 @@ impl MultiplayerIni {
             if line.word() != "rgbcolor" {
                 continue;
             }
-            let channels = line.int_coord(["R", "G", "B"])?;
-            for (channel, value) in color.iter_mut().zip(channels) {
-                *channel =
-                    u8::try_from(value).map_err(|_| IniError::Range { line: line.number })?;
-            }
+            color = line.rgb()?;
         }
         Ok(color)
     }

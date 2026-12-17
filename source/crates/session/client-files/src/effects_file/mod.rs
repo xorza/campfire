@@ -10,6 +10,7 @@ use crate::client_path;
 use crate::effect_list::EffectList;
 use crate::error::EffectsError;
 use crate::particle_system::ParticleSystem;
+use crate::shake_carry::ShakeCarry;
 use crate::sound_event::SoundEvent;
 use crate::track_marks::TrackMarks;
 use crate::tread_dust::TreadDust;
@@ -19,9 +20,11 @@ use crate::wreck_ground::WreckGround;
 /// them that its looks name, by name (02-engine-core.md, A sound is an effect); the length of the
 /// step every system counts in, in seconds; the most particles alive at once, past which a new one
 /// removes the oldest of a lower rank (02-engine-core.md, Effects are a format of the engine); how
-/// a wreck meets the ground (02-engine-core.md, Wrecks move by the client's step); and how a tread
+/// a wreck meets the ground (02-engine-core.md, Wrecks move by the client's step); how a tread
 /// throws its dust and lays its track (02-engine-core.md, A tread throws dust while it drives;
-/// 02-engine-core.md, A tread lays track marks).
+/// 02-engine-core.md, A tread lays track marks); how a shake of the view carries
+/// (effects-left.md, A shake is an effect's); and the most light pulses alive at once
+/// (effects-left.md, A light pulse is a Bevy point light).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EffectsFile {
     step: f32,
@@ -31,6 +34,10 @@ pub struct EffectsFile {
     treads: TreadDust,
     #[serde(skip_serializing_if = "TrackMarks::is_none")]
     tracks: TrackMarks,
+    #[serde(skip_serializing_if = "ShakeCarry::is_none")]
+    shakes: ShakeCarry,
+    #[serde(skip_serializing_if = "is_zero")]
+    pulses: u16,
     cap: u32,
     systems: BTreeMap<DeclaredName, ParticleSystem>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -50,6 +57,10 @@ pub struct EffectsFields {
     pub treads: TreadDust,
     #[serde(default)]
     pub tracks: TrackMarks,
+    #[serde(default)]
+    pub shakes: ShakeCarry,
+    #[serde(default)]
+    pub pulses: u16,
     pub cap: u32,
     #[serde(default)]
     pub systems: BTreeMap<DeclaredName, ParticleSystem>,
@@ -68,6 +79,8 @@ impl EffectsFields {
             wrecks: WreckGround::NONE,
             treads: TreadDust::NONE,
             tracks: TrackMarks::NONE,
+            shakes: ShakeCarry::NONE,
+            pulses: 0,
             cap,
             systems: BTreeMap::new(),
             sounds: BTreeMap::new(),
@@ -78,15 +91,17 @@ impl EffectsFields {
 
 impl EffectsFile {
     /// The effects of `fields`; refused for a step not above 0 or not finite, a system or a
-    /// list's entry of a number not finite or of keys out of order, a sound that does not hold, a
-    /// name of a system or a sound it does not hold, or a ground, a dust or tracks that do not
-    /// hold, as a read refuses it.
+    /// list's entry of a number not finite or of keys out of order, a list's shake or pulse that
+    /// does not hold, a sound that does not hold, a name of a system or a sound it does not hold,
+    /// or a ground, a dust, tracks or a shake's carry that do not hold, as a read refuses it.
     pub fn new(fields: EffectsFields) -> Result<Self, EffectsError> {
         let EffectsFields {
             step,
             wrecks,
             treads,
             tracks,
+            shakes,
+            pulses,
             cap,
             systems,
             sounds,
@@ -97,6 +112,9 @@ impl EffectsFile {
         }
         if let Some((name, _)) = systems.iter().find(|(_, system)| !system.holds()) {
             return Err(EffectsError::System(name.clone()));
+        }
+        if let Some((name, _)) = lists.iter().find(|(_, list)| !list.holds()) {
+            return Err(EffectsError::List(name.clone()));
         }
         let entries = lists
             .iter()
@@ -129,11 +147,16 @@ impl EffectsFile {
         if !tracks.holds() {
             return Err(EffectsError::Tracks);
         }
+        if !shakes.holds() {
+            return Err(EffectsError::Shakes);
+        }
         Ok(Self {
             step,
             wrecks,
             treads,
             tracks,
+            shakes,
+            pulses,
             cap,
             systems,
             sounds,
@@ -154,6 +177,16 @@ impl EffectsFile {
     /// How a tread lays its track.
     pub const fn tracks(&self) -> TrackMarks {
         self.tracks
+    }
+
+    /// How a shake of the view carries.
+    pub const fn shakes(&self) -> ShakeCarry {
+        self.shakes
+    }
+
+    /// The most light pulses alive at once.
+    pub const fn pulses(&self) -> u16 {
+        self.pulses
     }
 
     /// Where a package holds it.
@@ -186,6 +219,15 @@ impl EffectsFile {
 
 impl ClientFile for EffectsFile {
     const FORMAT: ClientFormat = ClientFormat::Toml;
+}
+
+/// Whether `count` is 0, which the file leaves out.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` passes a reference"
+)]
+const fn is_zero(count: &u16) -> bool {
+    *count == 0
 }
 
 /// A package's file is untrusted, so one `new` refuses fails to read.

@@ -11,7 +11,7 @@ use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::{MouseButton, MouseScrollUnit, MouseWheel};
-use bevy::math::Vec2;
+use bevy::math::{Vec2, Vec3};
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
@@ -28,6 +28,7 @@ use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::saved_views::SavedViews;
 use crate::view::scene_lights::EXPOSURE;
+use crate::view::view_shake::ViewShake;
 use crate::view::view_systems::ViewSystems;
 
 /// The player's camera, as its package's camera file and the key map move it: the scroll chords and
@@ -248,14 +249,14 @@ impl PlayerCameraPlugin {
     /// Whether the camera's place or field of view may differ from the rig's: the rig moved, or
     /// the window changed its size, not merely its cursor.
     fn is_moved(
-        rig: Res<'_, CameraRig>,
+        (rig, shake): (Res<'_, CameraRig>, Option<Res<'_, ViewShake>>),
         window: Option<Single<'_, '_, &Window, With<PrimaryWindow>>>,
         mut shown_size: Local<'_, Vec2>,
     ) -> bool {
         let size = window.map_or(Vec2::ZERO, |window| window.size());
         let resized = *shown_size != size;
         *shown_size = size;
-        rig.is_changed() || resized
+        rig.is_changed() || resized || shake.is_some_and(|shake| shake.is_changed())
     }
 
     /// Keeps the cursor within the window while the window has the focus, and lets it go when
@@ -273,10 +274,11 @@ impl PlayerCameraPlugin {
         }
     }
 
-    /// Puts the camera where the rig says, its pivot on the ground, and its field of view on the
-    /// window's shape.
+    /// Puts the camera where the rig says, its pivot on the ground, moved with its pivot by the
+    /// view's shake, in a mode of effects (effects-left.md, A shake is an effect's), and its field
+    /// of view on the window's shape.
     fn place(
-        rig: Res<'_, CameraRig>,
+        (rig, shake): (Res<'_, CameraRig>, Option<Res<'_, ViewShake>>),
         heights: Option<Res<'_, GroundHeights>>,
         window: Single<'_, '_, &Window, With<PrimaryWindow>>,
         camera: Single<'_, '_, (&mut Transform, &mut Projection), With<Camera3d>>,
@@ -286,7 +288,11 @@ impl PlayerCameraPlugin {
             .as_deref()
             .map_or(0.0, |heights| heights.at(pivot.x, pivot.y));
         let (mut transform, mut projection) = camera.into_inner();
-        let placed = rig.transform(ground);
+        let mut placed = rig.transform(ground);
+        if let Some(shake) = shake {
+            let offset = shake.offset();
+            placed.translation += Vec3::new(offset.x, 0.0, offset.y);
+        }
         if *transform != placed {
             *transform = placed;
         }

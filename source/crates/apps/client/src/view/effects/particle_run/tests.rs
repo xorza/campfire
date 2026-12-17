@@ -412,13 +412,19 @@ fn a_list_starts_its_systems_turned_and_offset_as_its_source_and_delayed_as_it_s
         ..smoke
     };
     let systems = BTreeMap::from([(name("smoke"), system()), (name("flash"), system())]);
-    let lists = BTreeMap::from([(
-        name("hit"),
-        EffectList {
-            systems: vec![smoke, flash],
-            sounds: Vec::new(),
-        },
-    )]);
+    // The hit shakes the view; a quiet list of the flash alone shakes and pulses nothing.
+    let quiet = EffectList {
+        systems: vec![flash.clone()],
+        sounds: Vec::new(),
+        shake: None,
+        pulses: Vec::new(),
+    };
+    let hit = EffectList {
+        systems: vec![smoke, flash],
+        shake: Some(2.5),
+        ..quiet.clone()
+    };
+    let lists = BTreeMap::from([(name("hit"), hit), (name("quiet"), quiet)]);
     let fields = EffectsFields {
         systems,
         lists,
@@ -431,12 +437,25 @@ fn a_list_starts_its_systems_turned_and_offset_as_its_source_and_delayed_as_it_s
         Quat::from_rotation_y(FRAC_PI_2),
         Vec3::new(10.0, 0.0, 0.0),
     );
-    run.play(
+    let hit = book.list_id(&name("hit")).unwrap();
+    run.play(&book, hit, source, |_, _| 5.0);
+    // The hit is felt at its source's place, once; the quiet list is not.
+    let felt: Vec<FeltAt> = run.take_felt().collect();
+    assert_eq!(
+        felt,
+        [FeltAt {
+            list: hit,
+            at: Vec3::new(10.0, 0.0, 0.0),
+        }]
+    );
+    let mut other = ParticleRun::new(2);
+    other.play(
         &book,
-        book.list_id(&name("hit")).unwrap(),
+        book.list_id(&name("quiet")).unwrap(),
         source,
         |_, _| 5.0,
     );
+    assert_eq!(other.take_felt().count(), 0);
     let started: Vec<(SystemId, Vec3, u32)> = run
         .order
         .iter()

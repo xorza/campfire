@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "489fa61b882f81d2ebe5ef3c97eac87952bd589b258f9d7a0d9c8d7b7a123a53"
+game = "4758335493c05df33d8ad73805482ceaee8b2d08f7c2ed18cf808742e9499d77"
 rules = "2774054407746b2bc3047f2500a36400877739919d5589d200ce682b9cf375f3"
 
 [map]
@@ -121,15 +121,15 @@ dropped = [0, 0, 0, 0, 0, 0, 1]
 
 [effects]
 systems = 778
-lists = 398
+lists = 404
 textures = 62
-fires = 189
+fires = 191
 hits = 3
 trails = 24
 ends = 82
 deaths = 1011
 bones = 2366
-dropped = [35, 0, 8, 2, 75, 0, 18, 65, 139, 46, 5, 0, 1, 11, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
+dropped = [35, 0, 8, 2, 75, 0, 18, 26, 5, 46, 5, 0, 1, 11, 3, 0, 14, 77, 0, 0, 0, 0, 0, 0, 0]
 
 [panel]
 icons = 734

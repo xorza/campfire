@@ -20,10 +20,11 @@ pub enum EffectDropCause {
     RayEffect,
     /// A list's nugget of a tracer.
     Tracer,
-    /// A list's nugget of a pulse of light.
+    /// A list's pulse of light too small to light anything, which `createLightPulse` draws none
+    /// of, or that never falls.
     LightPulse,
-    /// A list's nugget that shakes the view.
-    ViewShake,
+    /// A list's pulse of light sized by its object, which takes its `Radius`.
+    PulseSize,
     /// A list's nugget of a scorch on the terrain.
     TerrainScorch,
     /// A list's nugget of a list played at a model's bones.

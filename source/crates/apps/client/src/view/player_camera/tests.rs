@@ -4,7 +4,7 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::ecs::world::World;
 use bevy::input::touch::TouchPhase;
 use bevy::window::WindowResolution;
-use campfire_client_files::{Chord, Key, KeyModifiers, KeysFile};
+use campfire_client_files::{Chord, Key, KeyModifiers, KeysFile, ShakeCarry};
 use campfire_common::PlayerSlot;
 use campfire_console::CameraPose;
 use campfire_sim::IdAllocator;
@@ -112,6 +112,28 @@ fn the_camera_homes_once_over_the_own_players_first_unit_and_is_placed_as_the_ri
     zoomed.wheel(1.0);
     assert_eq!(rig(&app), zoomed);
     assert_ne!(zoomed.pose().height, homed.pose().height);
+    assert_eq!(camera(&mut app).0, zoomed.transform(0.0));
+    // A shake of 2 at the pivot moves the camera and its pivot together by 2 along its way, and
+    // the camera stands back as the view stills.
+    let carry = ShakeCarry {
+        range: 150.0,
+        most: 10.0,
+        keep: 0.75,
+        still: 0.01,
+    };
+    let mut shake = ViewShake::new(carry, 7);
+    let pivot = Vec2::from(zoomed.pose().pivot);
+    shake.add(2.0, pivot, pivot);
+    shake.step();
+    let offset = shake.offset();
+    assert!((offset.length() - 2.0).abs() < 1e-6);
+    app.insert_resource(shake);
+    app.update();
+    let mut shaken = zoomed.transform(0.0);
+    shaken.translation += Vec3::new(offset.x, 0.0, offset.y);
+    assert_eq!(camera(&mut app).0, shaken);
+    app.insert_resource(ViewShake::new(carry, 7));
+    app.update();
     assert_eq!(camera(&mut app).0, zoomed.transform(0.0));
 }
 

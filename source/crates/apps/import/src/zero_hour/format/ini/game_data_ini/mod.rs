@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::error::IniError;
+use crate::zero_hour::format::ini::fx_list_ini::ShakeKind;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniText};
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
 
@@ -89,6 +90,19 @@ pub(crate) struct GameDataIni {
     /// The control bar's power bar: `PowerBarBase`, `PowerBarIntervals` and `PowerBarYellowRange`
     /// (`W3DPowerDraw`).
     pub(crate) power_bar: IniPowerBar,
+    /// The view's shakes: each kind's intensity, `ShakeSubtleIntensity` to
+    /// `ShakeCineInsaneIntensity`, by `ShakeKind`'s order, `MaxShakeIntensity` and
+    /// `MaxShakeRange` (`W3DView::shake`).
+    pub(crate) shakes: IniShakes,
+}
+
+/// The view's shakes: each kind's intensity, by `ShakeKind`'s order, the most the view's
+/// intensity reaches, and the range past which a shake adds none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct IniShakes {
+    pub(crate) intensities: [f32; 6],
+    pub(crate) most: f32,
+    pub(crate) range: f32,
 }
 
 /// A short player's production speed's bounds and its penalty, each 0 by default.
@@ -227,7 +241,27 @@ impl Default for GameDataIni {
                 intervals: 3.0,
                 yellow_range: 5,
             },
+            shakes: IniShakes {
+                intensities: [0.5, 1.0, 2.5, 5.0, 8.0, 12.0],
+                most: 10.0,
+                range: 150.0,
+            },
         }
+    }
+}
+
+impl IniShakes {
+    /// The intensity of a shake of `kind`.
+    pub(crate) const fn intensity(&self, kind: ShakeKind) -> f32 {
+        let at = match kind {
+            ShakeKind::Subtle => 0,
+            ShakeKind::Normal => 1,
+            ShakeKind::Strong => 2,
+            ShakeKind::Severe => 3,
+            ShakeKind::CineExtreme => 4,
+            ShakeKind::CineInsane => 5,
+        };
+        self.intensities[at]
     }
 }
 
@@ -394,6 +428,14 @@ impl GameDataIni {
                             "powerbarintervals" => &mut self.power_bar.intervals,
                             "baseregendelay" => &mut self.base_regen_ms,
                             "standardminefielddistance" => &mut self.minefield_distance,
+                            "shakesubtleintensity" => &mut self.shakes.intensities[0],
+                            "shakenormalintensity" => &mut self.shakes.intensities[1],
+                            "shakestrongintensity" => &mut self.shakes.intensities[2],
+                            "shakesevereintensity" => &mut self.shakes.intensities[3],
+                            "shakecineextremeintensity" => &mut self.shakes.intensities[4],
+                            "shakecineinsaneintensity" => &mut self.shakes.intensities[5],
+                            "maxshakeintensity" => &mut self.shakes.most,
+                            "maxshakerange" => &mut self.shakes.range,
                             _ => continue,
                         };
                         *field = line.real()?;

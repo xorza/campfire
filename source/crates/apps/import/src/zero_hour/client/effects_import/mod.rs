@@ -1,12 +1,13 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 
 use bevy_math::{Quat, Vec3};
 use campfire_client_files::{
     ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
-    EffectList, EffectsFields, EmissionVelocity, EmissionVolume, ListedSystem, LookDraw, OrbitLook,
-    ParticleSystem, SlaveSystem, SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
+    EffectList, EffectsFields, EmissionVelocity, EmissionVolume, LightPulse, ListedSystem,
+    LookDraw, OrbitLook, ParticleSystem, ShakeCarry, SlaveSystem, SoundEvent, Spread, StreamLook,
+    TrackLook, TreadLook,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -18,7 +19,10 @@ use crate::zero_hour::client::sound_import::SoundImport;
 use crate::zero_hour::error::{NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
-use crate::zero_hour::format::ini::fx_list_ini::{FxListIni, FxNugget, NuggetKind, ParticleNugget};
+use crate::zero_hour::format::ini::fx_list_ini::{
+    FxListIni, FxNugget, NuggetKind, ParticleNugget, PulseNugget,
+};
+use crate::zero_hour::format::ini::game_data_ini::IniShakes;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_death::DeathPhase;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
@@ -55,6 +59,8 @@ pub(crate) struct EffectsImport {
     lists: BTreeMap<DeclaredName, EffectList>,
     /// The most particles alive at once.
     cap: u32,
+    /// How a shake of the view carries.
+    shakes: ShakeCarry,
     pub(crate) textures: BTreeSet<ArchivePath>,
 }
 
@@ -69,14 +75,15 @@ pub(crate) struct ActionSources<'a, C, T> {
 }
 
 /// The sources of the effects: the install's systems and lists, the systems its weapons'
-/// projectiles carry, by their names, the most particles alive at once, and where the archives
-/// hold a texture of a name.
+/// projectiles carry, by their names, the most particles alive at once, the view's shakes, and
+/// where the archives hold a texture of a name.
 #[derive(Debug)]
 pub(crate) struct EffectSources<'a, F> {
     pub(crate) systems: &'a ParticleSystemIni,
     pub(crate) lists: &'a FxListIni,
     pub(crate) trails: &'a [&'a str],
     pub(crate) cap: u32,
+    pub(crate) shakes: IniShakes,
     pub(crate) texture: F,
 }
 
@@ -84,6 +91,19 @@ impl EffectsImport {
     /// The width of a track whose model names no tread bones, 1.4 cells of 10
     /// (`W3DTerrainTracks.cpp`, `DEFAULT_TRACK_SPACING`).
     const TRACK_WIDTH: f32 = 14.0;
+
+    /// The share of its strength a shake keeps each step, and the strength at or below which it
+    /// stills (`W3DView::stepView`).
+    const SHAKE_KEEP: f32 = 0.75;
+    const SHAKE_STILL: f32 = 0.01;
+
+    /// The most pulses alive at once, as the terrain lights the first 20 of the scene's dynamic
+    /// lights (`MAX_ENABLED_DYNAMIC_LIGHTS`).
+    const MOST_PULSES: u16 = 20;
+
+    /// The least sum of a pulse's inner radius, 1, and its radius that `createLightPulse` lights,
+    /// `2 × PATHFIND_CELL_SIZE_F + 1`.
+    const LEAST_PULSE: f32 = 21.0;
 
     /// The effects of `sources`, each list's sounds of `sounds` (02-engine-core.md, A sound is an
     /// effect); an error for two systems or two lists whose names give one, a texture of a name no
@@ -121,11 +141,25 @@ impl EffectsImport {
         for (name, nuggets) in sources.lists.lists() {
             let mut systems = Vec::new();
             let mut heard = Vec::new();
+            let mut shake = None;
+            let mut pulses = Vec::new();
             for nugget in nuggets {
                 let particles = match nugget {
                     FxNugget::ParticleSystem(particles) => particles,
                     FxNugget::Sound(sound) => {
                         heard.extend(sounds.event(sound, losses)?);
+                        continue;
+                    }
+                    // Shakes of one list add, each of an angle drawn after the last's.
+                    FxNugget::Shake(kind) => {
+                        let strength = sources.shakes.intensity(*kind);
+                        if strength > 0.0 {
+                            shake = Some(shake.unwrap_or(0.0) + strength);
+                        }
+                        continue;
+                    }
+                    FxNugget::Pulse(pulse) => {
+                        pulses.extend(Self::pulse(name, pulse, losses));
                         continue;
                     }
                     FxNugget::Other(kind) => {
@@ -144,10 +178,12 @@ impl EffectsImport {
                     systems.push(entry);
                 }
             }
-            if !systems.is_empty() || !heard.is_empty() {
+            if !systems.is_empty() || !heard.is_empty() || shake.is_some() || !pulses.is_empty() {
                 let list = EffectList {
                     systems,
                     sounds: heard,
+                    shake,
+                    pulses,
                 };
                 lists.insert(list_names[name.as_str()].clone(), list);
             }
@@ -205,6 +241,12 @@ impl EffectsImport {
             systems,
             lists,
             cap: sources.cap,
+            shakes: ShakeCarry {
+                range: sources.shakes.range,
+                most: sources.shakes.most,
+                keep: Self::SHAKE_KEEP,
+                still: Self::SHAKE_STILL,
+            },
             textures,
         })
     }
@@ -218,6 +260,8 @@ impl EffectsImport {
             systems: self.systems,
             sounds,
             lists: self.lists,
+            shakes: self.shakes,
+            pulses: Self::MOST_PULSES,
             ..EffectsFields::new(game_frames::SECONDS, self.cap)
         }
     }
@@ -677,11 +721,45 @@ impl EffectsImport {
         match kind {
             NuggetKind::RayEffect => EffectDropCause::RayEffect,
             NuggetKind::Tracer => EffectDropCause::Tracer,
-            NuggetKind::LightPulse => EffectDropCause::LightPulse,
-            NuggetKind::ViewShake => EffectDropCause::ViewShake,
             NuggetKind::TerrainScorch => EffectDropCause::TerrainScorch,
             NuggetKind::FxListAtBonePos => EffectDropCause::AtBone,
         }
+    }
+
+    /// The pulse of the list `list` that `nugget` makes (effects-left.md, A light pulse is a Bevy
+    /// point light): its color's channels as shares of 255, its times in frames, as the game turns
+    /// them; none, counted, for one too small to light anything, whose inner radius of 1 and
+    /// radius add to less than `LEAST_PULSE`, or that never falls, of a fall of no frame. A pulse
+    /// sized by its object takes its `Radius`, counted.
+    fn pulse(list: &str, nugget: &PulseNugget, losses: &mut LossLog) -> Option<LightPulse> {
+        let frames = |ms: u32| {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "the game reads the milliseconds as a `Real`, as `(Real)val`"
+            )]
+            let frames = game_time::frames_of_duration(ms as f32)
+                .expect("a u32 of milliseconds is far below 2³¹ frames");
+            u32::try_from(frames).expect("below 2³¹ frames")
+        };
+        if !nugget.radius.is_finite() {
+            losses.drop(Dropped::of(list, EffectDropCause::Number));
+            return None;
+        }
+        let lights = 1.0 + nugget.radius >= Self::LEAST_PULSE;
+        let fall = NonZeroU32::new(frames(nugget.decrease_ms)).filter(|_| lights);
+        let Some(fall) = fall else {
+            losses.drop(Dropped::of(list, EffectDropCause::LightPulse));
+            return None;
+        };
+        if nugget.of_size > 0.0 {
+            losses.drop(Dropped::of(list, EffectDropCause::PulseSize));
+        }
+        Some(LightPulse {
+            color: nugget.color.map(|channel| f32::from(channel) / 255.0),
+            radius: nugget.radius,
+            rise: frames(nugget.increase_ms),
+            fall,
+        })
     }
 
     /// The entry of a list that `nugget` makes, of a system `names` gives; none for a count
