@@ -3,9 +3,9 @@ use campfire_common::DeclaredName;
 
 use crate::layout_bind_error::LayoutBindError;
 
-/// The main menu of the mode's shell, `client/shell.toml`, bound to its layout: the layout, each button
-/// of no action disabled, the place of each drop-down, and of each button with its action, each
-/// window found once, as the shell opens (shell.md, The shell file binds the menus).
+/// The main menu of the mode's shell, `client/shell.toml`, bound to its layout: the layout, each
+/// button of no action disabled, the place of each drop-down, and of each button with its action,
+/// each window found once, as the shell opens (02-engine-core.md, The shell file binds the menus).
 #[derive(Debug)]
 pub(crate) struct ShellBinding {
     pub(crate) layout: LayoutFile,

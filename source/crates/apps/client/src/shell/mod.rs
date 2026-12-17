@@ -58,8 +58,8 @@ pub(crate) mod shell_screen;
 
 /// The shell of a mode, which the client opens with no session: its main menu, a drop-down shown
 /// at a time, each button's action of the mode's shell file, and the setup of a match and the
-/// options menu its menu opens (shell.md, The shell is a client of no session; shell.md, The
-/// shell file binds the menus).
+/// options menu its menu opens (02-engine-core.md, The shell is a client of no session;
+/// 02-engine-core.md, The shell file binds the menus).
 #[derive(Debug)]
 pub(crate) struct ShellPlugin;
 

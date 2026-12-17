@@ -13,7 +13,7 @@ use crate::error::MapPreviewError;
 /// its width and its height, by whose ratio its picture is fitted; its picture, a texture of the
 /// whole map, its north up, none for a map of none; and each of its starts, from the first, its
 /// share of the picture from its left and from its top. A map of no file is none a setup offers
-/// (shell.md, A map's preview is the import's).
+/// (02-engine-core.md, A map's preview is the import's).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MapPreview {
     name: TextId,

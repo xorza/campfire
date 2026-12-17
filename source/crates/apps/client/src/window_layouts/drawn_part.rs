@@ -16,8 +16,8 @@ use crate::window_layouts::window_state::WindowState;
 /// A part of a widget that the pointer highlights on its own and that draws an image of its own
 /// in each state, none for a state that draws nothing, on its entity: a list's scroll buttons and
 /// thumb, and a combo box's drop-down button, as the original makes each a window of its own
-/// (shell.md, A widget is a kind of window). Bevy's `InteractionDisabled`, which its list gives
-/// it with its window's, disables it.
+/// (02-engine-core.md, A widget is a kind of window). Bevy's `InteractionDisabled`, which its list
+/// gives it with its window's, disables it.
 #[derive(Component, Debug)]
 pub(super) struct DrawnPart {
     looks: ByState<Option<ImageNode>>,

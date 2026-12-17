@@ -29,8 +29,8 @@ pub(crate) struct SetupSources<'a> {
     pub(crate) limits: &'a LimitImport,
 }
 
-/// The skirmish's setup and its two layouts, by their names (shell.md, Zero Hour's skirmish setup
-/// is its own).
+/// The skirmish's setup and its two layouts, by their names (09-zero-hour.md, Zero Hour's skirmish
+/// setup is its own).
 #[derive(Debug)]
 pub(super) struct SetupImport {
     pub(super) layouts: BTreeMap<DeclaredName, LayoutFile>,

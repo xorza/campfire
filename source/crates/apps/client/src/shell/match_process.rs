@@ -18,8 +18,8 @@ use tracing::{error, info};
 #[derive(Resource, Debug)]
 pub(crate) struct MatchProgram(pub(crate) PathBuf);
 
-/// The match the shell plays, a process of its own, while which the shell has no window (shell.md,
-/// A match is the shell's child process).
+/// The match the shell plays, a process of its own, while which the shell has no window
+/// (02-engine-core.md, A match is the shell's child process).
 #[derive(Resource, Debug)]
 pub(crate) struct MatchProcess {
     child: Child,

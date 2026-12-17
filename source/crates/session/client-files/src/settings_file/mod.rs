@@ -7,8 +7,8 @@ use crate::player_setting::PlayerSetting;
 
 /// The player's settings, the data directory's `settings.toml`, which the options menu writes
 /// and the shell and each match read: each setting a share of what the mode's own files give, 1
-/// for theirs (shell.md, The player's settings are a file; shell.md, A setting is a share of the
-/// mode's own).
+/// for theirs (02-engine-core.md, The player's settings are a file; 02-engine-core.md, A setting is
+/// a share of the mode's own).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct SettingsFile {
     sounds: f32,

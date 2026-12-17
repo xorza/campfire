@@ -7,7 +7,7 @@ use crate::panel_icon::PanelIcon;
 
 /// What a window is: a plain window, which draws and holds others; a button, which the pointer
 /// highlights and presses; or a widget, each with what it draws past its window's own looks and
-/// its data (shell.md, A widget is a kind of window).
+/// its data (02-engine-core.md, A widget is a kind of window).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WindowKind {
@@ -34,8 +34,8 @@ pub struct CheckBox {
 }
 
 /// A radio button: its group, a number of its layout's, whose one button is checked at a time,
-/// and what it draws checked, in every state; its own looks draw it unchecked (shell.md, Radio
-/// buttons choose by group).
+/// and what it draws checked, in every state; its own looks draw it unchecked (02-engine-core.md,
+/// Radio buttons choose by group).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RadioButton {
@@ -45,7 +45,7 @@ pub struct RadioButton {
 
 /// A slider across its window: its least and its most value, its thumb's width and height,
 /// which a drag moves, the share of its range in percent a click off its thumb steps toward the
-/// click, and its row of boxes (shell.md, A slider is a row of boxes).
+/// click, and its row of boxes (02-engine-core.md, A slider is a row of boxes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Slider {
@@ -74,7 +74,7 @@ pub struct SliderBoxes {
 /// each a percent of its rows' width, its rows' start `rows_top` below its top and the pixels
 /// between each row's text and the next, `row_gap`, and its scroll bar, none for a list of none,
 /// whose column then spans the scroll bar's place; its own looks draw under its rows, its text's
-/// size, margin and shadow its rows' (shell.md, A list's rows are its screen's).
+/// size, margin and shadow its rows' (02-engine-core.md, A list's rows are its screen's).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListBox {
@@ -90,7 +90,7 @@ pub struct ListBox {
 /// bottom: its up button at its top and its down button at its bottom, each `button_height`
 /// high, and between them, a pixel from each, its track, whose thumb, `thumb_height` high, a drag
 /// moves and a click off it pages `page_percent` of the track toward the click; each part draws
-/// its image of each state, in the layout's pixels (shell.md, A list scrolls by a slider).
+/// its image of each state, in the layout's pixels (02-engine-core.md, A list scrolls by a slider).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScrollBar {
@@ -107,7 +107,7 @@ pub struct ScrollBar {
 /// A combo box: its edit box's looks, which show its selected row's first cell, its drop-down
 /// button's images at its right, `button_width` wide, and its list, which a click on either opens
 /// below it, drawn in its own looks and as high as up to `most_shown` rows; its text's colors are
-/// its edit box's (shell.md, A combo box opens its list below).
+/// its edit box's (02-engine-core.md, A combo box opens its list below).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ComboBox {

@@ -6,7 +6,7 @@ use bevy::ui::Checked;
 use bevy::ui_widgets::ValueChange;
 
 /// A radio button of a drawn layout, on its window's entity: the layout's root and its group,
-/// whose one button is checked at a time (shell.md, Radio buttons choose by group).
+/// whose one button is checked at a time (02-engine-core.md, Radio buttons choose by group).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LayoutRadio {
     pub(crate) layout: Entity,

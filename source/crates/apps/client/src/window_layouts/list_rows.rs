@@ -2,7 +2,7 @@ use bevy::color::Color;
 use bevy::ecs::component::Component;
 
 /// The rows a screen shows in a list box or a combo box, and the place of the one chosen as they
-/// come, if one is, which the player's choice then moves (shell.md, A list's rows are its
+/// come, if one is, which the player's choice then moves (02-engine-core.md, A list's rows are its
 /// screen's), on its window's entity; a list spawns with none.
 #[derive(Component, Debug, Clone, Default, PartialEq)]
 pub(crate) struct ListRows {

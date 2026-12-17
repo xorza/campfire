@@ -7,7 +7,7 @@ use crate::error::ShellLoadError;
 use crate::shell::shell_file;
 
 /// The maps a match's setup offers, one at least, those of the fewest players first, then by the
-/// name they show, each of a preview (shell.md, A map's preview is the import's).
+/// name they show, each of a preview (02-engine-core.md, A map's preview is the import's).
 #[derive(Resource, Debug)]
 pub(crate) struct ShellMaps(Vec<ShellMap>);
 

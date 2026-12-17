@@ -7,7 +7,7 @@ use crate::player_setting::PlayerSetting;
 
 /// The shell's options menu: its layout, the sliders of the player's settings, and its buttons
 /// that accept the sliders' settings, go back to the main menu leaving them as they were, and set
-/// each slider to the mode's own (shell.md, The options menu sets the player's settings).
+/// each slider to the mode's own (02-engine-core.md, The options menu sets the player's settings).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct OptionsMenu {
@@ -27,7 +27,7 @@ pub struct OptionsMenuFields {
 }
 
 /// A slider of a setting: its window, its setting, and its value at the mode's own, a share of 1
-/// (shell.md, A setting is a share of the mode's own).
+/// (02-engine-core.md, A setting is a share of the mode's own).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingSlider {

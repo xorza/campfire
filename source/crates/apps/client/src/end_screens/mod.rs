@@ -44,8 +44,8 @@ use crate::window_layouts::layout_sources::LayoutSources;
 /// The screens of a match's end, of a mode whose package gives them: the banner of the player's
 /// result over the match for its time, none for a draw or a spectator's, then the score screen
 /// over the window, a row of each player from the highest score, until its leave button closes
-/// the window (02-engine-core.md, A banner, then the score screen; 04-capabilities/games.md, Rows go by
-/// score; 02-engine-core.md, Leaving ends the client).
+/// the window (02-engine-core.md, A banner, then the score screen; 04-capabilities/games.md, Rows
+/// go by score; 02-engine-core.md, The score screen's leave ends its match).
 #[derive(Debug)]
 pub(crate) struct EndScreensPlugin;
 

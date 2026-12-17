@@ -11,7 +11,7 @@ use crate::setup_menu::SetupMenu;
 
 /// A mode's `client/shell.toml`: the shell the client opens with no session, its main menu, and
 /// the setup of a match and the options menu its menu opens, if any; a mode of no file has no
-/// shell (shell.md, The shell file binds the menus).
+/// shell (02-engine-core.md, The shell file binds the menus).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ShellFile {
     main_menu: MainMenu,

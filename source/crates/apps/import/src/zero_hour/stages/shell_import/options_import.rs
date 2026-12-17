@@ -19,7 +19,7 @@ pub(crate) struct OptionsSources<'a> {
     pub(crate) game_data: &'a GameDataIni,
 }
 
-/// The options menu and its layout (shell.md, Zero Hour's options are its own).
+/// The options menu and its layout (09-zero-hour.md, Zero Hour's options are its own).
 #[derive(Debug)]
 pub(super) struct OptionsImport {
     pub(super) name: DeclaredName,

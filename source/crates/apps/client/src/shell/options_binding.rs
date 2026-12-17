@@ -9,7 +9,7 @@ use crate::shell::shell_binding::ShellBinding;
 
 /// The options menu of the mode's shell file bound to its layout: the layout, each button of no
 /// action disabled, the window of each of its sliders and of its buttons, each found once, as
-/// the shell opens (shell.md, The options menu sets the player's settings).
+/// the shell opens (02-engine-core.md, The options menu sets the player's settings).
 #[derive(Resource, Debug)]
 pub(crate) struct OptionsBinding {
     pub(crate) layout: LayoutFile,

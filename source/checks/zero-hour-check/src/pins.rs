@@ -1216,8 +1216,8 @@ pub(crate) struct JetTicks {
 /// How the alliance play's 2v2 stood: of each ally's units as the match starts, how many the
 /// allies' team saw and how many it held; the hits the allies dealt each other, and the enemies,
 /// until it ended or its limit passed; and the tick it ended, its result and each player's score,
-/// if it did (08-sessions.md, A player slot's team is the host's pick; 04-capabilities/games.md, A player's
-/// tallies are the mode's).
+/// if it did (08-sessions.md, A player slot's team is the host's pick; 04-capabilities/games.md, A
+/// player's tallies are the mode's).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AllianceEnd {
@@ -1634,8 +1634,9 @@ pub(crate) struct EndCounts {
 /// the package's, how many drop-downs its main menu shows one at a time, how many of its
 /// buttons have an action, how many rows its skirmish's factions, its colors and its starting
 /// money hold, how many maps its setup offers, how many of those have a picture, and how many
-/// settings its options' sliders set (shell.md, Zero Hour's main menu is its own; shell.md, Zero
-/// Hour's skirmish setup is its own; shell.md, Zero Hour's options are its own).
+/// settings its options' sliders set (09-zero-hour.md, Zero Hour's main menu is its own;
+/// 09-zero-hour.md, Zero Hour's skirmish setup is its own; 09-zero-hour.md, Zero Hour's options are
+/// its own).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{layouts} layouts, {windows} windows, {labels} labels, {menus} menus, {buttons} buttons, \
@@ -2192,12 +2193,13 @@ impl SpawnSteps {
 }
 
 impl GunshipSteps {
-    /// The Spectre Gunship's steps: its one gunship, circling for `SpectreGunshipDeploymentUpdate`'s
-    /// `OrbitTime` of 15 s, 450 ticks, then flying off, its first look on a frame its
-    /// `HowitzerFiringRate` of 9 frames divides, as `SpectreGunshipUpdate` counts its frames,
-    /// killing the dozer it was cast at, and 34 of its howitzer's shells taking 64 each of the
-    /// command center beside it, 2176, `SpectreHowitzerGun`'s 80 at the 80 % `StructureArmorTough`
-    /// takes of an explosion, as its wings circle by their locomotor.
+    /// The Spectre Gunship's steps: its one gunship, circling for
+    /// `SpectreGunshipDeploymentUpdate`'s `OrbitTime` of 15 s, 450 ticks, then flying off, its
+    /// first look on a frame its `HowitzerFiringRate` of 9 frames divides, as
+    /// `SpectreGunshipUpdate` counts its frames, killing the dozer it was cast at, and 34 of its
+    /// howitzer's shells taking 64 each of the command center beside it, 2176,
+    /// `SpectreHowitzerGun`'s 80 at the 80 % `StructureArmorTough` takes of an explosion, as its
+    /// wings circle by their locomotor.
     pub(crate) const SPECTRE_GUNSHIP: Self = Self {
         gunships: 1,
         circled_ticks: 15 * HZ,

@@ -72,7 +72,8 @@ pub(crate) struct MapImport {
 
 /// A skirmish map's play area, its width and its depth in its heights' cells, and each of its
 /// starts, from the first, its share of the area from its west and from its north, on its edge
-/// for one past it, as the map's picture shows them (shell.md, A map's preview is the import's).
+/// for one past it, as the map's picture shows them (02-engine-core.md, A map's preview is the
+/// import's).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MapStarts {
     pub(crate) size: [NonZeroU32; 2],

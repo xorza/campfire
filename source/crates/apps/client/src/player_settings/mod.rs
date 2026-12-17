@@ -1,5 +1,5 @@
 //! The player's settings of the client's data directory, which the shell's options menu writes
-//! and the shell and each match read (shell.md, The player's settings are a file).
+//! and the shell and each match read (02-engine-core.md, The player's settings are a file).
 
 use std::error::Error;
 use std::path::Path;

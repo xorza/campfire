@@ -74,8 +74,8 @@ impl DrawnWindow {
     /// Spawns the window `window`, whose parent's rectangle is `parent_rect`, none for a root, as
     /// a child of `parent`, hidden when it starts hidden: its skins, a check box's box, a slider's
     /// boxes, then its text, so its own children, spawned after, draw over them; a widget is made
-    /// Bevy's widget of its kind, which takes no input when the window is disabled (shell.md,
-    /// Widgets are Bevy's).
+    /// Bevy's widget of its kind, which takes no input when the window is disabled
+    /// (02-engine-core.md, Widgets are Bevy's).
     pub(crate) fn spawn(
         commands: &mut Commands<'_, '_>,
         window: &LayoutWindow,
@@ -315,8 +315,8 @@ impl DrawnWindow {
     }
 
     /// Shows each combo box's selected row's first cell in its edit box, its window's text, as its
-    /// rows or its selection change; a list box's window holds no text of its own (shell.md, A
-    /// combo box opens its list below).
+    /// rows or its selection change; a list box's window holds no text of its own
+    /// (02-engine-core.md, A combo box opens its list below).
     pub(super) fn show_choice(
         lists: Query<'_, '_, (&Self, &DrawnList, &ListRows), Changed<DrawnList>>,
         selected: Query<'_, '_, Has<Selected>>,

@@ -10,8 +10,8 @@ use crate::zero_hour::stages::layout_import::{self, LayoutImport};
 use crate::zero_hour::stages::shell_import::options_import::{OptionsImport, OptionsSources};
 use crate::zero_hour::stages::shell_import::setup_import::{SetupImport, SetupSources};
 
-/// The shell: each layout by its name, and the shell's file, which names them (shell.md, Zero
-/// Hour's main menu is its own).
+/// The shell: each layout by its name, and the shell's file, which names them (09-zero-hour.md,
+/// Zero Hour's main menu is its own).
 #[derive(Debug)]
 pub(crate) struct ShellImport {
     pub(crate) layouts: BTreeMap<DeclaredName, LayoutFile>,

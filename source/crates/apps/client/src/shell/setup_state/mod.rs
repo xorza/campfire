@@ -152,7 +152,7 @@ impl SetupState {
 
     /// The arguments of the command line that plays this setup on the map `map`, of the mode and
     /// in the data directory of `shell`: the slots no player holds stay open, and what the setup
-    /// leaves unpicked is not named (shell.md, A session starts by its command line).
+    /// leaves unpicked is not named (02-engine-core.md, A session starts by its command line).
     pub(crate) fn command_line(
         &self,
         setup: &SetupMenuFields,

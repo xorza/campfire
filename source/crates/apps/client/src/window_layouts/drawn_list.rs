@@ -38,7 +38,7 @@ use crate::window_layouts::window_skins::{LooksWhen, SkinsOf};
 /// rows' top and pitch, its width and its height, in the layout's pixels; its layout's scale as
 /// it last fitted the list, 1 until its first fit, which sizes the rows spawned before it; its
 /// scroll bar; a combo box's drop-down; and the entities of its rows and of their cells' texts
-/// (shell.md, A list's rows are its screen's).
+/// (02-engine-core.md, A list's rows are its screen's).
 #[derive(Component, Debug)]
 pub(crate) struct DrawnList {
     view: Entity,
@@ -67,7 +67,7 @@ struct RowText {
 
 /// A list's scroll bar: its node, its buttons, its track, a vertical slider from 0 at its bottom
 /// to 1 at its top, and its thumb; its sizes in the layout's pixels; and its thumb's share of its
-/// track's height (shell.md, A list scrolls by a slider).
+/// track's height (02-engine-core.md, A list scrolls by a slider).
 #[derive(Debug)]
 struct DrawnScroll {
     bar: Entity,
@@ -152,7 +152,7 @@ impl DrawnList {
     /// Spawns the list of the combo box `combo` in its window `window`, its rows of `text`: its
     /// edit box and its drop-down button, then its drop-down, hidden, below it, drawn over the
     /// layout, which a click on the combo box opens and closes; its looks among its window's
-    /// `skins` (shell.md, A combo box opens its list below).
+    /// `skins` (02-engine-core.md, A combo box opens its list below).
     pub(super) fn combo_box(
         commands: &mut Commands<'_, '_>,
         combo: &ComboBox,
