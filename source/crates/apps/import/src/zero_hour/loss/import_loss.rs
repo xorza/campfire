@@ -21,6 +21,7 @@ use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
 use crate::zero_hour::loss::skipped_model::SkippedModel;
+use crate::zero_hour::loss::skirmish_drop_cause::SkirmishDropCause;
 use crate::zero_hour::loss::slave_drop_cause::SlaveDropCause;
 use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::loss::stealth_drop_cause::StealthDropCause;
@@ -133,6 +134,9 @@ pub enum ImportLoss {
     /// An audio event, by its name, or a part of how the game plays it, the import does not
     /// convert (09-zero-hour.md, Sound).
     Sound(Dropped<SoundDropCause>),
+    /// A name of the skirmish AI's data the import does not convert (skirmish-ai.md, A script
+    /// keeps its parts and its parameters by type).
+    Skirmish(Dropped<SkirmishDropCause>),
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).
     Contain(Dropped<ContainDropCause>),
@@ -287,6 +291,7 @@ impl Display for ImportLoss {
             Self::Panel(button) => write!(f, "a panel's button is not shown whole: {button}"),
             Self::Power(button) => write!(f, "a special power is not a cast: {button}"),
             Self::Sound(event) => write!(f, "a sound is not played whole: {event}"),
+            Self::Skirmish(name) => write!(f, "a skirmish AI's name is not converted: {name}"),
             Self::Contain(contain) => {
                 write!(
                     f,
@@ -345,6 +350,7 @@ dropped_losses!(
     Panel(PanelDropCause),
     Power(PowerDropCause),
     Sound(SoundDropCause),
+    Skirmish(SkirmishDropCause),
     Contain(ContainDropCause),
     Heal(HealDropCause),
     Crate(CrateDropCause),

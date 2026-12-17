@@ -5,6 +5,7 @@ use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
 use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::look_conditions::LookConditions;
+use crate::zero_hour::format::map::chunk_file::ChunkFile;
 use crate::zero_hour::format::map::chunk_reader::{ChunkReader, RawChunk};
 use crate::zero_hour::format::map::error::{Chunk, MapReadError, Packing};
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
@@ -119,19 +120,10 @@ impl ZeroHourMap {
     /// The map whose file, packed or not, is `packed`.
     pub(crate) fn read(packed: &[u8]) -> Result<Self, MapReadError> {
         let bytes = Self::unpack(packed)?;
-        let mut reader = ChunkReader::new(&bytes);
-        if reader.cursor.take(4) != Ok(b"CkMp") {
-            return Err(MapReadError::NotChunks);
-        }
-        let mut names = BTreeMap::new();
-        for _ in 0..reader.count()? {
-            let len = reader.cursor.u8()?;
-            let name = reader.cursor.take(len.into())?;
-            let id = reader.cursor.u32()?;
-            if names.insert(id, name).is_some() {
-                return Err(MapReadError::NameTwice(id));
-            }
-        }
+        let ChunkFile {
+            names,
+            chunks: mut reader,
+        } = ChunkFile::read(&bytes)?;
         let mut chunks: [Option<RawChunk<'_>>; 6] = [const { None }; 6];
         let kinds = [
             Chunk::HeightMapData,
@@ -143,9 +135,7 @@ impl ZeroHourMap {
         ];
         while !reader.is_empty() {
             let chunk = reader.chunk()?;
-            let name = *names
-                .get(&chunk.id)
-                .ok_or(MapReadError::UnknownName(chunk.id))?;
+            let name = ChunkFile::name_of(&names, &chunk)?;
             let Some(at) = kinds.iter().position(|kind| kind.name().as_bytes() == name) else {
                 continue;
             };
@@ -536,7 +526,11 @@ impl ZeroHourMap {
             b"mapName" => {
                 info.name = match value {
                     DictValue::Text(label) if !label.is_empty() => Some(latin_1::text(label)),
-                    DictValue::Int(_) | DictValue::Text(_) | DictValue::Other => None,
+                    DictValue::Bool(_)
+                    | DictValue::Int(_)
+                    | DictValue::Real(_)
+                    | DictValue::Text(_)
+                    | DictValue::Other => None,
                 };
             }
             _ => {}

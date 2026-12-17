@@ -30,6 +30,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `cut_cooldown` | `(unit: Unit, action: text, ms: ms)`, `action` an action | every role of the sim | abilities | since 1.0 | takes `ms` off the cooldown of `unit`'s action `action`, of the script's package |
 | `damage` | `(unit: Unit, kind: text, amount: Num)` or `(unit: Unit, kind: text, amount: Num, source: Unit)`, `kind` a damage kind | every role of the sim | combat | since 1.0 | deals `amount` of `kind`, one of the mode's `[combat] damage_kinds`, to `unit`, from `source`, else from the acting unit |
 | `dash` | `(unit: Unit, to: Vector or Unit, speed: Num)` | every role of the sim | navigation | since 1.0 | moves `unit` on the ground plane at `speed` meters a second to `to`: a point, or a unit it follows until their bodies touch |
+| `data` | read | bot | orders | since 1.0 | the bot's data file, a table, `()` for a bot of none |
 | `draw` | `()` | mode's own script | core | since 1.0 | ends the match with no winner; a call once it ended does nothing |
 | `drop` | `(unit, slot)` | every role of the sim | items | planned | drops the item in `unit`'s inventory slot `slot` at its feet |
 | `enemies` | `(team: text)`, `team` a team, gives a list of team names | every role | core | since 1.0 | the playing teams' names that `team` may attack, hostile or neutral, in order |
@@ -103,6 +104,15 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `roll` | read | combat | since 1.0 | its attack's random number, at least 0 and less than 1, `()` for other damage |
 | `source` | read | combat | since 1.0 | the unit that dealt it, `()` when gone or none |
 | `target` | read | combat | since 1.0 | the unit it is dealt to |
+
+## Data, `ctx.data`
+
+| Name | Form | Capability | Status | What it is |
+| --- | --- | --- | --- | --- |
+| `at` | `(index: int)` | orders | since 1.0 | the value of its list's item at `index`, from 0, a table or a list as a `Data`; `()` past its items, or of a table |
+| `get` | `(key: text)` | orders | since 1.0 | the value of its table's entry `key`, a table or a list as a `Data`; `()` for a key it lacks, or of a list |
+| `keys` | `()` | orders | since 1.0 | its table's keys, in order; none of a list |
+| `len` | `()` | orders | since 1.0 | the count of its table's entries or its list's items |
 
 ## Heal `h`
 

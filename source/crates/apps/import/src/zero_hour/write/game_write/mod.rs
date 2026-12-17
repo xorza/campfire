@@ -96,6 +96,7 @@ use crate::zero_hour::stages::shell_import::options_import::OptionsSources;
 use crate::zero_hour::stages::shell_import::setup_import::SetupSources;
 use crate::zero_hour::stages::shell_import::{ShellImport, ShellSources};
 use crate::zero_hour::stages::shortcut_import::ShortcutImport;
+use crate::zero_hour::stages::skirmish_ai_file::{SkirmishAiFile, SkirmishAiSources};
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
 use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
@@ -305,6 +306,15 @@ impl<'r> GameWrite<'r> {
         // their weapons fire. The stages after read their closed set.
         let types = names.close();
         combat.barrels(&mut stores.additions);
+        let skirmish = SkirmishAiSources {
+            rules: game,
+            start: &start,
+            types: &types,
+            sciences: &sciences,
+        };
+        let skirmish = SkirmishAiFile::convert(skirmish, &mut stores.losses)?;
+        self.writer
+            .write(SkirmishAiFile::path(), Toml::write(&skirmish).as_bytes())?;
         let sources = LookSources {
             combat: &combat,
             production: &production,

@@ -13,8 +13,9 @@ use campfire_geometry::Grid;
 use campfire_import::{
     AnimationDropCause, BridgeDropCause, ButtonDropCause, ContainDropCause, CrateDropCause,
     DecoyDropCause, EffectDropCause, HealDropCause, HoleDropCause, ImportLoss, Imported,
-    PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause,
-    StealthDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause, WindowDropCause,
+    PanelDropCause, PowerDropCause, RoadDropCause, SkirmishAiFile, SkirmishDropCause,
+    SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause, UpgradeDropCause,
+    WeaponDropCause, WindowDropCause,
 };
 use campfire_interaction::{EnterData, FireData, PickupData, RiderCount, RidesData};
 use campfire_math::{Num, Vec3};
@@ -35,6 +36,7 @@ use campfire_values::{PackagePath, Stat};
 use campfire_vision::{GridData, StealthData, VisionData};
 use tracing::info;
 
+use crate::ai_counted::AiCounted;
 use crate::cause_counts::CauseCounts;
 use crate::decal_ground::DecalGround;
 use crate::error::CheckError;
@@ -48,8 +50,8 @@ use crate::pins::{
     GunshipSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, LineSteps, LookCounts,
     MapCounts, MinesSteps, OrdersSteps, PanelCounts, PathSteps, PilotSteps, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps,
-    SetsSteps, ShellCounts, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps, StealSteps,
-    StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
+    SetsSteps, ShellCounts, SkirmishAiCounts, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps,
+    StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
     SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
     UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
@@ -829,6 +831,36 @@ impl ImportCheck<'_> {
             .extend(Differs::of(sounds, expected).map(CheckFailure::Sounds));
         self.measured.sounds = Some(sounds);
         info!(%sounds, "the sounds");
+        Ok(())
+    }
+
+    /// The factions of a skirmish AI, their structures, scripts, groups and teams, and the names
+    /// dropped or kept unconverted, by cause.
+    pub(crate) fn skirmish_ai(&mut self) -> Result<(), CheckError> {
+        let files = &self.packages.mode().package.files;
+        let file: AiCounted = files.read_data(&SkirmishAiFile::path())?;
+        let factions = file.factions.values();
+        let grouped = factions.clone().flat_map(|faction| &faction.groups);
+        let ai = SkirmishAiCounts {
+            factions: file.factions.len(),
+            structures: factions
+                .clone()
+                .map(|faction| faction.build_list.len())
+                .sum(),
+            scripts: factions.clone().map(|faction| faction.scripts.len()).sum(),
+            grouped: grouped.clone().map(|group| group.scripts.len()).sum(),
+            groups: grouped.count(),
+            teams: factions.map(|faction| faction.teams.len()).sum(),
+            dropped: self.dropped(SkirmishDropCause::ALL, |loss| match loss {
+                ImportLoss::Skirmish(name) => Some(name.cause),
+                _ => None,
+            }),
+        };
+        let expected = self.pinned(|golden| golden.skirmish_ai, ai);
+        self.failures
+            .extend(Differs::of(ai, expected).map(CheckFailure::SkirmishAi));
+        self.measured.skirmish_ai = Some(ai);
+        info!(%ai, "the skirmish AI");
         Ok(())
     }
 

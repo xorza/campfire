@@ -106,6 +106,7 @@ fn bots() -> BotList {
             .iter()
             .map(|&(name, value)| (declared(name), ModeParam::Value(Scalar::Int(value))))
             .collect(),
+        data: None,
     };
     let builder = [
         ("army", 0),

@@ -50,16 +50,28 @@ pub enum ZeroHourError {
     /// one it reads is not known, and a check of one would pass the other.
     #[error("archives {first} and {second} are one archive to the game")]
     ArchiveClash { first: String, second: String },
-    /// The install's archives are no version the importer knows: the first archive that differs
-    /// from the version they were compared with, and how.
-    #[error("no version the importer knows: {archive} {difference}")]
+    /// The install's files are no version the importer knows: the first file that differs from
+    /// the version they were compared with, and how.
+    #[error("no version the importer knows: {file} {difference}")]
     UnknownVersion {
-        archive: String,
+        file: String,
         difference: VersionDifference,
     },
     /// No archive of the install holds a file the import reads.
     #[error("no archive holds {0}")]
     NotInArchives(ArchivePath),
+    /// `AIData.ini` gives no value, or a value of no number, of a skirmish AI's timing, of a
+    /// build list's location or of its angle, by its field's name.
+    #[error("AIData gives no number of {0}")]
+    SkirmishValue(&'static str),
+    /// A skirmish script, by its name, or a team or a name of the scripts, holds a number or a
+    /// text the import does not convert: a real of no number, a comparison of no operator, or a
+    /// text that reads as a decimal, which a bot's data reads as a number.
+    #[error("the skirmish scripts' {0} holds a value the import does not convert")]
+    SkirmishParam(String),
+    /// The install's skirmish scripts are no scripts the game reads.
+    #[error("the skirmish scripts do not read")]
+    SkirmishScripts(#[source] MapReadError),
     /// A map of the install is no map the game reads, by its path.
     #[error("{path} is no map the game reads")]
     Map {
@@ -363,13 +375,13 @@ pub enum TypeError {
 /// How an install's archive differs from a version's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display)]
 pub enum VersionDifference {
-    /// The install has an archive the version has not.
+    /// The install has a file the version has not.
     #[display("is not in it")]
     Extra,
-    /// The install lacks an archive of the version.
+    /// The install lacks a file of the version.
     #[display("is missing")]
     Missing,
-    /// The archive holds other bytes than the version's.
+    /// The file holds other bytes than the version's.
     #[display("holds other bytes")]
     OtherBytes,
 }

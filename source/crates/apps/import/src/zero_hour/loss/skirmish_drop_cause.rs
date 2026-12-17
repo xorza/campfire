@@ -1,0 +1,15 @@
+use campfire_common::EnumAll;
+use serde::{Deserialize, Serialize};
+
+/// Why the skirmish AI's data keeps a name of the original's that it does not convert, by the
+/// name (skirmish-ai.md, A script keeps its parts and its parameters by type).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
+pub enum SkirmishDropCause {
+    /// An object of the install that a build list, a team or a script names, of no unit type of
+    /// the import; a build list's entry and a team's unit of none are dropped.
+    NoType,
+    /// An object no file of the install defines, which a build list or a team names, dropped.
+    NoObject,
+    /// A science a script names of no perk of the import.
+    NoPerk,
+}

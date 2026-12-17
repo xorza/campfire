@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use campfire_capabilities::{Books, PackageContent, PackageScript, Release};
+use campfire_capabilities::{Books, DataTree, PackageContent, PackageScript, Release};
 use campfire_common::{DeclaredName, MapName, PackageFingerprint};
 use campfire_mode::{MapData, ModeData, ModeParam};
 use campfire_package_format::{ContentError, PackageFinder, PackagePlace};
@@ -47,12 +47,14 @@ pub struct ModePackages {
 }
 
 /// A bot a mode names, as a match runs it: its script, by its place among the scripts a match
-/// compiles, the period of its think, and its params, which lie over the mode's.
+/// compiles, the period of its think, its params, which lie over the mode's, and its data file,
+/// read once as the mode loaded.
 #[derive(Debug, Clone, Copy)]
 pub struct ModeBot<'a> {
     pub script: ScriptId,
     pub think_ms: NonZeroU32,
     pub params: &'a BTreeMap<DeclaredName, ModeParam>,
+    pub data: Option<&'a Arc<DataTree>>,
 }
 
 impl ModePackages {
@@ -138,6 +140,7 @@ impl ModePackages {
             script: self.bot_scripts[name],
             think_ms: bot.think_ms,
             params: &bot.params,
+            data: self.base.bot_data.get(name),
         })
     }
 

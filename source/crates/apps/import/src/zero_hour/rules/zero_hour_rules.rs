@@ -31,6 +31,7 @@ use crate::zero_hour::format::ini::upgrade_ini::UpgradeIni;
 use crate::zero_hour::format::ini::water_ini::WaterIni;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::ini::weather_ini::WeatherIni;
+use crate::zero_hour::format::map::skirmish_scripts::SkirmishScripts;
 use crate::zero_hour::install::Install;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::rules::bar_layouts::BarLayouts;
@@ -67,6 +68,7 @@ pub(crate) struct ZeroHourRules {
     pub(crate) ranks: RankIni,
     pub(crate) sciences: ScienceIni,
     pub(crate) ai: AiDataIni,
+    pub(crate) skirmish: SkirmishScripts,
     pub(crate) powers: SpecialPowerIni,
     pub(crate) multiplayer: MultiplayerIni,
     pub(crate) challenge: ChallengeIni,
@@ -152,6 +154,7 @@ impl ZeroHourRules {
             ranks: install.read_inis("Rank", RankIni::default(), RankIni::read)?,
             sciences: install.read_inis("Science", ScienceIni::default(), ScienceIni::read)?,
             ai: Self::ai(install)?,
+            skirmish: Self::skirmish(install)?,
             powers: install.read_inis(
                 "SpecialPower",
                 SpecialPowerIni::default(),
@@ -204,6 +207,12 @@ impl ZeroHourRules {
     fn ai(install: &Install) -> Result<AiDataIni, ZeroHourError> {
         let ai = install.read_inis("Default\\AIData", AiDataIni::default(), AiDataIni::read)?;
         install.read_inis("AIData", ai, AiDataIni::read)
+    }
+
+    /// The install's skirmish scripts, as `SidesList::prepareForMP_or_Skirmish` reads them.
+    fn skirmish(install: &Install) -> Result<SkirmishScripts, ZeroHourError> {
+        let bytes = install.read(&ArchivePath::of("Data\\Scripts\\SkirmishScripts.scb"))?;
+        SkirmishScripts::read(&bytes).map_err(ZeroHourError::SkirmishScripts)
     }
 
     /// The install's audio events, of its sound effects, its voices and its speech, its music,

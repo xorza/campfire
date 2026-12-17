@@ -2,11 +2,11 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use bevy_ecs::world::World;
-use campfire_capabilities::{BotCall, OnBotThink};
+use campfire_capabilities::{BotCall, DataTree, OnBotThink};
 use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_mode::{ModeParam, ModeWorld};
 use campfire_package::ModeBot;
-use campfire_script::{Budget, CallError, CallStart, Ctx, ScriptId, ScriptsWorld};
+use campfire_script::{Budget, CallError, CallStart, Ctx, ScriptId, ScriptMemory, ScriptsWorld};
 use campfire_sim::MatchRate;
 use campfire_values::PlayerView;
 
@@ -17,24 +17,27 @@ use crate::bot_script::bot_sink::BotSink;
 use crate::bot_script::error::ThinkError;
 use crate::bot_view::HeldBotView;
 
-/// A bot of its game's script, as a mode names it: the script it thinks by, its params, and the
-/// time between two thinks (03-game-scripting.md, A bot is a Rhai script of its game, which the
-/// server's bot driver runs).
+/// A bot of its game's script, as a mode names it: the script it thinks by, its params, its data
+/// file, and the time between two thinks (03-game-scripting.md, A bot is a Rhai script of its
+/// game, which the server's bot driver runs).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThinkingBot {
     script: ScriptId,
     /// Shared with the bot's call at each think, which converts a param as a script reads it.
     params: Arc<[(DeclaredName, ModeParam)]>,
+    /// Shared with the mode that read it and the bot's call at each think.
+    data: Option<Arc<DataTree>>,
     think_ms: NonZeroU32,
 }
 
-/// A thinking bot as a driver plays it: the bot, the period of its think, and whether it waits to
-/// think in the next tick, as its last think found the tick's budget spent (03-game-scripting.md,
-/// The thinks of a tick share a budget).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A thinking bot as a driver plays it: the bot, the period of its think, the memory it keeps
+/// between thinks, and whether it waits to think in the next tick, as its last think found the
+/// tick's budget spent (03-game-scripting.md, The thinks of a tick share a budget).
+#[derive(Debug, Clone)]
 pub struct PacedBot {
     bot: ThinkingBot,
     period: Ticks,
+    memory: ScriptMemory,
     waits: bool,
 }
 
@@ -62,6 +65,7 @@ impl ThinkingBot {
                 .iter()
                 .map(|(name, param)| (name.clone(), param.clone()))
                 .collect(),
+            data: bot.data.cloned(),
             think_ms: bot.think_ms,
         }
     }
@@ -74,12 +78,13 @@ impl ThinkingBot {
     }
 
     /// Thinks once in the match of `world` as `think` says: calls the bot's script with its
-    /// params, then sends each order it gave, for its units as the view holds them, as an order
-    /// script's step sends its orders; an error, and no order sent, when its call fails or an
-    /// order names what the match lacks.
+    /// params and its data, `memory` its `this`, then sends each order it gave, for its units as
+    /// the view holds them, as an order script's step sends its orders; an error, and no order
+    /// sent, when its call fails or an order names what the match lacks.
     pub(crate) fn think<S: BotSink>(
         &self,
         world: &mut World,
+        memory: &mut ScriptMemory,
         think: Think<'_, S>,
     ) -> Result<(), ThinkError> {
         let Think {
@@ -103,7 +108,7 @@ impl ThinkingBot {
             let call = frame
                 .extension_mut::<BotCall>()
                 .expect("a match that runs scripts holds a bot's call");
-            call.ready(&self.params);
+            call.ready(&self.params, self.data.as_ref());
             view.get(world)
                 .facts(player_slot, now, &mut buffers.owned, call.facts_mut());
         }
@@ -112,7 +117,7 @@ impl ThinkingBot {
         world.script_batch(|batch| {
             let ctx = batch.ctx().clone();
             batch.run(CallStart::bot(player, now), |batch| {
-                batch.call_from::<OnBotThink>(budget, self.script, (ctx.clone(),))
+                batch.call_on::<OnBotThink>(budget, self.script, memory, (ctx.clone(),))
             })?;
             ctx.frame()
                 .extension_mut::<BotCall>()
@@ -138,6 +143,7 @@ impl PacedBot {
         Self {
             period: bot.period(rate),
             bot,
+            memory: ScriptMemory::new(),
             waits: false,
         }
     }
@@ -153,7 +159,7 @@ impl PacedBot {
         if !self.waits && !Self::in_phase(think.player_slot, think.now, self.period) {
             return Ok(());
         }
-        let thought = self.bot.think(world, think);
+        let thought = self.bot.think(world, &mut self.memory, think);
         self.waits = matches!(thought, Err(ThinkError::Call(CallError::BudgetSpent)));
         if self.waits {
             return Ok(());

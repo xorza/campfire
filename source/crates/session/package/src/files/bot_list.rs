@@ -5,7 +5,7 @@ use campfire_common::DeclaredName;
 use campfire_mode::ModeParam;
 use serde::{Deserialize, Serialize};
 
-use campfire_values::ScriptSource;
+use campfire_values::{PackagePath, ScriptSource};
 
 /// The bots a mode names, by name, as its `data/mode.toml` gives them under `bots`, which a host
 /// gives a player slot by its name (08-sessions.md, A mode names its bots).
@@ -13,7 +13,9 @@ use campfire_values::ScriptSource;
 #[serde(transparent)]
 pub struct BotList(BTreeMap<DeclaredName, BotData>);
 
-/// A bot: its script, the period of its think, and its params, which lie over the mode's.
+/// A bot: its script, the period of its think, its params, which lie over the mode's, and the
+/// path of its data file in the mode's package, which `ctx.data` reads, none for a bot of none
+/// (skirmish-ai.md, A bot reads a data file of its package).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BotData {
@@ -21,6 +23,8 @@ pub struct BotData {
     pub think_ms: NonZeroU32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<DeclaredName, ModeParam>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<PackagePath>,
 }
 
 impl BotList {

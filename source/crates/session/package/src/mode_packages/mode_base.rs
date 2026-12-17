@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::iter;
+use std::sync::Arc;
 
-use campfire_capabilities::{PackageContent, Release};
+use campfire_capabilities::{DataTree, PackageContent, Release};
 use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_declarations::{ScriptAt, SourceKind, SourcePackage};
@@ -45,6 +47,8 @@ pub(crate) struct ModeBase {
     pub(crate) bots: BotList,
     /// The package that holds each bot's script, by the bot's name.
     bot_packages: BTreeMap<DeclaredName, PackageIndex>,
+    /// The data file of each bot of one, by the bot's name, each file read once.
+    pub(crate) bot_data: BTreeMap<DeclaredName, Arc<DataTree>>,
     pub(crate) data: ModeData,
     /// The mode's actions, modifiers, unit types and item types.
     pub(crate) content: PackageContent,
@@ -127,6 +131,7 @@ impl ModeBase {
             .map(|(name, bot)| Ok((name.clone(), Self::holder(&dependencies, &bot.script)?)))
             .collect::<Result<_, _>>()
             .map_err(fail)?;
+        let bot_data = Self::bot_data(&mode, &bots).map_err(fail)?;
         let dependents = dependencies.iter().map(|dependent| &dependent.package);
         let scripts = Self::read_hooks(iter::once(&mode).chain(dependents.clone()), &api);
         let uses = Self::read_uses(iter::once(&mode).chain(dependents));
@@ -138,6 +143,7 @@ impl ModeBase {
             list_packages,
             bots,
             bot_packages,
+            bot_data,
             data,
             content,
             dependencies,
@@ -145,6 +151,30 @@ impl ModeBase {
             uses,
             overrides,
         })
+    }
+
+    /// The data file of each bot of `bots` that names one, of the mode's package `mode`, each
+    /// file read once however many bots name it; a file that does not read as data is refused.
+    fn bot_data(
+        mode: &Package,
+        bots: &BotList,
+    ) -> Result<BTreeMap<DeclaredName, Arc<DataTree>>, LoadProblem> {
+        let mut read: BTreeMap<&PackagePath, Arc<DataTree>> = BTreeMap::new();
+        let mut trees = BTreeMap::new();
+        for (name, bot) in bots {
+            let Some(path) = &bot.data else {
+                continue;
+            };
+            let tree = match read.entry(path) {
+                Entry::Occupied(held) => Arc::clone(held.get()),
+                Entry::Vacant(vacant) => {
+                    let tree = mode.files.read_data(path).map_err(LoadProblem::Content)?;
+                    Arc::clone(vacant.insert(Arc::new(tree)))
+                }
+            };
+            trees.insert(name.clone(), tree);
+        }
+        Ok(trees)
     }
 
     /// The package that holds `source`, a script of the mode's list or of a bot: the mode's own,

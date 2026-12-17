@@ -406,4 +406,11 @@ fn every_flaw_of_a_script_fails_its_load_with_its_own_problem() {
     if name == "pick_end" {"#,
     );
     assert!(load(&edited(&base, [(MODE_SCRIPT, unfollowed)])).is_ok());
+    // A key of a map of constants, which the parse folds into one, as of a list within it, is
+    // the script's own.
+    let folded = Edit::Replace(
+        "    for unit in",
+        "    let held = #{ kept: [#{ stash: 1 }] };\n    let kept = held.kept[0].stash;\n    for unit in",
+    );
+    assert!(load(&edited(&base, [(LASH_OUT, folded)])).is_ok());
 }

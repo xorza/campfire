@@ -229,13 +229,45 @@ impl ScriptHost {
         hook: &str,
         args: impl FuncArgs,
     ) -> Result<Dynamic, ScriptError> {
+        self.call_with(
+            budget,
+            script,
+            hook,
+            CallFnOptions::new().eval_ast(false),
+            args,
+        )
+    }
+
+    /// Calls `hook` of `script` as `call` does, with `this` bound to `this`, which the call reads
+    /// and writes in place.
+    pub fn call_on(
+        &mut self,
+        budget: &mut Budget,
+        script: ScriptId,
+        hook: &str,
+        this: &mut Dynamic,
+        args: impl FuncArgs,
+    ) -> Result<Dynamic, ScriptError> {
+        let options = CallFnOptions::new().eval_ast(false).bind_this_ptr(this);
+        self.call_with(budget, script, hook, options, args)
+    }
+
+    /// Calls `hook` of `script` with `options`, as `call` says.
+    fn call_with(
+        &mut self,
+        budget: &mut Budget,
+        script: ScriptId,
+        hook: &str,
+        options: CallFnOptions<'_>,
+        args: impl FuncArgs,
+    ) -> Result<Dynamic, ScriptError> {
         if budget.left() == 0 {
             self.spent = 0;
             return Err(ScriptError::TickBudget);
         }
         self.meter.start(budget.left());
         let result = self.engine.call_fn_with_options::<Dynamic>(
-            CallFnOptions::new().eval_ast(false),
+            options,
             &mut self.scope,
             &self.scripts[script.index()],
             hook,

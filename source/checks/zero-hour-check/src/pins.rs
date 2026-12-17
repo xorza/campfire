@@ -7,8 +7,8 @@ use campfire_common::{DeclaredName, PackageFingerprint};
 use campfire_import::{
     AnimationDropCause, BridgeDropCause, ButtonDropCause, ContainDropCause, CrateDropCause,
     DecoyDropCause, EffectDropCause, HealDropCause, HoleDropCause, PanelDropCause, PowerDropCause,
-    RoadDropCause, SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause,
-    UpgradeDropCause, WeaponDropCause, WindowDropCause,
+    RoadDropCause, SkirmishDropCause, SoundDropCause, StateDropCause, StealthDropCause,
+    SupplyDropCause, UpgradeDropCause, WeaponDropCause, WindowDropCause,
 };
 use campfire_math::Num;
 use campfire_mode::MatchResult;
@@ -1688,6 +1688,27 @@ pub(crate) struct SoundCounts {
     pub(crate) tracks: usize,
     pub(crate) playlists: usize,
     pub(crate) dropped: CauseCounts<{ SoundDropCause::ALL.len() }>,
+}
+
+/// How many factions the import gives a skirmish AI, how many structures their build lists hold,
+/// how many scripts, of them in groups, and teams they hold, and how many names of the original's
+/// it drops or keeps unconverted for each cause, in the order of `SkirmishDropCause::ALL`
+/// (skirmish-ai.md, A script keeps its parts and its parameters by type).
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[display(
+    "{factions} factions, {structures} structures, {scripts} scripts, {grouped} grouped, \
+     {groups} groups, {teams} teams, dropped {:?}",
+    dropped
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SkirmishAiCounts {
+    pub(crate) factions: usize,
+    pub(crate) structures: usize,
+    pub(crate) scripts: usize,
+    pub(crate) grouped: usize,
+    pub(crate) groups: usize,
+    pub(crate) teams: usize,
+    pub(crate) dropped: CauseCounts<{ SkirmishDropCause::ALL.len() }>,
 }
 
 /// How many trains and builds the import converts from every command set, how many unit types it

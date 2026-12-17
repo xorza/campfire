@@ -6,10 +6,12 @@ use std::collections::BTreeMap;
 use crate::zero_hour::format::map::chunk_reader::ChunkReader;
 use crate::zero_hour::format::map::error::MapReadError;
 
-/// A dictionary value the import reads, or one it skips.
+/// A dictionary value the import reads, or a text of UTF-16 it skips.
 #[derive(Debug)]
 pub(crate) enum DictValue<'a> {
+    Bool(bool),
     Int(i32),
+    Real(f32),
     Text(&'a [u8]),
     Other,
 }
@@ -28,9 +30,9 @@ pub(crate) fn read<'a>(
             .get(&key_id)
             .ok_or(MapReadError::UnknownName(key_id))?;
         let value = match key_and_type.to_le_bytes()[0] {
-            0 => body.cursor.take(1).map(|_| DictValue::Other)?,
+            0 => DictValue::Bool(body.cursor.u8()? != 0),
             1 => DictValue::Int(body.cursor.i32()?),
-            2 => body.cursor.take(4).map(|_| DictValue::Other)?,
+            2 => DictValue::Real(body.cursor.f32()?),
             3 => DictValue::Text(body.text()?),
             4 => {
                 let len = body.cursor.u16()?;

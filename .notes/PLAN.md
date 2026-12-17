@@ -52,7 +52,14 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R30. The skirmish AI**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R30. The skirmish AI**, as [the roadmap](ROADMAP.md) ends it, by [its proposal](../docs/design/skirmish-ai.md).
+  - [ ] **Batch 2, the scripts' engine and the base.** The bot's Rhai runs each faction's scripts by the ways of `ScriptEngine` each think, the conditions and actions of money, building, upgrades and science, the bot's own money and its build list from its start; the import writes the three bots `easy`, `medium` and `hard`, each naming the skirmish data. Touches the rules package, the import's bots and the Zero Hour check's plays, which pin a base each level builds.
+  - [ ] **Batch 3, teams and waves.** Teams built by their production conditions and priorities, recruited, sent and destroyed, and the waves the scripts send at their targets. Touches the rules package and the check's plays.
+  - [ ] **Batch 4, expansion and defenses.** The supplies the AI expands to, its base defenses and their places. Touches the rules package and the check's plays.
+  - [ ] **Batch 5, garrisons, captures and transports.** Touches the rules package, and the bot's view where a garrison or a transport shows in it.
+  - [ ] **Batch 6, powers.** The general's powers the scripts fire, and the sciences they buy. Touches the rules package.
+  - [ ] **Batch 7, repairs, rebuilds and bridges.** Touches the rules package.
+  - [ ] **The end.** A scripted match plays a level's base and its first wave, the Zero Hour check's plays hold each level, and the proposal's decisions fold into the system documents.
 - [ ] **R31. Map scripts**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R33. Generals' Challenge**, as [the roadmap](ROADMAP.md) ends it.
@@ -62,6 +69,13 @@ What the user plays to review a slice that ended without them, in the client; no
 
 What the plan's steps decided on the way; each is written with its refused options in the design document it names.
 
+- **R30 Batch 1, the loose scripts are the install's.** The import reads `Data/Scripts/*.scb` loose from the install over any archive's copy, as the game's file system prefers a loose file, and the version check hashes both scripts files with the archives ([Zero Hour's skirmish AI](../docs/research/zero-hour-skirmish-ai.md#the-skirmish-scripts)).
+- **R30 Batch 1, a faction's scripts are its side's.** A faction plays the scripts of the scripts file's side `Skirmish<side>`, as the retail maps name their skirmish sides and `playerFaction` matches a player to one ([Zero Hour's skirmish AI](../docs/research/zero-hour-skirmish-ai.md#the-skirmish-scripts)).
+- **R30 Batch 1, the build list turned exactly.** The import turns a build list's offsets by 135° with an integer square root, rounded once, as `adjustBuildList` turns them; refused: a float rotation, which rounds twice ([The build list is turned at the import](../docs/design/skirmish-ai.md#decisions)).
+- **R30 Batch 1, a text never reads as a number.** A script's text that parses as a decimal is refused at the import, as the bot's data reads a decimal string as a `Num`; refused: a tag for each parameter, which would double the file.
+- **R30 Batch 1, memory as `this`.** A think binds its bot's memory as Rhai's `this` ([`CallFnOptions::bind_this_ptr`](https://docs.rs/rhai/latest/rhai/struct.CallFnOptions.html)), restored when the think fails, bounded after it, and the bot driver becomes a resource of the world's thread; refused: `ctx.memory`, whose getter and setter copy the table at each access ([A bot keeps a memory between thinks](../docs/design/skirmish-ai.md#decisions)).
+- **R30 Batch 1, the data as a handle.** `ctx.data` is a native handle of a flat tree read once at the load, with `get`, `at`, `len` and `keys`; refused: Rhai's indexers, which the load check reads as the data's declared names, and a Rhai map, which a read copies whole ([A bot reads a data file of its package](../docs/design/skirmish-ai.md#decisions)).
+- **R30 Batch 1, a folded map's keys.** The load check takes the keys of a map of constants, which Rhai's parse folds into one constant, as the keys of the script's own maps, so `this += #{ count: 0 }` declares `count`.
 - **A setup is data of the shell file.** The shell binds a game's own setup windows to the mode's choices, options and teams, as `client/shell.toml` says, not a screen of its own or of code for one game ([The shell](../docs/design/02-engine-core.md#the-shell)).
 - **A start is a pick the mode's script draws.** A player slot's start is a pick of the unique choice `start_place`, drawn by the script for a slot of none, as `populateRandomStartPosition` draws it, so every way into a match draws alike ([Zero Hour](../docs/design/09-zero-hour.md#decisions), [Zero Hour's shell](../docs/research/zero-hour-shell.md#the-skirmish-setup)).
 - **The shell's window goes while a match plays.** The shell despawns its window and makes it again, as winit hides no window on Wayland ([`Window::set_visible`](https://docs.rs/winit/latest/winit/window/struct.Window.html#method.set_visible)).

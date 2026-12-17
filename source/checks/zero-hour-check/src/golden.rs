@@ -17,8 +17,8 @@ use crate::pins::{
     EndCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts, HelicopterTicks,
     JetTicks, LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts, PlanSteps, PowerSteps,
     ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps, ShellCounts, ShieldSteps,
-    SkirmishTicks, SoundCounts, StealthCounts, SuperweaponMeasures, SuppliedCounts, SupplyTicks,
-    TerrainCounts, TransportTicks, UpgradedCounts,
+    SkirmishAiCounts, SkirmishTicks, SoundCounts, StealthCounts, SuperweaponMeasures,
+    SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -62,6 +62,7 @@ pub(crate) struct Golden {
     pub(crate) end: EndCounts,
     pub(crate) shell: ShellCounts,
     pub(crate) sounds: SoundCounts,
+    pub(crate) skirmish_ai: SkirmishAiCounts,
     pub(crate) fought: FoughtCounts,
     pub(crate) driven: DrivenCounts,
     pub(crate) skirmish: SkirmishTicks,
@@ -120,6 +121,7 @@ pub(crate) struct Measured {
     pub(crate) end: Option<EndCounts>,
     pub(crate) shell: Option<ShellCounts>,
     pub(crate) sounds: Option<SoundCounts>,
+    pub(crate) skirmish_ai: Option<SkirmishAiCounts>,
     pub(crate) fought: Option<FoughtCounts>,
     pub(crate) driven: Option<DrivenCounts>,
     pub(crate) skirmish: Option<SkirmishTicks>,
@@ -219,6 +221,7 @@ impl Measured {
             end: self.end?,
             shell: self.shell?,
             sounds: self.sounds?,
+            skirmish_ai: self.skirmish_ai?,
             fought: self.fought?,
             driven: self.driven?,
             skirmish: self.skirmish?,

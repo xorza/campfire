@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "702256ec08f8cbbe1c7b48aa6939c594d1287aef7921fa77a59c09e53308d9ff"
+game = "a93465a628c0225dd6a83207f83d10391b19b6181df44fb37c5500b26d6c4ef6"
 rules = "2774054407746b2bc3047f2500a36400877739919d5589d200ce682b9cf375f3"
 
 [map]
@@ -172,6 +172,15 @@ files = 2440
 tracks = 33
 playlists = 13
 dropped = [2, 11, 0, 0, 0]
+
+[skirmish_ai]
+factions = 13
+structures = 214
+scripts = 0
+grouped = 3873
+groups = 371
+teams = 1338
+dropped = [19, 0, 0]
 
 [fought]
 weapons = 304

@@ -20,9 +20,9 @@ use crate::pins::{
     LookCounts, MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PathSteps,
     PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
     RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShellCounts,
-    ShieldSteps, SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps,
-    SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps,
-    TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    ShieldSteps, SkirmishAiCounts, SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts,
+    StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps,
+    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -105,6 +105,10 @@ pub(crate) enum CheckFailure {
     /// cause.
     #[display("it converted the sounds as {_0}")]
     Sounds(Box<Differs<SoundCounts>>),
+    /// The import's skirmish AI: its factions, build lists, scripts, groups and teams, and its
+    /// drops by cause.
+    #[display("it converted the skirmish AI as {_0}")]
+    SkirmishAi(Box<Differs<SkirmishAiCounts>>),
     /// The import's particle systems, effect lists, their textures and the effects dropped by
     /// cause differ from the pinned.
     #[display("it converted effects as {_0}")]

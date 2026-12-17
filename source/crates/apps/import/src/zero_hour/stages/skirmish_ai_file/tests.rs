@@ -1,0 +1,277 @@
+use campfire_progression::PerkData;
+
+use super::*;
+use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
+use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::format::map::skirmish_scripts::SkirmishScripts;
+use crate::zero_hour::format::map::skirmish_scripts::samples::skirmish_scripts;
+use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::stages::skirmish_ai_file::ai_script::{AiCall, AiParam};
+use crate::zero_hour::stages::skirmish_start::FactionStart;
+use crate::zero_hour::types::imported_type::ImportedType;
+
+/// The objects of the conversion: America's command center, its power plant, a ranger, a Humvee
+/// of no unit type, and no Patriot.
+const OBJECTS: &str = "Object AmericaCommandCenter\n  KindOf = STRUCTURE COMMANDCENTER\nEnd\n\
+    Object AmericaPowerPlant\n  KindOf = STRUCTURE\nEnd\n\
+    Object AmericaInfantryRanger\nEnd\n\
+    Object AmericaVehicleHumvee\nEnd\n";
+
+fn name(text: &str) -> DeclaredName {
+    DeclaredName::new(text).unwrap()
+}
+
+#[test]
+fn an_offset_turns_by_135_degrees_rounded_once() {
+    let num = |bits| Num::from_bits(bits);
+    let one = Num::ONE;
+    // 2²⁴/√2 = 11,863,283.2…, and 2·2²⁴/√2 = 23,726,566.4…; 0 stays 0.
+    assert_eq!(
+        BuildSpot::turned([one, Num::ZERO]),
+        [num(-11_863_283), num(11_863_283)]
+    );
+    assert_eq!(
+        BuildSpot::turned([Num::ZERO, one]),
+        [num(-11_863_283), num(-11_863_283)]
+    );
+    assert_eq!(BuildSpot::turned([one, one]), [num(-23_726_566), Num::ZERO]);
+    assert_eq!(BuildSpot::turned([Num::ZERO; 2]), [Num::ZERO; 2]);
+    // The integer root agrees with the float's rounding of a sweep of offsets far from a tie.
+    for bits in (-(1_i64 << 40)..(1_i64 << 40)).step_by(9_876_543_211) {
+        let turned = BuildSpot::over_root_2(num(bits)).to_bits();
+        #[expect(clippy::cast_precision_loss, reason = "40 bits fit the mantissa")]
+        let expected = (bits as f64 / std::f64::consts::SQRT_2).round();
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the bits of a value of 40 bits"
+        )]
+        let expected = expected as i64;
+        assert_eq!(turned, expected, "{bits}");
+    }
+}
+
+#[test]
+fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
+    rules.ai.read(AI_DATA.as_bytes()).unwrap();
+    rules.skirmish = SkirmishScripts::read(&skirmish_scripts()).unwrap();
+    let faction = |faction: &str, side: Option<&str>| FactionStart {
+        name: name(faction),
+        building: name("americacommandcenter"),
+        units: Vec::new(),
+        angle: Num::ZERO,
+        offset: Num::ZERO,
+        inner: Num::ZERO,
+        outer: Num::ZERO,
+        side: side.map(str::to_owned),
+        base_side: None,
+        locked: false,
+    };
+    // A faction of no side has none; one of a side of no information, scripts or list, empty.
+    let start = SkirmishStart {
+        factions: vec![
+            faction("america", Some("America")),
+            faction("china", Some("China")),
+            faction("civilian", None),
+        ],
+    };
+    let typed = [
+        "AmericaCommandCenter",
+        "AmericaPowerPlant",
+        "AmericaInfantryRanger",
+    ];
+    let types = ImportedTypes::new(
+        typed
+            .into_iter()
+            .map(|object| {
+                let object = rules.objects.named(object).unwrap();
+                let decoy = ImportedType::decoy(object, &rules.names);
+                (TypeName::of(object).unwrap(), decoy)
+            })
+            .collect(),
+    );
+    let perk = PerkData {
+        cost: None,
+        requires: Vec::new(),
+        track: None,
+        level: None,
+        modifier: name("science_paradrop1"),
+    };
+    let sciences = ScienceImport {
+        perks: BTreeMap::from([(name("science_paradrop1"), perk)]),
+        ..ScienceImport::default()
+    };
+    let sources = SkirmishAiSources {
+        rules: &rules,
+        start: &start,
+        types: &types,
+        sciences: &sciences,
+    };
+    let mut losses = LossLog::default();
+    let file = SkirmishAiFile::convert(sources, &mut losses).unwrap();
+    // The values of `AI_DATA`.
+    let decimal = |text: &str| text.parse::<Num>().unwrap();
+    assert_eq!(
+        file.values,
+        AiValues {
+            structure_s: Num::ZERO,
+            team_s: Num::int(10),
+            wealthy: Num::int(7000),
+            poor: Num::int(2000),
+            structures_wealthy_rate: Num::int(2),
+            structures_poor_rate: game_float::to_num(0.6).unwrap(),
+            teams_wealthy_rate: Num::int(2),
+            teams_poor_rate: game_float::to_num(0.6).unwrap(),
+            team_resources_to_start: game_float::to_num(0.1).unwrap(),
+            recruit_radius: Num::int(500),
+            defense_distance: Num::int(150),
+            supply_safe_radius: Num::int(300),
+            rebuild_delay_s: 30,
+        }
+    );
+    assert_eq!(
+        file.factions.keys().collect::<Vec<_>>(),
+        [&name("america"), &name("china")]
+    );
+    let china = &file.factions[&name("china")];
+    assert_eq!(china.gatherers, [0; 3]);
+    assert!(china.build_list.is_empty());
+    assert!(china.scripts.is_empty());
+    assert!(china.teams.is_empty());
+    let america = &file.factions[&name("america")];
+    assert_eq!(america.gatherers, [2, 3, 4]);
+    // The Patriot of no object is none.
+    assert_eq!(america.base_defense, None);
+    // The power plant's offset from the center, (269.25, 181.5), turned: −450.75/√2 and
+    // 87.75/√2, whose bits are 5,347,374,904.3… and 1,041,003,100.6…; the center is initially
+    // built at no offset, its angle not turned.
+    assert_eq!(
+        america.build_list,
+        [
+            BuildSpot {
+                kind: name("americacommandcenter"),
+                offset: [Num::ZERO; 2],
+                degrees: Num::int(-135),
+                rebuilds: 0,
+                initially_built: true,
+                automatic: true,
+            },
+            BuildSpot {
+                kind: name("americapowerplant"),
+                offset: [
+                    Num::from_bits(-5_347_374_904),
+                    Num::from_bits(1_041_003_101)
+                ],
+                degrees: Num::int(-45),
+                rebuilds: 2,
+                initially_built: false,
+                automatic: false,
+            },
+        ]
+    );
+    // Each parameter by its type: the counter's name, the comparison's operator, the integer,
+    // the object type's unit type, the point, the perk, the science of no perk by its own name,
+    // the flag and the real.
+    let text = |text: &str| AiParam::Text(text.to_owned());
+    let top = &america.scripts[0];
+    assert_eq!((top.name.as_str(), top.delay_s), ("Top", 5));
+    assert_eq!(top.levels, [true; 3]);
+    assert_eq!(
+        top.conditions[0],
+        [AiCall {
+            kind: "counter".to_owned(),
+            params: vec![text("Count"), text(">="), AiParam::Int(3)],
+        }]
+    );
+    assert_eq!(top.conditions[1][0].kind, "condition_true");
+    assert_eq!(
+        top.actions,
+        [AiCall {
+            kind: "skirmish_build_building".to_owned(),
+            params: vec![text("americapowerplant")],
+        }]
+    );
+    assert_eq!(
+        top.actions_false[0].params,
+        [
+            AiParam::Point([decimal("1.5"), decimal("-2"), decimal("0.25")]),
+            text("science_paradrop1"),
+            text("SCIENCE_Gone"),
+            AiParam::Flag(true),
+            AiParam::Decimal(decimal("2.5")),
+        ]
+    );
+    let group = &america.groups[0];
+    assert_eq!(
+        (group.name.as_str(), group.active, group.subroutine),
+        ("Group", true, true)
+    );
+    assert_eq!(group.scripts[0].levels, [false, false, true]);
+    // The team's ranger; its Humvee of no unit type dropped.
+    let [team] = &*america.teams else {
+        panic!("one team");
+    };
+    assert_eq!(
+        team.units,
+        [AiTeamUnits {
+            kind: name("americainfantryranger"),
+            least: 2,
+            most: 4,
+        }]
+    );
+    assert_eq!(
+        (team.on_idle.as_str(), &*team.hooks),
+        ("Inner", &["Hook".to_owned()][..])
+    );
+    assert_eq!(team.destroyed_threshold, decimal("0.5"));
+    let dropped = |name: &str, cause| ImportLoss::Skirmish(Dropped::of(name, cause));
+    assert_eq!(
+        losses.losses(),
+        [
+            dropped("SCIENCE_Gone", SkirmishDropCause::NoPerk),
+            dropped("AmericaVehicleHumvee", SkirmishDropCause::NoType),
+            dropped("AmericaPatriotBattery", SkirmishDropCause::NoObject),
+        ]
+    );
+    // The file's TOML holds a decimal as its exact text, a point as three of them.
+    let toml = campfire_codec::Toml::write(&file);
+    assert!(
+        toml.contains("team_resources_to_start = \"0.10000002384185791015625\""),
+        "{toml}"
+    );
+    assert!(
+        toml.contains(r#"params = [["1.5", "-2", "0.25"], "science_paradrop1""#),
+        "{toml}"
+    );
+}
+
+#[test]
+fn a_text_that_reads_as_a_number_is_refused() {
+    let rules = ZeroHourRules::default();
+    let start = SkirmishStart {
+        factions: Vec::new(),
+    };
+    let types = ImportedTypes::new(BTreeMap::new());
+    let sciences = ScienceImport::default();
+    let sources = SkirmishAiSources {
+        rules: &rules,
+        start: &start,
+        types: &types,
+        sciences: &sciences,
+    };
+    let mut losses = LossLog::default();
+    let names = AiNames {
+        sources,
+        losses: &mut losses,
+    };
+    assert_eq!(names.text("Top").unwrap(), "Top");
+    assert!(matches!(
+        names.text("-1.5"),
+        Err(ZeroHourError::SkirmishParam(text)) if text == "-1.5"
+    ));
+    // A value of timing no file gives.
+    assert!(matches!(
+        SkirmishAiFile::convert(sources, &mut LossLog::default()),
+        Err(ZeroHourError::SkirmishValue("StructureSeconds"))
+    ));
+}

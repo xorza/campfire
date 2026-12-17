@@ -118,9 +118,15 @@ use crate::zero_hour::types::stores::Stores;
 
 /// The fixture install's version, as its archives hold their bytes now.
 fn version_of(test_dir: &TestDir) -> &'static [GameVersion] {
-    let archives = ["A.big", "b.big", "c.BIG", "ZH_Generals/base.big"]
-        .map(|path| (path, ContentHash::of(&test_dir.read(format!("zh/{path}")))));
-    GameVersion::fixture("fixture", archives)
+    let files = [
+        "A.big",
+        "b.big",
+        "c.BIG",
+        "ZH_Generals/base.big",
+        "Data/Scripts/SkirmishScripts.scb",
+    ];
+    let files = files.map(|path| (path, ContentHash::of(&test_dir.read(format!("zh/{path}")))));
+    GameVersion::fixture("fixture", files)
 }
 
 /// The fixture install, imported into `one/` of its test directory.
@@ -1553,9 +1559,9 @@ fn an_install_of_two_maps_of_one_name_or_of_an_unknown_version_does_not_import()
     assert!(matches!(
         ZeroHour::open_among(&test_dir.path("zh"), known),
         Err(ZeroHourError::UnknownVersion {
-            archive,
+            file,
             difference: VersionDifference::OtherBytes,
-        }) if archive == "c.big"
+        }) if file == "c.big"
     ));
 }
 

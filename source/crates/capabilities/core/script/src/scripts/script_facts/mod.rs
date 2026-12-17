@@ -1,7 +1,7 @@
 use campfire_values::NameKind;
 use campfire_values::{EngineEnum, ModifierId, Named};
 use derive_more::Display;
-use rhai::{AST, ASTNode, Expr, FnCallExpr, Stmt};
+use rhai::{AST, ASTNode, Dynamic, Expr, FnCallExpr, Stmt};
 
 use crate::script_host::ScriptHost;
 use crate::script_host::error::CompileError;
@@ -225,6 +225,9 @@ impl ScriptFacts {
                 let keys = map.0.iter().map(|(key, _)| key.name.to_string());
                 self.map_keys.extend(keys);
             }
+            Some(ASTNode::Expr(Expr::DynamicConstant(value, _))) => {
+                Self::constant_keys(value, &mut self.map_keys);
+            }
             Some(ASTNode::Expr(expr @ Expr::Dot(dot, ..))) => {
                 let link = matches!(dot.lhs, Expr::Property(..) | Expr::MethodCall(..));
                 let on_ctx = !link && variable(&dot.lhs) == Some(CTX);
@@ -293,6 +296,21 @@ impl ScriptFacts {
                 self.ctx_misuse.get_or_insert(CtxMisuse::Bound);
             }
             _ => {}
+        }
+    }
+
+    /// The keys of each map of `value`, a map or a list the parse folded into a constant, as a map
+    /// of constants writes one, and of the maps within it, into `keys`.
+    fn constant_keys(value: &Dynamic, keys: &mut Vec<String>) {
+        if let Ok(map) = value.as_map_ref() {
+            for (key, value) in map.iter() {
+                keys.push(key.to_string());
+                Self::constant_keys(value, keys);
+            }
+        } else if let Ok(list) = value.as_array_ref() {
+            for value in list.iter() {
+                Self::constant_keys(value, keys);
+            }
         }
     }
 

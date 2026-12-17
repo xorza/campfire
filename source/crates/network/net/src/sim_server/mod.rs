@@ -212,7 +212,7 @@ impl Plugin for SimServerPlugin {
         app.add_systems(
             FixedUpdate,
             (
-                BotDriver::drive.run_if(resource_exists::<BotDriver>),
+                BotDriver::drive.run_if(BotDriver::drives),
                 SimTickRun::run,
                 // Right after the tick, before any entry of the next.
                 LiveMatch::at_boundary.run_if(ServerSession::live),

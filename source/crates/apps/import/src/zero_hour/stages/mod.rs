@@ -24,6 +24,7 @@ pub(super) mod propaganda_import;
 pub(crate) mod science_import;
 pub(crate) mod shell_import;
 pub(crate) mod shortcut_import;
+pub(crate) mod skirmish_ai_file;
 pub(crate) mod skirmish_start;
 pub(super) mod stealth_import;
 pub(crate) mod supply_import;
