@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::SoundFileError;
 
-/// What tells the player of its match's events, as Zero Hour's EVA speaks (eva-and-sound.md, An
+/// What tells the player of its match's events, as Zero Hour's EVA speaks (02-engine-core.md, An
 /// announcer tells the player's events): the mode's choice whose pick of the player's own names
 /// its voice, and its announcements, at most `MOST`, in the order each frame checks them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,7 +20,7 @@ pub struct Announcer {
 /// first of them in order of equals; how long after it played it is not told again, in
 /// milliseconds; how long it waits to be told while another speaks before it is dropped, none
 /// for as long as it takes; and the sounds of each value of the announcer's choice, one drawn as
-/// it plays, a value of none saying nothing (eva-and-sound.md, An announcement waits its turn).
+/// it plays, a value of none saying nothing (02-engine-core.md, An announcement waits its turn).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Announcement {
@@ -32,7 +32,7 @@ pub struct Announcement {
     pub voices: BTreeMap<DeclaredName, Vec<DeclaredName>>,
 }
 
-/// The event an announcement tells (eva-and-sound.md, An announcement tells what its player's
+/// The event an announcement tells (02-engine-core.md, An announcement tells what its player's
 /// client sees): an attack on a unit of the player's of any of `tags` that the minimap marks;
 /// the death of a unit of the player's of any of `tags`, but one its own damage killed; the
 /// player's power short; or, of a public cooldown of one of `actions` of a player `whose`, its

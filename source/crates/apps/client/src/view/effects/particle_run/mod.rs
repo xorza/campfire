@@ -68,7 +68,7 @@ pub(crate) struct HeardAt {
     pub(crate) follows: Option<Entity>,
 }
 
-/// A sound a holder keeps playing (eva-and-sound.md, A loop is held): its id, the entity it
+/// A sound a holder keeps playing (02-engine-core.md, A loop is held): its id, the entity it
 /// plays at and follows, the player and the team of the unit it plays for, and the time of the
 /// view's clock until which it holds it; asked again, a play of it the holder still holds is held
 /// to the later time.
@@ -777,11 +777,11 @@ impl ParticleRun {
         Some(index)
     }
 
-    /// Steps the particle of `index` (`Particle::update`, then `Particle::draw` at a time scale
-    /// of 1): its life counts down, its velocity takes its system's gravity and its damping;
-    /// past the step it was made in, its rates are damped and its keys move on; then it moves,
-    /// and on its system's wind, turns, grows, fades and tints. It goes at the end of its life, or past its last key once
-    /// it draws nothing.
+    /// Steps the particle of `index` (`Particle::update`, then `Particle::draw` at a time scale of
+    /// 1): its life counts down, its velocity takes its system's gravity and its damping; past the
+    /// step it was made in, its rates are damped and its keys move on; then it moves, and on its
+    /// system's wind, turns, grows, fades and tints. It goes at the end of its life, or past its
+    /// last key once it draws nothing.
     fn update_particle(&mut self, book: &EffectBook, index: u32) {
         let now = self.now;
         let particle = &mut self.particles[Self::index(index)];

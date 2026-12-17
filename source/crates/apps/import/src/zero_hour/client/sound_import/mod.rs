@@ -155,7 +155,7 @@ where
         })
     }
 
-    /// The sounds of `of`, each converted (eva-and-sound.md, A unit's sound follows what it does):
+    /// The sounds of `of`, each converted (02-engine-core.md, A unit's sound follows what it does):
     /// its ambient sound by its life's damage, each of a damage of no sound of its own its
     /// undamaged one's, while `of.ambient` holds, as `Drawable::startAmbientSound` falls back,
     /// and its rubble's while it is dead; its walk's by whether it is really damaged as the walk
@@ -285,7 +285,7 @@ where
         Ok(Music { choice, playlists })
     }
 
-    /// The announcer of `of` (eva-and-sound.md, An announcer tells the player's events): each of
+    /// The announcer of `of` (02-engine-core.md, An announcer tells the player's events): each of
     /// EVA's messages it tells, in their order, of its priority, its pause and its expiry, each
     /// faction's voice its side's sounds, matched by the side's name in either case as
     /// `Eva::processPlayingMessages` matches it, each converted, a `NoSound` none, as
@@ -497,10 +497,10 @@ where
     /// The sound of `event` playing `files`, of no attack or decay, ranged by `settings` when it is
     /// `GLOBAL`, each part it drops given to `drop`: a loop of no count loops while held, one of a
     /// count below 1 plays once, as `AudioEventRTS::hasMoreLoops` counts it; unheard far or where
-    /// its player does not see, and muffled off the screen, as the original's positional plays
-    /// are; a dialog's speech, flat, as `Speech.ini` holds no dialog of the world, and at its own
-    /// pitch, as `MilesAudioManager::playStream` sets none (eva-and-sound.md, The speech is a class
-    /// of its own).
+    /// its player does not see, and muffled off the screen, as the original's positional plays are;
+    /// a dialog's speech, flat, as `Speech.ini` holds no dialog of the world, and at its own pitch,
+    /// as `MilesAudioManager::playStream` sets none (02-engine-core.md, The speech is a class of
+    /// its own).
     fn sound_event(
         event: &IniAudioEvent,
         files: Vec<PackagePath>,

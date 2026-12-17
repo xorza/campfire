@@ -126,7 +126,7 @@ pub struct ClientUnit {
     pub icon: Option<PanelIcon>,
     #[serde(default, skip_serializing_if = "UnitVoices::is_empty")]
     pub voices: UnitVoices,
-    /// The sounds its unit plays by what it does (eva-and-sound.md, A unit's sound follows what it
+    /// The sounds its unit plays by what it does (02-engine-core.md, A unit's sound follows what it
     /// does).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sounds: Vec<UnitSound>,

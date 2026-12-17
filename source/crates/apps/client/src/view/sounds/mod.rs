@@ -78,9 +78,9 @@ mod unit_sound_state;
 /// The match's sounds (02-engine-core.md, The client plays by Bevy's audio; 02-engine-core.md, A
 /// sound falls off as the release game's and fades to its range's end; 02-engine-core.md, The
 /// listener is the game's microphone; 02-engine-core.md, A look names its voices;
-/// 02-engine-core.md, Music by a choice; eva-and-sound.md, A play is its portions;
-/// eva-and-sound.md, A loop is held; eva-and-sound.md, A unit's sound follows what it does;
-/// eva-and-sound.md, An announcer tells the player's events): each sound an effect, a fire, a
+/// 02-engine-core.md, Music by a choice; 02-engine-core.md, A play is its portions;
+/// 02-engine-core.md, A loop is held; 02-engine-core.md, A unit's sound follows what it does;
+/// 02-engine-core.md, An announcer tells the player's events): each sound an effect, a fire, a
 /// voice, a unit or the announcer plays, or a holder holds, starts once the frame's
 /// effects ran, if its player hears it there, its files loaded and its limit leaves room, its first
 /// file as its pick draws it, at a volume and a pitch drawn of its ranges, and plays its portions;
@@ -93,9 +93,9 @@ mod unit_sound_state;
 pub(crate) struct SoundsPlugin;
 
 /// The match's sounds: each sound's files, by the sound's id, the turn of each sound of files in
-/// turn and the first file each play of it drew last, the mode's sound file, each type's voices
-/// and sounds, the sound of a unit's rise, the playlist of the player's pick, once known, and its next track,
-/// the plays started, which order them by age, and the dice of the draws.
+/// turn and the first file each play of it drew last, the mode's sound file, each type's voices and
+/// sounds, the sound of a unit's rise, the playlist of the player's pick, once known, and its next
+/// track, the plays started, which order them by age, and the dice of the draws.
 #[derive(Resource, Debug)]
 struct MatchSounds {
     files: Vec<EventFiles>,
@@ -233,7 +233,7 @@ type ViewCameras<'w, 's> =
 #[derive(Component, Debug)]
 struct MusicTrack;
 
-/// On a play the announcer started, which speaks while it plays (eva-and-sound.md, An
+/// On a play the announcer started, which speaks while it plays (02-engine-core.md, An
 /// announcement waits its turn).
 #[derive(Component, Debug)]
 struct Spoken;
@@ -507,8 +507,8 @@ impl SoundsPlugin {
 
     /// Steps the sounds of each drawn unit of a type of them, its state added to its drawing's root
     /// as the root comes, and asks their plays at the root, following it: one held while its sound
-    /// holds, and one played once as its sound starts to hold (eva-and-sound.md, A unit's sound
-    /// follows what it does; eva-and-sound.md, A turret turns for two ticks).
+    /// holds, and one played once as its sound starts to hold (02-engine-core.md, A unit's sound
+    /// follows what it does; 02-engine-core.md, A turret turns for two ticks).
     fn unit_sounds(
         (time, rate): (Res<'_, Time>, Res<'_, MatchRate>),
         (sounds, mut run): (Res<'_, MatchSounds>, ResMut<'_, ParticleRun>),
@@ -580,7 +580,7 @@ impl SoundsPlugin {
     }
 
     /// Tells the announcer the frame's events, of the player's own alone, a spectator hearing none
-    /// (eva-and-sound.md, An announcement tells what its player's client sees): the value the
+    /// (02-engine-core.md, An announcement tells what its player's client sees): the value the
     /// player holds of its choice, once it holds one; each attack the minimap marked on a unit of
     /// the player's; whether its power is short; and every player's public cooldowns, each whose
     /// it is to the player, an enemy's for a hostile one's and an ally's for another's, as `Eva`
@@ -815,7 +815,7 @@ impl SoundsPlugin {
     }
 
     /// Whether a play of a sound of `cull` and `range` at `at` goes unheard as it starts, the
-    /// listener at `listener` and its player seeing by `sight` (eva-and-sound.md, A sound is not
+    /// listener at `listener` and its player seeing by `sight` (02-engine-core.md, A sound is not
     /// heard past its range or where its player does not see): from its range's end on, of a sound
     /// that culls far plays, as `SoundManager::canPlayNow` culls one at its `MaxRange`; and where
     /// its player does not see, of a sound that culls unseen ones.
@@ -838,9 +838,9 @@ impl SoundsPlugin {
     /// at the entity's place, and cuts it as the entity goes, as `processPlayingList` stops a play
     /// that lost its object's place; cuts a positional one from its range's end on, of a sound that
     /// culls far plays, as `MilesAudioManager::processPlayingList` stops a play its distance
-    /// silences (eva-and-sound.md, A sound is not heard past its range or where its player does not
-    /// see); and releases the held plays: one past its time stops, its holder's cut forgotten
-    /// (eva-and-sound.md, A loop is held).
+    /// silences (02-engine-core.md, A sound is not heard past its range or where its player does
+    /// not see); and releases the held plays: one past its time stops, its holder's cut forgotten
+    /// (02-engine-core.md, A loop is held).
     fn release(
         (time, book, hearing): (Res<'_, Time>, Res<'_, EffectBook>, Res<'_, Hearing>),
         mut held: ResMut<'_, HeldPlays>,
@@ -894,9 +894,9 @@ impl SoundsPlugin {
         }
     }
 
-    /// Plays the music: the playlist of the value the player holds of the music's choice, taken once
-    /// it holds one, none for a value of no playlist; each track after the last
-    /// ends, from its first again after its last.
+    /// Plays the music: the playlist of the value the player holds of the music's choice, taken
+    /// once it holds one, none for a value of no playlist; each track after the last ends, from its
+    /// first again after its last.
     fn music(
         (own, picks, packages): (
             OwnPlayer<'_, '_>,
@@ -956,7 +956,7 @@ impl Heard {
 }
 
 impl Sight<'_> {
-    /// Whether the player sees `at` (eva-and-sound.md, A sound is not heard past its range or
+    /// Whether the player sees `at` (02-engine-core.md, A sound is not heard past its range or
     /// where its player does not see): everywhere of no vision or as a spectator; past the grid,
     /// nowhere, as no cell there is clear.
     fn sees(self, at: Vec3) -> bool {
@@ -979,7 +979,7 @@ impl TypeVoices {
 }
 
 /// Whether `at` stands in the view of the camera of `camera`, as `AudioManager::isOnScreen` asks
-/// it of the view: in front of it, within its frame (eva-and-sound.md, A play off the screen is
+/// it of the view: in front of it, within its frame (02-engine-core.md, A play off the screen is
 /// muffled).
 fn on_screen((camera, place): (&Camera, &GlobalTransform), at: Vec3) -> bool {
     camera.world_to_ndc(place, at).is_some_and(in_frame)
@@ -1041,7 +1041,7 @@ fn hears(
 /// The volume a play of the draw `volume` of a sound of `class` starts at: a flat one's own, its
 /// draw times its class's of `volumes`, the flat sounds' or the speech's, which nothing changes
 /// while it plays; one at the place `at` none, until the mix hears it from the listener
-/// (eva-and-sound.md, The speech is a class of its own).
+/// (02-engine-core.md, The speech is a class of its own).
 fn start_volume(volume: f32, at: Option<Vec3>, class: SoundClass, volumes: SoundVolumes) -> Volume {
     let share = match class {
         SoundClass::Effect => volumes.flat,
@@ -1128,8 +1128,8 @@ fn unknown_values<'a>(
     }
 }
 
-/// The tracks of `music`'s playlist of the value the player of `player_slot` holds of its choice, of
-/// the mode's `choices` and the match's `picks`, empty for a value of no playlist; none until it
+/// The tracks of `music`'s playlist of the value the player of `player_slot` holds of its choice,
+/// of the mode's `choices` and the match's `picks`, empty for a value of no playlist; none until it
 /// holds one.
 fn held_tracks<'m>(
     music: &'m Music,

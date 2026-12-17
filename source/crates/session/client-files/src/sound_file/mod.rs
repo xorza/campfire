@@ -14,8 +14,8 @@ use crate::error::SoundFileError;
 /// a near camera raises the positional sounds, the music, the sound of the effects a unit plays as
 /// its level rises, and the announcer (02-engine-core.md, The listener is the game's microphone;
 /// 02-engine-core.md, Music by a choice; 02-engine-core.md, A level's rise shows over its unit;
-/// eva-and-sound.md, An announcer tells the player's events). A mode of no file plays each class at
-/// its full volume, hears at the camera, raises nothing, and plays no music, no rise and no
+/// 02-engine-core.md, An announcer tells the player's events). A mode of no file plays each class
+/// at its full volume, hears at the camera, raises nothing, and plays no music, no rise and no
 /// announcement.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SoundFile {

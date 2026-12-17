@@ -1190,7 +1190,7 @@ impl<'r> GameWrite<'r> {
             losses.drop(ImportLoss::UnnamedLooks { looks: unnamed });
         }
         // Each look's voices and sounds, and who sees it on the minimap, and the music of each
-        // faction's base side (02-engine-core.md, A look names its voices; eva-and-sound.md, A
+        // faction's base side (02-engine-core.md, A look names its voices; 02-engine-core.md, A
         // unit's sound follows what it does; 02-engine-core.md, The minimap is drawn from the
         // terrain at load; 02-engine-core.md, Music by a choice).
         let bands = LookFlags::damage_bands(&game.game_data)?;
@@ -1202,7 +1202,7 @@ impl<'r> GameWrite<'r> {
                 look.voices = sounds.voices(object.voices(), losses)?;
                 // A jet's ambient sound is its engines', which run while it moves or burns, as
                 // `JetAIUpdate::update` enables it; one a helipad makes plays it while it lives
-                // (eva-and-sound.md, A jet's engines run while it moves or burns).
+                // (09-zero-hour.md, A jet's engines run while it moves or burns).
                 let jet = object.fight().jet.is_some();
                 let ambient = if jet && !object.kinds().holds(ObjectKind::ProducedAtHelipad) {
                     SoundWhen::Moves {
@@ -1233,7 +1233,7 @@ impl<'r> GameWrite<'r> {
         let choice = FactionStart::choice();
         let music = sounds.music(choice.clone(), factions)?;
         // EVA's messages in each faction's voice, of the superweapons' public powers' actions
-        // (eva-and-sound.md, An announcer tells the player's events).
+        // (02-engine-core.md, An announcer tells the player's events).
         let mut superweapons = BTreeMap::<Superweapon, Vec<DeclaredName>>::new();
         for (power, action) in production.power_actions() {
             let Some(template) = game.powers.named(power) else {

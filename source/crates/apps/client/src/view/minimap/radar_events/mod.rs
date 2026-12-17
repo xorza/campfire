@@ -77,7 +77,7 @@ pub(super) struct EventTime {
 }
 
 /// An attack's event the minimap marked on a unit of the player's, which the announcer tells
-/// (eva-and-sound.md, An announcement tells what its player's client sees).
+/// (02-engine-core.md, An announcement tells what its player's client sees).
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AttackMarked {
     pub(crate) unit: Entity,

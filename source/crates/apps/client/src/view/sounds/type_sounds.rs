@@ -8,7 +8,7 @@ use tracing::error;
 
 use crate::view::effects::effect_book::{EffectBook, SoundId};
 
-/// Each unit type's sounds, as its look names them, resolved once at the load (eva-and-sound.md, A
+/// Each unit type's sounds, as its look names them, resolved once at the load (02-engine-core.md, A
 /// unit's sound follows what it does): all of them, each type's after the one before, and where
 /// each type's start, by the type's index, with their end past the last.
 #[derive(Debug, Clone, Default, PartialEq)]

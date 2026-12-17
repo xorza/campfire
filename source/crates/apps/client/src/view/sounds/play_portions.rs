@@ -7,7 +7,7 @@ use crate::view::sounds::file_pick::FilePick;
 use crate::view::view_dice::ViewDice;
 
 /// What a play plays, one portion after another, as `MilesAudioManager::notifyOfAudioCompletion`
-/// steps a play (eva-and-sound.md, A play is its portions): a wait of its delay, its attack drawn,
+/// steps a play (02-engine-core.md, A play is its portions): a wait of its delay, its attack drawn,
 /// its files, each after a wait of its delay but the first, while its loops last and no stop came,
 /// and its decay drawn. A stop as it waits before its first portion ends it; one after ends its
 /// loops once a file played, its decay still to play.

@@ -21,7 +21,7 @@ use crate::view::sounds::announcer_queue::{AnnounceTimes, AnnouncerQueue, QueueS
 use crate::view::sounds::timer_watch::{MomentKind, PlayerTimers, TimerWatch};
 use crate::view::view_dice::ViewDice;
 
-/// The match's announcer, resolved once at the load (eva-and-sound.md, An announcer tells the
+/// The match's announcer, resolved once at the load (02-engine-core.md, An announcer tells the
 /// player's events): its choice, each announcement's test, times and voices, each voice by the
 /// value of the choice it is of; the value the player holds, once known; the queue and the watch
 /// of the public cooldowns; what was due, attacked and lost since the queue last stepped, and the
@@ -180,7 +180,7 @@ impl MatchAnnouncer {
     }
 
     /// Takes the death of the unit that `Dead` reached, of the player's, but one its own damage
-    /// killed, as `Object::onDie` tells no death of its own source (eva-and-sound.md, An
+    /// killed, as `Object::onDie` tells no death of its own source (02-engine-core.md, An
     /// announcement tells what its player's client sees).
     pub(super) fn lose(
         added: On<'_, '_, Add<Dead>>,
