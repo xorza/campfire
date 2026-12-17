@@ -215,7 +215,7 @@ pub enum EndFileError {
     OtherTallies(usize),
 }
 
-/// Why a shell file's main menu is refused.
+/// Why a shell file, or its main menu, is refused.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ShellFileError {
     /// A button shows this window, none of the menu's drop-downs.
@@ -227,4 +227,40 @@ pub enum ShellFileError {
     /// The menu names this drop-down twice.
     #[error("the menu names the drop-down {0} twice")]
     MenuTwice(DeclaredName),
+    /// A button opens the match setup, and the file holds none.
+    #[error("the button {0} opens a match setup the shell lacks")]
+    NoSetup(DeclaredName),
+}
+
+/// Why a shell file's match setup is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum SetupMenuError {
+    #[error("the setup has no player slot")]
+    NoSlot,
+    #[error("the first player slot, the player's own, picks a player")]
+    OwnPlayer,
+    #[error("a player slot past the first picks no player")]
+    NoPlayer,
+    /// The first of its players is a bot, or it offers none.
+    #[error("the first player a slot offers is none")]
+    NoEmptyPlayer,
+    #[error("the map has {starts} starts of {values} values, and its list shows {listed}")]
+    Starts {
+        starts: usize,
+        values: usize,
+        listed: usize,
+    },
+    /// The setup or its map list binds this window of its layout twice.
+    #[error("the window {0} is bound twice")]
+    WindowTwice(DeclaredName),
+}
+
+/// Why a map's preview is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MapPreviewError {
+    #[error("the map has no start")]
+    NoStart,
+    /// The start of this number, from 1, is off the map's picture.
+    #[error("start {0} is off the map's picture")]
+    StartOff(usize),
 }

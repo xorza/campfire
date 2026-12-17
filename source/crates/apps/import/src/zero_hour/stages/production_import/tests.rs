@@ -227,7 +227,9 @@ fn a_factions_base_is_what_its_start_builds_and_trains_once_each_but_its_faction
         offset: Num::ZERO,
         inner: Num::ZERO,
         outer: Num::ZERO,
+        side: None,
         base_side: None,
+        locked: false,
     };
     // The scout, unarmed, assaults by its riders, so it fights in the army too
     // (04-capabilities/interaction.md, A transport may assault).

@@ -316,6 +316,7 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
                 names(&["americapowerplant", "americabarracks"])
             ),
             (declared("base_count"), ModeParam::Value(Scalar::Int(2))),
+            (declared("drawn_factions"), names(&["america"])),
             // The sample's dozer builds and does not gather, and no building takes a load.
             (declared("drop_offs_america"), names(&[])),
             (declared("gatherers_america"), names(&[])),
@@ -381,6 +382,7 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
         slot: None,
         values: all_declared(values),
     };
+    let places = [1, 2, 3, 4, 5, 6, 7, 8].map(|place| format!("place_{place}"));
     assert_eq!(
         data.choices,
         BTreeMap::from([
@@ -395,6 +397,13 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
                     "choice-rank",
                     &["rank_1", "rank_2", "rank_3", "rank_4", "rank_5"]
                 )
+            ),
+            (
+                declared("start_place"),
+                ChoiceData {
+                    unique: true,
+                    ..choice("choice-start-place", &places.each_ref().map(String::as_str))
+                }
             ),
         ])
     );
@@ -735,10 +744,10 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     // The names, of the string table's labels, their hotkeys' markers dropped and `&&` an
     // `&`, braces escaped as Fluent reads them; the power plant's, the ranger's and the
     // pathfinder's labels the table lacks, so their objects' names; then the labels the end's
-    // windows show.
+    // windows show, and the texts of the setup's rows, none of them in the table.
     assert_eq!(
         test_dir.read_text("one/game/locale/en.ftl"),
-        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
+        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
          team-player-3 = Player 3\nteam-player-4 = Player 4\nteam-player-5 = Player 5\n\
          team-player-6 = Player 6\nteam-player-7 = Player 7\nteam-player-8 = Player 8\n\
          team-neutral = Neutral\n\
@@ -751,7 +760,21 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          action-train-americainfantryranger = AmericaInfantryRanger\n\
          action-train-americavehicledozer = Dozer\n\
          label-gui-mainmenu = Main Menu\n\
-         label-gui-unitsbuilt = Units Built\n"
+         label-gui-unitsbuilt = Units Built\n\
+         setup-faction-america = America\n\
+         setup-money-10000 = $10000\n\
+         setup-money-20000 = $20000\n\
+         setup-money-5000 = $5000\n\
+         setup-player-closed = Closed\n\
+         setup-player-easy = EasyAI\n\
+         setup-player-medium = MediumAI\n\
+         setup-player-open = Open\n\
+         setup-random = Random\n\
+         setup-team-0 = 0\n\
+         setup-team-1 = 1\n\
+         setup-team-2 = 2\n\
+         setup-team-3 = 3\n\
+         setup-team-4 = 4\n"
     );
     // The buttons dropped, each by its cause, in the order the sets are read: the dozer's, then
     // the barracks', which the dozer's set makes, the research of no upgrade last.
@@ -1391,13 +1414,15 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     slots.push([255; 3]);
     assert_eq!(colors.colors(), slots);
     // The end's screens: its three layouts, and its file, which names them, its one row and its
-    // faction's icon; and the shell's main menu, and its file.
+    // faction's icon; and the shell's main menu, its skirmish's setup and its maps, and its file.
     assert_eq!(
         test_dir.names("one/game/client/layouts"),
         [
             "defeat.toml",
             "main_menu.toml",
             "score_screen.toml",
+            "skirmish.toml",
+            "skirmish_maps.toml",
             "victorious.toml"
         ]
     );
@@ -1411,7 +1436,8 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     assert_eq!(end.score.icons().unwrap().icons.len(), 1);
     let shell =
         Toml::parse::<ShellFile>(&test_dir.read_text("one/game/client/shell.toml")).unwrap();
-    assert_eq!(shell.main_menu.buttons().len(), 8);
+    assert_eq!(shell.main_menu().buttons().len(), 9);
+    assert_eq!(shell.setup().unwrap().fields().slots.len(), 8);
     // Each texture a model, the terrain or a window draws with once, at its path in the
     // archives, as its conversion gives it: the model's rock, the terrain's sand, whose TGA is
     // the sign's, and the sign, which the end's windows draw, whose bytes the package stores

@@ -16,7 +16,7 @@
 fn on_bot_think(ctx) {
     let me = ctx.player;
     let chosen = ctx.chosen(me, "faction");
-    let home = start_point(ctx, me.player_slot);
+    let home = start_point(ctx, me);
     if chosen.is_empty() || home == () {
         return;
     }
@@ -231,7 +231,7 @@ fn nearest_enemy_start(ctx, me, from) {
         if !player.is_held || !enemies.contains(player.team) {
             continue;
         }
-        let start = start_point(ctx, player.player_slot);
+        let start = start_point(ctx, player);
         if start != () && (nearest == () || from.distance_to(start) < from.distance_to(nearest)) {
             nearest = start;
         }
@@ -239,11 +239,16 @@ fn nearest_enemy_start(ctx, me, from) {
     nearest
 }
 
-// The point of the marker of `start` of player slot `player_slot`, `Player_<n>_Start` of slot `n`;
-// `()` on a map with none.
-fn start_point(ctx, player_slot) {
+// The point of `player`'s start, the marker of `start` of the start place it picked or was given;
+// `()` of a player with none.
+fn start_point(ctx, player) {
+    let chosen = ctx.chosen(player, "start_place");
+    if chosen.is_empty() {
+        return ();
+    }
+    let place = ctx.offers("start_place").index_of(chosen[0]);
     for marker in ctx.map.markers("start") {
-        if marker.params.player_slot == player_slot {
+        if marker.params.place == place {
             return marker.position;
         }
     }

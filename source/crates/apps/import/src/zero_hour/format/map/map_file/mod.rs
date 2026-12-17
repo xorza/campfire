@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
+use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::chunk_reader::{ChunkReader, RawChunk};
 use crate::zero_hour::format::map::error::{Chunk, MapReadError, Packing};
@@ -29,6 +30,17 @@ pub(crate) struct ZeroHourMap {
     /// The conditions its models follow: night at a time of day of night, snow when its world
     /// dictionary's `weather` is snowy.
     pub(crate) conditions: LookConditions,
+    /// The label of its name in the string table, its world dictionary's `mapName`; none for a map
+    /// of none.
+    pub(crate) name: Option<String>,
+}
+
+/// What the import reads of a map's `WorldInfo`: whether its weather is snowy, and its name's
+/// label, none for an empty one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct WorldInfo {
+    snowy: bool,
+    name: Option<String>,
 }
 
 /// A map's `GlobalLighting` as the import reads it: the lights of its time of day, and whether
@@ -141,9 +153,9 @@ impl ZeroHourMap {
         )?;
         let lighting =
             Self::lighting(lighting.ok_or(MapReadError::Missing(Chunk::GlobalLighting))?)?;
-        let snow = match world {
-            Some(world) => Self::snowy(world, &names)?,
-            None => false,
+        let world = match world {
+            Some(world) => Self::world(world, &names)?,
+            None => WorldInfo::default(),
         };
         Ok(Self {
             heights,
@@ -152,8 +164,9 @@ impl ZeroHourMap {
             lights: lighting.lights,
             conditions: LookConditions {
                 night: lighting.night,
-                snow,
+                snow: world.snowy,
             },
+            name: world.name,
         })
     }
 
@@ -440,24 +453,26 @@ impl ZeroHourMap {
         })
     }
 
-    /// Whether the map's `WorldInfo` dictionary names snowy weather, as
+    /// The map's `WorldInfo` dictionary, its keys named by `names`: snowy as
     /// `WorldHeightMap::ParseWorldDictDataChunk` sets the game's weather from its `weather`
-    /// integer; its keys named by `names`. Its one version is the world builder's
+    /// integer, and its `mapName`'s text, as `MapCache::addMap` reads it. Its one version is the world builder's
     /// `K_WORLDDICT_VERSION_1`.
-    fn snowy(chunk: RawChunk<'_>, names: &BTreeMap<u32, &[u8]>) -> Result<bool, MapReadError> {
+    fn world(chunk: RawChunk<'_>, names: &BTreeMap<u32, &[u8]>) -> Result<WorldInfo, MapReadError> {
         chunk.check_version(Chunk::WorldInfo, 1..=1)?;
         let mut body = chunk.body;
-        let mut weather = None;
-        map_dict::read(&mut body, names, |key, value| {
-            if key == b"weather" {
-                weather = match value {
-                    DictValue::Int(value) => Some(value),
-                    DictValue::Text(_) | DictValue::Other => None,
+        let mut info = WorldInfo::default();
+        map_dict::read(&mut body, names, |key, value| match key {
+            b"weather" => info.snowy = matches!(value, DictValue::Int(SNOWY)),
+            b"mapName" => {
+                info.name = match value {
+                    DictValue::Text(label) if !label.is_empty() => Some(latin_1::text(label)),
+                    DictValue::Int(_) | DictValue::Text(_) | DictValue::Other => None,
                 };
             }
+            _ => {}
         })?;
         body.ended(Chunk::WorldInfo)?;
-        Ok(weather == Some(SNOWY))
+        Ok(info)
     }
 
     /// A light: its ambient color, its diffuse color and its position, each three floats.

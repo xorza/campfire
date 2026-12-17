@@ -26,7 +26,9 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             offset: Num::int(2),
             inner: Num::int(3),
             outer: Num::int(5),
+            side: None,
             base_side: None,
+            locked: false,
         }],
     };
     let money = MoneyChoices {
@@ -59,11 +61,19 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
     // An empty table would write `actions = {}` into `[params]`, and `armors = {}` under a
     // second `[combat]`.
     let none = data(&ModeModifiers::default());
-    assert!(Toml::parse::<TomlTable>(&none).is_ok(), "{none}");
-    assert!(
-        !none.contains("actions") && !none.contains("armors") && !none.contains("modifiers"),
-        "{none}"
-    );
+    let mut written = Toml::parse::<TomlTable>(&none).unwrap();
+    for section in ["params", "combat"] {
+        let mut table = written
+            .take::<TomlTable>(section)
+            .unwrap()
+            .unwrap_or_default();
+        for name in ["actions", "armors", "modifiers"] {
+            assert!(table.take_value(name).is_none(), "{none}");
+        }
+    }
+    for name in ["actions", "armors", "modifiers"] {
+        assert!(written.take_value(name).is_none(), "{none}");
+    }
     // A stage's modifier reads back as the modifier that adds to the rate of fire and gives its
     // tag; a fall's, of no stat, as the one that gives its tag alone.
     let names = RulesNames::default();
@@ -335,7 +345,7 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
     let marker_params = rules.take::<Vec<DeclaredName>>("marker_params");
     assert_eq!(
         marker_params.unwrap().unwrap(),
-        [names.waypoint_name.clone(), names.player_slot.clone()]
+        [names.waypoint_name.clone(), names.place.clone()]
     );
     let slots = rules.take::<Vec<SlotKindData>>("slots").unwrap().unwrap();
     let slots: Vec<&DeclaredName> = slots.iter().map(|slot| &slot.name).collect();
@@ -417,7 +427,7 @@ fn a_name_is_a_fluent_value_that_gives_it_back() {
     assert_eq!(
         mode_text(&[&texts]),
         format!(
-            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n{teams}team-neutral = Neutral\n\
+            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\n{teams}team-neutral = Neutral\n\
                  action-train-a = A & {{\"{{\"}}B{{\"}}\"}}\n"
         )
     );

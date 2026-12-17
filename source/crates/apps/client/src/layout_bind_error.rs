@@ -11,4 +11,10 @@ pub(crate) enum LayoutBindError {
         layout: DeclaredName,
         window: DeclaredName,
     },
+    #[error("the window `{window}` of the layout `{layout}` is no {kind}")]
+    Kind {
+        layout: DeclaredName,
+        window: DeclaredName,
+        kind: &'static str,
+    },
 }

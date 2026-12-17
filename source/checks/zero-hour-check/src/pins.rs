@@ -1631,11 +1631,14 @@ pub(crate) struct EndCounts {
 }
 
 /// How many layouts the shell draws, how many windows they hold, how many of them show a text of
-/// the package's, how many drop-downs its main menu shows one at a time, and how many of its
-/// buttons have an action (shell.md, Zero Hour's main menu is its own).
+/// the package's, how many drop-downs its main menu shows one at a time, how many of its
+/// buttons have an action, how many rows its skirmish's factions and its starting money hold, how
+/// many maps its setup offers, and how many of those have a picture (shell.md, Zero Hour's main
+/// menu is its own; shell.md, Zero Hour's skirmish setup is its own).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{layouts} layouts, {windows} windows, {labels} labels, {menus} menus, {buttons} buttons"
+    "{layouts} layouts, {windows} windows, {labels} labels, {menus} menus, {buttons} buttons, \
+     {factions} factions, {money} starting moneys, {maps} maps, {pictures} pictures"
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ShellCounts {
@@ -1644,6 +1647,10 @@ pub(crate) struct ShellCounts {
     pub(crate) labels: usize,
     pub(crate) menus: usize,
     pub(crate) buttons: usize,
+    pub(crate) factions: usize,
+    pub(crate) money: usize,
+    pub(crate) maps: usize,
+    pub(crate) pictures: usize,
 }
 
 /// How many sounds the import converts, how many effect lists, actions' fires and looks name

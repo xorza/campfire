@@ -695,6 +695,71 @@ pub(crate) mod samples {
         )
     }
 
+    /// The layouts of the skirmish's setup and of its map list of the fixture install: of each
+    /// window a setup binds, disables, hides or covers, but those `missing` names, its name and no
+    /// look, a player slot's and a start's eight, in no order the import reads.
+    pub(crate) fn skirmish_setup(missing: &[&str]) -> [String; 2] {
+        let single = [
+            "ButtonStart",
+            "ButtonBack",
+            "SliderGameSpeed",
+            "TextEntryPlayerName",
+            "CheckboxLimitSuperweapons",
+            "ComboBoxStartingCash",
+            "StaticTextLosses",
+            "StaticTextLossesValue",
+            "StaticTextWins",
+            "StaticTextWinsValue",
+            "StaticTextStreak",
+            "StaticTextStreakValue",
+            "StaticTextBestStreak",
+            "StaticTextBestStreakValue",
+            "ButtonSelectMap",
+            "TextEntryMapDisplay",
+            "MapWindow",
+            "StaticTextMapPreview",
+            "StaticTextTeam",
+            "StaticTextFaction",
+            "StaticTextColor",
+        ];
+        let each = [
+            "ButtonMapStartPosition",
+            "ComboBoxPlayer",
+            "ComboBoxColor",
+            "ComboBoxPlayerTemplate",
+            "ComboBoxTeam",
+        ];
+        let list = [
+            "ListboxMap",
+            "ButtonOK",
+            "ButtonBack",
+            "RadioButtonSystemMaps",
+            "RadioButtonUserMaps",
+            "WinMapPreview",
+        ];
+        let layout = |file: &str, single: &[&str], each: &[&str]| {
+            let slots =
+                (each.iter()).flat_map(|own| (0..8).map(move |slot| format!("{own}{slot}")));
+            let names = (single.iter().map(|own| (*own).to_owned())).chain(slots);
+            let children: Vec<String> = names
+                .filter(|own| !missing.contains(&own.as_str()))
+                .map(|own| {
+                    let name = format!("{file}.wnd:{own}");
+                    window("USER", &name, [10, 10, 90, 30], "ENABLED", "", &[])
+                })
+                .collect();
+            let root = format!("{file}.wnd:{file}Parent");
+            let root = window("USER", &root, [0, 0, 800, 600], "ENABLED", "", &children);
+            format!(
+                "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+            )
+        };
+        [
+            layout("SkirmishGameOptionsMenu", &single, &each),
+            layout("SkirmishMapSelectMenu", &list, &each[..1]),
+        ]
+    }
+
     /// `Window\Menus\ScoreScreen.wnd` of the fixture install: a root of the menu's ruler; a
     /// heading labeled `GUI:UnitsBuilt`; its leave button, of three images and labeled
     /// `GUI:MainMenu`; its buddies' button, filled; its chat, a list box holding a window; and a

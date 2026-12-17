@@ -29,7 +29,7 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
 use crate::zero_hour::modifiers::mode_modifiers::ModeModifiers;
-use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::rules_names::{self, RulesNames};
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::crate_import::CrateImport;
@@ -41,7 +41,7 @@ use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
 use crate::zero_hour::stages::science_import::ScienceImport;
-use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
+use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart, StartPlaces};
 use crate::zero_hour::stages::upgrade_import::UpgradeImport;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::additions::Additions;
@@ -119,8 +119,8 @@ fn bots() -> BotList {
         ("place_steps", 64),
     ];
     BotList::new(BTreeMap::from([
-        (declared("builder"), bot(&builder)),
-        (declared("attacker"), bot(&attacker)),
+        (declared(rules_names::BUILDER), bot(&builder)),
+        (declared(rules_names::ATTACKER), bot(&attacker)),
     ]))
 }
 
@@ -320,7 +320,9 @@ impl ModeImport<'_> {
             declared("base_count"),
             ModeParam::Value(Scalar::Int(BASE_COUNT)),
         );
-        let params = params.chain([base_count]).collect();
+        let open = start.open().map(|faction| faction.name.clone());
+        let drawn = (declared("drawn_factions"), list(&open.collect::<Vec<_>>()));
+        let params = params.chain([base_count, drawn]).collect();
         let start_choice = ChoiceData {
             name: text("choice-start"),
             offers: Offers::Values,
@@ -342,6 +344,14 @@ impl ModeImport<'_> {
                 .map(|rank| declared(&format!("rank_{rank}")))
                 .collect(),
         };
+        let place_choice = ChoiceData {
+            name: text("choice-start-place"),
+            offers: Offers::Values,
+            unique: true,
+            count: NonZeroU8::MIN,
+            slot: None,
+            values: StartPlaces::values(),
+        };
         let faction = ChoiceData {
             name: text("choice-faction"),
             offers: Offers::Values,
@@ -360,7 +370,7 @@ impl ModeImport<'_> {
             .map(|&value| Scalar::Int(i64::from(value)));
         let money = OptionData::new(money.collect(), Scalar::Int(i64::from(start_money.default)))
             .expect("the multiplayer settings' read checks that their choices make an option");
-        let mut options = BTreeMap::from([(declared("start_money"), money)]);
+        let mut options = BTreeMap::from([(declared(rules_names::START_MONEY), money)]);
         // The skirmish's restriction of no limit, or of one (04-capabilities/production.md, A type
         // may be limited).
         if limits.optioned() {
@@ -394,6 +404,7 @@ impl ModeImport<'_> {
                 (FactionStart::choice(), faction),
                 (declared("start"), start_choice),
                 (declared("rank"), rank_choice),
+                (StartPlaces::choice(), place_choice),
             ])),
             ..ModePatch::default()
         });
@@ -566,7 +577,8 @@ pub(crate) fn guard(ai: HumanAi) -> Result<ModeGuardPatch, ZeroHourError> {
 /// of each map of `texts`, an action's name or a window's label by its message.
 pub(crate) fn mode_text(texts: &[&BTreeMap<String, String>]) -> String {
     let mut text = String::from(
-        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n",
+        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n\
+         choice-start-place = Start place\n",
     );
     for team in ImportTeam::all() {
         writeln!(text, "{} = {}", team.text_id(), team.text()).expect("text writes into a string");

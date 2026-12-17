@@ -175,6 +175,17 @@ pub(crate) fn press(app: &mut App, entity: Entity, button: PointerButton) {
 
 /// Clicks `entity` with `button`, as the pointer pressed and released over it, and runs a frame.
 pub(crate) fn click(app: &mut App, entity: Entity, button: PointerButton) {
+    click_of(app, entity, button, 1);
+}
+
+/// Clicks `entity` twice with the primary button, as a double click comes: a click, then a
+/// second of the count 2, a frame each.
+pub(crate) fn double_click(app: &mut App, entity: Entity) {
+    click_of(app, entity, PointerButton::Primary, 1);
+    click_of(app, entity, PointerButton::Primary, 2);
+}
+
+fn click_of(app: &mut App, entity: Entity, button: PointerButton, count: u8) {
     let location = Location {
         target: NormalizedRenderTarget::None {
             width: 800,
@@ -188,7 +199,7 @@ pub(crate) fn click(app: &mut App, entity: Entity, button: PointerButton) {
         button,
         hit: HitData::new(entity, 0.0, None, None),
         duration: Duration::from_millis(80),
-        count: 1,
+        count,
     });
     app.update();
 }

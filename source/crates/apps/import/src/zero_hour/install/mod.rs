@@ -59,6 +59,14 @@ pub(crate) struct InstallMap {
     pub(crate) dir: String,
 }
 
+impl InstallMap {
+    /// The path of its picture, the `.tga` beside it of its name, as `getMapPreviewImage` finds
+    /// it.
+    pub(crate) fn picture(&self) -> ArchivePath {
+        ArchivePath::of(&format!("{}.tga", self.path.without_extension()))
+    }
+}
+
 /// One archive of the install and the SHA-256 of its bytes, as a version check compares them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HashedArchive {
@@ -387,7 +395,7 @@ pub(crate) mod samples {
     use crate::zero_hour::format::map::map_file::samples::map;
     use crate::zero_hour::format::ref_pack::samples::literal;
     use crate::zero_hour::format::wnd::wnd_file::samples::{
-        IMAGES, banner, main_menu, score_screen,
+        IMAGES, banner, main_menu, score_screen, skirmish_setup,
     };
     use crate::zero_hour::install::Install;
     use crate::zero_hour::looks::animation_import::samples::animation_files;
@@ -437,6 +445,7 @@ pub(crate) mod samples {
             .map(|(file, image)| banner(file, image));
         let score = score_screen();
         let menu = main_menu(&[]);
+        let [setup, map_list] = skirmish_setup(&[]);
         test_dir.write(
             "zh/A.big",
             big(&[
@@ -482,6 +491,14 @@ pub(crate) mod samples {
                 ("Window\\Menus\\Defeat.wnd", defeat.as_bytes()),
                 ("Window\\Menus\\ScoreScreen.wnd", score.as_bytes()),
                 ("Window\\Menus\\MainMenu.wnd", menu.as_bytes()),
+                (
+                    "Window\\Menus\\SkirmishGameOptionsMenu.wnd",
+                    setup.as_bytes(),
+                ),
+                (
+                    "Window\\Menus\\SkirmishMapSelectMenu.wnd",
+                    map_list.as_bytes(),
+                ),
                 (
                     "Data\\INI\\MappedImages\\HandCreated\\Window.ini",
                     IMAGES.as_bytes(),

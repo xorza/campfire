@@ -31,6 +31,11 @@ impl ArchivePath {
         self.split_extension().map_or(&self.0, |(stem, _)| stem)
     }
 
+    /// The path's last name, its file's.
+    pub(crate) fn file_name(&self) -> &str {
+        self.0.rsplit('\\').next().unwrap_or(&self.0)
+    }
+
     fn split_extension(&self) -> Option<(&str, &str)> {
         let name_at = self.0.rfind('\\').map_or(0, |at| at + 1);
         let dot = self.0[name_at..].rfind('.').filter(|&at| at > 0)?;

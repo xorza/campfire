@@ -30,14 +30,13 @@ use crate::window_layouts::window_parts::WindowParts;
 use crate::window_layouts::window_skins::{LooksWhen, SkinsOf, WindowSkins, srgba};
 use crate::window_layouts::window_state::WindowState;
 
-/// A window of a drawn layout, on its entity: its frame, whether the pointer highlights it,
-/// whether it is disabled, its skins and its text
-/// (02-engine-core.md, What a window draws).
+/// A window of a drawn layout, on its entity: its frame, whether the pointer highlights it, its
+/// skins and its text (02-engine-core.md, What a window draws). Bevy's `InteractionDisabled`
+/// beside it disables it, with its widget's parts.
 #[derive(Component, Debug)]
 pub(crate) struct DrawnWindow {
     frame: WindowFrame,
     hovers: bool,
-    disabled: bool,
     skins: WindowSkins,
     text: Option<DrawnText>,
 }
@@ -104,9 +103,6 @@ impl DrawnWindow {
         if hovers {
             commands.entity(entity).insert(Hovered::default());
         }
-        if window.disabled {
-            commands.entity(entity).insert(InteractionDisabled);
-        }
         let frame = WindowFrame::of(window.rect, parent_rect);
         let mut skins = SkinsOf::new(sources);
         let own = match window.kind {
@@ -157,7 +153,6 @@ impl DrawnWindow {
                     entity,
                     width: frame.width,
                     height: frame.height,
-                    disabled: window.disabled,
                 };
                 let list = match &window.kind {
                     WindowKind::ComboBox(combo) => {
@@ -178,10 +173,13 @@ impl DrawnWindow {
         commands.entity(entity).insert(Self {
             frame,
             hovers,
-            disabled: window.disabled,
             skins: skins.finish(),
             text,
         });
+        // Once its list is in place, which disables its parts with it.
+        if window.disabled {
+            commands.entity(entity).insert(InteractionDisabled);
+        }
         entity
     }
 
@@ -190,9 +188,22 @@ impl DrawnWindow {
         self.text.as_ref()
     }
 
-    /// The state the window draws, highlighted when `hovered` and the pointer highlights it.
-    pub(crate) const fn state(&self, hovered: bool) -> WindowState {
-        if self.disabled {
+    /// Its rectangle in its layout's pixels, from its parent's left and top.
+    pub(crate) const fn frame(&self) -> WindowFrame {
+        self.frame
+    }
+
+    /// Moves the window to stand `left` and `top` of its parent's, in its layout's pixels, where
+    /// its layout's next fit, which `DrawnLayout::refit` asks for, places it.
+    pub(crate) const fn move_to(&mut self, left: f32, top: f32) {
+        self.frame.left = left;
+        self.frame.top = top;
+    }
+
+    /// The state the window draws, of one `disabled` or not, highlighted when `hovered` and the
+    /// pointer highlights it.
+    pub(crate) const fn state(&self, disabled: bool, hovered: bool) -> WindowState {
+        if disabled {
             WindowState::Disabled
         } else if self.hovers && hovered {
             WindowState::Hilite
@@ -210,6 +221,20 @@ impl DrawnWindow {
         image: ImageNode,
     ) {
         self.skins.draw_image(commands, window, image);
+    }
+
+    /// Spawns a node, hidden, over the window's own look and under its text and its child windows,
+    /// which a screen draws a picture of its own in, at its place of the window `window`.
+    pub(crate) fn add_picture(&self, commands: &mut Commands<'_, '_>, window: Entity) -> Entity {
+        let node = Node {
+            position_type: PositionType::Absolute,
+            ..Node::default()
+        };
+        let picture = commands
+            .spawn((node, ImageNode::default(), Visibility::Hidden))
+            .id();
+        (commands.entity(window)).insert_children(self.skins.count(), &[picture]);
+        picture
     }
 
     /// Colors the window's text `color` in every state, its shadows kept, as a screen colors a
@@ -264,14 +289,15 @@ impl DrawnWindow {
     }
 
     /// Shows each window's skins and text colors of its state, checked or not, and a slider's
-    /// highlight, as it spawns, changes, is checked or the pointer comes over or leaves it.
+    /// highlight, as it spawns, changes, is checked or disabled, or the pointer comes over or
+    /// leaves it.
     pub(crate) fn show(
         windows: Query<'_, '_, ShownWindow<'_>, Restyled>,
         mut shown: Query<'_, '_, &mut Visibility>,
         mut texts: Query<'_, '_, (&mut TextColor, &mut TextShadow)>,
     ) {
-        for (window, hovered, checked, slider) in &windows {
-            let state = window.state(hovered.is_some_and(Hovered::get));
+        for (window, disabled, hovered, checked, slider) in &windows {
+            let state = window.state(disabled, hovered.is_some_and(Hovered::get));
             window.skins.show(state, checked, &mut shown);
             if let Some(slider) = slider {
                 slider.show_hilite(state == WindowState::Hilite, &mut shown);
@@ -312,9 +338,9 @@ impl DrawnWindow {
         }
     }
 
-    /// Marks a window to show again as it is checked.
+    /// Marks a window to show again as it is checked or disabled.
     pub(crate) fn recheck(
-        checked: On<'_, '_, Insert<Checked>>,
+        checked: On<'_, '_, Insert<(Checked, InteractionDisabled)>>,
         mut windows: Query<'_, '_, &mut Self>,
     ) {
         if let Ok(mut window) = windows.get_mut(checked.entity) {
@@ -322,9 +348,9 @@ impl DrawnWindow {
         }
     }
 
-    /// Marks a window to show again as it is no longer checked.
+    /// Marks a window to show again as it is no longer checked or disabled.
     pub(crate) fn uncheck(
-        unchecked: On<'_, '_, Remove<Checked>>,
+        unchecked: On<'_, '_, Remove<(Checked, InteractionDisabled)>>,
         mut windows: Query<'_, '_, &mut Self>,
     ) {
         if let Ok(mut window) = windows.get_mut(unchecked.entity) {
@@ -333,10 +359,11 @@ impl DrawnWindow {
     }
 }
 
-/// What a window's show reads: the window, its pointer's hover, whether it is checked, and its
-/// slider's parts, for a slider.
+/// What a window's show reads: the window, whether it is disabled, its pointer's hover, whether it
+/// is checked, and its slider's parts, for a slider.
 type ShownWindow<'a> = (
     &'a DrawnWindow,
+    Has<InteractionDisabled>,
     Option<&'a Hovered>,
     Has<Checked>,
     Option<&'a DrawnSlider>,

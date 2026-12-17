@@ -5,7 +5,7 @@
 resources = ["money"]
 # The params of a waypoint's marker: its name, and the player slot of a start or a rally, from 0,
 # which its scripts find a slot's start and rally by; a map of no waypoint has them on no marker.
-marker_params = ["name", "player_slot"]
+marker_params = ["name", "place"]
 
 # The stats its units drive by, their acceleration a mover's (04-capabilities/navigation.md, A type
 # moves by its movement model), the life they live by, the rate of fire a stage of continuous fire

@@ -1,12 +1,11 @@
 use bevy::ecs::message::Messages;
 use bevy::image::Image;
+use bevy::ui::InteractionDisabled;
 use campfire_test_packages::TestMode;
 
 use super::*;
 use crate::shell::shell_binding::samples;
 use crate::test_app;
-use crate::window_layouts::drawn_window::DrawnWindow;
-use crate::window_layouts::window_state::WindowState;
 
 /// The shell of the sample menu, of the lane mode's packages, its menu spawned and its buttons
 /// bound.
@@ -14,11 +13,12 @@ fn shell() -> App {
     let mut app = test_app::view();
     app.init_asset::<Image>();
     app.add_message::<AppExit>();
+    app.add_message::<WindowCloseRequested>();
     app.add_plugins((WindowLayoutsPlugin, ShellPlugin));
     let mode = TestMode::Lane.packages().read();
     let texts = Texts::new(&mode, &[]).unwrap();
     app.insert_resource(ShellMode { mode, texts });
-    let binding = ShellBinding::bind(&samples::file(), &samples::layout()).unwrap();
+    let binding = ShellBinding::bind(&samples::menu(), &samples::layout()).unwrap();
     app.insert_resource(ShellMenus(binding));
     app.update();
     app.update();
@@ -67,11 +67,20 @@ fn a_menus_buttons_show_its_drop_downs_and_its_exit_leaves() {
     assert!(!shown(&mut app, single));
     // Options, of no action, draws disabled, and a click on it does nothing.
     let options = window(&mut app, 3);
-    let drawn = app.world().get::<DrawnWindow>(options).unwrap();
-    assert_eq!(drawn.state(true), WindowState::Disabled);
+    assert!(app.world().get::<InteractionDisabled>(options).is_some());
     click(&mut app, 3, PointerButton::Primary);
     assert_eq!(exits(&app), 0);
     // Exit leaves.
     click(&mut app, 4, PointerButton::Primary);
+    assert_eq!(exits(&app), 1);
+}
+
+#[test]
+fn the_shell_leaves_as_its_window_is_closed() {
+    let mut app = shell();
+    let window = app.world_mut().spawn_empty().id();
+    assert_eq!(exits(&app), 0);
+    (app.world_mut()).write_message(WindowCloseRequested { window });
+    app.update();
     assert_eq!(exits(&app), 1);
 }

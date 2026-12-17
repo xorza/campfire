@@ -1,3 +1,4 @@
+use std::mem;
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
@@ -7,7 +8,9 @@ use bevy::camera::visibility::Visibility;
 use bevy::color::Color;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::Children;
-use bevy::ecs::system::{Commands, Local, Res};
+use bevy::ecs::observer::On;
+use bevy::ecs::resource::Resource;
+use bevy::ecs::system::{Commands, Local, Res, ResMut};
 use bevy::ecs::world::World;
 use bevy::image::Image;
 use bevy::math::Vec2;
@@ -18,7 +21,7 @@ use bevy::text::{FontSize, TextColor, TextFont};
 use bevy::ui::Checked;
 use bevy::ui::widget::Text;
 use bevy::ui::widget::{ImageNode, NodeImageMode, TextShadow};
-use bevy::ui::{ComputedNode, ScrollPosition, Selected, UiScale};
+use bevy::ui::{ComputedNode, InteractionDisabled, ScrollPosition, Selected, UiScale};
 use bevy::ui::{Node, UiRect, Val};
 use bevy::ui_widgets::{
     CheckboxPlugin, ListBoxPlugin, RadioGroupPlugin, SliderPlugin, SliderStep, SliderValue,
@@ -41,6 +44,8 @@ use crate::window_layouts::drawn_list::DrawnRow;
 use crate::window_layouts::drawn_window::{DrawnWindow, WindowFrame};
 use crate::window_layouts::layout_sources::LayoutSources;
 use crate::window_layouts::list_rows::{ListCell, ListRow, ListRows};
+use crate::window_layouts::row_chosen::RowChosen;
+use crate::window_layouts::row_taken::RowTaken;
 use crate::window_layouts::window_state::WindowState;
 
 fn rect(left: u16, top: u16, right: u16, bottom: u16) -> PixelRect {
@@ -325,6 +330,10 @@ fn drawn_of(layout: fn() -> LayoutFile) -> App {
     app
 }
 
+/// The rows each list told its screen of: chosen, by its place, and taken, of none.
+#[derive(Resource, Debug, Default)]
+struct Told(Vec<(Entity, Option<usize>)>);
+
 fn root(app: &mut App) -> (Entity, [Entity; 3]) {
     let (root, windows) = windows(app);
     (root, [0, 1, 2].map(|place| windows[place]))
@@ -448,9 +457,9 @@ fn a_button_shows_its_highlight_under_the_pointer_and_a_plain_window_does_not() 
     // A plain window takes no highlight, and a disabled one draws disabled.
     let world = app.world();
     let window = |entity| world.get::<DrawnWindow>(entity).unwrap();
-    assert_eq!(window(whole).state(true), WindowState::Enabled);
-    assert_eq!(window(button).state(false), WindowState::Enabled);
-    assert_eq!(window(disabled).state(true), WindowState::Disabled);
+    assert_eq!(window(whole).state(false, true), WindowState::Enabled);
+    assert_eq!(window(button).state(false, false), WindowState::Enabled);
+    assert_eq!(window(disabled).state(true, true), WindowState::Disabled);
     assert!(world.get::<Hovered>(whole).is_none());
 }
 
@@ -661,6 +670,30 @@ fn a_lists_rows_scroll_and_select_and_a_combo_box_opens_its_list_below() {
     test_app::click(&mut app, first, PointerButton::Primary);
     assert!(app.world().get::<Selected>(second).is_none());
     assert_eq!(node(&mut app, highlight).top, percent(0.0, 96.0));
+    // Each choice is told to the screen, and a double click takes the row beside its choice;
+    // rows of a chosen one show it selected, and tell nothing.
+    app.init_resource::<Told>();
+    app.add_observer(
+        |chosen: On<'_, '_, RowChosen>, mut told: ResMut<'_, Told>| {
+            told.0.push((chosen.entity, Some(chosen.place)));
+        },
+    );
+    app.add_observer(|taken: On<'_, '_, RowTaken>, mut told: ResMut<'_, Told>| {
+        told.0.push((taken.entity, None));
+    });
+    let told = |app: &mut App| mem::take(&mut app.world_mut().resource_mut::<Told>().0);
+    test_app::double_click(&mut app, second);
+    assert_eq!(told(&mut app), [(list, Some(1)), (list, None)]);
+    app.world_mut()
+        .entity_mut(list)
+        .insert(rows(3).chosen_at(2));
+    app.update();
+    let [_, _, _, third] = children(&mut app, view)[..] else {
+        panic!("the selected row's look and three rows");
+    };
+    assert!(app.world().get::<Selected>(third).is_some());
+    assert_eq!(node(&mut app, highlight).top, percent(26.0, 96.0));
+    assert_eq!(told(&mut app), []);
     // The down button scrolls a row's 13 at the scale 1.5, the up button back, no further.
     let scrolled = |app: &mut App| app.world().get::<ScrollPosition>(view).unwrap().y;
     test_app::click(&mut app, down, PointerButton::Primary);
@@ -737,8 +770,23 @@ fn a_lists_rows_scroll_and_select_and_a_combo_box_opens_its_list_below() {
     let [_, _, second, _] = children(&mut app, view)[..] else {
         panic!("the selected row's look and three rows");
     };
-    test_app::click(&mut app, second, PointerButton::Primary);
-    assert!(app.world().get::<Selected>(second).is_none());
+    let selected = |app: &App| app.world().get::<Selected>(second).is_some();
+    let scrolled = |app: &App| app.world().get::<ScrollPosition>(view).unwrap().y;
+    told(&mut app);
+    test_app::double_click(&mut app, second);
+    assert!(!selected(&app));
+    assert_eq!(told(&mut app), []);
     test_app::click(&mut app, down, PointerButton::Primary);
-    assert_eq!(app.world().get::<ScrollPosition>(view).unwrap().y, 0.0);
+    assert_eq!(scrolled(&app), 0.0);
+    // Its screen enables it, with its parts, and disables it again.
+    (app.world_mut().entity_mut(disabled)).remove::<InteractionDisabled>();
+    app.update();
+    test_app::click(&mut app, second, PointerButton::Primary);
+    assert!(selected(&app));
+    test_app::click(&mut app, down, PointerButton::Primary);
+    assert_eq!(scrolled(&app), 19.5);
+    (app.world_mut().entity_mut(disabled)).insert(InteractionDisabled);
+    app.update();
+    test_app::click(&mut app, down, PointerButton::Primary);
+    assert_eq!(scrolled(&app), 19.5);
 }

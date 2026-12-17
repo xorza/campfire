@@ -5,9 +5,9 @@ use std::path::Path;
 use campfire_client_files::{
     ActionLook, ButtonLook, CameraFile, ClientFile, ClientModel, ClientObjects, ClientUnit,
     ClientUnits, ClientUnitsFields, EffectsFields, EffectsFile, EndFile, FogFile, FogLevel,
-    HitMark, HudFile, IdleWorkers, Key, KeysFile, LayoutFile, MapConditions, MapLights, Minimap,
-    ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace,
-    PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarShown,
+    HitMark, HudFile, IdleWorkers, Key, KeysFile, LayoutFile, MapConditions, MapLights, MapPreview,
+    Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
+    PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarShown,
     SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TeamColors,
     TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
@@ -18,7 +18,7 @@ use campfire_package::{MapFile, ModeFile, UnitsFile};
 use campfire_package_disk::{PackageWriter, WrittenPackage};
 use campfire_package_format::PackageFiles;
 use campfire_units::HeightGrid;
-use campfire_values::{FilterTag, PackagePath, Speed, TagFilterData};
+use campfire_values::{FilterTag, PackagePath, Speed, TagFilterData, TextId};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
@@ -72,6 +72,7 @@ use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
 use crate::zero_hour::stages::science_import::{ScienceImport, ScienceSources};
 use crate::zero_hour::stages::shell_import::ShellImport;
+use crate::zero_hour::stages::shell_import::setup_import::SetupSources;
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
 use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
@@ -119,14 +120,16 @@ struct Looked<'r> {
     assets: ModelAssets<'r>,
 }
 
-/// The maps the import wrote, by name, the road pieces each draws, the bridges each lays, and
-/// the files of the textures its bridges draw.
+/// The maps the import wrote, by name, the road pieces each draws, the bridges each lays, the
+/// files of the textures its bridges and its previews draw, and the text of each skirmish map's
+/// name, by its id.
 #[derive(Debug)]
 struct WrittenMaps {
     maps: Vec<MapName>,
     roads: BTreeMap<MapName, RoadPieces>,
     bridges: BTreeMap<MapName, MapBridgeCounts>,
     textures: BTreeSet<ArchivePath>,
+    texts: BTreeMap<String, String>,
 }
 
 /// What the effects and the sounds read beside the looks: the weapons combat converted, the powers
@@ -197,7 +200,6 @@ impl<'r> GameWrite<'r> {
         UpgradeImport::plan(game, &mut names)?;
         DroneImport::plan(game, &mut names)?;
         let mut panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
-        let layout_texts = self.write_layouts(&mut panel, &mut stores.losses)?;
         for (producer, door) in &production.doors {
             if let Some(look) = looks.units.get_mut(producer.declared()) {
                 look.door = Some(door.clone());
@@ -223,6 +225,12 @@ impl<'r> GameWrite<'r> {
         (production.plans).members(&names, &game.names, &mut stores.additions);
         let energy = EnergyImport::of(game, &names, &mut stores)?;
         let limits = LimitImport::of(&names, &mut stores)?;
+        let sources = SetupSources {
+            start: &start,
+            money: &money,
+            limits: &limits,
+        };
+        let layout_texts = self.write_layouts(sources, &mut panel, &mut stores.losses)?;
         let crates = crates.convert(game, &names, &veterancy, &mut stores)?;
         let sources = ScienceSources {
             rules: game,
@@ -302,7 +310,11 @@ impl<'r> GameWrite<'r> {
             drones: &drones,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
-        self.write_mode(mode, &units, &[&production.texts, &layout_texts])?;
+        self.write_mode(
+            mode,
+            &units,
+            &[&production.texts, &layout_texts, &maps.texts],
+        )?;
         let package = self.writer.finish()?;
         Ok(GameWritten {
             package,
@@ -401,6 +413,7 @@ impl<'r> GameWrite<'r> {
             roads: BTreeMap::new(),
             bridges: BTreeMap::new(),
             textures: BTreeSet::new(),
+            texts: BTreeMap::new(),
         };
         let mut paths = BTreeMap::<MapName, ArchivePath>::new();
         let mut bridge_models = BridgeModels::default();
@@ -465,6 +478,21 @@ impl<'r> GameWrite<'r> {
                 .write(MapLights::path(&name), &imported.lights)?;
             self.writer
                 .write(ClientObjects::path(&name), &imported.objects)?;
+            if let Some(starts) = imported.starts {
+                let id = format!("map-{name}");
+                let shown = (file.name.as_deref()).and_then(|label| game.strings.get(label));
+                let text = shown.unwrap_or(&map.dir).to_owned();
+                written.texts.insert(id.clone(), text);
+                let picture = map.picture();
+                let picture = self.install.contains(&picture).then_some(picture);
+                let drawn = (picture.as_ref()).map(game_path::texture).transpose()?;
+                let id = TextId::new(&id).expect("`map-` and a map's name are a text's id");
+                let preview = MapPreview::new(id, starts.size, drawn, starts.starts)
+                    .expect("a skirmish map's starts are some, on its play area");
+                self.writer
+                    .write(MapPreview::path(&name), &preview.encode())?;
+                written.textures.extend(picture);
+            }
             if imported.untextured > 0 {
                 losses.drop(ImportLoss::UntexturedCells {
                     map: name.clone(),
@@ -648,10 +676,11 @@ impl<'r> GameWrite<'r> {
     }
 
     /// Writes the layouts of a match's end and of the shell, and their files, their images among
-    /// `panel`'s, and gives the text of each label they show, by its id; none of a test's rules,
-    /// which read no layout.
+    /// `panel`'s, the shell's setup picking of `sources`, and gives the text of each label they
+    /// show, by its id; none of a test's rules, which read no layout.
     fn write_layouts(
         &mut self,
+        sources: SetupSources<'_>,
         panel: &mut PanelImport,
         losses: &mut LossLog,
     ) -> Result<BTreeMap<String, String>, ZeroHourError> {
@@ -673,7 +702,7 @@ impl<'r> GameWrite<'r> {
             self.writer.write(EndFile::path(), &end.file.encode())?;
         }
         if let Some(layouts) = &game.shell_layouts {
-            let shell = ShellImport::convert(layouts, &mut import)?;
+            let shell = ShellImport::convert(layouts, sources, &mut import)?;
             for (name, layout) in &shell.layouts {
                 self.writer
                     .write(LayoutFile::path(name), &layout.encode())?;

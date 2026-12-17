@@ -15,6 +15,9 @@ How Zero Hour's shell starts a skirmish, read on 16 December 2026 from [Generals
 - **A slot's player.** Each other row's player box offers Open, Closed, Easy AI, Medium AI and Hard AI (`GUI:Open`, `GUI:Closed`, `GUI:EasyAI`, `GUI:MediumAI`, `GUI:HardAI`).
 - **The options.** The menu holds the starting cash's combo box, a superweapon limit check box and a game speed slider, the map's name, a Select Map button, Start and Back, and the player's skirmish record (wins, losses, streaks).
 - **Starting cash and colors.** `Multiplayer.ini` lists the game's `MultiplayerColor`s, each a color and its label, and `MultiplayerSettings` shows a random color, faction and start among each box's entries.
+- **Starts of no pick.** As a match starts, `populateRandomStartPosition` (`GameLogic.cpp`) draws the start of each slot of none: the first, while no slot holds one, at random; later ones the free start whose distances to those held sum highest, or, where a team-mate's was drawn, the free start nearest that team's first.
+- **The start buttons.** A click on a start of the preview gives it to the next player slot of none, or passes it on; a right click frees it; the button shows the holding slot's number. The setup refuses to start with more players than the map's starts, by a message box (`GUI:TooManyPlayers`).
+- **The map's rows.** The map list sorts the maps by their number of players, then by name, and writes ` (<n>)` after each name; a map's name is its `WorldInfo`'s `mapName`, a label of the string table, and its picture `<map>.tga`, 128 pixels square for every map of the release game, stretched to the map's shape.
 - **Map selection.** `SkirmishMapSelectMenu.wnd` lists the maps in a scrolling list box, official and the player's own by two radio buttons, with the selected map's preview and its starts, OK and Back.
 
 ## The gadgets

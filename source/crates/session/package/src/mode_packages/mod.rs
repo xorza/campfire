@@ -5,7 +5,7 @@ use std::sync::Arc;
 use campfire_capabilities::{Books, PackageContent, PackageScript, Release};
 use campfire_common::{DeclaredName, MapName, PackageFingerprint};
 use campfire_mode::{MapData, ModeData, ModeParam};
-use campfire_package_format::{ContentError, FileIndex, PackageFinder, PackagePlace};
+use campfire_package_format::{ContentError, PackageFinder, PackagePlace};
 use campfire_script::{ModeScripts, ScriptId};
 use campfire_sim::MatchRate;
 use campfire_units::HeightGrid;
@@ -200,7 +200,7 @@ impl ModePackages {
     pub(crate) fn on_map(base: Arc<ModeBase>, map: Option<&MapName>) -> Result<Self, LoadError> {
         let fail = |problem| LoadError::of(&base.manifest.header.name, problem);
         let files = &base.mode.files;
-        let mut maps = maps_of(files.index()).map_err(fail)?;
+        let mut maps = Self::maps_of(&base)?;
         let map_name = match map {
             Some(map) if maps.contains(map) => map.clone(),
             Some(map) => return Err(fail(LoadProblem::NoMap(map.clone()))),
@@ -241,21 +241,24 @@ impl ModePackages {
         })
     }
 
+    /// The names of the maps of the mode `base`: each directory `map/<name>/` that holds a
+    /// `map.toml`, in order; one whose name no map can have is refused.
+    fn maps_of(base: &ModeBase) -> Result<Vec<MapName>, LoadError> {
+        let refused = |name: &str| {
+            let problem = LoadProblem::MapDirName(name.to_owned());
+            LoadError::of(&base.manifest.header.name, problem)
+        };
+        let index = base.mode.files.index();
+        (index.paths().filter_map(MapFile::map_of))
+            .map(|name| MapName::parse(name).ok_or_else(|| refused(name)))
+            .collect()
+    }
+
     /// Each record of mode data more than one of its packages gives, with the package whose value
     /// the mode takes, in the order the load laid them.
     pub fn overrides(&self) -> &[DataOverride] {
         &self.base.overrides
     }
-}
-
-/// The names of the maps of the mode whose index is `index`: each directory `map/<name>/` that
-/// holds a `map.toml`, in order; one whose name no map can have is refused.
-fn maps_of(index: &FileIndex) -> Result<Vec<MapName>, LoadProblem> {
-    index
-        .paths()
-        .filter_map(MapFile::map_of)
-        .map(|name| MapName::parse(name).ok_or_else(|| LoadProblem::MapDirName(name.to_owned())))
-        .collect()
 }
 
 #[cfg(feature = "internals")]

@@ -133,6 +133,11 @@ impl<'s> SkinsOf<'s> {
 }
 
 impl WindowSkins {
+    /// How many nodes draw it, each a child of its window or of a part of it.
+    pub(super) const fn count(&self) -> usize {
+        self.skins.len()
+    }
+
     /// Draws its window `window` in every state with `image` alone, in place of its skins.
     pub(super) fn draw_image(
         &mut self,

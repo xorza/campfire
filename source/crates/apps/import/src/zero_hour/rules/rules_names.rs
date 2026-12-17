@@ -7,6 +7,11 @@ use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKi
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
+/// The mode's bots, and its option of the money each player starts with, by their names.
+pub(crate) const BUILDER: &str = "builder";
+pub(crate) const ATTACKER: &str = "attacker";
+pub(crate) const START_MONEY: &str = "start_money";
+
 /// The names the import's stages write that the rules package beside the mode declares,
 /// `source/packages/zero-hour/data/rules.toml`, each checked once as the import's rules are
 /// read, and the filters the stages write, made of them: a stage takes a name, never its text.
@@ -320,10 +325,10 @@ pub(crate) struct RulesNames {
     pub(crate) unorphaned: TagFilterData,
     /// The tags of the markers the players start at and their starting units rally at, which a
     /// map's `Player_<n>_Start` and `Player_<n>_Rally` waypoints carry, and their param, the
-    /// player slot, from 0 (09-zero-hour.md, A skirmish starts with the faction's start objects).
+    /// start place, from 0 (09-zero-hour.md, A skirmish starts with the faction's start objects).
     pub(crate) start: DeclaredName,
     pub(crate) rally: DeclaredName,
-    pub(crate) player_slot: DeclaredName,
+    pub(crate) place: DeclaredName,
     /// The tag of a marker made from a waypoint, which the mode's scripts find the waypoints by,
     /// and its param, the waypoint's name.
     pub(crate) waypoint: DeclaredName,
@@ -693,7 +698,7 @@ impl Default for RulesNames {
             aircraft: name("aircraft"),
             start: name("start"),
             rally: name("rally"),
-            player_slot: name("player_slot"),
+            place: name("place"),
             waypoint: name("waypoint"),
             waypoint_name: name("name"),
             air: name("air"),

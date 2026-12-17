@@ -1,6 +1,8 @@
+use std::io;
+
 use campfire_bots::BotScriptError;
 use campfire_client_files::ClientFileError;
-use campfire_common::ExitStatus;
+use campfire_common::{DeclaredName, ExitStatus};
 use campfire_host::{KeyFileError, OrderFileError};
 use campfire_net::LocalServerError;
 use campfire_net_socket::BindError;
@@ -8,7 +10,7 @@ use campfire_package::LoadError;
 use campfire_package_format::ContentError;
 use campfire_runner::TermsError;
 use campfire_store::DataDirError;
-use campfire_values::PackagePath;
+use campfire_values::{PackagePath, Scalar};
 use thiserror::Error;
 
 use crate::command_line::error::{ArgsError, UnknownTeam};
@@ -62,6 +64,38 @@ pub(crate) enum ShellLoadError {
     },
     #[error("the shell's file does not bind its layout")]
     Bind(#[from] LayoutBindError),
+    #[error("the shell's setup picks what the mode does not offer")]
+    Setup(#[from] SetupBindError),
+    #[error("the mode's maps do not list")]
+    Maps(#[source] Box<LoadError>),
+    /// No map of the mode has a preview, so the setup has none to play on.
+    #[error("the mode has no map its setup shows")]
+    NoMap,
+    #[error("the shell does not find its own program, which plays its matches")]
+    Program(#[source] io::Error),
+}
+
+/// What the setup of a match names that its mode does not offer.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub(crate) enum SetupBindError {
+    #[error("the bot `{0}`")]
+    Bot(DeclaredName),
+    #[error("the choice `{0}`")]
+    Choice(DeclaredName),
+    #[error("the value `{value}` of the choice `{choice}`")]
+    Value {
+        choice: DeclaredName,
+        value: DeclaredName,
+    },
+    #[error("the team `{0}`")]
+    Team(DeclaredName),
+    #[error("the option `{0}`")]
+    Option(DeclaredName),
+    #[error("the value `{value}` of the option `{option}`")]
+    OptionValue { option: DeclaredName, value: Scalar },
+    /// The option's rows, of a combo box's values, are none.
+    #[error("a row of the option `{0}`")]
+    NoRow(DeclaredName),
 }
 
 impl ClientLaunchError {
@@ -85,8 +119,6 @@ impl ClientLaunchError {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-
-    use campfire_common::DeclaredName;
 
     use super::*;
 

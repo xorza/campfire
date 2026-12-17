@@ -4,8 +4,8 @@ use std::num::NonZeroU32;
 use campfire_actions::ActionKind;
 use campfire_client_files::{
     ActionLook, Chassis, ChassisRide, ClientFile, ClientObjects, ClientUnit, ClientUnits,
-    EffectsFile, EndFile, HudFile, LayoutFile, LookDraw, MapConditions, Ridden, ShellFile,
-    SoundFile, TerrainFile,
+    EffectsFile, EndFile, HudFile, LayoutFile, LayoutWindow, LookDraw, MapConditions, MapPreview,
+    OptionValues, Ridden, SetupMenu, ShellFile, SoundFile, TerrainFile,
 };
 use campfire_combat::{AttackData, CombatData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
@@ -736,21 +736,49 @@ impl ImportCheck<'_> {
         Ok(())
     }
 
-    /// The shell's layouts, their windows and labels, and its main menu's drop-downs and buttons.
+    /// The shell's layouts, their windows and labels, its main menu's drop-downs and buttons, the
+    /// rows of its skirmish's setup and the maps it offers.
     pub(crate) fn shell(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
         let file: ShellFile = client_file(files, &ShellFile::path())?;
-        let menu = &file.main_menu;
-        let layout = client_file::<LayoutFile>(files, &LayoutFile::path(menu.layout()))?;
-        let windows = layout.windows();
+        let menu = file.main_menu();
+        let setup = file.setup().map(SetupMenu::fields);
+        let layouts = [menu.layout()].into_iter().chain(
+            setup
+                .iter()
+                .flat_map(|setup| [&setup.layout, &setup.map_list.layout]),
+        );
+        let layouts = layouts
+            .map(|name| client_file::<LayoutFile>(files, &LayoutFile::path(name)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let windows: Vec<&LayoutWindow> = layouts.iter().flat_map(LayoutFile::windows).collect();
+        let previews = files
+            .files_under("client/maps")
+            .filter(|path| path.as_str().ends_with("/preview.toml"))
+            .map(|path| client_file::<MapPreview>(files, path))
+            .collect::<Result<Vec<_>, _>>()?;
+        let money =
+            setup
+                .iter()
+                .flat_map(|setup| &setup.options)
+                .map(|option| match &option.values {
+                    OptionValues::Rows(rows) => rows.len(),
+                    OptionValues::Check { .. } => 0,
+                });
         let shell = ShellCounts {
-            layouts: 1,
+            layouts: layouts.len(),
             windows: windows.len(),
             labels: (windows.iter())
                 .filter(|window| window.text.as_ref().is_some_and(|text| text.id.is_some()))
                 .count(),
             menus: menu.menus().len(),
             buttons: menu.buttons().len(),
+            factions: setup.map_or(0, |setup| setup.pick.values.len()),
+            money: money.sum(),
+            maps: previews.len(),
+            pictures: (previews.iter())
+                .filter(|preview| preview.picture().is_some())
+                .count(),
         };
         let expected = self.pinned(|golden| golden.shell, shell);
         self.failures

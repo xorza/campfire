@@ -3,11 +3,11 @@ use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
-use bevy::ecs::query::{Added, Changed, Or};
+use bevy::ecs::query::{Changed, Has, Or};
 use bevy::ecs::system::{Commands, Query};
 use bevy::picking::hover::Hovered;
-use bevy::ui::Node;
 use bevy::ui::widget::{ImageNode, NodeImageMode};
+use bevy::ui::{InteractionDisabled, Node};
 use campfire_client_files::{ByState, PanelIcon};
 
 use crate::window_layouts::layout_sources::LayoutSources;
@@ -16,22 +16,20 @@ use crate::window_layouts::window_state::WindowState;
 /// A part of a widget that the pointer highlights on its own and that draws an image of its own
 /// in each state, none for a state that draws nothing, on its entity: a list's scroll buttons and
 /// thumb, and a combo box's drop-down button, as the original makes each a window of its own
-/// (shell.md, A widget is a kind of window).
+/// (shell.md, A widget is a kind of window). Bevy's `InteractionDisabled`, which its list gives
+/// it with its window's, disables it.
 #[derive(Component, Debug)]
 pub(super) struct DrawnPart {
     looks: ByState<Option<ImageNode>>,
-    disabled: bool,
 }
 
 impl DrawnPart {
-    /// Spawns a part of `node` drawing `icons` as a child of `parent`, of its widget's state,
-    /// `disabled` or not; gives its entity.
+    /// Spawns a part of `node` drawing `icons` as a child of `parent`; gives its entity.
     pub(super) fn spawn(
         commands: &mut Commands<'_, '_>,
         icons: &ByState<Option<PanelIcon>>,
         node: Node,
         parent: Entity,
-        disabled: bool,
         sources: LayoutSources<'_>,
     ) -> Entity {
         let look = |icon: &Option<PanelIcon>| {
@@ -43,7 +41,6 @@ impl DrawnPart {
                 disabled: look(&icons.disabled),
                 hilite: look(&icons.hilite),
             },
-            disabled,
         };
         let shown = (
             node,
@@ -54,11 +51,11 @@ impl DrawnPart {
         commands.spawn((shown, part, ChildOf(parent))).id()
     }
 
-    /// Shows each part's image of its state, as it spawns and as the pointer comes over or leaves
-    /// it.
+    /// Shows each part's image of its state, as it spawns, as it is disabled or enabled and as the
+    /// pointer comes over or leaves it.
     pub(super) fn show(mut parts: Query<'_, '_, ShownPart<'_>, Restyled>) {
-        for (part, hovered, mut image, mut visibility) in &mut parts {
-            let state = if part.disabled {
+        for (part, disabled, hovered, mut image, mut visibility) in &mut parts {
+            let state = if disabled {
                 WindowState::Disabled
             } else if hovered.get() {
                 WindowState::Hilite
@@ -80,14 +77,16 @@ impl DrawnPart {
     }
 }
 
-/// What a part's show reads and writes: the part, its pointer's hover, its image and whether it
-/// shows.
+/// What a part's show reads and writes: the part, whether it is disabled, its pointer's hover, its
+/// image and whether it shows.
 type ShownPart<'a> = (
     &'a DrawnPart,
+    Has<InteractionDisabled>,
     &'a Hovered,
     &'a mut ImageNode,
     &'a mut Visibility,
 );
 
-/// A part that spawned or whose pointer's hover changed.
-type Restyled = Or<(Added<DrawnPart>, Changed<Hovered>)>;
+/// A part that spawned, whose list marked it as it disabled or enabled it, or whose pointer's
+/// hover changed.
+type Restyled = Or<(Changed<DrawnPart>, Changed<Hovered>)>;

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 
 use bevy_math::Vec3;
 use campfire_client_files::{
@@ -64,6 +65,18 @@ pub(crate) struct MapImport {
     pub(crate) conditions: Vec<u8>,
     pub(crate) dropped_waypoints: Vec<String>,
     pub(crate) bridges: ImportedBridges,
+    /// Its play area and its starts on it; none for a map no skirmish plays, and for one whose
+    /// start its bounds drop.
+    pub(crate) starts: Option<MapStarts>,
+}
+
+/// A skirmish map's play area, its width and its depth in its heights' cells, and each of its
+/// starts, from the first, its share of the area from its west and from its north, on its edge
+/// for one past it, as the map's picture shows them (shell.md, A map's preview is the import's).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MapStarts {
+    pub(crate) size: [NonZeroU32; 2],
+    pub(crate) starts: Vec<[f32; 2]>,
 }
 
 /// What a map import made of its bridges: the drawn bridges' sections, laid as one mesh, none for
@@ -88,12 +101,35 @@ struct Waypoint {
     position: [Num; 2],
 }
 
-/// A waypoint a skirmish starts a player slot's player at, by the player slot's number from 1: its
-/// start, or its rally.
+/// A waypoint a skirmish starts a player at, by its start place's number from 1: its start, or its
+/// rally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SkirmishPoint {
     Start(u8),
     Rally(u8),
+}
+
+impl MapStarts {
+    /// The starts at the points `starts` of the engine's ground on the first boundary of
+    /// `heights`, from the world's corner, as `getExtent` gives it; none for no start, for a start
+    /// of none, and for a boundary of no area.
+    fn of(heights: &MapHeights, starts: Vec<Option<[Num; 2]>>) -> Option<Self> {
+        let starts: Vec<[Num; 2]> = starts.into_iter().collect::<Option<_>>()?;
+        let [width, depth] =
+            (heights.boundary?).map(|cells| u32::try_from(cells).ok().and_then(NonZeroU32::new));
+        let size = [width?, depth?];
+        let share = |length: f32, cells: NonZeroU32| {
+            (length / (cells.get() as f32 * CELL as f32)).clamp(0.0, 1.0)
+        };
+        // The engine's `z` is the game's `−y`, and a picture's top is the area's north.
+        let starts: Vec<[f32; 2]> = (starts.iter())
+            .map(|start| {
+                let [x, z] = start.map(game_float::of_num);
+                [share(x, size[0]), 1.0 - share(-z, size[1])]
+            })
+            .collect();
+        (!starts.is_empty()).then_some(Self { size, starts })
+    }
 }
 
 impl Waypoint {
@@ -110,8 +146,8 @@ impl Waypoint {
 }
 
 impl SkirmishPoint {
-    /// The number of its player slot, from 1.
-    const fn slot(self) -> u8 {
+    /// The number of its start place, from 1.
+    const fn place(self) -> u8 {
         let (Self::Start(n) | Self::Rally(n)) = self;
         n
     }
@@ -373,21 +409,22 @@ impl MapImport {
         // A waypoint past the heights and the placed bodies marks no place of the map, as a
         // camera's point far off does: it is dropped, and reported.
         // The original lists a map as a skirmish's of as many players as it has starts from
-        // `Player_1_Start` on in a row, two or more (`WaypointMap::update`), and starts each
-        // player at its slot's: those are its markers of `start`, and their rallies its markers
-        // of `rally`, each with its player slot as scripts count it, from 0.
+        // `Player_1_Start` on in a row, two or more (`WaypointMap::update`), each a start place:
+        // those are its markers of `start`, and their rallies its markers of `rally`, each with
+        // its place as scripts count it, from 0.
         let starts = (1..=SLOTS).take_while(|&n| {
             let start = Some(SkirmishPoint::Start(n));
             waypoints
                 .iter()
                 .any(|waypoint| waypoint.skirmish() == start)
         });
-        let slots = starts.last().filter(|&slots| slots >= 2).unwrap_or(0);
+        let places = starts.last().filter(|&places| places >= 2).unwrap_or(0);
+        let mut starts = vec![None; usize::from(places)];
         let mut markers = Vec::new();
         let mut dropped_waypoints = Vec::new();
         let rule_names = &rules.names;
         for waypoint in waypoints {
-            let point = waypoint.skirmish().filter(|point| point.slot() <= slots);
+            let point = waypoint.skirmish().filter(|point| point.place() <= places);
             let Waypoint { id, name, position } = waypoint;
             if bounds.clamp_ground(position) != position {
                 dropped_waypoints.push(name);
@@ -401,11 +438,12 @@ impl MapImport {
                     SkirmishPoint::Start(_) => rule_names.start.clone(),
                     SkirmishPoint::Rally(_) => rule_names.rally.clone(),
                 });
-                let player_slot = Scalar::Int(i64::from(point.slot() - 1));
-                params.insert(
-                    rule_names.player_slot.clone(),
-                    ModeParam::Value(player_slot),
-                );
+                let place = point.place() - 1;
+                if let SkirmishPoint::Start(_) = point {
+                    starts[usize::from(place)].get_or_insert(position);
+                }
+                let place = Scalar::Int(i64::from(place));
+                params.insert(rule_names.place.clone(), ModeParam::Value(place));
             }
             markers.push(MarkerData {
                 name: DeclaredName::new(&format!("w{id}")).expect("a `w` and digits are a name"),
@@ -473,6 +511,7 @@ impl MapImport {
                 dropped: dropped_bridges,
                 towers,
             },
+            starts: MapStarts::of(&file.heights, starts),
         })
     }
 

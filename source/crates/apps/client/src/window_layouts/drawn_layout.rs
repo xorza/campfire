@@ -79,6 +79,11 @@ impl DrawnLayout {
         self.windows[place]
     }
 
+    /// Has its next fit lay every window again, as a screen moved one.
+    pub(crate) const fn refit(&mut self) {
+        self.fitted = None;
+    }
+
     /// Fits each layout to the primary window, as it spawns and as the window's size or its
     /// pixels change: its root's place and size, and each window's parts at its scale.
     pub(crate) fn fit(

@@ -5,6 +5,7 @@ use crate::zero_hour::format::ini::ai_data_ini::AiDataIni;
 use crate::zero_hour::format::ini::animation_2d_ini::Animation2DIni;
 use crate::zero_hour::format::ini::armor_ini::ArmorIni;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
+use crate::zero_hour::format::ini::challenge_ini::ChallengeIni;
 use crate::zero_hour::format::ini::command_button_ini::CommandButtonIni;
 use crate::zero_hour::format::ini::command_map_ini::CommandMapIni;
 use crate::zero_hour::format::ini::command_set_ini::CommandSetIni;
@@ -58,6 +59,7 @@ pub(crate) struct ZeroHourRules {
     pub(crate) ai: AiDataIni,
     pub(crate) powers: SpecialPowerIni,
     pub(crate) multiplayer: MultiplayerIni,
+    pub(crate) challenge: ChallengeIni,
     pub(crate) weapons: WeaponIni,
     pub(crate) armors: ArmorIni,
     pub(crate) particles: ParticleSystemIni,
@@ -128,6 +130,11 @@ impl ZeroHourRules {
                 "Multiplayer",
                 MultiplayerIni::default(),
                 MultiplayerIni::read,
+            )?,
+            challenge: install.read_inis(
+                "ChallengeMode",
+                ChallengeIni::default(),
+                ChallengeIni::read,
             )?,
             weapons,
             armors: install.read_inis("Armor", ArmorIni::default(), ArmorIni::read)?,

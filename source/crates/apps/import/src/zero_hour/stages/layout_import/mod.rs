@@ -651,6 +651,15 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
         Some(id)
     }
 
+    /// `id`, its text among the layouts' the string of `label`, a row's of a list, or, of none,
+    /// the label past its colon.
+    pub(crate) fn row_text(&mut self, id: TextId, label: &str) -> TextId {
+        let own = || label.split_once(':').map_or(label, |(_, own)| own);
+        let text = self.strings.get(label).unwrap_or_else(own);
+        self.texts.insert(id.to_string(), text.to_owned());
+        id
+    }
+
     fn drop(&mut self, window: &WndWindow, cause: WindowDropCause) {
         self.losses.drop(Dropped::of(&window.name, cause));
     }

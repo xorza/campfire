@@ -61,7 +61,7 @@ fn lighting_of_an_older_version_keeps_the_game_s_dark_lights_and_needs_a_time_of
 fn a_world_snows_at_its_snowy_weather_alone() {
     // A `weather` of 1, `WEATHER_SNOWY`, snows; of 0 or 2, of text, or none, it does not; a
     // key set twice takes its last value; a dictionary of another version than 1 is refused.
-    let snowy_of = |version: u16, entries: &[(&str, u8, Vec<u8>)]| {
+    let world_of = |version: u16, entries: &[(&str, u8, Vec<u8>)]| {
         let mut writer = ChunkWriter::default();
         let count = u16::try_from(entries.len()).unwrap();
         let mut body = count.to_le_bytes().to_vec();
@@ -73,13 +73,13 @@ fn a_world_snows_at_its_snowy_weather_alone() {
             version,
             body: ChunkReader::new(&body),
         };
-        ZeroHourMap::snowy(chunk, &writer.table())
+        ZeroHourMap::world(chunk, &writer.table())
     };
-    let snowy = |entries: &[(&str, u8, Vec<u8>)]| snowy_of(1, entries);
+    let snowy = |entries: &[(&str, u8, Vec<u8>)]| world_of(1, entries).map(|world| world.snowy);
     let int = |value: i32| value.to_le_bytes().to_vec();
     for version in [0, 2] {
         assert_eq!(
-            snowy_of(version, &[]),
+            world_of(version, &[]),
             Err(MapReadError::Version {
                 chunk: Chunk::WorldInfo,
                 version
@@ -96,9 +96,18 @@ fn a_world_snows_at_its_snowy_weather_alone() {
     assert_eq!(snowy(&[]), Ok(false));
     let twice = [("weather", 1, int(0)), ("weather", 1, int(1))];
     assert_eq!(snowy(&twice), Ok(true));
+    // A `mapName` of text names the map by its label; an empty one, or an integer, does not.
+    let named = |kind: u8, value: Vec<u8>| world_of(1, &[("mapName", kind, value)]).unwrap().name;
+    assert_eq!(
+        named(3, ChunkWriter::text(b"MAP:Arena")),
+        Some("MAP:Arena".to_owned())
+    );
+    assert_eq!(named(3, ChunkWriter::text(b"")), None);
+    assert_eq!(named(1, int(1)), None);
     // The fixture's world dictionary is empty: a day map, not snowy.
     let read = ZeroHourMap::read(&map(8)).unwrap();
     assert_eq!(read.conditions, LookConditions::default());
+    assert_eq!(read.name, None);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
-use crate::zero_hour::format::wnd::wnd_file::WndFile;
+use crate::zero_hour::format::wnd::wnd_file::{WndFile, WndWindow};
 use crate::zero_hour::install::Install;
 
 /// A window layout of the archives and its path.
@@ -19,5 +19,14 @@ impl ArchiveLayout {
             Ok(file) => Ok(Self { path, file }),
             Err(error) => Err(ZeroHourError::Wnd { path, error }),
         }
+    }
+
+    /// Its window of the own name `own`, of the file's name before it; an error when it lacks it.
+    pub(crate) fn own_window(&mut self, own: &str) -> Result<&mut WndWindow, ZeroHourError> {
+        let file = self.path.file_name();
+        (self.file.window_mut(&format!("{file}:{own}"))).ok_or_else(|| ZeroHourError::NoWindow {
+            path: self.path.clone(),
+            window: own.to_owned(),
+        })
     }
 }

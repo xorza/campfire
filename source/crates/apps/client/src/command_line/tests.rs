@@ -32,7 +32,7 @@ fn read(args: &[&str]) -> Args {
 
 #[test]
 fn a_shell_line_opens_the_modes_shell() {
-    let opened = ClientJob::try_from(line(&["shell", "modes/game"]).unwrap());
+    let opened = ClientJob::try_from(line(&["shell", "--data", "data", "modes/game"]).unwrap());
     let Ok(ClientJob::Shell(shell)) = opened else {
         panic!("a shell's line opens its shell: {opened:?}");
     };
@@ -40,6 +40,7 @@ fn a_shell_line_opens_the_modes_shell() {
         shell,
         ShellArgs {
             mode: PathBuf::from("modes/game"),
+            data: PathBuf::from("data"),
         }
     );
     assert_eq!(

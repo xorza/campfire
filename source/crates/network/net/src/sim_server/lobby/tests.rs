@@ -148,11 +148,11 @@ fn the_lobby_records_the_hosts_picks_of_the_modes_options() {
         setup.opening.options = options.iter().map(|text| text.parse().unwrap()).collect();
         Lobby::new(setup).map(|lobby| lobby.terms().options.clone())
     };
-    // The skirmish's 3 player slots, its money of 100 by default, or the 5,000 its host picks, its
-    // second value.
+    // The skirmish's 3 player slots, its limit's default, its first value, then its money of 100
+    // by default, or the 5,000 its host picks, its second value.
     let skirmish = || TestMode::Skirmish.packages();
-    assert_eq!(picked(skirmish(), 3, &[]), Ok(vec![0]));
-    assert_eq!(picked(skirmish(), 3, &["start_money=5000"]), Ok(vec![1]));
+    assert_eq!(picked(skirmish(), 3, &[]), Ok(vec![0, 0]));
+    assert_eq!(picked(skirmish(), 3, &["start_money=5000"]), Ok(vec![0, 1]));
     assert_eq!(
         picked(skirmish(), 3, &["start_money=7"]),
         Err(LobbyError::Options(PickError::NoValue {

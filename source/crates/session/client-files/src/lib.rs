@@ -35,6 +35,7 @@ mod ktx2_image;
 mod layout_file;
 mod map_conditions;
 mod map_lights;
+mod map_preview;
 mod material_extras;
 mod model_sink;
 mod object_look;
@@ -48,6 +49,7 @@ mod pixel_rect;
 mod ridden;
 mod selecting_file;
 mod set_match;
+mod setup_menu;
 mod shell_file;
 mod sound_event;
 mod sound_file;
@@ -95,8 +97,8 @@ pub use crate::effects_file::{EffectsFields, EffectsFile};
 pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
     ClientFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError, FogFileError,
-    LayoutError, ShellFileError, SoundFileError, TeamColorsError, TerrainFileError,
-    TextureLevelsError, UntestedCondition,
+    LayoutError, MapPreviewError, SetupMenuError, ShellFileError, SoundFileError, TeamColorsError,
+    TerrainFileError, TextureLevelsError, UntestedCondition,
 };
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::minimap::Minimap;
@@ -116,6 +118,7 @@ pub use crate::layout_file::{
 };
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
+pub use crate::map_preview::MapPreview;
 pub use crate::material_extras::{Blend, MaterialExtras, TeamPaint};
 pub use crate::model_sink::ModelSink;
 pub use crate::object_look::{LookVariant, ObjectLook};
@@ -131,6 +134,10 @@ pub use crate::pixel_rect::PixelRect;
 pub use crate::ridden::Ridden;
 pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
+pub use crate::setup_menu::{
+    NamedRow, OptionValues, SetupMap, SetupMapList, SetupMenu, SetupMenuFields, SetupOption,
+    SetupPick, SetupPlayer, SetupSlot, SetupTeams, ValueRow,
+};
 pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile};
 pub use crate::sound_event::{Hearers, SoundEvent, SoundLimit, SoundPick, SoundRange};
 pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};

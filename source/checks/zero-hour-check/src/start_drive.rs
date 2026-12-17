@@ -42,6 +42,7 @@ impl StartDrive {
     ) -> Option<Self> {
         let session = FixedSession::new(packages, 1)
             .rate(rate)
+            .each_picked_in_order("start_place")
             // America, whose start the play reads, in place of a faction drawn (09-zero-hour.md,
             // No pick is Random).
             .each_picked("faction", "america");

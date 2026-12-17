@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{self, Path, PathBuf};
 
+use bevy::ecs::resource::Resource;
 use campfire_common::{DeclaredName, MapName, PlayerSlot, Tick};
 use campfire_host::{JoinRole, OrderFile, PlayerSlotBotArg, ReadReport, ReportCamera, ReportDir};
 use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
@@ -41,10 +42,12 @@ pub(crate) enum ClientJob {
     Session(Box<Args>),
 }
 
-/// What a command line that opens a mode's shell names: the mode's package directory.
-#[derive(Debug, PartialEq, Eq)]
+/// What a command line that opens a mode's shell names: the mode's package directory, and the data
+/// directory of the matches it starts.
+#[derive(Resource, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ShellArgs {
     pub(crate) mode: PathBuf,
+    pub(crate) data: PathBuf,
 }
 
 /// Where a game's console reads its requests and writes its replies.
@@ -225,6 +228,9 @@ struct Local {
 /// The shell of a mode.
 #[derive(Debug, clap::Args)]
 struct Shell {
+    /// The data directory, which each match it starts keeps its data in
+    #[arg(long, value_name = "DIRECTORY")]
+    data: PathBuf,
     /// The mode's package directory
     mode: PathBuf,
 }
@@ -250,7 +256,7 @@ impl TryFrom<CommandLine> for ClientJob {
 
     fn try_from(line: CommandLine) -> Result<Self, ArgsError> {
         match line.play {
-            Play::Shell(Shell { mode }) => Ok(Self::Shell(ShellArgs { mode })),
+            Play::Shell(Shell { mode, data }) => Ok(Self::Shell(ShellArgs { mode, data })),
             Play::Join(join) => {
                 let server = PlayedServer::Remote {
                     address: join.address,

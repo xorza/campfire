@@ -8,7 +8,7 @@ use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_math::{Num, Vec3};
-use campfire_mode::{Choices, MatchEnd, ModeWorld, Offer, PlayerSlotPick};
+use campfire_mode::{Choices, MatchEnd, ModeWorld, Offer, PlayerSlotPick, TeamPick};
 use campfire_players::{HeldOut, PlayersWorld};
 use campfire_production::Production;
 use campfire_progression::PlayerExperience;
@@ -29,12 +29,14 @@ fn owned(world: &World, name: &str, player_slot: u32) -> Vec<StableId> {
 }
 
 /// The session of a skirmish whose slots `plan` opens, each of the faction `base`, its center
-/// and its dozer.
+/// and its dozer at its own start.
 fn session(plan: [PlayerSlotPlan; 3]) -> FixedSession {
-    unpicked(plan).each_picked("faction", "base")
+    unpicked(plan)
+        .each_picked("faction", "base")
+        .each_picked_in_order("start_place")
 }
 
-/// The session of a skirmish whose slots `plan` opens, of no faction picked.
+/// The session of a skirmish whose slots `plan` opens, of no faction and no start picked.
 fn unpicked(plan: [PlayerSlotPlan; 3]) -> FixedSession {
     let packages = TestMode::Skirmish.packages();
     FixedSession::planned(packages, plan)
@@ -239,9 +241,10 @@ fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keep
     let outpost: PlayerSlotPick = "0:faction=outpost".parse().unwrap();
     let fixed = unpicked(plan).player_slot_picked(&[outpost]).start();
     let world = fixed.game();
-    // Each player slot's row holds its faction, then its rank and its start, which none picked.
+    // Each player slot's row holds its faction, then its rank and its start, which none picked,
+    // and its start place.
     let chosen = world.resource::<Choices>().offers();
-    let faction = |player_slot: usize| chosen[3 * player_slot];
+    let faction = |player_slot: usize| chosen[4 * player_slot];
     assert_eq!(chosen[..3], [Some(Offer::new(1)), None, None]);
     assert_eq!(owned(world, "center", 0).len(), 1);
     assert!(owned(world, "dozer", 0).is_empty());
@@ -270,6 +273,82 @@ fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keep
             "slot {player_slot}"
         );
     }
+}
+
+#[test]
+fn a_slot_of_no_start_picked_draws_one_apart_from_its_enemies_and_beside_its_allies() {
+    // The field's starts: (−10, 0), (10, 0) and (0, 10), 20 apart and 14.1 from the third to each.
+    let starts = [(-10, 0), (10, 0), (0, 10)];
+    let placed = |packages, picks: &[&str], teams: &[&str]| {
+        let bots = [PlayerSlotPlan::Bot; 3];
+        let picks: Vec<PlayerSlotPick> = picks.iter().map(|pick| pick.parse().unwrap()).collect();
+        let teams: Vec<TeamPick> = teams.iter().map(|team| team.parse().unwrap()).collect();
+        let fixed = FixedSession::planned(packages, bots)
+            .each_picked("faction", "outpost")
+            .player_slot_picked(&picks)
+            .teamed(&teams)
+            .start();
+        let world = fixed.game();
+        let chosen = world.resource::<Choices>().offers();
+        [0, 1, 2].map(|slot: usize| {
+            let center = one(&fixed, "center", u32::try_from(slot).unwrap());
+            let at = MatchUnits::of(world)
+                .unit(center)
+                .get::<Position>()
+                .unwrap()
+                .get();
+            let start = |&(x, z): &(i32, i32)| {
+                at == Vec3::new(Num::int(x.into()), Num::ZERO, Num::int(z.into()))
+            };
+            let place = starts.iter().position(start).unwrap();
+            // What was drawn counts as the slot's pick.
+            let drawn = Offer::new(place);
+            assert_eq!(chosen[4 * slot + 3], Some(drawn));
+            place
+        })
+    };
+    let skirmish = || TestMode::Skirmish.packages();
+    // Each where its host put it.
+    let picks = [
+        "0:start_place=place_3",
+        "1:start_place=place_1",
+        "2:start_place=place_2",
+    ];
+    assert_eq!(placed(skirmish(), &picks, &[]), [2, 0, 1]);
+    // The second start picked, the first enemy takes the one 20 off, and the next what is left;
+    // of the third picked, both others stand as far, so the first enemy takes the first of them.
+    assert_eq!(
+        placed(skirmish(), &["0:start_place=place_2"], &[]),
+        [1, 0, 2]
+    );
+    assert_eq!(
+        placed(skirmish(), &["2:start_place=place_3"], &[]),
+        [0, 1, 2]
+    );
+    // Of none picked, the first slot draws any; the second, its enemy, takes the farthest, or,
+    // its ally, the nearest.
+    let [first, second, _] = placed(skirmish(), &[], &[]);
+    assert_eq!(second, [1, 0, 0][first]);
+    let allies = ["0=player_1", "1=player_1", "2=player_2"];
+    let [first, second, _] = placed(skirmish(), &[], &allies);
+    assert_eq!(second, [2, 2, 0][first]);
+    // On a map of no third start, a slot that picked it is drawn one, and a slot past the map's
+    // starts has none.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/map.toml",
+        Edit::Replace(
+            "name = \"Player_3_Start\", place = 2",
+            "name = \"Player_3_Start\"",
+        ),
+    );
+    let picks: PlayerSlotPick = "0:start_place=place_3".parse().unwrap();
+    let fixed = FixedSession::planned(tree.load().unwrap(), [PlayerSlotPlan::Bot; 3])
+        .each_picked("faction", "outpost")
+        .player_slot_picked(&[picks])
+        .start();
+    let centers = [0, 1, 2].map(|slot| owned(fixed.game(), "center", slot).len());
+    assert_eq!(centers, [1, 1, 0]);
 }
 
 #[test]
@@ -323,8 +402,8 @@ fn every_player_starts_with_the_money_the_host_picked_and_a_replay_plays_with_it
     ];
     let fixed = skirmish(plan);
     assert_eq!([0, 1, 2].map(|slot| money(fixed.game(), slot)), [100; 3]);
-    let picked = session(plan).picked(&[1]);
-    assert_eq!(picked.terms().options, [1]);
+    let picked = session(plan).picked(&[0, 1]);
+    assert_eq!(picked.terms().options, [0, 1]);
     let mut fixed = picked.start();
     assert_eq!([0, 1, 2].map(|slot| money(fixed.game(), slot)), [5000; 3]);
     // The published log replays to the same money, its session of the terms' pick.

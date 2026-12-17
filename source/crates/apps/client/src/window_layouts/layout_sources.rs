@@ -4,7 +4,7 @@ use bevy::math::Rect;
 use bevy::ui::widget::{ImageNode, NodeImageMode};
 use campfire_client_files::PanelIcon;
 use campfire_package::{PackageHeader, Texts};
-use campfire_values::{PackageIndex, TextId};
+use campfire_values::{PackageIndex, PackagePath, TextId};
 use tracing::error;
 
 use crate::client_packages::ClientPackages;
@@ -41,6 +41,12 @@ impl<'a> LayoutSources<'a> {
             image_mode: mode,
             ..ImageNode::default()
         }
+    }
+
+    /// The whole image at `path` of the mode's own package.
+    pub(crate) fn picture(self, path: &PackagePath) -> ImageNode {
+        let path = PackageAssets::asset_path(PackageIndex::MODE, path);
+        ImageNode::new(self.assets.load(AssetPath::from(path)))
     }
 
     /// The mode's own text `id`; none, logged, for one the package lacks.

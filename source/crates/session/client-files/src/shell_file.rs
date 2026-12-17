@@ -6,13 +6,16 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
 use crate::error::ShellFileError;
+use crate::setup_menu::SetupMenu;
 
-/// A mode's `client/shell.toml`: the shell the client opens with no session, its main menu; a
-/// mode of no file has no shell (shell.md, The shell file binds the menus).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// A mode's `client/shell.toml`: the shell the client opens with no session, its main menu and
+/// the setup of a match its menu opens, if any; a mode of no file has no shell (shell.md, The
+/// shell file binds the menus).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ShellFile {
-    pub main_menu: MainMenu,
+    main_menu: MainMenu,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup: Option<SetupMenu>,
 }
 
 /// The main menu: its layout, its drop-downs, of which it shows one at a time, and the action of
@@ -32,16 +35,37 @@ pub struct MenuButton {
     pub action: MenuAction,
 }
 
-/// What a click on a menu's button does: show a drop-down of the menu, the others hidden, or
-/// leave the shell.
+/// What a click on a menu's button does: show a drop-down of the menu, the others hidden, open
+/// the shell's setup of a match in the menu's place, or leave the shell.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MenuAction {
     Show(DeclaredName),
+    Setup,
     Leave,
 }
 
 impl ShellFile {
+    /// The shell of `main_menu` and `setup`; an error for a button that opens a setup of none.
+    pub fn new(main_menu: MainMenu, setup: Option<SetupMenu>) -> Result<Self, ShellFileError> {
+        let opens = (main_menu.buttons.iter()).find(|button| button.action == MenuAction::Setup);
+        if let Some(button) = opens
+            && setup.is_none()
+        {
+            return Err(ShellFileError::NoSetup(button.window.clone()));
+        }
+        Ok(Self { main_menu, setup })
+    }
+
+    pub const fn main_menu(&self) -> &MainMenu {
+        &self.main_menu
+    }
+
+    /// Its setup of a match, none of a shell that sets up none.
+    pub const fn setup(&self) -> Option<&SetupMenu> {
+        self.setup.as_ref()
+    }
+
     /// Where a mode's package holds it.
     pub fn path() -> PackagePath {
         client_path::parse("client/shell.toml")
@@ -97,6 +121,21 @@ impl MainMenu {
     }
 }
 
+/// A package's file is untrusted, so a shell `new` refuses fails to read.
+impl<'de> Deserialize<'de> for ShellFile {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            main_menu: MainMenu,
+            #[serde(default)]
+            setup: Option<SetupMenu>,
+        }
+        let Fields { main_menu, setup } = Fields::deserialize(deserializer)?;
+        Self::new(main_menu, setup).map_err(D::Error::custom)
+    }
+}
+
 /// A package's file is untrusted, so a menu `new` refuses fails to read.
 impl<'de> Deserialize<'de> for MainMenu {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -147,7 +186,7 @@ mod tests {
             button("button_exit", MenuAction::Leave),
         ];
         let menu = MainMenu::new(name("main_menu"), menus.clone(), buttons).unwrap();
-        let file = ShellFile { main_menu: menu };
+        let file = ShellFile::new(menu, None).unwrap();
         let text = Toml::write(&file);
         assert_eq!(
             text,
@@ -170,12 +209,19 @@ mod tests {
             button("button_exit", MenuAction::Show(name("main"))),
         ];
         assert_eq!(
-            MainMenu::new(name("main_menu"), menus, twice).unwrap_err(),
+            MainMenu::new(name("main_menu"), menus.clone(), twice).unwrap_err(),
             ShellFileError::ButtonTwice(name("button_exit"))
         );
         assert_eq!(
             MainMenu::new(name("main_menu"), vec![name("main"), name("main")], vec![]).unwrap_err(),
             ShellFileError::MenuTwice(name("main"))
+        );
+        // A button that opens a setup, in a shell of none.
+        let setup = vec![button("button_skirmish", MenuAction::Setup)];
+        let menu = MainMenu::new(name("main_menu"), menus, setup).unwrap();
+        assert_eq!(
+            ShellFile::new(menu, None).unwrap_err(),
+            ShellFileError::NoSetup(name("button_skirmish"))
         );
         let refused = "[main_menu]\nlayout = \"main_menu\"\n\n[[main_menu.buttons]]\n\
                        window = \"b\"\naction = { show = \"nowhere\" }\n";

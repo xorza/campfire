@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use campfire_client_files::{
-    Chord, EffectsError, EndFileError, FogFileError, LayoutError, ShellFileError, TeamColorsError,
-    TerrainFileError, UntestedCondition,
+    Chord, EffectsError, EndFileError, FogFileError, LayoutError, SetupMenuError, ShellFileError,
+    TeamColorsError, TerrainFileError, UntestedCondition,
 };
 use campfire_common::{DeclaredName, EnumAll, MapName};
 use campfire_package::LoadError;
@@ -117,6 +117,9 @@ pub enum ZeroHourError {
     /// The main menu's buttons are none the client shows.
     #[error("the main menu's buttons")]
     MainMenu(#[from] ShellFileError),
+    /// The skirmish's setup is none the client shows.
+    #[error("the skirmish's setup")]
+    Setup(#[from] SetupMenuError),
     /// A W3D file of the install is none the importer reads, by its path.
     #[error("{path} is no W3D file the importer reads")]
     W3d {
@@ -206,8 +209,8 @@ pub enum ZeroHourError {
     /// A player template a player plays, by its name, names no starting building.
     #[error("player template {0} names no starting building")]
     NoStart(String),
-    /// No player template is one a player plays.
-    #[error("no player template is one a player plays")]
+    /// No player template is one a player picks in a skirmish.
+    #[error("no player template is one a player picks in a skirmish")]
     NoFaction,
     /// No language directory holds art, so the import cannot tell which string table and key map
     /// the game reads.

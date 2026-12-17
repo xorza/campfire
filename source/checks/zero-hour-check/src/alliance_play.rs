@@ -72,6 +72,7 @@ impl AlliancePlay {
             .into();
         let session = FixedSession::planned(packages, [PlayerSlotPlan::Bot; 4])
             .rate(rate)
+            .each_picked_in_order("start_place")
             .picked(picks.places())
             .player_slot_picked(&factions)
             .teamed(&teams);

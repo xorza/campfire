@@ -52,6 +52,8 @@ perks_outpost = []
 skill_sets_base = []
 skill_sets_outpost = []
 base_count = 2
+# The factions a player slot of no pick draws of.
+drawn_factions = ["base", "outpost"]
 
 # The faction each player plays, which the session's host picks for a player slot, and a player slot with no
 # pick draws.
@@ -74,6 +76,14 @@ name = "choice-rank"
 offers = "values"
 values = ["rank_1", "rank_2"]
 
+# The start each player slot starts at, which the session's host picks, one player slot's each; a
+# player slot with no pick is given one of the map's left.
+[choices.start_place]
+name = "choice-start-place"
+offers = "values"
+unique = true
+values = ["place_1", "place_2", "place_3"]
+
 [tracks.rank]
 holder = "player"
 levels = [100]
@@ -82,6 +92,11 @@ levels = [100]
 [options.start_money]
 values = [100, 5000]
 default = 100
+
+# A limit no script of the mode reads, which a shell's setup picks by a check box.
+[options.limit]
+values = [0, 1]
+default = 0
 
 # Zero Hour's bots, as the import names them.
 [bots.builder]

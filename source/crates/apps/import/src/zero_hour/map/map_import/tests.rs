@@ -566,12 +566,12 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
                 .map,
         )
         .markers;
-        let player_slot = DeclaredName::new("player_slot").unwrap();
+        let place = DeclaredName::new("place").unwrap();
         let marked = |marker: &MarkerData| {
             let tags = marker.tags.iter().map(DeclaredName::as_str);
             let mut marked = tags.collect::<Vec<_>>().join(" ");
-            if let Some(ModeParam::Value(Scalar::Int(slot))) = marker.params.get(&player_slot) {
-                marked = format!("{marked} {slot}");
+            if let Some(ModeParam::Value(Scalar::Int(place))) = marker.params.get(&place) {
+                marked = format!("{marked} {place}");
             }
             marked
         };
@@ -652,4 +652,34 @@ fn a_map_whose_waypoints_or_objects_the_engine_cannot_hold_is_refused() {
     file.objects[1].position[0] = 0.0;
     file.objects[1].angle = f32::INFINITY;
     assert_eq!(import(&file), Err(MapError::Placement(1)));
+}
+
+#[test]
+fn a_maps_starts_are_shares_of_its_play_area_from_its_north_west() {
+    let heights = |boundary| MapHeights {
+        width: 0,
+        depth: 0,
+        border: 0,
+        boundary,
+        samples: Vec::new(),
+    };
+    let point = |x: i32, z: i32| Some([Num::int(x.into()), Num::int(z.into())]);
+    // A play area of 2 × 1 cells is 20 wide and 10 deep, its north at the engine's z −10: a
+    // start 5 in on its north edge, one at its middle 2 from its south, and one past its
+    // south-east corner, on it.
+    let starts = vec![point(5, -10), point(10, -2), point(30, 5)];
+    let of =
+        |boundary, starts: &[Option<[Num; 2]>]| MapStarts::of(&heights(boundary), starts.to_vec());
+    let size = [2, 1].map(|edge| NonZeroU32::new(edge).unwrap());
+    let shares = vec![[0.25, 0.0], [0.5, 0.8], [1.0, 1.0]];
+    let made = MapStarts {
+        size,
+        starts: shares,
+    };
+    assert_eq!(of(Some([2, 1]), &starts), Some(made));
+    // None of no start, of a start its bounds drop, and of no play area.
+    assert_eq!(of(Some([2, 1]), &[]), None);
+    assert_eq!(of(Some([2, 1]), &[starts[0], None]), None);
+    assert_eq!(of(None, &starts), None);
+    assert_eq!(of(Some([0, 1]), &starts), None);
 }

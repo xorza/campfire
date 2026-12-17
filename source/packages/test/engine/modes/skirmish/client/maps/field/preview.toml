@@ -1,0 +1,5 @@
+# The field's starts, at its west, its east and its south edge of the middle, shares of its width
+# and of its depth from its west and from its north.
+name = "map-field"
+size = [40, 40]
+starts = [[0.25, 0.5], [0.75, 0.5], [0.5, 0.75]]

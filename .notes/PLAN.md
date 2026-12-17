@@ -41,11 +41,11 @@ What the user plays to review a slice that ended without them, in the client; no
 - **Crush ride.** A player of Eastern Everglades as America from a base start drives a Crusader into GLA's Rebels and sees it rise onto each soldier it overruns, shaking as it drives on at speed, and pitch and drop as it leaves it.
 - **Dock drive.** A player of a map with a Supply Warehouse as China sends a Supply Truck to the warehouse and sees it drive in at the warehouse's near end, gather inside it, and drive out by its far end before it turns for the Supply Center, while a second truck waits at its place until the first has left; as America, a Chinook docks inside its Supply Center and leaves by its far side.
 - **Fire wall.** A player as China orders a Dragon Tank's fire wall at a point in the open and sees its turret swing 60° either side of the point as it fires, its flames land past the point along an arc, and their segments burn and creep away, with no stall of the match; ordered at a point past its range, it drives into range first; its plain flame on a tank sways 10° either side.
+- **The skirmish's setup.** A player opens the shell on an imported Zero Hour with `cargo client shell --data <directory> <mode>`, presses Single Player, then Skirmish; opens the map list, sees each map's picture and its starts, takes one by a double click; gives a second slot the Medium AI, a faction and a team, 20,000 of cash and no superweapon past one; clicks a start of the preview, which takes the number of the slot, and clicks it on to the other; presses Start, plays the match and leaves its score screen, and sees the setup as it left it ([The shell](../docs/design/shell.md)).
 
 ## Steps
 
 - [ ] **R25b. The shell**, as [the roadmap](ROADMAP.md) ends it.
-  - [ ] **Batch 3: the skirmish setup.** The import writes each map's preview, display name and starts, and the skirmish's layouts; the shell lists the maps, sets each slot's player, faction, team and start, the money and the superweapon limit, and starts the match as its child process on the `local` command line, its window hidden until the match ends: import, client-files, zero-hour-check, client.
   - [ ] **Batch 4: a slot's color.** A slot's color is a pick of the mode's, the color combo box sets it, and a unit draws in its owner's slot's color: mode, import, client.
   - [ ] **Batch 5: the options.** The options menu sets the player's settings in the data directory's `settings.toml`, which the shell and each match read: client, import.
 - [ ] **R25c. The online lobby**, as [the roadmap](ROADMAP.md) ends it.
@@ -58,6 +58,16 @@ What the user plays to review a slice that ended without them, in the client; no
 - [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R33. Generals' Challenge**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R34. Saves and replays**, as [the roadmap](ROADMAP.md) ends it.
+
+## Decisions
+
+What the plan's steps decided on the way; each is written with its refused options in the design document it names.
+
+- **A setup is data of the shell file.** The shell binds a game's own setup windows to the mode's choices, options and teams, as `client/shell.toml` says, not a screen of its own or of code for one game ([The shell](../docs/design/shell.md#decisions)).
+- **A start is a pick the mode's script draws.** A player slot's start is a pick of the unique choice `start_place`, drawn by the script for a slot of none, as `populateRandomStartPosition` draws it, so every way into a match draws alike ([Zero Hour](../docs/design/09-zero-hour.md#decisions), [Zero Hour's shell](../docs/research/zero-hour-shell.md#the-skirmish-setup)).
+- **The shell's window goes while a match plays.** The shell despawns its window and makes it again, as winit hides no window on Wayland ([`Window::set_visible`](https://docs.rs/winit/latest/winit/window/struct.Window.html#method.set_visible)).
+- **`InteractionDisabled` disables a window.** Bevy's component is the one state that disables a widget at run time, its parts with it ([`bevy_ui`](https://docs.rs/bevy/latest/bevy/ui/struct.InteractionDisabled.html)).
+- **R25b Batch 3, the locked general.** The Boss general stays a value of the mode's choice, as the Challenge plays it, and the setup and the random draw pass it over, read from `ChallengeMode.ini`'s `StartsEnabled` ([Zero Hour](../docs/design/09-zero-hour.md#decisions)).
 
 ## Changed
 

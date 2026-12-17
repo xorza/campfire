@@ -1,37 +1,55 @@
 use bevy::color::Color;
 use bevy::ecs::component::Component;
 
-/// The rows a screen shows in a list box or a combo box, on its window's entity; a list spawns
-/// with none (shell.md, A list's rows are its screen's).
+/// The rows a screen shows in a list box or a combo box, and the place of the one chosen as they
+/// come, if one is, which the player's choice then moves (shell.md, A list's rows are its
+/// screen's), on its window's entity; a list spawns with none.
 #[derive(Component, Debug, Clone, Default, PartialEq)]
-pub(super) struct ListRows(Vec<ListRow>);
+pub(crate) struct ListRows {
+    rows: Vec<ListRow>,
+    chosen: Option<usize>,
+}
 
 /// A row of a list: its cell of each column, from the first; a cell past the list's columns is
 /// not shown.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(super) struct ListRow(Vec<ListCell>);
+pub(crate) struct ListRow(Vec<ListCell>);
 
 /// A cell of a row: its text, in its color.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct ListCell {
-    pub(super) text: String,
-    pub(super) color: Color,
+pub(crate) struct ListCell {
+    pub(crate) text: String,
+    pub(crate) color: Color,
 }
 
 impl ListRows {
+    /// The rows, the one at `place` chosen.
+    pub(crate) fn chosen_at(self, place: usize) -> Self {
+        assert!(place < self.rows.len(), "a chosen row is one of the list's");
+        Self {
+            chosen: Some(place),
+            ..self
+        }
+    }
+
+    /// The place of the row chosen as they come, if one is.
+    pub(super) const fn chosen(&self) -> Option<usize> {
+        self.chosen
+    }
+
     /// Its rows, from the first.
     pub(super) fn iter(&self) -> std::slice::Iter<'_, ListRow> {
-        self.0.iter()
+        self.rows.iter()
     }
 
     /// How many rows it holds.
     pub(super) const fn len(&self) -> usize {
-        self.0.len()
+        self.rows.len()
     }
 
     /// The row at `place`, none past its last.
     pub(super) fn get(&self, place: usize) -> Option<&ListRow> {
-        self.0.get(place)
+        self.rows.get(place)
     }
 }
 
@@ -44,7 +62,10 @@ impl ListRow {
 
 impl FromIterator<ListRow> for ListRows {
     fn from_iter<I: IntoIterator<Item = ListRow>>(rows: I) -> Self {
-        Self(rows.into_iter().collect())
+        Self {
+            rows: rows.into_iter().collect(),
+            chosen: None,
+        }
     }
 }
 
