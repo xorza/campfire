@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::asset::AssetApp;
-use bevy::audio::Decodable;
+use bevy::audio::{Decodable, SampleRate};
 use bevy::ecs::world::World;
 use campfire_client_files::{ClientFile, EffectsFile, SoundEvent, SoundPick};
 use campfire_mode::{Offers, PlayerSlotPicks};
@@ -15,6 +15,7 @@ use crate::test_app;
 use crate::view::effects::particle_run::HeldAt;
 use crate::view::sounds::event_files::EventSources;
 use crate::view::sounds::play_portions::Portion;
+use crate::view::sounds::sound_play::cutoff_hz;
 
 /// A flat play starts at its draw times its class's volume, and a positional one silent, as the
 /// mix sets it from the listener.
@@ -613,6 +614,75 @@ fn a_plays_source_chains_its_portions_samples_and_ends_at_a_stop() {
     stopped.stop();
     let waited: Vec<f32> = play(SoundLoops::Held, &stopped).collect();
     assert_eq!(waited, [0.0; 48]);
+}
+
+#[test]
+fn a_shrouded_play_is_heard_where_its_player_sees_and_one_off_the_screen_is_muffled() {
+    // A grid of 2 by 2 cells of 1 m, its team seeing the first alone.
+    let fog = MatchFog::of_cells(2, 2);
+    let seen = CellBits::of_cells(4, &[0]);
+    let sight = Sight {
+        fog: Some(&fog),
+        seen: Some(&seen),
+    };
+    assert!(sight.sees(Vec3::new(0.5, 3.0, 0.5)));
+    assert!(!sight.sees(Vec3::new(1.5, 0.0, 0.5)));
+    assert!(!sight.sees(Vec3::new(0.5, 0.0, 1.5)));
+    // Past the grid no cell is clear; a spectator, or a mode of no vision, sees all.
+    assert!(!sight.sees(Vec3::new(-0.5, 0.0, 0.5)));
+    let spectator = Sight {
+        seen: None,
+        ..sight
+    };
+    assert!(spectator.sees(Vec3::new(1.5, 0.0, 0.5)));
+    let blind = Sight { fog: None, ..sight };
+    assert!(blind.sees(Vec3::new(1.5, 0.0, 0.5)));
+    // On the screen: within the frame, in front of the far plane and not behind the near one.
+    assert!(in_frame(Vec3::new(1.0, -1.0, 0.5)));
+    assert!(in_frame(Vec3::new(0.0, 0.0, 1.0)));
+    assert!(!in_frame(Vec3::new(1.01, 0.0, 0.5)));
+    assert!(!in_frame(Vec3::new(0.0, -1.01, 0.5)));
+    assert!(!in_frame(Vec3::new(0.0, 0.0, 0.0)));
+    assert!(!in_frame(Vec3::new(0.0, 0.0, -0.5)));
+    // A low pass of half lets a 44.1 kHz file's frequencies through to 22,050 / 2 Hz, 60 % of an
+    // 8 kHz one's to 2,400 Hz, and a share of nearly none 1 Hz.
+    let rate = |hz| SampleRate::new(hz).unwrap();
+    assert_eq!(cutoff_hz(rate(44_100), 0.5), 11_025);
+    assert_eq!(cutoff_hz(rate(8_000), 0.6), 2_400);
+    assert_eq!(cutoff_hz(rate(8_000), 1e-6), 1);
+    // A muffled play keeps its samples' count and changes them; its silence stays silent.
+    let sources = Arc::new(EventSources {
+        files: Box::new([wav(&[8000, -8000, 8000, -8000])]),
+        attack: Box::new([]),
+        decay: Box::new([]),
+    });
+    let text = r#"step = 0.03125
+        cap = 100
+        [sounds.it]
+        files = ["client/sounds/a.wav"]
+        volume = 1.0
+        heard_by = "everyone""#;
+    let file = EffectsFile::decode(text.as_bytes()).unwrap();
+    let event = &file.sounds()[&DeclaredName::new("it").unwrap()];
+    let play = |muffled: bool| {
+        let draw = PlayDraw {
+            first: 0,
+            loops: SoundLoops::ONCE,
+            dice: ViewDice::new(3),
+        };
+        let play = SoundPlay::new(
+            Arc::clone(&sources),
+            PlayPortions::new(event, draw),
+            PlayStop::default(),
+        );
+        let play = if muffled { play.muffled(0.25) } else { play };
+        play.decoder().collect::<Vec<f32>>()
+    };
+    let (clear, muffled) = (play(false), play(true));
+    let loud = 8000.0 / 32_768.0;
+    assert_eq!(clear, [loud, -loud, loud, -loud]);
+    assert_eq!(muffled.len(), 4);
+    assert_ne!(muffled, clear);
 }
 
 #[test]

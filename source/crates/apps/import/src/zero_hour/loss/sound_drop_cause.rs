@@ -13,11 +13,7 @@ pub enum SoundDropCause {
     Encoding,
     /// An event of other sounds by the time of day.
     TimeOfDay,
-    /// An event of a low pass filter.
-    LowPass,
-    /// An event the game plays under the shroud, which the client does not hear.
-    Shrouded,
-    /// An event whose delay's, pitch's or range's numbers do not hold, played with no delay, at its
-    /// own pitch, or flat.
+    /// An event whose delay's, pitch's, range's or low pass's numbers do not hold, played with no
+    /// delay, at its own pitch, flat, or unfiltered.
     Numbers,
 }

@@ -7,8 +7,8 @@ use crate::zero_hour::samples::declared;
 
 /// The events and tracks the tests convert: a rifle of three stems and a delay, a voice, an
 /// engine of a global range that loops while held, with its start and its stop, a horn of two
-/// loops and a delay out of order, an event of no file, and America's two tracks and the
-/// silence.
+/// loops and a delay out of order, a critical siren of a low pass past all, an event of no file,
+/// and America's two tracks and the silence.
 const AUDIO: &str = "AudioEvent DefaultSoundEffect
   Volume = 100
   PitchShift = -0 0
@@ -26,6 +26,13 @@ AudioEvent RangerWeapon
   Limit = 3
   Volume = 60
   Delay = 10 20
+  LowPassCutoff = 50
+  Type = world shrouded everyone
+End
+AudioEvent Siren
+  Sounds = vengine
+  Priority = critical
+  LowPassCutoff = 150
   Type = world shrouded everyone
 End
 AudioEvent RangerVoiceSelect
@@ -108,7 +115,8 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
     let path = |text: &str| PackagePath::parse(text).unwrap();
     // The rifle: its English first stem, its decoded second, its third of no file counted; its
     // delay of 10 to 20 ms, once; its volume of 60 % losing up to 15 %, 2 % lower to higher, 3 at
-    // once, the fourth stopping the oldest, from 175 to 800, for everyone, and its shroud counted.
+    // once, the fourth stopping the oldest, from 175 to 800, for everyone where they see, muffled
+    // to half off the screen.
     assert_eq!(
         sounds.event("RangerWeapon", &mut losses).unwrap(),
         Some(name("rangerweapon"))
@@ -142,6 +150,8 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
                 silent: 800.0,
             }),
             heard_by: Hearers::Everyone,
+            heard_in: SoundSight::Seen,
+            low_pass: Some(0.5),
         }
     );
     // The voice flat, for its owner; the engine of the global range, for its allies, looping while
@@ -172,6 +182,16 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
     let horn = &sounds.events()[&name("horn")];
     assert_eq!(horn.loops, SoundLoops::Times(NonZeroU16::new(2).unwrap()));
     assert_eq!(horn.delay_ms, [0, 0]);
+    // The siren, critical, is heard under the shroud, and its low pass past all is counted.
+    assert_eq!(
+        sounds.event("Siren", &mut losses).unwrap(),
+        Some(name("siren"))
+    );
+    let siren = &sounds.events()[&name("siren")];
+    assert_eq!(
+        (siren.heard_in, siren.low_pass),
+        (SoundSight::Anywhere, None)
+    );
     assert_eq!(sounds.event("Nothing", &mut losses).unwrap(), None);
     assert_eq!(sounds.event("Silent", &mut losses).unwrap(), None);
     // Each file read once, its language's tried first: the rifle's first found in English, its
@@ -241,10 +261,10 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
         losses.finish(),
         [
             dropped("RangerWeapon", SoundDropCause::NoFile),
-            dropped("RangerWeapon", SoundDropCause::Shrouded),
             dropped("Engine", SoundDropCause::NoFile),
             dropped("Engine", SoundDropCause::Numbers),
             dropped("Horn", SoundDropCause::Numbers),
+            dropped("Siren", SoundDropCause::Numbers),
             dropped("Nothing", SoundDropCause::NoEvent),
             dropped("Silent", SoundDropCause::NoFile),
         ]

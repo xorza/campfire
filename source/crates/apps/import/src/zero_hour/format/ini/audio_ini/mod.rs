@@ -21,7 +21,8 @@ pub(crate) struct AudioIni {
 /// An audio event's fields (`AudioEventInfo::m_audioEventInfo`): its file stems, and those of its
 /// `Attack` and its `Decay`; `Volume`, `VolumeShift` and `MinVolume` as fractions of 1;
 /// `PitchShift` as rates, `1 + percent / 100`; `Delay` in milliseconds; `Limit`, 0 for none;
-/// `LoopCount`, 0 for a loop for good; its `Type` and `Control`; whether it names a time of day's
+/// `LoopCount`, 0 for a loop for good; whether its `Priority` is `critical`; its `Type` and
+/// `Control`; whether it names a time of day's
 /// sounds; `MinRange` and `MaxRange`; and `LowPassCutoff`, a fraction of 1, 0 for none.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct IniAudioEvent {
@@ -35,6 +36,7 @@ pub(crate) struct IniAudioEvent {
     pub(crate) delay_ms: [i32; 2],
     pub(crate) limit: i32,
     pub(crate) loop_count: i32,
+    pub(crate) critical: bool,
     pub(crate) types: SoundTypes,
     pub(crate) control: SoundControl,
     pub(crate) time_of_day: bool,
@@ -192,6 +194,15 @@ impl AudioIni {
     }
 }
 
+/// The priorities of `theAudioPriorityNames`, each whether it is `critical`.
+const PRIORITIES: [(&str, bool); 5] = [
+    ("lowest", false),
+    ("low", false),
+    ("normal", false),
+    ("high", false),
+    ("critical", true),
+];
+
 impl IniAudioEvent {
     /// Takes the line `line` of its block, as its parse table reads it; a field it does not read
     /// it passes over.
@@ -214,6 +225,7 @@ impl IniAudioEvent {
             "delay" => self.delay_ms = [line.int_at(1)?, line.int_at(2)?],
             "limit" => self.limit = line.int()?,
             "loopcount" => self.loop_count = line.int()?,
+            "priority" => self.critical = line.listed(&PRIORITIES)?,
             "minrange" => self.min_range = line.real()?,
             "maxrange" => self.max_range = line.real()?,
             "type" => line.set_flags(&mut self.types)?,

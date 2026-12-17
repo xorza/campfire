@@ -7,7 +7,7 @@ use bevy::audio::{
     AddAudioSource, AudioPlayer, AudioSinkPlayback, AudioSource, PlaybackSettings,
     SpatialAudioSink, SpatialListener, Volume,
 };
-use bevy::camera::Camera3d;
+use bevy::camera::{Camera, Camera3d};
 use bevy::ecs::change_detection::{DetectChanges, Ref};
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
@@ -21,8 +21,8 @@ use bevy::math::Vec3;
 use bevy::time::Time;
 use bevy::transform::components::{GlobalTransform, Transform};
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundFile, SoundLimit, SoundLoops, SoundRange, SoundVolumes,
-    ZoomBoost,
+    Hearers, Listener, Music, SoundFile, SoundLimit, SoundLoops, SoundRange, SoundSight,
+    SoundVolumes, ZoomBoost,
 };
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_mode::{ChoiceData, MatchPicks};
@@ -30,6 +30,7 @@ use campfire_production::MadeAt;
 use campfire_sim::{EntityIndex, Unpredicted};
 use campfire_units::{Leaving, Owner, TypeOriginBook};
 use campfire_values::{NameId, PackageIndex, PackagePath, Relation, Team, UnitType};
+use campfire_vision::{CellBits, SeenCells};
 use tracing::error;
 
 use crate::client_packages::ClientPackages;
@@ -39,6 +40,7 @@ use crate::selection::{Selection, SelectionSystems, SelectionVoice};
 use crate::view::client_data::ClientLoad;
 use crate::view::effects::effect_book::{EffectBook, SoundId};
 use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource};
+use crate::view::fog::MatchFog;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::level_rise::LevelRise;
 use crate::view::package_source::PackageAssets;
@@ -119,6 +121,14 @@ struct PlayAsk {
     source: Option<SoundSource>,
 }
 
+/// What the player sees as a play starts: the fog's grid, none in a mode of no vision, and the
+/// cells its team sees, none for a spectator, who sees every cell.
+#[derive(Debug, Clone, Copy)]
+struct Sight<'a> {
+    fog: Option<&'a MatchFog>,
+    seen: Option<&'a CellBits>,
+}
+
 /// A play started: its entity and its stop.
 #[derive(Debug, Clone)]
 struct StartedPlay {
@@ -159,6 +169,10 @@ type TrainedUnits<'w, 's> = Query<
     ),
     (Added<UnitType>, Allow<Unpredicted>),
 >;
+
+/// The cameras of the world's view, the one a play off the screen is muffled by.
+type ViewCameras<'w, 's> =
+    Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera3d>>;
 
 /// A track of the music playing.
 #[derive(Component, Debug)]
@@ -420,13 +434,14 @@ impl SoundsPlugin {
     /// for among the plays alive and those the frame started, the oldest of an interrupting sound
     /// stopped in its place; a play its holder holds still it holds to the later time.
     fn play(
-        own: OwnPlayer<'_, '_>,
+        (own, fog): (OwnPlayer<'_, '_>, Option<Res<'_, MatchFog>>),
         (book, mut run): (Res<'_, EffectBook>, ResMut<'_, ParticleRun>),
         (mut sounds, mut held): (ResMut<'_, MatchSounds>, ResMut<'_, HeldPlays>),
         (sources, mut plays): (Res<'_, Assets<AudioSource>>, ResMut<'_, Assets<SoundPlay>>),
-        (playing, places): (
+        (playing, places, cameras): (
             Query<'_, '_, (Entity, &PlayingSound)>,
             Query<'_, '_, &GlobalTransform>,
+            ViewCameras<'_, '_>,
         ),
         mut commands: Commands<'_, '_>,
         mut live: Local<'_, Vec<LivePlay>>,
@@ -441,9 +456,19 @@ impl SoundsPlugin {
             started: play.started,
         }));
         let relation = |team| own.relation_to(team);
+        let seen = own.seen_cells();
+        let sight = Sight {
+            fog: fog.as_deref(),
+            seen: seen.as_deref().map(SeenCells::cells),
+        };
+        let camera = cameras.single().ok();
         let mut start = |ask: PlayAsk| {
             let event = book.sound(ask.sound);
             if !hears(event.heard_by, ask.source, own.player_slot(), relation) {
+                return None;
+            }
+            let at = event.range.map(|_| ask.at);
+            if event.heard_in == SoundSight::Seen && at.is_some_and(|at| !sight.sees(at)) {
                 return None;
             }
             // A sound whose files have not loaded is not heard: late, it would be wrong.
@@ -481,10 +506,17 @@ impl SoundsPlugin {
             };
             let stop = PlayStop::default();
             let portions = PlayPortions::new(event, draw);
-            let source = plays.add(SoundPlay::new(event_sources, portions, stop.clone()));
+            let source = SoundPlay::new(event_sources, portions, stop.clone());
+            let off_screen =
+                at.is_some_and(|at| camera.is_none_or(|camera| !on_screen(camera, at)));
+            let source = match event.low_pass {
+                Some(share) if off_screen => source.muffled(share),
+                _ => source,
+            };
+            let source = plays.add(source);
             let play = PlayingSound {
                 sound: ask.sound,
-                at: event.range.map(|_| ask.at),
+                at,
                 follows: ask.holder,
                 volume,
                 started: sounds.started,
@@ -646,6 +678,18 @@ impl Heard {
     }
 }
 
+impl Sight<'_> {
+    /// Whether the player sees `at` (eva-and-sound.md, A sound is heard where its player sees):
+    /// everywhere of no vision or as a spectator; past the grid, nowhere, as no cell there is
+    /// clear.
+    fn sees(self, at: Vec3) -> bool {
+        let (Some(fog), Some(seen)) = (self.fog, self.seen) else {
+            return true;
+        };
+        fog.cell_at(at).is_some_and(|cell| seen.holds(cell))
+    }
+}
+
 impl TypeVoices {
     /// Its sound of `voice`.
     const fn of(self, voice: SelectionVoice) -> Option<SoundId> {
@@ -655,6 +699,19 @@ impl TypeVoices {
             SelectionVoice::Attack => self.attack,
         }
     }
+}
+
+/// Whether `at` stands in the view of the camera of `camera`, as `AudioManager::isOnScreen` asks
+/// it of the view: in front of it, within its frame (eva-and-sound.md, A play off the screen is
+/// muffled).
+fn on_screen((camera, place): (&Camera, &GlobalTransform), at: Vec3) -> bool {
+    camera.world_to_ndc(place, at).is_some_and(in_frame)
+}
+
+/// Whether a point at `ndc`, in normalized device coordinates, stands within the frame and in
+/// front of the camera, between its reversed depth's far plane, 0, and its near plane, 1.
+fn in_frame(ndc: Vec3) -> bool {
+    ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0 && ndc.z > 0.0 && ndc.z <= 1.0
 }
 
 /// The handle of the mode package's audio file at `path`, its load started.

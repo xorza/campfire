@@ -3,7 +3,7 @@ use std::num::NonZeroU16;
 
 use campfire_client_files::{
     Hearers, Listener, Music, SoundEvent, SoundFile, SoundLimit, SoundLoops, SoundPick, SoundRange,
-    SoundVolumes, UnitVoices, ZoomBoost,
+    SoundSight, SoundVolumes, UnitVoices, ZoomBoost,
 };
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -232,7 +232,8 @@ where
 
     /// The sound of `event` playing `files`, of no attack or decay, ranged by `settings` when it is
     /// `GLOBAL`, each part it drops given to `drop`: a loop of no count loops while held, one of a
-    /// count below 1 plays once, as `AudioEventRTS::hasMoreLoops` counts it.
+    /// count below 1 plays once, as `AudioEventRTS::hasMoreLoops` counts it; heard where its
+    /// player sees and muffled off the screen as the original's positional plays are.
     fn sound_event(
         event: &IniAudioEvent,
         files: Vec<PackagePath>,
@@ -240,14 +241,8 @@ where
         mut drop: impl FnMut(SoundDropCause),
     ) -> SoundEvent {
         let types = event.types;
-        for (dropped, cause) in [
-            (event.time_of_day, SoundDropCause::TimeOfDay),
-            (event.low_pass > 0.0, SoundDropCause::LowPass),
-            (types.shrouded, SoundDropCause::Shrouded),
-        ] {
-            if dropped {
-                drop(cause);
-            }
+        if event.time_of_day {
+            drop(SoundDropCause::TimeOfDay);
         }
         let delay_ms = match event.delay_ms.map(u32::try_from) {
             [Ok(soonest), Ok(latest)] if soonest <= latest => [soonest, latest],
@@ -296,6 +291,23 @@ where
             count,
             interrupt: event.control.interrupt,
         });
+        // The shroud silences a positional play of a range of its own that is not critical, and a
+        // play off the screen is filtered as it is positional (`SoundManager::canPlayNow`,
+        // `MilesAudioManager::playSample3D`).
+        let positional = range.is_some();
+        let heard_in = if positional && types.shrouded && !types.global && !event.critical {
+            SoundSight::Seen
+        } else {
+            SoundSight::Anywhere
+        };
+        let low_pass = match event.low_pass {
+            share if !positional || share <= 0.0 => None,
+            share if share <= 1.0 => Some(share),
+            _ => {
+                drop(SoundDropCause::Numbers);
+                None
+            }
+        };
         let heard_by = if types.everyone {
             Hearers::Everyone
         } else if types.player {
@@ -324,6 +336,8 @@ where
             limit,
             range,
             heard_by,
+            heard_in,
+            low_pass,
         }
     }
 

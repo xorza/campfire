@@ -188,7 +188,9 @@ pub use crate::setup_menu::{
 };
 pub use crate::shake_carry::ShakeCarry;
 pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens};
-pub use crate::sound_event::{Hearers, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange};
+pub use crate::sound_event::{
+    Hearers, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange, SoundSight,
+};
 pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};
 pub use crate::spread::Spread;
 pub use crate::state_animation::{

@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "755cff0463fa32897d422a140f05f453b86411c8967ef7a7cf1a5eaa733fbcd4"
+game = "2be78d0110a7131df51a8a143a9fd1ad17f434bf51c133b38a82e8fd08d6e9ea"
 rules = "2774054407746b2bc3047f2500a36400877739919d5589d200ce682b9cf375f3"
 
 [map]
@@ -171,7 +171,7 @@ voiced = 564
 files = 1642
 tracks = 33
 playlists = 13
-dropped = [3, 8, 0, 0, 12, 182, 0]
+dropped = [3, 8, 0, 0, 0]
 
 [fought]
 weapons = 304
