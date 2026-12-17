@@ -17,6 +17,7 @@ internals = [
 [dependencies]
 campfire-codec.workspace = true
 campfire-common.workspace = true
+campfire-net-core.workspace = true
 
 campfire-measure = { workspace = true, optional = true }
 criterion = { workspace = true, features = ["cargo_bench_support"], optional = true }

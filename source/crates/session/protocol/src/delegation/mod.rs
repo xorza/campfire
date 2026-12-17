@@ -6,17 +6,16 @@ use secp256k1::XOnlyPublicKey;
 use crate::delegation::delegation_id::DelegationId;
 use crate::delegation::delegation_tag::DelegationTag;
 use crate::delegation::error::{DelegationError, ScopeError};
-use crate::delegation::nostr_event::NostrEvent;
 use crate::delegation::seed_contribution::SeedContribution;
 use crate::input_hash::InputHash;
 use crate::main_key::MainKey;
+use crate::nostr_event::NostrEvent;
 use crate::session_id::SessionId;
 use crate::signer::Signer;
 
 pub(crate) mod delegation_id;
 pub(crate) mod delegation_tag;
 pub(crate) mod error;
-pub(crate) mod nostr_event;
 pub(crate) mod seed_contribution;
 
 /// The Nostr kind of a delegation. Ephemeral, so a relay sent one by mistake does not keep it.
@@ -107,14 +106,15 @@ impl Delegation {
         let server_key = key(DelegationTag::ServerKey)?;
         Ok(Self {
             json: json.to_owned(),
-            id: event.id,
+            id: DelegationId::new(event.id.get()),
             main_key: MainKey::new(event.pubkey.get()),
             terms: DelegationTerms {
                 session_key,
                 server_key,
                 session_id: parsed(&event, DelegationTag::SessionId)?,
                 seed_contribution: parsed(&event, DelegationTag::SeedContribution)?,
-                expiration: decimal(&event, DelegationTag::Expiration)?,
+                expiration: (event.decimal(DelegationTag::Expiration.name()))
+                    .map_err(|error| DelegationError::of_tag(error, DelegationTag::Expiration))?,
             },
         })
     }
@@ -176,36 +176,10 @@ fn parsed<T: FromStr>(
         .ok_or(DelegationError::MalformedTag(delegation_tag))
 }
 
-/// The one value of the tag `delegation_tag`, in the one decimal spelling `to_string` writes:
-/// no sign and no leading zero, so each value has one event and one id.
-fn decimal(event: &NostrEvent, delegation_tag: DelegationTag) -> Result<u64, DelegationError> {
-    let text = tag(event, delegation_tag)?;
-    let canonical = text == "0"
-        || (text.starts_with(|first: char| first.is_ascii_digit() && first != '0')
-            && text.bytes().all(|byte| byte.is_ascii_digit()));
-    (canonical.then(|| text.parse().ok()).flatten())
-        .ok_or(DelegationError::MalformedTag(delegation_tag))
-}
-
 /// The one value of the tag `delegation_tag`.
 fn tag(event: &NostrEvent, delegation_tag: DelegationTag) -> Result<&str, DelegationError> {
-    let name = delegation_tag.name();
-    let mut found = None;
-    for tag in &event.tags {
-        let [tag_name, values @ ..] = tag.as_slice() else {
-            continue;
-        };
-        if tag_name != name {
-            continue;
-        }
-        let [value] = values else {
-            return Err(DelegationError::MalformedTag(delegation_tag));
-        };
-        if found.replace(value.as_str()).is_some() {
-            return Err(DelegationError::RepeatedTag(delegation_tag));
-        }
-    }
-    found.ok_or(DelegationError::MissingTag(delegation_tag))
+    (event.tag(delegation_tag.name()))
+        .map_err(|error| DelegationError::of_tag(error, delegation_tag))
 }
 
 #[cfg(test)]

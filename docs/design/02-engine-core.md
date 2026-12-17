@@ -12,7 +12,8 @@ The engine's structure: its modules, the rules that hold them, and the choices o
 | `schedule` | built | proxy | The schedules' build settings and executors, a proxy crate |
 | `app-threads` | built | proxy | The task pools and executors of a Bevy app of one thread, a proxy crate ([Bevy](#bevy)) |
 | `math` | built | problem | Fixed-point numbers and vectors, trig, roots, RNG ([Determinism core](07-determinism-core.md)) |
-| `protocol` | built | problem | Signatures, keys, the handshake, input and seed chains, the session log; no IO ([Protocol Spec](05-protocol-spec.md)) |
+| `protocol` | built | problem | Signatures, keys, the handshake, input and seed chains, the session log, Nostr's events and a server's listing; no IO ([Protocol Spec](05-protocol-spec.md)) |
+| `relays` | built | io | Links to Nostr relays: NIP-01's messages on a WebSocket, a writer that publishes to each relay and a reader of a subscription from each ([The lobby](lobby.md)) |
 | `sim` | built | glue | Deterministic state and systems on `bevy_ecs`; no genre code |
 | `names` | built | glue | The match's names as the load resolves them: a table of each kind of id, the tags, the teams and the filters, which no Rhai type holds |
 | `script` | built | glue | The Rhai host, the script API's registry, and the script view ([Scripting](#scripting)) |
@@ -95,7 +96,7 @@ The engine's structure: its modules, the rules that hold them, and the choices o
 | `mcp` | built | app | The MCP server Claude Code starts, which builds and starts the games with their consoles and serves the tools that drive them |
 | `content` | planned | — | Package signatures, pinning, Blossom fetch |
 | `editor` | planned | — | Map and content editors |
-| `identity` | planned | — | Nostr keys, listings, reputation |
+| `identity` | planned | — | Nostr keys, reputation |
 | `ownership` | planned | — | License checks |
 | `payments` | planned | — | Pools, hold invoices, wallet budgets |
 
@@ -748,5 +749,6 @@ Exact versions are pinned; each release tag pins its toolchain and `Cargo.lock`,
 | TLS | `rustls` over `aws-lc-rs` | TLS 1.3 alone, a raw pinned Ed25519 key, a post-quantum key exchange ([The stack's UDP](11-net-stack/udp.md#handshake)); `aws-lc-rs` for the stack's HMACs, HKDF and raw key too |
 | Errors, `Display` | `thiserror`, `derive_more` | |
 | Command lines | `clap` | |
-| Nostr | Own code in `protocol` for the delegation's event and the key file's `nsec`; `nostr-sdk`, `nostr-connect` planned for relays and remote signers | The log keeps a delegation's JSON for good, so its spelling and its id are the protocol's, not a release's of a crate still alpha |
+| Nostr | Own code in `protocol` for the events, a delegation's and a listing's, and the key file's `nsec`, and in `relays` for NIP-01's messages; `nostr-connect` planned for remote signers | The log keeps a delegation's JSON for good, so its spelling and its id are the protocol's, not a release's of a crate still alpha |
+| WebSocket | `tungstenite`, its handshake alone, over the caller's TCP and rustls | A relay's link with no async runtime ([The lobby](lobby.md)) |
 | Lightning | `nwc` | Drives the host's own wallet, hold invoices included; no embedded node |

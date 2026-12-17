@@ -3,8 +3,8 @@ use std::error::Error as StdError;
 use secp256k1::Keypair;
 
 use super::*;
-use crate::delegation::error::EventError;
 use crate::harness::test_key::TestKey;
+use crate::nostr_event::error::EventError;
 
 fn main_key() -> Keypair {
     TestKey::of(11)

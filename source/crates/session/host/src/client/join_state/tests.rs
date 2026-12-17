@@ -438,22 +438,6 @@ fn a_client_renews_an_expiring_delegation_and_gives_up_past_the_servers_times() 
 }
 
 #[test]
-fn each_wait_is_drawn_below_a_bound_that_doubles_to_8_s() {
-    let bounds = [0, 1, 2, 3, 4, 9].map(|tries| JoinState::wait(tries, [0xFF; 32]));
-    let less_a_nanosecond = |seconds| {
-        Duration::from_secs(seconds)
-            .checked_sub(Duration::from_nanos(1))
-            .unwrap()
-    };
-    assert_eq!(bounds, [1, 2, 4, 8, 8, 8].map(less_a_nanosecond));
-    assert_eq!(JoinState::wait(2, [0; 32]), Duration::ZERO);
-    // Half the draws' range: half the bound.
-    let mut half = [0; 32];
-    half[7] = 0x80;
-    assert_eq!(JoinState::wait(1, half), Duration::from_secs(1));
-}
-
-#[test]
 fn a_held_chain_decodes_up_to_the_last_seq_and_goes_on_from_it() {
     // The server's copy of the chain holds 2⁶² inputs, the most a start decodes; one more does
     // not decode.

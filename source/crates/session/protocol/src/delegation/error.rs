@@ -3,6 +3,7 @@ use thiserror::Error;
 
 use crate::delegation::Delegation;
 use crate::delegation::delegation_tag::DelegationTag;
+use crate::nostr_event::error::{EventError, TagError};
 
 /// Why a delegation does not let a session key sign for a player. A delegation comes from the
 /// player, so each is an expected failure.
@@ -46,13 +47,13 @@ pub enum ScopeError {
     OtherSession,
 }
 
-/// Why a JSON text holds no Nostr event, which a log keeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error, Serialize, Deserialize)]
-pub enum EventError {
-    /// The text is no JSON object of an event's fields, each of its type, each once.
-    #[error("the text is no well-formed event")]
-    Malformed,
-    /// A key or the signature is not hex of its length, or a tag has no name.
-    #[error("the event breaks a rule of the protocol")]
-    Invalid,
+impl DelegationError {
+    /// The error of the tag `delegation_tag` that holds no one value, as `error` says.
+    pub(crate) const fn of_tag(error: TagError, delegation_tag: DelegationTag) -> Self {
+        match error {
+            TagError::Missing => Self::MissingTag(delegation_tag),
+            TagError::Repeated => Self::RepeatedTag(delegation_tag),
+            TagError::Malformed => Self::MalformedTag(delegation_tag),
+        }
+    }
 }

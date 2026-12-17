@@ -19,6 +19,9 @@ const WRITTEN: &str = concat!(
 fn an_event_nostr_wrote_reads_back_in_its_spelling_with_its_id_and_signature() {
     let event = NostrEvent::parse(WRITTEN).unwrap();
     assert_eq!(event.json(), WRITTEN);
+    // Its serde is its JSON's, as a relay's message nests it.
+    assert_eq!(Json::parse::<NostrEvent>(WRITTEN).unwrap(), event);
+    assert_eq!(Json::write(&[&event]), format!("[{WRITTEN}]"));
     assert!(event.id_holds());
     assert!(event.signature_holds());
     assert_eq!(

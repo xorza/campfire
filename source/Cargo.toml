@@ -101,6 +101,7 @@ default-members = [
     "crates/session/package-disk",
     "crates/session/package-format",
     "crates/session/protocol",
+    "crates/session/relays",
     "crates/session/runner",
     "crates/sim/geometry",
     "crates/sim/math",
@@ -183,6 +184,7 @@ campfire-package = { path = "crates/session/package" }
 campfire-package-disk = { path = "crates/session/package-disk" }
 campfire-package-format = { path = "crates/session/package-format" }
 campfire-protocol = { path = "crates/session/protocol" }
+campfire-relays = { path = "crates/session/relays" }
 campfire-runner = { path = "crates/session/runner" }
 campfire-schedule = { path = "crates/base/schedule" }
 campfire-names = { path = "crates/capabilities/core/names" }
@@ -254,6 +256,7 @@ tokio = { version = "=1.54.1", default-features = false }
 toml = { version = "=1.2.3", default-features = false }
 tracing = { version = "=0.1.44", default-features = false }
 tracing-subscriber = { version = "=0.3.23", default-features = false }
+tungstenite = { version = "=0.30.0", default-features = false }
 unic-langid = { version = "=0.9.6", default-features = false }
 variadics_please = { version = "=2.0.0", default-features = false }
 webpki-roots = { version = "=1.0.12", default-features = false }
