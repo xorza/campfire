@@ -2,6 +2,7 @@ use campfire_codec::JsonValue;
 use campfire_common::{PlayerSlot, StateHash, Tick};
 use campfire_log::LogLevel;
 use campfire_net::LinkLossCause;
+use campfire_protocol::ListingPhase;
 use derive_more::Display;
 
 use crate::process::Process;
@@ -34,6 +35,15 @@ pub(crate) enum CheckFailure {
     /// The server never said it listens.
     #[display("the server never listened")]
     NeverListened,
+    /// The relay gave no listing of the server's session.
+    #[display("the relay gave no listing of the session")]
+    NeverListed,
+    /// The session's listing names another join than the server listens by.
+    #[display("the session's listing names another join than the server listens by")]
+    ListedElsewhere,
+    /// The relay's last listing of the session does not say it ended.
+    #[display("the relay's last listing of the session is {last:?}, where its end lists it ended")]
+    NotUnlisted { last: Option<ListingPhase> },
     /// A bot never learned its player slot: it did not join, or its match did not start.
     #[display("bot {bot} never learned its player slot")]
     NoPlayerSlot { bot: usize },

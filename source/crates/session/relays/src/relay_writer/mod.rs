@@ -1,9 +1,7 @@
 use std::time::{Duration, Instant};
 
-use campfire_common::ErrorReport;
 use campfire_protocol::NostrEvent;
 use campfire_threads::{CloseWait, Job, LatestWriter};
-use tracing::warn;
 
 use crate::error::{PublishCause, RelayFailure, RelayPublishError};
 use crate::relay_command::RelayCommand;
@@ -30,6 +28,9 @@ struct WrittenRelay {
 impl RelayWriter {
     /// How long the writer waits for a relay at each step: a link's opening, and its answer.
     pub const WAIT: Duration = Duration::from_secs(5);
+
+    /// The prefix of a relay's refusal that says it holds the event, or one in its place (NIP-01).
+    const DUPLICATE: &str = "duplicate:";
 
     /// How long its close waits for its last event to reach the relays.
     pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -66,8 +67,6 @@ impl RelayWriter {
         let mut failures = Vec::new();
         for relay in relays {
             if let Err(cause) = Self::publish_to(relay, event) {
-                let report = ErrorReport::of(&cause);
-                warn!(relay = %relay.url, error = %report, "a relay does not take the event");
                 relay.link = None;
                 failures.push(RelayFailure {
                     relay: relay.url.clone(),
@@ -82,7 +81,9 @@ impl RelayWriter {
         }
     }
 
-    /// Sends `event` to `relay` and waits for its answer.
+    /// Sends `event` to `relay` and waits for its answer. A relay that answers it holds the event,
+    /// or one that takes its place, by NIP-01's prefix `duplicate:`, took it: a server restarted
+    /// in the second of its last listing signs one the relay keeps the last in place of.
     fn publish_to(relay: &mut WrittenRelay, event: &NostrEvent) -> Result<(), PublishCause> {
         let link = match &mut relay.link {
             Some(link) => link,
@@ -104,7 +105,7 @@ impl RelayWriter {
                     accepted,
                     reason,
                 }) if id == *event.id() => {
-                    return if accepted {
+                    return if accepted || reason.starts_with(Self::DUPLICATE) {
                         Ok(())
                     } else {
                         Err(PublishCause::Refused(reason))
@@ -115,3 +116,6 @@ impl RelayWriter {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

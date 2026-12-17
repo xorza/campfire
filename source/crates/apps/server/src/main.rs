@@ -3,7 +3,8 @@
 //! directory, which it holds locked while it runs, keeps its key. Ctrl-C, `SIGTERM` or `SIGHUP`,
 //! each unless its start ignored it, stops it by an exit with code 130: its links close and its
 //! port mapping goes, and its session waits in the journal for the next start to restore; a
-//! second signal ends it at once. With `--console stdio`, it answers a tool's requests on its
+//! second signal ends it at once. With `--relay`, it lists its session on those Nostr relays,
+//! for a client's lobby to find. With `--console stdio`, it answers a tool's requests on its
 //! standard streams and sends its log's events there, and the end of its input stops it as the
 //! first signal does.
 //!
@@ -17,6 +18,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use bevy_app::Last;
 use campfire_common::ErrorReport;
 use campfire_console::GameRole;
 use campfire_host::{
@@ -33,17 +35,20 @@ use campfire_net_socket::ServerSocket;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_platform::StopSignals;
+use campfire_protocol::{ListingFields, ListingPhase};
 use campfire_vitals::{CountingAllocator, ProcessVitals};
 use tracing::{error, info};
 
-use crate::command_line::{Args, CommandLine, ConsoleArg};
+use crate::command_line::{Args, CommandLine, ConsoleArg, ListingArgs};
 use crate::error::LaunchError;
 use crate::opening::error::OpeningError;
 use crate::opening::{Opening, OpeningSetup, RestoreWindow};
+use crate::session_lister::SessionLister;
 
 mod command_line;
 mod error;
 mod opening;
+mod session_lister;
 
 /// The process's allocator, which its vitals read: a static, as Rust takes the global allocator
 /// only as one (02-engine-core.md, A counting allocator ships).
@@ -101,6 +106,7 @@ fn run(tap: &LogTap, process: Option<Box<ProcessVitals>>) -> Result<ExitCode, La
         teams,
         address,
         port_map,
+        listing,
         ..
     } = args;
     let data = ServerDir::open(&data)?;
@@ -139,6 +145,9 @@ fn run(tap: &LogTap, process: Option<Box<ProcessVitals>>) -> Result<ExitCode, La
     let opening = open(waiting, setup).map_err(no_session)?;
     let local = socket.local_address();
     let admission = UdpLinks::admission(opening.seats(), opening.server().times.grace());
+    let lister = listing
+        .map(|listing| lister(listing, &opening, local, tls_key))
+        .transpose()?;
     let listening = announce(&opening, &mode, local, tls_key);
     let session = opening.session.span();
     let port_map = port_map
@@ -156,6 +165,10 @@ fn run(tap: &LogTap, process: Option<Box<ProcessVitals>>) -> Result<ExitCode, La
         },
     }
     .build();
+    if let Some(lister) = lister {
+        app.insert_resource(lister);
+        app.add_systems(Last, SessionLister::list);
+    }
     let exit = session.in_scope(|| app.run());
     // The endpoint closes each link before the mapping goes, whose delete can wait a UPnP request's
     // 10 s, which no client waits for (11-net-stack/port-map.md, A server maps its own port).
@@ -197,6 +210,35 @@ fn open(
     };
     let found = Opening::find(waiting, window, publisher)?;
     Opening::of(found, setup)
+}
+
+/// The lister of the session `opening` opens on `listing`'s relays, whose players join by
+/// `listing`'s address or else `local`, the socket's, when that names one host, and pin
+/// `tls_key`; an error when neither names one.
+fn lister(
+    listing: ListingArgs,
+    opening: &Opening,
+    local: SocketAddr,
+    tls_key: TlsKey,
+) -> Result<SessionLister, LaunchError> {
+    let address = (listing.address)
+        .or_else(|| (!local.ip().is_unspecified()).then_some(local))
+        .ok_or(LaunchError::ListedAddress { listening: local })?;
+    let terms = opening.terms();
+    let fields = ListingFields {
+        session_id: terms.session_id(),
+        address,
+        tls_key,
+        tick_hz: terms.tick_hz,
+        release: terms.release,
+        mode: terms.mode,
+        map: terms.map.clone(),
+        player_slots: u16::try_from(terms.player_slots.len())
+            .expect("a session's player slots fit 16 bits"),
+        open: 0,
+        phase: ListingPhase::Waiting,
+    };
+    Ok(SessionLister::new(listing.relays, fields, opening.server()))
 }
 
 /// What the server logs once its transport listens for the session `opening` starts: how a

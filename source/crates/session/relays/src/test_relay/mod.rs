@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -15,7 +16,7 @@ use crate::relay_url::RelayUrl;
 
 /// A relay of the tests' own on the loopback, on a worker of its own: NIP-01's events, each
 /// checked by its id and signature, an addressable one replacing an older one of its author, kind
-/// and `d`, and one NIP-40 says expired refused; and NIP-01's subscriptions, each answered with
+/// and `d`, or one of its second of a higher id, and one NIP-40 says expired refused; and NIP-01's subscriptions, each answered with
 /// the events it holds that its filter takes, then each new one. Its drop closes it.
 #[derive(Debug)]
 pub struct TestRelay {
@@ -185,9 +186,12 @@ impl TestRelay {
                     && held.author() == event.author()
                     && Self::tag(held, "d") == Self::tag(event, "d")
             };
-            if (state.events.iter())
-                .any(|held| same(held) && held.created_at() >= event.created_at())
-            {
+            // The newer is kept, and of one second the lower id, as NIP-01 says.
+            let kept = |held: &NostrEvent| {
+                (held.created_at(), Reverse(held.id().get()))
+                    >= (event.created_at(), Reverse(event.id().get()))
+            };
+            if (state.events.iter()).any(|held| same(held) && kept(held)) {
                 return Err("duplicate: a newer event is held".to_owned());
             }
             state.events.retain(|held| !same(held));

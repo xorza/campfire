@@ -19,6 +19,7 @@ campfire-net.workspace = true
 campfire-net-payload.workspace = true
 campfire-platform.workspace = true
 campfire-protocol.workspace = true
+campfire-relays = { workspace = true, features = ["internals"] }
 campfire-store.workspace = true
 campfire-verifier.workspace = true
 
@@ -35,6 +36,7 @@ thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 
 [dev-dependencies]
+campfire-protocol = { workspace = true, features = ["internals"] }
 campfire-log = { workspace = true, features = ["internals"] }
 campfire-net-core.workspace = true
 campfire-store = { workspace = true, features = ["internals"] }

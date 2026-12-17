@@ -2674,6 +2674,7 @@ dependencies = [
  "campfire-net-payload",
  "campfire-platform",
  "campfire-protocol",
+ "campfire-relays",
  "campfire-store",
  "campfire-threads",
  "campfire-verifier",
@@ -3720,6 +3721,8 @@ dependencies = [
 name = "campfire-server"
 version = "0.1.0"
 dependencies = [
+ "bevy_app",
+ "bevy_ecs",
  "campfire-bots",
  "campfire-codec",
  "campfire-common",
@@ -3738,6 +3741,7 @@ dependencies = [
  "campfire-package-disk",
  "campfire-platform",
  "campfire-protocol",
+ "campfire-relays",
  "campfire-runner",
  "campfire-store",
  "campfire-test-packages",

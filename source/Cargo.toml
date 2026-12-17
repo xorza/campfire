@@ -27,7 +27,6 @@ members = [
 ]
 
 default-members = [
-    "checks/lan-check",
     "checks/xtask",
     "crates/apps/client",
     "crates/apps/import",

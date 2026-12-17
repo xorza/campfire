@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use campfire_codec::Json;
-use campfire_common::StateHash;
+use campfire_common::{PackageFingerprint, StateHash, Version};
 use campfire_host::SessionEnd;
 use campfire_net_core::TlsKey;
-use campfire_protocol::{InputSeq, SessionId};
+use campfire_protocol::internals::TestKey;
+use campfire_protocol::{InputSeq, ListingFields, ServerListing, SessionId};
 use campfire_vitals::HistogramSummary;
 
 use super::*;
@@ -99,14 +100,31 @@ fn a_match_passes_when_every_order_lands_in_its_stamp_tick_or_as_it_came_late() 
     let listening = Listening {
         address: "0.0.0.0:4433".parse().unwrap(),
         tls_key: TlsKey::new([7; 32]),
-        server_key: "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-            .parse()
-            .unwrap(),
+        server_key: TestKey::server_signer().public_key(),
         tick_hz: NonZeroU32::new(30).unwrap(),
         join: String::new(),
     };
+    let listing = |phase| {
+        let fields = ListingFields {
+            session_id: SessionId::new([1; 32]),
+            address: listening.address,
+            tls_key: listening.tls_key,
+            tick_hz: listening.tick_hz,
+            release: Version::new(0, 1, 0),
+            mode: PackageFingerprint::new([2; 32]),
+            map: "lane".parse().unwrap(),
+            player_slots: 2,
+            open: 0,
+            phase,
+        };
+        ServerListing::sign(&TestKey::server_signer(), &fields, TestKey::NOW)
+    };
+    let listed = SessionListings {
+        joined_by: Some(listing(ListingPhase::Waiting)),
+        last: Some(listing(ListingPhase::Ended)),
+    };
     let mut verdict = Verdict::default();
-    verdict.listened(&[listening]);
+    verdict.listened(std::slice::from_ref(&listening), &listed);
     verdict.applied(&[
         input_logged(1, 20, 20, 18),
         input_logged(0, 20, 20, 20),
@@ -136,6 +154,29 @@ fn a_match_passes_when_every_order_lands_in_its_stamp_tick_or_as_it_came_late() 
         &ProcessLog::empty(Process::Server),
     );
     assert_eq!(found(&verdict), []);
+    // A listing of another join, the session's last listing not its end's, and no listing.
+    let elsewhere = Listening {
+        tick_hz: NonZeroU32::new(60).unwrap(),
+        ..listening.clone()
+    };
+    let mut verdict = Verdict::default();
+    let playing = SessionListings {
+        last: Some(listing(ListingPhase::Playing)),
+        ..listed
+    };
+    verdict.listened(&[elsewhere], &playing);
+    verdict.listened(&[listening], &SessionListings::default());
+    assert_eq!(
+        found(&verdict),
+        [
+            CheckFailure::ListedElsewhere,
+            CheckFailure::NotUnlisted {
+                last: Some(ListingPhase::Playing)
+            },
+            CheckFailure::NeverListed,
+            CheckFailure::NotUnlisted { last: None },
+        ]
+    );
 }
 
 #[test]
@@ -146,7 +187,7 @@ fn a_match_fails_by_each_flaw_it_has() {
     // 50, the server logged 1; bot 0 sent 5 of its 2 orders; bot 1 never started; the
     // verifier's hash differs.
     let mut verdict = Verdict::default();
-    verdict.listened(&[]);
+    verdict.listened(&[], &SessionListings::default());
     verdict.applied(&[
         input_logged(0, 20, 21, 19),
         input_logged(0, 30, 36, 33),
@@ -175,6 +216,7 @@ fn a_match_fails_by_each_flaw_it_has() {
         found(&verdict),
         [
             CheckFailure::NeverListened,
+            CheckFailure::NotUnlisted { last: None },
             CheckFailure::Moved {
                 player_slot,
                 stamp: Tick::new(20),

@@ -39,6 +39,7 @@ pub use crate::sim_server::pending_replay::PendingReplay;
 pub use crate::sim_server::pending_restore::{PendingRestore, UncheckedRestore};
 pub use crate::sim_server::server_app_setup::{ServerAppSetup, ServerRun};
 pub use crate::sim_server::server_vitals::ServerVitals;
+pub use crate::sim_server::session_standing::SessionStanding;
 pub use crate::sim_server::sim_server_plugins::SimServerPlugins;
 pub use crate::sim_server::sim_server_world::{SessionOpening, SimServerWorld, StopRequest};
 pub use crate::udp_links::UdpLinks;

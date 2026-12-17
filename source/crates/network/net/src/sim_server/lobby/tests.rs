@@ -26,10 +26,15 @@ use campfire_values::Scalar;
 use campfire_visibility::DataKind;
 use campfire_visibility::{OutView, Setting, SpectatorFog, Visibility, VisibilityError};
 
+use bevy_ecs::system::RunSystemOnce;
+use campfire_protocol::ListingPhase;
+
 use super::*;
 use crate::net_protocol::NetProtocolPlugin;
 use crate::sim_server::offering::CheckedJoins;
 use crate::sim_server::seat::Offered;
+use crate::sim_server::server_session::ServerSession;
+use crate::sim_server::session_standing::SessionStanding;
 
 /// A session of the lane mode's 2 player slots, with bots in player slots `bots` and player slots
 /// `open` open.
@@ -400,6 +405,38 @@ fn the_lobbys_players_take_its_player_slots_in_the_order_of_their_places() {
             (PlayerSlot::new(1), joining.delegation(5, 25))
         ]
     );
+}
+
+#[test]
+fn a_sessions_standing_counts_the_player_slots_its_lobby_leaves_open_then_its_phase() {
+    // Two player slots, a bot in one: one is open until a player takes it; a match that ended
+    // opens none.
+    let lobby = Lobby::new(setup(&[1], &[])).unwrap();
+    let joining = Joining::new(&lobby);
+    let delegation = joining.delegation(1, 21);
+    let mut app = App::new();
+    Seat::follow(&mut app);
+    app.add_plugins((TransportPlugin, MessagePlugin));
+    NetProtocolPlugin::register_messages(&mut app);
+    app.init_resource::<Clock>();
+    app.insert_resource(SessionStanding::OPENING);
+    app.insert_resource(ServerSession::Lobby(Box::new(lobby)));
+    let world = app.world_mut();
+    let follow = |world: &mut World| {
+        world.run_system_once(SessionStanding::follow).unwrap();
+        *world.resource::<SessionStanding>()
+    };
+    let standing = |phase, open| SessionStanding { phase, open };
+    assert_eq!(follow(world), standing(ListingPhase::Waiting, 1));
+    let link = links(world)[0];
+    let ServerSession::Lobby(lobby) = mem::take(&mut *world.resource_mut::<ServerSession>()) else {
+        unreachable!("the lobby just inserted");
+    };
+    assert_eq!(lobby.seat_player(world, link, delegation), Ok(()));
+    *world.resource_mut::<ServerSession>() = ServerSession::Lobby(lobby);
+    assert_eq!(follow(world), standing(ListingPhase::Waiting, 0));
+    *world.resource_mut::<ServerSession>() = ServerSession::Ended;
+    assert_eq!(follow(world), standing(ListingPhase::Ended, 0));
 }
 
 #[test]

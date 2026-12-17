@@ -238,6 +238,11 @@ impl Lobby {
         Ok(())
     }
 
+    /// How many player slots players take: every player slot but the bots'.
+    pub(crate) const fn players(&self) -> usize {
+        self.players
+    }
+
     /// The session's terms as the mode's rules made them.
     pub const fn checked(&self) -> &CheckedTerms {
         &self.checked
