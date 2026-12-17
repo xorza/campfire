@@ -28,6 +28,7 @@ fn walled_to(max: [i64; 2], more: &[([i64; 2], [i64; 2])]) -> Match {
     let air = Walker {
         layer: AIR,
         radius: Distance::new(Num::QUARTER).unwrap(),
+        tramples: false,
     };
     Navigation::load_walled(
         &mut game,

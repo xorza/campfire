@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use campfire_airfields::{AimOffsetData, SortieData, StrandedData};
 use campfire_combat::{
     CombatData, CombatPatch, DeployData, OnDeath, TaggedArmorData, TurretData, TurretPatch,
-    TurretPitchData, UndyingData,
+    TurretPitchData, TurretSweepData, UndyingData,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::SectionWriter;
@@ -12,7 +12,7 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::{BountyData, IncomeData, IncomePays, Pays};
 use campfire_navigation::{
     CrushData, DeckUnitData, FlightData, FlightLift, FlightRise, Gait, ToppleData,
-    UnitNavigationData, WingsData,
+    TrampledUnitData, UnitNavigationData, WingsData,
 };
 use campfire_orders::{AcquirePatch, RetaliatePatch, WanderData, WanderRange};
 use campfire_production::FlattensData;
@@ -28,7 +28,9 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::locomotor_ini::Locomotor;
-use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, IniBody, IniTurretPitch};
+use crate::zero_hour::format::ini::object_ini::fight_data::{
+    BodyKind, IniBody, IniTurretPitch, IniTurretSweep,
+};
 use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
 use crate::zero_hour::format::ini::object_ini::ini_locomotor_set::IniLocomotorSet;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
@@ -123,12 +125,14 @@ pub(crate) struct ImportedUnit {
     /// `TerrainLogic::flattenTerrain` flattens what a dozer, a worker or an object creation list
     /// places (04-capabilities/00-overview.md, A building flattens the ground under it).
     flattens: bool,
+    /// Whether a crusher walks through its body, of a fence (09-zero-hour.md, A fence is trampled).
+    trampled: bool,
     /// The units it drives over, of a type that drives and crushes (09-zero-hour.md, The
     /// levels become tags).
     crush: Option<CrushData>,
-    /// How long it lies once felled, of a type of a `ToppleUpdate`, of no life or a highlander,
-    /// whose fall's death keeps it (09-zero-hour.md, `ToppleUpdate` topples a unit no crush
-    /// kills).
+    /// How long it lies once felled, of a type of a `ToppleUpdate` whose fall's death keeps it,
+    /// and whether it falls to its sides (09-zero-hour.md, `ToppleUpdate` fells for a crusher
+    /// above 1).
     topple: Option<ToppleData>,
     /// Its mover, of a type whose locomotor drives as one (04-capabilities/navigation.md, Each
     /// appearance moves as its mover).
@@ -163,12 +167,22 @@ pub(crate) struct ImportedUnit {
     wander: Option<WanderData>,
 }
 
-/// A type's turret: the fields of its `turret` the install gives, and the weapon slots it carries,
-/// `ControlledWeaponSlots`, by their places, `PRIMARY` first.
+/// A type's turret: the fields of its `turret` the install gives, and by weapon slot, `PRIMARY`
+/// first, whether it carries the slot, `ControlledWeaponSlots`, and its sweep of the slot, of a
+/// `TurretFireAngleSweep` above 0.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ImportedTurret {
     patch: TurretPatch,
     slots: [bool; 3],
+    sweeps: [Option<SlotSweep>; 3],
+}
+
+/// A turret's sweep of a weapon slot: its angle either side in degrees, and its speed against the
+/// turret's turn rate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SlotSweep {
+    deg: Num,
+    speed: Num,
 }
 
 impl ImportedType {
@@ -293,7 +307,10 @@ impl ImportedType {
             })
             .transpose()?;
         let fence = object.fence();
-        let shape = match (walker, fence) {
+        // A walker that collides with nothing has no body, as no collision, push or block of
+        // Zero Hour meets an object of `NO_COLLIDE` (09-zero-hour.md, An object of no collision
+        // walks of no body).
+        let shape = match (walker.filter(|_| object.collides()), fence) {
             (Some(radius), _) => Some(BodyShape::circle(radius)),
             // A fence's body is its line, 2 m wide, as `classifyFence` marks it a tenth of a cell
             // to each side, centered on its place, which the map's load moves to the line's
@@ -481,10 +498,15 @@ impl ImportedType {
                     pitch,
                     ..TurretPatch::default()
                 };
+                let mut sweeps = [None; 3];
+                for (swept, sweep) in sweeps.iter_mut().zip(turret.sweeps) {
+                    *swept = Self::sweep(sweep)?;
+                }
                 turns
                     .then_some(ImportedTurret {
                         patch,
                         slots: turret.slots,
+                        sweeps,
                     })
                     .ok_or(TypeError::Turret)
             })
@@ -532,7 +554,10 @@ impl ImportedType {
                 let ms = game_time::of_duration(felled.death.delay_ms);
                 let ms = ms.map_err(|_| TypeError::DeathDelay)?;
                 let keep_ms = u32::try_from(ms).map_err(|_| TypeError::DeathDelay)?;
-                Ok::<_, TypeError>(ToppleData { keep_ms })
+                Ok::<_, TypeError>(ToppleData {
+                    keep_ms,
+                    sideways: felled.topple.sideways,
+                })
             })
             .transpose()?;
         Ok(Self::Unit(Box::new(ImportedUnit {
@@ -549,6 +574,7 @@ impl ImportedType {
             navigation,
             deck,
             flattens,
+            trampled: fence.is_some(),
             crush,
             topple,
             mover,
@@ -779,7 +805,7 @@ impl ImportedType {
             .chain(others)
             .filter(|&(holds, _)| holds)
             .map(|(_, tag)| tag)
-            .chain(CrushImport::tags(object.crush(), names))
+            .chain(CrushImport::tags(object, names))
             .cloned()
             .collect();
         (!tags.is_empty()).then_some(TypeTagsData(tags))
@@ -843,6 +869,44 @@ impl ImportedType {
             .map(|(place, _)| place)
             .collect();
         (places.len() < all.len()).then_some(places)
+    }
+
+    /// The sweep of a turret's `sweep` of a slot, of an angle above 0, as
+    /// `TurretAIAimTurretState::update` sweeps no slot of none; an error for an angle past a half
+    /// turn or a speed not above 0, which no turret's sweep takes.
+    fn sweep(sweep: IniTurretSweep) -> Result<Option<SlotSweep>, TypeError> {
+        if sweep.deg <= 0.0 {
+            return Ok(None);
+        }
+        let (deg, speed) = (num(sweep.deg)?, num(sweep.speed)?);
+        let held = deg <= Num::int(180) && speed > Num::ZERO;
+        held.then_some(Some(SlotSweep { deg, speed }))
+            .ok_or(TypeError::Turret)
+    }
+
+    /// The sweeps of the weapons among `weapons` of the weapon slots a turret carries, by
+    /// `slots`, and sweeps, by `sweeps`, each its slot's, the first slot's of a weapon of two, as
+    /// `TurretAIAimTurretState::update` sweeps the weapon of its slot
+    /// (04-capabilities/combat.md, A turret may sweep as it fires); none when it sweeps none. A
+    /// weapon past a turret's places, which no turret carries (`Turret::MOST_PLACES`), sweeps not.
+    fn sweeps(
+        slots: [bool; 3],
+        sweeps: [Option<SlotSweep>; 3],
+        all: &[DeclaredName],
+        by_slot: &[Vec<DeclaredName>],
+    ) -> Option<Vec<TurretSweepData>> {
+        let swept: Vec<TurretSweepData> = (0_u8..)
+            .zip(all)
+            .filter_map(|(place, weapon)| {
+                let of_slot = by_slot.iter().zip(slots).zip(sweeps);
+                let mut held =
+                    of_slot.filter(|((of_slot, carried), _)| *carried && of_slot.contains(weapon));
+                let (_, sweep) = held.next()?;
+                let sweep = sweep?;
+                TurretSweepData::new(place, sweep.deg, sweep.speed)
+            })
+            .collect();
+        (!swept.is_empty()).then_some(swept)
     }
 
     /// Its parts, of a unit's type or a projectile's of life; none for a leader's or another
@@ -943,7 +1007,12 @@ impl ImportedType {
         if let Some(combat) = &combat {
             writer.patch::<CombatData>(combat);
         }
-        if let Some(ImportedTurret { patch, slots }) = &unit.turret {
+        if let Some(ImportedTurret {
+            patch,
+            slots,
+            sweeps,
+        }) = &unit.turret
+        {
             let bones = added.bones.as_ref();
             let pivot = bones.and_then(|bones| bones.pivot);
             let pitch_pivot = bones.and_then(|bones| bones.pitch_pivot);
@@ -953,6 +1022,7 @@ impl ImportedType {
                     .pitch
                     .map(|pitch| pitch.about(pitch_pivot.unwrap_or_default())),
                 places: Self::places(*slots, &added.weapons, &added.weapon_slots),
+                sweeps: Self::sweeps(*slots, *sweeps, &added.weapons, &added.weapon_slots),
                 ..patch.clone()
             };
             writer.patch::<TurretData>(&turret);
@@ -971,6 +1041,9 @@ impl ImportedType {
         }
         if unit.flattens {
             writer.section(&FlattensData(true));
+        }
+        if unit.trampled {
+            writer.section(&TrampledUnitData);
         }
         if let Some(crush) = &unit.crush {
             writer.section(crush);

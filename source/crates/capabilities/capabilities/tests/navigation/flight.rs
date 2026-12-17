@@ -2,8 +2,8 @@ use std::num::NonZeroI64;
 
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    AccelStep, CellSplit, FlightGoal, Ground, HeightGrid, MapSpace, MoveStep, OnWings, StatusTags,
-    UnitTypeCore,
+    AccelStep, CellSplit, DriveSet, FlightGoal, Ground, HeightGrid, MapSpace, MoveStep, OnWings,
+    StatusTags, UnitTypeCore,
 };
 use campfire_values::TypeScope;
 
@@ -191,7 +191,7 @@ fn winged(game: &mut Match, at: (i32, i32, i32), to: Option<Vec3>) -> StableId {
 }
 
 #[test]
-fn a_winged_flier_of_a_locomotor_gathers_speed_by_it() {
+fn a_winged_flier_of_a_locomotor_gathers_speed_by_it_and_circles_at_its_sets_least() {
     // On its wings 8 m up, facing its goal 100 m east, it gains a meter a tick each tick to its 3,
     // where the flight's kinematic wings fly at 3 from the start: 1, 3, 6 and 9 m on.
     let mut game = walk_match();
@@ -201,25 +201,53 @@ fn a_winged_flier_of_a_locomotor_gathers_speed_by_it() {
     let flight =
         FlightData::new(Num::int(8), FlightRise::Climb(Num::int(hz)), Num::int(3)).unwrap();
     Navigation::load_flight(&mut game, wing, flight.winged(wings));
+    // Its way home's set flies at least a meter a tick, its own half that.
+    let own = ZeroHourLocomotor::of(LocomotorAppearance::Wings, Num::int(hz * hz));
     let locomotor = ZeroHourLocomotor {
         min_speed: Num::int(hz) / Num::int(2),
-        ..ZeroHourLocomotor::of(LocomotorAppearance::Wings, Num::int(hz * hz))
+        home: Some(LocomotorSet {
+            min_speed: Num::int(hz),
+            ..own.own()
+        }),
+        ..own
     };
     Navigation::load_locomotor(&mut game, wing, locomotor);
     let step = MoveStep::new(Num::int(3)).unwrap();
     Units::give_type(&mut game, wing, step);
     Units::give_type(&mut game, wing, AccelStep::new(Num::ONE).unwrap());
+    // It does not turn, so its velocity lies along its facing.
+    Units::give_type(&mut game, wing, TurnStep::new(Num::ZERO).unwrap());
     let body = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), AIR);
-    let id = Spawn::of(wing, (0, 8, 0))
-        .parts((body.at(Num::ZERO), Navigation::walker(step)))
-        .place(&mut game);
-    *game.part_mut::<Destination>(id) = Destination::to(Some(Vec3::from((100, 0, 0))));
+    let spawn = |game: &mut Match, z: i32| {
+        let id = Spawn::of(wing, (0, 8, z))
+            .parts((body.at(Num::ZERO), Navigation::walker(step)))
+            .place(game);
+        *game.part_mut::<Destination>(id) = Destination::to(Some(Vec3::from((100, 0, z))));
+        id
+    };
+    let id = spawn(&mut game, 0);
     let mut xs = Vec::new();
     for _ in 0..4 {
         game.step();
         xs.push(game.part::<Position>(id).get().x);
     }
     assert_eq!(xs, [1, 3, 6, 9].map(Num::int));
+    // With no goal it flies for the place it holds, slowing by its braking of a meter a tick each
+    // tick to its least: its own half a meter a tick, or the meter of its way home's set as it
+    // flies home, as `maintainCurrentPositionWings` flies at its current locomotor's `MinSpeed`.
+    let mut circled = Vec::new();
+    for (home, z) in [(false, 50), (true, -50)] {
+        let id = spawn(&mut game, z);
+        game.steps(4);
+        *game.part_mut::<Destination>(id) = Destination::to(None);
+        if home {
+            let tags = StatusTags::from([OnWings::TAG, DriveSet::HOME]);
+            game.insert_parts(id, tags);
+        }
+        game.steps(10);
+        circled.push(game.part::<ZeroHourDrive>(id).velocity());
+    }
+    assert_eq!(circled, [[Num::HALF, Num::ZERO], [Num::ONE, Num::ZERO]]);
 }
 
 #[test]

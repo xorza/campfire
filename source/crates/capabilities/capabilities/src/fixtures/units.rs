@@ -46,9 +46,11 @@ pub trait UnitsFixtures {
 impl UnitsFixtures for Units {
     fn hold_properties(world: &mut World, id: StableId, properties: TagProperties) {
         let blocks = Block::ALL.map(|block| properties.blocks(block));
-        let wanted = blocks
-            .into_iter()
-            .chain([properties.is_hidden(), properties.detects()]);
+        let wanted = blocks.into_iter().chain([
+            properties.is_hidden(),
+            properties.detects(),
+            properties.is_cleared(),
+        ]);
         let entity = world.unit_entity(id);
         Stats::load_test_modifiers(world);
         for ((name, _), wanted) in Self::test_tags().iter().zip(wanted) {

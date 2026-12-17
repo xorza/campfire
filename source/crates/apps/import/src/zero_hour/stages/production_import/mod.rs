@@ -8,8 +8,8 @@ use campfire_combat::DeathActionData;
 use campfire_common::DeclaredName;
 use campfire_math::{Num, Rounding};
 use campfire_production::{
-    BuildData, BuildStart, ConstructData, RequiredUnit, RequiresData, ResearchData, ResearchHolder,
-    SellData, TrainData,
+    BuildData, BuildStart, ConstructData, DockDrive, RequiredUnit, RequiresData, ResearchData,
+    ResearchHolder, SellData, TrainData,
 };
 use campfire_stats::StartActionData;
 use campfire_values::{FilterData, Number, Ranked, Share, TextId};
@@ -27,6 +27,7 @@ use crate::zero_hour::format::ini::upgrade_ini::UpgradeKind;
 use crate::zero_hour::loss::button_drop_cause::ButtonDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
+use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::supply_drop_cause::SupplyDropCause;
 use crate::zero_hour::modifiers::mode_modifiers::{ModifierClash, ModifierSource};
 use crate::zero_hour::rules::game_time;
@@ -546,6 +547,12 @@ impl ProductionImport {
     ) -> Vec<NamedObject<'r>> {
         let points = (cx.stores.additions.get(&named.name)).map(|added| DockPoints {
             at: added.dock.and_then(exit_points::frame),
+            drive: added.dock_drive.and_then(|[start, end]| {
+                Some(DockDrive {
+                    start: exit_points::frame(start)?,
+                    end: exit_points::frame(end)?,
+                })
+            }),
             waiting: added
                 .waiting
                 .iter()
@@ -636,9 +643,9 @@ impl ProductionImport {
                 let planned = |power| plan.is_some_and(|plan| plan.power.as_deref() == Some(power));
                 if power.is_some_and(planned) {
                     let made = (self.plans).plan(cx, &mut self.needed, producer, named);
-                    return Ok(
-                        made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
-                    );
+                    return Ok(made.map_or_else(ButtonMade::default, |made| {
+                        self.take(cx, producer, named, made)
+                    }));
                 }
                 let ability = power.and_then(|power| {
                     let module = producer.object.special_ability(power)?;
@@ -648,64 +655,57 @@ impl ProductionImport {
                     Some(at) => (self.abilities).ability(cx, &mut self.needed, producer, named, at),
                     None => self.powers.power(cx, &mut self.needed, producer, named),
                 };
-                if let (Some(made), Some(power)) = (&made, power) {
-                    let at = (producer.name.clone(), power.to_owned());
-                    self.powered.insert(at, made.id.clone());
-                    if let Some(door) = Self::door(producer, power, &made.id) {
-                        self.doors.insert(producer.name.clone(), door);
-                    }
-                }
-                return Ok(
-                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
-                );
+                return Ok(made.map_or_else(ButtonMade::default, |made| {
+                    self.take(cx, producer, named, made)
+                }));
             }
             ButtonCommand::SpecialPowerConstruct => {
                 let made = self.powers.construct(cx, producer, named);
-                return Ok(
-                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
-                );
+                return Ok(made.map_or_else(ButtonMade::default, |made| {
+                    self.take(cx, producer, named, made)
+                }));
             }
             ButtonCommand::ToggleOvercharge => {
                 let made = self.powers.overcharge(cx, producer, named);
-                return Ok(
-                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
-                );
+                return Ok(made.map_or_else(ButtonMade::default, |made| {
+                    self.take(cx, producer, named, made)
+                }));
             }
             ButtonCommand::FireWeapon => {
                 let made = self
                     .abilities
                     .fire_weapon(cx, &mut self.needed, producer, named);
-                return Ok(
-                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
-                );
+                return Ok(made.map_or_else(ButtonMade::default, |made| {
+                    self.take(cx, producer, named, made)
+                }));
             }
             ButtonCommand::HijackVehicle => {
                 let made = self.abilities.hijack(cx, &mut self.needed, producer, named);
-                return Ok(
-                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
-                );
+                return Ok(made.map_or_else(ButtonMade::default, |made| {
+                    self.take(cx, producer, named, made)
+                }));
             }
             ButtonCommand::ConvertToCarBomb => {
                 let made = self
                     .abilities
                     .car_bomb(cx, &mut self.needed, producer, named);
-                return Ok(
-                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
-                );
+                return Ok(made.map_or_else(ButtonMade::default, |made| {
+                    self.take(cx, producer, named, made)
+                }));
             }
             ButtonCommand::SabotageBuilding => {
                 let made = self
                     .abilities
                     .sabotage(cx, &mut self.needed, producer, named);
-                return Ok(
-                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
-                );
+                return Ok(made.map_or_else(ButtonMade::default, |made| {
+                    self.take(cx, producer, named, made)
+                }));
             }
             ButtonCommand::SwitchWeapon => {
                 let made = self.switches.switch(cx, &mut self.needed, producer, named);
-                return Ok(
-                    made.map_or_else(ButtonMade::default, |made| self.take(cx, producer, made))
-                );
+                return Ok(made.map_or_else(ButtonMade::default, |made| {
+                    self.take(cx, producer, named, made)
+                }));
             }
             // The panel's commands make nothing; the panel places them, and drops a purchase.
             ButtonCommand::Sell
@@ -858,23 +858,47 @@ impl ProductionImport {
         })
     }
 
-    /// Takes what a power's or an overcharge's button `made` of the set of `producer`: its text,
-    /// its action, made once, the sciences it needs, and the producer's slot; what it made.
+    /// Takes what a power's or an overcharge's button `named` `made` of the set of `producer`:
+    /// its text, its action, made once, the sciences it needs, and the producer's slot; of a
+    /// button of a power, its action as the power's, which an unpause names, and the door it
+    /// opens; what it made. Of a power `producer` starts paused, its cast needs the tag every
+    /// upgrade that unpauses it gives, as a paused countdown never readies
+    /// (`SpecialPowerModule::pauseCountdown`; 04-capabilities/actions.md, A recharge may name its
+    /// actions); nothing, the button dropped, for a tag past the most a name holds.
     fn take<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,
         producer: &NamedObject<'r>,
+        named: NamedButton<'_>,
         made: MadePower<'r>,
     ) -> ButtonMade<'r> {
         let MadePower {
             id,
             message,
             text,
-            action,
+            mut action,
             run_actions,
             sciences,
             unit,
         } = made;
+        if let Some(power) = named.button.power.as_deref() {
+            if let Some(action) = &mut action
+                && producer.object.starts_paused(power)
+            {
+                let Ok(when) = NeededUpgrades::unpaused_when(action.keys.when.take(), &id) else {
+                    cx.stores
+                        .losses
+                        .drop(Dropped::of(named.name, PowerDropCause::LongName));
+                    return ButtonMade::default();
+                };
+                action.keys.when = Some(when);
+            }
+            let at = (producer.name.clone(), power.to_owned());
+            self.powered.insert(at, id.clone());
+            if let Some(door) = Self::door(producer, power, &id) {
+                self.doors.insert(producer.name.clone(), door);
+            }
+        }
         self.texts.entry(message).or_insert(text);
         if let Some(action) = action {
             self.actions.insert(id.clone(), action);

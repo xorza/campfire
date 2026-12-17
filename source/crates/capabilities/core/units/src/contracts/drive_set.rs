@@ -15,10 +15,10 @@ pub enum DriveSet {
 
 impl DriveSet {
     /// The engine tag of a unit that drives by its attack's locomotor.
-    pub const ATTACK: EngineTag = EngineTag::new(16, "attack_drive", TagProperties::NONE);
+    pub const ATTACK: EngineTag = EngineTag::new(17, "attack_drive", TagProperties::NONE);
 
     /// The engine tag of a unit that drives by its way home's locomotor.
-    pub const HOME: EngineTag = EngineTag::new(17, "home_drive", TagProperties::NONE);
+    pub const HOME: EngineTag = EngineTag::new(18, "home_drive", TagProperties::NONE);
 
     /// The set the unit of `status` drives by: its attack's while it holds that tag, as the attack's
     /// wins in `JetAIUpdate::chooseLocomotorSet`, else its way home's while it holds that one.

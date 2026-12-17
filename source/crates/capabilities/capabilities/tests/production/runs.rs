@@ -416,6 +416,7 @@ fn a_run_aimed_at_a_wall_drops_on_the_open_ground_nearest_within_its_reach() {
             let walker = Walker {
                 layer: Layer::FIRST,
                 radius: Distance::new(Num::from_bits(Num::ONE.to_bits() / 4)).unwrap(),
+                tramples: false,
             };
             let area = [[-10, -24], [10, -24], [10, -18], [-10, -18]];
             let wall = Wall {

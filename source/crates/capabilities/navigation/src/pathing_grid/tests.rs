@@ -1,6 +1,6 @@
 use campfire_geometry::{Bounds, Polygon, Radius, Shape};
 use campfire_sim::IdAllocator;
-use campfire_units::{Layer, MapBook, Wall};
+use campfire_units::{MapBook, Wall};
 
 use crate::deck::Deck;
 use crate::deck_book::DeckBook;
@@ -11,6 +11,7 @@ fn ground(radius: Num) -> Walker {
     Walker {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
+        tramples: false,
     }
 }
 
@@ -19,6 +20,7 @@ fn air() -> Walker {
     Walker {
         layer: Layer::new(1),
         radius: Distance::new(Num::ONE).unwrap(),
+        tramples: false,
     }
 }
 
@@ -109,6 +111,7 @@ fn a_static_body_blocks_the_cells_closer_than_the_two_radii() {
         position: at(Num::ZERO, Num::ZERO),
         shape: Shape::Circle(Radius::new(Num::ONE).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     };
     follow(&mut grid, &mut index, &[tower]);
     let small = ["......", "......", "..##..", "..##..", "......", "......"];
@@ -125,12 +128,14 @@ fn a_static_body_blocks_the_cells_closer_than_the_two_radii() {
         position: at(Num::int(2), -(Num::int(1) + Num::HALF)),
         shape: Shape::Circle(Radius::new(Num::HALF).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     };
     let corner = IndexedBody {
         id: ids.allocate(),
         position: at(-(Num::int(2) + Num::HALF), Num::int(2) + Num::HALF),
         shape: Shape::Circle(Radius::new(Num::HALF).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     };
     follow(&mut grid, &mut index, &[tower, post, corner]);
     let small = ["......", "....##", "..##..", "..##..", "......", "#....."];
@@ -249,6 +254,7 @@ fn a_wall_blocks_its_cells_and_those_a_walker_comes_closer_to_and_no_body_opens_
         position: Vec3::ZERO,
         shape: Shape::Circle(Radius::new(Num::ONE).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     };
     index.update(&[tower]);
     grid.update(&index);
@@ -311,6 +317,7 @@ fn a_deck_opens_a_corridor_on_its_layer_and_walls_the_ground_where_it_stands_low
     let on_deck = Walker {
         layer: deck_layer,
         radius: Distance::new(Num::ONE).unwrap(),
+        tramples: false,
     };
     let drawn = |walker: Walker| -> Vec<String> {
         let clearance = grid.clearance(walker);

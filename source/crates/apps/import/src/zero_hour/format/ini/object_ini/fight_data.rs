@@ -149,13 +149,22 @@ pub(crate) struct IniGarrisonKill {
 
 /// An AI module's `Turret`, as `TurretAIData` reads it: its `TurretTurnRate` in degrees a second,
 /// 0.01 radians a frame by default, the weapon slots it carries, `ControlledWeaponSlots`, none by
-/// default, and its pitch, when it `AllowsPitch`.
+/// default, its pitch, when it `AllowsPitch`, and its sweep of each weapon slot.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniTurret {
     pub(crate) turn_rate: f32,
     pub(crate) slots: [bool; WeaponSlot::ALL.len()],
     pub(crate) allows_pitch: bool,
     pub(crate) pitch: IniTurretPitch,
+    pub(crate) sweeps: [IniTurretSweep; WeaponSlot::ALL.len()],
+}
+
+/// A turret's sweep of a weapon slot, as `TurretAIData` reads it: its `TurretFireAngleSweep` in
+/// degrees, 0 by default, which sweeps nothing, and its `TurretSweepSpeedModifier`, 1 by default.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct IniTurretSweep {
+    pub(crate) deg: f32,
+    pub(crate) speed: f32,
 }
 
 /// A turret's pitch, as `TurretAIData` reads it: its `TurretPitchRate` in degrees a second, 0.01
@@ -587,6 +596,10 @@ impl FightData {
                         least: 0.0,
                         rest: 0.0,
                     },
+                    sweeps: [IniTurretSweep {
+                        deg: 0.0,
+                        speed: 1.0,
+                    }; WeaponSlot::ALL.len()],
                 });
                 return Ok(Some(FightBlock::Turret));
             }
@@ -599,6 +612,15 @@ impl FightData {
             }
             (FightBlock::Turret, "naturalturretpitch") => {
                 self.turret_mut().pitch.rest = at.real()?;
+            }
+            // `parseTurretSweep` and `parseTurretSweepSpeed` read a slot, then its value.
+            (FightBlock::Turret, "turretfireanglesweep") => {
+                let slot = Self::slot(at)?;
+                self.turret_mut().sweeps[slot.index()].deg = at.real_at(2)?;
+            }
+            (FightBlock::Turret, "turretsweepspeedmodifier") => {
+                let slot = Self::slot(at)?;
+                self.turret_mut().sweeps[slot.index()].speed = at.real_at(2)?;
             }
             (FightBlock::Turret, "controlledweaponslots") => {
                 let mut slots = [false; WeaponSlot::ALL.len()];

@@ -8,10 +8,11 @@ use campfire_actions::{
     TypeSlotsData,
 };
 use campfire_client_files::{
-    ActionLook, AnimationMode, BarrelFlash, ClientModel, ClientUnit, ClientUnitsFields, ClipRounds,
-    ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown, LookState, LookTransition,
-    LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook, PanelButton, PanelCommand,
-    PanelPlace, Press, StateAnimation, StateBone, StateClip, StatePlay, StateSystem, SystemBones,
+    ActionLook, AnimationMode, Axle, BarrelFlash, ClientModel, ClientUnit, ClientUnitsFields,
+    ClipRounds, ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown, LookState,
+    LookTransition, LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook, PanelButton,
+    PanelCommand, PanelPlace, Press, Ridden, StateAnimation, StateBone, StateClip, StatePlay,
+    StateSystem, SystemBones, Tire, TireLook, WheelSide,
 };
 use campfire_client_files::{
     CameraFile, Chord, ClientUnits, EndFile, HitMark, HudFile, IdleWorkers, KeyModifiers, KeysFile,
@@ -1933,11 +1934,13 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
                             draws: tank().draws,
                             turret: tank().turret,
                             turret_pitch: tank().turret_pitch,
+                            tires: None,
                         },
                         LookVariation {
                             draws: unit(armored(vec![model("tank", &[])], &["tank.flash"])).draws,
                             turret: None,
                             turret_pitch: None,
+                            tires: None,
                         },
                     ],
                     ..empty()
@@ -2127,6 +2130,139 @@ fn a_fault_of_one_objects_look_or_bones_drops_that_part_alone() {
         .collect();
     assert_eq!(variations, [near.draws.as_slice(), pair.draws.as_slice()]);
     assert_eq!((near.draws.len(), pair.draws.len()), (1, 0));
+}
+
+#[test]
+fn a_truck_draws_tires_are_its_looks_by_their_axles_and_sides() {
+    // Of the tank's pivots `turret`, `muzzlefx01` and `roottransform`: the truck's front left
+    // turns alone, its right missing; its rear pair goes with its left missing; its mid front
+    // pair turns both; its mid rear goes with its right missing; and its mid mid turns both. It
+    // spins 0.25 rad a metre and slides 0.25 × 2 = 0.5 rad a step, its spray a system the
+    // install defines. The tank truck reads no mid mid pair, its rear left turns alone, and it
+    // slides none, its spray a system of none. The plain draw and the truck of no tire its model
+    // has turn none. A pair's second variation turns its own tires, its first the parent's none.
+    let object = |name: &str, draw: &str, lines: &str| {
+        format!(
+            "Object {name}\n  Draw = {draw} M\n    DefaultConditionState\n      Model = TANK\n    \
+             End\n{lines}  End\nEnd\n"
+        )
+    };
+    let truck = "    LeftFrontTireBone = Turret\n    RightFrontTireBone = Gone\n    \
+                 RightRearTireBone = MuzzleFX01\n    MidLeftFrontTireBone = MuzzleFX01\n    \
+                 MidRightFrontTireBone = RootTransform\n    MidLeftRearTireBone = Turret\n    \
+                 MidLeftMidTireBone = RootTransform\n    MidRightMidTireBone = Turret\n    \
+                 TireRotationMultiplier = 0.25\n    PowerslideRotationAddition = 2\n    \
+                 PowerslideSpray = Spray\n";
+    let tank_truck = "    LeftRearTireBone = Turret\n    MidLeftMidTireBone = RootTransform\n    \
+                      MidRightMidTireBone = Turret\n    TireRotationMultiplier = 0.5\n    \
+                      PowerslideRotationAddition = 2\n    PowerslideSpray = Nothing\n";
+    let objects = [
+        object("Truck", "W3DTruckDraw", truck),
+        object("Quad", "W3DTankTruckDraw", tank_truck),
+        object("Plain", "W3DModelDraw", "    LeftFrontTireBone = Turret\n"),
+        object("Bare", "W3DTruckDraw", "    LeftFrontTireBone = Gone\n"),
+        "Object Pair\n  BuildVariations = Plain Quad\nEnd\n".to_owned(),
+    ]
+    .concat();
+    let FixtureInstall {
+        test_dir: _held,
+        install,
+    } = FixtureInstall::new();
+    let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    rules
+        .particles
+        .read(b"ParticleSystem Spray\nEnd\n")
+        .unwrap();
+    let mut stores = Stores::default();
+    let mut models = LooksImport::new(ModelAssets::new(&install), &mut stores);
+    let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
+    let looks = models
+        .units(&rules, &mut ImportNames::default(), &flags)
+        .unwrap();
+    let look = |unit: &str| &looks.units[&DeclaredName::new(unit).unwrap()];
+    let tire = |node: &str, axle, side| Tire {
+        node: node.to_owned(),
+        axle,
+        side,
+    };
+    let half = Num::HALF;
+    assert_eq!(
+        look("truck").tires,
+        Some(TireLook {
+            nodes: vec![
+                tire("turret", Axle::Front, WheelSide::Left),
+                tire("muzzlefx01", Axle::Front, WheelSide::Left),
+                tire("roottransform", Axle::Front, WheelSide::Right),
+                tire("roottransform", Axle::Rear, WheelSide::Left),
+                tire("turret", Axle::Rear, WheelSide::Right),
+            ],
+            spin: Num::QUARTER,
+            slide: half,
+        })
+    );
+    let quad = TireLook {
+        nodes: vec![tire("turret", Axle::Rear, WheelSide::Left)],
+        spin: half,
+        slide: Num::ZERO,
+    };
+    assert_eq!(look("quad").tires, Some(quad.clone()));
+    assert_eq!([&look("plain").tires, &look("bare").tires], [&None, &None]);
+    let pair = look("pair");
+    assert_eq!(pair.tires, None);
+    let varied: Vec<_> = pair
+        .variations
+        .iter()
+        .map(|variation| &variation.tires)
+        .collect();
+    assert_eq!(varied, [&None, &Some(quad)]);
+}
+
+#[test]
+fn a_crushed_types_look_says_how_a_tread_rides_it_by_its_kinds() {
+    // A soldier and a sandbag, infantry and low overlappable, each crushed, are ridden flat at
+    // 0.5; a crushed car over its body; a crushed bush, shrubbery, and a car of level 4, which no
+    // crusher passes, not at all, nor a car of no level, as uncrushable; and a parent of build
+    // variations as its first chassis, a crushed car (09-zero-hour.md, The import says how each
+    // type is ridden).
+    let object = |name: &str, lines: &str| {
+        format!(
+            "Object {name}\n  Draw = W3DModelDraw M\n    DefaultConditionState\n      Model = TANK\n    \
+             End\n  End\n{lines}End\n"
+        )
+    };
+    let objects = [
+        object("Soldier", "  KindOf = INFANTRY\n  CrushableLevel = 0\n"),
+        object(
+            "Sandbag",
+            "  KindOf = LOW_OVERLAPPABLE\n  CrushableLevel = 1\n",
+        ),
+        object("Car", "  KindOf = VEHICLE\n  CrushableLevel = 1\n"),
+        object("Bush", "  KindOf = SHRUBBERY\n  CrushableLevel = 0\n"),
+        object("Truck", "  KindOf = VEHICLE\n  CrushableLevel = 4\n"),
+        object("Plain", "  KindOf = VEHICLE\n"),
+        "Object Pair\n  BuildVariations = Car Plain\nEnd\n".to_owned(),
+    ]
+    .concat();
+    let FixtureInstall {
+        test_dir: _held,
+        install,
+    } = FixtureInstall::new();
+    let rules = ZeroHourRules::of_objects(ObjectIni::of(&[&objects]));
+    let mut stores = Stores::default();
+    let mut models = LooksImport::new(ModelAssets::new(&install), &mut stores);
+    let flags = LookFlags::of(&rules.game_data, &rules.names, &rules.objects).unwrap();
+    let looks = models
+        .units(&rules, &mut ImportNames::default(), &flags)
+        .unwrap();
+    let ridden = |unit: &str| looks.units[&DeclaredName::new(unit).unwrap()].ridden;
+    let flat = Some(Ridden::Flat(Num::HALF));
+    assert_eq!([ridden("soldier"), ridden("sandbag")], [flat; 2]);
+    assert_eq!(ridden("car"), Some(Ridden::Over));
+    assert_eq!(
+        [ridden("bush"), ridden("truck"), ridden("plain")],
+        [None; 3]
+    );
+    assert_eq!(ridden("pair"), Some(Ridden::Over));
 }
 
 #[test]

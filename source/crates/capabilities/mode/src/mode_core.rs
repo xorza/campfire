@@ -8,7 +8,7 @@ use campfire_declarations::{
     SourceKind,
 };
 use campfire_navigation::{
-    DeckBook, ModeNavigationData, NavigationBook, WalkCheck, Walker, WalkerBook,
+    DeckBook, ModeNavigationData, NavigationBook, Trampled, WalkCheck, Walker, WalkerBook,
 };
 use campfire_script::Audience;
 use campfire_sim::Capability;
@@ -255,6 +255,8 @@ impl ModeCore {
             };
             body.copied().filter(|_| !walks)
         };
+        let trampled_book = cx.book_if::<ById<UnitType, Trampled>>()?;
+        let trampled = |unit_type| trampled_book.is_some_and(|book| book.get(unit_type).is_some());
         let name_of = |unit_type: UnitType| {
             DeclaredName::new(cx.type_of(unit_type).name).expect("a type's name is declared")
         };
@@ -272,7 +274,7 @@ impl ModeCore {
             walls,
             decks,
             walkers: kinds,
-            placed: &map.placed_bodies(body_of),
+            placed: &map.placed_bodies(body_of, trampled),
             spawns: &map.spawn_points(spawn_tags),
         };
         let walked = check.run(name_of);

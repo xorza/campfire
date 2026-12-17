@@ -361,9 +361,9 @@ mod scripted_match {
         // As tick sums: of the projectiles in flight, the areas laid and the heroes modified.
         assert_eq!(
             [seen.projectiles, seen.areas, seen.modified_heroes],
-            [251, 76, 654]
+            [186, 76, 654]
         );
-        // Deaths that act: each creep a tower killed, 2 of the 10 creeps that died, dropped a coin
+        // Deaths that act: each creep a tower killed, 1 of the 10 creeps that died, dropped a coin
         // of the camps where it died, in the tick it died, and the creeps creeps killed dropped
         // none; the boulder the lancer felled in tick 281 dropped one too, by an action that aims
         // at nothing, which no creep passes the `when` of. Each coin lay a life drawn from 2000 to
@@ -376,7 +376,7 @@ mod scripted_match {
             .collect();
         assert_eq!(dropped, seen.drops);
         let ticks: Vec<u64> = dropped.iter().map(|&(tick, _)| tick).collect();
-        assert_eq!(ticks, [183, 281, 381]);
+        assert_eq!(ticks, [182, 281]);
         assert_eq!(seen.creep_deaths, 10);
         assert!(seen.coins.iter().all(|coin| coin.team == Team::new(2)));
         let lives: Vec<u64> = seen
@@ -384,15 +384,15 @@ mod scripted_match {
             .iter()
             .map(|coin| coin.ends.get() - coin.first)
             .collect();
-        assert_eq!(lives, [43, 56, 55]);
-        // Pickups: the sage, of a player, came within 2 m of the first coin in tick 184, and took
-        // it, so it last stood after tick 183, 41 ticks short of its end; the list's `first` gave
-        // her, an avatar, its first case, a level by `xp.levels`, and the script's `add_levels`
-        // one more, so she went from level 1 to 3 in that tick: 1 + 1 + 1. No unit of a player
-        // came near the boulder's coin, which lay its life and went as tick 335, 337 - 2, ended,
-        // nor the last, which went as tick 434, 436 - 2, ended.
+        assert_eq!(lives, [48, 56]);
+        // Pickups: the sage, of a player, came within 2 m of the first coin in tick 183, and took
+        // it, so it last stood after tick 182, 46 ticks short of its end, 230 - 2; the list's
+        // `first` gave her, an avatar, its first case, a level by `xp.levels`, and the script's
+        // `add_levels` one more, so she went from level 1 to 3 in that tick: 1 + 1 + 1. No unit of
+        // a player came near the boulder's coin, which lay its life and went as tick 335, 337 - 2,
+        // ended.
         let lasts: Vec<u64> = seen.coins.iter().map(|coin| coin.last).collect();
-        assert_eq!(lasts, [183, 335, 434]);
+        assert_eq!(lasts, [182, 335]);
         let sage_type = Units::type_named(world, "hero-sage").unwrap();
         let (sage, _) = (world.resource::<EntityIndex>().iter())
             .find(|&(_, entity)| world.entity(entity).get::<UnitType>() == Some(&sage_type))
@@ -401,7 +401,7 @@ mod scripted_match {
             .filter(|&&(_, id, _)| id == sage)
             .map(|&(tick, _, level)| (tick, level))
             .collect();
-        assert_eq!(sage_levels, [(0, 1), (184, 3)]);
+        assert_eq!(sage_levels, [(0, 1), (183, 3)]);
         // Progression: the lancer gained a level from the kills near it, to 2, and the sage two by
         // the coin, to 3.
         let levels: Vec<u32> = world

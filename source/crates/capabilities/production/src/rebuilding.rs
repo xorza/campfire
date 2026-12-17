@@ -163,7 +163,8 @@ impl Rebuilding {
     }
 
     /// Brings the builder of each rebuild the index holds due, of a unit that lives and has an
-    /// owner, in a buffer it keeps: it spawns for the unit's player at its place, and builds its
+    /// owner, in a buffer it keeps: it spawns for the unit's player at its place, holding
+    /// `rebuilder`, which no player selects, and builds its
     /// site, or first places one at the unit's place and facing, for nothing, with no check of the
     /// place, as `WorkerAIUpdate::construct` places a rebuild; the unit holds `rebuilding` while
     /// the site stands. A unit of no owner ends its rebuild and rebuilds nothing, as
@@ -217,6 +218,10 @@ impl Rebuilding {
                 variation: None,
             };
             let builder = Spawner::spawn(world, at, RebuildOf(id));
+            let mut status = world
+                .get_mut::<StatusTags>(builder)
+                .expect("a unit has its status");
+            *status = status.turned(Production::REBUILDER, true);
             let site = match rebuilding.site() {
                 Some(site) => site,
                 None => Self::place(world, &spec, builder, at),

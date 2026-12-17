@@ -27,11 +27,13 @@ impl WalkerBook {
         let varied = walkers
             .into_iter()
             .flat_map(ById::iter)
-            .flat_map(|(unit_type, _)| {
+            .flat_map(|(unit_type, walker)| {
                 let of_type = variations.and_then(|variations| variations.get(unit_type));
                 let forms = of_type.into_iter().flat_map(Variations::iter);
-                forms.map(|&form| {
-                    Walker::of_form(Some(form)).expect("a walker's variations are circles")
+                let tramples = walker.tramples;
+                forms.map(move |&form| {
+                    Walker::of_form(Some(form), tramples)
+                        .expect("a walker's variations are circles")
                 })
             });
         let kinds = walkers

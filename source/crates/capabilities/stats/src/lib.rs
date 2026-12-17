@@ -17,7 +17,7 @@ use campfire_declarations::{
     SetPlace, StateFields,
 };
 use campfire_math::Num;
-use campfire_players::Player;
+use campfire_players::{Player, PlayersSystems};
 use campfire_script::{ApiVersion, Status};
 use campfire_sim::{Capability, MatchRate, SimEdgeSystems, SimSystems, SimWorld, StableId};
 use campfire_units::{
@@ -291,6 +291,10 @@ impl ModuleSystems for StatsSystems {
             // refreshes.
             Self::Refresh(edge @ SimEdgeSystems::After(SimSystems::Act)) => {
                 SetPlace::gap(edge).after(UnitsSystems::Face)
+            }
+            // Before the tick's selects, which pass over a unit its tags make unselectable.
+            Self::Refresh(edge @ SimEdgeSystems::Start) => {
+                SetPlace::gap(edge).before(PlayersSystems::Select)
             }
             Self::Refresh(edge) => SetPlace::gap(edge),
         }

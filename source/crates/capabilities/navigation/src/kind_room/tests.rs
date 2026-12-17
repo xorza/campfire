@@ -20,6 +20,7 @@ fn room(rule: &RoomRule, radius: Num) -> KindRoom {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
+        tramples: false,
     };
     KindRoom::new(grid(), rule, walker)
 }

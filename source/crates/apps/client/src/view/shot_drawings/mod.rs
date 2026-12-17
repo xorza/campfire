@@ -10,6 +10,7 @@ use campfire_units::Variation;
 use campfire_values::UnitType;
 
 use crate::view::drawing::{Drawing, DrawingOf};
+use crate::view::effects::chassis_run::Tilts;
 use crate::view::glide::state_track::StateStop;
 use crate::view::glide::{Follows, FrameClocks, Glide, Spot};
 use crate::view::map_metric::{self, Lifts};
@@ -94,27 +95,34 @@ impl ShotDrawings {
             let mut root =
                 commands.spawn((DrawingOf(shot), transform, Visibility::default(), glide));
             if dress.dress(&mut root, unit_type, variation.copied()) {
-                root.insert(ShotHeading { from: at });
+                root.insert(ShotHeading {
+                    from: at,
+                    turn: transform.rotation,
+                });
             }
         }
     }
 
     /// Turns each projectile's model drawing along its last step, the way from the point its sim
     /// place was drawn at before to the one now, its model's `+x` along it and its top up; a
-    /// step of no length keeps its turn.
+    /// step of no length keeps its turn. A drawing its chassis tilts keeps the turn for its
+    /// chassis to turn further.
     pub(super) fn head(
         shots: MovedShots<'_, '_>,
         lifts: Lifts<'_>,
-        mut roots: Query<'_, '_, (&mut ShotHeading, &mut Transform)>,
+        mut roots: Query<'_, '_, (&mut ShotHeading, &mut Transform, Has<Tilts>)>,
     ) {
         let heights = lifts.get();
         for (&position, drawing) in &shots {
-            let Ok((mut heading, mut transform)) = roots.get_mut(drawing.root()) else {
+            let Ok((mut heading, mut transform, tilts)) = roots.get_mut(drawing.root()) else {
                 continue;
             };
             let to = map_metric::ground(position, heights);
             if let Some(turn) = ShotHeading::along(to - heading.from) {
-                transform.rotation = turn;
+                heading.turn = turn;
+                if !tilts {
+                    transform.rotation = turn;
+                }
             }
             heading.from = to;
         }

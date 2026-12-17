@@ -13,7 +13,7 @@ fn a_units_tags_take_their_properties_from_the_modes_data() {
     // The engine's tags hold the first places, and to declare one finds it.
     assert_eq!(
         [stunned, slowed, slow_immune, sight].map(Tag::index),
-        [19, 20, 21, 22]
+        [20, 21, 22, 23]
     );
     let release = Release::engine_tags();
     let engine: Vec<Tag> = release
@@ -25,10 +25,10 @@ fn a_units_tags_take_their_properties_from_the_modes_data() {
     assert_eq!(
         engine.iter().map(|tag| tag.index()).collect::<Vec<_>>(),
         [
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
         ]
     );
-    assert_eq!(types.declare("tower").unwrap().index(), 23);
+    assert_eq!(types.declare("tower").unwrap().index(), 24);
     let tower = UnitTypeCore {
         tags: vec![DeclaredName::new("true_sight").unwrap()],
         params: BTreeMap::new(),
@@ -43,6 +43,7 @@ fn a_units_tags_take_their_properties_from_the_modes_data() {
         blocks: blocks.to_vec(),
         hidden: false,
         detects,
+        cleared: false,
         immune: immune
             .iter()
             .map(|&name| DeclaredName::new(name).unwrap())
@@ -65,6 +66,15 @@ fn a_units_tags_take_their_properties_from_the_modes_data() {
     assert_eq!(tags.tags, set(&[stunned, slowed, sight]));
     assert!(tags.properties.detects());
     assert!(!tags.properties.is_hidden());
+    assert!(!tags.properties.is_cleared());
+    // A tag a build clears says so alone.
+    let cleared = TagData {
+        cleared: true,
+        ..TagData::default()
+    }
+    .properties();
+    assert!(cleared.is_cleared());
+    assert!(!cleared.detects() && !cleared.is_hidden());
     let blocked: Vec<_> = Block::ALL
         .into_iter()
         .filter(|&block| tags.properties.blocks(block))

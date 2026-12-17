@@ -5,6 +5,7 @@ use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
+use crate::zero_hour::format::ini::object_ini::ini_truck::IniTruck;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::format::look_conditions::LookConditions;
 
@@ -41,6 +42,8 @@ pub(crate) struct DrawModule {
     /// and the texture of the track marks it lays, its `TrackMarks`.
     pub(crate) tread_dust: Option<[String; 2]>,
     pub(crate) track_marks: Option<String>,
+    /// The tires it turns as its object drives, as a truck draw does.
+    pub(crate) truck: Option<IniTruck>,
     /// The strip it draws through its object's projectiles, as a `W3DProjectileStreamDraw`.
     pub(crate) stream: Option<IniStreamDraw>,
     /// The beam it draws between its object's two ends, as a `W3DLaserDraw`.
@@ -163,6 +166,7 @@ impl DrawModule {
             animated_bones: false,
             tread_dust: None,
             track_marks: None,
+            truck: None,
             stream: None,
             laser: None,
             stock: None,

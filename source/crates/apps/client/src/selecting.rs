@@ -28,7 +28,7 @@ use campfire_declarations::ById;
 use campfire_mode::PlayerControl;
 use campfire_production::{FollowSpec, Sold};
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
-use campfire_values::UnitType;
+use campfire_values::{UnitTags, UnitType};
 
 use crate::input_map::InputMap;
 use crate::input_mode::InputMode;
@@ -83,22 +83,32 @@ type OutOfSelection = (
     Allow<Disabled>,
 );
 
+/// Every unit, out of the world too, as the client receives it.
+type Anywhere = (Allow<Unpredicted>, Allow<Disabled>);
+
 /// The units no selection holds: those their players sold, those out of the world, as a rider is,
-/// as Zero Hour's rider leaves its group as it enters, and those of a type that follows its maker,
-/// as a drone is `NO_SELECT` (04-capabilities/control.md, A follower answers its maker alone).
+/// as Zero Hour's rider leaves its group as it enters, those of a type that follows its maker, as
+/// a drone is `NO_SELECT` (04-capabilities/control.md, A follower answers its maker alone), and
+/// those of an unselectable tag, as a rebuild's builder (04-capabilities/control.md, An
+/// unselectable unit is no player's to command).
 #[derive(SystemParam, Debug)]
 struct Unselectable<'w, 's> {
     out: Query<'w, 's, (), OutOfSelection>,
-    types: Query<'w, 's, &'static UnitType, (Allow<Unpredicted>, Allow<Disabled>)>,
+    units: Query<'w, 's, (&'static UnitType, &'static UnitTags), Anywhere>,
     follows: Option<Res<'w, ById<UnitType, FollowSpec>>>,
 }
 
 impl Unselectable<'_, '_> {
     fn contains(&self, unit: Entity) -> bool {
-        let follows = |follows: &Res<'_, ById<UnitType, FollowSpec>>| {
-            (self.types.get(unit)).is_ok_and(|&unit_type| follows.get(unit_type).is_some())
+        if self.out.contains(unit) {
+            return true;
+        }
+        let Ok((&unit_type, tags)) = self.units.get(unit) else {
+            return false;
         };
-        self.out.contains(unit) || self.follows.as_ref().is_some_and(follows)
+        let follows =
+            (self.follows.as_ref()).is_some_and(|follows| follows.get(unit_type).is_some());
+        follows || tags.properties.is_unselectable()
     }
 }
 
@@ -312,6 +322,7 @@ mod tests {
     use campfire_declarations::ByIdBuilder;
     use campfire_math::{Distance, Num};
     use campfire_production::FollowGuardData;
+    use campfire_values::TagProperties;
 
     use super::*;
 
@@ -329,10 +340,10 @@ mod tests {
     }
 
     #[test]
-    fn no_selection_holds_a_unit_sold_out_of_the_world_or_of_a_type_that_follows() {
-        // Of a plain unit, a sold one, a disabled one and a drone, of the type that follows,
-        // only the first is selectable; with no follows, as in a mode of no production, the
-        // drone is too.
+    fn no_selection_holds_a_unit_sold_out_of_the_world_of_a_type_that_follows_or_unselectable() {
+        // Of a plain unit, a sold one, a disabled one, a drone, of the type that follows, and a
+        // rebuild's builder, of an unselectable tag, only the first is selectable; with no
+        // follows, as in a mode of no production, the drone is too.
         let mut world = World::new();
         let [plain, drone] = [0, 1].map(UnitType::new);
         let units = [
@@ -342,13 +353,19 @@ mod tests {
                 .id(),
             world.spawn((plain, Disabled)).id(),
             world.spawn(drone).id(),
+            world.spawn(plain).id(),
         ];
+        let rebuilder = UnitTags {
+            properties: TagProperties::NONE.with_unselectable(),
+            ..UnitTags::default()
+        };
+        world.entity_mut(units[4]).insert(rebuilder);
         let selectable = |world: &mut World| {
             let mut state = SystemState::<Unselectable<'_, '_>>::new(world);
             let unselectable = state.get(world).unwrap();
             units.map(|unit| !unselectable.contains(unit))
         };
-        assert_eq!(selectable(&mut world), [true, false, false, true]);
+        assert_eq!(selectable(&mut world), [true, false, false, true, false]);
         let meters = |m| Distance::new(Num::int(m)).unwrap();
         let follow = FollowSpec {
             period: Ticks::new(1),
@@ -363,7 +380,7 @@ mod tests {
         let mut follows = ByIdBuilder::default();
         follows.set(drone, follow);
         world.insert_resource(follows.build());
-        assert_eq!(selectable(&mut world), [true, false, false, false]);
+        assert_eq!(selectable(&mut world), [true, false, false, false, false]);
     }
 
     #[test]

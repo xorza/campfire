@@ -16,7 +16,8 @@ use crate::walker::Walker;
 pub(crate) mod bench;
 
 /// Bodies that stand, in geometry's grid of bodies by the size of each, every layer's in one,
-/// each with its layer as its key, so a query sees only the bodies of its layer
+/// each with its layer and whether it is trampled as its key, so a query sees only the bodies its
+/// walker meets
 /// (04-capabilities/navigation.md, The static index is geometry's body grid). As a resource it
 /// holds the static bodies, those of the living units that cannot walk: collision finds a
 /// walker's static contacts in it, and the pathing grid the static bodies near one that changed.
@@ -24,7 +25,7 @@ pub(crate) mod bench;
 /// state: it keeps what each change of them took away and put in, and builds its grid again.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct BodyIndex {
-    grid: BodyGrid<Layer, StableId>,
+    grid: BodyGrid<StaticKey, StableId>,
     /// The bodies, by stable id.
     bodies: Vec<IndexedBody>,
     /// The bodies the last update took away, and those it put in, by stable id: a body that
@@ -36,13 +37,57 @@ pub(crate) struct BodyIndex {
     filled: bool,
 }
 
-/// A unit's body as an index of bodies that stand sees it.
+/// A unit's body as an index of bodies that stand sees it: its unit, place, shape and layer, and
+/// whether a trampler walks through it (04-capabilities/navigation.md, A type's static body may be
+/// trampled).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndexedBody {
     pub id: StableId,
     pub position: Vec3,
     pub shape: Shape,
     pub layer: Layer,
+    pub trampled: bool,
+}
+
+/// A body's key in the grid of bodies: what a walker reads of it to tell whether it meets it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StaticKey {
+    layer: Layer,
+    trampled: bool,
+}
+
+/// The bodies a query of the index meets: those of `layer`, but the trampled ones for a walker
+/// that tramples them (04-capabilities/navigation.md, A type's static body may be trampled). A
+/// layer alone meets each body on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Meets {
+    layer: Layer,
+    tramples: bool,
+}
+
+impl Meets {
+    /// Whether it meets the body of `key`.
+    fn key(self, key: StaticKey) -> bool {
+        key.layer == self.layer && !(key.trampled && self.tramples)
+    }
+}
+
+impl From<Layer> for Meets {
+    fn from(layer: Layer) -> Self {
+        Self {
+            layer,
+            tramples: false,
+        }
+    }
+}
+
+impl From<Walker> for Meets {
+    fn from(walker: Walker) -> Self {
+        Self {
+            layer: walker.layer,
+            tramples: walker.tramples,
+        }
+    }
 }
 
 /// What a test of a line found, and what it cost: the rows of the index it searched and the
@@ -56,31 +101,47 @@ pub(crate) struct LineTest {
 
 impl IndexedBody {
     /// The body as the grid of bodies holds it.
-    const fn in_grid(&self) -> Indexed<Layer, StableId> {
+    const fn in_grid(&self) -> Indexed<StaticKey, StableId> {
         Indexed {
             id: self.id,
-            key: self.layer,
+            key: self.key(),
             body: Placed::new(self.position, self.shape),
         }
     }
 
     /// The body the grid of bodies holds as `entry`.
-    const fn of_grid(entry: &Indexed<Layer, StableId>) -> Self {
+    const fn of_grid(entry: &Indexed<StaticKey, StableId>) -> Self {
         Self {
             id: entry.id,
             position: entry.body.position,
             shape: entry.body.shape,
-            layer: entry.key,
+            layer: entry.key.layer,
+            trampled: entry.key.trampled,
         }
     }
 
-    /// The body `body` of unit `id`, standing at `position`.
-    pub const fn of(id: StableId, position: Vec3, body: &Body) -> Self {
+    /// The body `body` of unit `id`, standing at `position`, trampled or not.
+    pub const fn of(id: StableId, position: Vec3, body: &Body, trampled: bool) -> Self {
         Self {
             id,
             position,
             shape: body.shape(),
             layer: body.layer(),
+            trampled,
+        }
+    }
+
+    /// Whether `walker` meets it: it lies on the walker's layer, and the walker does not trample
+    /// it.
+    pub(crate) fn meets(&self, walker: Walker) -> bool {
+        Meets::from(walker).key(self.key())
+    }
+
+    /// Its key in the grid of bodies.
+    const fn key(&self) -> StaticKey {
+        StaticKey {
+            layer: self.layer,
+            trampled: self.trampled,
         }
     }
 
@@ -174,36 +235,38 @@ impl BodyIndex {
         self.bodies.len()
     }
 
-    /// Calls `visit` once with each body of `layer` whose bound's disc may come within `reach`
-    /// of `point` on the ground plane: every body of the layer that comes within `reach` of
-    /// `point`, and some that do not, in no order a caller may rely on.
+    /// Calls `visit` once with each body it `meets` whose bound's disc may come within `reach` of
+    /// `point` on the ground plane: every such body that comes within `reach` of `point`, and some
+    /// that do not, in no order a caller may rely on.
     pub(crate) fn near(
         &self,
-        layer: Layer,
+        meets: impl Into<Meets>,
         point: Vec3,
         reach: Num,
         mut visit: impl FnMut(&IndexedBody),
     ) {
+        let meets = meets.into();
         self.grid.visit_near(point, reach, |entry| {
-            if entry.key == layer {
+            if meets.key(entry.key) {
                 visit(&IndexedBody::of_grid(entry));
             }
             ControlFlow::Continue(())
         });
     }
 
-    /// Whether `hit` holds of a body of `layer` whose bound's disc may come within `reach` of
+    /// Whether `hit` holds of a body it `meets` whose bound's disc may come within `reach` of
     /// `point`, as `near` visits them, stopping at the first.
     pub(crate) fn any_near(
         &self,
-        layer: Layer,
+        meets: impl Into<Meets>,
         point: Vec3,
         reach: Num,
         mut hit: impl FnMut(&IndexedBody) -> bool,
     ) -> bool {
+        let meets = meets.into();
         let mut any = false;
         self.grid.visit_near(point, reach, |entry| {
-            any = entry.key == layer && hit(&IndexedBody::of_grid(entry));
+            any = meets.key(entry.key) && hit(&IndexedBody::of_grid(entry));
             if any {
                 ControlFlow::Break(())
             } else {
@@ -213,8 +276,8 @@ impl BodyIndex {
         any
     }
 
-    /// Whether a body of `walker`'s layer comes closer to `segment` than the walker's radius,
-    /// exactly: whether the walker along it would overlap one.
+    /// Whether a body `walker` meets comes closer to `segment` than the walker's radius, exactly:
+    /// whether the walker along it would overlap one.
     pub(crate) fn blocks(&self, segment: Segment, walker: Walker) -> bool {
         self.blocks_where(segment, walker, |_| true).blocked
     }
@@ -232,7 +295,7 @@ impl BodyIndex {
         let (from, to) = (segment.start(), segment.end());
         let cost = self.grid.visit_along(from, to, reach.get(), |entry| {
             let body = IndexedBody::of_grid(entry);
-            if body.layer == walker.layer && counts(&body) && body.comes_closer(segment, reach) {
+            if body.meets(walker) && counts(&body) && body.comes_closer(segment, reach) {
                 ControlFlow::Break(())
             } else {
                 ControlFlow::Continue(())
@@ -248,7 +311,7 @@ impl BodyIndex {
     /// a test of those bodies alone, which are few.
     pub(crate) fn added_blocks(&self, segment: Segment, walker: Walker) -> bool {
         (self.added.iter())
-            .any(|body| body.layer == walker.layer && body.comes_closer(segment, walker.radius))
+            .any(|body| body.meets(walker) && body.comes_closer(segment, walker.radius))
     }
 }
 

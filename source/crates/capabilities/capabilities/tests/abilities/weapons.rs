@@ -512,6 +512,7 @@ fn a_spawn_on_open_ground_moves_off_a_wall_within_its_reach() {
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::from_bits(Num::ONE.to_bits() / 4)).unwrap(),
+            tramples: false,
         };
         let wall = Wall {
             layer: Layer::FIRST,

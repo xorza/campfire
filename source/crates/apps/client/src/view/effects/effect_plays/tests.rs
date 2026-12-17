@@ -9,7 +9,10 @@ use campfire_units::TypeOrigin;
 use campfire_values::Names;
 
 use super::*;
-use crate::view::effects::chassis_run::{AirPlay, BouncePlay, RidePlay, SwayPlay, WheelPlay};
+use crate::view::effects::chassis_run::{
+    AirPlay, BouncePlay, RidePlay, SprungPlay, SuspensionPlay, SwayPlay, ThrustPlay, WheelPlay,
+    WobblePlay,
+};
 use crate::view::effects::wreck_run::WreckEnd;
 
 #[test]
@@ -75,21 +78,25 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         ] }]
         death = { start = ["fizzle"] }
         tread = { systems = ["smoke", "dirt"], track = { texture = "client/tracks/tank.ktx2", width = "14.5" } }
-        chassis = { pitch_stiffness = "0.0625", roll_stiffness = "0.03125", pitch_damping = "0.75", roll_damping = "0.25", axial_damping = "1", forward_pitch = "0.5", lateral_roll = "0.25", accelerating = "0.0625", braking = "0.125", ride = "treads" }
+        chassis = { sprung = { pitch_stiffness = "0.0625", roll_stiffness = "0.03125", pitch_damping = "0.75", roll_damping = "0.25", axial_damping = "1", forward_pitch = "0.5", lateral_roll = "0.25", accelerating = "0.0625", braking = "0.125", ride = "treads" } }
         [units.jeep]
         draws = []
         tread = { track = { texture = "client/tracks/tire.ktx2", width = "6" } }
-        chassis = { pitch_stiffness = "0.5", roll_stiffness = "0.5", pitch_damping = "0.5", roll_damping = "0.5", axial_damping = "1", forward_pitch = "0", lateral_roll = "0", accelerating = "0", braking = "0", ride = { wheels = { bounce = { kick = "0.125", speed = "20" }, length = "4", width = "2.5" } } }
+        chassis = { sprung = { pitch_stiffness = "0.5", roll_stiffness = "0.5", pitch_damping = "0.5", roll_damping = "0.5", axial_damping = "1", forward_pitch = "0", lateral_roll = "0", accelerating = "0", braking = "0", ride = { wheels = { bounce = { kick = "0.125", speed = "20" }, suspension = { lowest = "-1.5", steer = "0.375" }, length = "4", width = "2.5" } } } }
+        tires = { nodes = [{ node = "tire", axle = "front", side = "left" }], spin = "0.25", slide = "0.5" }
+        ridden = { flat = "0.5" }
         [units.truck]
         draws = []
         tread = { track = { texture = "client/tracks/tire.ktx2", width = "8" } }
-        chassis = { pitch_stiffness = "0.5", roll_stiffness = "0.5", pitch_damping = "0.5", roll_damping = "0.5", axial_damping = "1", forward_pitch = "0", lateral_roll = "0", accelerating = "0", braking = "0", ride = { air = { speed_pitch = "-0.25", speed_roll = "0.75", climb_pitch = "1", rudder = { angle = "0.5", rate = "0.03125" } } } }
+        chassis = { sprung = { pitch_stiffness = "0.5", roll_stiffness = "0.5", pitch_damping = "0.5", roll_damping = "0.5", axial_damping = "1", forward_pitch = "0", lateral_roll = "0", accelerating = "0", braking = "0", ride = { air = { speed_pitch = "-0.25", speed_roll = "0.75", climb_pitch = "1", rudder = { angle = "0.5", rate = "0.03125" } } } } }
         orbit = { strips = { texture = "client/textures/orbit.ktx2", layers = [{ width = "2", color = ["1", "1", "1"] }], tiles = { by_width = "0.25" }, scroll = "0.5" }, height = "50" }
+        ridden = "over"
         [units.shell]
         draws = []
         end = "blast"
         trail = "smoke"
         stream = { texture = "client/textures/spray.ktx2", width = "1.5", tiles = "2", scroll = "6", shots = 14 }
+        chassis = { thrust = { wobble = { rate = "0.25", least = "-0.5", most = "0.5" }, roll = "0.125" } }
         [actions.zap]
         beam = { strips = { texture = "client/textures/laser.ktx2", layers = [{ width = "0.5", color = ["1", "0.25", "0"] }, { width = "4", color = ["0.5", "0", "0.75"] }], tiles = { along = "3" }, scroll = "-2.5" }, ms = 95 }
         [actions.lance]
@@ -148,7 +155,8 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         ..TypePlays::default()
     };
     assert_eq!(plays.of_type(bunker), Some(&of_bunker));
-    // Its stream's numbers in floats, each exact in binary, of the first stream texture's group.
+    // Its stream's numbers and its thrust's in floats, each exact in binary, its stream of the
+    // first stream texture's group.
     let of_shell = TypePlays {
         end: Some(blast),
         trail: Some(smoke),
@@ -159,6 +167,14 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
             scroll: 6.0,
             shots: NonZeroU8::new(14),
         }),
+        chassis: Some(ChassisPlay::Thrust(ThrustPlay {
+            wobble: Some(WobblePlay {
+                rate: 0.25,
+                least: -0.5,
+                most: 0.5,
+            }),
+            roll: 0.125,
+        })),
         ..TypePlays::default()
     };
     assert_eq!(plays.of_type(shell), Some(&of_shell));
@@ -212,9 +228,10 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         tread: Some(tread),
         ..TypePlays::default()
     };
-    // The jeep's chassis rides wheels that bounce, the truck's the air, its rudder alone
-    // swaying, each in floats exact in binary.
-    let springs = |ride| ChassisPlay {
+    // The jeep's chassis rides wheels that bounce on a suspension, whose wheels its tires take,
+    // the truck's the air, its rudder alone swaying, each in floats exact in binary; a tread rides
+    // the jeep flat at 0.5 m and over the truck.
+    let springs = |ride| SprungPlay {
         pitch_stiffness: 0.5,
         roll_stiffness: 0.5,
         pitch_damping: 0.5,
@@ -231,11 +248,17 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
             kick: 0.125,
             speed: 20.0,
         }),
+        suspension: Some(SuspensionPlay {
+            lowest: -1.5,
+            steer: 0.375,
+        }),
         length: 4.0,
         width: 2.5,
     });
     let of_jeep = TypePlays {
-        chassis: Some(springs(wheels)),
+        chassis: Some(ChassisPlay::Sprung(springs(wheels))),
+        tires: true,
+        ridden: Some(RiddenPlay::Flat(0.5)),
         ..treads(laid(1, 6.0))
     };
     assert_eq!(plays.of_type(jeep), Some(&of_jeep));
@@ -254,13 +277,14 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
             strips: 0,
             height: 50.0,
         }),
-        chassis: Some(springs(air)),
+        chassis: Some(ChassisPlay::Sprung(springs(air))),
+        ridden: Some(RiddenPlay::Over),
         ..treads(laid(1, 8.0))
     };
     assert_eq!(plays.of_type(truck), Some(&of_truck));
     // The tank's chassis alone, its springs in floats, each exact in binary.
     let of_tank = TypePlays {
-        chassis: Some(ChassisPlay {
+        chassis: Some(ChassisPlay::Sprung(SprungPlay {
             pitch_stiffness: 0.0625,
             roll_stiffness: 0.03125,
             pitch_damping: 0.75,
@@ -271,7 +295,7 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
             accelerating: 0.0625,
             braking: 0.125,
             ride: RidePlay::Treads,
-        }),
+        })),
         ..treads(TreadPlay {
             systems: vec![smoke],
             track: Some(track(0, 14.5)),

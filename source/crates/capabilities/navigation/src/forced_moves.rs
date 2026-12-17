@@ -1,6 +1,6 @@
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Allow, Without};
+use bevy_ecs::query::{Allow, Has, Without};
 use bevy_ecs::system::{Commands, Local, ParamSet, Query, Res, ResMut};
 use campfire_deliveries::{DashDelivering, DashEnd, DeliveryQueue};
 use campfire_geometry::Shape;
@@ -17,7 +17,9 @@ use crate::route::{Route, RouteMut};
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::segment::Segment;
+use crate::trampler::Trampler;
 use crate::walker::Walker;
+use crate::zero_hour::zero_hour_drive::ZeroHourDrive;
 
 /// The forced moves of the units: their dashes, knock backs and teleports.
 #[derive(Debug)]
@@ -58,6 +60,8 @@ impl ForcedMoves {
                         &mut ForcedMove,
                         Option<&Body>,
                         Option<&mut DashDelivering>,
+                        Has<Trampler>,
+                        Option<&mut ZeroHourDrive>,
                     ),
                     Without<Dead>,
                 >,
@@ -73,13 +77,13 @@ impl ForcedMoves {
             order.sort(moving.iter().map(|(entity, &id, ..)| Keyed { id, entity }))
         };
         for &Keyed { entity, .. } in ordered {
-            let (at, mut forced, body) = {
+            let (at, mut forced, body, tramples) = {
                 let moving = units.p1();
-                let (_, _, &at, &forced, body, _) =
+                let (_, _, &at, &forced, body, _, tramples, _) =
                     moving.get(entity).expect("a unit in the order");
-                (at, forced, body.copied())
+                (at, forced, body.copied(), tramples)
             };
-            let walker = Walker::walking(body.as_ref());
+            let walker = Walker::walking(body.as_ref(), tramples);
             let ground = |point: Vec3| Vec3::new(point.x, at.y, point.z);
             let goal = match forced {
                 ForcedMove::Dash {
@@ -148,9 +152,16 @@ impl ForcedMoves {
                 _ => stands,
             };
             let mut moving = units.p1();
-            let (_, _, mut position, mut under_way, _, delivering) =
+            let (_, _, mut position, mut under_way, _, delivering, _, drive) =
                 moving.get_mut(entity).expect("a unit in the order");
             position.set_if_neq(Position::from(place));
+            // A mover keeps the velocity of its step, as the original's physics keep one
+            // velocity whatever moves the object (04-capabilities/navigation.md, A forced move
+            // hands its mover its velocity).
+            if let Some(mut drive) = drive {
+                let moved = at.get().ground_offset(stands);
+                drive.set_if_neq(drive.moved([moved.x, moved.z]));
+            }
             if let (ForcedMove::Dash { to: dash_to, .. }, Some(mut delivering)) =
                 (forced, delivering)
             {

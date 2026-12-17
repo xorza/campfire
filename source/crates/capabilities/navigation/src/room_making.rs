@@ -1,5 +1,5 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{QueryState, With, Without};
+use bevy_ecs::query::{Has, QueryState, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{InRef, Local, SystemId};
 use bevy_ecs::world::World;
@@ -15,6 +15,7 @@ use crate::pathing_grid::PathingGrid;
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::static_tracking::StaticTrackingRun;
+use crate::trampler::Trampler;
 use crate::walker::Walker;
 
 /// The room the static bodies of a batch make for themselves as they spawn, as
@@ -52,7 +53,7 @@ impl RoomMaking {
         InRef(entities): InRef<'_, [Entity]>,
         world: &mut World,
         walkers: &mut QueryState<
-            (Entity, &StableId, &Position, &Body),
+            (Entity, &StableId, &Position, &Body, Has<Trampler>),
             (With<MoveStep>, Without<Dead>),
         >,
         mut scratch: Local<'_, RoomScratch>,
@@ -77,28 +78,31 @@ impl RoomMaking {
         world
             .run_system(run)
             .expect("the static bodies' tracking runs on any world");
-        // The body of the batch, of `walker`'s layer, that overlaps it, if one does: the index
-        // gives the bodies near the walker, so a batch costs each walker a search, not a test
-        // of each of its bodies.
-        let overlapping = |index: &BodyIndex, standing: &[StableId], at: Vec3, walker: &Body| {
-            let placed = Placed::new(at, walker.shape());
-            let mut found = None;
-            index.any_near(walker.layer(), at, walker.shape().bound(), |body| {
-                let overlaps = standing.binary_search(&body.id).is_ok() && body.overlaps(placed);
-                if overlaps {
-                    found = Some(*body);
-                }
-                overlaps
-            });
-            found
-        };
+        // The body of the batch that `walker`, of `body`, meets and that overlaps it, if one does:
+        // the index gives the bodies near the walker, so a batch costs each walker a search, not
+        // a test of each of its bodies.
+        let overlapping =
+            |index: &BodyIndex, standing: &[StableId], at: Vec3, walker: Walker, body: &Body| {
+                let placed = Placed::new(at, body.shape());
+                let mut found = None;
+                index.any_near(walker, at, body.shape().bound(), |body| {
+                    let overlaps =
+                        standing.binary_search(&body.id).is_ok() && body.overlaps(placed);
+                    if overlaps {
+                        found = Some(*body);
+                    }
+                    overlaps
+                });
+                found
+            };
         let index = world.resource::<BodyIndex>();
         inside.clear();
         inside.extend(
             walkers
                 .iter(world)
-                .filter(|&(_, _, at, walker)| {
-                    overlapping(index, standing, at.get(), walker).is_some()
+                .filter(|&(_, _, at, body, tramples)| {
+                    let walker = Walker::walking(Some(body), tramples);
+                    overlapping(index, standing, at.get(), walker, body).is_some()
                 })
                 .map(|(entity, &id, ..)| Keyed { id, entity }),
         );
@@ -110,7 +114,7 @@ impl RoomMaking {
             let unit = world.entity(walker);
             let walker_pos = *unit.get::<Position>().expect("a walker has a place");
             let body = unit.get::<Body>();
-            let kind = Walker::walking(body);
+            let kind = Walker::walking(body, unit.contains::<Trampler>());
             let grid = world.get_resource::<PathingGrid>();
             let planner = world.get_resource::<RoutePlanner>();
             let index = world.resource::<BodyIndex>();
@@ -121,7 +125,7 @@ impl RoomMaking {
                 open.unwrap_or_else(|| walker_pos.get())
             } else {
                 let body = body.expect("a walker a body overlaps has one");
-                let over = overlapping(index, standing, walker_pos.get(), body)
+                let over = overlapping(index, standing, walker_pos.get(), kind, body)
                     .expect("a body of the batch overlaps the walker");
                 over.shape
                     .push_out(over.position, walker_pos.get(), kind.radius.get())

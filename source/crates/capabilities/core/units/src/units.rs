@@ -433,7 +433,7 @@ pub(crate) mod internals {
     pub const TEST_PACKAGE: PackageIndex = PackageIndex::new(u16::MAX);
 
     /// How many test tags `Units::test_tags` declares.
-    const TEST_TAGS: usize = Block::ALL.len() + 2;
+    const TEST_TAGS: usize = Block::ALL.len() + 3;
 
     impl Units {
         /// `change` of the unit types the match loads, after which the match's book of their
@@ -497,10 +497,19 @@ pub(crate) mod internals {
                 detects: true,
                 ..TagData::default()
             };
+            let cleared = TagData {
+                cleared: true,
+                ..TagData::default()
+            };
             let all: Vec<_> = blocks
-                .chain([(name("hidden"), hidden), (name("detects"), detects)])
+                .chain([
+                    (name("hidden"), hidden),
+                    (name("detects"), detects),
+                    (name("cleared"), cleared),
+                ])
                 .collect();
-            all.try_into().expect("a test tag for each block, then two")
+            all.try_into()
+                .expect("a test tag for each block, then three")
         }
 
         /// Seals the match's unit types' tags as `seal_tags` does, with no effect for a tag,

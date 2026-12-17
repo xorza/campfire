@@ -291,6 +291,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `detects = true` | since 1.0 |
 | `blocks = ["cast"]` | since 1.0 |
 | `blocks = ["produce"]` | since 1.0 |
+| `cleared = true` | since 1.0 |
 
 ## Data fields
 
@@ -319,6 +320,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `undying` | combat | since 1.0 |
 | `navigation` | navigation | since 1.0 |
 | `deck` | navigation | since 1.0 |
+| `trampled` | navigation | since 1.0 |
 | `crush` | navigation | since 1.0 |
 | `topple` | navigation | since 1.0 |
 | `flight` | navigation | since 1.0 |
@@ -417,6 +419,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `blocks` | core | since 1.0 |
 | `hidden` | core | since 1.0 |
 | `detects` | core | since 1.0 |
+| `cleared` | core | since 1.0 |
 | `immune` | core | since 1.0 |
 
 ### An effect of an action's `on_resolve`, `on_hit` or `on_end`
@@ -652,6 +655,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `places` | combat | since 1.0 |
 | `pivot` | combat | since 1.0 |
 | `pitch` | combat | since 1.0 |
+| `sweeps` | combat | since 1.0 |
 
 ### The mode's `[navigation]`
 

@@ -103,7 +103,7 @@ impl DeckBook {
     }
 
     /// The walker that walks the decks as `walker`, a walker of the layer they lie over: of its
-    /// radius, on the deck layer; none for a walker of another layer, or with no deck layer.
+    /// radius and trampling, on the deck layer; none for a walker of another layer, or with no deck layer.
     pub(crate) fn deck_walker(&self, walker: Walker) -> Option<Walker> {
         let layer = self
             .layer
@@ -111,7 +111,7 @@ impl DeckBook {
             .filter(|layer| layer.over == walker.layer)?;
         Some(Walker {
             layer: layer.layer,
-            radius: walker.radius,
+            ..walker
         })
     }
 }

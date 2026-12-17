@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::Without;
+use bevy_ecs::query::{Has, Without};
 use bevy_ecs::system::Query;
 use campfire_common::Tick;
 use campfire_math::{Num, Vec3};
@@ -20,6 +20,7 @@ use crate::route::{RouteFound, RouteMut};
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::segment::Segment;
+use crate::trampler::Trampler;
 use crate::walker::Walker;
 
 /// The parts of a unit the planning of its route reads and answers.
@@ -28,7 +29,7 @@ pub(crate) type Asking = (
     &'static StableId,
     &'static Position,
     RouteMut,
-    Option<&'static Body>,
+    (Option<&'static Body>, Has<Trampler>),
     Option<&'static Team>,
     &'static Progress,
     Option<&'static Leaving>,

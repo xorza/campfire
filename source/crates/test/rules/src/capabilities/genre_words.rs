@@ -73,13 +73,14 @@ const GAMES: [[&str; 2]; 1] = [["zero", "hour"]];
 /// The files outside a game's module that name a game, each for a reason: the importer's root,
 /// which publishes its games' surface, its command line's list of games and the binary that
 /// imports the one it names; the movement model's variant of a game's locomotor, the navigation
-/// module's declaration of its parts and books, the locomotor data's section of it, the steering
-/// that reads a driven walker's step, the walk that drives its walkers and the wings that fly its
-/// fliers.
-const GAME_NAMED: [&str; 9] = [
+/// module's declaration of its parts and books, the locomotor data's section of it, the forced
+/// moves that hand a driven unit its velocity, the steering that reads a driven walker's step, the
+/// walk that drives its walkers and the wings that fly its fliers.
+const GAME_NAMED: [&str; 10] = [
     "crates/apps/import/src/lib.rs",
     "crates/apps/import/src/command_line/mod.rs",
     "crates/apps/import/src/main.rs",
+    "crates/capabilities/navigation/src/forced_moves.rs",
     "crates/capabilities/navigation/src/movement_model.rs",
     "crates/capabilities/navigation/src/lib.rs",
     "crates/capabilities/navigation/src/locomotor_data/mod.rs",

@@ -67,6 +67,7 @@ pub(crate) mod view_console;
 pub(crate) mod view_dice;
 pub(crate) mod view_systems;
 pub(crate) mod weapon_clips;
+pub(crate) mod wheel_pose;
 
 /// Draws the match: the map's lights, its ground as a plane over its bounds where no terrain draws
 /// it, a capsule for every unit the client holds, colored by team, a projectile's models turned

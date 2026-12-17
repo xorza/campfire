@@ -489,6 +489,22 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // A trampled creep, which walks: only a static body is trampled.
+    Flaw::of(
+        UNITS,
+        Edit::Replace(
+            r#"collision = { radius = "0.35" }"#,
+            "collision = { radius = \"0.35\" }\ntrampled = true",
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &unit_type("melee_creep"),
+                &NavigationDataError::TrampledNotStatic,
+            )
+        },
+    ),
     Flaw::of(
         UNITS,
         Edit::Replace(

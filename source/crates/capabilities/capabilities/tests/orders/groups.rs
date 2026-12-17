@@ -32,6 +32,7 @@ fn a_move_to_a_group_keeps_its_shape_away_from_its_box_and_shares_one_route_sear
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::ZERO).unwrap(),
+            tramples: false,
         };
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         Navigation::load_pathing(&mut game, grid, [walker]);

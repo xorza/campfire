@@ -5,6 +5,7 @@ use campfire_declarations::RoleForm;
 use campfire_sim::{Position, StableId};
 use campfire_units::{Body, Dead, Walk};
 
+use crate::arrived_at::ArrivedAt;
 use crate::navigation_book::NavigationBook;
 use crate::on_path::OnPath;
 use crate::path_arrivals::{PathArrival, PathArrivals};
@@ -17,7 +18,10 @@ pub(crate) struct PathFollowing;
 impl PathFollowing {
     /// Sends each path walker with no attack target and no cast walking in range, on its path, to
     /// the waypoint it walks to, and on to the next once the waypoint is within its body, or it
-    /// stands on the waypoint with no body: walkers that push each other never stand on one point.
+    /// stands on the waypoint with no body, or its walk there ended, as near as it came: walkers
+    /// that push each other never stand on one point, and one that arrived at the crowd there
+    /// would walk to it again each tick (04-capabilities/navigation.md, A path walker goes on once
+    /// its walk to a waypoint ends).
     /// Past the last waypoint it goes as its path's walk says, and, on the server, joins the path
     /// arrivals, by stable id in each tick, whose `on_path_end` the mode runs; a predicting
     /// client's form `F` walks alike and leaves the hook to the server. A walker that chased a
@@ -33,7 +37,7 @@ impl PathFollowing {
                 &mut PathWalker,
                 Option<&ActionProgress>,
                 Walk,
-                Option<&Body>,
+                (Option<&Body>, Option<&ArrivedAt>),
             ),
             Without<Dead>,
         >,
@@ -49,7 +53,9 @@ impl PathFollowing {
         );
         reached.clear();
         let paths = &navigation.paths;
-        for ((&id, &position), path, mut walker, progress, mut walk, body) in &mut walkers {
+        for ((&id, &position), path, mut walker, progress, mut walk, (body, arrived)) in
+            &mut walkers
+        {
             let busy = |progress: &ActionProgress| {
                 progress.attack_target().is_some() || progress.is_approaching()
             };
@@ -58,10 +64,12 @@ impl PathFollowing {
             }
             let path = path.get();
             let mut waypoint = paths.waypoint(path, walker.next(), walker.walks_from());
+            let walked = |at| arrived.and_then(|arrived| arrived.get()) == Some(at);
             if waypoint.is_some_and(|at| {
-                position
-                    .get()
-                    .within_ground(at, Body::shape_of(body).bound())
+                walked(at)
+                    || position
+                        .get()
+                        .within_ground(at, Body::shape_of(body).bound())
             }) {
                 let len = u32::try_from(paths.points(path).len()).expect("waypoints fit u32");
                 let ended = walker.advance(len, paths.walk(path));

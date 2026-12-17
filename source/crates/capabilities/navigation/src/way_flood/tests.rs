@@ -53,6 +53,7 @@ fn flood(radius: Num, walls: &[u64]) -> WayFlood {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
+        tramples: false,
     };
     let room = KindRoom::new(grid(), &RoomRule::Radius, walker);
     let walker = WalkerWalls {
@@ -105,6 +106,7 @@ fn a_window_round_a_point_is_clamped_to_the_grid_and_walks_from_its_own_edge() {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).unwrap(),
+        tramples: false,
     };
     let walker = WalkerWalls {
         room: KindRoom::new(grid(), &RoomRule::Radius, walker),

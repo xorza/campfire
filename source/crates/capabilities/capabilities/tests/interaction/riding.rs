@@ -687,6 +687,7 @@ fn grid(game: &mut Match, rides: Rides) {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).unwrap(),
+        tramples: false,
     };
     MapBook::amend(game, |_, map| map.bounds = bounds);
     Navigation::load_pathing(game, Grid::new(Num::ONE, bounds).unwrap(), [walker]);
@@ -2352,6 +2353,7 @@ fn a_flier_over_a_static_body_lands_where_zero_hours_transport_lands() {
             Walker {
                 layer,
                 radius: Distance::new(Num::HALF).unwrap(),
+                tramples: false,
             },
         );
     }
@@ -2360,6 +2362,7 @@ fn a_flier_over_a_static_body_lands_where_zero_hours_transport_lands() {
     let kinds = [Layer::FIRST, air].map(|layer| Walker {
         layer,
         radius: Distance::new(Num::HALF).unwrap(),
+        tramples: false,
     });
     Navigation::load_pathing(&mut game, Grid::new(Num::ONE, bounds).unwrap(), kinds);
     Spawn::of(rides.bunker, (0, 0, 0))

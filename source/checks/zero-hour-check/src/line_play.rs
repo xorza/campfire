@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::num::NonZeroU32;
 
 use campfire_capabilities::Order;
@@ -5,7 +6,7 @@ use campfire_harness::MatchUnits;
 use campfire_math::{Num, Vec3};
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_sim::{Position, StableId};
+use campfire_sim::{Position, SimWorld, StableId};
 use campfire_units::{Body, GroundPoint, MapBook, MatchGround};
 
 use crate::failure::CheckFailure;
@@ -105,20 +106,32 @@ impl LinePlay {
                 to,
             },
         ])?;
-        let stood = Self::position(play, crusader);
-        let blocked = !Self::clear(play, crusader, worker);
+        let standing = |play: &MatchPlay<'_>, unit| {
+            Standing::of(play, unit).expect("the line play's units stand until it strikes")
+        };
+        let stood = standing(play, crusader);
+        let blocked = !Standing::clear([stood, standing(play, worker)], play);
         let full = play.life(worker);
         let attack = [Order::one(
             crusader,
             OrdersDirective::Attack { target: worker },
         )];
         play.order_as(AMERICA, &attack);
-        let struck = play.run_until(|play| play.life(worker) != full).is_some();
-        let fired = Self::position(play, crusader);
-        let target = Self::position(play, worker);
-        let nearer = (stood - target).length() - (fired - target).length();
+        // The strike may kill the worker, which then is gone: its stand is its last.
+        let last = Cell::new(standing(play, worker));
+        let struck = (play.run_until(|play| {
+            if let Some(stands) = Standing::of(play, worker) {
+                last.set(stands);
+            }
+            play.life(worker) != full
+        }))
+        .is_some();
+        let fired = standing(play, crusader);
+        let target = last.get();
+        let nearer = (stood.ground() - target.ground()).length()
+            - (fired.ground() - target.ground()).length();
         let walked = nearer > Num::int(WALKED);
-        let clear = Self::clear(play, crusader, worker);
+        let clear = Standing::clear([fired, target], play);
         Ok(LineSteps {
             blocked,
             walked,
@@ -171,26 +184,6 @@ impl LinePlay {
         })
     }
 
-    /// Where `unit` stands on the ground plane.
-    fn position(play: &MatchPlay<'_>, unit: StableId) -> Vec3 {
-        let units = MatchUnits::of(play.game());
-        let position = units.unit(unit).get::<Position>().expect("a unit's place");
-        let position = position.get();
-        Vec3::new(position.x, Num::ZERO, position.z)
-    }
-
-    /// Whether the line from `attacker`'s top to `target`'s center clears the ground by `SLACK`
-    /// where they stand.
-    fn clear(play: &MatchPlay<'_>, attacker: StableId, target: StableId) -> bool {
-        let ground = play.game().resource::<MatchGround>();
-        let units = MatchUnits::of(play.game());
-        let [attacker, target] = [attacker, target].map(|id| units.unit(id));
-        let bodies = [attacker, target].map(|unit| unit.get::<Body>());
-        let places =
-            [attacker, target].map(|unit| unit.get::<Position>().expect("a unit's place").get());
-        Self::clears(ground, bodies, places, SLACK)
-    }
-
     /// Whether the line from the top of a unit of the body `bodies[0]` at `places[0]` to the
     /// center of one of `bodies[1]` at `places[1]` clears the match's `ground` by `slack`, as an
     /// action's reach tests it.
@@ -202,5 +195,42 @@ impl LinePlay {
     ) -> bool {
         let [from, to] = [0, 1].map(|end| Body::volume(bodies[end], places[end], ground));
         ground.clear_line(from.top(), to.center(), slack)
+    }
+}
+
+/// Where a unit stands, and its body, none for a unit of none.
+#[derive(Debug, Clone, Copy)]
+struct Standing {
+    place: Vec3,
+    body: Option<Body>,
+}
+
+impl Standing {
+    /// Where `unit` stands, none once it is gone from the match.
+    fn of(play: &MatchPlay<'_>, unit: StableId) -> Option<Self> {
+        let entity = play.game().entity_of(unit)?;
+        let unit = play.game().entity(entity);
+        Some(Self {
+            place: unit.get::<Position>().expect("a unit's place").get(),
+            body: unit.get::<Body>().copied(),
+        })
+    }
+
+    /// Its place on the ground plane.
+    const fn ground(self) -> Vec3 {
+        Vec3::new(self.place.x, Num::ZERO, self.place.z)
+    }
+
+    /// Whether the line from the top of `stands[0]` to the center of `stands[1]` clears the
+    /// match's ground by `SLACK`.
+    fn clear(stands: [Self; 2], play: &MatchPlay<'_>) -> bool {
+        let ground = play.game().resource::<MatchGround>();
+        let bodies = stands.map(|stand| stand.body);
+        LinePlay::clears(
+            ground,
+            [bodies[0].as_ref(), bodies[1].as_ref()],
+            stands.map(|stand| stand.place),
+            SLACK,
+        )
     }
 }

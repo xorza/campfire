@@ -18,6 +18,10 @@ pub struct TagData {
     pub hidden: bool,
     #[serde(default)]
     pub detects: bool,
+    /// Whether a build clears a unit of it (04-capabilities/production.md, A build clears what
+    /// its tag says).
+    #[serde(default)]
+    pub cleared: bool,
     /// The tags whose modifiers it holds without effect.
     #[serde(default)]
     pub immune: Vec<DeclaredName>,
@@ -37,10 +41,15 @@ impl TagData {
         } else {
             blocks
         };
-        if self.detects {
+        let detects = if self.detects {
             hidden.with_detects()
         } else {
             hidden
+        };
+        if self.cleared {
+            detects.with_cleared()
+        } else {
+            detects
         }
     }
 }

@@ -28,8 +28,8 @@ pub(crate) const SERVER_DATA: &str = "server-data";
 /// The local client's data directory, in the run's directory; its local server's is `server`
 /// under it.
 pub(crate) const LOCAL_DATA: &str = "local-data";
-/// The bot the check stops once the server logged its first order and each other bot's order of
-/// that stamp, and starts again with its key file.
+/// The bot the check stops once the server logged the first order of every bot, and starts again
+/// with its key file.
 pub(crate) const RESTARTED: usize = 1;
 /// The check stops the server once it logged an input of this stamp or a later one, which the
 /// second orders of the scripts are, and starts it again on its data directory.
@@ -142,8 +142,8 @@ impl<'a> LanMatch<'a> {
 
     /// Starts the server on a port the OS picks, waits until it listens; starts the impostor and
     /// waits until it ended, so its start shares the machine with no order; starts the bots;
-    /// once the server logged the first order of bot `RESTARTED` and each other bot's order of
-    /// that stamp, stops that bot and starts it again with its key file; once it logged an input
+    /// once the server logged the first order of every bot, stops bot `RESTARTED` and starts it
+    /// again with its key file; once it logged an input
     /// stamped `SERVER_STOP` or later, stops the server and starts it again on its data directory
     /// and its port; and waits until every process ended or the deadline passed.
     pub(crate) fn play(&mut self) -> Result<Played, CheckError> {
@@ -268,12 +268,8 @@ impl<'a> LanMatch<'a> {
         Ok(false)
     }
 
-    /// Waits until the server logged the first input of the player slot that bot `RESTARTED`
-    /// learned it plays, and an input of each bot's player slot stamped as late or later, and
-    /// bot `RESTARTED` logged that it sent its first, or the deadline passed; whether it did. A
-    /// bot's order of that stamp still on its way would share the machine with the restarted
-    /// bot's new process as it starts, and could miss its stamp tick; the bot logs its send after
-    /// the server can log the input, so a stop before its own line would lose a send it made.
+    /// Waits until every bot learned its player slot and the server logged its first input, as
+    /// `first_orders_in` reads them, or the deadline passed; whether it did.
     fn first_orders_logged(&mut self, deadline: Instant) -> Result<bool, CheckError> {
         let mut player_slots: Vec<Option<PlayerSlot>> = vec![None; self.scripts.len()];
         let mut seen_bots = vec![0; player_slots.len()];
@@ -300,24 +296,10 @@ impl<'a> LanMatch<'a> {
                 self.tail(Process::Bot(RESTARTED))
                     .read_past::<OrdersSent>(&mut seen_sent)?,
             );
-            if let Some(player_slots) = player_slots.iter().copied().collect::<Option<Vec<_>>>() {
-                let first = logged
-                    .iter()
-                    .filter(|input| input.player_slot == player_slots[RESTARTED])
-                    .map(|input| input.stamp)
-                    .min();
-                let reached = |stamp: Tick| {
-                    player_slots.iter().all(|&player_slot| {
-                        logged
-                            .iter()
-                            .any(|input| input.player_slot == player_slot && input.stamp >= stamp)
-                    })
-                };
-                let sent_first =
-                    |stamp: Tick| sent.iter().any(|orders: &OrdersSent| orders.stamp == stamp);
-                if first.is_some_and(|first| reached(first) && sent_first(first)) {
-                    return Ok(true);
-                }
+            if let Some(player_slots) = player_slots.iter().copied().collect::<Option<Vec<_>>>()
+                && first_orders_in(&player_slots, &logged, &sent)
+            {
+                return Ok(true);
             }
             thread::sleep(POLL);
         }
@@ -362,6 +344,28 @@ fn log_extra() -> String {
     )
 }
 
+/// Whether the server logged, in `logged`, an input of each of `player_slots`, the bots' in order,
+/// and bot `RESTARTED` logged, in `sent`, that it sent the first of its own. The bots' scripts give
+/// their first orders one tick, which each bot stamps by its own clock, a tick apart at times: a
+/// first order still on its way would share the machine with the restarted bot's new process as
+/// it starts, and could miss its stamp tick; and a wait past it would reach the bots' next orders,
+/// as the server's stop does, and lose the restarted bot's next send with both its ends. The bot
+/// logs its send after the server can log the input, so a stop before its own line would lose a
+/// send it made.
+fn first_orders_in(
+    player_slots: &[PlayerSlot],
+    logged: &[InputLogged],
+    sent: &[OrdersSent],
+) -> bool {
+    let every = (player_slots.iter())
+        .all(|&player_slot| logged.iter().any(|input| input.player_slot == player_slot));
+    let first = (logged.iter())
+        .filter(|input| input.player_slot == player_slots[RESTARTED])
+        .map(|input| input.stamp)
+        .min();
+    every && first.is_some_and(|first| sent.iter().any(|orders| orders.stamp == first))
+}
+
 /// A command of `executable`, a server or a client, whose JSON file holds each frame's start
 /// beyond its own file filter.
 fn framed(executable: &Path) -> Command {
@@ -374,6 +378,7 @@ fn framed(executable: &Path) -> Command {
 mod tests {
     use campfire_log::internals::capture_named;
     use campfire_log::{LogEvent, LogLine};
+    use campfire_protocol::InputSeq;
     use tracing::trace;
 
     use super::*;
@@ -400,6 +405,36 @@ mod tests {
         let server_read = read(&lines[0]).read::<ServerFrame>().unwrap();
         let client_read = read(&lines[1]).read::<ClientFrame>().unwrap();
         assert_eq!((server_read, client_read), (Some(server), Some(client)));
+    }
+
+    #[test]
+    fn the_restart_waits_for_every_bots_first_order_whatever_its_stamp() {
+        // Bot 0 plays player slot 1 and bot `RESTARTED`, 1, player slot 0, as on a macOS runner of
+        // CI run 49950538805: both scripts order at tick 20, which bot 1 stamped 21 and bot 0 20.
+        // Once the server logged both and bot 1 logged its send, the restart is due; with bot 0's
+        // order still on its way, or bot 1's send unlogged, it is not; nor is it with bot 0's and
+        // only bot 1's next order logged.
+        let (zero, one) = (PlayerSlot::new(0), PlayerSlot::new(1));
+        let input = |player_slot, seq, stamp| InputLogged {
+            player_slot,
+            seq: InputSeq::new(seq),
+            stamp: Tick::new(stamp),
+            tick: Tick::new(stamp),
+            next_tick: Tick::new(stamp),
+        };
+        let sent = |stamp| OrdersSent {
+            player_slot: zero,
+            seq: InputSeq::new(0),
+            stamp: Tick::new(stamp),
+            orders: 1,
+        };
+        let slots = [one, zero];
+        let both = [input(zero, 0, 21), input(one, 0, 20)];
+        assert!(first_orders_in(&slots, &both, &[sent(21)]));
+        assert!(!first_orders_in(&slots, &both[..1], &[sent(21)]));
+        assert!(!first_orders_in(&slots, &both, &[]));
+        assert!(!first_orders_in(&slots, &[input(one, 0, 20)], &[sent(51)]));
+        assert!(!first_orders_in(&slots, &both, &[sent(51)]));
     }
 
     #[test]

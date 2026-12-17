@@ -10,6 +10,7 @@ use crate::zero_hour::error::TypeError;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::types::damage_effect::DamageEffect;
 
@@ -33,11 +34,21 @@ impl CrushImport {
         DeclaredName::new("crush").expect("a name")
     }
 
-    /// The tags of `crush`'s object that `names` gives: `crushable_<n>` for each level `n` of a
-    /// crusher that crushes or squishes it.
-    pub(crate) fn tags(crush: IniCrush, names: &RulesNames) -> impl Iterator<Item = &DeclaredName> {
+    /// The tags of `object` that `names` gives: `crushable_<n>` for each level `n` of a crusher
+    /// that crushes or squishes it, or fells it, of a level above 1, as `ToppleUpdate::onCollide`
+    /// topples its object whatever its `CrushableLevel` (09-zero-hour.md, `ToppleUpdate` fells for
+    /// a crusher above 1).
+    pub(crate) fn tags<'a>(
+        object: &IniObject,
+        names: &'a RulesNames,
+    ) -> impl Iterator<Item = &'a DeclaredName> + use<'a> {
+        let crush = object.crush();
+        let felled = object.felled().is_some();
         (1..=IniCrush::LEVELS)
-            .filter(move |&level| crush.crushed_by(u8::try_from(level).expect("a level is a byte")))
+            .filter(move |&level| {
+                let level = u8::try_from(level).expect("a level is a byte");
+                crush.crushed_by(level) || (felled && level > 1)
+            })
             .map(|level| &names.crushable[level - 1])
     }
 

@@ -1,7 +1,7 @@
 use std::num::NonZeroI64;
 
 use campfire_units::internals::Spawn;
-use campfire_units::{AccelStep, MoveStep, UnitTypeCore};
+use campfire_units::{AccelStep, DashTo, ForcedMove, ForcedStep, MoveStep, UnitTypeCore};
 use campfire_values::TypeScope;
 
 use super::*;
@@ -31,6 +31,7 @@ fn tread(game: &mut Match, at: (i32, i32, i32), to: Vec3, accel: Num) -> StableI
             turn,
             accel,
             ZeroHourDrive::default(),
+            Turning::default(),
         ))
         .place(game);
     *game.part_mut::<Destination>(id) = Destination::to(Some(to));
@@ -75,12 +76,14 @@ fn a_tread_drives_to_its_goal_brakes_lands_on_it_and_stops() {
             game.part::<Progress>(id).stuck_ticks() < stuck_after,
             "tick {tick}"
         );
-        // A client drives its mover as its server does.
+        // A client drives its mover as its server does, and it goes straight.
         assert_eq!(client.part::<Position>(id).get(), at, "tick {tick}");
         assert_eq!(
             client.part::<ZeroHourDrive>(id),
             game.part::<ZeroHourDrive>(id)
         );
+        assert_eq!(game.part::<Turning>(id), &Turning::Straight);
+        assert_eq!(client.part::<Turning>(id), game.part::<Turning>(id));
         if tick == 7 {
             // Mid-brake, its velocity of 1.5 m a tick survives a save and a restore.
             assert_eq!(
@@ -96,6 +99,38 @@ fn a_tread_drives_to_its_goal_brakes_lands_on_it_and_stops() {
     game.step();
     assert_eq!(game.part::<Position>(id).get(), Vec3::from((20, 0, 0)));
     assert_eq!(game.part::<ZeroHourDrive>(id).velocity(), [Num::ZERO; 2]);
+}
+
+#[test]
+fn a_forced_move_hands_its_mover_the_velocity_of_its_step() {
+    // A dash of 2 m a tick carries a tread from the origin to (6, 0, 0) in ticks 0 to 2, its
+    // velocity each tick its step's, 2 m along x; it then drives on along its route from 2 m a
+    // tick, 3 m on in tick 3, gaining the 1 m its step of 3 lacks, within its 1.5, where from a
+    // stop it would drive 1.5 m (04-capabilities/navigation.md, A forced move hands its mover
+    // its velocity).
+    let mut game = walk_match();
+    Navigation::load_open_pathing(&mut game, Num::ONE, [-8, -8], [28, 8], [ground(Num::HALF)]);
+    let id = tread(&mut game, (0, 0, 0), Vec3::from((20, 0, 0)), ONE_HALF);
+    let dash = ForcedMove::Dash {
+        to: DashTo::Point(Vec3::from((6, 0, 0))),
+        step: ForcedStep::new(Num::int(2)).unwrap(),
+    };
+    game.insert_parts(id, dash);
+    let mut moves = Vec::new();
+    for _ in 0..5 {
+        game.step();
+        let velocity = game.part::<ZeroHourDrive>(id).velocity();
+        moves.push((game.part::<Position>(id).get().x, velocity));
+    }
+    let along = |x: i64, speed: i64| (Num::int(x), [Num::int(speed), Num::ZERO]);
+    let expected = [
+        along(2, 2),
+        along(4, 2),
+        along(6, 2),
+        along(9, 3),
+        along(12, 3),
+    ];
+    assert_eq!(moves, expected);
 }
 
 #[test]
@@ -184,6 +219,7 @@ fn a_stuck_mover_moves_the_friend_that_brakes_it_off_its_route() {
             TurnStep::new(Num::int(5)).unwrap(),
             AccelStep::new(ONE_HALF).unwrap(),
             ZeroHourDrive::default(),
+            Turning::default(),
         ))
         .place(&mut game);
     *game.part_mut::<Destination>(id) = Destination::to(Some(goal));
@@ -195,11 +231,17 @@ fn a_stuck_mover_moves_the_friend_that_brakes_it_off_its_route() {
     let mut arrived = None;
     for tick in 1..=200 {
         game.step();
+        if tick == 1 {
+            // From a stop it turns none of the 135° it wants, and turns right.
+            assert_eq!(game.part::<Turning>(id), &Turning::Right);
+        }
         if arrived.is_none() && game.part::<Destination>(id).get().is_none() {
             arrived = Some(tick);
         }
     }
     assert_eq!(arrived, Some(75));
     assert_eq!(game.part::<Position>(id).get(), goal);
+    // Arrived, it holds its place and goes straight.
+    assert_eq!(game.part::<Turning>(id), &Turning::Straight);
     assert_ne!(game.part::<Position>(friend).get(), at);
 }

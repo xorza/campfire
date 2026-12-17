@@ -3,11 +3,12 @@ use std::collections::BTreeMap;
 use campfire_client_files::{
     AnimationMode, ClientModel, ClientUnit, ClipRounds, ConditionTest, FireBone, LookDraw,
     LookShown, LookState, LookTransition, LookVariant, LookVariation, MarkedClips, ModelScale,
-    ModelTop, NodeUpgrade, ObjectLook, SpeedRange, StartFrame, StateAnimation, StateBone,
-    StateClip, StatePlay, StateSystem, SystemBones,
+    ModelTop, NodeUpgrade, ObjectLook, Ridden, SpeedRange, StartFrame, StateAnimation, StateBone,
+    StateClip, StatePlay, StateSystem, SystemBones, Tire, TireLook,
 };
 use campfire_combat::BarrelData;
 use campfire_common::DeclaredName;
+use campfire_math::Num;
 
 use crate::zero_hour::error::{NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
@@ -20,8 +21,10 @@ use crate::zero_hour::format::ini::object_ini::ini_animation::{
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, PlacedAs};
 use crate::zero_hour::format::ini::object_ini::ini_recoil::IniRecoil;
+use crate::zero_hour::format::ini::object_ini::ini_truck::TireBone;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
+use crate::zero_hour::format::ini::particle_system_ini::ParticleSystemIni;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::looks::barrel_recoil::BarrelRecoil;
@@ -223,8 +226,10 @@ impl LooksImport<'_, '_> {
             }
             unit_look.turret = self.node(draws, |draw| draw.turret.as_deref())?;
             unit_look.turret_pitch = self.node(draws, |draw| draw.turret_pitch.as_deref())?;
-            // A type of build variations is its first variation's, its bones too.
+            unit_look.tires = self.tires(object, &rules.particles)?;
+            // A type of build variations is its first variation's, its bones and its crush too.
             let boned = rules.variations.fielded(ini, object);
+            unit_look.ridden = Self::ridden(boned);
             let parking = object.build().parking;
             let rest = (self.models).bones(boned, parking, &mut self.stores.losses);
             let ModelRest {
@@ -233,6 +238,7 @@ impl LooksImport<'_, '_> {
                 helipad,
                 airfield,
                 dock,
+                drive,
                 waiting,
                 exit_bones,
             } = self.bones_or_none(object, rest)?;
@@ -245,7 +251,7 @@ impl LooksImport<'_, '_> {
             if let Some(of_parent) = rules.variations.objects_of(ini, object) {
                 let mut looks = Vec::with_capacity(of_parent.len());
                 for variation in of_parent {
-                    looks.push(self.variation_look(variation, &unit_look, flags)?);
+                    looks.push(self.variation_look(variation, &unit_look, rules, flags)?);
                 }
                 unit_look.variations = looks;
             }
@@ -286,12 +292,14 @@ impl LooksImport<'_, '_> {
             // `DockUpdate::loadDockPositions` skips its bones.
             let ignores_dock = object.kinds().holds(ObjectKind::IgnoreDockingBones);
             let dock = dock.filter(|_| !ignores_dock);
+            let drive = drive.filter(|_| !ignores_dock);
             let waiting = if ignores_dock { Vec::new() } else { waiting };
             if helipad.is_some() || airfield.is_some() || dock.is_some() {
                 let added = self.stores.additions.type_mut(&type_name);
                 added.helipad = helipad;
                 added.airfield_bones = airfield;
                 added.dock = dock;
+                added.dock_drive = drive;
             }
             if !waiting.is_empty() {
                 self.stores.additions.type_mut(&type_name).waiting = waiting;
@@ -426,12 +434,14 @@ impl LooksImport<'_, '_> {
         Ok(launches)
     }
 
-    /// The look of `variation`, a build variation of the object of `parent`: its draws and its
-    /// turret's node, or `parent`'s own for one whose look drops, its states counted.
+    /// The look of `variation`, a build variation of the object of `parent` of `rules`: its draws,
+    /// its turret's node and its tires, or `parent`'s own for one whose look drops, its states
+    /// counted.
     fn variation_look(
         &mut self,
         variation: &IniObject,
         parent: &ClientUnit,
+        rules: &ZeroHourRules,
         flags: &LookFlags,
     ) -> Result<LookVariation, ZeroHourError> {
         let draws = variation.draws();
@@ -448,11 +458,13 @@ impl LooksImport<'_, '_> {
                 draws: own,
                 turret: self.node(draws, |draw| draw.turret.as_deref())?,
                 turret_pitch: self.node(draws, |draw| draw.turret_pitch.as_deref())?,
+                tires: self.tires(variation, &rules.particles)?,
             },
             None => LookVariation {
                 draws: parent.draws.clone(),
                 turret: parent.turret.clone(),
                 turret_pitch: parent.turret_pitch.clone(),
+                tires: parent.tires.clone(),
             },
         };
         Ok(look)
@@ -725,6 +737,89 @@ impl LooksImport<'_, '_> {
         };
         self.conditions.entry(name.clone()).or_insert(test);
         Ok(Some(name))
+    }
+
+    /// The tires of `object`'s first truck draw whose model has any (09-zero-hour.md, The import
+    /// keeps the truck draw's tires): its model's pivots its bones name, of either case, as
+    /// `W3DTruckDraw::updateBones` finds them, the front and the rear pair each when its left is
+    /// found, its right when found too, and a mid pair when both are; its spin its
+    /// `TireRotationMultiplier`, and its slide that times its `PowerslideRotationAddition` when its
+    /// `PowerslideSpray` names a system of `systems`, as it powerslides only then, else none. None
+    /// of no truck draw with a tire its model has, and of a number no `Num` holds, counted.
+    fn tires(
+        &mut self,
+        object: &IniObject,
+        systems: &ParticleSystemIni,
+    ) -> Result<Option<TireLook>, ZeroHourError> {
+        for draw in object.draws() {
+            let (Some(model), Some(truck)) = (&draw.model, &draw.truck) else {
+                continue;
+            };
+            let NamedModel::Nodes { nodes, .. } = self.model(model)? else {
+                continue;
+            };
+            let found = |bone: TireBone| {
+                let named = truck.bones[bone as usize].as_deref()?;
+                nodes.pivot_name(named).map(str::to_owned)
+            };
+            let mut tires = Vec::new();
+            for pair in TireBone::PAIRS {
+                let [left, right] = pair.map(|bone| found(bone).map(|node| (bone, node)));
+                let turned = match (left, right) {
+                    (Some(left), right) if pair[0].outer() => [Some(left), right],
+                    (Some(left), Some(right)) => [Some(left), Some(right)],
+                    _ => [None, None],
+                };
+                tires.extend(turned.into_iter().flatten().map(|(bone, node)| Tire {
+                    node,
+                    axle: bone.axle(),
+                    side: bone.side(),
+                }));
+            }
+            if tires.is_empty() {
+                continue;
+            }
+            let slides =
+                (truck.spray.as_ref()).is_some_and(|spray| systems.systems().contains_key(spray));
+            let slide = if slides {
+                truck.rotation * truck.powerslide
+            } else {
+                0.0
+            };
+            let (Ok(spin), Ok(slide)) = (
+                game_float::to_num(truck.rotation),
+                game_float::to_num(slide),
+            ) else {
+                let lost = Dropped::of(&object.name, EffectDropCause::Number);
+                self.stores.losses.drop(lost);
+                return Ok(None);
+            };
+            return Ok(Some(TireLook {
+                nodes: tires,
+                spin,
+                slide,
+            }));
+        }
+        Ok(None)
+    }
+
+    /// How a chassis on treads rides over `object`, as `calcPhysicsXformTreads` rides the object
+    /// its physics overlaps (09-zero-hour.md, The import says how each type is ridden): flat at
+    /// `FLATTENED_OBJECT_HEIGHT` of infantry or of a low overlappable object, over any other; none
+    /// of one no crusher drives over, of shrubbery, which it drives through, and of one that
+    /// topples, which falls of its own.
+    fn ridden(object: &IniObject) -> Option<Ridden> {
+        let kinds = object.kinds();
+        let driven = object.crush().crushed() && object.felled().is_none();
+        if !driven || kinds.holds(ObjectKind::Shrubbery) {
+            return None;
+        }
+        let flat = kinds.holds(ObjectKind::Infantry) || kinds.holds(ObjectKind::LowOverlappable);
+        Some(if flat {
+            Ridden::Flat(Num::HALF)
+        } else {
+            Ridden::Over
+        })
     }
 
     /// The node of `draws` that `bone` names, as its turret turns or pitches it: the pivot of the

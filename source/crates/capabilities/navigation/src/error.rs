@@ -89,6 +89,9 @@ pub enum NavigationDataError {
     /// A unit type's body lies on the mode's deck layer.
     #[error("a body on the deck layer, which walkers step onto from its base")]
     BodyOnDeckLayer,
+    /// A unit type of `trampled = true` walks, or has no body.
+    #[error("a trampling on a type of no body, or one that walks")]
+    TrampledNotStatic,
     /// A unit type of `deck = true` walks, or its body is no box.
     #[error("a deck on a type whose body is no box that stands")]
     DeckNotBox,

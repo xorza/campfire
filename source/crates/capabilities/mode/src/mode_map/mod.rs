@@ -217,10 +217,12 @@ impl ModeMap {
     }
 
     /// The bodies of its placed units that do not walk, whose bodies `body_of` gives by unit
-    /// type and variation, and none for a type that walks: what a walk check takes of them.
+    /// type and variation, and none for a type that walks, each trampled as `trampled` says of its
+    /// type: what a walk check takes of them.
     pub fn placed_bodies(
         &self,
         body_of: impl Fn(UnitType, Option<Variation>) -> Option<BodyForm>,
+        trampled: impl Fn(UnitType) -> bool,
     ) -> Vec<PlacedBody> {
         let placed = self.placed.iter().enumerate();
         let bodies = placed.filter_map(|(unit, placed)| {
@@ -229,6 +231,7 @@ impl ModeMap {
                 unit_type: placed.unit_type,
                 position: placed.position,
                 body: body_of(placed.unit_type, placed.variation)?.at(placed.angle),
+                trampled: trampled(placed.unit_type),
             })
         });
         bodies.collect()

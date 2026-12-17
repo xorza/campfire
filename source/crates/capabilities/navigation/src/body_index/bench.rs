@@ -27,6 +27,7 @@ pub(crate) fn body_index(c: &mut Criterion) {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(KernelScene::centimeters(50)).expect("a bench's radius"),
+        tramples: false,
     };
     let mut points = KernelScene::new(22);
     let steps: Vec<Segment> = (0..INPUTS)

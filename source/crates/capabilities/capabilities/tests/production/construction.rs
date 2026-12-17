@@ -20,7 +20,7 @@ use campfire_units::{
     LivingSpawns, LoweredSample, LoweredSamples, MapBook, MapSpace, MatchGround, SeenBy, SpawnOf,
     StatId, UnitsWorld, Wall,
 };
-use campfire_values::{DeathKind, RelationSet, Share, TeamSet};
+use campfire_values::{DeathKind, RelationSet, Share, TagProperties, TeamSet};
 use campfire_vision::{ByVision, Sight, Vision};
 
 use super::*;
@@ -122,6 +122,7 @@ impl Yard {
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::HALF).unwrap(),
+            tramples: false,
         };
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         Navigation::load_walls(game, &rules.walls);
@@ -407,6 +408,7 @@ fn a_completed_site_frees_its_units_out_of_its_exit_in_their_order() {
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::HALF).unwrap(),
+            tramples: false,
         };
         Shop::give(&mut game, shop.grunt, walker);
         let builder = yard.builder(&mut game, halves(-20, 0), Team::new(0), 0);
@@ -742,7 +744,11 @@ fn a_leader_stands_at_its_spawns_centre_passes_them_its_orders_and_dies_with_the
     let form = BodyForm::new(BodyShape::circle(Num::HALF).unwrap(), Layer::FIRST);
     Shop::give(&mut game, brute, MoveStep::new(Num::ONE).unwrap());
     Shop::give(&mut game, brute, form);
-    Shop::give(&mut game, brute, Walker::of_form(Some(form)).unwrap());
+    Shop::give(
+        &mut game,
+        brute,
+        Walker::of_form(Some(form), false).unwrap(),
+    );
     for unit_type in [shop.grunt, brute] {
         Shop::give(&mut game, unit_type, Life::full(Num::int(10)));
     }
@@ -1360,6 +1366,30 @@ fn a_placement_refuses_walls_static_bodies_seen_enemies_the_bounds_and_its_rules
     let builder = yard.builder(&mut game, halves(-6, 0), Team::new(0), 0);
     Production::build_at(&mut game, builder, 0, 0);
     assert_eq!((shop.depots(&mut game).len(), shop.gold(&game)), (1, 85));
+    // A static body a build clears, an enemy's under the box and a friend's beside it: the build
+    // passes over the first, as Zero Hour's fences are `CLEARED_BY_BUILD`, removes it as its site
+    // spawns, and leaves the second, which its box does not reach.
+    let Building {
+        mut game,
+        shop,
+        yard,
+    } = Building::new(Rules::of(Style::Alone));
+    let fence = |game: &mut Match, at, team| {
+        let body = BodyForm::new(BodyShape::circle(Num::ONE).unwrap(), Layer::FIRST);
+        let fence = Navigation::walker_at(game, at)
+            .team(team)
+            .body(body)
+            .place(game);
+        Units::hold_properties(game, fence, TagProperties::default().with_cleared());
+        fence
+    };
+    let under = fence(&mut game, halves(2, 0), Team::new(2));
+    let beside = fence(&mut game, halves(0, 8), Team::new(0));
+    let builder = yard.builder(&mut game, halves(-6, 0), Team::new(0), 0);
+    Production::build_at(&mut game, builder, 0, 0);
+    assert_eq!((shop.depots(&mut game).len(), shop.gold(&game)), (1, 85));
+    assert_eq!(game.entity_of(under), None);
+    assert!(game.entity_of(beside).is_some());
     // An enemy at (0, 3), its edge 1.5 m from the box's, within the rules' 2 m: a rule reads it
     // only when team 0 sees it. So the near rule passes and the away rule refuses by the seen
     // enemy alone, and the hidden one, seen by its own team, is as no enemy.

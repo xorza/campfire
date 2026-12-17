@@ -48,6 +48,7 @@ pub(crate) fn steering(c: &mut Criterion) {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).expect("a bench's radius"),
+        tramples: false,
     };
     let cells = scene_cells(span);
     let mut grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());
@@ -77,6 +78,7 @@ pub(crate) fn steering(c: &mut Criterion) {
                 let steered = Steered {
                     id: ids.allocate(),
                     position: from,
+                    way: None,
                     team: None,
                     gait: Gait::Step,
                     through: false,

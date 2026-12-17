@@ -7,6 +7,7 @@ use campfire_declarations::Cache;
 use campfire_geometry::Grid;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::StableId;
+use campfire_units::Layer;
 
 use crate::body_index::{BodyIndex, IndexedBody};
 use crate::crowd_costs::CrowdPrice;
@@ -23,7 +24,7 @@ use crate::walled_cells::WalledCells;
 
 /// The map's pathing grid: its bounds in square cells, and for each kind of walker the mode has,
 /// its clearance: the points of its room's lattice it cannot stand at, those the walls of its
-/// layer block and those a static body of its layer blocks, of a living unit that cannot walk, as
+/// layer block and those a static body it meets blocks, of a living unit that cannot walk, as
 /// its room draws them (04-capabilities/navigation.md, A walker's room may be whole cells).
 /// Derived from the map and the static bodies, not state: a change of the bodies marks again only
 /// the cells of the bodies it touched.
@@ -126,7 +127,7 @@ impl PathingGrid {
     }
 
     /// Follows the last update of `statics`, which held the static bodies this grid was marked
-    /// from: in each clearance, the cells of each body of its layer that the update took away
+    /// from: in each clearance, the cells of each body its kind meets that the update took away
     /// open, then the bodies still near mark them again, and each body it put in marks its own;
     /// each clearance's regions are labeled again in the chunks those cells lie in.
     pub(crate) fn update(&mut self, statics: &BodyIndex) {
@@ -143,12 +144,12 @@ impl PathingGrid {
             rebuilt,
             ..
         } = self;
-        for (at, (&Walker { layer, .. }, room)) in walkers.iter().zip(rooms.iter()).enumerate() {
+        for (at, (&walker, room)) in walkers.iter().zip(rooms.iter()).enumerate() {
             let span = at * *count..(at + 1) * *count;
             let (words, walled) = (&mut blocked[span.clone()], &walled[span]);
             let regions = &mut regions[at];
             dirty.fill(false);
-            let ours = |body: &&IndexedBody| body.layer == layer;
+            let ours = |body: &&IndexedBody| body.meets(walker);
             for body in statics.removed().iter().filter(ours) {
                 cleared.clear();
                 room.body_runs(body.placed(), |cells| {
@@ -162,7 +163,7 @@ impl PathingGrid {
                 // A point another body blocks too lies within the room's margin of each, so the
                 // other's bounding box comes within this one's bound and twice the margin.
                 let reach = body.shape.bound() + room.margin() + room.margin();
-                statics.near(layer, body.position, reach, |other| {
+                statics.near(walker, body.position, reach, |other| {
                     room.body_runs(other.placed(), |cells| {
                         let at = cleared.partition_point(|run| run.end <= cells.start);
                         let Some(run) = cleared.get(at) else {
@@ -332,6 +333,15 @@ impl PathingGrid {
         if self.joins.is_empty() { 1 } else { 2 }
     }
 
+    /// The layer a route of `walker`, a kind of the mode's, to `point` ends on: its twin's for a
+    /// point the twin takes, else its own (04-capabilities/navigation.md, A goal over a deck is
+    /// on it).
+    pub(crate) fn layer_at(&self, walker: Walker, point: Vec3) -> Layer {
+        self.twin(walker)
+            .filter(|twin| twin.takes(point))
+            .map_or(walker.layer, |twin| twin.layer())
+    }
+
     /// The twin of `walker`, a kind of the mode's, across the decks; none for one of a layer no
     /// deck joins.
     pub(crate) fn twin(&self, walker: Walker) -> Option<Twin<'_>> {
@@ -383,6 +393,11 @@ impl<'a> Twin<'a> {
     pub(crate) fn other(&self) -> Clearance<'a> {
         let other = self.grid.joins.twin_of(self.at).expect("a twin's kind");
         self.grid.kind_clearance(other)
+    }
+
+    /// The twin's layer.
+    pub(crate) fn layer(&self) -> Layer {
+        self.other().walker().layer
     }
 
     /// Whether a walker steps to its twin at `cell`, where both may stand.
@@ -438,8 +453,8 @@ impl Clearance<'_> {
     /// (04-capabilities/navigation.md, A walker's body and its room are apart).
     pub(crate) const fn statics_walker(&self) -> Walker {
         Walker {
-            layer: self.walker.layer,
             radius: self.room.reach(),
+            ..self.walker
         }
     }
 
@@ -459,9 +474,9 @@ impl Clearance<'_> {
         cells: &mut [u64],
         runs: &mut Vec<Range<usize>>,
     ) {
-        let layer = self.walker.layer;
+        let walker = self.walker;
         let mut body = None;
-        statics.near(layer, near, self.grid().cell(), |found| {
+        statics.near(walker, near, self.grid().cell(), |found| {
             if found.id == unit {
                 body = Some(*found);
             }
@@ -481,7 +496,7 @@ impl Clearance<'_> {
         // Another body that blocks a point this one does lies within the room's margin of it, as
         // a removal finds it.
         let reach = body.shape.bound() + self.room.margin() + self.room.margin();
-        statics.near(layer, body.position, reach, |other| {
+        statics.near(walker, body.position, reach, |other| {
             if other.id == unit {
                 return;
             }

@@ -38,6 +38,7 @@ pub(crate) fn crowd_costs(c: &mut Criterion) {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).expect("a bench's radius"),
+        tramples: false,
     };
     let mut costs = CrowdCosts::new(scene_cells(span), &WalkerKinds::from([walker]), []);
     let mut group = Kind::Atomic.group(c, "crowd_costs", Scale::Sample);

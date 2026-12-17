@@ -31,6 +31,7 @@ pub(crate) fn redress(c: &mut Criterion) {
         scene,
         hide,
         turret: TurretAt::default(),
+        tires: None,
     };
     let mut world = World::new();
     let models: Vec<Entity> = (0..MODELS)

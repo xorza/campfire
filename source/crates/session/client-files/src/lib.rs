@@ -45,6 +45,7 @@ mod particle_system;
 mod perks_file;
 mod picking_file;
 mod pixel_rect;
+mod ridden;
 mod selecting_file;
 mod set_match;
 mod shell_file;
@@ -59,6 +60,7 @@ mod team_colors;
 mod terrain_file;
 mod texture_format;
 mod texture_levels;
+mod tire_look;
 mod topple_look;
 mod track_marks;
 mod tread_dust;
@@ -71,7 +73,10 @@ pub use crate::action_look::ActionLook;
 pub use crate::animation_extras::{AnimationExtras, HiddenFrames};
 pub use crate::beam_look::{BeamLayer, BeamLook, BeamStrips, BeamTiles};
 pub use crate::camera_file::{CameraFile, CameraHeight};
-pub use crate::chassis::{AirRide, Bounce, Chassis, ChassisRide, Sway, WheelRide};
+pub use crate::chassis::{
+    AirRide, Bounce, Chassis, ChassisRide, SprungChassis, Suspension, Sway, ThrustChassis,
+    WheelRide, Wobble,
+};
 pub use crate::client_file::{ClientFile, ClientFormat};
 pub use crate::client_model::{ClientModel, ClipRounds, ModelScale, ModelTop, NodeUpgrade};
 pub use crate::client_objects::{ClientObject, ClientObjects};
@@ -123,6 +128,7 @@ pub use crate::particle_system::{
 pub use crate::perks_file::{PerkPage, PerkPlace, PerksFile};
 pub use crate::picking_file::{PickingFile, PixelRadius};
 pub use crate::pixel_rect::PixelRect;
+pub use crate::ridden::Ridden;
 pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
 pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile};
@@ -142,6 +148,7 @@ pub use crate::terrain_file::{
 };
 pub use crate::texture_format::TextureFormat;
 pub use crate::texture_levels::TextureLevels;
+pub use crate::tire_look::{Axle, Tire, TireLook, WheelSide};
 pub use crate::topple_look::ToppleLook;
 pub use crate::track_marks::TrackMarks;
 pub use crate::tread_dust::{SpeedScale, TreadDust};

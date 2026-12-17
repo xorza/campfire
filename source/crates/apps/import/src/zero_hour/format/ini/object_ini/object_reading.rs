@@ -62,6 +62,7 @@ use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{GathererClass, SupplyModule};
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
+use crate::zero_hour::format::ini::object_ini::ini_truck::{IniTruck, TruckDraw};
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::IniUpgradeModule;
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
@@ -294,10 +295,7 @@ impl OpenObject {
         Some(match class {
             ModuleClass::SupplyWarehouseDock => self.supply(SupplyModule::Dock),
             ModuleClass::SupplyWarehouseCrippling => self.supply(SupplyModule::Crippling),
-            ModuleClass::SupplyCenterDock => {
-                self.object.supply.center = true;
-                return None;
-            }
+            ModuleClass::SupplyCenterDock => self.supply(SupplyModule::Center),
             ModuleClass::OclUpdate => self.supply(SupplyModule::OverTime),
             ModuleClass::Spawn => self.supply(SupplyModule::Spawn),
             ModuleClass::AutoDeposit => self.supply(SupplyModule::Deposit),
@@ -797,6 +795,10 @@ impl Reading {
                         self.stack.push(ReadBlock::Transition { named });
                     }
                     _ if *kind == DrawKind::Family && module.recoil.field(word, at)? => {}
+                    _ if module.truck.is_some()
+                        && (module.truck.as_mut())
+                            .expect("a truck draw's")
+                            .field(word, at)? => {}
                     "ignoreconditionstates" if *kind == DrawKind::Family => {
                         module.ignored = ConditionSet::of(at)?;
                     }
@@ -898,6 +900,13 @@ impl Reading {
                 );
                 draw.tread_dust = tank
                     .then(|| ["TrackDebrisDirtLeft", "TrackDebrisDirtRight"].map(str::to_owned));
+                draw.truck = match module.as_str() {
+                    "w3dtruckdraw" | "w3doverlordtruckdraw" => {
+                        Some(IniTruck::new(TruckDraw::Truck))
+                    }
+                    "w3dtanktruckdraw" => Some(IniTruck::new(TruckDraw::TankTruck)),
+                    _ => None,
+                };
                 draw.stream = (module == "w3dprojectilestreamdraw").then(IniStreamDraw::default);
                 draw.laser = (module == "w3dlaserdraw").then(IniLaserDraw::default);
                 self.draw = Some(draw);
@@ -1389,6 +1398,7 @@ impl Reading {
                         open.object.fight.field(FightBlock::Ai, word, at)?
                     }
                     SupplyModule::Dock
+                    | SupplyModule::Center
                     | SupplyModule::Crippling
                     | SupplyModule::Spawn
                     | SupplyModule::Deposit

@@ -11,48 +11,50 @@ pub(crate) struct ObjectKinds(u128);
 /// object a map places (`GameLogic::startNewGame`), an optimized tree and a prop the client alone
 /// draws, an object a build clears, which is fluff, the client's too, unless it is a fence, and a
 /// wall a unit walks on top of, which the game spawns with the bridges; an object a player's score
-/// counts, as made, as lost or killed, or both (04-capabilities/games.md, A player's tallies are the mode's);
-/// a structure, which routes
-/// block when it is not small; an object that counts for a multiplayer victory, which a structure
-/// of it keeps its player in the match by (09-zero-hour.md, Defeat by the last building that
-/// counts); infantry, which a weapon may scatter more at; a vehicle, which drives through a crowd
-/// as one that turns, not one that steps (04-capabilities/navigation.md, A unit moves by its kind
-/// of motion); an aircraft, which a weapon may prefer (04-capabilities/combat.md, An attack may
-/// prefer its targets); an immobile object, a drone and one that cannot retaliate, which answer no
-/// ally's call (09-zero-hour.md, The import converts what the choice and the answer read), and an
-/// object whose attack needs a line of sight, which the immobile do not test (09-zero-hour.md,
-/// `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear line); a hulk; an object a capture puts on the radar,
-/// one no capture takes, and one that makes money, which a steal takes from (09-zero-hour.md, The
-/// import takes what a capture may target by tags), and a power plant and an aircraft carrier,
-/// which a sabotage tells apart among the faction structures (09-zero-hour.md, A sabotage is a cast
-/// that spends its unit), and a boat and a transport, which a hijack passes over, a transport while
-/// it holds riders (09-zero-hour.md, A hijack captures and spends its unit); the kinds a
-/// container's masks name, and a garrison that holds riders until it dies
-/// (04-capabilities/interaction.md, A container says who rides); an object its player's shortage of
-/// power disables (09-zero-hour.md, A disabled unit is the rules package's); the faction
-/// structures, `KINDOFMASK_FS`, the base defense among them, which a human player's idle unit takes
-/// as a target among structures; and a hero, a harvester, a unit select all passes over and a
-/// command center, which the selection's keys take by, with the dozer (09-zero-hour.md, The import
-/// tags what the keys select); and a salvager, a weapon salvager and an armor salvager, which a
-/// salvage crate's drop and its cases test (09-zero-hour.md, A science a crate tests is a tag);
-/// shrubbery, which a projectile may collide with; and a small and a ballistic missile, which a
-/// weapon may shoot down (09-zero-hour.md, A projectile's kind is a tag); and an unattackable
-/// object, which a demo trap ignores with a projectile (09-zero-hour.md, A demo trap is a defense
-/// that spends its unit) and no attack targets (09-zero-hour.md, An unattackable object is no
-/// target); and a mine and a demo trap, which an anti-mine weapon reaches and a detector may detect
-/// alone (09-zero-hour.md, An anti-mine weapon reaches mines; 04-capabilities/vision.md, A detector
-/// may detect mines alone); and a cliff jumper, which a disguise passes over
-/// (04-capabilities/vision.md, A disguise is a look and a pass); and an object that can attack,
-/// which a battle plan's members may be (09-zero-hour.md, A plan's bonuses are its player's
-/// modifier); and a money hacker, which an Internet Center takes (04-capabilities/interaction.md, A
-/// rider may work inside); and a parachute, which takes no crate; and an object an EMP spares in
-/// the air, and one whose spawns are its weapons, which an EMP disables though it is no vehicle
-/// (09-zero-hour.md, A leaflet's and a pulse's ends disable); and a hazard, which a cleanup scans
-/// for (09-zero-hour.md, An ambulance cleans what its scan finds); and a bridge's tower, which a
-/// map draws as a prop (09-zero-hour.md, A landmark bridge holds a deck and stands on its towers);
-/// and a dock whose model's dock bones go unread (04-capabilities/production.md, A node's workers
-/// wait at its places); and a defensive wall, whose fence is no line (09-zero-hour.md, A fence is a
-/// line).
+/// counts, as made, as lost or killed, or both (04-capabilities/games.md, A player's tallies are
+/// the mode's); a structure, which routes block when it is not small; an object that counts for a
+/// multiplayer victory, which a structure of it keeps its player in the match by (09-zero-hour.md,
+/// Defeat by the last building that counts); infantry, which a weapon may scatter more at; a
+/// vehicle, which drives through a crowd as one that turns, not one that steps
+/// (04-capabilities/navigation.md, A unit moves by its kind of motion); an aircraft, which a weapon
+/// may prefer (04-capabilities/combat.md, An attack may prefer its targets); an immobile object, a
+/// drone and one that cannot retaliate, which answer no ally's call (09-zero-hour.md, The import
+/// converts what the choice and the answer read), and an object whose attack needs a line of sight,
+/// which the immobile do not test (09-zero-hour.md, `ATTACK_NEEDS_LINE_OF_SIGHT` needs a clear
+/// line); a hulk; an object a capture puts on the radar, one no capture takes, and one that makes
+/// money, which a steal takes from (09-zero-hour.md, The import takes what a capture may target by
+/// tags), and a power plant and an aircraft carrier, which a sabotage tells apart among the faction
+/// structures (09-zero-hour.md, A sabotage is a cast that spends its unit), and a boat and a
+/// transport, which a hijack passes over, a transport while it holds riders (09-zero-hour.md, A
+/// hijack captures and spends its unit); the kinds a container's masks name, and a garrison that
+/// holds riders until it dies (04-capabilities/interaction.md, A container says who rides); an
+/// object its player's shortage of power disables (09-zero-hour.md, A disabled unit is the rules
+/// package's); the faction structures, `KINDOFMASK_FS`, the base defense among them, which a human
+/// player's idle unit takes as a target among structures; and a hero, a harvester, a unit select
+/// all passes over and a command center, which the selection's keys take by, with the dozer
+/// (09-zero-hour.md, The import tags what the keys select); and a salvager, a weapon salvager and
+/// an armor salvager, which a salvage crate's drop and its cases test (09-zero-hour.md, A science a
+/// crate tests is a tag); shrubbery, which a projectile may collide with; and a small and a
+/// ballistic missile, which a weapon may shoot down (09-zero-hour.md, A projectile's kind is a
+/// tag); and an unattackable object, which a demo trap ignores with a projectile (09-zero-hour.md,
+/// A demo trap is a defense that spends its unit) and no attack targets (09-zero-hour.md, An
+/// unattackable object is no target); and a mine and a demo trap, which an anti-mine weapon reaches
+/// and a detector may detect alone (09-zero-hour.md, An anti-mine weapon reaches mines;
+/// 04-capabilities/vision.md, A detector may detect mines alone); and a cliff jumper, which a
+/// disguise passes over (04-capabilities/vision.md, A disguise is a look and a pass); and an object
+/// that can attack, which a battle plan's members may be (09-zero-hour.md, A plan's bonuses are its
+/// player's modifier); and a money hacker, which an Internet Center takes
+/// (04-capabilities/interaction.md, A rider may work inside); and a parachute, which takes no
+/// crate; and an object an EMP spares in the air, and one whose spawns are its weapons, which an
+/// EMP disables though it is no vehicle (09-zero-hour.md, A leaflet's and a pulse's ends disable);
+/// and a hazard, which a cleanup scans for (09-zero-hour.md, An ambulance cleans what its scan
+/// finds); and a bridge's tower, which a map draws as a prop (09-zero-hour.md, A landmark bridge
+/// holds a deck and stands on its towers); and a dock whose model's dock bones go unread
+/// (04-capabilities/production.md, A node's workers wait at its places); and a defensive wall,
+/// whose fence is no line (09-zero-hour.md, A fence is a line); and a low overlappable object,
+/// which a tread rides flat, as it rides infantry (09-zero-hour.md, The import says how each type
+/// is ridden); and an object that collides with nothing, whose walker has no body (09-zero-hour.md,
+/// An object of no collision walks of no body).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -127,6 +129,8 @@ pub(crate) enum ObjectKind {
     Score,
     ScoreCreate,
     ScoreDestroy,
+    LowOverlappable,
+    NoCollide,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

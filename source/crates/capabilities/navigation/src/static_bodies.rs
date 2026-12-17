@@ -6,10 +6,13 @@ use bevy_ecs::system::{Query, ResMut};
 use campfire_sim::{Position, StableId, Unpredicted};
 use campfire_units::{Body, Dead, MoveStep, TrackedUnits, UnitTracker};
 
-/// The static bodies: the living units with a body that cannot walk, those the client only holds
-/// among them, which the static index and the pathing grid hold. A static body that moves or
-/// changes its body shows in the change ticks; one that comes or goes changes no part the tracker
-/// holds, so the observers here mark it.
+use crate::toppled::Toppled;
+
+/// The static bodies: the living units with a body that cannot walk and stand unfelled, those the
+/// client only holds among them, which the static index and the pathing grid hold, as a felled
+/// unit's body goes as it falls (04-capabilities/navigation.md, A felled unit's body goes as it
+/// falls). A static body that moves or changes its body shows in the change ticks; one that comes
+/// or goes changes no part the tracker holds, so the observers here mark it.
 #[derive(Debug)]
 pub struct StaticBodies;
 
@@ -27,7 +30,12 @@ type BodyParts<'w, 's> = Query<
 >;
 
 impl TrackedUnits for StaticBodies {
-    type Filter = (With<Body>, Without<MoveStep>, Without<Dead>);
+    type Filter = (
+        With<Body>,
+        Without<MoveStep>,
+        Without<Dead>,
+        Without<Toppled>,
+    );
 }
 
 impl StaticBodies {
@@ -39,6 +47,20 @@ impl StaticBodies {
     ) {
         if parts
             .get(removed.entity)
+            .is_ok_and(|(walks, dead)| !walks && !dead)
+        {
+            tracker.mark();
+        }
+    }
+
+    /// A unit is felled, once and for good: it was static if it neither walks nor is dead.
+    pub(super) fn felled(
+        felled: On<'_, '_, Insert<Toppled>>,
+        parts: BodyParts<'_, '_>,
+        mut tracker: ResMut<'_, UnitTracker<Self>>,
+    ) {
+        if parts
+            .get(felled.entity)
             .is_ok_and(|(walks, dead)| !walks && !dead)
         {
             tracker.mark();

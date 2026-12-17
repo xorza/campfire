@@ -44,6 +44,17 @@ impl ZeroHourDrive {
     /// The most a braking factor grows to, `MAX_BRAKING_FACTOR`.
     pub(crate) const MAX_FACTOR: Num = Num::int(5);
 
+    /// It moved by `step`, `[x, z]` in meters, in a tick something else than its locomotor moved
+    /// it: its velocity that step's (04-capabilities/navigation.md, A forced move hands its mover
+    /// its velocity).
+    #[must_use]
+    pub(crate) const fn moved(self, step: [Num; 2]) -> Self {
+        Self {
+            velocity: step,
+            ..self
+        }
+    }
+
     /// It stopped, as `locoUpdate_maintainCurrentPosition` stops a ground locomotor each frame it
     /// has no goal: its velocity gone, its locomotor not braking and its donut wait begun again.
     #[must_use]

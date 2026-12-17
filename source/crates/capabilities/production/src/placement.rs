@@ -1,5 +1,6 @@
 use std::ops::ControlFlow;
 
+use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Allow, Has, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_geometry::Placed;
@@ -44,8 +45,9 @@ impl<S: TeamSight> Placement<'_, '_, S> {
     /// builder of `team`: it lies within the bounds, `team` saw its point in the last Vision stage,
     /// as Zero Hour refuses a build point under shroud (04-capabilities/production.md, A build
     /// point its team sees), and its inside shares no point with a wall of its layer, a static body
-    /// of its layer, or the body on its layer of a walker that is not of a team friendly to `team`;
-    /// and it meets its placement's rules. Each unit it tests is one `team` sees, as `SeenNear`
+    /// of its layer, or the body on its layer of a walker that is not of a team friendly to `team`,
+    /// but a unit a build clears (04-capabilities/production.md, A build clears what its tag
+    /// says); and it meets its placement's rules. Each unit it tests is one `team` sees, as `SeenNear`
     /// finds them. Touching is not overlap (04-capabilities/production.md, A building may stand on
     /// a circle).
     pub fn passes(&self, team: Team, position: Vec3, body: Body, spec: BuildSpec<'_>) -> bool {
@@ -74,10 +76,10 @@ impl<S: TeamSight> Placement<'_, '_, S> {
         let relations = relations.get();
         let seen = SeenNear::<S> { near, units, team };
         // A static body blocks seen or not; a walker only when the team sees it, and is no
-        // friend's.
+        // friend's; a unit a build clears neither.
         let overlaps = |unit: &NearUnit<'_>, walks: bool| {
             unit.body
-                .filter(|other| unit.walks == walks && other.layer() == layer)
+                .filter(|other| unit.walks == walks && !unit.cleared && other.layer() == layer)
                 .is_some_and(|other| placed.overlaps(Placed::new(unit.position, other.shape())))
         };
         if seen.any_static(position, bound, |unit| overlaps(&unit, false)) {
@@ -102,10 +104,32 @@ impl<S: TeamSight> Placement<'_, '_, S> {
         };
         !blocked && spec.near.iter().all(&mut meets) && !spec.away.iter().any(meets)
     }
+
+    /// The units a build of `body` at `position` clears, seen or not, as Zero Hour's
+    /// `clearRemovableForConstruction` removes each it finds under the building: those whose
+    /// body on its layer overlaps its inside, each into `cleared`, which it empties first
+    /// (04-capabilities/production.md, A build clears what its tag says).
+    pub fn cleared(&self, position: Vec3, body: Body, cleared: &mut Vec<Entity>) {
+        cleared.clear();
+        let placed = Placed::new(position, body.shape());
+        let reach = placed.shape.bound();
+        self.near.current().visit_near(position, reach, |indexed| {
+            let Ok((at, other, _, Some(tags), _, _)) = self.units.get(indexed.key) else {
+                return ControlFlow::Continue(());
+            };
+            let under = other
+                .filter(|other| other.layer() == body.layer())
+                .is_some_and(|other| placed.overlaps(Placed::new(at.get(), other.shape())));
+            if tags.properties.is_cleared() && under {
+                cleared.push(indexed.key);
+            }
+            ControlFlow::Continue(())
+        });
+    }
 }
 
 /// A living unit near a placement, as its tests read it: where it stands, its body, its team and
-/// tags, and whether it walks.
+/// tags, whether it walks, and whether a build clears it.
 #[derive(Debug, Clone, Copy)]
 struct NearUnit<'a> {
     position: Vec3,
@@ -113,6 +137,7 @@ struct NearUnit<'a> {
     team: Team,
     tags: TagSet,
     walks: bool,
+    cleared: bool,
 }
 
 /// The search of the living units near a placement that its builder's team sees, by the unit
@@ -172,6 +197,7 @@ impl<S: TeamSight> SeenNear<'_, '_, '_, S> {
                     team: of_team,
                     tags: tags.map_or_default(|tags| tags.tags),
                     walks,
+                    cleared: tags.is_some_and(|tags| tags.properties.is_cleared()),
                 });
             }
             if any {

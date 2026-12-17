@@ -172,6 +172,7 @@ fn a_tread_gathers_speed_on_an_axis_and_brakes_and_lands_on_its_goal() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     // From a stop, 1.5 m a tick each tick up to its 3: 1.5, then 3 and 3.
@@ -189,6 +190,7 @@ fn a_tread_gathers_speed_on_an_axis_and_brakes_and_lands_on_its_goal() {
     let mut stance = Stance {
         at: point(9.0, 0.0),
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = moving([3.0, 0.0]);
     let ticks = drive_along(&tread, &mut stance, &mut drive, 2, 90.0, point(10.0, 0.0));
@@ -206,6 +208,7 @@ fn a_tread_gathers_speed_on_an_axis_and_brakes_and_lands_on_its_goal() {
     let mut stance = Stance {
         at: point(7.0, 0.0),
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = moving([3.0, 0.0]);
     drive_along(&tread, &mut stance, &mut drive, 1, 90.0, point(11.0, 0.0));
@@ -221,6 +224,7 @@ fn a_tread_on_a_diagonal_drives_faster_than_its_speed() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(45.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     let goal = point(1000.0, -1000.0);
@@ -247,6 +251,7 @@ fn a_tread_stands_to_turn_past_45_degrees_and_slows_below() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     let goal = point(0.0, -100.0);
@@ -260,6 +265,21 @@ fn a_tread_stands_to_turn_past_45_degrees_and_slows_below() {
             (point(0.0, -1.5), facing(90.0), [Num::ZERO, num(-1.5)]),
         ]
     );
+    // Its last turn, 22.5°, reached the way it wanted: it went straight. A first tick's, 22.5° of
+    // the 90° it wants, turns it left, and toward a goal south, right.
+    assert_eq!(stance.turning, Turning::Straight);
+    let turned = |goal: Vec3| {
+        let mut stance = Stance {
+            at: Vec3::ZERO,
+            facing: facing(0.0),
+            turning: Turning::Straight,
+        };
+        let mut drive = ZeroHourDrive::default();
+        drive_along(&tread, &mut stance, &mut drive, 1, 22.5, goal);
+        stance.turning
+    };
+    assert_eq!(turned(goal), Turning::Left);
+    assert_eq!(turned(point(0.0, 100.0)), Turning::Right);
 }
 
 #[test]
@@ -272,6 +292,7 @@ fn a_turn_swings_the_body_round_its_pivot_but_not_while_it_brakes() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     tread.drive(
@@ -289,6 +310,7 @@ fn a_turn_swings_the_body_round_its_pivot_but_not_while_it_brakes() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive {
         braking: true,
@@ -305,6 +327,7 @@ fn a_turn_swings_the_body_round_its_pivot_but_not_while_it_brakes() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     tread.drive(
@@ -326,6 +349,7 @@ fn a_leg_slows_to_its_least_speed_within_its_slow_down() {
         let mut stance = Stance {
             at: Vec3::ZERO,
             facing: facing(0.0),
+            turning: Turning::Straight,
         };
         let mut drive = moving([3.0, 0.0]);
         leg.drive(
@@ -339,10 +363,12 @@ fn a_leg_slows_to_its_least_speed_within_its_slow_down() {
     assert_eq!(drive_from(3.0), (num(1.5), num(1.5), false));
     assert_eq!(drive_from(4.0), (num(3.0), num(3.0), false));
     // It turns toward the way to its goal, measuring its speed before it turns: from a stop it
-    // stands past 45° as a tread does.
+    // stands past 45° as a tread does. Short of its way, it still goes straight, as a leg's mover
+    // sets no turning.
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Left,
     };
     let mut drive = ZeroHourDrive::default();
     let ticks = drive_along(&leg, &mut stance, &mut drive, 3, 45.0, point(0.0, -100.0));
@@ -354,6 +380,7 @@ fn a_leg_slows_to_its_least_speed_within_its_slow_down() {
             (point(0.0, -1.5), facing(90.0), [Num::ZERO, num(-1.5)]),
         ]
     );
+    assert_eq!(stance.turning, Turning::Straight);
 }
 
 #[test]
@@ -366,6 +393,7 @@ fn a_wheel_holds_its_turning_speed_and_slides_in_a_turn() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = moving([1.5, 0.0]);
     wheel.drive(
@@ -383,7 +411,7 @@ fn a_wheel_holds_its_turning_speed_and_slides_in_a_turn() {
 fn a_braked_mover_turns_where_it_stands_and_a_wheel_turns_by_its_top_speed() {
     // At 1.5 m a tick east, its goal due north, a brake of 0 below its top speed of 3: its
     // velocity goes, as the brake lies below the still speed, and it turns its whole 90° where it
-    // stands, though a wheel at a speed of 0 turns by none.
+    // stands, though a wheel at a speed of 0 turns by none; its turning stays the one it had.
     let wheel = mover(LocomotorAppearance::FourWheels, |_| {});
     let braked = |speed: f64| Steer {
         speed: num(speed),
@@ -392,6 +420,7 @@ fn a_braked_mover_turns_where_it_stands_and_a_wheel_turns_by_its_top_speed() {
     let start = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Right,
     };
     let mut stance = start;
     let mut drive = moving([1.5, 0.0]);
@@ -414,11 +443,12 @@ fn a_braked_mover_turns_where_it_stands_and_a_wheel_turns_by_its_top_speed() {
     assert_eq!(stance.at, point(0.5625, 0.0));
     // Slower than a brake of 1 it drives as a wheel, whose turning speed is a quarter of its top
     // speed, 0.75, not of the brake, 0.25: at 0.375 m a tick it makes half its turn, 45°, where a
-    // turning speed of the brake's would make the whole 90°.
+    // turning speed of the brake's would make the whole 90°; short of its way, it turns left.
     let mut stance = start;
     let mut drive = moving([0.375, 0.0]);
     wheel.drive(braked(1.0), &mut stance, &mut drive, |_| true);
     assert_eq!(stance.facing, facing(45.0));
+    assert_eq!(stance.turning, Turning::Left);
 }
 
 #[test]
@@ -439,6 +469,7 @@ fn a_wheel_turns_where_it_stands_before_an_arc_into_a_wall() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = moving([1.5, 0.0]);
     wheel.drive(
@@ -455,6 +486,7 @@ fn a_wheel_turns_where_it_stands_before_an_arc_into_a_wall() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = moving([1.5, 0.0]);
     wheel.drive(
@@ -482,6 +514,7 @@ fn a_wheel_backs_to_a_goal_behind_it_and_turns_in_three_points_past_its_distance
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     let goal = point(-50.0, 0.0);
@@ -502,6 +535,7 @@ fn a_wheel_backs_to_a_goal_behind_it_and_turns_in_three_points_past_its_distance
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     let goal = point(-100.0, 0.0);
@@ -516,6 +550,7 @@ fn a_wheel_backs_to_a_goal_behind_it_and_turns_in_three_points_past_its_distance
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     forward_only.drive(steer(goal, 100.0, 90.0), &mut stance, &mut drive, |_| true);
@@ -533,6 +568,7 @@ fn a_wheel_brakes_once_it_drove_near_its_goal_for_its_donut_wait() {
         let mut stance = Stance {
             at: Vec3::ZERO,
             facing: facing(0.0),
+            turning: Turning::Straight,
         };
         let mut drive = ZeroHourDrive {
             donut,
@@ -552,6 +588,7 @@ fn a_wheel_brakes_once_it_drove_near_its_goal_for_its_donut_wait() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive {
         donut: 6,
@@ -590,6 +627,7 @@ fn a_stopped_drive_keeps_its_braked_mark_and_lands_as_it_starts() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     tread.drive(
         steer(point(100.0, 0.0), 100.0, 90.0),
@@ -613,6 +651,7 @@ fn a_mover_in_a_cell_it_may_not_stand_in_pushes_itself_out_but_for_one_that_corr
         let mut stance = Stance {
             at: point(-1.0, 0.0),
             facing: facing(90.0),
+            turning: Turning::Straight,
         };
         let mut drive = moving(velocity);
         tread.drive(
@@ -639,6 +678,7 @@ fn a_mover_in_a_cell_it_may_not_stand_in_pushes_itself_out_but_for_one_that_corr
     let mut stance = Stance {
         at: point(-1.0, 0.0),
         facing: facing(90.0),
+        turning: Turning::Straight,
     };
     let mut drive = moving([0.5, 0.0]);
     let goal = point(-1.0, -100.0);
@@ -646,6 +686,7 @@ fn a_mover_in_a_cell_it_may_not_stand_in_pushes_itself_out_but_for_one_that_corr
     let mut free = Stance {
         at: point(-1.0, 0.0),
         facing: facing(90.0),
+        turning: Turning::Straight,
     };
     let mut free_drive = moving([0.5, 0.0]);
     tread.drive(steer(goal, 100.0, 90.0), &mut free, &mut free_drive, |_| {
@@ -659,6 +700,7 @@ fn a_mover_in_a_cell_it_may_not_stand_in_pushes_itself_out_but_for_one_that_corr
     let mut stance = Stance {
         at: point(-1.0, 0.0),
         facing: facing(90.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     dozer.drive(steer(goal, 100.0, 90.0), &mut stance, &mut drive, open);
@@ -674,6 +716,7 @@ fn a_hover_turns_as_it_pushes_and_slows_within_its_slow_down() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     let ticks = drive_along(&hover, &mut stance, &mut drive, 3, 90.0, point(100.0, 0.0));
@@ -683,6 +726,7 @@ fn a_hover_turns_as_it_pushes_and_slows_within_its_slow_down() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     hover.drive(
         steer(point(3.0, 0.0), 3.0, 90.0),
@@ -696,6 +740,7 @@ fn a_hover_turns_as_it_pushes_and_slows_within_its_slow_down() {
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive::default();
     let ticks = drive_along(&hover, &mut stance, &mut drive, 1, 90.0, point(0.0, -100.0));
@@ -703,6 +748,21 @@ fn a_hover_turns_as_it_pushes_and_slows_within_its_slow_down() {
         ticks,
         [(point(0.0, -1.5), facing(90.0), [Num::ZERO, num(-1.5)])]
     );
+    assert_eq!(stance.turning, Turning::Straight);
+    // At 45° a tick it turns left, short of its way; a wing that flies the same goes straight.
+    let wing = mover(LocomotorAppearance::Wings, |_| {});
+    let turned = |mover: &ZeroHourMover| {
+        let mut stance = Stance {
+            at: Vec3::ZERO,
+            facing: facing(0.0),
+            turning: Turning::Straight,
+        };
+        let mut drive = ZeroHourDrive::default();
+        drive_along(mover, &mut stance, &mut drive, 1, 45.0, point(0.0, -100.0));
+        (stance.facing, stance.turning)
+    };
+    assert_eq!(turned(&hover), (facing(45.0), Turning::Left));
+    assert_eq!(turned(&wing), (facing(45.0), Turning::Straight));
 }
 
 #[test]
@@ -715,6 +775,7 @@ fn a_hover_with_no_goal_brakes_and_drifts_and_another_mover_stops() {
         let mut stance = Stance {
             at: Vec3::ZERO,
             facing: facing(0.0),
+            turning: Turning::Straight,
         };
         let mut drive = moving(velocity);
         (0..ticks)
@@ -748,10 +809,19 @@ fn a_hover_with_no_goal_brakes_and_drifts_and_another_mover_stops() {
         hold(&inching, [3.0, 0.0], 1),
         [(point(1.5, 0.0), [num(1.5), Num::ZERO])]
     );
+    // A held mover goes straight, whichever way it turned.
+    let mut turning = Stance {
+        at: Vec3::ZERO,
+        facing: facing(0.0),
+        turning: Turning::Left,
+    };
+    hover.maintain(num(1.5), &mut turning, &mut ZeroHourDrive::default());
+    assert_eq!(turning.turning, Turning::Straight);
     // One that braked as its last drive ended keeps its mark, and brakes where it stands.
     let mut stance = Stance {
         at: Vec3::ZERO,
         facing: facing(0.0),
+        turning: Turning::Straight,
     };
     let mut drive = ZeroHourDrive {
         braked: true,

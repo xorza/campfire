@@ -174,7 +174,7 @@ impl AbilityImport {
             .name
             .id(kind)
             .map_err(|_| PowerDropCause::LongName)?;
-        let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
+        let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
         let when = when.map_err(|_| PowerDropCause::LongName)?;
         if cast.persists.is_none() && module.pack_ms > 0 {
             let lost = Dropped::of(&producer.object.name, PowerDropCause::AbilityPack);
@@ -284,7 +284,7 @@ impl AbilityImport {
             (kind.id(), cast)
         };
         let id = producer.name.id(id).map_err(|_| PowerDropCause::LongName)?;
-        let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
+        let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
         let when = when.map_err(|_| PowerDropCause::LongName)?;
         if module.pack_ms > 0 {
             let lost = Dropped::of(&producer.object.name, PowerDropCause::AbilityPack);
@@ -335,7 +335,7 @@ impl AbilityImport {
             .name
             .id("drop_bomb")
             .map_err(|_| PowerDropCause::LongName)?;
-        let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
+        let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
         let when = when.map_err(|_| PowerDropCause::LongName)?;
         Ok(self.made(rules, id, when, named, cast))
     }
@@ -474,7 +474,7 @@ impl AbilityImport {
         };
         let id = producer.name.id("sabotage");
         let id = id.map_err(|_| PowerDropCause::LongName)?;
-        let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
+        let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
         let when = when.map_err(|_| PowerDropCause::LongName)?;
         Ok(self.made(rules, id, when, named, cast))
     }
@@ -564,7 +564,7 @@ impl AbilityImport {
         let made = Self::convert_hijack(cx.rules, producer).and_then(|cast| {
             let id = producer.name.id("hijack");
             let id = id.map_err(|_| PowerDropCause::LongName)?;
-            let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
+            let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
             let when = when.map_err(|_| PowerDropCause::LongName)?;
             self.hijacks = true;
             Ok(self.made(cx.rules, id, when, named, cast))
@@ -639,7 +639,7 @@ impl AbilityImport {
         let made = Self::convert_car_bomb(cx.rules, producer).and_then(|cast| {
             let id = producer.name.id("car_bomb");
             let id = id.map_err(|_| PowerDropCause::LongName)?;
-            let when = needed.cast_when(&mut cx.stores.additions, producer, named.button, &id);
+            let when = needed.when(&mut cx.stores.additions, &producer.name, named.button);
             let when = when.map_err(|_| PowerDropCause::LongName)?;
             self.car_bombs = true;
             Ok(self.made(cx.rules, id, when, named, cast))
@@ -715,7 +715,7 @@ impl AbilityImport {
             Self::convert_clearing(cx.rules, producer, button.slot).and_then(|cast| {
                 let id = producer.name.id("clear_mines");
                 let id = id.map_err(|_| PowerDropCause::LongName)?;
-                let when = needed.cast_when(&mut cx.stores.additions, producer, button, &id);
+                let when = needed.when(&mut cx.stores.additions, &producer.name, button);
                 let when = when.map_err(|_| PowerDropCause::LongName)?;
                 Ok(self.made(cx.rules, id, when, named, cast))
             })
@@ -723,7 +723,7 @@ impl AbilityImport {
             Self::convert_point_fire(cx.rules, producer, button).and_then(|(slot, cast)| {
                 let id = producer.name.id(Self::fire_kind(slot));
                 let id = id.map_err(|_| PowerDropCause::LongName)?;
-                let when = needed.cast_when(&mut cx.stores.additions, producer, button, &id);
+                let when = needed.when(&mut cx.stores.additions, &producer.name, button);
                 let when = when.map_err(|_| PowerDropCause::LongName)?;
                 self.locks.insert(slot);
                 Ok(self.made(cx.rules, id, when, named, cast))
@@ -732,7 +732,7 @@ impl AbilityImport {
             Self::convert_pilot(cx.rules, producer, button.slot).and_then(|cast| {
                 let id = producer.name.id("snipe");
                 let id = id.map_err(|_| PowerDropCause::LongName)?;
-                let when = needed.cast_when(&mut cx.stores.additions, producer, button, &id);
+                let when = needed.when(&mut cx.stores.additions, &producer.name, button);
                 let when = when.map_err(|_| PowerDropCause::LongName)?;
                 self.unmans = true;
                 Ok(self.made(cx.rules, id, when, named, cast))

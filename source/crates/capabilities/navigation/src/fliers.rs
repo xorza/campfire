@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 use bevy_ecs::change_detection::DetectChangesMut;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::lifecycle::HookContext;
-use bevy_ecs::query::Without;
+use bevy_ecs::query::{Has, Without};
 use bevy_ecs::system::{Query, Res, ResMut};
 use bevy_ecs::world::DeferredWorld;
 use campfire_declarations::ById;
@@ -25,6 +25,7 @@ use crate::pathing_grid::PathingGrid;
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::segment::Segment;
+use crate::trampler::Trampler;
 use crate::walker::Walker;
 
 /// Navigation's fliers: units of a type of `flight`, whose height it alone writes.
@@ -164,6 +165,7 @@ impl Fliers {
                 &mut FlightGoal,
                 Option<&ArrivedAt>,
                 Walk,
+                Has<Trampler>,
             ),
             Without<Dead>,
         >,
@@ -173,7 +175,7 @@ impl Fliers {
             return;
         };
         let LandingBook(landing) = *landing;
-        for (entity, position, body, mut goal, arrived, mut walk) in &mut fliers {
+        for (entity, position, body, mut goal, arrived, mut walk, tramples) in &mut fliers {
             let at = position.get();
             let found = match *goal {
                 FlightGoal::Land => None,
@@ -193,6 +195,7 @@ impl Fliers {
                 let walker = radius.map(|radius| Walker {
                     layer: Layer::FIRST,
                     radius: Distance::new(radius).expect("a body's radius is from 0"),
+                    tramples,
                 });
                 let Some((radius, clearance)) =
                     radius.zip(walker.and_then(|walker| grid.serving(walker)))
@@ -225,6 +228,7 @@ impl Fliers {
                 let probed = Walker {
                     layer: Layer::FIRST,
                     radius: Distance::new(probe).expect("a probe's radius or a body's is from 0"),
+                    tramples,
                 };
                 let circle = Radius::new(probe).map_or(Shape::POINT, Shape::Circle);
                 let probe_clears = |point: Vec3| {

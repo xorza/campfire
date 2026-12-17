@@ -53,6 +53,8 @@ mod drop_zone_play;
 mod entry_play;
 mod error;
 mod failure;
+mod fence_play;
+mod fire_wall_play;
 mod frenzy_play;
 mod garrison_play;
 mod golden;

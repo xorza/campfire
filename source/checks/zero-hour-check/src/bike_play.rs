@@ -30,11 +30,11 @@ const AIM: i64 = 50;
 /// its container; 04-capabilities/interaction.md, An empty container may fall; 09-zero-hour.md, A
 /// death weapon is a death action): player 1, America, and player 2, GLA, each from its base
 /// start, ordered nothing but the play's orders. GLA's first combat cycle, which its Rebel rides
-/// from its spawn, fires the Rebel's gun at the ground; the Jarmen Kell nearest the second, as the
-/// dense base start may part them, takes its seat, whose Rebel gets off; the Terrorist takes the
-/// first's, whose Rebel gets off, and the cycle attacks that Rebel, the Terrorist's suicide killing
-/// it and its bomb, which the Terrorist's status sets off, killing the Rebel; then Kell gets off
-/// the second, and the cycle falls.
+/// from its spawn, fires the Rebel's gun at the ground; GLA's first Jarmen Kell takes the second's
+/// seat, whose Rebel gets off; the Terrorist takes the first's, whose Rebel gets off, and the
+/// cycle attacks that Rebel, the Terrorist's suicide killing it and its bomb, which the
+/// Terrorist's status sets off, killing the Rebel; then Kell gets off the second, and the cycle
+/// falls.
 #[derive(Debug)]
 pub(crate) struct BikePlay;
 
@@ -62,15 +62,7 @@ impl BikePlay {
         let [first, second, ..] = play.owned(BIKE, GLA)?[..] else {
             return Err(CheckFailure::NoStep("two combat cycles"));
         };
-        let seat = MatchUnits::of(play.game()).position(second);
-        let kell = play.nearest_owned(
-            KELL,
-            GLA,
-            GroundPoint {
-                x: seat.x,
-                z: seat.z,
-            },
-        )?;
+        let kell = play.first_owned(KELL, GLA)?;
         let [Some(rebel), Some(seated)] =
             [first, second].map(|bike| play.riders(bike).first().copied())
         else {

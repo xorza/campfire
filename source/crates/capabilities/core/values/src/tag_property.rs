@@ -9,6 +9,7 @@ pub enum TagProperty {
     Hidden,
     Detects,
     Immune,
+    Cleared,
 }
 
 /// As a mode's `[tags.<name>]` writes it.
@@ -19,6 +20,7 @@ impl fmt::Display for TagProperty {
             Self::Hidden => f.write_str("hidden = true"),
             Self::Detects => f.write_str("detects = true"),
             Self::Immune => f.write_str("immune = [tags]"),
+            Self::Cleared => f.write_str("cleared = true"),
         }
     }
 }
@@ -30,8 +32,8 @@ pub(crate) mod internals {
 
     impl TagProperty {
         /// A block of each of `Block::ALL`, then the rest.
-        pub const ALL: [Self; Block::ALL.len() + 3] = {
-            let mut all = [Self::Immune; Block::ALL.len() + 3];
+        pub const ALL: [Self; Block::ALL.len() + 4] = {
+            let mut all = [Self::Immune; Block::ALL.len() + 4];
             let mut at = 0;
             while at < Block::ALL.len() {
                 all[at] = Self::Blocks(Block::ALL[at]);
@@ -39,6 +41,7 @@ pub(crate) mod internals {
             }
             all[at] = Self::Hidden;
             all[at + 1] = Self::Detects;
+            all[at + 2] = Self::Cleared;
             all
         };
     }

@@ -43,4 +43,12 @@ impl IniCrush {
     pub(crate) const fn crushed_by(self, level: u8) -> bool {
         level > 0 && (self.squishes || level > self.crushable)
     }
+
+    /// Whether a crusher of any level crushes or squishes it.
+    pub(crate) fn crushed(self) -> bool {
+        (1..=Self::LEVELS).any(|level| {
+            let level = u8::try_from(level).expect("a level is a byte");
+            self.crushed_by(level)
+        })
+    }
 }

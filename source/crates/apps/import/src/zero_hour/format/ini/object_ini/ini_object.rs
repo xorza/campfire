@@ -548,18 +548,12 @@ impl IniObject {
         &self.fire_collides
     }
 
-    /// How it falls once felled, of an object of a `ToppleUpdate` and of no life or a highlander
-    /// or immortal body, with the slow death its death by toppling most likely takes, as `slow_death` chooses
-    /// one of a normal death; none of no slow death of `TOPPLED` (09-zero-hour.md, `ToppleUpdate`
-    /// topples a unit no crush kills).
+    /// How it falls once felled, of an object of a `ToppleUpdate`, whatever its life, with the
+    /// slow death its death by toppling most likely takes, as `slow_death` chooses one of a normal
+    /// death; none of no slow death of `TOPPLED` (09-zero-hour.md, `ToppleUpdate` fells for a
+    /// crusher above 1).
     pub(crate) fn felled(&self) -> Option<IniFelled<'_>> {
         let topple = self.topple.as_ref()?;
-        if self
-            .living_body()
-            .is_some_and(|body| !matches!(body.kind, BodyKind::Highlander | BodyKind::Immortal))
-        {
-            return None;
-        }
         let applies = self.deaths.iter().filter(|death| {
             death.effect.is_none() && death.fall.is_none() && death.applies_toppled()
         });
@@ -702,6 +696,12 @@ impl IniObject {
     /// Whether it is a structure, of `KindOf`.
     pub(crate) const fn is_structure(&self) -> bool {
         self.kinds.holds(ObjectKind::Structure)
+    }
+
+    /// Whether it collides with what it meets, of no `NO_COLLIDE`, as
+    /// `PartitionData::collidesWith` tests it.
+    pub(crate) const fn collides(&self) -> bool {
+        !self.kinds.holds(ObjectKind::NoCollide)
     }
 
     /// Whether it wanders, of a `WanderAIUpdate`.

@@ -10,6 +10,7 @@ use campfire_values::{ActionId, NameId, PackageIndex, PackagePath, UnitType};
 
 use crate::view::dying::dying_play::{DyingPlay, TopplePlay};
 use crate::view::effects::chassis_run::ChassisPlay;
+use crate::view::effects::chassis_run::overlap::RiddenPlay;
 use crate::view::effects::effect_book::{EffectBook, ListId, SoundId};
 use crate::view::effects::fall_run::FallPlay;
 use crate::view::effects::wreck_run::WreckPlay;
@@ -34,7 +35,8 @@ pub(crate) struct EffectPlays {
 
 /// What a unit type plays: its death and its fall, how its drawing moves as it dies and as it is
 /// felled, its treads and its chassis, its projectile's end, trail and stream, each if its look
-/// gives one the book holds, and its beam from orbit.
+/// gives one the book holds, its beam from orbit, whether its look or a variation's turns tires,
+/// whose wheels its chassis gives it, and how a chassis on treads rides over its unit.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TypePlays {
     pub(crate) death: Option<DeathPlays>,
@@ -47,6 +49,8 @@ pub(crate) struct TypePlays {
     pub(crate) trail: Option<SystemId>,
     pub(crate) stream: Option<StreamPlay>,
     pub(crate) orbit: Option<OrbitPlay>,
+    pub(crate) tires: bool,
+    pub(crate) ridden: Option<RiddenPlay>,
 }
 
 /// What an action plays: its fire and its hit, and its fire's sound, each if its look gives one
@@ -228,6 +232,9 @@ impl EffectPlays {
                     strips: plays.strips(&orbit.strips),
                     height: orbit.height.float(),
                 }),
+                tires: look.tires.is_some()
+                    || (look.variations.iter()).any(|variation| variation.tires.is_some()),
+                ridden: look.ridden.map(RiddenPlay::of),
             };
             Self::set(&mut plays.types, unit_type.index(), of_type);
         }

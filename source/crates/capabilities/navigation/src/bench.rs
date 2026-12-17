@@ -113,6 +113,7 @@ fn pathing_grid(c: &mut Criterion) {
         .map(|&cm| Walker {
             layer: Layer::FIRST,
             radius: Distance::new(KernelScene::centimeters(cm)).expect("a bench's radius"),
+            tramples: false,
         })
         .collect();
     let mut grid = PathingGrid::new(scene_cells(span), walkers, &WallGrid::default());
@@ -184,6 +185,7 @@ impl WalledScene {
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(KernelScene::centimeters(HERO_RADIUS)).expect("a bench's radius"),
+            tramples: false,
         };
         let walkers = WalkerKinds::from([walker]);
         let mut grid = PathingGrid::new(

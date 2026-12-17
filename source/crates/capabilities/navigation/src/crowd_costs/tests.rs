@@ -20,6 +20,7 @@ fn counts_kept_through_moves_are_those_counted_afresh() {
     let walkers = [Num::ZERO, Num::int(3) / 4].map(|radius| Walker {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
+        tramples: false,
     });
     let teams = [2, 0, 1, 0].map(Team::new);
     let mut costs = CrowdCosts::new(grid, &WalkerKinds::from(walkers), teams);
@@ -57,6 +58,7 @@ fn counts_kept_through_moves_are_those_counted_afresh() {
                 ),
                 shape: Shape::Circle(Radius::new(tenths(&mut rng, 3, 16)).unwrap()),
                 layer: Layer::FIRST,
+                trampled: false,
             },
             team: [
                 None,
@@ -161,6 +163,7 @@ fn the_cells_units_hold_are_marked_column_by_column() {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::ZERO).unwrap(),
+        tramples: false,
     };
     let mut costs = CrowdCosts::new(grid, &WalkerKinds::from([walker]), []);
     let mut ids = IdAllocator::default();
@@ -171,6 +174,7 @@ fn the_cells_units_hold_are_marked_column_by_column() {
             position: Vec3::new(Num::int(x) + Num::HALF, Num::ZERO, Num::int(z) + Num::HALF),
             shape: Shape::Circle(radius),
             layer: Layer::FIRST,
+            trampled: false,
         },
         team: Some(Team::new(0)),
         standing: Standing::Movable,
@@ -206,6 +210,7 @@ fn a_cell_costs_by_whether_its_walker_may_move_the_units_of_its_team_in_it() {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::ZERO).unwrap(),
+        tramples: false,
     };
     let mut costs = CrowdCosts::new(grid, &WalkerKinds::from([walker]), []);
     let mut ids = IdAllocator::default();
@@ -217,6 +222,7 @@ fn a_cell_costs_by_whether_its_walker_may_move_the_units_of_its_team_in_it() {
             position,
             shape: Shape::Circle(Radius::new(Num::HALF).unwrap()),
             layer: Layer::FIRST,
+            trampled: false,
         },
         team,
         standing,

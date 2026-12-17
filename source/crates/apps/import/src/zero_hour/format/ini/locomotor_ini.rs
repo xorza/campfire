@@ -81,8 +81,8 @@ impl Appearance {
 /// `LateralAccelerationRollFactor`, 0 by default, and its `AccelerationPitchLimit` and
 /// `DecelerationPitchLimit` in degrees; and what moves it besides, each 0 by default: its
 /// `BounceAmount` in degrees a second, its `ForwardVelocityPitchFactor`,
-/// `LateralVelocityRollFactor` and `PitchInDirectionOfZVelFactor`, and its rudder's and its
-/// elevator's sways.
+/// `LateralVelocityRollFactor` and `PitchInDirectionOfZVelFactor`, its rudder's and its
+/// elevator's sways, its thrust's wobble and roll, and its wheels' suspension.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IniChassis {
     pub(crate) pitch_stiffness: f32,
@@ -100,6 +100,18 @@ pub(crate) struct IniChassis {
     pub(crate) climb_pitch: f32,
     pub(crate) rudder: IniSway,
     pub(crate) elevator: IniSway,
+    pub(crate) thrust: IniThrust,
+    pub(crate) suspension: IniSuspension,
+}
+
+/// A wheel's suspension, as `LocomotorTemplate` reads it: its `HasSuspension`, false by default,
+/// its `FrontWheelTurnAngle` in degrees, and its `MaximumWheelExtension`, read as a real, each 0
+/// by default.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct IniSuspension {
+    pub(crate) has: bool,
+    pub(crate) turn_angle: f32,
+    pub(crate) extension: f32,
 }
 
 /// A sway of a locomotor's chassis, its `RudderCorrectionDegree` and `RudderCorrectionRate` or
@@ -109,6 +121,17 @@ pub(crate) struct IniChassis {
 pub(crate) struct IniSway {
     pub(crate) angle: f32,
     pub(crate) rate: f32,
+}
+
+/// A thrust's wobble and roll, as `LocomotorTemplate` reads them, each 0 by default: its
+/// `ThrustWobbleRate`, `ThrustMinWobble` and `ThrustMaxWobble`, and its `ThrustRoll`, each read
+/// as a real and used as radians or radians a frame, as `calcPhysicsXformThrust` uses it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct IniThrust {
+    pub(crate) wobble_rate: f32,
+    pub(crate) wobble_min: f32,
+    pub(crate) wobble_max: f32,
+    pub(crate) roll: f32,
 }
 
 impl Default for IniChassis {
@@ -129,6 +152,8 @@ impl Default for IniChassis {
             climb_pitch: 0.0,
             rudder: IniSway::default(),
             elevator: IniSway::default(),
+            thrust: IniThrust::default(),
+            suspension: IniSuspension::default(),
         }
     }
 }
@@ -200,10 +225,9 @@ impl Locomotor {
         self.acceleration_damaged.unwrap_or(self.acceleration)
     }
 
-    /// Whether its drawing pitches and rolls on its chassis's springs, as
-    /// `Drawable::calcPhysicsXform` moves one of `TREADS`, `FOUR_WHEELS`, `MOTORCYCLE`, `HOVER` or
-    /// `WINGS`.
-    pub(crate) const fn sprung(&self) -> bool {
+    /// Whether its appearance moves its drawing, as `Drawable::calcPhysicsXform` moves one of
+    /// `TREADS`, `FOUR_WHEELS`, `MOTORCYCLE`, `HOVER`, `WINGS` or `THRUST`.
+    pub(crate) const fn poses(&self) -> bool {
         matches!(
             self.appearance,
             Appearance::Treads
@@ -211,6 +235,7 @@ impl Locomotor {
                 | Appearance::Motorcycle
                 | Appearance::Hover
                 | Appearance::Wings
+                | Appearance::Thrust
         )
     }
 
@@ -278,6 +303,13 @@ impl Locomotor {
             "ruddercorrectionrate" => self.chassis.rudder.rate = at.real()?,
             "elevatorcorrectiondegree" => self.chassis.elevator.angle = at.real()?,
             "elevatorcorrectionrate" => self.chassis.elevator.rate = at.real()?,
+            "thrustwobblerate" => self.chassis.thrust.wobble_rate = at.real()?,
+            "thrustminwobble" => self.chassis.thrust.wobble_min = at.real()?,
+            "thrustmaxwobble" => self.chassis.thrust.wobble_max = at.real()?,
+            "thrustroll" => self.chassis.thrust.roll = at.real()?,
+            "hassuspension" => self.chassis.suspension.has = at.yes()?,
+            "frontwheelturnangle" => self.chassis.suspension.turn_angle = at.real()?,
+            "maximumwheelextension" => self.chassis.suspension.extension = at.real()?,
             "lift" => self.lift = at.real()?,
             "minspeed" => self.min_speed = at.real()?,
             "circlingradius" => self.circling_radius = at.real()?,

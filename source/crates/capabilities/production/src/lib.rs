@@ -73,6 +73,7 @@ mod follower;
 mod followers;
 mod frame_point;
 mod gather_data;
+mod gather_dock;
 mod gather_loop;
 mod gather_spec;
 mod gatherer;
@@ -184,10 +185,11 @@ pub use crate::follow_spec::FollowSpec;
 pub use crate::follower::Follower;
 pub use crate::frame_point::FramePoint;
 pub use crate::gather_data::GatherData;
+pub use crate::gather_dock::{DockDrive, GatherDock};
 pub use crate::gather_loop::GatherLoop;
 pub use crate::gather_loop::gather_view::GatherView;
 pub use crate::gather_spec::GatherSpec;
-pub use crate::gatherer::{GatherOrder, GatherStep, Gatherer, Load, NodeAt};
+pub use crate::gatherer::{ExitTo, GatherOrder, GatherStep, Gatherer, Load, NodeAt};
 pub use crate::held_places::HeldPlaces;
 pub use crate::limit_book::{LimitBook, LimitKey};
 pub use crate::made_at::{MadeAt, Rehome};
@@ -343,6 +345,7 @@ impl Module for Production {
             Self::GATHERING,
             Self::BEING_BUILT,
             Self::REBUILDING,
+            Self::REBUILDER,
         ]);
         d.component::<TrainQueue>();
         d.timed::<TrainQueue>();
@@ -641,6 +644,11 @@ impl Production {
     /// building is rebuilt (04-capabilities/production.md, A hole rebuilds its building).
     pub const REBUILDING: EngineTag =
         EngineTag::new(13, "rebuilding", TagProperties::NONE.with_named_only());
+    /// The engine tag of a rebuild's builder, which no player selects, as `RebuildHoleBehavior`
+    /// makes its worker `OBJECT_STATUS_UNSELECTABLE` (04-capabilities/production.md, A hole
+    /// rebuilds its building).
+    pub const REBUILDER: EngineTag =
+        EngineTag::new(14, "rebuilder", TagProperties::NONE.with_unselectable());
 
     /// Production's leave callback, for each of `entities` that is still in the match, in their
     /// order. By either cause the unit's owner gains what its train queue's entries paid, and the

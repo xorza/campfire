@@ -20,6 +20,7 @@ use crate::progress::Progress;
 use crate::route::{Route, RouteMut};
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
+use crate::trampler::Trampler;
 use crate::walker::Walker;
 
 /// A forced move a call queued, of a living unit that walks: a dash or a knock back, which starts
@@ -195,7 +196,10 @@ fn knock_back_end(position: Vec3, from: Vec3, distance: Num) -> Vec3 {
 fn teleport(world: &mut World, entity: Entity, id: StableId, to: Vec3, now: Tick) {
     let mut position = world.resource::<MapBook>().bounds.clamp(to);
     let clearance = world.get_resource::<PathingGrid>().and_then(|grid| {
-        let walker = Walker::of(world.get::<Body>(entity))?;
+        let walker = Walker::of(
+            world.get::<Body>(entity),
+            world.entity(entity).contains::<Trampler>(),
+        )?;
         grid.serving(walker)
     });
     if let Some(clearance) = clearance {

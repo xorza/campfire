@@ -1,23 +1,34 @@
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_8};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_8, PI, TAU};
 use std::num::NonZeroUsize;
 
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::resource::Resource;
 use bevy::math::{Quat, Vec3};
-use campfire_client_files::{AirRide, Bounce, Chassis, ChassisRide, Sway, WheelRide};
+use campfire_client_files::{
+    AirRide, Axle, Bounce, Chassis, ChassisRide, SprungChassis, Suspension, Sway, ThrustChassis,
+    WheelRide, WheelSide, Wobble,
+};
+use campfire_navigation::Turning;
 
+use crate::view::effects::chassis_run::overlap::{Lift, Overlap};
 use crate::view::float_num::FloatNum;
 use crate::view::view_dice::ViewDice;
+use crate::view::wheel_pose::WheelPose;
+
+pub(crate) mod overlap;
 
 /// The chassis of the drawn units, each pitched and rolled on its springs toward the ground under
-/// it, or level in the air, and kicked by its drawing's change of velocity, each step of the
-/// effects file, as Zero Hour's `Drawable::calcPhysicsXform` moves a unit's every frame
-/// (02-engine-core.md, A chassis follows the ground on springs; 02-engine-core.md, A chassis rides
-/// its locomotor's way). Its dice draw a wheel's bounces.
+/// it, or level in the air, and kicked by its drawing's change of velocity, or wobbled and spun
+/// by its thrust, each step of the effects file, as Zero Hour's `Drawable::calcPhysicsXform`
+/// moves a unit's every frame, and the wheels of each on springs steered, lowered and rolled
+/// (02-engine-core.md, A chassis follows the ground on springs; 02-engine-core.md, A chassis
+/// rides its locomotor's way; 02-engine-core.md, A suspension steers and lowers its wheels).
+/// Its dice draw a wheel's bounces.
 #[derive(Resource, Debug)]
 pub(crate) struct ChassisRun {
     sprung: Vec<Sprung>,
+    thrusts: Vec<Thrusting>,
     dice: ViewDice,
 }
 
@@ -28,7 +39,14 @@ pub(crate) struct Tilts;
 
 /// A type's chassis as the client steps it: the effects file's `Chassis` in floats.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ChassisPlay {
+pub(crate) enum ChassisPlay {
+    Sprung(SprungPlay),
+    Thrust(ThrustPlay),
+}
+
+/// A `SprungChassis` in floats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SprungPlay {
     pub(crate) pitch_stiffness: f32,
     pub(crate) roll_stiffness: f32,
     pub(crate) pitch_damping: f32,
@@ -54,8 +72,16 @@ pub(crate) enum RidePlay {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WheelPlay {
     pub(crate) bounce: Option<BouncePlay>,
+    pub(crate) suspension: Option<SuspensionPlay>,
     pub(crate) length: f32,
     pub(crate) width: f32,
+}
+
+/// A `Suspension` in floats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SuspensionPlay {
+    pub(crate) lowest: f32,
+    pub(crate) steer: f32,
 }
 
 /// A `Bounce` in floats.
@@ -82,13 +108,40 @@ pub(crate) struct SwayPlay {
     pub(crate) rate: f32,
 }
 
+/// A `ThrustChassis` in floats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ThrustPlay {
+    pub(crate) wobble: Option<WobblePlay>,
+    pub(crate) roll: f32,
+}
+
+/// A `Wobble` in floats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WobblePlay {
+    pub(crate) rate: f32,
+    pub(crate) least: f32,
+    pub(crate) most: f32,
+}
+
 /// A drawing as its chassis follows it: the yaw its unit faces at, in radians, the velocity it
-/// moves at, in metres a second, and the normal of the ground under it.
+/// moves at, in metres a second, the normal of the ground under it, the way its unit turned its
+/// last tick, straight for a drawing of no unit that turns, and the unit it drives over, of a
+/// body and a look that is ridden, none else.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Ride {
     pub(crate) yaw: f32,
     pub(crate) velocity: Vec3,
     pub(crate) normal: Vec3,
+    pub(crate) turning: Turning,
+    pub(crate) over: Option<Overlap>,
+}
+
+/// A drawing's chassis as drawn: its root, its pose, and of a chassis on springs its wheels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ChassisDrawn {
+    pub(crate) root: Entity,
+    pub(crate) pose: Pose,
+    pub(crate) wheels: Option<WheelPose>,
 }
 
 /// A pitch or a roll and its rate, in radians and radians a step.
@@ -118,17 +171,49 @@ struct Phases {
 
 /// A drawing's chassis: its root, its type's springs, its pitch and its roll toward the ground,
 /// the pitch and the roll its change of velocity kicks, the velocity it moved at the step before,
-/// the phases of its sways, and its pose at the last two steps.
+/// the phases of its sways, its pose at the last two steps, its wheels, and its lift over what it
+/// rides.
 #[derive(Debug, Clone, PartialEq)]
 struct Sprung {
     root: Entity,
-    play: ChassisPlay,
+    play: SprungPlay,
     pitch: Axis,
     roll: Axis,
     kick_pitch: Axis,
     kick_roll: Axis,
     velocity: Vec3,
     phases: Phases,
+    before: Pose,
+    now: Pose,
+    wheels: Wheels,
+    lift: Lift,
+}
+
+/// A chassis's wheels: their pose at the last two steps, and the way its unit turned the step
+/// before, by which its rear wheels slide this step, as `W3DTruckDraw` reads its powerslide a
+/// frame late.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Wheels {
+    before: WheelPose,
+    now: WheelPose,
+    turned: Turning,
+}
+
+/// Which way a wobble swings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Swing {
+    Up,
+    Down,
+}
+
+/// A drawing's thrust: its root, its type's thrust, the angle its pitch and its yaw wobble at
+/// and the way it swings, and its pose at the last two steps.
+#[derive(Debug, Clone, PartialEq)]
+struct Thrusting {
+    root: Entity,
+    play: ThrustPlay,
+    wobble: f32,
+    swing: Swing,
     before: Pose,
     now: Pose,
 }
@@ -138,24 +223,38 @@ impl ChassisRun {
     pub(crate) const fn new(seed: u64) -> Self {
         Self {
             sprung: Vec::new(),
+            thrusts: Vec::new(),
             dice: ViewDice::new(seed),
         }
     }
 
-    /// Gives the drawing `root`, moving at `velocity`, a chassis of `play`, level.
+    /// Gives the drawing `root`, moving at `velocity`, a chassis of `play`, level, a wobble
+    /// swinging up first, as `DrawableLocoInfo` starts.
     pub(crate) fn add(&mut self, root: Entity, play: ChassisPlay, velocity: Vec3) {
-        self.sprung.push(Sprung {
-            root,
-            play,
-            pitch: Axis::default(),
-            roll: Axis::default(),
-            kick_pitch: Axis::default(),
-            kick_roll: Axis::default(),
-            velocity,
-            phases: Phases::default(),
-            before: Pose::default(),
-            now: Pose::default(),
-        });
+        match play {
+            ChassisPlay::Sprung(play) => self.sprung.push(Sprung {
+                root,
+                play,
+                pitch: Axis::default(),
+                roll: Axis::default(),
+                kick_pitch: Axis::default(),
+                kick_roll: Axis::default(),
+                velocity,
+                phases: Phases::default(),
+                before: Pose::default(),
+                now: Pose::default(),
+                wheels: Wheels::default(),
+                lift: Lift::default(),
+            }),
+            ChassisPlay::Thrust(play) => self.thrusts.push(Thrusting {
+                root,
+                play,
+                wobble: 0.0,
+                swing: Swing::Up,
+                before: Pose::default(),
+                now: Pose::default(),
+            }),
+        }
     }
 
     /// Steps each chassis a step of `step` seconds, its drawing as `ride` gives it; a drawing
@@ -169,33 +268,74 @@ impl ChassisRun {
             sprung.step(step, ridden, dice);
             true
         });
+        self.thrusts.retain_mut(|thrusting| {
+            if ride(thrusting.root).is_none() {
+                return false;
+            }
+            thrusting.step();
+            true
+        });
     }
 
-    /// Each drawing's root and its chassis's pose, `fraction` of the way from its pose at the
-    /// step before the last to its pose at the last, as Zero Hour draws between its frames.
-    pub(crate) fn poses(&self, fraction: f32) -> impl Iterator<Item = (Entity, Pose)> + '_ {
-        self.sprung.iter().map(move |sprung| {
-            let (before, now) = (sprung.before, sprung.now);
-            let between = |from: f32, to: f32| from + (to - from) * fraction;
-            let pose = Pose {
-                pitch: between(before.pitch, now.pitch),
-                roll: between(before.roll, now.roll),
-                yaw: between(before.yaw, now.yaw),
-                height: between(before.height, now.height),
-            };
-            (sprung.root, pose)
-        })
+    /// Each drawing's chassis, `fraction` of the way from its pose and its wheels at the step
+    /// before the last to those at the last, as Zero Hour draws between its frames.
+    pub(crate) fn poses(&self, fraction: f32) -> impl Iterator<Item = ChassisDrawn> + '_ {
+        let sprung = self.sprung.iter().map(move |sprung| ChassisDrawn {
+            root: sprung.root,
+            pose: Pose::between(sprung.before, sprung.now, fraction),
+            wheels: Some(WheelPose::between(
+                sprung.wheels.before,
+                sprung.wheels.now,
+                fraction,
+            )),
+        });
+        let thrusts = self.thrusts.iter().map(move |thrust| ChassisDrawn {
+            root: thrust.root,
+            pose: Pose::between(thrust.before, thrust.now, fraction),
+            wheels: None,
+        });
+        sprung.chain(thrusts)
     }
 }
 
 impl ChassisPlay {
     /// The client's play of `chassis`.
     pub(crate) fn of(chassis: &Chassis) -> Self {
+        match chassis {
+            Chassis::Sprung(sprung) => Self::Sprung(SprungPlay::of(sprung)),
+            Chassis::Thrust(thrust) => Self::Thrust(ThrustPlay::of(thrust)),
+        }
+    }
+}
+
+impl ThrustPlay {
+    /// The client's play of `thrust`.
+    fn of(thrust: &ThrustChassis) -> Self {
+        Self {
+            wobble: thrust.wobble.map(|wobble: Wobble| WobblePlay {
+                rate: wobble.rate.float(),
+                least: wobble.least.float(),
+                most: wobble.most.float(),
+            }),
+            roll: thrust.roll.float(),
+        }
+    }
+}
+
+impl SprungPlay {
+    /// The client's play of `chassis`.
+    fn of(chassis: &SprungChassis) -> Self {
         let wheels = |ride: &WheelRide| WheelPlay {
             bounce: ride.bounce.map(|bounce: Bounce| BouncePlay {
                 kick: bounce.kick.float(),
                 speed: bounce.speed.float(),
             }),
+            suspension: ride
+                .suspension
+                .map(|suspension: Suspension| SuspensionPlay {
+                    lowest: suspension.lowest.float(),
+                    steer: suspension.steer.float(),
+                }),
             length: ride.length.float(),
             width: ride.width.float(),
         };
@@ -231,6 +371,17 @@ impl ChassisPlay {
 }
 
 impl Pose {
+    /// It `fraction` of the way from `before` to `now`.
+    fn between(before: Self, now: Self, fraction: f32) -> Self {
+        let between = |from: f32, to: f32| from + (to - from) * fraction;
+        Self {
+            pitch: between(before.pitch, now.pitch),
+            roll: between(before.roll, now.roll),
+            yaw: between(before.yaw, now.yaw),
+            height: between(before.height, now.height),
+        }
+    }
+
     /// Its turn of a drawing whose model faces `x`, up `y`: pitched about its right, `z`, rolled
     /// about its facing, then yawed about its up, as Zero Hour turns its matrix about its left,
     /// its facing and its up.
@@ -290,14 +441,16 @@ impl Sprung {
     }
 
     /// Steps it `step` seconds, its drawing as `ride` gives it, as its ride's
-    /// `calcPhysicsXform` does a frame: a wheel's bounce; its pitch and its roll by their springs
-    /// toward the ground's slope along and across its facing, times π/2, or level in the air, a
-    /// pitch's rate down halved on treads and four wheels; both scaled by its axes' damping; its
+    /// `calcPhysicsXform` does a frame: on treads, the unit it drives over ridden, its normal in
+    /// place of the ground's, or its pitch kicked as it leaves one it was lifted over; a wheel's
+    /// bounce; its pitch and its roll by their springs toward the ground's slope along and across
+    /// its facing, times π/2, or level in the air, while it touches the ground or overlaps a unit,
+    /// a pitch's rate down halved on treads and four wheels; both scaled by its axes' damping; its
     /// kicks back toward none; then its pose, the two together, a motorcycle's never rolled; then
     /// in the air its velocity along and across its facing and the angle it climbs at, each a
     /// step's, added to its pitch and its roll; a kick of its change of velocity along and across
-    /// its facing this step, and its kicks held within its limits; and last a wheel's height, or
-    /// the air's sways.
+    /// its facing this step, and its kicks held within its limits; then a wheel's height, a
+    /// tread's lift, or the air's sways; and last its wheels, by its pose off the ground.
     fn step(&mut self, step: f32, ride: Ride, dice: &mut ViewDice) {
         // The least climb in metres a step the air's pitch follows, as `TINY_DZ` is a frame's.
         const STILL_CLIMB: f32 = 0.001;
@@ -305,11 +458,32 @@ impl Sprung {
         let (sin, cos) = ride.yaw.sin_cos();
         let facing = Vec3::new(cos, 0.0, -sin);
         let left = Vec3::new(-sin, 0.0, -cos);
+        // A step's move and its change of velocity, in metres a step and a step squared.
+        let moved = ride.velocity * step;
+        let change = (ride.velocity - self.velocity) * step;
+        // On treads, the unit it drives over, as `calcPhysicsXformTreads` alone rides one.
+        let over = ride.over.filter(|_| matches!(play.ride, RidePlay::Treads));
+        let mut normal = ride.normal;
+        let mut lift = 0.0;
+        match over {
+            Some(over) => {
+                let flat = Vec3::new(moved.x, 0.0, moved.z).length();
+                if let Some(ridden) = over.ride(flat, dice) {
+                    normal = ridden.normal;
+                    lift = ridden.lift;
+                }
+            }
+            None if self.lift.overlapped && self.lift.height > 0.0 => {
+                self.pitch.rate += Lift::LEAVE_KICK;
+            }
+            None => {}
+        }
+        self.lift.overlapped = over.is_some();
         let ground = match play.ride {
             RidePlay::Air(_) => Pose::default(),
             RidePlay::Treads | RidePlay::Wheels(_) | RidePlay::Motorcycle(_) => Pose {
-                pitch: ride.normal.dot(facing) * FRAC_PI_2,
-                roll: ride.normal.dot(left) * FRAC_PI_2,
+                pitch: normal.dot(facing) * FRAC_PI_2,
+                roll: normal.dot(left) * FRAC_PI_2,
                 ..Pose::default()
             },
         };
@@ -318,13 +492,17 @@ impl Sprung {
         {
             self.bounce(bounce, ride.velocity.length(), dice);
         }
-        self.pitch
-            .spring(ground.pitch, play.pitch_stiffness, play.pitch_damping);
-        if matches!(play.ride, RidePlay::Treads | RidePlay::Wheels(_)) && self.pitch.rate > 0.0 {
-            self.pitch.rate *= 0.5;
+        // The ground pushes back only while it touches it, or a unit it overlaps does.
+        if over.is_some() || self.lift.height <= 0.0 {
+            self.pitch
+                .spring(ground.pitch, play.pitch_stiffness, play.pitch_damping);
+            if matches!(play.ride, RidePlay::Treads | RidePlay::Wheels(_)) && self.pitch.rate > 0.0
+            {
+                self.pitch.rate *= 0.5;
+            }
+            self.roll
+                .spring(ground.roll, play.roll_stiffness, play.roll_damping);
         }
-        self.roll
-            .spring(ground.roll, play.roll_stiffness, play.roll_damping);
         self.pitch.angle += self.pitch.rate * play.axial_damping;
         self.roll.angle += self.roll.rate * play.axial_damping;
         self.kick_pitch
@@ -342,9 +520,6 @@ impl Sprung {
             // As `calcPhysicsXformMotorcycle` keeps a roll only above 0.5 and below −0.5, none.
             now.roll = 0.0;
         }
-        // A step's move and its change of velocity, in metres a step and a step squared.
-        let moved = ride.velocity * step;
-        let change = (ride.velocity - self.velocity) * step;
         self.velocity = ride.velocity;
         if let RidePlay::Air(air) = play.ride {
             if moved.y.abs() > STILL_CLIMB {
@@ -369,7 +544,7 @@ impl Sprung {
         self.kick_pitch.angle = hold(self.kick_pitch.angle);
         self.kick_roll.angle = hold(self.kick_roll.angle);
         match play.ride {
-            RidePlay::Treads => {}
+            RidePlay::Treads => now.height = self.lift.rise(lift),
             RidePlay::Wheels(wheels) | RidePlay::Motorcycle(wheels) => {
                 now.height = wheels.height(now, ground);
             }
@@ -384,8 +559,142 @@ impl Sprung {
                 }
             }
         }
+        let off = Pose {
+            pitch: now.pitch - ground.pitch,
+            roll: now.roll - ground.roll,
+            ..Pose::default()
+        };
+        self.roll(ride, moved.length(), off);
         self.before = self.now;
         self.now = now;
+    }
+
+    /// Rolls its wheels `moved` metres, its drawing as `ride` gives it, its pose `off` the
+    /// ground, as `W3DTruckDraw` spins its tires and `calcPhysicsXformWheels` and
+    /// `calcPhysicsXformMotorcycle` fill their `TWheelInfo` a frame: backward while its velocity
+    /// points behind its facing, its rear sliding a step more, either way, while its unit turned
+    /// the step before; and on a suspension, its front steered a tenth of the way toward its
+    /// steer the way its unit turns, the other way backing, and each wheel's offset toward its
+    /// share of the pitch and the roll off the ground over its half length and width, at once up
+    /// and halfway down, never below its lowest, a motorcycle's of its pitch alone
+    /// (02-engine-core.md, A tire spins the way its drawing moves; 02-engine-core.md, A
+    /// suspension steers and lowers its wheels).
+    fn roll(&mut self, ride: Ride, moved: f32, off: Pose) {
+        // The share of a wheel's offset each pitch and roll lowers by, `SPRING_FACTOR`.
+        const SPRING: f32 = 0.9;
+        // The share of the way to its steer its front turns a step, `WHEEL_SMOOTHNESS`'s 10.
+        const SMOOTH: f32 = 10.0;
+        let (sin, cos) = ride.yaw.sin_cos();
+        let backs = ride.velocity.dot(Vec3::new(cos, 0.0, -sin)) < 0.0;
+        let way = if backs { -1.0 } else { 1.0 };
+        let wheels = &mut self.wheels;
+        let mut now = wheels.now;
+        now.rolled += f64::from(way * moved);
+        if wheels.turned != Turning::Straight {
+            now.slid += f64::from(way);
+        }
+        wheels.turned = ride.turning;
+        let suspended = match self.play.ride {
+            RidePlay::Wheels(play) | RidePlay::Motorcycle(play) => {
+                play.suspension.map(|suspension| (play, suspension))
+            }
+            RidePlay::Treads | RidePlay::Air(_) => None,
+        };
+        if let Some((play, suspension)) = suspended {
+            let steer = match ride.turning {
+                Turning::Left => suspension.steer,
+                Turning::Right => -suspension.steer,
+                Turning::Straight => 0.0,
+            };
+            now.steer += (steer * way - now.steer) / SMOOTH;
+            let pitch = play.length * off.pitch.sin();
+            let roll = play.width * off.roll.sin();
+            let [front, rear] = if pitch < 0.0 {
+                [
+                    SPRING * (pitch / 3.0 + pitch / 2.0),
+                    -pitch / 2.0 + pitch / 4.0,
+                ]
+            } else {
+                [
+                    -pitch / 4.0 + pitch / 2.0,
+                    SPRING * (-pitch / 2.0 + -pitch / 3.0),
+                ]
+            };
+            let [left, right] = if let RidePlay::Motorcycle(_) = self.play.ride {
+                [0.0, 0.0]
+            } else if roll > 0.0 {
+                [roll / 2.0 - roll / 4.0, -SPRING * (roll / 3.0 + roll / 2.0)]
+            } else {
+                [SPRING * (roll / 3.0 + roll / 2.0), -roll / 2.0 + roll / 4.0]
+            };
+            for axle in [Axle::Front, Axle::Rear] {
+                for side in [WheelSide::Left, WheelSide::Right] {
+                    let target = match axle {
+                        Axle::Front => front,
+                        Axle::Rear => rear,
+                    } + match side {
+                        WheelSide::Left => left,
+                        WheelSide::Right => right,
+                    };
+                    let height = &mut now.heights[WheelPose::wheel(axle, side)];
+                    *height = if target < *height {
+                        *height + (target - *height) / 2.0
+                    } else {
+                        target
+                    };
+                    *height = height.max(suspension.lowest);
+                }
+            }
+        }
+        wheels.before = wheels.now;
+        wheels.now = now;
+    }
+}
+
+impl Thrusting {
+    /// Steps it a step, as `calcPhysicsXformThrust` does a frame: its wobble by its rate toward
+    /// the end it swings to, by half of it within two rates of that end, turning back once at or
+    /// past it, its pitch and its yaw at it; and its roll by its spin, kept within a half turn
+    /// either way, its pose before turned with it, so a drawing between the two turns the short
+    /// way.
+    fn step(&mut self) {
+        if let Some(wobble) = self.play.wobble {
+            match self.swing {
+                Swing::Up => {
+                    self.wobble += if self.wobble < wobble.most - wobble.rate * 2.0 {
+                        wobble.rate
+                    } else {
+                        wobble.rate / 2.0
+                    };
+                    if self.wobble >= wobble.most {
+                        self.swing = Swing::Down;
+                    }
+                }
+                Swing::Down => {
+                    self.wobble -= if self.wobble >= wobble.least + wobble.rate * 2.0 {
+                        wobble.rate
+                    } else {
+                        wobble.rate / 2.0
+                    };
+                    if self.wobble <= wobble.least {
+                        self.swing = Swing::Up;
+                    }
+                }
+            }
+        }
+        self.before = self.now;
+        let mut roll = self.now.roll + self.play.roll;
+        if roll.abs() > PI {
+            let turn = TAU.copysign(roll);
+            roll -= turn;
+            self.before.roll -= turn;
+        }
+        self.now = Pose {
+            pitch: self.wobble,
+            roll,
+            yaw: self.wobble,
+            height: 0.0,
+        };
     }
 }
 

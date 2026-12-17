@@ -11,7 +11,7 @@ use campfire_navigation::{FlightData, FlightRise, Navigation, Walker};
 use campfire_orders::OrdersDirective;
 use campfire_players::PlayerResources;
 use campfire_sim::{EntityIndex, MatchRate, Position};
-use campfire_units::{AtWork, GroundPoint, Life, MapBook, StatId, UnitsWorld};
+use campfire_units::{AtWork, GroundPoint, Leaving, Life, MapBook, StatId, UnitsWorld};
 use campfire_values::{Block, RelationSet, Share};
 
 use super::*;
@@ -73,6 +73,7 @@ impl Mine {
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::HALF).unwrap(),
+            tramples: false,
         };
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         Navigation::load_pathing(game, grid, [walker]);
@@ -391,7 +392,10 @@ fn a_worker_docks_at_its_nodes_and_its_drop_offs_dock_points() {
         shop,
         mine,
     } = Mining::new();
-    let point = |x: i64, z: i64| FramePoint::new([Num::int(x), Num::int(z)]).unwrap();
+    let point = |x: i64, z: i64| GatherDock {
+        at: FramePoint::new([Num::int(x), Num::int(z)]).unwrap(),
+        drive: None,
+    };
     let mut book = game.resource::<NodeBook>().clone();
     let mut docks = ByIdBuilder::default();
     docks.set(mine.mineral, point(3, 0));
@@ -423,6 +427,102 @@ fn a_worker_docks_at_its_nodes_and_its_drop_offs_dock_points() {
 }
 
 #[test]
+fn a_worker_drives_through_its_nodes_and_its_drop_offs_docks() {
+    // The mineral at (0, 6) is entered at (−3, 6), docked at its centre and left by (3, 6); the
+    // hall at the origin entered at (−4, 0), docked at its centre and left by (4, 0). The worker at
+    // (0.5, 3) reaches each start within its gather's 1 m of its edge, 1.5 m of its centre, walks
+    // into the dock to gather or deliver inside its body, which it stands in from its take or its
+    // delivery, and walks out by the end, the mineral its own until it reaches the end
+    // (04-capabilities/production.md, A dock may drive its gatherer through;
+    // 04-capabilities/navigation.md, A worker inside its dock passes through it).
+    let Mining {
+        mut game,
+        shop,
+        mine,
+    } = Mining::new();
+    let point = |x: i64, z: i64| FramePoint::new([Num::int(x), Num::int(z)]).unwrap();
+    let driven = |x: i64| GatherDock {
+        at: point(0, 0),
+        drive: Some(DockDrive {
+            start: point(-x, 0),
+            end: point(x, 0),
+        }),
+    };
+    let mut book = game.resource::<NodeBook>().clone();
+    let mut docks = ByIdBuilder::default();
+    docks.set(mine.mineral, driven(3));
+    docks.set(shop.depot, driven(4));
+    book.docks = docks.build();
+    game.insert_resource(book);
+    let hall = shop.hall(&mut game, halves(0, 0));
+    let node = mine.mineral(&mut game, halves(0, 12), 12);
+    let worker = mine.worker(&mut game, halves(1, 6), 0);
+    Production::gather_at(&mut game, &[worker], node);
+    let mut changes = Vec::new();
+    let mut last = Production::gather_step(&game, worker);
+    let mut before = game.part::<Position>(worker).get();
+    let near = |at: Vec3, x: i32, z: i32| at.distance(Vec3::from((x, 0, z))) <= Num::int(3) / 2;
+    for tick in 1..=26 {
+        game.step();
+        let at = game.part::<Position>(worker).get();
+        let step = Production::gather_step(&game, worker).unwrap();
+        let inside = game.part::<Leaving>(worker).container();
+        let holder = game.part::<Node>(node).holder();
+        if last != Some(step) {
+            changes.push((tick, step));
+        }
+        match step {
+            GatherStep::Entering { dock } if last != Some(step) => {
+                // It entered from within its reach of the dock's start.
+                let start = if dock == node { (-3, 6) } else { (-4, 0) };
+                assert!(near(before, start.0, start.1), "{tick}: {before:?}");
+            }
+            GatherStep::Gathering { .. } => {
+                // It gathers inside the mineral's box of 2 by 1 m, within its reach of its centre.
+                assert!(near(at, 0, 6), "{tick}: {at:?}");
+                assert!(at.x.abs() < Num::ONE, "{tick}: {at:?}");
+                assert_eq!(inside, Some(node));
+            }
+            _ => {}
+        }
+        // The mineral stays its own from its entry to its exit, and no one's after.
+        let holds = (4..=11).contains(&tick);
+        assert_eq!(holder, holds.then_some(worker), "{tick}");
+        if tick == 22 {
+            // It delivered as it stood inside the hall's box of 4 by 2 m, by its centre.
+            assert_eq!(shop.gold(&game), 5);
+            assert!(near(before, 0, 0), "{before:?}");
+            assert_eq!(inside, Some(hall));
+        }
+        last = Some(step);
+        before = at;
+    }
+    let exit = |dock, then| GatherStep::Exiting { dock, then };
+    assert_eq!(
+        changes,
+        [
+            (4, GatherStep::Entering { dock: node }),
+            (
+                6,
+                GatherStep::Gathering {
+                    since: Tick::new(6)
+                }
+            ),
+            (9, exit(node, ExitTo::DropOff)),
+            (
+                12,
+                GatherStep::ToDropOff {
+                    drop_off: Some(hall)
+                }
+            ),
+            (20, GatherStep::Entering { dock: hall }),
+            (22, exit(hall, ExitTo::Node)),
+            (26, GatherStep::ToNode),
+        ]
+    );
+}
+
+#[test]
 fn a_flier_gathers_as_a_walker_does_at_its_height() {
     // The scene of the walker's first trips, its worker a flier of the air layer, of a flight at
     // 8 m that climbs a meter a tick: it reaches the mineral and the hall by its reach on the
@@ -437,6 +537,7 @@ fn a_flier_gathers_as_a_walker_does_at_its_height() {
     let [ground, air] = [Layer::FIRST, Layer::new(1)].map(|layer| Walker {
         layer,
         radius: Distance::new(Num::HALF).unwrap(),
+        tramples: false,
     });
     Navigation::load_pathing(
         &mut game,

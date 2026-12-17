@@ -27,6 +27,9 @@ pub(crate) const MAP: &str = "tournament_desert";
 /// The map the alliance play plays, of four starts.
 pub(crate) const ALLIANCE_MAP: &str = "tournament_tundra";
 
+/// The map the fence play plays, of chain-link fences.
+pub(crate) const FENCE_MAP: &str = "tournament_urban";
+
 /// The ticks a second the plays run at.
 pub(crate) const HZ: u64 = 30;
 
@@ -159,14 +162,18 @@ pub(crate) struct BridgeCounts {
 /// (02-engine-core.md, A set counts the conditions no test says); how many maps are night maps and
 /// snowy maps; how many animations the looks name the import converts, and drops for each cause, in
 /// the order of `AnimationDropCause::ALL` (09-zero-hour.md, An animation is a glTF file of its
-/// own); and how many states it drops for each cause, in the order of `StateDropCause::ALL`.
+/// own); how many states it drops for each cause, in the order of `StateDropCause::ALL`; and how
+/// many unit types' looks turn tires, their own or a variation's, and ride wheels of a suspension
+/// (09-zero-hour.md, The import keeps the truck draw's tires); and how many a tread rides flat
+/// and over (09-zero-hour.md, The import says how each type is ridden).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{varied} varied looks, {empty} empty looks, {states} states, {untested} untested sets, \
      {night} night maps, {snowy} snowy maps, {animations} animations, dropped {:?}, dropped \
-     states {:?}",
+     states {:?}, {tired} tired looks, {suspended} suspended looks, ridden flat and over {:?}",
     dropped_animations,
-    dropped_states
+    dropped_states,
+    ridden
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LookCounts {
@@ -179,6 +186,9 @@ pub(crate) struct LookCounts {
     pub(crate) animations: usize,
     pub(crate) dropped_animations: CauseCounts<{ AnimationDropCause::ALL.len() }>,
     pub(crate) dropped_states: CauseCounts<{ StateDropCause::ALL.len() }>,
+    pub(crate) tired: usize,
+    pub(crate) suspended: usize,
+    pub(crate) ridden: [usize; 2],
 }
 
 /// The animations the Ranger's look plays, by their files' names: as it stands, holding no
@@ -722,6 +732,18 @@ pub(crate) struct CrushSteps {
     pub(crate) crushed: [bool; 2],
 }
 
+/// The fence play's steps (04-capabilities/navigation.md, A topple of a body starts at its touch;
+/// 04-capabilities/navigation.md, A topple may fall to its sides): whether the fence stood as the
+/// Crusader came beside it, fell as it crossed, to one of its sides, and whether the Crusader
+/// reached the other side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FenceSteps {
+    pub(crate) standing: bool,
+    pub(crate) felled: bool,
+    pub(crate) sideways: bool,
+    pub(crate) crossed: bool,
+}
+
 /// The toxin play's steps (09-zero-hour.md, A poison is its hit's modifier;
 /// 04-capabilities/combat.md, A weapon's end may run a list; 04-capabilities/combat.md, A type
 /// may fire at its place): the Tractor's strike of the first Ranger; the fields the Scud's warhead
@@ -1042,6 +1064,24 @@ pub(crate) struct SuperweaponMeasures {
     pub(crate) struck: u64,
     pub(crate) dealt: Num,
     pub(crate) killed: u32,
+}
+
+/// The fire wall play's steps (09-zero-hour.md, A fire at a point is an attack its button orders):
+/// the ticks from the order at a point within the Dragon Tank's range until a segment stood, the
+/// nearest the segments then stood from it on the ground, and the widest two stood apart a second
+/// later; the ticks from the order past its range until one stood, and how far it walked from
+/// where it stood for the first.
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq)]
+#[display(
+    "a segment {near} ticks within range, {landed} m off, a wall {wide} m wide, {far} past it, \
+     {walked} m walked"
+)]
+pub(crate) struct FireWallSteps {
+    pub(crate) near: u64,
+    pub(crate) landed: Num,
+    pub(crate) wide: Num,
+    pub(crate) far: u64,
+    pub(crate) walked: Num,
 }
 
 /// The Frenzy play's steps (09-zero-hour.md, A frenzy is an area's timed modifier): what Frenzy
@@ -1423,19 +1463,23 @@ pub(crate) struct DrivenCounts {
     pub(crate) sets: usize,
 }
 
-/// How many docks become nodes, supply centers drop-offs, gatherers gathers and hackers hacks,
-/// and how many supply modules, or parts of one, the import drops for each cause, in the order of
+/// How many docks become nodes, supply centers drop-offs, how many nodes and drop-offs drive their
+/// gatherers through (09-zero-hour.md, The import gives a dock's drive), how many gatherers become
+/// gathers and hackers hacks, and how many supply modules, or parts of one, the import drops for each cause, in the order of
 /// `SupplyDropCause::ALL` (09-zero-hour.md, A box is money; 09-zero-hour.md, A hack is a channel
 /// with no end).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{nodes} nodes, {drop_offs} drop-offs, {gathers} gathers, {hacks} hacks, dropped {:?}",
+    "{nodes} nodes, {drop_offs} drop-offs, driven {:?}, {gathers} gathers, {hacks} hacks, dropped \
+     {:?}",
+    driven,
     dropped
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SuppliedCounts {
     pub(crate) nodes: usize,
     pub(crate) drop_offs: usize,
+    pub(crate) driven: [usize; 2],
     pub(crate) gathers: usize,
     pub(crate) hacks: usize,
     pub(crate) dropped: CauseCounts<{ SupplyDropCause::ALL.len() }>,
@@ -1838,6 +1882,18 @@ impl CrushSteps {
     }
 }
 
+impl FenceSteps {
+    /// The play's measures: the fence stood, fell to its side, and the Crusader crossed.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            standing: true,
+            felled: true,
+            sideways: true,
+            crossed: true,
+        }
+    }
+}
+
 impl ToxinSteps {
     /// The play's measures: each Ranger poisoned and killed, and one field, in whose tick the
     /// second Ranger, 70 from the warhead past its splash's outer ring of 60, took only the
@@ -2038,6 +2094,24 @@ impl SuperweaponSteps {
             measures,
             timer_ms,
             again_ms: timer_ms,
+        }
+    }
+}
+
+impl FireWallSteps {
+    /// The play's steps: a segment 11 ticks after the order within range, as the fire wall starts
+    /// within its sweep of 60° of the point, 48.3 m from the Dragon Tank, past the point 20 m
+    /// off, as its flames leave 13 m up at its least pitch of −15°; a wall 74.1 m wide a second
+    /// later, within the 2 × 48.3 × sin 60° = 83.6 m chord of its whole sweep at that reach; one
+    /// 35 ticks after the order past its range, as it
+    /// walked 17.3 m of the 60 to its point less its range of 25 and its body's 18.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            near: 11,
+            landed: Num::from_bits(809_877_152),
+            wide: Num::from_bits(1_243_654_328),
+            far: 35,
+            walked: Num::from_bits(290_490_195),
         }
     }
 }

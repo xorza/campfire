@@ -4,17 +4,16 @@ use campfire_script::{ApiVersion, Status};
 use campfire_script::{DataSection, DataTable};
 use serde::{Deserialize, Serialize};
 
-use crate::frame_point::FramePoint;
+use crate::gather_dock::GatherDock;
 
 /// A unit type's `drop_off` section: the mode's player resources a worker's load of joins its
-/// player's there, and the point of its frame a worker docks at to deliver, none to dock at its
-/// body (04-capabilities/production.md, A dock has its point).
+/// player's there, and where a worker docks to deliver, none to dock at its body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DropOffData {
     pub resources: Vec<DeclaredName>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dock: Option<FramePoint>,
+    pub dock: Option<GatherDock>,
 }
 
 impl DataSection for DropOffData {

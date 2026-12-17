@@ -49,6 +49,7 @@ fn auras() -> Match {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).unwrap(),
+        tramples: false,
     };
     Navigation::load_open_pathing(&mut world, Num::HALF, [-80, -80], [80, 80], [walker]);
     let speed = StatValue {

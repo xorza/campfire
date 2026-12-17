@@ -39,6 +39,7 @@ impl Staged {
             position: self.point,
             shape: Shape::Circle(Radius::new(self.radius).unwrap()),
             layer: self.layer,
+            trampled: false,
         }
     }
 }
@@ -67,6 +68,7 @@ fn row(at: &[(Num, Num, bool)]) -> Vec<Staged> {
                 going: None,
                 stepping: Stepping::NONE,
                 pinned: false,
+                tramples: false,
             },
             fixed: !movable,
         })
@@ -476,6 +478,7 @@ fn a_walker_parts_from_a_body_that_stands_and_takes_the_whole_overlap() {
         position: Vec3::new(Num::ONE + Num::HALF, Num::ZERO, Num::ZERO),
         shape: Shape::Box(BodyBox::new(sides, Num::ZERO).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     };
     assert!(walker.near_fixed(&boxed) && walker.overlaps_fixed(&boxed));
     assert!(walker.part(Other::Fixed(&boxed), Pass::Last));

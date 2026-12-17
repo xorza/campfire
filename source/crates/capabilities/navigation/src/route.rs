@@ -24,6 +24,7 @@ use crate::pathing_grid::PathingGrid;
 use crate::planned_legs::PlannedLegs;
 use crate::progress::Progress;
 use crate::segment::Segment;
+use crate::trampler::Trampler;
 use crate::walker::Walker;
 
 /// A walker's long route to its destination: the goal it serves, with its ask while it waits for
@@ -568,7 +569,8 @@ impl SimComponent for Route {
         let layered = self.layers.len() == self.waypoints.len();
         let grid = world.get_resource::<PathingGrid>();
         let served = grid.is_none_or(|grid| {
-            Walker::of(world.get::<Body>(entity))
+            let tramples = world.get::<Trampler>(entity).is_some();
+            Walker::of(world.get::<Body>(entity), tramples)
                 .is_some_and(|walker| grid.serving(walker).is_some())
         });
         let counted = grid.is_none_or(|grid| self.waypoints.len() <= grid.cells());

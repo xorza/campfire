@@ -266,10 +266,11 @@ impl UnitLooks {
                 let systems = mode_systems
                     .as_ref()
                     .filter(|_| package == PackageIndex::MODE);
-                let mut load = |draws: &[LookDraw], turret: TurretNames<'_>| {
+                let mut load = |draws: &[LookDraw], turret: TurretNames<'_>, tires| {
                     let source = ModelSource {
                         package,
                         turret,
+                        tires,
                         known: Some(known),
                     };
                     LookDraws::load(source, draws, known, systems, scenes)
@@ -287,6 +288,7 @@ impl UnitLooks {
                     own: load(
                         &unit.draws,
                         TurretNames::of(unit.turret.as_deref(), unit.turret_pitch.as_deref()),
+                        unit.tires.as_ref(),
                     ),
                     variations: variations
                         .map(|variation| {
@@ -294,7 +296,7 @@ impl UnitLooks {
                                 variation.turret.as_deref(),
                                 variation.turret_pitch.as_deref(),
                             );
-                            load(&variation.draws, turret)
+                            load(&variation.draws, turret, variation.tires.as_ref())
                         })
                         .collect(),
                     placement_angle: unit.placement_angle.unwrap_or(Num::ZERO),

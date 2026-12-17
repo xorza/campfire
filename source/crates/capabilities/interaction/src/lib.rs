@@ -175,7 +175,7 @@ impl ModuleSystems for InteractionSystems {
 impl Interaction {
     /// The engine tag of a container that holds a rider, which its looks test and a scan's
     /// filter may select (04-capabilities/interaction.md, A container holding riders holds a tag).
-    pub const HOLDING: EngineTag = EngineTag::new(18, "holding", TagProperties::NONE);
+    pub const HOLDING: EngineTag = EngineTag::new(19, "holding", TagProperties::NONE);
 
     /// A unit of a type with a use slot holds one slot of its kind, as it spawns with, which a use
     /// fills: a restored user without one would fill a slot of another kind, or one past its last.

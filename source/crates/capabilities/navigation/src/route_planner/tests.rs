@@ -11,7 +11,7 @@ use campfire_units::{Layer, MapBook, Wall};
 use campfire_values::Team;
 
 use super::*;
-use crate::crowd_costs::{CrowdCosts, CrowdWalls, Stamp, Standing};
+use crate::crowd_costs::{CrowdWalls, Stamp, Standing};
 use crate::deck::Deck;
 use crate::deck_book::{DeckBook, DeckLayer};
 use crate::pathing_grid::PathingGrid;
@@ -30,6 +30,7 @@ fn walker() -> Walker {
     Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::QUARTER).unwrap(),
+        tramples: false,
     }
 }
 
@@ -63,6 +64,7 @@ fn walled(rows: &[&str]) -> Walled {
                     position: quarters(center(column), center(row)),
                     shape: Shape::Circle(Radius::new(quarter).unwrap()),
                     layer: Layer::FIRST,
+                    trampled: false,
                 });
             }
         }
@@ -91,6 +93,7 @@ fn a_route_says_whether_it_goes_through_a_cell_its_teams_units_stand_in() {
                 position: quarters(10, 6),
                 shape: Shape::Circle(Radius::new(Num::QUARTER).unwrap()),
                 layer: Layer::FIRST,
+                trampled: false,
             },
             team: Some(team),
             standing: Standing::Movable,
@@ -319,6 +322,7 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
             short: window.map(|window| Short {
                 window,
                 blockers: &[],
+                crossed: &[],
             }),
             crowd: None,
             twin: None,
@@ -365,6 +369,7 @@ fn the_nearest_open_cell_is_the_nearest_of_the_grid_or_the_window_by_every_cell(
         short: Some(Short {
             window: Window::around(clearance.grid(), 12, 1),
             blockers: &[],
+            crossed: &[],
         }),
         crowd: None,
         twin: None,
@@ -422,6 +427,7 @@ fn a_window_marks_exactly_its_cells_among_all_its_blockers_cells() {
                     Radius::new(Num::from_bits(radius << (Num::FRAC_BITS - 2))).unwrap(),
                 ),
                 layer: Layer::FIRST,
+                trampled: false,
             }
         });
     let radius = walker().radius;
@@ -432,6 +438,7 @@ fn a_window_marks_exactly_its_cells_among_all_its_blockers_cells() {
             short: Some(Short {
                 window,
                 blockers: &blockers,
+                crossed: &[],
             }),
             crowd: None,
             twin: None,
@@ -661,6 +668,7 @@ fn a_friend_steps_aside_to_no_place_another_friend_steps_aside_to() {
         position,
         shape: Shape::Circle(Radius::new(Num::QUARTER).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     };
     let friend = body(quarters(18, 10));
     let [over_to, below, touching] =
@@ -677,6 +685,7 @@ fn a_friend_steps_aside_to_no_place_another_friend_steps_aside_to() {
         short: Some(Short {
             window,
             blockers: &[],
+            crossed: &[],
         }),
         crowd: None,
         twin: None,
@@ -693,7 +702,81 @@ fn a_friend_steps_aside_to_no_place_another_friend_steps_aside_to() {
         let found = planner
             .yield_place(walkable, friend, to, passage, &goals)
             .found;
-        assert_eq!(found, Some(place), "{goals:?}");
+        let placed = IndexedBody {
+            position: place,
+            ..friend
+        };
+        assert_eq!(found, Some(placed), "{goals:?}");
+    }
+}
+
+#[test]
+fn a_friend_steps_aside_across_the_friends_it_may_not_move_and_ends_on_none() {
+    // The field above: a friend of 0.25 m at (4.5, 2.5) in the way of a walker of 0.25 m along
+    // z = 2.5, its step onto the way, so it floods: with nothing about it, to the nearest cell
+    // clear of the way, (4.5, 1.5), 10 a straight step, row 1 before row 3. A ring of friends of
+    // 0.25 m on the centers of its eight neighbor cells each holds only its own cell, as a
+    // neighbor's center is 1 m off, past the two radii. As blockers they wall it in: no place. As
+    // friends it crosses, the flood pays 42 past its step to enter a cell one holds
+    // (04-capabilities/navigation.md, A friend yields across the friends it may not move):
+    // (4.5, 1.5), at 10 + 42, pops first and holds a friend, so the place is (4.5, 0.5), at
+    // 52 + 10 = 62, before (3.5, 0.5) at 66, (2.5, 0.5) at 70 and (4.5, 4.5), also 62 but of a
+    // higher number.
+    let Walled { grid, statics } = walled(&["........."; 5]);
+    let clearance = grid.clearance(walker());
+    let cells = clearance.grid();
+    let mut planner = RoutePlanner::new(cells, 1);
+    let mut ids = IdAllocator::default();
+    let mut body = |position| IndexedBody {
+        id: ids.allocate(),
+        position,
+        shape: Shape::Circle(Radius::new(Num::QUARTER).unwrap()),
+        layer: Layer::FIRST,
+        trampled: false,
+    };
+    let friend = body(quarters(18, 10));
+    let ring: Vec<_> = [14, 18, 22]
+        .into_iter()
+        .flat_map(|x| [6, 10, 14].map(|z| (x, z)))
+        .filter(|&at| at != (18, 10))
+        .map(|(x, z)| body(quarters(x, z)))
+        .collect();
+    let points = [quarters(2, 10), quarters(34, 10)];
+    let passage = Passage {
+        points: &points,
+        radius: walker().radius,
+    };
+    let window = Window::around(cells, cells.nearest_cell(friend.position), 16);
+    let to = friend.position;
+    let cases: [(&[IndexedBody], &[IndexedBody], _); 3] = [
+        (&[], &[], Some(quarters(18, 6))),
+        (&ring, &[], None),
+        (&[], &ring, Some(quarters(18, 2))),
+    ];
+    for (blockers, crossed, place) in cases {
+        let walkable = Walkable {
+            clearance,
+            statics: &statics,
+            short: Some(Short {
+                window,
+                blockers,
+                crossed,
+            }),
+            crowd: None,
+            twin: None,
+            ignores: None,
+        };
+        let found = planner
+            .yield_place(walkable, friend, to, passage, &[])
+            .found;
+        let placed = place.map(|position| IndexedBody { position, ..friend });
+        assert_eq!(
+            found,
+            placed,
+            "{} blockers, {} crossed",
+            blockers.len(),
+            crossed.len()
+        );
     }
 }
 
@@ -742,6 +825,7 @@ fn a_route_crosses_a_deck_at_its_entries_and_keeps_each_legs_layer() {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).unwrap(),
+        tramples: false,
     };
     let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &terrain);
     let statics = BodyIndex::default();
@@ -784,4 +868,71 @@ fn a_route_crosses_a_deck_at_its_entries_and_keeps_each_legs_layer() {
     assert!(landed.reached);
     assert_eq!(waypoints.points(), [half(13), goal]);
     assert_eq!(waypoints.layers(), [deck_layer, Layer::FIRST]);
+
+    // A friend of the deck layer at (3.5, 0) steps aside for a walker from (0.5, 0) along the deck
+    // to the goal: no cell of the deck's row clears the way, so its flood crosses to the ground
+    // at the entry x = 4.5, 10, and takes the nearest ground cell off the way, (4.5, −1), 20 and
+    // the lower number of the two beside the entry, 1 m off the way, as far as the two radii; it
+    // ends on the ground's layer (04-capabilities/navigation.md, A friend yields across the
+    // decks). On the deck alone, it finds none. A place another friend of the ground steps aside
+    // to there holds it: it takes (4.5, 1); one of the deck there does not.
+    let mut ids = IdAllocator::default();
+    let friend = IndexedBody {
+        id: ids.allocate(),
+        position: half(7),
+        shape: Shape::Circle(Radius::new(Num::HALF).unwrap()),
+        layer: deck_layer,
+        trampled: false,
+    };
+    let points = [half(1), goal];
+    let passage = Passage {
+        points: &points,
+        radius: walker.radius,
+    };
+    let window = Window::around(&cells, cells.nearest_cell(friend.position), 16);
+    let short = Walkable {
+        short: Some(Short {
+            window,
+            blockers: &[],
+            crossed: &[],
+        }),
+        ..back
+    };
+    let on_deck = Walkable {
+        twin: None,
+        ..short
+    };
+    let aside = |x: i64, z: i64, layer| IndexedBody {
+        position: Vec3::new(Num::int(x) / 2, Num::ZERO, Num::int(z)),
+        layer,
+        ..friend
+    };
+    let mut off = |layer| IndexedBody {
+        id: ids.allocate(),
+        ..aside(9, -1, layer)
+    };
+    let cases = [
+        (short, vec![], Some(aside(9, -1, Layer::FIRST))),
+        (on_deck, vec![], None),
+        (
+            short,
+            vec![off(Layer::FIRST)],
+            Some(aside(9, 1, Layer::FIRST)),
+        ),
+        (
+            short,
+            vec![off(deck_layer)],
+            Some(aside(9, -1, Layer::FIRST)),
+        ),
+    ];
+    for (walkable, asides, place) in cases {
+        let to = Vec3::new(Num::int(7) / 2, Num::ZERO, Num::ONE);
+        let found = planner.yield_place(walkable, friend, to, passage, &asides);
+        assert_eq!(found.found, place, "{asides:?}");
+    }
+    // A point past the deck's end lies on the ground for a walker of either layer, one on it on
+    // the deck.
+    assert_eq!(grid.layer_at(deck_walker, goal), Layer::FIRST);
+    assert_eq!(grid.layer_at(walker, goal), Layer::FIRST);
+    assert_eq!(grid.layer_at(walker, half(1)), deck_layer);
 }

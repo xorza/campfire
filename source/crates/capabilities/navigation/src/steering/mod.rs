@@ -2,13 +2,14 @@ use std::cmp::Ordering;
 use std::ops::{ControlFlow, Range};
 
 use campfire_geometry::{BodyGrid, Indexed, Placed};
-use campfire_math::{Distance, Num, Vec3};
+use campfire_math::{Direction, Distance, Num, Vec3};
 use campfire_names::Filter;
 use campfire_sim::StableId;
 use campfire_units::Layer;
 use campfire_values::{Relations, TagSet, Team};
 
 use crate::aside_depth::AsideDepth;
+use crate::blocking::Bearing;
 use crate::body_index::{BodyIndex, IndexedBody};
 use crate::crush_spec::CrushSide;
 use crate::gait::Gait;
@@ -63,16 +64,18 @@ pub(crate) struct Steering {
     moves: Moves,
 }
 
-/// A walker that may steer this tick: its unit, where it stands, its team, if any, its gait and
-/// whether its route goes through its team's units, which say which idle friends it moves aside,
-/// its step, its kind, whether walkers keep it back, whether it passes through the others that
-/// pass, its route's goal, the unit it passes through, if any, the one its walk goes into
-/// or the container that let it out, how deep its walk is in a chain of steps aside, the crush of
-/// its type, if any, and how many waypoints ahead keep its layer.
+/// A walker that may steer this tick: its unit, where it stands, the way it goes, as its brake
+/// reads it, if any, its team, if any, its gait and whether its route goes through its team's
+/// units, which say which idle friends it moves aside, its step, its kind, whether walkers keep it
+/// back, whether it passes through the others that pass, its route's goal, the unit it passes
+/// through, if any, the one its walk goes into or the container that let it out, how deep its walk
+/// is in a chain of steps aside, the crush of its type, if any, and how many waypoints ahead keep
+/// its layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Steered {
     pub id: StableId,
     pub position: Vec3,
+    pub(crate) way: Option<Direction<2>>,
     pub(crate) team: Option<Team>,
     pub(crate) gait: Gait,
     pub(crate) through: bool,
@@ -174,6 +177,16 @@ pub(crate) struct Aside {
 pub(crate) enum Friends {
     Pass(MovedBy),
     Block,
+}
+
+/// What a unit that steps aside makes of the friends near it that it does not pass through:
+/// walls, or cells it crosses at a price and ends on none of, as its search with them as walls
+/// found no place (04-capabilities/navigation.md, A friend yields across the friends it may not
+/// move).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unmoved {
+    Wall,
+    Cross,
 }
 
 /// A short route a walker takes: in place of the next `skipped` waypoints of its route, and
@@ -441,9 +454,10 @@ impl Steering {
     /// detour it takes, by `short`, if any. One whose next stretch, as far as its window reaches,
     /// would overlap a unit of its layer that stands plans a short route in the window, with the
     /// units that stand there as blockers; so does one that is stuck, which marks as blockers
-    /// the walkers it touches too. The short route goes to the last waypoint within the window,
-    /// or to where the way leaves it, and the walker goes on from there; one that cannot end
-    /// there keeps its route. One that `planner` has no work left for this tick keeps its route.
+    /// the walkers that keep it back too. The short route goes to the last waypoint within the
+    /// window, or to where the way leaves it, and the walker goes on from there; one that cannot
+    /// end there keeps its route, and so does one that walkers keep back in its own cell. One that
+    /// `planner` has no work left for this tick keeps its route.
     /// The unit its walk goes into blocks it nowhere (04-capabilities/navigation.md, A walker
     /// passes through the unit it walks into). A crusher's short route passes through the units
     /// that stand which it crushes, as `relations` say how their teams regard its own
@@ -528,29 +542,44 @@ impl Steering {
                 self.blockers.push(*body);
             }
         });
+        // Whether walkers keep this one back, none of them the walker it steps aside for.
+        let mut waits_for = None;
         if stuck {
-            // A walker that keeps this one back blocks its short route where it stands; one that
-            // meets it head on steps aside, which its brake sees (04-capabilities/navigation.md, A
-            // head-on block steps the lower priority aside).
+            // A walker that keeps this one back, touching it within the cone of its way, as Zero
+            // Hour's `blockedBy` takes it, blocks its short route where it stands; one behind it
+            // keeps it back from nothing; one that meets it head on steps aside, which its brake
+            // sees (04-capabilities/navigation.md, A stuck walker waits for the walkers that keep
+            // it back; 04-capabilities/navigation.md, A head-on block steps the lower priority
+            // aside).
+            let way = steered.way;
             let passers = &self.passers;
             self.walking
                 .visit_near(at, walker.radius.get() + step, |other| {
                     let reach = walker.radius.get() + other.body.shape.bound();
                     let touching = other.body.position.within_ground(at, reach + step);
                     let passes = passing && passers.binary_search(&other.id).is_ok();
+                    let ahead = way.as_ref().is_some_and(|way| {
+                        Bearing::of(way, at.ground_offset_bits(other.body.position)).in_cone()
+                    });
                     if other.id == id
                         || ignores == Some(other.id)
                         || !touching
+                        || !ahead
                         || other.key != walker.layer
                         || passes
                     {
                         return ControlFlow::Continue(());
                     }
+                    // A step aside waits for the walkers it clears its way of, never for the one
+                    // it steps aside for, which waits on it.
+                    let yielded_to = steered.depth.by() == Some(other.id);
+                    waits_for = Some(waits_for.unwrap_or(true) && !yielded_to);
                     self.blockers.push(IndexedBody {
                         id: other.id,
                         position: other.body.position,
                         shape: other.body.shape,
                         layer: other.key,
+                        trampled: false,
                     });
                     ControlFlow::Continue(())
                 });
@@ -561,6 +590,7 @@ impl Steering {
             short: Some(Short {
                 window,
                 blockers: &self.blockers,
+                crossed: &[],
             }),
             crowd: None,
             twin: None,
@@ -569,23 +599,35 @@ impl Steering {
         let outcome = planner.plan(walkable, at, goal, &mut self.short);
         budget.planned(outcome);
         // A plan with no cell to stand in would splice nothing in, and the walker would drop its
-        // destination; it keeps its route, and steers again.
+        // destination; it keeps its route, and steers again. So does one short of its goal that
+        // ends in the walker's own cell while walkers keep it back, none the one it steps aside
+        // for: it waits for them, as Zero Hour's blocked mover waits for an ally that moves, and
+        // does not end its walk where it stands as they clear its way; its stuck asks bound the
+        // wait (04-capabilities/navigation.md, A stuck walker waits for the walkers that keep it
+        // back).
+        let nowhere = (self.short.points().last())
+            .is_some_and(|&end| cells.nearest_cell(end) == cells.nearest_cell(at));
+        let waits = nowhere && waits_for == Some(true);
         let detour = Detour {
             skipped,
             reached: outcome.reached,
         };
-        (!self.short.is_empty() && (outcome.reached || last)).then_some(detour)
+        let splices = outcome.reached || (last && !waits);
+        (!self.short.is_empty() && splices).then_some(detour)
     }
 
-    /// Puts in `blockers` the units that stand near `body`, a unit that steps aside, as far as
-    /// its yield window and its body reach on `grid`, but `body` itself and, as `friends` says, the
-    /// idle friends it may pass through: the places it may not take.
+    /// Puts in `blockers` the units that stand near `body`, a unit of `team` that steps aside, as
+    /// far as its yield window and its body reach on `grid`, but `body` itself and, as `friends`
+    /// says, the idle friends it may pass through: the places it may not take; and, as `unmoved`
+    /// says, those of its team in `crossed` in place of `blockers`, crossed at a price, as Zero
+    /// Hour's flood off a path crosses the cells its allies that stand hold and ends on none
+    /// (04-capabilities/navigation.md, A friend yields across the friends it may not move).
     pub(crate) fn standing_near(
         &self,
         grid: &PathingGrid,
-        body: IndexedBody,
-        friends: Friends,
-        blockers: &mut Vec<IndexedBody>,
+        (body, team): (IndexedBody, Team),
+        (friends, unmoved): (Friends, Unmoved),
+        (blockers, crossed): (&mut Vec<IndexedBody>, &mut Vec<IndexedBody>),
     ) {
         let standing = &self.standing;
         let window = Self::cells(grid, Self::YIELD_WINDOW);
@@ -594,29 +636,40 @@ impl Steering {
             Friends::Pass(by) => movable(&self.idle, self.moves, by, other.id).is_some(),
             Friends::Block => false,
         };
+        let sides = &self.still_sides;
+        let ours = |other: &IndexedBody| {
+            let at = sides.binary_search_by_key(&other.id, |&(id, _)| id);
+            unmoved == Unmoved::Cross && at.is_ok_and(|at| sides[at].1.team == Some(team))
+        };
         blockers.clear();
+        crossed.clear();
         standing.near(body.layer, body.position, near, |other| {
-            if other.id != body.id && !passes(other) {
+            if other.id == body.id || passes(other) {
+                return;
+            }
+            if ours(other) {
+                crossed.push(*other);
+            } else {
                 blockers.push(*other);
             }
         });
     }
 
     /// Puts in `places` the places near `body`, a unit of `team` that steps aside for the walker
-    /// `by`, as far as its yield window and its body reach on `grid`, that the other units of its
-    /// team that step aside walk to, `by`'s apart, whose passage it clears, and that the friends
-    /// that stepped aside before it this tick took: the places it may not end on.
+    /// `by`, as far as its yield window and its body reach on `grid`, on its layer or `twin`, the
+    /// layer of its twin across the decks, that the other units of its team that step aside walk
+    /// to, `by`'s apart, whose passage it clears, and that the friends that stepped aside before
+    /// it this tick took: the places it may not end on, each on its layer.
     pub(crate) fn asides_near(
         &self,
         grid: &PathingGrid,
-        body: IndexedBody,
+        (body, twin): (IndexedBody, Option<Layer>),
         team: Team,
         by: StableId,
         places: &mut Vec<IndexedBody>,
     ) {
-        let key = AsideKey {
-            layer: body.layer,
-            team,
+        let holds = |key: AsideKey| {
+            key.team == team && (key.layer == body.layer || Some(key.layer) == twin)
         };
         let near = Self::cells(grid, Self::YIELD_WINDOW) + grid.cell() / 2 + body.shape.bound();
         let of = |place: &Indexed<AsideKey, StableId>| IndexedBody {
@@ -624,15 +677,16 @@ impl Steering {
             position: place.body.position,
             shape: place.body.shape,
             layer: place.key.layer,
+            trampled: false,
         };
         places.clear();
         self.asides.visit_near(body.position, near, |place| {
-            if place.key == key && place.id != body.id && place.id != by {
+            if holds(place.key) && place.id != body.id && place.id != by {
                 places.push(of(place));
             }
             ControlFlow::Continue(())
         });
-        places.extend(self.taken.iter().filter(|place| place.key == key).map(of));
+        places.extend(self.taken.iter().filter(|place| holds(place.key)).map(of));
     }
 
     /// Reads this tick's `places`, those the units that step aside walk to unbraked, which no

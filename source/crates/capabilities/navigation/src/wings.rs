@@ -18,6 +18,7 @@ use crate::held_place::HeldPlace;
 use crate::movement_model::MovementModel;
 use crate::progress::Progress;
 use crate::route::RouteMut;
+use crate::turning::Turning;
 use crate::zero_hour::zero_hour_drive::ZeroHourDrive;
 use crate::zero_hour::zero_hour_mover::{Stance, Steer};
 
@@ -25,6 +26,14 @@ use crate::zero_hour::zero_hour_mover::{Stance, Steer};
 /// flies on wings).
 #[derive(Debug)]
 pub(crate) struct Wings;
+
+/// The speed a winged flier flies at this tick: its own, toward its goal or along its facing, or
+/// its least, round the place it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pace {
+    Top,
+    Least,
+}
 
 /// The turn from a winged flier's bearing to the place it holds to the point of its circle it
 /// flies toward, 157.5°, as Zero Hour's `maintainCurrentPositionWings` aims π − π/8 round.
@@ -36,14 +45,14 @@ impl Wings {
     /// route's next waypoint, at its speed, which it passes within its circling radius, and past
     /// its last it has arrived, as a walker does, and holds that goal's place; with no destination,
     /// or one its tags stop, its goal is the point of its circle round the place it holds,
-    /// `CIRCLE_AIM` round from its bearing to that place, at its least speed; with a route the
-    /// planner has yet to give, it flies on along its facing. One that flies off flies on along its
-    /// facing at its speed, with no walk, which the bounds' clamp after the moves stops at their
-    /// edge (04-capabilities/airfields.md, A run flies straight and leaves past the map's bounds).
-    /// A flier of a Zero Hour locomotor flies by it toward that goal and speed, gaining and losing
-    /// speed by its forces and sliding through its turns, slowing to its least speed within its
-    /// slow-down distance of its route's end (04-capabilities/navigation.md, Wings drive as Zero
-    /// Hour's `WINGS`).
+    /// `CIRCLE_AIM` round from its bearing to that place, at its least speed, its drive set's for a
+    /// flier of a Zero Hour locomotor; with a route the planner has yet to give, it flies on along
+    /// its facing. One that flies off flies on along its facing at its speed, with no walk, which
+    /// the bounds' clamp after the moves stops at their edge (04-capabilities/airfields.md, A run
+    /// flies straight and leaves past the map's bounds). A flier of a Zero Hour locomotor flies by
+    /// it toward that goal and speed, gaining and losing speed by its forces and sliding through
+    /// its turns, slowing to its least speed within its slow-down distance of its route's end
+    /// (04-capabilities/navigation.md, Wings drive as Zero Hour's `WINGS`).
     #[expect(
         clippy::type_complexity,
         reason = "a system takes each part it reads and writes"
@@ -96,18 +105,25 @@ impl Wings {
                 .unwrap_or_default()
                 .blocks(Motion::Own, Block::Move);
             let walks = destination.get().is_some() && !blocked && !flies_off;
-            let (goal, speed) = match route.read().ahead().first() {
-                _ if flies_off => (None, step.get()),
-                Some(&waypoint) if walks => (Some(waypoint), step.get()),
-                _ if walks && route.asked().is_some() => (None, step.get()),
+            let (goal, pace) = match route.read().ahead().first() {
+                _ if flies_off => (None, Pace::Top),
+                Some(&waypoint) if walks => (Some(waypoint), Pace::Top),
+                _ if walks && route.asked().is_some() => (None, Pace::Top),
                 _ => (
                     Some(Self::circle_point(at, held.get(), wings.circling, *facing)),
-                    wings.least_speed / hz,
+                    Pace::Least,
                 ),
             };
             let moved = if let (MovementModel::ZeroHour(mover), Some(mut drive)) =
                 (MovementModel::of(&models, unit_type), drive)
             {
+                let mover = mover.by(DriveSet::of(status));
+                // Round its circle it flies at its set's least speed, as
+                // `maintainCurrentPositionWings` drives at its current locomotor's `MinSpeed`.
+                let speed = match pace {
+                    Pace::Top => step.get(),
+                    Pace::Least => mover.min_speed(),
+                };
                 // Its route's length left, none round its circle, where it slows to its least
                 // speed, as `maintainCurrentPositionWings` drives at a goal 0 away.
                 let on_path = match goal {
@@ -123,17 +139,23 @@ impl Wings {
                     goal: goal.unwrap_or(at),
                     on_path,
                 };
+                // A wing's mover turns straight, as `moveTowardsPositionWings` sets no turning, so
+                // its unit's stays.
                 let mut stance = Stance {
                     at,
                     facing: *facing,
+                    turning: Turning::Straight,
                 };
                 let mut state = *drive;
-                let mover = mover.by(DriveSet::of(status));
                 mover.fly(steer, goal.is_some(), &mut stance, &mut state);
                 drive.set_if_neq(state);
                 facing.set_if_neq(stance.facing);
                 stance.at
             } else {
+                let speed = match pace {
+                    Pace::Top => step.get(),
+                    Pace::Least => wings.least_speed / hz,
+                };
                 let way = goal.and_then(|goal| Facing::along([goal.x - at.x, goal.z - at.z]));
                 if let Some(way) = way {
                     facing.set_if_neq(facing.toward(way, turn.copied()).facing);

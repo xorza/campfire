@@ -8,6 +8,7 @@ use campfire_values::{ResourceId, Share, UnitType, UnknownName};
 use crate::Production;
 use crate::drop_off_data::DropOffData;
 use crate::frame_point::FramePoint;
+use crate::gather_dock::GatherDock;
 use crate::node_data::{EmptyNode, NodeData};
 use crate::resource_set::ResourceSet;
 
@@ -19,7 +20,7 @@ use crate::resource_set::ResourceSet;
 pub struct NodeBook {
     pub nodes: ById<UnitType, NodeSpec>,
     pub drop_offs: ById<UnitType, ResourceSet>,
-    pub docks: ById<UnitType, FramePoint>,
+    pub docks: ById<UnitType, GatherDock>,
     pub waiting: ById<UnitType, Box<[FramePoint]>>,
 }
 
@@ -59,8 +60,8 @@ impl NodeBook {
         self.nodes.get(unit_type)?.cripple
     }
 
-    /// The point of its frame a worker docks at a unit of `unit_type`, none to dock at its body.
-    pub fn dock(&self, unit_type: UnitType) -> Option<FramePoint> {
+    /// Where a worker docks at a unit of `unit_type`, none to dock at its body.
+    pub fn dock(&self, unit_type: UnitType) -> Option<GatherDock> {
         self.docks.get(unit_type).copied()
     }
 

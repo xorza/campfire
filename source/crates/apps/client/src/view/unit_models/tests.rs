@@ -784,6 +784,84 @@ fn a_turrets_nodes_turn_about_their_own_up_and_side_from_their_rest_or_their_cli
     }
 }
 
+/// Turns each model's tires by `pose`, as the drawings' turn does each frame.
+fn rolled(
+    In(pose): In<WheelPose>,
+    mut models: Query<'_, '_, &mut TireNodes>,
+    mut nodes: Query<'_, '_, &mut Transform>,
+) {
+    for mut tires in &mut models {
+        tires.turn(&pose, &mut nodes);
+    }
+}
+
+#[test]
+fn a_tires_node_moves_up_steers_and_spins_in_its_own_frame_from_its_rest_or_its_clips_pose() {
+    // A front left tire at rest at (1, 0, 2), tilted 10° about x, and a rear right one at rest
+    // at the origin, of a spin of 0.25 rad a metre and a slide of 0.5 a step. Rolled 2 m and slid
+    // once, steered 0.25 rad, the front left 0.5 m down and the rear right 0.25 m up: the front
+    // moves down its own up, turns 0.25 about it, then spins 2 × 0.25 = 0.5 about its axle, its
+    // top forward; the rear moves up and spins 0.5 + 0.5 = 1, not steered.
+    let tilt = Quat::from_rotation_x(10_f32.to_radians());
+    let front_rest = Transform::from_xyz(1.0, 0.0, 2.0).with_rotation(tilt);
+    let mut world = World::new();
+    let front = world.spawn(front_rest).id();
+    let rear = world.spawn(Transform::IDENTITY).id();
+    let tire = |node, axle, side, rest| TireNode {
+        node,
+        axle,
+        side,
+        base: rest,
+        written: rest,
+    };
+    world.spawn(TireNodes {
+        tires: [
+            tire(front, Axle::Front, WheelSide::Left, front_rest),
+            tire(rear, Axle::Rear, WheelSide::Right, Transform::IDENTITY),
+        ]
+        .into(),
+        spin: 0.25,
+        slide: 0.5,
+    });
+    let roll = world.register_system(rolled);
+    let pose = WheelPose {
+        steer: 0.25,
+        heights: [-0.5, 0.0, 0.0, 0.25],
+        rolled: 2.0,
+        slid: 1.0,
+    };
+    let at = |world: &mut World| {
+        world.run_system_with(roll, pose).unwrap();
+        [front, rear].map(|node| *world.get::<Transform>(node).unwrap())
+    };
+    let [turned, spun] = at(&mut world);
+    let close = |found: Vec3, expected: Vec3| assert!(found.abs_diff_eq(expected, 1e-6), "{found}");
+    close(
+        turned.translation,
+        Vec3::new(1.0, 0.0, 2.0) + tilt * Vec3::new(0.0, -0.5, 0.0),
+    );
+    let steered = tilt * Quat::from_rotation_y(0.25) * Quat::from_rotation_z(-0.5);
+    assert!(turned.rotation.abs_diff_eq(steered, 1e-6));
+    close(spun.translation, Vec3::new(0.0, 0.25, 0.0));
+    assert!(spun.rotation.abs_diff_eq(Quat::from_rotation_z(-1.0), 1e-6));
+    // Its top rolls forward, +x, as it spins.
+    let top = Quat::from_rotation_z(-0.5) * Vec3::Y;
+    close(top, Vec3::new(0.5_f32.sin(), 0.5_f32.cos(), 0.0));
+    // Turned again, each stays, as no clip wrote it.
+    assert_eq!(at(&mut world), [turned, spun]);
+    // A clip that poses the front's rotation turns it from that pose, down its posed up; one
+    // that moves the rear moves it from that place, its rotation kept.
+    let posed = Quat::from_rotation_y(0.5);
+    world.get_mut::<Transform>(front).unwrap().rotation = posed;
+    world.get_mut::<Transform>(rear).unwrap().translation = Vec3::X;
+    let [turned, spun] = at(&mut world);
+    let steered = posed * Quat::from_rotation_y(0.25) * Quat::from_rotation_z(-0.5);
+    assert!(turned.rotation.abs_diff_eq(steered, 1e-6));
+    close(turned.translation, Vec3::new(1.0, -0.5, 2.0));
+    close(spun.translation, Vec3::new(1.0, 0.25, 0.0));
+    assert!(spun.rotation.abs_diff_eq(Quat::from_rotation_z(-1.0), 1e-6));
+}
+
 #[test]
 fn an_animations_extension_gives_its_clip_the_timing_of_its_frames_and_hidden_pivots() {
     // A root and an arm on it, its one track the arm's of one key, and the extension: 4 frames

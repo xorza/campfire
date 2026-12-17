@@ -310,6 +310,9 @@ debug = "line-tables-only"
 inherits = "release-dev"
 debug-assertions = true
 lto = false
+# A play's panic fails its play alone, as a test's fails its test (02-engine-core.md, A play's
+# panic fails its play).
+panic = "unwind"
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }

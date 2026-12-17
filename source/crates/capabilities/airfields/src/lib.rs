@@ -191,7 +191,7 @@ impl Airfields {
     /// runway's end as it takes off: it blocks its walk and its attacks, so its orders wait for
     /// the air.
     pub const HELD: EngineTag = EngineTag::new(
-        14,
+        15,
         "airfield_held",
         TagProperties::NONE
             .with_block(Block::Move)
@@ -201,5 +201,5 @@ impl Airfields {
     /// The engine tag of a unit whose afterburners its takeoff lights, from its pause at its
     /// runway's start to its climb past the runway's end (04-capabilities/airfields.md, A jet's
     /// exhaust and afterburners are tags).
-    pub const AFTERBURNER: EngineTag = EngineTag::new(15, "afterburner", TagProperties::NONE);
+    pub const AFTERBURNER: EngineTag = EngineTag::new(16, "afterburner", TagProperties::NONE);
 }

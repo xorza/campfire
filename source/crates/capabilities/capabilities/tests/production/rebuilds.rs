@@ -1,4 +1,5 @@
-use campfire_units::{Facing, Life, UnitsWorld};
+use campfire_orders::OrdersDirective;
+use campfire_units::{Facing, GroundPoint, Life, UnitsWorld};
 
 use super::construction::{Building, Rules};
 use super::*;
@@ -61,7 +62,9 @@ fn a_hole_rebuilds_its_building_by_its_builder_and_goes_as_it_completes() {
     // the gold staying 100, at 10 of its 100 life, which it holds; the hole holds `rebuilding`
     // from then. The builder stands in range and builds from tick 4: the site's 4 ticks grow in
     // ticks 4 to 7, 32.5, 55, 77.5 and 100, and it completes in tick 7, as the hole and its
-    // builder leave the match, the depot standing.
+    // builder leave the match, the depot standing. The builder holds `rebuilder`, which no player
+    // selects, so its player's order to walk it away in tick 4 commands nothing, and it builds on
+    // (04-capabilities/control.md, An unselectable unit is no player's to command).
     let (
         Building {
             mut game,
@@ -91,7 +94,17 @@ fn a_hole_rebuilds_its_building_by_its_builder_and_goes_as_it_completes() {
     assert_eq!(game.part::<Site>(site).holder(), Some(builder.id));
     assert_eq!(game.part::<Life>(site).current(), Num::int(10));
     assert_eq!(shop.gold(&game), 100);
-    for life in [65, 110, 155] {
+    let status = game.part::<StatusTags>(builder.id);
+    assert!(status.get().contains(Production::REBUILDER.tag()));
+    let away = OrdersDirective::Move {
+        to: GroundPoint {
+            x: Num::int(10),
+            z: Num::ZERO,
+        },
+    };
+    Production::tick_ordering(&mut game, 0, builder.id, away);
+    assert_eq!(game.part::<Life>(site).current(), Num::HALF * 65);
+    for life in [110, 155] {
         game.step();
         assert_eq!(game.part::<Life>(site).current(), Num::HALF * life);
         assert_eq!(rebuilding(&game, hole), Some(building));

@@ -37,6 +37,8 @@ part BodyUnit Deployment
 part BodyUnit ResponseLimits
 part BodyUnit RecentAttackers
 part BodyUnit Decked
+part BodyUnit Trampled
+part BodyUnit Trampler
 part BodyUnit Route
 part BodyUnit Progress
 part BodyUnit ArrivedAt
@@ -44,6 +46,8 @@ part BodyUnit AsideDepth
 part BodyUnit Hemmed
 part BodyUnit BrakedStep
 part BodyUnit ZeroHourDrive
+part BodyUnit Turning
+part BodyUnit DrivenOver
 part BodyUnit Altitude
 part BodyUnit FlightGoal
 part BodyUnit HeldPlace
@@ -167,6 +171,8 @@ book navigation NavigationBook
 book navigation WallBook
 book navigation DeckBook
 book navigation ById<UnitType, Decked>
+book navigation ById<UnitType, Trampled>
+book navigation ById<UnitType, Trampler>
 book vision ById<UnitType, Sight>
 book vision VisionBook
 book vision ById<UnitType, DetectRange>
@@ -240,6 +246,7 @@ observer UnitTracker<StaticBodies>::enabled
 observer StaticBodies::part_removed
 observer StaticBodies::state_inserted
 observer StaticBodies::state_removed
+observer StaticBodies::felled
 observer Route::rewritten
 observer Flying::lose_teleported
 observer Flying::lose_died
@@ -299,6 +306,7 @@ engine_tag drop_off
 engine_tag gathering
 engine_tag being_built
 engine_tag rebuilding
+engine_tag rebuilder
 engine_tag airfield_held
 engine_tag afterburner
 engine_tag attack_drive

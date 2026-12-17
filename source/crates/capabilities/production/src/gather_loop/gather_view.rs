@@ -19,7 +19,7 @@ use crate::gather_loop::WorkerParts;
 use crate::gather_loop::checked_gather::CheckedGather;
 use crate::gather_loop::gather::Gather;
 use crate::gather_loop::location::LoopTarget;
-use crate::gather_loop::step::{Onward, Step};
+use crate::gather_loop::step::{LoadJoin, Onward, Step};
 use crate::gather_spec::GatherSpec;
 use crate::gatherer::{GatherOrder, GatherStep, Gatherer, Load, NodeAt};
 use crate::node::Node;
@@ -254,37 +254,61 @@ impl GatherView<'_, '_> {
     /// The node of `row`, when `seeker`'s gather gathers it for it, as `node` finds one.
     fn found(&self, row: NodeRow<'_>, seeker: Seeker<'_>) -> Option<FoundNode> {
         let ours = self.takes_node(&row, seeker.rule());
-        let (entity, _, &at, body, &unit_type, ..) = row;
+        let (entity, &id, &at, body, &unit_type, ..) = row;
+        let unit = DockUnit {
+            entity,
+            id,
+            unit_type,
+            at: at.get(),
+            body: body.copied(),
+        };
         ours.then(|| FoundNode {
             entity,
-            location: self.location(entity, unit_type, at.get(), body),
+            location: self.location(unit),
         })
     }
 
-    /// Where a worker goes to at the unit of `entity`, of `unit_type`, at `at` of `body`: its
-    /// dock's point, turned with it, for a type of one, else its body
-    /// (04-capabilities/production.md, A dock has its point).
-    fn location(
-        &self,
-        entity: Entity,
-        unit_type: UnitType,
-        at: Vec3,
-        body: Option<&Body>,
-    ) -> LoopTarget {
-        match self.nodes_book.dock(unit_type) {
-            Some(dock) => {
-                let facing = self.facings.get(entity).ok();
-                let angle = facing.map_or(Num::ZERO, |facing| facing.degrees());
-                LoopTarget {
-                    position: dock.placed(at, angle),
-                    body: None,
-                }
-            }
-            None => LoopTarget {
-                position: at,
-                body: body.copied(),
+    /// Where a worker goes to at `unit`: its dock's point, turned with it, for a type of one, into
+    /// the unit for a dock of a drive, else its body (04-capabilities/production.md, A dock has
+    /// its point; 04-capabilities/production.md, A dock may drive its gatherer through).
+    fn location(&self, unit: DockUnit) -> LoopTarget {
+        match self.nodes_book.dock(unit.unit_type) {
+            Some(dock) => LoopTarget {
+                position: dock.at.placed(unit.at, self.angle(unit.entity)),
+                body: None,
+                into: dock.drive.map(|_| unit.id),
             },
+            None => LoopTarget::place(unit.at, unit.body),
         }
+    }
+
+    /// The angle the unit of `entity` faces at, in degrees, 0 for one that faces no way.
+    fn angle(&self, entity: Entity) -> Num {
+        let facing = self.facings.get(entity).ok();
+        facing.map_or(Num::ZERO, |facing| facing.degrees())
+    }
+
+    /// The `end` of the drive of the living dock `dock`, a node or a drop-off, which a worker walks
+    /// into it to; none for one gone or of no drive (04-capabilities/production.md, A dock may
+    /// drive its gatherer through).
+    fn drive(&self, dock: StableId, end: DriveEnd) -> Option<LoopTarget> {
+        let entity = self.index.get(dock)?;
+        let (at, unit_type) = if let Ok((_, _, &at, _, &unit_type, ..)) = self.nodes.get(entity) {
+            (at, unit_type)
+        } else {
+            let (_, &at, _, &unit_type, _) = self.drop_offs.get(entity).ok()?;
+            (at, unit_type)
+        };
+        let drive = self.nodes_book.dock(unit_type)?.drive?;
+        let point = match end {
+            DriveEnd::Start => drive.start,
+            DriveEnd::End => drive.end,
+        };
+        Some(LoopTarget {
+            position: point.placed(at.get(), self.angle(entity)),
+            body: None,
+            into: Some(dock),
+        })
     }
 
     /// The nearest living node to a worker at `from` that `seeker`'s gather gathers, whose body
@@ -321,8 +345,15 @@ impl GatherView<'_, '_> {
     fn drop_off_location(&self, id: StableId, delivery: Haul) -> Option<LoopTarget> {
         let entity = self.index.get(id)?;
         let (_, &at, body, &unit_type, drop_owner) = self.drop_offs.get(entity).ok()?;
+        let unit = DockUnit {
+            entity,
+            id,
+            unit_type,
+            at: at.get(),
+            body: body.copied(),
+        };
         self.takes(*drop_owner, unit_type, delivery)
-            .then(|| self.location(entity, unit_type, at.get(), body))
+            .then(|| self.location(unit))
     }
 
     /// The nearest living, complete drop-off that takes `delivery`, to a worker at `from`: by
@@ -332,10 +363,7 @@ impl GatherView<'_, '_> {
             .iter()
             .filter(|&(.., &unit_type, drop_owner)| self.takes(*drop_owner, unit_type, delivery))
             .map(|(&id, &at, body, ..)| {
-                let location = LoopTarget {
-                    position: at.get(),
-                    body: body.copied(),
-                };
+                let location = LoopTarget::place(at.get(), body.copied());
                 (location.distance_from(from), id)
             })
             .min()
@@ -380,10 +408,7 @@ impl GatherView<'_, '_> {
             team,
             relations,
         };
-        let worker = LoopTarget {
-            position: from.get(),
-            body: body.copied(),
-        };
+        let worker = LoopTarget::place(from.get(), body.copied());
         let node = self.node(order.node.node, seeker);
         if Caster::of(tags, Motion::Own, None).blocked(slots.slot(order.slot), &self.book) {
             return match (order.step, node) {
@@ -391,10 +416,7 @@ impl GatherView<'_, '_> {
                 _ => Step::Hold,
             };
         }
-        let gone = LoopTarget {
-            position: order.node.position,
-            body: None,
-        };
+        let gone = LoopTarget::place(order.node.position, None);
         let search = || match self.free_node_near(from.get(), seeker, gone) {
             Some(next) => Step::Retarget(next),
             None => Self::nowhere(gather),
@@ -419,7 +441,7 @@ impl GatherView<'_, '_> {
         match order.step {
             GatherStep::Ordered => Step::Hold,
             GatherStep::ToNode | GatherStep::Waiting { .. } if foreign => {
-                self.haul(&hauler, None, None)
+                self.haul(&hauler, None, Docked::Out)
             }
             GatherStep::ToNode => {
                 let Some(FoundNode { entity, location }) = node else {
@@ -427,12 +449,16 @@ impl GatherView<'_, '_> {
                 };
                 let (.., &unit_type, node, _, _) =
                     self.nodes.get(entity).expect("a node found this tick");
+                // A node of a drive is entered at its start (04-capabilities/production.md, A dock
+                // may drive its gatherer through).
+                let start = self.drive(order.node.node, DriveEnd::Start);
+                let approach = start.unwrap_or(location);
                 // A node of waiting places queues its workers there from afar, as the original's
                 // trucks reserve their approach before they come; any other, at it
                 // (04-capabilities/production.md, A node's workers wait at its places).
-                let reaches = self.reaches(worker, gather, location);
+                let reaches = self.reaches(worker, gather, approach);
                 if !reaches && self.nodes_book.waiting(unit_type).is_empty() {
-                    return location.walk_from(from.get(), walk.as_ref());
+                    return approach.walk_from(from.get(), walk.as_ref());
                 }
                 // A crippled node lets none in: its workers wait at it, as the original's trucks
                 // wait at its approach (04-capabilities/production.md, A node may be crippled).
@@ -441,10 +467,13 @@ impl GatherView<'_, '_> {
                 }
                 // A node that freed to this worker as it waited is its own to take.
                 if node.holder().is_none_or(|holder| holder == id) {
-                    return if reaches {
-                        Step::Take(entity)
-                    } else {
-                        location.walk_from(from.get(), walk.as_ref())
+                    return match (reaches, start) {
+                        (true, Some(_)) => Step::Enter {
+                            dock: order.node.node,
+                            node: Some(entity),
+                        },
+                        (true, None) => Step::Take(entity),
+                        (false, _) => approach.walk_from(from.get(), walk.as_ref()),
                     };
                 }
                 match self.free_node_near(from.get(), seeker, location) {
@@ -475,9 +504,29 @@ impl GatherView<'_, '_> {
                     Step::Hold
                 }
             }
-            GatherStep::ToDropOff { drop_off } => self.haul(&hauler, drop_off, None),
+            GatherStep::Entering { dock } if dock == order.node.node => {
+                let Some(FoundNode { entity, location }) = node else {
+                    return search();
+                };
+                if self.reaches(worker, gather, location) {
+                    Step::Take(entity)
+                } else {
+                    location.walk_from(from.get(), walk.as_ref())
+                }
+            }
+            GatherStep::Entering { dock } => self.haul(&hauler, Some(dock), Docked::In),
+            GatherStep::Exiting { dock, .. } => match self.drive(dock, DriveEnd::End) {
+                Some(end) if !self.reaches(worker, gather, end) => {
+                    match end.walk_from(from.get(), walk.as_ref()) {
+                        Step::Stop => Step::Exited,
+                        walk => walk,
+                    }
+                }
+                _ => Step::Exited,
+            },
+            GatherStep::ToDropOff { drop_off } => self.haul(&hauler, drop_off, Docked::Out),
             GatherStep::Delivering { drop_off, since } => {
-                self.haul(&hauler, Some(drop_off), Some(since))
+                self.haul(&hauler, Some(drop_off), Docked::Since(since))
             }
             GatherStep::Regrouping { at } => self.regroup(&hauler, at),
         }
@@ -516,10 +565,7 @@ impl GatherView<'_, '_> {
         };
         let facing = self.facings.get(found.entity).ok();
         let angle = facing.map_or(Num::ZERO, |facing| facing.degrees());
-        let stand = LoopTarget {
-            position: point.placed(place.get(), angle),
-            body: None,
-        };
+        let stand = LoopTarget::place(point.placed(place.get(), angle), None);
         if self.reaches(at.worker, at.seeker.gather, stand) {
             return Step::Hold;
         }
@@ -611,10 +657,7 @@ impl GatherView<'_, '_> {
                         && filter.selects(relation, tags)
                 })
                 .map(|(&id, &place, body, ..)| {
-                    let location = LoopTarget {
-                        position: place.get(),
-                        body: body.copied(),
-                    };
+                    let location = LoopTarget::place(place.get(), body.copied());
                     (location.distance_from(at.worker.position), id)
                 })
                 .min()
@@ -625,21 +668,22 @@ impl GatherView<'_, '_> {
     /// Where the living unit `id` stands, when player `owner` owns it.
     fn regroup_location(&self, id: StableId, owner: PlayerSlot) -> Option<LoopTarget> {
         let (_, &at, body, unit_owner, ..) = self.regroups.get(self.index.get(id)?).ok()?;
-        (unit_owner.player_slot() == owner).then(|| LoopTarget {
-            position: at.get(),
-            body: body.copied(),
-        })
+        (unit_owner.player_slot() == owner).then(|| LoopTarget::place(at.get(), body.copied()))
     }
 
-    /// What a worker `at` its drop-off does with its load, its loop at `drop_off`, and, as it
-    /// stands there, from the tick `since`: it walks to the drop-off, else stands there for its
-    /// gather's time, then its load joins its player's, and it goes back to its node, or the free
-    /// node nearest it within its bounce of the node's place once it is gone.
-    fn haul(&self, at: &Hauler<'_>, drop_off: Option<StableId>, since: Option<Tick>) -> Step {
+    /// What a worker `at` its drop-off does with its load, its loop at `drop_off`, `docked` there
+    /// as it says: it walks to the drop-off, through its drive's start first for a drop-off of one,
+    /// else stands there for its gather's time, then its load joins its player's, and it goes back
+    /// to its node, or the free node nearest it within its bounce of the node's place once it is
+    /// gone.
+    fn haul(&self, at: &Hauler<'_>, drop_off: Option<StableId>, docked: Docked) -> Step {
         let order = at.order;
         let gather = at.seeker.gather;
         let Some(load) = at.load else {
-            return Step::Deliver(Self::onward(gather, at.node.map(|_| order.node)));
+            return Step::Deliver(LoadJoin {
+                onward: Self::onward(gather, at.node.map(|_| order.node)),
+                at: None,
+            });
         };
         // A worker no player owns has no drop-off.
         let Some(owner) = at.owner.map(Owner::player_slot) else {
@@ -658,31 +702,45 @@ impl GatherView<'_, '_> {
                 None => Step::Regroup(None),
             };
         };
+        // A drop-off of a drive is entered at its start (04-capabilities/production.md, A dock may
+        // drive its gatherer through).
+        if docked == Docked::Out
+            && let Some(start) = self.drive(drop_off, DriveEnd::Start)
+        {
+            return if self.reaches(at.worker, gather, start) {
+                Step::Enter {
+                    dock: drop_off,
+                    node: None,
+                }
+            } else {
+                start.walk_from(from, at.walk)
+            };
+        }
         if !self.reaches(at.worker, gather, location) {
             // One pushed off as it stood there walks back, and stands its whole time again.
-            return match since {
-                Some(_) => Step::Choose(drop_off),
-                None => location.walk_from(from, at.walk),
+            return match docked {
+                Docked::Since(_) => Step::Choose(drop_off),
+                Docked::Out | Docked::In => location.walk_from(from, at.walk),
             };
         }
         let deliver = gather.spec.deliver;
-        match since {
-            None if deliver != Ticks::ZERO => return Step::Unload(drop_off),
-            Some(since) if self.tick.start() < since.after(deliver) => return Step::Hold,
+        match docked {
+            Docked::Out | Docked::In if deliver != Ticks::ZERO => return Step::Unload(drop_off),
+            Docked::Since(since) if self.tick.start() < since.after(deliver) => return Step::Hold,
             _ => {}
         }
         if !self.joins(owner, gather.spec.delivery(load, at.stats)) {
             return Step::Stand;
         }
-        let gone = LoopTarget {
-            position: order.node.position,
-            body: None,
-        };
+        let gone = LoopTarget::place(order.node.position, None);
         let back = match at.node {
             Some(_) => Some(order.node),
             None => self.free_node_near(from, at.seeker, gone),
         };
-        Step::Deliver(Self::onward(gather, back))
+        Step::Deliver(LoadJoin {
+            onward: Self::onward(gather, back),
+            at: Some(drop_off),
+        })
     }
 
     /// The gather loop of the worker of `entity` as it leaves a producer that starts its
@@ -699,10 +757,7 @@ impl GatherView<'_, '_> {
             team,
             relations,
         };
-        let here = LoopTarget {
-            position: from.get(),
-            body: body.copied(),
-        };
+        let here = LoopTarget::place(from.get(), body.copied());
         let node = self.free_node_near(from.get(), seeker, here)?;
         Some(GatherOrder {
             slot,
@@ -778,4 +833,30 @@ pub(crate) struct HeldNode {
     pub(super) entity: Entity,
     pub id: StableId,
     pub(super) holder: StableId,
+}
+
+/// A unit a worker docks at: its entity, its id, its type, where it stands, and its body.
+#[derive(Debug, Clone, Copy)]
+struct DockUnit {
+    entity: Entity,
+    id: StableId,
+    unit_type: UnitType,
+    at: Vec3,
+    body: Option<Body>,
+}
+
+/// An end of a dock's drive.
+#[derive(Debug, Clone, Copy)]
+enum DriveEnd {
+    Start,
+    End,
+}
+
+/// Where a worker stands to its drop-off: outside it, entered by its drive, or standing at its
+/// point from the tick it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Docked {
+    Out,
+    In,
+    Since(Tick),
 }

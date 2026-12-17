@@ -24,13 +24,15 @@ use crate::crowd_book::CrowdBook;
 use crate::crowd_costs::{CrowdCosts, Stamp, Standing};
 use crate::crush_spec::CrushSpec;
 use crate::hemmed::Hemmed;
+use crate::movement_model::MovementModel;
 use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
 use crate::route::{Route, RouteAsk, RouteMut};
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{Passage, RoutePlanner, Short, Walkable, Window};
 use crate::stalled_walkers::StalledWalkers;
-use crate::steering::{Aside, AsidePlace, Friends, MovedBy, Steered, Steering, TickBody};
+use crate::steering::{Aside, AsidePlace, Friends, MovedBy, Steered, Steering, TickBody, Unmoved};
+use crate::trampler::Trampler;
 use crate::unit_navigation_data::UnitNavigationData;
 use crate::walker::Walker;
 use crate::zero_hour::zero_hour_drive::ZeroHourDrive;
@@ -87,7 +89,7 @@ type Steerers<'w, 's> = Query<
             &'static BrakedStep,
             Option<&'static Facing>,
         ),
-        &'static Body,
+        (&'static Body, Has<Trampler>),
         RouteMut,
         (
             &'static mut Progress,
@@ -143,7 +145,7 @@ impl Steerings {
                     Standing::Held
                 };
                 Some(Stamp {
-                    body: IndexedBody::of(id, at.get(), body),
+                    body: IndexedBody::of(id, at.get(), body, false),
                     team,
                     standing,
                 })
@@ -177,19 +179,26 @@ impl Steerings {
             ResMut<'_, RoutePlanner>,
             ResMut<'_, RouteBudget>,
         )>,
-        (statics, crowd, navigation, mut stalled): (
+        (statics, crowd, (navigation, models), mut stalled): (
             Res<'_, BodyIndex>,
             Res<'_, CrowdBook>,
-            Res<'_, ById<UnitType, UnitNavigationData>>,
+            (
+                Res<'_, ById<UnitType, UnitNavigationData>>,
+                Res<'_, ById<UnitType, MovementModel>>,
+            ),
             ResMut<'_, StalledWalkers>,
         ),
         mut units: ParamSet<'_, '_, (SteerBodies<'_, '_>, Steerers<'_, '_>)>,
-        (mut steering, mut order, mut asides, mut passages, (mut near, mut places)): (
+        (mut steering, mut order, mut asides, mut passages, (mut near, mut crossed, mut places)): (
             Local<'_, Steering>,
             Local<'_, Ordered>,
             Local<'_, Vec<Aside>>,
             Local<'_, Vec<Vec3>>,
-            (Local<'_, Vec<IndexedBody>>, Local<'_, Vec<IndexedBody>>),
+            (
+                Local<'_, Vec<IndexedBody>>,
+                Local<'_, Vec<IndexedBody>>,
+                Local<'_, Vec<IndexedBody>>,
+            ),
         ),
         (crushers, relations): (
             Res<'_, ById<UnitType, CrushSpec>>,
@@ -208,7 +217,7 @@ impl Steerings {
                 (progress, at_work, arrived, hemmed),
             )| {
                 TickBody {
-                    body: IndexedBody::of(id, at.get(), body),
+                    body: IndexedBody::of(id, at.get(), body, false),
                     team: team.copied(),
                     gait: UnitNavigationData::gait_of(&navigation, unit_type),
                     walks: Walking::walks(destination, tags, Motion::Own),
@@ -233,7 +242,7 @@ impl Steerings {
                     (&id, _, (team, _), ..),
                     destination,
                     (_, _, braked, _),
-                    body,
+                    (body, tramples),
                     _,
                     (.., depth, _),
                     ..,
@@ -241,8 +250,13 @@ impl Steerings {
                     let place = destination
                         .get()
                         .filter(|_| depth.steps_aside() && braked.get().is_none())?;
+                    // A place keeps the layer its route ends on, across the decks or not.
+                    let layer = grid.layer_at(Walker::walking(Some(body), tramples), place);
                     Some(AsidePlace {
-                        body: IndexedBody::of(id, place, body),
+                        body: IndexedBody {
+                            layer,
+                            ..IndexedBody::of(id, place, body, false)
+                        },
                         team: *team?,
                     })
                 },
@@ -271,7 +285,7 @@ impl Steerings {
                 (&id, &at, (team, unit_type), flies, _),
                 mut destination,
                 (step, drive, last, facing),
-                body,
+                (body, tramples),
                 mut route,
                 progress,
                 tags,
@@ -303,14 +317,20 @@ impl Steerings {
             } else {
                 position
             };
+            let model = unit_type.map_or(MovementModel::Step, |&unit_type| {
+                MovementModel::of(&models, unit_type)
+            });
+            let ahead = route.read().ahead();
+            let going = facing.and_then(|&facing| Walking::going(&model, position, facing, ahead));
             let steered = Steered {
                 id,
                 position,
+                way: going.map(|going| going.way),
                 team: team.copied(),
                 gait: UnitNavigationData::gait_of(&navigation, unit_type),
                 through: route.read().is_through(),
                 step: step.get(),
-                walker: Walker::walking(Some(body)),
+                walker: Walker::walking(Some(body), tramples),
                 stuck: stuck_for >= stuck_ticks,
                 passing: crowd.passes(body.layer(), tags),
                 goal,
@@ -420,7 +440,7 @@ impl Steerings {
                 (&id, position, (team, unit_type), ..),
                 mut destination,
                 _,
-                body,
+                (body, tramples),
                 mut route,
                 (mut progress, .., mut walk, mut hemmed),
                 ..,
@@ -431,13 +451,15 @@ impl Steerings {
                 points: &passages[aside.passage.start as usize..aside.passage.end as usize],
                 radius: aside.radius,
             };
-            let friend = IndexedBody::of(id, position.get(), body);
+            let friend = IndexedBody::of(id, position.get(), body, false);
             let ours = *team.expect("a friend that steps aside is of a team");
             // One that its stretch put on the way, but that the walker's route ahead passes, stays.
             if passage.clears(friend) {
                 continue;
             }
-            let clearance = grid.clearance(Walker::walking(Some(body)));
+            let walker = Walker::walking(Some(body), tramples);
+            let clearance = grid.clearance(walker);
+            let twin = grid.twin(walker);
             let cells = clearance.grid();
             let window = Window::around(
                 cells,
@@ -446,54 +468,68 @@ impl Steerings {
             );
             // It ends on no place another friend steps aside to (04-capabilities/navigation.md,
             // Friends step aside to places apart).
-            steering.asides_near(&grid, friend, ours, aside.by, &mut places);
+            let layers = (friend, twin.map(|twin| twin.layer()));
+            steering.asides_near(&grid, layers, ours, aside.by, &mut places);
             // A friend that steps ahead of the walker keeps the walker's depth, so a column chains
             // as far as it reaches; one that steps aside goes a step deeper. Its search passes
             // through the idle friends it may move, and again past them as blockers when its place
             // to a side takes it too deep to move them (04-capabilities/navigation.md, A friend
-            // yields through the friends that yield).
-            let mut place = |friends| {
-                steering.standing_near(&grid, friend, friends, &mut near);
+            // yields through the friends that yield). With no place through them, it searches
+            // again across the friends it does not pass through (04-capabilities/navigation.md, A
+            // friend yields across the friends it may not move).
+            let mut place = |friends, unmoved| {
+                let standing = (&mut *near, &mut *crossed);
+                steering.standing_near(&grid, (friend, ours), (friends, unmoved), standing);
+                // With no friend to cross, the search would be the walled one again.
+                if unmoved == Unmoved::Cross && crossed.is_empty() {
+                    return None;
+                }
                 let short = Short {
                     window,
                     blockers: &near,
+                    crossed: &crossed,
                 };
                 let walkable = Walkable {
                     short: Some(short),
-                    ..Walkable::of(clearance, &statics)
+                    ..Walkable::of(clearance, &statics).across(twin)
                 };
                 budget.take(planner.yield_place(walkable, friend, aside.to, passage, &places))
             };
             debug_assert!(aside.depth.clears(), "a walk too deep moves no friend");
             let from = position.get();
-            let side = aside.depth.deeper(from);
-            let mut found = place(Friends::Pass(MovedBy {
+            let side = aside.depth.deeper(from, aside.by);
+            let pass = Friends::Pass(MovedBy {
                 team: team.copied(),
                 gait: UnitNavigationData::gait_of(&navigation, unit_type),
                 blocked: false,
-            }));
-            if !side.clears() && found.is_some_and(|to| !passage.leads_to(to)) {
-                found = place(Friends::Block);
+            });
+            let mut found = None;
+            for unmoved in [Unmoved::Wall, Unmoved::Cross] {
+                found = place(pass, unmoved);
+                if !side.clears() && found.is_some_and(|to| !passage.leads_to(to.position)) {
+                    found = place(Friends::Block, unmoved);
+                }
+                if found.is_some() {
+                    break;
+                }
             }
             // One with no place clear of the walker's way stays, firm, and the walker's routes
             // go round it (04-capabilities/navigation.md, A friend that cannot yield is firm,
             // and a stuck walker's route walls it).
-            let Some(to) = found else {
+            let Some(placed) = found else {
                 Hemmed::mark(&mut hemmed, now);
                 continue;
             };
+            let to = placed.position;
             // It asks its route as it takes its destination, as the routing does, so the moves
             // of this tick do not drop the destination of a walker with no route yet.
             Destination::route_to(&mut destination, Some(to));
             steering.take(AsidePlace {
-                body: IndexedBody {
-                    position: to,
-                    ..friend
-                },
+                body: placed,
                 team: ours,
             });
             let depth = if passage.leads_to(to) {
-                aside.depth.ahead(from)
+                aside.depth.ahead(from, aside.by)
             } else {
                 side
             };

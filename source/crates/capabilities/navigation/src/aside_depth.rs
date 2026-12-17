@@ -3,7 +3,7 @@ use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_math::{Num, Vec3};
-use campfire_sim::SimComponent;
+use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
 use campfire_units::UnitEntity;
 use campfire_visibility::DataKind;
@@ -11,19 +11,22 @@ use serde::{Deserialize, Serialize};
 
 /// What a walker's walk is in a chain of steps aside: a walk of its own, 0 deep, or a step aside,
 /// as deep as the walker's that it steps ahead of and one deeper than the walker's that it steps to
-/// a side for, with where its unit stood as it began; a walk `MOST` deep clears no way, as Zero
-/// Hour's `moveAllies` stops past a depth of 2 (04-capabilities/navigation.md, An idle friend steps
-/// aside; 04-capabilities/navigation.md, A friend yields through the friends that yield). The chain
-/// runs over ticks here, each step aside a walk of its own tick, so its depth is a part.
+/// a side for, with where its unit stood as it began and the walker it steps aside for; a walk
+/// `MOST` deep clears no way, as Zero Hour's `moveAllies` stops past a depth of 2
+/// (04-capabilities/navigation.md, An idle friend steps aside; 04-capabilities/navigation.md, A
+/// friend yields through the friends that yield). The chain runs over ticks here, each step aside
+/// a walk of its own tick, so its depth is a part.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct AsideDepth(Option<StepAside>);
 
-/// A step aside: how deep it is, and where its unit stood as it began.
+/// A step aside: how deep it is, where its unit stood as it began, and the walker it steps aside
+/// for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct StepAside {
     depth: u8,
     from: Vec3,
+    by: StableId,
 }
 
 impl AsideDepth {
@@ -48,18 +51,26 @@ impl AsideDepth {
         self.get() < Self::MOST
     }
 
-    /// A step aside from `from` ahead of a walk of this depth.
-    pub(crate) const fn ahead(self, from: Vec3) -> Self {
-        Self::step(self.get(), from)
+    /// A step aside from `from` ahead of a walk of this depth, `by`'s.
+    pub(crate) const fn ahead(self, from: Vec3, by: StableId) -> Self {
+        Self::step(self.get(), from, by)
     }
 
-    /// A step aside from `from` to a side for a walk of this depth.
-    pub(crate) const fn deeper(self, from: Vec3) -> Self {
-        Self::step(self.get() + 1, from)
+    /// A step aside from `from` to a side for a walk of this depth, `by`'s.
+    pub(crate) const fn deeper(self, from: Vec3, by: StableId) -> Self {
+        Self::step(self.get() + 1, from, by)
     }
 
-    const fn step(depth: u8, from: Vec3) -> Self {
-        Self(Some(StepAside { depth, from }))
+    const fn step(depth: u8, from: Vec3, by: StableId) -> Self {
+        Self(Some(StepAside { depth, from, by }))
+    }
+
+    /// The walker it steps aside for, if it does.
+    pub(crate) const fn by(self) -> Option<StableId> {
+        match self.0 {
+            Some(step) => Some(step.by),
+            None => None,
+        }
     }
 
     /// Whether a step aside whose unit stands at `at` went nowhere: within half its `step` of

@@ -134,9 +134,26 @@ fn collision_pushes_a_walker_out_of_a_box_to_touch_it() {
         .circle(Num::ONE)
         .walks(QUARTER, None)
         .place(&mut game);
+    // A walker of a quarter meter inside the box at x = −1, as a worker docked in it, passes
+    // through it and stands (04-capabilities/navigation.md, A worker inside its dock passes through it).
+    let inside = Navigation::walker_at(&mut game, (-1, 0, 0))
+        .circle(QUARTER)
+        .walks(QUARTER, None)
+        .place(&mut game);
+    Leaving::enter(&mut game.part_mut::<Leaving>(inside), building);
     game.step();
     assert_eq!(game.part::<Position>(walker).get(), past((3, 0, 0), [1, 0]));
     assert_eq!(game.part::<Position>(building).get(), Vec3::from((0, 0, 0)));
+    assert_eq!(game.part::<Position>(inside).get(), Vec3::from((-1, 0, 0)));
+    assert_eq!(game.part::<Leaving>(inside).container(), Some(building));
+    // Walked out a quarter meter a tick to x = −3, it overlaps the box until its centre passes
+    // x = −2.25, after 5 ticks, and is no longer inside it from then.
+    *game.part_mut::<Destination>(inside) = Destination::to(Some(Vec3::from((-3, 0, 0))));
+    game.steps(4);
+    assert_eq!(game.part::<Leaving>(inside).container(), Some(building));
+    game.step();
+    assert_eq!(game.part::<Position>(inside).get(), quarters(-9, 0));
+    assert_eq!(game.part::<Leaving>(inside).container(), None);
 }
 
 #[test]

@@ -45,12 +45,16 @@ impl WalkerKinds {
         kinds.collect::<Self>().ruled(self.rule.clone())
     }
 
-    /// The widest kind of each layer, by layer, their rooms by the same rule.
+    /// The widest kind of each layer, by layer, trampling nothing, as the one every static body
+    /// blocks, their rooms by the same rule.
     pub(crate) fn widest(&self) -> Self {
         let widest = self
             .kinds
             .chunk_by(|a, b| a.layer == b.layer)
-            .map(|layer| *layer.last().expect("a chunk is never empty"));
+            .map(|layer| Walker {
+                tramples: false,
+                ..*layer.last().expect("a chunk is never empty")
+            });
         widest.collect::<Self>().ruled(self.rule.clone())
     }
 
@@ -99,6 +103,7 @@ mod tests {
         let walker = |layer, radius| Walker {
             layer: Layer::new(layer),
             radius: Distance::new(Num::int(radius)).unwrap(),
+            tramples: false,
         };
         let kinds = WalkerKinds::from([walker(1, 2), walker(0, 3), walker(0, 1), walker(0, 3)]);
         let held: Vec<Walker> = kinds.iter().copied().collect();
@@ -108,5 +113,19 @@ mod tests {
         assert_eq!(kinds.position(walker(1, 1)), None);
         let widest: Vec<Walker> = kinds.widest().iter().copied().collect();
         assert_eq!(widest, [walker(0, 3), walker(1, 2)]);
+        // A trampler is a kind of its own beside the walker of its radius, after it; the widest
+        // of a layer tramples nothing, whichever of the two its radius has.
+        let trampler = |layer, radius| Walker {
+            tramples: true,
+            ..walker(layer, radius)
+        };
+        let kinds = WalkerKinds::from([trampler(0, 3), walker(0, 3), trampler(1, 4), walker(0, 1)]);
+        let held: Vec<Walker> = kinds.iter().copied().collect();
+        assert_eq!(
+            held,
+            [walker(0, 1), walker(0, 3), trampler(0, 3), trampler(1, 4)]
+        );
+        let widest: Vec<Walker> = kinds.widest().iter().copied().collect();
+        assert_eq!(widest, [walker(0, 3), walker(1, 4)]);
     }
 }

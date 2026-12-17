@@ -3,7 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Added, Changed, Has, Or, With, Without};
 use bevy_ecs::system::{Commands, Query, Res};
 use bevy_ecs::world::World;
-use campfire_math::{Num, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::{Position, StableId};
 use campfire_units::{Body, Dead, Life, MatchGround, MoveStep, UnitsWorld};
 
@@ -11,7 +11,6 @@ use crate::deck::Deck;
 use crate::decked::Decked;
 use crate::pathing_grid::PathingGrid;
 use crate::route::{Route, RouteCursor, RouteRef};
-use crate::walker::Walker;
 
 /// The passes of the walkers on the decks: a walker takes the layer of the leg it walks, stands at
 /// its deck's height while it is on the deck layer, and goes back to its base where no corridor
@@ -46,7 +45,8 @@ impl DeckWalking {
             let deck = Deck::of_unit(&ground, position.get(), body);
             for (&id, at, walker, life) in &walkers {
                 let at = at.get();
-                let radius = Walker::walking(Some(walker)).radius;
+                let radius = walker.radius().and_then(Distance::new);
+                let radius = radius.expect("a walker's body is a circle");
                 if walker.layer() == layer && deck.corridor_holds(grid.grid(), radius, [at.x, at.z])
                 {
                     commands.queue(move |world: &mut World| {
@@ -109,7 +109,8 @@ impl DeckWalking {
         for (entity, body, mut position) in &mut walkers {
             let at = position.get();
             let height = if body.layer() == layer.layer {
-                let radius = Walker::walking(Some(&body)).radius;
+                let radius = body.radius().and_then(Distance::new);
+                let radius = radius.expect("a walker's body is a circle");
                 let deck = layer.height_at(grid.grid(), radius, [at.x, at.z]);
                 if deck.is_none() {
                     commands.entity(entity).insert(body.on(layer.over));

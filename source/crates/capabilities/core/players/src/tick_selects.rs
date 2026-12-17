@@ -7,6 +7,7 @@ use campfire_common::PlayerSlot;
 use campfire_declarations::{Role, Scratch};
 use campfire_sim::{Addressee, EntityIndex, StableId, TickInputs};
 use campfire_units::Owner;
+use campfire_values::UnitTags;
 
 use crate::commanded_units::CommandedUnits;
 use crate::player_rows::{PlayerRows, PlayerRowsMut};
@@ -77,7 +78,8 @@ impl TickSelects {
 
     /// Resolves the tick's selects in the order of its commands: each keeps, in increasing stable
     /// id, each unit it names that the match holds and that its player controls, a dead one among
-    /// them, in place of what its player commanded, or beside it for a select that continues one
+    /// them, but one of an unselectable tag (04-capabilities/control.md, An unselectable unit is
+    /// no player's to command), in place of what its player commanded, or beside it for a select that continues one
     /// (04-capabilities/control.md, A select holds what its player controls); and each command to a
     /// capability that follows a change takes a copy of its player's units. A body that is no
     /// select is passed over.
@@ -86,7 +88,7 @@ impl TickSelects {
         mut selects: ResMut<'_, Self>,
         commanded: PlayerRows<'_, '_, CommandedUnits>,
         index: Res<'_, EntityIndex>,
-        owners: Query<'_, '_, &Owner>,
+        owners: Query<'_, '_, (&Owner, Option<&UnitTags>)>,
         mut work: Local<'_, SelectWork>,
     ) {
         let SelectWork {
@@ -126,8 +128,11 @@ impl TickSelects {
             let base = held.filter(|_| selecting == Selecting::More);
             let player = PlayerWork::touch(players, player_slot, base);
             let controls = |unit: &StableId| {
-                let owner = index.get(*unit).and_then(|entity| owners.get(entity).ok());
-                owner.is_some_and(|owner| owner.player_slot() == player_slot)
+                let unit = index.get(*unit).and_then(|entity| owners.get(entity).ok());
+                unit.is_some_and(|(owner, tags)| {
+                    let selectable = tags.is_none_or(|tags| !tags.properties.is_unselectable());
+                    owner.player_slot() == player_slot && selectable
+                })
             };
             let kept = named.iter().copied().filter(controls);
             match selecting {

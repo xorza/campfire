@@ -157,6 +157,7 @@ impl ImportedTypes {
             helipad: _,
             airfield_bones: _,
             dock: _,
+            dock_drive: _,
             waiting: _,
             fire_points: _,
             exit_bones: _,

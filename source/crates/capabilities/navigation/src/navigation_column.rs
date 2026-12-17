@@ -11,7 +11,6 @@ use campfire_units::{Body, Layer, MoveStep, WallBook};
 use campfire_values::{PathId, Team};
 use campfire_visibility::DataKind;
 
-use crate::body_index::IndexedBody;
 use crate::deck_book::DeckLayer;
 use crate::on_path::OnPath;
 use crate::pathing_grid::PathingGrid;
@@ -77,20 +76,22 @@ pub struct RoomAsk {
 }
 
 /// A search for room for a body of `shape` on `layer` on the points of `grid`, each a gap of the
-/// grid clear of each other body and wall, of a unit that walks when `walks`.
+/// grid clear of each other body and wall, of a unit that walks as `walker` when it walks, which
+/// meets every body that stands, trampled or not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoomSearch {
     pub grid: GridSearch,
     pub shape: Shape,
     pub layer: Layer,
-    pub walks: bool,
+    pub walker: Option<Walker>,
 }
 
-/// A body a call spawns, and whether its unit walks: one that does not stands, and blocks the
-/// pathing grid's cells as it spawns.
+/// A body a call spawns, where it stands, on `layer`, and whether its unit walks: one that does
+/// not stands, and blocks the pathing grid's cells as it spawns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpawningBody {
-    pub body: IndexedBody,
+    pub body: Placed,
+    pub layer: Layer,
     pub walks: bool,
 }
 
@@ -198,7 +199,7 @@ impl NavigationColumn {
         let placed = Placed::new(position, grown);
         let clear_of_spawning = spawning
             .iter()
-            .filter(|other| other.body.layer == layer)
+            .filter(|other| other.layer == layer)
             .all(|other| !other.body.overlaps(placed));
         if !clear_of_spawning {
             return false;
@@ -306,19 +307,20 @@ impl NavigationColumn {
             return WayTest::None;
         };
         // A walker floods its own kind's room alone.
-        let own = match (search.walks, search.shape) {
-            (false, _) => None,
-            (true, Shape::Circle(radius)) => {
+        let own = match (search.walker, search.shape) {
+            (None, _) => None,
+            (Some(walker), Shape::Circle(radius)) => {
                 let walker = Walker {
                     layer: search.layer,
                     radius: Distance::from(radius),
+                    tramples: walker.tramples,
                 };
                 let Some(own) = cells.room_of(walker) else {
                     return WayTest::None;
                 };
                 Some(own.room)
             }
-            (true, Shape::Box(_)) => return WayTest::None,
+            (Some(_), Shape::Box(_)) => return WayTest::None,
         };
         let rooms =
             (cells.rooms(search.layer)).filter(|walls| own.is_none_or(|own| walls.room == own));
@@ -356,16 +358,16 @@ impl NavigationColumn {
                 });
             for spawned in spawning
                 .iter()
-                .filter(|spawned| !spawned.walks && spawned.body.layer == search.layer)
+                .filter(|spawned| !spawned.walks && spawned.layer == search.layer)
             {
-                way.block(Placed::new(spawned.body.position, spawned.body.shape));
+                way.block(spawned.body);
             }
             way.settle();
         }
-        match (search.walks, floods) {
+        match (search.walker, floods) {
             (_, 0) => WayTest::None,
-            (true, _) => WayTest::Reaches,
-            (false, floods) => WayTest::Keeps(floods),
+            (Some(_), _) => WayTest::Reaches,
+            (None, floods) => WayTest::Keeps(floods),
         }
     }
 

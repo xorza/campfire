@@ -31,13 +31,14 @@ pub struct WalkCheck<'a> {
 }
 
 /// A placed unit's body that does not walk: its place among the map's placed units, its type,
-/// where it stands, and its body there.
+/// where it stands, its body there, and whether it is trampled.
 #[derive(Debug, Clone, Copy)]
 pub struct PlacedBody {
     pub unit: usize,
     pub unit_type: UnitType,
     pub position: Vec3,
     pub body: Body,
+    pub trampled: bool,
 }
 
 /// A marker's point, by the marker's name.
@@ -64,7 +65,14 @@ impl WalkCheck<'_> {
         let structures: Vec<IndexedBody> = self
             .placed
             .iter()
-            .map(|placed| IndexedBody::of(ids.allocate(), placed.position, &placed.body))
+            .map(|placed| {
+                IndexedBody::of(
+                    ids.allocate(),
+                    placed.position,
+                    &placed.body,
+                    placed.trampled,
+                )
+            })
             .collect();
         for (placed, body) in self.placed.iter().zip(&structures) {
             let boxed = matches!(body.shape, Shape::Box(_));

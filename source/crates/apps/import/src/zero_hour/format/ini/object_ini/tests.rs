@@ -7,7 +7,7 @@ use crate::zero_hour::format::ini::object_ini::draw_module::{
     BoneSystem, DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
 };
 use crate::zero_hour::format::ini::object_ini::fight_data::{
-    IniGarrisonKill, IniJet, IniShell, IniTurret, IniTurretPitch,
+    IniGarrisonKill, IniJet, IniShell, IniTurret, IniTurretPitch, IniTurretSweep,
 };
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_animation::{AnimationFlag, IniClip, IniMode};
@@ -32,8 +32,8 @@ use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
 use crate::zero_hour::format::ini::object_ini::ini_spy_vision::IniSpyVision;
 use crate::zero_hour::format::ini::object_ini::ini_steering::IniSteering;
 use crate::zero_hour::format::ini::object_ini::ini_supply::{
-    FactionList, GathererClass, IniSpawn, OverTime, SelfHeal, SupplyBoost, SupplyDock,
-    SupplyGatherer,
+    FactionList, GathererClass, IniSpawn, OverTime, SelfHeal, SupplyBoost, SupplyCenter,
+    SupplyDock, SupplyGatherer,
 };
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
@@ -647,7 +647,8 @@ End
 #[test]
 fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     let text = "Object Center\n\
-                 Behavior = SupplyCenterDockUpdate M1\n  NumberApproachPositions = -1\n End\n\
+                 Behavior = SupplyCenterDockUpdate M1\n  NumberApproachPositions = -1\n\
+                  AllowsPassthrough = No\n End\n\
                  Behavior = SupplyCenterProductionExitUpdate M2\n  UnitCreatePoint = X:1 Y:2 Z:0\n\
                    NaturalRallyPoint = X:3 Y:4 Z:0\n End\n\
                  Behavior = SpawnBehavior M3\n  SpawnNumber = 4\n  SpawnTemplateName = Truck\n\
@@ -659,7 +660,7 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
                  Behavior = SupplyWarehouseCripplingBehavior M2\n  SelfHealSupression = 3000\n\
                   SelfHealDelay = 500\n  SelfHealAmount = 5\n End\nEnd\n\
                 Object Pile\n Behavior = SupplyWarehouseDockUpdate M1\n\
-                  NumberApproachPositions = -1\n End\nEnd\n\
+                  NumberApproachPositions = -1\n  AllowsPassthrough = No\n End\nEnd\n\
                 Object Truck\n Behavior = SupplyTruckAIUpdate M1\n  MaxBoxes = 4\n\
                   SupplyCenterActionDelay = 400\n  SupplyWarehouseActionDelay = 1000\n\
                   SupplyWarehouseScanDistance = 700\n  UpgradedSupplyBoost = 5\n\
@@ -685,13 +686,13 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     let mut ini = ObjectFiles::default();
     ini.read(text.as_bytes()).unwrap();
     let supply = |name: &str| ini.named(name).unwrap().supply().clone();
-    // The center takes boxes, and its exit starts its gatherers. Its one-shot spawn makes 4,
+    // The center takes boxes, by no drive, and its exit starts its gatherers. Its one-shot spawn makes 4,
     // stepping through its three names and back to the first; its other spawn, not one-shot,
     // none as it is made.
     let center = supply("Center");
     assert_eq!(
         (center.center, center.dock, center.gatherer),
-        (true, None, None)
+        (Some(SupplyCenter { passes: false }), None, None)
     );
     let spawned: Vec<&str> = center.one_shots().collect();
     assert_eq!(spawned, ["Truck", "Worker", "Other", "Truck"]);
@@ -721,18 +722,20 @@ fn an_object_gives_supply_its_dock_center_gatherer_and_one_shot_spawns() {
     assert_eq!(kept("Rabble"), guards(10, 0, true, true));
     let leads = ["Center", "Mob", "Rabble"].map(|name| kept(name).leads());
     assert_eq!(leads, [false, true, false]);
-    // A dock of its boxes, which goes when empty, and of no approach count, which reads as 0; one
-    // of no other field holds 1 box and stays, its −1 approaches read as they stand.
-    let dock = |boxes, delete_when_empty, approaches| {
+    // A dock of its boxes, which goes when empty, and of no approach count, which reads as 0,
+    // passes its gatherers through by default; one of no other field holds 1 box and stays, its
+    // −1 approaches read as they stand, and the pile's gatherers stop at it.
+    let dock = |boxes, delete_when_empty, approaches, passes| {
         Some(SupplyDock {
             boxes,
             delete_when_empty,
             approaches,
+            passes,
         })
     };
-    assert_eq!(supply("Dock").dock, dock(400, true, 0));
-    assert_eq!(supply("Pile").dock, dock(1, false, -1));
-    assert!(!supply("Dock").center);
+    assert_eq!(supply("Dock").dock, dock(400, true, 0, true));
+    assert_eq!(supply("Pile").dock, dock(1, false, -1, false));
+    assert_eq!(supply("Dock").center, None);
     // The dock's crippling heals 5 each 500 ms from 3000 ms after its last damage; the pile has
     // none.
     let heal = SelfHeal {
@@ -1184,6 +1187,9 @@ Object Gun
       FirePitch = 70
       MinPhysicalPitch = -20
       NaturalTurretPitch = 45
+      TurretFireAngleSweep = TERTIARY 60
+      TurretSweepSpeedModifier = TERTIARY 2.0
+      TurretSweepSpeedModifier = PRIMARY 0.5
     End
     AltTurret
       TurretTurnRate = 90
@@ -1237,8 +1243,11 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
     );
     assert!(!fight("Plain").shell.unwrap().detonation_kills);
     assert_eq!(ini.named("Plain").unwrap().neutron_blast(), None);
-    // The AI module's first turret, of its slots and its pitch; the death module's block and
-    // the second turret are none of it.
+    // The AI module's first turret, of its slots, its pitch and its sweeps, each line of a slot
+    // and its value: the tertiary slot's of 60° at twice its turn, the primary's of none at half,
+    // the secondary's of none at its turn; the death module's block and the second turret are
+    // none of it.
+    let sweep = |deg, speed| IniTurretSweep { deg, speed };
     assert_eq!(
         fight("Gun").turret,
         Some(IniTurret {
@@ -1251,6 +1260,7 @@ fn an_object_gives_combat_its_shells_curve_and_its_first_turret() {
                 least: -20.0,
                 rest: 45.0,
             },
+            sweeps: [sweep(0.0, 0.5), sweep(0.0, 1.0), sweep(60.0, 2.0)],
         })
     );
     assert_eq!(fight("Gun").shell, None);

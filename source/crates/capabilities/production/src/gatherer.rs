@@ -62,6 +62,11 @@ pub enum GatherStep {
     /// It stands at the drop-off it reached, from the tick `since`, until its load joins its
     /// player's.
     Delivering { drop_off: StableId, since: Tick },
+    /// It enters `dock`, its node or the drop-off it chose, from the start of the dock's drive to
+    /// its point (04-capabilities/production.md, A dock may drive its gatherer through).
+    Entering { dock: StableId },
+    /// It leaves `dock` by the end of its drive, then goes on as `then` says.
+    Exiting { dock: StableId, then: ExitTo },
     /// It found nowhere to go, and walks to the unit of its player it regroups at, none until it
     /// chooses one, and stands there, until a search finds a node or a drop-off for its load
     /// (04-capabilities/production.md, A gatherer with nowhere to go regroups).
@@ -69,12 +74,26 @@ pub enum GatherStep {
 }
 
 impl GatherStep {
-    /// Whether a worker at this step may hold its node: as it gathers, or as it goes to take the
-    /// node that freed to it as it waited (04-capabilities/production.md, A node's workers wait at
-    /// its places).
+    /// Whether a worker at this step may hold its node: as it gathers, as it goes to take the node
+    /// that freed to it as it waited (04-capabilities/production.md, A node's workers wait at its
+    /// places), and as it drives through a dock (04-capabilities/production.md, A dock may drive
+    /// its gatherer through).
     pub(crate) const fn holds(self) -> bool {
-        matches!(self, Self::ToNode | Self::Gathering { .. })
+        matches!(
+            self,
+            Self::ToNode | Self::Gathering { .. } | Self::Entering { .. } | Self::Exiting { .. }
+        )
     }
+}
+
+/// Where a worker goes once it leaves a dock by its drive: to a drop-off with its load, to its
+/// node, to regroup, or nowhere, as its loop ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExitTo {
+    DropOff,
+    Node,
+    Regroup,
+    End,
 }
 
 /// What a worker carries: an amount of one player resource.

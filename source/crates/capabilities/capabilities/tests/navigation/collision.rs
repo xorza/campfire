@@ -137,6 +137,7 @@ fn fliers_of_a_layer_that_passes_pass_through_each_other() {
         let flyer = Walker {
             layer: AIR,
             radius: Distance::new(half).unwrap(),
+            tramples: false,
         };
         Navigation::load_open_pathing(&mut game, Num::ONE, [0, 0], [8, 6], vec![flyer]);
         Navigation::load_passing(&mut game, passing);
@@ -172,6 +173,7 @@ fn an_air_unit_passes_over_a_ground_unit_and_a_wall() {
     let flyer = Walker {
         layer: AIR,
         radius: Distance::new(half).unwrap(),
+        tramples: false,
     };
     Navigation::load_open_pathing(
         &mut game,

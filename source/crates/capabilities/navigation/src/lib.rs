@@ -76,6 +76,7 @@ mod deck_layer_data;
 mod deck_unit_data;
 mod deck_walking;
 mod decked;
+mod driven_over;
 mod error;
 mod fliers;
 mod flight_data;
@@ -129,6 +130,10 @@ mod steerings;
 mod terrain;
 mod topple_data;
 mod toppled;
+mod trampled;
+mod trampled_unit_data;
+mod trampler;
+mod turning;
 mod unit_deck;
 mod unit_navigation_data;
 mod unparted_pairs;
@@ -158,6 +163,7 @@ pub use crate::deck_data::DeckData;
 pub use crate::deck_layer_data::DeckLayerData;
 pub use crate::deck_unit_data::DeckUnitData;
 pub use crate::decked::Decked;
+pub use crate::driven_over::DrivenOver;
 pub use crate::error::{
     CrushError, DeckProblem, MapProblem, NavigationDataError, NavigationRefusal,
 };
@@ -199,6 +205,10 @@ pub use crate::static_bodies::StaticBodies;
 pub use crate::static_tracking::StaticTrackingRun;
 pub use crate::topple_data::ToppleData;
 pub use crate::toppled::Toppled;
+pub use crate::trampled::Trampled;
+pub use crate::trampled_unit_data::TrampledUnitData;
+pub use crate::trampler::Trampler;
+pub use crate::turning::Turning;
 pub use crate::unit_navigation_data::{UnitNavigationData, UnitNavigationPatch};
 pub use crate::unparted_pairs::UnpartedPairs;
 pub use crate::walk_check::{MarkerPoint, PlacedBody, WalkCheck};
@@ -276,6 +286,7 @@ impl Module for Navigation {
         d.section::<MapPathsData>();
         d.section::<UnitNavigationData>();
         d.section::<DeckUnitData>();
+        d.section::<TrampledUnitData>();
         d.section::<CrushData>();
         d.section::<ToppleData>();
         d.section::<FlightData>();
@@ -317,6 +328,7 @@ impl Module for Navigation {
         d.observer(StaticBodies::part_removed);
         d.observer(StaticBodies::state_inserted);
         d.observer(StaticBodies::state_removed);
+        d.observer(StaticBodies::felled);
         d.observer(Route::rewritten);
         d.one_shot::<StaticTrackingRun, _>(StaticTracking::track_static_bodies);
         d.one_shot::<RoomMakingRun, _>(RoomMaking::make_room);
@@ -332,6 +344,8 @@ impl Module for Navigation {
         d.book::<ById<UnitType, MovementModel>>(MovementModel::book);
         d.book::<ById<UnitType, TurnPivot>>(MovementModel::pivots);
         d.component::<ZeroHourDrive>();
+        d.component::<Turning>();
+        d.component::<DrivenOver>();
         d.component::<Altitude>();
         d.component::<HeldPlace>();
         d.component::<FlightGoal>();
@@ -349,6 +363,14 @@ impl Module for Navigation {
         // A unit of a type of `deck = true` is a deck while it lives
         // (04-capabilities/navigation.md, Two kinds of deck).
         d.part::<BodyUnit, Decked>(|at| at.of_type::<Decked>().copied());
+        d.book::<ById<UnitType, Trampled>>(Trampled::book);
+        d.component::<Trampled>();
+        d.book::<ById<UnitType, Trampler>>(Trampler::book);
+        d.component::<Trampler>();
+        // A trampled type's unit and a trampler's carry their marks (04-capabilities/navigation.md,
+        // A type's static body may be trampled).
+        d.part::<BodyUnit, Trampled>(|at| at.of_type::<Trampled>().copied());
+        d.part::<BodyUnit, Trampler>(|at| at.of_type::<Trampler>().copied());
         d.rule(Self::pathing_rule);
         d.rule(CrushSpec::rule);
         d.rule(DeckBook::rule);
@@ -371,6 +393,16 @@ impl Module for Navigation {
             at.of_type::<MoveStep>()?;
             let model = at.of_type::<MovementModel>()?;
             matches!(model, MovementModel::ZeroHour(_)).then(ZeroHourDrive::default)
+        });
+        // And turns as its mover turns it (04-capabilities/navigation.md, A mover's turning is a part).
+        d.part::<BodyUnit, Turning>(|at| {
+            at.of_type::<MoveStep>()?;
+            let model = at.of_type::<MovementModel>()?;
+            matches!(model, MovementModel::ZeroHour(_)).then(Turning::default)
+        });
+        // A crusher holds the unit it drives over (04-capabilities/navigation.md, A crusher's overlap is a part).
+        d.part::<BodyUnit, DrivenOver>(|at| {
+            at.of_type::<CrushSpec>().map(|_| DrivenOver::default())
         });
         // A flier, which its type's flight tells, flies from its height in the world as it spawns.
         d.part::<BodyUnit, Altitude>(|at| {

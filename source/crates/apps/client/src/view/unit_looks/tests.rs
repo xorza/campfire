@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use campfire_client_files::{
-    ActionDoor, BarrelFlash, ClientUnit, ClientUnits, ClientUnitsFields, ClipRounds, DoorDrive,
-    FireBarrel, FireBone, LookVariation, ModelScale, NodeUpgrade, StateBone,
+    ActionDoor, Axle, BarrelFlash, ClientUnit, ClientUnits, ClientUnitsFields, ClipRounds,
+    DoorDrive, FireBarrel, FireBone, LookVariation, ModelScale, NodeUpgrade, StateBone, Tire,
+    TireLook, WheelSide,
 };
 use campfire_codec::Toml;
 use campfire_declarations::ByIdBuilder;
@@ -168,10 +169,25 @@ fn a_unit_of_a_type_of_variations_draws_its_variations_look_when_the_look_has_as
         upgrades: Vec::new(),
         bone: None,
     };
+    // A variation of a turret turns two tires too.
+    let tire = |node: &str, axle, side| Tire {
+        node: node.to_owned(),
+        axle,
+        side,
+    };
+    let tires = TireLook {
+        nodes: vec![
+            tire("wheel", Axle::Front, WheelSide::Right),
+            tire("hub", Axle::Rear, WheelSide::Left),
+        ],
+        spin: Num::QUARTER,
+        slide: Num::HALF,
+    };
     let variation = |name: &str, top: f32, turret: Option<&str>| LookVariation {
         draws: vec![LookDraw::still(vec![model(name, top)])],
         turret: turret.map(str::to_owned),
         turret_pitch: turret.map(|turret| format!("{turret}.elevation")),
+        tires: turret.map(|_| tires.clone()),
     };
     let varied = |own: &str, variations: Vec<LookVariation>| ClientUnit {
         variations,
@@ -248,6 +264,17 @@ fn a_unit_of_a_type_of_variations_draws_its_variations_look_when_the_look_has_as
     };
     let gun = ["gun", "gun.elevation"].map(|node| Some(node.to_owned()));
     assert_eq!([turret(0), turret(1)], [gun, [None, None]]);
+    // And its tires, each of its wheel, front left, front right, rear left and rear right, with
+    // their spin and slide; the second none.
+    let tired = |place| {
+        let models = looks.look(technical, Some(Variation::new(place))).unwrap();
+        let nodes = models[0].rest_nodes();
+        let tires = nodes.tires?;
+        Some((nodes.wheel_names(&scenes)?, tires.spin, tires.slide))
+    };
+    let wheels = [vec![], vec!["wheel"], vec!["hub"], vec![]];
+    assert_eq!(tired(0), Some((wheels, Num::QUARTER, Num::HALF)));
+    assert_eq!(tired(1), None);
     // The jeep's three looks of two variations, and the truck's two of none, are logged, and
     // each of their units draws its own; the tank's look, which does not vary, is its every
     // variation's.
@@ -630,6 +657,7 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
     let source = ModelSource {
         package: PackageIndex::MODE,
         turret: TurretNames::of(None, None),
+        tires: None,
         known: Some(&known),
     };
     let mut scenes = LookScenes::default();

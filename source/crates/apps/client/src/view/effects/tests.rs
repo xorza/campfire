@@ -28,10 +28,10 @@ use campfire_declarations::ByIdBuilder;
 use campfire_host::ReceivedTick;
 use campfire_math::{Distance, Num};
 use campfire_names::Filters;
-use campfire_navigation::Toppled;
+use campfire_navigation::{DrivenOver, Toppled};
 use campfire_projectiles::{Flight, Payload, Projectile};
 use campfire_sim::{IdAllocator, MatchRate, Position, Unpredicted};
-use campfire_units::{BodyUnit, Dead, Facing, MoveStep, TypeOrigin};
+use campfire_units::{Body, BodyUnit, Dead, Facing, MoveStep, TypeOrigin};
 use campfire_values::{ActionId, DamageKind, Names, Rank, Team, UnitType};
 
 use super::*;
@@ -127,7 +127,8 @@ fn effects() -> EffectsFile {
 /// felled at 0.0625 rad/s² for each m/s of its feller's speed to lie at 1 rad; and a shell that
 /// trails the smoke and ends in a blast, and draws a beam of the zap's texture from 100 m above it
 /// as it swells; and a depot that smokes from its chimney and its root, and flares once fallen,
-/// and smokes from its chimney again by a draw whose systems follow their nodes.
+/// and smokes from its chimney again by a draw whose systems follow their nodes; and a roller on
+/// treads, which rides over a tank its body's height.
 const UNITS: &str = r#"
     [units.tank]
     weapons = [["cannon"]]
@@ -136,6 +137,7 @@ const UNITS: &str = r#"
     ] }]
     death = { start = ["blast"], end = ["blast"], motion = { sink = { delay = ["0", "0"], rate = "2" } } }
     topple = { velocity = "0", acceleration = "0.0625", bounce = 0, rest = "0", angle = "1" }
+    ridden = "over"
     [units.shell]
     draws = []
     end = "blast"
@@ -149,6 +151,9 @@ const UNITS: &str = r#"
         ] },
         { states = [{ sets = [[]], models = [{ model = "depot.glb" }], systems = [{ system = "smoke", bone = { model = 0, node = "chimney" } }] }], system_bones = "followed" },
     ]
+    [units.roller]
+    draws = [{ states = [{ sets = [[]], models = [{ model = "tank.glb" }] }] }]
+    chassis = { sprung = { pitch_stiffness = "0.5", roll_stiffness = "0.5", pitch_damping = "0.5", roll_damping = "0.5", axial_damping = "1", forward_pitch = "0", lateral_roll = "0", accelerating = "0", braking = "0", ride = "treads" } }
     [conditions]
     fallen = { test = "dead" }
     [actions.cannon]
@@ -167,6 +172,7 @@ struct Stage {
     tank: UnitType,
     shell: UnitType,
     depot: UnitType,
+    roller: UnitType,
     cannon: ActionId,
     zap: ActionId,
     ids: IdAllocator,
@@ -189,14 +195,14 @@ impl Stage {
         ));
         let mut data = ClientLoad::of_looks([Toml::parse::<ClientUnits>(UNITS).unwrap()]);
         data.effects = effects;
-        let origins: TypeOriginBook = ["tank", "shell", "depot"]
+        let origins: TypeOriginBook = ["tank", "shell", "depot", "roller"]
             .map(|name| TypeOrigin {
                 package: PackageIndex::MODE,
                 name: name.into(),
             })
             .into_iter()
             .collect();
-        let [tank, shell, depot] = [0, 1, 2].map(|at| origins.iter().nth(at).unwrap().0);
+        let [tank, shell, depot, roller] = [0, 1, 2, 3].map(|at| origins.iter().nth(at).unwrap().0);
         let mut actions = Names::<ActionId>::default();
         let cannon = actions.add((PackageIndex::MODE, "cannon"));
         let zap = actions.add((PackageIndex::MODE, "zap"));
@@ -247,6 +253,7 @@ impl Stage {
             tank,
             shell,
             depot,
+            roller,
             cannon,
             zap,
             ids: IdAllocator::default(),
@@ -588,6 +595,46 @@ fn a_felled_drawing_falls_away_from_its_feller_and_stands_again_as_it_lives_agai
     stage.app.world_mut().entity_mut(unit).remove::<Dead>();
     stage.frame();
     assert_eq!(stage.app.world().get::<DyingDrawing>(root), None);
+}
+
+#[test]
+fn a_roller_rides_on_the_tank_it_drives_over_of_a_look_that_is_ridden() {
+    let mut stage = Stage::new(Some(effects()));
+    // A tank of a body 1 m round and 2 m tall at x = 1, and a depot alike at z = 20 and 41.
+    let body = Body::new(Num::ONE).unwrap().raised(Num::int(2)).unwrap();
+    let spawn = |stage: &mut Stage, unit_type, at: (i16, i16, i16), over| {
+        let id = stage.ids.allocate();
+        let parts = (id, BodyUnit, Position::from(at), Team::new(0), body);
+        let world = stage.app.world_mut();
+        let mut unit = world.spawn((parts, unit_type, Unpredicted));
+        if let Some(over) = over {
+            unit.insert(DrivenOver(Some(over)));
+        }
+        (unit.id(), id)
+    };
+    let (tank, depot) = (stage.tank, stage.depot);
+    let (_, ridden) = spawn(&mut stage, tank, (1, 0, 0), None);
+    let (_, driven) = spawn(&mut stage, depot, (1, 0, 20), None);
+    // Rollers of the same body at the origin over the tank, at z = 20 over the depot, whose look
+    // is not ridden, and at z = 40 over nothing.
+    let roller = stage.roller;
+    let (over, _) = spawn(&mut stage, roller, (0, 0, 0), Some(ridden));
+    let (through, _) = spawn(&mut stage, roller, (0, 0, 20), Some(driven));
+    let (alone, _) = spawn(&mut stage, roller, (0, 0, 40), None);
+    for _ in 0..4 {
+        stage.frame();
+    }
+    // The first's centers lie 1 m apart within 0.8 of the radii, 0.8 × 2 = 1.6: a share of
+    // 1 − 1/1.6 = 0.375, a ramp up twice that of 2 m, 1.5, drawn at half its lift, which rises to
+    // it again each step after its fall of 0.2: 0.75 over its glide's place, level with it. The
+    // others stand on the ground.
+    let height = |stage: &Stage, unit| {
+        let world = stage.app.world();
+        let root = world.get::<Drawing>(unit).unwrap().root();
+        world.get::<Transform>(root).unwrap().translation.y
+    };
+    assert_eq!(height(&stage, over), 0.75);
+    assert_eq!([height(&stage, through), height(&stage, alone)], [0.0; 2]);
 }
 
 #[test]

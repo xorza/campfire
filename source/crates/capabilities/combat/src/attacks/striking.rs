@@ -25,6 +25,8 @@ use crate::shot_end::ShotEnd;
 use crate::splash_shot::SplashShot;
 use crate::streak_shots::{FiredShot, StreakShot, StreakShots};
 use crate::swell::SwellShare;
+use crate::turret::Turret;
+use crate::turret::turret_aim::TurretAim;
 use crate::volley::{GoingOff, Volley};
 use crate::weapon::{PeriodAsk, Weapon};
 use crate::wielded::Wielded;
@@ -122,12 +124,18 @@ impl Striking {
     /// the damage, the launch and the cost come from the server, so it holds no held hits, which
     /// the server alone computes. An attacker that lives no more strikes nothing, as one its tags
     /// keep from attacking. A shot of a weapon of barrels takes its launch after the strike, on
-    /// the server (04-capabilities/combat.md, A shot leaves its weapon's barrel).
+    /// the server (04-capabilities/combat.md, A shot leaves its weapon's barrel). A shot of a
+    /// weapon its unit's turret sweeps lets the turret sweep, on every host that strikes
+    /// (04-capabilities/combat.md, A turret may sweep as it fires).
     pub(crate) fn strike<F: RoleForm>(
-        (clock, rng, (book, weapons), life): (
+        (clock, rng, (book, weapons, turrets), life): (
             TickClock<'_>,
             Res<'_, SimRng>,
-            (Res<'_, ActionBook>, Res<'_, ById<ActionId, Weapon>>),
+            (
+                Res<'_, ActionBook>,
+                Res<'_, ById<ActionId, Weapon>>,
+                Res<'_, ById<UnitType, Turret>>,
+            ),
             Res<'_, PoolBook>,
         ),
         (mut queue, mut fired, mut resources, mut volley): (
@@ -148,7 +156,13 @@ impl Striking {
                 Option<&UnitTags>,
                 Has<ForcedMove>,
                 Option<&Owner>,
-                (&mut ClipShots, Option<&Body>, &Team, Option<&UnitType>),
+                (
+                    &mut ClipShots,
+                    Option<&Body>,
+                    &Team,
+                    Option<&UnitType>,
+                    Option<&mut TurretAim>,
+                ),
             ),
             (Without<Dead>, Acting),
         >,
@@ -188,7 +202,7 @@ impl Striking {
                 tags,
                 forced,
                 owner,
-                (mut clips, body, &team, unit_type),
+                (mut clips, body, &team, unit_type, turret_aim),
             )) = attackers.get_mut(entity)
             else {
                 // Only a death or a despawn takes an attacker out of reach: a living one that
@@ -225,6 +239,13 @@ impl Striking {
                 .in_progress()
                 .and_then(InProgress::started)
                 .expect("an attack going off started");
+            let turret = unit_type.and_then(|&unit_type| turrets.get(unit_type));
+            if let (Some(turret), Some(mut aim), Some(going)) =
+                (turret, turret_aim, progress.in_progress())
+                && turret.sweep(slots, going.slot()).is_some()
+            {
+                *aim = aim.fired(turret, now);
+            }
             // The place of its pattern the shot aims at, drawn among those its clip has not
             // used, which the clip keeps, on every host (09-zero-hour.md, The Scud Storm is an
             // attack its power orders).

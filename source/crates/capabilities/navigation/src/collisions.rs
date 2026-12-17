@@ -3,7 +3,6 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Allow, Has, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_declarations::ById;
-use campfire_math::Distance;
 use campfire_players::OnMatch;
 use campfire_sim::{EntityIndex, Keyed, Ordered, Position, StableId, Unpredicted};
 use campfire_units::{Body, Dead, Destination, Facing, ForcedMove, Leaving, MoveStep};
@@ -20,10 +19,11 @@ use crate::gait::{Gait, Stepping};
 use crate::pathing_grid::PathingGrid;
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
+use crate::toppled::Toppled;
+use crate::trampler::Trampler;
 use crate::unit_navigation_data::UnitNavigationData;
 use crate::unparted_pairs::UnpartedPairs;
 use crate::walker::Walker;
-
 use crate::walking::Walking;
 
 /// The living units that cannot walk, those a client only holds among them: the static bodies.
@@ -31,6 +31,7 @@ type StaticUnits = (
     With<Body>,
     Without<MoveStep>,
     Without<Dead>,
+    Without<Toppled>,
     Allow<Unpredicted>,
 );
 
@@ -65,7 +66,13 @@ impl Collisions {
                 &StableId,
                 &Body,
                 &mut Position,
-                (&UnitType, Option<&Facing>, Option<&Team>, &mut Leaving),
+                (
+                    &UnitType,
+                    Option<&Facing>,
+                    Option<&Team>,
+                    &mut Leaving,
+                    Has<Trampler>,
+                ),
                 Option<&Destination>,
                 Option<&UnitTags>,
                 Has<Unpredicted>,
@@ -112,8 +119,16 @@ impl Collisions {
         sides.clear();
         let grid = routes.0.as_deref();
         colliders.extend(order.sort(walkers).iter().map(|&Keyed { id, entity }| {
-            let (_, _, body, position, (&unit_type, facing, team, leaving), destination, tags, ..) =
-                units.get(entity).expect("a walker read this tick");
+            let (
+                _,
+                _,
+                body,
+                position,
+                (&unit_type, facing, team, leaving, tramples),
+                destination,
+                tags,
+                ..,
+            ) = units.get(entity).expect("a walker read this tick");
             let UnitNavigationData { gait, weight } =
                 UnitNavigationData::of(&navigation, unit_type);
             sides.push(CrushSide {
@@ -125,7 +140,7 @@ impl Collisions {
             let radius = body.radius().expect("a walker's body is a circle");
             // A unit of no kind of the grid's, whose type its book holds no walker for, meets the
             // static bodies by its radius.
-            let served = grid.and_then(|grid| grid.serving(Walker::walking(Some(body))));
+            let served = grid.and_then(|grid| grid.serving(Walker::walking(Some(body), tramples)));
             let room = served.map_or(radius, |clearance| clearance.reach().get());
             Collider {
                 id,
@@ -134,6 +149,7 @@ impl Collisions {
                 radius,
                 room,
                 layer: body.layer(),
+                tramples,
                 walking: Walking::walks(destination, tags, Motion::Own),
                 passing: crowd.passes(body.layer(), tags),
                 weight,
@@ -200,9 +216,9 @@ impl Collisions {
         // that let it out part once their bodies no longer overlap
         // (04-capabilities/navigation.md, A container stands still for the riders it lets out).
         Collider::passing_through(&colliders, contacts, &mut among);
-        Collider::beside_ignored(&colliders, &mut beside);
+        Collider::beside_ignored(&colliders, &statics, &mut beside);
         for ((collider, &among), &beside) in colliders.iter().zip(&*among).zip(&*beside) {
-            let (_, _, _, _, (.., mut leaving), ..) = units
+            let (_, _, _, _, (_, _, _, mut leaving, _), ..) = units
                 .get_mut(collider.entity)
                 .expect("a body read this tick");
             let container = leaving.container();
@@ -233,11 +249,7 @@ impl Collisions {
             if !collider.in_static(statics) {
                 continue;
             }
-            let kind = Walker {
-                layer: collider.layer,
-                radius: Distance::new(collider.radius).expect("a collider's radius is a body's"),
-            };
-            let walkable = Walkable::of(grid.clearance(kind), statics);
+            let walkable = Walkable::of(grid.clearance(collider.walker()), statics);
             if let Some(place) = budget.take(planner.stand_at(walkable, collider.point)) {
                 collider.point = place;
             }

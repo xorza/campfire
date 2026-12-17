@@ -1,14 +1,20 @@
 use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::entity::Entity;
+use bevy::ecs::query::Allow;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Query, Res, ResMut};
 use bevy::math::{Quat, Vec3};
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_client_files::WreckGround;
+use campfire_navigation::{DrivenOver, Turning};
+use campfire_sim::{EntityIndex, Position, Unpredicted};
+use campfire_units::Body;
 use campfire_values::UnitType;
 
-use crate::view::effects::chassis_run::{ChassisRun, Ride};
+use crate::view::drawing::DrawingOf;
+use crate::view::effects::chassis_run::overlap::Overlap;
+use crate::view::effects::chassis_run::{ChassisDrawn, ChassisRun, Ride};
 use crate::view::effects::effect_book::EffectBook;
 use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::fall_run::{FallEvent, FallRun};
@@ -16,8 +22,11 @@ use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::step_clock::StepClock;
 use crate::view::effects::wreck_run::WreckRun;
 use crate::view::effects::{EffectsPlugin, WreckSpawns};
+use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
+use crate::view::shot_heading::ShotHeading;
+use crate::view::wheel_pose::WheelPose;
 
 /// The effects' steps: the time the frames owe them, and how the wrecks and the falls meet the
 /// ground, as the effects file says.
@@ -26,6 +35,15 @@ pub(super) struct EffectSteps {
     owed: StepClock,
     physics: WreckGround,
 }
+
+/// The units whose drawings' chassis follow them, by their roots: the way each turned and the
+/// unit each drives over, and their places, bodies and types, by the index of the units.
+type Riders<'w, 's> = (
+    Query<'w, 's, &'static DrawingOf>,
+    Query<'w, 's, (Option<&'static Turning>, Option<&'static DrivenOver>), Allow<Unpredicted>>,
+    Query<'w, 's, (&'static Position, &'static Body, &'static UnitType), Allow<Unpredicted>>,
+    Res<'w, EntityIndex>,
+);
 
 /// The runs a step writes: the particles, the wrecks, the falls and the chassis.
 type StepRuns<'w> = (
@@ -54,10 +72,11 @@ impl EffectsPlugin {
     /// Runs the steps the frame's time owes, each of the book's length, over the ground's
     /// heights, or level ground at 0 on a map of none: the chassis, the particles, the wrecks, and
     /// the falls, each hit and blow-up played where it happens, a blown up drawing gone; then turns
-    /// each drawing of a chassis by its yaw and its pose and lifts it by its pose's height over
-    /// the place its glide gave it, and places each wreck piece and each
-    /// falling drawing, between its last two steps (02-engine-core.md, Particles, wreck pieces
-    /// and falls are drawn between their last two steps).
+    /// each drawing of a chassis by its pose past its heading, a shot's along its flight, a
+    /// unit's by its yaw, lifts it by its pose's height over the place its glide gave it, and
+    /// gives one whose look turns tires its wheels, and places each wreck piece and each falling
+    /// drawing, between its last two steps (02-engine-core.md, Particles, wreck pieces and falls
+    /// are drawn between their last two steps).
     pub(super) fn step(
         (time, clocks): (Res<'_, Time>, FrameClocks<'_>),
         (book, plays, mut steps): (
@@ -67,7 +86,13 @@ impl EffectsPlugin {
         ),
         (mut run, mut wrecks, mut falls, mut chassis): StepRuns<'_>,
         heights: Option<Res<'_, GroundHeights>>,
-        (mut places, glides): (Query<'_, '_, &mut Transform>, Query<'_, '_, &Glide>),
+        (mut places, glides, headings, mut wheel_poses, (drawings, riders, bodies, index)): (
+            Query<'_, '_, &mut Transform>,
+            Query<'_, '_, &Glide>,
+            Query<'_, '_, &ShotHeading>,
+            Query<'_, '_, &mut WheelPose>,
+            Riders<'_, '_>,
+        ),
         mut spawns: WreckSpawns<'_, '_>,
         (mut gone, mut events): (Local<'_, Vec<Entity>>, Local<'_, Vec<FallEvent>>),
     ) {
@@ -82,10 +107,29 @@ impl EffectsPlugin {
             let normal = heights.as_deref().map_or(Vec3::Y, |heights| {
                 heights.normal(spot.point.x, spot.point.z)
             });
+            let unit = drawings.get(root).ok().map(|&DrawingOf(unit)| unit);
+            let (turning, over) = unit
+                .and_then(|unit| riders.get(unit).ok())
+                .map_or((None, None), |(turning, over)| (turning.copied(), over));
+            // The unit it drives over, of a body and a look that is ridden, by the places the
+            // sim gives both (02-engine-core.md, A tread rides over what it drives over).
+            let over = over.and_then(|&DrivenOver(over)| {
+                let (at, crusher, _) = bodies.get(unit?).ok()?;
+                let (place, body, &unit_type) = bodies.get(index.get(over?)?).ok()?;
+                let ridden = plays.of_type(unit_type)?.ridden?;
+                let toward = at.get().ground_offset(place.get());
+                Some(Overlap {
+                    toward: Vec3::new(toward.x.float(), 0.0, toward.z.float()),
+                    radii: (crusher.shape().bound() + body.shape().bound()).float(),
+                    ridden: ridden.over(body.height().float()),
+                })
+            });
             Some(Ride {
                 yaw: spot.yaw,
                 velocity: glide.velocity(frame),
                 normal,
+                turning: turning.unwrap_or_default(),
+                over,
             })
         };
         let fall_of = |unit_type: UnitType| {
@@ -120,11 +164,18 @@ impl EffectsPlugin {
             spawns.commands.entity(entity).despawn();
         }
         let fraction = steps.fraction(step);
-        for (root, pose) in chassis.poses(fraction) {
+        for ChassisDrawn { root, pose, wheels } in chassis.poses(fraction) {
+            if let (Some(wheels), Ok(mut held)) = (wheels, wheel_poses.get_mut(root)) {
+                held.set_if_neq(wheels);
+            }
             let (Ok(glide), Ok(mut place)) = (glides.get(root), places.get_mut(root)) else {
                 continue;
             };
-            let rotation = Quat::from_rotation_y(glide.at(frame).yaw) * pose.turn();
+            let heading = headings.get(root).map_or_else(
+                |_| Quat::from_rotation_y(glide.at(frame).yaw),
+                |heading| heading.turn,
+            );
+            let rotation = heading * pose.turn();
             if place.rotation != rotation {
                 place.rotation = rotation;
             }

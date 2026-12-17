@@ -4,6 +4,7 @@ use campfire_math::{Num, Rounding, Vec3};
 use campfire_sim::MatchRate;
 use campfire_units::{DriveSet, Facing, TurnPivot};
 
+use crate::turning::Turning;
 use crate::zero_hour::zero_hour_drive::ZeroHourDrive;
 use crate::zero_hour::zero_hour_locomotor::{LocomotorAppearance, LocomotorSet, ZeroHourLocomotor};
 
@@ -59,11 +60,12 @@ pub(crate) struct Steer {
     pub(crate) on_path: Num,
 }
 
-/// Where a mover stands and the way it faces.
+/// Where a mover stands, the way it faces, and the way it turned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Stance {
     pub(crate) at: Vec3,
     pub(crate) facing: Facing,
+    pub(crate) turning: Turning,
 }
 
 /// A pathfinding cell's side, `PATHFIND_CELL_SIZE_F`, in meters.
@@ -174,6 +176,11 @@ impl ZeroHourMover {
         }
     }
 
+    /// Its least speed in meters a tick.
+    pub(crate) const fn min_speed(&self) -> Num {
+        self.min_speed
+    }
+
     /// The meters ahead of its center it turns about.
     pub(crate) const fn pivot(&self) -> Num {
         self.pivot
@@ -194,10 +201,11 @@ impl ZeroHourMover {
     /// `PhysicsBehavior::update` move a ground unit a frame: a mover in a cell `open` refuses it
     /// pushes itself out, as `fixInvalidPosition`, and does no more; a mover a brake holds below
     /// its top speed that drives no slower than the brake turns where it stands, as `hold` says;
-    /// else its appearance's mover turns it and gives its push along its facing, and a mover that
-    /// braked as its last tick ended lands toward its goal. Then its velocity gains the push and
-    /// loses its lateral friction, and moves it unless it brakes. A wheel's arc ahead lies on
-    /// cells `open` lets it stand in.
+    /// else it goes straight, and its appearance's mover turns it and gives its push along its
+    /// facing, and a mover that braked as its last tick ended lands toward its goal. Then its
+    /// velocity gains the push and loses its lateral friction, and moves it unless it brakes. A
+    /// wheel's arc ahead lies on cells `open` lets it stand in. Its turning stays through a push
+    /// out and a hold, as `locoUpdate_moveTowardsPosition` sets it past both.
     pub(crate) fn drive(
         &self,
         steer: Steer,
@@ -222,6 +230,7 @@ impl ZeroHourMover {
             self.hold(steer, stance, drive);
             return;
         }
+        stance.turning = Turning::Straight;
         let before = stance.at;
         let braked = drive.braked;
         let push = match self.appearance {
@@ -259,8 +268,9 @@ impl ZeroHourMover {
     /// begins again, and its braked mark stays. A hover drifts on by its velocity, pushed along its
     /// facing toward its least speed once its forward speed lies more than that from it, as
     /// `maintainCurrentPositionHover` (04-capabilities/navigation.md, A hover drives as Zero Hour's
-    /// `HOVER`); any other stops where it stands.
+    /// `HOVER`); any other stops where it stands. Either goes straight.
     pub(crate) fn maintain(&self, accel: Num, stance: &mut Stance, drive: &mut ZeroHourDrive) {
+        stance.turning = Turning::Straight;
         let velocity = drive.velocity;
         *drive = drive.stopped();
         if self.appearance != LocomotorAppearance::Hover {
@@ -361,10 +371,10 @@ impl ZeroHourMover {
     /// turn's share of 45°, slows to 60 % within two cells of its goal while it turns, and brakes
     /// within its slow-down distance, harder the nearer it comes.
     fn treads(&self, steer: Steer, stance: &mut Stance, drive: &mut ZeroHourDrive) -> Num {
+        let turned = self.rotate(stance, steer.goal, steer.turn, drive.braking);
+        stance.turning = Turning::of(turned, steer.turn);
         // A turn that twitches leaves the turn its mover reads unset; it drives on as one of none.
-        let turn = self
-            .rotate(stance, steer.goal, steer.turn, drive.braking)
-            .unwrap_or(Num::ZERO);
+        let turn = turned.unwrap_or(Num::ZERO);
         let share = Self::share(turn);
         let mut goal = (Num::ONE - share) * steer.speed;
         let actual = Self::forward(drive.velocity, stance.facing);
@@ -422,10 +432,14 @@ impl ZeroHourMover {
 
     /// The hover's turn and push, as `moveTowardsPositionOther`: it turns toward its goal, slows
     /// to its least speed within its slow-down distance, and pushes along its facing toward its
-    /// speed (04-capabilities/navigation.md, A hover drives as Zero Hour's `HOVER`).
+    /// speed (04-capabilities/navigation.md, A hover drives as Zero Hour's `HOVER`). A wing's
+    /// turning it leaves, as `moveTowardsPositionWings` sets none.
     fn hover(&self, steer: Steer, stance: &mut Stance, drive: &ZeroHourDrive) -> Num {
         let actual = Self::forward(drive.velocity, stance.facing);
-        self.rotate(stance, steer.goal, steer.turn, drive.braking);
+        let turned = self.rotate(stance, steer.goal, steer.turn, drive.braking);
+        if self.appearance == LocomotorAppearance::Hover {
+            stance.turning = Turning::of(turned, steer.turn);
+        }
         let goal = if steer.on_path < self.slow_down(actual) {
             self.min_speed
         } else {
@@ -494,7 +508,8 @@ impl ZeroHourMover {
                 stance.at + Vec3::new(cos * reach, Num::ZERO, minus_sin * reach)
             };
             if !open(ahead(2)) || !open(ahead(1)) {
-                self.rotate(stance, steer.goal, steer.turn, drive.braking);
+                let turned = self.rotate(stance, steer.goal, steer.turn, drive.braking);
+                stance.turning = Turning::of(turned, steer.turn);
                 return Num::ZERO;
             }
         }
@@ -509,12 +524,13 @@ impl ZeroHourMover {
             goal = self.braked(actual, slow, steer.on_path);
         }
         let swing = Self::turn_share(actual, turn_speed).abs() * steer.turn;
-        if backs && !three_point {
+        let turned = if backs && !three_point {
             let behind = stance.at - stance.at.ground_offset(steer.goal);
-            self.rotate(stance, behind, swing, drive.braking);
+            self.rotate(stance, behind, swing, drive.braking)
         } else {
-            self.rotate(stance, steer.goal, swing, drive.braking);
-        }
+            self.rotate(stance, steer.goal, swing, drive.braking)
+        };
+        stance.turning = Turning::of(turned, swing);
         let braking = drive.factor * self.braking;
         if backs {
             Self::push(actual - goal, braking, -steer.accel)

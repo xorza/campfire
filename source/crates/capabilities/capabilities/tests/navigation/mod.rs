@@ -30,6 +30,7 @@ const fn ground(radius: Num) -> Walker {
     Walker {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
+        tramples: false,
     }
 }
 

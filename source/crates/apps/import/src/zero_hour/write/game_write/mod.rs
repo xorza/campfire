@@ -374,12 +374,7 @@ impl<'r> GameWrite<'r> {
         };
         models.name_wrecks(sources, &mut looks.units)?;
         let ConvertedFiles { converted, assets } = models.converted();
-        ChassisImport::name(
-            &game.objects,
-            &game.locomotors,
-            &mut looks.units,
-            &mut stores.losses,
-        )?;
+        ChassisImport::name(game, &mut looks.units, &mut stores.losses)?;
         Ok(Looked {
             looks,
             names,

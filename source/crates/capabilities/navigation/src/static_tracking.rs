@@ -1,5 +1,5 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
+use bevy_ecs::query::{Has, With, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Local, Query, Res, ResMut, SystemId};
 use campfire_common::Tick;
@@ -15,6 +15,8 @@ use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
 use crate::route::{Route, RouteAsk, RouteMut};
 use crate::static_bodies::StaticBodies;
+use crate::trampled::Trampled;
+use crate::trampler::Trampler;
 use crate::unit_deck::{DeckChange, UnitDeck};
 use crate::walker::Walker;
 
@@ -56,7 +58,7 @@ type RoutedWalkers<'w, 's> = Query<
         &'static mut Destination,
         RouteMut,
         &'static mut Progress,
-        Option<&'static Body>,
+        (Option<&'static Body>, Has<Trampler>),
         Option<&'static PathWalker>,
     ),
     Without<Dead>,
@@ -79,9 +81,10 @@ impl StaticTracking {
         mut statics: Tracking<'_, '_, StaticBodies>,
         mut walkers: RoutedWalkers<'_, '_>,
         (mut taken, mut asks): (Local<'_, Vec<IndexedBody>>, ResMut<'_, DueIndex<Route>>),
-        (ground, decked, mut decks): (
+        (ground, decked, trampled, mut decks): (
             Res<'_, MatchGround>,
             Query<'_, '_, (), With<Decked>>,
+            Query<'_, '_, (), With<Trampled>>,
             Local<'_, Vec<UnitDeck>>,
         ),
     ) {
@@ -92,7 +95,8 @@ impl StaticTracking {
         decks.clear();
         for unit in statics.units() {
             let body = unit.body.expect("a static body has its body");
-            taken.push(IndexedBody::of(unit.id, unit.position, body));
+            let trampled = trampled.contains(unit.entity);
+            taken.push(IndexedBody::of(unit.id, unit.position, body, trampled));
             if decked.contains(unit.entity) {
                 let deck = Deck::of_unit(&ground, unit.position, body);
                 decks.push(UnitDeck { id: unit.id, deck });
@@ -144,7 +148,7 @@ impl StaticTracking {
         } = follow;
         let opened = !statics.removed().is_empty() || decks.opened;
         let added = !statics.added().is_empty();
-        for ((entity, &id), mut destination, mut route, mut progress, body, path) in
+        for ((entity, &id), mut destination, mut route, mut progress, (body, tramples), path) in
             walkers.iter_mut()
         {
             let dues = &mut UnitDues::new(asks, id, entity);
@@ -160,7 +164,8 @@ impl StaticTracking {
                     route.ask(ask(WalkGoal::Point(goal)), &mut progress, dues);
                 }
                 Some(goal) if route.walk_goal() == Some(goal) && route.asked().is_none() => {
-                    let walker = grid.clearance(Walker::walking(body)).statics_walker();
+                    let walker = grid.clearance(Walker::walking(body, tramples));
+                    let walker = walker.statics_walker();
                     let fell = decks.closed
                         && deck_layer.is_some_and(|layer| route.read().walks_layer(layer));
                     let blocked = fell

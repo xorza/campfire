@@ -209,6 +209,8 @@ pub(crate) struct RulesNames {
     pub(crate) fake_building: DeclaredName,
     /// The tag of shrubbery, of `KindOf = SHRUBBERY`.
     pub(crate) shrubbery: DeclaredName,
+    /// The tag of an object a build clears, of `KindOf = CLEARED_BY_BUILD`.
+    pub(crate) cleared_by_build: DeclaredName,
     /// The tag of an object no attack targets, of `KindOf = UNATTACKABLE`.
     pub(crate) unattackable: DeclaredName,
     /// The engine's tag of a projectile, which a filter selects only when it names it, and the
@@ -410,7 +412,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 51] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 52] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -429,6 +431,7 @@ impl RulesNames {
             (ObjectKind::WeaponSalvager, &self.weapon_salvager),
             (ObjectKind::ArmorSalvager, &self.armor_salvager),
             (ObjectKind::Shrubbery, &self.shrubbery),
+            (ObjectKind::ClearedByBuild, &self.cleared_by_build),
             (ObjectKind::Unattackable, &self.unattackable),
             (ObjectKind::Capturable, &self.capturable),
             (ObjectKind::ImmuneToCapture, &self.immune_to_capture),
@@ -574,6 +577,7 @@ impl Default for RulesNames {
             weapon_salvager: name("weapon_salvager"),
             armor_salvager: name("armor_salvager"),
             shrubbery: shrubbery.clone(),
+            cleared_by_build: name("cleared_by_build"),
             unattackable: name("unattackable"),
             capturable: name("capturable"),
             immune_to_capture: name("immune_to_capture"),

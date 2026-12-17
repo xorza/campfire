@@ -19,6 +19,7 @@ const fn ground(radius: Num) -> Walker {
     Walker {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
+        tramples: false,
     }
 }
 
@@ -97,7 +98,7 @@ fn check_walkable(
         walls: &walls,
         decks: &decks,
         walkers: &kinds,
-        placed: &map.placed_bodies(body),
+        placed: &map.placed_bodies(body, |_| false),
         spawns: &map.spawn_points(&rules.spawn_tags),
     };
     check.run(named)
@@ -172,6 +173,7 @@ fn a_map_loads_only_if_the_widest_walker_reaches_every_waypoint_and_stands_on_ev
     let flyer = Walker {
         layer: AIR,
         radius: Distance::new(half).unwrap(),
+        tramples: false,
     };
     let both = [ground(half), flyer];
     let closed = corridor(&[(5, 0), (5, 2), (5, 4)], (8, 3));
@@ -207,6 +209,7 @@ fn a_wall_closes_a_way_and_loads_only_as_a_simple_polygon_on_a_declared_layer() 
     let flyer = Walker {
         layer: AIR,
         radius: Distance::new(half).unwrap(),
+        tramples: false,
     };
     let both = [ground(half), flyer];
     // A wall on the ground across the map from x = 5 to 6 closes the lane as the towers do, and
@@ -350,6 +353,7 @@ fn a_low_deck_walls_the_ground_below_it_and_decks_load_only_apart_on_a_declared_
     let air = Walker {
         layer: AIR,
         radius: Distance::new(Num::HALF).unwrap(),
+        tramples: false,
     };
     let low = decked(vec![deck((5, 0), (5, 4), 2, at(1))]);
     assert_eq!(check_walkable(&low, &[air], &rules, corridor_body), Ok(()));

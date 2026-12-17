@@ -1,6 +1,7 @@
 use std::num::NonZeroI64;
 
 use campfire_actions::{ActionSlots, SlotKind, SlotKindBook, TurretMount};
+use campfire_common::Ticks;
 use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::{Num, Rounding, SinCos, Vec3};
 use campfire_sim::MatchRate;
@@ -9,7 +10,7 @@ use campfire_values::UnitType;
 
 use crate::barrels::Barrel;
 use crate::turret::turret_aim::TurretAim;
-use crate::turret::turret_data::{TurretData, TurretPitchData};
+use crate::turret::turret_data::{TurretData, TurretPitchData, TurretSweepData};
 
 pub(crate) mod aiming;
 pub(crate) mod turret_aim;
@@ -19,8 +20,9 @@ pub(crate) mod turret_data;
 /// turret): how far it turns a tick toward its target, and back toward its rest at half that,
 /// how near its target's bearing and pitch it lets an attack start, the kind of slot whose
 /// attacks it carries and its places among its unit's slots of that kind, by their bits, the
-/// point of its unit's frame it turns about, and its pitch, if it pitches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// point of its unit's frame it turns about, its pitch, if it pitches, and its sweeps, by their
+/// places, and the ticks a shot lets them sweep.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Turret {
     pub(crate) turn: TurnStep,
     pub(crate) back: TurnStep,
@@ -29,6 +31,19 @@ pub struct Turret {
     pub(crate) places: u64,
     pub(crate) pivot: Vec3,
     pub(crate) pitch: Option<Pitching>,
+    sweeps: Box<[Sweep]>,
+    swept: Ticks,
+}
+
+/// A turret's sweep as a match runs it (04-capabilities/combat.md, A turret may sweep as it
+/// fires): the place among its unit's slots of the turret's kind of the weapon it sweeps, how far
+/// either side of its target's bearing it swings, in degrees, and how far it turns a tick as it
+/// swings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sweep {
+    place: u8,
+    pub(crate) deg: Num,
+    pub(crate) turn: TurnStep,
 }
 
 /// A turret's pitch as a match runs it (04-capabilities/combat.md, A turret may pitch): how far
@@ -49,6 +64,10 @@ impl Turret {
     /// The places among its unit's slots of its kind a turret may carry, as their bits.
     pub const MOST_PLACES: u8 = 64;
 
+    /// How long a shot of a weapon it sweeps lets it sweep, as `TurretAI::updateTurretAI` enables
+    /// a sweep for 3 frames of the original's 30 a second after each shot.
+    const SWEPT_MS: u64 = 100;
+
     /// The turret of `data`, its attacks those of the slot kind `slot` at its places, its turns a
     /// tick at `rate`, each rounded once and at least a bit, so a turret always turns.
     pub fn of(data: &TurretData, slot: SlotKind, rate: MatchRate) -> Self {
@@ -64,6 +83,12 @@ impl Turret {
             places,
             pivot: data.pivot.get(),
             pitch: data.pitch.map(|pitch| Pitching::of(&pitch, rate)),
+            sweeps: data
+                .sweeps
+                .iter()
+                .map(|sweep| Sweep::of(sweep, data.turn_rate, rate))
+                .collect(),
+            swept: rate.duration(Self::SWEPT_MS).expect("a sweep's time fits"),
         }
     }
 
@@ -85,14 +110,35 @@ impl Turret {
     /// its places among the slots of that kind, as Zero Hour's turret aims the weapon slots its
     /// `ControlledWeaponSlots` names (`AIUpdateInterface::getWhichTurretForWeaponSlot`).
     pub(crate) fn carries(&self, slots: &ActionSlots, slot: u8) -> bool {
-        let Some(held) = slots.slot(slot) else {
-            return false;
-        };
+        self.place(slots, slot)
+            .is_some_and(|place| (self.places >> place) & 1 == 1)
+    }
+
+    /// Its sweep of the weapon in the slot `slot` of `slots`, when it carries the slot and
+    /// sweeps the weapon of its place.
+    pub(crate) fn sweep(&self, slots: &ActionSlots, slot: u8) -> Option<Sweep> {
+        let place = self
+            .place(slots, slot)
+            .filter(|&place| (self.places >> place) & 1 == 1)?;
+        let at = self
+            .sweeps
+            .binary_search_by_key(&place, |sweep| sweep.place);
+        at.ok().map(|at| self.sweeps[at])
+    }
+
+    /// The ticks a shot of a weapon it sweeps lets it sweep.
+    pub(crate) const fn swept(&self) -> Ticks {
+        self.swept
+    }
+
+    /// The place among the slots of its kind in `slots` of the slot `slot`, when the slot is of
+    /// its kind and its place one a turret may carry.
+    fn place(&self, slots: &ActionSlots, slot: u8) -> Option<u8> {
+        let held = slots.slot(slot)?;
         let before = slots.iter().take(usize::from(slot));
         let place = before.filter(|other| other.kind == held.kind).count();
-        held.kind == self.slot
-            && place < usize::from(Self::MOST_PLACES)
-            && (self.places >> place) & 1 == 1
+        let place = u8::try_from(place).ok()?;
+        (held.kind == self.slot && place < Self::MOST_PLACES).then_some(place)
     }
 
     /// `barrel` as the turret at `aim` carries it in its unit's frame: pitched by the aim's pitch
@@ -110,6 +156,22 @@ impl Turret {
         Barrel {
             at: (at - self.pivot).rotated_y(turn) + self.pivot,
             way: way.rotated_y(turn),
+        }
+    }
+}
+
+impl Sweep {
+    /// The sweep of `data` on a turret of `turn_rate` degrees a second, its turn a tick at
+    /// `rate` its speed times the turret's, rounded once and at least a bit.
+    fn of(data: &TurretSweepData, turn_rate: Num, rate: MatchRate) -> Self {
+        let hz = NonZeroI64::from(rate.hz()).get();
+        let step = turn_rate
+            .checked_mul_div(data.speed, Num::int(hz), Rounding::NearestEven)
+            .expect("a sweep's turn over a tick rate fits");
+        Self {
+            place: data.place,
+            deg: data.deg,
+            turn: TurnStep::new(step.max(Num::EPSILON)).expect("a sweep's turn is positive"),
         }
     }
 }

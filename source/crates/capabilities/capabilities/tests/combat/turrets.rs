@@ -77,6 +77,29 @@ fn a_turret_turns_toward_its_target_and_its_attack_starts_within_its_tolerance()
 }
 
 #[test]
+fn a_sweeping_turret_starts_within_its_sweep_and_swings_past_its_target_after_each_shot() {
+    // A turret of 6° a tick that sweeps its weapon 60° either side at twice its turn, 12° a
+    // tick: its angle after tick k is 6(k + 1)°, so in tick 5, at 36°, 54° short of its target's
+    // bearing of 90°, within 60°, the attack starts, as it would not before 90° unswept. Its
+    // shot 2 ticks on, in tick 7, lets it sweep in ticks 8 and 9, 12° a tick toward 150°, its
+    // greater side, to 60° and 72°; in tick 10 it turns 6° toward 90°, at 78°.
+    let mut game = fight_match();
+    let sweep = TurretSweepData::new(0, Num::int(60), Num::int(2)).unwrap();
+    let [gunner, _] = turret_fight(&mut game, 0, |data| data.sweeping(vec![sweep]).unwrap());
+    let angle = |game: &Match| game.part::<TurretAim>(gunner).angle();
+    game.steps(5);
+    assert_eq!(Attack::of(&game, gunner).started(), None);
+    game.step();
+    assert_eq!(Attack::of(&game, gunner).started(), Some(Tick::new(5)));
+    let mut angles = vec![angle(&game)];
+    for _ in 6..=10 {
+        game.step();
+        angles.push(angle(&game));
+    }
+    assert_eq!(angles, [36, 42, 48, 60, 72, 78].map(Num::int));
+}
+
+#[test]
 fn a_pitching_turret_holds_its_attack_until_its_pitch_lies_within_its_tolerance() {
     // Its pitch turns 30° a second, 1° a tick, to its fire pitch of 30°: after n ticks it lies at
     // n°, 27° after 27 ticks, its angle at 90° since 15; in tick 27 it reaches 28°, within 2° of
@@ -115,8 +138,13 @@ fn a_restored_turret_aim_is_within_a_turn_level_bounds_and_of_a_type_with_a_turr
     ]
     .map(|(aim, entity)| aim.check(&game, entity));
     assert_eq!(checks, [true, true, false, false]);
+    // An aim of the angle of `bits`, level, its sweep's fields those of a level aim along the
+    // body, which follow its angle and its pitch.
     let decoded = |bits: i64| {
-        let encoded = Binary::encode(&(Num::from_bits(bits), Num::ZERO));
+        let level = Binary::encode(&TurretAim::of(Num::ZERO, Num::ZERO));
+        let head = Binary::encode(&(Num::ZERO, Num::ZERO)).len();
+        let mut encoded = Binary::encode(&(Num::from_bits(bits), Num::ZERO));
+        encoded.extend_from_slice(&level[head..]);
         Binary::decode::<TurretAim>(&encoded)
     };
     let full = 360 << Num::FRAC_BITS;

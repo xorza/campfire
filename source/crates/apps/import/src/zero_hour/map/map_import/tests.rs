@@ -69,7 +69,8 @@ box = ["20", "5"]
 height = "1"
 
 [units.rocks1]
-tags = ["wall"]
+tags = ["cleared_by_build", "wall"]
+trampled = true
 
 [units.rocks1.collision]
 box = ["10", "2"]
@@ -519,8 +520,8 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     // 5 m, lives by its active body, 400, in a soldier's armor and a building's once its upgrade
     // sets its armor set's flag, and turns its gun on a turret of 180° a second within 33,644,228 ·
     // 2⁻²⁴°; the wall is a structure, a box of 2 · 10 by 2 · 2.5 m, which flattens the ground it is
-    // built on, whose inactive body gives it no life; the fence is a wall, a box of its line, 10 by
-    // 2 m. Each body has the game's default height, 1 m, as no geometry names its own.
+    // built on, whose inactive body gives it no life; the fence is a wall a build clears, a box of its
+    // line, 10 by 2 m. Each body has the game's default height, 1 m, as no geometry names its own.
     let units = mem::take(&mut names)
         .into_production()
         .into_projectiles()

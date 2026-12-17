@@ -8,7 +8,8 @@ use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num};
 use campfire_production::{
-    CrippleData, DropOffData, EmptyNode, FramePoint, GatherData, NodeData, SpawnSpec, SpawnsData,
+    CrippleData, DockDrive, DropOffData, EmptyNode, FramePoint, GatherData, GatherDock, NodeData,
+    SpawnSpec, SpawnsData,
 };
 use campfire_values::{Number, Ranked, Scalar};
 
@@ -306,11 +307,13 @@ impl SupplyImport {
 }
 
 /// The points of a dock's model, in its frame: where a gatherer docks, its `DockAction`, none to
-/// dock at its body (04-capabilities/production.md, A dock has its point), and where its waiting
-/// gatherers stand, its `DockWaiting` bones in order.
+/// dock at its body (04-capabilities/production.md, A dock has its point), its drive, its
+/// `DockStart` and `DockEnd`, and where its waiting gatherers stand, its `DockWaiting` bones in
+/// order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct DockPoints {
     pub(crate) at: Option<FramePoint>,
+    pub(crate) drive: Option<DockDrive>,
     pub(crate) waiting: Vec<FramePoint>,
 }
 
@@ -319,15 +322,23 @@ pub(crate) struct DockPoints {
 /// its waiting places as its `NumberApproachPositions` names, none for −1, a dock any number
 /// approach (04-capabilities/production.md, A node's workers wait at its places).
 pub(crate) fn dock(cx: &mut ProductionCx<'_, '_>, producer: &NamedObject<'_>, points: DockPoints) {
-    let DockPoints { at: dock, waiting } = points;
+    let DockPoints { at, drive, waiting } = points;
     let rules = cx.rules;
     let object = producer.object;
     let supply = object.supply();
-    if supply.center {
+    // A dock that passes through drives its gatherers through its start and end, as
+    // `AIDockMoveToEntryState` ignores it then (09-zero-hour.md, The import gives a dock's drive).
+    let docked = |passes: bool| {
+        at.map(|at| GatherDock {
+            at,
+            drive: drive.filter(|_| passes),
+        })
+    };
+    if let Some(center) = supply.center {
         let money = rules.names.money.clone();
         let drop_off = DropOffData {
             resources: vec![money],
-            dock,
+            dock: docked(center.passes),
         };
         cx.stores.additions.type_mut(&producer.name).drop_off = Some(drop_off);
     }
@@ -339,7 +350,7 @@ pub(crate) fn dock(cx: &mut ProductionCx<'_, '_>, producer: &NamedObject<'_>, po
             let approaches = usize::try_from(supplied.approaches).unwrap_or(0);
             let waiting = waiting.into_iter().take(approaches).collect();
             let node = NodeData {
-                dock,
+                dock: docked(supplied.passes),
                 waiting,
                 ..node
             };
@@ -527,6 +538,7 @@ mod tests {
             boxes,
             delete_when_empty: false,
             approaches: 0,
+            passes: true,
         };
         let most = i32::try_from(u32::MAX / 75).unwrap();
         let held = SupplyImport::node(dock(most), false, &rules).unwrap();

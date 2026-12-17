@@ -309,20 +309,20 @@ fn assert_work(fixed: &mut FixedMatch) {
         ScriptOperations {
             action: 51,
             modifier: 946,
-            mode: 171_908,
-            ai: 1_827_184,
+            mode: 174_265,
+            ai: 1_821_299,
             bot: 0,
         }
     );
     assert_eq!(
         routes,
         RouteWork {
-            work: 1_638_865,
-            searches: 1_024,
-            cells: 72_178,
+            work: 319_873,
+            searches: 911,
+            cells: 27_042,
         }
     );
-    assert_eq!(pairs, 23_852);
+    assert_eq!(pairs, 26_088);
     let mut state = SystemState::<MatchVitals<'_, '_>>::new(world);
     let mut vitals = state.get_mut(world).unwrap();
     let units = vitals.units();
@@ -343,10 +343,10 @@ fn assert_work(fixed: &mut FixedMatch) {
         units,
         ProbeCounts {
             idle: 34,
-            walking: 14,
+            walking: 12,
             stuck: 0,
             working: 0,
-            fighting: 20,
+            fighting: 21,
             acting: 0,
         }
     );
@@ -603,14 +603,14 @@ fn assert_gold(run: &Run<'_>, melee: UnitType) {
             })
             .sum()
     };
-    assert_eq!([bounty(cinder), bounty(veil)], [55, 35]);
+    assert_eq!([bounty(cinder), bounty(veil)], [55, 15]);
 
     // Income: 8 gold every 5 s from the pick's end, 100 ticks, in ticks 1299 to 3199: 20 times,
     // 160. Cinder's player takes first blood, 300 + 100, and the creeps' 55; Gale's the assist's
-    // 150, split among one assister; Kensho's the wolf's 30; Veil's the creeps' 35.
+    // 150, split among one assister; Kensho's the wolf's 30; Veil's the creeps' 15.
     assert_eq!(
         run.seen.gold,
-        [160 + 455, 160 + 150, 160, 160 + 30, 160, 160 + 35]
+        [160 + 455, 160 + 150, 160, 160 + 30, 160, 160 + 15]
     );
 }
 

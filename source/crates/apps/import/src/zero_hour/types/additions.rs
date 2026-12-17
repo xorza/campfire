@@ -76,6 +76,9 @@ pub(crate) struct TypeAdditions {
     pub(crate) helipad: Option<[f32; 2]>,
     pub(crate) airfield_bones: Option<AirfieldBones>,
     pub(crate) dock: Option<[f32; 2]>,
+    /// The points a gatherer enters its dock at and leaves it by, `DockStart` and `DockEnd`, with
+    /// its dock (09-zero-hour.md, The import gives a dock's drive).
+    pub(crate) dock_drive: Option<[[f32; 2]; 2]>,
     /// The points where the gatherers waiting at its dock stand, in order, on the ground in its
     /// object's frame, the game's axes.
     pub(crate) waiting: Vec<[f32; 2]>,

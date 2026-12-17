@@ -278,9 +278,16 @@ blocks = ["target"]
 
 # Shrubbery, of `KindOf = SHRUBBERY`, which a projectile of `ProjectileCollidesWith = SHRUBBERY`
 # meets, and which no attack or order targets, as every tree is `IGNORED_IN_GUI`, so no player
-# picks one, while a splash still reaches it.
+# picks one, while a splash still reaches it; and which a build clears, as
+# `isRemovableForConstruction` removes all shrubbery.
 [tags.shrubbery]
 blocks = ["target"]
+cleared = true
+
+# An object of `KindOf = CLEARED_BY_BUILD`, as a fence, which a build clears, as
+# `clearRemovableForConstruction` removes it from under the building.
+[tags.cleared_by_build]
+cleared = true
 
 # An object of `KindOf = UNATTACKABLE`, as a parachute, a nuclear missile or a pyramid, which no
 # attack or order targets, as `getAbleToAttackSpecificObject` refuses it, while a splash still

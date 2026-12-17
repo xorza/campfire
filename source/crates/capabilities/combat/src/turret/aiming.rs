@@ -6,7 +6,7 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_actions::{ActionProgress, ActionSlots, AttackTargets, Targets};
 use campfire_common::Tick;
 use campfire_declarations::ById;
-use campfire_sim::{DueIndex, DueUnit, Position, StableId};
+use campfire_sim::{DueIndex, DueUnit, Position, StableId, TickClock};
 use campfire_units::{Body, Dead, Facing};
 use campfire_values::{Team, UnitType};
 
@@ -37,12 +37,14 @@ impl Aiming {
     /// slot the turret carries, by at most its turns a tick, and else back toward its rest at half
     /// those, as Zero Hour's turret aims only for the weapon slots it controls
     /// (`AIUpdateInterface::getWhichTurretForCurrentWeapon`; 04-capabilities/combat.md, A unit type
-    /// may have a turret; 04-capabilities/combat.md, A turret may pitch). A unit that deploys
+    /// may have a turret; 04-capabilities/combat.md, A turret may pitch), sweeping as the weapon
+    /// sweeps (04-capabilities/combat.md, A turret may sweep as it fires). A unit that deploys
     /// turns its turret only while deployed (04-capabilities/combat.md, A type may deploy to
-    /// attack). It visits the units with
-    /// an attack target and the turrets not at rest; a dead unit's turret keeps its aim. Its
-    /// owner's client turns its own units' turrets as the server does.
+    /// attack). It visits the units with an attack target and the turrets not at rest; a dead
+    /// unit's turret keeps its aim. Its owner's client turns its own units' turrets as the server
+    /// does.
     pub(crate) fn aim(
+        clock: TickClock<'_>,
         turrets: Res<'_, ById<UnitType, Turret>>,
         targets: Targets<'_, '_>,
         attackers: Res<'_, DueIndex<AttackTargets>>,
@@ -60,6 +62,7 @@ impl Aiming {
         >,
         (mut turning, mut visits): (ResMut<'_, DueIndex<TurretAim>>, Local<'_, Vec<DueUnit>>),
     ) {
+        let now = clock.start();
         visits.clear();
         attackers.peek_due(Tick::ZERO, &mut visits);
         turning.peek_due(Tick::ZERO, &mut visits);
@@ -88,13 +91,11 @@ impl Aiming {
             let turret = turrets
                 .get(unit_type)
                 .expect("a turret's unit is of a type with one");
+            let weapon = progress.weapon();
             let toward = progress
                 .aimed_at()
                 .and_then(|aim| targets.aimed(team, aim))
-                .filter(|_| {
-                    let slot = progress.weapon();
-                    slot.is_some_and(|slot| turret.carries(slots, slot))
-                })
+                .filter(|_| weapon.is_some_and(|slot| turret.carries(slots, slot)))
                 .filter(|_| deployment.is_none_or(|held| held.deployed()))
                 .and_then(|target| {
                     let ground = targets.ground();
@@ -102,11 +103,14 @@ impl Aiming {
                     TurretAim::toward(turret, facing, top, ground.point(target.position))
                 });
             let turned = match toward {
-                Some(toward) => aim.aimed(toward, turret),
-                None => aim.rested(turret),
+                Some(toward) => {
+                    let sweep = weapon.and_then(|slot| turret.sweep(slots, slot));
+                    aim.aimed(toward, turret, sweep, now)
+                }
+                None => aim.rested(turret, now),
             };
             aim.set_if_neq(turned);
-            if turned == TurretAim::rest(turret) {
+            if turned.rests(turret) {
                 turning.forget(entity);
             } else {
                 turning.push(Tick::ZERO, id, entity);

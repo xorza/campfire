@@ -419,10 +419,11 @@ End
 }
 
 #[test]
-fn a_death_sinks_or_collapses_and_a_lifeless_toppler_falls() {
+fn a_death_sinks_or_collapses_and_a_toppler_falls_whatever_its_life() {
     // A soldier sinks from 1.5 s, up to 0.5 s later, at 0.5 a second; a house of a sinking slow
     // death collapses instead; a husk that sinks at 0 moves not; a tree of no life falls and sinks
-    // by its slow death of `TOPPLED`; a lamp of life and a post of no such death fall not.
+    // by its slow death of `TOPPLED`, and so does a lamp of life; a post of no such death falls
+    // not.
     let text = "Object Corpse
   Behavior = SlowDeathBehavior S
     SinkDelay = 1500
@@ -527,6 +528,13 @@ End
     };
     assert_eq!(look("tree").topple, Some(topple));
     assert_eq!(look("tree").death.motion, None);
-    assert_eq!(look("lamp").topple, None);
+    // A lamp of the module's percents, 20 %, 1 % and 30 %, falls as the tree but bounces at 30 %,
+    // and sinks not, as its slow death sinks not.
+    let lamp = ToppleLook {
+        bounce: Share::billionths(300_000_000).unwrap(),
+        sink: None,
+        ..topple
+    };
+    assert_eq!(look("lamp").topple, Some(lamp));
     assert_eq!(look("post").topple, None);
 }

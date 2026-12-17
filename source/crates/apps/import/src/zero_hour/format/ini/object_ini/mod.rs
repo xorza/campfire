@@ -79,6 +79,7 @@ pub(crate) mod ini_sticky_bomb;
 pub(crate) mod ini_stream_draw;
 pub(crate) mod ini_supply;
 pub(crate) mod ini_topple;
+pub(crate) mod ini_truck;
 pub(crate) mod ini_upgrade_die;
 pub(crate) mod ini_upgrade_module;
 pub(crate) mod ini_uplink_cannon;

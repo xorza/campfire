@@ -13,7 +13,9 @@ use crate::unit_offset::UnitOffset;
 /// its attacks of the slot kind `slot`, at the `places` among its unit's slots of that kind or
 /// at every one, turn with a turret about the vertical through `pivot`, `turn_rate` degrees a
 /// second, and start within `tolerance_deg` of their target's bearing; with `pitch`, the turret
-/// also pitches them (04-capabilities/combat.md, A turret may pitch).
+/// also pitches them (04-capabilities/combat.md, A turret may pitch); with `sweeps`, it swings
+/// the weapons of their places as they fire (04-capabilities/combat.md, A turret may sweep as it
+/// fires).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TurretData {
     pub(crate) turn_rate: Num,
@@ -25,6 +27,18 @@ pub struct TurretData {
     pub(crate) pivot: UnitOffset,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) pitch: Option<TurretPitchData>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) sweeps: Vec<TurretSweepData>,
+}
+
+/// A turret's sweep of the weapon at `place` among its unit's slots of the turret's kind: while
+/// the weapon fires, the turret swings `deg` degrees either side of its target's bearing, at its
+/// turn rate times `speed`, and the weapon starts anywhere within `deg` of the bearing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct TurretSweepData {
+    pub(crate) place: u8,
+    pub(crate) deg: Num,
+    pub(crate) speed: Num,
 }
 
 /// A turret's `pitch`: it pitches its weapons `turn_rate` degrees a second about the level axis
@@ -55,6 +69,7 @@ impl TurretData {
             places: None,
             pivot: UnitOffset::ORIGIN,
             pitch: None,
+            sweeps: Vec::new(),
         })
     }
 
@@ -82,6 +97,53 @@ impl TurretData {
             pitch: Some(pitch),
             ..self
         }
+    }
+
+    /// The same turret, which sweeps as `sweeps` say; `None` for sweeps not in the order of their
+    /// places, two of one place, or one of a place the turret does not carry.
+    pub fn sweeping(self, sweeps: Vec<TurretSweepData>) -> Option<Self> {
+        let ordered = sweeps.is_sorted_by(|a, b| a.place < b.place);
+        let carried = sweeps.iter().all(|sweep| {
+            self.places
+                .as_ref()
+                .is_none_or(|places| places.contains(&sweep.place))
+        });
+        (ordered && carried).then_some(Self { sweeps, ..self })
+    }
+}
+
+impl TurretSweepData {
+    /// A sweep of the weapon at `place` of `deg` degrees either side, at `speed` times its
+    /// turret's turn rate; `None` for a place past the last a turret holds,
+    /// `Turret::MOST_PLACES`, an angle not above 0 or past 180 degrees, or a speed not above 0.
+    pub fn new(place: u8, deg: Num, speed: Num) -> Option<Self> {
+        let held = place < Turret::MOST_PLACES
+            && deg > Num::ZERO
+            && deg <= Num::int(180)
+            && speed > Num::ZERO;
+        held.then_some(Self { place, deg, speed })
+    }
+}
+
+/// Data is untrusted, so a place past the last a turret holds, an angle not above 0 or past 180
+/// degrees, or a speed not above 0, fails to read; the speed is the turret's own by default.
+impl<'de> Deserialize<'de> for TurretSweepData {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Fields {
+            place: u8,
+            deg: Num,
+            speed: Option<Num>,
+        }
+        let fields = Fields::deserialize(deserializer)?;
+        let speed = fields.speed.unwrap_or(Num::ONE);
+        Self::new(fields.place, fields.deg, speed).ok_or_else(|| {
+            D::Error::custom(
+                "a turret's sweep is of a place among its first 64, above 0 and up to 180 \
+                 degrees, at a positive speed",
+            )
+        })
     }
 }
 
@@ -163,10 +225,13 @@ pub struct TurretPatch {
     pub pivot: Option<UnitOffset>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pitch: Option<TurretPitchData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sweeps: Option<Vec<TurretSweepData>>,
 }
 
 /// Data is untrusted, so a turn rate that is not positive, a tolerance outside 0 to 180 degrees,
-/// or a place past the last a turret holds, fails to read.
+/// a place past the last a turret holds, or sweeps out of order or of a place it does not carry,
+/// fail to read.
 impl Patched for TurretData {
     type Patch = TurretPatch;
 
@@ -186,10 +251,16 @@ impl Patched for TurretData {
             None => turret,
         };
         let turret = turret.about(patch.pivot.unwrap_or_default());
-        Ok(match patch.pitch {
+        let turret = match patch.pitch {
             Some(pitch) => turret.pitched(pitch),
             None => turret,
-        })
+        };
+        match patch.sweeps {
+            Some(sweeps) => turret.sweeping(sweeps).ok_or(PatchError::Refused(
+                "a turret's sweeps go by their places, each once, each of a place it carries",
+            )),
+            None => Ok(turret),
+        }
     }
 }
 

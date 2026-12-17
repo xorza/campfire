@@ -1,4 +1,4 @@
-data_version 186
+data_version 193
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -31,7 +31,7 @@ combat.response_limits 42021c6d3feb1558
 combat.shot_streak ce041905abf7adb4
 combat.swelling b7ee376e231ab6a1
 combat.target_gains 7522fb5301ce7972
-combat.turret_aim fa45bc37a1eb10aa
+combat.turret_aim fc7c813a52feff88
 combat.unanswered_deaths 3c226b7314e31a07
 deliveries.dash_delivering 776ca8dc66220523
 interaction.boarding f67a6a926dd45792
@@ -56,9 +56,10 @@ mode.unanswered_player_slot_events a62aa5e9b4a021fa
 mode.victory_holders 0a042fbbe0f1bd88
 navigation.altitude e3d6d13d586cf0d2
 navigation.arrived_at bfab885d353d14c5
-navigation.aside_depth cf0ec24e2894148c
+navigation.aside_depth 33bdf2198e533a4f
 navigation.braked_step d473b70c17087a56
 navigation.decked 38f27f78ec03c9db
+navigation.driven_over e457554b4fc0f3ee
 navigation.held_place 79c5cb1de4352fb0
 navigation.hemmed 9145db63be51cb42
 navigation.on_path daf5e41f0755038d
@@ -68,6 +69,9 @@ navigation.progress f62d79625f4af8d5
 navigation.route 18c64f3d92052a15
 navigation.route_cursor 790c89e6fd464e20
 navigation.toppled fba62e230ed5d104
+navigation.trampled 38f27f78ec03c9db
+navigation.trampler 38f27f78ec03c9db
+navigation.turning 61126ebeb585df77
 navigation.zero_hour_drive 88e14c04fa04f7cd
 orders.attack_move 5027e088e5113fa8
 orders.formation 3332d4f053c2195e
@@ -91,7 +95,7 @@ production.docker 39d65649305b8d0c
 production.doors 84cdc2ec5b713bf5
 production.driving a3c48b5bcf2abe8e
 production.follower 7a57930e113e2eb0
-production.gatherer 3a169bfbefb0be65
+production.gatherer 0f5d047d6d4119e0
 production.held_places 4232d80591188070
 production.kept_spawns a547cf3f5ad273a6
 production.made_at d632a7e80fb6f481

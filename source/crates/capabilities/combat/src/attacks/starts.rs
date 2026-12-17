@@ -214,7 +214,13 @@ impl Starts {
                         let top = Body::volume(body, position.get(), ground).top();
                         let toward =
                             TurretAim::toward(turret, facing, top, ground.point(unit.position));
-                        if !toward.is_some_and(|toward| aim.within(toward, turret.tolerance)) {
+                        // A weapon its turret sweeps starts anywhere within its sweep
+                        // (04-capabilities/combat.md, A turret may sweep as it fires).
+                        let aimed = toward.is_some_and(|toward| match turret.sweep(slots, slot) {
+                            Some(sweep) => aim.within_sweep(toward, sweep, turret),
+                            None => aim.within(toward, turret.tolerance),
+                        });
+                        if !aimed {
                             progress.end_pre_attack();
                             continue;
                         }

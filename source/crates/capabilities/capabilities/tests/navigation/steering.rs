@@ -583,6 +583,45 @@ fn walkers_sent_to_one_point_pack_round_it_and_stop() {
 }
 
 #[test]
+fn a_path_walker_that_packs_round_a_waypoint_goes_on_to_the_next() {
+    // Walkers of 0.5 m of team 0, a quarter meter a tick: a friend sent from (2, 0) to (4, 0)
+    // stands there, arrived, and a path walker from (−6, 0) on a path by (4, 0) to (4, 10) packs
+    // against it, short of (4, 0) by more than its body (04-capabilities/navigation.md, A crowded
+    // goal ends the walk), in tick 36 at (2.75, 0), 1.25 m from the friend, the two radii and its
+    // step. Its walk there ended, so in tick 37 it goes on to (4, 10), its first step taking it
+    // to (2.78, 0.25), a quarter meter along (1.25, 10), as Zero Hour's waypoint walker takes its
+    // next waypoint once its move ends
+    // (04-capabilities/navigation.md, A path walker goes on once its walk to a waypoint ends);
+    // without that it would walk to (4, 0) again each tick, and pack again, for good.
+    let half = Num::HALF;
+    let waypoint = Vec3::from((4, 0, 0));
+    let mut game = walk_match();
+    Navigation::load_open_pathing(&mut game, half, [-12, -12], [12, 12], [ground(half)]);
+    let lane = [(-6, 0, 0), (4, 0, 0), (4, 0, 10)].map(Vec3::from);
+    Navigation::load_paths(&mut game, Paths::new([("lane", &lane[..])]));
+    let friend = Navigation::walker_at(&mut game, (2, 0, 0))
+        .circle(half)
+        .walks(Num::QUARTER, Some(waypoint))
+        .place(&mut game);
+    let walker = Navigation::walker_at(&mut game, (-6, 0, 0))
+        .circle(half)
+        .walks(Num::QUARTER, None)
+        .place(&mut game);
+    let on_path = PathWalker::start(PathEnd::Start, walker);
+    game.insert_parts(walker, (on_path, OnPath::new(PathId::new(0))));
+    let mut went_on = None;
+    for tick in 1..=60 {
+        game.step();
+        if went_on.is_none() && game.part::<PathWalker>(walker).next() == 2 {
+            went_on = Some((tick, game.part::<Position>(walker).get().to_bits()));
+        }
+    }
+    assert_eq!(game.part::<ArrivedAt>(friend).get(), Some(waypoint));
+    assert_eq!(went_on, Some((37, [46657583, 0, 4161915])));
+    assert_eq!(game.part::<Destination>(walker).get(), Some(lane[2]));
+}
+
+#[test]
 fn a_walker_steers_with_the_work_the_routes_left() {
     // A walker of 0.25 m from (0.5, 1.5) to (11.5, 1.5) on 12 by 3 cells of 1 m, a limit of 36,
     // and a post on cell (6, 0), 0.5 m off the walker's line: its route in tick 0 is the line it

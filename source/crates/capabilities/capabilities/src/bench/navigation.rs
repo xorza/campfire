@@ -74,6 +74,7 @@ impl Scene {
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(RADIUS).unwrap(),
+            tramples: false,
         };
         Navigation::load_open_pathing(&mut game, Num::HALF, [-80, -80], [80, 80], [walker]);
         let unit_type = Navigation::walker_type(&mut game);

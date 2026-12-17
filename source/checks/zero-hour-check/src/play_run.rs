@@ -1,4 +1,5 @@
 use std::num::NonZeroU32;
+use std::panic::{self, AssertUnwindSafe};
 
 use campfire_common::{ErrorReport, MapName};
 use campfire_package::{ModePackages, ModeRead};
@@ -27,6 +28,8 @@ use crate::drop_zone_play::DropZonePlay;
 use crate::entry_play::EntryPlay;
 use crate::error::CheckError;
 use crate::failure::CheckFailure;
+use crate::fence_play::FencePlay;
+use crate::fire_wall_play::FireWallPlay;
 use crate::frenzy_play::FrenzyPlay;
 use crate::garrison_play::GarrisonPlay;
 use crate::gunship_play::GunshipPlay;
@@ -44,12 +47,12 @@ use crate::pilot_play::PilotPlay;
 use crate::pins::{
     AircraftTicks, AllianceEnd, AvengerSteps, BikeSteps, BotMatchEnd, BountySteps, CaptureSteps,
     CombatSteps, ConstructSteps, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps,
-    DisableSteps, DroneSteps, DropZoneSteps, EntrySteps, FrenzySteps, GarrisonSteps, GunshipSteps,
-    HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps, MinesSteps, MissileTicks,
-    OrdersSteps, PathSteps, PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps,
-    ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps, SpySteps, StealSteps,
-    StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelSteps,
-    WorkerSteps,
+    DisableSteps, DroneSteps, DropZoneSteps, EntrySteps, FenceSteps, FireWallSteps, FrenzySteps,
+    GarrisonSteps, GunshipSteps, HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps,
+    MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps, PlanSteps, PowerSteps,
+    RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps, SpawnSteps,
+    SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps,
+    TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -144,6 +147,8 @@ pub(crate) enum PlayOutcome {
     Mines(MinesSteps),
     Line(LineSteps),
     Crush(CrushSteps),
+    Fence(FenceSteps),
+    FireWall(FireWallSteps),
     Toxin(ToxinSteps),
     Cannon(SuperweaponSteps),
     Nuke(SuperweaponSteps),
@@ -179,8 +184,9 @@ impl PlayRunner<'_> {
     }
 
     /// `play` in a match of the mode read again on its map; with no outcome when its packages do
-    /// not load, which is its failure. Its failures leave its thread as they display, as a
-    /// script's values in them stay on it.
+    /// not load or it panics, each its failure, so a play's panic fails it alone
+    /// (02-engine-core.md, A play's panic fails its play). Its failures leave its thread as they
+    /// display, as a script's values in them stay on it.
     fn run(&self, play: Play) -> PlayRun {
         let map = MapName::parse(play.map()).expect("a map's name");
         let read = ModeRead::at(self.dir).and_then(|read| read.on(Some(&map)));
@@ -197,7 +203,13 @@ impl PlayRunner<'_> {
         };
         let mut failures = Vec::new();
         let work = WorkSlot::default();
-        let outcome = self.outcome(play, packages, &work, &mut failures);
+        let played = panic::catch_unwind(AssertUnwindSafe(|| {
+            self.outcome(play, packages, &work, &mut failures)
+        }));
+        let outcome = played.unwrap_or_else(|payload| {
+            failures.push(CheckFailure::panicked(&*payload));
+            None
+        });
         PlayRun {
             play,
             failures: failures.iter().map(ToString::to_string).collect(),
@@ -325,6 +337,10 @@ impl PlayRunner<'_> {
             Play::Mines => PlayOutcome::Mines(MinesPlay::run(packages, rate, tools, failures)?),
             Play::Line => PlayOutcome::Line(LinePlay::run(packages, rate, tools, failures)?),
             Play::Crush => PlayOutcome::Crush(CrushPlay::run(packages, rate, tools, failures)?),
+            Play::Fence => PlayOutcome::Fence(FencePlay::run(packages, rate, tools, failures)?),
+            Play::FireWall => {
+                PlayOutcome::FireWall(FireWallPlay::run(packages, rate, tools, failures)?)
+            }
             Play::Toxin => PlayOutcome::Toxin(ToxinPlay::run(packages, rate, tools, failures)?),
             Play::Cannon => {
                 PlayOutcome::Cannon(SuperweaponPlay::CANNON.run(packages, rate, tools, failures)?)

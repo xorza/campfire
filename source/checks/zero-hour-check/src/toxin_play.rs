@@ -1,14 +1,13 @@
 use std::cell::Cell;
 use std::num::NonZeroU32;
 
-use bevy_ecs::world::EntityRef;
 use campfire_actions::{ActionTarget, AttackAim};
 use campfire_capabilities::Order;
 use campfire_harness::MatchUnits;
 use campfire_math::{Num, Vec3};
 use campfire_orders::{Guard, OrdersDirective};
 use campfire_package::ModePackages;
-use campfire_sim::{Position, StableId};
+use campfire_sim::StableId;
 use campfire_stats::{Modifiers, Stats};
 use campfire_units::{GroundPoint, Units};
 use campfire_values::{ModifierId, PackageIndex, TagSet, UnitTags, UnitType};
@@ -54,9 +53,6 @@ const SPRAY_APART: i64 = 200;
 /// How far from the middle toward America the ambulance waits: past its scan's 100 of the field,
 /// 70 toward GLA, and within its area's sweep of 400 about it.
 const MEDIC_APART: i64 = 300;
-/// How far about a Tractor the play counts the units that crowd it: the room of its 2 cells and
-/// more, so a Tractor hemmed in by its idle friends counts them.
-const CROWD_M: i64 = 50;
 
 /// The toxin play on Tournament Desert (09-zero-hour.md, A poison is its hit's modifier;
 /// 04-capabilities/combat.md, A weapon's end may run a list; 04-capabilities/combat.md, A type
@@ -303,26 +299,6 @@ impl ToxinSlots {
 }
 
 impl ToxinUnits {
-    /// The unit of the type `unit` GLA owns that the fewest units stand within `CROWD_M` of, of
-    /// those as free the first, as the base start packs some of its units in a jam of idle friends
-    /// that walls them in.
-    fn freest(play: &MatchPlay<'_>, unit: &'static str) -> Result<StableId, CheckFailure> {
-        let units = MatchUnits::of(play.game());
-        let crowd = |id: &StableId| {
-            let at = units.position(*id);
-            let near = |(_, other): &(StableId, EntityRef<'_>)| {
-                (other.get::<Position>())
-                    .is_some_and(|other| (other.get() - at).ground().length() < Num::int(CROWD_M))
-            };
-            units.all().filter(near).count()
-        };
-        let owned = play.owned(unit, GLA)?;
-        (owned.into_iter().min_by_key(crowd)).ok_or(CheckFailure::NoStartUnit {
-            player_slot: GLA,
-            unit,
-        })
-    }
-
     /// The units of `play` at its start; a failure when a base start lacks one.
     fn of(play: &MatchPlay<'_>) -> Result<Self, CheckFailure> {
         let first = |unit, player_slot| {
@@ -341,7 +317,7 @@ impl ToxinUnits {
         };
         Ok(Self {
             rangers,
-            tractor: Self::freest(play, TRACTOR)?,
+            tractor: first(TRACTOR, GLA)?,
             dealer: first(DEALER, GLA)?,
             medic: first(MEDIC, AMERICA)?,
         })

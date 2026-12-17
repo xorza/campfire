@@ -121,6 +121,12 @@ From the released source, as [GeneralsX](https://github.com/fbraz3/GeneralsX) bu
   outward from the ally's cell over the cells it may stand in, and takes the first whose box,
   the ally's radius plus the mover's, crosses no segment of the mover's path nor of the last
   pusher's (`AIPathfind.cpp:10318-10490`).
+- **The ally's flood crosses its allies.** `getMoveAwayFromPath` floods by
+  `examineNeighboringCells`, the long search's own step: a cell `checkForMovement` finds an ally
+  stands fixed on costs `3 × COST_DIAGONAL` more and stays open, busy or idle in Zero Hour, idle
+  only in retail Generals, and only a fixed enemy it cannot crush closes it; `checkDestination`
+  then refuses to end on a cell a unit stands fixed on that it cannot crush or an ally's goal
+  holds (`AIPathfind.cpp:5098-5208`, `6213-6400`, `10405-10470`). Read 17 December 2026.
 
 ## 0 A.D.
 

@@ -267,6 +267,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             retaliate: None,
             vision: None,
             wander: None,
+            trampled: false,
         })
     };
     let stands = |body| {
@@ -295,6 +296,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             retaliate: None,
             vision: None,
             wander: None,
+            trampled: false,
         })
     };
     // A structure stands of the tag of its kind, and one of a body, not small, flattens the
@@ -530,13 +532,17 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     // makes its mine large, a box of 6 × 6.
     assert_eq!(of("Mine").unwrap(), structure(None));
     assert_eq!(of("Rock").unwrap(), stands(None));
-    // A fence is a box of its line, 27.5 × 2 and 10 m tall, though no structure, and small, and
-    // its geometry 28 wide; a defensive wall's fence is no line, and its box its geometry's,
-    // 40 × 6.
+    // A fence is a box of its line, 27.5 × 2 and 10 m tall, though no structure, and small, and its
+    // geometry 28 wide, a crusher walks through it, and a build clears it; a defensive wall's fence
+    // is no line, and its box its geometry's, 40 × 6.
     assert_eq!(
         of("Railing").unwrap(),
         unit(ImportedUnit {
-            tags: Some(TypeTagsData(vec![declared("wall")])),
+            tags: Some(TypeTagsData(vec![
+                declared("cleared_by_build"),
+                declared("wall")
+            ])),
+            trampled: true,
             ..stands(body(boxed([half(55), int(2)]), int(10))).into_unit()
         })
     );
@@ -722,6 +728,9 @@ Object Gunner
     Turret
       TurretTurnRate = 60
       ControlledWeaponSlots = SECONDARY
+      TurretFireAngleSweep = SECONDARY 60
+      TurretSweepSpeedModifier = SECONDARY 2.0
+      TurretFireAngleSweep = PRIMARY 10
     End
     AutoAcquireEnemiesWhenIdle = Yes ATTACK_BUILDINGS
     MoodAttackCheckRate = 250
@@ -882,6 +891,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             navigation: None,
             deck: None,
             flattens: false,
+            trampled: false,
             crush: None,
             topple: None,
             mover: None,
@@ -973,7 +983,8 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
         .into_unit()
     });
     assert_eq!(of("Center"), center);
-    // A wall, a fence 20 m long, is a box of its line, 1 m tall as its geometry is none.
+    // A wall, a fence 20 m long, is a box of its line, 1 m tall as its geometry is none, which a
+    // crusher walks through.
     let wall = lives(10, None, vec!["wall"]).into_unit();
     let line = BodyShape::box_sized([Num::int(20), Num::int(2)]).unwrap();
     let wall = unit(ImportedUnit {
@@ -981,6 +992,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             shape: line.raised(Num::int(1)).unwrap(),
             layer: None,
         }),
+        trampled: true,
         ..wall
     });
     assert_eq!(of("Wall"), wall);
@@ -1094,6 +1106,45 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
     );
     assert_eq!(places(&["b"], &[&["b"], &["b"]]), None);
     assert_eq!(places(&["a"], &[&["a"]]), Some("places = []".to_owned()));
+    // It sweeps `SECONDARY` 60° either side at twice its turn, so `b` at place 1; `PRIMARY`'s
+    // sweep of 10° sweeps nothing, as it carries no `PRIMARY` weapon; of none in `SECONDARY`, it
+    // sweeps none.
+    let sweeps = |all: &[&str], by_slot: &[&[&str]]| {
+        let added = TypeAdditions {
+            weapons: names(all),
+            weapon_slots: by_slot.iter().map(|slot| names(slot)).collect(),
+            ..TypeAdditions::default()
+        };
+        let mut writer = SectionWriter::default();
+        of("Gunner").write(&mut writer, &added);
+        let written = Toml::write(&writer.into_table());
+        let sweeps = written.split("[[turret.sweeps]]\n").skip(1);
+        sweeps
+            .map(|sweep| sweep.split("\n\n").next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        sweeps(&["a", "b", "c"], &[&["a", "c"], &["b"]]),
+        ["deg = \"60\"\nplace = 1\nspeed = \"2\"\n"]
+    );
+    assert!(sweeps(&["a"], &[&["a"]]).is_empty());
+    let sweep = |deg: f32, speed: f32| IniTurretSweep { deg, speed };
+    assert_eq!(
+        ImportedType::sweep(sweep(60.0, 2.0)),
+        Ok(Some(SlotSweep {
+            deg: Num::int(60),
+            speed: Num::int(2),
+        }))
+    );
+    assert_eq!(ImportedType::sweep(sweep(0.0, 2.0)), Ok(None));
+    assert_eq!(
+        ImportedType::sweep(sweep(181.0, 1.0)),
+        Err(TypeError::Turret)
+    );
+    assert_eq!(
+        ImportedType::sweep(sweep(10.0, 0.0)),
+        Err(TypeError::Turret)
+    );
     // The gunner scans each 250 ms, ⌈250 × 0.03⌉ = 8 frames, written as ⌊8 × 100 / 3⌋ = 266 ms,
     // for every hostile unit, as it attacks buildings; the idle turret each 2,000 ms, 60 frames,
     // by default, and for the targets of the rules data's defaults; a `No` scans for none. The
@@ -1307,11 +1358,14 @@ fn a_type_of_an_ai_module_that_drives_retaliates_by_its_vision_range() {
 }
 
 #[test]
-fn a_walker_of_a_wander_module_wanders_5_to_50_east_and_north() {
+fn a_walker_of_a_wander_module_wanders_5_to_50_east_and_north_and_one_of_no_collision_has_no_body()
+{
     // A segment of a `WanderAIUpdate` that drives wanders 5 to 50 on `x`, and 5 to 50 north, the
     // engine's −50 to −5 on `z`; a post of one that does not drive, and a tank of none, wander
-    // not.
+    // not. The segment, of `NO_COLLIDE`, walks of no body, the tank of its circle of 5, 1 high by
+    // default.
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&["Object Segment
+  KindOf = NO_COLLIDE UNATTACKABLE
   Locomotor = SET_NORMAL TankTreads
   Behavior = WanderAIUpdate ModuleTag_01
   End
@@ -1343,10 +1397,22 @@ End
     );
     assert_eq!(wander("Post"), None);
     assert_eq!(wander("Tank"), None);
+    let walker = |name: &str| {
+        let object = rules.objects.named(name).unwrap();
+        let unit = ImportedType::of(object, &rules).unwrap().into_unit();
+        (unit.collision, unit.navigation.is_some())
+    };
+    assert_eq!(walker("Segment"), (None, true));
+    let circle = BodyShape::circle(Num::int(5)).unwrap();
+    let body = Some(CollisionData {
+        shape: circle.raised(Num::ONE).unwrap(),
+        layer: None,
+    });
+    assert_eq!(walker("Tank"), (body, true));
 }
 
 #[test]
-fn an_objects_crush_levels_become_tags_a_driver_crushes_its_levels_and_a_lifeless_one_topples() {
+fn an_objects_crush_levels_become_tags_a_driver_crushes_its_levels_and_a_felled_one_topples() {
     // A crusher of 2 that drives crushes the enemies of `crushable_2`, and, crushable at 2, holds
     // the tags of the levels above, 3 and 4; a soldier crushable at 0, which a poison hurts, holds
     // `poisonable` and those of 1 to 4, a palm crushable at 1 those of 2 to 4, and a squish every
@@ -1451,6 +1517,20 @@ Object Lamp
     DestructionDelay = 20000
   End
 End
+Object Fence
+  KindOf = IMMOBILE CLEARED_BY_BUILD
+  FenceWidth = 27.35
+  Body = ActiveBody ModuleTag_02
+    MaxHealth = 1.0
+  End
+  Behavior = ToppleUpdate ModuleTag_03
+    ToppleLeftOrRightOnly = Yes
+  End
+  Behavior = SlowDeathBehavior ModuleTag_04
+    DeathTypes = NONE +TOPPLED
+    DestructionDelay = 10000
+  End
+End
 Object Post
   Behavior = ToppleUpdate ModuleTag_03
   End
@@ -1512,18 +1592,31 @@ End
     assert_eq!(tags("Squished"), levels(&[1, 2, 3, 4]));
     assert_eq!(tags("Statue"), levels(&[]));
     // A highlander tree of a `FlammableUpdate` is `flammable`, which a fire's spread lights
-    // (09-zero-hour.md, A fire spreads by a timer).
-    assert_eq!(tags("Highlander"), vec![declared("flammable")]);
+    // (09-zero-hour.md, A fire spreads by a timer); it, a lamp and a fence, each felled, hold the
+    // tags of 2 to 4, as any crusher above 1 fells them, crushable at no level; a post that no
+    // death keeps felled holds none.
+    let mut highlander = vec![declared("flammable")];
+    highlander.extend(levels(&[2, 3, 4]));
+    assert_eq!(tags("Highlander"), highlander);
+    assert_eq!(tags("Lamp"), levels(&[2, 3, 4]));
+    assert_eq!(tags("Post"), levels(&[]));
     assert_eq!(tags("Wall"), levels(&[]));
     assert_eq!(of("Standing").unwrap().into_unit().crush, None);
     assert_eq!(of("Train"), Err(TypeError::CrushLevel));
     // A tree of no life lies by its slow death of `TOPPLED`, 20,000 ms, not its normal death's
     // 3,000, and so does a highlander's, whose 50 health no damage takes below 1 but an
-    // unresistable one, and an immortal's, whose 30 none takes below 1; a lamp of another life,
-    // and a post of no slow death of `TOPPLED`, topple not.
+    // unresistable one, an immortal's, whose 30 none takes below 1, and a lamp's, of another
+    // life; a fence of `ToppleLeftOrRightOnly` lies its 10,000 ms, falling to its sides, and a
+    // crusher walks through its body; a post of no slow death of `TOPPLED` topples not.
     let topple = |name: &str| of(name).unwrap().into_unit().topple;
-    assert_eq!(topple("Tree"), Some(ToppleData { keep_ms: 20_000 }));
-    assert_eq!(topple("Highlander"), Some(ToppleData { keep_ms: 20_000 }));
+    let lies = |keep_ms| {
+        Some(ToppleData {
+            keep_ms,
+            sideways: false,
+        })
+    };
+    assert_eq!(topple("Tree"), lies(20_000));
+    assert_eq!(topple("Highlander"), lies(20_000));
     let highlander = of("Highlander").unwrap().into_unit();
     assert_eq!(highlander.life, Some(Num::int(50)));
     assert_eq!(
@@ -1533,7 +1626,7 @@ End
             lethal: vec![declared("unresistable")],
         })
     );
-    assert_eq!(topple("Immortal"), Some(ToppleData { keep_ms: 20_000 }));
+    assert_eq!(topple("Immortal"), lies(20_000));
     let immortal = of("Immortal").unwrap().into_unit();
     assert_eq!(immortal.life, Some(Num::int(30)));
     assert_eq!(
@@ -1544,7 +1637,21 @@ End
         })
     );
     assert_eq!(of("Lamp").unwrap().into_unit().undying, None);
-    assert_eq!(topple("Lamp"), None);
+    assert_eq!(topple("Lamp"), lies(20_000));
+    assert_eq!(
+        topple("Fence"),
+        Some(ToppleData {
+            keep_ms: 10_000,
+            sideways: true,
+        })
+    );
+    assert_eq!(tags("Fence"), {
+        let mut fence = vec![declared("cleared_by_build"), declared("wall")];
+        fence.extend(levels(&[2, 3, 4]));
+        fence
+    });
+    assert!(of("Fence").unwrap().into_unit().trampled);
+    assert!(!of("Lamp").unwrap().into_unit().trampled);
     assert_eq!(topple("Post"), None);
     assert_eq!(topple("Ranger"), None);
     // A collapse keeps its house from its longest delay, 1,000 ms, until its 225 high are under

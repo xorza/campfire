@@ -3,8 +3,9 @@ use std::num::NonZeroU32;
 
 use campfire_actions::ActionKind;
 use campfire_client_files::{
-    ActionLook, ClientFile, ClientObjects, ClientUnit, ClientUnits, EffectsFile, EndFile, HudFile,
-    LayoutFile, LookDraw, MapConditions, ShellFile, SoundFile, TerrainFile,
+    ActionLook, Chassis, ChassisRide, ClientFile, ClientObjects, ClientUnit, ClientUnits,
+    EffectsFile, EndFile, HudFile, LayoutFile, LookDraw, MapConditions, Ridden, ShellFile,
+    SoundFile, TerrainFile,
 };
 use campfire_combat::{AttackData, CombatData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
@@ -23,7 +24,9 @@ use campfire_orders::RetaliateData;
 use campfire_package::ModePackages;
 use campfire_package_disk::PackageDir;
 use campfire_package_format::PackageReader;
-use campfire_production::{DockData, DropOffData, NodeData, RebuildData, RepairData, SellData};
+use campfire_production::{
+    DockData, DropOffData, GatherDock, NodeData, RebuildData, RepairData, SellData,
+};
 use campfire_progression::{ModePerksData, TypeTracksData};
 use campfire_projectiles::DecoysData;
 use campfire_stats::{ModePoolsData, ModifiersData, UpgradeData, UpgradesData};
@@ -40,15 +43,15 @@ use crate::golden::{Golden, Measured};
 use crate::pins::{
     AvengerSteps, BikeSteps, BountySteps, BridgeCounts, CaptureSteps, CombatSteps, ConstructSteps,
     ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DrivenCounts,
-    DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FightSteps,
-    Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps, HZ, HealCounts,
-    HelicopterSteps, HijackSteps, HoleSteps, LineSteps, LookCounts, MapCounts, MinesSteps,
-    OrdersSteps, PanelCounts, PathSteps, PilotSteps, ProducedCounts, ProductionSteps, RangerLook,
-    RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps, SetsSteps, ShellCounts,
-    SkirmishTicks, SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps,
-    SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainCounts,
-    TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
-    WorkerSteps,
+    DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FenceSteps,
+    FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
+    GunshipSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, LineSteps, LookCounts,
+    MapCounts, MinesSteps, OrdersSteps, PanelCounts, PathSteps, PilotSteps, ProducedCounts,
+    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps,
+    SetsSteps, ShellCounts, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps, StealSteps,
+    StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
+    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
+    UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
@@ -238,8 +241,9 @@ impl ImportCheck<'_> {
 
     /// The looks of more than one state, and the client objects' of variants, the unit looks that
     /// draw nothing, the states of every unit look, the conditions of no test, the maps of night
-    /// and of snow among those the import wrote, and the animations the looks name converted and
-    /// dropped, by cause.
+    /// and of snow among those the import wrote, the animations the looks name converted and
+    /// dropped, by cause, the looks of tires and of a suspension, and those a tread rides flat and
+    /// over.
     pub(crate) fn looks(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
         let unit_looks: ClientUnits = client_file(files, &ClientUnits::path())?;
@@ -270,6 +274,35 @@ impl ImportCheck<'_> {
             .flat_map(|draw| draw.states().iter().flat_map(|state| &state.sets))
             .filter(|set| set.untested() > 0)
             .count();
+        let tired = unit_looks
+            .units()
+            .values()
+            .filter(|look| {
+                let mut variations = look.variations.iter();
+                look.tires.is_some() || variations.any(|variation| variation.tires.is_some())
+            })
+            .count();
+        let suspended = unit_looks
+            .units()
+            .values()
+            .filter(|look| match &look.chassis {
+                Some(Chassis::Sprung(sprung)) => match &sprung.ride {
+                    ChassisRide::Wheels(ride) | ChassisRide::Motorcycle(ride) => {
+                        ride.suspension.is_some()
+                    }
+                    ChassisRide::Treads | ChassisRide::Air(_) => false,
+                },
+                Some(Chassis::Thrust(_)) | None => false,
+            })
+            .count();
+        let ridden = [
+            |ridden: Ridden| matches!(ridden, Ridden::Flat(_)),
+            |ridden: Ridden| ridden == Ridden::Over,
+        ]
+        .map(|of| {
+            let looks = unit_looks.units().values();
+            looks.filter(|look| look.ridden.is_some_and(of)).count()
+        });
         let [night, snow] = ["night", "snow"].map(|name| DeclaredName::new(name).expect("a name"));
         let mut drawn = LookCounts {
             varied,
@@ -295,6 +328,9 @@ impl ImportCheck<'_> {
                     states.sum()
                 })
                 .into(),
+            tired,
+            suspended,
+            ridden,
         };
         for other in &self.imported.maps {
             let held: MapConditions = client_file(files, &MapConditions::path(other))?;
@@ -422,19 +458,26 @@ impl ImportCheck<'_> {
         info!(%upgraded, "the researches and the upgrade entries");
     }
 
-    /// The docks' nodes, the supply centers' drop-offs, the gatherers' gathers, the hackers'
-    /// hacks, each action whose channel pays, and the supply dropped, by cause.
+    /// The docks' nodes, the supply centers' drop-offs, those of each a drive, the gatherers'
+    /// gathers, the hackers' hacks, each action whose channel pays, and the supply dropped, by
+    /// cause.
     pub(crate) fn supply(&mut self) {
         let units = self.packages.content().units.values();
-        let (nodes, drop_offs) = units.fold((0, 0), |(nodes, drop_offs), unit| {
-            (
-                nodes + usize::from(unit.section::<NodeData>().is_some()),
-                drop_offs + usize::from(unit.section::<DropOffData>().is_some()),
-            )
-        });
+        let drives = |dock: Option<GatherDock>| dock.is_some_and(|dock| dock.drive.is_some());
+        let mut counts = [[0; 2]; 2];
+        for unit in units {
+            let node = unit.section::<NodeData>().map(|node| node.dock);
+            let drop_off = unit.section::<DropOffData>().map(|drop_off| drop_off.dock);
+            for (count, dock) in counts.iter_mut().zip([node, drop_off]) {
+                count[0] += usize::from(dock.is_some());
+                count[1] += usize::from(dock.is_some_and(drives));
+            }
+        }
+        let [[nodes, driven_nodes], [drop_offs, driven_drop_offs]] = counts;
         let supplied = SuppliedCounts {
             nodes,
             drop_offs,
+            driven: [driven_nodes, driven_drop_offs],
             gathers: self.kind_count(ActionKind::Gather),
             hacks: self
                 .packages
@@ -458,6 +501,7 @@ impl ImportCheck<'_> {
         info!(
             nodes = supplied.nodes,
             drop_offs = supplied.drop_offs,
+            driven = ?supplied.driven,
             gathers = supplied.gathers,
             hacks = supplied.hacks,
             dropped = ?supplied.dropped,
@@ -1541,6 +1585,29 @@ impl ImportCheck<'_> {
                 info!(
                     crushed = ?crush.crushed,
                     "player 1's Crusader drove over player 2's Rebels, crushing each"
+                );
+            }
+            PlayOutcome::Fence(fence) => {
+                self.failures.extend(
+                    Differs::of(fence, FenceSteps::expected()).map(CheckFailure::FencePlay),
+                );
+                info!(
+                    standing = fence.standing,
+                    felled = fence.felled,
+                    sideways = fence.sideways,
+                    crossed = fence.crossed,
+                    "player 1's Crusader drove across a chain-link fence, felling it to its side"
+                );
+            }
+            PlayOutcome::FireWall(fire_wall) => {
+                self.failures.extend(
+                    Differs::of(fire_wall, FireWallSteps::expected())
+                        .map(CheckFailure::FireWallPlay),
+                );
+                info!(
+                    near = fire_wall.near,
+                    far = fire_wall.far,
+                    "player 1's Dragon Tank laid its fire wall within its range and past it"
                 );
             }
             PlayOutcome::Toxin(toxin) => {

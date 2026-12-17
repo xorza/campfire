@@ -218,15 +218,20 @@ fn a_route_goes_round_a_block_of_idle_friends_and_through_it_when_walled_in() {
     // friends step aside, each to a place clear of the walker's way that it reaches without
     // passing the walker and that no friend walking unbraked steps aside to; the walker and each
     // friend that steps aside walk through the idle friends they move aside, which step aside in
-    // turn, braking behind each until it clears, and the walker arrives in its tick 72, four
-    // ticks later than with no limit on the steps aside: in a tick whose steps flood past the
-    // grid's 2,304 cells, the friends left step aside in the next
+    // turn, braking behind each until it clears; one walled in by friends that step aside
+    // themselves crosses them to a place past them, (−2.75, −1.25), rather than stand firm, by
+    // the walker's side and behind it, where it keeps the walker back from nothing, so the
+    // walker's short route as it is stuck steers round none of it, and it arrives in its tick 69;
+    // in a tick whose steps flood past
+    // the grid's 2,304 cells, the friends left step aside in the next
     // (04-capabilities/navigation.md, One work limit for every route;
+    // 04-capabilities/navigation.md, A friend yields across the friends it may not move;
     // 04-capabilities/navigation.md, Friends step aside to places apart;
     // 04-capabilities/navigation.md, A route prices the
     // units on it; 04-capabilities/navigation.md, A walker brakes behind a unit that blocks it;
     // 04-capabilities/navigation.md, A friend yields to the nearest place clear of the way;
-    // 04-capabilities/navigation.md, A walker walks through the friends it moves aside).
+    // 04-capabilities/navigation.md, A walker walks through the friends it moves aside;
+    // 04-capabilities/navigation.md, A stuck walker waits for the walkers that keep it back).
     let half = Num::HALF;
     let goal = Vec3::from((6, 0, 0));
     let run = |walled: bool| {
@@ -282,7 +287,7 @@ fn a_route_goes_round_a_block_of_idle_friends_and_through_it_when_walled_in() {
         .map(|column| quarters(2 * column - 7, 1))
         .chain([goal])
         .collect();
-    assert_eq!(run(true), (through, Some(72), goal));
+    assert_eq!(run(true), (through, Some(69), goal));
 }
 
 #[test]

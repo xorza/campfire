@@ -12,11 +12,13 @@ use crate::death_motion::DeathMotion;
 use crate::orbit_look::OrbitLook;
 use crate::panel_icon::PanelIcon;
 use crate::panel_place::{PanelPlaces, PanelUpgrade};
+use crate::ridden::Ridden;
 use crate::set_match::SetMatch;
 use crate::state_animation::{AnimationMode, StateAnimation};
 use crate::state_set::StateSet;
 use crate::state_system::{StateSystem, SystemBones};
 use crate::stream_look::StreamLook;
+use crate::tire_look::TireLook;
 use crate::topple_look::ToppleLook;
 use crate::tread_look::TreadLook;
 use crate::wreck::{Wreck, WreckList};
@@ -24,7 +26,7 @@ use crate::wreck::{Wreck, WreckList};
 /// A unit type's look: its draws, each of which draws its own state at its unit's place, all of
 /// them; the look of each of its type's variations; the angle in degrees a client's preview of a
 /// build places it at, 0 when it gives none; and the nodes its models turn by its unit's turret
-/// angle and pitch.
+/// angle and pitch and as its unit drives.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientUnit {
@@ -44,6 +46,10 @@ pub struct ClientUnit {
     /// (04-capabilities/combat.md, A turret may pitch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turret_pitch: Option<String>,
+    /// The tires its models turn as its unit drives, of a look of a chassis (02-engine-core.md, A
+    /// look's tires turn as its unit drives).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tires: Option<TireLook>,
     /// The groups of its type's weapons, by their actions' names, each of which an attack's
     /// condition tests by its place, as Zero Hour's `FIRING_A` tests the weapon of its object's
     /// slot A in each of its sets (09-zero-hour.md, A condition is the game's name for a test).
@@ -71,10 +77,14 @@ pub struct ClientUnit {
     pub orbit: Option<OrbitLook>,
     #[serde(default, skip_serializing_if = "TreadLook::is_empty")]
     pub tread: TreadLook,
-    /// The springs its drawing pitches and rolls on, of a type that rides treads, wheels or the
-    /// air.
+    /// How its drawing pitches and rolls, of a type that rides treads, wheels or the air, or
+    /// thrusts as it wobbles or spins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chassis: Option<Chassis>,
+    /// How a chassis on treads rides over its unit, of a type a crusher drives over; none for one
+    /// driven through (02-engine-core.md, A type says how it is ridden).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ridden: Option<Ridden>,
     /// The least milliseconds its drawing holds each stage of a steer, of a type whose look steers;
     /// none for one that does not, whose steer never leaves the center (02-engine-core.md, A look
     /// may steer).
@@ -223,8 +233,8 @@ impl DeathWrecks {
     }
 }
 
-/// The look of one of a type's variations: its draws, and the names of the nodes its models turn
-/// by the unit's turret angle and pitch, as each variation's models name their own.
+/// The look of one of a type's variations: its draws, the names of the nodes its models turn by
+/// the unit's turret angle and pitch, and its tires, as each variation's models name their own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LookVariation {
@@ -233,6 +243,8 @@ pub struct LookVariation {
     pub turret: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turret_pitch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tires: Option<TireLook>,
 }
 
 /// One of a look's draws, as a Zero Hour object draws each of its draw modules: its states, of
@@ -364,6 +376,7 @@ impl ClientUnit {
             placement_angle: None,
             turret: None,
             turret_pitch: None,
+            tires: None,
             weapons: Vec::new(),
             death: DeathLook::NONE,
             topple: None,
@@ -376,6 +389,7 @@ impl ClientUnit {
                 track: None,
             },
             chassis: None,
+            ridden: None,
             steer_ms: None,
             door: None,
             panel: PanelPlaces::EMPTY,
@@ -402,6 +416,7 @@ impl ClientUnit {
             placement_angle: _,
             turret: _,
             turret_pitch: _,
+            tires: _,
             weapons: _,
             death,
             topple: _,
@@ -411,6 +426,7 @@ impl ClientUnit {
             orbit: _,
             tread: _,
             chassis: _,
+            ridden: _,
             steer_ms: _,
             door: _,
             panel: _,
@@ -424,6 +440,7 @@ impl ClientUnit {
                 draws,
                 turret: _,
                 turret_pitch: _,
+                tires: _,
             } = variation;
             draws
         });

@@ -10,12 +10,14 @@ use serde::{Deserialize, Serialize};
 use crate::kind::unit_entity::UnitEntity;
 
 /// How a walker leaves the unit it came out of: whether it walks out, passing through its team's
-/// units until its body overlaps none or it stands, as Zero Hour's exit path may path through
-/// units (04-capabilities/navigation.md, A new unit leaves its exit); and the container that walks
-/// that let it out, if one did, which the two pass through until their bodies part
-/// (04-capabilities/navigation.md, A container stands still for the riders it lets out). The
-/// capability that puts it out sets it, and `navigation` clears it: navigation's state, kept here,
-/// as `Destination` is, so a capability sets it with no dependency on navigation.
+/// units until its body overlaps none or it stands, as Zero Hour's exit path may path through units
+/// (04-capabilities/navigation.md, A new unit leaves its exit); and the unit it is inside, if any,
+/// which the two pass through until their bodies part: the container that walks that let it out
+/// (04-capabilities/navigation.md, A container stands still for the riders it lets out), or the
+/// dock it gathers or delivers in, a body that stands (04-capabilities/navigation.md, A worker
+/// inside its dock passes through it). The capability that puts it out sets it, and `navigation`
+/// clears it: navigation's state, kept here, as `Destination` is, so a capability sets it with no
+/// dependency on navigation.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Leaving {
     out: bool,
@@ -28,7 +30,7 @@ impl Leaving {
         self.out
     }
 
-    /// The container that walks that let it out, while their bodies overlap.
+    /// The unit it is inside, while their bodies overlap.
     pub const fn container(self) -> Option<StableId> {
         self.from
     }
@@ -37,6 +39,16 @@ impl Leaving {
     /// it out.
     pub fn leave(leaving: &mut Mut<'_, Self>, from: Option<StableId>) {
         leaving.set_if_neq(Self { out: true, from });
+    }
+
+    /// Sets the walker of `leaving` inside `unit`, which the two pass through until their bodies
+    /// part; its walk out stays as it was.
+    pub fn enter(leaving: &mut Mut<'_, Self>, unit: StableId) {
+        let out = leaving.out;
+        leaving.set_if_neq(Self {
+            out,
+            from: Some(unit),
+        });
     }
 
     /// Ends the walk out of the walker of `leaving`, which `out` says it still walks, and its pass

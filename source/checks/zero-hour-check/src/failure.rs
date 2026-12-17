@@ -1,3 +1,5 @@
+use std::any::Any;
+
 use campfire_bots::{BotScriptError, OrderScriptError, ThinkError};
 use campfire_capabilities::ProbeRefusal;
 use campfire_common::{DeclaredName, ErrorReport};
@@ -12,15 +14,15 @@ use crate::pins::{
     AircraftTicks, AllianceEnd, AvengerSteps, BikeSteps, BotBase, BotMatchEnd, BountySteps,
     BridgeCounts, CaptureSteps, CombatSteps, ConstructSteps, ContainedCounts, CrateCounts,
     CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DrivenCounts,
-    DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FightSteps,
-    Fingerprints, FoughtCounts, FrenzySteps, GarrisonSteps, GunshipSteps, HealCounts,
-    HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps, LookCounts, MapCounts,
-    MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PathSteps, PilotSteps, PlanSteps,
-    PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps,
-    SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShellCounts, ShieldSteps, SoundCounts,
-    SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps, SuperweaponSteps,
-    SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
-    UpgradeSteps, UpgradedCounts, WorkerSteps,
+    DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FenceSteps,
+    FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
+    GunshipSteps, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps,
+    LookCounts, MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PathSteps,
+    PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
+    RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShellCounts,
+    ShieldSteps, SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps,
+    SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps,
+    TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -241,6 +243,10 @@ pub(crate) enum CheckFailure {
     /// The helicopter play's ticks or load differ from the expected.
     #[display("it played helicopters as {_0}")]
     Helicopters(Box<Differs<HelicopterSteps>>),
+    /// A play panicked, with its panic's message, as it read a unit gone from its match or an
+    /// assert of the engine fired.
+    #[display("it panicked: {_0}")]
+    Panicked(String),
     /// A play did not reach this step within the limit.
     #[display("a play did not reach {_0} within the limit")]
     NoStep(&'static str),
@@ -280,9 +286,15 @@ pub(crate) enum CheckFailure {
     /// The crush play's crushes differ from the expected.
     #[display("it played the crush as {_0}")]
     CrushPlay(Box<Differs<CrushSteps>>),
+    /// The fence play's fall or crossing differ from the expected.
+    #[display("it played the fence as {_0}")]
+    FencePlay(Box<Differs<FenceSteps>>),
     /// The toxin play's poisons, field or kills differ from the expected.
     #[display("it played the toxin as {_0}")]
     ToxinPlay(Box<Differs<ToxinSteps>>),
+    /// The fire wall play's ticks differ from the expected.
+    #[display("it laid the fire wall as {_0}")]
+    FireWallPlay(Box<Differs<FireWallSteps>>),
     /// The capture play's refusal or capture differ from the expected.
     #[display("it played the capture as {_0}")]
     CapturePlay(Box<Differs<CaptureSteps>>),
@@ -472,9 +484,44 @@ pub(crate) struct Differs<T> {
     pub(crate) expected: T,
 }
 
+impl CheckFailure {
+    /// A play's panic of the payload `payload`, its message where it is text, `Box<dyn Any>` as
+    /// std prints one that is not.
+    pub(crate) fn panicked(payload: &(dyn Any + Send)) -> Self {
+        let text = (payload.downcast_ref::<&str>().copied())
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("Box<dyn Any>");
+        Self::Panicked(text.to_owned())
+    }
+}
+
 impl<T: PartialEq> Differs<T> {
     /// The difference of `got` from `expected`; none when they are one.
     pub(crate) fn of(got: T, expected: T) -> Option<Box<Self>> {
         (got != expected).then(|| Box::new(Self { got, expected }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic;
+
+    use crate::failure::CheckFailure;
+
+    #[test]
+    fn a_panic_fails_its_play_with_its_message_of_either_text() {
+        let message = |run: fn()| {
+            let payload = panic::catch_unwind(run).unwrap_err();
+            CheckFailure::panicked(&*payload).to_string()
+        };
+        assert_eq!(
+            message(|| panic!("a unit of the match")),
+            "it panicked: a unit of the match"
+        );
+        assert_eq!(message(|| panic!("{} gone", 7)), "it panicked: 7 gone");
+        assert_eq!(
+            message(|| panic::panic_any(7_u8)),
+            "it panicked: Box<dyn Any>"
+        );
     }
 }

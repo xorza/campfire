@@ -26,7 +26,7 @@ use bevy::pbr::{MeshMaterial3d, StandardMaterial};
 use bevy::transform::TransformSystems;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::WorldInstanceReady;
-use campfire_client_files::{AnimationExtras, ClientObject, MaterialExtras};
+use campfire_client_files::{AnimationExtras, Axle, ClientObject, MaterialExtras, WheelSide};
 use campfire_combat::TurretAim;
 use campfire_common::{DeclaredName, ErrorReport};
 use campfire_declarations::ById;
@@ -52,10 +52,13 @@ use crate::view::unit_looks::look_scenes::{LookScenes, NodePlace};
 use crate::view::unit_looks::{LookTypes, UnitLooks};
 use crate::view::unit_models::at_bone::{AtBone, BoneNode};
 use crate::view::unit_models::dressed::{Dressed, NamedNodes};
+use crate::view::unit_models::tire_nodes::{TireNode, TireNodes};
 use crate::view::unit_models::turret_nodes::{TurretNode, TurretNodes};
+use crate::view::wheel_pose::WheelPose;
 
 pub(crate) mod at_bone;
 pub(crate) mod dressed;
+pub(crate) mod tire_nodes;
 pub(crate) mod turret_nodes;
 
 /// Draws units and the map's client objects with their packages' models: loads each unit type's
@@ -95,7 +98,7 @@ impl Plugin for UnitModelsPlugin {
         app.add_observer(Self::dress);
         app.add_systems(
             PostUpdate,
-            (Self::turn_turrets, Self::follow_bones)
+            (Self::turn_turrets, Self::turn_tires, Self::follow_bones)
                 .chain()
                 .after(AnimationSystems)
                 .before(TransformSystems::Propagate),
@@ -210,6 +213,22 @@ impl UnitModelsPlugin {
         }
     }
 
+    /// Turns the tires of each model by the wheels its drawing's chassis gives it this frame, once
+    /// the clips posed the models, as a clip may pose a tire's node each frame
+    /// (`TireNodes::turn`); a drawing of no wheels turns none (02-engine-core.md, Tires need a
+    /// chassis).
+    fn turn_tires(
+        mut models: Query<'_, '_, (&ChildOf, &mut TireNodes)>,
+        poses: Query<'_, '_, &WheelPose>,
+        mut nodes: Query<'_, '_, &mut Transform>,
+    ) {
+        for (root, mut tires) in &mut models {
+            if let Ok(pose) = poses.get(root.parent()) {
+                tires.bypass_change_detection().turn(pose, &mut nodes);
+            }
+        }
+    }
+
     /// Paints the models of each unit whose team changed, as a change of owner moves it to
     /// another team, in its guise's team while it holds one.
     fn follow_teams(
@@ -277,7 +296,7 @@ impl UnitModelsPlugin {
     /// Dresses the model whose scene spawned, in one walk of its nodes: each mesh takes its
     /// paint's tag, in place, and each node of a name its scene's looks name is placed; then the
     /// nodes its look hides are hidden, its pivots are given their player and their targets, and
-    /// the nodes its unit's turret turns are found. A model that replaces the one of its draw's
+    /// the nodes its unit's turret turns and its tires are found. A model that replaces the one of its draw's
     /// state before is shown, and that one goes.
     fn dress(
         ready: On<'_, '_, WorldInstanceReady>,
@@ -346,6 +365,30 @@ impl UnitModelsPlugin {
             angle: at_rest(look_nodes.turret.angle),
             pitch: at_rest(look_nodes.turret.pitch),
         };
+        // Every node of each name of a tire, at rest.
+        let tires = look_nodes.tires.map(|tires| {
+            let mut found = Vec::new();
+            for axle in [Axle::Front, Axle::Rear] {
+                for side in [WheelSide::Left, WheelSide::Right] {
+                    let wheel = tires.wheels[WheelPose::wheel(axle, side)];
+                    found.extend(nodes.of_mask(wheel).filter_map(|node| {
+                        let &rest = transforms.get(node).ok()?;
+                        Some(TireNode {
+                            node,
+                            axle,
+                            side,
+                            base: rest,
+                            written: rest,
+                        })
+                    }));
+                }
+            }
+            TireNodes {
+                tires: found.into(),
+                spin: tires.spin.float(),
+                slide: tires.slide.float(),
+            }
+        });
         let mut model = commands.entity(ready.entity);
         model.insert(Dressed {
             hidden,
@@ -355,6 +398,9 @@ impl UnitModelsPlugin {
         });
         if turret.angle.is_some() || turret.pitch.is_some() {
             model.insert(turret);
+        }
+        if let Some(tires) = tires.filter(|tires| !tires.tires.is_empty()) {
+            model.insert(tires);
         }
     }
 

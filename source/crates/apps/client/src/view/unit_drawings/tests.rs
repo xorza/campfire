@@ -367,6 +367,7 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
         draws: vec![LookDraw::still(vec![model(name, &[], Some(top))])],
         turret: None,
         turret_pitch: None,
+        tires: None,
     };
     let mut units: BTreeMap<_, _> = names
         .into_iter()

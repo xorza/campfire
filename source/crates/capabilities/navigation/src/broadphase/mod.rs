@@ -126,7 +126,7 @@ impl Broadphase {
         }
         for (walker, collider) in walkers {
             statics.near(
-                collider.layer,
+                collider.walker(),
                 collider.point,
                 collider.fixed_space(),
                 |&body| {
@@ -255,6 +255,7 @@ pub(crate) mod internals {
                 radius: radius.get(),
                 room: radius.get(),
                 layer: self.layer,
+                tramples: false,
                 walking: self.walking,
                 passing: false,
                 weight: Num::ONE,
@@ -275,6 +276,7 @@ pub(crate) mod internals {
                 position: self.point,
                 shape: self.shape,
                 layer: self.layer,
+                trampled: false,
             }
         }
     }

@@ -39,7 +39,8 @@ pub(super) struct ModelRests<'i> {
 /// What a unit reads of its model at rest: its turret's and weapons' bones, the width of the
 /// track its treads lay, when its model names their bones, its helipad, its `HeliPark01` bone's
 /// point on the ground, the game's axes, when its model names it, an airfield's places and
-/// runways, its dock, its `DockAction` bone's point, when its model names it, its dock's waiting
+/// runways, its dock, its `DockAction` bone's point, when its model names it, and its drive, its
+/// `DockStart` and `DockEnd` bones' points, when it names both beside its dock, its dock's waiting
 /// places, the points of its `DockWaiting` bones from `01` up to the first it lacks, and its exit
 /// paths.
 #[derive(Debug, Default)]
@@ -49,6 +50,7 @@ pub(super) struct ModelRest {
     pub(super) helipad: Option<[f32; 2]>,
     pub(super) airfield: Option<AirfieldBones>,
     pub(super) dock: Option<[f32; 2]>,
+    pub(super) drive: Option<[[f32; 2]; 2]>,
     pub(super) waiting: Vec<[f32; 2]>,
     pub(super) exit_bones: ExitBones,
 }
@@ -63,6 +65,10 @@ const EXIT_END: &str = "ExitEnd";
 
 /// The bone a gatherer docks at (`DockUpdate`'s `DockAction`).
 const DOCK_ACTION: &str = "DockAction";
+
+/// The bones a gatherer enters a dock at and leaves it by (`DockUpdate`'s `DockStart` and
+/// `DockEnd`).
+const DOCK_DRIVE: [&str; 2] = ["DockStart", "DockEnd"];
 
 /// The bones a dock's waiting gatherers stand at, each numbered from `01` on, as
 /// `DockUpdate::loadDockPositions` reads its approach positions.
@@ -217,6 +223,10 @@ impl<'i> ModelRests<'i> {
         let ground = |at: Vec3| [at.x * scale.get(), -at.z * scale.get()];
         let helipad = (nodes.pivot_point(HELIPAD, &pristine)).map(ground);
         let dock = (nodes.pivot_point(DOCK_ACTION, &pristine)).map(ground);
+        let [start, end] = DOCK_DRIVE.map(|bone| nodes.pivot_point(bone, &pristine).map(ground));
+        let drive = dock
+            .and_then(|_| start.zip(end))
+            .map(|(start, end)| [start, end]);
         let waiting = (1..=MOST_NUMBERED)
             .map_while(|number| {
                 let bone = format!("{DOCK_WAITING}{number:02}");
@@ -283,6 +293,7 @@ impl<'i> ModelRests<'i> {
             waiting,
             airfield,
             dock,
+            drive,
             exit_bones,
         })
     }

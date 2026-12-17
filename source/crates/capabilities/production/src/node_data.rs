@@ -8,13 +8,13 @@ use campfire_values::{FilterData, Share};
 use serde::{Deserialize, Serialize};
 
 use crate::frame_point::FramePoint;
+use crate::gather_dock::GatherDock;
 
 /// A unit type's `node` section: a node of the mode's player resource `resource`, holding `amount`
-/// as it spawns, what becomes of it once it runs out, `goes` when absent, the point of its frame a
-/// worker docks at to gather, none to dock at its body (04-capabilities/production.md, A dock has
-/// its point), the points of its frame its waiting workers stand at, in order, none to wait at it
-/// (04-capabilities/production.md, A node's workers wait at its places), and its crippling, none
-/// when absent.
+/// as it spawns, what becomes of it once it runs out, `goes` when absent, where a worker docks to
+/// gather, none to dock at its body, the points of its frame its waiting workers stand at, in
+/// order, none to wait at it (04-capabilities/production.md, A node's workers wait at its places),
+/// and its crippling, none when absent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NodeData {
@@ -23,7 +23,7 @@ pub struct NodeData {
     #[serde(default)]
     pub empty: EmptyNode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dock: Option<FramePoint>,
+    pub dock: Option<GatherDock>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<FramePoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

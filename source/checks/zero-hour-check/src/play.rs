@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use crate::pins::{ALLIANCE_MAP, MAP};
+use crate::pins::{ALLIANCE_MAP, FENCE_MAP, MAP};
 
 /// A play of the check, by the name its command line gives it.
 /// The golden file keys a play's work by the same name.
@@ -116,6 +116,11 @@ pub(crate) enum Play {
     Pathfinder,
     /// America's Crusader drives over GLA's Rebels and crushes them.
     Crush,
+    /// America's Crusader drives across a chain-link fence's line, which it fells to one of the
+    /// fence's sides, on Tournament Urban.
+    Fence,
+    /// China's Dragon Tank lays its fire wall within its weapon's range, then past it.
+    FireWall,
     /// GLA's Toxin Tractor poisons and kills America's Ranger, and its Scud's toxin warhead leaves
     /// a field that kills another.
     Toxin,
@@ -167,6 +172,7 @@ impl Play {
     pub(crate) const fn map(self) -> &'static str {
         match self {
             Self::Alliance => ALLIANCE_MAP,
+            Self::Fence => FENCE_MAP,
             _ => MAP,
         }
     }

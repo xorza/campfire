@@ -1,6 +1,6 @@
 use bevy_ecs::entity::Entity;
 use campfire_geometry::{Placed, Shape};
-use campfire_math::{Direction, Num, Vec3};
+use campfire_math::{Direction, Distance, Num, Vec3};
 use campfire_sim::StableId;
 use campfire_units::Layer;
 use campfire_values::Team;
@@ -9,12 +9,15 @@ use crate::blocking::Bearing;
 use crate::body_index::{BodyIndex, IndexedBody};
 use crate::collider::contact::{Contact, ContactBodies};
 use crate::gait::Stepping;
+use crate::walker::Walker;
 
 pub(crate) mod contact;
 
 /// A living walker's body as collision sees it, a circle: where it stands, its radius, and its
 /// room's reach, which a body that stands keeps from it (04-capabilities/navigation.md, A walker's
-/// body and its room are apart), its layer, whether it walks now, to a destination, and whether it
+/// body and its room are apart), its layer and whether it tramples, as a trampler passes through
+/// each trampled static body (04-capabilities/navigation.md, A type's static body may be
+/// trampled), whether it walks now, to a destination, and whether it
 /// passes through another that passes, as a worker in its gather loop or a body of a passing layer
 /// does; its weight against another walker it parts from, and, for a unit that drives, the way it
 /// faces, the one way it may be pushed; its team; whether it leaves its producer, passing through
@@ -34,6 +37,7 @@ pub(crate) struct Collider {
     pub radius: Num,
     pub(crate) room: Num,
     pub(crate) layer: Layer,
+    pub(crate) tramples: bool,
     pub(crate) walking: bool,
     pub(crate) passing: bool,
     pub(crate) weight: Num,
@@ -118,9 +122,18 @@ impl Collider {
         (self.leaving || other.leaving) && self.team.is_some() && self.team == other.team
     }
 
-    /// Whether it overlaps a body of `statics`, by its room's reach.
+    /// Its kind of walker, of its body's radius.
+    pub(crate) const fn walker(&self) -> Walker {
+        Walker {
+            layer: self.layer,
+            radius: Distance::new(self.radius).expect("a collider's radius is a body's"),
+            tramples: self.tramples,
+        }
+    }
+
+    /// Whether it overlaps a body of `statics` it meets, by its room's reach.
     pub(crate) fn in_static(&self, statics: &BodyIndex) -> bool {
-        statics.any_near(self.layer, self.point, self.room, |body| {
+        statics.any_near(self.walker(), self.point, self.room, |body| {
             self.overlaps_fixed(body)
         })
     }
@@ -321,18 +334,21 @@ impl Collider {
     }
 
     /// Marks in `beside`, by place, each of `colliders`, sorted by stable id, whose body overlaps
-    /// that of the walker it passes through, on one layer.
-    pub(crate) fn beside_ignored(colliders: &[Self], beside: &mut Vec<bool>) {
+    /// that of the unit it passes through, on one layer: a walker, or a body of `statics`, as a
+    /// worker stands inside its dock.
+    pub(crate) fn beside_ignored(colliders: &[Self], statics: &BodyIndex, beside: &mut Vec<bool>) {
         debug_assert!(colliders.is_sorted_by_key(|collider| collider.id));
         beside.clear();
         beside.extend(colliders.iter().map(|one| {
-            let Some(other) = one
-                .ignores
-                .and_then(|id| colliders.binary_search_by_key(&id, |other| other.id).ok())
-                .map(|at| &colliders[at])
-            else {
+            let Some(id) = one.ignores else {
                 return false;
             };
+            let Ok(at) = colliders.binary_search_by_key(&id, |other| other.id) else {
+                return statics.any_near(one.walker(), one.point, one.fixed_space(), |body| {
+                    body.id == id && one.layer == body.layer && one.covers(body)
+                });
+            };
+            let other = &colliders[at];
             one.layer == other.layer
                 && Overlap::of(one.point, other.point, one.radius + other.radius).is_some()
         }));
@@ -347,14 +363,19 @@ impl Collider {
     /// Whether its body overlaps `body`, which stands, on the ground plane, exactly: touching is
     /// not overlap.
     pub(crate) fn overlaps_fixed(&self, body: &IndexedBody) -> bool {
-        if !self.may_part_from(body) {
-            return false;
-        }
+        self.may_part_from(body) && self.covers(body)
+    }
+
+    /// Whether its room overlaps `body`'s shape on the ground plane, exactly, whatever their
+    /// layers and whether it walks into the body.
+    fn covers(&self, body: &IndexedBody) -> bool {
         match body.shape {
             Shape::Box(boxed) => boxed
                 .push_out(body.position, self.point, self.room)
                 .is_some(),
-            Shape::Circle(_) => self.overlap_fixed(body).is_some(),
+            Shape::Circle(_) => {
+                Overlap::of(self.point, body.position, self.room + body.shape.bound()).is_some()
+            }
         }
     }
 

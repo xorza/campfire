@@ -28,6 +28,8 @@ use crate::progress::Progress;
 use crate::route::{RouteMut, RouteMutItem};
 use crate::route_planner::Walkable;
 use crate::segment::Segment;
+use crate::trampler::Trampler;
+use crate::turning::Turning;
 use crate::unit_navigation_data::UnitNavigationData;
 use crate::walker::Walker;
 use crate::zero_hour::zero_hour_drive::ZeroHourDrive;
@@ -109,7 +111,12 @@ impl Walking {
                 RouteMut,
                 (&mut Progress, &mut ArrivedAt, &mut AsideDepth, &mut Hemmed),
                 (&MoveStep, Option<&TurnStep>, Option<&AccelStep>, &WalkPace),
-                (&UnitType, Option<&Body>, Option<&mut ZeroHourDrive>),
+                (
+                    &UnitType,
+                    Option<&Body>,
+                    Option<(&mut ZeroHourDrive, &mut Turning)>,
+                    Has<Trampler>,
+                ),
                 (Option<&UnitTags>, Option<&Team>, &Leaving),
                 &mut BrakedStep,
                 Has<ForcedMove>,
@@ -131,7 +138,7 @@ impl Walking {
                 route,
                 _,
                 (step, _, _, pace),
-                (&unit_type, body, drive),
+                (&unit_type, body, drive, _),
                 (tags, team, leaving),
                 last,
                 forced,
@@ -149,7 +156,7 @@ impl Walking {
                     .map(|going| going.way);
                 let full = pace.step(destination.goal(), step.get());
                 let pace = match drive {
-                    Some(drive) => drive.speed(),
+                    Some((drive, _)) => drive.speed(),
                     None => last.get().map_or(full, |braked| braked.min(full)),
                 };
                 let data = UnitNavigationData::of(&navigation, unit_type);
@@ -179,7 +186,7 @@ impl Walking {
             mut route,
             (mut progress, mut arrived, mut depth, mut hemmed),
             (step, turn, accel, pace),
-            (unit_type, body, drive),
+            (unit_type, body, drive, tramples),
             (tags, ..),
             mut last,
             forced,
@@ -188,7 +195,7 @@ impl Walking {
             let at = position.get();
             let held = Self::held(status, goal);
             if held || !Self::walks(Some(&destination), tags, Motion::of(forced)) {
-                if let Some(mut drive) = drive {
+                if let Some((mut drive, mut turning)) = drive {
                     // A mover its own drive moves holds its place as its locomotor does, one its
                     // wings fly keeps its drive for them, and one held or forced stops.
                     let mut state = *drive;
@@ -199,10 +206,12 @@ impl Walking {
                             let mut stance = Stance {
                                 at,
                                 facing: *facing,
+                                turning: *turning,
                             };
                             let accel = accel.map_or(Num::MAX, |accel| accel.get());
                             mover.maintain(accel, &mut stance, &mut state);
                             facing.set_if_neq(stance.facing);
+                            turning.set_if_neq(stance.turning);
                             position.set_if_neq(Position::from(stance.at));
                         }
                         MovementModel::ZeroHour(_) | MovementModel::Step => state = state.stopped(),
@@ -226,7 +235,7 @@ impl Walking {
                 Going { way, .. },
             )) = brake
             {
-                let walker = Walker::walking(body);
+                let walker = Walker::walking(body, tramples);
                 let free = |to: Vec3| {
                     grid.as_deref().is_none_or(|grid| {
                         let walkable = Walkable::of(grid.clearance(walker), &statics);
@@ -257,11 +266,11 @@ impl Walking {
                     Self::step(&mut route, &mut progress, at, allowed)
                 }
                 MovementModel::ZeroHour(mover) => {
-                    let mut drive =
+                    let (mut drive, mut turning) =
                         drive.expect("a walker of a Zero Hour locomotor carries its drive");
                     let clearance = grid
                         .as_deref()
-                        .map(|grid| grid.clearance(Walker::walking(body)));
+                        .map(|grid| grid.clearance(Walker::walking(body, tramples)));
                     let mover = mover.by(DriveSet::of(status));
                     let mut driver = ZeroHourDriver {
                         mover: &mover,
@@ -272,6 +281,7 @@ impl Walking {
                         stance: Stance {
                             at,
                             facing: *facing,
+                            turning: *turning,
                         },
                         state: *drive,
                     };
@@ -280,6 +290,7 @@ impl Walking {
                     });
                     let ZeroHourDriver { stance, state, .. } = driver;
                     drive.set_if_neq(state);
+                    turning.set_if_neq(stance.turning);
                     facing.set_if_neq(stance.facing);
                     stance.at
                 }
@@ -304,7 +315,12 @@ impl Walking {
     /// `ahead`: a step walker's toward its next waypoint, as far as it, as its step goes, and a
     /// mover's along its facing, as its locomotor drives it; none for one with no waypoint ahead,
     /// or on it.
-    fn going(model: &MovementModel, at: Vec3, facing: Facing, ahead: &[Vec3]) -> Option<Going> {
+    pub(crate) fn going(
+        model: &MovementModel,
+        at: Vec3,
+        facing: Facing,
+        ahead: &[Vec3],
+    ) -> Option<Going> {
         let next = ahead.first()?;
         match model {
             MovementModel::Step => {

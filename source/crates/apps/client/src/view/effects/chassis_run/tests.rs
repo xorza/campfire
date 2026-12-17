@@ -1,6 +1,5 @@
-use std::f32::consts::PI;
-
 use super::*;
+use crate::view::effects::chassis_run::overlap::RiddenOver;
 
 /// A step of 1/32 s, exact in binary.
 const STEP: f32 = 1.0 / 32.0;
@@ -10,7 +9,7 @@ const SEED: u64 = 11;
 
 /// Springs of a pitch's stiffness 0.5 and a roll's 0.25, each damped by half, axes kept whole, no
 /// kick, and limits of 0.05 rad.
-const PLAY: ChassisPlay = ChassisPlay {
+const PLAY: SprungPlay = SprungPlay {
     pitch_stiffness: 0.5,
     roll_stiffness: 0.25,
     pitch_damping: 0.5,
@@ -25,11 +24,11 @@ const PLAY: ChassisPlay = ChassisPlay {
 
 /// The poses at the steps of a chassis of `play`, facing `x`, as `velocities` and `normal` carry
 /// it, one step for each velocity, from a start at none moving at the first.
-fn tilts(play: ChassisPlay, normal: Vec3, velocities: &[Vec3]) -> Vec<Pose> {
+fn tilts(play: SprungPlay, normal: Vec3, velocities: &[Vec3]) -> Vec<Pose> {
     let root = Entity::from_raw_u32(1).unwrap();
     let mut run = ChassisRun::new(SEED);
     let first = velocities.first().copied().unwrap_or(Vec3::ZERO);
-    run.add(root, play, first);
+    run.add(root, ChassisPlay::Sprung(play), first);
     velocities
         .iter()
         .map(|&velocity| {
@@ -38,6 +37,8 @@ fn tilts(play: ChassisPlay, normal: Vec3, velocities: &[Vec3]) -> Vec<Pose> {
                     yaw: 0.0,
                     velocity,
                     normal,
+                    turning: Turning::Straight,
+                    over: None,
                 })
             });
             run.sprung[0].now
@@ -70,7 +71,7 @@ fn a_chassis_settles_on_its_springs_toward_the_slope_under_it() {
     let left = tilts(PLAY, Vec3::new(0.0, 1.0, -0.2), &still[..1]);
     close(&left, &[0.0], &[0.025 * PI]);
     // Axes kept half, the pitch moves half its rate: −0.025π.
-    let halved = ChassisPlay {
+    let halved = SprungPlay {
         axial_damping: 0.5,
         ..PLAY
     };
@@ -88,7 +89,7 @@ fn a_chassis_rocks_as_it_accelerates_held_within_its_limits() {
     // its spring and damper take −0.125 to −0.0625, the tilt −0.0625, then the kick is held at the
     // accelerating limit, −0.05; the next, −0.0625 + 0.025 + 0.03125 = −0.00625, a tilt of
     // −0.05625, held at −0.05 again.
-    let rocking = ChassisPlay {
+    let rocking = SprungPlay {
         forward_pitch: 1.0,
         ..PLAY
     };
@@ -97,7 +98,7 @@ fn a_chassis_rocks_as_it_accelerates_held_within_its_limits() {
     close(&pitched, &[0.0, 0.0, -0.0625, -0.05625], &[0.0; 4]);
     // Across, to 4 m/s along its left, −z, by a roll's factor of 0.4: a kick of −0.05 to the roll's
     // rate, at the roll's springs, −0.05 + 0.25 × 0 + 0.5 × 0.05 = −0.025.
-    let leaning = ChassisPlay {
+    let leaning = SprungPlay {
         lateral_roll: 0.4,
         ..PLAY
     };
@@ -114,10 +115,11 @@ fn a_wheel_bounces_by_its_share_of_its_speed_and_lifts_its_body_off_the_ground()
             kick: 0.08,
             speed: 10.0,
         }),
+        suspension: None,
         length: 4.0,
         width: 2.0,
     };
-    let play = |ride| ChassisPlay { ride, ..PLAY };
+    let play = |ride| SprungPlay { ride, ..PLAY };
     let corner = ViewDice::new(SEED).below(NonZeroUsize::new(4).unwrap());
     let sign = |minus: bool| if minus { -1.0 } else { 1.0 };
     let (pitch_sign, roll_sign) = (sign(corner.is_multiple_of(2)), sign(corner < 2));
@@ -176,7 +178,7 @@ fn a_chassis_in_the_air_levels_tilts_by_its_velocity_and_sways() {
             rate: 0.25,
         }),
     };
-    let air = |air| ChassisPlay {
+    let air = |air| SprungPlay {
         ride: RidePlay::Air(air),
         ..PLAY
     };
@@ -234,23 +236,354 @@ fn a_tilt_pitches_its_nose_and_rolls_its_left_down_and_draws_between_its_steps()
     // A quarter of the way from the first step's tilt, −0.05π, to the second's, −0.1π.
     let root = Entity::from_raw_u32(1).unwrap();
     let mut run = ChassisRun::new(SEED);
-    run.add(root, PLAY, Vec3::ZERO);
+    run.add(root, ChassisPlay::Sprung(PLAY), Vec3::ZERO);
     let carried = |_| {
         Some(Ride {
             yaw: 0.0,
             velocity: Vec3::ZERO,
             normal: Vec3::new(-0.2, 1.0, 0.0),
+            turning: Turning::Straight,
+            over: None,
         })
     };
     run.step(STEP, carried);
     run.step(STEP, carried);
-    let poses: Vec<(Entity, Pose)> = run.poses(0.25).collect();
+    let poses: Vec<ChassisDrawn> = run.poses(0.25).collect();
     assert_eq!(poses.len(), 1);
-    assert_eq!(poses[0].0, root);
-    let quarter = poses[0].1;
+    assert_eq!(poses[0].root, root);
+    let quarter = poses[0].pose;
     assert!((quarter.pitch + 0.0625 * PI).abs() < 1e-6, "{poses:?}");
     assert_eq!([quarter.roll, quarter.yaw, quarter.height], [0.0; 3]);
     // A drawing gone takes its chassis with it.
     run.step(STEP, |_| None);
     assert_eq!(run.poses(0.0).count(), 0);
+}
+
+#[test]
+fn a_thrust_wobbles_its_pitch_and_yaw_between_its_ends_and_spins_the_short_way() {
+    // A wobble of 0.25 rad a step between −1 and 1, and a spin of 1 rad a step; a spin of −1 rad
+    // a step that does not wobble.
+    let wobbly = ThrustPlay {
+        wobble: Some(WobblePlay {
+            rate: 0.25,
+            least: -1.0,
+            most: 1.0,
+        }),
+        roll: 1.0,
+    };
+    let spinning = ThrustPlay {
+        wobble: None,
+        roll: -1.0,
+    };
+    let [first, second] = [1, 2].map(|at| Entity::from_raw_u32(at).unwrap());
+    let mut run = ChassisRun::new(SEED);
+    run.add(first, ChassisPlay::Thrust(wobbly), Vec3::ZERO);
+    run.add(second, ChassisPlay::Thrust(spinning), Vec3::ZERO);
+    let carried = |_| {
+        Some(Ride {
+            yaw: 0.0,
+            velocity: Vec3::ZERO,
+            normal: Vec3::Y,
+            turning: Turning::Straight,
+            over: None,
+        })
+    };
+    let mut wobbles = Vec::new();
+    let mut rolls = Vec::new();
+    for _ in 0..16 {
+        run.step(STEP, carried);
+        let [wobbled, spun] = [0, 1].map(|at| run.thrusts[at].now);
+        assert_eq!(wobbled.yaw, wobbled.pitch);
+        assert_eq!(wobbled.height, 0.0);
+        assert_eq!([spun.pitch, spun.yaw, spun.height], [0.0; 3]);
+        wobbles.push(wobbled.pitch);
+        rolls.push([wobbled.roll, spun.roll]);
+    }
+    // Up by 0.25 below 1 − 2 × 0.25 = 0.5, then by 0.125 to 1, where it turns; down by 0.25 while
+    // at or above −1 + 0.5 = −0.5, then by 0.125 to −1, where it turns again.
+    assert_eq!(
+        wobbles,
+        [
+            0.25, 0.5, 0.625, 0.75, 0.875, 1.0, 0.75, 0.5, 0.25, 0.0, -0.25, -0.5, -0.75, -0.875,
+            -1.0, -0.75
+        ]
+    );
+    // The spin past π, at 4 rad, turns a whole turn back, 4 − 2π, and so does −4 the other way.
+    assert_eq!(rolls[..3], [[1.0, -1.0], [2.0, -2.0], [3.0, -3.0]]);
+    assert_eq!(rolls[3], [4.0 - TAU, -4.0 + TAU]);
+    // Its pose before turns with it, so halfway from its third step to its fourth it stands at
+    // 3.5 − 2π, not halfway round the other way.
+    let mut fresh = ChassisRun::new(SEED);
+    fresh.add(first, ChassisPlay::Thrust(wobbly), Vec3::ZERO);
+    for _ in 0..4 {
+        fresh.step(STEP, carried);
+    }
+    let poses: Vec<ChassisDrawn> = fresh.poses(0.5).collect();
+    assert_eq!(poses.len(), 1);
+    assert!((poses[0].pose.roll - (3.5 - TAU)).abs() < 1e-6, "{poses:?}");
+    // A thrust has no wheels.
+    assert_eq!(poses[0].wheels, None);
+    // A drawing gone takes its thrust with it.
+    run.step(STEP, |root| {
+        (root == first).then(|| carried(root)).flatten()
+    });
+    let left: Vec<Entity> = run.poses(0.0).map(|drawn| drawn.root).collect();
+    assert_eq!(left, [first]);
+}
+
+/// The wheels at the steps of a chassis of the wheels `wheels` and `PLAY`'s springs, facing `x`,
+/// on ground of `normal`, one step for each of `rides`' velocity and turning, from a start at
+/// none moving at the first.
+fn rolls(ride: RidePlay, normal: Vec3, rides: &[(Vec3, Turning)]) -> Vec<WheelPose> {
+    let root = Entity::from_raw_u32(1).unwrap();
+    let mut run = ChassisRun::new(SEED);
+    let first = rides.first().map_or(Vec3::ZERO, |&(velocity, _)| velocity);
+    run.add(
+        root,
+        ChassisPlay::Sprung(SprungPlay { ride, ..PLAY }),
+        first,
+    );
+    rides
+        .iter()
+        .map(|&(velocity, turning)| {
+            run.step(STEP, |_| {
+                Some(Ride {
+                    yaw: 0.0,
+                    velocity,
+                    normal,
+                    turning,
+                    over: None,
+                })
+            });
+            run.sprung[0].wheels.now
+        })
+        .collect()
+}
+
+#[test]
+fn a_suspension_steers_and_lowers_its_wheels_and_its_tires_roll_and_slide() {
+    // Wheels 4 m long and 2 m wide by half, of no bounce, on a suspension that steers 0.5 rad
+    // and lowers them 0.5 m at most.
+    let suspended = WheelPlay {
+        bounce: None,
+        suspension: Some(SuspensionPlay {
+            lowest: -0.5,
+            steer: 0.5,
+        }),
+        length: 4.0,
+        width: 2.0,
+    };
+    let wheels = RidePlay::Wheels(suspended);
+    // At 4 m/s ahead, 0.125 m a step, turning left two steps and then straight two: it rolls
+    // 0.125 m a step; its rear slides a step for each step its unit turned the step before, so
+    // from the second step to the third; its front steers a tenth of the way to 0.5, then to 0.
+    let ahead = Vec3::new(4.0, 0.0, 0.0);
+    let turns = [
+        Turning::Left,
+        Turning::Left,
+        Turning::Straight,
+        Turning::Straight,
+    ];
+    let driven = rolls(wheels, Vec3::Y, &turns.map(|turning| (ahead, turning)));
+    let rolled: Vec<f64> = driven.iter().map(|pose| pose.rolled).collect();
+    assert_eq!(rolled, [0.125, 0.25, 0.375, 0.5]);
+    let slid: Vec<f64> = driven.iter().map(|pose| pose.slid).collect();
+    assert_eq!(slid, [0.0, 1.0, 2.0, 2.0]);
+    let steers: Vec<f32> = driven.iter().map(|pose| pose.steer).collect();
+    let steered = [0.05, 0.05 + 0.045, 0.095 - 0.0095, 0.0855 - 0.00855];
+    for (steer, expected) in steers.iter().zip(steered) {
+        assert!((steer - expected).abs() < 1e-6, "{steers:?}");
+    }
+    // On level ground its offsets stay 0.
+    assert!(driven.iter().all(|pose| pose.heights == [0.0; 4]));
+    // Backing, turning right: it rolls back and steers the other way, left, 0.05; and turning
+    // the step before, its rear slides back.
+    let back = Vec3::new(-4.0, 0.0, 0.0);
+    let backed = rolls(
+        wheels,
+        Vec3::Y,
+        &[(back, Turning::Right), (back, Turning::Right)],
+    );
+    assert_eq!([backed[1].rolled, backed[1].slid], [-0.25, -1.0]);
+    assert!((backed[0].steer - 0.05).abs() < 1e-6, "{backed:?}");
+    // Treads roll and slide too, but neither steer nor lower.
+    let treads = rolls(RidePlay::Treads, Vec3::Y, &[(ahead, Turning::Left); 2]);
+    assert_eq!([treads[1].rolled, treads[1].slid], [0.25, 1.0]);
+    assert_eq!(treads[1].steer, 0.0);
+    // Uphill, a ground pitch of −0.1π, it pitches −0.05π its first step, 0.05π above the ground:
+    // a pitch's lift of p = 4 sin 0.05π, its front up p/4 at once, its rear down by half of
+    // 0.9 × (−p/2 − p/3) = −0.75p; then level with the ground, its front down half its way to 0
+    // and its rear up to 0 at once.
+    let still = [(Vec3::ZERO, Turning::Straight); 2];
+    let uphill = rolls(wheels, Vec3::new(-0.2, 1.0, 0.0), &still);
+    let p = 4.0 * (0.05 * PI).sin();
+    let [front, rear] = [p / 4.0, -0.375 * p];
+    let close = |heights: [f32; 4], expected: [f32; 4]| {
+        for (height, expected) in heights.iter().zip(expected) {
+            assert!((height - expected).abs() < 1e-6, "{heights:?}");
+        }
+    };
+    close(uphill[0].heights, [front, front, rear, rear]);
+    close(uphill[1].heights, [front / 2.0, front / 2.0, 0.0, 0.0]);
+    // A suspension that lowers 0.1 m at most holds its rear there.
+    let shallow = RidePlay::Wheels(WheelPlay {
+        suspension: Some(SuspensionPlay {
+            lowest: -0.1,
+            steer: 0.5,
+        }),
+        ..suspended
+    });
+    let held = rolls(shallow, Vec3::new(-0.2, 1.0, 0.0), &still[..1]);
+    close(held[0].heights, [front, front, -0.1, -0.1]);
+    // Its left down, a ground roll of 0.1π, it rolls 0.025π its first step, 0.075π short: a
+    // roll's lift of r = 2 sin −0.075π, its left down by half of 0.9 × (r/3 + r/2) = 0.75r and its
+    // right up −r/4 at once. A motorcycle's roll lowers none.
+    let tilted = Vec3::new(0.0, 1.0, -0.2);
+    let rolled = rolls(wheels, tilted, &still[..1]);
+    let r = 2.0 * (-0.075 * PI).sin();
+    let [left, right] = [0.375 * r, -r / 4.0];
+    close(rolled[0].heights, [left, right, left, right]);
+    let biked = rolls(RidePlay::Motorcycle(suspended), tilted, &still[..1]);
+    close(biked[0].heights, [0.0; 4]);
+    // A tire of 0.25 rad a metre and a slide of 0.5 rad a step turns its front 0.5 × 0.25 at
+    // the fourth step and its rear 2 × 0.5 more; one rolled back a metre, a turn less one.
+    assert_eq!(driven[3].spin(Axle::Front, 0.25, 0.5), 0.125);
+    assert_eq!(driven[3].spin(Axle::Rear, 0.25, 0.5), 1.125);
+    let behind = WheelPose {
+        rolled: -1.0,
+        ..WheelPose::default()
+    };
+    assert!((behind.spin(Axle::Front, 1.0, 0.0) - (TAU - 1.0)).abs() < 1e-6);
+    // Drawn a quarter of the way from its third step to its fourth.
+    let mut run = ChassisRun::new(SEED);
+    let root = Entity::from_raw_u32(1).unwrap();
+    run.add(
+        root,
+        ChassisPlay::Sprung(SprungPlay {
+            ride: wheels,
+            ..PLAY
+        }),
+        ahead,
+    );
+    for turning in turns {
+        run.step(STEP, |_| {
+            Some(Ride {
+                yaw: 0.0,
+                velocity: ahead,
+                normal: Vec3::Y,
+                turning,
+                over: None,
+            })
+        });
+    }
+    let drawn = run.poses(0.25).next().unwrap().wheels.unwrap();
+    assert_eq!([drawn.rolled, drawn.slid], [0.40625, 2.0]);
+}
+
+/// The poses at the steps of a chassis of `play`, facing `x` on level ground at `velocity`, as
+/// each step's unit it drives over is.
+fn overrun(play: SprungPlay, velocity: Vec3, overs: &[Option<Overlap>]) -> Vec<Pose> {
+    let root = Entity::from_raw_u32(1).unwrap();
+    let mut run = ChassisRun::new(SEED);
+    run.add(root, ChassisPlay::Sprung(play), velocity);
+    overs
+        .iter()
+        .map(|&over| {
+            run.step(STEP, |_| {
+                Some(Ride {
+                    yaw: 0.0,
+                    velocity,
+                    normal: Vec3::Y,
+                    turning: Turning::Straight,
+                    over,
+                })
+            });
+            run.sprung[0].now
+        })
+        .collect()
+}
+
+#[test]
+fn a_tread_rides_up_the_unit_it_drives_over_sits_on_it_and_drops_as_it_leaves() {
+    // A unit 2 m tall 3 m ahead, of radii 5 together, a reach of 0.8 × 5 = 4: a share of
+    // 1 − 3/4 = 0.25, below half, so a ramp, a lift of 2 × 2 × 0.25 = 1; still, it shakes none,
+    // so the way (1, 0.2, 0) under the up (0, 1, 0) gives across (0, 0, 1) and a normal of
+    // (−0.2, 1, 0) over √1.04, a ground pitch g of −0.2/√1.04 × π/2, nose up.
+    let ramp = |at: f32| Overlap {
+        toward: Vec3::new(at, 0.0, 0.0),
+        radii: 5.0,
+        ridden: RiddenOver::Ramp(2.0),
+    };
+    let g = -0.2 / 1.04_f32.sqrt() * FRAC_PI_2;
+    let kick = PI / 128.0;
+    // Two steps up the ramp: the rate 0.5g, then 0.5g + 0.25g − 0.25g, the pitch 0.5g and g. Then
+    // 1 m off, a share of 0.75, its top, level: −0.5g − 0.25g = −0.25g down, halved, −0.125g, the
+    // pitch 0.875g. Then it leaves, lifted: its rate kicked by π/128 and no spring while it falls,
+    // so its pitch goes on by its rate, −0.125g + π/128, each step to the ground, 0.75g + π/128,
+    // 0.625g + 2π/128, 0.5g + 3π/128.
+    let rate = -0.125 * g + kick;
+    let pitches = [
+        0.5 * g,
+        g,
+        0.875 * g,
+        0.875 * g + rate,
+        0.875 * g + 2.0 * rate,
+        0.875 * g + 3.0 * rate,
+    ];
+    // Its lift rises to 1, drawn at half, falls 0.2 to 0.8 and rises to 1 again; to the top's 2,
+    // drawn at 1, falls to 1.8; then falls by a rate 0.2 lower each step, 1.4, 0.8, and to the
+    // ground, drawn at 0.9, 0.7 and 0.4.
+    let heights = [0.5, 0.5, 1.0, 0.9, 0.7, 0.4];
+    let over = [
+        Some(ramp(3.0)),
+        Some(ramp(3.0)),
+        Some(ramp(1.0)),
+        None,
+        None,
+        None,
+        None,
+    ];
+    let ridden = overrun(PLAY, Vec3::ZERO, &over);
+    close(&ridden[..6], &pitches, &[0.0; 6]);
+    for (pose, height) in ridden.iter().zip(heights) {
+        assert!((pose.height - height).abs() < 1e-6, "{ridden:?}");
+    }
+    // On the ground again its spring pulls: −0.5 × its pitch, less half its rate, down, halved.
+    let back = 0.5 * (0.5 * rate - 0.5 * pitches[5]);
+    close(&ridden[6..], &[pitches[5] + back], &[0.0]);
+    assert_eq!(ridden[6].height, 0.0);
+    // A unit ridden flat at 0.5 m sits on it at any share, level, drawn at 0.25; one 4 m off,
+    // past the reach, lifts it none but keeps its spring, as an overlap does.
+    let flat = Overlap {
+        ridden: RiddenOver::Flat(0.5),
+        ..ramp(3.0)
+    };
+    let sits = overrun(PLAY, Vec3::ZERO, &[Some(flat), Some(ramp(4.0))]);
+    close(&sits, &[0.0, 0.0], &[0.0, 0.0]);
+    assert_eq!([sits[0].height, sits[1].height], [0.25, 0.15]);
+    // At 8 m/s, 0.25 m a step, it shakes 5 × 0.25² = 0.3125 each way on its top: the normal
+    // (x, 1, z) of the dice's first two draws, its ground pitch x × π/2 and its roll −z × π/2,
+    // each spring's first step toward it, a rate down halved.
+    let mut dice = ViewDice::new(SEED);
+    let [x, z] = [(); 2].map(|()| dice.between(-0.3125, 0.3125));
+    let normal = Vec3::new(x, 1.0, z).normalize();
+    let pitch = 0.5 * normal.x * FRAC_PI_2;
+    let pitch = if pitch > 0.0 { pitch * 0.5 } else { pitch };
+    let roll = 0.25 * -normal.z * FRAC_PI_2;
+    let shaken = overrun(PLAY, Vec3::new(8.0, 0.0, 0.0), &[Some(ramp(1.0))]);
+    close(&shaken, &[pitch], &[roll]);
+    assert_ne!(normal, Vec3::Y);
+    // Wheels ride nothing they drive over, a ramp that tilts treads among it: on level ground,
+    // still, they stand as they would.
+    let wheels = SprungPlay {
+        ride: RidePlay::Wheels(WheelPlay {
+            bounce: None,
+            suspension: None,
+            length: 4.0,
+            width: 2.0,
+        }),
+        ..PLAY
+    };
+    let rolled = overrun(wheels, Vec3::ZERO, &[Some(ramp(3.0)), None]);
+    assert_eq!(rolled, overrun(wheels, Vec3::ZERO, &[None, None]));
 }

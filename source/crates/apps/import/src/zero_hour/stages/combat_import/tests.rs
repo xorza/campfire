@@ -2219,6 +2219,7 @@ End
         draws: vec![LookDraw::still(vec![models[1].clone()])],
         turret: None,
         turret_pitch: None,
+        tires: None,
     }];
     let mut looks = BTreeMap::from([(declared("carrier"), look)]);
     import.complete_looks(additions, &mut looks);

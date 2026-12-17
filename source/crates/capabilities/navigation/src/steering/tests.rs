@@ -26,6 +26,7 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(wide).unwrap(),
+        tramples: false,
     };
     let bounds = Bounds::new(
         [Num::from_int(-8).unwrap(); 2],
@@ -43,6 +44,7 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
         position: eighths(43, 0),
         shape: Shape::Circle(Radius::new(quarter).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     };
     let mut steering = Steering::default();
     let still = TickBody {
@@ -61,6 +63,7 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
     let steered = Steered {
         id,
         position: eighths(7, 0),
+        way: None,
         team: None,
         gait: Gait::Step,
         through: false,
@@ -111,6 +114,108 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
 }
 
 #[test]
+fn a_stuck_walker_waits_for_a_walker_ahead_but_not_for_the_one_it_steps_aside_for() {
+    // One row of quarter-meter cells from x = 0 to 4. A stuck walker of no body at (1.125, 0.125)
+    // bound for (2.625, 0.125), its last waypoint, within its window, going +x; a walker of a
+    // quarter meter at (1.5, 0.125), 0.375 m ahead, within its body and the stuck walker's step,
+    // in the cone of its way, keeps it back and blocks the cells at 1.375 and 1.625, so the short
+    // route ends in the stuck walker's own cell, short. It keeps its route and waits; as a step
+    // aside for that walker it does not wait, and ends short there; a unit that stands there in
+    // place of the walker it does not wait for either; and the walker behind it, at
+    // (0.75, 0.125), keeps it back from nothing, so its short route reaches the goal
+    // (04-capabilities/navigation.md, A stuck walker waits for the walkers that keep it back).
+    let quarter = Num::QUARTER;
+    let walker = Walker {
+        layer: Layer::FIRST,
+        radius: Distance::new(Num::ZERO).unwrap(),
+        tramples: false,
+    };
+    let bounds = Bounds::new([Num::ZERO; 2], [Num::int(4), quarter]).unwrap();
+    let cells = Grid::new(quarter, bounds).unwrap();
+    let mut planner = RoutePlanner::new(&cells, 1);
+    let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());
+    let statics = BodyIndex::default();
+    let mut ids = IdAllocator::default();
+    let (id, other) = (ids.allocate(), ids.allocate());
+    let goal = eighths(21, 1);
+    let route = PlannedRoute::new(goal, eighths(9, 1), &[goal]);
+    let ahead = |x: i64, walks: bool| TickBody {
+        body: IndexedBody {
+            id: other,
+            position: eighths(x, 1),
+            shape: Shape::Circle(Radius::new(quarter).unwrap()),
+            layer: Layer::FIRST,
+            trampled: false,
+        },
+        team: None,
+        gait: Gait::Step,
+        walks,
+        passes: false,
+        idle: false,
+        arrived: None,
+        tags: TagSet::NONE,
+    };
+    let stuck = Steered {
+        id,
+        position: eighths(9, 1),
+        way: Direction::of([1, 0]),
+        team: None,
+        gait: Gait::Step,
+        through: false,
+        step: quarter,
+        walker,
+        stuck: true,
+        passing: false,
+        goal,
+        ignores: None,
+        depth: AsideDepth::default(),
+        crush: None,
+        on_layer: usize::MAX,
+    };
+    let aside = Steered {
+        depth: AsideDepth::default().deeper(eighths(9, 1), other),
+        ..stuck
+    };
+    let mut steering = Steering::default();
+    let mut steer = |body: TickBody, steered: &Steered| {
+        steering.read(Moves::Team, [body]);
+        let mut budget = RouteBudget::new(planner.limit());
+        let detour = steering.steer(
+            (&mut planner, &mut budget),
+            (&grid, &statics, &Relations::default()),
+            steered,
+            route.read().ahead(),
+        );
+        let ids: Vec<StableId> = steering.blockers.iter().map(|body| body.id).collect();
+        (detour, ids, steering.short().to_vec())
+    };
+    let short = Detour {
+        skipped: 1,
+        reached: false,
+    };
+    assert_eq!(
+        steer(ahead(12, true), &stuck),
+        (None, vec![other], vec![eighths(9, 1)])
+    );
+    assert_eq!(
+        steer(ahead(12, true), &aside),
+        (Some(short), vec![other], vec![eighths(9, 1)])
+    );
+    assert_eq!(
+        steer(ahead(12, false), &stuck),
+        (Some(short), vec![other], vec![eighths(9, 1)])
+    );
+    let reached = Detour {
+        skipped: 1,
+        reached: true,
+    };
+    assert_eq!(
+        steer(ahead(6, true), &stuck),
+        (Some(reached), vec![], vec![goal])
+    );
+}
+
+#[test]
 fn a_walker_that_passes_steers_round_no_unit_that_passes() {
     // A unit of a quarter meter stands at (1, 0), in the way of a walker of a quarter meter
     // at the origin bound for (6, 0), which looks 2 m ahead: a walker that passes, past a
@@ -120,6 +225,7 @@ fn a_walker_that_passes_steers_round_no_unit_that_passes() {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(quarter).unwrap(),
+        tramples: false,
     };
     let bounds = Bounds::new([Num::int(-8); 2], [Num::int(8); 2]);
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
@@ -132,6 +238,7 @@ fn a_walker_that_passes_steers_round_no_unit_that_passes() {
         position: eighths(8, 0),
         shape: Shape::Circle(Radius::new(quarter).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     };
     let goal = eighths(48, 0);
     let route = PlannedRoute::new(goal, eighths(0, 0), &[goal]);
@@ -153,6 +260,7 @@ fn a_walker_that_passes_steers_round_no_unit_that_passes() {
         let steered = Steered {
             id,
             position: eighths(0, 0),
+            way: None,
             team: None,
             gait: Gait::Step,
             through: false,
@@ -191,6 +299,7 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(quarter).unwrap(),
+        tramples: false,
     };
     let bounds = Bounds::new([Num::int(-8); 2], [Num::int(8); 2]);
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
@@ -205,6 +314,7 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
             position: goal,
             shape: Shape::Circle(Radius::new(quarter).unwrap()),
             layer: Layer::FIRST,
+            trampled: false,
         },
         team: Some(Team::new(0)),
         gait: Gait::Step,
@@ -216,14 +326,14 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
     };
     let route = PlannedRoute::new(goal, eighths(0, 0), &[goal]);
     let own = AsideDepth::default();
-    let deepest = own.deeper(Vec3::ZERO).deeper(Vec3::ZERO);
+    let deepest = own.deeper(Vec3::ZERO, id).deeper(Vec3::ZERO, id);
     let driving = TickBody {
         gait: Gait::Drive,
         ..idle
     };
     let cases = [
         (own, idle),
-        (own.ahead(Vec3::ZERO), idle),
+        (own.ahead(Vec3::ZERO, id), idle),
         (deepest, idle),
         (own, driving),
     ];
@@ -235,6 +345,7 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
         let steered = Steered {
             id,
             position: eighths(0, 0),
+            way: None,
             team: Some(Team::new(0)),
             gait: Gait::Step,
             through: false,
@@ -276,6 +387,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
         position,
         shape: Shape::Circle(Radius::new(half).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     };
     let mut stands = |position, team, idle| {
         let id = ids.allocate();
@@ -302,6 +414,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
     let steered = Steered {
         id: walker,
         position: eighths(0, 0),
+        way: None,
         team: Some(Team::new(0)),
         gait: Gait::Step,
         through: false,
@@ -309,6 +422,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
         walker: Walker {
             layer: Layer::FIRST,
             radius: Distance::new(half).unwrap(),
+            tramples: false,
         },
         stuck: false,
         passing: false,
@@ -344,8 +458,11 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
     // which the friend's own walk keeps ahead of the walker and takes a step deeper to a side;
     // one 2 deep moves none (04-capabilities/navigation.md, An idle friend steps aside;
     // 04-capabilities/navigation.md, A friend yields through the friends that yield).
-    let [own, once, twice] = [0, 1, 2]
-        .map(|deep| (0..deep).fold(AsideDepth::default(), |depth, _| depth.deeper(Vec3::ZERO)));
+    let [own, once, twice] = [0, 1, 2].map(|deep| {
+        (0..deep).fold(AsideDepth::default(), |depth, _| {
+            depth.deeper(Vec3::ZERO, steered.id)
+        })
+    });
     for walk in [own, once] {
         assert_eq!(
             asides(Moves::Team, walk),
@@ -417,6 +534,7 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
             position: Vec3::ZERO,
             shape: Shape::Circle(Radius::new(half).unwrap()),
             layer: Layer::FIRST,
+            trampled: false,
         },
         team: None,
         gait: Gait::Step,
@@ -431,6 +549,7 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
     let steered = |x: i64| Steered {
         id: walker,
         position: eighths(x, 0),
+        way: None,
         team: None,
         gait: Gait::Step,
         through: false,
@@ -438,6 +557,7 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
         walker: Walker {
             layer: Layer::FIRST,
             radius: Distance::new(half).unwrap(),
+            tramples: false,
         },
         stuck: true,
         passing: false,
@@ -466,41 +586,60 @@ fn a_friend_that_steps_aside_keeps_off_the_places_its_team_steps_aside_to() {
     // that of the walker it steps aside for, whose passage it clears instead: the friend steps
     // aside once for the friend of team 0 that steps to (1, 0) and once for another. A place taken
     // this tick by a friend of team 0 at (2, 0) holds one, and one of team 1 none
-    // (04-capabilities/navigation.md, Friends step aside to places apart).
+    // (04-capabilities/navigation.md, Friends step aside to places apart;
+    // 04-capabilities/navigation.md, A friend yields across the decks).
     let half = Num::HALF;
     let bounds = Bounds::new([Num::int(-32); 2], [Num::int(32); 2]);
     let cells = Grid::new(Num::ONE, bounds.unwrap()).unwrap();
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(half).unwrap(),
+        tramples: false,
     };
     let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());
     let mut ids = IdAllocator::default();
-    let mut place = |team: u8, x: i64| AsidePlace {
+    let mut place = |team: u8, x: i64, layer: u8| AsidePlace {
         body: IndexedBody {
             id: ids.allocate(),
             position: eighths(8 * x, 0),
             shape: Shape::Circle(Radius::new(half).unwrap()),
-            layer: Layer::FIRST,
+            layer: Layer::new(layer),
+            trampled: false,
         },
         team: Team::new(team),
     };
-    let friend = place(0, 0).body;
-    let places = [place(0, 1), place(0, 16), place(1, 1), place(0, 18)];
-    let [ours, theirs] = [place(0, 2), place(1, 2)];
+    let friend = place(0, 0, 0).body;
+    let places = [
+        place(0, 1, 0),
+        place(0, 16, 0),
+        place(1, 1, 0),
+        place(0, 18, 0),
+    ];
+    let [ours, theirs] = [place(0, 2, 0), place(1, 2, 0)];
+    // Places of team 0 on layer 1, which the friend's twin across the decks walks, held only with
+    // that twin, and on layer 2, never.
+    let [twin, other] = [place(0, 3, 1), place(0, 4, 2)];
     let mut steering = Steering::default();
-    steering.read_asides(places);
+    steering.read_asides(places.into_iter().chain([twin]));
     steering.take(ours);
     steering.take(theirs);
+    steering.take(other);
     let mut held = Vec::new();
-    for (by, expected) in [
+    for (by, twin_layer, expected) in [
         (
             places[2].body.id,
+            None,
             vec![places[0].body, places[1].body, ours.body],
         ),
-        (places[0].body.id, vec![places[1].body, ours.body]),
+        (places[0].body.id, None, vec![places[1].body, ours.body]),
+        (
+            places[0].body.id,
+            Some(Layer::new(1)),
+            vec![places[1].body, ours.body, twin.body],
+        ),
     ] {
-        steering.asides_near(&grid, friend, Team::new(0), by, &mut held);
+        let layers = (friend, twin_layer);
+        steering.asides_near(&grid, layers, Team::new(0), by, &mut held);
         held.sort_by_key(|place| place.id);
         assert_eq!(held, expected);
     }

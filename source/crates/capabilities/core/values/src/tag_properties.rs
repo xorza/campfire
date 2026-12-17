@@ -1,8 +1,9 @@
 use crate::block::Block;
 
 /// The properties of a set of tags: what they block, whether they hide their unit or let it detect
-/// hidden units, and two that only engine tags hold: whether a filter selects their unit only when
-/// it names one of them, and whether their unit passes through each unit that holds them too.
+/// hidden units, and those that only engine tags hold: whether a filter selects their unit only
+/// when it names one of them, whether their unit passes through each unit that holds them too,
+/// whether a build clears them, and whether no player's select holds their unit.
 /// Each system asks it the one question it needs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TagProperties(u16);
@@ -14,6 +15,8 @@ impl TagProperties {
     const DETECTS: u16 = Self::HIDDEN << 1;
     const NAMED_ONLY: u16 = Self::DETECTS << 1;
     const PASSES: u16 = Self::NAMED_ONLY << 1;
+    const CLEARED: u16 = Self::PASSES << 1;
+    const UNSELECTABLE: u16 = Self::CLEARED << 1;
 
     #[must_use]
     pub const fn with_block(self, block: Block) -> Self {
@@ -43,6 +46,20 @@ impl TagProperties {
         Self(self.0 | Self::PASSES)
     }
 
+    /// The property of a tag a build clears: a placement passes over its unit, and the site it
+    /// places removes it.
+    #[must_use]
+    pub const fn with_cleared(self) -> Self {
+        Self(self.0 | Self::CLEARED)
+    }
+
+    /// The property of a rebuild's builder's tag: no player's select holds its unit, and no pick
+    /// of the client takes it.
+    #[must_use]
+    pub const fn with_unselectable(self) -> Self {
+        Self(self.0 | Self::UNSELECTABLE)
+    }
+
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -67,6 +84,14 @@ impl TagProperties {
     pub const fn passes(self) -> bool {
         self.0 & Self::PASSES != 0
     }
+
+    pub const fn is_cleared(self) -> bool {
+        self.0 & Self::CLEARED != 0
+    }
+
+    pub const fn is_unselectable(self) -> bool {
+        self.0 & Self::UNSELECTABLE != 0
+    }
 }
 
 #[cfg(test)]
@@ -87,6 +112,16 @@ mod tests {
         }
         let both = none.with_hidden().union(none.with_detects());
         assert!(both.is_hidden() && both.detects());
+        assert!(!both.is_cleared());
+        let cleared = none.with_cleared();
+        assert!(cleared.is_cleared());
+        assert!(!cleared.is_hidden() && !cleared.detects() && !cleared.passes());
+        assert!(!cleared.is_unselectable());
+        let unselectable = none.with_unselectable();
+        assert!(unselectable.is_unselectable());
+        assert!(!unselectable.is_cleared());
+        assert!(!unselectable.passes());
+        assert!(!unselectable.is_named_only());
         assert!(Block::ALL.into_iter().all(|block| !both.blocks(block)));
     }
 }

@@ -2,15 +2,15 @@ use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
 
 /// What an object gives supply, as its modules read it: the boxes of its
-/// `SupplyWarehouseDockUpdate`, whether it has a `SupplyCenterDockUpdate`, which takes a
-/// gatherer's boxes, the numbers of its gatherer's AI module, its `SpawnBehavior`s, and its
+/// `SupplyWarehouseDockUpdate`, its `SupplyCenterDockUpdate`, which takes a gatherer's boxes, the
+/// numbers of its gatherer's AI module, its `SpawnBehavior`s, and its
 /// `OCLUpdate`s, which create objects over time, as America's supply drop zone sends a cargo plane
 /// of crates; its `AutoDepositUpdate`, which pays its player over time; and its
 /// `HackInternetAIUpdate`, whose hack pays its player while it stands.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct IniSupply {
     pub(crate) dock: Option<SupplyDock>,
-    pub(crate) center: bool,
+    pub(crate) center: Option<SupplyCenter>,
     pub(crate) gatherer: Option<SupplyGatherer>,
     pub(crate) spawns: Vec<IniSpawn>,
     pub(crate) over_time: Vec<OverTime>,
@@ -78,13 +78,22 @@ pub(crate) struct FactionList {
 }
 
 /// A `SupplyWarehouseDockUpdate`: its `StartingBoxes`, whether its object goes as its last box
-/// goes, its `DeleteWhenEmpty`, and its `NumberApproachPositions`, 0 by default, −1 for a dock
-/// of no waiting places, which any number approach.
+/// goes, its `DeleteWhenEmpty`, its `NumberApproachPositions`, 0 by default, −1 for a dock
+/// of no waiting places, which any number approach, and whether its gatherer drives through it,
+/// its `AllowsPassthrough`, yes by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SupplyDock {
     pub(crate) boxes: i32,
     pub(crate) delete_when_empty: bool,
     pub(crate) approaches: i32,
+    pub(crate) passes: bool,
+}
+
+/// A `SupplyCenterDockUpdate`: whether its gatherer drives through it, its `AllowsPassthrough`,
+/// yes by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SupplyCenter {
+    pub(crate) passes: bool,
 }
 
 /// A gatherer's AI module, `SupplyTruckAIUpdate`, `WorkerAIUpdate` or `ChinookAIUpdate`, by its
@@ -166,6 +175,7 @@ impl IniSpawn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SupplyModule {
     Dock,
+    Center,
     Gatherer(GathererClass),
     Spawn,
     Deposit,
@@ -183,8 +193,10 @@ impl IniSupply {
                     boxes: 1,
                     delete_when_empty: false,
                     approaches: 0,
+                    passes: true,
                 });
             }
+            SupplyModule::Center => self.center = Some(SupplyCenter { passes: true }),
             SupplyModule::Gatherer(class) => {
                 self.gatherer = Some(SupplyGatherer {
                     class,
@@ -224,7 +236,14 @@ impl IniSupply {
                     "startingboxes" => dock.boxes = at.int()?,
                     "deletewhenempty" => dock.delete_when_empty = at.yes()?,
                     "numberapproachpositions" => dock.approaches = at.int()?,
+                    "allowspassthrough" => dock.passes = at.yes()?,
                     _ => {}
+                }
+            }
+            SupplyModule::Center => {
+                let center = self.center.as_mut().expect("a center's module is open");
+                if word == "allowspassthrough" {
+                    center.passes = at.yes()?;
                 }
             }
             SupplyModule::Gatherer(_) => {

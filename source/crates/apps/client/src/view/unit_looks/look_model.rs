@@ -7,8 +7,9 @@ use bevy::gltf::GltfAssetLabel;
 use bevy::math::Vec3;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::WorldAssetRoot;
-use campfire_client_files::ClientModel;
+use campfire_client_files::{ClientModel, TireLook};
 use campfire_common::DeclaredName;
+use campfire_math::Num;
 use campfire_values::PackageIndex;
 
 use crate::view::match_colors::Paint;
@@ -17,11 +18,12 @@ use crate::view::node_mask::NodeMask;
 use crate::view::package_source::PackageAssets;
 use crate::view::unit_looks::Known;
 use crate::view::unit_looks::look_scenes::{LookScenes, NodePlace, SceneId};
+use crate::view::wheel_pose::WheelPose;
 
 /// A model a look is drawn with, by places in the names of its scene, no name of its own: its
 /// scene, the factor it is drawn at, the nodes its state hides, the node it stands at, the nodes
-/// its unit's turret turns, the nodes its upgrades show and hide, those that show its clips'
-/// rounds, and those of each box of its unit's node.
+/// its unit's turret turns, its tires, the nodes its upgrades show and hide, those that show its
+/// clips' rounds, and those of each box of its unit's node.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LookModel {
     pub(crate) scene: SceneId,
@@ -31,6 +33,7 @@ pub(crate) struct LookModel {
     /// at its unit.
     pub(crate) bone: Option<NodePlace>,
     turret: TurretAt,
+    tires: Option<TiresAt>,
     upgrades: Box<[ModelUpgrade]>,
     rounds: Box<[ClipNodes]>,
     stock: Box<[NodeMask]>,
@@ -52,6 +55,16 @@ pub(crate) struct TurretAt {
     pub(crate) pitch: Option<NodePlace>,
 }
 
+/// The tires of a model's scene (02-engine-core.md, A look's tires turn as its unit drives): the
+/// nodes of each wheel, by its place among a `WheelPose`'s, the radians a tire spins a metre, and
+/// those its rear spins more a step it slides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TiresAt {
+    pub(crate) wheels: [NodeMask; 4],
+    pub(crate) spin: Num,
+    pub(crate) slide: Num,
+}
+
 /// The nodes that show a clip's rounds, of the weapon group of its slot: each round's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ClipNodes {
@@ -69,11 +82,13 @@ struct ModelUpgrade {
 }
 
 /// Where a look's models come from: their package, the nodes they turn by their unit's turret,
-/// and their package's conditions, which their upgrades name, none for models no unit draws.
+/// their tires, and their package's conditions, which their upgrades name, none for models no
+/// unit draws.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ModelSource<'a> {
     pub(super) package: PackageIndex,
     pub(super) turret: TurretNames<'a>,
+    pub(super) tires: Option<&'a TireLook>,
     pub(super) known: Option<&'a BTreeMap<DeclaredName, Known>>,
 }
 
@@ -86,12 +101,14 @@ pub(crate) struct TurretNames<'a> {
 }
 
 /// What a drawn model needs once its scene is spawned: its scene, whose names its nodes are
-/// found by, the nodes it hides, as a mask over them, and the nodes its unit's turret turns.
+/// found by, the nodes it hides, as a mask over them, the nodes its unit's turret turns, and its
+/// tires.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LookNodes {
     pub(crate) scene: SceneId,
     pub(crate) hide: NodeMask,
     pub(crate) turret: TurretAt,
+    pub(crate) tires: Option<TiresAt>,
 }
 
 /// What a model spawns through: the looks' scenes, the scenes loaded, and the asset server.
@@ -128,12 +145,13 @@ impl NodeStock {
 }
 
 impl ModelSource<'_> {
-    /// The source of models of the package at `package` no unit draws, of no turret, whose
-    /// upgrades none holds.
+    /// The source of models of the package at `package` no unit draws, of no turret and no
+    /// tire, whose upgrades none holds.
     pub(crate) const fn still(package: PackageIndex) -> Self {
         Self {
             package,
             turret: TurretNames::of(None, None),
+            tires: None,
             known: None,
         }
     }
@@ -203,6 +221,7 @@ impl LookModel {
             scene: self.scene,
             hide,
             turret: self.turret,
+            tires: self.tires,
         }
     }
 
@@ -229,18 +248,19 @@ impl LookModel {
     }
 
     /// Whether `other` is the same spawned model, drawn as it is but for its hidden nodes: its
-    /// scene at its scale, at its bone, turning its turret's nodes, so what a dressing found of
-    /// one holds for the other.
+    /// scene at its scale, at its bone, turning its turret's nodes and its tires, so what a
+    /// dressing found of one holds for the other.
     pub(crate) fn same_model(&self, other: &Self) -> bool {
         self.scene == other.scene
             && self.scale == other.scale
             && self.bone == other.bone
             && self.turret == other.turret
+            && self.tires == other.tires
     }
 
     /// The models `models` of `source`, each name of each placed in its scene of `scenes`: a
-    /// model at a bone names a node of the first model's scene, and a turret's nodes are of a
-    /// model that stands at no bone.
+    /// model at a bone names a node of the first model's scene, and a turret's nodes and its
+    /// tires are of a model that stands at no bone; a model of none of its tires turns none.
     pub(crate) fn all(
         source: ModelSource<'_>,
         models: &[ClientModel],
@@ -249,6 +269,7 @@ impl LookModel {
         let ModelSource {
             package,
             turret,
+            tires,
             known,
         } = source;
         let scene_of = |scenes: &mut LookScenes, model: &ClientModel| {
@@ -290,6 +311,21 @@ impl LookModel {
                     angle: turned(turret.angle),
                     pitch: turned(turret.pitch),
                 };
+                let tires = tires.filter(|_| model.bone.is_none()).map(|tires| {
+                    let mut wheels = [NodeMask::default(); 4];
+                    for tire in &tires.nodes {
+                        let Some(at) = scenes.node(scene, &tire.node) else {
+                            continue;
+                        };
+                        let wheel = &mut wheels[WheelPose::wheel(tire.axle, tire.side)];
+                        *wheel = wheel.union(NodeMask::of([at.index()]));
+                    }
+                    TiresAt {
+                        wheels,
+                        spin: tires.spin,
+                        slide: tires.slide,
+                    }
+                });
                 let bone = model.bone.as_deref().zip(host);
                 Self {
                     scene,
@@ -297,6 +333,7 @@ impl LookModel {
                     hide,
                     bone: bone.and_then(|(bone, host)| scenes.node(host, bone)),
                     turret,
+                    tires,
                     upgrades,
                     rounds,
                     stock,
@@ -324,6 +361,7 @@ pub(crate) mod reach_in {
                 scene,
                 hide: NodeMask::of(hide.iter().copied()),
                 turret: TurretAt::default(),
+                tires: None,
             }
         }
 
@@ -337,6 +375,17 @@ pub(crate) mod reach_in {
         pub(crate) fn turned(self, scenes: &LookScenes) -> [Option<&str>; 2] {
             let names = scenes.names(self.scene);
             [self.turret.angle, self.turret.pitch].map(|at| Some(&*names[at?.index()]))
+        }
+
+        /// The names of the nodes of each of its tires' wheels, by their places; none of no tire.
+        pub(crate) fn wheel_names(self, scenes: &LookScenes) -> Option<[Vec<&str>; 4]> {
+            let names = scenes.names(self.scene);
+            let tires = self.tires?;
+            Some(
+                tires
+                    .wheels
+                    .map(|wheel| wheel.iter().map(|at| &*names[at]).collect()),
+            )
         }
     }
 }

@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use bevy_ecs::change_detection::{DetectChanges, Ref};
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
+use bevy_ecs::query::{Has, With, Without};
 use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_common::Tick;
 use campfire_math::Vec3;
@@ -22,6 +22,7 @@ use crate::route_asks::{Ask, AskingUnits, PlanWalker, RouteAsks, RouteSearch};
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
 use crate::segment::Segment;
+use crate::trampler::Trampler;
 use crate::walker::Walker;
 
 /// The walkers' routes to their destinations: asked as they change, and planned.
@@ -59,7 +60,7 @@ impl Routing {
                 Ref<'_, Destination>,
                 RouteMut,
                 (&mut Progress, &mut AsideDepth, &mut Hemmed),
-                (Option<&Body>, Option<&Team>),
+                (Option<&Body>, Option<&Team>, Has<Trampler>),
                 Option<&PathWalker>,
             ),
             (With<MoveStep>, Without<Dead>),
@@ -77,7 +78,7 @@ impl Routing {
             destination,
             mut route,
             (mut progress, mut depth, mut hemmed),
-            (body, team),
+            (body, team, tramples),
             path,
         ) in &mut units
         {
@@ -85,7 +86,7 @@ impl Routing {
             if !(changed || returned.binary_search(&entity).is_ok()) {
                 continue;
             }
-            let walker = Walker::walking(body);
+            let walker = Walker::walking(body, tramples);
             match destination.goal() {
                 None if route.read().is_arrived_short() => {}
                 None => {
@@ -193,7 +194,7 @@ impl Routing {
             asking
         });
         asks.read(held.iter().map(|&DueUnit { id, entity }| {
-            let (_, _, &at, route, body, team, progress, leaving) =
+            let (_, _, &at, route, (body, tramples), team, progress, leaving) =
                 units.get(entity).expect("a walker that asks");
             // A stuck walker's route walls the friends hemmed in and the units of other teams, as
             // one of them may be what holds it (04-capabilities/navigation.md, A friend that
@@ -212,7 +213,7 @@ impl Routing {
                     id,
                     entity,
                     position: at.get(),
-                    walker: Walker::walking(body),
+                    walker: Walker::walking(body, tramples),
                     team: team.copied(),
                     walls,
                     goal: route.goal().expect("a unit that asked a route has a goal"),

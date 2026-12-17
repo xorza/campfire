@@ -13,16 +13,16 @@ use campfire_sim::{
     UnitDues, Unpredicted,
 };
 use campfire_stats::UnitStats;
-use campfire_units::{Body, Dead, Owner, StatusTags, UnitsWorld, Walk, WalkReadOnly};
+use campfire_units::{Body, Dead, Leaving, Owner, StatusTags, UnitsWorld, Walk, WalkReadOnly};
 use campfire_values::{ActionId, Team, UnitTags, UnitType};
 
 use crate::Production;
 use crate::gather_loop::checked_gather::CheckedGather;
 use crate::gather_loop::gather_view::{GatherView, HeldNode};
 use crate::gather_loop::hurt_nodes::{CrippleChange, HurtNodes};
-use crate::gather_loop::step::{Onward, Step};
+use crate::gather_loop::step::{LoadJoin, Onward, Step};
 use crate::gather_spec::GatherSpec;
-use crate::gatherer::{GatherOrder, GatherStep, Gatherer, Load};
+use crate::gatherer::{ExitTo, GatherOrder, GatherStep, Gatherer, Load};
 use crate::node::Node;
 use crate::node_book::NodeBook;
 use crate::order_dues;
@@ -309,8 +309,10 @@ impl GatherLoop {
             let gatherer = world.get::<Gatherer>(worker).expect("a waiting worker");
             let order = gatherer.order().expect("a waiting worker's loop");
             let unit_type = *world.get::<UnitType>(entity).expect("a node has a type");
+            // A node of waiting places, or of a drive, is taken from where its worker comes to it
+            // (04-capabilities/production.md, A dock may drive its gatherer through).
             let places = world.resource::<NodeBook>().waiting(unit_type);
-            let step = if places.is_empty() {
+            let step = if places.is_empty() && !Self::drives(world, entity) {
                 GatherStep::Gathering { since: now }
             } else {
                 GatherStep::ToNode
@@ -353,7 +355,7 @@ impl GatherLoop {
         let with = |step| Some(GatherOrder { step, ..order });
         match step {
             Step::Hold => {}
-            Step::Walk(to) => Walk::go_to(world, entity, Some(to)),
+            Step::Walk(goal) => Walk::go(world, entity, Some(goal)),
             Step::Stand => Walk::go_to(world, entity, None),
             Step::Stop => {
                 Walk::go_to(world, entity, None);
@@ -388,12 +390,21 @@ impl GatherLoop {
                 Walk::go_to(world, entity, None);
                 set(world, with(GatherStep::Waiting { since: now }));
             }
+            Step::Enter { dock, node } => {
+                let id = *world.get::<StableId>(entity).expect("a worker has an id");
+                if let Some(mut node) = node.and_then(|node| Self::node_mut(world, node)) {
+                    node.hold(Some(id));
+                }
+                set(world, with(GatherStep::Entering { dock }));
+            }
+            Step::Exited => Self::exited(world, workers, entity, order),
             Step::Take(node) => {
                 Walk::go_to(world, entity, None);
                 let id = *world.get::<StableId>(entity).expect("a worker has an id");
-                if let Some(mut node) = Self::node_mut(world, node) {
-                    node.hold(Some(id));
+                if let Some(mut held) = Self::node_mut(world, node) {
+                    held.hold(Some(id));
                 }
+                Self::inside(world, entity, node);
                 set(world, with(GatherStep::Gathering { since: now }));
             }
             Step::Collect(node) => Self::collect(world, workers, entity, order, node),
@@ -405,6 +416,9 @@ impl GatherLoop {
             ),
             Step::Unload(drop_off) => {
                 Walk::go_to(world, entity, None);
+                if let Some(dock) = world.resource::<EntityIndex>().get(drop_off) {
+                    Self::inside(world, entity, dock);
+                }
                 set(
                     world,
                     with(GatherStep::Delivering {
@@ -413,7 +427,7 @@ impl GatherLoop {
                     }),
                 );
             }
-            Step::Deliver(onward) => Self::deliver::<F>(world, entity, order, onward),
+            Step::Deliver(join) => Self::deliver::<F>(world, entity, order, join),
             Step::Regroup(at) => set(world, with(GatherStep::Regrouping { at })),
         }
     }
@@ -467,13 +481,64 @@ impl GatherLoop {
             Gatherer::set_in(world, entity, Some(gathering));
             return;
         }
-        let to_drop_off = GatherOrder {
-            step: GatherStep::ToDropOff { drop_off: None },
-            ..order
-        };
-        Gatherer::set_in(world, entity, Some(to_drop_off));
         let id = *world.get::<StableId>(node).expect("a node has an id");
-        Self::free(world, workers, node, id);
+        // A node of a drive stays its worker's until it leaves by its end
+        // (04-capabilities/production.md, A dock may drive its gatherer through).
+        let step = if Self::drives(world, node) {
+            GatherStep::Exiting {
+                dock: id,
+                then: ExitTo::DropOff,
+            }
+        } else {
+            GatherStep::ToDropOff { drop_off: None }
+        };
+        Gatherer::set_in(world, entity, Some(GatherOrder { step, ..order }));
+        if !matches!(step, GatherStep::Exiting { .. }) {
+            Self::free(world, workers, node, id);
+        }
+    }
+
+    /// Whether the unit of `entity` is a dock of a drive.
+    fn drives(world: &World, entity: Entity) -> bool {
+        let unit_type = *world.get::<UnitType>(entity).expect("a dock has a type");
+        let dock = world.resource::<NodeBook>().dock(unit_type);
+        dock.is_some_and(|dock| dock.drive.is_some())
+    }
+
+    /// Sets the worker of `entity` inside the dock of `dock`, when it is a dock of a drive, which
+    /// navigation passes it through until their bodies part (04-capabilities/navigation.md, A
+    /// worker inside its dock passes through it).
+    fn inside(world: &mut World, entity: Entity, dock: Entity) {
+        if !Self::drives(world, dock) {
+            return;
+        }
+        let id = *world.get::<StableId>(dock).expect("a dock has an id");
+        if let Some(mut leaving) = world.get_mut::<Leaving>(entity) {
+            Leaving::enter(&mut leaving, id);
+        }
+    }
+
+    /// Takes the worker of `entity`, in its loop `order`, out of the dock it left by its drive's
+    /// end, on as its exit says; a node it held frees to the next.
+    fn exited(world: &mut World, workers: &mut Gatherers, entity: Entity, order: GatherOrder) {
+        let GatherStep::Exiting { dock, then } = order.step else {
+            panic!("a worker exits from its exit");
+        };
+        let step = match then {
+            ExitTo::DropOff => Some(GatherStep::ToDropOff { drop_off: None }),
+            ExitTo::Node => Some(GatherStep::ToNode),
+            ExitTo::Regroup => Some(GatherStep::Regrouping { at: None }),
+            ExitTo::End => None,
+        };
+        let next = step.map(|step| GatherOrder { step, ..order });
+        Gatherer::set_in(world, entity, next);
+        if dock == order.node.node {
+            let left = LeftLoop {
+                worker: entity,
+                order,
+            };
+            Self::leave(world, workers, left);
+        }
     }
 
     /// The node of `entity` to write; none on a client for a node it holds as the server sent
@@ -486,11 +551,13 @@ impl GatherLoop {
         Some(world.get_mut::<Node>(entity).expect("a node"))
     }
 
-    /// Joins the delivery of the load of the worker of `entity`, which its player's resources
-    /// take, to them, and sends it `onward`: back to a node, to regroup, or nowhere, as its loop
-    /// ends. A predicting client's form `F` joins nothing to the resources, which are the
-    /// server's, and drops the load as the server does.
-    fn deliver<F: RoleForm>(world: &mut World, entity: Entity, order: GatherOrder, onward: Onward) {
+    /// Joins the delivery of the load of the worker of `entity`, which its player's resources take,
+    /// to them, and sends it on as `join` says: back to a node, to regroup, or nowhere, as its
+    /// loop ends, first out by the drop-off's end for one of a drive (04-capabilities/production.md,
+    /// A dock may drive its gatherer through). A predicting client's form `F` joins nothing to the
+    /// resources, which are the server's, and drops the load as the server does.
+    fn deliver<F: RoleForm>(world: &mut World, entity: Entity, order: GatherOrder, join: LoadJoin) {
+        let LoadJoin { onward, at } = join;
         Walk::go_to(world, entity, None);
         let gatherer = *world.get::<Gatherer>(entity).expect("a worker");
         if let Some(load) = gatherer.load().filter(|_| !F::PREDICTS) {
@@ -512,6 +579,26 @@ impl GatherLoop {
         }
         let mut gatherer = world.get_mut::<Gatherer>(entity).expect("a worker");
         gatherer.carry(None);
+        let dock = at.and_then(|at| world.resource::<EntityIndex>().get(at));
+        if let (Some(at), Some(dock)) = (at, dock.filter(|&dock| Self::drives(world, dock))) {
+            Self::inside(world, entity, dock);
+            let (node, then) = match onward {
+                Onward::To(node) => (node, ExitTo::Node),
+                Onward::Regroup => (order.node, ExitTo::Regroup),
+                Onward::End => (order.node, ExitTo::End),
+            };
+            let step = GatherStep::Exiting { dock: at, then };
+            Gatherer::set_in(
+                world,
+                entity,
+                Some(GatherOrder {
+                    node,
+                    step,
+                    ..order
+                }),
+            );
+            return;
+        }
         let next = match onward {
             Onward::To(node) => Some(GatherOrder {
                 node,

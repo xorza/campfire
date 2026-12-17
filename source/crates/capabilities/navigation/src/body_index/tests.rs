@@ -9,6 +9,7 @@ fn body(id: StableId, x: i64, z: i64, radius: Num) -> IndexedBody {
         position: Vec3::new(Num::int(x), Num::ZERO, Num::int(z)),
         shape: Shape::Circle(Radius::new(radius).unwrap()),
         layer: Layer::FIRST,
+        trampled: false,
     }
 }
 
@@ -100,6 +101,7 @@ fn the_index_finds_each_body_near_once_and_follows_its_changes() {
         let walker = Walker {
             layer,
             radius: Distance::new(Num::int(3)).unwrap(),
+            tramples: false,
         };
         // 3 m from each center to the segment along z = −13: within the radii's 1 + 3 = 4 m.
         assert_eq!(index.blocks(beside, walker), blocked, "{layer:?}");
@@ -125,6 +127,7 @@ fn the_index_finds_each_body_near_once_and_follows_its_changes() {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::ONE).unwrap(),
+        tramples: false,
     };
     let side = |z| Segment::new(Vec3::from((-500, 0, z)), Vec3::from((500, 0, z)));
     assert!(index.blocks(side(50), walker) && !index.blocks(side(52), walker));
@@ -187,6 +190,7 @@ fn a_search_meets_every_body_that_comes_within_its_reach() {
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::ONE).unwrap(),
+            tramples: false,
         };
         let reached = bodies.iter().any(|body| {
             segment.comes_closer(body.position, walker.radius.get() + body.shape.bound())
@@ -201,6 +205,7 @@ fn a_search_meets_every_body_that_comes_within_its_reach() {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::ONE).unwrap(),
+        tramples: false,
     };
     let none = index.blocks_where(across, walker, |_| false);
     let first = index.blocks_where(across, walker, |_| true);
@@ -255,6 +260,7 @@ fn a_segment_is_blocked_exactly_when_a_body_comes_closer_reach() {
                 Radius::new(Num::from_bits(next(3).cast_signed() * quarter)).unwrap(),
             ),
             layer: Layer::FIRST,
+            trampled: false,
         });
     }
     assert!(fine.update(&scattered));
@@ -276,6 +282,7 @@ fn a_segment_is_blocked_exactly_when_a_body_comes_closer_reach() {
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::from_bits((next(4).cast_signed() + 1) * quarter)).unwrap(),
+            tramples: false,
         };
         let reached = bodies.iter().any(|body| {
             segment.comes_closer(body.position, walker.radius.get() + body.shape.bound())
@@ -312,6 +319,7 @@ fn a_layer_whose_rows_spread_wide_still_meets_exactly_its_bodies() {
     let walker = |layer: u8| Walker {
         layer: Layer::new(layer),
         radius: Distance::new(Num::ONE).unwrap(),
+        tramples: false,
     };
     // 4 m off the bodies' line, past their 1 m and the walker's 1 m; 1 m off, within them.
     assert!(!index.blocks(Segment::new(point(4, 0), point(4, far)), walker(0)));
@@ -331,6 +339,7 @@ fn a_route_is_blocked_only_by_a_body_of_its_layer_the_last_update_put_in() {
         position: Vec3::from((x, 0, z)),
         shape: Shape::Circle(Radius::new(Num::ONE).unwrap()),
         layer,
+        trampled: false,
     };
     let (far, touching, near, above) = (
         post(5, 3, Layer::FIRST),
@@ -341,6 +350,7 @@ fn a_route_is_blocked_only_by_a_body_of_its_layer_the_last_update_put_in() {
     let walker = Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::ONE).unwrap(),
+        tramples: false,
     };
     let legs = [
         Segment::new(Vec3::from((0, 0, 0)), Vec3::from((10, 0, 0))),

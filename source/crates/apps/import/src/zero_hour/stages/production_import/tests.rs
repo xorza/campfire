@@ -7,8 +7,8 @@ use campfire_codec::Toml;
 use campfire_interaction::{EnterData, FireData, RiderCount, UseData};
 use campfire_math::Distance;
 use campfire_production::{
-    DriveData, DriveFastData, DrivenData, DropOffData, EmptyNode, FramePoint, GatherData, NodeData,
-    PlaceData, RebuildData, SpawnsData,
+    DriveData, DriveFastData, DrivenData, DropOffData, EmptyNode, FramePoint, GatherData,
+    GatherDock, NodeData, PlaceData, RebuildData, SpawnsData,
 };
 use campfire_projectiles::{
     FallDrag, FreeFallData, ProjectileData, ProjectileFlightData, ProjectileHits,
@@ -28,7 +28,6 @@ use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
 use crate::zero_hour::loss::import_loss::ImportLoss;
-use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
@@ -316,7 +315,8 @@ fn a_sites_start_is_the_least_share_of_billionths_that_gives_one_life() {
     assert_eq!(share(Num::HALF), Share::ALL);
 }
 
-/// A China supply center that trains and frees its truck, a dock that stays, a pile that goes,
+/// A China supply center that trains and frees its truck and stops its gatherers at it, a dock that
+/// stays and drives its gatherers through, a pile that goes,
 /// a dock of no box, a helipad that frees a helicopter, a tunnel that trains nothing and frees
 /// a guard, a Helix whose AI module carries no box, and two hackers.
 const SUPPLY: &str = "Object Center\n\
@@ -325,7 +325,7 @@ const SUPPLY: &str = "Object Center\n\
      Behavior = SupplyCenterProductionExitUpdate M2\n  NaturalRallyPoint = X:52 Y:0 Z:0\n End\n\
      Behavior = SpawnBehavior M3\n  SpawnNumber = 1\n  SpawnTemplateName = Truck\n\
        OneShot = Yes\n End\n\
-     Behavior = SupplyCenterDockUpdate M4\n End\n\
+     Behavior = SupplyCenterDockUpdate M4\n  AllowsPassthrough = No\n End\n\
     End\n\
     Object Truck\n Locomotor = SET_NORMAL TankTreads\n\
      Behavior = SupplyTruckAIUpdate M1\n  MaxBoxes = 4\n  SupplyCenterActionDelay = 400\n\
@@ -441,12 +441,14 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         names.unit_type(object, &rules).unwrap();
     }
     let declared = declared;
-    // The dock's model docks at (10, 20) and the center's at (−5, 0), on the game's axes; the
-    // dock's and the pile's models each name three waiting places.
+    // The dock's model docks at (10, 20) and the center's at (−5, 0), on the game's axes, each
+    // entered at (−20, 20) and left by (30, 20); the dock's and the pile's models each name three
+    // waiting places.
     let mut bones = Additions::default();
     for (name, dock) in [("dock", [10.0, 20.0]), ("center", [-5.0, 0.0])] {
         let name = TypeName::new(&ImportName::of(name.as_bytes())).unwrap();
         bones.type_mut(&name).dock = Some(dock);
+        bones.type_mut(&name).dock_drive = Some([[-20.0, 20.0], [30.0, 20.0]]);
     }
     for name in ["dock", "pile"] {
         let name = TypeName::new(&ImportName::of(name.as_bytes())).unwrap();
@@ -456,13 +458,14 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
     let (import, additions) = (&produced.import, &produced.stores.additions);
     let supply = &import.supply;
     let name = |name: &str| TypeName::new(&ImportName::of(name.as_bytes())).unwrap();
-    let frame = |x: i64, z: i64| FramePoint::new([Num::int(x), Num::int(z)]);
+    let frame = |x: i64, z: i64| FramePoint::new([Num::int(x), Num::int(z)]).unwrap();
 
     // The dock holds its 400 boxes, 30,000, and stays, docked at (10, −20) on the engine's axes,
-    // its waiting places the first 2 of its model's 3, as its 2 approaches name; the pile its 150,
-    // 11,250, and goes, docked at its body, of no waiting place, as any number approach it
-    // (04-capabilities/production.md, A dock has its point; 04-capabilities/production.md, A node's
-    // workers wait at its places).
+    // driven through from (−20, −20) to (30, −20), as it passes its gatherers by default
+    // (09-zero-hour.md, The import gives a dock's drive), its waiting places the first 2 of its
+    // model's 3, as its 2 approaches name; the pile its 150, 11,250, and goes, docked at its body,
+    // of no waiting place, as any number approach it (04-capabilities/production.md, A dock has its
+    // point; 04-capabilities/production.md, A node's workers wait at its places).
     let node = |amount, empty, dock, waiting| NodeData {
         resource: declared("money"),
         amount: NonZeroU32::new(amount).unwrap(),
@@ -471,7 +474,14 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         waiting,
         cripple: None,
     };
-    let waiting = [frame(1, -2), frame(3, -4)].map(Option::unwrap).to_vec();
+    let waiting = vec![frame(1, -2), frame(3, -4)];
+    let driven = GatherDock {
+        at: frame(10, -20),
+        drive: Some(DockDrive {
+            start: frame(-20, -20),
+            end: frame(30, -20),
+        }),
+    };
     let nodes: Vec<(&str, &NodeData)> = additions
         .iter()
         .filter_map(|(name, added)| Some((name.as_str(), added.node.as_ref()?)))
@@ -481,16 +491,19 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
         [
             (
                 "dock",
-                &node(30_000, EmptyNode::Stays, frame(10, -20), waiting)
+                &node(30_000, EmptyNode::Stays, Some(driven), waiting)
             ),
             ("pile", &node(11_250, EmptyNode::Goes, None, Vec::new())),
         ]
     );
-    // The center takes money, docked at (−5, 0), starts its gatherers and frees its truck, which
-    // it trains.
+    // The center takes money, docked at (−5, 0) with no drive, as it passes no gatherer, starts
+    // its gatherers and frees its truck, which it trains.
     let money = DropOffData {
         resources: vec![declared("money")],
-        dock: frame(-5, 0),
+        dock: Some(GatherDock {
+            at: frame(-5, 0),
+            drive: None,
+        }),
     };
     let drop_offs: Vec<(&str, &DropOffData)> = additions
         .iter()
@@ -2366,7 +2379,8 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     // marker alone, whose button drops, as the power is the center's lists. A power of a list
     // of two objects, and one of infantry, drop. A van's scan, of no science, needs an upgrade
     // and makes a ping of 150 m that holds 7.5 s and shrinks over 2.5 s: an area that sees, of
-    // 8333 ms (`PingScan`), on the van's own timer; a ping that shrinks to 50 m drops.
+    // 8333 ms (`PingScan`), on the van's own timer, and starts paused, so it is cast only once
+    // its unpause's tag holds too; a ping that shrinks to 50 m drops.
     const OBJECTS: &str = "\
         Object Center\n CommandSet = CenterSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Repair\n\
@@ -2383,7 +2397,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
           CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
         Object Van\n CommandSet = VanSet\n\
          Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Scan\n  OCL = Ping\n\
-          CreateLocation = CREATE_AT_LOCATION\n End\n\
+          CreateLocation = CREATE_AT_LOCATION\n  StartsPaused = Yes\n End\n\
          Behavior = OCLSpecialPower M2\n  SpecialPowerTemplate = Far\n  OCL = Far\n\
           CreateLocation = CREATE_AT_LOCATION\n End\nEnd\n\
         Object Ping\n VisionRange = 150.0\n\
@@ -2531,7 +2545,8 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
     };
     // The outpost's marker is no area, as its button dropped before it.
     assert_eq!(areas, [("marker1", &area), ("ping", &ping)]);
-    // The scan: the van's own timer, while the van holds the tag of its upgrade, and no heal.
+    // The scan: the van's own timer, while the van holds the tag of its upgrade and its unpause's,
+    // and no heal.
     let scan = declared("power_scan");
     let van = TypeName::named("van");
     assert_eq!(
@@ -2546,10 +2561,13 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         holder: CooldownHolder::Unit,
         public: true,
     };
-    let held = TagFilterData::new([FilterTag {
-        name: declared("upgrade_scan_held"),
-        negated: false,
-    }]);
+    let held =
+        TagFilterData::new(
+            ["upgrade_scan_held", "power_scan_unpause"].map(|name| FilterTag {
+                name: declared(name),
+                negated: false,
+            }),
+        );
     let expected = ImportedAction {
         keys: cast.keys(Some(held), own, "action-power-scan"),
         made: MadeSection::Cast(cast),
@@ -2561,7 +2579,7 @@ fn a_power_of_a_marker_s_burst_is_a_cast_of_its_building_and_its_sciences_raise_
         "starts_cooling = true",
         "cooldown_waits = true",
         "public = true",
-        "when = \"all:upgrade_scan_held\"",
+        "when = \"all:upgrade_scan_held:power_scan_unpause\"",
         "[delivery]\narea = \"ping\"",
     ] {
         assert!(table.contains(line), "{line} of {table}");

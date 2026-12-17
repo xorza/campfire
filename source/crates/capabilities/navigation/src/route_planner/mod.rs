@@ -8,7 +8,7 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::StableId;
 
 use crate::body_index::{BodyIndex, IndexedBody};
-use crate::crowd_costs::CrowdPrice;
+use crate::crowd_costs::{CrowdCosts, CrowdPrice};
 use crate::deck_joins::LayerSide;
 use crate::pathing_grid::Clearance;
 use crate::pathing_grid::Twin;
@@ -55,6 +55,8 @@ pub struct RoutePlanner {
     expanded: Vec<u32>,
     /// A short route's window cells its blockers block, one bit a cell, row by row.
     overlay: Vec<u64>,
+    /// A short route's window cells the friends it crosses hold, one bit a cell, row by row.
+    crossed: Vec<u64>,
     /// The cells of its layer the unit a walker walks into alone blocks it from, one bit a cell,
     /// row by row, which it may pass, and the runs marked, which the next route clears.
     excused: Vec<u64>,
@@ -89,11 +91,15 @@ pub(crate) struct Walkable<'a> {
     pub(crate) ignores: Option<StableId>,
 }
 
-/// A short route's window of cells, which it stays in, and the units that block it there.
+/// A short route's window of cells, which it stays in, the units that block it there, and the
+/// friends it crosses there at Zero Hour's price of a cell an ally that stands holds, on none of
+/// which a step aside ends (04-capabilities/navigation.md, A friend yields across the friends it
+/// may not move).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Short<'a> {
     pub(crate) window: Window,
     pub(crate) blockers: &'a [IndexedBody],
+    pub(crate) crossed: &'a [IndexedBody],
 }
 
 /// A square of cells, columns and rows from `low` to `high`, both in, `[column, row]` each.
@@ -313,6 +319,7 @@ impl RoutePlanner {
             cells: Vec::new(),
             expanded: Vec::new(),
             overlay: Vec::new(),
+            crossed: Vec::new(),
             excused: vec![0; cells.div_ceil(64)],
             excused_runs: Vec::new(),
             nearest: NearestScratch::default(),
@@ -619,22 +626,36 @@ impl RoutePlanner {
         tests
     }
 
-    /// Marks the window cells a short route's blockers block for the clearance's walker:
-    /// those whose centers come closer to one than the two radii together. Each row's run of a
-    /// blocker's cells is cut to the window before it is marked.
+    /// Marks the window cells a short route's blockers block for the clearance's walker, and
+    /// those the friends it crosses hold: those whose centers come closer to one than the two
+    /// radii together. Each row's run of a body's cells is cut to the window before it is marked.
     fn mark_blockers(&mut self, walkable: Walkable<'_>) {
         let Some(short) = walkable.short else {
             return;
         };
         let grid = walkable.clearance.grid();
         let radius = walkable.clearance.walker().radius;
-        self.overlay.clear();
-        self.overlay.resize(short.window.cells().div_ceil(64), 0);
-        for body in short.blockers {
-            body.spans_closer(grid, radius.get(), |cells| {
-                Self::mark(&mut self.overlay, grid, short.window, cells);
-            });
+        let words = short.window.cells().div_ceil(64);
+        for (overlay, bodies) in [
+            (&mut self.overlay, short.blockers),
+            (&mut self.crossed, short.crossed),
+        ] {
+            overlay.clear();
+            overlay.resize(words, 0);
+            for body in bodies {
+                body.spans_closer(grid, radius.get(), |cells| {
+                    Self::mark(overlay, grid, short.window, cells);
+                });
+            }
         }
+    }
+
+    /// Whether a friend a short route on `walkable` crosses holds the cell at `column` and `row`.
+    fn crosses(&self, walkable: Walkable<'_>, [column, row]: [usize; 2]) -> bool {
+        walkable.short.is_some_and(|short| {
+            short.window.contains(column, row)
+                && Self::is_set(&self.crossed, short.window.local(column, row))
+        })
     }
 
     /// Marks in `overlay` the cells of `cells`, a run of one row of `grid`, that `window` holds.
@@ -755,7 +776,11 @@ impl RoutePlanner {
         }
         for (next, place, step) in reached.into_iter().flatten() {
             let price = match self.of_node(next) {
-                (LayerSide::Own, cell) => walkable.crowd.map_or(0, |crowd| crowd.of(cell)),
+                (LayerSide::Own, cell) => {
+                    let crossed = self.crosses(walkable, place);
+                    walkable.crowd.map_or(0, |crowd| crowd.of(cell))
+                        + if crossed { CrowdCosts::MOVABLE } else { 0 }
+                }
                 (LayerSide::Twin, _) => 0,
             };
             let cost = self.costs[at] + step + price;

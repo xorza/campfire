@@ -89,6 +89,7 @@ pub(crate) fn route_planner(c: &mut Criterion) {
                     short: Some(Short {
                         window: yielding.window,
                         blockers: &blockers[yielding.blockers.clone()],
+                        crossed: &[],
                     }),
                     ..walkable
                 };

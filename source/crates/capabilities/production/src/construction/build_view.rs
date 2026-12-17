@@ -197,6 +197,7 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
             unit_type: building.spec.unit_type,
             position: placed.position,
             angle,
+            body: placed.body,
             cost: checked.values.cost,
             price,
             cooldown: checked.values.cooldown,

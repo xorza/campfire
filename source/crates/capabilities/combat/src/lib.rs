@@ -212,7 +212,7 @@ pub use crate::target_modifier_book::{TargetModifier, TargetModifierBook};
 pub use crate::target_modifier_data::TargetModifierData;
 pub use crate::turret::Turret;
 pub use crate::turret::turret_aim::TurretAim;
-pub use crate::turret::turret_data::{TurretData, TurretPatch, TurretPitchData};
+pub use crate::turret::turret_data::{TurretData, TurretPatch, TurretPitchData, TurretSweepData};
 pub use crate::type_armor::{TaggedArmor, TypeArmor};
 pub use crate::type_struck::TypeStruck;
 pub use crate::unanswered_deaths::{DeathCall, OnUnitDeath, UnansweredDeaths};

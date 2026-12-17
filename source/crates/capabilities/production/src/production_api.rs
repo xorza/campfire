@@ -66,6 +66,7 @@ impl ProductionApi {
                 TagProperty::Blocks(Block::Produce),
                 Status::Runs(ApiVersion::FIRST),
             )
+            .tag_property(TagProperty::Cleared, Status::Runs(ApiVersion::FIRST))
             .data::<NodeData>(&[])
             .data::<DropOffData>(&[])
             .bind(

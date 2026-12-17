@@ -147,6 +147,11 @@ impl ModeSpec {
         self.walkers.get(unit_type).is_some()
     }
 
+    /// The kind of walker of a unit of `unit_type`, when it walks.
+    pub(crate) fn walker(&self, unit_type: UnitType) -> Option<Walker> {
+        self.walkers.get(unit_type).copied()
+    }
+
     /// Whether the mode spawns units of `unit_type`: a projectile or an area type it does not, as
     /// only actions deliver its units.
     pub(crate) fn spawns(&self, unit_type: UnitType) -> bool {
