@@ -67,6 +67,7 @@ mod own_player;
 mod own_result;
 mod perk_panel;
 mod placing;
+mod player_settings;
 mod pointer;
 mod power_bar;
 mod public_timers;

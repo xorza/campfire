@@ -169,11 +169,10 @@ impl SetupScreenPlugin {
         mut writes: SetupWrites<'_, '_>,
         mut commands: Commands<'_, '_>,
     ) {
-        let listed = match *reads.screen {
-            ShellScreen::MainMenu => None,
-            ShellScreen::Setup { listed } => listed,
+        let (setting_up, listed) = match *reads.screen {
+            ShellScreen::MainMenu | ShellScreen::Options => (false, None),
+            ShellScreen::Setup { listed } => (true, listed),
         };
-        let setting_up = *reads.screen != ShellScreen::MainMenu;
         let binding = &*reads.binding;
         let state = &*reads.state;
         let sources = reads.mode.layout_sources(&reads.assets);

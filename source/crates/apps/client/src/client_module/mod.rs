@@ -9,6 +9,7 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::TimePlugin;
 use bevy::window::{ExitCondition, Window, WindowPlugin};
 use campfire_app_threads::OneThreadPlugins;
+use campfire_client_files::SettingsFile;
 use campfire_common::EnumAll;
 use campfire_declarations::CapabilitySet;
 use campfire_host::{ClientLayout, Pace, ReportCamera};
@@ -30,6 +31,7 @@ use crate::learn_keys::LearnKeysPlugin;
 use crate::local_keys::LocalKeysPlugin;
 use crate::orders::OrdersPlugin;
 use crate::perk_panel::PerkPanelPlugin;
+use crate::player_settings;
 use crate::pointer::unit_picking::UnitPickingPlugin;
 use crate::power_bar::PowerBarPlugin;
 use crate::public_timers::PublicTimersPlugin;
@@ -376,8 +378,10 @@ impl ClientModule {
                 app.add_plugins(VitalsOverlayPlugin);
             }
             Self::ClientFiles => {
+                let settings = cx.keeps.data();
                 app.add_plugins(ClientFilesPlugin {
                     packages: Arc::clone(packages),
+                    settings: settings.map_or_else(SettingsFile::default, player_settings::read),
                 });
             }
             Self::View => {

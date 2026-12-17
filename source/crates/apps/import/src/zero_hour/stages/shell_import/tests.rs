@@ -1,6 +1,8 @@
-use campfire_client_files::{LayoutWindow, SetupSlot};
+use campfire_client_files::{LayoutWindow, PlayerSetting, SetupSlot};
 
 use super::*;
+use crate::zero_hour::format::ini::audio_ini::AudioSettings;
+use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::multiplayer_ini::samples::MULTIPLAYER;
 use crate::zero_hour::format::ini::multiplayer_ini::{MoneyChoices, MultiplayerIni};
@@ -8,7 +10,7 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::player_template_ini::samples::PLAYER_TEMPLATES;
 use crate::zero_hour::format::wnd::wnd_file::WndFile;
-use crate::zero_hour::format::wnd::wnd_file::samples::{main_menu, skirmish_setup};
+use crate::zero_hour::format::wnd::wnd_file::samples::{main_menu, options_menu, skirmish_setup};
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
@@ -30,6 +32,7 @@ fn layouts(missing: &[&str]) -> ShellLayouts {
         main_menu: layout("mainmenu.wnd", &main_menu(missing)),
         setup: layout("skirmishgameoptionsmenu.wnd", &setup),
         map_list: layout("skirmishmapselectmenu.wnd", &map_list),
+        options: layout("optionsmenu.wnd", &options_menu(missing)),
     }
 }
 
@@ -41,6 +44,8 @@ struct Offered {
     colors: ColorChoice,
     money: MoneyChoices,
     limits: LimitImport,
+    audio: AudioSettings,
+    game_data: GameDataIni,
 }
 
 impl Offered {
@@ -64,15 +69,29 @@ impl Offered {
             limits: LimitImport {
                 limits: BTreeMap::new(),
             },
+            // The flat sounds at 80 %, the positional at 60 %, the music silent, and the scroll at
+            // half its factor.
+            audio: AudioSettings {
+                sound_volume: 0.8,
+                sound_3d_volume: 0.6,
+                ..AudioSettings::default()
+            },
+            game_data: GameDataIni::default(),
         }
     }
 
-    fn sources(&self) -> SetupSources<'_> {
-        SetupSources {
-            start: &self.start,
-            colors: &self.colors,
-            money: &self.money,
-            limits: &self.limits,
+    fn sources(&self) -> ShellSources<'_> {
+        ShellSources {
+            setup: SetupSources {
+                start: &self.start,
+                colors: &self.colors,
+                money: &self.money,
+                limits: &self.limits,
+            },
+            options: OptionsSources {
+                audio: &self.audio,
+                game_data: &self.game_data,
+            },
         }
     }
 }
@@ -88,7 +107,10 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
     drop(import);
     let name = |text: &str| DeclaredName::new(text).unwrap();
     let names: Vec<&str> = shell.layouts.keys().map(DeclaredName::as_str).collect();
-    assert_eq!(names, ["main_menu", "skirmish", "skirmish_maps"]);
+    assert_eq!(
+        names,
+        ["main_menu", "options_menu", "skirmish", "skirmish_maps"]
+    );
     // The main drop-down shows; the other four start hidden.
     let layout = &shell.layouts[&name("main_menu")];
     let hidden: Vec<&str> = (layout.windows().iter())
@@ -112,8 +134,8 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
             "map_border4"
         ]
     );
-    // Seven buttons show a drop-down, Skirmish opens the setup and Exit leaves; Options has no
-    // action yet.
+    // Seven buttons show a drop-down, Skirmish opens the setup, Options the options and Exit
+    // leaves.
     let buttons: Vec<(&str, MenuAction)> = (menu.buttons().iter())
         .map(|button| (button.window.as_str(), button.action.clone()))
         .collect();
@@ -129,12 +151,14 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
             ("button_load_replay_back", show("map_border2")),
             ("button_diff_back", show("map_border")),
             ("button_skirmish", MenuAction::Setup),
+            ("button_options", MenuAction::Options),
             ("button_exit", MenuAction::Leave),
         ]
     );
-    // The fixture's string file lacks each of the 10 buttons' labels, so each drops its label.
+    // The fixture's string file lacks each of the 14 buttons' labels, the main menu's 10 and the
+    // options' 4, so each drops its label.
     let causes = causes(losses);
-    assert_eq!(causes.len(), 10);
+    assert_eq!(causes.len(), 14);
     assert!(
         (causes.iter()).all(|(_, cause)| *cause == WindowDropCause::Label),
         "{causes:?}"
@@ -227,4 +251,69 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
             "{refused:?}"
         );
     }
+}
+
+#[test]
+fn the_options_bind_the_sliders_of_the_settings_the_engine_holds_and_disable_the_other_widgets() {
+    let sources = Sources::new();
+    let (mut panel, mut losses) = (PanelImport::default(), LossLog::default());
+    let mut import = sources.import(&mut panel, &mut losses);
+    let offered = Offered::new();
+    let shell = ShellImport::convert(&layouts(&[]), offered.sources(), &mut import).unwrap();
+    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let options = shell.file.options().unwrap().fields();
+    assert_eq!(options.layout, name("options_menu"));
+    assert_eq!(
+        [&options.accept, &options.back],
+        [&name("button_accept"), &name("button_back")]
+    );
+    assert_eq!(options.defaults, Some(name("button_defaults")));
+    // The sounds' own is the louder of 80 % and 60 %, the scroll's half its factor; the music,
+    // silent, takes no slider, nor the voices, which the engine does not play.
+    let sliders: Vec<(&str, PlayerSetting, f32)> = (options.sliders.iter())
+        .map(|slider| (slider.window.as_str(), slider.setting, slider.own))
+        .collect();
+    assert_eq!(
+        sliders,
+        [
+            ("slider_sfxvolume", PlayerSetting::Sounds, 80.0),
+            ("slider_scroll_speed", PlayerSetting::Scroll, 50.0),
+        ]
+    );
+    // Every widget but a bound slider draws disabled, the hidden advanced options' too; a button
+    // the client disables by its binding.
+    let layout = &shell.layouts[&options.layout];
+    let disabled: Vec<&str> = (layout.windows().iter())
+        .filter(|window| window.disabled)
+        .filter_map(|window| window.name.as_ref().map(DeclaredName::as_str))
+        .collect();
+    assert_eq!(
+        disabled,
+        [
+            "slider_music_volume",
+            "slider_voice_volume",
+            "check_alternate_mouse",
+            "check3_dshadows"
+        ]
+    );
+    // A slider the layout lacks binds nothing; a menu that lacks its accept is refused.
+    drop(import);
+    let mut import = sources.import(&mut panel, &mut losses);
+    let lacking = ShellImport::convert(
+        &layouts(&["SliderSFXVolume"]),
+        offered.sources(),
+        &mut import,
+    );
+    let options = lacking.unwrap().file.options().unwrap().fields().clone();
+    let settings: Vec<PlayerSetting> = options
+        .sliders
+        .iter()
+        .map(|slider| slider.setting)
+        .collect();
+    assert_eq!(settings, [PlayerSetting::Scroll]);
+    let refused = ShellImport::convert(&layouts(&["ButtonAccept"]), offered.sources(), &mut import);
+    assert!(
+        matches!(&refused, Err(ZeroHourError::NoWindow { window, .. }) if window == "ButtonAccept"),
+        "{refused:?}"
+    );
 }

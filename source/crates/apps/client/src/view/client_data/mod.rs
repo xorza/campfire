@@ -8,7 +8,7 @@ use bevy::ecs::system::Commands;
 use campfire_client_files::{
     CameraFile, ClientFile, ClientObjects, ClientUnits, ColorsFile, EffectsFile, EndFile, FogFile,
     HudFile, KeysFile, LayoutFile, MapConditions, MapLights, PerksFile, PickingFile, SelectingFile,
-    SoundFile, TerrainFile,
+    SettingsFile, SoundFile, TerrainFile,
 };
 use campfire_common::{DeclaredName, ErrorReport, MapName};
 use campfire_package::ModePackages;
@@ -53,6 +53,8 @@ pub(crate) struct ClientLoad {
     pub(crate) effects: Option<EffectsFile>,
     /// The mode's own package's sound, `client/sound.toml`, its default for a package of none.
     pub(crate) sound: SoundFile,
+    /// The player's settings, which scale the camera's and the sound's of the mode's own.
+    pub(crate) settings: SettingsFile,
     /// The mode's own package's fog, `client/fog.toml`, its default for a package of none.
     pub(crate) fog: FogFile,
     /// The map's lights, which its units are drawn in.
@@ -100,11 +102,12 @@ pub(crate) struct PackageClient {
 }
 
 /// Reads the mode's client data as the client starts: the one source of `ClientLoad`, which goes
-/// once the start ran, of the facts the frames read, of `ClientPackages`, and of the `InputMap`,
-/// the mode's own package's `client/keys.toml`.
+/// once the start ran, with the player's settings `settings`, of the facts the frames read, of
+/// `ClientPackages`, and of the `InputMap`, the mode's own package's `client/keys.toml`.
 #[derive(Debug)]
 pub(crate) struct ClientFilesPlugin {
     pub(crate) packages: Arc<ModePackages>,
+    pub(crate) settings: SettingsFile,
 }
 
 impl Plugin for ClientFilesPlugin {
@@ -120,7 +123,10 @@ impl Plugin for ClientFilesPlugin {
             perks,
             ending,
         } = ClientLoad::read(&self.packages);
-        app.insert_resource(load);
+        app.insert_resource(ClientLoad {
+            settings: self.settings,
+            ..load
+        });
         if let Some(heights) = heights {
             app.insert_resource(heights);
             app.add_systems(Update, GroundHeights::follow);

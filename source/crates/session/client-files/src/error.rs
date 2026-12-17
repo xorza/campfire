@@ -5,6 +5,8 @@ use campfire_codec::{BinaryError, TomlError};
 use campfire_common::DeclaredName;
 use thiserror::Error;
 
+use crate::player_setting::PlayerSetting;
+
 /// Why a client file of a package does not read.
 #[derive(Debug, Error)]
 pub enum ClientFileError {
@@ -229,6 +231,30 @@ pub enum ShellFileError {
     /// A button opens the match setup, and the file holds none.
     #[error("the button {0} opens a match setup the shell lacks")]
     NoSetup(DeclaredName),
+    /// A button opens the options menu, and the file holds none.
+    #[error("the button {0} opens an options menu the shell lacks")]
+    NoOptions(DeclaredName),
+}
+
+/// Why a share of a player's setting is refused.
+#[derive(Debug, Clone, PartialEq, Error)]
+pub enum SettingsFileError {
+    /// The share is not a number from 0 to the most a share is.
+    #[error("the share {share} of `{}` is not a number from 0 to 10", setting.name())]
+    Share { setting: PlayerSetting, share: f32 },
+}
+
+/// Why a shell file's options menu is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum OptionsMenuError {
+    /// The slider of this window takes as the mode's own a value that is not a number above 0.
+    #[error("the slider {0} takes no number above 0 as the mode's own")]
+    Own(DeclaredName),
+    #[error("two sliders set `{}`", .0.name())]
+    SettingTwice(PlayerSetting),
+    /// The menu binds this window of its layout twice.
+    #[error("the window {0} is bound twice")]
+    WindowTwice(DeclaredName),
 }
 
 /// Why a shell file's match setup is refused.

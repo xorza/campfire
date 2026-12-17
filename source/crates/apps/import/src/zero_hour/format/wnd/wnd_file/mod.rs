@@ -760,6 +760,86 @@ pub(crate) mod samples {
         ]
     }
 
+    /// `Window\Menus\OptionsMenu.wnd` of the fixture install, but the windows `missing` names: its
+    /// sliders of the music, the sounds and the voices, from 0 to 100, and of the scroll, from 10
+    /// to 145, each of two boxes' images; its accept, back, defaults and keys buttons; a check box
+    /// of the alternate mouse; and the hidden window of the advanced display options, holding a
+    /// check box of the shadows.
+    pub(crate) fn options_menu(missing: &[&str]) -> String {
+        let named = |own: &str| format!("OptionsMenu.wnd:{own}");
+        let slider = |own: &str, least: i32, most: i32| {
+            let fields = format!(
+                "  SLIDERDATA = MINVALUE: {least}, MAXVALUE: {most};\n{}",
+                draws("DISABLED", &[(0, "Victorious"), (1, "Defeat")])
+            );
+            window(
+                "HORZSLIDER",
+                &named(own),
+                [404, 128, 612, 154],
+                "ENABLED+IMAGE",
+                &fields,
+                &[],
+            )
+        };
+        let button = |own: &str| {
+            let fields = format!("  TEXT = \"GUI:{own}\";\n");
+            window(
+                "PUSHBUTTON",
+                &named(own),
+                [10, 10, 90, 30],
+                "ENABLED",
+                &fields,
+                &[],
+            )
+        };
+        let check = |own: &str| {
+            let fields = draws("ENABLED", &[(1, "Victorious"), (2, "Defeat")]);
+            window(
+                "CHECKBOX",
+                &named(own),
+                [10, 40, 110, 60],
+                "ENABLED+IMAGE",
+                &fields,
+                &[],
+            )
+        };
+        let advanced = window(
+            "USER",
+            &named("WinAdvancedDisplayOptions"),
+            [100, 100, 700, 500],
+            "ENABLED+HIDDEN",
+            "",
+            &[check("Check3DShadows")],
+        );
+        let children = [
+            ("SliderMusicVolume", slider("SliderMusicVolume", 0, 100)),
+            ("SliderSFXVolume", slider("SliderSFXVolume", 0, 100)),
+            ("SliderVoiceVolume", slider("SliderVoiceVolume", 0, 100)),
+            ("SliderScrollSpeed", slider("SliderScrollSpeed", 10, 145)),
+            ("ButtonAccept", button("ButtonAccept")),
+            ("ButtonBack", button("ButtonBack")),
+            ("ButtonDefaults", button("ButtonDefaults")),
+            ("ButtonKeyboardOptions", button("ButtonKeyboardOptions")),
+            ("CheckAlternateMouse", check("CheckAlternateMouse")),
+            ("WinAdvancedDisplayOptions", advanced),
+        ];
+        let children: Vec<String> = (children.into_iter())
+            .filter(|(own, _)| !missing.contains(own))
+            .map(|(_, child)| child)
+            .collect();
+        let root = window(
+            "USER",
+            &named("OptionsMenuParent"),
+            [0, 0, 800, 600],
+            "ENABLED",
+            "",
+            &children,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
     /// `Window\Menus\ScoreScreen.wnd` of the fixture install: a root of the menu's ruler; a
     /// heading labeled `GUI:UnitsBuilt`; its leave button, of three images and labeled
     /// `GUI:MainMenu`; its buddies' button, filled; its chat, a list box holding a window; and a

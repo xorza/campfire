@@ -11,6 +11,7 @@ use campfire_values::Scalar;
 
 use crate::error::{SetupBindError, ShellLoadError};
 use crate::layout_bind_error::LayoutBindError;
+use crate::shell::layout_places::{BoundKind, LayoutPlaces};
 use crate::shell::pick_holders::PickHolders;
 use crate::shell::setup_state::SetupState;
 use crate::shell::shell_binding::ShellBinding;
@@ -88,23 +89,6 @@ pub(crate) enum SetupControl {
     Back,
 }
 
-/// The kinds a setup's windows are of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Button,
-    CheckBox,
-    ComboBox,
-    ListBox,
-    RadioButton,
-}
-
-/// The windows of a layout as a setup finds them by name.
-#[derive(Debug, Clone, Copy)]
-struct Places<'a> {
-    name: &'a DeclaredName,
-    layout: &'a LayoutFile,
-}
-
 impl SetupBinding {
     /// The setup `setup` of `mode`, its layouts `layout` and `list_layout`; an error for a window
     /// a layout lacks or holds of another kind, for a bot, a choice, a value, a team or an option
@@ -121,26 +105,26 @@ impl SetupBinding {
         let colors: Option<ColorsFile> = shell_file::read_if_held(files, &ColorsFile::path())?;
         let picks = Self::bound_picks(&fields, mode.data(), colors.as_ref());
         let defaults = Self::defaults(&fields, mode.data())?;
-        let windows = Places {
+        let windows = LayoutPlaces {
             name: &fields.layout,
             layout,
         };
         let map = &fields.map;
         let list = &fields.map_list;
-        let list_windows = Places {
+        let list_windows = LayoutPlaces {
             name: &list.layout,
             layout: list_layout,
         };
         let mut controls = Self::slot_controls(&fields, windows)?;
         for (at, option) in fields.options.iter().enumerate() {
             let kind = match &option.values {
-                OptionValues::Rows(_) => Kind::ComboBox,
-                OptionValues::Check { .. } => Kind::CheckBox,
+                OptionValues::Rows(_) => BoundKind::ComboBox,
+                OptionValues::Check { .. } => BoundKind::CheckBox,
             };
             let window = windows.of(&option.window, kind)?;
             controls.push(SetupControl::Option(at).at(window));
         }
-        let starts = windows.all(&map.starts, Kind::Button)?;
+        let starts = windows.all(&map.starts, BoundKind::Button)?;
         let of_starts =
             (starts.iter().enumerate()).map(|(at, &window)| SetupControl::Start(at).at(window));
         controls.extend(of_starts);
@@ -149,21 +133,21 @@ impl SetupBinding {
             (&fields.start, SetupControl::Begin),
             (&fields.back, SetupControl::Back),
         ] {
-            controls.push(control.at(windows.of(window, Kind::Button)?));
+            controls.push(control.at(windows.of(window, BoundKind::Button)?));
         }
-        let list_window = list_windows.of(&list.list, Kind::ListBox)?;
+        let list_window = list_windows.of(&list.list, BoundKind::ListBox)?;
         let WindowKind::ListBox(rows) = &list_layout.windows()[list_window].kind else {
             unreachable!("the map list was found a list box");
         };
         let list_columns = rows.columns.len();
         let list_controls = vec![
             SetupControl::Maps.at(list_window),
-            SetupControl::AcceptMap.at(list_windows.of(&list.accept, Kind::Button)?),
-            SetupControl::CancelMap.at(list_windows.of(&list.back, Kind::Button)?),
+            SetupControl::AcceptMap.at(list_windows.of(&list.accept, BoundKind::Button)?),
+            SetupControl::CancelMap.at(list_windows.of(&list.back, BoundKind::Button)?),
         ];
         let list_map = MapWindows {
             preview: list_windows.place(&list.preview)?,
-            starts: list_windows.all(&list.starts, Kind::Button)?,
+            starts: list_windows.all(&list.starts, BoundKind::Button)?,
         };
         let setup_map = MapWindows {
             preview: windows.place(&map.preview)?,
@@ -175,7 +159,7 @@ impl SetupBinding {
                 .map(|window| windows.place(window))
                 .collect::<Result<_, _>>()?,
             source: (list.source.as_ref())
-                .map(|window| list_windows.of(window, Kind::RadioButton))
+                .map(|window| list_windows.of(window, BoundKind::RadioButton))
                 .transpose()?,
             list_columns,
             defaults,
@@ -189,19 +173,19 @@ impl SetupBinding {
     /// The windows of each slot of `fields`.
     fn slot_controls(
         fields: &SetupMenuFields,
-        windows: Places<'_>,
+        windows: LayoutPlaces<'_>,
     ) -> Result<Vec<BoundControl>, LayoutBindError> {
         let mut controls = Vec::with_capacity((2 + fields.picks.len()) * fields.slots.len());
         for (at, slot) in fields.slots.iter().enumerate() {
             if let Some(player) = &slot.player {
-                let window = windows.of(player, Kind::ComboBox)?;
+                let window = windows.of(player, BoundKind::ComboBox)?;
                 controls.push(SetupControl::Player(at).at(window));
             }
             for (pick, window) in slot.picks.iter().enumerate() {
-                let window = windows.of(window, Kind::ComboBox)?;
+                let window = windows.of(window, BoundKind::ComboBox)?;
                 controls.push(SetupControl::Pick { slot: at, pick }.at(window));
             }
-            let team = windows.of(&slot.team, Kind::ComboBox)?;
+            let team = windows.of(&slot.team, BoundKind::ComboBox)?;
             controls.push(SetupControl::Team(at).at(team));
         }
         Ok(controls)
@@ -227,7 +211,6 @@ impl SetupBinding {
         }
     }
 
-    /// Whether the choice `choice` of `data` offers each of `values`.
     /// What `data` offers of each of the picks of `fields`, which `values_offered` checked, their
     /// rows in the players' colors of `colors` where it gives them.
     fn bound_picks(
@@ -255,6 +238,7 @@ impl SetupBinding {
             .collect()
     }
 
+    /// Whether the choice `choice` of `data` offers each of `values`.
     fn values_offered<'a>(
         data: &ModeData,
         choice: &DeclaredName,
@@ -321,57 +305,6 @@ impl SetupControl {
             window,
             control: self,
         }
-    }
-}
-
-impl Kind {
-    const fn of(kind: &WindowKind) -> Option<Self> {
-        match kind {
-            WindowKind::Button => Some(Self::Button),
-            WindowKind::CheckBox(_) => Some(Self::CheckBox),
-            WindowKind::ComboBox(_) => Some(Self::ComboBox),
-            WindowKind::ListBox(_) => Some(Self::ListBox),
-            WindowKind::RadioButton(_) => Some(Self::RadioButton),
-            WindowKind::Plain | WindowKind::Slider(_) | WindowKind::EntryField(_) => None,
-        }
-    }
-
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Button => "button",
-            Self::CheckBox => "check box",
-            Self::ComboBox => "combo box",
-            Self::ListBox => "list box",
-            Self::RadioButton => "radio button",
-        }
-    }
-}
-
-impl Places<'_> {
-    /// The place of the window `window`, of any kind.
-    fn place(self, window: &DeclaredName) -> Result<usize, LayoutBindError> {
-        (self.layout.place_of(window.as_str())).ok_or_else(|| LayoutBindError::NoWindow {
-            layout: self.name.clone(),
-            window: window.clone(),
-        })
-    }
-
-    /// The place of the window `window` of the kind `kind`.
-    fn of(self, window: &DeclaredName, kind: Kind) -> Result<usize, LayoutBindError> {
-        let place = self.place(window)?;
-        if Kind::of(&self.layout.windows()[place].kind) != Some(kind) {
-            return Err(LayoutBindError::Kind {
-                layout: self.name.clone(),
-                window: window.clone(),
-                kind: kind.name(),
-            });
-        }
-        Ok(place)
-    }
-
-    /// The places of the windows `windows`, each of the kind `kind`.
-    fn all(self, windows: &[DeclaredName], kind: Kind) -> Result<Vec<usize>, LayoutBindError> {
-        windows.iter().map(|window| self.of(window, kind)).collect()
     }
 }
 

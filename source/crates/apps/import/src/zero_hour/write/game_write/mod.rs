@@ -72,8 +72,9 @@ use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
 use crate::zero_hour::stages::science_import::{ScienceImport, ScienceSources};
-use crate::zero_hour::stages::shell_import::ShellImport;
+use crate::zero_hour::stages::shell_import::options_import::OptionsSources;
 use crate::zero_hour::stages::shell_import::setup_import::SetupSources;
+use crate::zero_hour::stages::shell_import::{ShellImport, ShellSources};
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
 use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
@@ -707,6 +708,13 @@ impl<'r> GameWrite<'r> {
             self.writer.write(EndFile::path(), &end.file.encode())?;
         }
         if let Some(layouts) = &game.shell_layouts {
+            let sources = ShellSources {
+                setup: sources,
+                options: OptionsSources {
+                    audio: &game.audio.settings,
+                    game_data: &game.game_data,
+                },
+            };
             let shell = ShellImport::convert(layouts, sources, &mut import)?;
             for (name, layout) in &shell.layouts {
                 self.writer

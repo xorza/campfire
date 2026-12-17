@@ -20,6 +20,15 @@ How Zero Hour's shell starts a skirmish, read on 16 December 2026 from [Generals
 - **The map's rows.** The map list sorts the maps by their number of players, then by name, and writes ` (<n>)` after each name; a map's name is its `WorldInfo`'s `mapName`, a label of the string table, and its picture `<map>.tga`, 128 pixels square for every map of the release game, stretched to the map's shape.
 - **Map selection.** `SkirmishMapSelectMenu.wnd` lists the maps in a scrolling list box, official and the player's own by two radio buttons, with the selected map's preview and its starts, OK and Back.
 
+## The options
+
+Read on 17 December 2026 from GeneralsX's `OptionsMenu.cpp`, `GameAudio.cpp` and `GlobalData.cpp`, and the release game's `OptionsMenu.wnd` and `AudioSettings.ini`.
+
+- **Its sliders.** `OptionsMenu.wnd` holds the sliders of the music, the sound effects and the voices, each from 0 to 100, of the scroll speed, from 10 to 145, and of the gamma, and its Accept, Cancel (`ButtonBack`) and Defaults buttons; its advanced display options' window starts hidden.
+- **A slider of a hundredths.** The menu shows each volume at a hundred times its volume, the sound effects at the louder of the flat and the positional sounds', and the scroll at a hundred times `m_keyboardScrollFactor`; Accept sets the music, the flat and the positional sounds to a hundredth of their sliders, the flat or the positional less `Relative2DVolume`'s share as `AudioSettings` gives it, and the scroll factor to a hundredth of its slider, and writes each to the player's `Options.ini`.
+- **The release game's defaults.** `AudioSettings.ini` gives the flat and the positional sounds 80 %, the speech 70 %, the music 55 % and `Relative2DVolume` −10 %; `GameData.ini`'s keyboard scroll factor is 0.5 until the options set one.
+- **The voices' slider.** The speech volume it sets reaches the streamed sounds, `AT_Streaming`: EVA's and the campaigns' speech, and the videos (`GameAudio.cpp`, `addAudioEvent`).
+
 ## The gadgets
 
 - **What the menus hold.** `SkirmishGameOptionsMenu.wnd` holds 33 combo boxes (each slot's player, color, faction and team, and the starting cash), an entry field (the player's name), a check box (the superweapon limit), a horizontal slider (the game speed) and a list box; `SkirmishMapSelectMenu.wnd` a list box of maps and two radio buttons; `OptionsMenu.wnd` 20 check boxes, 5 combo boxes, 2 entry fields, 7 horizontal sliders and 3 radio buttons. No layout holds a vertical slider of its own: each is a list box's scroll bar.

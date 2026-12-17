@@ -40,6 +40,7 @@ mod map_preview;
 mod material_extras;
 mod model_sink;
 mod object_look;
+mod options_menu;
 mod orbit_look;
 mod panel_icon;
 mod panel_place;
@@ -47,9 +48,11 @@ mod particle_system;
 mod perks_file;
 mod picking_file;
 mod pixel_rect;
+mod player_setting;
 mod ridden;
 mod selecting_file;
 mod set_match;
+mod settings_file;
 mod setup_menu;
 mod shell_file;
 mod sound_event;
@@ -98,8 +101,9 @@ pub use crate::effects_file::{EffectsFields, EffectsFile};
 pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
     ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
-    FogFileError, LayoutError, MapPreviewError, SetupMenuError, ShellFileError, SoundFileError,
-    TerrainFileError, TextureLevelsError, UntestedCondition,
+    FogFileError, LayoutError, MapPreviewError, OptionsMenuError, SettingsFileError,
+    SetupMenuError, ShellFileError, SoundFileError, TerrainFileError, TextureLevelsError,
+    UntestedCondition,
 };
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::minimap::Minimap;
@@ -123,6 +127,7 @@ pub use crate::map_preview::MapPreview;
 pub use crate::material_extras::{Blend, MaterialExtras, TeamPaint};
 pub use crate::model_sink::ModelSink;
 pub use crate::object_look::{LookVariant, ObjectLook};
+pub use crate::options_menu::{OptionsMenu, OptionsMenuFields, SettingSlider};
 pub use crate::orbit_look::OrbitLook;
 pub use crate::panel_icon::PanelIcon;
 pub use crate::panel_place::{PanelButton, PanelCommand, PanelPlace, PanelPlaces, PanelUpgrade};
@@ -132,9 +137,11 @@ pub use crate::particle_system::{
 pub use crate::perks_file::{PerkPage, PerkPlace, PerksFile};
 pub use crate::picking_file::{PickingFile, PixelRadius};
 pub use crate::pixel_rect::PixelRect;
+pub use crate::player_setting::PlayerSetting;
 pub use crate::ridden::Ridden;
 pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
+pub use crate::settings_file::SettingsFile;
 pub use crate::setup_menu::{
     NamedRow, OptionValues, SetupMap, SetupMapList, SetupMenu, SetupMenuFields, SetupOption,
     SetupPick, SetupPlayer, SetupSlot, SetupTeams, ValueRow,

@@ -65,11 +65,22 @@ fn a_menus_buttons_show_its_drop_downs_and_its_exit_leaves() {
     click(&mut app, 6, PointerButton::Primary);
     assert!(shown(&mut app, main));
     assert!(!shown(&mut app, single));
-    // Options, of no action, draws disabled, and a click on it does nothing.
-    let options = window(&mut app, 3);
-    assert!(app.world().get::<InteractionDisabled>(options).is_some());
-    click(&mut app, 3, PointerButton::Primary);
+    // Credits, of no action, draws disabled, and a click on it does nothing.
+    let credits = window(&mut app, 8);
+    assert!(app.world().get::<InteractionDisabled>(credits).is_some());
+    click(&mut app, 8, PointerButton::Primary);
     assert_eq!(exits(&app), 0);
+    assert_eq!(
+        *app.world().resource::<ShellScreen>(),
+        ShellScreen::MainMenu
+    );
+    // Options opens the options menu in the menu's place.
+    click(&mut app, 3, PointerButton::Primary);
+    assert_eq!(*app.world().resource::<ShellScreen>(), ShellScreen::Options);
+    app.update();
+    let world = app.world_mut();
+    let mut roots = world.query_filtered::<&Visibility, With<MainMenuRoot>>();
+    assert_eq!(*roots.single(world).unwrap(), Visibility::Hidden);
     // Exit leaves.
     click(&mut app, 4, PointerButton::Primary);
     assert_eq!(exits(&app), 1);

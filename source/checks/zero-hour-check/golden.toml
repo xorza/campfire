@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "c44748a254e2d67f736dd5755aaadb92b02365a95be07cd42c132f7a521eb4a4"
+game = "cc099cd2667afd418b211c7603316339e903018988b8fcddb0eb808b06f46026"
 rules = "2774054407746b2bc3047f2500a36400877739919d5589d200ce682b9cf375f3"
 
 [map]
@@ -146,19 +146,20 @@ windows = 117
 labels = 14
 rows = 8
 icons = 13
-dropped = [0, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0]
+dropped = [0, 0, 0, 0, 1, 0, 0, 0, 6, 0, 0]
 
 [shell]
-layouts = 3
-windows = 153
-labels = 58
+layouts = 4
+windows = 244
+labels = 113
 menus = 5
-buttons = 9
+buttons = 10
 factions = 12
 colors = 8
 money = 4
 maps = 64
 pictures = 64
+sliders = 3
 
 [sounds]
 sounds = 478

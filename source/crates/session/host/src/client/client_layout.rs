@@ -77,4 +77,9 @@ impl ClientLayout {
     pub fn local_server_dir(&self) -> PathBuf {
         self.root.join("server")
     }
+
+    /// The player's settings, which the shell's options menu writes and each match reads.
+    pub fn settings_file(&self) -> PathBuf {
+        self.root.join("settings.toml")
+    }
 }

@@ -21,11 +21,12 @@ pub(crate) struct BoundButton {
 }
 
 /// What a click on a button does: show the drop-down at a place among the menu's, the others
-/// hidden, open the setup of a match, or leave the shell.
+/// hidden, open the setup of a match or the options menu, or leave the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BoundAction {
     Show(usize),
     Setup,
+    Options,
     Leave,
 }
 
@@ -55,6 +56,7 @@ impl ShellBinding {
                         BoundAction::Show(at)
                     }
                     MenuAction::Setup => BoundAction::Setup,
+                    MenuAction::Options => BoundAction::Options,
                     MenuAction::Leave => BoundAction::Leave,
                 };
                 Ok(BoundButton {
@@ -99,8 +101,8 @@ pub(crate) mod samples {
     }
 
     /// The main menu's layout, 800 by 600: its root; the drop-down `main` of the buttons
-    /// `single`, `options` and `exit`; and the drop-down `single_menu`, hidden, of its buttons
-    /// `back` and `skirmish`.
+    /// `single`, `options` and `exit`; the drop-down `single_menu`, hidden, of its buttons `back`
+    /// and `skirmish`; and the button `credits` of the main drop-down.
     pub(crate) fn layout() -> LayoutFile {
         let window =
             |own: &str, parent: Option<u16>, kind: WindowKind, hidden: bool| LayoutWindow {
@@ -122,13 +124,15 @@ pub(crate) mod samples {
             window("single_menu", Some(0), WindowKind::Plain, true),
             window("back", Some(5), WindowKind::Button, false),
             window("skirmish", Some(5), WindowKind::Button, false),
+            window("credits", Some(1), WindowKind::Button, false),
         ];
         let size = [800, 600].map(|edge| NonZeroU16::new(edge).unwrap());
         LayoutFile::new(size, windows).unwrap()
     }
 
     /// The main menu of `layout`: `single` shows the single player's drop-down, `back` the main
-    /// one, `skirmish` opens the setup, and `exit` leaves; `options` has no action.
+    /// one, `skirmish` opens the setup, `options` the options menu, and `exit` leaves; `credits`
+    /// has no action.
     pub(crate) fn menu() -> MainMenu {
         let button = |window: &str, action| MenuButton {
             window: name(window),
@@ -141,6 +145,7 @@ pub(crate) mod samples {
                 button("single", MenuAction::Show(name("single_menu"))),
                 button("back", MenuAction::Show(name("main"))),
                 button("skirmish", MenuAction::Setup),
+                button("options", MenuAction::Options),
                 button("exit", MenuAction::Leave),
             ],
         )
@@ -177,17 +182,21 @@ mod tests {
                     action: BoundAction::Setup,
                 },
                 BoundButton {
+                    window: 3,
+                    action: BoundAction::Options,
+                },
+                BoundButton {
                     window: 4,
                     action: BoundAction::Leave,
                 },
             ]
         );
-        // `options` alone, a button of no action, draws disabled; a plain window never does.
+        // `credits` alone, a button of no action, draws disabled; a plain window never does.
         let disabled: Vec<&str> = (bound.layout.windows().iter())
             .filter(|window| window.disabled)
             .filter_map(|window: &LayoutWindow| window.name.as_ref().map(DeclaredName::as_str))
             .collect();
-        assert_eq!(disabled, ["options"]);
+        assert_eq!(disabled, ["credits"]);
         let full = layout();
         let mut windows = full.windows().to_vec();
         windows.remove(6);

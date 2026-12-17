@@ -11,8 +11,9 @@ use campfire_client_files::{
     ActionLook, AnimationMode, Axle, BarrelFlash, ClientModel, ClientUnit, ClientUnitsFields,
     ClipRounds, ColorsFile, ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown,
     LookState, LookTransition, LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook,
-    PanelButton, PanelCommand, PanelPlace, PlayerColors, Press, Ridden, StateAnimation, StateBone,
-    StateClip, StatePlay, StateSystem, SystemBones, Tire, TireLook, WheelSide,
+    PanelButton, PanelCommand, PanelPlace, PlayerColors, PlayerSetting, Press, Ridden,
+    StateAnimation, StateBone, StateClip, StatePlay, StateSystem, SystemBones, Tire, TireLook,
+    WheelSide,
 };
 use campfire_client_files::{
     CameraFile, Chord, ClientUnits, EndFile, HitMark, HudFile, IdleWorkers, KeyModifiers, KeysFile,
@@ -1431,12 +1432,14 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     };
     assert_eq!(colors.players(), Some(&players));
     // The end's screens: its three layouts, and its file, which names them, its one row and its
-    // faction's icon; and the shell's main menu, its skirmish's setup and its maps, and its file.
+    // faction's icon; and the shell's main menu, its options, its skirmish's setup and its maps,
+    // and its file.
     assert_eq!(
         test_dir.names("one/game/client/layouts"),
         [
             "defeat.toml",
             "main_menu.toml",
+            "options_menu.toml",
             "score_screen.toml",
             "skirmish.toml",
             "skirmish_maps.toml",
@@ -1453,8 +1456,14 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     assert_eq!(end.score.icons().unwrap().icons.len(), 1);
     let shell =
         Toml::parse::<ShellFile>(&test_dir.read_text("one/game/client/shell.toml")).unwrap();
-    assert_eq!(shell.main_menu().buttons().len(), 9);
+    assert_eq!(shell.main_menu().buttons().len(), 10);
     assert_eq!(shell.setup().unwrap().fields().slots.len(), 8);
+    // The fixture's game data and no audio settings: the scroll's slider alone, of its own 50.
+    let sliders = &shell.options().unwrap().fields().sliders;
+    let own: Vec<(PlayerSetting, f32)> = (sliders.iter())
+        .map(|slider| (slider.setting, slider.own))
+        .collect();
+    assert_eq!(own, [(PlayerSetting::Scroll, 50.0)]);
     // Each texture a model, the terrain or a window draws with once, at its path in the
     // archives, as its conversion gives it: the model's rock, the terrain's sand, whose TGA is
     // the sign's, and the sign, which the end's windows draw, whose bytes the package stores

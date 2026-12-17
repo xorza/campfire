@@ -5,7 +5,7 @@ use campfire_actions::ActionKind;
 use campfire_client_files::{
     ActionLook, Chassis, ChassisRide, ClientFile, ClientObjects, ClientUnit, ClientUnits,
     EffectsFile, EndFile, HudFile, LayoutFile, LayoutWindow, LookDraw, MapConditions, MapPreview,
-    OptionValues, Ridden, SetupMenu, ShellFile, SoundFile, TerrainFile,
+    OptionValues, OptionsMenu, Ridden, SetupMenu, ShellFile, SoundFile, TerrainFile,
 };
 use campfire_combat::{AttackData, CombatData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
@@ -737,17 +737,21 @@ impl ImportCheck<'_> {
     }
 
     /// The shell's layouts, their windows and labels, its main menu's drop-downs and buttons, the
-    /// rows of its skirmish's setup and the maps it offers.
+    /// rows of its skirmish's setup, the maps it offers, and its options' sliders.
     pub(crate) fn shell(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
         let file: ShellFile = client_file(files, &ShellFile::path())?;
         let menu = file.main_menu();
         let setup = file.setup().map(SetupMenu::fields);
-        let layouts = [menu.layout()].into_iter().chain(
-            setup
-                .iter()
-                .flat_map(|setup| [&setup.layout, &setup.map_list.layout]),
-        );
+        let options = file.options().map(OptionsMenu::fields);
+        let layouts = [menu.layout()]
+            .into_iter()
+            .chain(
+                setup
+                    .iter()
+                    .flat_map(|setup| [&setup.layout, &setup.map_list.layout]),
+            )
+            .chain(options.map(|options| &options.layout));
         let layouts = layouts
             .map(|name| client_file::<LayoutFile>(files, &LayoutFile::path(name)))
             .collect::<Result<Vec<_>, _>>()?;
@@ -785,6 +789,7 @@ impl ImportCheck<'_> {
             pictures: (previews.iter())
                 .filter(|preview| preview.picture().is_some())
                 .count(),
+            sliders: options.map_or(0, |options| options.sliders.len()),
         };
         let expected = self.pinned(|golden| golden.shell, shell);
         self.failures

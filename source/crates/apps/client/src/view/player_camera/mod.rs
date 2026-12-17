@@ -21,6 +21,7 @@ use campfire_units::Owner;
 
 use crate::input_map::{Act, ChordRow, InputMap};
 use crate::own_player::OwnPlayer;
+use crate::player_settings;
 use crate::view::camera_rig::{CameraRig, CameraTurn, ScreenPoint, Zoom};
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num::FloatNum;
@@ -96,7 +97,8 @@ impl PlayerCameraPlugin {
         (input, start): (Res<'_, InputMap>, Option<Res<'_, CameraStart>>),
         mut commands: Commands<'_, '_>,
     ) {
-        let file = load.camera.unwrap_or(CameraRig::DEFAULT);
+        let file =
+            player_settings::camera(&load.settings, load.camera.unwrap_or(CameraRig::DEFAULT));
         let grid = heights.as_deref().map(GroundHeights::grid);
         let bounds = grid.map(|grid| {
             let [x, z] = grid.origin().map(FloatNum::float);

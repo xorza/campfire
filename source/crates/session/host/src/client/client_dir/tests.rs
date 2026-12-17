@@ -18,6 +18,7 @@ fn each_path_is_as_stage_6_names_it_and_a_second_client_is_refused() {
             .join(format!("{}.receipt", "a7".repeat(32)))
     );
     assert_eq!(layout.local_server_dir(), path.join("server"));
+    assert_eq!(layout.settings_file(), path.join("settings.toml"));
     // A second client on the directory is refused, and its local server's directory, a data
     // directory of its own, is not held by the client's lock.
     assert!(matches!(

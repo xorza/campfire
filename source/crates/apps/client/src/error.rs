@@ -66,6 +66,9 @@ pub(crate) enum ShellLoadError {
     Bind(#[from] LayoutBindError),
     #[error("the shell's setup picks what the mode does not offer")]
     Setup(#[from] SetupBindError),
+    /// The options menu's slider of this window takes values past the shares a setting takes.
+    #[error("the options menu's slider `{0}` reaches past the shares a setting takes")]
+    Share(DeclaredName),
     #[error("the mode's maps do not list")]
     Maps(#[source] Box<LoadError>),
     /// No map of the mode has a preview, so the setup has none to play on.

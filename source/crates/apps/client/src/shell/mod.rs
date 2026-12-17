@@ -21,13 +21,16 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::window::{ExitCondition, WindowCloseRequested, WindowPlugin};
 use campfire_client_files::{LayoutFile, ShellFile};
-use campfire_host::exit_code;
+use campfire_host::{ClientLayout, exit_code};
 use campfire_package::{ModeRead, PackageHeader, Texts};
 use campfire_package_disk::PackageDir;
 
 use crate::command_line::ShellArgs;
 use crate::error::{ClientLaunchError, ShellLoadError};
+use crate::player_settings;
 use crate::shell::match_process::{MatchProcess, MatchProgram};
+use crate::shell::options_binding::OptionsBinding;
+use crate::shell::options_screen::{OptionsScreenPlugin, ShellSettings};
 use crate::shell::setup_binding::SetupBinding;
 use crate::shell::setup_screen::SetupScreenPlugin;
 use crate::shell::setup_state::SetupState;
@@ -40,7 +43,10 @@ use crate::window_layouts::WindowLayoutsPlugin;
 use crate::window_layouts::drawn_layout::DrawnLayout;
 use crate::window_layouts::layout_sources::LayoutSources;
 
+mod layout_places;
 pub(crate) mod match_process;
+pub(crate) mod options_binding;
+pub(crate) mod options_screen;
 pub(crate) mod pick_holders;
 pub(crate) mod setup_binding;
 pub(crate) mod setup_screen;
@@ -51,9 +57,9 @@ pub(crate) mod shell_maps;
 pub(crate) mod shell_screen;
 
 /// The shell of a mode, which the client opens with no session: its main menu, a drop-down shown
-/// at a time, each button's action of the mode's shell file, and the setup of a match its menu
-/// opens (shell.md, The shell is a client of no session; shell.md, The shell file binds the
-/// menus).
+/// at a time, each button's action of the mode's shell file, and the setup of a match and the
+/// options menu its menu opens (shell.md, The shell is a client of no session; shell.md, The
+/// shell file binds the menus).
 #[derive(Debug)]
 pub(crate) struct ShellPlugin;
 
@@ -132,6 +138,15 @@ impl ShellPlugin {
             app.insert_resource(args.clone());
             app.insert_resource(binding);
         }
+        if let Some(options) = file.options() {
+            let name = &options.fields().layout;
+            let layout = shell_file::read(files, &LayoutFile::path(name))?;
+            app.insert_resource(OptionsBinding::bind(options, &layout)?);
+            app.insert_resource(ShellSettings {
+                file: player_settings::read(&ClientLayout::at(args.data.clone())),
+                data: args.data.clone(),
+            });
+        }
         let loads = Arc::new(PackageLoads::default());
         let source = PackageAssets::of(&mode, loads).into_builder();
         app.register_asset_source(PackageAssets::NAME, source);
@@ -146,6 +161,9 @@ impl ShellPlugin {
         app.add_plugins((WindowLayoutsPlugin, Self));
         if app.world().contains_resource::<SetupBinding>() {
             app.add_plugins(SetupScreenPlugin);
+        }
+        if app.world().contains_resource::<OptionsBinding>() {
+            app.add_plugins(OptionsScreenPlugin);
         }
         app.insert_resource(ShellMode { mode, texts });
         app.insert_resource(ShellMenus(menus));
@@ -189,6 +207,9 @@ impl ShellPlugin {
                     BoundAction::Setup => {
                         entity.observe(Self::set_up);
                     }
+                    BoundAction::Options => {
+                        entity.observe(Self::open_options);
+                    }
                     BoundAction::Leave => {
                         entity.observe(Self::leave);
                     }
@@ -223,6 +244,13 @@ impl ShellPlugin {
     fn set_up(click: On<'_, '_, PointerClick>, mut screen: ResMut<'_, ShellScreen>) {
         if click.button == PointerButton::Primary {
             *screen = ShellScreen::Setup { listed: None };
+        }
+    }
+
+    /// Opens the options menu in the menu's place as its button is clicked.
+    fn open_options(click: On<'_, '_, PointerClick>, mut screen: ResMut<'_, ShellScreen>) {
+        if click.button == PointerButton::Primary {
+            *screen = ShellScreen::Options;
         }
     }
 

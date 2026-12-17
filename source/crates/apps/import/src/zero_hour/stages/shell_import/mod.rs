@@ -7,6 +7,7 @@ use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::rules::shell_layouts::ShellLayouts;
 use crate::zero_hour::stages::layout_import::{self, LayoutImport};
+use crate::zero_hour::stages::shell_import::options_import::{OptionsImport, OptionsSources};
 use crate::zero_hour::stages::shell_import::setup_import::{SetupImport, SetupSources};
 
 /// The shell: each layout by its name, and the shell's file, which names them (shell.md, Zero
@@ -27,9 +28,9 @@ const MENUS: [&str; 5] = [
     "MapBorder4",
 ];
 
-/// The buttons that show a drop-down, as `MainMenuSystem` shows each, the one that opens the
-/// skirmish's setup, and the one that leaves the game; every other button does what the engine
-/// does not yet hold.
+/// The buttons that show a drop-down, as `MainMenuSystem` shows each, those that open the
+/// skirmish's setup and the options, and the one that leaves the game; every other button does
+/// what the engine does not yet hold.
 const SHOWS: [(&str, &str); 7] = [
     ("ButtonSinglePlayer", "MapBorder"),
     ("ButtonSingleBack", "MapBorder2"),
@@ -39,17 +40,26 @@ const SHOWS: [(&str, &str); 7] = [
     ("ButtonLoadReplayBack", "MapBorder2"),
     ("ButtonDiffBack", "MapBorder"),
 ];
-const ACTIONS: [(&str, MenuAction); 2] = [
+const ACTIONS: [(&str, MenuAction); 3] = [
     ("ButtonSkirmish", MenuAction::Setup),
+    ("ButtonOptions", MenuAction::Options),
     ("ButtonExit", MenuAction::Leave),
 ];
 
+/// What the shell's menus offer: the skirmish's setup's picks, and the options' own settings.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ShellSources<'a> {
+    pub(crate) setup: SetupSources<'a>,
+    pub(crate) options: OptionsSources<'a>,
+}
+
 impl ShellImport {
     /// The shell of `layouts`, as the game opens its main menu: its first drop-down shown, the
-    /// others hidden; its skirmish's setup picks of `sources`.
+    /// others hidden; its skirmish's setup picking of `sources`, and its options' sliders taking
+    /// the mode's own of them.
     pub(crate) fn convert<F: Fn(&str) -> Option<ArchivePath>>(
         layouts: &ShellLayouts,
-        sources: SetupSources<'_>,
+        sources: ShellSources<'_>,
         import: &mut LayoutImport<'_, F>,
     ) -> Result<Self, ZeroHourError> {
         let layout_name = DeclaredName::new("main_menu").expect("a layout's name is a name");
@@ -73,15 +83,18 @@ impl ShellImport {
         let SetupImport {
             layouts: mut converted,
             setup,
-        } = SetupImport::convert(layouts, sources, import)?;
+        } = SetupImport::convert(layouts, sources.setup, import)?;
+        let options = OptionsImport::convert(layouts, sources.options, import)?;
         converted.insert(layout_name, import.layout(&menu)?);
+        converted.insert(options.name, options.layout);
         Ok(Self {
             layouts: converted,
-            file: ShellFile::new(main_menu, Some(setup))?,
+            file: ShellFile::new(main_menu, Some(setup), Some(options.menu))?,
         })
     }
 }
 
+pub(crate) mod options_import;
 pub(crate) mod setup_import;
 
 #[cfg(test)]

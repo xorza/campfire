@@ -32,6 +32,7 @@ use tracing::error;
 
 use crate::client_packages::ClientPackages;
 use crate::own_player::OwnPlayer;
+use crate::player_settings;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
 use crate::view::client_data::ClientLoad;
 use crate::view::effects::effect_book::{EffectBook, SoundId};
@@ -254,7 +255,10 @@ impl SoundsPlugin {
         commands.insert_resource(MatchSounds {
             files,
             picks: vec![FilePick::default(); sounds.len()],
-            mix: load.sound.clone(),
+            mix: SoundFile {
+                volumes: player_settings::volumes(&load.settings, load.sound.volumes),
+                ..load.sound.clone()
+            },
             voices,
             playlist: None,
             track: 0,
