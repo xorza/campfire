@@ -146,15 +146,14 @@ pub enum TextureLevelsError {
     LevelBytes(u32),
 }
 
-/// Why a list of colors is no team colors: a mode's team colors file, or what an import writes as
-/// one.
+/// Why a list of colors is no mode's teams': of its colors file, or of what an import writes as one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum TeamColorsError {
-    /// It gives no color.
-    #[error("it gives no color")]
+pub enum ColorsFileError {
+    /// It gives no team's color.
+    #[error("it gives no team's color")]
     None,
-    /// It gives more colors, its count, than `TeamColors::MOST`.
-    #[error("it gives {0} colors, more than 256")]
+    /// It gives more teams' colors, its count, than `ColorsFile::MOST`.
+    #[error("it gives {0} teams' colors, more than 256")]
     TooMany(usize),
 }
 
@@ -239,6 +238,13 @@ pub enum SetupMenuError {
     NoSlot,
     #[error("the first player slot, the player's own, picks a player")]
     OwnPlayer,
+    /// The slot at `slot` has `windows` windows of picks, for the setup's `picks` choices.
+    #[error("player slot {slot} has {windows} windows of picks for {picks} choices")]
+    Picks {
+        slot: usize,
+        windows: usize,
+        picks: usize,
+    },
     #[error("a player slot past the first picks no player")]
     NoPlayer,
     /// The first of its players is a bot, or it offers none.

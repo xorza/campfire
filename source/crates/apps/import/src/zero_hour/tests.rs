@@ -9,15 +9,15 @@ use campfire_actions::{
 };
 use campfire_client_files::{
     ActionLook, AnimationMode, Axle, BarrelFlash, ClientModel, ClientUnit, ClientUnitsFields,
-    ClipRounds, ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown, LookState,
-    LookTransition, LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook, PanelButton,
-    PanelCommand, PanelPlace, Press, Ridden, StateAnimation, StateBone, StateClip, StatePlay,
-    StateSystem, SystemBones, Tire, TireLook, WheelSide,
+    ClipRounds, ColorsFile, ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown,
+    LookState, LookTransition, LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook,
+    PanelButton, PanelCommand, PanelPlace, PlayerColors, Press, Ridden, StateAnimation, StateBone,
+    StateClip, StatePlay, StateSystem, SystemBones, Tire, TireLook, WheelSide,
 };
 use campfire_client_files::{
     CameraFile, Chord, ClientUnits, EndFile, HitMark, HudFile, IdleWorkers, KeyModifiers, KeysFile,
     LayoutFile, PanelPlaces, PerkPage, PerkPlace, PerksFile, PlaceOrder, RadarShown, ShellFile,
-    ShownBars, TeamColors,
+    ShownBars,
 };
 use campfire_codec::Toml;
 use campfire_combat::{
@@ -405,6 +405,14 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
                     ..choice("choice-start-place", &places.each_ref().map(String::as_str))
                 }
             ),
+            // The fixture's two colors, one player's each.
+            (
+                declared("color"),
+                ChoiceData {
+                    unique: true,
+                    ..choice("choice-color", &["gold", "red"])
+                }
+            ),
         ])
     );
     let money = [5000, 10000, 20000].map(Scalar::Int).into();
@@ -747,7 +755,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     // windows show, and the texts of the setup's rows, none of them in the table.
     assert_eq!(
         test_dir.read_text("one/game/locale/en.ftl"),
-        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
+        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
          team-player-3 = Player 3\nteam-player-4 = Player 4\nteam-player-5 = Player 5\n\
          team-player-6 = Player 6\nteam-player-7 = Player 7\nteam-player-8 = Player 8\n\
          team-neutral = Neutral\n\
@@ -761,6 +769,9 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          action-train-americavehicledozer = Dozer\n\
          label-gui-mainmenu = Main Menu\n\
          label-gui-unitsbuilt = Units Built\n\
+         setup-color-gold = Gold\n\
+         setup-color-random = ???\n\
+         setup-color-red = red\n\
          setup-faction-america = America\n\
          setup-money-10000 = $10000\n\
          setup-money-20000 = $20000\n\
@@ -1405,14 +1416,20 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
         picking,
         "tiers = [\"all:!structure\"]\nleast_radius_px = 10.0\n"
     );
-    let colors = test_dir.read_text("one/game/client/team_colors.toml");
-    let colors = Toml::parse::<TeamColors>(&colors).unwrap();
+    let colors = test_dir.read_text("one/game/client/colors.toml");
+    let colors = Toml::parse::<ColorsFile>(&colors).unwrap();
     // The eight slots take the fixture's two colors in turn; the neutral team, the ninth, the
     // civilians' white, as the fixture's templates give it none.
     let (gold, red) = ([255, 200, 0], [255, 0, 0]);
     let mut slots = [gold, red].repeat(4);
     slots.push([255; 3]);
-    assert_eq!(colors.colors(), slots);
+    assert_eq!(colors.teams(), slots);
+    // Each player draws in its pick of the mode's colors.
+    let players = PlayerColors {
+        choice: declared("color"),
+        values: BTreeMap::from([(declared("gold"), gold), (declared("red"), red)]),
+    };
+    assert_eq!(colors.players(), Some(&players));
     // The end's screens: its three layouts, and its file, which names them, its one row and its
     // faction's icon; and the shell's main menu, its skirmish's setup and its maps, and its file.
     assert_eq!(

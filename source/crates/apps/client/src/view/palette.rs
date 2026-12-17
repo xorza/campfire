@@ -9,7 +9,7 @@ pub(crate) struct Palette {
     pub(crate) projectile: Handle<Mesh>,
     pub(crate) own: Handle<StandardMaterial>,
     pub(crate) shot: Handle<StandardMaterial>,
-    /// By the place of a team's color in the mode's team colors.
-    pub(crate) teams: Vec<Handle<StandardMaterial>>,
+    /// By the place of a team's or a player's color in the match's.
+    pub(crate) worn: Vec<Handle<StandardMaterial>>,
     pub(crate) dead: Handle<StandardMaterial>,
 }

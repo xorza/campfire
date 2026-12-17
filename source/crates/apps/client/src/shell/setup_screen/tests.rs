@@ -100,6 +100,22 @@ fn state(app: &App) -> &SetupState {
     app.world().resource()
 }
 
+/// The control of the faction of the slot at `slot`, the setup's first pick.
+const fn faction(slot: usize) -> SetupControl {
+    SetupControl::Pick { slot, pick: 0 }
+}
+
+/// The control of the color of the slot at `slot`, the setup's second pick.
+const fn color(slot: usize) -> SetupControl {
+    SetupControl::Pick { slot, pick: 1 }
+}
+
+/// The rows of the list that sets `control`.
+fn rows(app: &mut App, control: SetupControl) -> ListRows {
+    let entity = window(app, control);
+    app.world().get::<ListRows>(entity).unwrap().clone()
+}
+
 /// Has the player choose the row at `place` of the list that sets `control`.
 fn choose(app: &mut App, control: SetupControl, place: usize) {
     let entity = window(app, control);
@@ -119,15 +135,15 @@ fn the_setup_shows_what_it_opens_with_and_takes_each_choice() {
     let second = window(&mut app, SetupControl::Player(1));
     assert_eq!(line(&app, second), "Builder");
     // The third slot is open, so its pick and its team set nothing; the first two hold players.
-    let picks = [0, 1, 2].map(|slot| disabled(&mut app, SetupControl::Pick(slot)));
+    let picks = [0, 1, 2].map(|slot| disabled(&mut app, faction(slot)));
     assert_eq!(picks, [false, false, true]);
     assert!(disabled(&mut app, SetupControl::Team(2)));
     assert!(!disabled(&mut app, SetupControl::Begin));
     // A bot there plays, of a pick and a team; three players are more than the map's two starts.
     choose(&mut app, SetupControl::Player(2), 1);
-    assert!(!disabled(&mut app, SetupControl::Pick(2)));
+    assert!(!disabled(&mut app, faction(2)));
     assert!(disabled(&mut app, SetupControl::Begin));
-    choose(&mut app, SetupControl::Pick(2), 2);
+    choose(&mut app, faction(2), 2);
     choose(&mut app, SetupControl::Team(2), 1);
     choose(&mut app, SetupControl::Team(0), 2);
     choose(&mut app, SetupControl::Team(0), 0);
@@ -140,7 +156,7 @@ fn the_setup_shows_what_it_opens_with_and_takes_each_choice() {
     });
     app.update();
     let slots = &state(&app).slots;
-    assert_eq!((slots[2].pick, slots[2].team), (Some(1), Some(0)));
+    assert_eq!((slots[2].picks[0], slots[2].team), (Some(1), Some(0)));
     assert_eq!(slots[0].team, None);
     assert_eq!(state(&app).options, [1, 1]);
     choose(&mut app, SetupControl::Player(2), 0);
@@ -149,6 +165,50 @@ fn the_setup_shows_what_it_opens_with_and_takes_each_choice() {
     click(&mut app, SetupControl::Back);
     assert!(!shown(&app, setup));
     assert_eq!(state(&app).options, [1, 1]);
+}
+
+#[test]
+fn a_color_another_slot_holds_is_no_row_and_each_row_draws_in_its_color() {
+    let mut app = setup();
+    let row = |text: &str, color: Color| {
+        ListRow::from([ListCell {
+            text: text.to_owned(),
+            color,
+        }])
+    };
+    let [gold, red, blue] =
+        [[221, 226, 13], [255, 0, 0], [67, 104, 254]].map(|[r, g, b]| Color::srgb_u8(r, g, b));
+    // `???` of none, in white, then each color in its own.
+    let any = row("???", Color::WHITE);
+    let every = [
+        any.clone(),
+        row("Gold", gold),
+        row("Red", red),
+        row("Blue", blue),
+    ];
+    assert_eq!(
+        rows(&mut app, color(0)),
+        every.into_iter().collect::<ListRows>().chosen_at(0)
+    );
+    // The bot takes red, its third row: the player's slot no longer lists it.
+    choose(&mut app, color(1), 2);
+    assert_eq!(state(&app).slots[1].picks[1], Some(1));
+    let left = [any.clone(), row("Gold", gold), row("Blue", blue)];
+    assert_eq!(
+        rows(&mut app, color(0)),
+        left.into_iter().collect::<ListRows>().chosen_at(0)
+    );
+    // The player takes blue, the third row of what is left; the bot's lists blue no more, its
+    // own red chosen.
+    choose(&mut app, color(0), 2);
+    assert_eq!(state(&app).slots[0].picks[1], Some(2));
+    let bot = [any, row("Gold", gold), row("Red", red)];
+    assert_eq!(
+        rows(&mut app, color(1)),
+        bot.into_iter().collect::<ListRows>().chosen_at(2)
+    );
+    // A faction is any slot's: both list both.
+    assert_eq!(rows(&mut app, faction(0)), rows(&mut app, faction(1)));
 }
 
 #[test]

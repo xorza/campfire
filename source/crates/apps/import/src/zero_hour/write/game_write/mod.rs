@@ -4,11 +4,11 @@ use std::path::Path;
 
 use campfire_client_files::{
     ActionLook, ButtonLook, CameraFile, ClientFile, ClientModel, ClientObjects, ClientUnit,
-    ClientUnits, ClientUnitsFields, EffectsFields, EffectsFile, EndFile, FogFile, FogLevel,
-    HitMark, HudFile, IdleWorkers, Key, KeysFile, LayoutFile, MapConditions, MapLights, MapPreview,
-    Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
-    PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarShown,
-    SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TeamColors,
+    ClientUnits, ClientUnitsFields, ColorsFile, EffectsFields, EffectsFile, EndFile, FogFile,
+    FogLevel, HitMark, HudFile, IdleWorkers, Key, KeysFile, LayoutFile, MapConditions, MapLights,
+    MapPreview, Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces,
+    PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
+    RadarShown, SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark,
     TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
@@ -53,6 +53,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
@@ -176,7 +177,8 @@ impl<'r> GameWrite<'r> {
         // losses are in the order of the work (09-zero-hour.md, The stages give a type's
         // sections to one store).
         let mut stores = Stores::default();
-        self.write_settings()?;
+        let colors = ColorChoice::of(&game.multiplayer)?;
+        self.write_settings(&colors)?;
         let Looked {
             mut looks,
             mut names,
@@ -227,6 +229,7 @@ impl<'r> GameWrite<'r> {
         let limits = LimitImport::of(&names, &mut stores)?;
         let sources = SetupSources {
             start: &start,
+            colors: &colors,
             money: &money,
             limits: &limits,
         };
@@ -291,6 +294,7 @@ impl<'r> GameWrite<'r> {
             types.modifiers(&game.names, &mut stores.modifiers, &mut stores.additions)?;
         let mode = ModeImport {
             start: &start,
+            colors: &colors,
             additions: &stores.additions,
             production: &production,
             combat: &combat,
@@ -327,7 +331,7 @@ impl<'r> GameWrite<'r> {
 
     /// Writes the camera, the picking and the selection's sets, the players' colors and the fog,
     /// which the game's data gives whatever the units.
-    fn write_settings(&mut self) -> Result<(), ZeroHourError> {
+    fn write_settings(&mut self, colors: &ColorChoice) -> Result<(), ZeroHourError> {
         let game = self.game;
         let camera = camera_import::camera_file(&game.game_data).ok_or(ZeroHourError::Camera)?;
         self.writer.write(CameraFile::path(), &camera.encode())?;
@@ -342,19 +346,20 @@ impl<'r> GameWrite<'r> {
         let selecting = Self::selecting(&game.names);
         self.writer
             .write(SelectingFile::path(), &selecting.encode())?;
-        // The players' colors, each team's by its index, the slots' of the multiplayer colors in
+        // The teams' colors, each team's by its index, the slots' of the multiplayer colors in
         // turn, then the neutral team's of the civilians' template, as the game colors the neutral
-        // player by `FactionCivilian`'s `PreferredColor`, white when it gives none
-        // (02-engine-core.md, Team colors in the one material).
-        let players = game.multiplayer.colors();
+        // player by `FactionCivilian`'s `PreferredColor`, white when it gives none; and each
+        // player's, of its pick of the mode's colors (02-engine-core.md, Match colors in the one
+        // material).
+        let players = game.multiplayer.colors().iter().map(|color| color.rgb);
         let civilian = game
             .templates
             .named(CIVILIAN)
             .and_then(|civilian| civilian.color);
-        let slots = players.iter().cycle().take(usize::from(SLOTS)).copied();
-        let colors = slots.chain([civilian.unwrap_or([u8::MAX; 3])]);
-        let colors = TeamColors::new(colors.collect())?;
-        self.writer.write(TeamColors::path(), &colors.encode())?;
+        let slots = players.cycle().take(usize::from(SLOTS));
+        let teams = slots.chain([civilian.unwrap_or([u8::MAX; 3])]);
+        let colors = ColorsFile::new(teams.collect(), Some(colors.players()))?;
+        self.writer.write(ColorsFile::path(), &colors.encode())?;
         // The fog of the game's shroud levels (02-engine-core.md, The fog is the one material's).
         let game_data = &game.game_data;
         let fog = FogFile::new(

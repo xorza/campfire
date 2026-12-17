@@ -41,6 +41,7 @@ use crate::window_layouts::drawn_layout::DrawnLayout;
 use crate::window_layouts::layout_sources::LayoutSources;
 
 pub(crate) mod match_process;
+pub(crate) mod pick_holders;
 pub(crate) mod setup_binding;
 pub(crate) mod setup_screen;
 pub(crate) mod setup_state;

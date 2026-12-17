@@ -1,7 +1,8 @@
+use bevy::color::Color;
 use bevy::ecs::component::Component;
 use bevy::ecs::resource::Resource;
 use campfire_client_files::{
-    LayoutFile, NamedRow, OptionValues, SetupMenu, SetupMenuFields, WindowKind,
+    ColorsFile, LayoutFile, NamedRow, OptionValues, SetupMenu, SetupMenuFields, WindowKind,
 };
 use campfire_common::DeclaredName;
 use campfire_mode::ModeData;
@@ -10,16 +11,19 @@ use campfire_values::Scalar;
 
 use crate::error::{SetupBindError, ShellLoadError};
 use crate::layout_bind_error::LayoutBindError;
+use crate::shell::pick_holders::PickHolders;
 use crate::shell::setup_state::SetupState;
 use crate::shell::shell_binding::ShellBinding;
+use crate::shell::shell_file;
 
 /// The mode's setup of a match bound to its two layouts and to what the mode offers: its fields;
-/// the windows of the setup's own layout and of its map list's; and the value of each option a
-/// session of no pick takes, each found once, as the shell opens (shell.md, The shell file binds
-/// the match setup).
+/// what the mode offers of each pick; the windows of the setup's own layout and of its map list's;
+/// and the value of each option a session of no pick takes, each found once, as the shell opens
+/// (shell.md, The shell file binds the match setup).
 #[derive(Resource, Debug)]
 pub(crate) struct SetupBinding {
     pub(crate) fields: SetupMenuFields,
+    pub(crate) picks: Vec<BoundPick>,
     pub(crate) setup: BoundLayout,
     /// The place of the map's name among the setup's windows, and of those the map list covers.
     pub(crate) map_name: usize,
@@ -30,6 +34,15 @@ pub(crate) struct SetupBinding {
     /// The place of the map list's radio button of its maps' source, if it has one.
     pub(crate) source: Option<usize>,
     pub(crate) defaults: Vec<Scalar>,
+}
+
+/// What the mode offers of a pick of the setup: how many slots may hold one value, and the color
+/// each value's row draws in, the player's color of its value where its choice is the mode's
+/// choice of colors, else white (shell.md, A slot picks its color).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BoundPick {
+    pub(crate) holders: PickHolders,
+    pub(crate) colors: Vec<Color>,
 }
 
 /// A layout of the setup: its windows, each button of no action disabled; those the player sets
@@ -56,14 +69,14 @@ pub(crate) struct MapWindows {
     pub(crate) starts: Vec<usize>,
 }
 
-/// What a window of the setup sets, on its entity: the player, the pick or the team of the slot at
-/// a place; the option at a place; the start at a place; the map, by the list it opens, which the
+/// What a window of the setup sets, on its entity: the player or the team of the slot at a place,
+/// or its pick at a place; the option at a place; the start at a place; the map, by the list it opens, which the
 /// list's rows, its accept and its cancel close; the start of the match; or the way back to the
 /// main menu.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SetupControl {
     Player(usize),
-    Pick(usize),
+    Pick { slot: usize, pick: usize },
     Team(usize),
     Option(usize),
     Start(usize),
@@ -94,8 +107,8 @@ struct Places<'a> {
 
 impl SetupBinding {
     /// The setup `setup` of `mode`, its layouts `layout` and `list_layout`; an error for a window
-    /// a layout lacks or holds of another kind, and for a bot, a choice, a value, a team or an
-    /// option the mode does not offer.
+    /// a layout lacks or holds of another kind, for a bot, a choice, a value, a team or an option
+    /// the mode does not offer, and for a colors file that does not read.
     pub(crate) fn bind(
         setup: &SetupMenu,
         layout: &LayoutFile,
@@ -104,6 +117,9 @@ impl SetupBinding {
     ) -> Result<Self, ShellLoadError> {
         let fields = setup.fields().clone();
         Self::offered(&fields, mode)?;
+        let files = &mode.mode().package.files;
+        let colors: Option<ColorsFile> = shell_file::read_if_held(files, &ColorsFile::path())?;
+        let picks = Self::bound_picks(&fields, mode.data(), colors.as_ref());
         let defaults = Self::defaults(&fields, mode.data())?;
         let windows = Places {
             name: &fields.layout,
@@ -163,6 +179,7 @@ impl SetupBinding {
                 .transpose()?,
             list_columns,
             defaults,
+            picks,
             setup: BoundLayout::new(layout, controls, setup_map),
             map_list: BoundLayout::new(list_layout, list_controls, list_map),
             fields,
@@ -174,14 +191,16 @@ impl SetupBinding {
         fields: &SetupMenuFields,
         windows: Places<'_>,
     ) -> Result<Vec<BoundControl>, LayoutBindError> {
-        let mut controls = Vec::with_capacity(3 * fields.slots.len());
+        let mut controls = Vec::with_capacity((2 + fields.picks.len()) * fields.slots.len());
         for (at, slot) in fields.slots.iter().enumerate() {
             if let Some(player) = &slot.player {
                 let window = windows.of(player, Kind::ComboBox)?;
                 controls.push(SetupControl::Player(at).at(window));
             }
-            let pick = windows.of(&slot.pick, Kind::ComboBox)?;
-            controls.push(SetupControl::Pick(at).at(pick));
+            for (pick, window) in slot.picks.iter().enumerate() {
+                let window = windows.of(window, Kind::ComboBox)?;
+                controls.push(SetupControl::Pick { slot: at, pick }.at(window));
+            }
             let team = windows.of(&slot.team, Kind::ComboBox)?;
             controls.push(SetupControl::Team(at).at(team));
         }
@@ -196,8 +215,10 @@ impl SetupBinding {
             return Err(SetupBindError::Bot(bot.clone()));
         }
         let data = mode.data();
-        let picks = fields.pick.values.iter().map(|row| &row.name);
-        Self::values_offered(data, &fields.pick.choice, picks)?;
+        for pick in &fields.picks {
+            let values = pick.values.iter().map(|row| &row.name);
+            Self::values_offered(data, &pick.choice, values)?;
+        }
         Self::values_offered(data, &fields.map.choice, &fields.map.values)?;
         let team = |row: &&NamedRow| !data.teams.contains_key(&row.name);
         match fields.teams.teams.iter().find(team) {
@@ -207,6 +228,33 @@ impl SetupBinding {
     }
 
     /// Whether the choice `choice` of `data` offers each of `values`.
+    /// What `data` offers of each of the picks of `fields`, which `values_offered` checked, their
+    /// rows in the players' colors of `colors` where it gives them.
+    fn bound_picks(
+        fields: &SetupMenuFields,
+        data: &ModeData,
+        colors: Option<&ColorsFile>,
+    ) -> Vec<BoundPick> {
+        let players = colors.and_then(ColorsFile::players);
+        (fields.picks.iter())
+            .map(|pick| {
+                let colored = players.filter(|players| players.choice == pick.choice);
+                let color = |value: &DeclaredName| {
+                    let rgb = colored.and_then(|players| players.values.get(value));
+                    rgb.map_or(Color::WHITE, |&[r, g, b]| Color::srgb_u8(r, g, b))
+                };
+                BoundPick {
+                    holders: if data.choices[&pick.choice].unique {
+                        PickHolders::One
+                    } else {
+                        PickHolders::Many
+                    },
+                    colors: pick.values.iter().map(|row| color(&row.name)).collect(),
+                }
+            })
+            .collect()
+    }
+
     fn values_offered<'a>(
         data: &ModeData,
         choice: &DeclaredName,
@@ -428,7 +476,7 @@ pub(crate) mod samples {
             windows.add(button, root, WindowKind::Button);
         }
         for slot in &setup.slots {
-            for name in slot.player.iter().chain([&slot.pick, &slot.team]) {
+            for name in (slot.player.iter()).chain(&slot.picks).chain([&slot.team]) {
                 windows.add(name, root, combo());
             }
         }
@@ -488,9 +536,27 @@ mod tests {
     #[test]
     fn a_setup_binds_its_windows_and_what_the_mode_offers() {
         let bound = SetupBinding::sample();
-        // Each of three slots' pick and team, two players', two options', three starts' and the
-        // three buttons'.
-        assert_eq!(bound.setup.controls.len(), 6 + 2 + 2 + 3 + 3);
+        // Each of three slots' two picks and team, two players', two options', three starts' and
+        // the three buttons'.
+        assert_eq!(bound.setup.controls.len(), 9 + 2 + 2 + 3 + 3);
+        // A faction any slots may share, in white; a color one slot's, each row in its color of
+        // the mode's colors file.
+        let srgb = |[r, g, b]: [u8; 3]| Color::srgb_u8(r, g, b);
+        assert_eq!(
+            bound.picks,
+            [
+                BoundPick {
+                    holders: PickHolders::Many,
+                    colors: vec![Color::WHITE; 2],
+                },
+                BoundPick {
+                    holders: PickHolders::One,
+                    colors: [[221, 226, 13], [255, 0, 0], [67, 104, 254]]
+                        .map(srgb)
+                        .into(),
+                },
+            ]
+        );
         assert_eq!(bound.map_list.controls.len(), 3);
         assert_eq!(bound.list_columns, 2);
         // The mode's defaults: 100 of money, and no limit.
@@ -527,7 +593,7 @@ mod tests {
             Ok(SetupBindError::Bot(name("lost")))
         );
         assert_eq!(
-            refused(|fields| fields.pick.choice = name("lost")),
+            refused(|fields| fields.picks[1].choice = name("lost")),
             Ok(SetupBindError::Choice(name("lost")))
         );
         assert_eq!(

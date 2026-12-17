@@ -61,6 +61,7 @@ struct SetupWrites<'w, 's> {
     texts: Query<'w, 's, &'static mut Text>,
     shown: Query<'w, 's, &'static mut Visibility>,
     disabled: Query<'w, 's, Has<InteractionDisabled>>,
+    rows: Query<'w, 's, &'static ListRows>,
 }
 
 /// What the screen shows: its binding, its maps and what is set up.
@@ -160,8 +161,9 @@ impl SetupScreenPlugin {
     }
 
     /// Shows the screen and what is set up, as either changes: the setup with its map, its starts
-    /// numbered by their players' slots, its windows that set nothing now disabled; and the map
-    /// list, while it shows, with its selected map.
+    /// numbered by their players' slots, each pick's rows of the values its slot may take, its
+    /// windows that set nothing now disabled; and the map list, while it shows, with its selected
+    /// map.
     fn show(
         reads: SetupReads<'_>,
         mut writes: SetupWrites<'_, '_>,
@@ -212,6 +214,12 @@ impl SetupScreenPlugin {
             }
             for control in &bound.controls {
                 let window = layout.window(control.window);
+                if let SetupControl::Pick { .. } = control.control
+                    && let Some(rows) = reads.rows(control.control)
+                    && writes.rows.get(window).ok() != Some(&rows)
+                {
+                    commands.entity(window).insert(rows);
+                }
                 let disabled = reads.disables(control.control, listed.is_some());
                 let was = writes.disabled.get(window).expect("a window is drawn");
                 if disabled && !was {
@@ -238,7 +246,16 @@ impl SetupScreenPlugin {
         let picked = chosen.place.checked_sub(1);
         match control {
             SetupControl::Player(slot) => state.set_player(&binding.fields, slot, chosen.place),
-            SetupControl::Pick(slot) => state.slots[slot].pick = picked,
+            SetupControl::Pick { slot, pick } => {
+                let holders = binding.picks[pick].holders;
+                let value = picked.map(|row| {
+                    let mut offered = state.offered(&binding.fields, holders, slot, pick);
+                    offered
+                        .nth(row)
+                        .expect("a chosen row is of an offered value")
+                });
+                state.slots[slot].picks[pick] = value;
+            }
             SetupControl::Team(slot) => state.slots[slot].team = picked,
             SetupControl::Option(at) => state.options[at] = chosen.place,
             SetupControl::Maps => {
@@ -347,12 +364,22 @@ impl SetupReads<'_> {
                 let rows = fields.players.iter().map(|player| row(&player.text));
                 (rows.collect(), self.state.slots[slot].player)
             }
-            SetupControl::Pick(slot) => {
-                let pick = &fields.pick;
-                let values = pick.values.iter().map(|value| &value.text);
-                let rows = [&pick.unpicked].into_iter().chain(values).map(row);
-                let picked = self.state.slots[slot].pick;
-                (rows.collect(), picked.map_or(0, |at| at + 1))
+            SetupControl::Pick { slot, pick } => {
+                let (rows_of, bound) = (&fields.picks[pick], &self.binding.picks[pick]);
+                let held = self.state.slots[slot].picks[pick];
+                let offered = self.state.offered(fields, bound.holders, slot, pick);
+                let mut chosen = 0;
+                let mut rows = vec![row(&rows_of.unpicked)];
+                for (at, value) in offered.enumerate() {
+                    if held == Some(value) {
+                        chosen = at + 1;
+                    }
+                    rows.push(ListRow::from([ListCell {
+                        text: sources.text(&rows_of.values[value].text),
+                        color: bound.colors[value],
+                    }]));
+                }
+                (rows.into_iter().collect(), chosen)
             }
             SetupControl::Team(slot) => {
                 let teams = &fields.teams;
@@ -392,7 +419,9 @@ impl SetupReads<'_> {
     fn disables(&self, control: SetupControl, listing: bool) -> bool {
         let fields = &self.binding.fields;
         match control {
-            SetupControl::Pick(slot) | SetupControl::Team(slot) => !self.state.holds(fields, slot),
+            SetupControl::Pick { slot, .. } | SetupControl::Team(slot) => {
+                !self.state.holds(fields, slot)
+            }
             SetupControl::Begin => {
                 let map = self.maps.at(self.state.map);
                 listing || self.state.players(fields) > map.preview.starts().len()

@@ -265,20 +265,20 @@ fn a_join_burst_fits_the_initial_window_and_a_megabit_link_delays_it_one_tick() 
     // 1,024 takes a varint of 2 bytes, whose two times a byte of seconds each and whose 6 player
     // slots' teams a byte each after their count's, with a Retry for
     // each of the hello's two `Initial`s and a server's flight of 1,536 bytes, as their
-    // post-quantum key shares make them; then the world's 58 entities in one frame of 5,573 bytes,
+    // post-quantum key shares make them; then the world's 58 entities in one frame of 5,575 bytes,
     // the largest, which takes 4.5 ms. It is below NewReno's initial window of 10 packets of 1,200
     // bytes, so the packet session's budget sends it whole (11-net-stack/packet-session.md,
     // Congestion control is NewReno, in the packet session).
     let packages = short_3v3(&[], "");
     let fast = JoinBurst::over(rated(1_250_000), &packages);
-    assert_eq!(fast.frames, [0, 86, 0, 1_536, 0, 695, 51, 5_573, 425]);
+    assert_eq!(fast.frames, [0, 86, 0, 1_536, 0, 695, 51, 5_575, 425]);
     assert_eq!(fast.entities, 58);
     assert!(fast.largest() < 10 * 1_200);
 
-    // At 1 Mbit/s the 5,573 bytes take 44,584 µs, past the tick of 33,333 µs: the spectator
+    // At 1 Mbit/s the 5,575 bytes take 44,600 µs, past the tick of 33,333 µs: the spectator
     // holds the world one frame later, in which the server sent one more frame's bytes.
     let slow = JoinBurst::over(rated(125_000), &packages);
-    assert_eq!(slow.frames, [0, 86, 0, 1_536, 0, 695, 51, 5_573, 425, 440]);
+    assert_eq!(slow.frames, [0, 86, 0, 1_536, 0, 695, 51, 5_575, 425, 440]);
     assert_eq!(slow.entities, 58);
-    assert_eq!(slow.largest() * 1_000_000 / 125_000, 44_584);
+    assert_eq!(slow.largest() * 1_000_000 / 125_000, 44_600);
 }

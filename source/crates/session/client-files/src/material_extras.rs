@@ -18,11 +18,11 @@ pub struct MaterialExtras {
     pub team: TeamPaint,
 }
 
-/// How the team of a material's unit colors it, either or both (02-engine-core.md, Team colors
-/// in the one material): `tint`, its color times the team's, as a mesh Zero Hour names
-/// `HOUSECOLOR` takes the team's color; and `hue_mask`, where its texture's alpha is below one,
-/// a mask and no see-through, its color of the team's hue and of its saturation times the team's,
-/// as Zero Hour's textures of `ZHCA` are recolored.
+/// How the color its unit wears, its player's or its team's, colors a material, either or both
+/// (02-engine-core.md, Match colors in the one material): `tint`, its color times the worn one, as
+/// a mesh Zero Hour names `HOUSECOLOR` takes its player's color; and `hue_mask`, where its
+/// texture's alpha is below one, a mask and no see-through, its color of the worn one's hue and of
+/// its saturation times the worn one's, as Zero Hour's textures of `ZHCA` are recolored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TeamPaint {

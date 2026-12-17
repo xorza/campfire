@@ -3,7 +3,7 @@ use campfire_common::Ticks;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, StableId};
-use campfire_units::{Dead, Disguise};
+use campfire_units::{Dead, Disguise, Owner};
 use campfire_values::{Team, UnitType};
 
 use crate::error::TooManyReveals;
@@ -87,16 +87,22 @@ impl VisionEffect {
         }
         let of = world.entity(of);
         let look = match of.get::<Disguise>() {
-            Some(disguise) => Some((disguise.unit_type, disguise.team)),
-            None => of.get::<UnitType>().copied().zip(of.get::<Team>().copied()),
+            Some(&disguise) => Some(Disguise {
+                reveal_range,
+                ..disguise
+            }),
+            None => (of.get::<UnitType>().zip(of.get::<Team>())).map(|(&unit_type, &team)| {
+                let player_slot = of.get::<Owner>().map(|owner| owner.player_slot());
+                Disguise {
+                    unit_type,
+                    team,
+                    player_slot,
+                    reveal_range,
+                }
+            }),
         };
-        let Some((unit_type, team)) = look else {
-            return;
-        };
-        world.entity_mut(unit).insert(Disguise {
-            unit_type,
-            team,
-            reveal_range,
-        });
+        if let Some(disguise) = look {
+            world.entity_mut(unit).insert(disguise);
+        }
     }
 }

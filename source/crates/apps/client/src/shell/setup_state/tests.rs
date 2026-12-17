@@ -65,15 +65,35 @@ fn a_start_passes_from_player_to_player_and_goes_with_its_player_or_its_map() {
 }
 
 #[test]
+fn a_slot_takes_no_value_another_holds_of_a_unique_pick_and_leaves_its_picks_as_it_empties() {
+    let (setup, mut state) = opened();
+    let offered = |state: &SetupState, holders, slot, pick| {
+        state
+            .offered(&setup, holders, slot, pick)
+            .collect::<Vec<_>>()
+    };
+    // The bot's slot holds `outpost` and `red`: the player's own may share the faction, of a
+    // pick many hold, but not the color, of one one slot holds; the bot's own keeps its color.
+    state.slots[1].picks = vec![Some(1), Some(1)];
+    assert_eq!(offered(&state, PickHolders::Many, 0, 0), [0, 1]);
+    assert_eq!(offered(&state, PickHolders::One, 0, 1), [0, 2]);
+    assert_eq!(offered(&state, PickHolders::One, 1, 1), [0, 1, 2]);
+    // Left empty, the slot leaves its picks, and the color is free again.
+    state.set_player(&setup, 1, 0);
+    assert_eq!(state.slots[1].picks, [None, None]);
+    assert_eq!(offered(&state, PickHolders::One, 0, 1), [0, 1, 2]);
+}
+
+#[test]
 fn a_setup_plays_as_the_command_line_that_names_what_it_picked() {
     let (setup, mut state) = opened();
-    state.slots[0].pick = Some(1);
+    state.slots[0].picks = vec![Some(1), Some(2)];
     state.slots[0].team = Some(0);
     state.slots[1].team = Some(1);
     state.pass_start(&setup, 2);
     state.options = vec![0, 0];
     // The open slot's pick and team are named by no line.
-    state.slots[2].pick = Some(0);
+    state.slots[2].picks = vec![Some(0), Some(0)];
     state.slots[2].team = Some(0);
     let shell = ShellArgs {
         mode: "modes/game".into(),
@@ -118,7 +138,11 @@ fn a_setup_plays_as_the_command_line_that_names_what_it_picked() {
         .collect();
     assert_eq!(
         picks,
-        [(0, "faction", "outpost"), (0, "start_place", "place_3")]
+        [
+            (0, "faction", "outpost"),
+            (0, "color", "blue"),
+            (0, "start_place", "place_3")
+        ]
     );
     let teams: Vec<(u32, &str)> = (teams.iter())
         .map(|pick| (pick.player_slot.get(), pick.team.as_str()))

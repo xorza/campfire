@@ -38,6 +38,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
     let data = |modifiers: &ModeModifiers| {
         ModeImport {
             start: &start,
+            colors: &ColorChoice::default(),
             additions: &Additions::default(),
             production: &ProductionImport::default(),
             combat: &CombatImport::default(),
@@ -138,6 +139,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
     };
     let written = ModeImport {
         start: &start,
+        colors: &ColorChoice::default(),
         additions: &Additions::default(),
         production: &ProductionImport::default(),
         combat: &CombatImport::default(),
@@ -427,7 +429,7 @@ fn a_name_is_a_fluent_value_that_gives_it_back() {
     assert_eq!(
         mode_text(&[&texts]),
         format!(
-            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\n{teams}team-neutral = Neutral\n\
+            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\n{teams}team-neutral = Neutral\n\
                  action-train-a = A & {{\"{{\"}}B{{\"}}\"}}\n"
         )
     );

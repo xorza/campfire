@@ -3,7 +3,7 @@ use std::num::{NonZeroU8, NonZeroU16};
 use bevy::asset::AssetApp;
 use bevy::ecs::world::World;
 use campfire_client_files::{ClientFile, EffectsFile, SoundEvent};
-use campfire_mode::Offers;
+use campfire_mode::{Offers, PlayerSlotPicks};
 use campfire_sim::IdAllocator;
 
 use super::*;
@@ -475,7 +475,7 @@ fn a_sound_is_heard_by_its_owner_its_allies_its_enemies_or_everyone() {
 }
 
 #[test]
-fn the_music_plays_the_playlist_of_the_players_pick() {
+fn the_music_plays_the_playlist_of_the_value_its_player_holds() {
     let name = |text: &str| DeclaredName::new(text).unwrap();
     let path = |text: &str| PackagePath::parse(text).unwrap();
     let choice = ChoiceData {
@@ -495,16 +495,10 @@ fn the_music_plays_the_playlist_of_the_players_pick() {
         choice: name("faction"),
         playlists: BTreeMap::from([(name("america"), usa.clone())]),
     };
-    // Player slot 0 picked America, player slot 1 China, of no playlist, player slot 2 none.
-    let picks = [0, 1, PlayerSlotPicks::NONE];
-    let played =
-        |player_slot| picked_tracks(&music, &choices, &picks, PlayerSlot::new(player_slot));
+    // Player slot 0 holds America, player slot 1 China, of no playlist, player slot 2 none yet.
+    let picks = MatchPicks::of_places(vec![0, 1, PlayerSlotPicks::NONE]);
+    let played = |player_slot| held_tracks(&music, &choices, &picks, PlayerSlot::new(player_slot));
     assert_eq!(played(0), Some(&*usa));
-    assert_eq!(played(1), None);
+    assert_eq!(played(1), Some(&[][..]));
     assert_eq!(played(2), None);
-    // Terms of no whole row give none.
-    assert_eq!(
-        picked_tracks(&music, &choices, &[], PlayerSlot::new(0)),
-        None
-    );
 }

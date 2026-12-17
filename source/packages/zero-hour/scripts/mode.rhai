@@ -15,7 +15,9 @@
 // of each of its base units at the room nearest its rally within 40, each left out with no room. A
 // slot no player or bot held as the match started, and a player the map has no place left for,
 // start with no unit. Every player starts with the skirmish's money, `start_money`, as the game gives
-// each its starting cash.
+// each its starting cash. Each held player with no pick of a color last draws one no other player
+// holds, which then counts as its pick, as the original's `populateRandomSideAndColor` draws a
+// slot's Random color among those not taken; drawn last, it moves no other draw.
 fn on_match_start(ctx) {
     let factions = ctx.params.drawn_factions;
     let starts = place_points(ctx, "start");
@@ -72,6 +74,26 @@ fn on_match_start(ctx) {
                     spawn_near(ctx, player, unit, rally, 40);
                 }
             }
+        }
+    }
+    draw_colors(ctx);
+}
+
+// Gives each held player with no color one no other player holds, each as likely.
+fn draw_colors(ctx) {
+    let colors = ctx.offers("color");
+    for player in ctx.players {
+        if !player.is_held || !ctx.chosen(player, "color").is_empty() {
+            continue;
+        }
+        let free = [];
+        for color in colors {
+            if ctx.can_choose(player, "color", color) {
+                free.push(color);
+            }
+        }
+        if !free.is_empty() {
+            ctx.choose(player, "color", ctx.pick(free));
         }
     }
 }

@@ -1,5 +1,6 @@
 //! The stages that give the types their actions, their weapons and their rules.
 
+pub(crate) mod color_choice;
 pub(crate) mod combat_import;
 pub(crate) mod contain_import;
 pub(crate) mod crate_import;

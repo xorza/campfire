@@ -24,13 +24,12 @@ use campfire_math::Num;
 use campfire_production::{DoorPhase, DoorTimes, Doors, Node, Site, SiteProgress, Sold};
 use campfire_sim::{MatchRate, Position, SimTick, Unpredicted};
 use campfire_units::{Dead, Destination, Facing, Life, Owner, Variation};
-use campfire_values::{ActionId, Team, UnitTags, UnitType};
+use campfire_values::{ActionId, UnitTags, UnitType};
 
 use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::fire_seen::{FireSeen, SightSystems};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClocks, Glide};
-use crate::view::guise::Guise;
 use crate::view::look_clips::{ClipHidden, ClipPivot, ClipTiming, LookClips};
 use crate::view::look_states::draw_show::{
     Change, ClipPose, ClipRun, ClipStep, DrawShow, Renode, ShowCx,
@@ -52,6 +51,7 @@ use crate::view::unit_models::dressed::Dressed;
 use crate::view::view_dice::ViewDice;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
 use crate::view::weapon_clips::WeaponClips;
+use crate::view::worn::Worn;
 
 pub(crate) mod draw_show;
 mod drawn_steer;
@@ -178,7 +178,7 @@ type UnitParts<'w, 's> = Query<
         Option<(&'static Site, &'static SiteProgress)>,
         Has<Dead>,
         Has<Owner>,
-        (&'static Team, Option<&'static Guise>),
+        Worn,
         (Option<&'static Node>, Option<&'static Facing>),
     ),
     Allow<Unpredicted>,
@@ -546,7 +546,7 @@ impl LookStatesPlugin {
             } = &mut *states;
             let mut cx = ShowCx {
                 root,
-                paint: Paint::of(Guise::team(worn), tags.tags),
+                paint: Paint::of(worn.wearer(), tags.tags),
                 held,
                 lacks: lacked_rounds,
                 stock,
@@ -706,7 +706,7 @@ impl LookStatesPlugin {
             *rising = site.is_some() || sale.is_ok();
             let mut cx = ShowCx {
                 root,
-                paint: Paint::of(Guise::team(worn), tags.tags),
+                paint: Paint::of(worn.wearer(), tags.tags),
                 held,
                 lacks,
                 stock: *stock,

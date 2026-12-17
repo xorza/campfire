@@ -23,9 +23,9 @@ use bevy::time::{Real, Time};
 use bevy::ui::widget::{NodeImageMode, Text};
 use bevy::ui::{BackgroundColor, GlobalZIndex, Node, PositionType, Val};
 use bevy::window::{PrimaryWindow, Window, WindowCloseRequested};
-use campfire_common::{ErrorReport, PlayerSlot};
+use campfire_common::PlayerSlot;
 use campfire_host::JoinState;
-use campfire_mode::{MatchEnd, MatchMode, MatchTallies, PlayerSlotPicks, TallyId};
+use campfire_mode::{MatchEnd, MatchPicks, MatchTallies, TallyId};
 use campfire_names::MatchNames;
 use campfire_sim::Unpredicted;
 use tracing::error;
@@ -36,6 +36,7 @@ use crate::own_result::OwnResult;
 use crate::view::client_data::MatchEnding;
 use crate::view::client_data::end_binding::{EndBinding, RowPlaces};
 use crate::view::match_colors::MatchColors;
+use crate::view::wearer::Wearer;
 use crate::window_layouts::drawn_layout::DrawnLayout;
 use crate::window_layouts::drawn_window::DrawnWindow;
 use crate::window_layouts::layout_sources::LayoutSources;
@@ -68,9 +69,8 @@ struct ScoreReads<'w, 's> {
     ending: Res<'w, MatchEnding>,
     tallies: Query<'w, 's, &'static MatchTallies, Allow<Unpredicted>>,
     names: Res<'w, MatchNames>,
-    mode: Option<Res<'w, MatchMode>>,
     colors: Res<'w, MatchColors>,
-    join: Res<'w, JoinState>,
+    picks: Query<'w, 's, &'static MatchPicks, Allow<Unpredicted>>,
     packages: Res<'w, ClientPackages>,
     assets: Res<'w, AssetServer>,
     text: Res<'w, EngineText>,
@@ -199,18 +199,12 @@ impl EndScreensPlugin {
             .map(|at| tallies.score(player_slot(at)))
             .collect();
         let choices = &reads.packages.packages.data().choices;
-        let picks = PlayerSlotPicks::of_places(choices, reads.join.player_slot_picks())
-            .inspect_err(|failure| {
-                error!(error = %ErrorReport::of(failure), "the score screen shows no player's pick");
-            })
-            .ok();
+        let picks = reads.picks.single().ok();
         let sources = LayoutSources::of(&reads.packages, &reads.assets);
         let mut line = String::new();
         let order = rows_by_score(&scores);
         for ((row, entities), &player_slot) in binding.rows.iter().zip(rows).zip(&order) {
-            let color = (reads.mode.as_ref())
-                .and_then(|mode| mode.team_of(player_slot))
-                .map(|team| reads.colors.team(team));
+            let color = reads.colors.color(Wearer::Player(player_slot));
             line.clear();
             let number = player_slot.get() + 1;
             let name: [(&'static str, &dyn fmt::Display); 1] = [("number", &number)];
@@ -235,7 +229,7 @@ impl EndScreensPlugin {
                 continue;
             };
             let icon = (binding.icons.as_ref())
-                .zip(picks.as_ref())
+                .zip(picks)
                 .and_then(|(icons, picks)| {
                     let value = picks.value(choices, player_slot, &icons.choice)?;
                     icons.icons.get(value)
@@ -255,12 +249,10 @@ impl EndScreensPlugin {
         }
     }
 
-    /// Shows the window `window` with the line `line`, in `color` when it has one.
-    fn write(writes: &mut RowWrites<'_, '_>, window: Entity, line: &str, color: Option<Color>) {
+    /// Shows the window `window` with the line `line`, in `color`.
+    fn write(writes: &mut RowWrites<'_, '_>, window: Entity, line: &str, color: Color) {
         if let Ok(mut drawn) = writes.windows.get_mut(window) {
-            if let Some(color) = color {
-                drawn.color_text(color);
-            }
+            drawn.color_text(color);
             if let Some(text) = drawn.text()
                 && let Ok(mut shown) = writes.lines.get_mut(text.entity)
                 && shown.0 != line

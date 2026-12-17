@@ -21,6 +21,7 @@ mod client_objects;
 mod client_path;
 mod client_unit;
 mod client_units;
+mod colors_file;
 mod condition_test;
 mod death_fall;
 mod death_motion;
@@ -58,7 +59,6 @@ mod state_animation;
 mod state_set;
 mod state_system;
 mod stream_look;
-mod team_colors;
 mod terrain_file;
 mod texture_format;
 mod texture_levels;
@@ -87,6 +87,7 @@ pub use crate::client_unit::{
     LookState, LookTransition, LookVariation, MarkedClips, RadarShown, UnitVoices,
 };
 pub use crate::client_units::{ClientUnits, ClientUnitsFields};
+pub use crate::colors_file::{ColorsFile, PlayerColors};
 pub use crate::condition_test::{
     AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage, SteerStage,
 };
@@ -96,8 +97,8 @@ pub use crate::effect_list::{EffectList, ListedSystem};
 pub use crate::effects_file::{EffectsFields, EffectsFile};
 pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
-    ClientFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError, FogFileError,
-    LayoutError, MapPreviewError, SetupMenuError, ShellFileError, SoundFileError, TeamColorsError,
+    ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
+    FogFileError, LayoutError, MapPreviewError, SetupMenuError, ShellFileError, SoundFileError,
     TerrainFileError, TextureLevelsError, UntestedCondition,
 };
 pub use crate::fog_file::{FogFile, FogLevel};
@@ -148,7 +149,6 @@ pub use crate::state_animation::{
 pub use crate::state_set::StateSet;
 pub use crate::state_system::{StateBone, StateSystem, SystemBones};
 pub use crate::stream_look::StreamLook;
-pub use crate::team_colors::TeamColors;
 pub use crate::terrain_file::{
     BorderWrap, DecalVertex, GroundQuad, Overlay, TerrainDecals, TerrainFile, TerrainFileFields,
     TerrainQuads, TerrainSurface, TerrainTexture, TextureCopy,

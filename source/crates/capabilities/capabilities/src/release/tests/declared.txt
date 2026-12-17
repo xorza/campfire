@@ -96,6 +96,7 @@ part MatchEntity TypeLimits
 part MatchEntity Relations
 part MatchEntity ModeState<AudienceNone>
 part MatchEntity ModeState<AudienceAll>
+part MatchEntity MatchPicks
 part Player PlayerState<AudienceNone>
 part Player PlayerState<AudienceOwner>
 part Player PlayerState<AudienceTeam>

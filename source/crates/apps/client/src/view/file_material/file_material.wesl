@@ -1,8 +1,8 @@
 // A model's material: the standard material's color, lit unless it says it is unlit, as Bevy's
 // own shader draws it, and not drawn where its alpha is below its cutoff, as an alpha test is; its
 // blend and depth write are its pipeline's; and darkened by the match's fog. Its mesh's tag names
-// two places in the match's colors, each from 1, 0 for none: its team's, in its low 16 bits, which
-// its team paint colors it by, and its tint's, in the 15 above, which adds to its light as Zero
+// two places in the match's colors, each from 1, 0 for none: its wearer's, a player's or a team's,
+// in its low 16 bits, which its team paint colors it by, and its tint's, in the 15 above, which adds to its light as Zero
 // Hour's drawable tint does; its top bit draws every other pixel of it alone, in a checkerboard,
 // as a hiding unit draws at half opacity with no order among blended meshes and none of its own
 // parts showing through the others (02-engine-core.md, A hiding unit draws translucent).

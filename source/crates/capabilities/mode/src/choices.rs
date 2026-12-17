@@ -45,6 +45,11 @@ impl Choices {
         })
     }
 
+    /// How many players chose of `specs`.
+    pub(crate) fn players(&self, specs: &ChoiceSpecs) -> usize {
+        self.0.len().checked_div(specs.width()).unwrap_or(0)
+    }
+
     /// What `player_slot` chose of `choice` of `specs`: all its values, in order, or `None` before
     /// the player chose.
     pub(crate) fn chosen<'a>(
@@ -81,8 +86,7 @@ impl Choices {
         choice: &ChoiceSpec,
         offer: Offer,
     ) -> bool {
-        let rows = self.0.len().checked_div(specs.width()).unwrap_or(0);
-        (0..rows)
+        (0..self.players(specs))
             .filter(|&row| row != player_slot.index())
             .any(|row| self.0[specs.run(row, choice)].contains(&Some(offer)))
     }

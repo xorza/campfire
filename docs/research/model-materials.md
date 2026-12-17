@@ -1,6 +1,6 @@
 # Model materials — research
 
-What the imported models' materials need past Bevy's standard material, and what Bevy's built-in modes draw, for [Team colors in the one material](../design/02-engine-core.md#client). Facts only.
+What the imported models' materials need past Bevy's standard material, and what Bevy's built-in modes draw, for [Match colors in the one material](../design/02-engine-core.md#client). Facts only.
 
 ## The Zero Hour import
 

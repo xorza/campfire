@@ -6,7 +6,7 @@ use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::observer::On;
-use bevy::ecs::query::With;
+use bevy::ecs::query::{Allow, With};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::common_conditions::{not, resource_exists};
@@ -18,13 +18,13 @@ use bevy::ui::widget::Text;
 use campfire_capabilities::{Directive, Order};
 use campfire_client_files::PerksFile;
 use campfire_common::DeclaredName;
-use campfire_host::JoinState;
-use campfire_mode::PlayerSlotPicks;
+use campfire_mode::MatchPicks;
 use campfire_net::PendingOrders;
 use campfire_players::{OrderUnits, PlayerRows};
 use campfire_progression::{
     Learner, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, ProgressionDirective,
 };
+use campfire_sim::Unpredicted;
 use campfire_values::PerkId;
 
 use crate::client_packages::ClientPackages;
@@ -104,7 +104,7 @@ impl PerkPanelPlugin {
     /// of the file's choice.
     fn lay(
         own: OwnPlayer<'_, '_>,
-        join: Res<'_, JoinState>,
+        picks: Query<'_, '_, &MatchPicks, Allow<Unpredicted>>,
         held: Res<'_, ClientPackages>,
         perks: Res<'_, MatchPerks>,
         book: Res<'_, PerkBook>,
@@ -115,13 +115,12 @@ impl PerkPanelPlugin {
             return;
         };
         let choices = &held.packages.data().choices;
-        let value = PlayerSlotPicks::of_places(choices, join.player_slot_picks())
-            .ok()
-            .and_then(|picks| picks.value(choices, player_slot, &file.choice).cloned());
-        let Some(value) = value else {
+        let picks = picks.single().ok();
+        let Some(value) = picks.and_then(|picks| picks.value(choices, player_slot, &file.choice))
+        else {
             return;
         };
-        for perk in Self::laid(file, &value, &book) {
+        for perk in Self::laid(file, value, &book) {
             let name = book.names().name(perk).unwrap_or_default();
             let PanelRow { row, name, value } = PanelRow::spawn(&mut commands, *rows, name);
             commands

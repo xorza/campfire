@@ -4,7 +4,6 @@ use bevy::app::{App, Plugin, PostStartup, Update};
 use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::camera::visibility::Visibility;
 use bevy::camera::{Camera, Camera3d};
-use bevy::color::ColorToPacked;
 use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut, Ref};
 use bevy::ecs::component::Component;
 use bevy::ecs::entity_disabling::Disabled;
@@ -29,7 +28,7 @@ use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_sim::{Position, Unpredicted};
 use campfire_units::{Dead, HeightGrid, Owner, TypeOriginBook};
-use campfire_values::{NameId, Tag, Team, UnitTags, UnitType};
+use campfire_values::{NameId, Tag, UnitTags, UnitType};
 use campfire_vision::{CellBits, ExploredCells, SeenCells};
 
 use crate::own_player::OwnPlayer;
@@ -42,6 +41,7 @@ use crate::view::fog::{FogSight, MatchFog};
 use crate::view::guise::Guise;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
+use crate::view::worn::{ChangedWorn, Worn};
 
 /// The minimap's terrain, as the client composes it at load (02-engine-core.md, The minimap is
 /// drawn from the terrain at load): its cells across and down, the frame that places them on the
@@ -88,8 +88,6 @@ pub(crate) struct MinimapView {
     image: Handle<Image>,
     radar: Radar,
     fog_cells: Vec<Option<usize>>,
-    /// The sRGB colors of the match's teams, by their places.
-    teams: Vec<[u8; 3]>,
     /// Who sees a unit of each type on the minimap, by the type's place.
     shown: Vec<RadarShown>,
 }
@@ -131,9 +129,8 @@ type ChangedUnits<'w, 's> = Query<
     (
         Or<(
             Changed<Position>,
-            Changed<Team>,
+            ChangedWorn,
             Changed<Guise>,
-            Changed<Owner>,
             Added<Dead>,
             Added<Disabled>,
         )>,
@@ -372,11 +369,7 @@ impl MinimapView {
     /// terrain gave its ground.
     fn spawn(
         (ground, hud): (Option<Res<'_, MinimapGround>>, Option<Res<'_, MatchHud>>),
-        (colors, load, origins): (
-            Res<'_, MatchColors>,
-            Res<'_, ClientLoad>,
-            Res<'_, TypeOriginBook>,
-        ),
+        (load, origins): (Res<'_, ClientLoad>, Res<'_, TypeOriginBook>),
         mut images: ResMut<'_, Assets<Image>>,
         mut commands: Commands<'_, '_>,
     ) {
@@ -413,13 +406,6 @@ impl MinimapView {
             Visibility::Hidden,
             MinimapNode,
         ));
-        let teams = colors
-            .teams()
-            .map(|color| {
-                let [r, g, b, _] = color.to_srgba().to_u8_array();
-                [r, g, b]
-            })
-            .collect();
         let shown = origins
             .iter()
             .map(|(_, origin)| {
@@ -436,7 +422,6 @@ impl MinimapView {
             image,
             radar,
             fog_cells: Vec::new(),
-            teams,
             shown,
         });
     }
@@ -491,11 +476,7 @@ impl MinimapView {
             Query<
                 '_,
                 '_,
-                (
-                    &Position,
-                    (&Team, &UnitType, Option<&Guise>),
-                    Option<&Owner>,
-                ),
+                (&Position, Worn, &UnitType, Option<&Owner>),
                 (Without<Dead>, Allow<Unpredicted>),
             >,
             ChangedUnits<'_, '_>,
@@ -537,7 +518,6 @@ impl MinimapView {
         let Self {
             image,
             fog_cells,
-            teams,
             look,
             shown,
             ..
@@ -571,11 +551,8 @@ impl MinimapView {
         let seen = seen.as_deref().map(SeenCells::cells);
         let own = own.player_slot();
         let dot = NonZeroUsize::from(look.dot).get();
-        for (position, (&team, &unit_type, guise), owner) in &units {
-            let (team, unit_type) = match guise {
-                Some(guise) => (guise.team, guise.unit_type),
-                None => (team, unit_type),
-            };
+        for (position, worn, &unit_type, owner) in &units {
+            let unit_type = worn.type_drawn(unit_type);
             let mine = owner.is_some_and(|owner| Some(owner.player_slot()) == own);
             let drawn = match shown.get(unit_type.index()).copied() {
                 Some(RadarShown::Everyone) | None => true,
@@ -595,11 +572,7 @@ impl MinimapView {
             if !sees {
                 continue;
             }
-            let color = teams
-                .get(colors.place(team))
-                .copied()
-                .unwrap_or([u8::MAX; 3]);
-            ground.unit(texels, point, dot, color);
+            ground.unit(texels, point, dot, colors.rgb(worn.wearer()));
         }
         if let Some(corners) = view_corners(camera, place) {
             ground.frame.outline(texels, side, corners, VIEW);

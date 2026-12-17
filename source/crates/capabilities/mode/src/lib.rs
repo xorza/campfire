@@ -72,6 +72,7 @@ mod marker_spec;
 mod marker_tag;
 mod match_end;
 mod match_mode;
+mod match_picks;
 mod match_tallies;
 mod mode_api;
 mod mode_call;
@@ -154,6 +155,7 @@ pub use crate::marker_spec::MarkerSpec;
 pub use crate::marker_tag::MarkerTag;
 pub use crate::match_end::{MatchEnd, MatchResult};
 pub use crate::match_mode::MatchMode;
+pub use crate::match_picks::MatchPicks;
 pub use crate::match_tallies::MatchTallies;
 pub use crate::mode_core::ModeCore;
 pub use crate::mode_data::{InputType, ListEntry, ModeData, ModeParam, ModePatch, ModeSeed};
@@ -263,6 +265,7 @@ impl Module for Mode {
         );
         d.component::<ModeState<AudienceNone>>();
         d.component::<ModeState<AudienceAll>>();
+        d.component::<MatchPicks>();
         d.component::<PlayerState<AudienceNone>>();
         d.component::<PlayerState<AudienceOwner>>();
         d.component::<PlayerState<AudienceTeam>>();
@@ -288,6 +291,11 @@ impl Module for Mode {
         });
         d.part::<MatchEntity, ModeState<AudienceNone>>(ModeState::spawned);
         d.part::<MatchEntity, ModeState<AudienceAll>>(ModeState::spawned);
+        d.part::<MatchEntity, MatchPicks>(|at| {
+            let book = at.world().resource::<MatchMode>();
+            let choices = at.world().resource::<Choices>();
+            Some(MatchPicks::of(&book.choices, choices))
+        });
         d.part::<Player, PlayerState<AudienceNone>>(PlayerState::spawned);
         d.part::<Player, PlayerState<AudienceOwner>>(PlayerState::spawned);
         d.part::<Player, PlayerState<AudienceTeam>>(PlayerState::spawned);

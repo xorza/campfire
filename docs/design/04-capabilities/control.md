@@ -75,6 +75,7 @@
 ## Choices
 
 - **Choices before the spawn.** A mode declares what players choose, a hero, a class, a faction or a loadout, each from avatars, loadout entries or values its data lists, unique or not; a choice of listed values takes one, which a session's host may pick for a player slot before the start, as Zero Hour's and OpenRA's lobbies give each player a faction ([Sessions](../08-sessions.md#decisions)); the choices are state, and a unit a player owns plays on the player's team, so it names the player's vision group.
+- **Every client knows the choices of listed values.** A part of the match's entity, sent to every client, holds the value each player slot holds of each choice of listed values, its host's pick or what the mode chose for it since, as a random faction or color it drew, made of the choices alone as the match starts and as a call changes them; a client's music, perks, score screen and colors read it, as Zero Hour's every client knows each slot's faction and color once its game starts. Refused: the session's terms alone, which hold no drawn value; the draw in the terms, which shows it in the lobby and misses a value the match chooses; a field of the player's state the script writes, a second record of a choice; the avatars and loadouts, whose blind picks a client must not see.
 
 ## Network
 

@@ -8,6 +8,7 @@ use campfire_mode::OptionData;
 use campfire_values::Scalar;
 
 use crate::command_line::ShellArgs;
+use crate::shell::pick_holders::PickHolders;
 
 /// What the player set up of a match, by the rows of the mode's setup: the place of its map among
 /// the setup's, each player slot, the first the player's own, and the row of each option, or
@@ -19,12 +20,13 @@ pub(crate) struct SetupState {
     pub(crate) options: Vec<usize>,
 }
 
-/// What a player slot takes: its player's row; the rows of its pick and of its team, none
-/// unpicked; and the start it picked, none unpicked.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What a player slot takes: its player's row; the value of each of its picks, by its place among
+/// the pick's values, and the row of its team, none unpicked; and the start it picked, none
+/// unpicked.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SlotState {
     pub(crate) player: usize,
-    pub(crate) pick: Option<usize>,
+    pub(crate) picks: Vec<Option<usize>>,
     pub(crate) team: Option<usize>,
     pub(crate) start: Option<usize>,
 }
@@ -34,7 +36,13 @@ impl SetupState {
     /// other slot empty, and each option at its default of `defaults`, its first row when no row
     /// gives that.
     pub(crate) fn new(setup: &SetupMenuFields, defaults: &[Scalar]) -> Self {
-        let mut slots = vec![SlotState::default(); setup.slots.len()];
+        let slot = SlotState {
+            player: 0,
+            picks: vec![None; setup.picks.len()],
+            team: None,
+            start: None,
+        };
+        let mut slots = vec![slot; setup.slots.len()];
         let bot = setup.players.iter().position(|player| player.bot.is_some());
         if let (Some(slot), Some(bot)) = (slots.get_mut(1), bot) {
             slot.player = bot;
@@ -75,12 +83,33 @@ impl SetupState {
             .count()
     }
 
-    /// Gives the slot at `slot` the player of the row `row`; one left empty leaves its start.
+    /// Gives the slot at `slot` the player of the row `row`; one left empty leaves its picks and
+    /// its start, so another slot may take them.
     pub(crate) fn set_player(&mut self, setup: &SetupMenuFields, slot: usize, row: usize) {
         self.slots[slot].player = row;
         if !self.holds(setup, slot) {
-            self.slots[slot].start = None;
+            let state = &mut self.slots[slot];
+            state.start = None;
+            state.picks.fill(None);
         }
+    }
+
+    /// The values of the pick at `pick` of `setup` the slot at `slot` may take, by their places,
+    /// in their order: each but, of a pick one slot holds a value of, `holders`, those another
+    /// slot holds.
+    pub(crate) fn offered<'a>(
+        &'a self,
+        setup: &SetupMenuFields,
+        holders: PickHolders,
+        slot: usize,
+        pick: usize,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let held = move |value: usize| {
+            (self.slots.iter().enumerate())
+                .any(|(at, other)| at != slot && other.picks[pick] == Some(value))
+        };
+        (0..setup.picks[pick].values.len())
+            .filter(move |&value| holders == PickHolders::Many || !held(value))
     }
 
     /// Takes the map at `map`, where no slot has picked a start yet.
@@ -143,9 +172,11 @@ impl SetupState {
             if !self.holds(setup, at) {
                 continue;
             }
-            if let Some(pick) = slot.pick {
-                let (choice, value) = (&setup.pick.choice, &setup.pick.values[pick].name);
-                arg("--pick", format!("{at}:{choice}={value}"));
+            for (pick, &held) in setup.picks.iter().zip(&slot.picks) {
+                if let Some(held) = held {
+                    let (choice, value) = (&pick.choice, &pick.values[held].name);
+                    arg("--pick", format!("{at}:{choice}={value}"));
+                }
             }
             if let Some(start) = slot.start {
                 let (choice, value) = (&setup.map.choice, &setup.map.values[start]);

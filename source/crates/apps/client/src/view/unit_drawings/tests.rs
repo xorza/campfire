@@ -24,7 +24,7 @@ use campfire_sim::{IdAllocator, MatchRate};
 use campfire_units::{
     BodyForm, BodyShape, HeightGrid, Layer, TypeOrigin, TypeOriginBook, Variations,
 };
-use campfire_values::{ActionId, PackageIndex, PackagePath, Rank, TagSet};
+use campfire_values::{ActionId, PackageIndex, PackagePath, Rank, TagSet, Team};
 
 use super::*;
 use crate::test_app;
@@ -38,6 +38,7 @@ use crate::view::trailing::Trailing;
 use crate::view::unit_looks::LookTypes;
 use crate::view::unit_looks::look_model::LookNodes;
 use crate::view::unit_looks::look_scenes::LookScenes;
+use crate::view::wearer::Wearer;
 
 /// A unit type the client data draws with no model, as every type of a view with no looks: its
 /// units take the figure of their team.
@@ -116,7 +117,7 @@ fn a_drawing_follows_its_units_clock_and_goes_with_it() {
     // The client's own unit wears its own color, the received one its team's.
     let palette = world.resource::<Palette>();
     assert_eq!(figure(world, predicted).0, palette.own);
-    assert_eq!(figure(world, received).0, palette.teams[0]);
+    assert_eq!(figure(world, received).0, palette.worn[0]);
     let (first, glide, at) = root(world, predicted);
     assert_eq!(
         (glide, at),
@@ -474,7 +475,7 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
     assert_eq!(transform.scale, Vec3::splat(1.25));
     assert_eq!(
         model.get::<Paint>(),
-        Some(&Paint::of(Team::new(0), TagSet::default()))
+        Some(&Paint::of(Wearer::Team(Team::new(0)), TagSet::default()))
     );
 
     // A drawing of models stands as tall as their top as the file gives it, from its first

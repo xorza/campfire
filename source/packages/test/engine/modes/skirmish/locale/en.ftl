@@ -1,5 +1,6 @@
 mode-name = Skirmish
 choice-faction = Faction
+choice-color = Color
 choice-start = Start
 choice-rank = Rank
 choice-start-place = Start place
@@ -20,3 +21,7 @@ player_1 = 1
 player_2 = 2
 money-100 = 100
 money-5000 = 5000
+any = ???
+gold = Gold
+red = Red
+blue = Blue

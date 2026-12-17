@@ -23,8 +23,7 @@ use campfire_client_files::{
     Hearers, Listener, Music, SoundFile, SoundLimit, SoundPick, SoundRange, SoundVolumes, ZoomBoost,
 };
 use campfire_common::{DeclaredName, PlayerSlot};
-use campfire_host::JoinState;
-use campfire_mode::{ChoiceData, PlayerSlotPicks};
+use campfire_mode::{ChoiceData, MatchPicks};
 use campfire_production::MadeAt;
 use campfire_sim::{EntityIndex, Unpredicted};
 use campfire_units::{Leaving, Owner, TypeOriginBook};
@@ -448,13 +447,13 @@ impl SoundsPlugin {
         }
     }
 
-    /// Plays the music: the playlist of the player's pick of the music's choice, taken once the
-    /// session's terms give the picks, none for a pick of no playlist; each track after the last
+    /// Plays the music: the playlist of the value the player holds of the music's choice, taken once
+    /// it holds one, none for a value of no playlist; each track after the last
     /// ends, from its first again after its last.
     fn music(
-        (own, join, packages): (
+        (own, picks, packages): (
             OwnPlayer<'_, '_>,
-            Option<Res<'_, JoinState>>,
+            Query<'_, '_, &MatchPicks, Allow<Unpredicted>>,
             Res<'_, ClientPackages>,
         ),
         mut sounds: ResMut<'_, MatchSounds>,
@@ -463,17 +462,15 @@ impl SoundsPlugin {
         mut commands: Commands<'_, '_>,
     ) {
         if sounds.playlist.is_none() {
-            let picks = join
-                .as_deref()
-                .map(JoinState::player_slot_picks)
-                .filter(|picks| !picks.is_empty());
-            let (Some(music), Some(picks), Some(player_slot)) =
-                (sounds.mix.music.as_ref(), picks, own.player_slot())
+            let (Some(music), Ok(picks), Some(player_slot)) =
+                (sounds.mix.music.as_ref(), picks.single(), own.player_slot())
             else {
                 return;
             };
             let choices = &packages.packages.data().choices;
-            let tracks = picked_tracks(music, choices, picks, player_slot).unwrap_or_default();
+            let Some(tracks) = held_tracks(music, choices, picks, player_slot) else {
+                return;
+            };
             sounds.playlist = Some(Playlist::of(tracks));
         }
         if !playing.is_empty() {
@@ -647,17 +644,17 @@ fn ground_plane(origin: Vec3, direction: Vec3) -> Option<Vec3> {
     Some(origin + direction * (-origin.y / direction.y))
 }
 
-/// The tracks of `music`'s playlist of the value the player of `player_slot` picked of its choice,
-/// of the mode's `choices` and the terms' `picks`; none for no pick, or a value of no playlist.
-fn picked_tracks<'m>(
+/// The tracks of `music`'s playlist of the value the player of `player_slot` holds of its choice, of
+/// the mode's `choices` and the match's `picks`, empty for a value of no playlist; none until it
+/// holds one.
+fn held_tracks<'m>(
     music: &'m Music,
     choices: &BTreeMap<DeclaredName, ChoiceData>,
-    picks: &[u8],
+    picks: &MatchPicks,
     player_slot: PlayerSlot,
 ) -> Option<&'m [PackagePath]> {
-    let picks = PlayerSlotPicks::of_places(choices, picks).ok()?;
     let value = picks.value(choices, player_slot, &music.choice)?;
-    music.playlists.get(value).map(Vec::as_slice)
+    Some(music.playlists.get(value).map_or(&[], Vec::as_slice))
 }
 
 #[cfg(test)]

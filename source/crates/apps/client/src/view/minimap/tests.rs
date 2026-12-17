@@ -176,7 +176,6 @@ fn the_minimap_writes_its_image_only_as_what_it_draws_changes() {
         image: image.clone(),
         radar: Radar::None,
         fog_cells: Vec::new(),
-        teams: Vec::new(),
         shown: Vec::new(),
     });
     let camera = app

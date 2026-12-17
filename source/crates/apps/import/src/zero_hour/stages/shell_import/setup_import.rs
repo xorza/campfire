@@ -13,16 +13,18 @@ use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::rules::rules_names;
 use crate::zero_hour::rules::shell_layouts::ShellLayouts;
+use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::layout_import::{self, LayoutImport};
 use crate::zero_hour::stages::limit_import::LimitImport;
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart, StartPlaces};
 use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
 
-/// What the skirmish's setup picks of, as the mode offers it: its factions, its choices of
-/// starting money, and its limits.
+/// What the skirmish's setup picks of, as the mode offers it: its factions, its colors, its
+/// choices of starting money, and its limits.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SetupSources<'a> {
     pub(crate) start: &'a SkirmishStart,
+    pub(crate) colors: &'a ColorChoice,
     pub(crate) money: &'a MoneyChoices,
     pub(crate) limits: &'a LimitImport,
 }
@@ -81,10 +83,6 @@ impl SetupImport {
         for own in DISABLED {
             setup.own_window(own)?.status.enabled = false;
         }
-        for slot in 0..SLOTS {
-            let color = setup.own_window(&format!("ComboBoxColor{slot}"))?;
-            color.status.enabled = false;
-        }
         for own in CAREER {
             setup.own_window(own)?.status.hidden = true;
         }
@@ -98,7 +96,7 @@ impl SetupImport {
                 let mut window = |own: &str| Self::named(&mut setup, &format!("{own}{slot}"));
                 Ok(SetupSlot {
                     player: (slot > 0).then(|| window("ComboBoxPlayer")).transpose()?,
-                    pick: window("ComboBoxPlayerTemplate")?,
+                    picks: vec![window("ComboBoxPlayerTemplate")?, window("ComboBoxColor")?],
                     team: window("ComboBoxTeam")?,
                 })
             })
@@ -132,7 +130,10 @@ impl SetupImport {
             back: Self::named(&mut setup, "ButtonBack")?,
             slots,
             players: Self::players(import),
-            pick: Self::factions(sources.start, import),
+            picks: vec![
+                Self::factions(sources.start, import),
+                sources.colors.setup(import),
+            ],
             teams: Self::teams(import),
             options,
             map: SetupMap {

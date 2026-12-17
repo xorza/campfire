@@ -8,7 +8,9 @@ use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_math::{Num, Vec3};
-use campfire_mode::{Choices, MatchEnd, ModeWorld, Offer, PlayerSlotPick, TeamPick};
+use campfire_mode::{
+    Choices, MatchEnd, MatchPicks, ModeWorld, Offer, PlayerSlotPick, PlayerSlotPicks, TeamPick,
+};
 use campfire_players::{HeldOut, PlayersWorld};
 use campfire_production::Production;
 use campfire_progression::PlayerExperience;
@@ -19,7 +21,9 @@ use campfire_sim::{Position, StableId};
 use campfire_stats::{Applier, PlayerModifiers, Stats};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Body, Dead, Facing, Life, Owner, StatusTags, Units, UnitsWorld, Variation};
-use campfire_values::{DamageKind, DeathKind, PackageIndex, Relations, TagSet, Team, UnitType};
+use campfire_values::{
+    DamageKind, DeathKind, NameId, PackageIndex, Relations, TagSet, Team, UnitType,
+};
 
 /// The units of the type `name` that player `player_slot` owns, by stable id.
 fn owned(world: &World, name: &str, player_slot: u32) -> Vec<StableId> {
@@ -232,7 +236,8 @@ fn a_player_whose_last_building_goes_or_changes_hands_is_out() {
 #[test]
 fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keeps_it() {
     // Player 1 picked the outpost, its center alone; the bots of slots 2 and 3 picked nothing,
-    // each draws a faction, which counts as its pick, and starts as it.
+    // each draws a faction, which counts as its pick, and starts as it; and each slot draws a
+    // color no other holds, one slot's each.
     let plan = [
         PlayerSlotPlan::Player,
         PlayerSlotPlan::Bot,
@@ -241,11 +246,23 @@ fn a_slot_starts_as_its_hosts_pick_and_one_of_no_pick_draws_its_faction_and_keep
     let outpost: PlayerSlotPick = "0:faction=outpost".parse().unwrap();
     let fixed = unpicked(plan).player_slot_picked(&[outpost]).start();
     let world = fixed.game();
-    // Each player slot's row holds its faction, then its rank and its start, which none picked,
-    // and its start place.
+    // Each player slot's row holds its color, its faction, then its rank and its start, which
+    // none picked, and its start place.
     let chosen = world.resource::<Choices>().offers();
-    let faction = |player_slot: usize| chosen[4 * player_slot];
-    assert_eq!(chosen[..3], [Some(Offer::new(1)), None, None]);
+    let faction = |player_slot: usize| chosen[5 * player_slot + 1];
+    assert_eq!(chosen[1..4], [Some(Offer::new(1)), None, None]);
+    let mut colors = [0, 5, 10].map(|at| chosen[at].unwrap());
+    colors.sort_unstable();
+    assert_eq!(colors, [0, 1, 2].map(Offer::new));
+    // Every client holds what each slot picked or drew of each choice, a byte a choice.
+    let held = world.get::<MatchPicks>(world.match_entity().unwrap());
+    let places = chosen.iter().map(|offer| {
+        offer.map_or(PlayerSlotPicks::NONE, |offer| {
+            u8::try_from(offer.index()).unwrap()
+        })
+    });
+    assert_eq!(held, Some(&MatchPicks::of_places(places.collect())));
+    assert_eq!(held.unwrap().places()[1..3], [1, PlayerSlotPicks::NONE]);
     assert_eq!(owned(world, "center", 0).len(), 1);
     assert!(owned(world, "dozer", 0).is_empty());
     // Each player holds the modifier of the faction it picked or drew, and not the other's
@@ -303,7 +320,7 @@ fn a_slot_of_no_start_picked_draws_one_apart_from_its_enemies_and_beside_its_all
             let place = starts.iter().position(start).unwrap();
             // What was drawn counts as the slot's pick.
             let drawn = Offer::new(place);
-            assert_eq!(chosen[4 * slot + 3], Some(drawn));
+            assert_eq!(chosen[5 * slot + 4], Some(drawn));
             place
         })
     };

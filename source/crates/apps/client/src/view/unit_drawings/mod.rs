@@ -22,7 +22,7 @@ use campfire_combat::DefenseShots;
 use campfire_host::ReceivedTick;
 use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::{Avatar, Body, BodyUnit, Dead, Facing, MoveStep, Variation};
-use campfire_values::{Team, UnitType};
+use campfire_values::UnitType;
 
 use crate::view::drawing::{Drawing, DrawingOf, Drawn, Undrawn};
 use crate::view::dying::{DyingDrawing, DyingPose};
@@ -33,13 +33,13 @@ use crate::view::footing::Footing;
 use crate::view::ghost::LeavesGhost;
 use crate::view::glide::state_track::StateStop;
 use crate::view::glide::{Follows, FrameClocks, Glide, Spot};
-use crate::view::guise::Guise;
 use crate::view::look::{Condition, Look, Pose, ShapeKind, UnitShape};
 use crate::view::look_states::LookStates;
 use crate::view::map_metric::{self, Lifts};
 use crate::view::match_colors::MatchColors;
 use crate::view::palette::Palette;
 use crate::view::unit_looks::UnitLooks;
+use crate::view::worn::Worn;
 
 /// What a root's glide moves: its glide and its transform, whether it turns as its unit faces,
 /// whether its chassis tilts it, and its dying.
@@ -77,7 +77,7 @@ type NewUnits<'w, 's> = Query<
     (
         Entity,
         &'static Position,
-        &'static Team,
+        Worn,
         Has<MoveStep>,
         Has<Avatar>,
         Has<Dead>,
@@ -88,7 +88,6 @@ type NewUnits<'w, 's> = Query<
         Option<&'static Facing>,
         Option<&'static SlotTimes>,
         Option<&'static DefenseShots>,
-        Option<&'static Guise>,
     ),
     (
         With<BodyUnit>,
@@ -144,7 +143,7 @@ impl UnitDrawings {
         for (
             unit,
             &position,
-            team,
+            worn,
             walks,
             avatar,
             dead,
@@ -155,16 +154,12 @@ impl UnitDrawings {
             facing,
             times,
             shots,
-            guise,
         ) in &units
         {
             let Some(follows) = Follows::of(received, *newest) else {
                 continue;
             };
-            let (unit_type, team) = match guise {
-                Some(guise) => (guise.unit_type, guise.team),
-                None => (unit_type, *team),
-            };
+            let unit_type = worn.type_drawn(unit_type);
             let at = map_metric::ground(position, heights);
             let variation = variation.copied();
             match looks.draws(unit_type, variation) {
@@ -224,7 +219,7 @@ impl UnitDrawings {
                 }
             };
             let alive = if received {
-                &palette.teams[colors.place(team)]
+                &palette.worn[colors.place(worn.wearer())]
             } else {
                 &palette.own
             };

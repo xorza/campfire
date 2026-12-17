@@ -3,11 +3,12 @@ use std::sync::Arc;
 
 use bevy::app::{App, Plugin, PostStartup, Update};
 use bevy::ecs::resource::Resource;
+use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::system::Commands;
 use campfire_client_files::{
-    CameraFile, ClientFile, ClientObjects, ClientUnits, EffectsFile, EndFile, FogFile, HudFile,
-    KeysFile, LayoutFile, MapConditions, MapLights, PerksFile, PickingFile, SelectingFile,
-    SoundFile, TeamColors, TerrainFile,
+    CameraFile, ClientFile, ClientObjects, ClientUnits, ColorsFile, EffectsFile, EndFile, FogFile,
+    HudFile, KeysFile, LayoutFile, MapConditions, MapLights, PerksFile, PickingFile, SelectingFile,
+    SoundFile, TerrainFile,
 };
 use campfire_common::{DeclaredName, ErrorReport, MapName};
 use campfire_package::ModePackages;
@@ -26,6 +27,7 @@ use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
 use crate::view::match_picking::MatchPicking;
 use crate::view::match_selecting::MatchSelecting;
+use crate::view::view_systems::ViewSystems;
 
 pub(crate) mod end_binding;
 pub(crate) mod terrain_image;
@@ -67,7 +69,7 @@ pub(crate) struct ClientLoad {
 /// map's heightmap, which the packages hold, none for a map of none; how the map reads a
 /// position; and the mode's own package's HUD, `client/hud.toml`, picking,
 /// `client/picking.toml`, selecting, `client/selecting.toml`, and team colors,
-/// `client/team_colors.toml`, each its default for a package of none; its perks and its end.
+/// `client/colors.toml`, each its default for a package of none; its perks and its end.
 #[derive(Debug)]
 pub(crate) struct ClientFiles {
     pub(crate) load: ClientLoad,
@@ -131,6 +133,7 @@ impl Plugin for ClientFilesPlugin {
         app.insert_resource(perks);
         app.insert_resource(ending);
         app.add_systems(PostStartup, ClientLoad::drop);
+        app.add_systems(Update, MatchColors::wear.before(ViewSystems));
         app.insert_resource(ClientPackages::of(&self.packages));
         let mode = &self.packages.mode().package.files;
         let input = ClientLoad::file::<KeysFile>(mode, &KeysFile::path()).unwrap_or_default();
@@ -149,12 +152,14 @@ impl ClientLoad {
         let heights = load.read_ground(mode, map, packages.heights().cloned());
         load.read_map(mode, map);
         let hud: HudFile = Self::file(mode, &HudFile::path()).unwrap_or_default();
-        let teams = Self::file(mode, &TeamColors::path()).unwrap_or_default();
+        let colors = Self::file(mode, &ColorsFile::path()).unwrap_or_default();
+        let player_slots = usize::try_from(packages.manifest().most_players())
+            .expect("a manifest's player slots fit usize");
         ClientFiles {
             load,
             heights,
             metric: MapMetric(packages.map().metric()),
-            colors: MatchColors::new(teams, &hud.tag_marks),
+            colors: MatchColors::new(colors, player_slots, &hud.tag_marks),
             hud: MatchHud(hud),
             picking: MatchPicking(Self::file(mode, &PickingFile::path()).unwrap_or_default()),
             selecting: MatchSelecting(Self::file(mode, &SelectingFile::path()).unwrap_or_default()),

@@ -12,6 +12,7 @@ use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::name::Name;
 use bevy::ecs::observer::On;
 use bevy::ecs::query::{Allow, Changed, With, Without};
+use bevy::ecs::schedule::common_conditions::resource_changed;
 use bevy::ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::ecs::world::EntityWorldMut;
@@ -33,7 +34,7 @@ use campfire_declarations::ById;
 use campfire_names::MatchNames;
 use campfire_sim::Unpredicted;
 use campfire_units::{TypeOriginBook, Variations};
-use campfire_values::{PackageIndex, Team, UnitTags, UnitType};
+use campfire_values::{PackageIndex, UnitTags, UnitType};
 use serde::Deserialize;
 use tracing::{error, warn};
 
@@ -42,7 +43,6 @@ use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
-use crate::view::guise::Guise;
 use crate::view::look_clips::{ClipTiming, HiddenPivot};
 use crate::view::match_colors::{MatchColors, Opacity, Paint};
 use crate::view::model_scenes::ModelScenes;
@@ -55,6 +55,7 @@ use crate::view::unit_models::dressed::{Dressed, NamedNodes};
 use crate::view::unit_models::tire_nodes::{TireNode, TireNodes};
 use crate::view::unit_models::turret_nodes::{TurretNode, TurretNodes};
 use crate::view::wheel_pose::WheelPose;
+use crate::view::worn::{ChangedWorn, Worn};
 
 pub(crate) mod at_bone;
 pub(crate) mod dressed;
@@ -67,7 +68,7 @@ pub(crate) mod turret_nodes;
 /// spawns: the nodes its look hides hidden, the node its turret angle turns found, as a look's
 /// hidden nodes are its own, and each mesh tagged with its paint, which it paints again as its
 /// paint changes (02-engine-core.md, Material extras in a glTF extension;
-/// 02-engine-core.md, Team colors in the one material).
+/// 02-engine-core.md, Match colors in the one material).
 #[derive(Debug)]
 pub(crate) struct UnitModelsPlugin;
 
@@ -107,7 +108,8 @@ impl Plugin for UnitModelsPlugin {
             Update,
             (
                 Self::redress.in_set(DressSystems),
-                (Self::follow_teams, Self::follow_hiding, Self::repaint).chain(),
+                (Self::follow_wearers, Self::follow_hiding, Self::repaint).chain(),
+                MatchColors::upload.run_if(resource_changed::<MatchColors>),
             ),
         );
     }
@@ -229,9 +231,9 @@ impl UnitModelsPlugin {
         }
     }
 
-    /// Paints the models of each unit whose team changed, as a change of owner moves it to
-    /// another team, in its guise's team while it holds one.
-    fn follow_teams(
+    /// Paints the models of each unit whose owner or team changed in its new wearer's color, its
+    /// guise's while it holds one.
+    fn follow_wearers(
         units: Recolored<'_, '_>,
         roots: Query<'_, '_, &Children>,
         mut paints: Query<'_, '_, &mut Paint>,
@@ -240,13 +242,13 @@ impl UnitModelsPlugin {
             let Ok(models) = roots.get(drawing.root()) else {
                 continue;
             };
-            let team = Guise::team(worn);
+            let wearer = worn.wearer();
             let mut models = paints.iter_many_mut(models);
             while let Some(paint) = models.fetch_next() {
                 if let Ok(paint) = paint {
                     paint
-                        .map_unchanged(|paint| &mut paint.team)
-                        .set_if_neq(Some(team));
+                        .map_unchanged(|paint| &mut paint.wearer)
+                        .set_if_neq(Some(wearer));
                 }
             }
         }
@@ -668,12 +670,7 @@ impl GltfExtensionHandler for ExtrasHandler {
 }
 
 /// The units whose team changed, each with its drawing.
-type Recolored<'w, 's> = Query<
-    'w,
-    's,
-    ((&'static Team, Option<&'static Guise>), &'static Drawing),
-    (Changed<Team>, Allow<Unpredicted>),
->;
+type Recolored<'w, 's> = Query<'w, 's, (Worn, &'static Drawing), (ChangedWorn, Allow<Unpredicted>)>;
 
 /// The units whose tags changed since the last frame, each with its drawing.
 type Retagged<'w, 's> =

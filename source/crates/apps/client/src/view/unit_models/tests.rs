@@ -14,12 +14,13 @@ use bevy::image::{CompressedImageFormats, Image, ImageLoader};
 use bevy::mesh::{Indices, Mesh, MeshPlugin};
 use bevy::world_serialization::{WorldAssetRoot, WorldSerializationPlugin};
 use campfire_client_files::{
-    ClientModel, ClientObjects, ClientUnits, ClientUnitsFields, ModelScale, ObjectLook, TeamColors,
+    ClientModel, ClientObjects, ClientUnits, ClientUnitsFields, ColorsFile, ModelScale, ObjectLook,
 };
+use campfire_common::PlayerSlot;
 use campfire_math::Num;
 use campfire_store::InputFile;
-use campfire_units::HeightGrid;
-use campfire_values::{PackagePath, TagSet};
+use campfire_units::{HeightGrid, Owner};
+use campfire_values::{PackagePath, TagSet, Team};
 use campfire_vision::Vision;
 
 use super::*;
@@ -28,6 +29,7 @@ use crate::view::file_material::Factors;
 use crate::view::unit_looks::look_model::TurretAt;
 use crate::view::unit_looks::state_barrels::{BarrelAt, FlashAt};
 use crate::view::unit_models::dressed::{BarrelNodes, FlashNodes};
+use crate::view::wearer::Wearer;
 
 /// Two materials as the import writes them, each rough, not metallic and of a specular factor
 /// of 0, the second unlit and of extras: an additive blend, no depth write, 2 up; and a
@@ -55,12 +57,12 @@ fn a_model_s_meshes_take_its_paint_s_tag_and_follow_its_unit_s_team_and_hiding()
     // down, with the first place, 1, and leaves a node of no mesh untagged; its unit moved to
     // team 1, the second place; hiding, the top bit too, and shown again, that bit alone gone.
     let mut app = App::new();
-    let teams = TeamColors::new(vec![[255, 0, 0], [0, 0, 255]]).unwrap();
-    app.insert_resource(MatchColors::new(teams, &[]));
+    let teams = ColorsFile::new(vec![[255, 0, 0], [0, 0, 255]], None).unwrap();
+    app.insert_resource(MatchColors::new(teams, 2, &[]));
     app.add_systems(
         Update,
         (
-            UnitModelsPlugin::follow_teams,
+            UnitModelsPlugin::follow_wearers,
             UnitModelsPlugin::follow_hiding,
             UnitModelsPlugin::repaint,
         )
@@ -71,7 +73,7 @@ fn a_model_s_meshes_take_its_paint_s_tag_and_follow_its_unit_s_team_and_hiding()
     let root = world.spawn(DrawingOf(unit)).id();
     let shown = TagSet::default();
     let model = world
-        .spawn((Paint::of(Team::new(0), shown), ChildOf(root)))
+        .spawn((Paint::of(Wearer::Team(Team::new(0)), shown), ChildOf(root)))
         .id();
     let node = world.spawn(ChildOf(model)).id();
     let mesh = world
@@ -85,8 +87,15 @@ fn a_model_s_meshes_take_its_paint_s_tag_and_follow_its_unit_s_team_and_hiding()
     assert_eq!(tag(&app, mesh), Some(2));
     assert_eq!(
         app.world().get::<Paint>(model),
-        Some(&Paint::of(Team::new(1), shown))
+        Some(&Paint::of(Wearer::Team(Team::new(1)), shown))
     );
+    // Owned by player slot 1, it wears that player's color, the second after the two teams'.
+    let owner = Owner::new(PlayerSlot::new(1));
+    app.world_mut().entity_mut(unit).insert(owner);
+    app.update();
+    assert_eq!(tag(&app, mesh), Some(4));
+    app.world_mut().entity_mut(unit).remove::<Owner>();
+    app.world_mut().entity_mut(unit).insert(Team::new(1));
     let hiding = TagSet::from([Vision::HIDING.tag()]);
     let tags = |tags| UnitTags {
         tags,
@@ -249,8 +258,8 @@ fn a_model_that_replaces_another_shows_as_it_is_dressed_and_a_new_state_hides_ag
         ),
     );
     let (mut app, model) = loaded(&named);
-    let teams = TeamColors::new(vec![[255, 0, 0]]).unwrap();
-    app.insert_resource(MatchColors::new(teams, &[]));
+    let teams = ColorsFile::new(vec![[255, 0, 0]], None).unwrap();
+    app.insert_resource(MatchColors::new(teams, 2, &[]));
     // Its looks name its flag, its hull and a mast it holds none of, at places 0, 1 and 2.
     let mut scenes = LookScenes::default();
     let look = scenes.naming("model.gltf#Scene0", &["flag", "hull", "mast"]);
@@ -380,7 +389,7 @@ fn a_model_that_replaces_another_shows_as_it_is_dressed_and_a_new_state_hides_ag
     let before = tables(&app);
     app.world_mut()
         .entity_mut(after)
-        .insert(Paint::of(Team::new(0), TagSet::default()));
+        .insert(Paint::of(Wearer::Team(Team::new(0)), TagSet::default()));
     app.update();
     assert_eq!(tags(&app), [Some(1); 4]);
     assert_eq!(tables(&app), before);
@@ -652,8 +661,8 @@ fn each_model_turns_the_turret_nodes_its_own_scene_holds_and_they_go_with_it() {
     dir.insert_asset_text(Path::new("barrel.gltf"), &named("Barrel"));
     dir.insert_asset_text(Path::new("plain.gltf"), &named("Hull"));
     let mut app = app_of(dir);
-    let teams = TeamColors::new(vec![[255, 0, 0]]).unwrap();
-    app.insert_resource(MatchColors::new(teams, &[]));
+    let teams = ColorsFile::new(vec![[255, 0, 0]], None).unwrap();
+    app.insert_resource(MatchColors::new(teams, 2, &[]));
     app.register_type::<MeshMaterial3d<FileMaterial>>();
     app.add_observer(UnitModelsPlugin::dress);
     app.add_systems(Update, UnitModelsPlugin::turn_turrets);

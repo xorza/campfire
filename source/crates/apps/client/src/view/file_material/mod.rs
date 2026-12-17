@@ -23,12 +23,12 @@ use crate::view::match_colors::MatchColors;
 /// The material of a model's glTF material: its standard material, as Bevy draws the glTF
 /// material, drawn with its extras' blend, depth write, alpha test and depth bias, which the
 /// standard material alone cannot all say, and painted by its mesh's tag, its unit's team's
-/// color and its tint (02-engine-core.md, Team colors in the one material).
+/// color and its tint (02-engine-core.md, Match colors in the one material).
 pub(crate) type FileMaterial = ExtendedMaterial<StandardMaterial, FileBlend>;
 
 /// What a material's extras say past the standard material: how its color meets what is behind it,
-/// whether it writes depth, the alpha below which it is not drawn, 0 for none, how its team colors
-/// it, the match's colors its mesh's tag names, the match's fog and its frame, which darken it
+/// whether it writes depth, the alpha below which it is not drawn, 0 for none, how its wearer's
+/// color paints it, the match's colors its mesh's tag names, the match's fog and its frame, which darken it
 /// where its player's team does not see (02-engine-core.md, The fog is the one material's), and
 /// where it stands among the meshes Bevy blends.
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone, PartialEq)]

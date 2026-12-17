@@ -1,10 +1,12 @@
 use bevy::app::{App, FixedPostUpdate, Plugin, Startup, Update};
 use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::schedule::common_conditions::resource_changed;
 
 use crate::engine_text::EngineText;
 use crate::view::effects::EffectSystems;
 use crate::view::ghost::Ghost;
 use crate::view::guise::Guise;
+use crate::view::match_colors::MatchColors;
 use crate::view::match_scene::MatchScene;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::shot_drawings::ShotDrawings;
@@ -67,7 +69,9 @@ pub(crate) mod view_console;
 pub(crate) mod view_dice;
 pub(crate) mod view_systems;
 pub(crate) mod weapon_clips;
+pub(crate) mod wearer;
 pub(crate) mod wheel_pose;
+pub(crate) mod worn;
 
 /// Draws the match: the map's lights, its ground as a plane over its bounds where no terrain draws
 /// it, a capsule for every unit the client holds, colored by team, a projectile's models turned
@@ -84,6 +88,10 @@ impl Plugin for ViewPlugin {
         app.init_resource::<LookScenes>();
         app.init_resource::<ShotStandIns>();
         app.add_systems(Startup, MatchScene::set);
+        app.add_systems(
+            Update,
+            MatchScene::recolor.run_if(resource_changed::<MatchColors>),
+        );
         app.add_systems(FixedPostUpdate, UnitDrawings::step);
         app.configure_sets(Update, DrawSystems.in_set(ViewSystems));
         app.add_systems(Update, Guise::wear.before(DrawSystems).in_set(ViewSystems));

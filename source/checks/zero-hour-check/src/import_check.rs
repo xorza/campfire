@@ -765,6 +765,11 @@ impl ImportCheck<'_> {
                     OptionValues::Rows(rows) => rows.len(),
                     OptionValues::Check { .. } => 0,
                 });
+        let picked = |choice: &str| {
+            let picks = setup.iter().flat_map(|setup| &setup.picks);
+            let pick = picks.filter(|pick| pick.choice.as_str() == choice);
+            pick.map(|pick| pick.values.len()).sum()
+        };
         let shell = ShellCounts {
             layouts: layouts.len(),
             windows: windows.len(),
@@ -773,7 +778,8 @@ impl ImportCheck<'_> {
                 .count(),
             menus: menu.menus().len(),
             buttons: menu.buttons().len(),
-            factions: setup.map_or(0, |setup| setup.pick.values.len()),
+            factions: picked("faction"),
+            colors: picked("color"),
             money: money.sum(),
             maps: previews.len(),
             pictures: (previews.iter())

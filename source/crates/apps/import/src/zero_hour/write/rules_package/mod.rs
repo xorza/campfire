@@ -30,6 +30,7 @@ use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
 use crate::zero_hour::modifiers::mode_modifiers::ModeModifiers;
 use crate::zero_hour::rules::rules_names::{self, RulesNames};
+use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::crate_import::CrateImport;
@@ -182,12 +183,13 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
     }
 }
 
-/// What the mode's data is made of: the skirmish's start, the trains, builds and researches, the
+/// What the mode's data is made of: the skirmish's start, the players' colors, the trains, builds and researches, the
 /// weapons and armors, the starting money, and what the stages gave each type and the mode's
 /// modifiers.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ModeImport<'a> {
     pub(crate) start: &'a SkirmishStart,
+    pub(crate) colors: &'a ColorChoice,
     pub(crate) additions: &'a Additions,
     pub(crate) production: &'a ProductionImport,
     pub(crate) combat: &'a CombatImport,
@@ -222,6 +224,7 @@ impl ModeImport<'_> {
     pub(crate) fn data(self) -> String {
         let Self {
             start,
+            colors,
             additions,
             production,
             combat,
@@ -405,6 +408,7 @@ impl ModeImport<'_> {
                 (declared("start"), start_choice),
                 (declared("rank"), rank_choice),
                 (StartPlaces::choice(), place_choice),
+                (ColorChoice::choice(), colors.data()),
             ])),
             ..ModePatch::default()
         });
@@ -578,7 +582,7 @@ pub(crate) fn guard(ai: HumanAi) -> Result<ModeGuardPatch, ZeroHourError> {
 pub(crate) fn mode_text(texts: &[&BTreeMap<String, String>]) -> String {
     let mut text = String::from(
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n\
-         choice-start-place = Start place\n",
+         choice-start-place = Start place\nchoice-color = Color\n",
     );
     for team in ImportTeam::all() {
         writeln!(text, "{} = {}", team.text_id(), team.text()).expect("text writes into a string");

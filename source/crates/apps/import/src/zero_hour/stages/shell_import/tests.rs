@@ -2,7 +2,8 @@ use campfire_client_files::{LayoutWindow, SetupSlot};
 
 use super::*;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
-use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
+use crate::zero_hour::format::ini::multiplayer_ini::samples::MULTIPLAYER;
+use crate::zero_hour::format::ini::multiplayer_ini::{MoneyChoices, MultiplayerIni};
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::player_template_ini::samples::PLAYER_TEMPLATES;
@@ -12,6 +13,7 @@ use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::layout_import::samples::{Sources, causes};
 use crate::zero_hour::stages::limit_import::LimitImport;
 use crate::zero_hour::stages::panel_import::PanelImport;
@@ -31,10 +33,12 @@ fn layouts(missing: &[&str]) -> ShellLayouts {
     }
 }
 
-/// What the mode of one faction, `america`, of the side `AmericaSide`, offers the setup.
+/// What the mode of one faction, `america`, of the side `AmericaSide`, and of the colors `gold`
+/// and `red`, offers the setup.
 #[derive(Debug)]
 struct Offered {
     start: SkirmishStart,
+    colors: ColorChoice,
     money: MoneyChoices,
     limits: LimitImport,
 }
@@ -48,8 +52,11 @@ impl Offered {
         rules.templates.read(PLAYER_TEMPLATES.as_bytes()).unwrap();
         let mut start = SkirmishStart::of(&rules, &mut ImportNames::default()).unwrap();
         start.factions[0].side = Some("AmericaSide".to_owned());
+        let mut multiplayer = MultiplayerIni::default();
+        multiplayer.read(MULTIPLAYER.as_bytes()).unwrap();
         Self {
             start,
+            colors: ColorChoice::of(&multiplayer).unwrap(),
             money: MoneyChoices {
                 values: vec![5000, 10000],
                 default: 10000,
@@ -63,6 +70,7 @@ impl Offered {
     fn sources(&self) -> SetupSources<'_> {
         SetupSources {
             start: &self.start,
+            colors: &self.colors,
             money: &self.money,
             limits: &self.limits,
         }
@@ -131,14 +139,17 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
         (causes.iter()).all(|(_, cause)| *cause == WindowDropCause::Label),
         "{causes:?}"
     );
-    // The rows' texts are the string table's, here none, so each is its label's own name; the
-    // money's is the format's, `$%u` with none.
+    // The rows' texts are the string table's, here none, so each is its label's own name, a
+    // color of no label its name; the money's is the format's, `$%u` with none.
     let texts: Vec<(&str, &str)> = (texts.iter())
         .map(|(id, text)| (id.as_str(), text.as_str()))
         .collect();
     assert_eq!(
         texts,
         [
+            ("setup-color-gold", "Gold"),
+            ("setup-color-random", "???"),
+            ("setup-color-red", "red"),
             ("setup-faction-america", "AmericaSide"),
             ("setup-money-10000", "$10000"),
             ("setup-money-5000", "$5000"),
@@ -161,7 +172,7 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
         setup.slots[7],
         SetupSlot {
             player: Some(name("combo_box_player7")),
-            pick: name("combo_box_player_template7"),
+            picks: vec![name("combo_box_player_template7"), name("combo_box_color7")],
             team: name("combo_box_team7"),
         }
     );
@@ -173,6 +184,15 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
         .map(|team| team.name.as_str())
         .collect();
     assert_eq!(teams, ["player_1", "player_2", "player_3", "player_4"]);
+    // A slot picks its faction, then its color, its rows the mode's colors in their order.
+    let picked: Vec<&str> = (setup.picks.iter())
+        .map(|pick| pick.choice.as_str())
+        .collect();
+    assert_eq!(picked, ["faction", "color"]);
+    let colors: Vec<&str> = (setup.picks[1].values.iter())
+        .map(|row| row.name.as_str())
+        .collect();
+    assert_eq!(colors, ["gold", "red"]);
     // The mode limits no type by an option, so the money is the one option, and the check box of
     // the limit draws disabled beside the other windows the engine holds nothing of.
     assert_eq!(setup.options.len(), 1);
@@ -180,11 +200,9 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
     let layout = &shell.layouts[&setup.layout];
     let named = |state: fn(&LayoutWindow) -> bool| {
         let windows = layout.windows().iter().filter(|window| state(window));
-        let mut named: Vec<&str> = windows
+        windows
             .filter_map(|window| window.name.as_ref().map(DeclaredName::as_str))
-            .collect();
-        named.retain(|own| !own.starts_with("combo_box_color"));
-        named
+            .collect::<Vec<&str>>()
     };
     assert_eq!(
         named(|window| window.disabled),

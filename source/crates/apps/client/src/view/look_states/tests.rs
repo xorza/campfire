@@ -19,7 +19,7 @@ use campfire_names::MatchNames;
 use campfire_production::SiteStart;
 use campfire_sim::IdAllocator;
 use campfire_units::{BodyUnit, Meter, TypeOrigin, TypeOriginBook};
-use campfire_values::{PackageIndex, Rank};
+use campfire_values::{PackageIndex, Rank, Team};
 
 use super::*;
 use crate::test_app;

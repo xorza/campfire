@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::error::SetupMenuError;
 
 /// The shell's setup of a match: its layout; the windows of each player slot, the first the
-/// player's own; what another player slot's player may be; the rows of the choice, the team and
+/// player's own; what another player slot's player may be; the rows of the choices, the team and
 /// the options a slot or the match picks; the windows of its map; the screen that picks the map;
 /// and the buttons that start the match and go back to the main menu (shell.md, The shell file
 /// binds the match setup).
@@ -25,7 +25,7 @@ pub struct SetupMenuFields {
     pub back: DeclaredName,
     pub slots: Vec<SetupSlot>,
     pub players: Vec<SetupPlayer>,
-    pub pick: SetupPick,
+    pub picks: Vec<SetupPick>,
     pub teams: SetupTeams,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<SetupOption>,
@@ -33,14 +33,14 @@ pub struct SetupMenuFields {
     pub map_list: SetupMapList,
 }
 
-/// The windows of a player slot: the combo box of its player, none for the player's own slot, and
-/// those of its pick of the setup's choice and of its team.
+/// The windows of a player slot: the combo box of its player, none for the player's own slot,
+/// those of its pick of each of the setup's choices, in their order, and that of its team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetupSlot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<DeclaredName>,
-    pub pick: DeclaredName,
+    pub picks: Vec<DeclaredName>,
     pub team: DeclaredName,
 }
 
@@ -141,7 +141,8 @@ pub struct SetupMapList {
 
 impl SetupMenu {
     /// The setup of `fields`; an error for one whose first player slot is not the player's alone,
-    /// whose players offer no bot and none, whose starts and their values differ in count, whose
+    /// of a slot of another count of picks' windows than the setup's choices, whose players offer
+    /// no bot and none, whose starts and their values differ in count, whose
     /// map list shows another count of starts, or that names a window of its layout twice.
     pub fn new(fields: SetupMenuFields) -> Result<Self, SetupMenuError> {
         let (own, others) = (fields.slots.split_first()).ok_or(SetupMenuError::NoSlot)?;
@@ -150,6 +151,14 @@ impl SetupMenu {
         }
         if others.iter().any(|slot| slot.player.is_none()) {
             return Err(SetupMenuError::NoPlayer);
+        }
+        let picks = fields.picks.len();
+        if let Some(slot) = (fields.slots.iter()).position(|slot| slot.picks.len() != picks) {
+            return Err(SetupMenuError::Picks {
+                slot,
+                windows: fields.slots[slot].picks.len(),
+                picks,
+            });
         }
         let first = fields.players.first();
         if first.is_none_or(|player| player.bot.is_some()) {
@@ -194,8 +203,8 @@ impl SetupMenuFields {
     /// Each window of the setup's layout it binds, those the map list covers aside.
     fn windows(&self) -> impl Iterator<Item = &DeclaredName> {
         let map = &self.map;
-        let slots =
-            (self.slots.iter()).flat_map(|slot| slot.player.iter().chain([&slot.pick, &slot.team]));
+        let slots = (self.slots.iter())
+            .flat_map(|slot| (slot.player.iter()).chain(&slot.picks).chain([&slot.team]));
         [&self.start, &self.back, &map.name, &map.open, &map.preview]
             .into_iter()
             .chain(slots)
@@ -225,9 +234,10 @@ pub(crate) mod samples {
     impl SetupMenu {
         /// A setup of three player slots on a map of up to three starts, of what the test
         /// packages' skirmish offers: its bot `builder`; its choice `faction` of `base` and
-        /// `outpost`; its teams `player_1` and `player_2`; its option `start_money` in the combo
-        /// box `money` and `limit` in a check box. The n-th slot's windows are `player_n`, `pick_n`
-        /// and `team_n`, its start's `start_n`, from 0.
+        /// `outpost`, and `color` of `gold`, `red` and `blue`; its teams `player_1` and
+        /// `player_2`; its option `start_money` in the combo box `money` and `limit` in a check
+        /// box. The n-th slot's windows are `player_n`, `faction_n`, `color_n` and `team_n`, its
+        /// start's `start_n`, from 0.
         pub fn sample_fields() -> SetupMenuFields {
             let name = |text: &str| DeclaredName::new(text).expect("a sample's name");
             let text = |text: &str| TextId::new(text).expect("a sample's text");
@@ -243,7 +253,9 @@ pub(crate) mod samples {
                 slots: (0..3)
                     .map(|n| SetupSlot {
                         player: (n > 0).then(|| name(&format!("player_{n}"))),
-                        pick: name(&format!("pick_{n}")),
+                        picks: ["faction", "color"]
+                            .map(|choice| name(&format!("{choice}_{n}")))
+                            .into(),
                         team: name(&format!("team_{n}")),
                     })
                     .collect(),
@@ -257,11 +269,18 @@ pub(crate) mod samples {
                         bot: Some(name("builder")),
                     },
                 ],
-                pick: SetupPick {
-                    choice: name("faction"),
-                    unpicked: text("random"),
-                    values: vec![row("base"), row("outpost")],
-                },
+                picks: vec![
+                    SetupPick {
+                        choice: name("faction"),
+                        unpicked: text("random"),
+                        values: vec![row("base"), row("outpost")],
+                    },
+                    SetupPick {
+                        choice: name("color"),
+                        unpicked: text("any"),
+                        values: vec![row("gold"), row("red"), row("blue")],
+                    },
+                ],
                 teams: SetupTeams {
                     unpicked: text("alone"),
                     teams: vec![row("player_1"), row("player_2")],
@@ -341,6 +360,14 @@ mod tests {
             SetupMenuError::NoPlayer
         );
         assert_eq!(
+            refused(|fields| drop(fields.slots[2].picks.pop())),
+            SetupMenuError::Picks {
+                slot: 2,
+                windows: 1,
+                picks: 2
+            }
+        );
+        assert_eq!(
             refused(|fields| fields.players.swap(0, 1)),
             SetupMenuError::NoEmptyPlayer
         );
@@ -355,6 +382,10 @@ mod tests {
         assert_eq!(
             refused(|fields| fields.options[1].window = fields.slots[1].team.clone()),
             SetupMenuError::WindowTwice(name("team_1"))
+        );
+        assert_eq!(
+            refused(|fields| fields.slots[0].picks[1] = fields.slots[2].picks[0].clone()),
+            SetupMenuError::WindowTwice(name("faction_2"))
         );
         assert_eq!(
             refused(|fields| fields.map_list.accept = fields.map_list.list.clone()),

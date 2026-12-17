@@ -899,6 +899,7 @@ fn a_disguise_ends_as_a_team_hostile_to_its_own_detects_it() {
         Disguise {
             unit_type: husk,
             team: Team::new(0),
+            player_slot: None,
             reveal_range: None,
         },
     );

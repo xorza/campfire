@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use campfire_client_files::{
-    Chord, EffectsError, EndFileError, FogFileError, LayoutError, SetupMenuError, ShellFileError,
-    TeamColorsError, TerrainFileError, UntestedCondition,
+    Chord, ColorsFileError, EffectsError, EndFileError, FogFileError, LayoutError, SetupMenuError,
+    ShellFileError, TerrainFileError, UntestedCondition,
 };
 use campfire_common::{DeclaredName, EnumAll, MapName};
 use campfire_package::LoadError;
@@ -118,6 +118,9 @@ pub enum ZeroHourError {
     #[error("the main menu's buttons")]
     MainMenu(#[from] ShellFileError),
     /// The skirmish's setup is none the client shows.
+    /// Two of the game's `MultiplayerColor`s give the color of this name.
+    #[error("two colors are named {0}")]
+    ColorTwice(DeclaredName),
     #[error("the skirmish's setup")]
     Setup(#[from] SetupMenuError),
     /// A W3D file of the install is none the importer reads, by its path.
@@ -280,7 +283,7 @@ pub enum ZeroHourError {
     Gravity,
     /// The game's `Multiplayer.ini` gives no team colors the engine takes.
     #[error("the game's team colors are none the engine takes")]
-    TeamColors(#[from] TeamColorsError),
+    Colors(#[from] ColorsFileError),
 }
 
 /// Why a time of the game is none the import writes.
