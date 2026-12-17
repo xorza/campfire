@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::f32::consts::TAU;
 use std::num::{NonZeroU8, NonZeroU32};
 use std::sync::Arc;
 
@@ -24,7 +25,7 @@ use campfire_production::{
 use campfire_sim::{Capability, IdAllocator, UnitDues};
 use campfire_stats::{TypeUpgrade, TypeUpgrades, UpgradeLasts, UpgradeTest};
 use campfire_units::{BodyForm, BodyShape, GroundPoint, Layer, TypeOrigin};
-use campfire_values::{ModifierId, Names, PackageIndex, Rank, Share};
+use campfire_values::{ModifierId, Names, PackageIndex, PackagePath, Rank, Share, TextId};
 
 use super::*;
 use crate::command_panel::button::Pressed;
@@ -301,7 +302,8 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
     // engine's grid of 5 by 3, and an action no action of the match is at 2; the train's look
     // gives its icon of 60 by 48 pixels and its key, and the HUD file the sale's key. Its bunker's
     // upgrade puts an exit at 3 in its panel's place, and an upgrade of a tag the match does not
-    // name another.
+    // name another. The train's look describes it by a text its package holds, the bomb's by one
+    // it lacks, and the sale's by another it holds.
     let text = r#"
         [units.barracks]
         draws = []
@@ -318,9 +320,11 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
         [actions.train_ranger]
         key = "KeyR"
         icon = { texture = "client/textures/atlas.ktx2", rect = [63, 301, 123, 349] }
+        description = "tip-action-train-ranger"
 
         [actions.power_bomb]
         cursor_radius = "170"
+        description = "tip-action-power-bomb"
     "#;
     let load = ClientLoad::of_looks([Toml::parse::<ClientUnits>(text).unwrap()]);
     let origins: TypeOriginBook = [TypeOrigin {
@@ -341,6 +345,7 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
     let sell = ButtonLook {
         icon: None,
         key: Some(Key::KeyS),
+        description: TextId::new("tip-command-sell"),
     };
     hud.panel.commands.insert(PanelCommand::Sell, sell);
     let text = EngineText::english();
@@ -352,10 +357,16 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
         text: &text,
     };
     let mut loaded = Vec::new();
-    let looks = PanelLooks::of(sources, |package, path| {
+    let image = |package, path: &PackagePath| {
         loaded.push((package, path.as_str().to_owned()));
         Handle::default()
-    });
+    };
+    let describe = |package, id: &TextId| match (package, id.as_str()) {
+        (PackageIndex::MODE, "tip-action-train-ranger") => Some("Strong vs. infantry".to_owned()),
+        (PackageIndex::MODE, "tip-command-sell") => Some("Sells it".to_owned()),
+        _ => None,
+    };
+    let looks = PanelLooks::of(sources, image, describe);
     let barracks = origins.iter().next().unwrap().0;
     assert_eq!(
         looks.places(barracks, TagSet::NONE),
@@ -381,8 +392,13 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
             key: Some(Key::KeyR),
         })
     );
-    // The bomb's look gives the radius of its cursor alone, so its button shows no face.
+    // The bomb's look gives the radius of its cursor and a description of no text, so its button
+    // shows no face and no description.
     assert_eq!(looks.action(bomb), None);
+    assert_eq!(
+        [looks.description(train), looks.description(bomb)],
+        [Some("Strong vs. infantry"), None]
+    );
     let radius = |action| looks.cursor_radius(action).map(Distance::get);
     assert_eq!([radius(train), radius(bomb)], [None, Some(Num::int(170))]);
     assert_eq!(
@@ -391,11 +407,38 @@ fn the_looks_load_each_actions_face_and_refuse_a_place_past_the_grid_or_of_no_ac
     );
     let sale = looks.command(PanelCommand::Sell);
     assert_eq!(
-        (sale.face.key, sale.name.as_str()),
-        (Some(Key::KeyS), "Sell")
+        (
+            sale.face.key,
+            sale.name.as_str(),
+            sale.description.as_deref()
+        ),
+        (Some(Key::KeyS), "Sell", Some("Sells it"))
     );
     let stop = looks.command(PanelCommand::Stop);
-    assert_eq!((stop.face.key, stop.name.as_str()), (None, "Stop"));
+    assert_eq!(
+        (
+            stop.face.key,
+            stop.name.as_str(),
+            stop.description.as_deref()
+        ),
+        (None, "Stop", None)
+    );
+    // A button of the train shows the train's description, one of the sale the sale's.
+    let button = |does| Button {
+        cell: cell(0, 0),
+        does,
+        key: None,
+    };
+    let trains = button(Does::Action {
+        slot: 0,
+        action: train,
+        making: Makes::Train,
+    });
+    let sells = button(Does::Command(PanelCommand::Sell));
+    assert_eq!(
+        [trains.description(&looks), sells.description(&looks)],
+        [Some("Strong vs. infantry"), Some("Sells it")]
+    );
 }
 
 #[test]
@@ -591,7 +634,7 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
 }
 
 #[test]
-fn progress_shows_in_whole_percent_rounded_down() {
+fn progress_shows_in_whole_percent_rounded_down_and_its_clock_darkens_what_remains() {
     // A head of 150 ticks from tick 0, done at 150: at 60, 60 / 150 = 40 %; at 149, 99.3 %
     // shows 99; at 150 and past, 100.
     let head = |start, time| HeadTimes::from(Tick::new(start), Ticks::new(time));
@@ -605,6 +648,18 @@ fn progress_shows_in_whole_percent_rounded_down() {
     // A head its player's power slows to 300 ticks: at 160, 60 of 300 is 20 %; of none, 100.
     assert_eq!(button::head_percent(head(100, 300), Tick::new(160)), 20);
     assert_eq!(button::head_percent(head(100, 0), Tick::new(100)), 100);
+    // The clock over a head 25 % done is clear to a quarter turn, then dark to twelve; at 0 the
+    // dark runs the whole turn, and at 100, as for no head, all is clear.
+    let dark = Color::srgba_u8(0, 0, 0, 160);
+    let angles = |percent| button::clock_stops(percent, dark).map(|stop| stop.angle.unwrap());
+    let colors = |percent| button::clock_stops(percent, dark).map(|stop| stop.color);
+    assert_eq!(angles(Some(25)), [0.0, TAU / 4.0, TAU / 4.0, TAU]);
+    assert_eq!(colors(Some(25)), [Color::NONE, Color::NONE, dark, dark]);
+    assert_eq!(angles(Some(0)), [0.0, 0.0, 0.0, TAU]);
+    assert_eq!(colors(Some(0)), [Color::NONE, Color::NONE, dark, dark]);
+    assert_eq!(colors(Some(99))[2], dark);
+    assert_eq!(colors(Some(100)), [Color::NONE; 4]);
+    assert_eq!(colors(None), [Color::NONE; 4]);
     // A site 0.7 of the way to 300 ticks: 210 / 300 = 70 % exactly; one 2⁻³² below it, 69.
     let time = Num::int(300);
     let progress = Num::int(210);
@@ -619,7 +674,8 @@ fn progress_shows_in_whole_percent_rounded_down() {
 }
 
 #[test]
-fn a_tooltip_shows_a_buttons_name_key_costs_and_whole_seconds_and_a_dimmed_one_is_unpaid() {
+fn a_tooltip_shows_a_buttons_name_key_costs_whole_seconds_and_description_and_a_dimmed_one_is_unpaid()
+ {
     // 150 ticks at 30 a second are 5 s; 151 round up to 6.
     let gold = ResourceAmount {
         resource: ResourceId::at(0),
@@ -639,7 +695,13 @@ fn a_tooltip_shows_a_buttons_name_key_costs_and_whole_seconds_and_a_dimmed_one_i
     let text = EngineText::english();
     let tip = |name, key, value| {
         let mut shown = String::new();
-        ButtonTip { name, key, value }.write(&text, &mut shown);
+        let tip = ButtonTip {
+            name,
+            key,
+            value,
+            description: None,
+        };
+        tip.write(&text, &mut shown);
         shown
     };
     assert_eq!(
@@ -657,6 +719,19 @@ fn a_tooltip_shows_a_buttons_name_key_costs_and_whole_seconds_and_a_dimmed_one_i
         "Drill  [1]  done"
     );
     assert_eq!(tip("Sell", None, ButtonValue::Nothing), "Sell");
+    // A description of two lines goes on the lines under the name and the cost.
+    let mut shown = String::new();
+    let described = ButtonTip {
+        name: "Ranger",
+        key: Some(Key::KeyG),
+        value: paid,
+        description: Some("Strong vs. infantry\nWeak vs. light vehicles"),
+    };
+    described.write(&text, &mut shown);
+    assert_eq!(
+        shown,
+        "Ranger  [G]  100  25  5 s\nStrong vs. infantry\nWeak vs. light vehicles"
+    );
     // At a price of a quarter off, 100 shows 75 and 25 shows 18.75, rounded down to 18.
     let cheap = ButtonValue::Costs {
         costs: &costs,

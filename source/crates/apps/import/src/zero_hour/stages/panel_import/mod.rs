@@ -1,3 +1,4 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU8;
 
@@ -7,6 +8,7 @@ use campfire_client_files::{
 };
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num};
+use campfire_values::TextId;
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
@@ -14,6 +16,7 @@ use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::animation_2d_ini::{Anim2dMode, IniAnimation};
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
+use crate::zero_hour::format::ini::control_bar_scheme_ini::{ControlBarSchemeIni, DEFAULT_CLOCK};
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::format::ini::special_power_ini::SpecialPowerIni;
 use crate::zero_hour::install::game_path;
@@ -37,23 +40,26 @@ pub(crate) struct PanelButtons {
     made: BTreeMap<(TypeName, String), DeclaredName>,
 }
 
-/// What a button shows: its name, for what it loses, its mapped image's name, its key, and the
+/// What a button shows: its name, for what it loses, its mapped image's name, its key, the
 /// power whose `RadiusCursorRadius` sizes the cursor that aims it, none for a button of no
-/// power's cursor.
+/// power's cursor, and the text of its description, none for a button of none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ButtonFace {
     pub(crate) button: String,
     pub(crate) image: Option<String>,
     pub(crate) key: Option<Key>,
     pub(crate) cursor_power: Option<String>,
+    pub(crate) description: Option<String>,
 }
 
-/// The panel the client draws of the buttons: each action's icon and key, the radius of the
-/// cursor that aims each action whose button's power sizes one, the grid, its commands' icons
-/// and keys, and the atlases its icons draw from, each once, to convert.
+/// The panel the client draws of the buttons: each action's icon, key and description, the radius
+/// of the cursor that aims each action whose button's power sizes one, the grid, its commands'
+/// icons, keys and descriptions, the descriptions' texts by their messages, and the atlases its
+/// icons draw from, each once, to convert.
 #[derive(Debug, Default)]
 pub(crate) struct PanelImport {
     pub(crate) actions: BTreeMap<DeclaredName, ButtonLook>,
+    pub(crate) texts: BTreeMap<String, String>,
     pub(crate) cursor_radii: BTreeMap<DeclaredName, Distance>,
     pub(crate) grid: PanelGrid,
     pub(crate) textures: BTreeSet<ArchivePath>,
@@ -186,8 +192,10 @@ impl PanelButtons {
     }
 
     /// The button `name`, `button`, which made `action`, at `place` of a panel, its key of its
-    /// label in `strings`, its face kept, the first of its action's or command's; a command of an
-    /// order the engine holds places it; another is dropped, as is a place past the last.
+    /// label in `strings` and its description's text there, its face kept, the first of its
+    /// action's or command's, its description's label the table lacks written to `losses`; a
+    /// command of an order the engine holds places it; another is dropped, as is a place past the
+    /// last.
     fn placed(
         &mut self,
         losses: &mut LossLog,
@@ -236,18 +244,30 @@ impl PanelButtons {
             losses.drop(Dropped::of(name, PanelDropCause::Place));
             return None;
         };
-        let face = || ButtonFace {
-            button: name.to_owned(),
-            image: button.image.clone(),
-            key: Self::key(strings, button),
-            cursor_power: button.power.clone().filter(|_| button.power_cursor),
+        let face = |losses: &mut LossLog| {
+            let label = button.description.as_deref();
+            let description = label.and_then(|label| strings.get(label));
+            if label.is_some() && description.is_none() {
+                losses.drop(Dropped::of(name, PanelDropCause::NoDescription));
+            }
+            ButtonFace {
+                button: name.to_owned(),
+                image: button.image.clone(),
+                key: Self::key(strings, button),
+                cursor_power: button.power.clone().filter(|_| button.power_cursor),
+                description: description.map(str::to_owned),
+            }
         };
         match &placed {
             PanelButton::Action(action) => {
-                self.actions.entry(action.clone()).or_insert_with(face);
+                if let Entry::Vacant(vacant) = self.actions.entry(action.clone()) {
+                    vacant.insert(face(losses));
+                }
             }
             PanelButton::Command(command) => {
-                self.commands.entry(*command).or_insert_with(face);
+                if let Entry::Vacant(vacant) = self.commands.entry(*command) {
+                    vacant.insert(face(losses));
+                }
             }
         }
         Some(PanelPlace {
@@ -290,27 +310,67 @@ impl PanelImport {
         let found = |name: Option<&str>| Self::found(images, &texture, name);
         panel.level_icons = panel.icons_of(&LEVEL_IMAGES, found, losses)?;
         panel.power_icons = panel.icons_of(&POWER_IMAGES, found, losses)?;
-        let mut look = |face: &ButtonFace| -> Result<ButtonLook, ZeroHourError> {
+        let mut texts = BTreeMap::new();
+        let mut look = |face: &ButtonFace, message: String| -> Result<ButtonLook, ZeroHourError> {
             if face.key.is_none() {
                 losses.drop(Dropped::of(&face.button, PanelDropCause::NoKey));
             }
             let icon = panel.icon(found(face.image.as_deref()), &face.button, losses)?;
+            let description = face.description.as_ref().map(|text| {
+                let id = TextId::new(&message).expect("a description's message is a text id");
+                texts.insert(message, text.clone());
+                id
+            });
             Ok(ButtonLook {
                 icon,
                 key: face.key,
+                description,
             })
         };
         let mut actions = BTreeMap::new();
         for (action, face) in &buttons.actions {
-            actions.insert(action.clone(), look(face)?);
+            let message = format!("tip-action-{}", action.as_str().replace('_', "-"));
+            actions.insert(action.clone(), look(face, message)?);
         }
         let mut commands = BTreeMap::new();
         for (&command, face) in &buttons.commands {
-            commands.insert(command, look(face)?);
+            commands.insert(command, look(face, Self::command_tip(command).to_owned())?);
         }
         panel.actions = actions;
         panel.grid.commands = commands;
+        panel.texts = texts;
         Ok(panel)
+    }
+
+    /// The color of a button's clock, the first of `schemes`' by their names, as every side's
+    /// scheme of the game's gives the same; a scheme of another written to `losses`; the game's
+    /// default of no scheme (control-bar.md, A button's clock shows what remains).
+    pub(crate) fn clock(schemes: &ControlBarSchemeIni, losses: &mut LossLog) -> [u8; 4] {
+        let mut schemes = schemes.schemes();
+        let Some((_, first)) = schemes.next() else {
+            return DEFAULT_CLOCK;
+        };
+        for (name, scheme) in schemes {
+            if scheme.clock != first.clock {
+                losses.drop(Dropped::of(name, PanelDropCause::ClockBySide));
+            }
+        }
+        first.clock
+    }
+
+    /// The message of the description of `command`'s button, apart from every action's, whose
+    /// messages start `tip-action-`.
+    const fn command_tip(command: PanelCommand) -> &'static str {
+        match command {
+            PanelCommand::Sell => "tip-command-sell",
+            PanelCommand::Stop => "tip-command-stop",
+            PanelCommand::AttackMove => "tip-command-attack-move",
+            PanelCommand::Rally => "tip-command-rally",
+            PanelCommand::Exit => "tip-command-exit",
+            PanelCommand::Evacuate => "tip-command-evacuate",
+            PanelCommand::Guard => "tip-command-guard",
+            PanelCommand::GuardAir => "tip-command-guard-air",
+        }
     }
 
     /// The icons of each image of `names` as `found` finds them, their textures kept; none when

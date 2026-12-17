@@ -119,11 +119,16 @@ pub(crate) mod samples {
 
     /// `Data\English\generals.csf` of the fixture install: the names of the dozer's and the
     /// barracks' buttons, each with its hotkey's marker, and the barracks' with braces, which a
-    /// Fluent value escapes; the ranger's button names a label it lacks; and the score screen's
-    /// heading and leave button, whose observer's mark names a label it lacks.
+    /// Fluent value escapes; the dozer's description, of two lines; the ranger's button names a
+    /// label it lacks; and the score screen's heading and leave button, whose observer's mark
+    /// names a label it lacks.
     pub(crate) fn strings() -> Vec<u8> {
         csf(&[
             ("CONTROLBAR:ConstructAmericaDozer", &[("&Dozer", None)]),
+            (
+                "CONTROLBAR:ToolTipUSABuildDozer",
+                &[("Builds structures \n Repairs them", None)],
+            ),
             (
                 "CONTROLBAR:ConstructAmericaBarracks",
                 &[("Ba&rracks && {Yard}", Some("barracks"))],

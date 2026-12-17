@@ -28,7 +28,7 @@ use bevy::state::condition::in_state;
 use bevy::state::state::{NextState, OnExit};
 use bevy::text::TextColor;
 use bevy::ui::widget::{ImageNode, Text};
-use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
+use bevy::ui::{BackgroundColor, BackgroundGradient, Gradient, Node, PositionType, UiRect, Val};
 use campfire_actions::{
     Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes,
 };
@@ -51,11 +51,12 @@ use campfire_units::{Dead, Owner, TypeOriginBook};
 use campfire_values::NameId;
 use campfire_values::{ActionId, ResourceId, TagSet, UnitTags, UnitType};
 
+use crate::client_packages::ClientPackages;
 use crate::command_panel::aimed_command::{AimedCommand, PointCommand};
 use crate::command_panel::button::{
     Button, ButtonTip, ButtonValue, Does, Makes, MakingBooks, PanelUnit,
 };
-use crate::command_panel::panel_looks::{LookSources, PanelLooks};
+use crate::command_panel::panel_looks::{LookSources, PanelLooks, ProgressLook};
 use crate::command_panel::presses::Presses;
 use crate::command_panel::radius_cursor::RadiusCursor;
 use crate::command_panel::shown::Shown;
@@ -123,11 +124,12 @@ struct ButtonCell {
 #[derive(Resource, Debug, Default)]
 struct Pressable(Vec<bool>);
 
-/// A cell of the queue: its entry's place, and the bar of its progress, the head's alone.
+/// A cell of the queue: its entry's place, and the bar or the clock of its progress, the head's
+/// alone.
 #[derive(Component, Debug)]
 struct QueueCell {
     place: u8,
-    bar: Option<Entity>,
+    progress: Option<Entity>,
 }
 
 /// A site's row: its line of progress.
@@ -204,13 +206,14 @@ type PanelNetwork<'w, 's> = (
 /// The types of the riders the client holds, out of the world.
 type RiderTypes<'w, 's> = Query<'w, 's, &'static UnitType, (Allow<Disabled>, Allow<Unpredicted>)>;
 
-/// The nodes the panel writes each frame: the lines' texts and colors, the icons' tints, and the
-/// bars' widths.
+/// The nodes the panel writes each frame: the lines' texts and colors, the icons' tints, the
+/// bars' widths, and the clocks' stops.
 type PanelLines<'w, 's> = (
     Query<'w, 's, &'static mut Text>,
     Query<'w, 's, &'static mut TextColor>,
     Query<'w, 's, &'static mut ImageNode>,
     Query<'w, 's, &'static mut Node, Without<ButtonCell>>,
+    Query<'w, 's, &'static mut BackgroundGradient>,
 );
 
 /// The panel's cells: its buttons', its queue's, its site's row, and its tooltip's line.
@@ -296,9 +299,15 @@ impl CommandPanelPlugin {
     fn load_looks(
         (origins, names): (Res<'_, TypeOriginBook>, Res<'_, MatchNames>),
         (load, hud, text): (Res<'_, ClientLoad>, Res<'_, MatchHud>, Res<'_, EngineText>),
-        assets: Res<'_, AssetServer>,
+        (assets, packages): (Res<'_, AssetServer>, Res<'_, ClientPackages>),
         mut commands: Commands<'_, '_>,
     ) {
+        let ClientPackages { packages, texts } = &*packages;
+        let describe = |package, id: &_| {
+            let view = packages.packages().find(|view| view.index == package)?;
+            let header = &view.package.header;
+            texts.text(&header.name, id, &header.language)
+        };
         let sources = LookSources {
             origins: &origins,
             names: &names,
@@ -306,9 +315,10 @@ impl CommandPanelPlugin {
             hud: &hud.0,
             text: &text,
         };
-        let looks = PanelLooks::of(sources, |package, path| {
+        let image = |package, path: &_| {
             assets.load(AssetPath::from(PackageAssets::asset_path(package, path)))
-        });
+        };
+        let looks = PanelLooks::of(sources, image, describe);
         commands.insert_resource(looks);
     }
 
@@ -369,7 +379,7 @@ impl CommandPanelPlugin {
         ),
         (mut shown, mut next): (ResMut<'_, Shown>, Local<'_, Shown>),
         (root, rows, funds): PanelNodes<'_, '_>,
-        (mut texts, mut colors, mut icons, mut bars): PanelLines<'_, '_>,
+        (mut texts, mut colors, mut icons, mut bars, mut clocks): PanelLines<'_, '_>,
         (cells, queue_cells, site_rows, mut tooltips): PanelCells<'_, '_>,
         mut commands: Commands<'_, '_>,
         (mut line, mut riders): (Local<'_, String>, Local<'_, Vec<(StableId, UnitType)>>),
@@ -557,6 +567,7 @@ impl CommandPanelPlugin {
                     name,
                     key: button.key,
                     value,
+                    description: button.description(&looks),
                 };
                 tip.write(&text, &mut line);
             }
@@ -567,19 +578,32 @@ impl CommandPanelPlugin {
                 Visibility::Inherited
             });
         }
-        for cell in &queue_cells {
-            let head = (cell.place == 0).then_some(queue).flatten();
-            let percent = head
-                .and_then(TrainQueue::head)
-                .map(|head| button::head_percent(head, now));
-            if let Some(mut bar) = cell.bar.and_then(|bar| bars.get_mut(bar).ok()) {
-                #[expect(
-                    clippy::cast_precision_loss,
-                    reason = "a share from 0 to 100 is exact in f32"
-                )]
-                let width = Val::Percent(percent.unwrap_or(0) as f32);
-                if bar.width != width {
-                    bar.width = width;
+        // The head's cell alone holds the bar or the clock of its progress.
+        let percent =
+            (queue.and_then(TrainQueue::head)).map(|head| button::head_percent(head, now));
+        let head_cell = queue_cells.iter().find_map(|cell| cell.progress);
+        match (looks.progress(), head_cell) {
+            (_, None) => {}
+            (ProgressLook::Bar, Some(bar)) => {
+                if let Ok(mut bar) = bars.get_mut(bar) {
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "a share from 0 to 100 is exact in f32"
+                    )]
+                    let width = Val::Percent(percent.unwrap_or(0) as f32);
+                    if bar.width != width {
+                        bar.width = width;
+                    }
+                }
+            }
+            (ProgressLook::Clock(color), Some(clock)) => {
+                let stops = button::clock_stops(percent, color);
+                if let Ok(mut clock) = clocks.get_mut(clock)
+                    && let Some(Gradient::Conic(conic)) = clock.0.first()
+                    && conic.stops != stops
+                    && let Some(Gradient::Conic(conic)) = clock.0.first_mut()
+                {
+                    conic.stops.copy_from_slice(&stops);
                 }
             }
         }

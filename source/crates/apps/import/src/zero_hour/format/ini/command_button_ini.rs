@@ -15,7 +15,7 @@ pub(crate) struct CommandButtonIni {
 
 /// What the import reads of a button: its command, the object it makes, the upgrade it
 /// researches, or under its `Options`' `NEED_UPGRADE` needs, the label of its text in the string
-/// table, its `ButtonImage`, a mapped image's name, the sciences of its `Science` line: those it
+/// table, the label of its tooltip's description, `DescriptLabel`, its `ButtonImage`, a mapped image's name, the sciences of its `Science` line: those it
 /// needs, or for a purchase the one it buys, the special power it fires, `SpecialPower`, the
 /// slot it switches to, `WeaponSlot`, its first token as `INI::parseLookupList` reads it, the
 /// shots a fire of its weapon ends after, `MaxShotsToFire`, when it names them, and whether its
@@ -28,6 +28,7 @@ pub(crate) struct CommandButton {
     pub(crate) options: ButtonOptions,
     pub(crate) slot: Option<WeaponSlot>,
     pub(crate) label: Option<String>,
+    pub(crate) description: Option<String>,
     pub(crate) image: Option<String>,
     pub(crate) sciences: Vec<String>,
     pub(crate) power: Option<String>,
@@ -266,6 +267,7 @@ impl CommandButtonIni {
                     "weaponslot" => button.slot = WeaponSlot::of(line.value()?),
                     "options" => line.set_flags(&mut button.options)?,
                     "textlabel" => button.label = Some(line.value()?.to_owned()),
+                    "descriptlabel" => button.description = Some(line.value()?.to_owned()),
                     "buttonimage" => button.image = Some(line.value()?.to_owned()),
                     "radiuscursortype" => {
                         let cursor = line.value()?;
@@ -293,6 +295,7 @@ pub(crate) mod samples {
   Command = UNIT_BUILD\r
   Object = AmericaVehicleDozer\r
   TextLabel = CONTROLBAR:ConstructAmericaDozer\r
+  DescriptLabel = CONTROLBAR:ToolTipUSABuildDozer\r
   ButtonImage = SACDozer\r
 End\r
 CommandButton Command_SetRallyPoint\r
@@ -385,6 +388,7 @@ mod tests {
             options: ButtonOptions::default(),
             slot: None,
             label: Some("CONTROLBAR:ConstructAmericaDozer".to_owned()),
+            description: Some("CONTROLBAR:ToolTipUSABuildDozer".to_owned()),
             image: Some("SACDozer".to_owned()),
             sciences: Vec::new(),
             power: None,

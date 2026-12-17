@@ -3,10 +3,11 @@ use crate::zero_hour::format::csf::string_table::samples::csf;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 
 /// The labels of the buttons: the dozer's marks `d`, the sell's `s`, the stop's a digit, and the
-/// guard's nothing.
+/// guard's nothing; and the dozer's description.
 fn strings() -> StringTable {
     StringTable::read(&csf(&[
         ("CONTROLBAR:Dozer", &[("&Dozer", None)]),
+        ("CONTROLBAR:TipDozer", &[("Builds\nRepairs", None)]),
         ("CONTROLBAR:Sell", &[("&Sell", None)]),
         ("CONTROLBAR:Stop", &[("Stop &1", None)]),
         ("CONTROLBAR:Guard", &[("Guard", None)]),
@@ -43,12 +44,18 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         let action = action.cloned();
         buttons.place(&mut losses, &strings, &center, (at, name), button, action);
     };
-    let train = button(
-        ButtonCommand::UnitBuild,
-        "CONTROLBAR:Dozer",
-        Some("SACDozer"),
-    );
-    let sell = button(ButtonCommand::Sell, "CONTROLBAR:Sell", Some("SSSell2"));
+    let train = CommandButton {
+        description: Some("CONTROLBAR:TipDozer".to_owned()),
+        ..button(
+            ButtonCommand::UnitBuild,
+            "CONTROLBAR:Dozer",
+            Some("SACDozer"),
+        )
+    };
+    let sell = CommandButton {
+        description: Some("CONTROLBAR:TipLost".to_owned()),
+        ..button(ButtonCommand::Sell, "CONTROLBAR:Sell", Some("SSSell2"))
+    };
     let stop = button(ButtonCommand::Stop, "CONTROLBAR:Stop", Some("Turned"));
     let follow = button(ButtonCommand::Other, "CONTROLBAR:Guard", None);
     let guard = button(ButtonCommand::Guard, "CONTROLBAR:Guard", None);
@@ -57,9 +64,9 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         "CONTROLBAR:Guard",
         None,
     );
-    // The dozer's train at 1, the sell at 14, the stop at 13, a command at 2 the engine holds no
-    // order for, a dozer's train again past 14, a train the import dropped at 3, and the guards
-    // of every target and of aircraft at 4 and 5.
+    // The dozer's train at 1, described, the sell at 14, of a description the table lacks, the
+    // stop at 13, a command at 2 the engine holds no order for, a dozer's train again past 14, a
+    // train the import dropped at 3, and the guards of every target and of aircraft at 4 and 5.
     place(1, "Command_ConstructAmericaDozer", &train, Some(&dozer));
     place(14, "Command_Sell", &sell, None);
     place(13, "Command_Stop", &stop, None);
@@ -82,7 +89,8 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
             at(5, PanelButton::Command(PanelCommand::GuardAir)),
         ]
     );
-    // The dozer's face, its key the letter after its `&`, and the stop's a digit's.
+    // The dozer's face, its key the letter after its `&`, and the stop's a digit's; the sell's
+    // description is lost, once.
     assert_eq!(
         buttons.actions[&dozer],
         ButtonFace {
@@ -90,12 +98,15 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
             image: Some("SACDozer".to_owned()),
             key: Some(Key::KeyD),
             cursor_power: None,
+            description: Some("Builds\nRepairs".to_owned()),
         }
     );
     assert_eq!(buttons.commands[&PanelCommand::Stop].key, Some(Key::Digit1));
+    assert_eq!(buttons.commands[&PanelCommand::Sell].description, None);
     assert_eq!(
         causes(losses),
         [
+            ("Command_Sell".to_owned(), PanelDropCause::NoDescription),
             ("Command_Follow".to_owned(), PanelDropCause::Command),
             (
                 "Command_ConstructAmericaDozer".to_owned(),
@@ -142,7 +153,15 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
                 rect: PixelRect::new(63, 301, 123, 349).unwrap(),
             }),
             key: Some(Key::KeyD),
+            description: TextId::new("tip-action-train-americavehicledozer"),
         }
+    );
+    assert_eq!(
+        panel.texts,
+        BTreeMap::from([(
+            "tip-action-train-americavehicledozer".to_owned(),
+            "Builds\nRepairs".to_owned()
+        )])
     );
     let sold = &panel.grid.commands[&PanelCommand::Sell];
     assert_eq!((&sold.icon, sold.key), (&None, Some(Key::KeyS)));
@@ -230,6 +249,33 @@ End
     assert_eq!(
         causes(losses),
         [("Strike".to_owned(), PanelDropCause::CursorRadius)]
+    );
+}
+
+#[test]
+fn a_button_s_clock_is_of_the_first_scheme_s_color_and_another_scheme_s_is_lost() {
+    // Of no scheme, the game's default; of America's 160 and GLA's 120, America's, GLA's lost; of
+    // China's alone, which sets none, the default too.
+    let clock = |text: &str| {
+        let mut schemes = ControlBarSchemeIni::default();
+        schemes.read(text.as_bytes()).unwrap();
+        let mut losses = LossLog::default();
+        let clock = PanelImport::clock(&schemes, &mut losses);
+        (clock, causes(losses))
+    };
+    assert_eq!(clock(""), (DEFAULT_CLOCK, Vec::new()));
+    let two = "ControlBarScheme America8x6\n BuildUpClockColor R:0 G:0 B:0 A:160\nEnd\n\
+               ControlBarScheme GLA8x6\n BuildUpClockColor R:0 G:0 B:0 A:120\nEnd\n";
+    assert_eq!(
+        clock(two),
+        (
+            [0, 0, 0, 160],
+            vec![("gla8x6".to_owned(), PanelDropCause::ClockBySide)]
+        )
+    );
+    assert_eq!(
+        clock("ControlBarScheme China8x6\nEnd\n"),
+        ([0, 0, 0, 100], Vec::new())
     );
 }
 

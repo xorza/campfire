@@ -16,9 +16,9 @@ use campfire_client_files::{
     WheelSide,
 };
 use campfire_client_files::{
-    CameraFile, Chord, ClientUnits, EndFile, HitMark, HudFile, IdleWorkers, KeyModifiers, KeysFile,
-    LayoutFile, PanelPlaces, PerkPage, PerkPlace, PerksFile, PlaceOrder, RadarShown, ShellFile,
-    ShownBars,
+    ButtonProgress, CameraFile, Chord, ClientUnits, EndFile, HitMark, HudFile, IdleWorkers,
+    KeyModifiers, KeysFile, LayoutFile, PanelPlaces, PerkPage, PerkPlace, PerksFile, PlaceOrder,
+    RadarShown, ShellFile, ShownBars,
 };
 use campfire_codec::Toml;
 use campfire_combat::{
@@ -752,8 +752,9 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     assert_eq!(format!("{actions:#?}"), format!("{expected:#?}"));
     // The names, of the string table's labels, their hotkeys' markers dropped and `&&` an
     // `&`, braces escaped as Fluent reads them; the power plant's, the ranger's and the
-    // pathfinder's labels the table lacks, so their objects' names; then the labels the end's
-    // windows show, and the texts of the setup's rows, none of them in the table.
+    // pathfinder's labels the table lacks, so their objects' names; the dozer's description, its
+    // second line indented; then the labels the end's windows show, and the texts of the setup's
+    // rows, none of them in the table.
     assert_eq!(
         test_dir.read_text("one/game/locale/en.ftl"),
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
@@ -768,6 +769,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          action-train-americainfantrypathfinder = AmericaInfantryPathfinder\n\
          action-train-americainfantryranger = AmericaInfantryRanger\n\
          action-train-americavehicledozer = Dozer\n\
+         tip-action-train-americavehicledozer = Builds structures\n    Repairs them\n\
          label-gui-mainmenu = Main Menu\n\
          label-gui-unitsbuilt = Units Built\n\
          setup-color-gold = Gold\n\
@@ -1378,6 +1380,8 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
         (hud.bars, hud.hit_mark, hud.idle_workers),
         (ShownBars::Selected, HitMark::Hidden, IdleWorkers::Counted)
     );
+    // A button's clock of America's scheme, black at alpha 160.
+    assert_eq!(hud.progress, ButtonProgress::Clock([0, 0, 0, 160]));
     // The selection's sets by the game's kinds.
     let selecting = test_dir.read_text("one/game/client/selecting.toml");
     assert_eq!(
@@ -2021,7 +2025,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         .map(|(name, look)| (DeclaredName::new(name).unwrap(), look))
         .collect(),
         // The buttons' keys, the letters their labels mark, the dozer's `d` and the barracks'
-        // `r`; the fixture maps no image, so none has an icon.
+        // `r`, and the dozer's description; the fixture maps no image, so none has an icon.
         actions: BTreeMap::from([
             (
                 declared("build_americabarracks"),
@@ -2034,6 +2038,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
                 declared("train_americavehicledozer"),
                 ActionLook {
                     key: Some(Key::KeyD),
+                    description: TextId::new("tip-action-train-americavehicledozer"),
                     ..ActionLook::default()
                 },
             ),

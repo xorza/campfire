@@ -10,19 +10,23 @@ use crate::hud_file::tag_mark::TagMark;
 use crate::panel_icon::PanelIcon;
 
 /// A mode's `client/hud.toml`: which units show their bars, how a hit shows, the command panel's
-/// grid, the minimap, the icon each level from 2 shows beside its unit's bars, the power bar, and
-/// the marks of tags and the idle workers' button; a mode of no file, or a field the file does not
-/// give, shows every unit's bars, a ring for each hit, the default grid, the default minimap, no
-/// level, no power bar and no button
+/// grid, how a button shows the progress of its work, the minimap, the icon each level from 2
+/// shows beside its unit's bars, the power bar, and the marks of tags and the idle workers'
+/// button; a mode of no file, or a field the file does not give, shows every unit's bars, a ring
+/// for each hit, the default grid, a bar of progress, the default minimap, no level, no power bar
+/// and no button
 /// (02-engine-core.md, Bars in screen space; 02-engine-core.md, The mode chooses its hit mark;
 /// 02-engine-core.md, A look places its buttons; 02-engine-core.md, A level shows its icon;
-/// 02-engine-core.md, The panel shows the power bar).
+/// 02-engine-core.md, The panel shows the power bar; control-bar.md, A button's clock shows what
+/// remains).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HudFile {
     pub bars: ShownBars,
     pub hit_mark: HitMark,
     pub panel: PanelGrid,
+    #[serde(skip_serializing_if = "ButtonProgress::is_bar")]
+    pub progress: ButtonProgress,
     pub minimap: Minimap,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub level_icons: Vec<PanelIcon>,
@@ -70,6 +74,28 @@ impl IdleWorkers {
     )]
     const fn is_hidden(&self) -> bool {
         matches!(self, Self::Hidden)
+    }
+}
+
+/// How a button shows the progress of its work, as the queue's head's: a bar along its foot that
+/// grows, as StarCraft II's command card shows it; or a clock that darkens the part of it the hand
+/// from twelve o'clock has not swept, in its sRGB color and alpha, as Zero Hour's
+/// `drawRemainingRectClock` darkens it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ButtonProgress {
+    #[default]
+    Bar,
+    Clock([u8; 4]),
+}
+
+impl ButtonProgress {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `skip_serializing_if` passes the field by reference"
+    )]
+    const fn is_bar(&self) -> bool {
+        matches!(self, Self::Bar)
     }
 }
 

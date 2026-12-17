@@ -112,7 +112,7 @@ pub use crate::hud_file::panel_grid::{ButtonLook, GridCell, PanelGrid, PlaceOrde
 pub use crate::hud_file::power_bar::{PowerBar, PowerFills};
 pub use crate::hud_file::tag_icon::TagIcon;
 pub use crate::hud_file::tag_mark::TagMark;
-pub use crate::hud_file::{HitMark, HudFile, IdleWorkers, ShownBars};
+pub use crate::hud_file::{ButtonProgress, HitMark, HudFile, IdleWorkers, ShownBars};
 pub use crate::keys_file::{Chord, ChordLabel, Key, KeyModifiers, KeysFile, Press};
 pub use crate::ktx2_image::Ktx2Image;
 pub use crate::layout_file::window_kind::{

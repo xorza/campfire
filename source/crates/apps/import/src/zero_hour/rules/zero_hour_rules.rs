@@ -9,6 +9,7 @@ use crate::zero_hour::format::ini::challenge_ini::ChallengeIni;
 use crate::zero_hour::format::ini::command_button_ini::CommandButtonIni;
 use crate::zero_hour::format::ini::command_map_ini::CommandMapIni;
 use crate::zero_hour::format::ini::command_set_ini::CommandSetIni;
+use crate::zero_hour::format::ini::control_bar_scheme_ini::ControlBarSchemeIni;
 use crate::zero_hour::format::ini::creation_list_ini::CreationListIni;
 use crate::zero_hour::format::ini::fx_list_ini::FxListIni;
 use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
@@ -51,6 +52,7 @@ pub(crate) struct ZeroHourRules {
     pub(crate) templates: PlayerTemplateIni,
     pub(crate) sets: CommandSetIni,
     pub(crate) buttons: CommandButtonIni,
+    pub(crate) schemes: ControlBarSchemeIni,
     pub(crate) images: MappedImageIni,
     pub(crate) animations: Animation2DIni,
     pub(crate) upgrades: UpgradeIni,
@@ -110,6 +112,11 @@ impl ZeroHourRules {
                 "CommandButton",
                 CommandButtonIni::default(),
                 CommandButtonIni::read,
+            )?,
+            schemes: install.read_inis(
+                "ControlBarScheme",
+                ControlBarSchemeIni::default(),
+                ControlBarSchemeIni::read,
             )?,
             images: Self::images(install)?,
             animations: install.read_inis(

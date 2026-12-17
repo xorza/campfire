@@ -2,16 +2,18 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 
 use bevy::asset::Handle;
+use bevy::color::Color;
 use bevy::ecs::resource::Resource;
 use bevy::image::Image;
 use bevy::math::Rect;
 use campfire_client_files::{
-    GridCell, HudFile, Key, PanelButton, PanelCommand, PanelGrid, PanelIcon, PanelPlaces,
+    ButtonProgress, GridCell, HudFile, Key, PanelButton, PanelCommand, PanelGrid, PanelIcon,
+    PanelPlaces,
 };
 use campfire_math::Distance;
 use campfire_names::MatchNames;
 use campfire_units::TypeOriginBook;
-use campfire_values::{ActionId, NameId, PackageIndex, PackagePath, Tag, TagSet, UnitType};
+use campfire_values::{ActionId, NameId, PackageIndex, PackagePath, Tag, TagSet, TextId, UnitType};
 use tracing::error;
 
 use crate::engine_text::{EngineMessage, EngineText};
@@ -19,20 +21,43 @@ use crate::view::client_data::ClientLoad;
 
 /// What the panel draws of its buttons, as the packages' client files give it (02-engine-core.md, A
 /// button's look is its action's; 02-engine-core.md, A look places its buttons): the HUD file's
-/// grid, the face of each action whose look gives one and of each command, the radius of the
+/// grid and how a button shows its work's progress, the face of each action whose look gives one
+/// and of each command, the description of each whose look gives one, the radius of the
 /// cursor that aims each action whose look gives one, the places of each unit
 /// type's look's buttons, by type, none for a look that places none, with the places its upgrades
 /// put in their stead, and the face of each type whose look gives its icon, which a button that
-/// stands for its unit shows. A place past the grid, an action no action of the match is, and an
-/// upgrade's tag the match does not name are logged and left out.
+/// stands for its unit shows. A place past the grid, an action no action of the match is, an
+/// upgrade's tag the match does not name, and a description its package's text lacks are logged
+/// and left out.
 #[derive(Resource, Debug)]
 pub(super) struct PanelLooks {
     grid: PanelGrid,
+    progress: ProgressLook,
     actions: BTreeMap<ActionId, CellFace>,
+    descriptions: BTreeMap<ActionId, String>,
     cursor_radii: BTreeMap<ActionId, Distance>,
     commands: BTreeMap<PanelCommand, CommandFace>,
     places: Vec<TypePlaces>,
     units: Vec<Option<CellFace>>,
+}
+
+/// How a button shows the progress of its work: a bar along its foot, or a clock of its color
+/// over it (control-bar.md, A button's clock shows what remains).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum ProgressLook {
+    Bar,
+    Clock(Color),
+}
+
+impl From<ButtonProgress> for ProgressLook {
+    fn from(progress: ButtonProgress) -> Self {
+        match progress {
+            ButtonProgress::Bar => Self::Bar,
+            ButtonProgress::Clock([red, green, blue, alpha]) => {
+                Self::Clock(Color::srgba_u8(red, green, blue, alpha))
+            }
+        }
+    }
 }
 
 /// The places of a type's look's buttons, and those each of its upgrades puts in their stead while
@@ -58,11 +83,12 @@ pub(super) struct FaceIcon {
     pub(super) rect: Rect,
 }
 
-/// A command's face, and its name in the engine's own text.
+/// A command's face, its name in the engine's own text, and its description in its mode's.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct CommandFace {
     pub(super) face: CellFace,
     pub(super) name: String,
+    pub(super) description: Option<String>,
 }
 
 /// A button a look places: its cell of the grid, and what it is.
@@ -91,10 +117,12 @@ pub(super) struct LookSources<'a> {
 }
 
 impl PanelLooks {
-    /// The looks of `sources`, each icon's texture as `image` loads a path of a package.
+    /// The looks of `sources`, each icon's texture as `image` loads a path of a package, and each
+    /// description as `describe` finds a text of a package, none for a text it lacks.
     pub(super) fn of(
         sources: LookSources<'_>,
         mut image: impl FnMut(PackageIndex, &PackagePath) -> Handle<Image>,
+        describe: impl Fn(PackageIndex, &TextId) -> Option<String>,
     ) -> Self {
         let LookSources {
             origins,
@@ -111,7 +139,16 @@ impl PanelLooks {
             }),
             key,
         };
+        let described = |package, id: Option<&TextId>| {
+            let id = id?;
+            let text = describe(package, id);
+            if text.is_none() {
+                error!(text = id.as_str(), "a button's description names no text");
+            }
+            text
+        };
         let mut actions = BTreeMap::new();
+        let mut descriptions = BTreeMap::new();
         let mut cursor_radii = BTreeMap::new();
         for (at, package) in (0..=u16::MAX).zip(&load.packages) {
             let package_index = PackageIndex::new(at);
@@ -121,6 +158,9 @@ impl PanelLooks {
                 };
                 if look.icon.is_some() || look.key.is_some() {
                     actions.insert(action, face(package_index, look.icon.as_ref(), look.key));
+                }
+                if let Some(text) = described(package_index, look.description.as_ref()) {
+                    descriptions.insert(action, text);
                 }
                 if let Some(radius) = look.cursor_radius {
                     cursor_radii.insert(action, radius);
@@ -133,9 +173,11 @@ impl PanelLooks {
                 let look = grid.commands.get(&command);
                 let icon = look.and_then(|look| look.icon.as_ref());
                 let key = look.and_then(|look| look.key);
+                let description = look.and_then(|look| look.description.as_ref());
                 let command_face = CommandFace {
                     face: face(PackageIndex::MODE, icon, key),
                     name: text.text(EngineMessage::of(command)),
+                    description: described(PackageIndex::MODE, description),
                 };
                 (command, command_face)
             })
@@ -204,7 +246,9 @@ impl PanelLooks {
             .collect();
         Self {
             grid,
+            progress: ProgressLook::from(hud.progress),
             actions,
+            descriptions,
             cursor_radii,
             commands,
             places,
@@ -216,9 +260,19 @@ impl PanelLooks {
         &self.grid
     }
 
+    pub(super) const fn progress(&self) -> ProgressLook {
+        self.progress
+    }
+
     /// The face of `action`'s button, none for an action whose look gives none.
     pub(super) fn action(&self, action: ActionId) -> Option<&CellFace> {
         self.actions.get(&action)
+    }
+
+    /// The description `action`'s button's tooltip shows, none for an action whose look gives
+    /// none.
+    pub(super) fn description(&self, action: ActionId) -> Option<&str> {
+        self.descriptions.get(&action).map(String::as_str)
     }
 
     /// The radius of the ring that follows the cursor while the player aims `action`, none for
@@ -270,7 +324,7 @@ pub(super) mod reach_in {
     use campfire_values::ActionId;
 
     use crate::command_panel::panel_looks::{
-        CellFace, CommandFace, LookPlace, PanelLooks, TypePlaces,
+        CellFace, CommandFace, LookPlace, PanelLooks, ProgressLook, TypePlaces,
     };
 
     impl PanelLooks {
@@ -287,6 +341,7 @@ pub(super) mod reach_in {
                     let face = CommandFace {
                         face: CellFace::default(),
                         name: format!("{command:?}"),
+                        description: None,
                     };
                     (command, face)
                 })
@@ -299,7 +354,9 @@ pub(super) mod reach_in {
                 .collect();
             Self {
                 grid,
+                progress: ProgressLook::Bar,
                 actions,
+                descriptions: BTreeMap::new(),
                 cursor_radii: BTreeMap::new(),
                 commands,
                 places,

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 
+use campfire_values::TextId;
 use serde::{Deserialize, Serialize};
 
 use crate::keys_file::Key;
@@ -31,8 +32,9 @@ pub enum PlaceOrder {
     Columns,
 }
 
-/// A button's icon and the key that presses it, none of each for a button of its text and no
-/// key (02-engine-core.md, A button's look is its action's).
+/// A button's icon, the key that presses it, and the text its tooltip shows under its name, none
+/// of each for a button of its text, no key and no description (02-engine-core.md, A button's
+/// look is its action's; control-bar.md, A tooltip shows a description).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ButtonLook {
@@ -40,6 +42,8 @@ pub struct ButtonLook {
     pub icon: Option<PanelIcon>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<Key>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<TextId>,
 }
 
 /// A cell of a grid: its column and its row, from 0 at the left and the top.

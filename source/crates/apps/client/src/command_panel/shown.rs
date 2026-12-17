@@ -4,13 +4,15 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, ResMut};
+use bevy::picking::Pickable;
 use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::text::{TextColor, TextFont};
 use bevy::ui::widget::{ImageNode, Text};
 use bevy::ui::{
-    AlignItems, BackgroundColor, Display, FlexDirection, GridPlacement, GridTrackRepetition,
-    JustifyContent, Node, PositionType, RepeatedGridTrack, Val,
+    AlignItems, BackgroundColor, BackgroundGradient, ConicGradient, Display, FlexDirection,
+    GridPlacement, GridTrackRepetition, JustifyContent, Node, PositionType, RepeatedGridTrack,
+    UiPosition, Val,
 };
 use campfire_actions::{ActionKind, ActionSlots};
 use campfire_capabilities::Order;
@@ -20,8 +22,8 @@ use campfire_production::{ProductionDirective, TrainQueue};
 use campfire_sim::StableId;
 use campfire_values::ActionId;
 
-use crate::command_panel::button::{Button, Does, Makes, MakingBooks, PanelUnit};
-use crate::command_panel::panel_looks::{CellFace, PanelLooks, PlacedButton};
+use crate::command_panel::button::{self, Button, Does, Makes, MakingBooks, PanelUnit};
+use crate::command_panel::panel_looks::{CellFace, PanelLooks, PlacedButton, ProgressLook};
 use crate::command_panel::{
     BAR, BAR_HEIGHT, ButtonCell, CELL, CELL_BACK, CELL_FONT, CommandPanelPlugin, GAP, QueueCell,
     SiteRow,
@@ -243,22 +245,39 @@ impl Shown {
                     .id();
                 let face = looks.action(action).cloned().unwrap_or_default();
                 spawn_face(commands, cell, face, names.of(action));
-                let bar = (place == 0).then(|| {
-                    let bar = Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px(0.0),
-                        bottom: Val::Px(0.0),
-                        height: Val::Px(BAR_HEIGHT),
-                        width: Val::Percent(0.0),
-                        ..Node::default()
-                    };
-                    commands
-                        .spawn((bar, BackgroundColor(BAR), ChildOf(cell)))
-                        .id()
+                let progress = (place == 0).then(|| match looks.progress() {
+                    ProgressLook::Bar => {
+                        let bar = Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.0),
+                            bottom: Val::Px(0.0),
+                            height: Val::Px(BAR_HEIGHT),
+                            width: Val::Percent(0.0),
+                            ..Node::default()
+                        };
+                        let bar = (bar, BackgroundColor(BAR), ChildOf(cell));
+                        commands.spawn(bar).id()
+                    }
+                    ProgressLook::Clock(color) => {
+                        let over = Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.0),
+                            top: Val::Px(0.0),
+                            width: Val::Percent(100.0),
+                            height: Val::Percent(100.0),
+                            ..Node::default()
+                        };
+                        let stops = button::clock_stops(None, color);
+                        let clock = ConicGradient::new(UiPosition::CENTER, stops.into());
+                        let clock = BackgroundGradient::from(clock);
+                        commands
+                            .spawn((over, clock, Pickable::IGNORE, ChildOf(cell)))
+                            .id()
+                    }
                 });
                 commands
                     .entity(cell)
-                    .insert(QueueCell { place, bar })
+                    .insert(QueueCell { place, progress })
                     .observe(CommandPanelPlugin::cancel_train);
             }
         }

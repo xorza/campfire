@@ -28,4 +28,9 @@ pub enum PanelDropCause {
     Animation,
     /// A button's power's `RadiusCursorRadius` that no number holds, whose aim shows no ring.
     CursorRadius,
+    /// A button's `DescriptLabel` the string table lacks, whose tooltip shows no description.
+    NoDescription,
+    /// A scheme's `BuildUpClockColor` other than the first scheme's, as the HUD's clock is of one
+    /// color for every side.
+    ClockBySide,
 }

@@ -2,6 +2,7 @@ use std::num::NonZeroU8;
 
 use campfire_codec::Toml;
 use campfire_math::Num;
+use campfire_values::TextId;
 
 use super::*;
 use crate::client_model::{ModelScale, ModelTop};
@@ -80,6 +81,7 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         fire = "fx_gun_fire"
         icon = { texture = "client/textures/sauserinterface512_005.ktx2", rect = [63, 301, 123, 349] }
         key = "KeyG"
+        description = "tip-action-humvee-gun"
     "#;
     let units: ClientUnits = Toml::parse(text).unwrap();
     let states = units.units["humvee"].draws[0].states();
@@ -240,8 +242,8 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
     assert!(units.units["lamp"].death.is_empty());
     let gun = &units.actions()[&name("humvee_gun")];
     assert_eq!((&gun.fire, &gun.hit), (&Some(name("fx_gun_fire")), &None));
-    // The gun's button: its icon, 60 by 48 pixels of its atlas, and its key; the barracks' panel,
-    // its places in order whatever the file's.
+    // The gun's button: its icon, 60 by 48 pixels of its atlas, its key and its tooltip's text;
+    // the barracks' panel, its places in order whatever the file's.
     let icon = gun.icon.as_ref().unwrap();
     assert_eq!(
         (icon.texture.as_str(), icon.rect.edges(), gun.key),
@@ -250,6 +252,10 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
             [63, 301, 123, 349],
             Some(Key::KeyG)
         )
+    );
+    assert_eq!(
+        gun.description.as_ref().map(TextId::as_str),
+        Some("tip-action-humvee-gun")
     );
     let place = |place: u8, button| PanelPlace {
         place: NonZeroU8::new(place).unwrap(),

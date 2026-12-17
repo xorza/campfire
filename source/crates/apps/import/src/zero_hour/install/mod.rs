@@ -382,6 +382,7 @@ pub(crate) mod samples {
     use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
     use crate::zero_hour::format::ini::command_button_ini::samples::COMMAND_BUTTONS;
     use crate::zero_hour::format::ini::command_set_ini::samples::COMMAND_SETS;
+    use crate::zero_hour::format::ini::control_bar_scheme_ini::samples::CONTROL_BAR_SCHEMES;
     use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
     use crate::zero_hour::format::ini::multiplayer_ini::samples::MULTIPLAYER;
     use crate::zero_hour::format::ini::object_ini::samples::{
@@ -469,6 +470,10 @@ pub(crate) mod samples {
                 ("Data\\INI\\PlayerTemplate.ini", PLAYER_TEMPLATES.as_bytes()),
                 ("Data\\INI\\CommandSet.ini", COMMAND_SETS.as_bytes()),
                 ("Data\\INI\\CommandButton.ini", COMMAND_BUTTONS.as_bytes()),
+                (
+                    "Data\\INI\\ControlBarScheme.ini",
+                    CONTROL_BAR_SCHEMES.as_bytes(),
+                ),
                 ("Data\\INI\\Upgrade.ini", UPGRADES.as_bytes()),
                 ("Data\\INI\\Rank.ini", RANKS.as_bytes()),
                 ("Data\\INI\\Default\\AIData.ini", AI_DATA.as_bytes()),

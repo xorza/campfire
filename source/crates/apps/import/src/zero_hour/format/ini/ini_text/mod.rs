@@ -276,6 +276,27 @@ impl<'a> IniLine<'a> {
         self.labelled(labels, IniLine::int_of)
     }
 
+    /// The value of a color field of whole numbers, as `INI::parseColorInt` reads `R:0 G:0 B:0
+    /// A:160`: the labels as `coord` reads them, its alpha 255 when the line ends before `A`, each
+    /// channel from 0 to 255.
+    pub(crate) fn color_int(&self) -> Result<[u8; 4], IniError> {
+        let parts = (self.tokens[1..].iter())
+            .flat_map(|&token| token.split(':'))
+            .filter(|part| !part.is_empty())
+            .count();
+        let channels = if parts <= 6 {
+            let [red, green, blue] = self.int_coord(["R", "G", "B"])?;
+            [red, green, blue, 255]
+        } else {
+            self.int_coord(["R", "G", "B", "A"])?
+        };
+        let mut color = [0; 4];
+        for (at, channel) in color.iter_mut().zip(channels) {
+            *at = u8::try_from(channel).map_err(|_| IniError::Range { line: self.number })?;
+        }
+        Ok(color)
+    }
+
     /// The value of a field of names by label, as `parseFactionObjectCreationList` reads
     /// `Faction:America OCL:OCL_Pad`: the labels as `coord` reads them, each name as it stands.
     pub(crate) fn names_by<const N: usize>(

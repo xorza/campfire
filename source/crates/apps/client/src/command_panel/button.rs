@@ -1,4 +1,8 @@
+use std::f32::consts::TAU;
 use std::fmt::Write as _;
+
+use bevy::color::Color;
+use bevy::ui::AngularColorStop;
 
 use campfire_actions::{ActionBook, ActionSlots, ActionTarget, Price};
 use campfire_capabilities::Order;
@@ -107,12 +111,13 @@ pub(super) enum Pressed {
     Aim(AimedCommand),
 }
 
-/// A button's tooltip: its name, its key, and its cost.
+/// A button's tooltip: its name, its key, its cost, and its description.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ButtonTip<'a> {
     pub(super) name: &'a str,
     pub(super) key: Option<Key>,
     pub(super) value: ButtonValue<'a>,
+    pub(super) description: Option<&'a str>,
 }
 
 impl Button {
@@ -122,6 +127,15 @@ impl Button {
             Does::Action { action, .. } => names.of(action),
             Does::Command(command) => &looks.command(command).name,
             Does::Exit { .. } => &looks.command(PanelCommand::Exit).name,
+        }
+    }
+
+    /// Its description, as its action's or its command's look gives it; none of a look of none.
+    pub(super) fn description(self, looks: &PanelLooks) -> Option<&str> {
+        match self.does {
+            Does::Action { action, .. } => looks.description(action),
+            Does::Command(command) => looks.command(command).description.as_deref(),
+            Does::Exit { .. } => looks.command(PanelCommand::Exit).description.as_deref(),
         }
     }
 
@@ -340,7 +354,8 @@ impl ButtonValue<'_> {
 
 impl ButtonTip<'_> {
     /// Appends to `out` its name, its key's cap in brackets, then its cost, each after two
-    /// spaces, in `text`'s words.
+    /// spaces, in `text`'s words, then its description on the lines under them, as Zero Hour's
+    /// `ControlBarPopupDescription.wnd` shows it under its name and cost.
     pub(super) fn write(self, text: &EngineText, out: &mut String) {
         out.push_str(self.name);
         if let Some(key) = self.key {
@@ -349,6 +364,10 @@ impl ButtonTip<'_> {
         if !matches!(self.value, ButtonValue::Nothing) {
             out.push_str("  ");
             self.value.write(text, out);
+        }
+        if let Some(description) = self.description {
+            out.push('\n');
+            out.push_str(description);
         }
     }
 }
@@ -362,6 +381,25 @@ pub(super) fn head_percent(head: HeadTimes, now: Tick) -> u64 {
         0 => 100,
         _ => (time - left) * 100 / time,
     }
+}
+
+/// The stops of the clock over a button whose work is `percent` done, in `color`, from twelve
+/// o'clock round as the hand sweeps: clear up to the hand, then `color` to twelve again, so it
+/// darkens what remains, the whole button at 0; all clear from 100 and for no work, as
+/// `drawRemainingRectClock` draws nothing past 99 (control-bar.md, A button's clock shows what
+/// remains).
+pub(super) fn clock_stops(percent: Option<u64>, color: Color) -> [AngularColorStop; 4] {
+    let clear = Color::NONE;
+    let Some(percent) = percent.filter(|&percent| percent < 100) else {
+        return [0.0, 0.0, 0.0, TAU].map(|angle| AngularColorStop::new(clear, angle));
+    };
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a share from 0 to 99 is exact in f32"
+    )]
+    let hand = TAU * percent as f32 / 100.0;
+    [(clear, 0.0), (clear, hand), (color, hand), (color, TAU)]
+        .map(|(color, angle)| AngularColorStop::new(color, angle))
 }
 
 /// The share of `time` that `progress` is, in whole percent rounded down, from 0 to 100; 100 for

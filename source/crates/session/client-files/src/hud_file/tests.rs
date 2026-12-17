@@ -3,6 +3,7 @@ use std::num::NonZeroU8;
 use campfire_codec::Toml;
 use campfire_common::DeclaredName;
 use campfire_math::Num;
+use campfire_values::TextId;
 
 use super::*;
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
@@ -17,6 +18,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         bars: ShownBars::Selected,
         hit_mark: HitMark::Ring,
         panel: PanelGrid::default(),
+        progress: ButtonProgress::Bar,
         minimap: Minimap::default(),
         level_icons: Vec::new(),
         power_bar: None,
@@ -35,6 +37,14 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         counted
     );
     assert!(!Toml::write(&selected).contains("idle_workers"));
+    // A clock of black at alpha 160, as Zero Hour's schemes give it; a bar writes nothing.
+    let clocked = Toml::parse::<HudFile>("progress = { clock = [0, 0, 0, 160] }").unwrap();
+    assert_eq!(clocked.progress, ButtonProgress::Clock([0, 0, 0, 160]));
+    assert_eq!(
+        Toml::parse::<HudFile>(&Toml::write(&clocked)).unwrap(),
+        clocked
+    );
+    assert!(!Toml::write(&selected).contains("progress"));
     assert_eq!(Toml::parse::<HudFile>("").unwrap(), HudFile::default());
     assert_eq!(
         (HudFile::default().bars, HudFile::default().hit_mark),
@@ -101,7 +111,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert_eq!(
         refusal("rings = \"all\""),
-        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`"
+        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`"
     );
 }
 
@@ -127,6 +137,7 @@ fn a_panel_grid_places_its_buttons_in_its_order_and_holds_each_commands_look() {
         [panel.commands.sell]
         icon = { texture = "client/textures/ui.ktx2", rect = [187, 1, 247, 49] }
         key = "KeyS"
+        description = "tip-command-sell"
         [panel.commands.stop]
         "#;
     let hud = Toml::parse::<HudFile>(text).unwrap();
@@ -145,6 +156,10 @@ fn a_panel_grid_places_its_buttons_in_its_order_and_holds_each_commands_look() {
             [187, 1, 247, 49],
             Some(Key::KeyS)
         )
+    );
+    assert_eq!(
+        sell.description.as_ref().map(TextId::as_str),
+        Some("tip-command-sell")
     );
     assert_eq!(grid.commands[&PanelCommand::Stop], ButtonLook::default());
     assert_eq!(Toml::parse::<HudFile>(&Toml::write(&hud)).unwrap(), hud);

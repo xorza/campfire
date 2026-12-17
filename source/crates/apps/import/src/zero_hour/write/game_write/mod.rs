@@ -3,13 +3,13 @@ use std::num::NonZeroU8;
 use std::path::Path;
 
 use campfire_client_files::{
-    ActionLook, ButtonLook, CameraFile, ClientFile, ClientModel, ClientObjects, ClientUnit,
-    ClientUnits, ClientUnitsFields, ColorsFile, EffectsFields, EffectsFile, EndFile, FogFile,
-    FogLevel, HitMark, HudFile, IdleWorkers, Key, KeysFile, LayoutFile, MapConditions, MapLights,
-    MapPreview, Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces,
-    PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
-    RadarShown, SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark,
-    TerrainFile, TrackMarks, TreadDust, WreckGround,
+    ActionLook, ButtonLook, ButtonProgress, CameraFile, ClientFile, ClientModel, ClientObjects,
+    ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile, EffectsFields, EffectsFile, EndFile,
+    FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key, KeysFile, LayoutFile, MapConditions,
+    MapLights, MapPreview, Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon,
+    PanelPlaces, PerkPage, PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar,
+    PowerFills, RadarShown, SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon,
+    TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -268,6 +268,7 @@ impl<'r> GameWrite<'r> {
             let look = effects.actions.entry(action).or_default();
             look.icon = button.icon;
             look.key = button.key;
+            look.description = button.description;
         }
         for (action, radius) in panel.cursor_radii {
             effects.actions.entry(action).or_default().cursor_radius = Some(radius);
@@ -318,7 +319,7 @@ impl<'r> GameWrite<'r> {
         self.write_mode(
             mode,
             &units,
-            &[&production.texts, &layout_texts, &maps.texts],
+            &[&production.texts, &panel.texts, &layout_texts, &maps.texts],
         )?;
         let package = self.writer.finish()?;
         Ok(GameWritten {
@@ -668,6 +669,7 @@ impl<'r> GameWrite<'r> {
             bars: ShownBars::Selected,
             hit_mark: HitMark::Hidden,
             panel: panel.grid.clone(),
+            progress: ButtonProgress::Clock(PanelImport::clock(&game.schemes, losses)),
             minimap: Minimap {
                 radar: Some(game.names.radar.clone()),
                 ..Minimap::default()
