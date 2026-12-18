@@ -11,18 +11,9 @@ pub enum SoundDropCause {
     NoFile,
     /// A file that does not decode as a WAV of 16-bit PCM or 4-bit IMA ADPCM.
     Encoding,
-    /// An event that loops, as an engine's hum or a continuous weapon's fire.
-    Loop,
-    /// An event of a sound that starts or ends it, its `Attack` and `Decay`.
-    AttackDecay,
     /// An event of other sounds by the time of day.
     TimeOfDay,
-    /// An event of a delay before it plays.
-    Delay,
-    /// An event of a low pass filter.
-    LowPass,
-    /// An event the game plays under the shroud, which the client does not hear.
-    Shrouded,
-    /// An event whose pitch's or range's numbers do not hold, played at its own pitch, or flat.
+    /// An event whose delay's, pitch's, range's or low pass's numbers do not hold, played with no
+    /// delay, at its own pitch, flat, or unfiltered.
     Numbers,
 }

@@ -1,9 +1,9 @@
 use super::*;
 
 #[test]
-fn a_house_color_mesh_tints_and_a_zhca_texture_masks_its_team_s_hue() {
+fn a_house_color_mesh_tints_and_a_zhca_texture_masks_its_wearer_s_hue() {
     let paint = |mesh, pass, texture| {
-        let paint = team_paint(mesh, pass, texture);
+        let paint = wearer_paint(mesh, pass, texture);
         (paint.tint, paint.hue_mask)
     };
     // The mesh's own name past its container's, of either case; a detail stage, of no vertex
@@ -27,12 +27,12 @@ fn a_house_color_mesh_tints_and_a_zhca_texture_masks_its_team_s_hue() {
 }
 
 #[test]
-fn a_tinted_material_is_white_under_its_team_s_color_and_says_so_in_its_extras() {
+fn a_tinted_material_is_white_under_its_wearer_s_color_and_says_so_in_its_extras() {
     // A lit pass of a diffuse of (255, 128, 0), on a texture no archive holds: its color is the
     // diffuse times `MissingTexture`'s, (1, 0, 0) of red and blue full and no green; tinted,
     // white times it, (1, 0, 1), and its extras name the tint.
-    let key = |team| MaterialKey {
-        surface: Surface::Missing,
+    let key = |wearer| MaterialKey {
+        material_texture: MaterialTexture::Missing,
         source: Source::Pass {
             shader: Shader::DEFAULT,
             material: VertexMaterial {
@@ -42,14 +42,17 @@ fn a_tinted_material_is_white_under_its_team_s_color_and_says_so_in_its_extras()
         },
         two_sided: false,
         depth_bias: 0,
-        team,
+        wearer,
     };
     let model = PackagePath::parse("client/models/tank.glb").unwrap();
-    let tint = TeamPaint {
+    let tint = WearerPaint {
         tint: true,
         hue_mask: false,
     };
-    let plain = key(TeamPaint::NONE).convert("plain", &model).unwrap().gltf;
+    let plain = key(WearerPaint::NONE)
+        .convert("plain", &model)
+        .unwrap()
+        .gltf;
     let tinted = key(tint).convert("tinted", &model).unwrap().gltf;
     let color = |material: &Material| material.pbr_metallic_roughness.base_color_factor.0;
     assert_eq!(color(&plain)[..3], [1.0, 0.0, 0.0]);
@@ -59,11 +62,11 @@ fn a_tinted_material_is_white_under_its_team_s_color_and_says_so_in_its_extras()
         Some(Json::convert(others.get(MaterialExtras::EXTENSION)?).unwrap())
     };
     assert_eq!(extras(&plain), None);
-    assert_eq!(extras(&tinted).map(|extras| extras.team), Some(tint));
+    assert_eq!(extras(&tinted).map(|extras| extras.wearer), Some(tint));
 
     // An alpha-tested pass on a hue-mask texture is opaque, with no cutoff, and its extras
     // say so beside its paint.
-    let hue = TeamPaint {
+    let hue = WearerPaint {
         tint: false,
         hue_mask: true,
     };
@@ -81,7 +84,7 @@ fn a_tinted_material_is_white_under_its_team_s_color_and_says_so_in_its_extras()
     assert_eq!(tested.alpha_mode, Checked::Valid(AlphaMode::Opaque));
     assert!(tested.alpha_cutoff.is_none());
     assert_eq!(
-        extras(&tested).map(|extras| (extras.blend, extras.team)),
+        extras(&tested).map(|extras| (extras.blend, extras.wearer)),
         Some((Blend::Opaque, hue))
     );
 }

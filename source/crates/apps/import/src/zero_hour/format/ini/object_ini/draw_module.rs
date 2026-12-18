@@ -187,6 +187,15 @@ impl DrawModule {
         looks.flat_map(|look| look.systems.iter().map(|system| system.system.as_str()))
     }
 
+    /// The models of its default state and of each other condition state, in lowercase, none
+    /// for a state of none, a model once for each state that draws it.
+    pub(crate) fn models(&self) -> impl Iterator<Item = &str> {
+        let states = self.states.iter().map(|state| state.model.as_deref());
+        std::iter::once(self.model.as_deref())
+            .chain(states)
+            .flatten()
+    }
+
     /// The model and the look it draws on a map of `conditions`, those it ignores dropped: of
     /// its state whose set of flags best matches them, as `SparseMatchFinder::findBestInfoSlow`
     /// finds it: the set of the most flags in common, of a tie the one of the fewest the map

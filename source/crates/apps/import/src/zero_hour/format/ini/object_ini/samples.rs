@@ -129,6 +129,8 @@ End\r
 Object Rock\r
   KindOf = PROP\r
   Scale = 1.5\r
+  ClientUpdate = SwayClientUpdate ClientUpdateTag_01\r
+  End\r
   Draw = W3DModelDraw ModuleTag_01\r
 ConditionState\r
   Model = Rock01\r

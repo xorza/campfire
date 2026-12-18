@@ -1,5 +1,6 @@
 use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_convert::ConvertKind;
+use crate::zero_hour::format::ini::object_ini::ini_damage_fx::DamageFxKind;
 use crate::zero_hour::format::ini::object_ini::ini_sabotage::SabotageKind;
 
 /// The class a `Behavior` line of an object names, of those the import reads: the one reader of
@@ -21,6 +22,8 @@ pub(crate) enum ModuleClass {
     Minefield,
     SquishCollide,
     Topple,
+    /// A `FloatUpdate`, whose object's drawing rocks as it floats.
+    Float,
     Poisoned,
     /// An `AnimationSteeringUpdate`, whose object's look steers through its turns.
     Steering,
@@ -29,6 +32,9 @@ pub(crate) enum ModuleClass {
     FireSpread,
     /// A `FireWeaponCollide`, whose weapon its object fires at what touches it.
     FireCollide,
+    /// A `TransitionDamageFX` or a `BoneFXUpdate`, whose effects its object plays by its body
+    /// state.
+    DamageFx(DamageFxKind),
     FireWeapon,
     /// A `FireWeaponWhenDeadBehavior`, whose weapon its object fires as it dies.
     DeathWeapon,
@@ -57,10 +63,15 @@ pub(crate) enum ModuleClass {
     Slaved,
     /// A `WanderAIUpdate`, whose object walks about while idle.
     Wander,
+    /// A `RadiusDecalUpdate`, whose object shows the decal of an attack its power orders.
+    RadiusDecal,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
     UpgradeDie,
     /// A `CreateObjectDie`, whose object makes a creation list as it dies.
     CreateDie,
+    /// An `InstantDeathBehavior`, whose object plays an effect list, makes a creation list and
+    /// fires a weapon as it dies.
+    InstantDeath,
     Overcharge,
     /// A `MissileLauncherBuildingUpdate`, whose door its power's ready frame drives.
     LauncherDoor,
@@ -231,11 +242,17 @@ impl ModuleClass {
         ("minefieldbehavior", Self::Minefield),
         ("squishcollide", Self::SquishCollide),
         ("toppleupdate", Self::Topple),
+        ("floatupdate", Self::Float),
         ("poisonedbehavior", Self::Poisoned),
         ("animationsteeringupdate", Self::Steering),
         ("flammableupdate", Self::Flammable),
         ("firespreadupdate", Self::FireSpread),
         ("fireweaponcollide", Self::FireCollide),
+        (
+            "transitiondamagefx",
+            Self::DamageFx(DamageFxKind::Transition),
+        ),
+        ("bonefxupdate", Self::DamageFx(DamageFxKind::Bones)),
         ("fireweaponupdate", Self::FireWeapon),
         ("fireweaponwhendeadbehavior", Self::DeathWeapon),
         ("ejectpilotdie", Self::EjectPilot),
@@ -345,8 +362,10 @@ impl ModuleClass {
         ("hordeupdate", Self::Horde),
         ("slavedupdate", Self::Slaved),
         ("wanderaiupdate", Self::Wander),
+        ("radiusdecalupdate", Self::RadiusDecal),
         ("upgradedie", Self::UpgradeDie),
         ("createobjectdie", Self::CreateDie),
+        ("instantdeathbehavior", Self::InstantDeath),
         ("overchargebehavior", Self::Overcharge),
         ("missilelauncherbuildingupdate", Self::LauncherDoor),
         ("neutronblastbehavior", Self::NeutronBlast),

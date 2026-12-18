@@ -66,6 +66,11 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// Dock at the dock `target`, which mends the unit (04-capabilities/production.md, A dock mends
     /// one unit at a time).
     Dock { target: R::Unit },
+    /// Place its player's beacon at a point on the ground plane, whatever units the order names
+    /// (04-capabilities/control.md, Beacons).
+    PlaceBeacon { at: R::Ground },
+    /// Remove each of its units that is its player's beacon.
+    RemoveBeacon,
 }
 
 impl Copy for OrdersDirective {}
@@ -75,6 +80,11 @@ impl CapabilityDirective for OrdersDirective {
 }
 
 impl<R: OrderRefs> OrdersDirective<R> {
+    /// Whether its player carries it out, whatever units its order names: a beacon's place.
+    pub const fn is_players(&self) -> bool {
+        matches!(self, Self::PlaceBeacon { .. })
+    }
+
     /// The same directive with each reference as `refs` gives it.
     pub fn map_refs<T: OrderRefs, M: RefMap<R, T>>(
         self,
@@ -130,6 +140,10 @@ impl<R: OrderRefs> OrdersDirective<R> {
                 at: refs.ground(at)?,
                 targets,
             },
+            Self::PlaceBeacon { at } => OrdersDirective::PlaceBeacon {
+                at: refs.ground(at)?,
+            },
+            Self::RemoveBeacon => OrdersDirective::RemoveBeacon,
         })
     }
 }

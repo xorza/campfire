@@ -78,6 +78,17 @@ fn a_line_splits_at_equals_and_blanks_and_ends_at_a_comment() {
     assert_eq!(coord("x: 60 y:35 z : 1.5"), Ok([60.0, 35.0, 1.5]));
     assert_eq!(coord("X:1 Z:2 Y:3"), Err(IniError::Coord { line: 1 }));
     assert_eq!(coord("X:1 Y:2"), Err(IniError::Coord { line: 1 }));
+    // A color of whole numbers, its alpha 255 when the line gives none; a channel past 255 or below
+    // 0 is out of range, and one out of its place no color.
+    let color = |text: &str| {
+        let text = IniText::of(format!("Color = {text}\n").as_bytes());
+        text.lines().iter().next().unwrap().color_int()
+    };
+    assert_eq!(color("R:0 G:21 B:126 A:160"), Ok([0, 21, 126, 160]));
+    assert_eq!(color("R:207 G:195 B:2"), Ok([207, 195, 2, 255]));
+    assert_eq!(color("R:256 G:0 B:0"), Err(IniError::Range { line: 1 }));
+    assert_eq!(color("R:0 G:0 B:0 A:-1"), Err(IniError::Range { line: 1 }));
+    assert_eq!(color("G:0 R:0 B:0"), Err(IniError::Coord { line: 1 }));
     // Names by label alike, each name of its case.
     let names = |text: &str| {
         let text = IniText::of(format!("FactionOCL = {text}\n").as_bytes());

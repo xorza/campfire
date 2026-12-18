@@ -6,11 +6,12 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::lifecycle::{Insert, Remove};
 use bevy::ecs::observer::On;
-use bevy::ecs::query::{Changed, Has, Or};
+use bevy::ecs::query::{Changed, Has, Or, With};
 use bevy::ecs::system::{Commands, Query};
 use bevy::math::Vec2;
 use bevy::picking::Pickable;
 use bevy::picking::events::{PointerClick, PointerPress};
+use bevy::picking::pointer::PointerButton;
 use bevy::text::{FontSize, LineHeight, TextColor, TextFont, TextLayout};
 use bevy::ui::widget::{Text, TextShadow};
 use bevy::ui::{
@@ -27,15 +28,17 @@ use campfire_client_files::{ComboBox, ListBox, ScrollBar, TextAlign, WindowText}
 use crate::window_layouts::drawn_part::DrawnPart;
 use crate::window_layouts::layout_sources::LayoutSources;
 use crate::window_layouts::list_rows::ListRows;
+use crate::window_layouts::row_chosen::RowChosen;
+use crate::window_layouts::row_taken::RowTaken;
 use crate::window_layouts::window_parts::WindowParts;
 use crate::window_layouts::window_skins::{LooksWhen, SkinsOf};
 
 /// A list box's or a combo box's list, on its window's entity: its rows' view, which scrolls, and
 /// the look of its selected row; its columns' widths in percent of its rows'; its rows' text; its
 /// rows' top and pitch, its width and its height, in the layout's pixels; its layout's scale as
-/// it last fitted the list, 1 until its first fit, which sizes the rows spawned before it; whether
-/// its window is disabled, which takes no input; its scroll bar; a combo box's drop-down; and the entities of
-/// its rows and of their cells' texts (shell.md, A list's rows are its screen's).
+/// it last fitted the list, 1 until its first fit, which sizes the rows spawned before it; its
+/// scroll bar; a combo box's drop-down; whether its view follows its last row; and the entities of
+/// its rows and of their cells' texts (02-engine-core.md, A list's rows are its screen's).
 #[derive(Component, Debug)]
 pub(crate) struct DrawnList {
     view: Entity,
@@ -47,9 +50,9 @@ pub(crate) struct DrawnList {
     width: f32,
     height: f32,
     scale: f32,
-    disabled: bool,
     scroll: Option<DrawnScroll>,
     drop_down: Option<DropDown>,
+    follows_end: bool,
     rows: Vec<Entity>,
     texts: Vec<Entity>,
 }
@@ -65,7 +68,7 @@ struct RowText {
 
 /// A list's scroll bar: its node, its buttons, its track, a vertical slider from 0 at its bottom
 /// to 1 at its top, and its thumb; its sizes in the layout's pixels; and its thumb's share of its
-/// track's height (shell.md, A list scrolls by a slider).
+/// track's height (02-engine-core.md, A list scrolls by a slider).
 #[derive(Debug)]
 struct DrawnScroll {
     bar: Entity,
@@ -87,10 +90,11 @@ struct ScrollSizes {
     thumb_height: f32,
 }
 
-/// A combo box's drop-down: its node, below the combo box, hidden until a click opens it; the
-/// most rows it shows; and the combo box's height in the layout's pixels.
+/// A combo box's drop-down: its button; its node, below the combo box, hidden until a click opens
+/// it; the most rows it shows; and the combo box's height in the layout's pixels.
 #[derive(Debug)]
 struct DropDown {
+    button: Entity,
     popup: Entity,
     most_shown: u16,
     combo_height: f32,
@@ -149,7 +153,7 @@ impl DrawnList {
     /// Spawns the list of the combo box `combo` in its window `window`, its rows of `text`: its
     /// edit box and its drop-down button, then its drop-down, hidden, below it, drawn over the
     /// layout, which a click on the combo box opens and closes; its looks among its window's
-    /// `skins` (shell.md, A combo box opens its list below).
+    /// `skins` (02-engine-core.md, A combo box opens its list below).
     pub(super) fn combo_box(
         commands: &mut Commands<'_, '_>,
         combo: &ComboBox,
@@ -174,12 +178,11 @@ impl DrawnList {
             height: Val::Percent(100.0),
             ..Node::default()
         };
-        DrawnPart::spawn(
+        let button = DrawnPart::spawn(
             commands,
             &combo.button,
             button_node,
             window.entity,
-            window.disabled,
             skins.sources(),
         );
         let popup_node = Node {
@@ -199,6 +202,7 @@ impl DrawnList {
         skins.add(commands, LooksWhen::Always, &combo.list_draws, popup);
         commands.entity(window.entity).observe(Self::toggle);
         let drop_down = DropDown {
+            button,
             popup,
             most_shown: combo.most_shown.get(),
             combo_height: window.height,
@@ -261,7 +265,7 @@ impl DrawnList {
             .id();
         skins.add(commands, LooksWhen::Always, &list.selected, highlight);
         let scroll = (list.scroll_bar.as_ref())
-            .map(|bar| DrawnScroll::spawn(commands, bar, view, frame, window, skins.sources()));
+            .map(|bar| DrawnScroll::spawn(commands, bar, view, frame, skins.sources()));
         let margin = match text.align {
             TextAlign::Left(margin) => f32::from(margin),
             TextAlign::Centered => 0.0,
@@ -283,9 +287,9 @@ impl DrawnList {
             width: window.width,
             height: window.height,
             scale: 1.0,
-            disabled: window.disabled,
             scroll,
             drop_down,
+            follows_end: list.follows_end,
             rows: Vec::new(),
             texts: Vec::new(),
         }
@@ -293,15 +297,17 @@ impl DrawnList {
 
     /// Lays out each list's rows as its screen gives them, and once as it spawns: a combo box's
     /// drop-down as high as the rows it shows and its rows' top, its scroll bar shown when it
-    /// holds more; its view, its rows, each a row's pitch high, and its scroll bar's parts in its
-    /// height, their text at its layout's scale.
+    /// holds more; its view, its rows, each a row's pitch high, the one its screen chose selected,
+    /// and its scroll bar's parts in its height, their text at its layout's scale; and a list that
+    /// follows its last row and showed it scrolled to the new last.
     pub(super) fn fill(
-        mut lists: Query<'_, '_, (Entity, &mut Self, &ListRows), Changed<ListRows>>,
+        mut lists: Query<'_, '_, FilledList<'_>, Changed<ListRows>>,
         mut nodes: Query<'_, '_, &mut Node>,
+        mut views: Query<'_, '_, (&mut ScrollPosition, &ComputedNode), With<ListView>>,
         mut shown: Query<'_, '_, &mut Visibility>,
         mut commands: Commands<'_, '_>,
     ) {
-        for (entity, mut list, rows) in &mut lists {
+        for (entity, mut list, rows, disabled) in &mut lists {
             let list = &mut *list;
             for row in list.rows.drain(..) {
                 commands.entity(row).despawn();
@@ -332,6 +338,17 @@ impl DrawnList {
             view.top = percent(list.rows_top, list.height);
             view.width = percent(rows_width, list.width);
             view.height = percent(view_height, list.height);
+            if list.follows_end && view_height > 0.0 {
+                let (mut position, computed) =
+                    views.get_mut(list.view).expect("a list's view scrolls");
+                let size = computed.size().y * computed.inverse_scale_factor;
+                let row = size * list.pitch / view_height;
+                // The layout rounds its content to whole pixels, so a view at its last row
+                // stands within half a row of the most it scrolls.
+                if ScrollShare::of(&position, computed).most - position.y <= row / 2.0 {
+                    position.y = (size * list.pitch * count as f32 / view_height - size).max(0.0);
+                }
+            }
             let mut highlight = nodes
                 .get_mut(list.highlight)
                 .expect("a list's selected row's look is a node");
@@ -352,8 +369,11 @@ impl DrawnList {
                 let row_entity = commands
                     .spawn((row_node, ListItem, drawn, ChildOf(list.view)))
                     .id();
-                if list.disabled {
+                if disabled {
                     commands.entity(row_entity).insert(InteractionDisabled);
+                }
+                if rows.chosen() == Some(place) {
+                    commands.entity(row_entity).insert(Selected);
                 }
                 for (cell, &column) in row.iter().zip(&list.columns) {
                     let column = f32::from(column);
@@ -526,14 +546,76 @@ impl DrawnList {
         }
     }
 
-    /// Closes a combo box's drop-down as a row of it is chosen.
+    /// Closes a combo box's drop-down as a row of it is chosen, and tells a list's screen of its
+    /// chosen row.
     pub(super) fn chosen(
         change: On<'_, '_, ValueChange<Entity>>,
         views: Query<'_, '_, &ListView>,
         lists: Query<'_, '_, &Self>,
+        rows: Query<'_, '_, &DrawnRow>,
         mut shown: Query<'_, '_, &mut Visibility>,
+        mut commands: Commands<'_, '_>,
     ) {
         Self::close(change.source, &views, &lists, &mut shown);
+        if let Ok(&DrawnRow { list, place }) = rows.get(change.value) {
+            commands.trigger(RowChosen {
+                entity: list,
+                place,
+            });
+        }
+    }
+
+    /// Disables a list's parts with its window: each of its rows, its scroll bar's and its
+    /// drop-down's button, and closes its drop-down.
+    pub(super) fn disable(
+        disabled: On<'_, '_, Insert<InteractionDisabled>>,
+        lists: Query<'_, '_, &Self>,
+        mut parts: Query<'_, '_, &mut DrawnPart>,
+        mut shown: Query<'_, '_, &mut Visibility>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let Ok(list) = lists.get(disabled.entity) else {
+            return;
+        };
+        for part in list.parts() {
+            commands.entity(part).insert(InteractionDisabled);
+            if let Ok(mut part) = parts.get_mut(part) {
+                part.set_changed();
+            }
+        }
+        if let Some(drop_down) = &list.drop_down {
+            let mut visibility = shown
+                .get_mut(drop_down.popup)
+                .expect("a drop-down is a node");
+            visibility.set_if_neq(Visibility::Hidden);
+        }
+    }
+
+    /// Enables a list's parts with its window, as `disable` disables them.
+    pub(super) fn enable(
+        enabled: On<'_, '_, Remove<InteractionDisabled>>,
+        lists: Query<'_, '_, &Self>,
+        mut parts: Query<'_, '_, &mut DrawnPart>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let Ok(list) = lists.get(enabled.entity) else {
+            return;
+        };
+        for part in list.parts() {
+            commands.entity(part).try_remove::<InteractionDisabled>();
+            if let Ok(mut part) = parts.get_mut(part) {
+                part.set_changed();
+            }
+        }
+    }
+
+    /// Its parts that take input: its rows, its scroll bar's buttons, track and thumb, and its
+    /// drop-down's button.
+    fn parts(&self) -> impl Iterator<Item = Entity> {
+        let scroll = (self.scroll.iter())
+            .flat_map(|scroll| [scroll.up, scroll.track, scroll.down, scroll.thumb]);
+        let button = self.drop_down.as_ref().map(|drop_down| drop_down.button);
+        (self.rows.iter().copied()).chain(scroll).chain(button)
     }
 
     /// Closes a combo box's drop-down as its selected row is chosen again.
@@ -566,14 +648,21 @@ impl DrawnList {
     }
 }
 
-/// A list's window as its list spawns: its entity, its width and height in the layout's pixels,
-/// and whether it is disabled.
+/// A list as its rows fill it: its window, itself, its rows, and whether its window is disabled.
+type FilledList<'a> = (
+    Entity,
+    &'a mut DrawnList,
+    &'a ListRows,
+    Has<InteractionDisabled>,
+);
+
+/// A list's window as its list spawns: its entity, and its width and height in the layout's
+/// pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct ListWindow {
     pub(super) entity: Entity,
     pub(super) width: f32,
     pub(super) height: f32,
-    pub(super) disabled: bool,
 }
 
 /// What a list spawns of: its list, its window's text, which its rows take, its window, the node
@@ -631,7 +720,6 @@ impl DrawnScroll {
         bar: &ScrollBar,
         view: Entity,
         frame: Entity,
-        window: ListWindow,
         sources: LayoutSources<'_>,
     ) -> Self {
         let absolute = Node {
@@ -641,21 +729,11 @@ impl DrawnScroll {
         };
         let bar_entity = commands.spawn((absolute.clone(), ChildOf(frame))).id();
         let button = |commands: &mut Commands<'_, '_>, icons, way| {
-            let part = DrawnPart::spawn(
-                commands,
-                icons,
-                absolute.clone(),
-                bar_entity,
-                window.disabled,
-                sources,
-            );
+            let part = DrawnPart::spawn(commands, icons, absolute.clone(), bar_entity, sources);
             commands
                 .entity(part)
                 .insert(ScrollButton { view, way })
                 .observe(ScrollButton::press);
-            if window.disabled {
-                commands.entity(part).insert(InteractionDisabled);
-            }
             part
         };
         let up = button(commands, &bar.up, ScrollWay::Up);
@@ -674,17 +752,7 @@ impl DrawnScroll {
             ))
             .observe(DrawnList::drag)
             .id();
-        if window.disabled {
-            commands.entity(track).insert(InteractionDisabled);
-        }
-        let thumb = DrawnPart::spawn(
-            commands,
-            &bar.thumb,
-            absolute.clone(),
-            track,
-            window.disabled,
-            sources,
-        );
+        let thumb = DrawnPart::spawn(commands, &bar.thumb, absolute.clone(), track, sources);
         commands.entity(thumb).insert(SliderThumb);
         let down = button(commands, &bar.down, ScrollWay::Down);
         Self {
@@ -787,6 +855,20 @@ impl DrawnRow {
         mut lists: Query<'_, '_, &mut DrawnList>,
     ) {
         Self::mark(deselected.entity, &rows, &mut lists);
+    }
+
+    /// Tells a list's screen of a row double-clicked, but in a disabled list.
+    pub(super) fn take(
+        click: On<'_, '_, PointerClick>,
+        rows: Query<'_, '_, (&Self, Has<InteractionDisabled>)>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        if let Ok((row, false)) = rows.get(click.entity)
+            && click.button == PointerButton::Primary
+            && click.count == 2
+        {
+            commands.trigger(RowTaken { entity: row.list });
+        }
     }
 
     fn mark(row: Entity, rows: &Query<'_, '_, &Self>, lists: &mut Query<'_, '_, &mut DrawnList>) {

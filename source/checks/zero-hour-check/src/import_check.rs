@@ -4,8 +4,9 @@ use std::num::NonZeroU32;
 use campfire_actions::ActionKind;
 use campfire_client_files::{
     ActionLook, Chassis, ChassisRide, ClientFile, ClientObjects, ClientUnit, ClientUnits,
-    EffectsFile, EndFile, HudFile, LayoutFile, LookDraw, MapConditions, Ridden, ShellFile,
-    SoundFile, TerrainFile,
+    EffectsFile, EndFile, HudFile, LayoutFile, LayoutWindow, LobbyMenu, LookDraw, MapConditions,
+    MapPreview, OptionValues, OptionsMenu, ParticleDraw, Ridden, SetupMenu, ShellFile, SoundFile,
+    TerrainFile,
 };
 use campfire_combat::{AttackData, CombatData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
@@ -13,8 +14,9 @@ use campfire_geometry::Grid;
 use campfire_import::{
     AnimationDropCause, BridgeDropCause, ButtonDropCause, ContainDropCause, CrateDropCause,
     DecoyDropCause, EffectDropCause, HealDropCause, HoleDropCause, ImportLoss, Imported,
-    PanelDropCause, PowerDropCause, RoadDropCause, SoundDropCause, StateDropCause,
-    StealthDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause, WindowDropCause,
+    PanelDropCause, PowerDropCause, RoadDropCause, SkirmishAiFile, SkirmishDropCause,
+    SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause, UpgradeDropCause,
+    WeaponDropCause, WindowDropCause,
 };
 use campfire_interaction::{EnterData, FireData, PickupData, RiderCount, RidesData};
 use campfire_math::{Num, Vec3};
@@ -35,6 +37,7 @@ use campfire_values::{PackagePath, Stat};
 use campfire_vision::{GridData, StealthData, VisionData};
 use tracing::info;
 
+use crate::ai_counted::AiCounted;
 use crate::cause_counts::CauseCounts;
 use crate::decal_ground::DecalGround;
 use crate::error::CheckError;
@@ -48,8 +51,8 @@ use crate::pins::{
     GunshipSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, LineSteps, LookCounts,
     MapCounts, MinesSteps, OrdersSteps, PanelCounts, PathSteps, PilotSteps, ProducedCounts,
     ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps,
-    SetsSteps, ShellCounts, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps, StealSteps,
-    StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
+    SetsSteps, ShellCounts, SkirmishAiCounts, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps,
+    StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
     SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
     UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
@@ -670,7 +673,7 @@ impl ImportCheck<'_> {
         info!(%healed, "the regenerating and healing types");
     }
 
-    /// The panel: the actions' icons, keys and cursors' radii, the looks' places, the grid's
+    /// The panel: the actions' icons, keys and cursors, the looks' places, the grid's
     /// commands of an icon, and the buttons dropped or shown in part, by cause.
     pub(crate) fn panel(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
@@ -681,7 +684,7 @@ impl ImportCheck<'_> {
         let panel = PanelCounts {
             icons: actions.clone().filter(|look| look.icon.is_some()).count(),
             keys: actions.clone().filter(|look| look.key.is_some()).count(),
-            cursors: actions.filter(|look| look.cursor_radius.is_some()).count(),
+            cursors: actions.filter(|look| look.cursor.is_some()).count(),
             panels: looks.clone().count(),
             places: looks.map(|look| look.panel.iter().count()).sum(),
             commands: (hud.panel.commands.values())
@@ -736,21 +739,63 @@ impl ImportCheck<'_> {
         Ok(())
     }
 
-    /// The shell's layouts, their windows and labels, and its main menu's drop-downs and buttons.
+    /// The shell's layouts, their windows and labels, its main menu's drop-downs and buttons, the
+    /// rows of its skirmish's setup, the maps it offers, and its options' sliders.
     pub(crate) fn shell(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
         let file: ShellFile = client_file(files, &ShellFile::path())?;
-        let menu = &file.main_menu;
-        let layout = client_file::<LayoutFile>(files, &LayoutFile::path(menu.layout()))?;
-        let windows = layout.windows();
+        let menu = file.main_menu();
+        let setup = file.setup().map(SetupMenu::fields);
+        let options = file.options().map(OptionsMenu::fields);
+        let lobby = file.lobby().map(LobbyMenu::fields);
+        let layouts = [menu.layout()]
+            .into_iter()
+            .chain(
+                setup
+                    .iter()
+                    .flat_map(|setup| [&setup.layout, &setup.map_list.layout]),
+            )
+            .chain(options.map(|options| &options.layout))
+            .chain(lobby.map(|lobby| &lobby.layout));
+        let layouts = layouts
+            .map(|name| client_file::<LayoutFile>(files, &LayoutFile::path(name)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let windows: Vec<&LayoutWindow> = layouts.iter().flat_map(LayoutFile::windows).collect();
+        let previews = files
+            .files_under("client/maps")
+            .filter(|path| path.as_str().ends_with("/preview.toml"))
+            .map(|path| client_file::<MapPreview>(files, path))
+            .collect::<Result<Vec<_>, _>>()?;
+        let money =
+            setup
+                .iter()
+                .flat_map(|setup| &setup.options)
+                .map(|option| match &option.values {
+                    OptionValues::Rows(rows) => rows.len(),
+                    OptionValues::Check { .. } => 0,
+                });
+        let picked = |choice: &str| {
+            let picks = setup.iter().flat_map(|setup| &setup.picks);
+            let pick = picks.filter(|pick| pick.choice.as_str() == choice);
+            pick.map(|pick| pick.values.len()).sum()
+        };
         let shell = ShellCounts {
-            layouts: 1,
+            layouts: layouts.len(),
             windows: windows.len(),
             labels: (windows.iter())
                 .filter(|window| window.text.as_ref().is_some_and(|text| text.id.is_some()))
                 .count(),
             menus: menu.menus().len(),
             buttons: menu.buttons().len(),
+            factions: picked("faction"),
+            colors: picked("color"),
+            money: money.sum(),
+            maps: previews.len(),
+            pictures: (previews.iter())
+                .filter(|preview| preview.picture().is_some())
+                .count(),
+            sliders: options.map_or(0, |options| options.sliders.len()),
+            lobby: lobby.map_or(0, |lobby| lobby.windows().count()),
         };
         let expected = self.pinned(|golden| golden.shell, shell);
         self.failures
@@ -793,15 +838,46 @@ impl ImportCheck<'_> {
         Ok(())
     }
 
+    /// The factions of a skirmish AI, their structures, scripts, groups and teams, and the names
+    /// dropped or kept unconverted, by cause.
+    pub(crate) fn skirmish_ai(&mut self) -> Result<(), CheckError> {
+        let files = &self.packages.mode().package.files;
+        let file: AiCounted = files.read_data(&SkirmishAiFile::path())?;
+        let factions = file.factions.values();
+        let grouped = factions.clone().flat_map(|faction| &faction.groups);
+        let ai = SkirmishAiCounts {
+            factions: file.factions.len(),
+            structures: factions
+                .clone()
+                .map(|faction| faction.build_list.len())
+                .sum(),
+            scripts: factions.clone().map(|faction| faction.scripts.len()).sum(),
+            grouped: grouped.clone().map(|group| group.scripts.len()).sum(),
+            groups: grouped.count(),
+            teams: factions.map(|faction| faction.teams.len()).sum(),
+            dropped: self.dropped(SkirmishDropCause::ALL, |loss| match loss {
+                ImportLoss::Skirmish(name) => Some(name.cause),
+                _ => None,
+            }),
+        };
+        let expected = self.pinned(|golden| golden.skirmish_ai, ai);
+        self.failures
+            .extend(Differs::of(ai, expected).map(CheckFailure::SkirmishAi));
+        self.measured.skirmish_ai = Some(ai);
+        info!(%ai, "the skirmish AI");
+        Ok(())
+    }
+
     /// The particle systems and effect lists, the textures they draw, the effects the actions, the
     /// looks and their states name, and the effects dropped, by cause.
     pub(crate) fn effects(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
         let file: EffectsFile = client_file(files, &EffectsFile::path())?;
-        let textures: BTreeSet<_> = file
-            .systems()
-            .values()
-            .map(|system| &system.texture)
+        let textures: BTreeSet<_> = (file.systems().values())
+            .filter_map(|system| match &system.draw {
+                ParticleDraw::Painted { texture, .. } => Some(texture),
+                ParticleDraw::Smudge { .. } => None,
+            })
             .collect();
         let units: ClientUnits = client_file(files, &ClientUnits::path())?;
         let actions = units.actions().values();
@@ -811,6 +887,7 @@ impl ImportCheck<'_> {
             .clone()
             .flat_map(ClientUnit::every_draw)
             .flat_map(LookDraw::states);
+        let damages = looks.clone().filter_map(|look| look.damage.as_ref());
         let effects = EffectCounts {
             systems: file.systems().len(),
             lists: file.lists().len(),
@@ -819,8 +896,15 @@ impl ImportCheck<'_> {
             hits: named(|look| look.hit.is_some()),
             trails: looks.clone().filter(|look| look.trail.is_some()).count(),
             ends: looks.clone().filter(|look| look.end.is_some()).count(),
-            deaths: looks.filter(|look| !look.death.is_empty()).count(),
+            deaths: looks.clone().filter(|look| !look.death.is_empty()).count(),
             bones: states.filter(|state| !state.fire_bones.is_empty()).count(),
+            staged: damages
+                .clone()
+                .filter(|damage| !damage.stages().iter().all(|stage| stage.effects.is_empty()))
+                .count(),
+            spreading: damages
+                .filter(|damage| !damage.spreads().is_empty())
+                .count(),
             dropped: self.dropped(EffectDropCause::ALL, |loss| match loss {
                 ImportLoss::Effect(effect) => Some(effect.cause),
                 _ => None,
@@ -1262,8 +1346,10 @@ impl ImportCheck<'_> {
                     formed = orders.formed,
                     paced = orders.paced,
                     guarding = orders.guarding,
+                    beacons = ?orders.beacons,
                     "player 1's Crusaders scattered, walked a path, fired at the ground, moved in \
-                     formation with a Humvee and guarded a point against a rush of Rebels"
+                     formation with a Humvee and guarded a point against a rush of Rebels, and \
+                     player 1 placed beacons its team alone saw and removed them"
                 );
             }
             PlayOutcome::Transport(transport) => {
@@ -1752,6 +1838,18 @@ impl ImportCheck<'_> {
                 self.failures
                     .extend(Differs::of(alliance.clone(), expected).map(CheckFailure::Alliance));
                 self.measured.alliance = Some(alliance);
+            }
+            PlayOutcome::SkirmishAi(end) => {
+                info!(
+                    held = ?end.held,
+                    think_ops = end.think_ops,
+                    drops = ?end.drops,
+                    "the skirmish AI built its bases"
+                );
+                let expected = self.pinned(|golden| golden.skirmish_ai_bases.clone(), end.clone());
+                self.failures
+                    .extend(Differs::of(end.clone(), expected).map(CheckFailure::SkirmishAiBases));
+                self.measured.skirmish_ai_bases = Some(end);
             }
             PlayOutcome::Drive(drive) => {
                 let golden = self.golden.as_ref();

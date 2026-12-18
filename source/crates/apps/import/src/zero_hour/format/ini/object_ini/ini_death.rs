@@ -1,24 +1,27 @@
-use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::IniLine;
+use crate::zero_hour::format::ini::object_ini::ini_die_mux::IniDieMux;
 use crate::zero_hour::format::ini::object_ini::ini_fall::{FallKind, IniFall};
 use crate::zero_hour::format::ini::object_ini::ini_neutron_death::IniNeutronDeath;
-use crate::zero_hour::format::ini::object_ini::ini_status_test::IniStatusTest;
 use crate::zero_hour::format::ini::object_ini::module_class::DeathClass;
 
 /// An object's `SlowDeathBehavior`, the jet's, the helicopter's and the neutron missile's that
 /// extend it, or `FXListDie`, as its module data and its `DieMuxData` read it: the time its
-/// object stays dead before it is destroyed, its `DestructionDelay` in milliseconds; its weight
-/// among the slow deaths a death may take, its `ProbabilityModifier`; the effect list an
+/// object stays dead before it is destroyed, its `DestructionDelay` in milliseconds, and the most
+/// `DestructionDelayVariance` adds to it; its weight among the slow deaths a death may take, its
+/// `ProbabilityModifier`, and what each whole of its object's most life a blow deals past its
+/// life adds to it, `ModifierBonusPerOverkillPercent` as a fraction; the effect list an
 /// `FXListDie` plays, its `DeathFX`, empty for none, and none for a slow death; a slow death's
 /// phases, and its sink, `SinkDelay` and the most `SinkDelayVariance` adds to it in milliseconds
 /// and `SinkRate` in world units a second; an aircraft's fall; a neutron missile's blasts and
-/// effect; and, each as its last line says, the deaths it takes, its `DeathTypes`, whether its
-/// `VeterancyLevels` hold `REGULAR`, and its `RequiredStatus` and `ExemptStatus`.
+/// effect; and its die test.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniDeath {
     pub(crate) delay_ms: f32,
+    pub(crate) delay_variance_ms: f32,
     pub(crate) weight: i32,
+    pub(crate) overkill_percent: f32,
     pub(crate) effect: Option<String>,
     pub(crate) phases: [DeathPhase; 3],
     pub(crate) sink_delay_ms: f32,
@@ -26,9 +29,7 @@ pub(crate) struct IniDeath {
     pub(crate) sink_rate: f32,
     pub(crate) fall: Option<IniFall>,
     pub(crate) neutron: Option<IniNeutronDeath>,
-    pub(crate) deaths: DeathTypes,
-    pub(crate) regular: bool,
-    pub(crate) status: IniStatusTest,
+    pub(crate) mux: IniDieMux,
 }
 
 /// What a slow death's phase, `INITIAL`, `MIDPOINT` or `FINAL` by its place, names, of which
@@ -51,9 +52,6 @@ impl DeathPhase {
 }
 
 impl IniDeath {
-    /// The levels a `VeterancyLevels` line names, `TheVeterancyNames`.
-    const VETERANCY_LEVELS: [&str; 4] = ["regular", "veteran", "elite", "heroic"];
-
     /// The module a `Behavior` line of the class `class` opens, as the game makes it: no delay, a
     /// weight of 10, no phase and no sink, every death, level and status; an aircraft's with its
     /// fall, a neutron missile's with its blasts and effect, and an `FXListDie` with its effect,
@@ -68,7 +66,9 @@ impl IniDeath {
         let effect = (class == DeathClass::FxListDie).then(String::new);
         Self {
             delay_ms: 0.0,
+            delay_variance_ms: 0.0,
             weight: 10,
+            overkill_percent: 0.0,
             effect,
             phases: [DeathPhase::NONE, DeathPhase::NONE, DeathPhase::NONE],
             sink_delay_ms: 0.0,
@@ -76,9 +76,7 @@ impl IniDeath {
             sink_rate: 0.0,
             fall,
             neutron,
-            deaths: DeathTypes::ALL,
-            regular: true,
-            status: IniStatusTest::default(),
+            mux: IniDieMux::default(),
         }
     }
 
@@ -97,13 +95,7 @@ impl IniDeath {
     /// Whether it applies to a death of `death` of an object of the first veterancy that holds no
     /// status.
     const fn applies_to(&self, death: DeathType) -> bool {
-        self.deaths.contains(death) && self.applies_unconditioned()
-    }
-
-    /// Whether it applies to each death of an object of the first veterancy that holds no status:
-    /// a death of its types alone.
-    const fn applies_unconditioned(&self) -> bool {
-        self.regular && self.status.required.is_empty()
+        self.mux.applies_to(death)
     }
 
     /// Takes the module's line of `word`, as `SlowDeathBehaviorModuleData` and `DieMuxData`
@@ -124,7 +116,9 @@ impl IniDeath {
             "sinkdelayvariance" => self.sink_variance_ms = at.real()?,
             "sinkrate" => self.sink_rate = at.real()?,
             "destructiondelay" => self.delay_ms = at.real()?,
+            "destructiondelayvariance" => self.delay_variance_ms = at.real()?,
             "probabilitymodifier" => self.weight = at.int()?,
+            "modifierbonusperoverkillpercent" => self.overkill_percent = at.real()?,
             "deathfx" => {
                 if let Some(effect) = &mut self.effect {
                     at.value()?.clone_into(effect);
@@ -141,12 +135,8 @@ impl IniDeath {
                     _ => phase.weapons.push(named.to_owned()),
                 }
             }
-            "deathtypes" => self.deaths = DeathTypes::read(at)?,
-            "veterancylevels" => {
-                self.regular = at.flags_from_all(&Self::VETERANCY_LEVELS)? & 1 != 0;
-            }
             _ => {
-                self.status.field(word, at);
+                self.mux.field(word, at)?;
             }
         }
         Ok(())

@@ -57,6 +57,9 @@ pub enum NavigationDataError {
     /// A wall, the deck layer or a passing layer names a layer the mode does not declare.
     #[error("no layer \"{0}\"")]
     UnknownLayer(DeclaredName),
+    /// A wall, or a unit type's `navigation`, names a surface the mode does not declare.
+    #[error("no surface \"{0}\"")]
+    UnknownSurface(DeclaredName),
     /// The points of wall `wall` make no simple polygon.
     #[error("wall {wall}")]
     Wall {
@@ -89,6 +92,9 @@ pub enum NavigationDataError {
     /// A unit type's body lies on the mode's deck layer.
     #[error("a body on the deck layer, which walkers step onto from its base")]
     BodyOnDeckLayer,
+    /// A unit type that does not walk names the surfaces it walks on.
+    #[error("surfaces on a type that does not walk")]
+    SurfacesStand,
     /// A unit type of `trampled = true` walks, or has no body.
     #[error("a trampling on a type of no body, or one that walks")]
     TrampledNotStatic,

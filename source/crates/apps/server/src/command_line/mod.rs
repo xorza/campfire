@@ -5,13 +5,15 @@ use campfire_bots::OrderScript;
 use campfire_common::MapName;
 use campfire_host::{OrderFile, OrderFileError, PlannedBot, PlayerSlotBotArg, SessionTimes};
 use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
+use campfire_protocol::RelayUrl;
 use campfire_visibility::{HostVisibility, SettingValue};
 use clap::{Parser, ValueEnum};
 
 /// What the command line names: the data directory, how long after its journal's last write a
 /// session a stop ended restores, the server's bots, the mode to open and its map, what the host
 /// sets of a new session's visibility and picks of its mode's options and of its player slots'
-/// choices, the address to listen on, and whether the server asks its router to forward the port.
+/// choices, the address to listen on, whether the server asks its router to forward the port, and
+/// the relays it lists its session on.
 #[derive(Debug)]
 pub(crate) struct Args {
     pub(crate) data: PathBuf,
@@ -26,7 +28,16 @@ pub(crate) struct Args {
     pub(crate) teams: Vec<TeamPick>,
     pub(crate) address: SocketAddr,
     pub(crate) port_map: bool,
+    pub(crate) listing: Option<ListingArgs>,
     pub(crate) console: Option<ConsoleArg>,
+}
+
+/// The relays a server lists its session on, one at least, and the address its listing names,
+/// when the command line names one.
+#[derive(Debug)]
+pub(crate) struct ListingArgs {
+    pub(crate) relays: Vec<RelayUrl>,
+    pub(crate) address: Option<SocketAddr>,
 }
 
 /// Where a game's console reads its requests and writes its replies.
@@ -88,6 +99,14 @@ pub(crate) struct CommandLine {
     /// forwards by hand
     #[arg(long)]
     no_port_map: bool,
+    /// A Nostr relay to list the session on, as wss://relay.example or ws://host:port; the
+    /// session is listed on none unless given
+    #[arg(long = "relay", value_name = "URL")]
+    relays: Vec<RelayUrl>,
+    /// The address players join by, which the session's listing names; the address to listen on
+    /// when that names one host
+    #[arg(long, value_name = "ADDRESS", requires = "relays")]
+    listed_address: Option<SocketAddr>,
     /// Answer a tool's requests over a console, as the tool that started the server asks; the
     /// end of its input stops the server
     #[arg(long, value_name = "STREAMS")]
@@ -121,6 +140,10 @@ impl From<CommandLine> for Args {
             teams: line.teams,
             address: line.address,
             port_map: !line.no_port_map,
+            listing: (!line.relays.is_empty()).then_some(ListingArgs {
+                relays: line.relays,
+                address: line.listed_address,
+            }),
             console: line.console,
         }
     }

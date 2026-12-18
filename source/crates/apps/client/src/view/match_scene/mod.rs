@@ -82,11 +82,25 @@ impl MatchScene {
         let palette = Palette {
             projectile: meshes.add(Sphere::new(SHOT_RADIUS).mesh()),
             own: materials.add(Color::srgb(1.0, 0.85, 0.2)),
-            teams: colors.teams().map(|color| materials.add(color)).collect(),
+            worn: (colors.worn())
+                .map(|[r, g, b]| materials.add(Color::srgb_u8(r, g, b)))
+                .collect(),
             dead: materials.add(Color::srgb(0.22, 0.22, 0.24)),
             shot: materials.add(Color::srgb(1.0, 0.95, 0.6)),
         };
         commands.insert_resource(palette);
+    }
+
+    /// Gives the palette's figures the match's colors as they change.
+    pub(super) fn recolor(
+        colors: Res<'_, MatchColors>,
+        palette: Res<'_, Palette>,
+        mut materials: ResMut<'_, Assets<StandardMaterial>>,
+    ) {
+        for (worn, [r, g, b]) in palette.worn.iter().zip(colors.worn()) {
+            let mut material = materials.get_mut(worn).expect("the palette's own material");
+            material.base_color = Color::srgb_u8(r, g, b);
+        }
     }
 
     /// Shows the match's end for the client's team, as it reaches the match's entity: the window's

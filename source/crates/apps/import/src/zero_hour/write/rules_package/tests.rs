@@ -1,6 +1,3 @@
-use fluent_syntax::ast::{Entry, Expression, InlineExpression, PatternElement};
-use fluent_syntax::parser;
-
 use campfire_actions::ActionKind;
 use campfire_actions::SlotKindData;
 use campfire_math::Num;
@@ -13,6 +10,7 @@ use super::*;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
+use crate::zero_hour::stages::skirmish_ai_file::ai_script::AiCall;
 
 #[test]
 fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
@@ -26,7 +24,9 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             offset: Num::int(2),
             inner: Num::int(3),
             outer: Num::int(5),
+            side: None,
             base_side: None,
+            locked: false,
         }],
     };
     let money = MoneyChoices {
@@ -36,6 +36,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
     let data = |modifiers: &ModeModifiers| {
         ModeImport {
             start: &start,
+            colors: &ColorChoice::default(),
             additions: &Additions::default(),
             production: &ProductionImport::default(),
             combat: &CombatImport::default(),
@@ -45,6 +46,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             start_money: &money,
             retaliation: None,
             guard: &ModeGuardPatch::default(),
+            beacons: None,
             heals: &HealImport::default(),
             modifiers,
             energy: &EnergyImport::default(),
@@ -59,11 +61,19 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
     // An empty table would write `actions = {}` into `[params]`, and `armors = {}` under a
     // second `[combat]`.
     let none = data(&ModeModifiers::default());
-    assert!(Toml::parse::<TomlTable>(&none).is_ok(), "{none}");
-    assert!(
-        !none.contains("actions") && !none.contains("armors") && !none.contains("modifiers"),
-        "{none}"
-    );
+    let mut written = Toml::parse::<TomlTable>(&none).unwrap();
+    for section in ["params", "combat"] {
+        let mut table = written
+            .take::<TomlTable>(section)
+            .unwrap()
+            .unwrap_or_default();
+        for name in ["actions", "armors", "modifiers"] {
+            assert!(table.take_value(name).is_none(), "{none}");
+        }
+    }
+    for name in ["actions", "armors", "modifiers"] {
+        assert!(written.take_value(name).is_none(), "{none}");
+    }
     // A stage's modifier reads back as the modifier that adds to the rate of fire and gives its
     // tag; a fall's, of no stat, as the one that gives its tag alone.
     let names = RulesNames::default();
@@ -126,8 +136,13 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             ),
         ]),
     };
+    let beacons = ModeBeaconPatch {
+        unit: Some(name("multiplayerbeacon")),
+        most: NonZeroU8::new(3),
+    };
     let written = ModeImport {
         start: &start,
+        colors: &ColorChoice::default(),
         additions: &Additions::default(),
         production: &ProductionImport::default(),
         combat: &CombatImport::default(),
@@ -137,6 +152,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         start_money: &money,
         retaliation: Some(&patch),
         guard: &guard(ai).unwrap(),
+        beacons: Some(&beacons),
         heals: &HealImport {
             struck: Some(names.struck.clone()),
         },
@@ -161,6 +177,12 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         "{written}"
     );
     assert!(!none.contains("[guard]"), "{none}");
+    // The beacons, of their unit type and their most; a mode of none writes no `[beacons]`.
+    assert!(
+        written.contains("[beacons]\nmost = 3\nunit = \"multiplayerbeacon\"\n"),
+        "{written}"
+    );
+    assert!(!none.contains("[beacons]"), "{none}");
     // The struck modifier of the heals is the combat's; a mode of none writes no `[combat]`.
     assert!(
         written.contains("[combat]\nstruck = \"struck\"\n"),
@@ -301,6 +323,10 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         navigation.spawn_tags,
         [names.start.clone(), names.rally.clone()]
     );
+    assert_eq!(
+        navigation.surfaces,
+        [names.ground.clone(), names.water.clone()]
+    );
     // A walker's room is as wide as the original's `getRadiusAndCenter` makes its diameter, of
     // 10 m cells, in 32-bit arithmetic: a diameter between 10 and 20 counts 20; ⌊d / 10 + 0.3⌋,
     // at least 1, cells, the half of it at most 2 cells round a center one. Each width's least
@@ -335,7 +361,7 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
     let marker_params = rules.take::<Vec<DeclaredName>>("marker_params");
     assert_eq!(
         marker_params.unwrap().unwrap(),
-        [names.waypoint_name.clone(), names.player_slot.clone()]
+        [names.waypoint_name.clone(), names.place.clone()]
     );
     let slots = rules.take::<Vec<SlotKindData>>("slots").unwrap().unwrap();
     let slots: Vec<&DeclaredName> = slots.iter().map(|slot| &slot.name).collect();
@@ -353,63 +379,11 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
     assert_eq!(tallies, names.tallies);
 }
 
-/// The text the Fluent message `value` gives, as `fluent-syntax` parses it.
-fn read_back(value: &str) -> String {
-    let source = format!("key = {value}\n");
-    let resource = parser::parse(source.as_str()).expect("a message parses");
-    let [Entry::Message(message)] = resource.body.as_slice() else {
-        panic!("one message: {source:?}");
-    };
-    let pattern = message.value.as_ref().expect("a message with a value");
-    pattern
-        .elements
-        .iter()
-        .map(|element| match element {
-            PatternElement::TextElement { value } => *value,
-            PatternElement::Placeable {
-                expression: Expression::Inline(InlineExpression::StringLiteral { value }),
-            } => *value,
-            PatternElement::Placeable { .. } => panic!("a literal: {source:?}"),
-        })
-        .collect()
-}
-
 #[test]
-fn a_name_is_a_fluent_value_that_gives_it_back() {
-    // Plain text is itself; braces are string literals; a later line is indented, its
-    // leading `[`, `*` or `.` a literal too, where the first line's is plain; and the empty
-    // text an empty literal.
-    assert_eq!(fluent_value("Dozer"), "Dozer");
-    assert_eq!(fluent_value("a {b}"), r#"a {"{"}b{"}"}"#);
-    assert_eq!(
-        fluent_value("[x]\n[y]\n*z\n.w"),
-        "[x]\n    {\"[\"}y]\n    {\"*\"}z\n    {\".\"}w"
-    );
-    assert_eq!(fluent_value(""), r#"{""}"#);
-    // Fluent's own parser reads each back as it was, the spaces that start or end a line and
-    // the empty lines among them.
-    for text in [
-        "Dozer",
-        "",
-        "a {b}",
-        "[x]\n[y]\n*z\n.w",
-        "  lead",
-        "trail  ",
-        "a\n  b",
-        "a\n\nb",
-        "a\n",
-        "\nb",
-        "tab\tx",
-        "}{",
-        "   ",
-        " a \n b \n",
-        "a\n .b",
-    ] {
-        assert_eq!(read_back(&fluent_value(text)), text, "{text:?}");
-    }
+fn a_mode_s_text_holds_its_names_then_each_text() {
     // A mode's text holds its names, each of its eight players' teams among them, then
     // each action's.
-    let texts = [("action-train-a".to_owned(), "A & {B}".to_owned())].into();
+    let texts = [("action-train-a".to_owned(), TextPattern::from("A & {B}"))].into();
     let mut teams = String::new();
     for player in 1..=8 {
         writeln!(teams, "team-player-{player} = Player {player}").unwrap();
@@ -417,7 +391,7 @@ fn a_name_is_a_fluent_value_that_gives_it_back() {
     assert_eq!(
         mode_text(&[&texts]),
         format!(
-            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n{teams}team-neutral = Neutral\n\
+            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\n{teams}team-neutral = Neutral\n\
                  action-train-a = A & {{\"{{\"}}B{{\"}}\"}}\n"
         )
     );
@@ -437,4 +411,18 @@ fn two_stages_actions_of_one_id_are_a_logic_error() {
     let fire = DeclaredName::new("weapon_gun").unwrap();
     let table = TomlTable::default;
     drop(merged_actions([(&fire, table()), (&fire, table())]));
+}
+
+#[test]
+fn the_bot_runs_each_kind_the_import_counts_as_run() {
+    let (_, script) = RULES_FILES
+        .iter()
+        .find(|(path, _)| *path == "scripts/bot.rhai")
+        .unwrap();
+    let script = std::str::from_utf8(script).unwrap();
+    for kind in AiCall::RUN {
+        assert!(script.contains(&format!("\"{kind}\"")), "{kind}");
+    }
+    // A kind the bot does not name is none of them.
+    assert!(!script.contains("\"move_to\""));
 }

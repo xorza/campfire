@@ -5,12 +5,16 @@ use crate::zero_hour::format::ini::ai_data_ini::AiDataIni;
 use crate::zero_hour::format::ini::animation_2d_ini::Animation2DIni;
 use crate::zero_hour::format::ini::armor_ini::ArmorIni;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
+use crate::zero_hour::format::ini::challenge_ini::ChallengeIni;
 use crate::zero_hour::format::ini::command_button_ini::CommandButtonIni;
 use crate::zero_hour::format::ini::command_map_ini::CommandMapIni;
 use crate::zero_hour::format::ini::command_set_ini::CommandSetIni;
+use crate::zero_hour::format::ini::control_bar_scheme_ini::ControlBarSchemeIni;
 use crate::zero_hour::format::ini::creation_list_ini::CreationListIni;
+use crate::zero_hour::format::ini::eva_ini::EvaIni;
 use crate::zero_hour::format::ini::fx_list_ini::FxListIni;
 use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
+use crate::zero_hour::format::ini::in_game_ui_ini::InGameUiIni;
 use crate::zero_hour::format::ini::locomotor_ini::LocomotorIni;
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::format::ini::mouse_ini::MouseIni;
@@ -24,8 +28,13 @@ use crate::zero_hour::format::ini::science_ini::ScienceIni;
 use crate::zero_hour::format::ini::special_power_ini::SpecialPowerIni;
 use crate::zero_hour::format::ini::terrain_ini::TerrainIni;
 use crate::zero_hour::format::ini::upgrade_ini::UpgradeIni;
+use crate::zero_hour::format::ini::water_ini::WaterIni;
 use crate::zero_hour::format::ini::weapon_ini::WeaponIni;
+use crate::zero_hour::format::ini::weather_ini::WeatherIni;
+use crate::zero_hour::format::map::skirmish_scripts::SkirmishScripts;
 use crate::zero_hour::install::Install;
+use crate::zero_hour::rules::archive_layout::ArchiveLayout;
+use crate::zero_hour::rules::bar_layouts::BarLayouts;
 use crate::zero_hour::rules::end_layouts::EndLayouts;
 use crate::zero_hour::rules::poison_profile::PoisonProfile;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -41,6 +50,8 @@ pub(crate) struct ZeroHourRules {
     pub(crate) roads: RoadsIni,
     pub(crate) game_data: GameDataIni,
     pub(crate) mouse: MouseIni,
+    pub(crate) water: WaterIni,
+    pub(crate) weather: WeatherIni,
     pub(crate) command_map: CommandMapIni,
     pub(crate) objects: ObjectIni,
     pub(crate) variations: VariationImport,
@@ -50,25 +61,37 @@ pub(crate) struct ZeroHourRules {
     pub(crate) templates: PlayerTemplateIni,
     pub(crate) sets: CommandSetIni,
     pub(crate) buttons: CommandButtonIni,
+    pub(crate) schemes: ControlBarSchemeIni,
     pub(crate) images: MappedImageIni,
     pub(crate) animations: Animation2DIni,
     pub(crate) upgrades: UpgradeIni,
     pub(crate) ranks: RankIni,
     pub(crate) sciences: ScienceIni,
     pub(crate) ai: AiDataIni,
+    pub(crate) skirmish: SkirmishScripts,
     pub(crate) powers: SpecialPowerIni,
     pub(crate) multiplayer: MultiplayerIni,
+    pub(crate) challenge: ChallengeIni,
     pub(crate) weapons: WeaponIni,
     pub(crate) armors: ArmorIni,
     pub(crate) particles: ParticleSystemIni,
     pub(crate) effects: FxListIni,
     pub(crate) creation_lists: CreationListIni,
     pub(crate) audio: AudioIni,
+    pub(crate) eva: EvaIni,
     pub(crate) strings: StringTable,
     /// The layouts of the match's end; none in a test's rules, which converts no end.
     pub(crate) end_layouts: Option<EndLayouts>,
     /// The layouts of the shell; none in a test's rules, which converts no shell.
     pub(crate) shell_layouts: Option<ShellLayouts>,
+    /// The control bar's layouts; none in a test's rules, which converts no control bar.
+    pub(crate) control_bar: Option<BarLayouts>,
+    /// The `InGameUI` block, of the look of the HUD's messages.
+    pub(crate) in_game_ui: InGameUiIni,
+    /// The chat's layout; none in a test's rules, which converts no chat.
+    pub(crate) chat_layout: Option<ArchiveLayout>,
+    /// The diplomacy screen's layout; none in a test's rules, which converts no screen.
+    pub(crate) diplomacy_layout: Option<ArchiveLayout>,
     pub(crate) names: RulesNames,
 }
 
@@ -84,6 +107,11 @@ impl ZeroHourRules {
         weapons.add_uplink_beams(&mut objects);
         let objects = objects.finish();
         weapons.take_death_weapons(&objects);
+        let templates = install.read_inis(
+            "PlayerTemplate",
+            PlayerTemplateIni::default(),
+            PlayerTemplateIni::read,
+        )?;
         Ok(Self {
             variations: VariationImport::of(&objects),
             poison: PoisonProfile::of(&objects),
@@ -92,22 +120,29 @@ impl ZeroHourRules {
             roads: install.read_inis("Roads", RoadsIni::default(), RoadsIni::read)?,
             game_data: install.read_inis("GameData", GameDataIni::default(), GameDataIni::read)?,
             mouse: install.read_inis("Mouse", MouseIni::default(), MouseIni::read)?,
+            water: install.read_inis("Water", WaterIni::default(), WaterIni::read)?,
+            weather: install.read_inis("Weather", WeatherIni::default(), WeatherIni::read)?,
             command_map: Self::command_map(install)?,
             locomotors: install.read_inis(
                 "Locomotor",
                 LocomotorIni::default(),
                 LocomotorIni::read,
             )?,
-            templates: install.read_inis(
-                "PlayerTemplate",
-                PlayerTemplateIni::default(),
-                PlayerTemplateIni::read,
-            )?,
+            control_bar: Some(BarLayouts::read(install, &templates)?),
+            in_game_ui: install.read_inis("InGameUI", InGameUiIni::default(), InGameUiIni::read)?,
+            chat_layout: Some(ArchiveLayout::read(install, "ingamechat.wnd")?),
+            diplomacy_layout: Some(ArchiveLayout::read(install, "diplomacy.wnd")?),
+            templates,
             sets: install.read_inis("CommandSet", CommandSetIni::default(), CommandSetIni::read)?,
             buttons: install.read_inis(
                 "CommandButton",
                 CommandButtonIni::default(),
                 CommandButtonIni::read,
+            )?,
+            schemes: install.read_inis(
+                "ControlBarScheme",
+                ControlBarSchemeIni::default(),
+                ControlBarSchemeIni::read,
             )?,
             images: Self::images(install)?,
             animations: install.read_inis(
@@ -119,6 +154,7 @@ impl ZeroHourRules {
             ranks: install.read_inis("Rank", RankIni::default(), RankIni::read)?,
             sciences: install.read_inis("Science", ScienceIni::default(), ScienceIni::read)?,
             ai: Self::ai(install)?,
+            skirmish: Self::skirmish(install)?,
             powers: install.read_inis(
                 "SpecialPower",
                 SpecialPowerIni::default(),
@@ -128,6 +164,11 @@ impl ZeroHourRules {
                 "Multiplayer",
                 MultiplayerIni::default(),
                 MultiplayerIni::read,
+            )?,
+            challenge: install.read_inis(
+                "ChallengeMode",
+                ChallengeIni::default(),
+                ChallengeIni::read,
             )?,
             weapons,
             armors: install.read_inis("Armor", ArmorIni::default(), ArmorIni::read)?,
@@ -143,6 +184,7 @@ impl ZeroHourRules {
                 CreationListIni::read,
             )?,
             audio: Self::audio(install)?,
+            eva: install.read_inis("Eva", EvaIni::default(), EvaIni::read)?,
             strings: Self::string_table(install)?,
             end_layouts: Some(EndLayouts::read(install)?),
             shell_layouts: Some(ShellLayouts::read(install)?),
@@ -167,13 +209,21 @@ impl ZeroHourRules {
         install.read_inis("AIData", ai, AiDataIni::read)
     }
 
-    /// The install's audio events, of its sound effects and its voices, its music, and its
-    /// settings, as `AudioManager::init` reads them.
+    /// The install's skirmish scripts, as `SidesList::prepareForMP_or_Skirmish` reads them.
+    fn skirmish(install: &Install) -> Result<SkirmishScripts, ZeroHourError> {
+        let bytes = install.read(&ArchivePath::of("Data\\Scripts\\SkirmishScripts.scb"))?;
+        SkirmishScripts::read(&bytes).map_err(ZeroHourError::SkirmishScripts)
+    }
+
+    /// The install's audio events, of its sound effects, its voices and its speech, its music,
+    /// its settings, and its misc audio's, as `AudioManager::init` reads them.
     fn audio(install: &Install) -> Result<AudioIni, ZeroHourError> {
         let audio = install.read_inis("SoundEffects", AudioIni::default(), AudioIni::read)?;
         let audio = install.read_inis("Voice", audio, AudioIni::read)?;
+        let audio = install.read_inis("Speech", audio, AudioIni::read)?;
         let audio = install.read_inis("Music", audio, AudioIni::read)?;
-        install.read_inis("AudioSettings", audio, AudioIni::read_settings)
+        let audio = install.read_inis("AudioSettings", audio, AudioIni::read_settings)?;
+        install.read_inis("MiscAudio", audio, AudioIni::read_misc)
     }
 
     /// The install's key map, of `Data\<language>\CommandMap`'s files, then `Data\INI\CommandMap`'s

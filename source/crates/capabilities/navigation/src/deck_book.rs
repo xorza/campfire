@@ -103,12 +103,13 @@ impl DeckBook {
     }
 
     /// The walker that walks the decks as `walker`, a walker of the layer they lie over: of its
-    /// radius and trampling, on the deck layer; none for a walker of another layer, or with no deck layer.
+    /// radius, trampling and surfaces, on the deck layer; none for a walker of another layer, or
+    /// one that does not move on the first surface, as a deck is ground, or with no deck layer.
     pub(crate) fn deck_walker(&self, walker: Walker) -> Option<Walker> {
         let layer = self
             .layer
             .as_ref()
-            .filter(|layer| layer.over == walker.layer)?;
+            .filter(|layer| layer.over == walker.layer && walker.grounded())?;
         Some(Walker {
             layer: layer.layer,
             ..walker

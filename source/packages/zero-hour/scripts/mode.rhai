@@ -1,10 +1,10 @@
 // A skirmish's start, as the original's `placeNetworkBuildingsForPlayer` places it: each player's
-// faction building at its slot's marker of `start`, `Player_<n>_Start` of slot `n`, turned to its
-// faction's `start_angle`, and each starting unit at the first room of rings 5 apart from its
-// faction's `start_inner` through its `start_outer` about its slot's marker of `rally`,
+// faction building at its start place's marker of `start`, `Player_<n>_Start` of `place_<n>`,
+// turned to its faction's `start_angle`, and each starting unit at the first room of rings 5 apart
+// from its faction's `start_inner` through its `start_outer` about its place's marker of `rally`,
 // `Player_<n>_Rally`, or on a map with none the building's point moved its faction's
 // `start_offset` along +z, as `findPositionAround` takes it; a unit with no room on the rings is
-// left out. A player's faction is the one its host picked, or one drawn of the mode's factions, as
+// left out. A player's faction is the one its host picked, or one drawn of `drawn_factions`, as
 // the original draws a slot's Random, which then counts as its pick, and its faction's sciences,
 // its perks `perks`, as `Player::resetSciences` gives a player its template's `IntrinsicSciences`,
 // and its faction's modifier, `faction_<faction>`, which its tech buildings test as `OCLUpdate`
@@ -13,11 +13,16 @@
 // also gets its faction's base: each of its base buildings, whole, at the room nearest its start
 // within 40 cells of the original's pathfind cell, 10, a cell clear of each body, and `base_count`
 // of each of its base units at the room nearest its rally within 40, each left out with no room. A
-// slot no player or bot held as the match started, and a player whose start the map lacks, start
-// with no unit. Every player starts with the skirmish's money, `start_money`, as the game gives
-// each its starting cash.
+// slot no player or bot held as the match started, and a player the map has no place left for,
+// start with no unit. Every player starts with the skirmish's money, `start_money`, as the game gives
+// each its starting cash. Each held player with no pick of a color last draws one no other player
+// holds, which then counts as its pick, as the original's `populateRandomSideAndColor` draws a
+// slot's Random color among those not taken; drawn last, it moves no other draw.
 fn on_match_start(ctx) {
-    let factions = ctx.offers("faction");
+    let factions = ctx.params.drawn_factions;
+    let starts = place_points(ctx, "start");
+    let rallies = place_points(ctx, "rally");
+    draw_places(ctx, starts);
     for player in ctx.players {
         ctx.add_resource(player, "money", ctx.params.start_money);
         if !player.is_held {
@@ -40,13 +45,14 @@ fn on_match_start(ctx) {
         if raised > 0 {
             ctx.add_player_levels(player, "rank", raised);
         }
-        let at = slot_point(ctx, "start", player.player_slot);
+        let place = start_place(ctx, player);
+        let at = if place == () { () } else { starts[place] };
         if at == () {
             continue;
         }
         let building = ctx.params[`start_building_${faction}`];
         ctx.spawn_unit(building, player.team, at, player, ctx.params[`start_angle_${faction}`]);
-        let rally = slot_point(ctx, "rally", player.player_slot);
+        let rally = rallies[place];
         if rally == () {
             rally = at + vector(0, 0, ctx.params[`start_offset_${faction}`]);
         }
@@ -70,6 +76,26 @@ fn on_match_start(ctx) {
             }
         }
     }
+    draw_colors(ctx);
+}
+
+// Gives each held player with no color one no other player holds, each as likely.
+fn draw_colors(ctx) {
+    let colors = ctx.offers("color");
+    for player in ctx.players {
+        if !player.is_held || !ctx.chosen(player, "color").is_empty() {
+            continue;
+        }
+        let free = [];
+        for color in colors {
+            if ctx.can_choose(player, "color", color) {
+                free.push(color);
+            }
+        }
+        if !free.is_empty() {
+            ctx.choose(player, "color", ctx.pick(free));
+        }
+    }
 }
 
 // A unit of `unit_type` of `player` at the room nearest `point` within `steps` pathfind cells, a
@@ -81,13 +107,104 @@ fn spawn_near(ctx, player, unit_type, point, steps) {
     }
 }
 
-// The point of the marker of tag `tag`, `start` or `rally`, of player slot `player_slot`; `()` on a
-// map with none.
-fn slot_point(ctx, tag, player_slot) {
-    for marker in ctx.map.markers(tag) {
-        if marker.params.player_slot == player_slot {
-            return marker.position;
+// Gives each held player with no pick of a start the map has a start no player picked, which then
+// counts as its pick, as the original's `populateRandomStartPosition` does: the first, while no
+// start is picked, any of them, each as likely; another the start whose distances to those held
+// sum highest, so teams stand apart, but a player whose ally was given one the start nearest the
+// first its team was given; a tie the first of them (09-zero-hour.md, A start of no pick is drawn);
+// `starts` holds the point of each place's start.
+fn draw_places(ctx, starts) {
+    let places = ctx.offers("start_place");
+    let held = [];
+    let unplaced = [];
+    for player in ctx.players {
+        if !player.is_held {
+            continue;
+        }
+        let place = start_place(ctx, player);
+        if place == () || starts[place] == () {
+            unplaced.push(player);
+        } else {
+            held.push(starts[place]);
         }
     }
-    ()
+    let homes = #{};
+    for player in unplaced {
+        let free = [];
+        for place in 0..places.len() {
+            if starts[place] != () && ctx.can_choose(player, "start_place", places[place]) {
+                free.push(place);
+            }
+        }
+        if free.is_empty() {
+            continue;
+        }
+        let home = homes[player.team];
+        let drawn = if held.is_empty() {
+            ctx.pick(free)
+        } else if home == () {
+            farthest_place(starts, free, held)
+        } else {
+            nearest_place(starts, free, home)
+        };
+        ctx.choose(player, "start_place", places[drawn]);
+        held.push(starts[drawn]);
+        if home == () {
+            homes[player.team] = starts[drawn];
+        }
+    }
+}
+
+// The place of `free` whose start's distances to the points `held` sum highest.
+fn farthest_place(starts, free, held) {
+    let farthest = ();
+    let most = 0;
+    for place in free {
+        let sum = 0;
+        for point in held {
+            sum += starts[place].distance_to(point);
+        }
+        if farthest == () || sum > most {
+            farthest = place;
+            most = sum;
+        }
+    }
+    farthest
+}
+
+// The place of `free` whose start is nearest the point `home`.
+fn nearest_place(starts, free, home) {
+    let nearest = ();
+    let least = 0;
+    for place in free {
+        let away = starts[place].distance_to(home);
+        if nearest == () || away < least {
+            nearest = place;
+            least = away;
+        }
+    }
+    nearest
+}
+
+// The start place of `player`, from 0, its place among the choice's values; `()` before it has one.
+fn start_place(ctx, player) {
+    let chosen = ctx.chosen(player, "start_place");
+    if chosen.is_empty() {
+        ()
+    } else {
+        ctx.offers("start_place").index_of(chosen[0])
+    }
+}
+
+// The point of each start place's marker of tag `tag`, `start` or `rally`, the places in their
+// order; `()` of one the map has none of.
+fn place_points(ctx, tag) {
+    let points = ctx.offers("start_place").map(|place| ());
+    for marker in ctx.map.markers(tag) {
+        let place = marker.params.place;
+        if place != () && place < points.len() {
+            points[place] = marker.position;
+        }
+    }
+    points
 }

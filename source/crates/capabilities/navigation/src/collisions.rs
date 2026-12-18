@@ -15,6 +15,7 @@ use crate::collider::contact::{Contact, ContactBodies};
 use crate::collision_work::CollisionWork;
 use crate::crowd_book::CrowdBook;
 use crate::crush_spec::{CrushSide, CrushSpec};
+use crate::footing::Footing;
 use crate::gait::{Gait, Stepping};
 use crate::pathing_grid::PathingGrid;
 use crate::route_budget::RouteBudget;
@@ -71,7 +72,7 @@ impl Collisions {
                     Option<&Facing>,
                     Option<&Team>,
                     &mut Leaving,
-                    Has<Trampler>,
+                    (Has<Trampler>, Option<&Footing>),
                 ),
                 Option<&Destination>,
                 Option<&UnitTags>,
@@ -124,12 +125,12 @@ impl Collisions {
                 _,
                 body,
                 position,
-                (&unit_type, facing, team, leaving, tramples),
+                (&unit_type, facing, team, leaving, (tramples, footing)),
                 destination,
                 tags,
                 ..,
             ) = units.get(entity).expect("a walker read this tick");
-            let UnitNavigationData { gait, weight } =
+            let &UnitNavigationData { gait, weight, .. } =
                 UnitNavigationData::of(&navigation, unit_type);
             sides.push(CrushSide {
                 team: team.copied(),
@@ -140,7 +141,8 @@ impl Collisions {
             let radius = body.radius().expect("a walker's body is a circle");
             // A unit of no kind of the grid's, whose type its book holds no walker for, meets the
             // static bodies by its radius.
-            let served = grid.and_then(|grid| grid.serving(Walker::walking(Some(body), tramples)));
+            let walker = Walker::walking(Some(body), tramples, footing);
+            let served = grid.and_then(|grid| grid.serving(walker));
             let room = served.map_or(radius, |clearance| clearance.reach().get());
             Collider {
                 id,
@@ -150,6 +152,7 @@ impl Collisions {
                 room,
                 layer: body.layer(),
                 tramples,
+                surfaces: walker.surfaces,
                 walking: Walking::walks(destination, tags, Motion::Own),
                 passing: crowd.passes(body.layer(), tags),
                 weight,

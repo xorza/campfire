@@ -20,7 +20,7 @@ use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
 use campfire_units::{
     BodyUnit, Dead, DeclaredTags, FliesOff, FlightGoal, Layer, MapBook, MatchGround, MoveStep,
-    OnWings, OpenCellAsk, OpenCellRun, OpenCellStand, SpawnCallbacks, TurnPivot, UnitGrid,
+    OnWings, OpenCellAsk, OpenCellRun, OpenCellStand, SpawnCallbacks, Surface, TurnPivot, UnitGrid,
     UnitTracker, UnitsSystems, WallBook,
 };
 use campfire_values::{EngineTag, PathId, TagProperties, UnitType};
@@ -81,6 +81,7 @@ mod error;
 mod fliers;
 mod flight_data;
 mod flight_lift;
+mod footing;
 mod forced_moves;
 mod gait;
 mod group_box;
@@ -169,6 +170,7 @@ pub use crate::error::{
 };
 pub use crate::flight_data::{FlightData, FlightRise, WingsData};
 pub use crate::flight_lift::FlightLift;
+pub use crate::footing::Footing;
 pub use crate::gait::Gait;
 pub use crate::group_box::GroupBox;
 pub use crate::held_place::HeldPlace;
@@ -181,6 +183,7 @@ pub use crate::mode_navigation_data::ModeNavigationData;
 pub use crate::move_effect_data::{MoveEffectData, MoveUnit};
 pub use crate::moves::Moves;
 pub use crate::navigation_book::NavigationBook;
+pub use crate::navigation_books::WallNames;
 pub use crate::navigation_column::{NavigationColumn, RoomAsk, RoomSearch, SpawningBody};
 pub use crate::navigation_effect::NavigationEffect;
 pub use crate::on_path::OnPath;
@@ -353,6 +356,7 @@ impl Module for Navigation {
         d.book::<CrowdBook>(CrowdBook::build);
         d.book::<LandingBook>(LandingBook::build);
         d.names::<Layer>(Self::layer_names);
+        d.names::<Surface>(Self::surface_names);
         d.extend::<DeclaredTags>(Self::layer_tags);
         d.book::<NavigationBook>(NavigationBook::build);
         d.names::<PathId>(NavigationBook::path_names);
@@ -371,6 +375,11 @@ impl Module for Navigation {
         // A type's static body may be trampled).
         d.part::<BodyUnit, Trampled>(|at| at.of_type::<Trampled>().copied());
         d.part::<BodyUnit, Trampler>(|at| at.of_type::<Trampler>().copied());
+        d.book::<ById<UnitType, Footing>>(Footing::book);
+        d.component::<Footing>();
+        // A walker of other surfaces than the mode's first alone carries them
+        // (04-capabilities/navigation.md, A walker moves on its surfaces).
+        d.part::<BodyUnit, Footing>(|at| at.of_type::<Footing>().copied());
         d.rule(Self::pathing_rule);
         d.rule(CrushSpec::rule);
         d.rule(DeckBook::rule);
@@ -643,6 +652,7 @@ pub mod internals {
     use crate::braked_step::BrakedStep;
     use crate::crowd_book::CrowdBook;
     use crate::flight_data::FlightData;
+    use crate::footing::Footing;
     use crate::hemmed::Hemmed;
     use crate::movement_model::MovementModel;
     use crate::moves::Moves;
@@ -784,6 +794,12 @@ pub mod internals {
             if let Some(pivot) = model.pivot() {
                 ById::<UnitType, TurnPivot>::amend(world, |_, book| book.set(unit_type, pivot));
             }
+        }
+
+        /// Gives the units of `unit_type` the footing `footing`, as their type's section would;
+        /// units spawned after walk on its surfaces.
+        pub fn load_footing(world: &mut World, unit_type: UnitType, footing: Footing) {
+            ById::<UnitType, Footing>::amend(world, |_, book| book.set(unit_type, footing));
         }
 
         /// Gives the units of `unit_type` `navigation`, as their type's section would.

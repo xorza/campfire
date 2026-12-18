@@ -1,4 +1,5 @@
 use campfire_log::internals::round_trip;
+use campfire_math::Num;
 use campfire_sim::IdAllocator;
 use campfire_values::{DeathKind, TagSet};
 
@@ -48,6 +49,7 @@ fn a_death_logs_its_unit_as_it_fell_and_its_killer() {
         fallen,
         killer: Some(killer),
         kind: DeathKind::FIRST,
+        overkill: Num::ZERO,
         assisters: &[],
     };
     assert_eq!(

@@ -92,7 +92,7 @@ A world is one session: its dungeons are regions of the same sim, which at 1,000
 
 ## Singleplayer and saves
 
-A singleplayer game is a session with one player, on a server that runs as a thread of the client, as Minecraft's integrated server does: one code path for singleplayer, LAN and online play ([Sessions](08-sessions.md#local-server)).
+A singleplayer game is a session with one player, on a server that runs as a thread of the client, as Minecraft's integrated server does: one code path for singleplayer, LAN and online play ([Sessions](08-sessions.md#local-and-hosted-servers)).
 
 - **Saves.** The player saves when the mode allows; a save is a checkpoint with the log before it, and loading it starts a new segment of the same session ([Saves](02-engine-core.md#saves)).
 - **Newer releases.** A save loads on its release and every later one, through converters each release carries, one way, as Factorio and Minecraft convert old saves.

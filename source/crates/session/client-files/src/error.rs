@@ -3,7 +3,10 @@ use std::str::Utf8Error;
 
 use campfire_codec::{BinaryError, TomlError};
 use campfire_common::DeclaredName;
+use campfire_protocol::RelayUrl;
 use thiserror::Error;
+
+use crate::player_setting::PlayerSetting;
 
 /// Why a client file of a package does not read.
 #[derive(Debug, Error)]
@@ -41,11 +44,20 @@ pub enum EffectsError {
     /// than all, or a number is not finite.
     #[error("its tracks do not hold")]
     Tracks,
+    /// Its shakes' range or most is not above 0, the share they keep is past 0 to 1, their still
+    /// is below 0 or not below the most, or a number is not finite.
+    #[error("its shakes' carry does not hold")]
+    Shakes,
+    /// Its scorches hold no cell, no mark or no vertex, or a number not finite.
+    #[error("its scorch marks do not hold")]
+    Scorches,
     /// The system of this name holds a number not finite, or keys out of order, or none.
     #[error("the particle system `{0}` holds a number not finite or keys out of order")]
     System(DeclaredName),
-    /// An entry of the list of this name holds a number not finite.
-    #[error("an entry of the effect `{0}` holds a number not finite")]
+    /// An entry of the list of this name holds a number not finite, or its shake, a pulse, a
+    /// scorch or a tracer does not hold, a scorch of a cell the file's marks do not hold or of a
+    /// file of no marks among them.
+    #[error("the effect `{0}` holds a number not finite or a felt part that does not hold")]
     List(DeclaredName),
     /// A list or a system names a system of this name, which the file does not hold.
     #[error("the particle system `{0}` is named and not held")]
@@ -75,6 +87,15 @@ pub enum SoundFileError {
     /// The playlist of this value holds no track.
     #[error("the playlist of `{0}` holds no track")]
     Playlist(DeclaredName),
+    /// The announcer holds this many announcements, past its most.
+    #[error("the announcer holds {0} announcements, past its most")]
+    Announcements(usize),
+    /// The announcement at this place tests an empty list of tags or actions.
+    #[error("the announcement at {0} tests nothing")]
+    Untested(usize),
+    /// The announcement at this place gives a value a voice of no sound.
+    #[error("the announcement at {0} gives a value no sound")]
+    Voiceless(usize),
 }
 
 /// Why a fog file is none the client draws (02-engine-core.md, The fog is the one material's).
@@ -121,6 +142,55 @@ pub enum TerrainFileError {
     /// A factor of its surface is not from 0 to 1.
     #[error("a factor of its surface is not from 0 to 1")]
     Surface,
+    /// A water surface's color is not from 0 to 1.
+    #[error("a water surface's color is not from 0 to 1")]
+    WaterColor,
+    /// A water surface's flow, point or coordinate is not finite, or an opacity is not from 0
+    /// to 1.
+    #[error("a water surface's flow, point, coordinate or opacity does not hold")]
+    WaterVertex,
+    /// A water surface's triangle, by its index, names a vertex past the surface's.
+    #[error("water triangle {0} names a vertex past its surface's")]
+    WaterTriangle(usize),
+}
+
+/// Why a decal is none the ground shows (02-engine-core.md, A radius is a decal on the ground).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum RadiusDecalError {
+    /// Its opacity is below 0 or past 1.
+    #[error("its opacity is below 0 or past 1")]
+    Opacity,
+}
+
+/// Why a map's weather is none that falls (02-engine-core.md, Weather falls about the camera).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum MapWeatherError {
+    /// Its side, its spacing or its speed is none or less.
+    #[error("its side, spacing or speed is none or less")]
+    NotPositive,
+    /// Its sway or its size is below 0.
+    #[error("its sway or its size is below 0")]
+    Negative,
+    /// Its least pixels are below 0 or past its most.
+    #[error("its least pixels are below 0 or past its most")]
+    Pixels,
+    /// Its box holds more columns than `MapWeather::HALF_COLUMNS` each way of its middle.
+    #[error("its box holds too many columns")]
+    Columns,
+}
+
+/// Why a look's sway is none a drawing sways by (02-engine-core.md, A drawing sways in the breeze).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SwayLookError {
+    /// Its way has no length.
+    #[error("its way has no length")]
+    Toward,
+    /// Its period is none or less.
+    #[error("its period is none or less")]
+    Period,
+    /// Its spread is below 0 or from 2 up.
+    #[error("its spread is below 0 or from 2 up")]
+    Spread,
 }
 
 /// Why a texture of the package is none a composed texture takes.
@@ -146,15 +216,14 @@ pub enum TextureLevelsError {
     LevelBytes(u32),
 }
 
-/// Why a list of colors is no team colors: a mode's team colors file, or what an import writes as
-/// one.
+/// Why a list of colors is no mode's teams': of its colors file, or of what an import writes as one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum TeamColorsError {
-    /// It gives no color.
-    #[error("it gives no color")]
+pub enum ColorsFileError {
+    /// It gives no team's color.
+    #[error("it gives no team's color")]
     None,
-    /// It gives more colors, its count, than `TeamColors::MOST`.
-    #[error("it gives {0} colors, more than 256")]
+    /// It gives more teams' colors, its count, than `ColorsFile::MOST`.
+    #[error("it gives {0} teams' colors, more than 256")]
     TooMany(usize),
 }
 
@@ -215,7 +284,7 @@ pub enum EndFileError {
     OtherTallies(usize),
 }
 
-/// Why a shell file's main menu is refused.
+/// Why a shell file, or its main menu, is refused.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ShellFileError {
     /// A button shows this window, none of the menu's drop-downs.
@@ -227,4 +296,88 @@ pub enum ShellFileError {
     /// The menu names this drop-down twice.
     #[error("the menu names the drop-down {0} twice")]
     MenuTwice(DeclaredName),
+    /// A button opens the match setup, and the file holds none.
+    #[error("the button {0} opens a match setup the shell lacks")]
+    NoSetup(DeclaredName),
+    /// A button opens the options menu, and the file holds none.
+    #[error("the button {0} opens an options menu the shell lacks")]
+    NoOptions(DeclaredName),
+    /// A button opens the lobby, and the file holds none.
+    #[error("the button {0} opens a lobby the shell lacks")]
+    NoLobby(DeclaredName),
+}
+
+/// Why a shell file's lobby is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum LobbyMenuError {
+    /// The lobby binds this window twice.
+    #[error("the lobby binds the window {0} twice")]
+    WindowTwice(DeclaredName),
+}
+
+/// Why a share of a player's setting is refused.
+#[derive(Debug, Clone, PartialEq, Error)]
+pub enum SettingsFileError {
+    /// The share is not a number from 0 to the most a share is.
+    #[error("the share {share} of `{}` is not a number from 0 to 10", setting.name())]
+    Share { setting: PlayerSetting, share: f32 },
+    /// The file names this many relays, past the 16 a lobby reads.
+    #[error("{0} relays, past the 16 a lobby reads")]
+    Relays(usize),
+    /// The file names this relay twice.
+    #[error("the relay {0} is named twice")]
+    RelayTwice(RelayUrl),
+}
+
+/// Why a shell file's options menu is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum OptionsMenuError {
+    /// The slider of this window takes as the mode's own a value that is not a number above 0.
+    #[error("the slider {0} takes no number above 0 as the mode's own")]
+    Own(DeclaredName),
+    #[error("two sliders set `{}`", .0.name())]
+    SettingTwice(PlayerSetting),
+    /// The menu binds this window of its layout twice.
+    #[error("the window {0} is bound twice")]
+    WindowTwice(DeclaredName),
+}
+
+/// Why a shell file's match setup is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum SetupMenuError {
+    #[error("the setup has no player slot")]
+    NoSlot,
+    #[error("the first player slot, the player's own, picks a player")]
+    OwnPlayer,
+    /// The slot at `slot` has `windows` windows of picks, for the setup's `picks` choices.
+    #[error("player slot {slot} has {windows} windows of picks for {picks} choices")]
+    Picks {
+        slot: usize,
+        windows: usize,
+        picks: usize,
+    },
+    #[error("a player slot past the first picks no player")]
+    NoPlayer,
+    /// The first of its players is a bot, or it offers none.
+    #[error("the first player a slot offers is none")]
+    NoEmptyPlayer,
+    #[error("the map has {starts} starts of {values} values, and its list shows {listed}")]
+    Starts {
+        starts: usize,
+        values: usize,
+        listed: usize,
+    },
+    /// The setup or its map list binds this window of its layout twice.
+    #[error("the window {0} is bound twice")]
+    WindowTwice(DeclaredName),
+}
+
+/// Why a map's preview is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum MapPreviewError {
+    #[error("the map has no start")]
+    NoStart,
+    /// The start of this number, from 1, is off the map's picture.
+    #[error("start {0} is off the map's picture")]
+    StartOff(usize),
 }

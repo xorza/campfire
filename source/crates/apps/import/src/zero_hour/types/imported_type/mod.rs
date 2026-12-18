@@ -2,8 +2,8 @@ use std::num::NonZeroU32;
 
 use campfire_airfields::{AimOffsetData, SortieData, StrandedData};
 use campfire_combat::{
-    CombatData, CombatPatch, DeployData, OnDeath, TaggedArmorData, TurretData, TurretPatch,
-    TurretPitchData, TurretSweepData, UndyingData,
+    CombatData, CombatPatch, DeathWayData, DeployData, OnDeathData, TaggedArmorData, TurretData,
+    TurretPatch, TurretPitchData, TurretSweepData, UndyingData,
 };
 use campfire_common::DeclaredName;
 use campfire_declarations::SectionWriter;
@@ -35,6 +35,7 @@ use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
 use crate::zero_hour::format::ini::object_ini::ini_locomotor_set::IniLocomotorSet;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSpawn;
+use crate::zero_hour::format::ini::object_ini::ini_way::IniWay;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::rules::game_time;
@@ -281,7 +282,8 @@ impl ImportedType {
             let flown =
                 fight.jet.is_some() || fight.delivery.is_some() || object.gunship().is_some();
             let flies = locomotor.wings() && flown;
-            if drive.is_none() && (locomotor.drives() || locomotor.hovers() || flies) {
+            let moves = locomotor.drives() || locomotor.sails() || locomotor.hovers() || flies;
+            if drive.is_none() && moves {
                 drive = Some(locomotor);
             }
         }
@@ -303,7 +305,19 @@ impl ImportedType {
                 } else {
                     Gait::Step
                 };
-                UnitNavigationData::new(gait, radius * radius).ok_or(TypeError::Body)
+                let data = UnitNavigationData::new(gait, radius * radius);
+                // A walker whose locomotor moves on water moves on it, and on the ground when it
+                // drives (09-zero-hour.md, Water is a surface).
+                let sails = drive.filter(|locomotor| locomotor.sails());
+                let surfaces = sails.map(|locomotor| {
+                    let ground = locomotor.drives().then(|| names.ground.clone());
+                    ground.into_iter().chain([names.water.clone()]).collect()
+                });
+                let data = match surfaces {
+                    Some(surfaces) => data.and_then(|data| data.on(surfaces)),
+                    None => data,
+                };
+                data.ok_or(TypeError::Body)
             })
             .transpose()?;
         let fence = object.fence();
@@ -437,23 +451,48 @@ impl ImportedType {
                 lethal,
             });
         let armors = (!armors.is_empty()).then_some(armors);
-        // A death keeps the object for the delay of the slow death a normal death of it most
-        // likely takes (04-capabilities/combat.md, A death keeps its unit for its animation), or
-        // until its collapse is under the ground (09-zero-hour.md, A collapse keeps its
-        // building until it is under the ground).
+        // Each way of its death keeps the object for its slow death's delay and a draw of its
+        // variance (04-capabilities/combat.md, A death takes a way of its type), or until its
+        // collapse is under the ground (09-zero-hour.md, A collapse keeps its building until it
+        // is under the ground).
         let collapses = object
             .collapse()
             .map(|collapse| collapse.lasts_ms(object.geometry().height, rules.game_data.gravity));
-        let kept = collapses
-            .or_else(|| object.slow_death().map(|death| death.delay_ms))
-            .map(|delay_ms| {
-                let ms = game_time::of_duration(delay_ms).map_err(|_| TypeError::DeathDelay)?;
-                u32::try_from(ms).map_err(|_| TypeError::DeathDelay)
-            });
-        let on_death = kept
-            .transpose()?
-            .and_then(NonZeroU32::new)
-            .map(|ms| OnDeath::Keep { ms });
+        let ms = |delay_ms: f32| {
+            let ms = game_time::of_duration(delay_ms).map_err(|_| TypeError::DeathDelay)?;
+            u32::try_from(ms).map_err(|_| TypeError::DeathDelay)
+        };
+        let way = |way: IniWay<'_>| {
+            let kept = |delay_ms: f32, variance_ms: f32| match collapses {
+                Some(lasts_ms) => Ok::<_, TypeError>([ms(lasts_ms)?, 0]),
+                None => Ok([ms(delay_ms)?, ms(variance_ms)?]),
+            };
+            let IniWay::Slow(death) = way else {
+                let [keep_ms, spread_ms] = kept(0.0, 0.0)?;
+                return Ok(DeathWayData {
+                    deaths: Vec::new(),
+                    when: None,
+                    weight: NonZeroU32::MIN,
+                    overkill_percent: Num::ZERO,
+                    keep_ms,
+                    spread_ms,
+                });
+            };
+            let [keep_ms, spread_ms] = kept(death.delay_ms, death.delay_variance_ms)?;
+            let deaths = death.mux.deaths.kinds();
+            let weight = u32::try_from(death.weight.max(1)).expect("a weight of 1 or more");
+            Ok(DeathWayData {
+                deaths,
+                when: names.die_when(&death.mux, object),
+                weight: NonZeroU32::new(weight).expect("a weight of 1 or more"),
+                overkill_percent: num(death.overkill_percent)?,
+                keep_ms,
+                spread_ms,
+            })
+        };
+        let ways = object.death_ways().map(way);
+        let ways = ways.collect::<Result<Vec<_>, TypeError>>()?;
+        let on_death = (!ways.is_empty()).then_some(OnDeathData::Ways(ways));
         // A `DeployStyleAIUpdate` deploys its unit to attack, which holds `deployed` from its
         // unpack to the end of its pack (09-zero-hour.md, The Nuke Cannon deploys).
         let deploy = fight
@@ -545,6 +584,7 @@ impl ImportedType {
         });
         let income = Self::income(object, names)?;
         let crush = navigation
+            .as_ref()
             .map(|_| CrushImport::crush(object.crush(), names))
             .transpose()?
             .flatten();
@@ -560,6 +600,7 @@ impl ImportedType {
                 })
             })
             .transpose()?;
+        let retaliate = Self::retaliating(object, rules.ai.human, navigation.is_some())?;
         Ok(Self::Unit(Box::new(ImportedUnit {
             life,
             pools: life.map(|_| TypePoolsData(vec![names.life.clone()])),
@@ -583,7 +624,7 @@ impl ImportedType {
             flight,
             sortie,
             acquire,
-            retaliate: Self::retaliating(object, rules.ai.human, navigation.is_some())?,
+            retaliate,
             vision: Self::vision(object, names)?,
             wander: (object.wanders() && drive.is_some()).then(Self::wander),
         })))

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::f32::consts::{FRAC_PI_4, TAU};
 
 use campfire_client_files::Spread;
 
@@ -68,6 +69,12 @@ pub(crate) struct IniParticleSystem {
     pub(crate) above_ground_only: bool,
     pub(crate) up_towards_emitter: bool,
     pub(crate) wind: WindMotion,
+    /// `WindAngleChangeMin` and `WindAngleChangeMax`.
+    pub(crate) wind_change: Spread,
+    /// `WindPingPongStartAngleMin` and `WindPingPongStartAngleMax`.
+    pub(crate) wind_start: Spread,
+    /// `WindPingPongEndAngleMin` and `WindPingPongEndAngleMax`.
+    pub(crate) wind_end: Spread,
 }
 
 /// A key of a particle's alpha or color: its value and its frame.
@@ -231,12 +238,24 @@ impl IniParticleSystem {
             ground_aligned: false,
             above_ground_only: false,
             up_towards_emitter: false,
-            wind: WindMotion::None,
+            wind: WindMotion::Unused,
+            wind_change: Spread {
+                low: 0.15,
+                high: 0.45,
+            },
+            wind_start: Spread {
+                low: 0.0,
+                high: FRAC_PI_4,
+            },
+            wind_end: Spread {
+                low: TAU - FRAC_PI_4,
+                high: TAU,
+            },
         }
     }
 
     /// Sets the field `line` names, as the template's field table parses it; a field it does not
-    /// name, as the wind's angles, the import does not read.
+    /// name the import does not read.
     fn set(&mut self, line: &IniLine<'_>) -> Result<(), IniError> {
         const XYZ: [&str; 3] = ["X", "Y", "Z"];
         let word = line.word();
@@ -318,6 +337,12 @@ impl IniParticleSystem {
             "isemitabovegroundonly" => self.above_ground_only = line.yes()?,
             "isparticleuptowardsemitter" => self.up_towards_emitter = line.yes()?,
             "windmotion" => self.wind = line.listed(&WINDS)?,
+            "windanglechangemin" => self.wind_change.low = line.real()?,
+            "windanglechangemax" => self.wind_change.high = line.real()?,
+            "windpingpongstartanglemin" => self.wind_start.low = line.real()?,
+            "windpingpongstartanglemax" => self.wind_start.high = line.real()?,
+            "windpingpongendanglemin" => self.wind_end.low = line.real()?,
+            "windpingpongendanglemax" => self.wind_end.high = line.real()?,
             _ => {}
         }
         Ok(())
@@ -395,8 +420,9 @@ const WINDS: [(&str, WindMotion); 4] = [
 ];
 #[cfg(test)]
 pub(crate) mod samples {
-    /// A smoke trail of a cylinder's velocity and a hollow cylinder, and a spark of a sphere
-    /// that names the smoke its slave, then the spark again, which sets its size over its own.
+    /// A smoke trail of a cylinder's velocity and a hollow cylinder, on a wind to and fro, and a
+    /// spark of a sphere that names the smoke its slave, then the spark again, which sets its
+    /// size over its own.
     pub(crate) const PARTICLE_SYSTEMS: &str = "ParticleSystem SmokeTrail
   Priority = WEAPON_TRAIL
   IsOneShot = No
@@ -438,7 +464,13 @@ pub(crate) mod samples {
   IsGroundAligned = No
   IsEmitAboveGroundOnly = Yes
   IsParticleUpTowardsEmitter = No
-  WindMotion = Unused
+  WindMotion = PingPong
+  WindAngleChangeMin = 0.20
+  WindAngleChangeMax = 0.40
+  WindPingPongStartAngleMin = 0.10
+  WindPingPongStartAngleMax = 0.50
+  WindPingPongEndAngleMin = 5.00
+  WindPingPongEndAngleMax = 6.00
 End
 ParticleSystem Spark
   Priority = ALWAYS_RENDER
@@ -542,7 +574,12 @@ mod tests {
             (VolumeKind::Cylinder, 3.0, 2.0)
         );
         assert!(smoke.hollow && smoke.above_ground_only && !smoke.ground_aligned);
-        assert_eq!(smoke.wind, WindMotion::Unused);
+        assert_eq!(smoke.wind, WindMotion::PingPong);
+        let spread = |low, high| Spread { low, high };
+        assert_eq!(
+            [smoke.wind_change, smoke.wind_start, smoke.wind_end],
+            [spread(0.2, 0.4), spread(0.1, 0.5), spread(5.0, 6.0)]
+        );
 
         // The spark's second block sets its size and keeps the rest.
         let spark = &ini.systems()["Spark"];
@@ -561,10 +598,20 @@ mod tests {
             (spark.volume, spark.sphere_radius),
             (VolumeKind::Sphere, 4.0)
         );
-        // A field the block does not set keeps the template's default.
+        // A field the block does not set keeps the template's default: no wind, whose angles
+        // change by 0.15 to 0.45, start at 0 to π/4 and end at 2π − π/4 to 2π.
         assert_eq!(
             (spark.angular_damping, spark.velocity),
             (Spread::ZERO, VelocityKind::Spherical)
+        );
+        assert_eq!(spark.wind, WindMotion::Unused);
+        assert_eq!(
+            [spark.wind_change, spark.wind_start, spark.wind_end],
+            [
+                spread(0.15, 0.45),
+                spread(0.0, FRAC_PI_4),
+                spread(TAU - FRAC_PI_4, TAU)
+            ]
         );
 
         let fails = |text: &[u8]| ParticleSystemIni::default().read(text).unwrap_err();

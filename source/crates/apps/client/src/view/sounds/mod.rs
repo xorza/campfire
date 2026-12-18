@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
 use bevy::app::{App, Plugin, PostStartup, Update};
-use bevy::asset::{AssetPath, AssetServer, Handle};
+use bevy::asset::{AssetPath, AssetServer, Assets, Handle};
 use bevy::audio::{
-    AudioPlayer, AudioSinkPlayback, AudioSource, PlaybackSettings, SpatialAudioSink,
-    SpatialListener, Volume,
+    AddAudioSource, AudioPlayer, AudioSinkPlayback, AudioSource, PlaybackSettings,
+    SpatialAudioSink, SpatialListener, Volume,
 };
-use bevy::camera::Camera3d;
-use bevy::ecs::change_detection::{DetectChanges, Ref};
+use bevy::camera::{Camera, Camera3d};
+use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut, Ref};
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::message::MessageReader;
@@ -18,65 +18,96 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::common_conditions::resource_exists;
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::math::Vec3;
+use bevy::time::Time;
 use bevy::transform::components::{GlobalTransform, Transform};
+use campfire_actions::PublicTimers;
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundFile, SoundLimit, SoundPick, SoundRange, SoundVolumes, ZoomBoost,
+    Hearers, Listener, Music, SoundClass, SoundCull, SoundFile, SoundLimit, SoundLoops, SoundRange,
+    SoundVolumes, Whose, ZoomBoost,
 };
+use campfire_combat::TurretAim;
 use campfire_common::{DeclaredName, PlayerSlot};
-use campfire_host::JoinState;
-use campfire_mode::{ChoiceData, PlayerSlotPicks};
-use campfire_production::MadeAt;
-use campfire_sim::{EntityIndex, Unpredicted};
-use campfire_units::{Leaving, Owner, TypeOriginBook};
-use campfire_values::{NameId, PackageIndex, PackagePath, Relation, Team, UnitType};
+use campfire_mode::{ChoiceData, MatchPicks};
+use campfire_names::MatchNames;
+use campfire_players::Player;
+use campfire_production::{MadeAt, PlayerPower};
+use campfire_sim::{EntityIndex, MatchRate, Position, SimTick, Unpredicted};
+use campfire_units::{Dead, Destination, Leaving, Life, Owner, TypeOriginBook};
+use campfire_values::{NameId, PackageIndex, PackagePath, Relation, Team, UnitTags, UnitType};
+use campfire_vision::{CellBits, SeenCells};
 use tracing::error;
 
 use crate::client_packages::ClientPackages;
 use crate::own_player::OwnPlayer;
+use crate::player_settings;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
 use crate::view::client_data::ClientLoad;
+use crate::view::drawing::DrawingOf;
 use crate::view::effects::effect_book::{EffectBook, SoundId};
-use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource};
+use crate::view::effects::particle_run::{HeardAt, HeldAt, ParticleRun, SoundSource};
+use crate::view::fog::MatchFog;
 use crate::view::ground_heights::GroundHeights;
+use crate::view::level_rise::LevelRise;
+use crate::view::minimap::radar_events::AttackMarked;
 use crate::view::package_source::PackageAssets;
+use crate::view::sounds::event_files::EventFiles;
+use crate::view::sounds::file_pick::FilePick;
+use crate::view::sounds::held_plays::{HeldPlay, HeldPlays};
+use crate::view::sounds::match_announcer::{AnnounceFrame, MatchAnnouncer};
+use crate::view::sounds::play_portions::{PlayDraw, PlayPortions};
 use crate::view::sounds::playlist::Playlist;
+use crate::view::sounds::sound_play::{PlayStop, SoundPlay};
+use crate::view::sounds::timer_watch::PlayerTimers;
+use crate::view::sounds::type_sounds::{TypeSounds, UnitPlay};
+use crate::view::sounds::unit_sound_state::{SoundFacts, UnitAsk, UnitSoundState};
 use crate::view::view_dice::ViewDice;
 use crate::view::view_systems::ViewSystems;
 
+mod announcer_queue;
+mod event_files;
+mod file_pick;
+mod held_plays;
+mod match_announcer;
+mod play_portions;
 mod playlist;
+mod sound_play;
+mod timer_watch;
+mod type_sounds;
+mod unit_sound_state;
 
 /// The match's sounds (02-engine-core.md, The client plays by Bevy's audio; 02-engine-core.md, A
 /// sound falls off as the release game's and fades to its range's end; 02-engine-core.md, The
 /// listener is the game's microphone; 02-engine-core.md, A look names its voices;
-/// 02-engine-core.md, Music by a choice): each sound an effect, a fire or a voice plays starts once
-/// the frame's effects ran, if its player hears it and its limit leaves room, of a file its pick
-/// draws, at a volume and a pitch drawn of its ranges; a positional one sounds from its place, its
-/// volume following the listener each frame by its fade and the zoom; a flat one sounds at its
-/// volume; and the music plays the playlist of the player's pick, one track after another, from its
-/// first again after its last.
+/// 02-engine-core.md, Music by a choice; 02-engine-core.md, A play is its portions;
+/// 02-engine-core.md, A loop is held; 02-engine-core.md, A unit's sound follows what it does;
+/// 02-engine-core.md, An announcer tells the player's events): each sound an effect, a fire, a
+/// voice, a unit or the announcer plays, or a holder holds, starts once the frame's
+/// effects ran, if its player hears it there, its files loaded and its limit leaves room, its first
+/// file as its pick draws it, at a volume and a pitch drawn of its ranges, and plays its portions;
+/// a held one follows its holder, stops past its time and is cut as its holder goes; a positional
+/// one sounds from its place, its volume following the listener each frame by its fade and the
+/// zoom, and is cut past its range where its sound culls it; a flat one sounds at its volume; and
+/// the music plays the
+/// playlist of the player's pick, one track after another, from its first again after its last.
 #[derive(Debug)]
 pub(crate) struct SoundsPlugin;
 
 /// The match's sounds: each sound's files, by the sound's id, the turn of each sound of files in
-/// turn and the last file each drew, the mode's sound file, each type's voices, the playlist of the
-/// player's pick, once known, and its next track, the plays started, which order them by age, and
-/// the dice of the draws.
+/// turn and the first file each play of it drew last, the mode's sound file, each type's voices and
+/// sounds, the sound of a unit's rise, the playlist of the player's pick, once known, and its next
+/// track, the plays started, which order them by age, and the dice of the draws.
 #[derive(Resource, Debug)]
 struct MatchSounds {
-    files: Vec<Box<[Handle<AudioSource>]>>,
+    files: Vec<EventFiles>,
     picks: Vec<FilePick>,
     mix: SoundFile,
     voices: Vec<TypeVoices>,
+    units: TypeSounds,
+    promoted: Option<SoundId>,
     playlist: Option<Playlist>,
     track: usize,
     started: u64,
     dice: ViewDice,
-}
-
-/// The file a sound's play draws next: the last drawn, none before the first.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct FilePick {
-    last: Option<usize>,
 }
 
 /// A type's voices, each by its sound's id.
@@ -88,14 +119,42 @@ struct TypeVoices {
     created: Option<SoundId>,
 }
 
-/// A sound playing: its id, its place, none for a flat one, the volume its draw gave, and the
-/// count of plays before it, its age.
+/// A sound playing: its id, its place, none for a flat one, the entity whose place it follows,
+/// none for none, the volume its draw gave, and the count of plays before it, its age.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 struct PlayingSound {
     sound: SoundId,
     at: Option<Vec3>,
+    follows: Option<Entity>,
     volume: f32,
     started: u64,
+}
+
+/// A play asked: its sound, its place, none for a play flat whatever its sound, as an
+/// announcement's, the entity that holds it, none for a play no holder holds, the entity whose
+/// place it follows, none for none, and the unit it plays for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PlayAsk {
+    sound: SoundId,
+    at: Option<Vec3>,
+    holder: Option<Entity>,
+    follows: Option<Entity>,
+    source: Option<SoundSource>,
+}
+
+/// What the player sees as a play starts: the fog's grid, none in a mode of no vision, and the
+/// cells its team sees, none for a spectator, who sees every cell.
+#[derive(Debug, Clone, Copy)]
+struct Sight<'a> {
+    fog: Option<&'a MatchFog>,
+    seen: Option<&'a CellBits>,
+}
+
+/// A play started: its entity and its stop.
+#[derive(Debug, Clone)]
+struct StartedPlay {
+    entity: Entity,
+    stop: PlayStop,
 }
 
 /// A play alive this frame, of the plays before it and those it started: its entity, its sound
@@ -132,9 +191,52 @@ type TrainedUnits<'w, 's> = Query<
     (Added<UnitType>, Allow<Unpredicted>),
 >;
 
+/// What a unit holds that its sounds test: its life, its tags, its destination, whether it is
+/// dead, its turret's aim, its place, and its player and team.
+type UnitSoundParts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<&'static Life>,
+        &'static UnitTags,
+        Option<&'static Destination>,
+        Has<Dead>,
+        Option<&'static TurretAim>,
+        &'static Position,
+        (Option<&'static Owner>, Option<&'static Team>),
+    ),
+    Allow<Unpredicted>,
+>;
+
+/// The roots of the drawings of units of sounds: each one's entity, its unit, its place and its
+/// unit's sounds' state.
+type SoundingRoots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static DrawingOf,
+        &'static GlobalTransform,
+        &'static mut UnitSoundState,
+    ),
+>;
+
+/// The players' public cooldowns: each one's player, its team and its cooldowns.
+type PlayerTimerRows<'w, 's> =
+    Query<'w, 's, (&'static Player, &'static Team, &'static PublicTimers), Allow<Unpredicted>>;
+
+/// The cameras of the world's view, the one a play off the screen is muffled by.
+type ViewCameras<'w, 's> =
+    Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera3d>>;
+
 /// A track of the music playing.
 #[derive(Component, Debug)]
 struct MusicTrack;
+
+/// On a play the announcer started, which speaks while it plays (02-engine-core.md, An
+/// announcement waits its turn).
+#[derive(Component, Debug)]
+struct Spoken;
 
 /// The listener's ears, which stand at the microphone and turn with the camera.
 #[derive(Component, Debug)]
@@ -165,11 +267,14 @@ const EMITTER: f32 = 0.5;
 
 impl Plugin for SoundsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_audio_source::<SoundPlay>();
+        app.init_resource::<HeldPlays>();
         app.insert_resource(Hearing {
             at: Vec3::ZERO,
             zoom: 1.0,
         });
         app.add_systems(PostStartup, Self::load.before(ClientLoad::drop));
+        app.add_observer(MatchAnnouncer::lose);
         app.add_systems(
             Update,
             (
@@ -177,7 +282,16 @@ impl Plugin for SoundsPlugin {
                 // A mode of no effects holds no sound of theirs: its looks name none, and it plays
                 // its music alone.
                 (
-                    (Self::voice, Self::play, Self::mix)
+                    (
+                        Self::voice,
+                        Self::unit_sounds,
+                        Self::announce
+                            .run_if(resource_exists::<MatchAnnouncer>)
+                            .run_if(resource_exists::<MatchRate>),
+                        Self::play,
+                        Self::release,
+                        Self::mix,
+                    )
                         .chain()
                         .run_if(resource_exists::<EffectBook>),
                     Self::music,
@@ -193,22 +307,22 @@ impl Plugin for SoundsPlugin {
 }
 
 impl SoundsPlugin {
-    /// Loads each sound's files and each type's voices, of the effects the effects' load read,
-    /// none in a mode of no effects, which still plays its music; logs a choice or a value of the
-    /// music the mode lacks, which plays no music.
+    /// Loads each sound's files, each type's voices and the announcer, of the effects the effects'
+    /// load read, none in a mode of no effects, which still plays its music; logs a choice or a
+    /// value of the music or the announcer the mode lacks, which no player picks.
     fn load(
         (load, packages): (Res<'_, ClientLoad>, Res<'_, ClientPackages>),
         book: Option<Res<'_, EffectBook>>,
-        origins: Res<'_, TypeOriginBook>,
+        (origins, names): (Res<'_, TypeOriginBook>, Res<'_, MatchNames>),
         assets: Res<'_, AssetServer>,
         mut commands: Commands<'_, '_>,
     ) {
         let book = book.as_deref();
-        let path = |path| mode_audio(&assets, path);
+        let path = |path: &PackagePath| mode_audio(&assets, path);
         let sounds = book.map_or(&[][..], EffectBook::sounds);
         let files = sounds
             .iter()
-            .map(|sound| sound.files.iter().map(path).collect())
+            .map(|sound| EventFiles::of(sound, path))
             .collect();
         let voices = origins
             .iter()
@@ -235,28 +349,45 @@ impl SoundsPlugin {
                 })
             })
             .collect();
+        let choices = &packages.packages.data().choices;
         if let Some(music) = &load.sound.music {
-            let choice = music.choice.as_str();
-            match packages.packages.data().choices.get(&music.choice) {
-                None => error!(choice, "the music names no choice of the mode"),
-                Some(data) => {
-                    let unknown = music
-                        .playlists
-                        .keys()
-                        .filter(|value| !data.values.contains(value));
-                    for value in unknown {
-                        let value = value.as_str();
-                        error!(choice, value, "the music names no value of its choice");
-                    }
-                }
+            unknown_values(choices, "music", &music.choice, music.playlists.keys());
+        }
+        if let Some(announcer) = &load.sound.announcer {
+            let values = (announcer.announcements.iter()).flat_map(|told| told.voices.keys());
+            unknown_values(choices, "announcer", &announcer.choice, values);
+        }
+        let units = book.map_or_else(TypeSounds::default, |book| {
+            let types = origins.iter().map(|(_, origin)| {
+                let look = load.of(origin.package).units.units().get(&*origin.name);
+                (&*origin.name, look.map(|look| &*look.sounds))
+            });
+            TypeSounds::of(types, book, &names)
+        });
+        let promoted = load.sound.promoted.as_ref().and_then(|name| {
+            let id = book.and_then(|book| book.sound_id(name));
+            if id.is_none() {
+                error!(
+                    sound = name.as_str(),
+                    "the sound of a rise is none of the effects file's"
+                );
             }
+            id
+        });
+        if let (Some(announcer), Some(book)) = (&load.sound.announcer, book) {
+            commands.insert_resource(MatchAnnouncer::of(announcer, book, &names));
         }
         commands.spawn((Ears, SpatialListener::new(EAR_GAP), Transform::default()));
         commands.insert_resource(MatchSounds {
             files,
             picks: vec![FilePick::default(); sounds.len()],
-            mix: load.sound.clone(),
+            mix: SoundFile {
+                volumes: player_settings::volumes(&load.settings, load.sound.volumes),
+                ..load.sound.clone()
+            },
             voices,
+            units,
+            promoted,
             playlist: None,
             track: 0,
             started: 0,
@@ -299,14 +430,21 @@ impl SoundsPlugin {
     }
 
     /// Asks each voice of the frame: each voice the player's pick and orders ask of the
-    /// selection, of its first unit of one, and the created voice of each unit of the player's
-    /// that a producer made.
+    /// selection, of its first unit of one, the created voice of each unit of the player's
+    /// that a producer made, and the sound of each unit's rise, at the unit, its owner's
+    /// (02-engine-core.md, A level's rise shows over its unit).
     fn voice(
         own: OwnPlayer<'_, '_>,
         (selection, index): (Res<'_, Selection>, Res<'_, EntityIndex>),
         units: Query<'_, '_, (&UnitType, &GlobalTransform, &Team), Allow<Unpredicted>>,
-        made: TrainedUnits<'_, '_>,
-        mut asked: MessageReader<'_, '_, SelectionVoice>,
+        (made, owners): (
+            TrainedUnits<'_, '_>,
+            Query<'_, '_, (&Owner, &Team), Allow<Unpredicted>>,
+        ),
+        (mut asked, mut rises): (
+            MessageReader<'_, '_, SelectionVoice>,
+            MessageReader<'_, '_, LevelRise>,
+        ),
         mut run: ResMut<'_, ParticleRun>,
         sounds: Res<'_, MatchSounds>,
     ) {
@@ -326,6 +464,7 @@ impl SoundsPlugin {
                         owner: own_slot,
                         team,
                     }),
+                    follows: None,
                 });
             }
         };
@@ -346,23 +485,192 @@ impl SoundsPlugin {
                         owner: own_slot,
                         team,
                     }),
+                    follows: None,
                 });
+            }
+        }
+        for rise in rises.read() {
+            let (Some(sound), Ok((owner, &team))) = (sounds.promoted, owners.get(rise.unit)) else {
+                continue;
+            };
+            run.hear(HeardAt {
+                sound,
+                at: rise.at,
+                source: Some(SoundSource {
+                    owner: Some(owner.player_slot()),
+                    team,
+                }),
+                follows: None,
+            });
+        }
+    }
+
+    /// Steps the sounds of each drawn unit of a type of them, its state added to its drawing's root
+    /// as the root comes, and asks their plays at the root, following it: one held while its sound
+    /// holds, and one played once as its sound starts to hold (02-engine-core.md, A unit's sound
+    /// follows what it does; 02-engine-core.md, A turret turns for two ticks).
+    fn unit_sounds(
+        (time, rate): (Res<'_, Time>, Res<'_, MatchRate>),
+        (sounds, mut run): (Res<'_, MatchSounds>, ResMut<'_, ParticleRun>),
+        (drawn, mut roots): (
+            Query<'_, '_, (Entity, &DrawingOf), Added<DrawingOf>>,
+            SoundingRoots<'_, '_>,
+        ),
+        (types, units): (
+            Query<'_, '_, &UnitType, Allow<Unpredicted>>,
+            UnitSoundParts<'_, '_>,
+        ),
+        mut commands: Commands<'_, '_>,
+        mut asks: Local<'_, Vec<UnitAsk>>,
+    ) {
+        for (root, &DrawingOf(unit)) in &drawn {
+            let Ok(unit_type) = types.get(unit) else {
+                continue;
+            };
+            if !sounds.units.of_type(unit_type.index()).is_empty() {
+                commands
+                    .entity(root)
+                    .insert(UnitSoundState::new(unit_type.index()));
+            }
+        }
+        let now = time.elapsed();
+        let turning = rate.length() * 2;
+        for (root, &DrawingOf(unit), place, mut state) in &mut roots {
+            let Ok((life, tags, destination, dead, aim, &position, (owner, team))) =
+                units.get(unit)
+            else {
+                continue;
+            };
+            let facts = SoundFacts {
+                now,
+                turning,
+                dead,
+                life: life.map(|life| [life.current(), life.max()]),
+                tags: tags.tags,
+                goal: destination.copied().and_then(Destination::goal),
+                aim: aim.map(|aim| [aim.angle(), aim.pitch()]),
+                place: position,
+            };
+            asks.clear();
+            let type_sounds = sounds.units.of_type(state.type_at());
+            state
+                .bypass_change_detection()
+                .step(type_sounds, facts, &mut asks);
+            let source = team.map(|&team| SoundSource {
+                owner: owner.map(|owner| owner.player_slot()),
+                team,
+            });
+            for ask in &*asks {
+                match ask.play {
+                    UnitPlay::Held => run.hold(HeldAt {
+                        sound: ask.sound,
+                        holder: root,
+                        source,
+                        until: now,
+                    }),
+                    UnitPlay::Once => run.hear(HeardAt {
+                        sound: ask.sound,
+                        at: place.translation(),
+                        source,
+                        follows: Some(root),
+                    }),
+                }
             }
         }
     }
 
-    /// Starts each sound the frame's effects, fires and voices played that the player hears and
-    /// its limit leaves room for among the plays alive and those the frame started, the oldest of
-    /// an interrupting sound stopped in its place.
+    /// Tells the announcer the frame's events, of the player's own alone, a spectator hearing none
+    /// (02-engine-core.md, An announcement tells what its player's client sees): the value the
+    /// player holds of its choice, once it holds one; each attack the minimap marked on a unit of
+    /// the player's; whether its power is short; and every player's public cooldowns, each whose
+    /// it is to the player, an enemy's for a hostile one's and an ally's for another's, as `Eva`
+    /// counts a neutral one an ally.
+    fn announce(
+        (own, tick, rate): (OwnPlayer<'_, '_>, Res<'_, SimTick>, Res<'_, MatchRate>),
+        (picks, packages): (
+            Query<'_, '_, &MatchPicks, Allow<Unpredicted>>,
+            Res<'_, ClientPackages>,
+        ),
+        (players, units): (
+            PlayerTimerRows<'_, '_>,
+            Query<'_, '_, &UnitTags, Allow<Unpredicted>>,
+        ),
+        (mut attacks, spoken): (
+            MessageReader<'_, '_, AttackMarked>,
+            Query<'_, '_, (), With<Spoken>>,
+        ),
+        (mut announcer, mut sounds): (ResMut<'_, MatchAnnouncer>, ResMut<'_, MatchSounds>),
+    ) {
+        let Some(own_slot) = own.player_slot() else {
+            return;
+        };
+        if !announcer.is_voiced()
+            && let Ok(picks) = picks.single()
+        {
+            let choices = &packages.packages.data().choices;
+            if let Some(value) = picks.value(choices, own_slot, announcer.choice()) {
+                announcer.voice(value.clone());
+            }
+        }
+        for attack in attacks.read() {
+            if let Ok(tags) = units.get(attack.unit) {
+                announcer.attacked(tags.tags);
+            }
+        }
+        let timers = players.iter().map(|(player, &team, timers)| {
+            let player = player.player_slot();
+            let whose = if player == own_slot {
+                Whose::Own
+            } else if own.relation_to(team) == Some(Relation::Hostile) {
+                Whose::Enemy
+            } else {
+                Whose::Ally
+            };
+            PlayerTimers {
+                player,
+                whose,
+                timers,
+            }
+        });
+        let frame = AnnounceFrame {
+            now: tick.start(),
+            rate: *rate,
+            short: own.power().is_some_and(PlayerPower::is_short),
+            speaking: !spoken.is_empty(),
+            timers,
+        };
+        announcer.hear(frame, &mut sounds.dice);
+    }
+
+    /// Starts each sound the frame's effects, fires, voices and units played, and each a holder
+    /// holds that plays for it no more, that the player hears there, its files loaded, and its
+    /// limit leaves room for among the plays alive and those the frame started, the oldest of an
+    /// interrupting sound stopped in its place; a play its holder holds still it holds to the later
+    /// time; and the announcer's, flat, which speaks while it plays.
     fn play(
-        own: OwnPlayer<'_, '_>,
-        (book, mut run): (Res<'_, EffectBook>, ResMut<'_, ParticleRun>),
-        mut sounds: ResMut<'_, MatchSounds>,
-        playing: Query<'_, '_, (Entity, &PlayingSound)>,
+        (own, fog, hearing): (
+            OwnPlayer<'_, '_>,
+            Option<Res<'_, MatchFog>>,
+            Res<'_, Hearing>,
+        ),
+        (book, mut run, announcer): (
+            Res<'_, EffectBook>,
+            ResMut<'_, ParticleRun>,
+            Option<ResMut<'_, MatchAnnouncer>>,
+        ),
+        (mut sounds, mut held): (ResMut<'_, MatchSounds>, ResMut<'_, HeldPlays>),
+        (sources, mut plays): (Res<'_, Assets<AudioSource>>, ResMut<'_, Assets<SoundPlay>>),
+        (playing, places, cameras): (
+            Query<'_, '_, (Entity, &PlayingSound)>,
+            Query<'_, '_, &GlobalTransform>,
+            ViewCameras<'_, '_>,
+        ),
         mut commands: Commands<'_, '_>,
         mut live: Local<'_, Vec<LivePlay>>,
     ) {
-        if run.is_silent() {
+        let told = announcer.and_then(|mut announcer| announcer.take_asked());
+        let mut spoken = None;
+        if run.is_silent() && told.is_none() {
             return;
         }
         live.clear();
@@ -372,48 +680,77 @@ impl SoundsPlugin {
             started: play.started,
         }));
         let relation = |team| own.relation_to(team);
-        for heard in run.take_heard() {
-            let event = book.sound(heard.sound);
-            if !hears(event.heard_by, heard.source, own.player_slot(), relation) {
-                continue;
+        let seen = own.seen_cells();
+        let sight = Sight {
+            fog: fog.as_deref(),
+            seen: seen.as_deref().map(SeenCells::cells),
+        };
+        let camera = cameras.single().ok();
+        let mut start = |ask: PlayAsk| {
+            let event = book.sound(ask.sound);
+            if !hears(event.heard_by, ask.source, own.player_slot(), relation) {
+                return None;
             }
-            // A sound of no file plays nothing, and takes no play's room.
-            let Some(count) = NonZeroUsize::new(sounds.files[heard.sound.index()].len()) else {
-                continue;
-            };
+            let at = ask.at.filter(|_| event.range.is_some());
+            if let Some(at) = at
+                && Self::culls(event.cull, event.range, at, hearing.at, sight)
+            {
+                return None;
+            }
+            // A sound whose files have not loaded is not heard: late, it would be wrong.
+            let event_sources = sounds.files[ask.sound.index()].sources(&sources)?;
+            let count = NonZeroUsize::new(event_sources.files.len()).expect("a sound of a file");
             let same = live
                 .iter()
                 .enumerate()
-                .filter(|(_, play)| play.sound == heard.sound)
+                .filter(|(_, play)| play.sound == ask.sound)
                 .map(|(at, play)| (at, play.started));
             match room(event.limit, same) {
                 Room::Free => {}
-                Room::Full => continue,
+                Room::Full => return None,
                 Room::Oldest(at) => {
                     commands.entity(live.swap_remove(at).entity).despawn();
                 }
             }
             let sounds = &mut *sounds;
-            let files = &sounds.files[heard.sound.index()];
-            let pick = &mut sounds.picks[heard.sound.index()];
             let drawn = sounds.dice.below(count);
-            let at = pick.next(event.pick, count.get(), drawn);
+            let first = sounds.picks[ask.sound.index()].next(event.pick, count.get(), drawn);
             let loss = sounds.dice.share();
             let volume = event.volume * (1.0 - event.loss * loss);
             let rate = sounds.dice.share();
             let [low, high] = event.pitch;
             let speed = low + (high - low) * rate;
             sounds.started += 1;
+            let loops = match (event.loops, ask.holder) {
+                (SoundLoops::Held, None) => SoundLoops::ONCE,
+                (loops, _) => loops,
+            };
+            let draw = PlayDraw {
+                first,
+                loops,
+                dice: ViewDice::new(sounds.started),
+            };
+            let stop = PlayStop::default();
+            let portions = PlayPortions::new(event, draw);
+            let source = SoundPlay::new(event_sources, portions, stop.clone());
+            let off_screen =
+                at.is_some_and(|at| camera.is_none_or(|camera| !on_screen(camera, at)));
+            let source = match event.low_pass {
+                Some(share) if off_screen => source.muffled(share),
+                _ => source,
+            };
+            let source = plays.add(source);
             let play = PlayingSound {
-                sound: heard.sound,
-                at: event.range.map(|_| heard.at),
+                sound: ask.sound,
+                at,
+                follows: ask.follows,
                 volume,
                 started: sounds.started,
             };
             let entity = commands.spawn((
-                AudioPlayer(files[at].clone()),
+                AudioPlayer(source),
                 PlaybackSettings {
-                    volume: start_volume(volume, play.at, sounds.mix.volumes),
+                    volume: start_volume(volume, play.at, event.class, sounds.mix.volumes),
                     speed,
                     spatial: play.at.is_some(),
                     ..PlaybackSettings::DESPAWN
@@ -421,17 +758,126 @@ impl SoundsPlugin {
                 Transform::default(),
                 play,
             ));
+            let entity = entity.id();
             live.push(LivePlay {
-                entity: entity.id(),
-                sound: heard.sound,
+                entity,
+                sound: ask.sound,
                 started: sounds.started,
             });
+            Some(StartedPlay { entity, stop })
+        };
+        if let Some(sound) = told {
+            let ask = PlayAsk {
+                sound,
+                at: None,
+                holder: None,
+                follows: None,
+                source: None,
+            };
+            spoken = start(ask).map(|started| started.entity);
+        }
+        for heard in run.take_heard() {
+            start(PlayAsk {
+                sound: heard.sound,
+                at: Some(heard.at),
+                holder: None,
+                follows: heard.follows,
+                source: heard.source,
+            });
+        }
+        for asked in run.take_held() {
+            if held.renew(asked.holder, asked.sound, asked.until) {
+                continue;
+            }
+            let Ok(place) = places.get(asked.holder) else {
+                continue;
+            };
+            let ask = PlayAsk {
+                sound: asked.sound,
+                at: Some(place.translation()),
+                holder: Some(asked.holder),
+                follows: Some(asked.holder),
+                source: asked.source,
+            };
+            if let Some(started) = start(ask) {
+                held.add(HeldPlay {
+                    holder: asked.holder,
+                    sound: asked.sound,
+                    play: started.entity,
+                    stop: started.stop,
+                    until: asked.until,
+                });
+            }
+        }
+        if let Some(spoken) = spoken {
+            commands.entity(spoken).insert(Spoken);
         }
     }
 
+    /// Whether a play of a sound of `cull` and `range` at `at` goes unheard as it starts, the
+    /// listener at `listener` and its player seeing by `sight` (02-engine-core.md, A sound is not
+    /// heard past its range or where its player does not see): from its range's end on, of a sound
+    /// that culls far plays, as `SoundManager::canPlayNow` culls one at its `MaxRange`; and where
+    /// its player does not see, of a sound that culls unseen ones.
+    fn culls(
+        cull: SoundCull,
+        range: Option<SoundRange>,
+        at: Vec3,
+        listener: Vec3,
+        sight: Sight<'_>,
+    ) -> bool {
+        let far = || range.is_some_and(|range| at.distance(listener) >= range.silent);
+        match cull {
+            SoundCull::Never => false,
+            SoundCull::Far => far(),
+            SoundCull::FarOrUnseen => far() || !sight.sees(at),
+        }
+    }
+
+    /// Ends the plays that end as the view's clock stands: stands each play that follows an entity
+    /// at the entity's place, and cuts it as the entity goes, as `processPlayingList` stops a play
+    /// that lost its object's place; cuts a positional one from its range's end on, of a sound that
+    /// culls far plays, as `MilesAudioManager::processPlayingList` stops a play its distance
+    /// silences (02-engine-core.md, A sound is not heard past its range or where its player does
+    /// not see); and releases the held plays: one past its time stops, its holder's cut forgotten
+    /// (02-engine-core.md, A loop is held).
+    fn release(
+        (time, book, hearing): (Res<'_, Time>, Res<'_, EffectBook>, Res<'_, Hearing>),
+        mut held: ResMut<'_, HeldPlays>,
+        mut playing: Query<'_, '_, (Entity, &mut PlayingSound)>,
+        places: Query<'_, '_, &GlobalTransform, Without<PlayingSound>>,
+        mut commands: Commands<'_, '_>,
+        mut cut: Local<'_, Vec<Entity>>,
+    ) {
+        cut.clear();
+        for (entity, mut play) in &mut playing {
+            let followed = play.follows.map(|followed| places.get(followed));
+            let gone = match (followed, &mut play.at) {
+                (Some(Ok(place)), Some(at)) => {
+                    *at = place.translation();
+                    false
+                }
+                (Some(Ok(_)), None) | (None, _) => false,
+                (Some(Err(_)), _) => true,
+            };
+            let event = book.sound(play.sound);
+            let far = play
+                .at
+                .zip(event.range)
+                .is_some_and(|(at, range)| at.distance(hearing.at) >= range.silent);
+            if gone || (far && event.cull != SoundCull::Never) {
+                commands.entity(entity).despawn();
+                cut.push(entity);
+            }
+        }
+        held.release(time.elapsed(), |play| {
+            playing.contains(play) && !cut.contains(&play)
+        });
+    }
+
     /// Sets each positional play's volume by its draw, its class, its fade from the listener and
-    /// the zoom, and stands its emitter in its direction from the listener; a flat play keeps
-    /// the volume it started at (`start_volume`).
+    /// the zoom, and stands its emitter in its direction from the listener; a flat play keeps the
+    /// volume it started at (`start_volume`).
     fn mix(
         (book, sounds, hearing): (Res<'_, EffectBook>, Res<'_, MatchSounds>, Res<'_, Hearing>),
         mut positional: Query<'_, '_, (&PlayingSound, &mut SpatialAudioSink, &mut Transform)>,
@@ -448,13 +894,13 @@ impl SoundsPlugin {
         }
     }
 
-    /// Plays the music: the playlist of the player's pick of the music's choice, taken once the
-    /// session's terms give the picks, none for a pick of no playlist; each track after the last
-    /// ends, from its first again after its last.
+    /// Plays the music: the playlist of the value the player holds of the music's choice, taken
+    /// once it holds one, none for a value of no playlist; each track after the last ends, from its
+    /// first again after its last.
     fn music(
-        (own, join, packages): (
+        (own, picks, packages): (
             OwnPlayer<'_, '_>,
-            Option<Res<'_, JoinState>>,
+            Query<'_, '_, &MatchPicks, Allow<Unpredicted>>,
             Res<'_, ClientPackages>,
         ),
         mut sounds: ResMut<'_, MatchSounds>,
@@ -463,17 +909,15 @@ impl SoundsPlugin {
         mut commands: Commands<'_, '_>,
     ) {
         if sounds.playlist.is_none() {
-            let picks = join
-                .as_deref()
-                .map(JoinState::player_slot_picks)
-                .filter(|picks| !picks.is_empty());
-            let (Some(music), Some(picks), Some(player_slot)) =
-                (sounds.mix.music.as_ref(), picks, own.player_slot())
+            let (Some(music), Ok(picks), Some(player_slot)) =
+                (sounds.mix.music.as_ref(), picks.single(), own.player_slot())
             else {
                 return;
             };
             let choices = &packages.packages.data().choices;
-            let tracks = picked_tracks(music, choices, picks, player_slot).unwrap_or_default();
+            let Some(tracks) = held_tracks(music, choices, picks, player_slot) else {
+                return;
+            };
             sounds.playlist = Some(Playlist::of(tracks));
         }
         if !playing.is_empty() {
@@ -511,6 +955,18 @@ impl Heard {
     }
 }
 
+impl Sight<'_> {
+    /// Whether the player sees `at` (02-engine-core.md, A sound is not heard past its range or
+    /// where its player does not see): everywhere of no vision or as a spectator; past the grid,
+    /// nowhere, as no cell there is clear.
+    fn sees(self, at: Vec3) -> bool {
+        let (Some(fog), Some(seen)) = (self.fog, self.seen) else {
+            return true;
+        };
+        fog.cell_at(at).is_some_and(|cell| seen.holds(cell))
+    }
+}
+
 impl TypeVoices {
     /// Its sound of `voice`.
     const fn of(self, voice: SelectionVoice) -> Option<SoundId> {
@@ -522,21 +978,17 @@ impl TypeVoices {
     }
 }
 
-impl FilePick {
-    /// The file of `count` a play draws, `drawn` a place below `count` at random: of a random
-    /// pick, the drawn one, the next one in place of the last drawn of a list of more than two, as
-    /// `AudioEventRTS::generateFilename` draws it; of a pick in turn, the one after the last.
-    fn next(&mut self, pick: SoundPick, count: usize, drawn: usize) -> usize {
-        debug_assert!(drawn < count, "a place among the files");
-        let at = match (pick, self.last) {
-            (SoundPick::InTurn, Some(last)) => (last + 1) % count,
-            (SoundPick::InTurn, None) => 0,
-            (SoundPick::Random, last) if last == Some(drawn) && count > 2 => (drawn + 1) % count,
-            (SoundPick::Random, _) => drawn,
-        };
-        self.last = Some(at);
-        at
-    }
+/// Whether `at` stands in the view of the camera of `camera`, as `AudioManager::isOnScreen` asks
+/// it of the view: in front of it, within its frame (02-engine-core.md, A play off the screen is
+/// muffled).
+fn on_screen((camera, place): (&Camera, &GlobalTransform), at: Vec3) -> bool {
+    camera.world_to_ndc(place, at).is_some_and(in_frame)
+}
+
+/// Whether a point at `ndc`, in normalized device coordinates, stands within the frame and in
+/// front of the camera, between its reversed depth's far plane, 0, and its near plane, 1.
+fn in_frame(ndc: Vec3) -> bool {
+    ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0 && ndc.z > 0.0 && ndc.z <= 1.0
 }
 
 /// The handle of the mode package's audio file at `path`, its load started.
@@ -586,13 +1038,18 @@ fn hears(
     }
 }
 
-/// The volume a play of the draw `volume` starts at: a flat one's own, its draw times its class's
-/// of `volumes`, which nothing changes while it plays; one at the place `at` none, until the mix
-/// hears it from the listener.
-fn start_volume(volume: f32, at: Option<Vec3>, volumes: SoundVolumes) -> Volume {
+/// The volume a play of the draw `volume` of a sound of `class` starts at: a flat one's own, its
+/// draw times its class's of `volumes`, the flat sounds' or the speech's, which nothing changes
+/// while it plays; one at the place `at` none, until the mix hears it from the listener
+/// (02-engine-core.md, The speech is a class of its own).
+fn start_volume(volume: f32, at: Option<Vec3>, class: SoundClass, volumes: SoundVolumes) -> Volume {
+    let share = match class {
+        SoundClass::Effect => volumes.flat,
+        SoundClass::Speech => volumes.speech,
+    };
     match at {
         Some(_) => Volume::Linear(0.0),
-        None => Volume::Linear(volume * volumes.flat),
+        None => Volume::Linear(volume * share),
     }
 }
 
@@ -647,17 +1104,41 @@ fn ground_plane(origin: Vec3, direction: Vec3) -> Option<Vec3> {
     Some(origin + direction * (-origin.y / direction.y))
 }
 
-/// The tracks of `music`'s playlist of the value the player of `player_slot` picked of its choice,
-/// of the mode's `choices` and the terms' `picks`; none for no pick, or a value of no playlist.
-fn picked_tracks<'m>(
+/// Logs the choice `choice` of `of`, the music or the announcer, if the mode's `choices` lack it,
+/// else each of its `values` its choice lacks, which no player picks.
+fn unknown_values<'a>(
+    choices: &BTreeMap<DeclaredName, ChoiceData>,
+    of: &str,
+    choice: &DeclaredName,
+    values: impl Iterator<Item = &'a DeclaredName>,
+) {
+    let named = choice.as_str();
+    let Some(data) = choices.get(choice) else {
+        error!(of, choice = named, "a sound names no choice of the mode");
+        return;
+    };
+    for value in values.filter(|value| !data.values.contains(value)) {
+        let value = value.as_str();
+        error!(
+            of,
+            choice = named,
+            value,
+            "a sound names no value of its choice"
+        );
+    }
+}
+
+/// The tracks of `music`'s playlist of the value the player of `player_slot` holds of its choice,
+/// of the mode's `choices` and the match's `picks`, empty for a value of no playlist; none until it
+/// holds one.
+fn held_tracks<'m>(
     music: &'m Music,
     choices: &BTreeMap<DeclaredName, ChoiceData>,
-    picks: &[u8],
+    picks: &MatchPicks,
     player_slot: PlayerSlot,
 ) -> Option<&'m [PackagePath]> {
-    let picks = PlayerSlotPicks::of_places(choices, picks).ok()?;
     let value = picks.value(choices, player_slot, &music.choice)?;
-    music.playlists.get(value).map(Vec::as_slice)
+    Some(music.playlists.get(value).map_or(&[], Vec::as_slice))
 }
 
 #[cfg(test)]

@@ -1,9 +1,19 @@
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU32};
 
 use campfire_codec::Toml;
 
 use super::*;
-use crate::sound_event::{Hearers, SoundLimit, SoundPick, SoundRange};
+use crate::light_pulse::LightPulse;
+use crate::list_scorch::ListScorch;
+use crate::list_tracer::ListTracer;
+use crate::material_extras::Blend;
+use crate::particle_draw::ParticleDraw;
+use crate::particle_shape::{ParticleFacing, ParticleShape};
+use crate::particle_wind::WindTurn;
+use crate::scorch_marks::ScorchCell;
+use crate::sound_event::{
+    Hearers, SoundClass, SoundCull, SoundLimit, SoundLoops, SoundPick, SoundRange,
+};
 use crate::spread::Spread;
 use crate::tread_dust::SpeedScale;
 
@@ -14,9 +24,7 @@ const SMOKE: &str = r#"
 
     [systems.smoke]
     rank = 3
-    blend = { mode = "alpha" }
-    texture = "client/textures/art/textures/exsmoke.ktx2"
-    ground_aligned = false
+    draw = { kind = "painted", texture = "client/textures/art/textures/exsmoke.ktx2", blend = { mode = "alpha" }, shape = { kind = "square", facing = "camera", layers = 1 } }
     up_towards_emitter = false
     above_ground_only = false
     angle = [0.0, 6.2831855]
@@ -40,12 +48,11 @@ const SMOKE: &str = r#"
     velocity = { kind = "ortho", x = [0.0, 0.0], y = [0.5, 1.0], z = [0.0, 0.0] }
     volume = { kind = "cylinder", radius = 2.0, length = 0.0 }
     hollow = true
+    wind = { turn = { kind = "ping_pong", change = 0.15, changes = [0.15, 0.45], least = 0.005 }, start = [0.0, 0.5], end = [5.5, 6.0], push = [1.4, 2.6], full = 75.0, reach = 200.0 }
     slave = { system = "spark", offset = [0.0, 1.0, 0.0] }
 
     [systems.spark]
-    blend = { mode = "add" }
-    texture = "client/textures/art/textures/exspark.ktx2"
-    ground_aligned = false
+    draw = { kind = "painted", texture = "client/textures/art/textures/exspark.ktx2", blend = { mode = "add" }, shape = { kind = "streak", facing = "camera" } }
     up_towards_emitter = false
     above_ground_only = false
     angle = [0.0, 0.0]
@@ -108,8 +115,26 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
         smoke.slave.as_ref().map(|slave| &slave.system),
         Some(&name("spark"))
     );
+    assert_eq!(
+        smoke.wind.map(|wind| wind.turn),
+        Some(WindTurn::PingPong {
+            change: 0.15,
+            changes: Spread {
+                low: 0.15,
+                high: 0.45
+            },
+            least: 0.005
+        })
+    );
     let spark = &file.systems()[&name("spark")];
     assert_eq!(spark.rank, None);
+    let streak = ParticleShape::Streak {
+        facing: ParticleFacing::Camera,
+    };
+    let ParticleDraw::Painted { blend, shape, .. } = spark.draw else {
+        panic!("the spark is painted")
+    };
+    assert_eq!((blend, shape, spark.wind), (Blend::Add, streak, None));
     let entry = &file.lists()[&name("tank_hit")].systems[0];
     assert_eq!(
         (entry.count, entry.delay.map(|delay| delay.high)),
@@ -135,6 +160,32 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     assert!(refused("gravity = -0.01", "gravity = nan").contains("`smoke`"));
     assert!(refused("radius = [0.0, 3.0]", "radius = [0.0, inf]").contains("`tank_hit`"));
     assert!(refused("step = 0.033333335", "step = 0.0").contains("step"));
+    // A square of more layers than 16, a smudge whose middle moves past its side's end or by
+    // a jitter below 0, and a wind to and fro that may end before it starts, are refused; of 16,
+    // a smudge moved to its side's end and round, they hold.
+    let layers = |count: u8| {
+        format!("shape = {{ kind = \"square\", facing = \"camera\", layers = {count} }}")
+    };
+    let square = layers(1);
+    assert!(refused(&square, &layers(17)).contains("`smoke`"));
+    assert!(EffectsFile::decode(SMOKE.replacen(&square, &layers(16), 1).as_bytes()).is_ok());
+    let painted = SMOKE.lines().find(|line| line.contains("exsmoke")).unwrap();
+    let smudge = |jitter: f32| format!("    draw = {{ kind = \"smudge\", jitter = {jitter:?} }}");
+    assert!(refused(painted, &smudge(0.51)).contains("`smoke`"));
+    assert!(refused(painted, &smudge(-0.01)).contains("`smoke`"));
+    let smudged = EffectsFile::decode(SMOKE.replacen(painted, &smudge(0.5), 1).as_bytes());
+    let smudged = smudged.unwrap();
+    let draw = &smudged.systems()[&name("smoke")].draw;
+    assert_eq!(
+        (draw, draw.blend()),
+        (&ParticleDraw::Smudge { jitter: 0.5 }, None)
+    );
+    assert_eq!(EffectsFile::decode(&smudged.encode()).unwrap(), smudged);
+    assert!(refused("end = [5.5, 6.0]", "end = [0.5, 6.0]").contains("`smoke`"));
+    let round =
+        "turn = { kind = \"circular\", change = 0.15 }, start = [0.0, 0.5], end = [0.5, 6.0]";
+    let pong = "turn = { kind = \"ping_pong\", change = 0.15, changes = [0.15, 0.45], least = 0.005 }, start = [0.0, 0.5], end = [5.5, 6.0]";
+    assert!(EffectsFile::decode(SMOKE.replacen(pong, round, 1).as_bytes()).is_ok());
     // A file names how its wrecks meet the ground, none when it does not; one whose gravity
     // pulls up, or whose share passes 1, is refused.
     assert!(file.wrecks().is_none());
@@ -212,14 +263,192 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     assert!(opaque.contains("tracks"), "{opaque}");
 }
 
+fn tank_hit(fields: &mut EffectsFields) -> &mut EffectList {
+    fields.lists.get_mut(&declared("tank_hit")).unwrap()
+}
+
+fn tracer(fields: &mut EffectsFields) -> &mut ListTracer {
+    &mut tank_hit(fields).tracers[0]
+}
+
+#[test]
+fn a_list_shakes_pulses_scorches_and_shoots_tracers_and_one_that_does_not_hold_is_refused() {
+    // Shakes reach 150 units, at most 10 strong, keep 3/4 a step and still at 0.01; at most 20
+    // pulses at once; up to 500 scorches of two cells, over 32768 vertices 0.0625 above the
+    // ground. The tank's hit shakes by 2.5, pulses a yellow light of 30 that rises over 2 steps
+    // and falls over 15, scorches 15 round of either cell, and shoots, half the time, a red
+    // tracer 10 long and 0.3 wide at 600 units a second, fading out by its target.
+    let shakes = r#"
+    shakes = { range = 150.0, most = 10.0, keep = 0.75, still = 0.01 }
+    pulses = 20
+    scorches = { texture = "client/textures/art/textures/exscorch01.ktx2", cells = [{ low = [0.0, 0.25], high = [0.25, 0.0] }, { low = [0.375, 0.25], high = [0.625, 0.0] }], most = 500, vertices = 32768, lift = 0.0625 }
+"#;
+    let list = "
+    [lists.tank_hit]
+    shake = 2.5
+    pulses = [{ color = [1.0, 1.0, 0.5], radius = 30.0, rise = 2, fall = 15 }]
+    scorches = [{ radius = 15.0, first = 0, last = 1 }]
+    tracers = [{ length = 10.0, width = 0.3, color = [1.0, 0.0, 0.0], speed = 600.0, decay = 1.0, chance = 0.5 }]
+";
+    let text = format!("{shakes}{SMOKE}{list}");
+    let file = EffectsFile::decode(text.as_bytes()).unwrap();
+    assert_eq!(
+        file.shakes(),
+        ShakeCarry {
+            range: 150.0,
+            most: 10.0,
+            keep: 0.75,
+            still: 0.01,
+        }
+    );
+    assert_eq!(file.pulses(), 20);
+    let hit = &file.lists()[&declared("tank_hit")];
+    assert_eq!(hit.shake, Some(2.5));
+    assert_eq!(
+        hit.pulses,
+        [LightPulse {
+            color: [1.0, 1.0, 0.5],
+            radius: 30.0,
+            rise: 2,
+            fall: NonZeroU32::new(15).unwrap(),
+        }]
+    );
+    assert_eq!(
+        hit.scorches,
+        [ListScorch {
+            radius: 15.0,
+            first: 0,
+            last: 1,
+        }]
+    );
+    assert_eq!(
+        hit.tracers,
+        [ListTracer {
+            length: 10.0,
+            width: 0.3,
+            color: [1.0, 0.0, 0.0],
+            speed: 600.0,
+            decay: 1.0,
+            chance: 0.5,
+        }]
+    );
+    let marks = file.scorches().unwrap();
+    assert_eq!(
+        (
+            marks.texture.as_str(),
+            marks.most,
+            marks.vertices,
+            marks.lift
+        ),
+        (
+            "client/textures/art/textures/exscorch01.ktx2",
+            500,
+            32768,
+            0.0625
+        )
+    );
+    assert_eq!(
+        marks.cells[1],
+        ScorchCell {
+            low: [0.375, 0.25],
+            high: [0.625, 0.0],
+        }
+    );
+    assert_eq!(EffectsFile::decode(&file.encode()).unwrap(), file);
+    // A file of none leaves them out as it writes, and reads back as none.
+    let plain = EffectsFile::decode(SMOKE.as_bytes()).unwrap();
+    assert_eq!(plain.shakes(), ShakeCarry::NONE);
+    assert_eq!(plain.pulses(), 0);
+    assert_eq!(plain.scorches(), None);
+    let written = String::from_utf8(plain.encode()).unwrap();
+    assert!(!written.contains("shakes"));
+    assert!(!written.contains("pulses"));
+    assert!(!written.contains("scorches"));
+
+    let fields = || Toml::parse::<EffectsFields>(&text).unwrap();
+    let refused = |change: fn(&mut EffectsFields)| {
+        let mut fields = fields();
+        change(&mut fields);
+        EffectsFile::new(fields).unwrap_err()
+    };
+    // A carry of no range, of a share kept of 1 or of a still at its most.
+    assert_eq!(
+        refused(|fields| fields.shakes.range = 0.0),
+        EffectsError::Shakes
+    );
+    assert_eq!(
+        refused(|fields| fields.shakes.keep = 1.0),
+        EffectsError::Shakes
+    );
+    assert_eq!(
+        refused(|fields| fields.shakes.still = 10.0),
+        EffectsError::Shakes
+    );
+    // A shake of none or of no finite strength, a pulse of no radius or of a channel past 1.
+    let list = EffectsError::List(declared("tank_hit"));
+    assert_eq!(refused(|fields| tank_hit(fields).shake = Some(0.0)), list);
+    assert_eq!(
+        refused(|fields| tank_hit(fields).shake = Some(f32::INFINITY)),
+        list
+    );
+    assert_eq!(
+        refused(|fields| tank_hit(fields).pulses[0].radius = 0.0),
+        list
+    );
+    assert_eq!(
+        refused(|fields| tank_hit(fields).pulses[0].color[2] = 1.5),
+        list
+    );
+    // A scorch of no radius, of its cells backwards, of a cell past the marks', or of a file of
+    // no marks.
+    assert_eq!(
+        refused(|fields| tank_hit(fields).scorches[0].radius = 0.0),
+        list
+    );
+    assert_eq!(
+        refused(|fields| tank_hit(fields).scorches[0].first = 2),
+        list
+    );
+    assert_eq!(
+        refused(|fields| tank_hit(fields).scorches[0].last = 2),
+        list
+    );
+    assert_eq!(refused(|fields| fields.scorches = None), list);
+    // A tracer of no speed, of no width, of a chance of none or past 1, or of a channel past 1.
+    assert_eq!(refused(|fields| tracer(fields).speed = 0.0), list);
+    assert_eq!(refused(|fields| tracer(fields).width = 0.0), list);
+    assert_eq!(refused(|fields| tracer(fields).chance = 0.0), list);
+    assert_eq!(refused(|fields| tracer(fields).chance = 1.5), list);
+    assert_eq!(refused(|fields| tracer(fields).color[1] = -0.5), list);
+    // Marks of no cell, no mark or a lift not finite.
+    assert_eq!(
+        refused(|fields| fields.scorches.as_mut().unwrap().cells.clear()),
+        list
+    );
+    assert_eq!(
+        refused(|fields| fields.scorches.as_mut().unwrap().most = 0),
+        EffectsError::Scorches
+    );
+    assert_eq!(
+        refused(|fields| fields.scorches.as_mut().unwrap().lift = f32::NAN),
+        EffectsError::Scorches
+    );
+}
+
 #[test]
 fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refused() {
-    // The tank's hit plays its smoke and a sound of three files drawn in turn, 60 % loud, losing
+    // The tank's hit plays its smoke and a sound of three files drawn in turn, its start and its
+    // end, 10 to 30 ms apart, looping while held, 60 % loud, losing
     // up to 15 % of it a play, 2 % lower to 2 % higher, at most 3 at once, the fourth stopping the
-    // oldest, full to 175 m and silent at 800, for everyone.
+    // oldest, full to 175 m and silent at 800, for everyone, unheard past its range or where they
+    // do not see, muffled to half its frequencies off the screen.
     let sound = r#"
         [sounds.tank_boom]
         files = ["client/sounds/a.wav", "client/sounds/b.wav", "client/sounds/c.wav"]
+        attack = ["client/sounds/start.wav"]
+        decay = ["client/sounds/end.wav"]
+        delay_ms = [10, 30]
+        loops = "held"
         pick = "in_turn"
         volume = 0.6
         loss = 0.15
@@ -227,11 +456,19 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
         limit = { count = 3, interrupt = true }
         range = { full = 175.0, silent = 800.0 }
         heard_by = "everyone"
+        cull = "far_or_unseen"
+        low_pass = 0.5
 
         [sounds.click]
         files = ["client/sounds/click.wav"]
         volume = 1.0
         heard_by = "owner"
+
+        [sounds.lowpower]
+        files = ["client/speech/eupower.wav"]
+        volume = 1.0
+        class = "speech"
+        heard_by = "everyone"
     "#;
     let text = format!("{SMOKE}\n    [lists.tank_hit]\n    sounds = [\"tank_boom\"]\n{sound}");
     let file = EffectsFile::decode(text.as_bytes()).unwrap();
@@ -246,6 +483,10 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
                 path("client/sounds/b.wav"),
                 path("client/sounds/c.wav"),
             ],
+            attack: vec![path("client/sounds/start.wav")],
+            decay: vec![path("client/sounds/end.wav")],
+            delay_ms: [10, 30],
+            loops: SoundLoops::Held,
             pick: SoundPick::InTurn,
             volume: 0.6,
             loss: 0.15,
@@ -258,23 +499,38 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
                 full: 175.0,
                 silent: 800.0,
             }),
+            class: SoundClass::Effect,
             heard_by: Hearers::Everyone,
+            cull: SoundCull::FarOrUnseen,
+            low_pass: Some(0.5),
         }
     );
     // A sound of no field it may leave out draws at random, loses nothing, plays at its own
-    // pitch with no limit, and flat.
+    // pitch with no limit, and flat; one of speech plays in its class.
     assert_eq!(
         file.sounds()[&name("click")],
         SoundEvent {
             files: vec![path("client/sounds/click.wav")],
+            attack: Vec::new(),
+            decay: Vec::new(),
+            delay_ms: [0, 0],
+            loops: SoundLoops::ONCE,
             pick: SoundPick::Random,
             volume: 1.0,
             loss: 0.0,
             pitch: [1.0, 1.0],
             limit: None,
             range: None,
+            class: SoundClass::Effect,
             heard_by: Hearers::Owner,
+            cull: SoundCull::Never,
+            low_pass: None,
         }
+    );
+    let speech = &file.sounds()[&name("lowpower")];
+    assert_eq!(
+        (speech.class, speech.range, speech.heard_by),
+        (SoundClass::Speech, None, Hearers::Everyone)
     );
     assert_eq!(EffectsFile::decode(&file.encode()).unwrap(), file);
     // The one way in refuses each part that does not hold, a writer's as a read's: a step of no
@@ -318,8 +574,9 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
         EffectsError::Tracks
     );
 
-    // A list's sound the file lacks, a sound of no file, a volume past 1, a pitch out of order
-    // or of no rate, and a range whose silence is not past its full volume are refused.
+    // A list's sound the file lacks, a sound of no file, a delay out of order, a volume past 1, a
+    // pitch out of order or of no rate, a range whose silence is not past its full volume, a low
+    // pass of nothing or past all, a flat sound's cull, and a speech of a range are refused.
     let refused = |from: &str, to: &str| {
         let text = text.replacen(from, to, 1);
         Toml::parse::<EffectsFile>(&text).unwrap_err().to_string()
@@ -327,9 +584,17 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
     assert!(refused("sounds = [\"tank_boom\"]", "sounds = [\"thud\"]").contains("`thud`"));
     let files = "files = [\"client/sounds/click.wav\"]";
     assert!(refused(files, "files = []").contains("`click`"));
+    assert!(refused("[10, 30]", "[30, 10]").contains("`tank_boom`"));
     assert!(refused("volume = 1.0", "volume = 1.5").contains("`click`"));
     assert!(refused("[0.98, 1.02]", "[1.02, 0.98]").contains("`tank_boom`"));
     assert!(refused("[0.98, 1.02]", "[0.0, 1.02]").contains("`tank_boom`"));
     assert!(refused("silent = 800.0", "silent = 175.0").contains("`tank_boom`"));
     assert!(refused("full = 175.0", "full = -1.0").contains("`tank_boom`"));
+    assert!(refused("low_pass = 0.5", "low_pass = 0.0").contains("`tank_boom`"));
+    assert!(refused("low_pass = 0.5", "low_pass = 1.5").contains("`tank_boom`"));
+    let owner = "heard_by = \"owner\"";
+    let culled = "heard_by = \"owner\"\n        cull = \"far\"";
+    assert!(refused(owner, culled).contains("`click`"));
+    let ranged = "class = \"speech\"\n        range = { full = 1.0, silent = 2.0 }";
+    assert!(refused("class = \"speech\"", ranged).contains("`lowpower`"));
 }

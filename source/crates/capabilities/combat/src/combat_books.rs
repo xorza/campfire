@@ -5,16 +5,15 @@ use campfire_common::DeclaredName;
 use campfire_declarations::{
     BookAt, BookCx, BookError, BookPlace, ById, ByIdBuilder, NamesListError, Section,
 };
-use campfire_stats::{LifePool, ModifierBook, StatBook, TypePoolsData, UnitStartError};
+use campfire_stats::{LifePool, ModifierBook, StatBook};
 use campfire_units::{PoolId, UnitTypes};
-use campfire_values::{ActionId, DamageKind, DeathKind, NameId, Names, NamesError, UnitType};
+use campfire_values::{ActionId, DamageKind, DeathKind, NameId, Names, NamesError};
 
 use crate::Combat;
 use crate::attack_data::AttackData;
 use crate::combat_data::CombatData;
 use crate::error::{CombatDataError, DeathError};
 use crate::mode_combat_data::ModeCombatData;
-use crate::on_death::OnDeath;
 use crate::weapon::Weapon;
 use crate::weapon_names::WeaponNames;
 
@@ -191,46 +190,5 @@ impl WeaponNames<'_> {
             visit(names, data)?;
         }
         Ok(())
-    }
-}
-
-impl OnDeath {
-    /// What each unit type with a `combat` section and the life pool does at its death, a
-    /// projectile type's among them (04-capabilities/actions.md, A projectile type may have life),
-    /// an avatar staying; an error for a type with `combat` of more than pulses and not the life
-    /// pool, or the life pool and not `combat`: a unit that can die is one that combat kills, and
-    /// one of no life may pulse alone (04-capabilities/combat.md, A type of no life may pulse).
-    pub fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
-        let life = cx.fact_if::<LifePool>()?.and_then(|life| life.0);
-        let pools = cx.names_if::<PoolId>()?;
-        let mut book = ByIdBuilder::default();
-        for unit in cx.types() {
-            let lives = (unit.data.section::<TypePoolsData>()).is_some_and(|held| {
-                held.0.iter().any(|name| {
-                    let pool = pools.and_then(|pools| pools.named(name.as_str()));
-                    pool.is_some() && pool == life
-                })
-            });
-            let fail = |error| unit.at().rule(error);
-            let on_death = match (unit.data.section::<CombatData>(), lives) {
-                (Some(_), true) if unit.is_avatar() => Self::Stay,
-                (Some(combat), true) => combat.on_death,
-                (Some(combat), false) if Self::pulses_alone(combat) => continue,
-                (Some(_), false) => return Err(fail(UnitStartError::NoLifePool)),
-                (None, true) => return Err(fail(UnitStartError::NoCombat)),
-                (None, false) => continue,
-            };
-            book.set(unit.unit_type, on_death);
-        }
-        Ok(book.build())
-    }
-
-    /// Whether `combat` holds pulses and nothing else, of which a type of no life holds no more.
-    fn pulses_alone(combat: &CombatData) -> bool {
-        let rest = CombatData {
-            pulses: Vec::new(),
-            ..combat.clone()
-        };
-        !combat.pulses.is_empty() && rest == CombatData::default()
     }
 }

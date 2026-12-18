@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use campfire_common::{MapName, PackageFingerprint};
+use campfire_common::{DeclaredName, MapName, PackageFingerprint};
 use campfire_package_format::{ContentError, FileIndex, PackageFiles, PackageFinder, PackagePlace};
 
 use campfire_mode::ModeData;
@@ -100,6 +100,17 @@ impl ModeRead {
 
     pub fn data(&self) -> &ModeData {
         &self.base.data
+    }
+
+    /// The names of its maps, in order, each a directory of a `map.toml`; an error for one whose
+    /// name no map can have.
+    pub fn maps(&self) -> Result<Vec<MapName>, LoadError> {
+        ModePackages::maps_of(&self.base)
+    }
+
+    /// Whether it names a bot `name`.
+    pub fn has_bot(&self, name: &DeclaredName) -> bool {
+        self.base.bots.iter().any(|(bot, _)| bot == name)
     }
 
     /// The mode on its map `map`, or its only map when `map` names none: its map's files read,

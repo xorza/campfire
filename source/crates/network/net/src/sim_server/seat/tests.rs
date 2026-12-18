@@ -159,6 +159,7 @@ fn each_seat_leaves_exactly_what_it_implies_and_a_link_that_ends_holds_none() {
         session_id: SessionId::new([4; 32]),
         seed_contribution: SeedContribution::new([6; 32]),
         expiration: TestKey::NOW + 60,
+        name: None,
     };
     let delegation = Box::new(TestKey::delegation(TestKey::of(1), &terms));
     let player = Seat::Lobby(LobbySeat::Player {

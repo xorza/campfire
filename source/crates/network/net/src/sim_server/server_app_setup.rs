@@ -42,7 +42,8 @@ pub struct ServerAppSetup<E> {
     pub run: ServerRun,
 }
 
-/// How a server runs and stops: in a process of its own, or on a thread of its client's.
+/// How a server runs and stops: in a process of its own, or on a thread of a client's, its host's
+/// or its only player's.
 #[derive(Debug)]
 pub enum ServerRun {
     /// It logs `listening` once its transport listens, and exits once its session ends, or at a
@@ -57,6 +58,11 @@ pub enum ServerRun {
         console: Option<Box<ConsoleStdio>>,
         process: Option<Box<ProcessVitals>>,
     },
+    /// It runs at the clock's pace on a thread of its host's client, whose players join over the
+    /// network, and exits once its session ends, or as its host asks by `stop`, which then ends
+    /// its session as a stop does, its log in its data directory (08-sessions.md, The host's server
+    /// runs in the client).
+    Hosted { stop: Arc<AtomicBool> },
     /// It follows its client's `pace`, exits once its session ends, as its client asks by
     /// `stop`, and writes its log into its client's reports, of the data directory `reports`
     /// (08-sessions.md, The log is the local server's, published at the report's tick). With a
@@ -71,9 +77,9 @@ pub enum ServerRun {
     },
 }
 
-/// Whether a local server's client asked it to stop.
+/// Whether the client that runs the server on a thread asked it to stop.
 #[derive(Resource, Debug)]
-struct LocalStop(Arc<AtomicBool>);
+struct ClientStop(Arc<AtomicBool>);
 
 impl<E: Bundle> ServerAppSetup<E> {
     /// The server's app: its plugins at the rate of its session, from the session's packages,
@@ -87,7 +93,7 @@ impl<E: Bundle> ServerAppSetup<E> {
         } = self;
         let tick_hz = opening.terms().tick_hz;
         let hosting = match run {
-            ServerRun::Dedicated { .. } => Hosting::Remote,
+            ServerRun::Dedicated { .. } | ServerRun::Hosted { .. } => Hosting::Remote,
             ServerRun::Local { .. } => Hosting::Local,
         };
         let mut app = App::new();
@@ -137,6 +143,13 @@ impl<E: Bundle> ServerAppSetup<E> {
                         .after(ServerFrameSystems::Console),
                 );
             }
+            ServerRun::Hosted { stop } => {
+                app.insert_resource(ClientStop(stop));
+                app.add_systems(
+                    Update,
+                    ServerRun::exit_asked.after(ServerFrameSystems::Console),
+                );
+            }
             ServerRun::Local {
                 stop,
                 pace,
@@ -152,11 +165,11 @@ impl<E: Bundle> ServerAppSetup<E> {
                     pace,
                     tick_rate: MatchRate::new(tick_hz).rate(),
                 });
-                app.insert_resource(LocalStop(stop));
+                app.insert_resource(ClientStop(stop));
                 app.insert_resource(Reports::new(reports));
                 app.add_systems(
                     Update,
-                    ServerRun::exit_local.after(ServerFrameSystems::Console),
+                    ServerRun::exit_asked.after(ServerFrameSystems::Console),
                 );
             }
         }
@@ -177,9 +190,10 @@ impl ServerRun {
         }
     }
 
-    /// Exits as `SimServerWorld::exit_due` says, the client asking the server to stop.
-    fn exit_local(world: &mut World) {
-        let stop = if world.resource::<LocalStop>().0.load(Ordering::Relaxed) {
+    /// Exits as `SimServerWorld::exit_due` says, the client that runs the server asking it to
+    /// stop.
+    fn exit_asked(world: &mut World) {
+        let stop = if world.resource::<ClientStop>().0.load(Ordering::Relaxed) {
             StopRequest::Asked
         } else {
             StopRequest::NotAsked

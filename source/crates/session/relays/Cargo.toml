@@ -1,0 +1,37 @@
+[package]
+name = "campfire-relays"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[package.metadata.campfire]
+kind = "io"
+
+[features]
+# The relay of the tests, which the server's and the client's tests and the LAN check list on
+internals = [
+    "campfire-codec/internals",
+    "campfire-protocol/internals",
+    "campfire-threads/internals",
+]
+
+[dependencies]
+campfire-codec.workspace = true
+campfire-common.workspace = true
+campfire-protocol.workspace = true
+campfire-threads.workspace = true
+
+getrandom.workspace = true
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
+serde = { workspace = true, features = ["derive", "std"] }
+thiserror = { workspace = true, features = ["std"] }
+tracing = { workspace = true, features = ["std"] }
+tungstenite = { workspace = true, features = ["handshake"] }
+webpki-roots.workspace = true
+
+[dev-dependencies]
+campfire-net-core.workspace = true
+campfire-relays = { workspace = true, features = ["internals"] }
+
+[lints]
+workspace = true

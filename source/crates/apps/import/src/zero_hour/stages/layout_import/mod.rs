@@ -14,13 +14,16 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::format::wnd::wnd_file::{
-    WndColors, WndCombo, WndData, WndDraw, WndEntry, WndKind, WndList, WndStates, WndWindow,
+    WndColors, WndCombo, WndData, WndDraw, WndDrawn, WndEntry, WndKind, WndList, WndStates,
+    WndWindow,
 };
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::stages::panel_import::PanelImport;
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The conversion of the game's window layouts to the client's (09-zero-hour.md, A layout
 /// converts what the client draws; 09-zero-hour.md, A label is a text of the package): their
@@ -34,7 +37,7 @@ pub(crate) struct LayoutImport<'a, F> {
     pub(crate) strings: &'a StringTable,
     pub(crate) panel: &'a mut PanelImport,
     pub(crate) losses: &'a mut LossLog,
-    pub(crate) texts: BTreeMap<String, String>,
+    pub(crate) texts: BTreeMap<String, TextPattern>,
 }
 
 /// The left margin of a static text not centered, `TextData::leftMargin`'s 7 pixels.
@@ -153,10 +156,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
         let kind = match window.kind {
             WndKind::User | WndKind::StaticText => WindowKind::Plain,
             WndKind::PushButton => WindowKind::Button,
-            WndKind::CheckBox
-            | WndKind::RadioButton
-            | WndKind::HorzSlider
-            | WndKind::EntryField
+            WndKind::CheckBox | WndKind::RadioButton | WndKind::HorzSlider
                 if !window.status.image =>
             {
                 self.drop(window, WindowDropCause::Colors);
@@ -216,6 +216,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
             text,
             hidden: window.status.hidden,
             disabled: !window.status.enabled,
+            passes: window.status.no_input,
         }))
     }
 
@@ -294,7 +295,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
     /// The kind of the list box or combo box `window`, whose parts draw in images; none, written
     /// to the losses, for one of no data of its kind, or of data past what its kind holds: several
     /// rows taken, an edit box that takes text, columns of no width or past its own, a track that
-    /// draws an image, or no row shown (shell.md, A list's rows are its screen's).
+    /// draws an image, or no row shown (02-engine-core.md, A list's rows are its screen's).
     fn list(&mut self, window: &WndWindow) -> Result<Option<WindowKind>, ZeroHourError> {
         let parts = &window.parts;
         let track_drawn = [
@@ -310,6 +311,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
             rows_top: ROWS_TOP,
             row_gap: ROW_GAP,
             scroll_bar,
+            follows_end: false,
         };
         let kind = match (window.kind, &window.data) {
             (WndKind::ScrollListBox, Some(WndData::List(list)))
@@ -326,6 +328,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
                 };
                 WindowKind::ListBox(Box::new(ListBox {
                     selected: self.selected(window, &window.draws)?,
+                    follows_end: list.scroll_if_at_end,
                     ..rows(columns, scroll_bar)
                 }))
             }
@@ -498,14 +501,18 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
     }
 
     /// What the window draws in each state, as `W3DGameWinDefaultDraw` and the gadgets' draws
-    /// draw it: nothing of one see-through, nor of a check box or a slider, whose kind draws its
+    /// draw it: nothing of one see-through or of `W3DNoDraw`, nor of a check box or a slider, whose kind draws its
     /// looks; a bar of three images of a state, a push button's when its enabled state names a
-    /// middle one, a radio button's and an entry field's; else its state's first image, of the
-    /// `IMAGE` status; else its first color and border, nothing when neither has alpha. A state
+    /// middle one, a radio button's and an entry field's of the `IMAGE` status; else its state's
+    /// first image, of the `IMAGE` status; else its first color and border, as
+    /// `W3DGadgetTextEntryDraw` fills an entry field of no images, nothing when neither has
+    /// alpha. A state
     /// that names no image draws nothing, as the game's does.
     fn draws(&mut self, window: &WndWindow) -> Result<ByState<WindowDraw>, ZeroHourError> {
         let bar = match window.kind {
-            _ if window.status.see_through => return Ok(ByState::default()),
+            _ if window.status.see_through || window.drawn == WndDrawn::Nothing => {
+                return Ok(ByState::default());
+            }
             WndKind::CheckBox | WndKind::HorzSlider => return Ok(ByState::default()),
             WndKind::PushButton
                 if window.status.image && window.images(BAR[1]).enabled.is_some() =>
@@ -513,7 +520,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
                 Some(BAR)
             }
             WndKind::RadioButton => Some(RADIO_BAR),
-            WndKind::EntryField => Some(ENTRY_BAR),
+            WndKind::EntryField if window.status.image => Some(ENTRY_BAR),
             _ => None,
         };
         let mut draw = |draws: &[WndDraw]| -> Result<WindowDraw, ZeroHourError> {
@@ -592,8 +599,8 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
     /// left, as `drawCheckBoxText` draws it; of an entry field or a combo box's edit box, past its
     /// margin; of a list's rows, past their columns' margin; each at its middle
     /// from top to bottom, at its font's size in pixels at 96 dots an inch, as `FontCharsClass`
-    /// makes it, an entry field's of no text (shell.md, An entry field starts empty); none for
-    /// another kind, or, written to the losses, for a font of no size.
+    /// makes it, an entry field's of no text (02-engine-core.md, An entry field starts empty); none
+    /// for another kind, or, written to the losses, for a font of no size.
     fn text(&mut self, window: &WndWindow) -> Option<WindowText> {
         let align = match window.kind {
             WndKind::PushButton | WndKind::RadioButton => TextAlign::Centered,
@@ -647,8 +654,37 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
             self.drop(window, WindowDropCause::Label);
             return None;
         };
-        self.texts.insert(id.to_string(), text.to_owned());
+        self.texts.insert(id.to_string(), text.into());
         Some(id)
+    }
+
+    /// `id`, its text among the layouts' the string of `label`, a row's of a list, or, of none,
+    /// the label past its colon.
+    pub(crate) fn row_text(&mut self, id: TextId, label: &str) -> TextId {
+        let own = || label.split_once(':').map_or(label, |(_, own)| own);
+        let text = self.strings.get(label).unwrap_or_else(own);
+        self.texts.insert(id.to_string(), text.into());
+        id
+    }
+
+    /// `id`, its text among the layouts' the string of `label`, a format string whose
+    /// conversions are `arguments` (09-zero-hour.md, A format string is a text's arguments); of
+    /// a label the table lacks, or a string of other conversions, `arguments` alone, written to
+    /// the losses.
+    pub(crate) fn printf_text(
+        &mut self,
+        id: TextId,
+        label: &str,
+        arguments: &[DeclaredName],
+    ) -> TextId {
+        let pattern = (self.strings.get(label))
+            .and_then(|text| TextPattern::printf(text, arguments))
+            .unwrap_or_else(|| {
+                (self.losses).drop(Dropped::of(label, PanelDropCause::LineText));
+                TextPattern::arguments(arguments)
+            });
+        self.texts.insert(id.to_string(), pattern);
+        id
     }
 
     fn drop(&mut self, window: &WndWindow, cause: WindowDropCause) {

@@ -11,7 +11,8 @@ pub(crate) struct SpecialPowerIni {
     powers: BTreeMap<String, IniSpecialPower>,
 }
 
-/// What the import reads of a power: what it does, its `Enum`; the milliseconds it takes to be
+/// What the import reads of a power: what it does, its `Enum`, and the superweapon EVA names it
+/// as, of the same; the milliseconds it takes to be
 /// ready again, `ReloadTime`, 0 by default; the science its player needs for it,
 /// `RequiredScience`, none by default or of `NONE`; whether its player keeps one timer for
 /// it, `SharedSyncedTimer`, no by default; whether every player sees its timer, `PublicTimer`, no
@@ -19,6 +20,7 @@ pub(crate) struct SpecialPowerIni {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct IniSpecialPower {
     pub(crate) kind: SpecialPowerKind,
+    pub(crate) superweapon: Option<Superweapon>,
     pub(crate) reload_ms: u32,
     pub(crate) science: Option<String>,
     pub(crate) shared: bool,
@@ -63,6 +65,60 @@ pub(crate) enum SpecialPowerKind {
     /// Any other.
     #[default]
     Other,
+}
+
+/// The superweapon a power is to EVA, by its `Enum`, as `SpecialPowerModule::doSpecialPower`,
+/// `Player::onStructureConstructionComplete` and `InGameUI` name its messages by it: each by the
+/// name its messages end in, as `TheEvaMessageNames` spells them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Superweapon {
+    ParticleCannon,
+    Nuke,
+    ScudStorm,
+    GpsScrambler,
+    SneakAttack,
+}
+
+impl Superweapon {
+    /// Each power's `Enum` of a superweapon, by its name.
+    const NAMED: [(&'static str, Option<Self>); 10] = [
+        ("SPECIAL_PARTICLE_UPLINK_CANNON", Some(Self::ParticleCannon)),
+        (
+            "SUPW_SPECIAL_PARTICLE_UPLINK_CANNON",
+            Some(Self::ParticleCannon),
+        ),
+        (
+            "LAZR_SPECIAL_PARTICLE_UPLINK_CANNON",
+            Some(Self::ParticleCannon),
+        ),
+        ("SPECIAL_NEUTRON_MISSILE", Some(Self::Nuke)),
+        ("NUKE_SPECIAL_NEUTRON_MISSILE", Some(Self::Nuke)),
+        ("SUPW_SPECIAL_NEUTRON_MISSILE", Some(Self::Nuke)),
+        ("SPECIAL_SCUD_STORM", Some(Self::ScudStorm)),
+        ("SPECIAL_GPS_SCRAMBLER", Some(Self::GpsScrambler)),
+        ("SLTH_SPECIAL_GPS_SCRAMBLER", Some(Self::GpsScrambler)),
+        ("SPECIAL_SNEAK_ATTACK", Some(Self::SneakAttack)),
+    ];
+
+    /// Each superweapon, in the order EVA's messages list them.
+    pub(crate) const ALL: [Self; 5] = [
+        Self::ParticleCannon,
+        Self::Nuke,
+        Self::ScudStorm,
+        Self::GpsScrambler,
+        Self::SneakAttack,
+    ];
+
+    /// The name its messages end in.
+    pub(crate) const fn message(self) -> &'static str {
+        match self {
+            Self::ParticleCannon => "ParticleCannon",
+            Self::Nuke => "Nuke",
+            Self::ScudStorm => "ScudStorm",
+            Self::GpsScrambler => "GPS_Scrambler",
+            Self::SneakAttack => "Sneak_Attack",
+        }
+    }
 }
 
 impl SpecialPowerKind {
@@ -123,6 +179,7 @@ impl SpecialPowerIni {
                     "enum" => {
                         let named = &SpecialPowerKind::NAMED;
                         power.kind = line.listed_or(named, SpecialPowerKind::Other)?;
+                        power.superweapon = line.listed_or(&Superweapon::NAMED, None)?;
                     }
                     "reloadtime" => {
                         power.reload_ms = u32::try_from(line.int()?)
@@ -174,6 +231,7 @@ mod tests {
             ini.named("SuperweaponEmergencyRepair"),
             Some(&IniSpecialPower {
                 kind: SpecialPowerKind::Other,
+                superweapon: None,
                 reload_ms: 240_000,
                 science: Some("SCIENCE_EmergencyRepair1".to_owned()),
                 shared: true,
@@ -194,6 +252,20 @@ mod tests {
         let kind = |name| ini.named(name).unwrap().kind;
         assert_eq!(kind("A"), SpecialPowerKind::CaptureBuilding);
         assert_eq!(kind("B"), SpecialPowerKind::CaptureBuilding);
+        // A superweapon's `Enum`, of any case and of each general's, names it; another none.
+        let superweapons = b"SpecialPower C\n Enum = supw_special_neutron_missile\nEnd\n\
+            SpecialPower D\n Enum = SLTH_SPECIAL_GPS_SCRAMBLER\nEnd\n";
+        ini.read(superweapons).unwrap();
+        let superweapon = |name| ini.named(name).unwrap().superweapon;
+        assert_eq!(
+            ["A", "C", "D"].map(superweapon),
+            [
+                None,
+                Some(Superweapon::Nuke),
+                Some(Superweapon::GpsScrambler)
+            ]
+        );
+        assert_eq!(ini.named("C").unwrap().kind, SpecialPowerKind::Other);
         let wrong = b"SpecialPower A\n ReloadTime = -1\nEnd\n";
         assert_eq!(
             SpecialPowerIni::default().read(wrong),

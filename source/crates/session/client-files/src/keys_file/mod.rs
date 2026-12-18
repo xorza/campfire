@@ -45,8 +45,9 @@ pub struct KeysFile {
     pub vitals: Vec<Chord>,
     /// The chords that select the player's army, its aircraft and its units of the selection's
     /// types, the next and the previous of its units and of its workers, its next idle worker
-    /// and its hero, and the one that looks at its base (02-engine-core.md, The mode names
-    /// what each key takes).
+    /// and its hero, the one that looks at its base, and the one that looks at the minimap's last
+    /// event (02-engine-core.md, The mode names what each key takes; 02-engine-core.md, Radar
+    /// events).
     pub select_army: Vec<Chord>,
     pub select_aircraft: Vec<Chord>,
     pub select_matching: Vec<Chord>,
@@ -57,10 +58,22 @@ pub struct KeysFile {
     pub idle_worker: Vec<Chord>,
     pub select_hero: Vec<Chord>,
     pub view_base: Vec<Chord>,
+    pub view_event: Vec<Chord>,
     /// The chords that scatter the selection and that make it a formation or break the one it
     /// holds (02-engine-core.md, Scatter and formation are acts of the keys file).
     pub scatter: Vec<Chord>,
     pub formation: Vec<Chord>,
+    /// The chords that start placing the player's beacon and that remove the beacons of the
+    /// selection (04-capabilities/control.md, Beacons).
+    pub place_beacon: Vec<Chord>,
+    pub delete_beacon: Vec<Chord>,
+    /// The chords that open the chat to everyone and to the player's allies, and send the line
+    /// written while it is open (08-sessions.md, Chat).
+    pub chat_everyone: Vec<Chord>,
+    pub chat_allies: Vec<Chord>,
+    /// The chords that show and hide the diplomacy screen (02-engine-core.md, The diplomacy
+    /// screen).
+    pub diplomacy: Vec<Chord>,
     /// The chords that make, select, add and look at a control group, one for each group in
     /// their order, and the ones that save and recall a view of the camera, one for each view
     /// (02-engine-core.md, Groups and saved views are the client's).
@@ -152,8 +165,14 @@ struct Unchecked {
     idle_worker: Vec<Chord>,
     select_hero: Vec<Chord>,
     view_base: Vec<Chord>,
+    view_event: Vec<Chord>,
     scatter: Vec<Chord>,
     formation: Vec<Chord>,
+    place_beacon: Vec<Chord>,
+    delete_beacon: Vec<Chord>,
+    chat_everyone: Vec<Chord>,
+    chat_allies: Vec<Chord>,
+    diplomacy: Vec<Chord>,
     group_make: Vec<Chord>,
     group_select: Vec<Chord>,
     group_add: Vec<Chord>,
@@ -415,8 +434,14 @@ impl KeysFile {
             idle_worker,
             select_hero,
             view_base,
+            view_event,
             scatter,
             formation,
+            place_beacon,
+            delete_beacon,
+            chat_everyone,
+            chat_allies,
+            diplomacy,
             group_make,
             group_select,
             group_add,
@@ -464,8 +489,14 @@ impl KeysFile {
             idle_worker,
             select_hero,
             view_base,
+            view_event,
             scatter,
             formation,
+            place_beacon,
+            delete_beacon,
+            chat_everyone,
+            chat_allies,
+            diplomacy,
             group_make,
             group_select,
             group_add,
@@ -509,9 +540,9 @@ impl KeysFile {
 /// Hour's do (02-engine-core.md, Every key on a keyboard with no keypad); and a right click with
 /// Control forces an attack and with Shift sends a waypoint, as OpenRA's and StarCraft II's do
 /// (02-engine-core.md, Two held modifiers change a click's order). The selection's sets, its
-/// groups, the camera's views, the scatter and the formation take none, as a MOBA has no group and
-/// its items take the digits (02-engine-core.md, The selection's and the camera's keys are acts of
-/// the keys file).
+/// groups, the camera's views, the scatter, the formation and the beacons take none, as a MOBA has
+/// no group and its items take the digits (02-engine-core.md, The selection's and the camera's
+/// keys are acts of the keys file).
 impl Default for KeysFile {
     fn default() -> Self {
         let alt = KeyModifiers {
@@ -561,8 +592,14 @@ impl Default for KeysFile {
             idle_worker: Vec::new(),
             select_hero: Vec::new(),
             view_base: Vec::new(),
+            view_event: Vec::new(),
             scatter: Vec::new(),
             formation: Vec::new(),
+            place_beacon: Vec::new(),
+            delete_beacon: Vec::new(),
+            chat_everyone: Vec::new(),
+            chat_allies: Vec::new(),
+            diplomacy: Vec::new(),
             group_make: Vec::new(),
             group_select: Vec::new(),
             group_add: Vec::new(),

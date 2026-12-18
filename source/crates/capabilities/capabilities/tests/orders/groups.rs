@@ -5,7 +5,7 @@ use std::num::NonZeroI64;
 use campfire_math::Distance;
 use campfire_navigation::{FlightData, FlightRise};
 use campfire_sim::MatchRate;
-use campfire_units::WalkPace;
+use campfire_units::{Surfaces, WalkPace};
 use campfire_values::TypeScope;
 
 use super::*;
@@ -33,6 +33,7 @@ fn a_move_to_a_group_keeps_its_shape_away_from_its_box_and_shares_one_route_sear
             layer: Layer::FIRST,
             radius: Distance::new(Num::ZERO).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         };
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         Navigation::load_pathing(&mut game, grid, [walker]);

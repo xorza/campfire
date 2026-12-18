@@ -21,7 +21,7 @@ use campfire_projectiles::{
 };
 use campfire_script::ScriptLimits;
 use campfire_sim::{MatchRate, Position};
-use campfire_units::{Deaths, Facing, FliesOff, GroundPoint, Life, MapBook, Wall};
+use campfire_units::{Deaths, Facing, FliesOff, GroundPoint, Life, MapBook, Surfaces, Wall};
 use campfire_values::{RelationSet, Scalar};
 
 use super::*;
@@ -417,10 +417,12 @@ fn a_run_aimed_at_a_wall_drops_on_the_open_ground_nearest_within_its_reach() {
                 layer: Layer::FIRST,
                 radius: Distance::new(Num::from_bits(Num::ONE.to_bits() / 4)).unwrap(),
                 tramples: false,
+                surfaces: Surfaces::FIRST,
             };
             let area = [[-10, -24], [10, -24], [10, -18], [-10, -18]];
             let wall = Wall {
                 layer: Layer::FIRST,
+                surface: None,
                 area: Polygon::new(area.map(|at| at.map(Num::int))).unwrap(),
             };
             Navigation::load_walled(game, Num::int(2), [-31, -31], [31, 31], [walker], &[wall]);

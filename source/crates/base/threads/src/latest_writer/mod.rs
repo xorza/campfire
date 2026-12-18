@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar};
 use std::time::Duration;
 
@@ -5,15 +7,15 @@ use crate::thread_name::ThreadName;
 use crate::worker::Worker;
 use crate::worker_lock::WorkerLock;
 
-/// A worker that writes the newest value it is given: a value not yet written is replaced by a
-/// newer one, so a slow disk skips values and never queues them, and no caller waits for it. A
-/// failed write stops nothing, as each write is whole and the next value replaces the one that
-/// failed: the newest failure is kept for the holder to take once, through `take_failure` or
-/// `close`, in place of one not taken yet, as a newer value replaces an older one. Closing or
-/// dropping the writer writes the value it holds, then ends the worker; it waits for that as long
-/// as its `CloseWait` says, then keeps that wait's failure and leaves the worker inside its write,
-/// so a disk that never answers does not hold its holder's exit (02-engine-core.md, An exit waits
-/// two seconds for a disk).
+/// A worker that writes the newest values it is given, in order, at most `keeps` of them waiting:
+/// one given past them drops the oldest not yet written, so a slow disk or relay skips values and
+/// never queues more, and no caller waits for it. A failed write stops nothing, as each write is
+/// whole and the next value follows the one that failed: the newest failure is kept for the
+/// holder to take once, through `take_failure` or `close`, in place of one not taken yet, as a
+/// newer value replaces an older one. Closing or dropping the writer writes the values it holds,
+/// then ends the worker; it waits for that as long as its `CloseWait` says, then keeps that wait's
+/// failure and leaves the worker inside its write, so a disk that never answers does not hold its
+/// holder's exit (02-engine-core.md, An exit waits two seconds for a disk).
 #[derive(Debug)]
 pub struct LatestWriter<T, E> {
     shared: Arc<LatestShared<T, E>>,
@@ -30,6 +32,14 @@ pub struct CloseWait<E> {
     pub unwritten: fn(Duration) -> E,
 }
 
+/// How a writer holds what it has not written: the most values it keeps waiting, one for a
+/// writer of the newest alone, and how its close waits.
+#[derive(Debug, Clone, Copy)]
+pub struct WriterKeeps<E> {
+    pub most: NonZeroUsize,
+    pub close: CloseWait<E>,
+}
+
 /// What the caller and the worker share.
 #[derive(Debug)]
 struct LatestShared<T, E> {
@@ -41,29 +51,32 @@ struct LatestShared<T, E> {
 
 #[derive(Debug)]
 struct Latest<T, E> {
-    /// The newest value the worker has not taken yet.
-    newest: Option<T>,
+    /// The newest values the worker has not taken yet, the oldest first, at most `most`.
+    pending: VecDeque<T>,
+    most: NonZeroUsize,
     /// The newest failure the holder has not taken yet.
     failure: Option<E>,
     /// Whether the worker writes a value it took.
     writing: bool,
     closing: bool,
-    /// The values a newer one replaced before the worker took them (02-engine-core.md, A worker
+    /// The values a newer one dropped before the worker took them (02-engine-core.md, A worker
     /// counts what it skipped and what it held back).
     skipped: u64,
 }
 
 impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
-    /// Starts the worker `name`, which writes each value with `write`, its close waiting as
-    /// `close` says.
+    /// Starts the worker `name`, which writes each value with `write`, holding them as `keeps`
+    /// says.
     pub fn start(
         name: impl Into<ThreadName>,
         mut write: impl FnMut(&T) -> Result<(), E> + Send + 'static,
-        close: CloseWait<E>,
+        keeps: WriterKeeps<E>,
     ) -> Self {
+        let WriterKeeps { most, close } = keeps;
         let shared = Arc::new(LatestShared {
             latest: WorkerLock::new(Latest {
-                newest: None,
+                pending: VecDeque::with_capacity(most.get()),
+                most,
                 failure: None,
                 writing: false,
                 closing: false,
@@ -76,10 +89,10 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
         let worker = Worker::start(name, move || {
             loop {
                 let mut latest = writing.latest.lock();
-                while latest.newest.is_none() && !latest.closing {
+                while latest.pending.is_empty() && !latest.closing {
                     latest = writing.latest.wait(&writing.wake, latest);
                 }
-                let Some(value) = latest.newest.take() else {
+                let Some(value) = latest.pending.pop_front() else {
                     return;
                 };
                 latest.writing = true;
@@ -101,13 +114,15 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
         }
     }
 
-    /// Hands `value` to the worker, in place of one it has not taken yet, which it counts as
-    /// skipped.
+    /// Hands `value` to the worker, after those it has not taken yet; past the most it keeps,
+    /// in place of the oldest, which it counts as skipped.
     pub fn give(&self, value: T) {
         let mut latest = self.shared.latest.lock();
-        if latest.newest.replace(value).is_some() {
+        if latest.pending.len() == latest.most.get() {
+            latest.pending.pop_front();
             latest.skipped += 1;
         }
+        latest.pending.push_back(value);
         drop(latest);
         self.shared.wake.notify_one();
     }
@@ -122,7 +137,7 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
         self.shared.latest.lock().failure.take()
     }
 
-    /// Closes the writer, as a drop does, once the worker wrote the value it held or the close's
+    /// Closes the writer, as a drop does, once the worker wrote the values it held or the close's
     /// wait passed; the newest failure no `take_failure` took, if one, the wait's for a value
     /// left unwritten.
     pub fn close(self) -> Option<E> {
@@ -132,9 +147,9 @@ impl<T: Send + 'static, E: Send + 'static> LatestWriter<T, E> {
     }
 }
 
-/// Closes the writer: the worker writes the value it holds, then ends, and the writer's worker
-/// joins it as it drops after this; a worker that has not written it once the close's wait
-/// passed is left, the value dropped and the wait's failure kept.
+/// Closes the writer: the worker writes the values it holds, then ends, and the writer's worker
+/// joins it as it drops after this; a worker that has not written them once the close's wait
+/// passed is left, the values dropped and the wait's failure kept.
 impl<T, E> Drop for LatestWriter<T, E> {
     fn drop(&mut self) {
         let shared = &self.shared;
@@ -146,12 +161,12 @@ impl<T, E> Drop for LatestWriter<T, E> {
             return;
         }
         let CloseWait { wait, unwritten } = self.close;
-        let written = |latest: &Latest<T, E>| latest.newest.is_none() && !latest.writing;
+        let written = |latest: &Latest<T, E>| latest.pending.is_empty() && !latest.writing;
         let mut latest = shared.latest.wait_to_close(&shared.written, wait, written);
         if written(&latest) {
             return;
         }
-        latest.newest = None;
+        latest.pending.clear();
         latest.failure = Some(unwritten(wait));
         drop(latest);
         self.worker.leave();
@@ -170,7 +185,7 @@ pub(crate) mod internals {
         pub fn wait_settled(&self, timeout: Duration) -> bool {
             let shared = &self.shared;
             shared.latest.wait_for(&shared.written, timeout, |latest| {
-                latest.newest.is_none() && !latest.writing
+                latest.pending.is_empty() && !latest.writing
             })
         }
     }

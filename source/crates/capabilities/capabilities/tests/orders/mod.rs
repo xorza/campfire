@@ -49,6 +49,7 @@ use campfire_vision::Vision;
 use crate::{arm, combatant};
 
 mod acquire;
+mod beacons;
 mod groups;
 mod guard;
 mod player_orders;

@@ -7,7 +7,7 @@ use campfire_common::{SegmentSeed, Tick};
 use campfire_geometry::{Bounds, Polygon, Radius, Shape};
 use campfire_math::{Rng, RngStream};
 use campfire_sim::IdAllocator;
-use campfire_units::{Layer, MapBook, Wall};
+use campfire_units::{Layer, MapBook, Surfaces, Wall};
 use campfire_values::Team;
 
 use super::*;
@@ -31,6 +31,7 @@ fn walker() -> Walker {
         layer: Layer::FIRST,
         radius: Distance::new(Num::QUARTER).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     }
 }
 
@@ -819,6 +820,7 @@ fn a_route_crosses_a_deck_at_its_entries_and_keeps_each_legs_layer() {
     ]);
     let wall = Wall {
         layer: Layer::FIRST,
+        surface: None,
         area: chasm.unwrap(),
     };
     let terrain = WallGrid::new(&cells, &[wall], &decks, &MapBook::default());
@@ -826,6 +828,7 @@ fn a_route_crosses_a_deck_at_its_entries_and_keeps_each_legs_layer() {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &terrain);
     let statics = BodyIndex::default();

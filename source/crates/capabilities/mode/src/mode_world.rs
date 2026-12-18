@@ -7,6 +7,7 @@ use campfire_values::Team;
 
 use crate::match_end::{MatchEnd, MatchResult};
 use crate::match_mode::MatchMode;
+use crate::match_picks::MatchPicks;
 use crate::match_tallies::MatchTallies;
 use crate::mode_state::{ModeAudience, ModeState};
 use crate::save_asked::SaveAsked;
@@ -49,6 +50,10 @@ pub(crate) trait ModeWorldCrate {
     /// are what the match holds, so a call that changed none marks nothing changed.
     fn commit_mode_fields<S: ModeAudience>(&mut self, values: &[StateValue]);
 
+    /// Writes `picks`, what the players hold as a call left it, unless they are what the match
+    /// shows.
+    fn commit_picks(&mut self, picks: MatchPicks);
+
     /// Ends the match in the tick that runs with `result`: the one way a match ends, which puts
     /// the end and every player's tallies on the match's entity together (04-capabilities/games.md, One
     /// end writes both).
@@ -75,6 +80,18 @@ impl ModeWorldCrate for World {
             .expect("the match's entity holds the mode's state");
         if state.values() != values {
             state.values_mut().clone_from_slice(values);
+        }
+    }
+
+    fn commit_picks(&mut self, picks: MatchPicks) {
+        let entity = self
+            .match_entity()
+            .expect("a match that started has its entity");
+        let mut held = self
+            .get_mut::<MatchPicks>(entity)
+            .expect("the match's entity holds its players' picks");
+        if *held != picks {
+            *held = picks;
         }
     }
 

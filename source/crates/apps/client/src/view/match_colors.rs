@@ -1,32 +1,42 @@
 use bevy::asset::{Assets, Handle, uuid_handle};
 use bevy::color::{Color, ColorToComponents, LinearRgba};
+use bevy::ecs::change_detection::{DetectChanges, Ref};
 use bevy::ecs::component::Component;
+use bevy::ecs::query::Allow;
 use bevy::ecs::resource::Resource;
-use bevy::ecs::system::{Res, ResMut};
+use bevy::ecs::system::{Query, Res, ResMut};
 use bevy::mesh::MeshTag;
 use bevy::render::storage::ShaderBuffer;
-use campfire_client_files::{TagMark, TeamColors};
+use campfire_client_files::{ColorsFile, TagMark};
+use campfire_common::DeclaredName;
+use campfire_mode::MatchPicks;
+use campfire_players::Player;
+use campfire_sim::Unpredicted;
 use campfire_values::{TagSet, Team};
 use campfire_vision::Vision;
 
+use crate::client_packages::ClientPackages;
 use crate::view::float_num::FloatNum;
+use crate::view::wearer::Wearer;
 
-/// The colors the models are painted by, in one buffer every file material reads: the match's
-/// team colors, then each tint, in linear light: the build preview's, then each step of each tag
-/// mark's fade, from its first to its whole tint. A mesh's tag names its team's place and its
-/// tint's in it, so one material serves every team (02-engine-core.md, Team colors in the one
-/// material; 02-engine-core.md, A tag marks its unit).
+/// The colors the models are painted by, in one buffer every file material reads: each team's and
+/// each player's, then each tint, in linear light: the build preview's, then each step of each tag
+/// mark's fade, from its first to its whole tint. A mesh's tag names its wearer's place and its
+/// tint's in it, so one material serves every player, and a player's new color repaints no mesh
+/// (02-engine-core.md, Match colors in the one material; 02-engine-core.md, A tag marks its unit).
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub(crate) struct MatchColors {
-    teams: TeamColors,
+    file: ColorsFile,
+    /// The color each player slot of the match wears, by its index: its pick's, or its team's.
+    players: Vec<[u8; 3]>,
     marks: Vec<[f32; 3]>,
 }
 
-/// How a model is painted: by its unit's team, none for a model of no unit's, by its tint, and
-/// how much of it shows.
+/// How a model is painted: in its unit's wearer's color, none for a model of no unit's, by its
+/// tint, and how much of it shows.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Paint {
-    pub(crate) team: Option<Team>,
+    pub(crate) wearer: Option<Wearer>,
     pub(crate) tint: Option<Tint>,
     pub(crate) opacity: Opacity,
 }
@@ -61,13 +71,58 @@ impl MatchColors {
     /// The bit of a mesh's tag that draws it at half opacity, above the tint's place.
     const HALF: u32 = 1 << 31;
 
-    /// The colors of `teams` and of the tints of `marks`.
-    pub(crate) fn new(teams: TeamColors, marks: &[TagMark]) -> Self {
-        let marks = marks
-            .iter()
-            .map(|mark| mark.tint.map(FloatNum::float))
-            .collect();
-        Self { teams, marks }
+    /// The colors of `file`, for `player_slots` player slots, each in its team's order's until its
+    /// own is known, and of the tints of `marks`.
+    pub(crate) fn new(file: ColorsFile, player_slots: usize, marks: &[TagMark]) -> Self {
+        let teams = file.teams();
+        Self {
+            players: (0..player_slots)
+                .map(|at| teams[at % teams.len()])
+                .collect(),
+            marks: marks
+                .iter()
+                .map(|mark| mark.tint.map(FloatNum::float))
+                .collect(),
+            file,
+        }
+    }
+
+    /// Gives each player the color of the value it holds of the mode's choice of colors, or its
+    /// team's, as the match's picks or a player's team change.
+    pub(crate) fn wear(
+        picks: Query<'_, '_, Ref<'_, MatchPicks>, Allow<Unpredicted>>,
+        players: Query<'_, '_, (&Player, Ref<'_, Team>), Allow<Unpredicted>>,
+        packages: Res<'_, ClientPackages>,
+        mut colors: ResMut<'_, Self>,
+    ) {
+        let picks = picks.single().ok();
+        let picked = picks.as_ref().is_some_and(DetectChanges::is_changed);
+        if !picked && !players.iter().any(|(_, team)| team.is_changed()) {
+            return;
+        }
+        let picks = picks.as_deref();
+        let choices = &packages.packages.data().choices;
+        for (player, team) in &players {
+            let team = *team;
+            let player_slot = player.player_slot();
+            let color = colors.color_of(team, |choice| picks?.value(choices, player_slot, choice));
+            if colors.players[player_slot.index()] != color {
+                colors.players[player_slot.index()] = color;
+            }
+        }
+    }
+
+    /// The color of a player of `team`: that of the value `held` gives of the choice of colors, or
+    /// its team's.
+    fn color_of<'c>(
+        &self,
+        team: Team,
+        held: impl FnOnce(&DeclaredName) -> Option<&'c DeclaredName>,
+    ) -> [u8; 3] {
+        (self.file.players())
+            .and_then(|own| own.values.get(held(&own.choice)?))
+            .copied()
+            .unwrap_or_else(|| self.file.teams()[self.file.place(team)])
     }
 
     /// Puts the colors in the buffer.
@@ -77,14 +132,36 @@ impl MatchColors {
             .expect("the buffer's handle is its own");
     }
 
-    /// The place of `team` among the team colors.
-    pub(crate) fn place(&self, team: Team) -> usize {
-        self.teams.place(team)
+    /// The place of `wearer`'s color among the teams' and the players'.
+    pub(crate) fn place(&self, wearer: Wearer) -> usize {
+        match wearer {
+            Wearer::Team(team) => self.file.place(team),
+            Wearer::Player(player_slot) => self.file.teams().len() + player_slot.index(),
+        }
+    }
+
+    /// The sRGB colors of the teams, then of the players, by their places.
+    pub(crate) fn worn(&self) -> impl Iterator<Item = [u8; 3]> {
+        self.file.teams().iter().chain(&self.players).copied()
+    }
+
+    /// The sRGB color of `wearer`.
+    pub(crate) fn rgb(&self, wearer: Wearer) -> [u8; 3] {
+        match wearer {
+            Wearer::Team(team) => self.file.teams()[self.file.place(team)],
+            Wearer::Player(player_slot) => self.players[player_slot.index()],
+        }
+    }
+
+    /// The color of `wearer`.
+    pub(crate) fn color(&self, wearer: Wearer) -> Color {
+        let [r, g, b] = self.rgb(wearer);
+        Color::srgb_u8(r, g, b)
     }
 
     /// The colors, in linear light, in the buffer's order.
     fn linear(&self) -> Vec<[f32; 4]> {
-        let teams = self.teams.colors().iter().map(|&[r, g, b]| {
+        let worn = self.worn().map(|[r, g, b]| {
             let color = Color::srgb_u8(r, g, b).to_linear();
             color.to_f32_array()
         });
@@ -96,16 +173,16 @@ impl MatchColors {
                 [r, g, b, 1.0]
             })
         });
-        teams.chain(blocked).chain(marks).collect()
+        worn.chain(blocked).chain(marks).collect()
     }
 
-    /// The tag of a mesh of `paint`: its team's place, from 1, in its low 16 bits, and its
+    /// The tag of a mesh of `paint`: its wearer's place, from 1, in its low 16 bits, and its
     /// tint's, from 1, in its high 16, each 0 for none.
     pub(crate) fn tag(&self, paint: Paint) -> MeshTag {
-        let team = paint.team.map_or(0, |team| self.teams.place(team) + 1);
-        let tint = paint
-            .tint
-            .map_or(0, |tint| self.teams.colors().len() + tint.place() + 1);
+        let worn = self.file.teams().len() + self.players.len();
+        let wearer = paint.wearer.map_or(0, |wearer| self.place(wearer) + 1);
+        debug_assert!(wearer <= worn, "a player of the match");
+        let tint = paint.tint.map_or(0, |tint| worn + tint.place() + 1);
         debug_assert!(
             paint.tint.is_none_or(
                 |tint| tint.place() < 1 + self.marks.len() * usize::from(Self::FADE_STEPS)
@@ -116,34 +193,20 @@ impl MatchColors {
             tint < 1 << 15,
             "a tint's place below the bit of half opacity"
         );
-        let tag = u32::try_from(team | (tint << 16)).expect("at most 256 colors and the tints");
+        let tag = u32::try_from(wearer | (tint << 16)).expect("at most 2^15 colors");
         let half = match paint.opacity {
             Opacity::Full => 0,
             Opacity::Half => Self::HALF,
         };
         MeshTag::new(tag | half)
     }
-
-    /// The color of `team`.
-    pub(crate) fn team(&self, team: Team) -> Color {
-        let [r, g, b] = self.teams.colors()[self.teams.place(team)];
-        Color::srgb_u8(r, g, b)
-    }
-
-    /// The colors of every team, in their places' order.
-    pub(crate) fn teams(&self) -> impl Iterator<Item = Color> {
-        self.teams
-            .colors()
-            .iter()
-            .map(|&[r, g, b]| Color::srgb_u8(r, g, b))
-    }
 }
 
 impl Paint {
-    /// The paint of a model of a unit of `team` that holds `tags`, of no tint.
-    pub(crate) const fn of(team: Team, tags: TagSet) -> Self {
+    /// The paint of a model of a unit that wears `wearer`'s color and holds `tags`, of no tint.
+    pub(crate) const fn of(wearer: Wearer, tags: TagSet) -> Self {
         Self {
-            team: Some(team),
+            wearer: Some(wearer),
             tint: None,
             opacity: Opacity::of(tags),
         }
@@ -175,21 +238,24 @@ impl Tint {
 
 #[cfg(test)]
 mod tests {
-    use campfire_common::DeclaredName;
+    use std::collections::BTreeMap;
+
+    use campfire_client_files::PlayerColors;
+    use campfire_common::PlayerSlot;
     use campfire_math::Num;
 
     use super::*;
 
     #[test]
-    fn a_tag_names_its_team_s_place_low_and_its_tint_s_high_each_from_one() {
-        // Two teams' colors, then the one tint: team 3 is the second's place, 2, and the tint
-        // is third, so 3 in the high half.
-        let teams = TeamColors::new(vec![[255, 0, 0], [0, 0, 255]]).unwrap();
-        let colors = MatchColors::new(teams, &[]);
+    fn a_tag_names_its_wearer_s_place_low_and_its_tint_s_high_each_from_one() {
+        // Two teams' colors and no player's, then the one tint: team 3 is the second's place, 2,
+        // and the tint is third, so 3 in the high half.
+        let file = || ColorsFile::new(vec![[255, 0, 0], [0, 0, 255]], None).unwrap();
+        let colors = MatchColors::new(file(), 0, &[]);
         let tag = |team: Option<u8>, tint| {
             colors
                 .tag(Paint {
-                    team: team.map(Team::new),
+                    wearer: team.map(|team| Wearer::Team(Team::new(team))),
                     tint,
                     opacity: Opacity::Full,
                 })
@@ -203,10 +269,10 @@ mod tests {
         // Half opacity is the top bit, beside the team's and the tint's places.
         let half = |team: Option<u8>, tint| {
             let opacity = Opacity::Half;
-            let team = team.map(Team::new);
+            let wearer = team.map(|team| Wearer::Team(Team::new(team)));
             colors
                 .tag(Paint {
-                    team,
+                    wearer,
                     tint,
                     opacity,
                 })
@@ -232,7 +298,6 @@ mod tests {
                 [1.0, 0.0, 0.0, 1.0]
             ]
         );
-        assert_eq!(colors.teams().count(), 2);
         // A mark's tint of −0.5 follows the build's, in 30 steps of its fade: team 3 and the
         // mark's first step, the third color past the two teams', 4, and its last, 33.
         let mark = TagMark {
@@ -242,16 +307,13 @@ mod tests {
             stills: true,
             icon: None,
         };
-        let colors = MatchColors::new(
-            TeamColors::new(vec![[255, 0, 0], [0, 0, 255]]).unwrap(),
-            &[mark],
-        );
+        let colors = MatchColors::new(file(), 0, &[mark]);
         let tag = |step| {
             let tint = Some(Tint::Mark { mark: 0, step });
             let opacity = Opacity::Full;
             colors
                 .tag(Paint {
-                    team: None,
+                    wearer: None,
                     tint,
                     opacity,
                 })
@@ -264,5 +326,35 @@ mod tests {
         let first = -0.5 * 1.0 / 30.0;
         assert_eq!(linear[3], [first, first, first, 1.0]);
         assert_eq!(linear[32], [-0.5, -0.5, -0.5, 1.0]);
+    }
+    #[test]
+    fn a_player_wears_the_color_it_holds_or_its_team_s() {
+        let name = |text: &str| DeclaredName::new(text).unwrap();
+        let own = PlayerColors {
+            choice: name("color"),
+            values: BTreeMap::from([(name("gold"), [255, 255, 0])]),
+        };
+        let file = ColorsFile::new(vec![[255, 0, 0], [0, 0, 255]], Some(own)).unwrap();
+        let mut colors = MatchColors::new(file, 3, &[]);
+        let player = |player_slot| Wearer::Player(PlayerSlot::new(player_slot));
+        // Two teams, then three players, whose places follow the teams'; the tint is the sixth.
+        assert_eq!([player(0), player(2)].map(|at| colors.place(at)), [2, 4]);
+        let blocked = Paint {
+            wearer: Some(player(2)),
+            tint: Some(Tint::Blocked),
+            opacity: Opacity::Full,
+        };
+        assert_eq!(colors.tag(blocked).value, 5 | (6 << 16));
+        // Until they are known, the teams' in turn.
+        assert_eq!(colors.rgb(player(2)), [255, 0, 0]);
+        let (gold, rose) = (name("gold"), name("rose"));
+        let held = |value| colors.color_of(Team::new(1), |_| value);
+        assert_eq!(held(Some(&gold)), [255, 255, 0]);
+        assert_eq!(held(None), [0, 0, 255]);
+        // A value the file gives no color is its team's too.
+        assert_eq!(held(Some(&rose)), [0, 0, 255]);
+        colors.players[2] = [255, 255, 0];
+        assert_eq!(colors.rgb(player(2)), [255, 255, 0]);
+        assert_eq!(colors.linear()[4], [1.0, 1.0, 0.0, 1.0]);
     }
 }

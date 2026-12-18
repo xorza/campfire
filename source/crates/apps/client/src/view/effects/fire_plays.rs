@@ -13,9 +13,10 @@ use crate::view::effects::EffectsPlugin;
 use crate::view::effects::beam_run::{Beam, BeamRun};
 use crate::view::effects::drawing_follows::DrawingFollows;
 use crate::view::effects::effect_book::EffectBook;
-use crate::view::effects::effect_plays::EffectPlays;
+use crate::view::effects::effect_plays::{EffectPlays, FireSoundPlay};
 use crate::view::effects::muzzle_flashes::MuzzleFlashes;
-use crate::view::effects::particle_run::{HeardAt, ParticleRun, SoundSource};
+use crate::view::effects::particle_run::{HeardAt, HeldAt, ParticleRun, SoundSource};
+use crate::view::effects::tracer_run::TracerRun;
 use crate::view::fire_seen::{DrawnShot, FireSeen, SeenShots, ShotFrom};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::look_states::LookStates;
@@ -90,19 +91,22 @@ impl EffectsPlugin {
         });
     }
 
-    /// Plays each shot its drawing fired this frame: its fire's sound at its unit's drawing, its
-    /// fire effect where the shot fired, the systems it attaches following the drawing, its hit
-    /// of a weapon of no projectile at its target's drawing (02-engine-core.md, A shot's effect at
-    /// its barrel), and its beam from where it fired to its target's drawing, or to the ground
-    /// its attack aims at (02-engine-core.md, A beam is a look of its shot). A
-    /// slot's shot aims at what its unit's attack aims at, a defense's at the unit it struck; a
-    /// target the client does not hold is struck by no hit and drawn no beam.
+    /// Plays each shot its drawing fired this frame: its fire's sound at its unit's drawing, or a
+    /// loop of it the drawing holds that long past the shot (02-engine-core.md, A loop is held),
+    /// its fire effect where the shot fired, the systems it attaches following the drawing, the
+    /// tracers it shoots toward the shot's end, as the beam's (02-engine-core.md, A tracer is a
+    /// streak toward the target), its hit of a weapon of no projectile at its target's drawing
+    /// (02-engine-core.md, A shot's effect at its barrel), and its beam from where it fired to its
+    /// target's drawing, or to the ground its attack aims at (02-engine-core.md, A beam is a look
+    /// of its shot). A slot's shot aims at what its unit's attack aims at, a defense's at the unit
+    /// it struck; a target the client does not hold is struck by no hit and drawn no beam.
     pub(super) fn play_fires(
         (book, plays, time): (Res<'_, EffectBook>, Res<'_, EffectPlays>, Res<'_, Time>),
-        (mut run, mut follows, mut beams): (
+        (mut run, mut follows, mut beams, mut tracers_run): (
             ResMut<'_, ParticleRun>,
             ResMut<'_, DrawingFollows>,
             ResMut<'_, BeamRun>,
+            ResMut<'_, TracerRun>,
         ),
         (shots, index, heights, lifts): (
             Res<'_, SeenShots>,
@@ -124,21 +128,31 @@ impl EffectsPlugin {
             let Ok((progress, owner, &team)) = shooting.get(shot.unit) else {
                 continue;
             };
-            if let (Some(sound), Ok(place)) = (plays.fire_sound, places.get(root)) {
-                run.hear(HeardAt {
+            let source = Some(SoundSource {
+                owner: owner.map(|owner| owner.player_slot()),
+                team,
+            });
+            match plays.fire_sound {
+                Some(FireSoundPlay {
                     sound,
-                    at: place.translation(),
-                    source: Some(SoundSource {
-                        owner: owner.map(|owner| owner.player_slot()),
-                        team,
-                    }),
-                });
-            }
-            if let (Some(fire), Ok(place)) = (plays.fire, places.get(at)) {
-                run.play(&book, fire, place.affine(), &ground);
-                if let Ok(root_at) = places.get(root) {
-                    follows.follow_last(&run, root, root_at.affine());
+                    held: Some(held),
+                }) => run.hold(HeldAt {
+                    sound,
+                    holder: root,
+                    source,
+                    until: time.elapsed() + held,
+                }),
+                Some(FireSoundPlay { sound, held: None }) => {
+                    if let Ok(place) = places.get(root) {
+                        run.hear(HeardAt {
+                            sound,
+                            at: place.translation(),
+                            source,
+                            follows: None,
+                        });
+                    }
                 }
+                None => {}
             }
             let aim = match shot.from {
                 ShotFrom::Slot(_) => progress.attacking(),
@@ -152,6 +166,23 @@ impl EffectsPlugin {
                 let root = drawing.root();
                 Some((root, places.get(root).ok()?.translation()))
             });
+            let end = match (aim, target) {
+                (_, Some((root, end))) => Some((Some(root), end)),
+                (Some(AttackAim::Ground(point)), None) => {
+                    Some((None, map_metric::ground(Position::from(point), lifts.get())))
+                }
+                _ => None,
+            };
+            if let (Some(fire), Ok(place)) = (plays.fire, places.get(at)) {
+                run.play(&book, fire, place.affine(), &ground);
+                if let Ok(root_at) = places.get(root) {
+                    follows.follow_last(&run, root, root_at.affine());
+                }
+                if let Some((_, end)) = end {
+                    let tracers = book.list_tracers(fire);
+                    tracers_run.shoot(tracers, place.translation(), end, book.step());
+                }
+            }
             if let (Some(hit), Some((target, _))) = (plays.hit, target)
                 && let Ok(place) = places.get(target)
             {
@@ -159,13 +190,6 @@ impl EffectsPlugin {
             }
             let Some(play) = plays.beam else {
                 continue;
-            };
-            let end = match (aim, target) {
-                (_, Some((root, end))) => Some((Some(root), end)),
-                (Some(AttackAim::Ground(point)), None) => {
-                    Some((None, map_metric::ground(Position::from(point), lifts.get())))
-                }
-                _ => None,
             };
             if let Some((to, end)) = end {
                 beams.add(Beam {

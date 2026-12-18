@@ -14,7 +14,7 @@ use campfire_orders::Ai;
 use campfire_script::{BudgetSetup, ScriptLimits};
 use campfire_sim::{Capability, SimWorld};
 use campfire_stats::{ModifierBook, ParamBook, StatBook, StatRule};
-use campfire_units::{Layer, PoolId, StatId};
+use campfire_units::{Layer, PoolId, StatId, Surface};
 use campfire_values::{
     ActionId, DamageKind, DeathKind, ModifierId, PathId, PerkId, ResourceId, Stat, Tag, Team,
     TrackId, UnitType,
@@ -107,7 +107,7 @@ fn a_book_goes_in_only_for_its_owner_and_the_scripts_it_needs() {
 
 #[test]
 fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
-    // Of the 18 kinds the release's modules declare, each has a table in the names a match of
+    // Of the 20 kinds the release's modules declare, each has a table in the names a match of
     // stats alone builds, a module it does not run an empty one, as `combat`'s damage kinds.
     let books = stats_books();
     let tables = books.names.tables();
@@ -126,6 +126,7 @@ fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
         TypeId::of::<DamageKind>(),
         TypeId::of::<DeathKind>(),
         TypeId::of::<Layer>(),
+        TypeId::of::<Surface>(),
         TypeId::of::<PathId>(),
         TypeId::of::<PerkId>(),
         TypeId::of::<TrackId>(),
@@ -133,7 +134,7 @@ fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
         TypeId::of::<PoolId>(),
         TypeId::of::<StatId>(),
     ]);
-    assert_eq!(declared.len(), 19);
+    assert_eq!(declared.len(), 20);
     assert_eq!(held, declared);
     assert_eq!(books.names.count::<DamageKind>(), 0);
 }

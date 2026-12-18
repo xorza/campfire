@@ -28,6 +28,7 @@ use crate::import_stamp::ImportStamp;
 use crate::pins::{Fingerprints, MAP};
 use crate::play_selection::PlaySelection;
 
+mod ai_counted;
 mod aircraft_play;
 mod alliance_play;
 mod attack_play;
@@ -86,6 +87,7 @@ mod science_play;
 mod scrambler_play;
 mod sets_play;
 mod shield_play;
+mod skirmish_ai_play;
 mod skirmish_play;
 mod spawn_play;
 mod spy_play;
@@ -195,6 +197,7 @@ fn check(out: &Path, selection: &PlaySelection) -> Result<Vec<CheckFailure>, Che
     check.end()?;
     check.shell()?;
     check.sounds()?;
+    check.skirmish_ai()?;
     check.combat();
     check.movers();
     check.plays()

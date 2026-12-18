@@ -1,12 +1,15 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 
-use bevy_math::{Quat, Vec3};
+use bevy_math::{Quat, Vec2, Vec3};
 use campfire_client_files::{
     ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
-    EffectList, EffectsFields, EmissionVelocity, EmissionVolume, ListedSystem, LookDraw, OrbitLook,
-    ParticleSystem, SlaveSystem, SoundEvent, Spread, StreamLook, TrackLook, TreadLook,
+    DamageLook, EffectList, EffectsFields, EmissionVelocity, EmissionVolume, FireSound, LightPulse,
+    ListScorch, ListTracer, ListedSystem, LookDraw, NodeSpread, OrbitLook, ParticleDraw,
+    ParticleFacing, ParticleShape, ParticleSystem, ParticleWind, ScorchCell, ScorchMarks,
+    ShakeCarry, SlaveSystem, SoundEvent, Spread, StagePlay, StreamLook, TrackLook, TreadLook,
+    WayLook, WindTurn,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -18,11 +21,17 @@ use crate::zero_hour::client::sound_import::SoundImport;
 use crate::zero_hour::error::{NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
-use crate::zero_hour::format::ini::fx_list_ini::{FxListIni, FxNugget, NuggetKind, ParticleNugget};
+use crate::zero_hour::format::ini::fx_list_ini::{
+    FxListIni, FxNugget, NuggetKind, ParticleNugget, PulseNugget, ScorchKind, ScorchNugget,
+    TracerNugget,
+};
+use crate::zero_hour::format::ini::game_data_ini::IniShakes;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_death::DeathPhase;
+use crate::zero_hour::format::ini::object_ini::ini_die::IniDie;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::ini_way::IniWay;
 use crate::zero_hour::format::ini::object_ini::neutron_blast::NeutronBlast;
 use crate::zero_hour::format::ini::particle_system_ini::{
     IniKey, IniParticleSystem, KEYS, ParticleKind, ParticlePriority, ParticleShader,
@@ -36,7 +45,6 @@ use crate::zero_hour::looks::looks_import::ImportedLooks;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::loss_log::LossLog;
-use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -55,6 +63,10 @@ pub(crate) struct EffectsImport {
     lists: BTreeMap<DeclaredName, EffectList>,
     /// The most particles alive at once.
     cap: u32,
+    /// How a shake of the view carries.
+    shakes: ShakeCarry,
+    /// How the scorches mark the ground, none of an install whose lists scorch nothing.
+    scorches: Option<ScorchMarks>,
     pub(crate) textures: BTreeSet<ArchivePath>,
 }
 
@@ -68,22 +80,89 @@ pub(crate) struct ActionSources<'a, C, T> {
     pub(crate) texture: T,
 }
 
-/// The sources of the effects: the install's systems and lists, the systems its weapons'
-/// projectiles carry, by their names, the most particles alive at once, and where the archives
-/// hold a texture of a name.
+/// The sources of the effects: the install's systems and lists, its weapons, whose speeds a
+/// tracer of none of its own takes, the systems its weapons' projectiles carry, by their names,
+/// the most particles alive at once, the view's shakes, and where the archives hold a texture of
+/// a name.
 #[derive(Debug)]
 pub(crate) struct EffectSources<'a, F> {
     pub(crate) systems: &'a ParticleSystemIni,
     pub(crate) lists: &'a FxListIni,
+    pub(crate) weapons: &'a WeaponIni,
     pub(crate) trails: &'a [&'a str],
     pub(crate) cap: u32,
+    pub(crate) shakes: IniShakes,
     pub(crate) texture: F,
+}
+
+/// What a system the import keeps draws: its texture, which the archives hold at its path, or a
+/// smudge, of none.
+#[derive(Debug)]
+enum SystemDraw {
+    Texture(ArchivePath),
+    Smudge,
 }
 
 impl EffectsImport {
     /// The width of a track whose model names no tread bones, 1.4 cells of 10
     /// (`W3DTerrainTracks.cpp`, `DEFAULT_TRACK_SPACING`).
     const TRACK_WIDTH: f32 = 14.0;
+
+    /// The share of its strength a shake keeps each step, and the strength at or below which it
+    /// stills (`W3DView::stepView`).
+    const SHAKE_KEEP: f32 = 0.75;
+    const SHAKE_STILL: f32 = 0.01;
+
+    /// The most pulses alive at once, as the terrain lights the first 20 of the scene's dynamic
+    /// lights (`MAX_ENABLED_DYNAMIC_LIGHTS`).
+    const MOST_PULSES: u16 = 20;
+
+    /// The least sum of a pulse's inner radius, 1, and its radius that `createLightPulse` lights,
+    /// `2 × PATHFIND_CELL_SIZE_F + 1`.
+    const LEAST_PULSE: f32 = 21.0;
+
+    /// The layers a volume particle draws in, which retail sets for all
+    /// (`OPTIMUM_VOLUME_PARTICLE_DEPTH`).
+    const VOLUME_LAYERS: NonZeroU8 = NonZeroU8::new(6).unwrap();
+
+    /// The head of a texture's name that makes its system a smudge, case ignored.
+    const SMUDGE_NAME: &str = "SMUDGE.";
+
+    /// The most of its side a smudge's middle moves along each side, drawn anew each step
+    /// (`ParticleSystemManager::update`'s smudge offset).
+    const SMUDGE_JITTER: f32 = 0.06;
+
+    /// The color a smudge tints what lies behind it by (`W3DSmudgeManager::render`'s
+    /// `THE_COLOR`).
+    const SMUDGE_TINT: [f32; 3] = [1.0, 238.0 / 255.0, 221.0 / 255.0];
+
+    /// A wind's change a step as it starts, which no field sets
+    /// (`ParticleSystemInfo::m_windAngleChange`), the least a wind to and fro changes
+    /// (`MINIMUM_CHANGE`), a particle's push, twice its draw of 0.7 to 1.3, and the distances
+    /// within which it is pushed whole and past which not at all (`Particle::doWindMotion`).
+    const WIND_CHANGE: f32 = 0.15;
+    const WIND_LEAST: f32 = 0.005;
+    const WIND_PUSH: Spread = Spread {
+        low: 1.4,
+        high: 2.6,
+    };
+    const WIND_FULL: f32 = 75.0;
+    const WIND_REACH: f32 = 200.0;
+
+    /// The texture of the scorches (`ScorchTextureClass`), its cells three a row, 1.5 of a
+    /// cell's side apart, of a quarter of the texture's side each (`W3DScorch::writeScorchToBuffer`).
+    const SCORCH_TEXTURE: &str = "EXScorch01.tga";
+    const SCORCHES_A_ROW: u8 = 3;
+    const SCORCH_PITCH: f32 = 1.5;
+    const SCORCH_SIDE: f32 = 0.25;
+
+    /// The most scorches at once (`MAX_SCORCH_MARKS`) and the most vertices they draw over
+    /// (`MAX_SCORCH_VERTEX`).
+    const MOST_SCORCHES: u16 = 500;
+    const SCORCH_VERTICES: u32 = 32768;
+
+    /// A scorch's lift over the terrain, a tenth of a height step, `MAP_HEIGHT_SCALE / 10`.
+    const SCORCH_LIFT: f32 = 10.0 / 16.0 / 10.0;
 
     /// The effects of `sources`, each list's sounds of `sounds` (02-engine-core.md, A sound is an
     /// effect); an error for two systems or two lists whose names give one, a texture of a name no
@@ -99,33 +178,97 @@ impl EffectsImport {
         W: FnMut(&PackagePath, &[u8]) -> Result<(), ZeroHourError>,
     {
         let names = Self::names(NameSpace::System, sources.systems.systems().keys())?;
+        let scorched = (sources.texture)(Self::SCORCH_TEXTURE);
         let mut drawn = BTreeMap::new();
         for (name, system) in sources.systems.systems() {
+            // A system of a smudge's texture draws a smudge, whatever its kind, as TheSuperHackers'
+            // `PRESERVE_RETAIL_PARTICLES` takes retail's (09-zero-hour.md, A smudge is a texture's
+            // name).
+            let smudge = system.kind == ParticleKind::Smudge
+                || (system.texture.get(..Self::SMUDGE_NAME.len()))
+                    .is_some_and(|head| head.eq_ignore_ascii_case(Self::SMUDGE_NAME));
+            if smudge {
+                drawn.insert(name.as_str(), SystemDraw::Smudge);
+                continue;
+            }
+            // A drawable's particles draw nothing, as the game's draw passes over their system
+            // (02-engine-core.md, Streaks and volumes are particles drawn otherwise).
+            if system.kind == ParticleKind::Drawable {
+                continue;
+            }
             let cause = match (system.kind, system.shader) {
-                (ParticleKind::Particle, ParticleShader::None) => Some(EffectDropCause::Shader),
-                (ParticleKind::Particle, _) => None,
-                _ => Some(EffectDropCause::Kind),
+                (
+                    ParticleKind::Particle | ParticleKind::Streak | ParticleKind::VolumeParticle,
+                    ParticleShader::None,
+                ) => Some(EffectDropCause::Shader),
+                (
+                    ParticleKind::Particle | ParticleKind::Streak | ParticleKind::VolumeParticle,
+                    _,
+                ) => None,
+                (ParticleKind::None | ParticleKind::Drawable | ParticleKind::Smudge, _) => {
+                    Some(EffectDropCause::Kind)
+                }
             };
             let texture = (sources.texture)(&system.texture);
             match (cause, texture) {
                 (Some(cause), _) => losses.drop(Dropped::of(name, cause)),
                 (None, None) => losses.drop(Dropped::of(name, EffectDropCause::Texture)),
                 (None, Some(texture)) => {
-                    drawn.insert(name.as_str(), texture);
+                    drawn.insert(name.as_str(), SystemDraw::Texture(texture));
                 }
             }
         }
         let mut lists = BTreeMap::new();
         let mut open = Vec::new();
         let list_names = Self::names(NameSpace::List, sources.lists.lists().keys())?;
+        // The speeds of the weapons that fire each list, in their names' order, which its
+        // tracers of no speed take, as `Weapon::fireWeaponTemplate` passes its own.
+        let mut fired_at: BTreeMap<DeclaredName, Vec<f32>> = BTreeMap::new();
+        for weapon in sources.weapons.weapons().values() {
+            let fired = weapon.fire_fx.as_deref().map(ImportName::latin);
+            if let Some(Ok(list)) = fired.map(|name| name.declared()) {
+                fired_at.entry(list).or_default().push(weapon.speed);
+            }
+        }
         for (name, nuggets) in sources.lists.lists() {
+            let speeds = fired_at
+                .get(&list_names[name.as_str()])
+                .map_or(&[][..], Vec::as_slice);
             let mut systems = Vec::new();
             let mut heard = Vec::new();
+            let mut shake = None;
+            let mut pulses = Vec::new();
+            let mut scorches = Vec::new();
+            let mut tracers = Vec::new();
             for nugget in nuggets {
                 let particles = match nugget {
                     FxNugget::ParticleSystem(particles) => particles,
                     FxNugget::Sound(sound) => {
                         heard.extend(sounds.event(sound, losses)?);
+                        continue;
+                    }
+                    // Shakes of one list add, each of an angle drawn after the last's.
+                    FxNugget::Shake(kind) => {
+                        let strength = sources.shakes.intensity(*kind);
+                        if strength > 0.0 {
+                            shake = Some(shake.unwrap_or(0.0) + strength);
+                        }
+                        continue;
+                    }
+                    FxNugget::Pulse(pulse) => {
+                        pulses.extend(Self::pulse(name, pulse, losses));
+                        continue;
+                    }
+                    FxNugget::Tracer(tracer) => {
+                        tracers.extend(Self::tracer(name, *tracer, speeds, losses));
+                        continue;
+                    }
+                    FxNugget::Scorch(scorch) => {
+                        if scorched.is_none() {
+                            losses.drop(Dropped::of(name, EffectDropCause::Texture));
+                        } else {
+                            scorches.extend(Self::scorch(name, *scorch, losses));
+                        }
                         continue;
                     }
                     FxNugget::Other(kind) => {
@@ -144,10 +287,18 @@ impl EffectsImport {
                     systems.push(entry);
                 }
             }
-            if !systems.is_empty() || !heard.is_empty() {
+            let felt = shake.is_some()
+                || !pulses.is_empty()
+                || !scorches.is_empty()
+                || !tracers.is_empty();
+            if !systems.is_empty() || !heard.is_empty() || felt {
                 let list = EffectList {
                     systems,
                     sounds: heard,
+                    shake,
+                    pulses,
+                    scorches,
+                    tracers,
                 };
                 lists.insert(list_names[name.as_str()].clone(), list);
             }
@@ -174,7 +325,6 @@ impl EffectsImport {
         let mut textures = BTreeSet::new();
         for name in kept {
             let system = &sources.systems.systems()[name];
-            let texture = drawn[name].clone();
             // A slave's particles stand off by the slave's own `SlavePosOffset`, as
             // `mergeRelatedParticleSystems` reads the slave's.
             let slave_offset = sources
@@ -182,8 +332,8 @@ impl EffectsImport {
                 .systems()
                 .get(&system.slave)
                 .map_or([0.0; 3], |slave| slave.slave_offset);
-            let texture_path = game_path::texture(&texture)?;
-            let converted = Self::system(system, &texture_path, slave_offset, |named| {
+            let wind = Self::wind(system, name, losses);
+            let named = |named: &str| {
                 if named.is_empty() {
                     return None;
                 }
@@ -194,17 +344,42 @@ impl EffectsImport {
                     return None;
                 }
                 Some(names[named].clone())
-            });
-            if !matches!(system.wind, WindMotion::None | WindMotion::Unused) {
-                losses.drop(Dropped::of(name, EffectDropCause::Wind));
-            }
-            textures.insert(texture);
-            systems.insert(names[name].clone(), converted);
+            };
+            let converted = match &drawn[name] {
+                SystemDraw::Texture(texture) => {
+                    let draw = Self::painted(system, game_path::texture(texture)?);
+                    textures.insert(texture.clone());
+                    Self::system(system, draw, slave_offset, named)
+                }
+                SystemDraw::Smudge => {
+                    let draw = ParticleDraw::Smudge {
+                        jitter: Self::SMUDGE_JITTER,
+                    };
+                    Self::smudge(system, Self::system(system, draw, slave_offset, named))
+                }
+            };
+            systems.insert(names[name].clone(), ParticleSystem { wind, ..converted });
         }
+        let any_scorch = lists.values().any(|list| !list.scorches.is_empty());
+        let scorches = match scorched.filter(|_| any_scorch) {
+            Some(texture) => {
+                let marks = Self::scorch_marks(game_path::texture(&texture)?);
+                textures.insert(texture);
+                Some(marks)
+            }
+            None => None,
+        };
         Ok(Self {
             systems,
             lists,
             cap: sources.cap,
+            shakes: ShakeCarry {
+                range: sources.shakes.range,
+                most: sources.shakes.most,
+                keep: Self::SHAKE_KEEP,
+                still: Self::SHAKE_STILL,
+            },
+            scorches,
             textures,
         })
     }
@@ -218,21 +393,25 @@ impl EffectsImport {
             systems: self.systems,
             sounds,
             lists: self.lists,
+            shakes: self.shakes,
+            pulses: Self::MOST_PULSES,
+            scorches: self.scorches,
             ..EffectsFields::new(game_frames::SECONDS, self.cap)
         }
     }
 
     /// Names, in `looks`, the effects each unit type of an object of `objects` plays as it dies, of
-    /// the lists it holds: at its start the `DeathFX` of its first `FXListDie` that applies and the
-    /// first FX list of the `INITIAL` phase of the slow death a normal death most likely takes, and
-    /// at its middle and its end that death's `MIDPOINT` and `FINAL` (02-engine-core.md, A death
-    /// plays its phases); an aircraft's fall's, of the fall the wrecks' import named; and what its
+    /// the lists it holds: each way's, as the wrecks' import named its ways, the FX lists of its
+    /// slow death's `INITIAL`, `MIDPOINT` and `FINAL` phases (02-engine-core.md, A death plays its
+    /// phases), or an aircraft's fall's; each die's, an `FXListDie`'s `DeathFX` and an
+    /// `InstantDeathBehavior`'s FX lists, a die that plays nothing left (02-engine-core.md, A
+    /// death plays by its kind), and its ways left when none plays anything; and what its
     /// treads do, their particle systems of the file and their track: its marks' texture, which
     /// `texture` finds and the import converts, of the look's width, or the game's
     /// `DEFAULT_TRACK_SPACING` for a model of no tread bones (02-engine-core.md, A tread throws
     /// dust while it drives; 02-engine-core.md, A tread lays track marks). It counts what it leaves
-    /// of each: a phase's other lists and its weapons, a tread's system the file lacks and a
-    /// texture no archive holds. An error for an object of no name a package holds.
+    /// of each: a fall's phases, a tread's system the file lacks and a texture no archive holds.
+    /// An error for an object of no name a package holds.
     pub(crate) fn name_deaths(
         &mut self,
         objects: &ObjectIni,
@@ -251,36 +430,58 @@ impl EffectsImport {
             let Some(look) = looks.get_mut(declared) else {
                 continue;
             };
-            let phases = object.slow_death().map(|death| &death.phases);
-            let firsts = phases.map(|phases| {
-                phases
-                    .each_ref()
-                    .map(|phase| phase.effects.first().map(String::as_str))
-            });
-            let [initial, midpoint, last] = firsts.unwrap_or_default();
-            let death = &mut look.death;
-            death.start = self.lists(object.death_effect().into_iter().chain(initial))?;
-            death.middle = self.lists(midpoint)?;
-            death.end = self.lists(last)?;
-            if let (Some(falls), Some(fall)) = (&mut death.fall, object.fall()) {
-                falls.start.effects = self.lists(fall.start.effect.as_deref())?;
-                falls.hit.effects = self.lists(fall.hit.effect.as_deref())?;
-                falls.blow_up.effects = self.lists(fall.blow_up.effect.as_deref())?;
-                if let Some(ground) = &mut falls.ground {
-                    ground.stage.effects = self.lists(fall.ground.effect.as_deref())?;
-                }
-            }
             let name = &object.name;
-            let fall_phases = object.fall_death().map(|death| &death.phases);
-            if fall_phases
-                .is_some_and(|phases| phases.iter().any(|phase| *phase != DeathPhase::NONE))
-            {
-                losses.drop(Dropped::of(name, EffectDropCause::FallPhase));
-            }
-            for phase in phases.into_iter().flatten() {
-                if phase.effects.len() > 1 {
-                    losses.drop(Dropped::of(name, EffectDropCause::DeathChoice));
+            let death = &mut look.death;
+            assert_eq!(
+                death.ways.len(),
+                object.death_ways().count(),
+                "the wrecks named each way"
+            );
+            assert_eq!(
+                death.dies.len(),
+                object.dies().flatten().count(),
+                "the wrecks named each die"
+            );
+            for (way, taken) in death.ways.iter_mut().zip(object.death_ways()) {
+                let IniWay::Slow(slow) = taken else {
+                    continue;
+                };
+                let phases = &slow.phases;
+                let Some(falls) = &slow.fall else {
+                    let [start, middle, end] = phases
+                        .each_ref()
+                        .map(|phase| phase.effects.iter().map(String::as_str));
+                    way.start = self.lists(start)?;
+                    way.middle = self.lists(middle)?;
+                    way.end = self.lists(end)?;
+                    continue;
+                };
+                if let Some(fall) = &mut way.fall {
+                    fall.start.effects = self.lists(falls.start.effect.as_deref())?;
+                    fall.hit.effects = self.lists(falls.hit.effect.as_deref())?;
+                    fall.blow_up.effects = self.lists(falls.blow_up.effect.as_deref())?;
+                    if let Some(ground) = &mut fall.ground {
+                        ground.stage.effects = self.lists(falls.ground.effect.as_deref())?;
+                    }
                 }
+                if phases.iter().any(|phase| *phase != DeathPhase::NONE) {
+                    losses.drop(Dropped::of(name, EffectDropCause::FallPhase));
+                }
+            }
+            for (die, taken) in death.dies.iter_mut().zip(object.dies().flatten()) {
+                die.effects = match taken {
+                    IniDie::Effect(death) => self.lists(death.effect.as_deref())?,
+                    IniDie::Instant(death) => {
+                        self.lists(death.effects.iter().map(String::as_str))?
+                    }
+                    IniDie::Create(_) => Vec::new(),
+                };
+            }
+            death
+                .dies
+                .retain(|die| !(die.effects.is_empty() && die.wrecks.is_empty()));
+            if death.ways.iter().all(|way| *way == WayLook::NONE) {
+                death.ways.clear();
             }
             let mut tread = TreadLook::default();
             for draw in object.draws() {
@@ -326,6 +527,37 @@ impl EffectsImport {
                 for _ in systems.len()..before {
                     losses.drop(Dropped::of(name, EffectDropCause::NoSystem));
                 }
+            }
+            // A damage's effect or spread of a list or a system the effects lack plays not,
+            // counted, and a damage of none left goes.
+            if let Some(damage) = &mut look.damage {
+                let (lists, systems) = (&self.lists, &self.systems);
+                let spread = |spread: &NodeSpread| systems.contains_key(&spread.system);
+                let spreads = damage.spreads().iter().filter(|held| !spread(held));
+                let mut lacked: Vec<_> = spreads.map(|_| EffectDropCause::NoSystem).collect();
+                damage.retain(
+                    |effect| {
+                        let (held, cause) = match &effect.play {
+                            StagePlay::List(list) => {
+                                (lists.contains_key(list), EffectDropCause::NoList)
+                            }
+                            StagePlay::System(system) => {
+                                (systems.contains_key(system), EffectDropCause::NoSystem)
+                            }
+                        };
+                        if !held {
+                            lacked.push(cause);
+                        }
+                        held
+                    },
+                    spread,
+                );
+                for cause in lacked {
+                    losses.drop(Dropped::of(name, cause));
+                }
+            }
+            if look.damage.as_ref().is_some_and(DamageLook::is_empty) {
+                look.damage = None;
             }
         }
         Ok(())
@@ -374,12 +606,12 @@ impl EffectsImport {
             let hit = list(&weapon.detonation_fx).transpose()?.flatten();
             let fire_sound = match &weapon.fire_sound {
                 None => None,
-                Some(sound) => {
-                    if weapon.fire_sound_loop_ms > 0 {
-                        losses.drop(Dropped::of(sound, SoundDropCause::Loop));
-                    }
-                    sounds.event(sound, losses)?
-                }
+                Some(sound) => sounds.event(sound, losses)?.map(|sound| FireSound {
+                    sound,
+                    held_ms: u32::try_from(weapon.fire_sound_loop_ms)
+                        .ok()
+                        .and_then(NonZeroU32::new),
+                }),
             };
             let beam = match (
                 &weapon.laser,
@@ -676,11 +908,149 @@ impl EffectsImport {
     const fn nugget_cause(kind: NuggetKind) -> EffectDropCause {
         match kind {
             NuggetKind::RayEffect => EffectDropCause::RayEffect,
-            NuggetKind::Tracer => EffectDropCause::Tracer,
-            NuggetKind::LightPulse => EffectDropCause::LightPulse,
-            NuggetKind::ViewShake => EffectDropCause::ViewShake,
-            NuggetKind::TerrainScorch => EffectDropCause::TerrainScorch,
             NuggetKind::FxListAtBonePos => EffectDropCause::AtBone,
+        }
+    }
+
+    /// The pulse of the list `list` that `nugget` makes (02-engine-core.md, A light pulse is a Bevy
+    /// point light): its color's channels as shares of 255, its times in frames, as the game turns
+    /// them; none, counted, for one too small to light anything, whose inner radius of 1 and
+    /// radius add to less than `LEAST_PULSE`, or that never falls, of a fall of no frame. A pulse
+    /// sized by its object takes its `Radius`, counted.
+    fn pulse(list: &str, nugget: &PulseNugget, losses: &mut LossLog) -> Option<LightPulse> {
+        let frames = |ms: u32| {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "the game reads the milliseconds as a `Real`, as `(Real)val`"
+            )]
+            let frames = game_time::frames_of_duration(ms as f32)
+                .expect("a u32 of milliseconds is far below 2³¹ frames");
+            u32::try_from(frames).expect("below 2³¹ frames")
+        };
+        if !nugget.radius.is_finite() {
+            losses.drop(Dropped::of(list, EffectDropCause::Number));
+            return None;
+        }
+        let lights = 1.0 + nugget.radius >= Self::LEAST_PULSE;
+        let fall = NonZeroU32::new(frames(nugget.decrease_ms)).filter(|_| lights);
+        let Some(fall) = fall else {
+            losses.drop(Dropped::of(list, EffectDropCause::LightPulse));
+            return None;
+        };
+        if nugget.of_size > 0.0 {
+            losses.drop(Dropped::of(list, EffectDropCause::PulseSize));
+        }
+        Some(LightPulse {
+            color: nugget.color.map(|channel| f32::from(channel) / 255.0),
+            radius: nugget.radius,
+            rise: frames(nugget.increase_ms),
+            fall,
+        })
+    }
+
+    /// The scorch of the list `list` that `nugget` makes (02-engine-core.md, A scorch is a mark of
+    /// the ground): of its cell, or of the four scorches' at random, as
+    /// `TerrainScorchFXNugget::doFXPos` draws one from `SCORCH_1` to `SCORCH_4`; none, counted, for
+    /// one of no radius, which draws nothing a mark can show, or of a radius not finite.
+    fn scorch(list: &str, nugget: ScorchNugget, losses: &mut LossLog) -> Option<ListScorch> {
+        if !nugget.radius.is_finite() {
+            losses.drop(Dropped::of(list, EffectDropCause::Number));
+            return None;
+        }
+        if nugget.radius <= 0.0 {
+            losses.drop(Dropped::of(list, EffectDropCause::TerrainScorch));
+            return None;
+        }
+        let (first, last) = match nugget.kind {
+            ScorchKind::Scorch1 => (0, 0),
+            ScorchKind::Scorch2 => (1, 1),
+            ScorchKind::Scorch3 => (2, 2),
+            ScorchKind::Scorch4 => (3, 3),
+            ScorchKind::Shadow => (4, 4),
+            ScorchKind::Random => (0, 3),
+        };
+        Some(ListScorch {
+            radius: nugget.radius,
+            first,
+            last,
+        })
+    }
+
+    /// The tracer of the list `list` that `nugget` makes (02-engine-core.md, A tracer is a streak
+    /// toward the target): its color's channels as shares of 255, its chance at most 1, its speed
+    /// its own, or that of the first of `speeds`, the speeds of the weapons that fire the list,
+    /// counted where they differ; none, counted, for one that never shows, of no chance, no
+    /// width, no decay, or a length or a speed below 0, or one of no speed of a list no weapon
+    /// fires; or of a number not finite.
+    fn tracer(
+        list: &str,
+        nugget: TracerNugget,
+        speeds: &[f32],
+        losses: &mut LossLog,
+    ) -> Option<ListTracer> {
+        let numbers = [
+            nugget.length,
+            nugget.width,
+            nugget.speed,
+            nugget.decay,
+            nugget.probability,
+        ];
+        if !numbers.iter().all(|number| number.is_finite()) {
+            losses.drop(Dropped::of(list, EffectDropCause::Number));
+            return None;
+        }
+        let shows = nugget.probability > 0.0
+            && nugget.width > 0.0
+            && nugget.decay > 0.0
+            && nugget.length >= 0.0
+            && nugget.speed >= 0.0;
+        if !shows {
+            losses.drop(Dropped::of(list, EffectDropCause::Tracer));
+            return None;
+        }
+        let speed = if nugget.speed > 0.0 {
+            nugget.speed
+        } else {
+            let Some(&first) = speeds.first() else {
+                losses.drop(Dropped::of(list, EffectDropCause::TracerSpeed));
+                return None;
+            };
+            if speeds.iter().any(|&speed| speed != first) {
+                losses.drop(Dropped::of(list, EffectDropCause::TracerSpeed));
+            }
+            first
+        };
+        Some(ListTracer {
+            length: nugget.length,
+            width: nugget.width,
+            color: nugget.color.map(|channel| f32::from(channel) / 255.0),
+            speed,
+            decay: nugget.decay,
+            chance: nugget.probability.min(1.0),
+        })
+    }
+
+    /// The scorches' marks, of the texture `texture`: a cell of each kind a scorch names, its
+    /// texture's `v` running down as the game's `y` runs up, so up as the engine's `z` does not.
+    fn scorch_marks(texture: PackagePath) -> ScorchMarks {
+        let cells = (0..=4)
+            .map(|kind: u8| {
+                let corner = Vec2::new(
+                    f32::from(kind % Self::SCORCHES_A_ROW),
+                    f32::from(kind / Self::SCORCHES_A_ROW),
+                ) * (Self::SCORCH_PITCH * Self::SCORCH_SIDE);
+                ScorchCell {
+                    low: [corner.x, corner.y + Self::SCORCH_SIDE],
+                    high: [corner.x + Self::SCORCH_SIDE, corner.y],
+                }
+            })
+            .collect();
+        ScorchMarks {
+            texture,
+            cells,
+            most: Self::MOST_SCORCHES,
+            vertices: Self::SCORCH_VERTICES,
+            lift: Self::SCORCH_LIFT,
         }
     }
 
@@ -717,12 +1087,42 @@ impl EffectsImport {
         })
     }
 
-    /// The engine's system of `system`, of the texture `texture`, its slave's particles
+    /// The wind `system`, of `name`, moves its particles on, none for one it does not use; a
+    /// wind to and fro whose start may pass its end goes, as `updateWindMotion` asserts it never
+    /// does.
+    fn wind(system: &IniParticleSystem, name: &str, losses: &mut LossLog) -> Option<ParticleWind> {
+        let turn = match system.wind {
+            WindMotion::Unused => return None,
+            WindMotion::None => WindTurn::Still,
+            WindMotion::PingPong if system.wind_start.high >= system.wind_end.low => {
+                losses.drop(Dropped::of(name, EffectDropCause::Wind));
+                return None;
+            }
+            WindMotion::PingPong => WindTurn::PingPong {
+                change: Self::WIND_CHANGE,
+                changes: system.wind_change,
+                least: Self::WIND_LEAST,
+            },
+            WindMotion::Circular => WindTurn::Circular {
+                change: Self::WIND_CHANGE,
+            },
+        };
+        Some(ParticleWind {
+            turn,
+            start: system.wind_start,
+            end: system.wind_end,
+            push: Self::WIND_PUSH,
+            full: Self::WIND_FULL,
+            reach: Self::WIND_REACH,
+        })
+    }
+
+    /// The engine's system of `system`, drawn as `draw` says, its slave's particles
     /// `slave_offset` off its own, each system it names by its name `named` gives, none for one
     /// it drops.
     fn system(
         system: &IniParticleSystem,
-        texture: &PackagePath,
+        draw: ParticleDraw,
         slave_offset: [f32; 3],
         mut named: impl FnMut(&str) -> Option<DeclaredName>,
     ) -> ParticleSystem {
@@ -778,15 +1178,7 @@ impl EffectsImport {
         });
         ParticleSystem {
             rank: Self::rank(system.priority),
-            blend: match system.shader {
-                ParticleShader::Additive => Blend::Add,
-                ParticleShader::Alpha => Blend::Alpha,
-                ParticleShader::AlphaTest => Blend::Mask { cutoff: CUTOFF },
-                ParticleShader::Multiply => Blend::Multiply,
-                ParticleShader::None => unreachable!("a system of no shader is dropped"),
-            },
-            texture: texture.clone(),
-            ground_aligned: system.ground_aligned,
+            draw,
             up_towards_emitter: system.up_towards_emitter,
             above_ground_only: system.above_ground_only,
             angle: system.angle_z,
@@ -820,8 +1212,72 @@ impl EffectsImport {
             velocity,
             volume,
             hollow: system.hollow,
+            wind: None,
             slave,
             attached: named(&system.attached),
+        }
+    }
+
+    /// What `system` draws of its texture at `texture`: in its shader's blend, as squares of its
+    /// facing, of its volume's layers, or as a streak.
+    fn painted(system: &IniParticleSystem, texture: PackagePath) -> ParticleDraw {
+        let facing = if system.ground_aligned {
+            ParticleFacing::Ground
+        } else {
+            ParticleFacing::Camera
+        };
+        let shape = match system.kind {
+            ParticleKind::Particle => ParticleShape::Square {
+                facing,
+                layers: NonZeroU8::MIN,
+            },
+            ParticleKind::VolumeParticle => ParticleShape::Square {
+                facing,
+                layers: Self::VOLUME_LAYERS,
+            },
+            ParticleKind::Streak => ParticleShape::Streak { facing },
+            ParticleKind::None | ParticleKind::Drawable | ParticleKind::Smudge => {
+                unreachable!("a system of no drawn kind is dropped")
+            }
+        };
+        let blend = match system.shader {
+            ParticleShader::Additive => Blend::Add,
+            ParticleShader::Alpha => Blend::Alpha,
+            ParticleShader::AlphaTest => Blend::Mask { cutoff: CUTOFF },
+            ParticleShader::Multiply => Blend::Multiply,
+            ParticleShader::None => unreachable!("a system of no shader is dropped"),
+        };
+        ParticleDraw::Painted {
+            texture,
+            blend,
+            shape,
+        }
+    }
+
+    /// `converted`, the engine's system of the smudge `system`, as the game draws its smudges
+    /// (`W3DSmudgeManager::render`): tinted by `SMUDGE_TINT` alone, whatever its colors, and
+    /// square to the view, whatever its angles; of its first alpha alone when it adds, as
+    /// `Particle::update` moves no alpha of an additive system.
+    fn smudge(system: &IniParticleSystem, converted: ParticleSystem) -> ParticleSystem {
+        let still = Spread {
+            low: 0.0,
+            high: 0.0,
+        };
+        let mut alpha = converted.alpha;
+        if system.shader == ParticleShader::Additive {
+            alpha.truncate(1);
+        }
+        ParticleSystem {
+            alpha,
+            color: vec![ColorKey {
+                color: Self::SMUDGE_TINT,
+                at: 0,
+            }],
+            color_scale: still,
+            angle: still,
+            angular_rate: still,
+            up_towards_emitter: false,
+            ..converted
         }
     }
 

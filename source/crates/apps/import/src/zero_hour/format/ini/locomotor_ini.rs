@@ -166,7 +166,8 @@ struct Surfaces(u8);
 /// `TheLocomotorSurfaceTypeNames`, in order.
 const SURFACES: [&str; 5] = ["ground", "water", "cliff", "air", "rubble"];
 
-/// The bit of `AIR` among the surfaces.
+/// The bits of `WATER` and `AIR` among the surfaces.
+const WATER: usize = 1;
 const AIR: usize = 3;
 
 /// The template's number of a braking or a turning speed it leaves out, `BIGNUM`, a frame.
@@ -199,6 +200,11 @@ impl Locomotor {
     /// Whether it moves on the ground.
     pub(crate) const fn drives(&self) -> bool {
         self.surfaces.0 & 1 != 0
+    }
+
+    /// Whether it moves on `WATER`.
+    pub(crate) const fn sails(&self) -> bool {
+        self.surfaces.0 & (1 << WATER) != 0
     }
 
     /// Whether it moves on `AIR`.
@@ -356,8 +362,9 @@ impl FlagSet for Surfaces {
 #[cfg(test)]
 pub(crate) mod samples {
     /// `Data\INI\Locomotor.ini` of the fixture install: a tank's treads, which drive on the
-    /// ground and over rubble, a jet's wings, which only fly, and a parachute's canopy and a free
-    /// fall, which hover as low as they go.
+    /// ground and over rubble, a jet's wings, which only fly, a parachute's canopy and a free
+    /// fall, which hover as low as they go, a boat's hull, which moves on water alone, and an
+    /// amphibian's treads, on the ground and the water.
     pub(crate) const LOCOMOTORS: &str = "Locomotor TankTreads\r
   Surfaces = GROUND RUBBLE\r
   Speed = 30.5 ; units a second\r
@@ -410,6 +417,16 @@ Locomotor FreeFall\r
   PreferredHeight = -1\r
   Appearance = HOVER\r
 End\r
+Locomotor BoatHull\r
+  Surfaces = WATER\r
+  Speed = 20\r
+  TurnRate = 60\r
+End\r
+Locomotor AmphibiousTreads\r
+  Surfaces = GROUND WATER\r
+  Speed = 30.5\r
+  TurnRate = 90\r
+End\r
 ";
 }
 
@@ -428,6 +445,14 @@ mod tests {
         assert_eq!(treads.surfaces, Surfaces(0b1_0001));
         assert!(treads.drives());
         assert!(!ini.get("JetWings").unwrap().drives());
+        // The boat's hull moves on water alone, bit 1, and the amphibian's treads on the ground
+        // and the water; the tank's treads on no water.
+        let hull = *ini.get("BoatHull").unwrap();
+        assert_eq!(hull.surfaces, Surfaces(0b10));
+        assert!(hull.sails() && !hull.drives() && !hull.flies());
+        assert!(ini.get("AmphibiousTreads").unwrap().sails());
+        assert!(ini.get("AmphibiousTreads").unwrap().drives());
+        assert!(!treads.sails());
         // The helicopter's rotors fly on the air alone, and hover; the jet's wings do not hover,
         // and the treads drive, of no airborne height, the template's `INT_MAX`.
         let rotors = *ini.get("HeliRotors").unwrap();

@@ -32,12 +32,13 @@ use campfire_net_replication::{ReplicationReceiver, ReplicationSystems};
 use campfire_net_stack::ClientPlugins;
 use campfire_net_timeline::{Rollback, TimelineSystems};
 use campfire_package::ModePackages;
-use campfire_protocol::Signer;
+use campfire_protocol::{PlayerName, Signer};
 use campfire_runner::{SessionRules, TermsError};
 use campfire_sim::MatchRate;
 
 use crate::net_protocol::NetProtocolPlugin;
 use crate::sim_client::bot_leave::BotLeave;
+use crate::sim_client::client_chat::ClientChat;
 use crate::sim_client::client_console::ClientConsole;
 use crate::sim_client::client_reports::ClientReports;
 use crate::sim_client::join_link::{JoinLink, LeaveRequest, PendingJournalCommands};
@@ -46,6 +47,7 @@ use crate::sim_client::predicted_tick::PredictedTick;
 use crate::sim_client::tick_follow::TickFollow;
 
 pub(crate) mod bot_leave;
+pub(crate) mod client_chat;
 pub(crate) mod client_console;
 mod client_reports;
 pub(crate) mod join_link;
@@ -66,6 +68,8 @@ const PREDICTION_SEED: SegmentSeed = SegmentSeed::ZERO;
 pub struct SimClientPlugin {
     /// The signer of the player's Nostr identity, which signs the delegation.
     pub main: Arc<Signer>,
+    /// The player's name, which the delegation carries.
+    pub name: Option<PlayerName>,
     /// The signer of this session's key, which the delegation lets sign the player's inputs.
     pub session: SessionSigner,
     pub server: ServerPin,
@@ -125,6 +129,7 @@ impl Plugin for SimClientPlugin {
         world.insert_resource(self.os.clone());
         world.insert_resource(JoinState::new(Joining {
             main: Arc::clone(&self.main),
+            name: self.name.clone(),
             server: self.server,
             role: self.role,
             packages: Arc::clone(packages),
@@ -145,6 +150,7 @@ impl Plugin for SimClientPlugin {
             }
         }
         app.init_resource::<PendingOrders>();
+        app.init_resource::<ClientChat>();
         app.init_resource::<PendingJournalCommands>();
         app.init_resource::<WorkerFaults>();
         app.add_systems(Startup, PredictedTick::bound_frames);
@@ -173,6 +179,9 @@ impl Plugin for SimClientPlugin {
                 (
                     link,
                     PendingOrders::receive_acks,
+                    (ClientChat::send, ClientChat::receive)
+                        .chain()
+                        .after(JoinLink::receive_receipt),
                     ClientReports::end,
                     ClientReports::deaths.after(JoinLink::receive_receipt),
                 ),

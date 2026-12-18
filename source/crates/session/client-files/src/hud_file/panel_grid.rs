@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU8;
 
+use campfire_values::TextId;
 use serde::{Deserialize, Serialize};
 
 use crate::keys_file::Key;
@@ -31,8 +32,9 @@ pub enum PlaceOrder {
     Columns,
 }
 
-/// A button's icon and the key that presses it, none of each for a button of its text and no
-/// key (02-engine-core.md, A button's look is its action's).
+/// A button's icon, the key that presses it, and the text its tooltip shows under its name, none
+/// of each for a button of its text, no key and no description (02-engine-core.md, A button's
+/// look is its action's; 02-engine-core.md, A tooltip shows a description).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ButtonLook {
@@ -40,6 +42,8 @@ pub struct ButtonLook {
     pub icon: Option<PanelIcon>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<Key>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<TextId>,
 }
 
 /// A cell of a grid: its column and its row, from 0 at the left and the top.
@@ -72,6 +76,16 @@ impl PanelGrid {
                 row: along,
             },
         })
+    }
+
+    /// The place of `cell`, from 0, as `PanelGrid::cell` places it, so a list of the grid's
+    /// places, as a control bar's windows, holds the cell's at it.
+    pub const fn place_index(&self, cell: GridCell) -> usize {
+        let (column, row) = (cell.column as usize, cell.row as usize);
+        match self.order {
+            PlaceOrder::Rows => row * self.columns.get() as usize + column,
+            PlaceOrder::Columns => column * self.rows.get() as usize + row,
+        }
     }
 }
 

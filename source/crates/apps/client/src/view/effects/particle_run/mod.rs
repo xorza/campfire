@@ -1,15 +1,18 @@
 use std::f32::consts::{PI, TAU};
 use std::num::NonZeroUsize;
+use std::time::Duration;
 
+use bevy::ecs::entity::Entity;
 use bevy::ecs::resource::Resource;
 use bevy::math::{Affine3A, Vec2, Vec3};
 use campfire_client_files::{
-    AlphaKey, Blend, ColorKey, EmissionVelocity, EmissionVolume, ParticleSystem, Spread,
+    AlphaKey, Blend, ColorKey, EmissionVelocity, EmissionVolume, ParticleDraw, ParticleShape,
+    ParticleSystem, ParticleWind, Spread, WindTurn,
 };
 use campfire_common::PlayerSlot;
 use campfire_values::Team;
 
-use crate::view::effects::effect_book::{EffectBook, GroupId, ListId, SoundId};
+use crate::view::effects::effect_book::{EffectBook, GroupId, ListId, ParticleForm, SoundId};
 use crate::view::system_id::SystemId;
 use crate::view::view_dice::ViewDice;
 
@@ -38,16 +41,43 @@ pub(crate) struct ParticleRun {
     now: u64,
     /// The sounds the effects played since the sounds last took them, each at its place.
     heard: Vec<HeardAt>,
+    /// The sounds a holder asked to keep playing since the sounds last took them.
+    held: Vec<HeldAt>,
+    /// The lists that shake the view, pulse lights or scorch the ground played since the steps
+    /// last took them.
+    felt: Vec<FeltAt>,
 }
 
-/// A sound an effect, a fire or a voice played: its id, the place it plays at, and the player and
-/// the team of the unit that played it, which say who hears it, none for an effect of no unit's
-/// (02-engine-core.md, A sound is an effect).
+/// A list played that shakes the view, pulses lights or scorches the ground, and the place it
+/// played at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FeltAt {
+    pub(crate) list: ListId,
+    pub(crate) at: Vec3,
+}
+
+/// A sound an effect, a fire, a voice or a unit played: its id, the place it plays at, the player
+/// and the team of the unit that played it, which say who hears it, none for an effect of no
+/// unit's (02-engine-core.md, A sound is an effect), and the entity whose place it follows, none
+/// for none.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HeardAt {
     pub(crate) sound: SoundId,
     pub(crate) at: Vec3,
     pub(crate) source: Option<SoundSource>,
+    pub(crate) follows: Option<Entity>,
+}
+
+/// A sound a holder keeps playing (02-engine-core.md, A loop is held): its id, the entity it
+/// plays at and follows, the player and the team of the unit it plays for, and the time of the
+/// view's clock until which it holds it; asked again, a play of it the holder still holds is held
+/// to the later time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct HeldAt {
+    pub(crate) sound: SoundId,
+    pub(crate) holder: Entity,
+    pub(crate) source: Option<SoundSource>,
+    pub(crate) until: Duration,
 }
 
 /// The unit a sound plays for: its player, none for no player's, and its team.
@@ -83,8 +113,10 @@ struct SystemSlot {
 /// for a moving system's particles of a burst to spread along its move, whether it rides a
 /// particle or follows its object, the steps left of its
 /// delay, of its burst's and of its life, the system it emits into, that emits into it, and the
-/// particle it rides, how much a burst's sizes grew, how many particles it holds, whether it was
-/// stopped, and the scales of its particles' velocity, on its own axes, and of its bursts' counts.
+/// particle it rides, how much a burst's sizes grew, how many particles it holds, its oldest and
+/// its newest, linked through `Particle::system_older` and `Particle::system_newer`, and how many
+/// it made, whether it was stopped, the scales of its particles' velocity, on its own axes, and of
+/// its bursts' counts, and its wind.
 #[derive(Debug)]
 struct LiveSystem {
     id: SystemId,
@@ -102,9 +134,31 @@ struct LiveSystem {
     rider: Option<u32>,
     size_bonus: f32,
     particles: u32,
+    oldest: Option<u32>,
+    newest: Option<u32>,
+    made: u32,
     stopped: bool,
     velocity_scale: Vec3,
     count_scale: f32,
+    wind: Option<LiveWind>,
+}
+
+/// A system's wind as it turns: its angle, its change a step, the start and the end it turns
+/// between, and which of them it turns to (`ParticleSystem`'s `m_windAngle` and its kin).
+#[derive(Debug, Clone, Copy)]
+struct LiveWind {
+    angle: f32,
+    change: f32,
+    start: f32,
+    end: f32,
+    toward: WindToward,
+}
+
+/// Which end a wind turning to and fro turns to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindToward {
+    Start,
+    End,
 }
 
 /// The particles alive of one rank, from the oldest made to the newest, linked through
@@ -119,14 +173,19 @@ struct RankList {
 /// The ranks a particle may hold, each of a `u8`.
 const RANKS: usize = 1 << u8::BITS;
 
-/// A particle: the system it is of, the step it was made at, its rank
-/// under the cap and its neighbours among the particles of that rank, the system it carries, and
-/// its state, each value drawn once as it is made.
+/// A particle: the system it is of, its neighbours among that system's particles, the step it was
+/// made at and how many its system made before it, its rank under the cap and its neighbours among
+/// the particles of that rank, the system it carries, and its state, each value drawn once as it
+/// is made.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Particle {
     alive: bool,
     system: u32,
+    system_older: Option<u32>,
+    system_newer: Option<u32>,
     born: u64,
+    /// How many particles its system made before it, wrapping (`m_personality`).
+    pub(crate) ordinal: u32,
     rank: Option<u8>,
     older: Option<u32>,
     newer: Option<u32>,
@@ -153,9 +212,15 @@ pub(crate) struct Particle {
     color_rate: Vec3,
     color_target: usize,
     color_scale: f32,
+    /// What it moves on its wind each step, at most.
+    push: f32,
     emitter: Vec3,
     up_towards_emitter: bool,
-    pub(crate) ground_aligned: bool,
+    pub(crate) form: ParticleForm,
+    /// Where a smudge's middle shows what lies behind, as shares of its side along each of its
+    /// sides from its middle, drawn anew each step (02-engine-core.md, A smudge bends what lies
+    /// behind it); none for a particle of a texture.
+    pub(crate) jitter: Vec2,
     pub(crate) group: GroupId,
 }
 
@@ -200,6 +265,8 @@ impl ParticleRun {
             attached: Vec::new(),
             now: 0,
             heard: Vec::new(),
+            held: Vec::new(),
+            felt: Vec::new(),
         }
     }
 
@@ -208,14 +275,30 @@ impl ParticleRun {
         self.heard.push(heard);
     }
 
-    /// Whether no sound played since the last take.
+    /// Holds `held`.
+    pub(crate) fn hold(&mut self, held: HeldAt) {
+        self.held.push(held);
+    }
+
+    /// Whether no sound played or was held since the last take.
     pub(crate) const fn is_silent(&self) -> bool {
-        self.heard.is_empty()
+        self.heard.is_empty() && self.held.is_empty()
     }
 
     /// The sounds played since the last take, in the order they played, which the take empties.
     pub(crate) fn take_heard(&mut self) -> impl Iterator<Item = HeardAt> + '_ {
         self.heard.drain(..)
+    }
+
+    /// The sounds held since the last take, in the order they were held, which the take empties.
+    pub(crate) fn take_held(&mut self) -> impl Iterator<Item = HeldAt> + '_ {
+        self.held.drain(..)
+    }
+
+    /// The lists that shake or pulse played since the last take, in the order they played, which
+    /// the take empties.
+    pub(crate) fn take_felt(&mut self) -> impl Iterator<Item = FeltAt> + '_ {
+        self.felt.drain(..)
     }
 
     /// Plays one of `lists`, drawn at random, as `play` plays it; none of no list.
@@ -238,7 +321,7 @@ impl ParticleRun {
     /// gives; turned by its rotation, after the source's turn when it orients to it; its delay,
     /// rounded up, in place of the system's own, when it has one and draws one not below 0.
     /// The systems that follow their object are its `attached` until the next play. Its sounds
-    /// play at the source's place.
+    /// play at the source's place, and its shake, its pulses and its scorches are felt there.
     pub(crate) fn play(
         &mut self,
         book: &EffectBook,
@@ -252,8 +335,12 @@ impl ParticleRun {
             sound,
             at: place,
             source: None,
+            follows: None,
         });
         self.heard.extend(heard);
+        if book.is_felt(list) {
+            self.felt.push(FeltAt { list, at: place });
+        }
         for entry in book.list(list) {
             let spec = &entry.spec;
             let offset = turn * spec.offset;
@@ -363,6 +450,29 @@ impl ParticleRun {
         self.particles.iter().filter(|particle| particle.alive)
     }
 
+    /// The particles of each system alive that draws them as a streak, each system's the oldest
+    /// first, in the order the systems started.
+    pub(crate) fn streaks<'run>(
+        &'run self,
+        book: &'run EffectBook,
+    ) -> impl Iterator<Item = impl Iterator<Item = &'run Particle>> {
+        self.order
+            .iter()
+            .map(|&slot| self.system(slot))
+            .filter(|system| {
+                matches!(
+                    book.system(system.id).form,
+                    ParticleForm::Painted(ParticleShape::Streak { .. })
+                )
+            })
+            .map(|system| {
+                std::iter::successors(system.oldest, |&index| {
+                    self.particles[Self::index(index)].system_newer
+                })
+                .map(|index| &self.particles[Self::index(index)])
+            })
+    }
+
     /// Steps every system once, in the order they started: each emits its burst, then each
     /// particle moves, ages and fades, then each system counts its life; `ground` gives the
     /// ground's height under a point's `x` and `z`, which a system that emits above the ground
@@ -394,8 +504,9 @@ impl ParticleRun {
         self.now += 1;
     }
 
-    /// The system of `slot` emits its burst, as its delays and its life allow, after it follows
-    /// the particle it rides, and keeps where it stood for the next step's burst.
+    /// The system of `slot` turns its wind, then emits its burst, as its delays and its life
+    /// allow, after it follows the particle it rides, and keeps where it stood for the next
+    /// step's burst.
     fn emit(&mut self, book: &EffectBook, slot: u32, ground: &impl Fn(f32, f32) -> f32) {
         let system = self.system_mut(slot);
         system.waiting = system.delay_left > 0;
@@ -403,7 +514,11 @@ impl ParticleRun {
             system.delay_left -= 1;
             return;
         }
-        if let Some(rider) = system.rider {
+        let (id, rider) = (system.id, system.rider);
+        if let Some(wind) = &book.system(id).spec.wind {
+            self.turn_wind(slot, wind);
+        }
+        if let Some(rider) = rider {
             let position = self.particles[Self::index(rider)].position;
             self.system_mut(slot).placement.translation = position.into();
         }
@@ -509,6 +624,48 @@ impl ParticleRun {
         start
     }
 
+    /// The wind of the system of `slot`, of `wind`, turns its step's
+    /// (`ParticleSystem::updateWindMotion`).
+    fn turn_wind(&mut self, slot: u32, wind: &ParticleWind) {
+        let mut live = self.system(slot).wind.expect("a system of a wind has one");
+        match wind.turn {
+            WindTurn::Still => {}
+            WindTurn::PingPong { changes, least, .. } => {
+                let half = (live.end - live.start) / 2.0;
+                let off_middle = (half - live.angle + live.start).abs();
+                let change = ((1.0 - off_middle / half) * live.change).max(least);
+                let ended = match live.toward {
+                    WindToward::End => {
+                        live.angle += change;
+                        live.angle >= live.end
+                    }
+                    WindToward::Start => {
+                        live.angle -= change;
+                        live.angle <= live.start
+                    }
+                };
+                if ended {
+                    live.toward = match live.toward {
+                        WindToward::End => WindToward::Start,
+                        WindToward::Start => WindToward::End,
+                    };
+                    live.change = self.draw(changes);
+                    live.start = self.draw(wind.start);
+                    live.end = self.draw(wind.end);
+                }
+            }
+            WindTurn::Circular { change } => {
+                live.angle += change;
+                if live.angle > TAU {
+                    live.angle -= TAU;
+                } else if live.angle < 0.0 {
+                    live.angle += TAU;
+                }
+            }
+        }
+        self.system_mut(slot).wind = Some(live);
+    }
+
     /// The values of a particle the system of `slot` emits into its slave, of `slave`
     /// (`mergeRelatedParticleSystems`): a new particle's of the system, its life, its turn and
     /// its keys the slave's, its sizes those of both, and its place moved by the slave's offset.
@@ -558,10 +715,15 @@ impl ParticleRun {
         let alpha = self.draw(alpha.expect("a system has an alpha key"));
         let alpha_target_value = next.map_or(alpha, |next| self.draw(next));
         let color = Vec3::from(spec.color[0].color);
+        let push = spec.wind.map_or(0.0, |wind| self.draw(wind.push));
+        let system = self.system(slot);
         let particle = Particle {
             alive: true,
             system: slot,
+            system_older: system.newest,
+            system_newer: None,
             born: self.now,
+            ordinal: system.made,
             rank,
             older: None,
             newer: None,
@@ -585,13 +747,14 @@ impl ParticleRun {
             color_rate: Self::color_rate(&spec.color, 1),
             color_target: 1,
             color_scale: start.color_scale,
+            push,
             emitter: start.emitter,
             up_towards_emitter: spec.up_towards_emitter,
-            ground_aligned: spec.ground_aligned,
+            form: book_system.form,
+            jitter: Vec2::ZERO,
             group: book_system.group,
         };
         self.alive += 1;
-        self.system_mut(slot).particles += 1;
         let index = if let Some(free) = self.free_particles.pop() {
             self.particles[Self::index(free)] = particle;
             free
@@ -599,6 +762,14 @@ impl ParticleRun {
             self.particles.push(particle);
             u32::try_from(self.particles.len() - 1).expect("a run's particles fit u32")
         };
+        let system = self.system_mut(slot);
+        system.particles += 1;
+        system.made = system.made.wrapping_add(1);
+        let older = system.newest.replace(index);
+        match older {
+            Some(older) => self.particles[Self::index(older)].system_newer = Some(index),
+            None => self.system_mut(slot).oldest = Some(index),
+        }
         if let Some(rank) = rank {
             let list = &mut self.ranks[usize::from(rank)];
             let older = list.newest.replace(index);
@@ -611,11 +782,12 @@ impl ParticleRun {
         Some(index)
     }
 
-    /// Steps the particle of `index` (`Particle::update`, then `Particle::draw` at a time scale
-    /// of 1): its life counts down, its velocity takes its system's gravity and its damping;
-    /// past the step it was made in, its rates are damped and its keys move on; then it moves,
-    /// turns, grows, fades and tints. It goes at the end of its life, or past its last key once
-    /// it draws nothing.
+    /// Steps the particle of `index` (`Particle::update`, then `Particle::draw` at a time scale of
+    /// 1): its life counts down, its velocity takes its system's gravity and its damping; past the
+    /// step it was made in, its rates are damped and its keys move on; then it moves, and on its
+    /// system's wind, turns, grows, fades and tints, and a smudge's middle moves anew, as
+    /// `ParticleSystemManager::update` draws each smudge's offset. It goes at the end of its life,
+    /// or past its last key once it draws nothing.
     fn update_particle(&mut self, book: &EffectBook, index: u32) {
         let now = self.now;
         let particle = &mut self.particles[Self::index(index)];
@@ -642,7 +814,7 @@ impl ParticleRun {
         if age > 0 {
             particle.angular_rate *= particle.angular_damping;
             particle.size_rate *= particle.size_rate_damping;
-            if spec.blend != Blend::Add {
+            if spec.draw.blend() != Some(Blend::Add) {
                 self.move_alpha(spec, index, age);
             }
             let particle = &mut self.particles[Self::index(index)];
@@ -662,6 +834,17 @@ impl ParticleRun {
         }
         let particle = &mut self.particles[Self::index(index)];
         particle.position += particle.velocity + spec.drift;
+        if let Some(wind) = &spec.wind {
+            let (position, push, slot) = (particle.position, particle.push, particle.system);
+            let system = self.system(slot);
+            let live = system.wind.expect("a system of a wind has one");
+            let away = position - Vec3::from(system.placement.translation);
+            let push = Self::wind_push(wind, push, away.length());
+            // The angle turns from `x` toward `−z`, counter-clockwise seen from above.
+            let way = Vec3::new(live.angle.cos(), 0.0, -live.angle.sin());
+            self.particles[Self::index(index)].position += way * push;
+        }
+        let particle = &mut self.particles[Self::index(index)];
         if age == 0 {
             particle.before = particle.position;
         }
@@ -675,11 +858,29 @@ impl ParticleRun {
             particle.angle = Self::angle_from_up(away) + PI;
         }
         particle.size += particle.size_rate;
-        if spec.blend != Blend::Add {
+        if spec.draw.blend() != Some(Blend::Add) {
             particle.alpha = (particle.alpha + particle.alpha_rate).clamp(0.0, 1.0);
         }
         particle.color = (particle.color + particle.color_rate + Vec3::splat(particle.color_scale))
             .clamp(Vec3::ZERO, Vec3::ONE);
+        if let ParticleDraw::Smudge { jitter } = spec.draw {
+            let along = self.rng.between(-jitter, jitter);
+            let down = self.rng.between(-jitter, jitter);
+            self.particles[Self::index(index)].jitter = Vec2::new(along, down);
+        }
+    }
+
+    /// What a particle of `push` moves on `wind` at `distance` from its system's place
+    /// (`Particle::doWindMotion`): all of it within the wind's full reach, a share falling to none
+    /// at its reach, and none from there.
+    fn wind_push(wind: &ParticleWind, push: f32, distance: f32) -> f32 {
+        if distance >= wind.reach {
+            0.0
+        } else if distance > wind.full {
+            push * (1.0 - (distance - wind.full) / (wind.reach - wind.full))
+        } else {
+            push
+        }
     }
 
     /// Moves the alpha of the particle of `index`, `age` steps old, on to its next key once it
@@ -746,16 +947,20 @@ impl ParticleRun {
     }
 
     /// Whether `particle` draws nothing past its last key in its system's blend: added, of a
-    /// color near black; mixed by its alpha, of an alpha near 0; multiplied, of a color near
-    /// white (`Particle::isInvisible`).
+    /// color near black; mixed by its alpha, as a smudge is, of an alpha near 0; multiplied, of a
+    /// color near white (`Particle::isInvisible`).
     fn unseen(particle: &Particle, spec: &ParticleSystem) -> bool {
         let colors_done = particle.color_target >= spec.color.len();
         let alpha_done = particle.alpha_target >= spec.alpha.len();
-        match spec.blend {
-            Blend::Add | Blend::Screen => colors_done && particle.color.max_element() < UNSEEN,
-            Blend::Alpha | Blend::AlphaMask { .. } => alpha_done && particle.alpha < UNSEEN,
-            Blend::Multiply => colors_done && particle.color.min_element() > 1.0 - UNSEEN,
-            Blend::Opaque | Blend::Mask { .. } => false,
+        match spec.draw.blend() {
+            Some(Blend::Add | Blend::Screen) => {
+                colors_done && particle.color.max_element() < UNSEEN
+            }
+            Some(Blend::Alpha | Blend::AlphaMask { .. }) | None => {
+                alpha_done && particle.alpha < UNSEEN
+            }
+            Some(Blend::Multiply) => colors_done && particle.color.min_element() > 1.0 - UNSEEN,
+            Some(Blend::Opaque | Blend::Mask { .. }) => false,
         }
     }
 
@@ -812,6 +1017,8 @@ impl ParticleRun {
         debug_assert!(particle.alive, "a particle goes once");
         particle.alive = false;
         let (system, carries) = (particle.system, particle.carries.take());
+        let (system_older, system_newer) =
+            (particle.system_older.take(), particle.system_newer.take());
         let (older, newer) = (particle.older.take(), particle.newer.take());
         if let Some(rank) = particle.rank {
             let list = &mut self.ranks[usize::from(rank)];
@@ -827,6 +1034,20 @@ impl ParticleRun {
                 debug_assert_eq!(list.newest, Some(index), "a rank's newest has none newer");
                 list.newest = older;
             }
+        }
+        if let Some(older) = system_older {
+            self.particles[Self::index(older)].system_newer = system_newer;
+        } else {
+            let oldest = &mut self.system_mut(system).oldest;
+            debug_assert_eq!(*oldest, Some(index), "a system's oldest has none older");
+            *oldest = system_newer;
+        }
+        if let Some(newer) = system_newer {
+            self.particles[Self::index(newer)].system_older = system_older;
+        } else {
+            let newest = &mut self.system_mut(system).newest;
+            debug_assert_eq!(*newest, Some(index), "a system's newest has none newer");
+            *newest = system_older;
         }
         self.system_mut(system).particles -= 1;
         self.alive -= 1;
@@ -869,10 +1090,27 @@ impl ParticleRun {
     }
 
     /// Makes a system of `id` at `placement` in a free slot, its delay, its life and its burst
-    /// drawn and counted from its book's.
+    /// drawn and counted from its book's, and its wind's start, end and angle between them drawn
+    /// of its book's, turning to its end.
     fn make_system(&mut self, book: &EffectBook, id: SystemId, placement: Affine3A) -> u32 {
         let spec = &book.system(id).spec;
         let delay_left = Self::whole(self.draw(spec.initial_delay));
+        let wind = spec.wind.map(|wind| {
+            let [start, end] = [wind.start, wind.end].map(|spread| self.draw(spread));
+            LiveWind {
+                angle: self.draw(Spread {
+                    low: start,
+                    high: end,
+                }),
+                change: match wind.turn {
+                    WindTurn::Still => 0.0,
+                    WindTurn::PingPong { change, .. } | WindTurn::Circular { change } => change,
+                },
+                start,
+                end,
+                toward: WindToward::End,
+            }
+        });
         let system = LiveSystem {
             id,
             placement,
@@ -888,9 +1126,13 @@ impl ParticleRun {
             rider: None,
             size_bonus: 0.0,
             particles: 0,
+            oldest: None,
+            newest: None,
+            made: 0,
             stopped: false,
             velocity_scale: Vec3::ONE,
             count_scale: 1.0,
+            wind,
         };
         let slot = if let Some(free) = self.free_systems.pop() {
             self.systems[Self::index(free)].system = Some(system);
@@ -1094,21 +1336,29 @@ pub(crate) mod internals {
     use bevy::math::Vec3;
     use campfire_client_files::{
         AlphaKey, Blend, ColorKey, EffectsFields, EffectsFile, EmissionVelocity, EmissionVolume,
-        ParticleSystem, Spread,
+        ParticleDraw, ParticleShape, ParticleSystem, Spread,
     };
     use campfire_common::DeclaredName;
     use campfire_values::PackagePath;
 
     use crate::view::effects::effect_book::EffectBook;
 
+    /// The draw of a spark's texture in `blend`, in `shape`.
+    pub(crate) fn painted(blend: Blend, shape: ParticleShape) -> ParticleDraw {
+        ParticleDraw::Painted {
+            texture: PackagePath::parse("client/textures/spark.ktx2").unwrap(),
+            blend,
+            shape,
+        }
+    }
+
     /// A system of one particle a burst, every step, each living 100 steps at rest, of size 1,
-    /// opaque white, of no drift, damping or gravity.
+    /// opaque white, of no drift, damping or gravity, drawn of a spark's texture facing the camera
+    /// and mixed by its alpha.
     pub(crate) fn system() -> ParticleSystem {
         ParticleSystem {
             rank: Some(0),
-            blend: Blend::Alpha,
-            texture: PackagePath::parse("client/textures/spark.ktx2").unwrap(),
-            ground_aligned: false,
+            draw: painted(Blend::Alpha, ParticleShape::FACING),
             up_towards_emitter: false,
             above_ground_only: false,
             angle: Spread::ZERO,
@@ -1138,6 +1388,7 @@ pub(crate) mod internals {
             velocity: EmissionVelocity::Still,
             volume: EmissionVolume::Point,
             hollow: false,
+            wind: None,
             slave: None,
             attached: None,
         }

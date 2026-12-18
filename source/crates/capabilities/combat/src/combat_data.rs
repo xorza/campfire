@@ -9,7 +9,7 @@ use crate::assists_data::AssistsData;
 use crate::defense_data::DefenseData;
 use crate::deploy_data::DeployData;
 use crate::mine_data::MineData;
-use crate::on_death::OnDeath;
+use crate::on_death_data::OnDeathData;
 use crate::pulse_data::PulseData;
 use crate::response_data::ResponseData;
 
@@ -24,7 +24,7 @@ use crate::response_data::ResponseData;
 /// its slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CombatData {
-    pub on_death: OnDeath,
+    pub on_death: OnDeathData,
     pub armor: Option<DeclaredName>,
     pub armors: Vec<TaggedArmorData>,
     pub deaths: Vec<DeclaredName>,
@@ -35,6 +35,17 @@ pub struct CombatData {
     pub assists: Option<AssistsData>,
     pub struck: Option<DeclaredName>,
     pub deploy: Option<DeployData>,
+}
+
+impl CombatData {
+    /// Whether it holds pulses and nothing else, of which a type of no life holds no more.
+    pub(crate) fn pulses_alone(&self) -> bool {
+        let rest = Self {
+            pulses: Vec::new(),
+            ..self.clone()
+        };
+        !self.pulses.is_empty() && rest == Self::default()
+    }
 }
 
 /// An armor of the mode's a unit takes damage through while its tags pass `when`
@@ -51,7 +62,7 @@ pub struct TaggedArmorData {
 #[serde(deny_unknown_fields)]
 pub struct CombatPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub on_death: Option<OnDeath>,
+    pub on_death: Option<OnDeathData>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub armor: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]

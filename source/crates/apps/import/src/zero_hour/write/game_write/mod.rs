@@ -1,35 +1,46 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 use std::path::Path;
 
+use campfire_airfields::Airfields;
 use campfire_client_files::{
-    ActionLook, ButtonLook, CameraFile, ClientFile, ClientModel, ClientObjects, ClientUnit,
-    ClientUnits, ClientUnitsFields, EffectsFields, EffectsFile, EndFile, FogFile, FogLevel,
-    HitMark, HudFile, IdleWorkers, Key, KeysFile, LayoutFile, MapConditions, MapLights, Minimap,
-    ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace,
-    PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, RadarShown,
-    SelectingFile, ShellFile, ShownBars, SoundFile, SpeedScale, TagIcon, TagMark, TeamColors,
-    TerrainFile, TrackMarks, TreadDust, WreckGround,
+    ActionLook, AttackMark, BeaconPulse, ButtonLook, ButtonProgress, CameraFile, ClientFile,
+    ClientModel, ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile,
+    EffectsFields, EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key,
+    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapWeather, Minimap, ModelScale,
+    ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile,
+    PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, PromotionMark, RadarMark,
+    RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars, SizedDecal, SoundFile, SoundWhen,
+    SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
-use campfire_math::Num;
+use campfire_math::{Distance, Num};
 use campfire_package::{MapFile, ModeFile, UnitsFile};
 use campfire_package_disk::{PackageWriter, WrittenPackage};
 use campfire_package_format::PackageFiles;
 use campfire_units::HeightGrid;
-use campfire_values::{FilterTag, PackagePath, Speed, TagFilterData};
+use campfire_values::{FilterTag, PackagePath, Speed, TagFilterData, TextId};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
 use crate::zero_hour::client::effects_import::{ActionSources, EffectSources, EffectsImport};
 use crate::zero_hour::client::press_import;
-use crate::zero_hour::client::sound_import::SoundImport;
+use crate::zero_hour::client::sound_import::{
+    AnnouncedTags, AnnouncerSources, SoundImport, UnitSoundSources,
+};
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
+use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
+use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, RadarPriority};
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
+use crate::zero_hour::format::ini::radius_cursor_type::RadiusCursorType;
+use crate::zero_hour::format::ini::special_power_ini::Superweapon;
+use crate::zero_hour::format::ini::weather_ini::WeatherIni;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::install::Install;
 use crate::zero_hour::install::art_paths::ArtPaths;
@@ -42,23 +53,33 @@ use crate::zero_hour::looks::model_assets::ModelAssets;
 use crate::zero_hour::looks::model_converter::ConvertedFiles;
 use crate::zero_hour::looks::model_import::laid_model::LaidModel;
 use crate::zero_hour::looks::wreck_import::WreckSources;
+use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
+use crate::zero_hour::loss::image_miss::ImageMiss;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::road_pieces::RoadPieces;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::beacon_import::BeaconImport;
+use crate::zero_hour::stages::chat_import::ChatImport;
+use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::combat_import::ejection::Ejection;
 use crate::zero_hour::stages::combat_import::weapon_end::WeaponEnd;
 use crate::zero_hour::stages::contain_import::{ContainImport, ContainSources};
+use crate::zero_hour::stages::control_bar_import::{BarSources, ControlBarImport};
 use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::decoy_import::DecoyImport;
+use crate::zero_hour::stages::diplomacy_import::DiplomacyImport;
 use crate::zero_hour::stages::drone_import::DroneImport;
 use crate::zero_hour::stages::end_import::EndImport;
 use crate::zero_hour::stages::energy_import::EnergyImport;
@@ -66,12 +87,16 @@ use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::horde_import::HordeImport;
 use crate::zero_hour::stages::layout_import::LayoutImport;
 use crate::zero_hour::stages::limit_import::LimitImport;
-use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, PanelImport};
+use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, FoundImage, PanelImport};
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
 use crate::zero_hour::stages::science_import::{ScienceImport, ScienceSources};
-use crate::zero_hour::stages::shell_import::ShellImport;
+use crate::zero_hour::stages::shell_import::options_import::OptionsSources;
+use crate::zero_hour::stages::shell_import::setup_import::SetupSources;
+use crate::zero_hour::stages::shell_import::{ShellImport, ShellSources};
+use crate::zero_hour::stages::shortcut_import::ShortcutImport;
+use crate::zero_hour::stages::skirmish_ai_file::{SkirmishAiFile, SkirmishAiSources};
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
 use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
@@ -79,6 +104,7 @@ use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::import_team::SLOTS;
 use crate::zero_hour::types::stores::Stores;
+use crate::zero_hour::types::text_pattern::TextPattern;
 use crate::zero_hour::types::unit_types::{ImportedTypes, WrittenUnits};
 use crate::zero_hour::write::game_write::texture_write::TextureWrite;
 use crate::zero_hour::write::rules_package;
@@ -86,6 +112,13 @@ use crate::zero_hour::write::rules_package::ModeImport;
 
 /// The player template of the neutral player, whose color the neutral team takes.
 const CIVILIAN: &str = "FactionCivilian";
+
+/// The radar color table's colors of `RADAR_EVENT_UNDER_ATTACK`, red to light red.
+const RED: [[u8; 4]; 2] = [[255, 0, 0, 255], [255, 128, 128, 255]];
+
+/// The radar color table's colors of `RADAR_EVENT_INFORMATION` and `RADAR_EVENT_BEACON_PULSE`,
+/// yellow to light yellow.
+const YELLOW: [[u8; 4]; 2] = [[255, 255, 0, 255], [255, 255, 128, 255]];
 
 /// One write of an install's package, stage by stage, each stage's data dropped as it ends: the
 /// install and its rules, where its art lies, and the package's writer.
@@ -109,6 +142,23 @@ pub(crate) struct GameWritten {
     pub(crate) losses: Vec<ImportLoss>,
 }
 
+/// What the panels' write gives: the panel, whose atlases the layouts' images join, and the HUD,
+/// whose control bar the layouts' write gives.
+#[derive(Debug)]
+struct Panels {
+    panel: PanelImport,
+    hud: HudFile,
+    shortcuts: ShortcutImport,
+}
+
+/// What the panels' write reads of the stages before it: the production's panel, and the mode's
+/// beacons, none of a mode of none.
+#[derive(Debug, Clone, Copy)]
+struct ImportedPanels<'i> {
+    production: &'i ProductionImport,
+    beacons: Option<&'i BeaconImport>,
+}
+
 /// The units' looks and the types' first names, the models and the animations they draw,
 /// converted, and the assets they were read of.
 #[derive(Debug)]
@@ -119,14 +169,16 @@ struct Looked<'r> {
     assets: ModelAssets<'r>,
 }
 
-/// The maps the import wrote, by name, the road pieces each draws, the bridges each lays, and
-/// the files of the textures its bridges draw.
+/// The maps the import wrote, by name, the road pieces each draws, the bridges each lays, the
+/// files of the textures its bridges and its previews draw, and the text of each skirmish map's
+/// name, by its id.
 #[derive(Debug)]
 struct WrittenMaps {
     maps: Vec<MapName>,
     roads: BTreeMap<MapName, RoadPieces>,
     bridges: BTreeMap<MapName, MapBridgeCounts>,
     textures: BTreeSet<ArchivePath>,
+    texts: BTreeMap<String, TextPattern>,
 }
 
 /// What the effects and the sounds read beside the looks: the weapons combat converted, the powers
@@ -173,7 +225,8 @@ impl<'r> GameWrite<'r> {
         // losses are in the order of the work (09-zero-hour.md, The stages give a type's
         // sections to one store).
         let mut stores = Stores::default();
-        self.write_settings()?;
+        let colors = ColorChoice::of(&game.multiplayer)?;
+        self.write_settings(&colors)?;
         let Looked {
             mut looks,
             mut names,
@@ -182,6 +235,7 @@ impl<'r> GameWrite<'r> {
         } = self.look_units(&mut stores)?;
         let maps = self.write_maps(&mut names, &mut looks.objects, assets, &mut stores.losses)?;
         let start = SkirmishStart::of(game, &mut names)?;
+        let beacons = BeaconImport::of(game, &mut names, &mut stores.losses)?;
         start.declare(&mut stores.modifiers)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();
@@ -196,14 +250,17 @@ impl<'r> GameWrite<'r> {
         Ejection::plan(game, &mut names)?;
         UpgradeImport::plan(game, &mut names)?;
         DroneImport::plan(game, &mut names)?;
-        let mut panel = self.write_panels(&production, &mut looks.units, &mut stores.losses)?;
-        let layout_texts = self.write_layouts(&mut panel, &mut stores.losses)?;
+        let imported = ImportedPanels {
+            production: &production,
+            beacons: beacons.as_ref(),
+        };
+        let mut panels = self.write_panels(imported, &mut looks.units, &mut stores.losses)?;
         for (producer, door) in &production.doors {
             if let Some(look) = looks.units.get_mut(producer.declared()) {
                 look.door = Some(door.clone());
             }
         }
-        self.write_keys(&panel)?;
+        self.write_keys(&panels.panel)?;
         let mut names = names.into_projectiles();
         let combat = CombatImport::of(game, &mut names, &mut stores, &production.detonations())?;
         DecoyImport::convert(game, &mut names, &mut stores)?;
@@ -223,6 +280,14 @@ impl<'r> GameWrite<'r> {
         (production.plans).members(&names, &game.names, &mut stores.additions);
         let energy = EnergyImport::of(game, &names, &mut stores)?;
         let limits = LimitImport::of(&names, &mut stores)?;
+        let sources = SetupSources {
+            start: &start,
+            colors: &colors,
+            money: &money,
+            limits: &limits,
+        };
+        let layout_texts = self.write_layouts(sources, &mut panels, &mut stores.losses)?;
+        let Panels { panel, .. } = panels;
         let crates = crates.convert(game, &names, &veterancy, &mut stores)?;
         let sources = ScienceSources {
             rules: game,
@@ -242,6 +307,16 @@ impl<'r> GameWrite<'r> {
         // their weapons fire. The stages after read their closed set.
         let types = names.close();
         combat.barrels(&mut stores.additions);
+        let skirmish = SkirmishAiSources {
+            rules: game,
+            start: &start,
+            types: &types,
+            sciences: &sciences,
+            production: &production,
+        };
+        let skirmish = SkirmishAiFile::convert(skirmish, &mut stores.losses)?;
+        self.writer
+            .write(SkirmishAiFile::path(), Toml::write(&skirmish).as_bytes())?;
         let sources = LookSources {
             combat: &combat,
             production: &production,
@@ -256,9 +331,10 @@ impl<'r> GameWrite<'r> {
             let look = effects.actions.entry(action).or_default();
             look.icon = button.icon;
             look.key = button.key;
+            look.description = button.description;
         }
-        for (action, radius) in panel.cursor_radii {
-            effects.actions.entry(action).or_default().cursor_radius = Some(radius);
+        for (action, cursor) in panel.cursors {
+            effects.actions.entry(action).or_default().cursor = Some(cursor);
         }
         let units = ClientUnits::new(ClientUnitsFields {
             units: looks.units,
@@ -283,6 +359,7 @@ impl<'r> GameWrite<'r> {
             types.modifiers(&game.names, &mut stores.modifiers, &mut stores.additions)?;
         let mode = ModeImport {
             start: &start,
+            colors: &colors,
             additions: &stores.additions,
             production: &production,
             combat: &combat,
@@ -292,6 +369,7 @@ impl<'r> GameWrite<'r> {
             start_money: &money,
             retaliation: retaliation.as_ref(),
             guard: &guard,
+            beacons: beacons.as_ref().map(|beacons| &beacons.patch),
             heals: &heals,
             modifiers: &stores.modifiers,
             energy: &energy,
@@ -302,7 +380,11 @@ impl<'r> GameWrite<'r> {
             drones: &drones,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
-        self.write_mode(mode, &units, &[&production.texts, &layout_texts])?;
+        self.write_mode(
+            mode,
+            &units,
+            &[&production.texts, &panel.texts, &layout_texts, &maps.texts],
+        )?;
         let package = self.writer.finish()?;
         Ok(GameWritten {
             package,
@@ -315,7 +397,7 @@ impl<'r> GameWrite<'r> {
 
     /// Writes the camera, the picking and the selection's sets, the players' colors and the fog,
     /// which the game's data gives whatever the units.
-    fn write_settings(&mut self) -> Result<(), ZeroHourError> {
+    fn write_settings(&mut self, colors: &ColorChoice) -> Result<(), ZeroHourError> {
         let game = self.game;
         let camera = camera_import::camera_file(&game.game_data).ok_or(ZeroHourError::Camera)?;
         self.writer.write(CameraFile::path(), &camera.encode())?;
@@ -330,19 +412,20 @@ impl<'r> GameWrite<'r> {
         let selecting = Self::selecting(&game.names);
         self.writer
             .write(SelectingFile::path(), &selecting.encode())?;
-        // The players' colors, each team's by its index, the slots' of the multiplayer colors in
+        // The teams' colors, each team's by its index, the slots' of the multiplayer colors in
         // turn, then the neutral team's of the civilians' template, as the game colors the neutral
-        // player by `FactionCivilian`'s `PreferredColor`, white when it gives none
-        // (02-engine-core.md, Team colors in the one material).
-        let players = game.multiplayer.colors();
+        // player by `FactionCivilian`'s `PreferredColor`, white when it gives none; and each
+        // player's, of its pick of the mode's colors (02-engine-core.md, Match colors in the one
+        // material).
+        let players = game.multiplayer.colors().iter().map(|color| color.rgb);
         let civilian = game
             .templates
             .named(CIVILIAN)
             .and_then(|civilian| civilian.color);
-        let slots = players.iter().cycle().take(usize::from(SLOTS)).copied();
-        let colors = slots.chain([civilian.unwrap_or([u8::MAX; 3])]);
-        let colors = TeamColors::new(colors.collect())?;
-        self.writer.write(TeamColors::path(), &colors.encode())?;
+        let slots = players.cycle().take(usize::from(SLOTS));
+        let teams = slots.chain([civilian.unwrap_or([u8::MAX; 3])]);
+        let colors = ColorsFile::new(teams.collect(), Some(colors.players()))?;
+        self.writer.write(ColorsFile::path(), &colors.encode())?;
         // The fog of the game's shroud levels (02-engine-core.md, The fog is the one material's).
         let game_data = &game.game_data;
         let fog = FogFile::new(
@@ -368,6 +451,7 @@ impl<'r> GameWrite<'r> {
         let mut looks = models.units(game, &mut names, &flags)?;
         let sources = WreckSources {
             objects: &game.objects,
+            names: &game.names,
             lists: &game.creation_lists,
             locomotors: &game.locomotors,
             gravity: game.game_data.gravity,
@@ -401,6 +485,7 @@ impl<'r> GameWrite<'r> {
             roads: BTreeMap::new(),
             bridges: BTreeMap::new(),
             textures: BTreeSet::new(),
+            texts: BTreeMap::new(),
         };
         let mut paths = BTreeMap::<MapName, ArchivePath>::new();
         let mut bridge_models = BridgeModels::default();
@@ -438,6 +523,30 @@ impl<'r> GameWrite<'r> {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             bridge_models.load(&file.objects, &game.roads, &mut assets)?;
+            // The map's water over the game's (`GameLogic::startNewGame` reads its `map.ini`
+            // with overrides), its texture as the game finds it.
+            let ini = map.ini();
+            let (water, weather) = if self.install.contains(&ini) {
+                let bytes = self.install.read(&ini)?;
+                let in_ini = |error| ZeroHourError::Ini {
+                    path: ini.clone(),
+                    error,
+                };
+                let water = game.water.transparency.of_map(&bytes).map_err(in_ini)?;
+                (water, game.weather.of_map(&bytes).map_err(in_ini)?)
+            } else {
+                (game.water.transparency.clone(), game.weather.clone())
+            };
+            let water_texture = if file.water.is_empty() {
+                None
+            } else if let Some(path) = self.art.texture(&water.texture) {
+                let texture = game_path::texture(&path)?;
+                written.textures.insert(path);
+                Some(texture)
+            } else {
+                losses.drop(ImportLoss::Texture(water.texture.clone()));
+                None
+            };
             let bridge_look = DeclaredName::new(&format!("bridges_{place}"))
                 .expect("`bridges_` and digits are a name");
             let sources = MapSources {
@@ -451,6 +560,8 @@ impl<'r> GameWrite<'r> {
                 textures: &textures,
                 roads: &map_roads,
                 road_textures: &road_textures,
+                water: &water,
+                water_texture,
             };
             let imported = MapImport::new(&file, sources).map_err(in_map)?;
             self.writer
@@ -463,8 +574,26 @@ impl<'r> GameWrite<'r> {
                 .write(MapConditions::path(&name), &imported.conditions)?;
             self.writer
                 .write(MapLights::path(&name), &imported.lights)?;
+            if weather.snows {
+                self.write_weather(&name, &weather, &mut written, losses)?;
+            }
             self.writer
                 .write(ClientObjects::path(&name), &imported.objects)?;
+            if let Some(starts) = imported.starts {
+                let id = format!("map-{name}");
+                let shown = (file.name.as_deref()).and_then(|label| game.strings.get(label));
+                let text = shown.unwrap_or(&map.dir).to_owned();
+                written.texts.insert(id.clone(), text.into());
+                let picture = map.picture();
+                let picture = self.install.contains(&picture).then_some(picture);
+                let drawn = (picture.as_ref()).map(game_path::texture).transpose()?;
+                let id = TextId::new(&id).expect("`map-` and a map's name are a text's id");
+                let preview = MapPreview::new(id, starts.size, drawn, starts.starts)
+                    .expect("a skirmish map's starts are some, on its play area");
+                self.writer
+                    .write(MapPreview::path(&name), &preview.encode())?;
+                written.textures.extend(picture);
+            }
             if imported.untextured > 0 {
                 losses.drop(ImportLoss::UntexturedCells {
                     map: name.clone(),
@@ -538,16 +667,41 @@ impl<'r> GameWrite<'r> {
         Ok(written)
     }
 
-    /// Writes the panel of `production`'s buttons, its perks and the hud, and gives each look of
-    /// `looks` its buttons' places and its type's icon; a button, a perk and an icon it shows
+    /// Writes the weather the map `map`'s snow `weather` falls as, its texture as the game finds
+    /// it; a texture no archive holds, and a weather of numbers no weather holds, join `losses`
+    /// and fall as none (02-engine-core.md, Weather falls about the camera).
+    fn write_weather(
+        &mut self,
+        map: &MapName,
+        weather: &WeatherIni,
+        written: &mut WrittenMaps,
+        losses: &mut LossLog,
+    ) -> Result<(), ZeroHourError> {
+        let Some(path) = self.art.texture(&weather.texture) else {
+            losses.drop(ImportLoss::Texture(weather.texture.clone()));
+            return Ok(());
+        };
+        let Some(fall) = weather.fall(game_path::texture(&path)?) else {
+            losses.drop(ImportLoss::Weather(map.clone()));
+            return Ok(());
+        };
+        written.textures.insert(path);
+        self.writer.write(MapWeather::path(map), &fall.encode())?;
+        Ok(())
+    }
+
+    /// Writes the panel of `imported`'s production's buttons and its perks, gives each look of
+    /// `looks` its buttons' places and its type's icon, and gives the HUD, with the marks of its
+    /// beacons, which the layouts' write completes; a button, a perk and an icon it shows
     /// otherwise than whole join `losses`.
     fn write_panels(
         &mut self,
-        production: &ProductionImport,
+        imported: ImportedPanels<'_>,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
         losses: &mut LossLog,
-    ) -> Result<PanelImport, ZeroHourError> {
+    ) -> Result<Panels, ZeroHourError> {
         let (game, art) = (self.game, self.art);
+        let production = imported.production;
         // The panel's icons and keys, its grid, and the atlases its icons draw from
         // (02-engine-core.md, A button's look is its action's).
         let mut panel = PanelImport::of(
@@ -556,7 +710,30 @@ impl<'r> GameWrite<'r> {
             |name| art.texture(name),
             losses,
         )?;
-        panel.cursor_radii = production.panel.cursor_radii(&game.powers, losses);
+        // Each cursor's decal, of each type an action aims by and of a guard's, each once
+        // (02-engine-core.md, An aimed action shows its radius).
+        let cursors = production.panel.cursors(&game.powers, losses);
+        let mut decals = BTreeMap::new();
+        let kinds = cursors.values().map(|cursor| cursor.kind);
+        for kind in kinds.chain([RadiusCursorType::GuardArea]) {
+            if let Entry::Vacant(vacant) = decals.entry(kind) {
+                let decal = match game.in_game_ui.cursors.get(&kind) {
+                    Some(decal) => {
+                        panel.decal(decal, kind.block(), |name| art.texture(name), losses)?
+                    }
+                    None => None,
+                };
+                vacant.insert(decal);
+            }
+        }
+        panel.cursors = (cursors.into_iter())
+            .filter_map(|(action, cursor)| {
+                let decal = decals.get(&cursor.kind)?.clone()?;
+                let radius = cursor.radius;
+                Some((action, SizedDecal { radius, decal }))
+            })
+            .collect();
+        let guard_cursor = decals.remove(&RadiusCursorType::GuardArea).flatten();
         // The panel of perks: each faction's purchase sets, each at its places on the game's
         // grid of 5 columns of 3, down each column, its buttons' icons (02-engine-core.md, The perk
         // panel by a choice).
@@ -620,10 +797,32 @@ impl<'r> GameWrite<'r> {
                 look.icon = Some(icon);
             }
         }
+        // The decal of each type's attack its power orders (02-engine-core.md, A radius is a decal
+        // on the ground).
+        for object in game.objects.objects() {
+            let Some(attack) = object.attack_decal(&game.creation_lists) else {
+                continue;
+            };
+            let name = TypeName::of(object)?;
+            let Some(look) = looks.get_mut(name.declared()) else {
+                continue;
+            };
+            let texture = |name: &str| art.texture(name);
+            let decal = panel.decal(&attack.decal, &object.name, texture, losses)?;
+            let radius = game_float::to_num(attack.decal_radius)
+                .ok()
+                .and_then(Distance::new);
+            let Some(radius) = radius else {
+                losses.drop(Dropped::of(&object.name, EffectDropCause::Decal));
+                continue;
+            };
+            look.attack_decal = decal.map(|decal| SizedDecal { radius, decal });
+        }
         let found =
             |name: Option<&str>| PanelImport::found(&game.images, |name| art.texture(name), name);
         let disabled = game.animations.get(DISABLED_ANIMATION);
-        let disabled = panel.disabled_icon(disabled, found, losses)?;
+        let disabled = panel.looped_icon(DISABLED_ANIMATION, disabled, found, losses)?;
+        let promotion = Self::promotion_mark(game, &mut panel, found, losses)?;
         // The game draws a bar only over a unit selected or under the cursor
         // (`Drawable::drawHealthBar`), and marks no hit (02-engine-core.md, The mode chooses its
         // hit mark).
@@ -634,28 +833,58 @@ impl<'r> GameWrite<'r> {
             bars: ShownBars::Selected,
             hit_mark: HitMark::Hidden,
             panel: panel.grid.clone(),
+            progress: ButtonProgress::Clock(PanelImport::clock(&game.schemes, losses)),
             minimap: Minimap {
                 radar: Some(game.names.radar.clone()),
+                attack: Some(AttackMark {
+                    mark: Self::radar_mark(RED, 4000, RadarSpin::Clockwise),
+                    quiet_ms: 10_000,
+                }),
+                information: (imported.beacons)
+                    .map(|_| Self::radar_mark(YELLOW, 4000, RadarSpin::Clockwise)),
+                pulse: (imported.beacons)
+                    .and_then(|beacons| beacons.pulse)
+                    .map(Self::beacon_pulse),
                 ..Minimap::default()
             },
             level_icons: panel.level_icons.clone(),
             power_bar: Self::power_bar(game, &panel.power_icons),
             tag_marks: vec![Self::disabled_mark(&game.names, disabled)],
             idle_workers: IdleWorkers::Counted,
+            control_bar: None,
+            messages: Some(ChatImport::messages(&game.in_game_ui)),
+            chat: None,
+            diplomacy: None,
+            promotion,
+            guard_cursor,
         };
-        self.writer.write(HudFile::path(), &hud.encode())?;
-        Ok(panel)
+        let shortcuts = ShortcutImport::of(game, &production.panel.actions, losses)?;
+        Ok(Panels {
+            panel,
+            hud,
+            shortcuts,
+        })
     }
 
-    /// Writes the layouts of a match's end and of the shell, and their files, their images among
-    /// `panel`'s, and gives the text of each label they show, by its id; none of a test's rules,
-    /// which read no layout.
+    /// Writes the layouts of a match's end, of the shell, of the control bar with its shortcut
+    /// bars, of the chat and of the diplomacy screen, and their files, their images among
+    /// `panels`' panel's, the shell's setup picking of `sources`, and `panels`' HUD with its
+    /// control bar, its chat and its diplomacy screen, its sides `sources`' factions, and gives
+    /// the text of each label they show, by its id; of a test's rules, which read no layout, it
+    /// writes the HUD alone.
     fn write_layouts(
         &mut self,
-        panel: &mut PanelImport,
+        sources: SetupSources<'_>,
+        panels: &mut Panels,
         losses: &mut LossLog,
-    ) -> Result<BTreeMap<String, String>, ZeroHourError> {
+    ) -> Result<BTreeMap<String, TextPattern>, ZeroHourError> {
+        let Panels {
+            panel,
+            hud,
+            shortcuts,
+        } = panels;
         let (game, art) = (self.game, self.art);
+        let start = sources.start;
         let mut import = LayoutImport {
             images: &game.images,
             texture: |name: &str| art.texture(name),
@@ -673,13 +902,52 @@ impl<'r> GameWrite<'r> {
             self.writer.write(EndFile::path(), &end.file.encode())?;
         }
         if let Some(layouts) = &game.shell_layouts {
-            let shell = ShellImport::convert(layouts, &mut import)?;
+            let sources = ShellSources {
+                setup: sources,
+                options: OptionsSources {
+                    audio: &game.audio.settings,
+                    game_data: &game.game_data,
+                },
+            };
+            let shell = ShellImport::convert(layouts, sources, &mut import)?;
             for (name, layout) in &shell.layouts {
                 self.writer
                     .write(LayoutFile::path(name), &layout.encode())?;
             }
             self.writer.write(ShellFile::path(), &shell.file.encode())?;
         }
+        if let Some(layouts) = &game.control_bar {
+            let sources = BarSources {
+                layouts,
+                schemes: &game.schemes,
+                factions: &start.factions,
+                shortcuts,
+                money: &game.names.money,
+            };
+            let bar = ControlBarImport::convert(sources, &mut import)?;
+            if let Some(bar) = bar {
+                for (name, layout) in &bar.layouts {
+                    self.writer
+                        .write(LayoutFile::path(name), &layout.encode())?;
+                }
+                hud.control_bar = Some(bar.bar);
+            }
+        }
+        if let Some(layout) = &game.chat_layout {
+            let chat = ChatImport::convert(layout, &mut import)?;
+            self.writer
+                .write(LayoutFile::path(&chat.name), &chat.layout.encode())?;
+            hud.chat = Some(chat.entry);
+        }
+        if let Some(layout) = &game.diplomacy_layout {
+            let diplomacy = DiplomacyImport::convert(layout, start, &mut import)?;
+            self.writer.write(
+                LayoutFile::path(&diplomacy.name),
+                &diplomacy.layout.encode(),
+            )?;
+            hud.diplomacy = Some(diplomacy.screen);
+        }
+        self.writer.write(HudFile::path(), &hud.encode())?;
         Ok(import.texts)
     }
 
@@ -725,6 +993,54 @@ impl<'r> GameWrite<'r> {
         }
     }
 
+    /// The mark over a unit whose level rose, of `GameData.ini`'s level gain (02-engine-core.md, A
+    /// level's rise shows over its unit): its animation, as `found` finds its images, in a loop;
+    /// shown for the whole frames `addWorldAnimation` keeps it, its seconds at 30 a second
+    /// truncated, and faded over its last 30 (`FRAMES_BEFORE_EXPIRE_TO_FADE`); rising its rise a
+    /// second; each of its pixels 1.3 of the screen's, as `updateAndDrawWorldAnimations` scales a
+    /// frame by 1.3 over the view's zoom of 1. None of no animation or of no frame shown, as
+    /// `addWorldAnimation` adds none; an animation it cannot draw, or a rise no number holds,
+    /// written to `losses`.
+    fn promotion_mark(
+        game: &ZeroHourRules,
+        panel: &mut PanelImport,
+        found: impl Fn(Option<&str>) -> Result<FoundImage, ImageMiss>,
+        losses: &mut LossLog,
+    ) -> Result<Option<PromotionMark>, ZeroHourError> {
+        /// The frames before its end over which a world animation fades.
+        const FADE_FRAMES: u64 = 30;
+        let gain = &game.game_data.level_gain;
+        if gain.animation.is_empty() {
+            return Ok(None);
+        }
+        let animation = game.animations.get(&gain.animation);
+        let Some(icon) = panel.looped_icon(&gain.animation, animation, found, losses)? else {
+            return Ok(None);
+        };
+        let frames = gain.seconds * game_frames::PER_SECOND;
+        // The game adds the real frames to the frame now and keeps the whole of them.
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "the game truncates its frames toward 0, and saturates none it counts"
+        )]
+        let frames = frames as u64;
+        let show = u32::try_from(game_time::frames_ms(frames))
+            .ok()
+            .and_then(NonZeroU32::new);
+        let Some(show_ms) = show else {
+            return Ok(None);
+        };
+        let fade_ms = u32::try_from(game_time::frames_ms(FADE_FRAMES.min(frames)))
+            .expect("30 frames' milliseconds fit u32");
+        let Ok(rise) = game_float::to_num(gain.rise) else {
+            losses.drop(Dropped::of(&gain.animation, PanelDropCause::Animation));
+            return Ok(None);
+        };
+        let scale = Num::int(13) / 10;
+        Ok(PromotionMark::new(icon, show_ms, fade_ms, rise, scale))
+    }
+
     /// The mark of a disabled unit, as `Drawable` tints one by `DARK_GRAY_DISABLED_COLOR`, −0.5 on
     /// each channel, faded over its tint envelope's 30 frames, 1 s, pauses the animations of its
     /// draws that need power, and draws `icon` over its bars (02-engine-core.md, A tag marks its
@@ -737,6 +1053,41 @@ impl<'r> GameWrite<'r> {
             fade_ms: 1000,
             stills: true,
             icon,
+        }
+    }
+
+    /// A mark of the radar's events, as `W3DRadar::drawSingleGenericEvent` draws it
+    /// (02-engine-core.md, Radar events): the radar color table's `colors`; `life_ms`, faded over
+    /// its last 0.5 s, `secondsBeforeDieToFade`, its whole life when shorter; a radius from half
+    /// the radar's width at its creation resolution, `LeftHUD`'s 152 pixels fitted square, in its
+    /// 128 cells, shrunk at the pace that ends it in 1.5 s to 6 cells at the least; and turned once
+    /// each 1.5 s, by `spin`.
+    const fn radar_mark(colors: [[u8; 4]; 2], life_ms: u32, spin: RadarSpin) -> RadarMark {
+        let ms = NonZeroU32::new(1500).expect("1500 is no zero");
+        RadarMark {
+            colors,
+            life_ms,
+            fade_ms: if life_ms < 500 { life_ms } else { 500 },
+            radius: [76, 6],
+            shrink_ms: ms,
+            turn_ms: ms,
+            spin,
+        }
+    }
+
+    /// A beacon's pulse, as `BeaconClientUpdate` makes it and `W3DRadar::drawSingleBeaconEvent`
+    /// draws it (04-capabilities/control.md, Beacons): `pulse`'s period and life, the information's
+    /// yellow, from a tenth of the radar's width, 15 cells, and turning the other way of every
+    /// other mark.
+    fn beacon_pulse(pulse: IniBeaconPulse) -> BeaconPulse {
+        let generic = Self::radar_mark(YELLOW, pulse.life_ms(), RadarSpin::Counterclockwise);
+        BeaconPulse {
+            mark: RadarMark {
+                radius: [15, 6],
+                ..generic
+            },
+            every_ms: NonZeroU32::new(pulse.every_ms())
+                .expect("a pulse comes a frame after the last at the soonest"),
         }
     }
 
@@ -794,6 +1145,15 @@ impl<'r> GameWrite<'r> {
         // systems at its bones).
         let bones = game.objects.objects().flat_map(IniObject::draws);
         trails.extend(bones.flat_map(DrawModule::bone_systems));
+        // And the systems an object plays by its damage, and those a body spreads over its bones
+        // (02-engine-core.md, A look plays effects by its unit's damage).
+        let damage = game.objects.objects().flat_map(IniObject::damage_fx);
+        trails.extend(damage.flat_map(IniDamageFx::systems));
+        let body = game.game_data.body_systems.iter();
+        trails.extend(
+            body.map(|body| body.system.as_str())
+                .filter(|name| !name.is_empty()),
+        );
         // Each sound a weapon, an effect or a look names, its files read once and written as each
         // converts (09-zero-hour.md, A sound is PCM, the music the game's MP3).
         let install = self.install;
@@ -810,8 +1170,10 @@ impl<'r> GameWrite<'r> {
         let effect_sources = EffectSources {
             systems: &game.particles,
             lists: &game.effects,
+            weapons: &game.weapons,
             trails: &trails,
             cap: game.game_data.max_particles,
+            shakes: game.game_data.shakes,
             texture: |name: &str| art.texture(name),
         };
         let mut effects = EffectsImport::of(effect_sources, &mut sounds, losses)?;
@@ -840,13 +1202,36 @@ impl<'r> GameWrite<'r> {
         if unnamed > 0 {
             losses.drop(ImportLoss::UnnamedLooks { looks: unnamed });
         }
-        // Each look's voices, and who sees it on the minimap, and the music of each faction's base
-        // side (02-engine-core.md, A look names its voices; 02-engine-core.md, The minimap is drawn
-        // from the terrain at load; 02-engine-core.md, Music by a choice).
+        // Each look's voices and sounds, and who sees it on the minimap, and the music of each
+        // faction's base side (02-engine-core.md, A look names its voices; 02-engine-core.md, A
+        // unit's sound follows what it does; 02-engine-core.md, The minimap is drawn from the
+        // terrain at load; 02-engine-core.md, Music by a choice).
+        let bands = LookFlags::damage_bands(&game.game_data)?;
+        let afterburner = DeclaredName::new(Airfields::AFTERBURNER.name())
+            .expect("an engine tag's name is a name");
         for object in game.objects.objects() {
             let name = TypeName::of(object)?;
             if let Some(look) = looks.units.get_mut(name.declared()) {
                 look.voices = sounds.voices(object.voices(), losses)?;
+                // A jet's ambient sound is its engines', which run while it moves or burns, as
+                // `JetAIUpdate::update` enables it; one a helipad makes plays it while it lives
+                // (09-zero-hour.md, A jet's engines run while it moves or burns).
+                let jet = object.fight().jet.is_some();
+                let ambient = if jet && !object.kinds().holds(ObjectKind::ProducedAtHelipad) {
+                    SoundWhen::Moves {
+                        still_ms: LookFlags::STILL_MS,
+                        tags: vec![afterburner.clone()],
+                    }
+                } else {
+                    SoundWhen::Lives
+                };
+                let sources = UnitSoundSources {
+                    sounds: object.sounds(),
+                    ambient,
+                    burns: jet.then(|| afterburner.clone()),
+                    bands,
+                };
+                look.sounds = sounds.unit_sounds(sources, losses)?;
                 look.radar = match object.radar_priority() {
                     RadarPriority::Unset | RadarPriority::NotOnRadar => RadarShown::Never,
                     RadarPriority::LocalUnitOnly => RadarShown::Owner,
@@ -859,8 +1244,37 @@ impl<'r> GameWrite<'r> {
             Some((faction.name.clone(), side))
         });
         let choice = FactionStart::choice();
-        let music = sounds.music(choice, factions)?;
-        let sound_file = sounds.sound_file(Some(music));
+        let music = sounds.music(choice.clone(), factions)?;
+        // EVA's messages in each faction's voice, of the superweapons' public powers' actions
+        // (02-engine-core.md, An announcer tells the player's events).
+        let mut superweapons = BTreeMap::<Superweapon, Vec<DeclaredName>>::new();
+        for (power, action) in production.power_actions() {
+            let Some(template) = game.powers.named(power) else {
+                continue;
+            };
+            if let (Some(superweapon), true) = (template.superweapon, template.public) {
+                let actions = superweapons.entry(superweapon).or_default();
+                if !actions.contains(action) {
+                    actions.push(action.clone());
+                }
+            }
+        }
+        let names = &game.names;
+        let announcer = AnnouncerSources {
+            eva: &game.eva,
+            choice,
+            factions: (start.factions.iter())
+                .filter_map(|faction| Some((faction.name.clone(), faction.side.as_deref()?)))
+                .collect(),
+            tags: AnnouncedTags {
+                victory: names.counts_for_victory.clone(),
+                infantry: names.infantry.clone(),
+                vehicle: names.vehicle.clone(),
+            },
+            superweapons,
+        };
+        let announcer = sounds.announcer(&announcer, losses)?;
+        let sound_file = sounds.sound_file(Some(music), announcer, losses)?;
         let textures = std::mem::take(&mut effects.textures);
         let file = EffectsFile::new(EffectsFields {
             wrecks: Self::wreck_ground(game),
@@ -965,7 +1379,7 @@ impl<'r> GameWrite<'r> {
         &mut self,
         mode: ModeImport<'_>,
         units: &WrittenUnits,
-        texts: &[&BTreeMap<String, String>],
+        texts: &[&BTreeMap<String, TextPattern>],
     ) -> Result<(), ZeroHourError> {
         self.writer
             .write(ModeFile::path(), mode.data().as_bytes())?;

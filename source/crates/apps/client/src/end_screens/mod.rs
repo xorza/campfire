@@ -6,7 +6,6 @@ use bevy::app::{App, Plugin, Update};
 use bevy::asset::AssetServer;
 use bevy::camera::visibility::Visibility;
 use bevy::color::Color;
-use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::lifecycle::Add;
@@ -20,12 +19,12 @@ use bevy::ecs::system::{Commands, Query, Res, ResMut, SystemParam};
 use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::time::{Real, Time};
-use bevy::ui::widget::{NodeImageMode, Text};
+use bevy::ui::widget::NodeImageMode;
 use bevy::ui::{BackgroundColor, GlobalZIndex, Node, PositionType, Val};
 use bevy::window::{PrimaryWindow, Window, WindowCloseRequested};
-use campfire_common::{ErrorReport, PlayerSlot};
+use campfire_common::PlayerSlot;
 use campfire_host::JoinState;
-use campfire_mode::{MatchEnd, MatchMode, MatchTallies, PlayerSlotPicks, TallyId};
+use campfire_mode::{MatchEnd, MatchPicks, MatchTallies, TallyId};
 use campfire_names::MatchNames;
 use campfire_sim::Unpredicted;
 use tracing::error;
@@ -36,15 +35,16 @@ use crate::own_result::OwnResult;
 use crate::view::client_data::MatchEnding;
 use crate::view::client_data::end_binding::{EndBinding, RowPlaces};
 use crate::view::match_colors::MatchColors;
+use crate::view::wearer::Wearer;
 use crate::window_layouts::drawn_layout::DrawnLayout;
-use crate::window_layouts::drawn_window::DrawnWindow;
 use crate::window_layouts::layout_sources::LayoutSources;
+use crate::window_layouts::window_lines::WindowLines;
 
 /// The screens of a match's end, of a mode whose package gives them: the banner of the player's
 /// result over the match for its time, none for a draw or a spectator's, then the score screen
 /// over the window, a row of each player from the highest score, until its leave button closes
-/// the window (02-engine-core.md, A banner, then the score screen; 04-capabilities/games.md, Rows go by
-/// score; 02-engine-core.md, Leaving ends the client).
+/// the window (02-engine-core.md, A banner, then the score screen; 04-capabilities/games.md, Rows
+/// go by score; 02-engine-core.md, The score screen's leave ends its match).
 #[derive(Debug)]
 pub(crate) struct EndScreensPlugin;
 
@@ -68,21 +68,18 @@ struct ScoreReads<'w, 's> {
     ending: Res<'w, MatchEnding>,
     tallies: Query<'w, 's, &'static MatchTallies, Allow<Unpredicted>>,
     names: Res<'w, MatchNames>,
-    mode: Option<Res<'w, MatchMode>>,
     colors: Res<'w, MatchColors>,
-    join: Res<'w, JoinState>,
+    picks: Query<'w, 's, &'static MatchPicks, Allow<Unpredicted>>,
     packages: Res<'w, ClientPackages>,
     assets: Res<'w, AssetServer>,
     text: Res<'w, EngineText>,
 }
 
-/// What filling a row writes: the layout's windows, their lines and whether they show.
+/// What filling a row writes: the layout's windows and their lines.
 #[derive(SystemParam)]
 struct RowWrites<'w, 's> {
     layouts: Query<'w, 's, &'static DrawnLayout>,
-    windows: Query<'w, 's, &'static mut DrawnWindow>,
-    lines: Query<'w, 's, &'static mut Text>,
-    shown: Query<'w, 's, &'static mut Visibility>,
+    lines: WindowLines<'w, 's>,
 }
 
 impl Plugin for EndScreensPlugin {
@@ -199,25 +196,19 @@ impl EndScreensPlugin {
             .map(|at| tallies.score(player_slot(at)))
             .collect();
         let choices = &reads.packages.packages.data().choices;
-        let picks = PlayerSlotPicks::of_places(choices, reads.join.player_slot_picks())
-            .inspect_err(|failure| {
-                error!(error = %ErrorReport::of(failure), "the score screen shows no player's pick");
-            })
-            .ok();
+        let picks = reads.picks.single().ok();
         let sources = LayoutSources::of(&reads.packages, &reads.assets);
         let mut line = String::new();
         let order = rows_by_score(&scores);
         for ((row, entities), &player_slot) in binding.rows.iter().zip(rows).zip(&order) {
-            let color = (reads.mode.as_ref())
-                .and_then(|mode| mode.team_of(player_slot))
-                .map(|team| reads.colors.team(team));
+            let color = reads.colors.color(Wearer::Player(player_slot));
             line.clear();
             let number = player_slot.get() + 1;
             let name: [(&'static str, &dyn fmt::Display); 1] = [("number", &number)];
             reads
                 .text
                 .write(EngineMessage::PlayerName, &name, &mut line);
-            Self::write(writes, entities.name, &line, color);
+            writes.lines.write(entities.name, &line, color);
             for (cell, &window) in row.cells.iter().zip(&entities.cells) {
                 line.clear();
                 match reads.names.named::<TallyId>(cell.tally.as_str()) {
@@ -229,19 +220,19 @@ impl EndScreensPlugin {
                         error!(tally = %cell.tally, "a score cell's tally is none of the mode's");
                     }
                 }
-                Self::write(writes, window, &line, color);
+                writes.lines.write(window, &line, color);
             }
             let Some(window) = entities.icon else {
                 continue;
             };
             let icon = (binding.icons.as_ref())
-                .zip(picks.as_ref())
+                .zip(picks)
                 .and_then(|(icons, picks)| {
                     let value = picks.value(choices, player_slot, &icons.choice)?;
                     icons.icons.get(value)
                 });
             if let Some(icon) = icon
-                && let Ok(mut drawn) = writes.windows.get_mut(window)
+                && let Ok(mut drawn) = writes.lines.windows.get_mut(window)
             {
                 drawn.draw_image(
                     commands,
@@ -249,27 +240,7 @@ impl EndScreensPlugin {
                     sources.image(icon, NodeImageMode::Stretch),
                 );
             }
-            if let Ok(mut shown) = writes.shown.get_mut(window) {
-                shown.set_if_neq(Visibility::Inherited);
-            }
-        }
-    }
-
-    /// Shows the window `window` with the line `line`, in `color` when it has one.
-    fn write(writes: &mut RowWrites<'_, '_>, window: Entity, line: &str, color: Option<Color>) {
-        if let Ok(mut drawn) = writes.windows.get_mut(window) {
-            if let Some(color) = color {
-                drawn.color_text(color);
-            }
-            if let Some(text) = drawn.text()
-                && let Ok(mut shown) = writes.lines.get_mut(text.entity)
-                && shown.0 != line
-            {
-                line.clone_into(&mut shown.0);
-            }
-        }
-        if let Ok(mut shown) = writes.shown.get_mut(window) {
-            shown.set_if_neq(Visibility::Inherited);
+            writes.lines.show(window, Visibility::Inherited);
         }
     }
 

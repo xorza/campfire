@@ -7,6 +7,7 @@ use thiserror::Error;
 
 use crate::script_host::error::{NumError, Raised, ScriptError};
 use crate::scripts::script_limits::ScriptLimits;
+use crate::scripts::script_memory::MemoryRefusal;
 
 /// What a registered script function returns: its value, or the error that fails the call.
 pub type Checked<T> = Result<T, Box<EvalAltResult>>;
@@ -31,6 +32,9 @@ pub enum CallError {
     /// Any other failure Rhai reports, as `ScriptError::Runtime` gives it.
     #[error("script call failed")]
     Runtime(#[source] Box<EvalAltResult>),
+    /// The call left its memory no table, or past its bounds, and the memory is as it found it.
+    #[error("script call left its memory {0:?}")]
+    Memory(MemoryRefusal),
 }
 
 /// Why the script API refused a call: a script gave it a value it does not take.
@@ -201,6 +205,7 @@ impl CallError {
             Self::CallLimit => FailureKind::CallLimit,
             Self::Raised(raised) => FailureKind::Raised(raised.get::<NumError>()),
             Self::Runtime(_) => FailureKind::Runtime,
+            Self::Memory(refusal) => FailureKind::Memory(*refusal),
         }
     }
 }
@@ -221,6 +226,7 @@ pub enum FailureKind {
     BudgetSpent,
     Raised(Option<NumError>),
     Runtime,
+    Memory(MemoryRefusal),
 }
 
 #[cfg(test)]

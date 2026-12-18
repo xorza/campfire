@@ -359,8 +359,8 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         zing,
         zombie,
         zoom,
-    ] = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096];
-    let drawn = |(looks, scenes): &(UnitLooks, LookScenes), held: u64| {
+    ] = std::array::from_fn(ConditionBits::bit);
+    let drawn = |(looks, scenes): &(UnitLooks, LookScenes), held: ConditionBits| {
         let draw = &looks.draws(barracks, None).unwrap().draws()[0];
         let model = &draw.states()[draw.best(held)].shown.models[0];
         let path = scenes.path(model.scene).to_string();
@@ -376,19 +376,22 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
     let night = looks_on(&["night", "snow"]);
     let rest = &night.0.draws(barracks, None).unwrap().draws()[0];
     assert_eq!(rest.rest, 1);
-    assert_eq!(drawn(&night, 0), "night");
+    assert_eq!(drawn(&night, ConditionBits::NONE), "night");
     assert_eq!(drawn(&night, damaged), "hurt");
     assert_eq!(drawn(&night, moving), "night");
     assert_eq!(drawn(&night, upgraded), "night");
     // On a day map: the default at rest, the damaged state of 1, and the upgraded of 1.
     let day = looks_on(&[]);
     assert_eq!(day.0.draws(barracks, None).unwrap().draws()[0].rest, 0);
-    assert_eq!(drawn(&day, 0), "day");
+    assert_eq!(drawn(&day, ConditionBits::NONE), "day");
     assert_eq!(drawn(&day, damaged | moving), "hurt");
     assert_eq!(drawn(&day, upgraded), "upgraded");
     assert_eq!([drawn(&day, waiting), drawn(&day, wip)], ["site", "frame"]);
     // Engaged, while its unit has an attack target: the aim; once the target is gone, the day.
-    assert_eq!([drawn(&day, engaged), drawn(&day, 0)], ["aim", "day"]);
+    assert_eq!(
+        [drawn(&day, engaged), drawn(&day, ConditionBits::NONE)],
+        ["aim", "day"]
+    );
 
     // What a unit holds: its tag; its walk while it moved within 250 ms; its life above a
     // quarter and at most half of its most, 3 of 8; its site's stage.
@@ -407,7 +410,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
         deploy: None,
         steer: None,
     };
-    assert_eq!(tests.held(still), 0);
+    assert_eq!(tests.held(still), ConditionBits::NONE);
     // Dead: zombie.
     let dead = UnitFacts {
         dead: true,
@@ -438,7 +441,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
             tests.held(attacking(0, AttackPhase::Reloading)),
             tests.held(attacking(1, AttackPhase::Between)),
         ],
-        [zap | zing, 0, zing]
+        [zap | zing, ConditionBits::NONE, zing]
     );
     // Four bits a group: the second's reload is bit 7, the sixteenth's last bit 63, and the
     // second's at any phase bits 4 to 7; a seventeenth has none.
@@ -465,7 +468,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
             tests.held(door(1, DoorStage::Opening)),
             tests.held(door(0, DoorStage::Open)),
         ],
-        [hatch, 0, 0]
+        [hatch, ConditionBits::NONE, ConditionBits::NONE]
     );
     // Deployed: antenna; unpacking, none.
     let deployed = |stage| UnitFacts {
@@ -477,7 +480,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
             tests.held(deployed(DoorStage::Open)),
             tests.held(deployed(DoorStage::Opening)),
         ],
-        [antenna, 0]
+        [antenna, ConditionBits::NONE]
     );
     // Steering into its left: zoom; back from it, none.
     let steering = |stage| UnitFacts {
@@ -489,7 +492,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
             tests.held(steering(SteerStage::CenterToLeft)),
             tests.held(steering(SteerStage::LeftToCenter)),
         ],
-        [zoom, 0]
+        [zoom, ConditionBits::NONE]
     );
     assert_eq!(UnitFacts::door_bit(1, DoorStage::Open), Some(1 << 4));
     assert_eq!(UnitFacts::door_bit(9, DoorStage::Closing), Some(1 << 29));
@@ -514,7 +517,7 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
     };
     assert_eq!(
         [0, 250, 251].map(|ms| tests.held(walking(ms))),
-        [moving, moving, 0]
+        [moving, moving, ConditionBits::NONE]
     );
     let alive = |current| UnitFacts {
         life: Some([Num::int(current), Num::int(8)]),
@@ -522,16 +525,64 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
     };
     assert_eq!(
         [2, 3, 4, 5].map(|current| tests.held(alive(current))),
-        [0, damaged, damaged, 0]
+        [ConditionBits::NONE, damaged, damaged, ConditionBits::NONE]
     );
     assert_eq!(
         tests.held(UnitFacts {
             life: None,
             ..still
         }),
-        0
+        ConditionBits::NONE
     );
     assert_eq!(tests.timed(), moving | zap | zing);
+}
+
+#[test]
+fn a_package_tests_as_many_conditions_as_its_bits_hold_and_lacks_one_past_them() {
+    // 257 conditions of a death, `c000` to `c256` in their names' order: the first 256 tested,
+    // each by its place, past Zero Hour's 75 and the 64 of one word, and the last lacked, so a
+    // dead unit holds every bit.
+    let conditions: BTreeMap<DeclaredName, ConditionTest> = (0..=ConditionBits::MOST)
+        .map(|at| {
+            (
+                DeclaredName::new(&format!("c{at:03}")).unwrap(),
+                ConditionTest::Dead,
+            )
+        })
+        .collect();
+    let PackageTests { tests, known } = UnitTests::of(&conditions, &[], &MatchNames::default());
+    let of = |at: usize| known[&DeclaredName::new(&format!("c{at:03}")).unwrap()];
+    assert_eq!(
+        [of(0), of(64), of(255), of(256)],
+        [
+            Known::Tested(0),
+            Known::Tested(64),
+            Known::Tested(255),
+            Known::Lacked
+        ]
+    );
+    let dead = UnitFacts {
+        tags: TagSet::default(),
+        walks: false,
+        still_for: Duration::ZERO,
+        life: None,
+        site: None,
+        dead: true,
+        owned: false,
+        attacking: false,
+        attacks: 0,
+        doors: 0,
+        deploy: None,
+        steer: None,
+    };
+    assert_eq!(tests.held(dead), !ConditionBits::NONE);
+    assert_eq!(
+        tests.held(UnitFacts {
+            dead: false,
+            ..dead
+        }),
+        ConditionBits::NONE
+    );
 }
 
 #[test]
@@ -659,6 +710,7 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
         turret: TurretNames::of(None, None),
         tires: None,
         known: Some(&known),
+        damage: &[],
     };
     let mut scenes = LookScenes::default();
     let models = LookModel::all(source, &[tank], &mut scenes);
@@ -666,19 +718,21 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
     let hidden = |held, lacks: &[u16]| model.held_nodes(held, lacks, None).hidden(&scenes);
     let stocked = |left, most| {
         let stock = NodeStock::of(left, most);
-        model.held_nodes(0, &[], stock).hidden(&scenes)
+        model
+            .held_nodes(ConditionBits::NONE, &[], stock)
+            .hidden(&scenes)
     };
     // Its names in the order it first names them: the flag, the hatch, the hull and the two
     // rockets. Unarmored: the hull; armored, bit 2: the flag shown, the hatch hidden, and the
     // hull. A clip that lacks no round shows both, the flag too, over its state; one round lacked
     // hides the first rocket; the first group's lack hides none; both lacked hide both rockets
     // and the flag.
-    assert_eq!(hidden(0, &[]), ["hull"]);
-    assert_eq!(hidden(1 << 2, &[]), ["hatch", "hull"]);
-    assert_eq!(hidden(1 << 3, &[2, 0]), ["hull"]);
-    assert_eq!(hidden(0, &[0, 1]), ["hull", "rocket01"]);
+    assert_eq!(hidden(ConditionBits::NONE, &[]), ["hull"]);
+    assert_eq!(hidden(ConditionBits::bit(2), &[]), ["hatch", "hull"]);
+    assert_eq!(hidden(ConditionBits::bit(3), &[2, 0]), ["hull"]);
+    assert_eq!(hidden(ConditionBits::NONE, &[0, 1]), ["hull", "rocket01"]);
     assert_eq!(
-        hidden(1 << 2, &[0, 2]),
+        hidden(ConditionBits::bit(2), &[0, 2]),
         ["flag", "hatch", "hull", "rocket01", "rocket02"]
     );
     assert!(model.shows_rounds());
@@ -698,10 +752,10 @@ fn a_models_upgrade_shows_and_hides_its_nodes_over_its_states_while_its_unit_hol
     assert_eq!(NodeStock::of(5, 0), None);
     assert!(model.shows_stock());
     // Its upgrades test bit 2 alone; a source of no conditions holds none.
-    assert_eq!(model.upgraded(), 1 << 2);
+    assert_eq!(model.upgraded(), ConditionBits::bit(2));
     let still = ModelSource::still(PackageIndex::MODE);
     let tank = LookModel::all(still, &[model_file()], &mut scenes);
-    assert_eq!(tank[0].upgraded(), 0);
+    assert_eq!(tank[0].upgraded(), ConditionBits::NONE);
     // A look of the same file is of the same scene, its names at the places the first gave
     // them, and its new one, `hatch` already placed, adds none.
     assert_eq!(tank[0].scene, model.scene);

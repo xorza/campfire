@@ -1,9 +1,9 @@
 use bevy_math::Vec3;
 use campfire_common::DeclaredName;
-use campfire_values::PackagePath;
 use serde::{Deserialize, Serialize};
 
-use crate::material_extras::Blend;
+use crate::particle_draw::ParticleDraw;
+use crate::particle_wind::ParticleWind;
 use crate::spread::Spread;
 
 /// A particle system: what it emits and how its particles move, grow, fade and draw. Its times
@@ -19,9 +19,8 @@ use crate::spread::Spread;
 /// `start_size_rate` and is damped by `size_rate_damping`; it turns from `angle` by its
 /// `angular_rate`, damped by `angular_damping`, or keeps its top towards the system when
 /// `up_towards_emitter`; its alpha and its color run between their keys, and its color moves by
-/// `color_scale` each step. It draws as a square of its texture facing the camera, or lying on
-/// the ground when `ground_aligned`, in its `blend`. Each particle carries a system of
-/// `attached`, and the system starts its `slave` beside it.
+/// `color_scale` each step, and it moves on its `wind`. It draws as its `draw` says. Each
+/// particle carries a system of `attached`, and the system starts its `slave` beside it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParticleSystem {
@@ -29,9 +28,7 @@ pub struct ParticleSystem {
     /// that passes the cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank: Option<u8>,
-    pub blend: Blend,
-    pub texture: PackagePath,
-    pub ground_aligned: bool,
+    pub draw: ParticleDraw,
     pub up_towards_emitter: bool,
     pub above_ground_only: bool,
     pub angle: Spread,
@@ -58,6 +55,8 @@ pub struct ParticleSystem {
     pub velocity: EmissionVelocity,
     pub volume: EmissionVolume,
     pub hollow: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind: Option<ParticleWind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slave: Option<SlaveSystem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -116,8 +115,8 @@ pub enum EmissionVolume {
 }
 
 impl ParticleSystem {
-    /// Whether each of its numbers is finite, and its keys each later than the one before, at
-    /// least one of each.
+    /// Whether each of its numbers is finite, its keys each later than the one before, at least
+    /// one of each, and its draw and its wind hold.
     pub(crate) fn holds(&self) -> bool {
         let spreads = [
             self.angle,
@@ -147,6 +146,8 @@ impl ParticleSystem {
             && Self::rising(color_steps)
             && self.velocity.is_finite()
             && self.volume.is_finite()
+            && self.draw.holds()
+            && self.wind.as_ref().is_none_or(ParticleWind::holds)
             && self
                 .slave
                 .as_ref()

@@ -27,7 +27,8 @@ pub struct LayoutFile {
 /// A window of a layout: its name, if a screen binds it, the place of its parent among the
 /// layout's windows, none for a root, its rectangle in the layout's size, its kind, what it draws
 /// in each state, its text, and whether it starts hidden, which hides its children too, or
-/// disabled, which draws its disabled look.
+/// disabled, which draws its disabled look, and whether the pointer passes through it to what lies
+/// under, as a window of Zero Hour's `NOINPUT` takes no input.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutWindow {
@@ -42,10 +43,12 @@ pub struct LayoutWindow {
     pub draws: ByState<WindowDraw>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<WindowText>,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passes: bool,
 }
 
 /// One of each state of a window: enabled, disabled, and highlighted, as the pointer over a button
@@ -199,15 +202,6 @@ impl<T: Default + PartialEq> ByState<T> {
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
-}
-
-/// Whether `value` is false, which a field of a flag leaves out.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's `skip_serializing_if` passes the field by reference"
-)]
-const fn is_false(value: &bool) -> bool {
-    !*value
 }
 
 /// A package's file is untrusted, so a layout `new` refuses fails to read.

@@ -159,7 +159,7 @@ fn play(dir: &Path, speed: RunnerSpeed) -> Result<Verdict, CheckError> {
     let mut verdict = Verdict::default();
     let server = lan.log(Process::Server)?;
     verdict.stopped(Process::Server, played.server, server);
-    verdict.listened(&server.read_all::<Listening>()?);
+    verdict.listened(&server.read_all::<Listening>()?, &played.listed);
     verdict.applied(&server.read_all::<InputLogged>()?);
     let again = Process::ServerAgain;
     let server_again = lan.log(again)?;

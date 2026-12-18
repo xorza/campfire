@@ -39,6 +39,7 @@ part BodyUnit RecentAttackers
 part BodyUnit Decked
 part BodyUnit Trampled
 part BodyUnit Trampler
+part BodyUnit Footing
 part BodyUnit Route
 part BodyUnit Progress
 part BodyUnit ArrivedAt
@@ -96,6 +97,7 @@ part MatchEntity TypeLimits
 part MatchEntity Relations
 part MatchEntity ModeState<AudienceNone>
 part MatchEntity ModeState<AudienceAll>
+part MatchEntity MatchPicks
 part Player PlayerState<AudienceNone>
 part Player PlayerState<AudienceOwner>
 part Player PlayerState<AudienceTeam>
@@ -173,6 +175,7 @@ book navigation DeckBook
 book navigation ById<UnitType, Decked>
 book navigation ById<UnitType, Trampled>
 book navigation ById<UnitType, Trampler>
+book navigation ById<UnitType, Footing>
 book vision ById<UnitType, Sight>
 book vision VisionBook
 book vision ById<UnitType, DetectRange>
@@ -223,6 +226,7 @@ book orders RetaliationBook
 book orders ById<UnitType, Retaliate>
 book orders ById<UnitType, WanderData>
 book orders ScatterBook
+book orders BeaconBook
 book orders ById<UnitType, Ai>
 observer Scripts::refill_view
 observer ViewReader::disabled
@@ -312,3 +316,4 @@ engine_tag afterburner
 engine_tag attack_drive
 engine_tag home_drive
 engine_tag holding
+engine_tag beacon

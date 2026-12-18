@@ -489,6 +489,39 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // A creep on the surface water, which the mode does not declare; and a tower on it, which
+    // does not walk (04-capabilities/navigation.md, A walker moves on its surfaces).
+    Flaw::of(
+        UNITS,
+        Edit::Replace(
+            r#"collision = { radius = "0.35" }"#,
+            "collision = { radius = \"0.35\" }\nnavigation = { surfaces = [\"water\"] }",
+        ),
+        MODE,
+        |problem| {
+            let water = DeclaredName::new("water").unwrap();
+            rule_at(
+                problem,
+                &unit_type("melee_creep"),
+                &NavigationDataError::UnknownSurface(water),
+            )
+        },
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Replace(
+            r#"tags = ["structure", "tower", "true_sight"]"#,
+            "tags = [\"structure\", \"tower\", \"true_sight\"]\nnavigation = { surfaces = [\"water\"] }",
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &unit_type("tower"),
+                &NavigationDataError::SurfacesStand,
+            )
+        },
+    ),
     // A trampled creep, which walks: only a static body is trampled.
     Flaw::of(
         UNITS,

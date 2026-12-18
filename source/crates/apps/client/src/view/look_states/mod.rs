@@ -24,13 +24,12 @@ use campfire_math::Num;
 use campfire_production::{DoorPhase, DoorTimes, Doors, Node, Site, SiteProgress, Sold};
 use campfire_sim::{MatchRate, Position, SimTick, Unpredicted};
 use campfire_units::{Dead, Destination, Facing, Life, Owner, Variation};
-use campfire_values::{ActionId, Team, UnitTags, UnitType};
+use campfire_values::{ActionId, UnitTags, UnitType};
 
 use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::fire_seen::{FireSeen, SightSystems};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClocks, Glide};
-use crate::view::guise::Guise;
 use crate::view::look_clips::{ClipHidden, ClipPivot, ClipTiming, LookClips};
 use crate::view::look_states::draw_show::{
     Change, ClipPose, ClipRun, ClipStep, DrawShow, Renode, ShowCx,
@@ -41,6 +40,7 @@ use crate::view::match_colors::Paint;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::producer_doors::ProducerDoors;
 use crate::view::tag_marks::TagMarks;
+use crate::view::unit_looks::condition_bits::ConditionBits;
 use crate::view::unit_looks::look_model::{ModelSpawn, NodeStock};
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::state_barrels::BarrelAt;
@@ -52,6 +52,7 @@ use crate::view::unit_models::dressed::Dressed;
 use crate::view::view_dice::ViewDice;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
 use crate::view::weapon_clips::WeaponClips;
+use crate::view::worn::Worn;
 
 pub(crate) mod draw_show;
 mod drawn_steer;
@@ -78,7 +79,7 @@ pub(crate) struct LookStatesPlugin;
 pub(crate) struct LookStates {
     unit_type: UnitType,
     variation: Option<Variation>,
-    held: Option<u64>,
+    held: Option<ConditionBits>,
     lacks: Vec<u16>,
     stock: Option<NodeStock>,
     moved: Duration,
@@ -178,7 +179,7 @@ type UnitParts<'w, 's> = Query<
         Option<(&'static Site, &'static SiteProgress)>,
         Has<Dead>,
         Has<Owner>,
-        (&'static Team, Option<&'static Guise>),
+        Worn,
         (Option<&'static Node>, Option<&'static Facing>),
     ),
     Allow<Unpredicted>,
@@ -301,6 +302,10 @@ impl LookStates {
                 model: show.state_model(bones.model),
             })
         })
+    }
+
+    pub(crate) const fn unit_type(&self) -> UnitType {
+        self.unit_type
     }
 
     /// Each of its draws, of its look in `looks`, with how it shows it; none for a type of no
@@ -529,14 +534,16 @@ impl LookStatesPlugin {
                 steer,
             };
             let held = tests.held(facts);
-            if held & tests.timed() != 0 {
+            if !(held & tests.timed()).is_empty() {
                 timed.push(root);
             }
             let picked = states.held != Some(held);
             if !picked && lacked == Change::Same && restocked == Change::Same {
                 continue;
             }
-            let changed = states.held.map_or(0, |before| before ^ held);
+            let changed = states
+                .held
+                .map_or(ConditionBits::NONE, |before| before ^ held);
             states.held = Some(held);
             let LookStates {
                 dice,
@@ -546,7 +553,7 @@ impl LookStatesPlugin {
             } = &mut *states;
             let mut cx = ShowCx {
                 root,
-                paint: Paint::of(Guise::team(worn), tags.tags),
+                paint: Paint::of(worn.wearer(), tags.tags),
                 held,
                 lacks: lacked_rounds,
                 stock,
@@ -694,7 +701,7 @@ impl LookStatesPlugin {
                 continue;
             };
             let speed = glide.speed(clock);
-            let held = states.held.unwrap_or(0);
+            let held = states.held.unwrap_or(ConditionBits::NONE);
             let LookStates {
                 dice,
                 draws: shows,
@@ -706,7 +713,7 @@ impl LookStatesPlugin {
             *rising = site.is_some() || sale.is_ok();
             let mut cx = ShowCx {
                 root,
-                paint: Paint::of(Guise::team(worn), tags.tags),
+                paint: Paint::of(worn.wearer(), tags.tags),
                 held,
                 lacks,
                 stock: *stock,

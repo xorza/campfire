@@ -6,25 +6,26 @@ use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::observer::On;
-use bevy::ecs::query::With;
+use bevy::ecs::query::{Allow, With};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::schedule::common_conditions::{not, resource_exists};
+use bevy::ecs::schedule::common_conditions::{not, resource_added, resource_exists};
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::text::TextColor;
+use bevy::ui::InteractionDisabled;
 use bevy::ui::widget::Text;
 use campfire_capabilities::{Directive, Order};
 use campfire_client_files::PerksFile;
 use campfire_common::DeclaredName;
-use campfire_host::JoinState;
-use campfire_mode::PlayerSlotPicks;
+use campfire_mode::MatchPicks;
 use campfire_net::PendingOrders;
 use campfire_players::{OrderUnits, PlayerRows};
 use campfire_progression::{
     Learner, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, ProgressionDirective,
 };
+use campfire_sim::Unpredicted;
 use campfire_values::PerkId;
 
 use crate::client_packages::ClientPackages;
@@ -32,6 +33,7 @@ use crate::engine_text::{EngineMessage, EngineText};
 use crate::input_map::{Act, InputMap};
 use crate::own_player::OwnPlayer;
 use crate::ui_style::{self, Corner, DIMMED, Panel, PanelFunds, PanelRow, PanelRows, TEXT};
+use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::client_data::MatchPerks;
 use crate::view::view_systems::ViewSystems;
 
@@ -85,6 +87,9 @@ impl Plugin for PerkPanelPlugin {
         app.add_systems(
             Update,
             (
+                Self::move_in
+                    .run_if(resource_added::<BarHomes>)
+                    .after(BarSystems),
                 Panel::<Self>::toggle.run_if(InputMap::on(&[Act::Perks])),
                 Self::lay.run_if(not(resource_exists::<Laid>)),
                 Self::show.run_if(resource_exists::<Laid>),
@@ -100,11 +105,30 @@ impl PerkPanelPlugin {
         Panel::<Self>::spawn(&mut commands, Corner::TopRight, 280.0);
     }
 
+    /// Has the control bar's window of the perks, enabled, open and close the panel as its key
+    /// does (02-engine-core.md, The HUD's parts draw in the bar's windows).
+    fn move_in(homes: Res<'_, BarHomes>, mut commands: Commands<'_, '_>) {
+        commands
+            .entity(homes.perks)
+            .remove::<InteractionDisabled>()
+            .observe(Self::press);
+    }
+
+    /// A left click on the bar's window of the perks opens or closes the panel.
+    fn press(
+        click: On<'_, '_, PointerClick>,
+        panel: Single<'_, '_, &mut Visibility, With<Panel<Self>>>,
+    ) {
+        if click.button == PointerButton::Primary {
+            Panel::<Self>::toggle(panel);
+        }
+    }
+
     /// Lays the own player's rows, once its pick is known: the perks of the pages of its value
     /// of the file's choice.
     fn lay(
         own: OwnPlayer<'_, '_>,
-        join: Res<'_, JoinState>,
+        picks: Query<'_, '_, &MatchPicks, Allow<Unpredicted>>,
         held: Res<'_, ClientPackages>,
         perks: Res<'_, MatchPerks>,
         book: Res<'_, PerkBook>,
@@ -115,13 +139,12 @@ impl PerkPanelPlugin {
             return;
         };
         let choices = &held.packages.data().choices;
-        let value = PlayerSlotPicks::of_places(choices, join.player_slot_picks())
-            .ok()
-            .and_then(|picks| picks.value(choices, player_slot, &file.choice).cloned());
-        let Some(value) = value else {
+        let picks = picks.single().ok();
+        let Some(value) = picks.and_then(|picks| picks.value(choices, player_slot, &file.choice))
+        else {
             return;
         };
-        for perk in Self::laid(file, &value, &book) {
+        for perk in Self::laid(file, value, &book) {
             let name = book.names().name(perk).unwrap_or_default();
             let PanelRow { row, name, value } = PanelRow::spawn(&mut commands, *rows, name);
             commands

@@ -16,7 +16,7 @@ use campfire_sim::{
 };
 use campfire_units::{
     ArrivedShort, AtWork, Body, BodyForm, BodyShape, Dead, Destination, Facing, Layer, Leaving,
-    MapBook, TurnStep, Units, WalkGoal, Wall,
+    MapBook, Surfaces, TurnStep, Units, WalkGoal, Wall,
 };
 use campfire_values::{Block, PathId, Team};
 
@@ -31,6 +31,7 @@ const fn ground(radius: Num) -> Walker {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     }
 }
 

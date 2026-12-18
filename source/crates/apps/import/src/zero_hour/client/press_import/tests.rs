@@ -46,9 +46,15 @@ fn english() -> CommandMapIni {
         ("SELECT_PREV_WORKER", "KEY_DOWN", "CTRL"),
         ("SELECT_HERO", "KEY_H", "CTRL"),
         ("VIEW_COMMAND_CENTER", "KEY_H", "NONE"),
+        ("VIEW_LAST_RADAR_EVENT", "KEY_SPACE", "NONE"),
         ("STOP", "KEY_S", "NONE"),
         ("SCATTER", "KEY_X", "CTRL"),
         ("CREATE_FORMATION", "KEY_F", "CTRL"),
+        ("PLACE_BEACON", "KEY_B", "CTRL"),
+        ("DELETE_BEACON", "KEY_DEL", "NONE"),
+        ("CHAT_EVERYONE", "KEY_ENTER", "NONE"),
+        ("CHAT_ALLIES", "KEY_BACKSPACE", "NONE"),
+        ("DIPLOMACY", "KEY_TAB", "NONE"),
         ("BEGIN_FORCEATTACK", "KEY_NONE", "CTRL"),
         ("BEGIN_WAYPOINTS", "KEY_NONE", "ALT"),
     ] {
@@ -113,9 +119,15 @@ fn the_keys_are_the_map_s_and_the_engine_s_take_shift_where_the_map_or_the_panel
     assert_eq!(keys.next_worker, [with(Key::ArrowUp, control)]);
     assert_eq!(keys.select_hero, [with(Key::KeyH, control)]);
     assert_eq!(keys.view_base, [Chord::plain(Key::KeyH)]);
+    assert_eq!(keys.view_event, [Chord::plain(Key::Space)]);
     assert_eq!(keys.stop, [Chord::plain(Key::KeyS)]);
     assert_eq!(keys.scatter, [with(Key::KeyX, control)]);
     assert_eq!(keys.formation, [with(Key::KeyF, control)]);
+    assert_eq!(keys.place_beacon, [with(Key::KeyB, control)]);
+    assert_eq!(keys.delete_beacon, [Chord::plain(Key::Delete)]);
+    assert_eq!(keys.chat_everyone, [Chord::plain(Key::Enter)]);
+    assert_eq!(keys.chat_allies, [Chord::plain(Key::Backspace)]);
+    assert_eq!(keys.diplomacy, [Chord::plain(Key::Tab)]);
     // The modes of no key give a right click's modifiers: Control forces, Alt sends waypoints.
     assert_eq!(keys.force_attack, control);
     assert_eq!(
@@ -132,26 +144,24 @@ fn the_keys_are_the_map_s_and_the_engine_s_take_shift_where_the_map_or_the_panel
     assert!(keys.learn.is_empty());
     assert!(keys.items.is_empty());
     assert!(keys.shop.is_empty());
-    // F5 recalls a view and G presses a button, so save and the perks take Shift; the rest keep
-    // the engine's, F9 loading and the arrows scrolling, as the map's arrows hold Control.
+    // F5 recalls a view, Space looks at the last radar event and G presses a button, so save,
+    // the pause and the perks take Shift; the rest keep the engine's, F9 loading and the arrows
+    // scrolling, as the map's arrows hold Control.
     let shift = held(true, false);
     let engine = KeysFile::default();
     assert_eq!(keys.save, [with(Key::F5, shift)]);
+    assert_eq!(keys.pause, [with(Key::Space, shift)]);
     assert_eq!(keys.perks, [with(Key::KeyG, shift)]);
     assert_eq!(
-        (&keys.load, &keys.pause, &keys.scroll_up, &keys.zoom_in),
-        (
-            &engine.load,
-            &engine.pause,
-            &engine.scroll_up,
-            &engine.zoom_in
-        )
+        (&keys.load, &keys.scroll_up, &keys.zoom_in),
+        (&engine.load, &engine.scroll_up, &engine.zoom_in)
     );
     // With no button on G, the perks keep it; the map's keys alone take none of the engine's
-    // but F5.
+    // but F5 and Space.
     let free = keys_file(&mouse, &english(), &[]).unwrap();
     assert_eq!(free.perks, engine.perks);
     assert_eq!(free.save, [with(Key::F5, shift)]);
+    assert_eq!(free.pause, [with(Key::Space, shift)]);
     // A map with no block keeps the engine's keys for every act but those of the map, which take
     // none, and the idle worker's.
     let mut none = CommandMapIni::default();

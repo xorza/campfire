@@ -23,14 +23,14 @@ use crate::pointer::Pointer;
 use crate::test_app;
 use crate::view::client_data::ClientLoad;
 use crate::view::file_material::{BlendOrder, Factors, FileBlend};
-use crate::view::footing::Footing;
+use crate::view::footprint::Footprint;
 
 /// A shape 1 m tall, of `radius`.
 const fn post(radius: f32) -> UnitShape {
     UnitShape {
         radius,
         height: 1.0,
-        footing: Footing::Circle(radius),
+        footprint: Footprint::Circle(radius),
     }
 }
 
@@ -40,7 +40,7 @@ fn blend(factors: Factors, cutoff: f32) -> FileMaterial {
         base: StandardMaterial::default(),
         extension: FileBlend {
             cutoff,
-            team: 0,
+            wearer: 0,
             fogged: 1,
             colors: Handle::default(),
             fog: Handle::default(),

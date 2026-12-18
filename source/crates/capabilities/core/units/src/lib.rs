@@ -114,6 +114,7 @@ pub use crate::map::map_point::MapPoint;
 pub use crate::map::map_space::MapSpace;
 pub use crate::map::match_ground::MatchGround;
 pub use crate::map::open_cell_run::{OpenCellAsk, OpenCellRun, OpenCellStand};
+pub use crate::map::surface::{Surface, Surfaces};
 pub use crate::map::wall::Wall;
 pub use crate::map::wall_book::WallBook;
 pub use crate::script::hit_handle::HitHandle;

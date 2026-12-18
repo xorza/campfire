@@ -1,4 +1,4 @@
-data_version 193
+data_version 197
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -18,6 +18,7 @@ combat.barrel_turns 130bbc25e5957965
 combat.clip_shots f656f3bbf2815bd4
 combat.decay c7e7ff63db8ef8ec
 combat.defense_shots c0a280882e9c1229
+combat.demise 2298b2a73bb4ecd4
 combat.deployment 9f3ba0b654253fe1
 combat.held_hits bd86682192f42516
 combat.in_second_life 38f27f78ec03c9db
@@ -43,6 +44,7 @@ mode.bounty_share a42c384ec026ea56
 mode.choices b10fae13644c0483
 mode.income_clock f5d54008d949aa1e
 mode.match_end 19d8e9ecd9b9852c
+mode.match_picks c02599b99996248e
 mode.match_tallies 093fcf7de8944b12
 mode.player_state 69321d951fc69edc
 mode.player_state_all 040dc248d2eb671d
@@ -60,6 +62,7 @@ navigation.aside_depth 33bdf2198e533a4f
 navigation.braked_step d473b70c17087a56
 navigation.decked 38f27f78ec03c9db
 navigation.driven_over e457554b4fc0f3ee
+navigation.footing 77e008126bc3c8e5
 navigation.held_place 79c5cb1de4352fb0
 navigation.hemmed 9145db63be51cb42
 navigation.on_path daf5e41f0755038d
@@ -142,7 +145,7 @@ units.body_unit 38f27f78ec03c9db
 units.break_ticks e93d578a20d609fb
 units.dead 38f27f78ec03c9db
 units.destination fde29933ce4db550
-units.disguise d368959ff0ec6e9e
+units.disguise 42f2719b89fbeed8
 units.facing a90d70522fa19de5
 units.firing_rider 38f27f78ec03c9db
 units.firing_riders f36830b1c7f48620

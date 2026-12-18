@@ -1,18 +1,20 @@
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use std::fmt::Write;
 
 use campfire_client_files::{
-    DeathFall, DeathLook, EffectsFile, FallStage, GroundDeath, StateSystem,
+    DeathFall, DeathLook, DieLook, EffectsFile, FallStage, GroundDeath, StateSystem,
 };
 
 use super::*;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
 use crate::zero_hour::format::ini::fx_list_ini::samples::FX_LISTS;
+use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::format::ini::particle_system_ini::samples::PARTICLE_SYSTEMS;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::wav::samples::wav;
 use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::samples::declared;
 
 /// The audio of the sounds the samples name: the quiet list's hush and the cannon's fire, each a
@@ -45,7 +47,8 @@ fn effects(systems: &str, lists: &str, losses: &mut LossLog) -> EffectsImport {
 }
 
 /// The effects of `effects`', the systems of `trails` carried by projectiles, the lists' sounds
-/// of `sounds`.
+/// of `sounds`, of weapons that fire `FX_Blast` at 600 units a second and `FX_Mixed` at 300 and
+/// 900.
 fn carried<R, W>(
     (systems, lists): (&str, &str),
     trails: &[&str],
@@ -60,11 +63,18 @@ where
     particles.read(systems.as_bytes()).unwrap();
     let mut effects = FxListIni::default();
     effects.read(lists.as_bytes()).unwrap();
+    let mut weapons = WeaponIni::default();
+    let fired = "Weapon BlastGun\n  WeaponSpeed = 600\n  FireFX = FX_Blast\nEnd\n\
+                 Weapon MixGunA\n  WeaponSpeed = 300\n  FireFX = FX_Mixed\nEnd\n\
+                 Weapon MixGunB\n  WeaponSpeed = 900\n  FireFX = FX_Mixed\nEnd\n";
+    weapons.read(fired.as_bytes()).unwrap();
     let sources = EffectSources {
         systems: &particles,
         lists: &effects,
+        weapons: &weapons,
         trails,
         cap: 2500,
+        shakes: GameDataIni::default().shakes,
         texture: |name: &str| {
             (!name.starts_with("Lost")).then(|| ArchivePath::of(&format!("art\\textures\\{name}")))
         },
@@ -80,18 +90,19 @@ fn dropped(name: &str, cause: EffectDropCause) -> ImportLoss {
 fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_counted() {
     let mut losses = LossLog::default();
     let effects = effects(PARTICLE_SYSTEMS, FX_LISTS, &mut losses);
-    // The quiet list holds a sound of no event alone, so it goes, its sound and the hit's shake
-    // written down.
+    // The quiet list holds a sound of no event alone, so it goes, its sound written down.
     assert_eq!(
         losses.finish(),
-        [
-            ImportLoss::Sound(Dropped::of("Hush", SoundDropCause::NoEvent)),
-            dropped("FX_TankHit", EffectDropCause::ViewShake),
-        ]
+        [ImportLoss::Sound(Dropped::of(
+            "Hush",
+            SoundDropCause::NoEvent
+        ))]
     );
     let textures = effects.textures.clone();
     let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
     assert_eq!((file.step(), file.cap()), (1.0 / 30.0, 2500));
+    // Of lists that scorch nothing, the file holds no marks.
+    assert_eq!(file.scorches(), None);
     assert_eq!(
         file.lists().keys().collect::<Vec<_>>(),
         [&declared("fx_tankhit")]
@@ -119,7 +130,10 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     assert_eq!(heard.sounds()[&declared("hush")].volume, 0.5);
     let unheard = carried(samples, &[], &mut sounds, &mut losses);
     assert!(EffectsFile::new(unheard.finish(BTreeMap::new())).is_err());
-    let hit = &file.lists()[&declared("fx_tankhit")].systems;
+    // The hit shakes the view by a subtle shake's 0.5 and pulses nothing.
+    let tank_hit = &file.lists()[&declared("fx_tankhit")];
+    assert_eq!((tank_hit.shake, tank_hit.pulses.len()), (Some(0.5), 0));
+    let hit = &tank_hit.systems;
     assert_eq!(hit.len(), 2);
     assert_eq!(
         (&hit[0].system, hit[0].count, hit[0].delay),
@@ -153,9 +167,15 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     );
     let smoke = &file.systems()[&declared("smoketrail")];
     // `WEAPON_TRAIL`, the tenth priority from the lowest.
-    assert_eq!((smoke.rank, smoke.blend), (Some(9), Blend::Alpha));
     assert_eq!(
-        smoke.texture.as_str(),
+        (smoke.rank, smoke.draw.blend()),
+        (Some(9), Some(Blend::Alpha))
+    );
+    let ParticleDraw::Painted { texture, .. } = &smoke.draw else {
+        panic!("a smoke is painted")
+    };
+    assert_eq!(
+        texture.as_str(),
         "client/textures/art/textures/exsmoke.ktx2"
     );
     // The game's drift up, its `z`, is the engine's `y`.
@@ -200,7 +220,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     );
     assert_eq!((&smoke.slave, &smoke.attached), (&None, &None));
     let spark = &file.systems()[&declared("spark")];
-    assert_eq!((spark.rank, spark.blend), (None, Blend::Add));
+    assert_eq!((spark.rank, spark.draw.blend()), (None, Some(Blend::Add)));
     // The slave's particles stand off by the smoke's own offset, the game's (4, 5, 6), on the
     // engine's axes (4, 6, −5), where the spark's own (1, 2, 3) offsets no slave of its own.
     assert_eq!(
@@ -214,7 +234,212 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
 }
 
 #[test]
+fn a_list_s_shakes_add_and_its_pulses_scorches_and_tracers_draw_or_drop_as_the_game_draws_them() {
+    // A severe and a strong shake, 5 and 2.5; a pulse of 30 that rises over 100 ms and falls over
+    // 500, 3 and 15 frames; one of 19, which the game lights none of, and of 20, which it does;
+    // one sized by its object, of a `Radius` of 100; one that never falls; a scorch of 15 at
+    // random, one of the shadow's 250, and one of no radius; a tracer of 300 units a second, one
+    // of its weapon's 600, of a chance of 2, and one of no chance. A tracer of its weapons' speed
+    // takes the first of two, and of no weapon's goes with its list.
+    let lists = "FXList FX_Mixed
+  Tracer
+  End
+End
+FXList FX_Unfired
+  Tracer
+  End
+End
+FXList FX_Blast
+  Tracer
+    Length = 20
+    Width = 0.5
+    Color = R:255 G:0 B:51
+    Speed = 300
+    DecayAt = 0.5
+    Probability = 0.7
+  End
+  Tracer
+    Probability = 2
+  End
+  Tracer
+    Probability = 0
+  End
+  TerrainScorch
+    Type = RANDOM
+    Radius = 15
+  End
+  TerrainScorch
+    Type = SHADOW_SCORCH
+    Radius = 250
+  End
+  TerrainScorch
+    Type = SCORCH_2
+  End
+  ViewShake
+    Type = SEVERE
+  End
+  ViewShake
+    Type = STRONG
+  End
+  LightPulse
+    Color = R:255 G:0 B:51
+    Radius = 30
+    IncreaseTime = 100
+    DecreaseTime = 500
+  End
+  LightPulse
+    Radius = 19
+    DecreaseTime = 500
+  End
+  LightPulse
+    Radius = 20
+    DecreaseTime = 1
+  End
+  LightPulse
+    Radius = 100
+    RadiusAsPercentOfObjectSize = 150%
+    DecreaseTime = 2333
+  End
+  LightPulse
+    Radius = 60
+  End
+End
+FXList FX_Dark
+  LightPulse
+    Radius = 10
+    DecreaseTime = 500
+  End
+End
+";
+    let mut losses = LossLog::default();
+    let effects = effects(PARTICLE_SYSTEMS, lists, &mut losses);
+    assert_eq!(
+        losses.finish(),
+        [
+            dropped("FX_Blast", EffectDropCause::Tracer),
+            dropped("FX_Blast", EffectDropCause::TerrainScorch),
+            dropped("FX_Blast", EffectDropCause::LightPulse),
+            dropped("FX_Blast", EffectDropCause::PulseSize),
+            dropped("FX_Dark", EffectDropCause::LightPulse),
+            dropped("FX_Mixed", EffectDropCause::TracerSpeed),
+            dropped("FX_Unfired", EffectDropCause::TracerSpeed),
+        ]
+    );
+    // The scorches' texture converts with the systems'.
+    assert!(
+        effects
+            .textures
+            .contains(&ArchivePath::of("art\\textures\\EXScorch01.tga"))
+    );
+    let file = EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
+    // Up to 500 scorches over 32768 vertices, 0.625 / 10 m up; five cells, the fifth, the
+    // shadow's, the second of the second row: `u` from 1 × 1.5 / 4 = 0.375 to 0.625, and `v`
+    // from 0.625 at the least `z`, the game's most `y`, down to 0.375.
+    let marks = file.scorches().unwrap();
+    assert_eq!(
+        (
+            marks.texture.as_str(),
+            marks.most,
+            marks.vertices,
+            marks.lift
+        ),
+        (
+            "client/textures/art/textures/exscorch01.ktx2",
+            500,
+            32768,
+            0.0625
+        )
+    );
+    assert_eq!(marks.cells.len(), 5);
+    assert_eq!(
+        marks.cells[0],
+        ScorchCell {
+            low: [0.0, 0.25],
+            high: [0.25, 0.0],
+        }
+    );
+    assert_eq!(
+        marks.cells[4],
+        ScorchCell {
+            low: [0.375, 0.625],
+            high: [0.625, 0.375],
+        }
+    );
+    // The shakes reach the game's 150, at most its 10, keeping 3/4 a step to 0.01; 20 pulses.
+    assert_eq!(
+        file.shakes(),
+        ShakeCarry {
+            range: 150.0,
+            most: 10.0,
+            keep: 0.75,
+            still: 0.01,
+        }
+    );
+    assert_eq!(file.pulses(), 20);
+    // The dark and the unfired lists, of nothing left, go.
+    assert_eq!(
+        file.lists().keys().collect::<Vec<_>>(),
+        [&declared("fx_blast"), &declared("fx_mixed")]
+    );
+    let tracer = |length, width, color, speed, decay, chance| ListTracer {
+        length,
+        width,
+        color,
+        speed,
+        decay,
+        chance,
+    };
+    assert_eq!(
+        file.lists()[&declared("fx_mixed")].tracers,
+        [tracer(10.0, 1.0, [1.0; 3], 300.0, 1.0, 1.0)]
+    );
+    let blast = &file.lists()[&declared("fx_blast")];
+    assert_eq!(blast.shake, Some(7.5));
+    // The random scorch draws from the four scorches, the shadow's is the fifth cell alone.
+    let scorch = |radius, first, last| ListScorch {
+        radius,
+        first,
+        last,
+    };
+    assert_eq!(blast.scorches, [scorch(15.0, 0, 3), scorch(250.0, 4, 4)]);
+    assert_eq!(
+        blast.tracers,
+        [
+            tracer(20.0, 0.5, [1.0, 0.0, 0.2], 300.0, 0.5, 0.7),
+            tracer(10.0, 1.0, [1.0; 3], 600.0, 1.0, 1.0),
+        ]
+    );
+    // ⌈1 ms × 0.03⌉ is a frame; ⌈2333 × 0.03⌉ = ⌈69.99⌉ = 70.
+    let fall = |frames| NonZeroU32::new(frames).unwrap();
+    assert_eq!(
+        blast.pulses,
+        [
+            LightPulse {
+                color: [1.0, 0.0, 0.2],
+                radius: 30.0,
+                rise: 3,
+                fall: fall(15),
+            },
+            LightPulse {
+                color: [0.0; 3],
+                radius: 20.0,
+                rise: 0,
+                fall: fall(1),
+            },
+            LightPulse {
+                color: [0.0; 3],
+                radius: 100.0,
+                rise: 0,
+                fall: fall(70),
+            },
+        ]
+    );
+}
+
+#[test]
 fn a_system_nothing_plays_goes_and_a_name_of_no_system_or_a_system_drawn_otherwise_drops() {
+    // A streak, a volume on the ground, a drawable, a smudge and a particle of a smudge's texture,
+    // and winds to and fro, one that may end before it starts.
     let systems = "ParticleSystem Shown
   Shader = ALPHA
   Type = PARTICLE
@@ -237,6 +462,44 @@ ParticleSystem Streaky
   Shader = ALPHA
   Type = STREAK
   ParticleName = Streak.tga
+End
+ParticleSystem Glow
+  Shader = ADDITIVE
+  Type = VOLUME_PARTICLE
+  ParticleName = Glow.tga
+  IsGroundAligned = Yes
+End
+ParticleSystem Shards
+  Shader = NONE
+  Type = DRAWABLE
+  ParticleName = GlassShard01
+End
+ParticleSystem Smudged
+  Shader = ALPHA
+  Type = SMUDGE
+  ParticleName = Haze.tga
+  Alpha1 = 0.5 0.5 0
+  Alpha2 = 0.0 0.0 10
+End
+ParticleSystem Microwave
+  Shader = ADDITIVE
+  Type = PARTICLE
+  ParticleName = smudge.tga
+  AngleZ = -0.5 0.5
+  AngularRateZ = 0.1 0.2
+  IsParticleUpTowardsEmitter = Yes
+  Alpha1 = 1.0 1.0 0
+  Alpha2 = 0.5 0.5 10
+  Color1 = R:0 G:0 B:0 0
+  Color2 = R:255 G:255 B:255 3
+  ColorScale = 1 2
+End
+ParticleSystem Gusty
+  Shader = ALPHA
+  Type = PARTICLE
+  ParticleName = Gusty.tga
+  WindMotion = PingPong
+  WindPingPongStartAngleMax = 6
 End
 ParticleSystem Plain
   Type = PARTICLE
@@ -272,37 +535,132 @@ End
     Name = Shown
     Count = 0
   End
+  ParticleSystem
+    Name = Glow
+  End
+  ParticleSystem
+    Name = Shards
+  End
+  ParticleSystem
+    Name = Smudged
+  End
+  ParticleSystem
+    Name = Gusty
+  End
+  ParticleSystem
+    Name = Microwave
+  End
   TerrainScorch
   End
 End
 ";
     let mut losses = LossLog::default();
     let effects = effects(systems, lists, &mut losses);
-    // Each system drops by its cause as the systems read, then each list's nugget; the system
-    // nothing plays goes and is no loss.
+    let effects_textures = effects.textures.clone();
+    // Each system drops by its cause as the systems read, then each list's nugget, then each
+    // system kept by its wind and its names; the system nothing plays goes and is no loss, and
+    // so does the drawable, which the game draws nothing of.
     assert_eq!(
         losses.finish(),
         [
             dropped("Faded", EffectDropCause::Texture),
             dropped("Plain", EffectDropCause::Shader),
-            dropped("Streaky", EffectDropCause::Kind),
             dropped("FX_Mixed", EffectDropCause::NoSystem),
             dropped("FX_Mixed", EffectDropCause::TerrainScorch),
+            dropped("Gusty", EffectDropCause::Wind),
             dropped("Shown", EffectDropCause::NoSystem),
-            dropped("Shown", EffectDropCause::Wind),
         ]
     );
     let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
-    assert_eq!(
-        file.systems().keys().collect::<Vec<_>>(),
-        [&declared("shown")]
-    );
-    // The shown system's entry alone, of count 0 none; its slave of no system and its
-    // particles' streaks go.
+    let kept = ["glow", "gusty", "microwave", "shown", "smudged", "streaky"].map(declared);
+    assert_eq!(file.systems().keys().collect::<Vec<_>>(), kept.each_ref());
+    // The shown system's entry, of count 0 none, the glow's, the smudge's, the gusty's and the
+    // microwave's; the shown's slave of no system goes, and its particles carry the streak.
     let mixed = &file.lists()[&declared("fx_mixed")].systems;
-    assert_eq!(mixed.len(), 1);
+    let entries = mixed.iter().map(|entry| &entry.system).collect::<Vec<_>>();
+    assert_eq!(entries, [&kept[3], &kept[0], &kept[4], &kept[1], &kept[2]]);
     let shown = &file.systems()[&declared("shown")];
-    assert_eq!((&shown.slave, &shown.attached), (&None, &None));
+    assert_eq!(
+        (&shown.slave, &shown.attached),
+        (&None, &Some(kept[5].clone()))
+    );
+    // A particle draws a square facing the camera in its shader's blend, a volume one in the
+    // game's 6 layers, on the ground for one aligned to it, and a streak its strip; a smudge and
+    // a particle of a texture named `SMUDGE.`, case ignored, a smudge moved by 6 % of its side,
+    // of no texture.
+    let draws = kept
+        .each_ref()
+        .map(|name| match &file.systems()[name].draw {
+            ParticleDraw::Painted { blend, shape, .. } => (Some(*blend), Some(*shape), None),
+            ParticleDraw::Smudge { jitter } => (None, None, Some(*jitter)),
+        });
+    let square = |blend, facing, layers| {
+        let layers = NonZeroU8::new(layers).unwrap();
+        let shape = ParticleShape::Square { facing, layers };
+        (Some(blend), Some(shape), None)
+    };
+    let smudge = (None, None, Some(0.06));
+    let streak = ParticleShape::Streak {
+        facing: ParticleFacing::Camera,
+    };
+    let expected = [
+        square(Blend::Add, ParticleFacing::Ground, 6),
+        square(Blend::Alpha, ParticleFacing::Camera, 1),
+        smudge,
+        square(Blend::Alpha, ParticleFacing::Camera, 1),
+        smudge,
+        (Some(Blend::Alpha), Some(streak), None),
+    ];
+    assert_eq!(draws, expected);
+    let smudged =
+        |path: &ArchivePath| path.as_str().contains("smudge") || path.as_str().contains("Haze");
+    assert!(!effects_textures.iter().any(smudged));
+    // A smudge draws square to the view, tinted by the game's smudge color, 255, 238 and 221 of
+    // 255, whatever its colors; an additive one of its first alpha, which the game never moves,
+    // and one mixed by its alpha of its keys.
+    let microwave = &file.systems()[&kept[2]];
+    let still = Spread {
+        low: 0.0,
+        high: 0.0,
+    };
+    assert_eq!(
+        (
+            microwave.angle,
+            microwave.angular_rate,
+            microwave.color_scale
+        ),
+        (still, still, still)
+    );
+    assert!(!microwave.up_towards_emitter);
+    let tint = [ColorKey {
+        color: [1.0, 238.0 / 255.0, 221.0 / 255.0],
+        at: 0,
+    }];
+    assert_eq!(microwave.color, tint);
+    let alphas = |name: &DeclaredName| {
+        let keys = file.systems()[name].alpha.iter();
+        keys.map(|key| (key.alpha.low, key.at)).collect::<Vec<_>>()
+    };
+    assert_eq!(alphas(&kept[2]), [(1.0, 0)]);
+    assert_eq!(alphas(&kept[4]), [(0.5, 0), (0.0, 10)]);
+    // The shown's wind turns to and fro from 0.15 a step, by 0.15 to 0.45 at each end, at least
+    // 0.005, from 0 to π/4 and to 2π − π/4 to 2π, pushing 2 × 0.7 to 1.3 within 75 and none from
+    // 200; the gusty's, whose start may pass its end, goes, as does any of the others'.
+    let spread = |low, high| Spread { low, high };
+    let wind = ParticleWind {
+        turn: WindTurn::PingPong {
+            change: 0.15,
+            changes: spread(0.15, 0.45),
+            least: 0.005,
+        },
+        start: spread(0.0, FRAC_PI_4),
+        end: spread(TAU - FRAC_PI_4, TAU),
+        push: spread(1.4, 2.6),
+        full: 75.0,
+        reach: 200.0,
+    };
+    let winds = kept.each_ref().map(|name| file.systems()[name].wind);
+    assert_eq!(winds, [None, None, None, Some(wind), None, None]);
     // The game turns the entry's frame 90° about its y, then 90° about its z: about the engine's
     // −z, then its y. A point on the game's x turns about its z to its y, the engine's −z, which
     // the turn about its y keeps.
@@ -735,12 +1093,15 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
             &mut losses,
         )
         .unwrap();
-    // The cannon's fire plays its sound, whose loop over 80 ms is counted.
+    // The cannon's fire plays its sound, which each shot holds for 80 ms past it.
     let cannon = |look: ActionLook| {
         BTreeMap::from([(starting.clone(), look.clone()), (upgraded.clone(), look)])
     };
     let fired = ActionLook {
-        fire_sound: Some(declared("tankcannonfire")),
+        fire_sound: Some(FireSound {
+            sound: declared("tankcannonfire"),
+            held_ms: NonZeroU32::new(80),
+        }),
         ..ActionLook::default()
     };
     assert_eq!(looks, cannon(fired.clone()));
@@ -795,18 +1156,17 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
         &mut losses,
     );
     assert!(none.unwrap().is_empty());
-    let looped = Dropped::of("TankCannonFire", SoundDropCause::Loop);
-    assert_eq!(losses.losses()[listed..], [ImportLoss::Sound(looped)]);
+    assert_eq!(losses.losses()[listed..], []);
 
-    // A tank's death plays at its start its first `FXListDie`'s list and its slow death's first
-    // `INITIAL` list, at its middle its `MIDPOINT`'s, which the file lacks, and at its end the
-    // first of its two `FINAL` lists, each the file holds; a look of no object, or an object of
-    // no look, names none. Its tread throws the game's dirt, which the file lacks, and lays the
-    // track marks of a texture an archive holds, which the import converts. The phase's other
-    // list, its weapon and its tread's systems are counted, once each, as is the rock's state's
-    // system the file lacks; its hulk is the wrecks' import's. A jet's death plays at its start its `FXListDie`'s list alone, and its fall,
-    // which the wrecks' import named, plays its own at its start, its hit and on the ground; its
-    // slow death's own phase is counted.
+    // A tank's die plays its `FXListDie`'s list, and its way plays at its start its slow death's
+    // `INITIAL` list, at its middle its `MIDPOINT`'s, which the file lacks, and at its end its
+    // `FINAL` lists the file holds; a look of no object, or an object of no look, names none. Its
+    // tread throws the game's dirt, which the file lacks, and lays the track marks of a texture
+    // an archive holds, which the import converts. Its tread's systems are counted, as is the
+    // rock's state's system the file lacks; its ways, its dies and its hulk are the wrecks'
+    // import's. A jet's die plays its `FXListDie`'s list, and its way's fall, which the wrecks'
+    // import named, plays its own at its start, its hit and on the ground; its slow death's own
+    // phase is counted.
     let tank = "Object Tank\n  Draw = W3DTankDraw D\n    TrackMarks = EXTnkTrack.tga\n  End\n  \
                 Behavior = FXListDie M\n    DeathFX = FX_TankHit\n  End\n  \
                 Behavior = SlowDeathBehavior S\n    FX = INITIAL FX_TankHit\n    \
@@ -855,7 +1215,17 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
             stage: FallStage::default(),
         }),
     };
-    units.get_mut(&declared("jet")).unwrap().death.fall = Some(fall.clone());
+    units.get_mut(&declared("jet")).unwrap().death = DeathLook {
+        ways: vec![WayLook {
+            fall: Some(fall.clone()),
+            ..WayLook::NONE
+        }],
+        dies: vec![DieLook::default()],
+    };
+    units.get_mut(&declared("tank")).unwrap().death = DeathLook {
+        ways: vec![WayLook::NONE],
+        dies: vec![DieLook::default()],
+    };
     let before = losses.losses().len();
     let track = ArchivePath::of("art\\textures\\extnktrack.tga");
     let found = |name: &str| (name == "EXTnkTrack.tga").then(|| track.clone());
@@ -876,44 +1246,51 @@ fn a_projectile_s_trail_plays_and_each_weapon_and_death_names_the_effects_the_fi
     assert_eq!(units[&declared("tank")].tread, laid("17.5"));
     assert_eq!(units[&declared("rock")].tread, laid("14"));
     let hit = declared("fx_tankhit");
+    let die = DieLook {
+        effects: vec![hit.clone()],
+        ..DieLook::default()
+    };
     assert_eq!(
         units[&declared("tank")].death,
         DeathLook {
-            start: vec![hit.clone(), hit.clone()],
-            end: vec![hit.clone()],
-            ..DeathLook::NONE
+            ways: vec![WayLook {
+                start: vec![hit.clone()],
+                end: vec![hit.clone()],
+                ..WayLook::NONE
+            }],
+            dies: vec![die.clone()],
         }
     );
     let played = FallStage {
-        effects: vec![hit.clone()],
+        effects: vec![hit],
         wrecks: Vec::new(),
     };
     assert_eq!(
         units[&declared("jet")].death,
         DeathLook {
-            start: vec![hit],
-            fall: Some(DeathFall {
-                start: played.clone(),
-                hit: played.clone(),
-                ground: Some(GroundDeath {
-                    height: Num::ONE,
-                    stage: played,
+            ways: vec![WayLook {
+                fall: Some(DeathFall {
+                    start: played.clone(),
+                    hit: played.clone(),
+                    ground: Some(GroundDeath {
+                        height: Num::ONE,
+                        stage: played,
+                    }),
+                    ..fall
                 }),
-                ..fall
-            }),
-            ..DeathLook::NONE
+                ..WayLook::NONE
+            }],
+            dies: vec![die],
         }
     );
     assert!(units[&declared("rock")].death.is_empty());
     let states = units[&declared("rock")].draws[0].states();
     assert_eq!(states[0].systems, [state_system("exhaust")]);
-    let tank_losses = [EffectDropCause::DeathChoice, EffectDropCause::NoSystem]
-        .map(|cause| dropped("Tank", cause));
     let mut expected = vec![
         dropped("Jet", EffectDropCause::FallPhase),
         dropped("Rock", EffectDropCause::NoSystem),
+        dropped("Tank", EffectDropCause::NoSystem),
     ];
-    expected.extend(tank_losses);
     let mut seen = losses.losses()[before..].to_vec();
     seen.sort();
     expected.sort();

@@ -3,7 +3,8 @@ use crate::block::Block;
 /// The properties of a set of tags: what they block, whether they hide their unit or let it detect
 /// hidden units, and those that only engine tags hold: whether a filter selects their unit only
 /// when it names one of them, whether their unit passes through each unit that holds them too,
-/// whether a build clears them, and whether no player's select holds their unit.
+/// whether a build clears them, whether no player's select holds their unit, and whether their
+/// unit is its friends' secret.
 /// Each system asks it the one question it needs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TagProperties(u16);
@@ -17,6 +18,7 @@ impl TagProperties {
     const PASSES: u16 = Self::NAMED_ONLY << 1;
     const CLEARED: u16 = Self::PASSES << 1;
     const UNSELECTABLE: u16 = Self::CLEARED << 1;
+    const SECRET: u16 = Self::UNSELECTABLE << 1;
 
     #[must_use]
     pub const fn with_block(self, block: Block) -> Self {
@@ -60,6 +62,13 @@ impl TagProperties {
         Self(self.0 | Self::UNSELECTABLE)
     }
 
+    /// The property of a beacon's tag: its unit is seen by its team and the teams friendly to it
+    /// alone, whatever else sees its cell (04-capabilities/control.md, Beacons).
+    #[must_use]
+    pub const fn with_secret(self) -> Self {
+        Self(self.0 | Self::SECRET)
+    }
+
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -92,6 +101,10 @@ impl TagProperties {
     pub const fn is_unselectable(self) -> bool {
         self.0 & Self::UNSELECTABLE != 0
     }
+
+    pub const fn is_secret(self) -> bool {
+        self.0 & Self::SECRET != 0
+    }
 }
 
 #[cfg(test)]
@@ -122,6 +135,10 @@ mod tests {
         assert!(!unselectable.is_cleared());
         assert!(!unselectable.passes());
         assert!(!unselectable.is_named_only());
+        assert!(!unselectable.is_secret());
+        let secret = none.with_secret();
+        assert!(secret.is_secret());
+        assert!(!secret.is_unselectable() && !secret.is_hidden() && !secret.detects());
         assert!(Block::ALL.into_iter().all(|block| !both.blocks(block)));
     }
 }

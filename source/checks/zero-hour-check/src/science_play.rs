@@ -58,6 +58,7 @@ impl SciencePlay {
             .into();
         let session = FixedSession::planned(packages, [PlayerSlotPlan::Player])
             .rate(rate)
+            .each_picked_in_order("start_place")
             .picked(picks.places())
             .player_slot_picked(&america);
         match MatchPlay::play(&session, tools, Self::steps) {

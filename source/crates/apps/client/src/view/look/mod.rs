@@ -11,7 +11,7 @@ use bevy::transform::components::Transform;
 use campfire_units::Body;
 
 use crate::view::float_num::FloatNum;
-use crate::view::footing::Footing;
+use crate::view::footprint::Footprint;
 
 /// On the drawing root of a unit drawn as its shape: the figure that draws it, the root's child,
 /// and the material it wears while the unit lives. A dead unit lies on the ground, gray.
@@ -22,17 +22,17 @@ pub(crate) struct Look {
 }
 
 /// On every unit's drawing root, the shape of the unit, which the HUD stands over and a dead unit
-/// lies down by, whether its figure or its models draw it: a player's avatar, another unit that walks, or
-/// a structure that does not, each of its kind's proportions, and a model drawing as tall as its
-/// models. A capsule of `radius`, `height` tall, or, for a box body, a cuboid as tall standing on
-/// its `footing`. The pointer picks the unit by the root, which blocks the units it stands in front
-/// of.
+/// lies down by, whether its figure or its models draw it: a player's avatar, another unit that
+/// walks, or a structure that does not, each of its kind's proportions, and a model drawing as tall
+/// as its models. A capsule of `radius`, `height` tall, or, for a box body, a cuboid as tall
+/// standing on its `footprint`. The pointer picks the unit by the root, which blocks the units it
+/// stands in front of.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 #[require(Pickable)]
 pub(crate) struct UnitShape {
     pub(crate) radius: f32,
     pub(crate) height: f32,
-    pub(crate) footing: Footing,
+    pub(crate) footprint: Footprint,
 }
 
 /// What a unit is drawn as when no model draws it: a player's avatar, another unit that walks,
@@ -61,17 +61,17 @@ pub(crate) struct Pose {
 const AVATAR: UnitShape = UnitShape {
     radius: 0.5,
     height: 2.0,
-    footing: Footing::Circle(0.5),
+    footprint: Footprint::Circle(0.5),
 };
 const WALKER: UnitShape = UnitShape {
     radius: 0.35,
     height: 1.2,
-    footing: Footing::Circle(0.35),
+    footprint: Footprint::Circle(0.35),
 };
 const STRUCTURE: UnitShape = UnitShape {
     radius: 0.9,
     height: 3.8,
-    footing: Footing::Circle(0.9),
+    footprint: Footprint::Circle(0.9),
 };
 
 impl ShapeKind {
@@ -114,15 +114,15 @@ impl Look {
         let UnitShape {
             radius,
             height,
-            footing,
+            footprint,
         } = shape;
         let dead = condition == Condition::Dead;
         let material = if dead { dead_material } else { &self.alive };
-        let transform = if dead && matches!(footing, Footing::Circle(_)) {
+        let transform = if dead && matches!(footprint, Footprint::Circle(_)) {
             Transform::from_translation(Vec3::Y * radius)
                 .with_rotation(Quat::from_rotation_z(FRAC_PI_2))
         } else {
-            Transform::from_translation(Vec3::Y * (height / 2.0)).with_rotation(footing.upright())
+            Transform::from_translation(Vec3::Y * (height / 2.0)).with_rotation(footprint.upright())
         };
         Pose {
             material: MeshMaterial3d(material.clone()),
@@ -138,23 +138,23 @@ impl UnitShape {
     /// height, else as its models, else as its kind for its width, whatever the scale of its game.
     pub(crate) fn of(kind: ShapeKind, body: Option<&Body>, top: Option<f32>) -> Self {
         let kind = kind.shape();
-        let footing = match (
+        let footprint = match (
             body.and_then(|body| body.radius()),
             body.and_then(|body| body.half_edges()),
         ) {
-            (Some(radius), _) => Footing::Circle(radius.float()),
+            (Some(radius), _) => Footprint::Circle(radius.float()),
             (None, Some([a, b])) => {
                 let [a, b] = [a, b].map(|edge| Vec2::new(edge[0].float(), edge[1].float()));
-                Footing::Box {
+                Footprint::Box {
                     half: [a.length(), b.length()],
                     yaw: (-a.y).atan2(a.x),
                 }
             }
-            (None, None) => Footing::Circle(kind.radius),
+            (None, None) => Footprint::Circle(kind.radius),
         };
-        let radius = match footing {
-            Footing::Circle(radius) => radius,
-            Footing::Box { half, .. } => half[0].min(half[1]),
+        let radius = match footprint {
+            Footprint::Circle(radius) => radius,
+            Footprint::Box { half, .. } => half[0].min(half[1]),
         };
         let raised = body
             .map(|body| body.height().float())
@@ -164,7 +164,7 @@ impl UnitShape {
         Self {
             radius,
             height,
-            footing,
+            footprint,
         }
     }
 
@@ -176,7 +176,7 @@ impl UnitShape {
     /// How far it reaches from its axis: the radius of the least circle that holds what it covers
     /// of the ground.
     pub(crate) fn reach(&self) -> f32 {
-        self.footing.bound()
+        self.footprint.bound()
     }
 
     /// How far along `ray` it first meets the upright cylinder of `radius` round its axis, as

@@ -1,6 +1,7 @@
 use bevy::math::{UVec2, Vec2};
 use campfire_client_files::{
-    GroundQuad, TerrainDecals, TerrainFileFields, TerrainQuads, TerrainSurface, TerrainTexture,
+    GroundQuad, PlayerSetting, TerrainDecals, TerrainFileFields, TerrainQuads, TerrainSurface,
+    TerrainTexture,
 };
 use campfire_codec::{Binary, Toml};
 use campfire_geometry::Metric;
@@ -157,6 +158,8 @@ fn a_map_keeps_its_terrain_over_its_heights_and_splits_their_cells_as_it_draws_t
             decals: TerrainDecals::default(),
             texture,
             surface,
+            lights: MapLights::new([0.5; 3], []).unwrap(),
+            water: Vec::new(),
         };
         Binary::encode(&TerrainFile::new(fields).unwrap())
     };
@@ -202,13 +205,19 @@ fn a_map_keeps_its_terrain_over_its_heights_and_splits_their_cells_as_it_draws_t
 
 #[test]
 fn the_start_s_files_go_once_it_ran_and_the_frames_facts_stay() {
-    // The lane mode, a planar map of no heightmap: once the start ran, its files are gone, and
-    // the metric, the HUD, the picking and the colors stay as resources, and no heights.
+    // The lane mode, a planar map of no heightmap: its start reads the player's settings; once
+    // it ran, its files are gone, and the metric, the HUD, the picking and the colors stay as
+    // resources, and no heights.
     let packages = Arc::new(TestMode::Lane.packages());
     assert!(packages.heights().is_none());
     let mut app = App::new();
-    app.add_plugins(ClientFilesPlugin { packages });
-    assert!(app.world().contains_resource::<ClientLoad>());
+    let mut settings = SettingsFile::default();
+    settings.set(PlayerSetting::Scroll, 2.0).unwrap();
+    app.add_plugins(ClientFilesPlugin {
+        packages,
+        settings: settings.clone(),
+    });
+    assert_eq!(app.world().resource::<ClientLoad>().settings, settings);
     app.update();
     let world = app.world();
     assert!(!world.contains_resource::<ClientLoad>());

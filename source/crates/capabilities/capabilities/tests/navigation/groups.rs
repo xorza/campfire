@@ -21,6 +21,7 @@ fn walled_to(max: [i64; 2], more: &[([i64; 2], [i64; 2])]) -> Match {
         .chain(more)
         .map(|&(low, high)| Wall {
             layer: Layer::FIRST,
+            surface: None,
             area: box_of(low, high),
         })
         .collect();
@@ -29,6 +30,7 @@ fn walled_to(max: [i64; 2], more: &[([i64; 2], [i64; 2])]) -> Match {
         layer: AIR,
         radius: Distance::new(Num::QUARTER).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     Navigation::load_walled(
         &mut game,
@@ -147,6 +149,7 @@ fn a_member_that_the_shared_route_stops_short_of_its_goal_plans_its_own() {
     };
     let walls = [([4, 0], [6, 4]), ([4, 5], [6, 12])].map(|(low, high)| Wall {
         layer: Layer::FIRST,
+        surface: None,
         area: box_of(low, high),
     });
     Navigation::load_walled(

@@ -1,6 +1,6 @@
 //! A mode's defaults of its unit types' sections, which lie under each type's own.
 
-use campfire_combat::{CombatData, OnDeath, TurretData};
+use campfire_combat::{CombatData, OnDeathData, TurretData};
 use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_package::{DependentKind, LoadError, LoadProblem, ModePackages};
@@ -8,17 +8,24 @@ use campfire_package_format::ContentError;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 
 /// The death of each of `types` of the mode, then of each avatar it depends on, in order.
-fn deaths(packages: &ModePackages, types: &[&str]) -> Vec<OnDeath> {
+fn deaths(packages: &ModePackages, types: &[&str]) -> Vec<OnDeathData> {
     let units = &packages.content().units;
     let of_type = types.iter().map(|name| {
         let unit = &units[&DeclaredName::new(name).unwrap()];
-        unit.section::<CombatData>().unwrap().on_death
+        unit.section::<CombatData>().unwrap().on_death.clone()
     });
     let avatars = packages.dependencies().iter().filter_map(|dependent| {
         let DependentKind::Avatar(avatar) = &dependent.kind else {
             return None;
         };
-        Some(avatar.unit.section::<CombatData>().unwrap().on_death)
+        Some(
+            avatar
+                .unit
+                .section::<CombatData>()
+                .unwrap()
+                .on_death
+                .clone(),
+        )
     });
     of_type.chain(avatars).collect()
 }
@@ -36,7 +43,10 @@ fn a_modes_default_lies_under_each_unit_types_section_and_the_types_own_field_st
     // The lane's creep and tower and its two heroes give `combat` with no death, which
     // despawns.
     let lane = load(&lane_tree, &[]).unwrap();
-    assert_eq!(deaths(&lane, &["creep", "tower"]), [OnDeath::Despawn; 4]);
+    assert_eq!(
+        deaths(&lane, &["creep", "tower"]),
+        [const { OnDeathData::Despawn }; 4]
+    );
     // The mode's default makes each stay, but the tower, which gives its own.
     let tower = "attack_speed = { base = \"0.83\" } }\ncombat = {}";
     let own = "attack_speed = { base = \"0.83\" } }\ncombat = { on_death = \"despawn\" }";
@@ -54,10 +64,10 @@ fn a_modes_default_lies_under_each_unit_types_section_and_the_types_own_field_st
     assert_eq!(
         deaths(&defaulted, &["creep", "tower"]),
         [
-            OnDeath::Stay,
-            OnDeath::Despawn,
-            OnDeath::Stay,
-            OnDeath::Stay
+            OnDeathData::Stay,
+            OnDeathData::Despawn,
+            OnDeathData::Stay,
+            OnDeathData::Stay
         ]
     );
     // A default of a field its section does not read fails the mode's data, as does one of no
@@ -97,7 +107,7 @@ fn a_rules_packages_defaults_lie_under_the_modes_unit_types_and_the_modes_own_ov
     let ruled = load(&skirmish_tree, &[center, rules]).unwrap();
     assert_eq!(
         deaths(&ruled, &["center", "dozer"]),
-        [OnDeath::Stay, OnDeath::Despawn]
+        [OnDeathData::Stay, OnDeathData::Despawn]
     );
     // The mode's own default of the section lies over the rules package's.
     let mode = (
@@ -107,7 +117,7 @@ fn a_rules_packages_defaults_lie_under_the_modes_unit_types_and_the_modes_own_ov
     let over = load(&skirmish_tree, &[center, rules, mode]).unwrap();
     assert_eq!(
         deaths(&over, &["center", "dozer"]),
-        [OnDeath::Despawn, OnDeath::Despawn]
+        [OnDeathData::Despawn, OnDeathData::Despawn]
     );
 }
 
@@ -128,6 +138,6 @@ fn a_zero_hour_type_takes_the_games_fixed_rules_from_its_rules_data() {
     assert_eq!(unit.section::<TurretData>(), Some(&turret));
     assert_eq!(
         unit.section::<CombatData>().unwrap().on_death,
-        OnDeath::Despawn
+        OnDeathData::Despawn
     );
 }

@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Res, ResMut};
@@ -30,6 +32,14 @@ pub(crate) struct GroundHeights {
     /// ground.
     lowest: f32,
     highest: f32,
+}
+
+/// The samples of a grid whose cells meet a rectangle of the ground plane, by their columns and
+/// their rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GridSpan {
+    pub(crate) columns: Range<usize>,
+    pub(crate) rows: Range<usize>,
 }
 
 /// A triangle of the ground at a point: its height there, and its rise a metre along `x` and `z`.
@@ -270,6 +280,47 @@ impl GroundHeights {
             };
         }
         unreachable!("a ray crosses each column and each row of the ground once at most")
+    }
+
+    /// The samples whose cells meet the rectangle from `low` to `high`, the engine's `x` and `z`,
+    /// clamped to the grid: from the sample at or before `low` to the one at or past `high` on
+    /// each axis.
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a grid's columns and rows lie far below 2²⁴, and a clamped point within them"
+    )]
+    pub(crate) fn span(&self, low: Vec2, high: Vec2) -> GridSpan {
+        debug_assert!(low.x <= high.x, "a rectangle runs up along x");
+        debug_assert!(low.y <= high.y, "a rectangle runs up along z");
+        let last = Vec2::new((self.columns - 1) as f32, (self.rows - 1) as f32);
+        let first = ((low - self.origin) / self.cell)
+            .floor()
+            .clamp(Vec2::ZERO, last);
+        let end = ((high - self.origin) / self.cell)
+            .ceil()
+            .clamp(Vec2::ZERO, last);
+        GridSpan {
+            columns: first.x as usize..end.x as usize + 1,
+            rows: first.y as usize..end.y as usize + 1,
+        }
+    }
+
+    /// The sample of `column` and `row` as a point of the ground.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a grid's columns and rows lie far below 2²⁴"
+    )]
+    pub(crate) fn point(&self, column: usize, row: usize) -> Vec3 {
+        let at = self.origin + Vec2::new(column as f32, row as f32) * self.cell;
+        Vec3::new(at.x, self.sample(column, row) * self.step, at.y)
+    }
+
+    /// Whether the cell from the sample of `column` and `row` splits on the diagonal from its
+    /// corner 1 to 3.
+    pub(crate) fn is_flipped(&self, column: usize, row: usize) -> bool {
+        self.flips[row * (self.columns - 1) + column]
     }
 
     fn sample(&self, column: usize, row: usize) -> f32 {

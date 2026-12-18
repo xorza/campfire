@@ -64,6 +64,7 @@ use crate::zero_hour::stages::supply_import::{
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
 use crate::zero_hour::types::import_names::NamedObject;
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
+use crate::zero_hour::types::text_pattern::TextPattern;
 use crate::zero_hour::types::upgrade_tag;
 
 /// Zero Hour's trains, builds and researches (09-zero-hour.md, Every command set's trains and
@@ -77,7 +78,7 @@ use crate::zero_hour::types::upgrade_tag;
 #[derive(Debug, Default)]
 pub(crate) struct ProductionImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedAction>,
-    pub(crate) texts: BTreeMap<String, String>,
+    pub(crate) texts: BTreeMap<String, TextPattern>,
     /// The docks, supply centers, gatherers and free units of the types it visits.
     pub(crate) supply: SupplyImport,
     /// The places of each producer's buttons on its panel, and their faces.
@@ -717,6 +718,7 @@ impl ProductionImport {
             | ButtonCommand::Guard
             | ButtonCommand::GuardFlyingUnitsOnly
             | ButtonCommand::PurchaseScience
+            | ButtonCommand::SpecialPowerFromShortcut
             | ButtonCommand::Other => return Ok(ButtonMade::default()),
         };
         let points = ExitPoints::of(&cx.stores.additions, &producer.name);
@@ -764,7 +766,7 @@ impl ProductionImport {
         let message = action_message(&id);
         self.texts
             .entry(message.clone())
-            .or_insert_with(|| Self::text(&rules.strings, button, &object.name));
+            .or_insert_with(|| Self::text(&rules.strings, button, &object.name).into());
         self.sciences
             .extend(sciences.into_iter().map(str::to_owned));
         let requires = (!units.is_empty() || !modifiers.is_empty())
@@ -899,7 +901,7 @@ impl ProductionImport {
                 self.doors.insert(producer.name.clone(), door);
             }
         }
-        self.texts.entry(message).or_insert(text);
+        self.texts.entry(message).or_insert_with(|| text.into());
         if let Some(action) = action {
             self.actions.insert(id.clone(), action);
         }
@@ -956,6 +958,14 @@ impl ProductionImport {
         self.powered.get(&(producer.clone(), power.to_owned()))
     }
 
+    /// Each power of each producer, as the game names it, and the action a button of the
+    /// producer made of it, of each action it made, in order.
+    pub(crate) fn power_actions(&self) -> impl Iterator<Item = (&str, &DeclaredName)> {
+        (self.powered.iter())
+            .filter(|(_, action)| self.actions.contains_key(*action))
+            .map(|((_, power), action)| (power.as_str(), action))
+    }
+
     /// Converts the research button `named` of the set of `producer`: its action,
     /// made once, of the modifier its upgrade's name gives, for its producer's player or for its
     /// producer as the upgrade's type says, at its cost and after its time, and the producer's
@@ -1000,7 +1010,7 @@ impl ProductionImport {
         let message = action_message(&id);
         self.texts
             .entry(message.clone())
-            .or_insert_with(|| Self::text(&rules.strings, button, name));
+            .or_insert_with(|| Self::text(&rules.strings, button, name).into());
         let money = rules.names.money.clone();
         let cost = (upgrade.cost > 0).then(|| (money, Self::number(i64::from(upgrade.cost))));
         let windup_ms = i64::try_from(windup_ms).expect("a windup of an `Int` of frames fits");
@@ -1139,12 +1149,34 @@ fn action_message(id: &DeclaredName) -> String {
 
 #[cfg(test)]
 pub(crate) mod samples {
+    use campfire_actions::{ActionKeys, ActionKind, Targeting};
     use campfire_common::DeclaredName;
+    use campfire_production::{ResearchData, ResearchHolder};
 
+    use crate::zero_hour::rules::import_name::ImportName;
     use crate::zero_hour::rules::type_name::TypeName;
-    use crate::zero_hour::stages::production_import::ProductionImport;
+    use crate::zero_hour::stages::production_import::{
+        ImportedAction, MadeSection, ProductionImport,
+    };
 
     impl ProductionImport {
+        /// Production that made the research of the player upgrade `upgrade` alone, as its button
+        /// names the action and the modifier.
+        pub(crate) fn researching(upgrade: &str) -> Self {
+            let name = ImportName::latin(upgrade);
+            let action = ImportedAction {
+                keys: ActionKeys::new(Targeting::None),
+                made: MadeSection::Research(ResearchData {
+                    modifier: name.declared().unwrap(),
+                    holder: ResearchHolder::Player,
+                    requires: None,
+                }),
+            };
+            let mut made = Self::default();
+            (made.actions).insert(name.id(ActionKind::Research.name()).unwrap(), action);
+            made
+        }
+
         /// Production that made the action `action` of the power `power` of `producer` alone.
         pub(crate) fn powered(producer: TypeName, power: &str, action: DeclaredName) -> Self {
             let mut made = Self::default();

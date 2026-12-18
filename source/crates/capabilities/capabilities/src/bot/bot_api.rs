@@ -1,13 +1,17 @@
+use std::num::NonZeroU128;
+use std::sync::Arc;
+
 use campfire_codec::TomlValue;
 use campfire_common::PlayerSlot;
 use campfire_script::{
-    ApiBuilder, ApiError, Checked, Ctx, HookDecl, MemberDecl, PlayerHandle, RoleSet, ScriptList,
-    ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
+    ApiBuilder, ApiError, ApiHolder, Checked, Ctx, HookDecl, MemberDecl, PlayerHandle, RoleSet,
+    ScriptList, ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
 };
 use campfire_sim::Capability;
 use campfire_values::UnitType;
 
 use crate::bot::bot_call::{BotCall, ThinkOrder};
+use crate::bot::data_tree::DataNode;
 use crate::order::directive::Directive;
 use crate::order::named_refs::NamedRefs;
 
@@ -31,9 +35,75 @@ impl HookDecl for OnBotThink {
 impl BotApi {
     pub(crate) fn register(api: &mut ApiBuilder<'_>) {
         let bot = |decl: MemberDecl| decl.roles(RoleSet::BOT).capability(Capability::Orders);
+        let data = |name, forms, description| {
+            MemberDecl::method(ApiHolder::of::<DataNode>(), name, forms, description)
+                .capability(Capability::Orders)
+        };
+        api.ty::<DataNode>()
+            .method(
+                data(
+                    "get",
+                    &[&["key"]],
+                    "the value of its table's entry `key`, a table or a list as a `Data`; `()` \
+                         for a key it lacks, or of a list",
+                ),
+                |node: DataNode, key: ScriptText| Ok(node.get(key.as_str())),
+            )
+            .method(
+                data(
+                    "at",
+                    &[&["index"]],
+                    "the value of its list's item at `index`, from 0, a table or a list as a \
+                         `Data`; `()` past its items, or of a table",
+                ),
+                |node: DataNode, index: i64| Ok(node.at(index)),
+            )
+            .method(
+                data(
+                    "text_at",
+                    &[&["index"]],
+                    "its list's item at `index` when it is a text; `()` for any other value, past \
+                         its items, or of a table",
+                ),
+                |node: DataNode, index: i64| Ok(node.text_at(index)),
+            )
+            .method(
+                data(
+                    "len",
+                    &[&[]],
+                    "the count of its table's entries or its list's items",
+                ),
+                |node: DataNode| Ok(node.len()),
+            )
+            .method(
+                data("keys", &[&[]], "its table's keys, in order; none of a list"),
+                |node: DataNode| Ok(node.keys()),
+            );
         api.call(
             bot(MemberDecl::value("player", "the bot's own player")),
             |ctx: &mut Ctx| Ok(PlayerHandle::new(Self::player_slot(ctx)?)),
+        )
+        .call(
+            bot(MemberDecl::value(
+                "time_ms",
+                "the match's time as the think began, in ms from its first tick, rounded down",
+            )),
+            |ctx: &mut Ctx| Ok(Self::time_ms(ctx)),
+        )
+        .call(
+            bot(MemberDecl::value(
+                "data",
+                "the bot's data file, a table, `()` for a bot of none",
+            )),
+            |ctx: &mut Ctx| -> Checked<ScriptValue> {
+                let frame = ctx.frame();
+                let call = frame
+                    .extension::<BotCall>()
+                    .expect("a bot's think runs in a frame of its call");
+                Ok(call.data().map_or(ScriptValue::UNIT, |tree| {
+                    ScriptValue::of(DataNode::root(Arc::clone(tree)))
+                }))
+            },
         )
         .call(
             bot(MemberDecl::call(
@@ -78,6 +148,14 @@ impl BotApi {
                 Self::order(ctx, &units, directive)
             },
         );
+    }
+
+    /// The time of the think's tick, `tick × 1000 / hz` ms rounded down, so a bot times what lasts
+    /// across thinks, as its scripts' timers.
+    fn time_ms(ctx: &Ctx) -> i64 {
+        let view = ctx.view();
+        let ms = u128::from(view.now().get()) * 1000 / NonZeroU128::from(view.rate().hz());
+        i64::try_from(ms).expect("a match's time in ms fits an i64")
     }
 
     /// Whether the bot's own `unit` may start the action named `action`; one not its own fails.

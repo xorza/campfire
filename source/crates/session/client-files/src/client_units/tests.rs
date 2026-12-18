@@ -2,11 +2,13 @@ use std::num::NonZeroU8;
 
 use campfire_codec::Toml;
 use campfire_math::Num;
+use campfire_values::{FilterTag, TagFilterData, TextId};
 
 use super::*;
 use crate::client_model::{ModelScale, ModelTop};
-use crate::client_unit::{BarrelFlash, DeathLook, FireBarrel, FireBone, MarkedClips, UnitVoices};
+use crate::client_unit::{BarrelFlash, FireBarrel, FireBone, MarkedClips, UnitVoices};
 use crate::condition_test::{LifeShare, SiteStage};
+use crate::damage_look::{StagePlace, StagePlay, StageWhen, TagWhen};
 use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, Spiral};
 use crate::keys_file::Key;
 use crate::panel_place::{PanelButton, PanelCommand, PanelPlace};
@@ -14,6 +16,8 @@ use crate::state_animation::{AnimationMode, SpeedRange, StartFrame};
 use crate::state_set::StateSet;
 use crate::state_system::{StateBone, StateSystem, SystemBones};
 use crate::tread_look::{TrackLook, TreadLook};
+use crate::unit_sound::{SoundWhen, UnitSound};
+use crate::way_look::WayLook;
 use crate::wreck::{Wreck, WreckLaunch, WreckSink};
 
 #[test]
@@ -28,23 +32,24 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
             ] },
             { sets = [["damaged"], ["damaged", "night"], { names = ["damaged"], untested = 2 }], models = [{ model = "client/models/avhummer_d.glb" }], fire_bones = [{ slot = 0, model = 0, barrels = [{ bone = "MuzzleFX01", flash = { node = "avhummer_d.muzzlefx01", ms = 100 } }, {}] }], systems = [{ system = "smoldering_smoke", bone = { model = 0, node = "Smoke01" } }, { system = "sparks" }] },
         ], system_bones = "followed" }]
-        death = { start = ["fx_humvee_death"], end = ["fx_humvee_blast"] }
+        death = { ways = [{ start = ["fx_humvee_death"], end = ["fx_humvee_blast"] }, { start = ["fx_humvee_burn"] }], dies = [{ deaths = ["crushed"], when = "all:!site", effects = ["fx_humvee_crush"], wrecks = [[{ models = ["client/models/avhummer_d.glb"], count = 1, offset = ["0", "0", "0"], launch = "still", spin = "0", sink = { delay = "1", rate = "1", gone = "2" } }]] }] }
 
         [units.crusader]
         draws = []
         tread = { systems = ["tread_dust"], track = { texture = "client/tracks/extnktrack.ktx2", width = "17.5" } }
 
-        [units.crusader.death.wrecks]
+        [[units.crusader.death.ways]]
+        [units.crusader.death.ways.wrecks]
         middle = [[{ models = ["client/models/avleopard_d1.glb"], count = 1, offset = ["0", "0", "0"], launch = { fling = { across = "1.2", up = ["0.297", "0.9"] } }, spin = "0.3", sink = { life = "1.5", delay = "1.5", rate = "2", gone = "8" } }]]
         end = [[{ models = ["client/models/avleopard_d2.glb", "client/models/avleopard_d3.glb"], count = 2, offset = ["0.5", "0", "7.7"], launch = { force = { speed = ["60", "90"], pitch = ["1.48", "1.57"] } }, spin = "5.2", sink = { delay = "1", rate = "1", gone = "2" } }]]
 
         [units.comanche]
         draws = []
-        death = { start = ["fx_heli_hit"], fall = { gravity = "0.4", roll = "0", spiral = { push = "210", turn = "2", fade = "0.99", braking = "190", acceleration = "50", spin = { least = "1.5", most = "5", change = "0.25", every = "0.1" } }, hit = { effects = ["fx_heli_crash"] }, blow_up_after = "0.5", blow_up = { effects = ["fx_heli_blast"] } } }
+        death = { ways = [{ start = ["fx_heli_hit"], fall = { gravity = "0.4", roll = "0", spiral = { push = "210", turn = "2", fade = "0.99", braking = "190", acceleration = "50", spin = { least = "1.5", most = "5", change = "0.25", every = "0.1" } }, hit = { effects = ["fx_heli_crash"] }, blow_up_after = "0.5", blow_up = { effects = ["fx_heli_blast"] } } }] }
 
         [units.raptor]
         draws = []
-        death = { fall = { gravity = "0.6", roll = "1.5", start = { effects = ["fx_jet_start"] }, blow_up_after = "1", ground = { height = "0.64", stage = { effects = ["fx_jet_ground"] } } } }
+        death = { ways = [{ fall = { gravity = "0.6", roll = "1.5", start = { effects = ["fx_jet_start"] }, blow_up_after = "1", ground = { height = "0.64", stage = { effects = ["fx_jet_ground"] } } } }] }
 
         [units.humvee_shell]
         draws = []
@@ -62,6 +67,14 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         placement_angle = "-135"
         panel = [{ place = 14, command = "sell" }, { place = 1, action = "humvee_gun" }]
         voices = { select = "barracks_select", move = "barracks_move" }
+        sounds = [
+            { sound = "barracks_hum", when = "lives", life = { above = "0.5", at_most = "1" } },
+            { sound = "barracks_fire", when = "lives", life = { above = "0", at_most = "0.5" } },
+            { sound = "barracks_ruin", when = "dead" },
+            { sound = "barracks_engine", when = { moves = { still_ms = 250, tags = ["afterburner"] } } },
+            { sound = "barracks_turret", when = "turns" },
+            { sound = "barracks_burner", when = { tags = { tags = ["afterburner"] } } },
+        ]
 
         [conditions]
         night = { test = "map" }
@@ -80,6 +93,7 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         fire = "fx_gun_fire"
         icon = { texture = "client/textures/sauserinterface512_005.ktx2", rect = [63, 301, 123, 349] }
         key = "KeyG"
+        description = "tip-action-humvee-gun"
     "#;
     let units: ClientUnits = Toml::parse(text).unwrap();
     let states = units.units["humvee"].draws[0].states();
@@ -132,12 +146,35 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         units.units["lamp"].draws[0].system_bones(),
         SystemBones::Placed
     );
-    let humvee_death = DeathLook {
-        start: vec![name("fx_humvee_death")],
-        end: vec![name("fx_humvee_blast")],
-        ..DeathLook::NONE
+    // Its two ways, and a crush's die, of units no site, which throws its hulk.
+    let humvee_death = &units.units["humvee"].death;
+    let ways = [
+        WayLook {
+            start: vec![name("fx_humvee_death")],
+            end: vec![name("fx_humvee_blast")],
+            ..WayLook::NONE
+        },
+        WayLook {
+            start: vec![name("fx_humvee_burn")],
+            ..WayLook::NONE
+        },
+    ];
+    assert_eq!(humvee_death.ways, ways);
+    let [die] = &*humvee_death.dies else {
+        panic!("one die");
     };
-    assert_eq!(units.units["humvee"].death, humvee_death);
+    assert_eq!(die.deaths, [name("crushed")]);
+    let not_site = FilterTag {
+        name: name("site"),
+        negated: true,
+    };
+    assert_eq!(die.when, Some(TagFilterData::new([not_site])));
+    assert_eq!(die.effects, [name("fx_humvee_crush")]);
+    let hulk = die.wrecks[0].0[0].models.clone();
+    assert_eq!(
+        hulk,
+        [PackagePath::parse("client/models/avhummer_d.glb").unwrap()]
+    );
     // A tank's tread, its hulk at the death's middle and its turret's two pieces at its end.
     let num = |text: &str| text.parse::<Num>().unwrap();
     let path = |text: &str| PackagePath::parse(text).unwrap();
@@ -152,7 +189,7 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
             }),
         }
     );
-    let wrecks = &crusader.death.wrecks;
+    let wrecks = &crusader.death.ways[0].wrecks;
     assert_eq!(
         (wrecks.start.len(), wrecks.middle.len(), wrecks.end.len()),
         (0, 1, 1)
@@ -186,7 +223,7 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
     assert_eq!(wrecks.end[0].0[0].sink.life, None);
     // A helicopter's fall, which spirals and blows up after it hits.
     assert_eq!(
-        units.units["comanche"].death.fall,
+        units.units["comanche"].death.ways[0].fall,
         Some(DeathFall {
             gravity: num("0.4"),
             roll: Num::ZERO,
@@ -222,7 +259,7 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         wrecks: Vec::new(),
     };
     assert_eq!(
-        units.units["raptor"].death.fall,
+        units.units["raptor"].death.ways[0].fall,
         Some(DeathFall {
             gravity: num("0.6"),
             roll: num("1.5"),
@@ -240,8 +277,8 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
     assert!(units.units["lamp"].death.is_empty());
     let gun = &units.actions()[&name("humvee_gun")];
     assert_eq!((&gun.fire, &gun.hit), (&Some(name("fx_gun_fire")), &None));
-    // The gun's button: its icon, 60 by 48 pixels of its atlas, and its key; the barracks' panel,
-    // its places in order whatever the file's.
+    // The gun's button: its icon, 60 by 48 pixels of its atlas, its key and its tooltip's text;
+    // the barracks' panel, its places in order whatever the file's.
     let icon = gun.icon.as_ref().unwrap();
     assert_eq!(
         (icon.texture.as_str(), icon.rect.edges(), gun.key),
@@ -250,6 +287,10 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
             [63, 301, 123, 349],
             Some(Key::KeyG)
         )
+    );
+    assert_eq!(
+        gun.description.as_ref().map(TextId::as_str),
+        Some("tip-action-humvee-gun")
     );
     let place = |place: u8, button| PanelPlace {
         place: NonZeroU8::new(place).unwrap(),
@@ -279,6 +320,35 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         }
     );
     assert!(units.units["humvee"].voices.is_empty());
+    // The barracks' hum above half its life, its fire at half and below, its ruin while dead, its
+    // engine while it moves or burns, its turret and its burner; the humvee's none.
+    let half = Num::from_bits(Num::ONE.to_bits() / 2);
+    let share = |above: Num, at_most: Num| LifeShare::new(above, at_most);
+    let sound = |sound: &str, when: SoundWhen, life: Option<LifeShare>| UnitSound {
+        sound: name(sound),
+        when,
+        life,
+    };
+    let burns = || vec![name("afterburner")];
+    assert_eq!(
+        units.units["barracks"].sounds,
+        [
+            sound("barracks_hum", SoundWhen::Lives, share(half, Num::ONE)),
+            sound("barracks_fire", SoundWhen::Lives, share(Num::ZERO, half)),
+            sound("barracks_ruin", SoundWhen::Dead, None),
+            sound(
+                "barracks_engine",
+                SoundWhen::Moves {
+                    still_ms: 250,
+                    tags: burns()
+                },
+                None
+            ),
+            sound("barracks_turret", SoundWhen::Turns, None),
+            sound("barracks_burner", SoundWhen::Tags { tags: burns() }, None),
+        ]
+    );
+    assert_eq!(units.units["humvee"].sounds, []);
     // Two buttons at one place, a place of both an action and a command or of neither, and a place
     // 0, each fail to read.
     let refused = |panel: &str| {
@@ -310,7 +380,8 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
         (&Some(name("fx_shell_hit")), &Some(name("smoke_trail")))
     );
     // A draw writes how its systems stand only when they follow their nodes; a state, its
-    // systems and the node of each.
+    // systems and the node of each; a way its start where it has one, the humvee's two and the
+    // helicopter's.
     let written = Toml::write(&units);
     assert_eq!(
         [
@@ -325,7 +396,7 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
             "system_bones =",
         ]
         .map(|field| written.matches(field).count()),
-        [1, 2, 2, 1, 0, 3, 1, 2, 1]
+        [1, 2, 3, 1, 0, 3, 1, 2, 1]
     );
     // A state's sets, its own and its aliases', the last of two untested conditions.
     let damaged = DeclaredName::new("damaged").unwrap();
@@ -694,7 +765,7 @@ fn a_states_animation_and_a_draws_transitions_write_and_read_back_and_refuse_wha
 fn the_looks_name_each_model_animation_and_wreck_model_and_no_texture() {
     // A tank of one model and one state's animation, whose transition draws another model by
     // another animation, whose variation draws a third model, and whose death throws a wreck of
-    // two; a rock, an object of one model and a snowy one; a track's texture and an icon's are
+    // two and a die's wreck of one; a rock, an object of one model and a snowy one; a track's texture and an icon's are
     // files of another kind.
     let text = r#"
         [units.tank]
@@ -708,8 +779,12 @@ fn the_looks_name_each_model_animation_and_wreck_model_and_no_texture() {
         tread = { track = { texture = "client/tracks/tank.ktx2", width = "4" } }
         icon = { texture = "client/icons/tank.ktx2", rect = [0, 0, 8, 8] }
 
-        [units.tank.death.wrecks]
+        [[units.tank.death.ways]]
+        [units.tank.death.ways.wrecks]
         end = [[{ models = ["client/models/hull.glb", "client/models/gun.glb"], count = 2, offset = ["0", "0", "0"], launch = "still", spin = "0", sink = { delay = "1", rate = "1", gone = "2" } }]]
+
+        [[units.tank.death.dies]]
+        wrecks = [[{ models = ["client/models/hatch.glb"], count = 1, offset = ["0", "0", "0"], launch = "still", spin = "0", sink = { delay = "1", rate = "1", gone = "2" } }]]
 
         [objects.rock]
         models = [{ model = "client/models/rock.glb" }]
@@ -731,9 +806,109 @@ fn the_looks_name_each_model_animation_and_wreck_model_and_no_texture() {
             "client/models/tank_b.glb",
             "client/models/hull.glb",
             "client/models/gun.glb",
+            "client/models/hatch.glb",
             "client/models/rock.glb",
             "client/models/rock_s.glb",
         ]
     );
     assert_eq!(ClientUnits::default().model_files().count(), 0);
+}
+
+#[test]
+fn a_looks_damage_writes_and_reads_back_and_refuses_stages_out_of_order() {
+    let damage = |damage: &str| format!("[units.a]\ndraws = []\ndamage = {damage}");
+    let text = damage(
+        r#"{ stages = [
+            { above = "0.5", effects = [
+                { play = { system = "smoke" }, at = { node = "smoke01" }, when = { kind = "every", delay_ms = [100, 300] } },
+            ] },
+            { above = "0", effects = [
+                { play = { list = "blast" }, at = { unit = ["-7", "0", "0"] }, when = { kind = "falls" } },
+                { play = { system = "fire" }, at = { any_of = ["fire01", "fire02"] }, when = { kind = "after", delay_ms = [0, 0] } },
+            ] },
+            {},
+        ], spreads = [
+            { system = "embers", nodes = ["fire01", "fires01"], most = 2, tag = { holds = "aflame" } },
+        ] }"#,
+    );
+    let units: ClientUnits = Toml::parse(&text).unwrap();
+    assert_eq!(
+        Toml::parse::<ClientUnits>(&Toml::write(&units)).unwrap(),
+        units
+    );
+    let look = units.units["a"].damage.as_ref().unwrap();
+    let half = Num::from_bits(Num::ONE.to_bits() / 2);
+    let aboves: Vec<_> = look.stages().iter().map(|stage| stage.above).collect();
+    assert_eq!(aboves, [Some(half), Some(Num::ZERO), None]);
+    let falls = &look.stages()[1].effects[0];
+    assert_eq!(
+        falls.play,
+        StagePlay::List(DeclaredName::new("blast").unwrap())
+    );
+    assert_eq!(
+        falls.at,
+        StagePlace::Unit([Num::int(-7), Num::ZERO, Num::ZERO])
+    );
+    assert_eq!(falls.when, StageWhen::Falls);
+    assert_eq!(
+        look.stages()[0].effects[0].when,
+        StageWhen::Every {
+            delay_ms: [100, 300]
+        }
+    );
+    let spread = &look.spreads()[0];
+    assert_eq!(spread.most, NonZeroU8::new(2).unwrap());
+    assert_eq!(
+        spread.tag,
+        Some(TagWhen::Holds(DeclaredName::new("aflame").unwrap()))
+    );
+    // Each name once, the stages' first, then the spreads' new ones.
+    assert_eq!(look.nodes(), ["smoke01", "fire01", "fire02", "fires01"]);
+
+    let refused = |damage_text: &str| Toml::parse::<ClientUnits>(&damage(damage_text)).is_err();
+    let each = r#"play = { list = "l" }, at = { node = "n" }"#;
+    // The last stage of a share, a share at 1, shares that rise, a stage of no share before the
+    // last, and no stage at all.
+    for stages in [
+        r#"[{ above = "0.5" }]"#,
+        r#"[{ above = "1" }, {}]"#,
+        r#"[{ above = "0.1" }, { above = "0.5" }, {}]"#,
+        r#"[{ above = "-0.5" }, {}]"#,
+        "[{}, {}]",
+        "[]",
+    ] {
+        assert!(refused(&format!("{{ stages = {stages} }}")), "{stages}");
+    }
+    // A fall into the first stage, a delay out of order, an empty node, an empty list and one
+    // past 32.
+    let past: Vec<String> = (0..33).map(|at| format!("\"n{at}\"")).collect();
+    for effect in [
+        format!(r#"{{ {each}, when = {{ kind = "falls" }} }}"#),
+        format!(r#"{{ {each}, when = {{ kind = "after", delay_ms = [2, 1] }} }}"#),
+        r#"{ play = { list = "l" }, at = { node = "" }, when = { kind = "after", delay_ms = [0, 0] } }"#.to_owned(),
+        r#"{ play = { list = "l" }, at = { any_of = [] }, when = { kind = "after", delay_ms = [0, 0] } }"#.to_owned(),
+        format!(
+            r#"{{ play = {{ list = "l" }}, at = {{ any_of = [{}] }}, when = {{ kind = "after", delay_ms = [0, 0] }} }}"#,
+            past.join(", ")
+        ),
+    ] {
+        assert!(
+            refused(&format!(r#"{{ stages = [{{ above = "0", effects = [{effect}] }}, {{}}] }}"#)),
+            "{effect}"
+        );
+    }
+    // 32 names hold; a fall into a later stage does.
+    let most = (0..32).map(|at| format!("\"n{at}\"")).collect::<Vec<_>>();
+    let held = format!(
+        r#"{{ stages = [{{ above = "0" }}, {{ effects = [{{ play = {{ list = "l" }}, at = {{ any_of = [{}] }}, when = {{ kind = "falls" }} }}] }}] }}"#,
+        most.join(", ")
+    );
+    assert!(!refused(&held));
+    // A spread of no node, and one of none of most.
+    assert!(refused(
+        r#"{ stages = [{}], spreads = [{ system = "s", nodes = [], most = 1 }] }"#
+    ));
+    assert!(refused(
+        r#"{ stages = [{}], spreads = [{ system = "s", nodes = ["n"], most = 0 }] }"#
+    ));
 }

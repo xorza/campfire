@@ -2,6 +2,7 @@ use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::camera::Camera3d;
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, Visibility};
+use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::query::{With, Without};
 use bevy::ecs::resource::Resource;
@@ -20,11 +21,15 @@ use crate::view::effects::beam_run::{BeamRun, BeamView};
 use crate::view::effects::effect_book::{EffectBook, GroupId};
 use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::effect_steps::EffectSteps;
-use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ViewAxes};
+use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ParticleView, ViewAxes};
 use crate::view::effects::particle_run::ParticleRun;
+use crate::view::effects::scorch_run::ScorchRun;
+use crate::view::effects::smudge_material::SmudgeMaterial;
 use crate::view::effects::stream_run::{StreamRun, StreamView};
+use crate::view::effects::tracer_run::{TracerRun, TracerView};
 use crate::view::effects::track_run::TrackRun;
 use crate::view::file_material::FileMaterial;
+use crate::view::ground_heights::GroundHeights;
 
 /// The particles' draw groups, by the book's groups: the frame's quads, and each group's mesh.
 #[derive(Resource, Debug)]
@@ -36,6 +41,14 @@ pub(super) struct ParticleMeshes {
 /// The tracks' draw groups, by their textures' places: each group's mesh.
 #[derive(Resource, Debug)]
 pub(super) struct TrackMeshes(Vec<GroupMesh>);
+
+/// The scorches' draw group, of the marks' texture.
+#[derive(Resource, Debug)]
+pub(super) struct ScorchMesh(GroupMesh);
+
+/// The tracers' draw group, of their colors alone.
+#[derive(Resource, Debug)]
+pub(super) struct TracerMesh(GroupMesh);
 
 /// The streams' draw groups, by their textures' places: each group's mesh.
 #[derive(Resource, Debug)]
@@ -52,16 +65,25 @@ pub(super) struct BeamMeshes {
 
 /// A draw group: its material, what it draws, by its place among the groups, and its mesh.
 #[derive(Debug)]
-pub(super) struct GroupMesh {
-    material: Handle<FileMaterial>,
+pub(crate) struct GroupMesh {
+    material: GroupMaterial,
     kind: GroupKind,
     drawn: GroupDrawn,
+}
+
+/// What a group draws with: a file material, or the smudges' material, whose mesh carries each
+/// vertex's jitter as its second texture coordinates (02-engine-core.md, A smudge bends what lies
+/// behind it).
+#[derive(Debug)]
+enum GroupMaterial {
+    File(Handle<FileMaterial>),
+    Smudges(Handle<SmudgeMaterial>),
 }
 
 /// What a group draws: particles, which no shadow falls on, and which the blended meshes are
 /// ordered among by where they are, or a ground's marks, which take the shadows the ground takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum GroupKind {
+pub(crate) enum GroupKind {
     Particles,
     Marks,
 }
@@ -95,6 +117,18 @@ impl ParticleMeshes {
 impl TrackMeshes {
     pub(super) const fn new(groups: Vec<GroupMesh>) -> Self {
         Self(groups)
+    }
+}
+
+impl ScorchMesh {
+    pub(super) const fn new(group: GroupMesh) -> Self {
+        Self(group)
+    }
+}
+
+impl TracerMesh {
+    pub(super) const fn new(group: GroupMesh) -> Self {
+        Self(group)
     }
 }
 
@@ -142,12 +176,16 @@ impl EffectsPlugin {
         mut meshes: ResMut<'_, Assets<Mesh>>,
         mut commands: Commands<'_, '_>,
     ) {
-        let view = ViewAxes {
-            right: camera.right().into(),
-            up: camera.up().into(),
+        let view = ParticleView {
+            axes: ViewAxes {
+                right: camera.right().into(),
+                up: camera.up().into(),
+            },
+            eye: camera.translation,
+            fraction: steps.fraction(book.step()),
         };
         let ParticleMeshes { quads, groups } = &mut *particles;
-        quads.build(&book, &run, view, steps.fraction(book.step()));
+        quads.build(&book, &run, view);
         for (at, group) in groups.iter_mut().enumerate() {
             group.show(quads.group_mut(GroupId::of(at)), &mut meshes, &mut commands);
         }
@@ -165,6 +203,39 @@ impl EffectsPlugin {
         for (at, group) in stream_meshes.0.iter_mut().enumerate() {
             group.show(streams.group_mut(at), &mut meshes, &mut commands);
         }
+    }
+
+    /// Writes the tracers' mesh of their strips, facing the camera, each between its last two
+    /// steps, and shows it while it holds any.
+    pub(super) fn draw_tracers(
+        (book, steps): (Res<'_, EffectBook>, Res<'_, EffectSteps>),
+        (mut tracers, mut mesh): (ResMut<'_, TracerRun>, ResMut<'_, TracerMesh>),
+        camera: Single<'_, '_, &Transform, With<Camera3d>>,
+        mut meshes: ResMut<'_, Assets<Mesh>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        tracers.build(TracerView {
+            eye: camera.translation,
+            fraction: steps.fraction(book.step()),
+        });
+        mesh.0.show(tracers.quads_mut(), &mut meshes, &mut commands);
+    }
+
+    /// Writes the scorches' mesh, after a scorch marked the ground or the ground moved under
+    /// them, and shows it while it holds any.
+    pub(super) fn draw_scorches(
+        (mut scorches, mut mesh): (ResMut<'_, ScorchRun>, ResMut<'_, ScorchMesh>),
+        heights: Option<Res<'_, GroundHeights>>,
+        mut meshes: ResMut<'_, Assets<Mesh>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let moved = heights.as_ref().is_some_and(DetectChanges::is_changed);
+        if !scorches.is_changed() && !moved {
+            return;
+        }
+        scorches.build(heights.as_deref());
+        mesh.0
+            .show(scorches.quads_mut(), &mut meshes, &mut commands);
     }
 
     /// Writes each beams' draw group's mesh of its beams' strips, facing the camera, and shows
@@ -204,10 +275,20 @@ impl EffectsPlugin {
 
 impl GroupMesh {
     /// A group of `kind` drawn with `material`, of no mesh until it first holds a quad.
-    pub(super) const fn new(material: Handle<FileMaterial>, kind: GroupKind) -> Self {
+    pub(crate) const fn new(material: Handle<FileMaterial>, kind: GroupKind) -> Self {
         Self {
-            material,
+            material: GroupMaterial::File(material),
             kind,
+            drawn: GroupDrawn::Unmade,
+        }
+    }
+
+    /// The group of the smudges, drawn with `material`, which particles draw in, of no mesh
+    /// until it first holds a quad.
+    pub(crate) const fn smudges(material: Handle<SmudgeMaterial>) -> Self {
+        Self {
+            material: GroupMaterial::Smudges(material),
+            kind: GroupKind::Particles,
             drawn: GroupDrawn::Unmade,
         }
     }
@@ -215,7 +296,7 @@ impl GroupMesh {
     /// Draws `quads`: its mesh takes their buffers and gives the last frame's for them, which
     /// the next frame fills again, so no frame copies a group; made with its entity as it first
     /// holds a quad, hidden while it holds none.
-    pub(super) fn show(
+    pub(crate) fn show(
         &mut self,
         quads: &mut GroupQuads,
         meshes: &mut Assets<Mesh>,
@@ -261,7 +342,7 @@ impl GroupMesh {
         commands: &mut Commands<'_, '_>,
     ) -> DrawnGroup {
         let bounds = Self::bounds(quads);
-        let mesh = Mesh::new(
+        let mut mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::default(),
         )
@@ -272,15 +353,21 @@ impl GroupMesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, std::mem::take(&mut quads.uvs))
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, std::mem::take(&mut quads.colors))
         .with_inserted_indices(Indices::U32(std::mem::take(&mut quads.indices)));
+        if let GroupMaterial::Smudges(_) = self.material {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, std::mem::take(&mut quads.jitters));
+        }
         let mesh = meshes.add(mesh);
         let mut entity = commands.spawn((
             Mesh3d(mesh.clone()),
-            MeshMaterial3d(self.material.clone()),
             Transform::IDENTITY,
             Visibility::Inherited,
             NotShadowCaster,
             Pickable::IGNORE,
         ));
+        match &self.material {
+            GroupMaterial::File(material) => entity.insert(MeshMaterial3d(material.clone())),
+            GroupMaterial::Smudges(material) => entity.insert(MeshMaterial3d(material.clone())),
+        };
         match self.kind {
             GroupKind::Particles => entity.insert((NotShadowReceiver, bounds, NoAutoAabb)),
             GroupKind::Marks => entity.insert(NoFrustumCulling),
@@ -320,6 +407,11 @@ impl GroupMesh {
             mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)
         {
             std::mem::swap(colors, &mut quads.colors);
+        }
+        if let Some(VertexAttributeValues::Float32x2(jitters)) =
+            mesh.attribute_mut(Mesh::ATTRIBUTE_UV_1)
+        {
+            std::mem::swap(jitters, &mut quads.jitters);
         }
         if let Some(Indices::U32(indices)) = mesh.indices_mut() {
             std::mem::swap(indices, &mut quads.indices);

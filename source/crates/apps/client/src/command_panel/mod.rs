@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 use std::num::NonZeroU64;
-use std::{mem, slice};
+use std::{iter, mem, slice};
 
 use bevy::app::{App, Plugin, PreUpdate, Startup, Update};
 use bevy::asset::{AssetPath, AssetServer};
@@ -10,13 +10,15 @@ use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::entity_disabling::Disabled;
-use bevy::ecs::hierarchy::{ChildOf, Children};
+use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::message::MessageWriter;
 use bevy::ecs::observer::On;
 use bevy::ecs::query::{Allow, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::schedule::common_conditions::resource_exists_and_changed;
+use bevy::ecs::schedule::common_conditions::{
+    resource_added, resource_exists, resource_exists_and_changed,
+};
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::MouseButton;
@@ -28,18 +30,22 @@ use bevy::state::condition::in_state;
 use bevy::state::state::{NextState, OnExit};
 use bevy::text::TextColor;
 use bevy::ui::widget::{ImageNode, Text};
-use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
+use bevy::ui::{
+    BackgroundColor, BackgroundGradient, GlobalZIndex, InteractionDisabled, Node, PositionType,
+    UiRect, Val,
+};
 use campfire_actions::{
     Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes,
 };
 use campfire_capabilities::Order;
-use campfire_client_files::Chord;
+use campfire_client_files::{BarTexts, Chord};
 use campfire_common::Ticks;
 use campfire_declarations::ById;
 use campfire_interaction::{EnterSpec, Network, Riders};
 use campfire_names::MatchNames;
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
+use campfire_package::ShownText;
 use campfire_players::PlayerRows;
 use campfire_production::{
     BuildBook, HeldPlaces, PlayerLimits, Prices, ProductionDirective, QueuedSpec, RequirementBook,
@@ -48,14 +54,16 @@ use campfire_production::{
 use campfire_sim::{EntityIndex, MatchRate, SimTick, StableId, Unpredicted};
 use campfire_stats::Modifiers;
 use campfire_units::{Dead, Owner, TypeOriginBook};
-use campfire_values::NameId;
-use campfire_values::{ActionId, ResourceId, TagSet, UnitTags, UnitType};
+use campfire_values::{ActionId, Names, ResourceId, TagSet, TextId, UnitTags, UnitType};
 
+use crate::client_packages::ClientPackages;
 use crate::command_panel::aimed_command::{AimedCommand, PointCommand};
 use crate::command_panel::button::{
     Button, ButtonTip, ButtonValue, Does, Makes, MakingBooks, PanelUnit,
 };
-use crate::command_panel::panel_looks::{LookSources, PanelLooks};
+use crate::command_panel::button_clock::ButtonClock;
+use crate::command_panel::panel_looks::{LookSources, PanelLooks, ProgressLook};
+use crate::command_panel::power_shortcuts::PowerShortcuts;
 use crate::command_panel::presses::Presses;
 use crate::command_panel::radius_cursor::RadiusCursor;
 use crate::command_panel::shown::Shown;
@@ -68,15 +76,20 @@ use crate::orders::OrderSystems;
 use crate::own_player::OwnPlayer;
 use crate::pointer::Pointer;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
-use crate::ui_style::{self, Corner, DIMMED, Panel, PanelFunds, PanelRows, TEXT};
+use crate::ui_style::{self, Corner, DIMMED, Panel, PanelNodes, TEXT};
+use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num;
 use crate::view::match_hud::MatchHud;
 use crate::view::package_source::PackageAssets;
+use crate::view::shortcut_homes::ShortcutHomes;
+use crate::window_layouts::layout_sources::LayoutSources;
 
 mod aimed_command;
 mod button;
+mod button_clock;
 mod panel_looks;
+mod power_shortcuts;
 mod presses;
 mod radius_cursor;
 mod shown;
@@ -98,7 +111,10 @@ pub(crate) mod upgrade_conflicts;
 /// order the selection at once; a rider's button orders its container to let it out
 /// (02-engine-core.md, The client orders entries by the right click); an attack move and a rally
 /// take the point the next left click on the ground picks, a right click or the drop chord dropping
-/// it.
+/// it; the beacon's key, or a left click on the bar's window of it, takes the point of the
+/// player's beacon so (04-capabilities/control.md, Beacons). It stands in the window's bottom right
+/// corner, or in the control bar's windows once the bar lays (02-engine-core.md, The HUD's parts
+/// draw in the bar's windows).
 #[derive(Debug)]
 pub(crate) struct CommandPanelPlugin;
 
@@ -106,15 +122,23 @@ pub(crate) struct CommandPanelPlugin;
 /// the match names them.
 #[derive(Resource, Debug)]
 struct PanelSetup {
-    resources: Vec<ResourceId>,
+    resources: Vec<ShownResource>,
 }
 
-/// A button's cell of the grid: its button's place among the shown buttons, and the node of its
-/// face, its icon or its name.
+/// A player resource whose amount the panel shows, and its name, by which a text takes it.
+#[derive(Debug)]
+struct ShownResource {
+    id: ResourceId,
+    name: String,
+}
+
+/// A button's cell of the grid: its button's place among the shown buttons, the node of its face,
+/// its icon or its name, and a cast's clock of its cooldown, of a HUD of clocks.
 #[derive(Component, Debug)]
 struct ButtonCell {
     at: usize,
     face: Entity,
+    clock: Option<Entity>,
 }
 
 /// Whether the player may press each shown button now, in the shown buttons' order, written each
@@ -123,17 +147,21 @@ struct ButtonCell {
 #[derive(Resource, Debug, Default)]
 struct Pressable(Vec<bool>);
 
-/// A cell of the queue: its entry's place, and the bar of its progress, the head's alone.
+/// A cell of the queue: its entry's place, and the bar or the clock of its progress, the head's
+/// alone.
 #[derive(Component, Debug)]
 struct QueueCell {
     place: u8,
-    bar: Option<Entity>,
+    progress: Option<Entity>,
 }
 
-/// A site's row: its line of progress.
+/// A site's row: its line of progress, how it shows its percent, and the percent it shows, none
+/// while it shows no site's, so it writes its line again only as it changes.
 #[derive(Component, Debug)]
 struct SiteRow {
-    progress: Entity,
+    line: Entity,
+    text: LineText,
+    percent: Option<i64>,
 }
 
 /// The line of the name, the key, the cost and the time of the button under the cursor, which
@@ -142,16 +170,59 @@ struct SiteRow {
 #[derive(Component, Debug)]
 struct Tooltip;
 
+/// The tooltip's order over the control bar, whose foreground's images draw after the window of
+/// buttons that holds it.
+const OVER_BAR: GlobalZIndex = GlobalZIndex(1);
+
 /// The cell of the button under the cursor, none off every button.
 #[derive(Resource, Debug, Default)]
 struct Hovered(Option<Entity>);
 
-/// The panel's root, the holder of its rows, and its line of amounts.
-type PanelNodes<'w, 's> = (
-    Single<'w, 's, &'static mut Visibility, With<Panel<CommandPanelPlugin>>>,
-    Single<'w, 's, Entity, With<PanelRows<CommandPanelPlugin>>>,
-    Single<'w, 's, Entity, With<PanelFunds<CommandPanelPlugin>>>,
-);
+/// Where the panel draws: its line of amounts, and its cells' home.
+#[derive(Resource, Debug)]
+struct PanelHome {
+    funds: FundsLine,
+    cells: CellHome,
+}
+
+/// The panel's line of the player's amounts: its text, how it shows them, and the amounts it
+/// shows, none before it shows any, so it writes its text again only as they change.
+#[derive(Debug)]
+struct FundsLine {
+    entity: Entity,
+    text: LineText,
+    shown: Option<Vec<i64>>,
+}
+
+/// How a line of the panel shows its numbers: in its own form, in the panel's corner, the amounts
+/// each apart from the next by two spaces and a site's percent followed by `%`; or in the mode's
+/// text the control bar names, each number its argument by its name (03-game-scripting.md, A text
+/// takes its arguments by name).
+#[derive(Debug)]
+enum LineText {
+    Own,
+    Mode(TextId),
+}
+
+/// Where the panel's cells draw: in the rows of its own panel in the window's corner, which shows
+/// while it shows a unit; or in the control bar's windows (02-engine-core.md, The HUD's parts draw
+/// in the bar's windows).
+#[derive(Debug)]
+enum CellHome {
+    Corner { root: Entity, rows: Entity },
+    Bar(BarCells),
+}
+
+/// The control bar's windows of the panel's cells: the window of the buttons, which shows while
+/// it shows one, a window of each place of its grid's, row by row, of each entry of its queue, and
+/// of a site, which shows while it shows one, with the window of its line of progress.
+#[derive(Debug)]
+struct BarCells {
+    panel: Entity,
+    places: Vec<Entity>,
+    queue: Vec<Entity>,
+    site: Entity,
+}
 
 /// The books the panel reads: production's actions, builds, what each queued action makes and
 /// sales, the actions' names, and the conflicts of the unit types' upgrades.
@@ -204,26 +275,24 @@ type PanelNetwork<'w, 's> = (
 /// The types of the riders the client holds, out of the world.
 type RiderTypes<'w, 's> = Query<'w, 's, &'static UnitType, (Allow<Disabled>, Allow<Unpredicted>)>;
 
-/// The nodes the panel writes each frame: the lines' texts and colors, the icons' tints, and the
-/// bars' widths.
+/// The nodes the panel writes each frame: the lines' texts and colors, the icons' tints, the
+/// bars' widths, and the clocks' stops.
 type PanelLines<'w, 's> = (
     Query<'w, 's, &'static mut Text>,
     Query<'w, 's, &'static mut TextColor>,
     Query<'w, 's, &'static mut ImageNode>,
     Query<'w, 's, &'static mut Node, Without<ButtonCell>>,
+    Query<'w, 's, &'static mut BackgroundGradient>,
 );
 
-/// The panel's cells: its buttons', its queue's, its site's row, and its tooltip's line.
+/// The panel's cells: its buttons', its queue's, its site's row, its tooltip's line, and the
+/// visibility of the nodes it shows and hides.
 type PanelCells<'w, 's> = (
     Query<'w, 's, (Entity, &'static ButtonCell)>,
-    Query<'w, 's, &'static QueueCell>,
-    Query<'w, 's, &'static SiteRow>,
-    Query<
-        'w,
-        's,
-        (Entity, &'static mut Visibility),
-        (With<Tooltip>, Without<Panel<CommandPanelPlugin>>),
-    >,
+    Query<'w, 's, (Entity, &'static QueueCell)>,
+    Query<'w, 's, &'static mut SiteRow>,
+    Query<'w, 's, (Entity, &'static mut Visibility), With<Tooltip>>,
+    Query<'w, 's, &'static mut Visibility, Without<Tooltip>>,
 );
 
 /// A cell's width and height in pixels, as Zero Hour's buttons of 50 by 44 at 800 by 600, and the
@@ -259,8 +328,24 @@ impl Plugin for CommandPanelPlugin {
             Startup,
             (Self::set_up, Self::load_looks, Self::spawn).chain(),
         );
-        app.add_systems(Startup, RadiusCursor::add_tint);
         app.add_systems(PreUpdate, Self::press_keys.after(InputSystems));
+        app.add_systems(
+            Update,
+            Self::move_in
+                .run_if(resource_added::<BarHomes>)
+                .after(BarSystems)
+                .before(Self::show),
+        );
+        app.add_systems(
+            Update,
+            (
+                PowerShortcuts::move_in.run_if(resource_added::<ShortcutHomes>),
+                PowerShortcuts::show.run_if(resource_exists::<PowerShortcuts>),
+            )
+                .chain()
+                .after(BarSystems)
+                .after(SelectionSystems),
+        );
         app.add_systems(
             OnExit(InputMode::Aim),
             (Self::end_aiming, RadiusCursor::hide),
@@ -269,6 +354,8 @@ impl Plugin for CommandPanelPlugin {
             Update,
             (
                 Self::show.after(SelectionSystems),
+                Self::show_funds,
+                Self::place_beacon.run_if(InputMap::on(&[Act::PlaceBeacon])),
                 Self::aim
                     .run_if(in_state(InputMode::Aim))
                     .after(SelectionSystems)
@@ -284,10 +371,14 @@ impl Plugin for CommandPanelPlugin {
 }
 
 impl CommandPanelPlugin {
-    /// CastTakes the player resources the match names, whose amounts the panel shows.
+    /// Takes the player resources the match names, whose amounts the panel shows.
     fn set_up(names: Res<'_, MatchNames>, mut commands: Commands<'_, '_>) {
-        let resources = (0..names.count::<ResourceId>())
-            .map(ResourceId::at)
+        let resources = (names.table::<ResourceId>().into_iter())
+            .flat_map(Names::iter)
+            .map(|(id, name)| ShownResource {
+                id,
+                name: name.to_owned(),
+            })
             .collect();
         commands.insert_resource(PanelSetup { resources });
     }
@@ -296,9 +387,15 @@ impl CommandPanelPlugin {
     fn load_looks(
         (origins, names): (Res<'_, TypeOriginBook>, Res<'_, MatchNames>),
         (load, hud, text): (Res<'_, ClientLoad>, Res<'_, MatchHud>, Res<'_, EngineText>),
-        assets: Res<'_, AssetServer>,
+        (assets, packages): (Res<'_, AssetServer>, Res<'_, ClientPackages>),
         mut commands: Commands<'_, '_>,
     ) {
+        let ClientPackages { packages, texts } = &*packages;
+        let describe = |package, id: &_| {
+            let view = packages.packages().find(|view| view.index == package)?;
+            let header = &view.package.header;
+            texts.text(ShownText::own(header, id))
+        };
         let sources = LookSources {
             origins: &origins,
             names: &names,
@@ -306,9 +403,10 @@ impl CommandPanelPlugin {
             hud: &hud.0,
             text: &text,
         };
-        let looks = PanelLooks::of(sources, |package, path| {
+        let image = |package, path: &_| {
             assets.load(AssetPath::from(PackageAssets::asset_path(package, path)))
-        });
+        };
+        let looks = PanelLooks::of(sources, image, describe);
         commands.insert_resource(looks);
     }
 
@@ -316,7 +414,16 @@ impl CommandPanelPlugin {
     fn spawn(looks: Res<'_, PanelLooks>, mut commands: Commands<'_, '_>) {
         let columns = f32::from(looks.grid().columns.get());
         let width = columns * CELL[0] + (columns - 1.0) * GAP + 2.0 * PADDING;
-        let root = Panel::<Self>::spawn(&mut commands, Corner::BottomRight, width);
+        let PanelNodes { root, funds, rows } =
+            Panel::<Self>::spawn(&mut commands, Corner::BottomRight, width);
+        commands.insert_resource(PanelHome {
+            funds: FundsLine {
+                entity: funds,
+                text: LineText::Own,
+                shown: None,
+            },
+            cells: CellHome::Corner { root, rows },
+        });
         let over = Node {
             position_type: PositionType::Absolute,
             bottom: Val::Percent(100.0),
@@ -360,17 +467,16 @@ impl CommandPanelPlugin {
             ResMut<'_, Pressable>,
         ),
         (tick, rate, text): (Res<'_, SimTick>, Res<'_, MatchRate>, Res<'_, EngineText>),
-        (setup, requirements, cooldowns, prices, limits): (
-            Res<'_, PanelSetup>,
+        (packages, assets): (Res<'_, ClientPackages>, Res<'_, AssetServer>),
+        (requirements, cooldowns, prices, limits): (
             Res<'_, RequirementBook>,
             PlayerRows<'_, '_, PlayerCooldowns>,
             Prices<'_, '_>,
             PlayerLimits<'_, '_>,
         ),
-        (mut shown, mut next): (ResMut<'_, Shown>, Local<'_, Shown>),
-        (root, rows, funds): PanelNodes<'_, '_>,
-        (mut texts, mut colors, mut icons, mut bars): PanelLines<'_, '_>,
-        (cells, queue_cells, site_rows, mut tooltips): PanelCells<'_, '_>,
+        (mut shown, mut next, home): (ResMut<'_, Shown>, Local<'_, Shown>, Res<'_, PanelHome>),
+        (mut texts, mut colors, mut icons, mut bars, mut clocks): PanelLines<'_, '_>,
+        (cells, queue_cells, mut site_rows, mut tooltips, mut shows): PanelCells<'_, '_>,
         mut commands: Commands<'_, '_>,
         (mut line, mut riders): (Local<'_, String>, Local<'_, Vec<(StableId, UnitType)>>),
         (members, specs, mut network): PanelNetwork<'_, '_>,
@@ -431,29 +537,30 @@ impl CommandPanelPlugin {
         let remade = *shown != *next;
         if remade {
             mem::swap(&mut *shown, &mut *next);
-            commands.entity(*rows).despawn_related::<Children>();
-            shown.spawn_cells(&mut commands, *rows, &looks, &names);
+            let cells = (cells.iter().map(|(cell, _)| cell))
+                .chain(queue_cells.iter().map(|(cell, _)| cell));
+            shown.lay(&mut commands, cells, &home.cells, &looks, &names);
         }
-        let mut root = root.into_inner();
         pressable.0.clear();
-        let Some((id, unit)) = shown.unit.and_then(|id| Some((id, index.get(id)?))) else {
-            root.set_if_neq(Visibility::Hidden);
+        let unit = shown.unit.and_then(|id| Some((id, index.get(id)?)));
+        if let CellHome::Corner { root, .. } = home.cells
+            && let Ok(mut root) = shows.get_mut(root)
+        {
+            root.set_if_neq(if unit.is_some() {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
+        }
+        let Some((id, unit)) = unit else {
             return;
         };
-        root.set_if_neq(Visibility::Inherited);
         let Ok((owner, &unit_type, slots, queue, site, progress, carried, _, times, _, places)) =
             units.get(unit)
         else {
             return;
         };
         let now = tick.start();
-        line.clear();
-        for (at, &resource) in setup.resources.iter().enumerate() {
-            let amount = own.amount(resource);
-            let gap = if at == 0 { "" } else { "  " };
-            write!(line, "{gap}{amount}").expect("a String takes any text");
-        }
-        ui_style::set_text(&mut texts, *funds, &line);
         let hz = NonZeroU64::from(rate.hz()).get();
         let player_holds = |modifier| own.holds(modifier);
         let unit_holds = |modifier, source| {
@@ -464,20 +571,14 @@ impl CommandPanelPlugin {
                 let held = slots.and_then(|slots| slots.slot(slot));
                 let ranked = held.and_then(|held| Some((book.get(held.action?)?, held.rank?)));
                 let done = making.done(id, player_holds, unit_holds);
-                // A cast waits for its slot's ready tick and its player's, under the action its
-                // player keeps it under, where its player keeps it.
                 let ready = |action: &Action| {
-                    let unit = times
-                        .and_then(|times| times.slot(slot))
-                        .map(|time| time.ready_by(now));
-                    let player = (action.cooldown.kept())
-                        .zip(cooldowns.of_player_slot(player_slot?))
-                        .map(|(kept, held)| held.ready_at(kept));
-                    unit.into_iter().chain(player).max()
+                    let time = times.and_then(|times| times.slot(slot));
+                    let player = player_slot.and_then(|owner| cooldowns.of_player_slot(owner));
+                    button::cast_ready(action, time, player, now)
                 };
                 match ranked {
                     _ if done => ButtonValue::Done,
-                    Some((action, _))
+                    Some((action, rank))
                         if matches!(making, Makes::Cast(_))
                             && let Some(ready) = ready(action)
                             && now < ready =>
@@ -485,6 +586,7 @@ impl CommandPanelPlugin {
                         let left = ready.since(now).map_or(0, Ticks::get);
                         ButtonValue::Cooling {
                             seconds: left.div_ceil(hz),
+                            percent: button::ready_percent(left, action.values(rank).cooldown),
                         }
                     }
                     Some((action, rank)) => {
@@ -544,8 +646,15 @@ impl CommandPanelPlugin {
             if let Ok(mut color) = colors.get_mut(cell.face) {
                 color.set_if_neq(TextColor(if enabled { TEXT } else { DIMMED }));
             }
+            let button = shown.buttons[cell.at];
+            if let (Some(clock), ProgressLook::Clock(color)) = (cell.clock, looks.progress()) {
+                let percent = match value(button) {
+                    ButtonValue::Cooling { percent, .. } => Some(percent),
+                    ButtonValue::Costs { .. } | ButtonValue::Done | ButtonValue::Nothing => None,
+                };
+                ButtonClock::set(&mut clocks, clock, percent, color);
+            }
             if hovered.0 == Some(entity) {
-                let button = shown.buttons[cell.at];
                 tip = Some((button, value(button)));
             }
         }
@@ -557,6 +666,7 @@ impl CommandPanelPlugin {
                     name,
                     key: button.key,
                     value,
+                    description: button.description(&looks),
                 };
                 tip.write(&text, &mut line);
             }
@@ -567,29 +677,93 @@ impl CommandPanelPlugin {
                 Visibility::Inherited
             });
         }
-        for cell in &queue_cells {
-            let head = (cell.place == 0).then_some(queue).flatten();
-            let percent = head
-                .and_then(TrainQueue::head)
-                .map(|head| button::head_percent(head, now));
-            if let Some(mut bar) = cell.bar.and_then(|bar| bars.get_mut(bar).ok()) {
-                #[expect(
-                    clippy::cast_precision_loss,
-                    reason = "a share from 0 to 100 is exact in f32"
-                )]
-                let width = Val::Percent(percent.unwrap_or(0) as f32);
-                if bar.width != width {
-                    bar.width = width;
+        // The head's cell alone holds the bar or the clock of its progress.
+        let percent =
+            (queue.and_then(TrainQueue::head)).map(|head| button::head_percent(head, now));
+        let head_cell = queue_cells.iter().find_map(|(_, cell)| cell.progress);
+        match (looks.progress(), head_cell) {
+            (_, None) => {}
+            (ProgressLook::Bar, Some(bar)) => {
+                if let Ok(mut bar) = bars.get_mut(bar) {
+                    #[expect(
+                        clippy::cast_precision_loss,
+                        reason = "a share from 0 to 100 is exact in f32"
+                    )]
+                    let width = Val::Percent(percent.unwrap_or(0) as f32);
+                    if bar.width != width {
+                        bar.width = width;
+                    }
                 }
             }
-        }
-        for row in &site_rows {
-            line.clear();
-            if let Some((progress, time)) = progress.zip(site.map(Site::time)) {
-                let percent = button::site_percent(progress.get(), time);
-                write!(line, "{percent}%").expect("a String takes any text");
+            (ProgressLook::Clock(color), Some(clock)) => {
+                ButtonClock::set(&mut clocks, clock, percent, color);
             }
-            ui_style::set_text(&mut texts, row.progress, &line);
+        }
+        let percent = (progress.zip(site.map(Site::time)))
+            .map(|(progress, time)| button::site_percent(progress.get(), time));
+        for mut row in &mut site_rows {
+            if row.percent == percent {
+                continue;
+            }
+            row.percent = percent;
+            line.clear();
+            match (&row.text, percent) {
+                (_, None) => {}
+                (LineText::Own, Some(percent)) => {
+                    write!(line, "{percent}%").expect("a String takes any text");
+                }
+                (LineText::Mode(id), Some(percent)) => {
+                    let sources = LayoutSources::of(&packages, &assets);
+                    sources.write(id, &[(BarTexts::PERCENT, percent)], &mut line);
+                }
+            }
+            ui_style::set_text(&mut texts, row.line, &line);
+        }
+    }
+
+    /// Writes the player's amounts into the panel's line of them as they change, as Zero Hour
+    /// writes its money's line only when its amount changes.
+    fn show_funds(
+        (own, setup): (OwnPlayer<'_, '_>, Res<'_, PanelSetup>),
+        (mut home, packages, assets): (
+            ResMut<'_, PanelHome>,
+            Res<'_, ClientPackages>,
+            Res<'_, AssetServer>,
+        ),
+        mut texts: Query<'_, '_, &mut Text>,
+        (mut amounts, mut line): (Local<'_, Vec<i64>>, Local<'_, String>),
+    ) {
+        amounts.clear();
+        amounts.extend(
+            setup
+                .resources
+                .iter()
+                .map(|resource| own.amount(resource.id)),
+        );
+        let funds = &mut home.funds;
+        if funds.shown.as_ref() == Some(&*amounts) {
+            return;
+        }
+        line.clear();
+        match &funds.text {
+            LineText::Own => {
+                for (at, amount) in amounts.iter().enumerate() {
+                    let gap = if at == 0 { "" } else { "  " };
+                    write!(line, "{gap}{amount}").expect("a String takes any text");
+                }
+            }
+            LineText::Mode(id) => {
+                let args: Vec<(&str, i64)> = (setup.resources.iter())
+                    .zip(amounts.iter())
+                    .map(|(resource, &amount)| (resource.name.as_str(), amount))
+                    .collect();
+                LayoutSources::of(&packages, &assets).write(id, &args, &mut line);
+            }
+        }
+        ui_style::set_text(&mut texts, funds.entity, &line);
+        match &mut funds.shown {
+            Some(shown) => shown.clone_from(&amounts),
+            None => funds.shown = Some(amounts.clone()),
         }
     }
 
@@ -709,6 +883,58 @@ impl CommandPanelPlugin {
         if let Ok(cell) = cells.get(click.entity) {
             let place = cell.place;
             shown.order(&click, orders, ProductionDirective::CancelTrain { place });
+        }
+    }
+
+    /// Moves the panel into the control bar's windows: its amounts into the bar's line of them, its
+    /// cells into its windows, made again, and its tooltip over its window of buttons; its own
+    /// panel despawned.
+    fn move_in(
+        (bar, mut home, shown): (Res<'_, BarHomes>, ResMut<'_, PanelHome>, Res<'_, Shown>),
+        (looks, names): (Res<'_, PanelLooks>, Res<'_, NameTexts<ActionId>>),
+        tooltip: Single<'_, '_, Entity, With<Tooltip>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let cells = CellHome::Bar(BarCells {
+            panel: bar.panel,
+            places: bar.places.clone(),
+            queue: bar.queue.clone(),
+            site: bar.site,
+        });
+        let CellHome::Corner { root, .. } = mem::replace(&mut home.cells, cells) else {
+            unreachable!("the panel moves into the bar once");
+        };
+        home.funds = FundsLine {
+            entity: bar.funds,
+            text: LineText::Mode(bar.texts.funds.clone()),
+            shown: None,
+        };
+        commands
+            .entity(*tooltip)
+            .insert((ChildOf(bar.panel), OVER_BAR));
+        commands.entity(root).despawn();
+        commands.entity(bar.site_text).insert(SiteRow {
+            line: bar.site_text,
+            text: LineText::Mode(bar.texts.site.clone()),
+            percent: None,
+        });
+        commands.entity(bar.site_cancel).observe(Self::cancel_build);
+        commands
+            .entity(bar.beacon)
+            .remove::<InteractionDisabled>()
+            .observe(Self::click_beacon);
+        shown.lay(&mut commands, iter::empty(), &home.cells, &looks, &names);
+    }
+
+    /// The beacon's key starts placing the player's beacon.
+    fn place_beacon(mut presses: Presses<'_, '_>) {
+        presses.place_beacon();
+    }
+
+    /// A left click on the bar's window of the beacon starts placing the player's beacon.
+    fn click_beacon(click: On<'_, '_, PointerClick>, mut presses: Presses<'_, '_>) {
+        if click.button == PointerButton::Primary {
+            presses.place_beacon();
         }
     }
 

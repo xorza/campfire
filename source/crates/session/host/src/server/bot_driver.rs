@@ -1,4 +1,4 @@
-use bevy_ecs::resource::Resource;
+use bevy_ecs::system::NonSend;
 use bevy_ecs::world::{Mut, World};
 use campfire_bots::{
     BotNames, BotSink, OrderUnsent, PacedBot, PlayerSlotPlay, ThinkError, TickBot, TickBots,
@@ -23,8 +23,9 @@ use crate::server::server_bots::{BotPlay, PlayerSlotBot, ServerBots};
 /// log, and the journal and every checkpoint hold it. A player slot that becomes a bot's after its
 /// player left plays the takeover script from the tick its leave applies in, as the log holds
 /// it, so a restore plays on where the run before it stopped; one a player took is played no
-/// more, and a bot of the plan with nothing to play idles.
-#[derive(Resource, Debug)]
+/// more, and a bot of the plan with nothing to play idles. A resource of the world's thread, as
+/// the memory each bot keeps between thinks is a script's value, as the scripts' `Ctx` is.
+#[derive(Debug)]
 pub struct BotDriver {
     /// The server's bots, which a load plans again from: the one holder of the takeover script
     /// and of the match's books, in which a think's orders resolve their names.
@@ -56,14 +57,24 @@ impl BotDriver {
         }
     }
 
+    /// The server's bots it drives.
+    pub const fn bots(&self) -> &ServerBots {
+        &self.plan
+    }
+
     /// Plans the driver of `world` again from its server's bots, as the session went back to a
     /// save in place: from tick `next`, the save's, as a restore's driver starts.
     pub fn load(world: &mut World, next: Tick) {
         let Self { plan, .. } = world
-            .remove_resource::<Self>()
+            .remove_non_send::<Self>()
             .expect("a server that loads a save drives its bots");
         let driver = Self::new(plan, next, world);
-        world.insert_resource(driver);
+        world.insert_non_send(driver);
+    }
+
+    /// Whether the session of `driver`'s world has bots to drive, as a live match does.
+    pub const fn drives(driver: Option<NonSend<'_, Self>>) -> bool {
+        driver.is_some()
     }
 
     /// The bots of the plan's `player_slots` that play from the start, from tick `next` of `log`
@@ -86,7 +97,7 @@ impl BotDriver {
             .map(|PlayerSlotBot { player_slot, play }| {
                 let play = match play {
                     BotPlay::Orders(script) => PlayerSlotPlay::orders(script, Tick::new(0), next),
-                    BotPlay::Thinks(bot) => PlayerSlotPlay::Thinks(PacedBot::new(bot, rate)),
+                    BotPlay::Thinks { bot, .. } => PlayerSlotPlay::Thinks(PacedBot::new(bot, rate)),
                 };
                 TickBot { player_slot, play }
             })
@@ -95,13 +106,15 @@ impl BotDriver {
 
     /// Logs the bots' inputs for the next tick of the session.
     pub fn drive(world: &mut World) {
-        world.resource_scope(|world, mut driver: Mut<'_, Self>| {
-            world.resource_scope(|world, mut session: Mut<'_, Session>| {
-                let tick = session.log().next_tick();
-                driver.follow_controllers(&session, tick);
-                driver.log_due(world, &mut session, tick);
-            });
+        let mut driver = world
+            .remove_non_send::<Self>()
+            .expect("the driver runs where it drives");
+        world.resource_scope(|world, mut session: Mut<'_, Session>| {
+            let tick = session.log().next_tick();
+            driver.follow_controllers(&session, tick);
+            driver.log_due(world, &mut session, tick);
         });
+        world.insert_non_send(driver);
     }
 
     /// Plays the takeover script in each player slot that became a bot's after its player left,

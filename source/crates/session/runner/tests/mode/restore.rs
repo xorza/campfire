@@ -104,6 +104,14 @@ fn a_restore_check_refuses_what_the_match_lacks() {
     assert!(!chose(&[(3, 0), (8, 0)]));
     assert!(chose(&[(2, 1), (7, 1)]));
     assert!(!chose(&[(2, 2)]));
+    // What the players hold of `faction`, the one choice of listed values: a place of its two
+    // values, or none, for each of the 3 players; a place past them, or a row short, is refused.
+    let entity = game.match_entity().unwrap();
+    assert!(game.get::<MatchPicks>(entity).unwrap().check(&game, entity));
+    let held = |places: Vec<u8>| MatchPicks::of_places(places).check(&game, entity);
+    assert!(held(vec![0, 1, PlayerSlotPicks::NONE]));
+    assert!(!held(vec![0, 2, 1]));
+    assert!(!held(vec![0, 1]));
     // A grunt's state: `hits`, an integer, its owner's, and `mark`, a text, of all; neither class
     // a field short, nor a value of another type, and no class it declares no field of.
     let owner_state = game.get::<UnitState<AudienceOwner>>(grunt).unwrap();

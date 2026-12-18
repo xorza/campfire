@@ -81,6 +81,8 @@ pub use crate::hosting::Hosting;
 pub use crate::key_file::KeyFile;
 pub use crate::key_file::error::KeyFileError;
 pub use crate::match_clock::{MatchClock, MatchClockRange};
+pub use crate::messages::chat_heard::ChatHeard;
+pub use crate::messages::chat_say::{ChatSay, ChatTo};
 pub use crate::messages::dismissed::Dismissed;
 pub use crate::messages::input_ack::InputAck;
 pub use crate::messages::input_message::InputMessage;

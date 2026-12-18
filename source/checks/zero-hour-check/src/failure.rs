@@ -20,9 +20,9 @@ use crate::pins::{
     LookCounts, MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PathSteps,
     PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
     RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShellCounts,
-    ShieldSteps, SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps,
-    SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps,
-    TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    ShieldSteps, SkirmishAiBases, SkirmishAiCounts, SoundCounts, SpawnSteps, SpySteps, StealSteps,
+    StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
+    ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -105,6 +105,10 @@ pub(crate) enum CheckFailure {
     /// cause.
     #[display("it converted the sounds as {_0}")]
     Sounds(Box<Differs<SoundCounts>>),
+    /// The import's skirmish AI: its factions, build lists, scripts, groups and teams, and its
+    /// drops by cause.
+    #[display("it converted the skirmish AI as {_0}")]
+    SkirmishAi(Box<Differs<SkirmishAiCounts>>),
     /// The import's particle systems, effect lists, their textures and the effects dropped by
     /// cause differ from the pinned.
     #[display("it converted effects as {_0}")]
@@ -440,7 +444,7 @@ pub(crate) enum CheckFailure {
     #[display("the mode names no bot {_0}")]
     NoBot(&'static str),
     /// A think of a bot of the mode failed.
-    #[display("a bot's think: {_0}")]
+    #[display("a bot's think: {}", ErrorReport::of(_0))]
     BotThink(ThinkError),
     /// The base play's match stood otherwise than the pinned at its end or its limit.
     #[display("the bases' bots ended as {_0}")]
@@ -451,6 +455,9 @@ pub(crate) enum CheckFailure {
     /// The alliance play's match stood otherwise than the pinned at its end or its limit.
     #[display("the allies ended as {_0}")]
     Alliance(Box<Differs<AllianceEnd>>),
+    /// The skirmish AI play's bots stood otherwise than the pinned after its time.
+    #[display("the skirmish AI's bots stood as {_0}")]
+    SkirmishAiBases(Box<Differs<SkirmishAiBases>>),
     /// A play's probe that its match refuses.
     #[display("{_0}")]
     Probe(ProbeRefusal),

@@ -1,28 +1,45 @@
+use std::collections::BTreeSet;
 use std::num::{NonZeroU8, NonZeroU16};
+use std::sync::Arc;
+use std::time::Duration;
 
 use bevy::asset::AssetApp;
+use bevy::audio::{Decodable, SampleRate};
 use bevy::ecs::world::World;
-use campfire_client_files::{ClientFile, EffectsFile, SoundEvent};
-use campfire_mode::Offers;
+use campfire_client_files::{
+    ClientFile, EffectsFile, LifeShare, SoundEvent, SoundPick, SoundWhen, UnitSound,
+};
+use campfire_math::Num;
+use campfire_mode::{Offers, PlayerSlotPicks};
+use campfire_names::TagNames;
 use campfire_sim::IdAllocator;
+use campfire_units::WalkGoal;
+use campfire_values::TagSet;
 
 use super::*;
 use crate::test_app;
+use crate::view::sounds::event_files::EventSources;
+use crate::view::sounds::play_portions::Portion;
+use crate::view::sounds::sound_play::cutoff_hz;
+use crate::view::sounds::type_sounds::SoundTest;
 
-/// A flat play starts at its draw times its class's volume, and a positional one silent, as the
-/// mix sets it from the listener.
+/// A flat play starts at its draw times its class's volume, the flat sounds' or the speech's, and
+/// a positional one silent, as the mix sets it from the listener.
 #[test]
 fn a_flat_play_starts_at_its_volume_and_a_positional_one_silent() {
     let volumes = |flat| SoundVolumes {
         positional: 0.5,
         flat,
-        music: 0.25,
+        speech: 0.25,
+        music: 0.125,
     };
-    let start = |volume, at, flat| start_volume(volume, at, volumes(flat));
-    assert_eq!(start(0.5, None, 0.75), Volume::Linear(0.375));
-    assert_eq!(start(0.25, None, 0.75), Volume::Linear(0.1875));
-    assert_eq!(start(0.5, None, 1.0), Volume::Linear(0.5));
-    assert_eq!(start(0.5, Some(Vec3::ZERO), 0.75), Volume::Linear(0.0));
+    let effect = |volume, at, flat| start_volume(volume, at, SoundClass::Effect, volumes(flat));
+    assert_eq!(effect(0.5, None, 0.75), Volume::Linear(0.375));
+    assert_eq!(effect(0.25, None, 0.75), Volume::Linear(0.1875));
+    assert_eq!(effect(0.5, None, 1.0), Volume::Linear(0.5));
+    assert_eq!(effect(0.5, Some(Vec3::ZERO), 0.75), Volume::Linear(0.0));
+    let speech = start_volume(0.5, None, SoundClass::Speech, volumes(0.75));
+    assert_eq!(speech, Volume::Linear(0.125));
 }
 
 #[test]
@@ -50,36 +67,51 @@ fn a_track_is_asked_for_at_its_first_play_and_kept() {
     assert_eq!(Playlist::of(&[]).len(), 0);
 }
 
-/// A view app of the sounds of `effects`, an effects file, loud by half at a place, three
-/// quarters flat.
+/// A view app of the sounds of `effects`, an effects file, each file loaded, loud by half at a
+/// place, three quarters flat, its listener at the origin, its clock at 0.
 fn sounds_app(effects: &str) -> App {
     let mut app = test_app::view();
     app.init_asset::<AudioSource>();
+    app.init_asset::<SoundPlay>();
+    app.init_resource::<HeldPlays>();
     let book = EffectBook::new(&EffectsFile::decode(effects.as_bytes()).unwrap());
-    let assets = app.world().resource::<AssetServer>().clone();
-    let files = |sound: &SoundEvent| {
-        let files = sound.files.iter().map(|path| mode_audio(&assets, path));
-        files.collect::<Box<[_]>>()
-    };
+    let mut sources = app.world_mut().resource_mut::<Assets<AudioSource>>();
+    let files: Vec<_> = (book.sounds().iter())
+        .map(|sound: &SoundEvent| {
+            EventFiles::of(sound, |path| {
+                let bytes = path.as_str().as_bytes();
+                sources.add(AudioSource {
+                    bytes: bytes.into(),
+                })
+            })
+        })
+        .collect();
     let mix = SoundFile {
         volumes: SoundVolumes {
             positional: 0.5,
             flat: 0.75,
+            speech: 0.5,
             music: 1.0,
         },
         ..SoundFile::default()
     };
     app.insert_resource(MatchSounds {
-        files: book.sounds().iter().map(files).collect(),
+        files,
         picks: vec![FilePick::default(); book.sounds().len()],
         mix,
         voices: Vec::new(),
+        units: TypeSounds::default(),
+        promoted: None,
         playlist: None,
         track: 0,
         started: 0,
         dice: ViewDice::new(1),
     });
     app.insert_resource(ParticleRun::new(1));
+    app.insert_resource(Hearing {
+        at: Vec3::ZERO,
+        zoom: 1.0,
+    });
     app.insert_resource(book);
     app
 }
@@ -103,6 +135,7 @@ fn played(app: &mut App, names: &[&'static str]) -> Vec<Alive> {
             sound: id(app, name),
             at: Vec3::new(3.0, 0.0, 4.0),
             source: None,
+            follows: None,
         };
         app.world_mut().resource_mut::<ParticleRun>().hear(heard);
     }
@@ -183,7 +216,7 @@ fn a_frames_play_starts_each_sound_its_limit_leaves_room_for_at_its_volume() {
 }
 
 #[test]
-fn a_voice_plays_for_the_selections_first_unit_of_one_and_for_a_unit_the_player_trained() {
+fn a_voice_plays_for_the_selections_first_unit_of_one_for_a_unit_the_player_trained_and_a_rise() {
     let effects = r#"
         step = 0.03125
         cap = 100
@@ -206,6 +239,7 @@ fn a_voice_plays_for_the_selections_first_unit_of_one_and_for_a_unit_the_player_
     let mut app = sounds_app(effects);
     test_app::play(&mut app);
     app.add_message::<SelectionVoice>();
+    app.add_message::<LevelRise>();
     let [hello, made] = ["hello", "made"].map(|name| id(&app, name));
     app.world_mut().resource_mut::<MatchSounds>().voices = vec![TypeVoices {
         select: Some(hello),
@@ -251,6 +285,7 @@ fn a_voice_plays_for_the_selections_first_unit_of_one_and_for_a_unit_the_player_
         sound: made,
         at: made_at,
         source: own,
+        follows: None,
     };
     assert_eq!(voiced(&mut app), [created]);
     assert_eq!(voiced(&mut app), []);
@@ -264,8 +299,31 @@ fn a_voice_plays_for_the_selections_first_unit_of_one_and_for_a_unit_the_player_
         sound: hello,
         at: stood_at,
         source: own,
+        follows: None,
     };
     assert_eq!(voiced(&mut app), [selected]);
+    // A rise of another player's unit, of a mode of no sound of a rise, plays none; of one, its
+    // sound at where the unit stood, its owner's, as the game plays `UnitPromoted` at its object.
+    let owner = Owner::new(PlayerSlot::new(0));
+    let other = app.world_mut().spawn((owner, Team::new(0))).id();
+    let rise = LevelRise {
+        unit: other,
+        at: Vec3::new(4.0, 0.0, 4.0),
+    };
+    app.world_mut().write_message(rise);
+    assert_eq!(voiced(&mut app), []);
+    app.world_mut().resource_mut::<MatchSounds>().promoted = Some(made);
+    app.world_mut().write_message(rise);
+    let promoted = HeardAt {
+        sound: made,
+        at: rise.at,
+        source: Some(SoundSource {
+            owner: Some(PlayerSlot::new(0)),
+            team: Team::new(0),
+        }),
+        follows: None,
+    };
+    assert_eq!(voiced(&mut app), [promoted]);
 }
 
 #[test]
@@ -423,6 +481,538 @@ fn a_pick_draws_never_the_last_file_again_of_more_than_two_or_takes_each_in_turn
     );
 }
 
+/// The portions of a play of `event`, its first file the second, in turn after it, of `loops`, a
+/// stop coming as the portion of place `stop_at` ends, none for none: each portion until the play
+/// is done, at most 32.
+fn portions(event: &str, loops: SoundLoops, stop_at: Option<usize>) -> Vec<Portion> {
+    let text =
+        format!("step = 0.03125\ncap = 100\n[sounds.it]\n{event}\nheard_by = \"everyone\"\n");
+    let file = EffectsFile::decode(text.as_bytes()).unwrap();
+    let event = &file.sounds()[&DeclaredName::new("it").unwrap()];
+    let draw = PlayDraw {
+        first: 1,
+        loops,
+        dice: ViewDice::new(7),
+    };
+    let mut play = PlayPortions::new(event, draw);
+    let mut steps = Vec::new();
+    while let Some(portion) = play.next(stop_at.is_some_and(|at| steps.len() > at)) {
+        steps.push(portion);
+        assert!(steps.len() <= 32, "a play that ends");
+    }
+    steps
+}
+
+#[test]
+fn a_play_plays_its_attack_its_files_after_their_delay_for_its_loops_and_its_decay() {
+    let twice = SoundLoops::Times(NonZeroU16::new(2).unwrap());
+    // Three files in turn from the second, one of an attack and one of a decay, of no delay: the
+    // attack, the second file and the third, the decay.
+    let event = r#"files = ["client/sounds/a.wav", "client/sounds/b.wav", "client/sounds/c.wav"]
+        attack = ["client/sounds/start.wav"]
+        decay = ["client/sounds/stop.wav"]
+        pick = "in_turn"
+        volume = 1.0"#;
+    let (attack, decay) = (Portion::Attack(0), Portion::Decay(0));
+    let [b, c, a] = [1, 2, 0].map(Portion::File);
+    assert_eq!(portions(event, twice, None), [attack, b, c, decay]);
+    // Once, the second file alone between them.
+    assert_eq!(portions(event, SoundLoops::ONCE, None), [attack, b, decay]);
+    // Held, the files in turn until a stop, which lets the file playing end: a stop as the
+    // fourth portion ends plays the decay after it.
+    assert_eq!(
+        portions(event, SoundLoops::Held, Some(3)),
+        [attack, b, c, a, decay]
+    );
+    // A stop as the attack plays ends the loops once a file played.
+    assert_eq!(
+        portions(event, SoundLoops::Held, Some(0)),
+        [attack, b, decay]
+    );
+    // A delay of exactly 40 ms waits before the attack and before each file but the first, a
+    // stop as a wait ends playing the decay; a stop as the first wait ends ends the play.
+    let delayed = format!("{event}\ndelay_ms = [40, 40]");
+    let wait = Portion::Wait(Duration::from_millis(40));
+    assert_eq!(
+        portions(&delayed, twice, None),
+        [wait, attack, b, wait, c, decay]
+    );
+    assert_eq!(
+        portions(&delayed, SoundLoops::Held, Some(3)),
+        [wait, attack, b, wait, decay]
+    );
+    assert_eq!(portions(&delayed, twice, Some(0)), [wait]);
+    // Of no attack, no decay and no delay, the files alone.
+    let bare = r#"files = ["client/sounds/a.wav", "client/sounds/b.wav", "client/sounds/c.wav"]
+        pick = "in_turn"
+        volume = 1.0"#;
+    assert_eq!(portions(bare, twice, None), [b, c]);
+    // A delay of 0 to 2 ms draws each of its three times, a draw of 0 waiting not at all.
+    let drawn = format!("{bare}\ndelay_ms = [0, 2]");
+    let many = SoundLoops::Times(NonZeroU16::new(12).unwrap());
+    let waits: BTreeSet<_> = portions(&drawn, many, None)
+        .into_iter()
+        .filter_map(|portion| match portion {
+            Portion::Wait(wait) => Some(wait.as_millis()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(waits, BTreeSet::from([1, 2]));
+}
+
+/// A WAV file of `samples`, 16-bit PCM, mono at 8 kHz.
+fn wav(samples: &[i16]) -> AudioSource {
+    let data = u32::try_from(samples.len() * 2).unwrap();
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16_u32.to_le_bytes());
+    for half in [1_u16, 1] {
+        bytes.extend_from_slice(&half.to_le_bytes());
+    }
+    for word in [8_000_u32, 16_000] {
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    for half in [2_u16, 16] {
+        bytes.extend_from_slice(&half.to_le_bytes());
+    }
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data.to_le_bytes());
+    for sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    AudioSource {
+        bytes: bytes.into(),
+    }
+}
+
+#[test]
+fn a_plays_source_chains_its_portions_samples_and_ends_at_a_stop() {
+    let text = r#"step = 0.03125
+        cap = 100
+        [sounds.it]
+        files = ["client/sounds/a.wav"]
+        attack = ["client/sounds/start.wav"]
+        decay = ["client/sounds/stop.wav"]
+        delay_ms = [1, 1]
+        volume = 1.0
+        heard_by = "everyone""#;
+    let file = EffectsFile::decode(text.as_bytes()).unwrap();
+    let event = &file.sounds()[&DeclaredName::new("it").unwrap()];
+    let sources = Arc::new(EventSources {
+        files: Box::new([wav(&[1000, 2000])]),
+        attack: Box::new([wav(&[3000])]),
+        decay: Box::new([wav(&[4000])]),
+    });
+    let play = |loops, stop: &PlayStop| {
+        let draw = PlayDraw {
+            first: 0,
+            loops,
+            dice: ViewDice::new(3),
+        };
+        let portions = PlayPortions::new(event, draw);
+        SoundPlay::new(Arc::clone(&sources), portions, stop.clone()).decoder()
+    };
+    // Once: a millisecond's silence at 48 kHz, then the attack's sample, the file's two and the
+    // decay's, each a 16-bit sample over 2¹⁵, one after another with no gap.
+    let samples: Vec<f32> = play(SoundLoops::ONCE, &PlayStop::default()).collect();
+    let tail = [3000.0, 1000.0, 2000.0, 4000.0].map(|sample: f32| sample / 32_768.0);
+    assert_eq!(samples.len(), 48 + 4);
+    assert!(samples[..48].iter().all(|&sample| sample == 0.0));
+    assert_eq!(samples[48..], tail);
+    // Held, it plays its file again after each silence until a stop: stopped as its silence
+    // waits, it plays nothing more; stopped after its attack, its file and its decay.
+    let stop = PlayStop::default();
+    let mut held = play(SoundLoops::Held, &stop);
+    let first: Vec<f32> = held.by_ref().take(49).collect();
+    assert_eq!(first[48], tail[0]);
+    stop.stop();
+    assert_eq!(held.collect::<Vec<_>>(), tail[1..]);
+    let stopped = PlayStop::default();
+    stopped.stop();
+    let waited: Vec<f32> = play(SoundLoops::Held, &stopped).collect();
+    assert_eq!(waited, [0.0; 48]);
+}
+
+#[test]
+fn a_play_is_culled_far_or_unseen_and_one_off_the_screen_is_muffled() {
+    // A grid of 2 by 2 cells of 1 m, its team seeing the first alone.
+    let fog = MatchFog::of_cells(2, 2);
+    let seen = CellBits::of_cells(4, &[0]);
+    let sight = Sight {
+        fog: Some(&fog),
+        seen: Some(&seen),
+    };
+    assert!(sight.sees(Vec3::new(0.5, 3.0, 0.5)));
+    assert!(!sight.sees(Vec3::new(1.5, 0.0, 0.5)));
+    assert!(!sight.sees(Vec3::new(0.5, 0.0, 1.5)));
+    // Past the grid no cell is clear; a spectator, or a mode of no vision, sees all.
+    assert!(!sight.sees(Vec3::new(-0.5, 0.0, 0.5)));
+    let spectator = Sight {
+        seen: None,
+        ..sight
+    };
+    assert!(spectator.sees(Vec3::new(1.5, 0.0, 0.5)));
+    let blind = Sight { fog: None, ..sight };
+    assert!(blind.sees(Vec3::new(1.5, 0.0, 0.5)));
+    // From its range's end on, 20 m from the listener at the origin, a play that culls far plays
+    // is culled, and one that culls unseen ones where its player does not see too; one that culls
+    // none never is.
+    let range = Some(SoundRange {
+        full: 10.0,
+        silent: 20.0,
+    });
+    let culls = |cull, at| SoundsPlugin::culls(cull, range, at, Vec3::ZERO, sight);
+    let (seen, unseen) = (Vec3::new(0.5, 0.0, 0.5), Vec3::new(1.5, 0.0, 0.5));
+    let (near, far) = (Vec3::new(0.0, 0.0, 19.9), Vec3::new(0.0, 0.0, 20.0));
+    assert_eq!(
+        [seen, unseen, near, far].map(|at| culls(SoundCull::Far, at)),
+        [false, false, false, true]
+    );
+    assert_eq!(
+        [seen, unseen, near, far].map(|at| culls(SoundCull::FarOrUnseen, at)),
+        [false, true, true, true]
+    );
+    assert_eq!(
+        [seen, unseen, near, far].map(|at| culls(SoundCull::Never, at)),
+        [false; 4]
+    );
+    // On the screen: within the frame, in front of the far plane and not behind the near one.
+    assert!(in_frame(Vec3::new(1.0, -1.0, 0.5)));
+    assert!(in_frame(Vec3::new(0.0, 0.0, 1.0)));
+    assert!(!in_frame(Vec3::new(1.01, 0.0, 0.5)));
+    assert!(!in_frame(Vec3::new(0.0, -1.01, 0.5)));
+    assert!(!in_frame(Vec3::new(0.0, 0.0, 0.0)));
+    assert!(!in_frame(Vec3::new(0.0, 0.0, -0.5)));
+    // A low pass of half lets a 44.1 kHz file's frequencies through to 22,050 / 2 Hz, 60 % of an
+    // 8 kHz one's to 2,400 Hz, and a share of nearly none 1 Hz.
+    let rate = |hz| SampleRate::new(hz).unwrap();
+    assert_eq!(cutoff_hz(rate(44_100), 0.5), 11_025);
+    assert_eq!(cutoff_hz(rate(8_000), 0.6), 2_400);
+    assert_eq!(cutoff_hz(rate(8_000), 1e-6), 1);
+    // A muffled play keeps its samples' count and changes them; its silence stays silent.
+    let sources = Arc::new(EventSources {
+        files: Box::new([wav(&[8000, -8000, 8000, -8000])]),
+        attack: Box::new([]),
+        decay: Box::new([]),
+    });
+    let text = r#"step = 0.03125
+        cap = 100
+        [sounds.it]
+        files = ["client/sounds/a.wav"]
+        volume = 1.0
+        heard_by = "everyone""#;
+    let file = EffectsFile::decode(text.as_bytes()).unwrap();
+    let event = &file.sounds()[&DeclaredName::new("it").unwrap()];
+    let play = |muffled: bool| {
+        let draw = PlayDraw {
+            first: 0,
+            loops: SoundLoops::ONCE,
+            dice: ViewDice::new(3),
+        };
+        let play = SoundPlay::new(
+            Arc::clone(&sources),
+            PlayPortions::new(event, draw),
+            PlayStop::default(),
+        );
+        let play = if muffled { play.muffled(0.25) } else { play };
+        play.decoder().collect::<Vec<f32>>()
+    };
+    let (clear, muffled) = (play(false), play(true));
+    let loud = 8000.0 / 32_768.0;
+    assert_eq!(clear, [loud, -loud, loud, -loud]);
+    assert_eq!(muffled.len(), 4);
+    assert_ne!(muffled, clear);
+}
+
+#[test]
+fn a_shot_holds_its_loop_which_stops_past_its_time_and_is_cut_as_its_holder_goes() {
+    let effects = r#"
+        step = 0.03125
+        cap = 100
+
+        [sounds.hum]
+        files = ["client/sounds/hum.wav"]
+        loops = "held"
+        volume = 0.5
+        range = { full = 10.0, silent = 20.0 }
+        heard_by = "everyone"
+        cull = "far"
+    "#;
+    let mut app = sounds_app(effects);
+    let hum = id(&app, "hum");
+    let holder = app
+        .world_mut()
+        .spawn(GlobalTransform::from_xyz(3.0, 0.0, 4.0))
+        .id();
+    let hold = |app: &mut App, until_ms| {
+        let held = HeldAt {
+            sound: hum,
+            holder,
+            source: None,
+            until: Duration::from_millis(until_ms),
+        };
+        app.world_mut().resource_mut::<ParticleRun>().hold(held);
+        app.world_mut()
+            .run_system_cached(SoundsPlugin::play)
+            .unwrap();
+        let world = app.world_mut();
+        let mut playing = world.query::<(Entity, &PlayingSound)>();
+        let plays: Vec<_> = playing
+            .iter(world)
+            .map(|(entity, play)| (entity, *play))
+            .collect();
+        let held = world.resource::<HeldPlays>().plays();
+        (plays, held)
+    };
+    // A shot starts the loop at its holder, which it follows; a later shot holds it longer and
+    // starts none.
+    let (plays, held) = hold(&mut app, 100);
+    let [(play, playing)] = plays[..] else {
+        panic!("one play: {plays:?}")
+    };
+    assert_eq!(playing.at, Some(Vec3::new(3.0, 0.0, 4.0)));
+    assert_eq!(playing.follows, Some(holder));
+    assert_eq!(held, [play]);
+    let (plays, held) = hold(&mut app, 250);
+    assert_eq!((plays.len(), held), (1, vec![play]));
+    // The release stands it at its holder as the holder moves; from its range's end on, 20 m from
+    // the listener, it is cut and forgotten, and a hold there starts none; back near, a hold
+    // starts it again.
+    let place_holder = |app: &mut App, x: f32| {
+        *app.world_mut().get_mut::<GlobalTransform>(holder).unwrap() =
+            GlobalTransform::from_xyz(x, 0.0, 0.0);
+        app.world_mut()
+            .run_system_cached(SoundsPlugin::release)
+            .unwrap();
+    };
+    place_holder(&mut app, 19.0);
+    let world = app.world_mut();
+    let at = world.get::<PlayingSound>(play).unwrap().at;
+    assert_eq!(at, Some(Vec3::new(19.0, 0.0, 0.0)));
+    place_holder(&mut app, 20.0);
+    assert!(app.world().get_entity(play).is_err());
+    assert_eq!(app.world().resource::<HeldPlays>().plays(), []);
+    let (plays, held) = hold(&mut app, 260);
+    assert_eq!((plays, held), (vec![], vec![]));
+    place_holder(&mut app, 5.0);
+    let (plays, held) = hold(&mut app, 270);
+    let [(again, _)] = plays[..] else {
+        panic!("one play: {plays:?}")
+    };
+    assert_eq!(held, [again]);
+    // Released at 250 ms it is held still, past it stopped and forgotten; its source stops after
+    // its file, a stop the play's own source reads.
+    let mut held = HeldPlays::default();
+    let stop = PlayStop::default();
+    let other = PlayStop::default();
+    let [first, second, third] = [10, 11, 12].map(Entity::from_raw_u32).map(Option::unwrap);
+    let [one, two] = [20, 21].map(Entity::from_raw_u32).map(Option::unwrap);
+    let entry = |play, holder, stop: &PlayStop, until_ms| HeldPlay {
+        holder,
+        sound: hum,
+        play,
+        stop: stop.clone(),
+        until: Duration::from_millis(until_ms),
+    };
+    held.add(entry(first, one, &stop, 250));
+    held.add(entry(second, two, &other, 400));
+    let all = |_: Entity| true;
+    held.release(Duration::from_millis(250), all);
+    assert_eq!(
+        (held.plays(), stop.is_stopped()),
+        (vec![first, second], false)
+    );
+    held.release(Duration::from_millis(251), all);
+    assert_eq!((held.plays(), stop.is_stopped()), (vec![second], true));
+    // A play gone of itself, as its holder's cut, is forgotten, not stopped.
+    held.add(entry(third, one, &other, 400));
+    held.release(Duration::ZERO, |play| play == second);
+    assert_eq!((held.plays(), other.is_stopped()), (vec![second], false));
+    // Its holder gone, the release cuts the play that follows it, and forgets it.
+    app.world_mut().despawn(holder);
+    app.world_mut()
+        .run_system_cached(SoundsPlugin::release)
+        .unwrap();
+    assert!(app.world().get_entity(again).is_err());
+    assert_eq!(app.world().resource::<HeldPlays>().plays(), []);
+}
+
+#[test]
+fn a_units_sounds_hold_by_what_it_does_and_a_walks_life_is_the_one_it_started_at() {
+    let effects = r#"
+        step = 0.03125
+        cap = 100
+
+        [sounds.hum]
+        files = ["client/sounds/hum.wav"]
+        loops = "held"
+        volume = 0.5
+        heard_by = "everyone"
+
+        [sounds.start]
+        files = ["client/sounds/start.wav"]
+        volume = 0.5
+        heard_by = "everyone"
+    "#;
+    let book = EffectBook::new(&EffectsFile::decode(effects.as_bytes()).unwrap());
+    let mut tags = TagNames::default();
+    let burner = tags.names_mut().add("afterburner");
+    let mut names = MatchNames::default();
+    names.set_tags(tags);
+    let name = |text: &str| DeclaredName::new(text).unwrap();
+    let half = Num::from_bits(Num::ONE.to_bits() / 2);
+    let (low, high) = (
+        LifeShare::new(Num::ZERO, half),
+        LifeShare::new(half, Num::ONE),
+    );
+    let sound = |sound: &str, when: SoundWhen, life: Option<LifeShare>| UnitSound {
+        sound: name(sound),
+        when,
+        life,
+    };
+    // A hum while it lives above half its life, a start as it walks at half or below, a hum while
+    // it moved within 100 ms or burns, a start as its turret turns, a hum while it burns, its
+    // unknown tag left out, and a start as it dies; a sound the book lacks is left out.
+    let unit_sounds = [
+        sound("hum", SoundWhen::Lives, high),
+        sound("start", SoundWhen::Walks, low),
+        sound(
+            "hum",
+            SoundWhen::Moves {
+                still_ms: 100,
+                tags: vec![name("afterburner")],
+            },
+            None,
+        ),
+        sound("start", SoundWhen::Turns, None),
+        sound(
+            "hum",
+            SoundWhen::Tags {
+                tags: vec![name("afterburner"), name("unknown")],
+            },
+            None,
+        ),
+        sound("start", SoundWhen::Dead, None),
+        sound("lost", SoundWhen::Lives, None),
+    ];
+    let types = [("tank", Some(&unit_sounds[..])), ("rock", None)];
+    let types = TypeSounds::of(types.into_iter(), &book, &names);
+    let [hum, start] = ["hum", "start"].map(|sound| book.sound_id(&name(sound)).unwrap());
+    let sounds = types.of_type(0);
+    let burning = TagSet::from_iter([burner]);
+    assert_eq!(
+        sounds.iter().map(|sound| sound.test).collect::<Vec<_>>(),
+        [
+            SoundTest::Lives,
+            SoundTest::Walks,
+            SoundTest::Moves {
+                still: Duration::from_millis(100),
+                tags: burning,
+            },
+            SoundTest::Turns,
+            SoundTest::Tags(burning),
+            SoundTest::Dead,
+        ]
+    );
+    assert_eq!((types.of_type(1), types.of_type(2)), (&[][..], &[][..]));
+    let held = |sound| UnitAsk {
+        sound,
+        play: UnitPlay::Held,
+    };
+    let once = |sound| UnitAsk {
+        sound,
+        play: UnitPlay::Once,
+    };
+    let quarters = |count: i64| Num::from_bits(Num::ONE.to_bits() * count / 4);
+    let point = |x: i32| Some(WalkGoal::Point(Position::from((x, 0, 0)).get()));
+    let mut state = UnitSoundState::new(0);
+    let mut step = |facts: SoundFacts| {
+        let mut asks = Vec::new();
+        state.step(sounds, facts, &mut asks);
+        asks
+    };
+    // At 0 ms, of three quarters of its life, standing: its hum.
+    let at_0 = SoundFacts {
+        now: Duration::ZERO,
+        turning: Duration::from_millis(66),
+        dead: false,
+        life: Some([quarters(3), Num::ONE]),
+        tags: TagSet::default(),
+        goal: None,
+        aim: Some([Num::ZERO, Num::ZERO]),
+        place: Position::from((0, 0, 0)),
+    };
+    assert_eq!(step(at_0), [held(hum)]);
+    // At 50 ms it walks above half, which plays no start, moves, and turns its turret.
+    let at_50 = SoundFacts {
+        now: Duration::from_millis(50),
+        goal: point(10),
+        aim: Some([Num::ONE, Num::ZERO]),
+        place: Position::from((1, 0, 0)),
+        ..at_0
+    };
+    assert_eq!(step(at_50), [held(hum), held(hum), once(start)]);
+    // At 100 ms, a quarter of its life left, its walk plays no start still, 50 ms after its move
+    // and its turn: the hum of its move alone.
+    let at_100 = SoundFacts {
+        now: Duration::from_millis(100),
+        life: Some([quarters(1), Num::ONE]),
+        ..at_50
+    };
+    assert_eq!(step(at_100), [held(hum)]);
+    // At 200 ms a new walk starts at a quarter, 150 ms after its move and its turn, burning.
+    let at_200 = SoundFacts {
+        now: Duration::from_millis(200),
+        goal: point(20),
+        tags: burning,
+        ..at_100
+    };
+    assert_eq!(step(at_200), [once(start), held(hum), held(hum)]);
+    // Dead at 300 ms, its death's start alone, once.
+    let at_300 = SoundFacts {
+        now: Duration::from_millis(300),
+        dead: true,
+        ..at_200
+    };
+    assert_eq!(step(at_300), [once(start)]);
+    let at_400 = SoundFacts {
+        now: Duration::from_millis(400),
+        ..at_300
+    };
+    assert_eq!(step(at_400), []);
+    // A walk into a unit is one walk as the unit moves, and another into another unit.
+    let walks = TypeSounds::of(
+        [("tank", Some(&[sound("start", SoundWhen::Walks, None)][..]))].into_iter(),
+        &book,
+        &names,
+    );
+    let mut ids = IdAllocator::default();
+    let [first, second] = [ids.allocate(), ids.allocate()];
+    let into = |unit, x: i32| {
+        Some(WalkGoal::Into {
+            unit,
+            at: Position::from((x, 0, 0)).get(),
+        })
+    };
+    let mut state = UnitSoundState::new(0);
+    let goals = [
+        into(first, 1),
+        into(first, 2),
+        into(second, 2),
+        None,
+        into(second, 2),
+    ];
+    let started = goals.map(|goal| {
+        let mut asks = Vec::new();
+        let facts = SoundFacts { goal, ..at_0 };
+        state.step(walks.of_type(0), facts, &mut asks);
+        asks.len()
+    });
+    assert_eq!(started, [1, 0, 1, 0, 1]);
+}
+
 #[test]
 fn a_limit_drops_a_play_past_its_count_or_stops_the_oldest() {
     let limit = |count, interrupt| {
@@ -475,7 +1065,7 @@ fn a_sound_is_heard_by_its_owner_its_allies_its_enemies_or_everyone() {
 }
 
 #[test]
-fn the_music_plays_the_playlist_of_the_players_pick() {
+fn the_music_plays_the_playlist_of_the_value_its_player_holds() {
     let name = |text: &str| DeclaredName::new(text).unwrap();
     let path = |text: &str| PackagePath::parse(text).unwrap();
     let choice = ChoiceData {
@@ -495,16 +1085,10 @@ fn the_music_plays_the_playlist_of_the_players_pick() {
         choice: name("faction"),
         playlists: BTreeMap::from([(name("america"), usa.clone())]),
     };
-    // Player slot 0 picked America, player slot 1 China, of no playlist, player slot 2 none.
-    let picks = [0, 1, PlayerSlotPicks::NONE];
-    let played =
-        |player_slot| picked_tracks(&music, &choices, &picks, PlayerSlot::new(player_slot));
+    // Player slot 0 holds America, player slot 1 China, of no playlist, player slot 2 none yet.
+    let picks = MatchPicks::of_places(vec![0, 1, PlayerSlotPicks::NONE]);
+    let played = |player_slot| held_tracks(&music, &choices, &picks, PlayerSlot::new(player_slot));
     assert_eq!(played(0), Some(&*usa));
-    assert_eq!(played(1), None);
+    assert_eq!(played(1), Some(&[][..]));
     assert_eq!(played(2), None);
-    // Terms of no whole row give none.
-    assert_eq!(
-        picked_tracks(&music, &choices, &[], PlayerSlot::new(0)),
-        None
-    );
 }

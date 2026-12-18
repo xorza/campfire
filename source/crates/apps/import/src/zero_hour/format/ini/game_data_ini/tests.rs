@@ -20,6 +20,23 @@ fn a_field_keeps_the_default_until_a_file_sets_it_and_the_last_file_wins() {
     ini.read(b"GameData\n  adjustclifftextures = NO\n  Use3WayTerrainBlends = 2\nEnd\n")
         .unwrap();
     assert_eq!(fields(&ini), (false, true));
+    // The shakes: the game's defaults, then retail's cinematic 7.5 and range of 200 once read.
+    let shakes = IniShakes {
+        intensities: [0.5, 1.0, 2.5, 5.0, 8.0, 12.0],
+        most: 10.0,
+        range: 150.0,
+    };
+    assert_eq!(ini.shakes, shakes);
+    ini.read(b"GameData\n  ShakeCineExtremeIntensity = 7.5\n  MaxShakeRange = 200.0\nEnd\n")
+        .unwrap();
+    assert_eq!(
+        ini.shakes,
+        IniShakes {
+            intensities: [0.5, 1.0, 2.5, 5.0, 7.5, 12.0],
+            range: 200.0,
+            ..shakes
+        }
+    );
     // No veterancy or garrison bonus by default; the shipped veteran's 110 % damage, 120 % rate
     // of fire and 120 % health, a heroic's 150 % health, and a garrison's 133 % range, once they
     // read; the other conditions and a garrison's other fields pass over.
@@ -125,6 +142,33 @@ End
     ini.read(b"GameData\n  MaxParticleCount = 2500\nEnd\n")
         .unwrap();
     assert_eq!(ini.max_particles, 2500);
+    // No body system by default; a file's small fire and aflame, each of its three fields, the
+    // others left as they were.
+    assert_eq!(ini.body_systems, <[BodySystem; 7]>::default());
+    let text = b"GameData\n  AutoFireParticleSmallPrefix = FireS\n  AutoFireParticleSmallSystem = FireFactionSmall\n  AutoFireParticleSmallMax = 2\n  AutoAflameParticleMax = 4\nEnd\n";
+    ini.read(text).unwrap();
+    let fire = BodySystem {
+        prefix: "FireS".to_owned(),
+        system: "FireFactionSmall".to_owned(),
+        most: 2,
+    };
+    let aflame = BodySystem {
+        most: 4,
+        ..BodySystem::default()
+    };
+    assert_eq!(ini.body_systems[0], fire);
+    assert_eq!(ini.body_systems[6], aflame);
+    assert_eq!(ini.body_systems[1..6], <[BodySystem; 5]>::default());
+    // No level's gain by default; the shipped animation, for 4 s, rising 15 a second.
+    assert_eq!(ini.level_gain, LevelGain::default());
+    let text = b"GameData\n  LevelGainAnimationName = LevelGainedAnimation\n  LevelGainAnimationTime = 4.0\n  LevelGainAnimationZRise = 15.0\nEnd\n";
+    ini.read(text).unwrap();
+    let gain = LevelGain {
+        animation: "LevelGainedAnimation".to_owned(),
+        seconds: 4.0,
+        rise: 15.0,
+    };
+    assert_eq!(ini.level_gain, gain);
     // Gravity: −1 a frame squared by default, −900 a second squared at 30 frames a second; the
     // shipped −64 once it reads.
     assert_eq!(ini.gravity, -900.0);

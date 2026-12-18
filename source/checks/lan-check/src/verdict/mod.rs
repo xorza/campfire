@@ -9,11 +9,12 @@ use campfire_host::{
 use campfire_log::{LogEvent, LogLevel};
 use campfire_net::{LinkLossCause, LinkLost, ServerVitals};
 use campfire_net_payload::UnlinkReason;
-use campfire_protocol::AppliedInput;
+use campfire_protocol::{AppliedInput, ListingPhase};
 use campfire_verifier::Verified;
 
 use crate::error::CheckError;
 use crate::failure::CheckFailure;
+use crate::lan_match::SessionListings;
 use crate::process::Process;
 use crate::process_log::ProcessLog;
 use crate::process_outcome::ProcessOutcome;
@@ -193,10 +194,34 @@ impl Verdict {
         }
     }
 
-    /// Checks that the server listened.
-    pub(crate) fn listened(&mut self, listening: &[Listening]) {
-        if listening.is_empty() {
-            self.failures.push(CheckFailure::NeverListened);
+    /// Checks that the server listened, and listed its session on the relay by the join it listens
+    /// by, and that its last listing says the session ended.
+    pub(crate) fn listened(&mut self, listening: &[Listening], listed: &SessionListings) {
+        match (listening.first(), &listed.joined_by) {
+            (None, _) => self.failures.push(CheckFailure::NeverListened),
+            (Some(_), None) => self.failures.push(CheckFailure::NeverListed),
+            (Some(listening), Some(listing)) => {
+                let fields = listing.fields();
+                let join = (
+                    fields.address,
+                    fields.tls_key,
+                    listing.server_key(),
+                    fields.tick_hz,
+                );
+                let listens = (
+                    listening.address,
+                    listening.tls_key,
+                    &listening.server_key,
+                    listening.tick_hz,
+                );
+                if join != listens {
+                    self.failures.push(CheckFailure::ListedElsewhere);
+                }
+            }
+        }
+        let last = listed.last.as_ref().map(|listing| listing.fields().phase);
+        if last != Some(ListingPhase::Ended) {
+            self.failures.push(CheckFailure::NotUnlisted { last });
         }
     }
 

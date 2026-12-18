@@ -68,6 +68,7 @@ impl StackLayer for MatchStack {
         };
         let sim_client = SimClientPlugin {
             main: Arc::new(TestKey::client_signer(keys.main)),
+            name: None,
             session: SessionSigner::new(TestKey::client_signer(keys.session)),
             server: ServerPin {
                 key: TestKey::server().x_only_public_key().0,

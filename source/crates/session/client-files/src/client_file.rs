@@ -13,8 +13,8 @@ pub enum ClientFormat {
     Binary,
 }
 
-/// A client file of a package, which reads and writes in the one format it declares, so the
-/// import that writes it and the client that reads it take one form of it.
+/// A client file, of a package or of the player's data directory, which reads and writes in the
+/// one format it declares, so what writes it and what reads it take one form of it.
 pub trait ClientFile: Serialize + DeserializeOwned {
     const FORMAT: ClientFormat;
 

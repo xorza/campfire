@@ -980,6 +980,7 @@ fn a_disguise_takes_its_targets_look_passes_its_team_and_ends_near_its_attack_ta
     let disguised = Disguise {
         unit_type: combatant,
         team: Team::new(1),
+        player_slot: None,
         reveal_range: Some(range),
     };
     assert_eq!(*game.part::<Disguise>(caster), disguised);

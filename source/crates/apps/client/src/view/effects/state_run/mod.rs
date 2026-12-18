@@ -180,7 +180,7 @@ fn heading_in(root: &GlobalTransform, node: &GlobalTransform) -> Affine3A {
 }
 
 /// `at` without its scale, as a system's place turns and moves it alone.
-fn unscaled(at: &GlobalTransform) -> Affine3A {
+pub(super) fn unscaled(at: &GlobalTransform) -> Affine3A {
     let (_, rotation, translation) = at.to_scale_rotation_translation();
     Affine3A::from_rotation_translation(rotation, translation)
 }

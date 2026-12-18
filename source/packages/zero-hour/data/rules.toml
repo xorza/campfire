@@ -5,7 +5,7 @@
 resources = ["money"]
 # The params of a waypoint's marker: its name, and the player slot of a start or a rally, from 0,
 # which its scripts find a slot's start and rally by; a map of no waypoint has them on no marker.
-marker_params = ["name", "player_slot"]
+marker_params = ["name", "place"]
 
 # The stats its units drive by, their acceleration a mover's (04-capabilities/navigation.md, A type
 # moves by its movement model), the life they live by, the rate of fire a stage of continuous fire
@@ -424,7 +424,9 @@ blocks = ["move"]
 # the bridges its ground units cross, which wall the ground under a deck less than 10 above it, as
 # `Pathfinder::classifyLayerMapCell` walls it of `LAYER_Z_CLOSE_ENOUGH_F`
 # (04-capabilities/navigation.md, A deck is a layer over its base; 04-capabilities/navigation.md, A
-# low deck walls the ground); that infantry walks through infantry that moves another way, as
+# low deck walls the ground); its surfaces, the ground and the water, which only a locomotor of
+# `WATER` crosses, as `validLocomotorSurfacesForCellType` lets it (04-capabilities/navigation.md, A
+# walker moves on its surfaces); that infantry walks through infantry that moves another way, as
 # `blockedBy` lets it (04-capabilities/navigation.md, Walkers that step pass those that step another
 # way); that its fliers pass through each other, as `AIUpdateInterface::processCollision` pushes no
 # unit off the ground and blocks it by none (04-capabilities/navigation.md, Fliers share a layer);
@@ -438,6 +440,7 @@ blocks = ["move"]
 [navigation]
 spawn_tags = ["start", "rally"]
 layers = ["ground", "air", "bridge"]
+surfaces = ["ground", "water"]
 deck = { layer = "bridge", over = "ground", clearance = "10" }
 crossing = "steps_pass"
 passing = ["air"]

@@ -10,17 +10,21 @@ use crate::landing_data::LandingData;
 use crate::moves::Moves;
 use crate::room_data::RoomData;
 
-/// The mode's `[navigation]` section: the layers bodies move on, the first the default, the tags of
-/// the markers its units spawn at, which the map's load checks a walker can stand on, which units a
-/// walker may move, whether walkers that step pass those that step another way, the layers whose
-/// bodies pass through each other, and how a flier finds the point it lands at, the layer its decks
-/// lie on, if any, and how wide a walker's room is, by its radius unless it names rooms of whole
-/// cells. A mode that names no layer has one, with no name.
+/// The mode's `[navigation]` section: the layers bodies move on, the first the default, the
+/// surfaces walkers move on, the first the ground of every cell no wall of a surface covers, the
+/// tags of the markers its units spawn at, which the map's load checks a walker can stand on,
+/// which units a walker may move, whether walkers that step pass those that step another way, the
+/// layers whose bodies pass through each other, and how a flier finds the point it lands at, the
+/// layer its decks lie on, if any, and how wide a walker's room is, by its radius unless it names
+/// rooms of whole cells. A mode that names no layer has one, with no name, and one that names no
+/// surface has one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModeNavigationData {
     #[serde(default)]
     pub layers: Vec<DeclaredName>,
+    #[serde(default)]
+    pub surfaces: Vec<DeclaredName>,
     #[serde(default)]
     pub spawn_tags: Vec<DeclaredName>,
     #[serde(default)]

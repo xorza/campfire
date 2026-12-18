@@ -47,6 +47,7 @@ pub(crate) mod script_facts;
 pub(crate) mod script_failures;
 pub(crate) mod script_lasting;
 pub(crate) mod script_limits;
+pub(crate) mod script_memory;
 pub(crate) mod script_output;
 pub(crate) mod script_position;
 pub(crate) mod script_role;

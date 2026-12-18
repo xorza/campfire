@@ -19,6 +19,7 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::arrived_at::ArrivedAt;
+use crate::footing::Footing;
 use crate::party::Party;
 use crate::pathing_grid::PathingGrid;
 use crate::planned_legs::PlannedLegs;
@@ -570,7 +571,8 @@ impl SimComponent for Route {
         let grid = world.get_resource::<PathingGrid>();
         let served = grid.is_none_or(|grid| {
             let tramples = world.get::<Trampler>(entity).is_some();
-            Walker::of(world.get::<Body>(entity), tramples)
+            let surfaces = Footing::surfaces(world.get::<Footing>(entity));
+            Walker::of(world.get::<Body>(entity), tramples, surfaces)
                 .is_some_and(|walker| grid.serving(walker).is_some())
         });
         let counted = grid.is_none_or(|grid| self.waypoints.len() <= grid.cells());

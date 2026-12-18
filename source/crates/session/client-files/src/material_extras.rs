@@ -3,9 +3,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 /// What a glTF material of a package says past glTF's own material, as the vendor extension
 /// `MaterialExtras::EXTENSION` on it: how its color meets what is behind it, whether it writes
-/// depth, its order over the primitive it covers, and how its unit's team colors it. The rest of
-/// the material, its colors, its texture and how it wraps, its factors, whether it is lit and
-/// two-sided, is glTF's own (02-engine-core.md, Material extras in a glTF extension).
+/// depth, its order over the primitive it covers, and how the color its unit wears paints it. The
+/// rest of the material, its colors, its texture and how it wraps, its factors, whether it is lit
+/// and two-sided, is glTF's own (02-engine-core.md, Material extras in a glTF extension).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct MaterialExtras {
     pub blend: Blend,
@@ -14,26 +14,26 @@ pub struct MaterialExtras {
     /// toward the camera by that many steps of the depth buffer, and its sort after the ones
     /// under it, as Bevy's depth bias does; 0 for a primitive that covers none.
     pub depth_bias: i32,
-    #[serde(skip_serializing_if = "TeamPaint::is_none")]
-    pub team: TeamPaint,
+    #[serde(skip_serializing_if = "WearerPaint::is_none")]
+    pub wearer: WearerPaint,
 }
 
-/// How the team of a material's unit colors it, either or both (02-engine-core.md, Team colors
-/// in the one material): `tint`, its color times the team's, as a mesh Zero Hour names
-/// `HOUSECOLOR` takes the team's color; and `hue_mask`, where its texture's alpha is below one,
-/// a mask and no see-through, its color of the team's hue and of its saturation times the team's,
-/// as Zero Hour's textures of `ZHCA` are recolored.
+/// How the color its unit wears, its player's or its team's, colors a material, either or both
+/// (02-engine-core.md, Match colors in the one material): `tint`, its color times the worn one, as
+/// a mesh Zero Hour names `HOUSECOLOR` takes its player's color; and `hue_mask`, where its
+/// texture's alpha is below one, a mask and no see-through, its color of the worn one's hue and of
+/// its saturation times the worn one's, as Zero Hour's textures of `ZHCA` are recolored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TeamPaint {
+pub struct WearerPaint {
     #[serde(default)]
     pub tint: bool,
     #[serde(default)]
     pub hue_mask: bool,
 }
 
-impl TeamPaint {
-    /// No team colors it.
+impl WearerPaint {
+    /// No color it wears paints it.
     pub const NONE: Self = Self {
         tint: false,
         hue_mask: false,
@@ -60,13 +60,13 @@ impl<'de> Deserialize<'de> for MaterialExtras {
             depth_write: bool,
             depth_bias: i32,
             #[serde(default)]
-            team: TeamPaint,
+            wearer: WearerPaint,
         }
         let Fields {
             blend,
             depth_write,
             depth_bias,
-            team,
+            wearer,
         } = Fields::deserialize(deserializer)?;
         let cutoff = match blend {
             Blend::Mask { cutoff } | Blend::AlphaMask { cutoff } => Some(cutoff),
@@ -81,7 +81,7 @@ impl<'de> Deserialize<'de> for MaterialExtras {
             blend,
             depth_write,
             depth_bias,
-            team,
+            wearer,
         })
     }
 }
@@ -127,18 +127,18 @@ mod tests {
                 blend,
                 depth_write: false,
                 depth_bias: 2,
-                team: TeamPaint::NONE,
+                wearer: WearerPaint::NONE,
             };
             let text = Json::write(&extras);
             assert_eq!(Json::parse::<MaterialExtras>(&text).unwrap(), extras);
-            assert!(!text.contains("team"));
+            assert!(!text.contains("wearer"));
         }
-        // A team's paint, either or both, writes and reads back; a part it does not give is off.
+        // A wearer's paint, either or both, writes and reads back; a part it does not give is off.
         let painted = MaterialExtras {
             blend: Blend::Opaque,
             depth_write: true,
             depth_bias: 0,
-            team: TeamPaint {
+            wearer: WearerPaint {
                 tint: true,
                 hue_mask: true,
             },
@@ -147,8 +147,8 @@ mod tests {
             Json::parse::<MaterialExtras>(&Json::write(&painted)).unwrap(),
             painted
         );
-        let tinted = r#"{"blend": {"mode": "opaque"}, "depth_write": true, "depth_bias": 0, "team": {"tint": true}}"#;
-        let tinted = Json::parse::<MaterialExtras>(tinted).unwrap().team;
+        let tinted = r#"{"blend": {"mode": "opaque"}, "depth_write": true, "depth_bias": 0, "wearer": {"tint": true}}"#;
+        let tinted = Json::parse::<MaterialExtras>(tinted).unwrap().wearer;
         assert_eq!((tinted.tint, tinted.hue_mask), (true, false));
         // A cutoff past 1, and a mask of none.
         let refusal = |text: &str| Json::parse::<MaterialExtras>(text).unwrap_err().to_string();

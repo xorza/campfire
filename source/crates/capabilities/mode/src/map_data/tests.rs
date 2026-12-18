@@ -57,6 +57,7 @@ fn a_map_reads_its_own_fields_and_each_section_apart() {
         navigation.walls[1],
         WallData {
             layer: None,
+            surface: None,
             points: vec![space(4, 0, 4), space(5, 0, 4), space(4, 0, 5)],
         }
     );

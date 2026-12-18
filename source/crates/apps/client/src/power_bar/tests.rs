@@ -84,17 +84,16 @@ fn a_bar_draws_its_fill_by_whole_tiles_and_one_more_and_its_needle_at_the_use() 
     assert!(near(full.needle.unwrap(), 289.0), "{full:?}");
 }
 
-/// The fill shows its state's tile, where the three tiles are one rectangle of three textures:
-/// at power enough, near and short, the sweep's cases, its image is the first, the second and
-/// the third handle, and the first again at power enough, each at its own width; a state shown
-/// again changes nothing.
+/// The fill shows its state's tile, where the three tiles are of three textures: at power enough,
+/// near and short, the sweep's cases, its image is the first, the second and the third handle, and
+/// the first again at power enough, each at its own width; a state shown again changes nothing,
+/// and a stretch of its tiles changes its mode alone.
 #[test]
 fn the_fill_shows_the_tile_of_its_state_whatever_the_tiles_rectangles() {
     let images = Assets::<Image>::default();
     let tile = |width: f32| FillTile {
         image: images.reserve_handle(),
-        rect: Rect::new(0.0, 0.0, 6.0, 6.0),
-        width,
+        rect: Rect::new(0.0, 0.0, width, 6.0),
     };
     let tiles = PowerTiles {
         enough: tile(6.0),
@@ -109,14 +108,24 @@ fn the_fill_shows_the_tile_of_its_state_whatever_the_tiles_rectangles() {
         BarFill { shown },
     ));
     let mut fills = world.query::<FillParts>();
-    let mut show = |world: &mut World, given, used| {
+    let mut stretched = |world: &mut World, given, used, stretch| {
         world.clear_trackers();
         let state = state(given, used);
         let tile = tiles.of(state);
         let mut fill = fills.single_mut(world).unwrap();
-        fill.show(tile.width, state, tile);
+        fill.show(Val::Px(tile.rect.width()), state, tile, stretch);
         let changed = fill.image.is_changed();
-        (fill.image.image.clone(), fill.node.width, changed)
+        (
+            fill.image.image.clone(),
+            fill.node.width,
+            changed,
+            fill.image.image_mode.clone(),
+        )
+    };
+    let mut show = |world: &mut World, given, used| {
+        let (image, width, changed, mode) = stretched(world, given, used, 1.0);
+        assert_eq!(mode, FillTile::mode(1.0));
+        (image, width, changed)
     };
     let handle = |tile: &FillTile| tile.image.clone();
     assert_eq!(
@@ -138,6 +147,16 @@ fn the_fill_shows_the_tile_of_its_state_whatever_the_tiles_rectangles() {
     assert_eq!(
         show(&mut world, 49, 7),
         (handle(&tiles.enough), Val::Px(6.0), true)
+    );
+    // Drawn 2.5 times the tiles' texels tall: the same tile, stretched.
+    assert_eq!(
+        stretched(&mut world, 49, 7, 2.5),
+        (
+            handle(&tiles.enough),
+            Val::Px(6.0),
+            true,
+            FillTile::mode(2.5)
+        )
     );
     assert_ne!(handle(&tiles.enough), handle(&tiles.near));
     assert_ne!(handle(&tiles.near), handle(&tiles.short));

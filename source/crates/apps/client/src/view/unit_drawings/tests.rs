@@ -13,7 +13,7 @@ use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
 use campfire_actions::{ActionSlots, SlotKind};
 use campfire_client_files::{
     ClientModel, ClientUnit, ClientUnits, ClientUnitsFields, LookDraw, LookVariation, ModelScale,
-    ModelTop,
+    ModelTop, SwayFrame, SwayLook, SwayLookFields,
 };
 use campfire_common::{DeclaredName, Tick};
 use campfire_declarations::ByIdBuilder;
@@ -24,7 +24,7 @@ use campfire_sim::{IdAllocator, MatchRate};
 use campfire_units::{
     BodyForm, BodyShape, HeightGrid, Layer, TypeOrigin, TypeOriginBook, Variations,
 };
-use campfire_values::{ActionId, PackageIndex, PackagePath, Rank, TagSet};
+use campfire_values::{ActionId, PackageIndex, PackagePath, Rank, TagSet, Team};
 
 use super::*;
 use crate::test_app;
@@ -38,6 +38,7 @@ use crate::view::trailing::Trailing;
 use crate::view::unit_looks::LookTypes;
 use crate::view::unit_looks::look_model::LookNodes;
 use crate::view::unit_looks::look_scenes::LookScenes;
+use crate::view::wearer::Wearer;
 
 /// A unit type the client data draws with no model, as every type of a view with no looks: its
 /// units take the figure of their team.
@@ -116,7 +117,7 @@ fn a_drawing_follows_its_units_clock_and_goes_with_it() {
     // The client's own unit wears its own color, the received one its team's.
     let palette = world.resource::<Palette>();
     assert_eq!(figure(world, predicted).0, palette.own);
-    assert_eq!(figure(world, received).0, palette.teams[0]);
+    assert_eq!(figure(world, received).0, palette.worn[0]);
     let (first, glide, at) = root(world, predicted);
     assert_eq!(
         (glide, at),
@@ -376,6 +377,17 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
         .collect();
     let technical = units.get_mut("technical").unwrap();
     technical.variations = vec![variation("chassis_one", 0.5), variation("chassis_two", 1.5)];
+    // The shed sways in its own frame.
+    let sway = SwayLook::new(SwayLookFields {
+        toward: [Num::ONE, Num::ZERO],
+        frame: SwayFrame::Own,
+        lean: Num::ONE,
+        swing: Num::ONE,
+        period_s: Num::ONE,
+        spread: Num::ONE,
+    })
+    .unwrap();
+    units.get_mut("shed").unwrap().sway = Some(sway);
     let looks = ClientUnits::new(ClientUnitsFields {
         units,
         ..ClientUnitsFields::default()
@@ -474,7 +486,7 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
     assert_eq!(transform.scale, Vec3::splat(1.25));
     assert_eq!(
         model.get::<Paint>(),
-        Some(&Paint::of(Team::new(0), TagSet::default()))
+        Some(&Paint::of(Wearer::Team(Team::new(0)), TagSet::default()))
     );
 
     // A drawing of models stands as tall as their top as the file gives it, from its first
@@ -485,6 +497,17 @@ fn a_unit_of_a_type_with_models_is_drawn_by_them_turned_its_way_at_its_height() 
         world.get::<UnitShape>(root).unwrap().height
     };
     assert_eq!([unit, pit, shed].map(height), [2.5, 0.0, 3.8]);
+
+    // The shed's drawing sways by factors its unit draws, turned by its sway at the time drawn,
+    // from its rest unturned; the tank's sways none.
+    let swaying = world.get::<Drawing>(shed).unwrap().root();
+    let drawn_sway = *world.get::<DrawingSway>(swaying).unwrap();
+    let mut dice = ViewDice::new(shed.to_bits());
+    assert_eq!(drawn_sway, DrawingSway::new(&sway, &mut dice));
+    let elapsed = world.resource::<Time>().elapsed();
+    let swayed = world.get::<Transform>(swaying).unwrap().rotation;
+    assert_eq!(swayed, drawn_sway.turn(Quat::IDENTITY, elapsed));
+    assert!(world.get::<DrawingSway>(root).is_none());
 
     // The technical draws its second variation's model, as tall as its 1.5 m, not its look's
     // own (02-engine-core.md, A look varies by its unit's variation).

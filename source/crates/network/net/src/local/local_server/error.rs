@@ -1,4 +1,4 @@
-use campfire_common::Tick;
+use campfire_common::{PlayerSlot, Tick};
 use campfire_host::KeyFileError;
 use campfire_host::ServerBotsError;
 use campfire_host::{AbortError, WaitingError};
@@ -26,6 +26,12 @@ pub enum LocalServerError {
     /// or it keeps no files.
     #[error(transparent)]
     Open(LobbyOpenError),
+    /// A wait names a player slot the mode does not have.
+    #[error("the session waits for player slot {}, which the mode does not have", .0.get())]
+    WaitPastSlots(PlayerSlot),
+    /// A wait names a bot's player slot.
+    #[error("the session waits for a player in player slot {}, a bot's", .0.get())]
+    WaitForBot(PlayerSlot),
     /// A bot's order script names what the match does not have, or the mode names no bot of a
     /// bot's name.
     #[error("a bot")]

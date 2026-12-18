@@ -1,4 +1,5 @@
 use std::io;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use campfire_common::ExitStatus;
@@ -40,15 +41,21 @@ pub(crate) enum LaunchError {
     Mode(#[from] LoadError),
     #[error("a bot's orders name what the mode does not have, or the mode has no such bot")]
     BotNames(#[from] ServerBotsError),
+    /// The server lists its session, and listens on `listening`, which names no one host for its
+    /// listing, as the command line names no address for it.
+    #[error("{listening} names no host a listing can name: give --listed-address")]
+    ListedAddress { listening: SocketAddr },
 }
 
 impl LaunchError {
-    /// The exit code it ends the start with: a usage error's for a bot, a storage
-    /// error's for a journal that keeps no files, a failure's for any other.
+    /// The exit code it ends the start with: a usage error's for a bot or a listing's address, a
+    /// storage error's for a journal that keeps no files, a failure's for any other.
     pub(crate) const fn status(&self) -> ExitStatus {
         match self {
             Self::CommandLine(status) => *status,
-            Self::BotOrders(_) | Self::BotNames(_) => ExitStatus::Usage,
+            Self::BotOrders(_) | Self::BotNames(_) | Self::ListedAddress { .. } => {
+                ExitStatus::Usage
+            }
             Self::Session {
                 error: OpeningError::Open(LobbyOpenError::KeepFiles(_)),
                 ..

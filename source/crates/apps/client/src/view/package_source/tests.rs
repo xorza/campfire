@@ -2,10 +2,8 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy::asset::io::AssetSourceId;
-use bevy::asset::{
-    Asset, AssetApp, AssetLoader, AssetServer, Handle, LoadContext, LoadState, RenderAssetUsages,
-};
-use bevy::image::{CompressedImageFormats, Image, ImageSampler, ImageType};
+use bevy::asset::{Asset, AssetApp, AssetLoader, LoadContext, LoadState};
+use bevy::image::{CompressedImageFormats, ImageType};
 use bevy::reflect::TypePath;
 use bevy::render::render_resource::TextureFormat;
 use bevy::tasks::{block_on, poll_once};

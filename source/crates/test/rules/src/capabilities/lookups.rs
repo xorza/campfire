@@ -16,7 +16,7 @@ const BOTS: &str = "crates/session/bots";
 /// Each runs in a script call, which resolves the names it is given once, as its arguments' types
 /// take them, in the load, which resolves the packages' names once, or as a bot starts. The test
 /// fails when a lookup appears and when one listed here is gone.
-const LOOKUPS: [(&str, &str); 157] = [
+const LOOKUPS: [(&str, &str); 159] = [
     // The load, each module's books by their builders.
     ("abilities/recharge_effect_data.rs", "try_named"),
     ("actions/action_book.rs", "named"),
@@ -48,7 +48,6 @@ const LOOKUPS: [(&str, &str); 157] = [
     ("combat/barrels/mod.rs", "try_named"),
     ("combat/combat_book/mod.rs", "named"),
     ("combat/combat_book/mod.rs", "try_named"),
-    ("combat/combat_books.rs", "named"),
     ("combat/damage_effect_data.rs", "try_named"),
     ("combat/death_actions.rs", "named"),
     ("combat/death_actions.rs", "try_named"),
@@ -58,6 +57,7 @@ const LOOKUPS: [(&str, &str); 157] = [
     ("combat/mine_spec.rs", "named"),
     ("combat/mine_spec.rs", "try_named"),
     ("combat/mode_combat_data.rs", "try_named"),
+    ("combat/on_death/mod.rs", "named"),
     ("combat/pulses.rs", "named"),
     ("combat/pulses.rs", "try_named"),
     ("combat/respond_effect_data.rs", "try_named"),
@@ -93,7 +93,9 @@ const LOOKUPS: [(&str, &str); 157] = [
     ("navigation/crowd_book.rs", "named"),
     ("navigation/crush_spec.rs", "try_named"),
     ("navigation/deck_book.rs", "named"),
+    ("navigation/footing.rs", "named"),
     ("navigation/navigation_books.rs", "named"),
+    ("orders/beacon_book.rs", "type_named"),
     ("production/book_builders.rs", "named"),
     ("production/book_builders.rs", "type_named"),
     ("production/gather_spec.rs", "named"),

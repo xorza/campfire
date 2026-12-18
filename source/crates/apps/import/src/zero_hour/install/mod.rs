@@ -22,7 +22,9 @@ pub(crate) mod game_version;
 /// A Zero Hour install as the game reads it: every `.big` archive under its directory, its
 /// subdirectories' included, in the case-insensitive order of their paths, and each file's path in
 /// the first archive that holds it, as `loadBigFilesFromDirectory` loads them with `overwrite` off
-/// (`StdBIGFileSystem` in the released source). Base Generals' archives, in Steam's `ZH_Generals/`,
+/// (`StdBIGFileSystem` in the released source), but a script file of `Data/Scripts/`, which the
+/// install holds loose and the game reads before any archive, as `FileSystem::openFile` asks its
+/// local file system first. Base Generals' archives, in Steam's `ZH_Generals/`,
 /// sort after Zero Hour's own, so they fill only what Zero Hour lacks; the copy of `INIZH.big` some
 /// versions left in `Data/INI/` is skipped, as the game skips it.
 #[derive(Debug)]
@@ -35,8 +37,8 @@ pub(crate) struct Install {
     language: Option<String>,
 }
 
-/// One archive: its path in the install, with `/` between names, and its file, open once as its
-/// entries are read, which every read and the version check's hash take; a read refuses it when
+/// One archive, or one loose file the game reads: its path in the install, with `/` between names,
+/// and its file, open once as its entries are read, which every read and the version check's hash take; a read refuses it when
 /// another program changed it since, so every read is of the bytes the version check hashed.
 #[derive(Debug)]
 struct Archive {
@@ -44,7 +46,8 @@ struct Archive {
     file: InputRanges,
 }
 
-/// Where a file's bytes are: its archive, by its place in the load order, and their range.
+/// Where a file's bytes are: its archive, or its loose file, by its place among the install's, and
+/// their range.
 #[derive(Debug, Clone, Copy)]
 struct Located {
     archive: usize,
@@ -59,19 +62,43 @@ pub(crate) struct InstallMap {
     pub(crate) dir: String,
 }
 
-/// One archive of the install and the SHA-256 of its bytes, as a version check compares them.
+impl InstallMap {
+    /// The path of its settings, the `map.ini` beside it, as `GameLogic::startNewGame` reads it.
+    pub(crate) fn ini(&self) -> ArchivePath {
+        let path = self.path.as_str();
+        let name = self.path.file_name();
+        ArchivePath::of(&format!("{}map.ini", &path[..path.len() - name.len()]))
+    }
+
+    /// The path of its picture, the `.tga` beside it of its name, as `getMapPreviewImage` finds
+    /// it.
+    pub(crate) fn picture(&self) -> ArchivePath {
+        ArchivePath::of(&format!("{}.tga", self.path.without_extension()))
+    }
+}
+
+/// One archive or loose file of the install and the SHA-256 of its bytes, as a version check
+/// compares them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct HashedArchive {
+pub(crate) struct HashedGameFile {
     pub(crate) name: String,
     pub(crate) sha256: ContentHash,
 }
 
-/// An archive the install holds: its path in the install, with `/` between names, and its path on
-/// disk.
+/// An archive or a loose script file the install holds: its path in the install, with `/` between
+/// names, its path on disk, and which it is.
 #[derive(Debug)]
 struct Found {
     name: String,
     path: PathBuf,
+    kind: FoundKind,
+}
+
+/// Whether a file found is an archive or a loose script file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FoundKind {
+    Archive,
+    Script,
 }
 
 /// The archive the game skips, by its key.
@@ -117,8 +144,21 @@ impl Install {
         }
         let mut archives = Vec::new();
         let mut files = BTreeMap::new();
-        for Found { name, path } in found {
+        for Found { name, path, kind } in found {
             let file = InputFile::ranges(&path)?;
+            if kind == FoundKind::Script {
+                // A loose file is read before any archive.
+                files.insert(
+                    ArchivePath::of(&name),
+                    Located {
+                        archive: archives.len(),
+                        offset: 0,
+                        size: file.len(),
+                    },
+                );
+                archives.push(Archive { name, file });
+                continue;
+            }
             let big = BigArchive::read(&file).map_err(|error| match error {
                 BigReadError::Read(error) => ZeroHourError::Read(error),
                 BigReadError::Archive(error) => ZeroHourError::Archive {
@@ -283,7 +323,7 @@ impl Install {
     /// entries were read with, so the bytes a version check knows are the bytes the import reads.
     /// The archives hash on every core, each on one, as the install's gigabytes would take one
     /// core most of a check's run.
-    pub(crate) fn hashed(&self) -> Result<Vec<HashedArchive>, ZeroHourError> {
+    pub(crate) fn hashed(&self) -> Result<Vec<HashedGameFile>, ZeroHourError> {
         Parallel::map_job(Job::Import, self.archives.len(), |at| {
             self.archives[at].hashed()
         })
@@ -293,8 +333,9 @@ impl Install {
 
     /// The archives under `root`, whose entries are `entries`: each file, or link to one, whose
     /// name ends in `.big`, ignoring case, as the game's search finds them, by its path in the
-    /// install, a link by its target's path, as a read follows no link. A name that is not UTF-8
-    /// sorts by its lossy text, and opens by its own.
+    /// install, a link by its target's path, as a read follows no link; and each file or link whose
+    /// name ends in `.scb` in `Data/Scripts/`, ignoring case, the scripts the game reads loose. A
+    /// name that is not UTF-8 sorts by its lossy text, and opens by its own.
     fn find(root: PathBuf, entries: Vec<DirEntry>) -> Result<Vec<Found>, ZeroHourError> {
         let mut found = Vec::new();
         let mut dirs = vec![(root, String::new(), entries)];
@@ -302,20 +343,25 @@ impl Install {
             for entry in entries {
                 let name = format!("{at}{}", entry.name.to_string_lossy());
                 let path = dir.join(&entry.name);
-                let big = Path::new(&entry.name)
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("big"));
-                match entry.kind {
-                    EntryKind::Dir => {
+                let extension = Path::new(&entry.name).extension();
+                let is = |of: &str| extension.is_some_and(|it| it.eq_ignore_ascii_case(of));
+                let script = at.eq_ignore_ascii_case("data/scripts/") && is("scb");
+                let kind = if is("big") {
+                    Some(FoundKind::Archive)
+                } else {
+                    script.then_some(FoundKind::Script)
+                };
+                match (entry.kind, kind) {
+                    (EntryKind::Dir, _) => {
                         let entries = DirEntries::read(&path)?;
                         dirs.push((path, format!("{name}/"), entries));
                     }
-                    EntryKind::File if big => found.push(Found { name, path }),
-                    EntryKind::Link if big => {
+                    (EntryKind::File, Some(kind)) => found.push(Found { name, path, kind }),
+                    (EntryKind::Link, Some(kind)) => {
                         let path = DirEntries::link_target(&path)?;
-                        found.push(Found { name, path });
+                        found.push(Found { name, path, kind });
                     }
-                    EntryKind::File | EntryKind::Link | EntryKind::Other => {}
+                    (EntryKind::File | EntryKind::Link | EntryKind::Other, _) => {}
                 }
             }
         }
@@ -326,7 +372,7 @@ impl Install {
 impl Archive {
     /// Its name and the SHA-256 of its file, read a chunk at a time into one buffer; then
     /// `ArchiveChanged` when another program changed it since its entries were read.
-    fn hashed(&self) -> Result<HashedArchive, ZeroHourError> {
+    fn hashed(&self) -> Result<HashedGameFile, ZeroHourError> {
         let mut hasher = ContentHasher::<ContentHashMeaning>::new();
         let len = self.file.len();
         let mut chunk = vec![0; usize::try_from(len.min(HASH_CHUNK)).expect("a chunk fits usize")];
@@ -343,7 +389,7 @@ impl Archive {
                 archive: self.file.path().to_owned(),
             });
         }
-        Ok(HashedArchive {
+        Ok(HashedGameFile {
             name: self.name.clone(),
             sha256: hasher.finish(),
         })
@@ -374,6 +420,7 @@ pub(crate) mod samples {
     use crate::zero_hour::format::ini::armor_ini::samples::ARMORS;
     use crate::zero_hour::format::ini::command_button_ini::samples::COMMAND_BUTTONS;
     use crate::zero_hour::format::ini::command_set_ini::samples::COMMAND_SETS;
+    use crate::zero_hour::format::ini::control_bar_scheme_ini::samples::CONTROL_BAR_SCHEMES;
     use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
     use crate::zero_hour::format::ini::multiplayer_ini::samples::MULTIPLAYER;
     use crate::zero_hour::format::ini::object_ini::samples::{
@@ -385,9 +432,11 @@ pub(crate) mod samples {
     use crate::zero_hour::format::ini::upgrade_ini::samples::UPGRADES;
     use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
     use crate::zero_hour::format::map::map_file::samples::map;
+    use crate::zero_hour::format::map::skirmish_scripts::samples::skirmish_scripts;
     use crate::zero_hour::format::ref_pack::samples::literal;
     use crate::zero_hour::format::wnd::wnd_file::samples::{
-        IMAGES, banner, main_menu, score_screen,
+        IMAGES, banner, control_bar, diplomacy, game_info, in_game_chat, lan_lobby, main_menu,
+        options_menu, power_shortcuts, score_screen, skirmish_setup,
     };
     use crate::zero_hour::install::Install;
     use crate::zero_hour::looks::animation_import::samples::animation_files;
@@ -425,9 +474,9 @@ pub(crate) mod samples {
     /// in its directory, a map outside one, the two textures, a terrain texture, the terrain types,
     /// the game data, the mouse's, the key maps, the object INI files, the models, a bridge's
     /// `Span.w3d`, `Rock01.w3d` in the language directory `English` and, unread, outside it, the
-    /// animations, the layouts of a match's end and their mapped images; `b.big`, `c.BIG`, base
-    /// Generals' `ZH_Generals/base.big`, and the duplicate `Data/INI/INIZH.big`, beside a file
-    /// that is no archive.
+    /// animations, the layouts of a match's end and their mapped images, and a copy of the skirmish
+    /// scripts; `b.big`, `c.BIG`, base Generals' `ZH_Generals/base.big`, and the duplicate
+    /// `Data/INI/INIZH.big`, beside a file that is no archive; and the loose skirmish scripts.
     pub(crate) fn fixture(test_dir: &TestDir) {
         let packed = packed_map();
         let [rock_texture, sign] = textures();
@@ -437,6 +486,14 @@ pub(crate) mod samples {
             .map(|(file, image)| banner(file, image));
         let score = score_screen();
         let menu = main_menu(&[]);
+        let [setup, map_list] = skirmish_setup(&[]);
+        let options = options_menu(&[]);
+        let lobby = lan_lobby(&[]);
+        let game_info = game_info();
+        let bar = control_bar();
+        let chat = in_game_chat();
+        let diplomacy = diplomacy();
+        let shortcuts = power_shortcuts();
         test_dir.write(
             "zh/A.big",
             big(&[
@@ -458,6 +515,10 @@ pub(crate) mod samples {
                 ("Data\\INI\\PlayerTemplate.ini", PLAYER_TEMPLATES.as_bytes()),
                 ("Data\\INI\\CommandSet.ini", COMMAND_SETS.as_bytes()),
                 ("Data\\INI\\CommandButton.ini", COMMAND_BUTTONS.as_bytes()),
+                (
+                    "Data\\INI\\ControlBarScheme.ini",
+                    CONTROL_BAR_SCHEMES.as_bytes(),
+                ),
                 ("Data\\INI\\Upgrade.ini", UPGRADES.as_bytes()),
                 ("Data\\INI\\Rank.ini", RANKS.as_bytes()),
                 ("Data\\INI\\Default\\AIData.ini", AI_DATA.as_bytes()),
@@ -473,6 +534,7 @@ pub(crate) mod samples {
                 ("Data\\English\\Art\\W3D\\Rock01.w3d", &rock()),
                 ("Art\\W3D\\Rock01.w3d", b"unread"),
                 ("Art\\W3D\\Prop.w3d", &prop),
+                ("Data\\Scripts\\SkirmishScripts.scb", b"archived"),
                 ("Art\\W3D\\Span.w3d", &span()),
                 ("Art\\W3D\\Spray.w3d", &spray),
                 ("Art\\W3D\\Tank_Aim.w3d", &aim),
@@ -482,6 +544,21 @@ pub(crate) mod samples {
                 ("Window\\Menus\\Defeat.wnd", defeat.as_bytes()),
                 ("Window\\Menus\\ScoreScreen.wnd", score.as_bytes()),
                 ("Window\\Menus\\MainMenu.wnd", menu.as_bytes()),
+                (
+                    "Window\\Menus\\SkirmishGameOptionsMenu.wnd",
+                    setup.as_bytes(),
+                ),
+                (
+                    "Window\\Menus\\SkirmishMapSelectMenu.wnd",
+                    map_list.as_bytes(),
+                ),
+                ("Window\\Menus\\OptionsMenu.wnd", options.as_bytes()),
+                ("Window\\Menus\\LanLobbyMenu.wnd", lobby.as_bytes()),
+                ("Window\\Menus\\GameInfoWindow.wnd", game_info.as_bytes()),
+                ("Window\\ControlBar.wnd", bar.as_bytes()),
+                ("Window\\InGameChat.wnd", chat.as_bytes()),
+                ("Window\\Diplomacy.wnd", diplomacy.as_bytes()),
+                ("Window\\GenPowersShortcutBarUS.wnd", shortcuts.as_bytes()),
                 (
                     "Data\\INI\\MappedImages\\HandCreated\\Window.ini",
                     IMAGES.as_bytes(),
@@ -499,6 +576,10 @@ pub(crate) mod samples {
             big(&[("shared.ini", b"base"), ("base.ini", b"base only")]),
         );
         test_dir.write("zh/readme.txt", "no archive");
+        // The scripts the game reads loose, beside one outside their directory, which it does not.
+        test_dir.write("zh/Data/Scripts/SkirmishScripts.scb", skirmish_scripts());
+        test_dir.write("zh/Data/Scripts/Notes.txt", "no script");
+        test_dir.write("zh/Stray.scb", "no script of its directory");
     }
 
     /// The fixture install in a test directory of its own, opened; the directory lives as long as

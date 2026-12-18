@@ -23,6 +23,8 @@ use campfire_vision::{SeenTargets, Sight, TeamSight};
 
 use crate::acquire::Acquire;
 use crate::attack_move::AttackMove;
+use crate::beacon_book::BeaconBook;
+use crate::beacons::{BeaconQueue, Beacons};
 use crate::formation::{Formation, FormationKey};
 use crate::guard_book::GuardBook;
 use crate::order_drop_cause::OrderDropCause;
@@ -76,26 +78,30 @@ impl UnitOrders {
     /// of its units, by stable id. An order to a unit its player does not control, that is dead or
     /// resets, is dropped, and so are a move of a unit that does not walk nor drive the units
     /// tied to it, any order but a move of a unit its player commands only by aims, an attack on
-    /// a unit that is not a living enemy or that none of its weapons selects, a forced attack on any unit but a
-    /// living one other than itself, or at a point, that none of its weapons selects
+    /// a unit that is not a living enemy or that none of its weapons selects, a forced attack on
+    /// any unit but a living one other than itself, or at a point, that none of its weapons selects
     /// (04-capabilities/combat.md, A forced attack regards its target as an enemy), a slot's action
     /// of a kind other than a cast, a train or a gather, a gather at no unit, a build of a slot
     /// that holds none, and an order whose unit target its player's vision group does not see: a
     /// client can send anything. A move of a driver that walks not, or of a unit that aims only, is
-    /// an aim, alone. A use goes on to `interaction`, which drops one by a unit with no
-    /// use slot or that the object's users do not select. A move, an attack-move, a waypoint, a
-    /// scatter or a formation goes to the units that walk as a group, as `OrderGroup` orders it, a
-    /// scatter of a mode of no `[scatter]` to none. An attack of a container goes to each of its
-    /// player's riders that fire from it and whose weapons select its aim too, and to the container
-    /// only when its own do, as Zero Hour's `TransportAIUpdate` passes its attack to its riders
-    /// (04-capabilities/interaction.md, A container's attack is its riders'). Each drop goes in
-    /// `dropped`, with its cause.
+    /// an aim, alone. A use goes on to `interaction`, which drops one by a unit with no use slot or
+    /// that the object's users do not select. A move, an attack-move, a waypoint, a scatter or a
+    /// formation goes to the units that walk as a group, as `OrderGroup` orders it, a scatter of a
+    /// mode of no `[scatter]` to none. An attack of a container goes to each of its player's riders
+    /// that fire from it and whose weapons select its aim too, and to the container only when its
+    /// own do, as Zero Hour's `TransportAIUpdate` passes its attack to its riders
+    /// (04-capabilities/interaction.md, A container's attack is its riders'). A beacon's place goes
+    /// to its player, whose beacons, standing and placed before in the tick, are fewer than the
+    /// mode's most, and its removal to each of its units that holds the beacon's tag; a mode of no
+    /// `[beacons]` drops both, and a match that computes no state places and removes none
+    /// (04-capabilities/control.md, Beacons). Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, map, scatter, guard): (
+        (tick, map, scatter, guard, beacon): (
             Res<'_, SimTick>,
             Res<'_, MapBook>,
             Res<'_, ScatterBook>,
             Res<'_, GuardBook>,
+            Res<'_, BeaconBook>,
         ),
         mut orders: TickCommands<'_, '_, OrdersDirective>,
         (book, scans, sights, index): (
@@ -111,9 +117,11 @@ impl UnitOrders {
             Query<'_, '_, (), With<TieDriver>>,
             Query<'_, '_, (), With<AimOnly>>,
         ),
-        (mut checked, mut dropped): (
+        (mut checked, mut dropped, mut beacons, owned): (
             ResMut<'_, OrderQueue>,
             ResMut<'_, DroppedOrders<OrderDropCause>>,
+            Option<ResMut<'_, BeaconQueue>>,
+            Query<'_, '_, (&Owner, &UnitType), Without<Dead>>,
         ),
         mut group: Local<'_, OrderGroup>,
     ) {
@@ -122,6 +130,34 @@ impl UnitOrders {
         dropped.start(now);
         orders.for_each(|order| {
             dropped.open(order.player_slot, order.number);
+            let beaconed = matches!(
+                order.directive,
+                OrdersDirective::PlaceBeacon { .. } | OrdersDirective::RemoveBeacon
+            );
+            if beaconed && beacon.0.is_none() {
+                dropped.refuse(None, OrderDropCause::NoRule);
+                return;
+            }
+            if let (OrdersDirective::PlaceBeacon { at }, Some(rule)) = (order.directive, beacon.0) {
+                let Some(beacons) = beacons.as_deref_mut() else {
+                    dropped.take();
+                    return;
+                };
+                let player = order.player_slot;
+                let standing = owned
+                    .iter()
+                    .filter(|&(owner, &unit_type)| {
+                        owner.player_slot() == player && unit_type == rule.unit
+                    })
+                    .count();
+                if standing + beacons.placed_by(player) >= usize::from(rule.most.get()) {
+                    dropped.refuse(None, OrderDropCause::TooManyBeacons);
+                } else {
+                    beacons.place(player, at, &map);
+                    dropped.take();
+                }
+                return;
+            }
             let mut controlled = units.controlled(&order).peekable();
             if controlled.peek().is_none() {
                 dropped.refuse(None, OrderDropCause::NoUnit);
@@ -220,6 +256,19 @@ impl UnitOrders {
                 }
                 let sees = |target| team.is_some_and(|&team| visible.sees(team, target));
                 let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
+                if order.directive == OrdersDirective::RemoveBeacon {
+                    match beacons.as_deref_mut() {
+                        _ if !holder.contains(Beacons::TAG.tag()) => {
+                            dropped.refuse(Some(id), OrderDropCause::NoBeacon);
+                        }
+                        Some(beacons) => {
+                            beacons.remove(entity);
+                            dropped.take();
+                        }
+                        None => dropped.take(),
+                    }
+                    continue;
+                }
                 let usable = |slot| slots.is_some_and(|slots| slots.usable(&book, slot, holder));
                 let may = |team, slots: &ActionSlots, tags: TagSet, aim| {
                     let test = TargetTest {
@@ -339,6 +388,9 @@ impl UnitOrders {
                     | OrdersDirective::Scatter
                     | OrdersDirective::Formation => {
                         unreachable!("a group's order was checked as a group")
+                    }
+                    OrdersDirective::PlaceBeacon { .. } | OrdersDirective::RemoveBeacon => {
+                        unreachable!("a beacon's order was checked apart")
                     }
                 };
                 match unit_order {

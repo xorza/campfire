@@ -29,10 +29,20 @@ pub(crate) struct WndWindow {
     pub(crate) centered: bool,
     pub(crate) data: Option<WndData>,
     pub(crate) parts: WndParts,
+    pub(crate) drawn: WndDrawn,
     /// The resolution it was made at, its width and height in pixels.
     creation: [i32; 2],
-    /// The line of its `WINDOW`, from 1.
+    /// The line of its `WINDOW`, from 1; 0 for a window the import adds.
     line: usize,
+}
+
+/// Whether a window draws, by its `DRAWCALLBACK`: by its kind's draw, or not at all, as
+/// `W3DNoDraw` draws nothing, which the control bar's windows take where its scheme draws.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum WndDrawn {
+    #[default]
+    Drawn,
+    Nothing,
 }
 
 /// A window's `WINDOWTYPE`, each kind the game makes.
@@ -64,13 +74,15 @@ pub(crate) enum WndData {
     Combo(WndCombo),
 }
 
-/// A list box's data: whether it has a scroll bar, `SCROLLBAR`, and takes several rows,
-/// `MULTISELECT`, and its columns' widths in percent of its rows' width, `COLUMNSWIDTH`, one of
-/// each of its `COLUMNS`, none for a list of one column.
+/// A list box's data: whether it has a scroll bar, `SCROLLBAR`, takes several rows,
+/// `MULTISELECT`, and follows its last row as one comes while it shows it, `SCROLLIFATEND`, which
+/// a file may leave out for no, and its columns' widths in percent of its rows' width,
+/// `COLUMNSWIDTH`, one of each of its `COLUMNS`, none for a list of one column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WndList {
     pub(crate) scroll_bar: bool,
     pub(crate) multi_select: bool,
+    pub(crate) scroll_if_at_end: bool,
     pub(crate) column_percents: Vec<i32>,
 }
 
@@ -111,13 +123,15 @@ pub(crate) struct WndEntry {
 }
 
 /// The `STATUS` flags the import reads: `ENABLED`, `IMAGE`, which draws images in place of
-/// colors, `HIDDEN`, and `SEE_THRU`, which draws nothing of the window but its children.
+/// colors, `HIDDEN`, `SEE_THRU`, which draws nothing of the window but its children, and
+/// `NOINPUT`, which takes no input.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct WndStatus {
     pub(crate) enabled: bool,
     pub(crate) image: bool,
     pub(crate) hidden: bool,
     pub(crate) see_through: bool,
+    pub(crate) no_input: bool,
 }
 
 /// One of each state of a window: enabled, disabled and highlighted.
@@ -218,6 +232,58 @@ impl WndFile {
         (self.windows.iter_mut()).find(|window| window.name.eq_ignore_ascii_case(name))
     }
 
+    /// The place of the window of the whole name `name`, of any case.
+    pub(crate) fn place_of(&self, name: &str) -> Option<usize> {
+        (self.windows.iter()).position(|window| window.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Adds `children`, in order, under the window at `parent`, after its own children, so they
+    /// draw over them, each made at the file's resolution: a child of no parent under `parent`,
+    /// another under the one of its place among `children`, which comes before it; the windows
+    /// after them move by their count. The place of the first.
+    pub(crate) fn add_children(
+        &mut self,
+        parent: usize,
+        children: impl IntoIterator<Item = WndWindow>,
+    ) -> usize {
+        let under = |mut at: usize, windows: &[WndWindow]| {
+            while let Some(up) = windows[at].parent {
+                if up == parent {
+                    return true;
+                }
+                at = up;
+            }
+            false
+        };
+        let mut end = parent + 1;
+        while end < self.windows.len() && under(end, &self.windows) {
+            end += 1;
+        }
+        let size = self.size;
+        let added: Vec<WndWindow> = (children.into_iter().enumerate())
+            .map(|(at, child)| {
+                let up = child.parent.map_or(parent, |up| {
+                    assert!(up < at, "an added window's parent comes before it");
+                    end + up
+                });
+                WndWindow {
+                    parent: Some(up),
+                    creation: size,
+                    ..child
+                }
+            })
+            .collect();
+        for window in &mut self.windows[end..] {
+            if let Some(up) = &mut window.parent
+                && *up >= end
+            {
+                *up += added.len();
+            }
+        }
+        self.windows.splice(end..end, added);
+        end
+    }
+
     /// What the line `trimmed` is: a keyword, or else a field's key, the word before its `=`.
     fn line(trimmed: &str) -> Line<'_> {
         match trimmed {
@@ -247,6 +313,7 @@ impl WndWindow {
             centered: false,
             data: None,
             parts: WndParts::default(),
+            drawn: WndDrawn::Drawn,
             creation: [0; 2],
             line,
         }
@@ -265,6 +332,14 @@ impl WndWindow {
             "NAME" => Self::quoted(value)
                 .ok_or_else(bad)?
                 .clone_into(&mut self.name),
+            "DRAWCALLBACK" => {
+                let callback = Self::quoted(value).ok_or_else(bad)?;
+                self.drawn = if callback == "W3DNoDraw" {
+                    WndDrawn::Nothing
+                } else {
+                    WndDrawn::Drawn
+                };
+            }
             "TEXT" => {
                 let label = Self::quoted(value).ok_or_else(bad)?;
                 self.label = (!label.is_empty()).then(|| label.to_owned());
@@ -278,6 +353,7 @@ impl WndWindow {
                         "IMAGE" => status.image = true,
                         "HIDDEN" => status.hidden = true,
                         "SEE_THRU" => status.see_through = true,
+                        "NOINPUT" => status.no_input = true,
                         _ => {}
                     }
                 }
@@ -374,6 +450,7 @@ impl WndWindow {
                 };
                 let scroll_bar = flag("SCROLLBAR")?;
                 let multi_select = flag("MULTISELECT")?;
+                let scroll_if_at_end = flag("SCROLLIFATEND").unwrap_or(false);
                 let columns = (pairs.iter())
                     .find(|(label, _)| *label == "COLUMNS")
                     .ok_or_else(bad)?
@@ -390,6 +467,7 @@ impl WndWindow {
                 self.data = Some(WndData::List(WndList {
                     scroll_bar,
                     multi_select,
+                    scroll_if_at_end,
                     column_percents,
                 }));
             }
@@ -524,6 +602,55 @@ impl WndWindow {
         Some(draws)
     }
 
+    /// A window the import adds, of no name, at `rect`, that draws the mapped image `image`
+    /// stretched over it in every state and takes no input, as a control bar's scheme draws an
+    /// image part; a root until it is added under a parent.
+    pub(crate) fn image(rect: [i32; 4], image: &str) -> Self {
+        let draw = vec![WndDraw {
+            image: Some(image.to_owned()),
+            colors: WndColors::default(),
+        }];
+        Self {
+            rect,
+            status: WndStatus {
+                enabled: true,
+                image: true,
+                no_input: true,
+                ..WndStatus::default()
+            },
+            draws: WndStates {
+                enabled: draw.clone(),
+                disabled: draw.clone(),
+                hilite: draw,
+            },
+            ..Self::new(None, 0)
+        }
+    }
+
+    /// Draws the image of each state `images` names in place of the first of its draw data, a
+    /// state of none kept, and draws its images, as `GadgetButtonSetEnabledImage` and its kin
+    /// set a button's.
+    pub(crate) fn set_images(&mut self, images: WndStates<Option<&str>>) {
+        self.status.image = true;
+        let states = [
+            (&mut self.draws.enabled, images.enabled),
+            (&mut self.draws.disabled, images.disabled),
+            (&mut self.draws.hilite, images.hilite),
+        ];
+        for (draws, image) in states {
+            let Some(image) = image else {
+                continue;
+            };
+            match draws.first_mut() {
+                Some(first) => first.image = Some(image.to_owned()),
+                None => draws.push(WndDraw {
+                    image: Some(image.to_owned()),
+                    colors: WndColors::default(),
+                }),
+            }
+        }
+    }
+
     /// Its own name, past its file's name and the colon.
     pub(crate) fn own_name(&self) -> &str {
         self.name.split_once(':').map_or(&self.name, |(_, own)| own)
@@ -640,7 +767,7 @@ pub(crate) mod samples {
     /// `Window\Menus\MainMenu.wnd` of the fixture install, of its drop-downs and their
     /// buttons, each labeled by its name, but those `missing` names: the main drop-down's single
     /// player, multiplayer, load and replay, options and exit; the single player's back and
-    /// skirmish; and each other's back.
+    /// skirmish; the multiplayer's network; and each other's back.
     pub(crate) fn main_menu(missing: &[&str]) -> String {
         let button = |name: &str, top: i32| {
             window(
@@ -678,7 +805,7 @@ pub(crate) mod samples {
                 ],
             ),
             menu("MapBorder", &["ButtonSkirmish", "ButtonSingleBack"]),
-            menu("MapBorder1", &["ButtonMultiBack"]),
+            menu("MapBorder1", &["ButtonNetwork", "ButtonMultiBack"]),
             menu("MapBorder3", &["ButtonLoadReplayBack"]),
             menu("MapBorder4", &["ButtonDiffBack"]),
         ];
@@ -689,6 +816,265 @@ pub(crate) mod samples {
             "ENABLED",
             "",
             &menus,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
+    /// The layouts of the skirmish's setup and of its map list of the fixture install: of each
+    /// window a setup binds, disables, hides or covers, but those `missing` names, its name and no
+    /// look, a player slot's and a start's eight, in no order the import reads.
+    pub(crate) fn skirmish_setup(missing: &[&str]) -> [String; 2] {
+        let single = [
+            "ButtonStart",
+            "ButtonBack",
+            "SliderGameSpeed",
+            "TextEntryPlayerName",
+            "CheckboxLimitSuperweapons",
+            "ComboBoxStartingCash",
+            "StaticTextLosses",
+            "StaticTextLossesValue",
+            "StaticTextWins",
+            "StaticTextWinsValue",
+            "StaticTextStreak",
+            "StaticTextStreakValue",
+            "StaticTextBestStreak",
+            "StaticTextBestStreakValue",
+            "ButtonSelectMap",
+            "TextEntryMapDisplay",
+            "MapWindow",
+            "StaticTextMapPreview",
+            "StaticTextTeam",
+            "StaticTextFaction",
+            "StaticTextColor",
+        ];
+        let each = [
+            "ButtonMapStartPosition",
+            "ComboBoxPlayer",
+            "ComboBoxColor",
+            "ComboBoxPlayerTemplate",
+            "ComboBoxTeam",
+        ];
+        let list = [
+            "ListboxMap",
+            "ButtonOK",
+            "ButtonBack",
+            "RadioButtonSystemMaps",
+            "RadioButtonUserMaps",
+            "WinMapPreview",
+        ];
+        let layout = |file: &str, single: &[&str], each: &[&str]| {
+            let slots =
+                (each.iter()).flat_map(|own| (0..8).map(move |slot| format!("{own}{slot}")));
+            let names = (single.iter().map(|own| (*own).to_owned())).chain(slots);
+            let children: Vec<String> = names
+                .filter(|own| !missing.contains(&own.as_str()))
+                .map(|own| {
+                    let name = format!("{file}.wnd:{own}");
+                    window("USER", &name, [10, 10, 90, 30], "ENABLED", "", &[])
+                })
+                .collect();
+            let root = format!("{file}.wnd:{file}Parent");
+            let root = window("USER", &root, [0, 0, 800, 600], "ENABLED", "", &children);
+            format!(
+                "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+            )
+        };
+        [
+            layout("SkirmishGameOptionsMenu", &single, &each),
+            layout("SkirmishMapSelectMenu", &list, &each[..1]),
+        ]
+    }
+
+    /// `Window\Menus\OptionsMenu.wnd` of the fixture install, but the windows `missing` names: its
+    /// sliders of the music, the sounds and the voices, from 0 to 100, and of the scroll, from 10
+    /// to 145, each of two boxes' images; its accept, back, defaults and keys buttons; a check box
+    /// of the alternate mouse; and the hidden window of the advanced display options, holding a
+    /// check box of the shadows.
+    pub(crate) fn options_menu(missing: &[&str]) -> String {
+        let named = |own: &str| format!("OptionsMenu.wnd:{own}");
+        let slider = |own: &str, least: i32, most: i32| {
+            let fields = format!(
+                "  SLIDERDATA = MINVALUE: {least}, MAXVALUE: {most};\n{}",
+                draws("DISABLED", &[(0, "Victorious"), (1, "Defeat")])
+            );
+            window(
+                "HORZSLIDER",
+                &named(own),
+                [404, 128, 612, 154],
+                "ENABLED+IMAGE",
+                &fields,
+                &[],
+            )
+        };
+        let button = |own: &str| {
+            let fields = format!("  TEXT = \"GUI:{own}\";\n");
+            window(
+                "PUSHBUTTON",
+                &named(own),
+                [10, 10, 90, 30],
+                "ENABLED",
+                &fields,
+                &[],
+            )
+        };
+        let check = |own: &str| {
+            let fields = draws("ENABLED", &[(1, "Victorious"), (2, "Defeat")]);
+            window(
+                "CHECKBOX",
+                &named(own),
+                [10, 40, 110, 60],
+                "ENABLED+IMAGE",
+                &fields,
+                &[],
+            )
+        };
+        let advanced = window(
+            "USER",
+            &named("WinAdvancedDisplayOptions"),
+            [100, 100, 700, 500],
+            "ENABLED+HIDDEN",
+            "",
+            &[check("Check3DShadows")],
+        );
+        let children = [
+            ("SliderMusicVolume", slider("SliderMusicVolume", 0, 100)),
+            ("SliderSFXVolume", slider("SliderSFXVolume", 0, 100)),
+            ("SliderVoiceVolume", slider("SliderVoiceVolume", 0, 100)),
+            ("SliderScrollSpeed", slider("SliderScrollSpeed", 10, 145)),
+            ("ButtonAccept", button("ButtonAccept")),
+            ("ButtonBack", button("ButtonBack")),
+            ("ButtonDefaults", button("ButtonDefaults")),
+            ("ButtonKeyboardOptions", button("ButtonKeyboardOptions")),
+            ("CheckAlternateMouse", check("CheckAlternateMouse")),
+            ("WinAdvancedDisplayOptions", advanced),
+        ];
+        let children: Vec<String> = (children.into_iter())
+            .filter(|(own, _)| !missing.contains(own))
+            .map(|(_, child)| child)
+            .collect();
+        let root = window(
+            "USER",
+            &named("OptionsMenuParent"),
+            [0, 0, 800, 600],
+            "ENABLED",
+            "",
+            &children,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
+    /// `Window\Menus\LanLobbyMenu.wnd` of the fixture install, but the windows `missing` names:
+    /// its lists of games, of players and of the chat, each of two columns, 70 and 30 wide; its
+    /// chat's and the player's name's entries, of an image; the game's information, at its
+    /// rectangle in the game's; and its buttons host, join, direct connect, back, clear and
+    /// emote.
+    pub(crate) fn lan_lobby(missing: &[&str]) -> String {
+        let named = |own: &str| format!("LanLobbyMenu.wnd:{own}");
+        let rect = [10, 10, 190, 130];
+        let plain = |kind: &str, own: &str| window(kind, &named(own), rect, "ENABLED", "", &[]);
+        let list = |own: &str| {
+            let fields = "  LISTBOXDATA = SCROLLBAR: 0, MULTISELECT: 0, COLUMNS: 2, \
+                          COLUMNSWIDTH: 70, COLUMNSWIDTH: 30, FORCESELECT: 0;\n";
+            window("SCROLLLISTBOX", &named(own), rect, "ENABLED", fields, &[])
+        };
+        let entry = |own: &str| {
+            let fields = format!(
+                "  TEXTENTRYDATA = MAXLEN: 12, SECRETTEXT: 0, NUMERICALONLY: 0, \
+                 ALPHANUMERICALONLY: 0, ASCIIONLY: 0;\n{}",
+                draws("ENABLED", &[(0, "Victorious")])
+            );
+            window(
+                "ENTRYFIELD",
+                &named(own),
+                rect,
+                "ENABLED+IMAGE",
+                &fields,
+                &[],
+            )
+        };
+        let children = [
+            ("ListboxGames", list("ListboxGames")),
+            ("ListboxPlayers", list("ListboxPlayers")),
+            (
+                "ListboxChatWindowLanLobby",
+                list("ListboxChatWindowLanLobby"),
+            ),
+            ("TextEntryChat", entry("TextEntryChat")),
+            ("TextEntryPlayerName", entry("TextEntryPlayerName")),
+            (
+                "StaticTextGameInfo",
+                window(
+                    "STATICTEXT",
+                    &named("StaticTextGameInfo"),
+                    [521, 130, 753, 310],
+                    "ENABLED+NOINPUT",
+                    "",
+                    &[],
+                ),
+            ),
+            ("ButtonHost", plain("PUSHBUTTON", "ButtonHost")),
+            ("ButtonJoin", plain("PUSHBUTTON", "ButtonJoin")),
+            (
+                "ButtonDirectConnect",
+                plain("PUSHBUTTON", "ButtonDirectConnect"),
+            ),
+            ("ButtonBack", plain("PUSHBUTTON", "ButtonBack")),
+            ("ButtonClear", plain("PUSHBUTTON", "ButtonClear")),
+            ("ButtonEmote", plain("PUSHBUTTON", "ButtonEmote")),
+        ];
+        let children: Vec<String> = (children.into_iter())
+            .filter(|(own, _)| !missing.contains(own))
+            .map(|(_, child)| child)
+            .collect();
+        let root = window(
+            "USER",
+            &named("LanLobbyMenuParent"),
+            [0, 0, 800, 600],
+            "ENABLED",
+            "",
+            &children,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
+    /// `Window\Menus\GameInfoWindow.wnd` of the fixture install, at the game's rectangles: its
+    /// parent; the list of its players, of two columns, 15 and 85 wide; its host's name and its
+    /// map's, each of a text no label of the game's spells; and the label of its map, of no own
+    /// name.
+    pub(crate) fn game_info() -> String {
+        let named = |own: &str| format!("GameInfoWindow.wnd:{own}");
+        let text = |own: &str, rect, label: &str| {
+            let fields = format!("  TEXT = \"{label}\";\n");
+            window("STATICTEXT", &named(own), rect, "ENABLED", &fields, &[])
+        };
+        let list = "  LISTBOXDATA = SCROLLBAR: 0, MULTISELECT: 0, COLUMNS: 2, \
+                    COLUMNSWIDTH: 15, COLUMNSWIDTH: 85, FORCESELECT: 0;\n";
+        let children = [
+            window(
+                "SCROLLLISTBOX",
+                &named("ListBoxPlayers"),
+                [292, 196, 516, 304],
+                "ENABLED",
+                list,
+                &[],
+            ),
+            text("", [292, 152, 360, 180], "GUI:MapName:"),
+            text("StaticTextMapName", [360, 152, 516, 180], "<MapName>"),
+            text("StaticTextGameName", [360, 132, 516, 152], "<GameName>"),
+        ];
+        let root = window(
+            "USER",
+            &named("ParentGameInfo"),
+            [288, 128, 520, 308],
+            "ENABLED",
+            "",
+            &children,
         );
         format!(
             "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
@@ -812,6 +1198,332 @@ pub(crate) mod samples {
 
     /// `Data\INI\MappedImages\HandCreated\Window.ini` of the fixture install: the images its
     /// layouts draw, each of the sign's texture, and America's icon.
+    /// `Window\ControlBar.wnd` of the fixture install: its parent, the background marker and its
+    /// command window of 14 buttons, hidden; the site's window, hidden, its cancel button and its
+    /// text; the observer's window; the minimap's; the right HUD, of the queue's 9 buttons and the
+    /// portrait; the bar's buttons; the foreground marker; and the money, the power bar, the
+    /// minimizing button, the attack's light and the experience bar.
+    pub(crate) fn control_bar() -> String {
+        let named = |own: &str| format!("ControlBar.wnd:{own}");
+        let plain = |kind: &str, own: &str, rect: [i32; 4], status: &str, children: &[String]| {
+            window(kind, &named(own), rect, status, "", children)
+        };
+        let buttons = |own: &str, count: i32, left: i32| -> Vec<String> {
+            (1..=count)
+                .map(|at| {
+                    let rect = [left + 10 * at, 500, left + 10 * at + 8, 508];
+                    plain("PUSHBUTTON", &format!("{own}{at:02}"), rect, "ENABLED", &[])
+                })
+                .collect()
+        };
+        let command = plain(
+            "USER",
+            "CommandWindow",
+            [198, 492, 606, 592],
+            "ENABLED+HIDDEN+SEE_THRU",
+            &buttons("ButtonCommand", 14, 200),
+        );
+        let site = plain(
+            "USER",
+            "UnderConstructionWindow",
+            [189, 492, 606, 592],
+            "ENABLED+HIDDEN+SEE_THRU",
+            &[
+                plain(
+                    "PUSHBUTTON",
+                    "ButtonCancelConstruction",
+                    [252, 520, 308, 568],
+                    "ENABLED",
+                    &[],
+                ),
+                plain(
+                    "STATICTEXT",
+                    "UnderConstructionDesc",
+                    [312, 520, 597, 544],
+                    "ENABLED",
+                    &[],
+                ),
+            ],
+        );
+        let queue = plain(
+            "USER",
+            "ProductionQueueWindow",
+            [614, 428, 762, 592],
+            "ENABLED+SEE_THRU",
+            &buttons("ButtonQueue", 9, 610),
+        );
+        let portrait = plain(
+            "USER",
+            "WinUnitSelected",
+            [614, 428, 762, 592],
+            "ENABLED",
+            &[],
+        );
+        let right = plain(
+            "USER",
+            "RightHUD",
+            [614, 428, 760, 592],
+            "ENABLED",
+            &[queue, portrait],
+        );
+        let children = [
+            plain(
+                "USER",
+                "BackgroundMarker",
+                [8, 595, 13, 600],
+                "ENABLED+NOINPUT",
+                &[],
+            ),
+            command,
+            site,
+            plain(
+                "USER",
+                "ObserverPlayerInfoWindow",
+                [198, 492, 606, 592],
+                "ENABLED+SEE_THRU",
+                &[],
+            ),
+            plain("USER", "LeftHUD", [7, 443, 174, 595], "ENABLED", &[]),
+            right,
+            plain(
+                "PUSHBUTTON",
+                "ButtonIdleWorker",
+                [184, 516, 222, 541],
+                "IMAGE",
+                &[],
+            ),
+            plain(
+                "PUSHBUTTON",
+                "ButtonPlaceBeacon",
+                [184, 545, 222, 565],
+                "ENABLED",
+                &[],
+            ),
+            plain(
+                "PUSHBUTTON",
+                "PopupCommunicator",
+                [184, 568, 222, 589],
+                "ENABLED",
+                &[],
+            ),
+            plain(
+                "PUSHBUTTON",
+                "ButtonOptions",
+                [1, 1, 2, 2],
+                "ENABLED+IMAGE",
+                &[],
+            ),
+            plain(
+                "USER",
+                "ForegroundMarker",
+                [0, 595, 5, 600],
+                "ENABLED+NOINPUT",
+                &[],
+            ),
+            plain(
+                "PUSHBUTTON",
+                "ButtonGeneral",
+                [719, 432, 792, 474],
+                "ENABLED",
+                &[],
+            ),
+            plain(
+                "STATICTEXT",
+                "MoneyDisplay",
+                [360, 438, 439, 456],
+                "ENABLED",
+                &[],
+            ),
+            plain("USER", "PowerWindow", [260, 470, 544, 480], "ENABLED", &[]),
+            plain(
+                "PUSHBUTTON",
+                "ButtonLarge",
+                [646, 432, 714, 473],
+                "ENABLED",
+                &[],
+            ),
+            plain(
+                "USER",
+                "WinUAttack",
+                [122, 412, 140, 461],
+                "ENABLED+IMAGE",
+                &[],
+            ),
+            plain(
+                "USER",
+                "ExpBarForeground",
+                [600, 580, 787, 591],
+                "ENABLED+IMAGE",
+                &[],
+            ),
+        ];
+        let root = plain(
+            "USER",
+            "ControlBarParent",
+            [0, 416, 799, 599],
+            "ENABLED+SEE_THRU",
+            &children,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
+    /// `Window\GenPowersShortcutBarUS.wnd` of the fixture install: its parent, see-through, and
+    /// its 3 buttons, each in its frame, from the bottom up.
+    pub(crate) fn power_shortcuts() -> String {
+        let named = |own: &str| format!("GenPowersShortcutBarUS.wnd:{own}");
+        let frames: Vec<String> = (1..=3)
+            .map(|at| {
+                let top = 430 - 40 * at;
+                let button = window(
+                    "PUSHBUTTON",
+                    &named(&format!("ButtonCommand{at}")),
+                    [753, top + 6, 792, top + 34],
+                    "ENABLED+IMAGE",
+                    "",
+                    &[],
+                );
+                window(
+                    "USER",
+                    &named(&format!("ButtonParent{at}")),
+                    [752, top, 800, top + 40],
+                    "ENABLED+IMAGE",
+                    "",
+                    &[button],
+                )
+            })
+            .collect();
+        let root = window(
+            "USER",
+            &named("GenPowersShortcutBarParent"),
+            [752, 3, 800, 429],
+            "ENABLED+SEE_THRU",
+            "",
+            &frames,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
+    /// The chat's layout, as `InGameChat.wnd` lays it: its parent, its entry field of 64
+    /// characters drawn in colors, its label of whom a line is to, and its clear button.
+    pub(crate) fn in_game_chat() -> String {
+        let named = |own: &str| format!("InGameChat.wnd:{own}");
+        let entry = window(
+            "ENTRYFIELD",
+            &named("TextEntryChat"),
+            [96, 384, 568, 408],
+            "ENABLED",
+            "  TEXT = \"Entry\";\n  TEXTENTRYDATA = MAXLEN: 64, SECRETTEXT: 0, \
+             NUMERICALONLY: 0, ALPHANUMERICALONLY: 0, ASCIIONLY: 0;\n  \
+             ENABLEDDRAWDATA = IMAGE: NoImage, COLOR: 2 2 2 102, BORDERCOLOR: 2 2 2 255;\n",
+            &[],
+        );
+        let label = window(
+            "STATICTEXT",
+            &named("StaticTextChatType"),
+            [16, 384, 96, 408],
+            "ENABLED",
+            "  TEXT = \"Static Text\";\n",
+            &[],
+        );
+        let clear = window(
+            "PUSHBUTTON",
+            &named("ButtonClear"),
+            [572, 384, 648, 408],
+            "ENABLED",
+            "  TEXT = \"GUI:Clear\";\n",
+            &[],
+        );
+        let root = window(
+            "USER",
+            &named("ParentInGameChat"),
+            [8, 376, 656, 416],
+            "ENABLED",
+            "",
+            &[entry, label, clear],
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
+    /// `Diplomacy.wnd` of two rows, each of its four texts and its two mute buttons, the
+    /// mute's title, the close button and the two tabs.
+    pub(crate) fn diplomacy() -> String {
+        let named = |own: &str| format!("Diplomacy.wnd:{own}");
+        let text = |own: &str, label: &str, rect| {
+            let fields = format!("  TEXT = \"{label}\";\n");
+            window("STATICTEXT", &named(own), rect, "ENABLED", &fields, &[])
+        };
+        let button = |own: &str, rect| window("PUSHBUTTON", &named(own), rect, "ENABLED", "", &[]);
+        let mut rows = Vec::new();
+        for row in 0..2 {
+            let top = 94 + 32 * row;
+            let bottom = top + 24;
+            rows.push(text(
+                &format!("StaticTextPlayer{row}"),
+                "GUI:Monkey",
+                [16, top, 176, bottom],
+            ));
+            rows.push(text(
+                &format!("StaticTextSide{row}"),
+                "GUI:Monkey",
+                [180, top, 410, bottom],
+            ));
+            rows.push(text(
+                &format!("StaticTextTeam{row}"),
+                "Team:0",
+                [414, top, 458, bottom],
+            ));
+            rows.push(text(
+                &format!("StaticTextStatus{row}"),
+                "GUI:Monkey",
+                [462, top, 554, bottom],
+            ));
+            rows.push(button(&format!("ButtonMute{row}"), [558, top, 582, bottom]));
+            rows.push(button(
+                &format!("ButtonUnMute{row}"),
+                [558, top, 582, bottom],
+            ));
+        }
+        rows.push(text("StaticTextMuteTitle", "GUI:Mute", [552, 62, 590, 86]));
+        let in_game = window(
+            "USER",
+            &named("InGameParent"),
+            [8, 34, 595, 362],
+            "ENABLED",
+            "",
+            &rows,
+        );
+        let tab = |own: &str, label: &str, rect| {
+            let fields = format!("  RADIOBUTTONDATA = GROUP: 1;\n  TEXT = \"{label}\";\n");
+            window("RADIOBUTTON", &named(own), rect, "ENABLED", &fields, &[])
+        };
+        let root = window(
+            "USER",
+            &named("Parent"),
+            [4, 4, 600, 401],
+            "DRAGABLE+ENABLED",
+            "",
+            &[
+                button("ButtonHide", [501, 370, 593, 397]),
+                in_game,
+                tab("RadioButtonInGame", "GUI:InGameDiplomacy", [8, 8, 200, 30]),
+                tab(
+                    "RadioButtonBuddies",
+                    "ControlBar:Communicator",
+                    [204, 8, 396, 30],
+                ),
+            ],
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
     pub(crate) const IMAGES: &str = "MappedImage Victorious\n Texture = Sign.tga\n \
         Coords = Left:0 Top:0 Right:4 Bottom:2\nEnd\n\
         MappedImage Defeat\n Texture = Sign.tga\n Coords = Left:0 Top:2 Right:4 Bottom:4\nEnd\n\
@@ -821,7 +1533,12 @@ pub(crate) mod samples {
         MappedImage Buttons-Middle\n Texture = Sign.tga\n \
         Coords = Left:1 Top:0 Right:3 Bottom:4\nEnd\n\
         MappedImage Buttons-Right\n Texture = Sign.tga\n Coords = Left:3 Top:0 Right:4 Bottom:4\nEnd\n\
-        MappedImage SSUSA\n Texture = Sign.tga\n Coords = Left:2 Top:2 Right:4 Bottom:4\nEnd\n";
+        MappedImage SSUSA\n Texture = Sign.tga\n Coords = Left:2 Top:2 Right:4 Bottom:4\nEnd\n\
+        MappedImage SAOptions\n Texture = Sign.tga\n Coords = Left:0 Top:0 Right:2 Bottom:2\nEnd\n\
+        MappedImage SAOptionsH\n Texture = Sign.tga\n Coords = Left:2 Top:0 Right:4 Bottom:2\nEnd\n\
+        MappedImage InGameUIAmericaBase\n Texture = Sign.tga\n \
+        Coords = Left:0 Top:0 Right:4 Bottom:3\nEnd\n\
+        MappedImage SAFront\n Texture = Sign.tga\n Coords = Left:0 Top:3 Right:4 Bottom:4\nEnd\n";
 }
 
 #[cfg(test)]

@@ -7,20 +7,25 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::action_door::ActionDoor;
 use crate::chassis::Chassis;
 use crate::client_model::{ClientModel, ModelTop};
-use crate::death_fall::DeathFall;
-use crate::death_motion::DeathMotion;
+use crate::damage_look::DamageLook;
+use crate::death_wrecks::DeathWrecks;
+use crate::die_look::DieLook;
 use crate::orbit_look::OrbitLook;
 use crate::panel_icon::PanelIcon;
 use crate::panel_place::{PanelPlaces, PanelUpgrade};
+use crate::radius_decal::SizedDecal;
 use crate::ridden::Ridden;
 use crate::set_match::SetMatch;
 use crate::state_animation::{AnimationMode, StateAnimation};
 use crate::state_set::StateSet;
 use crate::state_system::{StateSystem, SystemBones};
 use crate::stream_look::StreamLook;
+use crate::sway_look::SwayLook;
 use crate::tire_look::TireLook;
 use crate::topple_look::ToppleLook;
 use crate::tread_look::TreadLook;
+use crate::unit_sound::UnitSound;
+use crate::way_look::WayLook;
 use crate::wreck::{Wreck, WreckList};
 
 /// A unit type's look: its draws, each of which draws its own state at its unit's place, all of
@@ -59,6 +64,10 @@ pub struct ClientUnit {
     /// phases).
     #[serde(default, skip_serializing_if = "DeathLook::is_empty")]
     pub death: DeathLook,
+    /// The effects its unit plays by its damage, none for a type of none (02-engine-core.md, A look
+    /// plays effects by its unit's damage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage: Option<DamageLook>,
     /// How its unit's drawing falls once felled, of a type that topples (02-engine-core.md, A
     /// dying look may sink, collapse or fall).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -81,6 +90,14 @@ pub struct ClientUnit {
     /// thrusts as it wobbles or spins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chassis: Option<Chassis>,
+    /// How its drawing sways in the breeze while its unit lives, of a type that sways.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sway: Option<SwayLook>,
+    /// The decal its owner sees about the point of the ground its unit attacks, while it does,
+    /// of a type whose power orders it an attack (02-engine-core.md, A radius is a decal on the
+    /// ground).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_decal: Option<SizedDecal>,
     /// How a chassis on treads rides over its unit, of a type a crusher drives over; none for one
     /// driven through (02-engine-core.md, A type says how it is ridden).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,6 +126,10 @@ pub struct ClientUnit {
     pub icon: Option<PanelIcon>,
     #[serde(default, skip_serializing_if = "UnitVoices::is_empty")]
     pub voices: UnitVoices,
+    /// The sounds its unit plays by what it does (02-engine-core.md, A unit's sound follows what it
+    /// does).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sounds: Vec<UnitSound>,
     /// Who sees its unit on the minimap (02-engine-core.md, The minimap is drawn from the terrain
     /// at load).
     #[serde(default, skip_serializing_if = "RadarShown::is_everyone")]
@@ -162,74 +183,29 @@ impl UnitVoices {
     }
 }
 
-/// What a unit of a type plays as it dies, each effect by its name in the effects file: as it dies,
-/// at the middle of the time its type keeps it dead, and as it goes, as Zero Hour's slow death
-/// plays an FX list in its `INITIAL`, `MIDPOINT` and `FINAL` phases (02-engine-core.md, A death
-/// plays its phases); the wrecks each phase throws; an aircraft's fall (02-engine-core.md, A
-/// death names its wrecks by phase; 02-engine-core.md, An aircraft's death falls as a wreck); and
-/// how its drawing moves while its death keeps it (02-engine-core.md, A dying look may sink,
-/// collapse or fall).
+/// What a unit of a type plays as it dies: the look of each way of its type's death, by the
+/// way's place in its type's ways, which the way its unit took plays (04-capabilities/combat.md,
+/// A death takes a way of its type); and the effects and wrecks each kind of death plays as it
+/// starts, of each its own (02-engine-core.md, A death plays by its kind).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeathLook {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub start: Vec<DeclaredName>,
+    pub ways: Vec<WayLook>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub middle: Vec<DeclaredName>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub end: Vec<DeclaredName>,
-    #[serde(default, skip_serializing_if = "DeathWrecks::is_empty")]
-    pub wrecks: DeathWrecks,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fall: Option<DeathFall>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub motion: Option<DeathMotion>,
-}
-
-/// The wrecks each phase of a death throws, of each a list drawn at random.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeathWrecks {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub start: Vec<WreckList>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub middle: Vec<WreckList>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub end: Vec<WreckList>,
+    pub dies: Vec<DieLook>,
 }
 
 impl DeathLook {
     /// The death of no effect.
     pub const NONE: Self = Self {
-        start: Vec::new(),
-        middle: Vec::new(),
-        end: Vec::new(),
-        wrecks: DeathWrecks::NONE,
-        fall: None,
-        motion: None,
+        ways: Vec::new(),
+        dies: Vec::new(),
     };
 
     /// Whether it plays nothing.
     pub const fn is_empty(&self) -> bool {
-        self.start.is_empty()
-            && self.middle.is_empty()
-            && self.end.is_empty()
-            && self.wrecks.is_empty()
-            && self.fall.is_none()
-            && self.motion.is_none()
-    }
-}
-
-impl DeathWrecks {
-    /// No wreck.
-    pub const NONE: Self = Self {
-        start: Vec::new(),
-        middle: Vec::new(),
-        end: Vec::new(),
-    };
-
-    pub const fn is_empty(&self) -> bool {
-        self.start.is_empty() && self.middle.is_empty() && self.end.is_empty()
+        self.ways.is_empty() && self.dies.is_empty()
     }
 }
 
@@ -379,6 +355,7 @@ impl ClientUnit {
             tires: None,
             weapons: Vec::new(),
             death: DeathLook::NONE,
+            damage: None,
             topple: None,
             end: None,
             trail: None,
@@ -389,6 +366,8 @@ impl ClientUnit {
                 track: None,
             },
             chassis: None,
+            sway: None,
+            attack_decal: None,
             ridden: None,
             steer_ms: None,
             door: None,
@@ -396,6 +375,7 @@ impl ClientUnit {
             panel_upgrades: Vec::new(),
             icon: None,
             voices: UnitVoices::NONE,
+            sounds: Vec::new(),
             radar: RadarShown::Everyone,
         }
     }
@@ -419,6 +399,7 @@ impl ClientUnit {
             tires: _,
             weapons: _,
             death,
+            damage: _,
             topple: _,
             end: _,
             trail: _,
@@ -426,6 +407,8 @@ impl ClientUnit {
             orbit: _,
             tread: _,
             chassis: _,
+            sway: _,
+            attack_decal: _,
             ridden: _,
             steer_ms: _,
             door: _,
@@ -433,6 +416,7 @@ impl ClientUnit {
             panel_upgrades: _,
             icon: _,
             voices: _,
+            sounds: _,
             radar: _,
         } = self;
         let varied = variations.iter().flat_map(|variation| {
@@ -447,15 +431,28 @@ impl ClientUnit {
         for draw in draws.iter().chain(varied) {
             draw.model_files(files);
         }
-        let DeathLook {
-            start: _,
-            middle: _,
-            end: _,
-            wrecks: DeathWrecks { start, middle, end },
-            fall: _,
-            motion: _,
-        } = death;
-        for WreckList(wrecks) in start.iter().chain(middle).chain(end) {
+        let DeathLook { ways, dies } = death;
+        let ways = ways.iter().flat_map(|way| {
+            let WayLook {
+                start: _,
+                middle: _,
+                end: _,
+                wrecks: DeathWrecks { start, middle, end },
+                fall: _,
+                motion: _,
+            } = way;
+            start.iter().chain(middle).chain(end)
+        });
+        let dies = dies.iter().flat_map(|die| {
+            let DieLook {
+                deaths: _,
+                when: _,
+                effects: _,
+                wrecks,
+            } = die;
+            wrecks
+        });
+        for WreckList(wrecks) in ways.chain(dies) {
             for wreck in wrecks {
                 let Wreck {
                     models,

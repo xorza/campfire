@@ -1,0 +1,6 @@
+# Each team's color, and each player's of its pick of the mode's colors.
+teams = [[64, 115, 242], [230, 64, 51], [153, 153, 153]]
+
+[players]
+choice = "color"
+values = { gold = [221, 226, 13], red = [255, 0, 0], blue = [67, 104, 254] }

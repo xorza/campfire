@@ -11,7 +11,7 @@ use campfire_navigation::{FlightData, FlightRise, Navigation, Walker};
 use campfire_orders::OrdersDirective;
 use campfire_players::PlayerResources;
 use campfire_sim::{EntityIndex, MatchRate, Position};
-use campfire_units::{AtWork, GroundPoint, Leaving, Life, MapBook, StatId, UnitsWorld};
+use campfire_units::{AtWork, GroundPoint, Leaving, Life, MapBook, StatId, Surfaces, UnitsWorld};
 use campfire_values::{Block, RelationSet, Share};
 
 use super::*;
@@ -74,6 +74,7 @@ impl Mine {
             layer: Layer::FIRST,
             radius: Distance::new(Num::HALF).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         };
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         Navigation::load_pathing(game, grid, [walker]);
@@ -538,6 +539,7 @@ fn a_flier_gathers_as_a_walker_does_at_its_height() {
         layer,
         radius: Distance::new(Num::HALF).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     });
     Navigation::load_pathing(
         &mut game,

@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy_ecs::resource::Resource;
-use campfire_common::{ChannelBinding, PlayerSlot, Tick};
+use campfire_common::{ChannelBinding, FullJitter, PlayerSlot, Tick};
 use campfire_net_core::NetTick;
 use campfire_package::ModePackages;
 use campfire_protocol::{
-    ConnectAnswer, Delegation, DelegationId, DelegationTerms, InputChain, InputRules,
+    ConnectAnswer, Delegation, DelegationId, DelegationTerms, InputChain, InputRules, PlayerName,
     SeedContribution, SessionId, SessionTerms, SignedReceipt, Signer, Verifier,
 };
 use campfire_runner::SessionRules;
@@ -33,18 +33,8 @@ const DELEGATION_LIFETIME: u64 = 86_400;
 /// How long before its delegation expires a client that joins again delegates a new session key,
 /// in seconds: the server checks the expiry by its own clock, which may run a little ahead.
 const RENEW_MARGIN: u64 = 60;
-/// The first wait before a client tries its link again, and the longest: each try doubles it.
-const FIRST_WAIT: Duration = Duration::from_secs(1);
-const LONGEST_WAIT: Duration = Duration::from_secs(8);
-/// How many times the wait doubles from `FIRST_WAIT` to `LONGEST_WAIT`.
-const DOUBLINGS: u32 = {
-    let ratio = LONGEST_WAIT.as_nanos() / FIRST_WAIT.as_nanos();
-    assert!(
-        ratio.is_power_of_two() && FIRST_WAIT.as_nanos() * ratio == LONGEST_WAIT.as_nanos(),
-        "the longest wait is the first doubled"
-    );
-    ratio.ilog2()
-};
+/// The waits before a client tries its link again: each try doubles their bound from 1 s to 8 s.
+const RETRIES: FullJitter = FullJitter::new(Duration::from_secs(1), Duration::from_secs(8));
 
 /// Where the client is in its session, with the player's identity, which signs every delegation,
 /// a renewal's too, and a spectator's choice of teams.
@@ -55,9 +45,6 @@ pub struct JoinState {
     /// Whether the server holds the spectator's choice of teams: its join carried it, or the
     /// client told it since.
     teams_told: bool,
-    /// The places of each player slot's picks, as the offered session's terms carry them, none
-    /// before an offer (08-sessions.md, The terms hold each player slot's picks).
-    player_slot_picks: Vec<u8>,
 }
 
 /// The steps of a session, each holding what the next one needs.
@@ -103,11 +90,13 @@ pub enum Loss {
     StartUnfit,
 }
 
-/// What answers the server's offer: the player's identity, which signs the delegation, the server
-/// they mean to reach, whether they play or watch, and the packages of the mode the client holds.
+/// What answers the server's offer: the player's identity, which signs the delegation, and their
+/// name, the server they mean to reach, whether they play or watch, and the packages of the mode
+/// the client holds.
 #[derive(Debug)]
 pub struct Joining {
     pub main: Arc<Signer>,
+    pub name: Option<PlayerName>,
     pub server: ServerPin,
     pub role: JoinRole,
     pub packages: Arc<ModePackages>,
@@ -226,14 +215,7 @@ impl JoinState {
             player,
             step: Step::Waiting,
             teams_told: false,
-            player_slot_picks: Vec::new(),
         }
-    }
-
-    /// The places of each player slot's picks of the session it answered, as its terms carry
-    /// them; none before it answered an offer.
-    pub fn player_slot_picks(&self) -> &[u8] {
-        &self.player_slot_picks
     }
 
     /// The clock of the match the player plays; `None` while it does not.
@@ -423,10 +405,6 @@ impl JoinState {
             role: self.player.role,
         };
         self.teams_told = true;
-        offer
-            .terms
-            .player_slot_picks
-            .clone_into(&mut self.player_slot_picks);
         self.step = Step::Answered(answered);
         Some(Ok(join))
     }
@@ -683,14 +661,9 @@ impl JoinState {
         };
     }
 
-    /// The wait before try `tries`, after the first, drawn at random below its bound, which
-    /// starts at `FIRST_WAIT` and doubles to `LONGEST_WAIT`, as AWS's "full jitter" does: clients
-    /// that lost one server do not all come back in one instant.
+    /// The wait before try `tries`, after the first, drawn by `random`.
     fn wait(tries: u32, random: [u8; 32]) -> Duration {
-        let bound = FIRST_WAIT * (1 << tries.min(DOUBLINGS));
-        let draw = u64::from_le_bytes(random[..8].try_into().expect("8 bytes"));
-        let nanos = (bound.as_nanos() * u128::from(draw)) >> 64;
-        Duration::from_nanos(u64::try_from(nanos).expect("below the bound"))
+        RETRIES.wait(tries, random[..8].try_into().expect("8 bytes"))
     }
 }
 
@@ -735,6 +708,7 @@ impl Joining {
             session_id: terms.session_id(),
             seed_contribution: SeedContribution::new(signer.entropy().random()),
             expiration: now + DELEGATION_LIFETIME,
+            name: self.name.clone(),
         };
         Delegation::sign(&self.main, &granted, now)
     }
@@ -777,6 +751,7 @@ pub(crate) mod internals {
             };
             Self::new(Joining {
                 main: Arc::new(Signer::new(TestKey::of(1), Entropy::Fixed(6))),
+                name: None,
                 server,
                 role: JoinRole::Play,
                 packages,

@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use campfire_codec::TomlTable;
 use campfire_combat::{
-    ArmorShare, CombatData, CombatPatch, ModeCombatData, ModeCombatPatch, OnDeath, TaggedArmorData,
-    TurretData, TurretPatch,
+    ArmorShare, CombatData, CombatPatch, ModeCombatData, ModeCombatPatch, OnDeathData,
+    TaggedArmorData, TurretData, TurretPatch,
 };
 use campfire_declarations::SectionWriter;
 use campfire_geometry::Bounds;
@@ -52,7 +52,7 @@ fn each_patch_reads_back_through_its_sections_reader() {
     let types = Release::read_units(units.clone(), &defaults).unwrap();
     let tank = &types[&name("tank")];
     let combat = CombatData {
-        on_death: OnDeath::Stay,
+        on_death: OnDeathData::Stay,
         armor: Some(name("plate")),
         armors: vec![heavy],
         deaths: vec![name("drop")],

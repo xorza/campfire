@@ -139,21 +139,18 @@ fn a_client_joins_only_the_session_its_server_offers_and_it_can_play() {
 
     // A fitting offer: the delegation names the offered session, lets session key 2 sign until a
     // day after now, and carries the contribution the entropy gave; the answer passes the
-    // server's check. The client keeps the terms' picks, none before it answers.
+    // server's check.
     let mut state = waiting(TICK_HZ);
     assert_eq!(
         state.start(START, Hosting::Remote),
         StartEffect::No,
         "no match starts before the answer"
     );
-    assert!(state.player_slot_picks().is_empty());
     let offer = offer(|_| {});
     let join = state
         .answer(&offer, &BINDING, &mut signer, TestKey::NOW)
         .unwrap()
         .unwrap();
-    // The lane mode lists no choice of values, so its terms hold no pick.
-    assert_eq!(state.player_slot_picks(), offer.terms.player_slot_picks);
     assert_eq!(
         state.answer(&offer, &BINDING, &mut signer, TestKey::NOW),
         None,
@@ -438,22 +435,6 @@ fn a_client_renews_an_expiring_delegation_and_gives_up_past_the_servers_times() 
         state.lose(Duration::ZERO, [0; 32]),
         LinkLoss::Stopped(Loss::LinkFailed)
     );
-}
-
-#[test]
-fn each_wait_is_drawn_below_a_bound_that_doubles_to_8_s() {
-    let bounds = [0, 1, 2, 3, 4, 9].map(|tries| JoinState::wait(tries, [0xFF; 32]));
-    let less_a_nanosecond = |seconds| {
-        Duration::from_secs(seconds)
-            .checked_sub(Duration::from_nanos(1))
-            .unwrap()
-    };
-    assert_eq!(bounds, [1, 2, 4, 8, 8, 8].map(less_a_nanosecond));
-    assert_eq!(JoinState::wait(2, [0; 32]), Duration::ZERO);
-    // Half the draws' range: half the bound.
-    let mut half = [0; 32];
-    half[7] = 0x80;
-    assert_eq!(JoinState::wait(1, half), Duration::from_secs(1));
 }
 
 #[test]

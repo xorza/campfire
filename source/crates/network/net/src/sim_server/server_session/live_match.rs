@@ -184,7 +184,7 @@ impl LiveMatch {
         let (player_slots, next) = (log.player_slot_count(), log.next_tick());
         let clock = MatchClock::rebase(world.resource::<LocalTimeline>().tick(), next);
         let driver = BotDriver::new(bots, next, world);
-        world.insert_resource(driver);
+        world.insert_non_send(driver);
         let live = Self {
             offering,
             gone: vec![None; usize::try_from(player_slots).expect("player slots fit usize")],

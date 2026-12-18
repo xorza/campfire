@@ -27,6 +27,8 @@ pub(crate) mod fixed_match;
 pub struct FixedSession {
     packages: ModePackages,
     terms: SessionTerms,
+    /// The picks of its player slots' choices so far, which `terms` holds by their places.
+    player_slot_picks: Vec<PlayerSlotPick>,
     chain: SeedChain,
 }
 
@@ -70,6 +72,7 @@ impl FixedSession {
         Self {
             packages,
             terms,
+            player_slot_picks: Vec::new(),
             chain: SEED_CHAIN,
         }
     }
@@ -113,13 +116,14 @@ impl FixedSession {
         self
     }
 
-    /// The session, of `picks` of its player slots' choices of values, as its host picks them
-    /// (08-sessions.md, The terms hold each player slot's picks).
+    /// The session, of `picks` of its player slots' choices of values beside those it has, as its
+    /// host picks them (08-sessions.md, The terms hold each player slot's picks).
     #[must_use]
     pub fn player_slot_picked(mut self, picks: &[PlayerSlotPick]) -> Self {
         let choices = &self.packages.data().choices;
         let player_slots = self.terms.player_slots.len();
-        let picks = PlayerSlotPicks::named(choices, player_slots, picks)
+        self.player_slot_picks.extend_from_slice(picks);
+        let picks = PlayerSlotPicks::named(choices, player_slots, &self.player_slot_picks)
             .expect("picks of the player slots' choices");
         self.terms.player_slot_picks = picks.places().to_vec();
         self
@@ -141,13 +145,26 @@ impl FixedSession {
     /// picks them.
     #[must_use]
     pub fn each_picked(self, choice: &str, value: &str) -> Self {
-        let choice = DeclaredName::new(choice).expect("a choice's name");
         let value = DeclaredName::new(value).expect("a value's name");
-        let picks: Vec<PlayerSlotPick> = (0..self.player_slots())
-            .map(|player_slot| PlayerSlotPick {
+        self.all_picked(choice, |_| value.clone())
+    }
+
+    /// The session whose player slots pick the values of its choice `choice` in their order, the
+    /// first slot the first value, as its host picks them.
+    #[must_use]
+    pub fn each_picked_in_order(self, choice: &str) -> Self {
+        let values = self.packages.data().choices[choice].values.clone();
+        self.all_picked(choice, |player_slot| values[player_slot].clone())
+    }
+
+    fn all_picked(self, choice: &str, value: impl Fn(usize) -> DeclaredName) -> Self {
+        let choice = DeclaredName::new(choice).expect("a choice's name");
+        let picks: Vec<PlayerSlotPick> = (0..)
+            .zip(0..self.terms.player_slots.len())
+            .map(|(player_slot, at)| PlayerSlotPick {
                 player_slot: PlayerSlot::new(player_slot),
                 choice: choice.clone(),
-                value: value.clone(),
+                value: value(at),
             })
             .collect();
         self.player_slot_picked(&picks)
@@ -243,6 +260,7 @@ impl FixedSession {
             session_id: terms.session_id(),
             seed_contribution: SeedContribution::new([u8::try_from(player_slot).unwrap(); 32]),
             expiration: TestKey::NOW + LIFETIME,
+            name: None,
         };
         TestKey::delegation(keys.main, &delegated)
     }

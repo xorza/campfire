@@ -10,7 +10,8 @@ use crate::messages::journal_command::ReportKey;
 
 /// The paths of a client's data directory, the one place they are named: the newest receipt of
 /// each session, `receipts/<session id>.receipt`; its local server's data directory, `server`, a
-/// data directory of its own with its own lock; and each report's folder under `reports`. Made
+/// data directory of its own with its own lock; each report's folder under `reports`; and the
+/// player's key and settings. Made
 /// from the directory's path alone, so a tool reads a finished run's directory it does not hold
 /// by it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,8 +74,19 @@ impl ClientLayout {
         self.root.join("reports")
     }
 
-    /// The data directory of the client's local server.
+    /// The data directory of the server the client runs: its local one's, or the one it hosts.
     pub fn local_server_dir(&self) -> PathBuf {
         self.root.join("server")
+    }
+
+    /// The player's key, which the shell's lobby joins with, so a player who joins again takes
+    /// their slot back.
+    pub fn key_file(&self) -> PathBuf {
+        self.root.join("player.nsec")
+    }
+
+    /// The player's settings, which the shell's options menu writes and each match reads.
+    pub fn settings_file(&self) -> PathBuf {
+        self.root.join("settings.toml")
     }
 }

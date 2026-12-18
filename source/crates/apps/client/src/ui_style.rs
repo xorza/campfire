@@ -65,12 +65,20 @@ pub(crate) struct PanelRow {
     pub(crate) value: Entity,
 }
 
+/// The nodes of a panel as it spawns: its root, its line of amounts and the holder of its rows.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PanelNodes {
+    pub(crate) root: Entity,
+    pub(crate) funds: Entity,
+    pub(crate) rows: Entity,
+}
+
 /// How far a panel stands in from the window's edges, in pixels.
 const PANEL_INSET: f32 = 12.0;
 
 impl<P: Send + Sync + 'static> Panel<P> {
-    /// Spawns the panel of `P`, `width` pixels wide in the window's `corner`; its root.
-    pub(crate) fn spawn(commands: &mut Commands<'_, '_>, corner: Corner, width: f32) -> Entity {
+    /// Spawns the panel of `P`, `width` pixels wide in the window's `corner`; its nodes.
+    pub(crate) fn spawn(commands: &mut Commands<'_, '_>, corner: Corner, width: f32) -> PanelNodes {
         let inset = Val::Px(PANEL_INSET);
         let (top, bottom) = match corner {
             Corner::TopRight => (inset, Val::Auto),
@@ -95,20 +103,24 @@ impl<P: Send + Sync + 'static> Panel<P> {
                 Self(PhantomData),
             ))
             .id();
-        commands.spawn((
-            Text::default(),
-            font(),
-            TextColor(TEXT),
-            ChildOf(root),
-            PanelFunds::<P>(PhantomData),
-        ));
+        let funds = commands
+            .spawn((
+                Text::default(),
+                font(),
+                TextColor(TEXT),
+                ChildOf(root),
+                PanelFunds::<P>(PhantomData),
+            ))
+            .id();
         let rows = Node {
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(2.0),
             ..Node::default()
         };
-        commands.spawn((rows, ChildOf(root), PanelRows::<P>(PhantomData)));
-        root
+        let rows = commands
+            .spawn((rows, ChildOf(root), PanelRows::<P>(PhantomData)))
+            .id();
+        PanelNodes { root, funds, rows }
     }
 
     /// Shows the panel of `P` when it is hidden, and hides it when it shows.

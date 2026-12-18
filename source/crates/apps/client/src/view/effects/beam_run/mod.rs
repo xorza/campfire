@@ -6,7 +6,7 @@ use bevy::ecs::resource::Resource;
 use bevy::math::Vec3;
 
 use crate::view::effects::effect_plays::{BeamLayerPlay, BeamPlay, ShotBeamPlay};
-use crate::view::effects::particle_quads::GroupQuads;
+use crate::view::effects::particle_quads::{GroupQuads, StripCross};
 
 /// The beams the match's shots draw (02-engine-core.md, A beam is a look of its
 /// shot), the oldest first, the beams its units draw from orbit this frame (02-engine-core.md, A
@@ -94,10 +94,7 @@ impl BeamRun {
         place: impl Fn(Entity) -> Option<Vec3>,
     ) {
         for group in &mut self.groups {
-            group.positions.clear();
-            group.uvs.clear();
-            group.colors.clear();
-            group.indices.clear();
+            group.clear();
         }
         self.beams.retain_mut(|beam| {
             let ends = beam.shot + beam.play.time;
@@ -146,17 +143,16 @@ impl BeamRun {
         let along = ends[1].0 - ends[0].0;
         let [red, green, blue] = layer.color;
         for (point, v) in ends {
-            let side = along.cross(eye - point).normalize_or_zero() * (layer.width * 0.5);
-            for (end, u) in [(point - side, 0.0), (point + side, 1.0)] {
-                group.positions.push(end.to_array());
-                group.uvs.push([u, v]);
-                group.colors.push([red, green, blue, 1.0]);
-            }
+            let cross = StripCross {
+                point,
+                along,
+                half: layer.width * 0.5,
+                v,
+                color: [red, green, blue, 1.0],
+            };
+            group.cross(cross, eye);
         }
-        let [right, next_left, next_right] = [first + 1, first + 2, first + 3];
-        group
-            .indices
-            .extend_from_slice(&[first, right, next_left, next_left, right, next_right]);
+        group.join(first, 2);
     }
 
     /// The quads of the group `group`, which its mesh takes and gives its last frame's for.

@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
+use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::look_conditions::LookConditions;
+use crate::zero_hour::format::map::chunk_file::ChunkFile;
 use crate::zero_hour::format::map::chunk_reader::{ChunkReader, RawChunk};
 use crate::zero_hour::format::map::error::{Chunk, MapReadError, Packing};
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
@@ -11,6 +13,8 @@ use crate::zero_hour::format::map::map_object::MapObject;
 use crate::zero_hour::format::map::terrain::{
     BlendShape, BlendTile, CliffUv, Terrain, TerrainCell, TerrainFields, TextureClass,
 };
+use crate::zero_hour::format::map::time_of_day::TimeOfDay;
+use crate::zero_hour::format::map::water_area::{WaterArea, WaterKind};
 use crate::zero_hour::format::ref_pack;
 
 /// A map as the game reads its `.map` file, `WorldHeightMap`'s chunks: its heights, its
@@ -26,21 +30,42 @@ pub(crate) struct ZeroHourMap {
     /// The three lights its objects are drawn in at its time of day (`GlobalLighting`), on the
     /// game's axes, a light the file does not give as the game starts it, dark and straight down.
     pub(crate) lights: [GameLight; 3],
+    /// The three lights its terrain is drawn in at its time of day, as `lights` gives its
+    /// objects'.
+    pub(crate) terrain_lights: [GameLight; 3],
+    pub(crate) time: TimeOfDay,
+    /// Its water areas, in the file's order (`PolygonTriggers`); none for a map of none.
+    pub(crate) water: Vec<WaterArea>,
     /// The conditions its models follow: night at a time of day of night, snow when its world
     /// dictionary's `weather` is snowy.
     pub(crate) conditions: LookConditions,
+    /// The label of its name in the string table, its world dictionary's `mapName`; none for a map
+    /// of none.
+    pub(crate) name: Option<String>,
 }
 
-/// A map's `GlobalLighting` as the import reads it: the lights of its time of day, and whether
-/// that time is night.
+/// What the import reads of a map's `WorldInfo`: whether its weather is snowy, and its name's
+/// label, none for an empty one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct WorldInfo {
+    snowy: bool,
+    name: Option<String>,
+}
+
+/// A map's `GlobalLighting` as the import reads it: its time of day, and the lights of its
+/// objects and of its terrain at that time.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Lighting {
-    lights: [GameLight; 3],
-    night: bool,
+    time: TimeOfDay,
+    lit: Lit,
 }
 
-/// `TIME_OF_DAY_NIGHT`, the last of the four.
-const NIGHT: i32 = 4;
+/// The lights of a time of day: its objects' and its terrain's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Lit {
+    objects: [GameLight; 3],
+    terrain: [GameLight; 3],
+}
 
 /// `WEATHER_SNOWY`.
 const SNOWY: i32 = 1;
@@ -95,32 +120,22 @@ impl ZeroHourMap {
     /// The map whose file, packed or not, is `packed`.
     pub(crate) fn read(packed: &[u8]) -> Result<Self, MapReadError> {
         let bytes = Self::unpack(packed)?;
-        let mut reader = ChunkReader::new(&bytes);
-        if reader.cursor.take(4) != Ok(b"CkMp") {
-            return Err(MapReadError::NotChunks);
-        }
-        let mut names = BTreeMap::new();
-        for _ in 0..reader.count()? {
-            let len = reader.cursor.u8()?;
-            let name = reader.cursor.take(len.into())?;
-            let id = reader.cursor.u32()?;
-            if names.insert(id, name).is_some() {
-                return Err(MapReadError::NameTwice(id));
-            }
-        }
-        let mut chunks: [Option<RawChunk<'_>>; 5] = [const { None }; 5];
+        let ChunkFile {
+            names,
+            chunks: mut reader,
+        } = ChunkFile::read(&bytes)?;
+        let mut chunks: [Option<RawChunk<'_>>; 6] = [const { None }; 6];
         let kinds = [
             Chunk::HeightMapData,
             Chunk::BlendTileData,
             Chunk::ObjectsList,
             Chunk::GlobalLighting,
             Chunk::WorldInfo,
+            Chunk::PolygonTriggers,
         ];
         while !reader.is_empty() {
             let chunk = reader.chunk()?;
-            let name = *names
-                .get(&chunk.id)
-                .ok_or(MapReadError::UnknownName(chunk.id))?;
+            let name = ChunkFile::name_of(&names, &chunk)?;
             let Some(at) = kinds.iter().position(|kind| kind.name().as_bytes() == name) else {
                 continue;
             };
@@ -128,7 +143,7 @@ impl ZeroHourMap {
                 return Err(MapReadError::Twice(kinds[at]));
             }
         }
-        let [heights, terrain, objects, lighting, world] = chunks;
+        let [heights, terrain, objects, lighting, world, polygons] = chunks;
         let heights = Self::heights(heights.ok_or(MapReadError::Missing(Chunk::HeightMapData))?)?;
         let terrain = Self::terrain(
             terrain.ok_or(MapReadError::Missing(Chunk::BlendTileData))?,
@@ -141,19 +156,24 @@ impl ZeroHourMap {
         )?;
         let lighting =
             Self::lighting(lighting.ok_or(MapReadError::Missing(Chunk::GlobalLighting))?)?;
-        let snow = match world {
-            Some(world) => Self::snowy(world, &names)?,
-            None => false,
+        let world = match world {
+            Some(world) => Self::world(world, &names)?,
+            None => WorldInfo::default(),
         };
+        let water = polygons.map(Self::water).transpose()?.unwrap_or_default();
         Ok(Self {
             heights,
             terrain,
             objects,
-            lights: lighting.lights,
+            lights: lighting.lit.objects,
+            terrain_lights: lighting.lit.terrain,
+            time: lighting.time,
+            water,
             conditions: LookConditions {
-                night: lighting.night,
-                snow,
+                night: lighting.time == TimeOfDay::Night,
+                snow: world.snowy,
             },
+            name: world.name,
         })
     }
 
@@ -402,31 +422,30 @@ impl ZeroHourMap {
     /// `GlobalLighting` versions 1 to 3 (`WorldHeightMap::ParseLightingDataChunk`): the map's time
     /// of day, then for each of the four, the first terrain light and the first object light, from
     /// version 2 the two other object lights, from version 3 the two other terrain lights; and the
-    /// shadows' color, which the import does not keep. The object lights of the map's time of day:
-    /// the terrain is lit by them (02-engine-core.md, The terrain is lit as every model is), so its
-    /// own are read and dropped, each still refused when a number of it is not finite.
+    /// shadows' color, which the import does not keep. The lights of the map's time of day, each
+    /// refused when a number of it is not finite.
     fn lighting(chunk: RawChunk<'_>) -> Result<Lighting, MapReadError> {
         chunk.check_version(Chunk::GlobalLighting, 1..=3)?;
         let version = chunk.version;
         let mut body = chunk.body;
         let time = body.cursor.i32()?;
-        let at = usize::try_from(time)
-            .ok()
-            .filter(|time| (1..=4).contains(time))
-            .ok_or(MapReadError::TimeOfDay(time))?
-            - 1;
-        let mut times = [[GameLight::DARK; 3]; 4];
-        for lights in &mut times {
-            Self::light(&mut body)?;
-            lights[0] = Self::light(&mut body)?;
+        let time = TimeOfDay::of(time).ok_or(MapReadError::TimeOfDay(time))?;
+        let dark = Lit {
+            objects: [GameLight::DARK; 3],
+            terrain: [GameLight::DARK; 3],
+        };
+        let mut times = [dark; 4];
+        for lit in &mut times {
+            lit.terrain[0] = Self::light(&mut body)?;
+            lit.objects[0] = Self::light(&mut body)?;
             if version >= 2 {
-                for light in &mut lights[1..] {
+                for light in &mut lit.objects[1..] {
                     *light = Self::light(&mut body)?;
                 }
             }
             if version >= 3 {
-                for _ in 1..3 {
-                    Self::light(&mut body)?;
+                for light in &mut lit.terrain[1..] {
+                    *light = Self::light(&mut body)?;
                 }
             }
         }
@@ -435,29 +454,89 @@ impl ZeroHourMap {
         }
         body.ended(Chunk::GlobalLighting)?;
         Ok(Lighting {
-            lights: times[at],
-            night: time == NIGHT,
+            time,
+            lit: times[time.index()],
         })
     }
 
-    /// Whether the map's `WorldInfo` dictionary names snowy weather, as
+    /// The water areas of `PolygonTriggers` versions 2 to 4
+    /// (`PolygonTrigger::ParsePolygonTriggersDataChunk`): of each polygon, its name, from version
+    /// 4 its layer's, its id, whether it is water, from version 3 whether it is a river and its
+    /// start, then its points, each three `i32`s; a polygon of fewer than two points is dropped,
+    /// as the game deletes it, and one not of water is a script's, which the import does not
+    /// read. Version 1, of no water areas, which the game gives one over the whole map of
+    /// `GameData.ini`'s extent, no shipped map has.
+    fn water(chunk: RawChunk<'_>) -> Result<Vec<WaterArea>, MapReadError> {
+        chunk.check_version(Chunk::PolygonTriggers, 2..=4)?;
+        let version = chunk.version;
+        let mut body = chunk.body;
+        let mut areas = Vec::new();
+        for _ in 0..body.count()? {
+            body.text()?;
+            if version >= 4 {
+                body.text()?;
+            }
+            body.cursor.i32()?;
+            let water = body.cursor.u8()? != 0;
+            let river = if version >= 3 {
+                let river = body.cursor.u8()? != 0;
+                let start = body.cursor.i32()?;
+                river.then_some(start)
+            } else {
+                None
+            };
+            let count = body.count()?;
+            let mut points = Vec::new();
+            let mut height = 0;
+            for at in 0..count {
+                let point = [body.cursor.i32()?, body.cursor.i32()?];
+                let z = body.cursor.i32()?;
+                if at == 0 {
+                    height = z;
+                }
+                if water {
+                    points.push(point);
+                }
+            }
+            if !water || count < 2 {
+                continue;
+            }
+            let kind = match river {
+                Some(start) => WaterKind::River {
+                    start: usize::try_from(start).map_err(|_| MapReadError::RiverStart(start))?,
+                },
+                None => WaterKind::Standing,
+            };
+            areas.push(WaterArea::new(height, points, kind));
+        }
+        body.ended(Chunk::PolygonTriggers)?;
+        Ok(areas)
+    }
+
+    /// The map's `WorldInfo` dictionary, its keys named by `names`: snowy as
     /// `WorldHeightMap::ParseWorldDictDataChunk` sets the game's weather from its `weather`
-    /// integer; its keys named by `names`. Its one version is the world builder's
+    /// integer, and its `mapName`'s text, as `MapCache::addMap` reads it. Its one version is the world builder's
     /// `K_WORLDDICT_VERSION_1`.
-    fn snowy(chunk: RawChunk<'_>, names: &BTreeMap<u32, &[u8]>) -> Result<bool, MapReadError> {
+    fn world(chunk: RawChunk<'_>, names: &BTreeMap<u32, &[u8]>) -> Result<WorldInfo, MapReadError> {
         chunk.check_version(Chunk::WorldInfo, 1..=1)?;
         let mut body = chunk.body;
-        let mut weather = None;
-        map_dict::read(&mut body, names, |key, value| {
-            if key == b"weather" {
-                weather = match value {
-                    DictValue::Int(value) => Some(value),
-                    DictValue::Text(_) | DictValue::Other => None,
+        let mut info = WorldInfo::default();
+        map_dict::read(&mut body, names, |key, value| match key {
+            b"weather" => info.snowy = matches!(value, DictValue::Int(SNOWY)),
+            b"mapName" => {
+                info.name = match value {
+                    DictValue::Text(label) if !label.is_empty() => Some(latin_1::text(label)),
+                    DictValue::Bool(_)
+                    | DictValue::Int(_)
+                    | DictValue::Real(_)
+                    | DictValue::Text(_)
+                    | DictValue::Other => None,
                 };
             }
+            _ => {}
         })?;
         body.ended(Chunk::WorldInfo)?;
-        Ok(weather == Some(SNOWY))
+        Ok(info)
     }
 
     /// A light: its ambient color, its diffuse color and its position, each three floats.

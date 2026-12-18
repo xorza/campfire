@@ -76,8 +76,10 @@ impl Seeing {
     /// cells hold it, or, for a unit its tags hide, whose sight and detection both hold a cell of
     /// it; and, on a grid that says so, a unit that does not walk, of a team another regards as
     /// neutral, that team too where it explored its cell, as Zero Hour draws a neutral immobile
-    /// object in the fog (04-capabilities/vision.md, A neutral building stands in the fog). A
-    /// disguise that a team hostile to its unit's detects ends. The groups follow the relations as they change.
+    /// object in the fog (04-capabilities/vision.md, A neutral building stands in the fog); but a
+    /// unit its tags keep secret its own team and the teams friendly to it alone, wherever it
+    /// stands (04-capabilities/control.md, Beacons). A disguise that a team hostile to its unit's
+    /// detects ends. The groups follow the relations as they change.
     pub(super) fn see(
         (vision, relations, tick): (
             Res<'_, VisionBook>,
@@ -107,7 +109,8 @@ impl Seeing {
             ResMut<'_, Fog>,
             Query<'_, '_, (&Team, &ExploredCells), With<Player>>,
         ),
-        (mut neutral, mut hostile, mut spying): (
+        (mut neutral, mut hostile, mut friendly, mut spying): (
+            Local<'_, Vec<TeamSet>>,
             Local<'_, Vec<TeamSet>>,
             Local<'_, Vec<TeamSet>>,
             Local<'_, Vec<Spying>>,
@@ -153,6 +156,9 @@ impl Seeing {
         neutral.extend((0..grid.teams).map(|of| regarding(Relation::Neutral, of)));
         hostile.clear();
         hostile.extend((0..grid.teams).map(|of| regarding(Relation::Hostile, of)));
+        friendly.clear();
+        friendly
+            .extend((0..grid.teams).map(|of| regarding(Relation::Friendly, of).with(teams_of(of))));
         for (entity, &position, &team, (body, tags, walks), (mut seen, disguised)) in &mut units {
             let tags = tags.copied().unwrap_or_default();
             let hidden = tags.properties.is_hidden().then_some(tags.tags);
@@ -196,6 +202,9 @@ impl Seeing {
                     viewers
                 };
                 teams = teams.union(known);
+            }
+            if tags.properties.is_secret() {
+                teams = friendly[usize::from(team.get())];
             }
             seen.set_if_neq(SeenBy::new(teams));
         }

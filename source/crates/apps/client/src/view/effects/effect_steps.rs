@@ -3,7 +3,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::query::Allow;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Local, Query, Res, ResMut};
-use bevy::math::{Quat, Vec3};
+use bevy::math::{Quat, Vec2, Vec3};
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use campfire_client_files::WreckGround;
@@ -12,20 +12,26 @@ use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::Body;
 use campfire_values::UnitType;
 
+use crate::view::camera_rig::CameraRig;
 use crate::view::drawing::DrawingOf;
 use crate::view::effects::chassis_run::overlap::Overlap;
 use crate::view::effects::chassis_run::{ChassisDrawn, ChassisRun, Ride};
 use crate::view::effects::effect_book::EffectBook;
 use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::effects::fall_run::{FallEvent, FallRun};
-use crate::view::effects::particle_run::ParticleRun;
+use crate::view::effects::particle_run::{FeltAt, ParticleRun};
+use crate::view::effects::pulse_run::PulseRun;
+use crate::view::effects::scorch_run::ScorchRun;
 use crate::view::effects::step_clock::StepClock;
+use crate::view::effects::tracer_run::TracerRun;
+use crate::view::effects::type_way::TypeWay;
 use crate::view::effects::wreck_run::WreckRun;
 use crate::view::effects::{EffectsPlugin, WreckSpawns};
 use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::shot_heading::ShotHeading;
+use crate::view::view_shake::ViewShake;
 use crate::view::wheel_pose::WheelPose;
 
 /// The effects' steps: the time the frames owe them, and how the wrecks and the falls meet the
@@ -45,12 +51,23 @@ type Riders<'w, 's> = (
     Res<'w, EntityIndex>,
 );
 
-/// The runs a step writes: the particles, the wrecks, the falls and the chassis.
+/// The runs a step writes: the particles, the wrecks, the falls, the chassis, the pulses, the
+/// tracers and the scorches, none of a file of no scorch.
 type StepRuns<'w> = (
     ResMut<'w, ParticleRun>,
     ResMut<'w, WreckRun>,
     ResMut<'w, FallRun>,
     ResMut<'w, ChassisRun>,
+    (ResMut<'w, PulseRun>, ResMut<'w, TracerRun>),
+    Option<ResMut<'w, ScorchRun>>,
+);
+
+/// Where a step's effects stand: the ground's heights, none on a map of none, the view's shake,
+/// and the camera the shake falls off from, none in a view of no camera, which shakes none.
+type StepView<'w> = (
+    Option<Res<'w, GroundHeights>>,
+    ResMut<'w, ViewShake>,
+    Option<Res<'w, CameraRig>>,
 );
 
 impl EffectSteps {
@@ -71,8 +88,10 @@ impl EffectSteps {
 impl EffectsPlugin {
     /// Runs the steps the frame's time owes, each of the book's length, over the ground's
     /// heights, or level ground at 0 on a map of none: the chassis, the particles, the wrecks, and
-    /// the falls, each hit and blow-up played where it happens, a blown up drawing gone; then turns
-    /// each drawing of a chassis by its pose past its heading, a shot's along its flight, a
+    /// the falls, each hit and blow-up played where it happens, a blown up drawing gone, then the
+    /// view's shake, the pulses and the tracers, of what the lists played shook, pulsed and shot,
+    /// and the scorches they marked; then turns
+    /// each drawing of a chassis by its rock and its pose past its heading, a shot's along its flight, a
     /// unit's by its yaw, lifts it by its pose's height over the place its glide gave it, and
     /// gives one whose look turns tires its wheels, and places each wreck piece and each falling
     /// drawing, between its last two steps (02-engine-core.md, Particles, wreck pieces and falls
@@ -84,8 +103,10 @@ impl EffectsPlugin {
             Res<'_, EffectPlays>,
             ResMut<'_, EffectSteps>,
         ),
-        (mut run, mut wrecks, mut falls, mut chassis): StepRuns<'_>,
-        heights: Option<Res<'_, GroundHeights>>,
+        (mut run, mut wrecks, mut falls, mut chassis, (mut pulses, mut tracers), mut scorches): StepRuns<
+            '_,
+        >,
+        (heights, mut shake, rig): StepView<'_>,
         (mut places, glides, headings, mut wheel_poses, (drawings, riders, bodies, index)): (
             Query<'_, '_, &mut Transform>,
             Query<'_, '_, &Glide>,
@@ -132,11 +153,12 @@ impl EffectsPlugin {
                 over,
             })
         };
-        let fall_of = |unit_type: UnitType| {
-            let plays = plays.of_type(unit_type);
-            let fall = plays.and_then(|plays| plays.fall.as_ref());
-            fall.expect("a falling drawing's type falls")
+        let fall_of = |way: TypeWay| {
+            let fall = plays.of_way(way).and_then(|way| way.fall.as_ref());
+            fall.expect("a falling drawing's way falls")
         };
+        let view = shake.bypass_change_detection();
+        let offset = view.offset();
         for _ in 0..owed {
             chassis.step(step, ride);
             run.step(&book, &ground);
@@ -144,14 +166,10 @@ impl EffectsPlugin {
             falls.step(step, physics.gravity, &fall_of, &ground, &mut events);
             for event in events.drain(..) {
                 let (moment, at) = match event {
-                    FallEvent::Hit { unit_type, at, .. } => (&fall_of(unit_type).hit, at),
-                    FallEvent::BlowUp {
-                        root,
-                        unit_type,
-                        at,
-                    } => {
+                    FallEvent::Hit { way, at, .. } => (&fall_of(way).hit, at),
+                    FallEvent::BlowUp { root, way, at } => {
                         gone.push(root);
-                        (&fall_of(unit_type).blow_up, at)
+                        (&fall_of(way).blow_up, at)
                     }
                 };
                 run.play_one(&book, &moment.lists, at, &ground);
@@ -159,12 +177,37 @@ impl EffectsPlugin {
                     spawns.spawn(scene, place)
                 });
             }
+            for FeltAt { list, at } in run.take_felt() {
+                if let (Some(strength), Some(rig)) = (book.list_shake(list), &rig) {
+                    view.add(strength, Vec2::new(at.x, at.z), rig.pivot());
+                }
+                for &pulse in book.list_pulses(list) {
+                    pulses.start(pulse, at);
+                }
+                if let Some(scorches) = &mut scorches {
+                    for &scorch in book.list_scorches(list) {
+                        scorches.add(scorch, at);
+                    }
+                }
+            }
+            view.step();
+            pulses.step();
+            tracers.step();
+        }
+        if view.offset() != offset {
+            shake.set_changed();
         }
         for entity in gone.drain(..) {
             spawns.commands.entity(entity).despawn();
         }
         let fraction = steps.fraction(step);
-        for ChassisDrawn { root, pose, wheels } in chassis.poses(fraction) {
+        for ChassisDrawn {
+            root,
+            pose,
+            wheels,
+            rock,
+        } in chassis.poses(fraction)
+        {
             if let (Some(wheels), Ok(mut held)) = (wheels, wheel_poses.get_mut(root)) {
                 held.set_if_neq(wheels);
             }
@@ -175,7 +218,9 @@ impl EffectsPlugin {
                 |_| Quat::from_rotation_y(glide.at(frame).yaw),
                 |heading| heading.turn,
             );
-            let rotation = heading * pose.turn();
+            // Its rock turns it before its springs, as the game's instance matrix comes before
+            // its physics in `Drawable::draw`.
+            let rotation = heading * rock * pose.turn();
             if place.rotation != rotation {
                 place.rotation = rotation;
             }

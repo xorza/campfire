@@ -1,7 +1,8 @@
 use super::*;
 
 /// The default sound effect, a rifle's shot of its fields, a voice of the default's but its
-/// files and type, a loop of an attack and a night's sounds, and the default track and a track.
+/// files and type, a loop of an attack and a night's sounds, the default track and a track, and
+/// the default dialog and a dialog.
 const AUDIO: &str = "AudioEvent DefaultSoundEffect
   Volume = 100
   MinVolume = 40
@@ -28,6 +29,7 @@ End
 AudioEvent Engine
   Sounds = vengine
   Attack = vengstart
+  Decay = vengstopa vengstopb
   SoundsNight = vengnight
   LowPassCutoff = 50
   Control = loop
@@ -40,8 +42,13 @@ End
 MusicTrack Game_USA_01
   Filename = USA_01.mp3
 End
-DialogEvent Speech
-  Filename = speech.wav
+DialogEvent DefaultDialog
+  Volume = 100
+  Type = ui everyone
+End
+DialogEvent EvaUSA_LowPower
+  Filename = EUPower.WAV
+  Volume = 90
 End
 ";
 
@@ -95,7 +102,7 @@ fn an_event_starts_from_the_default_and_takes_its_own_fields() {
                 interrupt: true,
                 ..SoundControl::default()
             },
-            ..default
+            ..default.clone()
         })
     );
     assert_eq!(
@@ -108,12 +115,30 @@ fn an_event_starts_from_the_default_and_takes_its_own_fields() {
                 player: true,
                 ..SoundTypes::default()
             },
-            ..default
+            ..default.clone()
         })
     );
     let engine = ini.event("Engine").unwrap();
-    assert!(engine.control.looped && engine.attack_or_decay && engine.time_of_day);
+    assert!(engine.control.looped);
+    assert!(engine.time_of_day);
+    assert_eq!(engine.attack, stems(&["vengstart"]));
+    assert_eq!(engine.decay, stems(&["vengstopa", "vengstopb"]));
     assert_eq!(engine.low_pass, 0.5);
+    // A dialog is speech of the default dialog's fields, its one stem its file's less its `.wav`.
+    assert_eq!(
+        ini.event("EvaUSA_LowPower"),
+        Some(&IniAudioEvent {
+            speech: true,
+            sounds: stems(&["eupower"]),
+            volume: 0.9,
+            types: SoundTypes {
+                ui: true,
+                everyone: true,
+                ..SoundTypes::default()
+            },
+            ..IniAudioEvent::default()
+        })
+    );
     // A name matches its case alone, as the game's hash finds it.
     assert_eq!(ini.event("rangerweapon"), None);
     // A track takes the default track's volume.
@@ -145,7 +170,7 @@ fn an_event_starts_from_the_default_and_takes_its_own_fields() {
 }
 
 #[test]
-fn the_settings_give_the_ranges_volumes_microphone_and_zoom() {
+fn the_settings_give_the_ranges_volumes_speech_microphone_and_zoom() {
     let mut ini = AudioIni::default();
     ini.read_settings(
         b"AudioSettings
@@ -154,6 +179,7 @@ fn the_settings_give_the_ranges_volumes_microphone_and_zoom() {
   Relative2DVolume = -10%
   DefaultSoundVolume = 80%
   Default3DSoundVolume = 80%
+  DefaultSpeechVolume = 70%
   DefaultMusicVolume = 55%
   MicrophoneDesiredHeightAboveTerrain = 50.0
   MicrophoneMaxPercentageBetweenGroundAndCamera = 33.3%
@@ -171,6 +197,7 @@ End
             global_range: [5000.0, 500_000.0],
             sound_volume: 0.8,
             sound_3d_volume: 0.8,
+            speech_volume: 0.7,
             music_volume: 0.55,
             relative_2d_volume: -0.1,
             microphone_height: 50.0,

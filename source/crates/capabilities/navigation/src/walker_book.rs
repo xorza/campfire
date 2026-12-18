@@ -30,9 +30,9 @@ impl WalkerBook {
             .flat_map(|(unit_type, walker)| {
                 let of_type = variations.and_then(|variations| variations.get(unit_type));
                 let forms = of_type.into_iter().flat_map(Variations::iter);
-                let tramples = walker.tramples;
+                let (tramples, surfaces) = (walker.tramples, walker.surfaces);
                 forms.map(move |&form| {
-                    Walker::of_form(Some(form), tramples)
+                    Walker::of_form(Some(form), tramples, surfaces)
                         .expect("a walker's variations are circles")
                 })
             });

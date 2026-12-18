@@ -1,17 +1,37 @@
-use campfire_client_files::DeathLook;
+use campfire_values::{FilterTag, TagFilterData};
 
 use super::*;
+use crate::zero_hour::format::ini::death_type::DeathType;
 use crate::zero_hour::format::ini::object_ini::ObjectFiles;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::samples::declared;
 
 /// A tank whose death's middle throws its hulk and debris and its end its turret, a list no file
-/// holds and none; its hulk; the game's debris; a jet and a helicopter that fall.
+/// holds and none; whose crush, but of a site, throws its turret; of an instant death of a
+/// rider's status no tag says; whose next instant death throws its hulk and debris and fires a
+/// weapon; and of one more of a death that one takes; its hulk; the game's debris; a jet and a
+/// helicopter that fall.
 const OBJECTS: &str = "Object Tank
   Behavior = SlowDeathBehavior S
     OCL = MIDPOINT OCL_Death
     OCL = FINAL OCL_Turret
     OCL = FINAL OCL_Missing
+  End
+  Behavior = CreateObjectDie C
+    CreationList = OCL_Turret
+    DeathTypes = NONE +CRUSHED
+    ExemptStatus = UNDER_CONSTRUCTION SOLD
+  End
+  Behavior = InstantDeathBehavior R
+    RequiredStatus = STATUS_RIDER1
+  End
+  Behavior = InstantDeathBehavior I
+    OCL = OCL_Death
+    Weapon = Boom
+  End
+  Behavior = InstantDeathBehavior N
+    DeathTypes = NONE +NORMAL
+    FX = FX_Twice
   End
 End
 Object DeadTankHulk
@@ -155,8 +175,10 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
     let mut written = |model: &str, _: &mut LossLog| Ok(model != "gxbroken");
     let mut locomotors = LocomotorIni::default();
     locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    let names = RulesNames::default();
     let sources = WreckSources {
         objects: &objects,
+        names: &names,
         lists: &lists,
         locomotors: &locomotors,
         gravity: -64.0,
@@ -229,20 +251,41 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
     let death = WreckList(vec![hulk, debris]);
     let turrets = WreckList(vec![turret]);
     let tank = &looks[&name("tank")].death;
-    assert_eq!(
-        tank.wrecks,
-        DeathWrecks {
+    let way = WayLook {
+        wrecks: DeathWrecks {
             start: Vec::new(),
             middle: vec![death.clone()],
             end: vec![turrets.clone()],
-        }
-    );
-    assert_eq!(tank.fall, None);
+        },
+        ..WayLook::NONE
+    };
+    assert_eq!(tank.ways, [way]);
+    // Its instant death of every death, then its crush, which no site takes, a status no tag
+    // says left out of its test.
+    let not_site = FilterTag {
+        name: names.constructing.clone(),
+        negated: true,
+    };
+    let dies = [
+        DieLook {
+            wrecks: vec![death.clone()],
+            ..DieLook::default()
+        },
+        DieLook {
+            deaths: vec![DeathType::Crushed.kind()],
+            when: Some(TagFilterData::new([not_site])),
+            effects: Vec::new(),
+            wrecks: vec![turrets.clone()],
+        },
+    ];
+    assert_eq!(tank.dies, dies);
 
     // The jet: its fall's start throws the death's list; it falls at 110 % of gravity, rolling
     // 0.2 a frame, its hit throws the turret's list, and it blows up 200 ms after, of no list; it
     // dies on the ground at most 9 × 64 / 30² = 0.64 above it, which throws no list.
-    let jet = &looks[&name("jet")].death;
+    let [jet] = &*looks[&name("jet")].death.ways else {
+        panic!("a jet of one way");
+    };
     assert_eq!(jet.wrecks, DeathWrecks::NONE);
     let stage = |wrecks: Vec<WreckList>| FallStage {
         effects: Vec::new(),
@@ -269,7 +312,7 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
     // hover brakes by the least of its 240 and its death's 190, and accelerates by its damaged 50;
     // it spins from 100° to 300° a second by 10° each 0.1 s, falls at 12 % of gravity, and blows
     // up 1.5 s after it hits.
-    let heli = &looks[&name("heli")].death;
+    let heli = &looks[&name("heli")].death.ways[0];
     assert_eq!(
         heli.fall,
         Some(DeathFall {
@@ -313,7 +356,16 @@ fn a_death_throws_its_lists_hulks_and_debris_and_an_aircraft_falls() {
             EffectDropCause::CreationObject
         ]
     );
-    assert_eq!(causes("Tank"), [EffectDropCause::NoCreationList]);
+    assert_eq!(
+        causes("Tank"),
+        [
+            EffectDropCause::DieStatus,
+            EffectDropCause::DieWeapon,
+            EffectDropCause::DieOverlap,
+            EffectDropCause::ExemptStatus,
+            EffectDropCause::NoCreationList,
+        ]
+    );
     assert_eq!(causes("Jet"), [EffectDropCause::FallMoment]);
     assert_eq!(causes("Heli"), [EffectDropCause::FallMoment]);
 }
@@ -371,8 +423,10 @@ End
         .map(|look| (name(look), ClientUnit::new(Vec::new())))
         .into();
     let mut written = |_: &str, _: &mut LossLog| Ok(true);
+    let names = RulesNames::default();
     let sources = WreckSources {
         objects: &objects,
+        names: &names,
         lists: &lists,
         locomotors: &locomotors,
         gravity: -64.0,
@@ -383,18 +437,22 @@ End
         .name(&mut looks)
         .unwrap();
     // The generic debris's sink and the wild tank's wrecks drop, each counted once; the wild
-    // tank keeps no wreck of the list that converts either, and the tank's debris rests where it
-    // lands.
+    // tank keeps its way, of no wreck of the list that converts either, and the tank's debris
+    // rests where it lands.
     let dropped = |name: &str| Dropped::of(name, EffectDropCause::Number);
     assert_eq!(effects(losses), [dropped("GenericDebris"), dropped("Wild")]);
-    assert_eq!(looks[&name("wild")].death, DeathLook::default());
+    let wild = DeathLook {
+        ways: vec![WayLook::NONE],
+        dies: Vec::new(),
+    };
+    assert_eq!(looks[&name("wild")].death, wild);
     let still = WreckSink {
         life: None,
         delay: Num::ZERO,
         rate: Num::ZERO,
         gone: Num::ZERO,
     };
-    let tank = &looks[&name("tank")].death.wrecks;
+    let tank = &looks[&name("tank")].death.ways[0].wrecks;
     let sinks: Vec<WreckSink> = (tank.end.iter())
         .flat_map(|list| list.0.iter().map(|wreck| wreck.sink))
         .collect();
@@ -484,8 +542,10 @@ End
         .map(|look| (declared(look), ClientUnit::new(Vec::new())))
         .into();
     let mut written = |_: &str, _: &mut LossLog| Ok(true);
+    let names = RulesNames::default();
     let sources = WreckSources {
         objects: &objects,
+        names: &names,
         lists: &CreationListIni::default(),
         locomotors: &LocomotorIni::default(),
         gravity: -64.0,
@@ -501,7 +561,8 @@ End
         delay: [num(1.5), num(2.0)],
         rate: num(0.5),
     });
-    assert_eq!(look("corpse").death.motion, Some(sink));
+    let motion = |name: &str| look(name).death.ways[0].motion;
+    assert_eq!(motion("corpse"), Some(sink));
     // Its drop's speed grows by 64 × (1 − 0.25) = 48 a second each second, from 0.5 s to 1 s,
     // its shudder of 0.6 drawn each frame.
     let collapse = DeathMotion::Collapse(Collapse {
@@ -510,8 +571,8 @@ End
         shudder: num(0.6),
         every: num(1.0 / 30.0),
     });
-    assert_eq!(look("house").death.motion, Some(collapse));
-    assert_eq!(look("husk").death.motion, None);
+    assert_eq!(motion("house"), Some(collapse));
+    assert_eq!(motion("husk"), None);
     // From 20 % of its feller's speed a frame, 30 frames a second, at 1 % of that speed a frame
     // squared, 1 % × 30 of it a second squared; it bounces at 20 %, lies at π/2 − π/64 and stills
     // under 0.01 a frame, 0.3 a second; it sinks 2 a second from 14 s.
@@ -527,7 +588,13 @@ End
         }),
     };
     assert_eq!(look("tree").topple, Some(topple));
-    assert_eq!(look("tree").death.motion, None);
+    // Its way of `TOPPLED` sinks as its topple's does.
+    let sinks = DeathMotion::Sink(ModelSink {
+        delay: [num(14.0); 2],
+        rate: num(2.0),
+    });
+    assert_eq!(motion("tree"), Some(sinks));
+    assert_eq!(look("post").death.ways, []);
     // A lamp of the module's percents, 20 %, 1 % and 30 %, falls as the tree but bounces at 30 %,
     // and sinks not, as its slow death sinks not.
     let lamp = ToppleLook {

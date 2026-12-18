@@ -1,7 +1,7 @@
 use campfire_capabilities::Order;
 use campfire_harness::{FixedMatch, FixedSession};
 use campfire_package::{LoadProblem, ModePackages, ScriptProblem};
-use campfire_script::{ApiError, FailureKind};
+use campfire_script::{ApiError, FailureKind, MemoryRefusal};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_visibility::DataKind;
 
@@ -22,11 +22,21 @@ fn proving(script: &str) -> PackageTree {
 }
 
 /// What one think of the bot `walker` of `packages`, for player slot 0 of `fixed`, from a budget of
-/// `operations`, gave; or why it gave nothing.
+/// `operations`, gave, with a memory of its own; or why it gave nothing.
 fn think(
     packages: &ModePackages,
     fixed: &mut FixedMatch,
     operations: u64,
+) -> Result<Heard, ThinkError> {
+    think_on(packages, fixed, operations, &mut ScriptMemory::new())
+}
+
+/// What one think of the bot `walker`, as `think` says, with `memory`, gave.
+fn think_on(
+    packages: &ModePackages,
+    fixed: &mut FixedMatch,
+    operations: u64,
+    memory: &mut ScriptMemory,
 ) -> Result<Heard, ThinkError> {
     let walker = DeclaredName::new("walker").unwrap();
     let bot = ThinkingBot::new(packages.bot(&walker).unwrap());
@@ -43,7 +53,7 @@ fn think(
         buffers: &mut BotBuffers::default(),
         sink: &mut heard,
     };
-    bot.think(fixed.game_mut(), think)?;
+    bot.think(fixed.game_mut(), memory, think)?;
     Ok(heard)
 }
 
@@ -158,6 +168,82 @@ fn a_bots_think_fails_on_what_is_no_unit_no_directive_not_its_own_or_past_its_bu
     );
     let held = think(&packages, &mut fixed, 100_000).unwrap();
     assert_eq!(held.sent.len(), 1);
+}
+
+#[test]
+fn a_bot_reads_its_data_file_and_keeps_its_memory_between_thinks() {
+    // The walker reads `data/walker.toml` of the mode's package, its tables, lists and values,
+    // and counts its thinks in its memory, `this`: each think moves its hero to (10 × the count
+    // + the army, the second coordinate of the first build), (13, 2) and then (23, 2), as a think
+    // that counts and then spends its budget leaves the memory as it found it. The memory keeps
+    // 2,000 names of 8 to 11 bytes, past 1,024 items and 1,024 bytes of text, which each think
+    // reads back.
+    let data = "army = 3\nname = \"west\"\nflag = true\nrate = \"0.5\"\n\
+                build = [{ kind = \"barracks\", at = [1, 2] }, { kind = \"guard\" }]\n";
+    let script = r#"
+fn on_bot_think(ctx) {
+    if !("thinks" in this) {
+        let names = [];
+        for i in 0..2000 {
+            names.push(`script_${i}`);
+        }
+        this += #{ thinks: 0, names: names };
+    }
+    this.thinks += 1;
+    if this.names.len() != 2000 || this.names[1999] != "script_1999" {
+        return;
+    }
+    let d = ctx.data;
+    let build = d.get("build");
+    if d.len() != 5 || d.keys() != ["army", "build", "flag", "name", "rate"]
+        || d.get("name") != "west" || d.get("flag") != true || d.get("missing") != ()
+        || build.len() != 2 || build.at(2) != () || build.at(-1) != () || d.at(0) != ()
+        || build.get("kind") != () || build.at(1).get("kind") != "guard" {
+        return;
+    }
+    let x = this.thinks * 10 + d.get("army");
+    let hero = ctx.own_units(ctx.params.hero);
+    ctx.order(hero, #{ orders: #{ move: #{ to: [x, build.at(0).get("at").at(1)] } } });
+}
+"#;
+    let mut tree = proving(script);
+    tree.edit(
+        "modes/proving/data/mode.toml",
+        Edit::Replace(
+            "think_ms = 200\n",
+            "think_ms = 200\ndata = \"data/walker.toml\"\n",
+        ),
+    )
+    .edit("modes/proving/data/walker.toml", Edit::Create(data));
+    let (packages, mut fixed) = (
+        tree.packages(),
+        FixedSession::new(tree.packages(), 2).start(),
+    );
+    let moved = |packages: &ModePackages, fixed: &mut FixedMatch, x: i64| {
+        let orders = format!("[[order]]\ntick = 0\ndirective.orders.move.to = [{x}, 2]\n");
+        scripted(packages, fixed, &orders).sent
+    };
+    let mut memory = ScriptMemory::new();
+    let first = think_on(&packages, &mut fixed, 100_000, &mut memory).unwrap();
+    assert_eq!(first.sent, moved(&packages, &mut fixed, 13));
+    let spent = think_on(&packages, &mut fixed, 30, &mut memory).unwrap_err();
+    assert!(
+        matches!(spent, ThinkError::Call(CallError::BudgetSpent)),
+        "{spent}"
+    );
+    let second = think_on(&packages, &mut fixed, 100_000, &mut memory).unwrap();
+    assert_eq!(second.sent, moved(&packages, &mut fixed, 23));
+    // A bot of no data file reads `()`, and a think that leaves its memory no table fails.
+    let tree = proving("fn on_bot_think(ctx) { if ctx.data == () { this = 1; } }");
+    let (packages, mut fixed) = (
+        tree.packages(),
+        FixedSession::new(tree.packages(), 2).start(),
+    );
+    let failed = think(&packages, &mut fixed, 100_000).unwrap_err();
+    let ThinkError::Call(failed) = failed else {
+        panic!("{failed}");
+    };
+    assert_eq!(failed.kind(), FailureKind::Memory(MemoryRefusal::NoTable));
 }
 
 #[test]

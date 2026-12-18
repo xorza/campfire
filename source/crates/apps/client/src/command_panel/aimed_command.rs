@@ -3,6 +3,7 @@ use campfire_actions::ActionTarget;
 use campfire_capabilities::{Directive, Order};
 use campfire_math::Vec3;
 use campfire_orders::{GuardTargets, OrdersDirective};
+use campfire_players::OrderUnits;
 use campfire_production::{ProductionDirective, RallyTarget};
 use campfire_sim::StableId;
 use campfire_units::GroundPoint;
@@ -25,7 +26,8 @@ pub(super) enum AimedCommand {
 }
 
 /// A command a point of the ground completes: an attack move, a rally or a guard of the selection,
-/// or the cast of a unit's slot, of its action `action`.
+/// the cast of a unit's slot, of its action `action`, or the player's beacon
+/// (04-capabilities/control.md, Beacons).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PointCommand {
     AttackMove,
@@ -36,6 +38,7 @@ pub(super) enum PointCommand {
         slot: u8,
         action: ActionId,
     },
+    Beacon,
 }
 
 impl AimedCommand {
@@ -57,8 +60,8 @@ impl AimedCommand {
 
 impl PointCommand {
     /// The order of its command at the point `to` of the ground plane, `at` in the world: to the
-    /// selection for an attack move, a rally or a guard, none for an empty one, or to its unit for
-    /// a cast.
+    /// selection for an attack move, a rally or a guard, none for an empty one, to its unit for a
+    /// cast, or to no unit for a beacon, its player's.
     pub(super) fn order(self, to: GroundPoint, at: Vec3, selection: &Selection) -> Option<Order> {
         let directive: Directive = match self {
             Self::AttackMove => OrdersDirective::AttackMove { to }.into(),
@@ -70,6 +73,12 @@ impl PointCommand {
             Self::Cast { unit, slot, .. } => {
                 let target = ActionTarget::Point(at);
                 return Some(Order::one(unit, OrdersDirective::Slot { slot, target }));
+            }
+            Self::Beacon => {
+                return Some(Order {
+                    units: OrderUnits::NONE,
+                    directive: OrdersDirective::PlaceBeacon { at: to }.into(),
+                });
             }
         };
         selection.order(directive)

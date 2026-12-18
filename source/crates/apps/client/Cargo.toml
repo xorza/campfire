@@ -38,11 +38,13 @@ internals = [
     "campfire-package-disk/internals",
     "campfire-package-format/internals",
     "campfire-package/internals",
+    "campfire-platform/internals",
     "campfire-players/internals",
     "campfire-production/internals",
     "campfire-progression/internals",
     "campfire-projectiles/internals",
     "campfire-protocol/internals",
+    "campfire-relays/internals",
     "campfire-runner/internals",
     "campfire-sim/internals",
     "campfire-stats/internals",
@@ -75,10 +77,11 @@ campfire-logging.workspace = true
 campfire-math.workspace = true
 campfire-mode.workspace = true
 campfire-navigation.workspace = true
-campfire-net = { workspace = true, features = ["udp"] }
+campfire-net = { workspace = true, features = ["hosting"] }
 campfire-net-connection.workspace = true
 campfire-net-core.workspace = true
 campfire-net-endpoint.workspace = true
+campfire-net-port-map.workspace = true
 campfire-net-prediction.workspace = true
 campfire-net-socket.workspace = true
 campfire-net-sync.workspace = true
@@ -86,8 +89,10 @@ campfire-orders.workspace = true
 campfire-package.workspace = true
 campfire-package-disk.workspace = true
 campfire-package-format.workspace = true
+campfire-platform.workspace = true
 campfire-players.workspace = true
 campfire-protocol.workspace = true
+campfire-relays.workspace = true
 campfire-production.workspace = true
 campfire-progression.workspace = true
 campfire-projectiles.workspace = true
@@ -150,6 +155,9 @@ clap = { workspace = true, features = [
     "usage",
 ] }
 fluent-bundle.workspace = true
+# For its sources alone: a play chains its files and its silences as one (02-engine-core.md, A play
+# is one source).
+rodio.workspace = true
 secp256k1 = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }

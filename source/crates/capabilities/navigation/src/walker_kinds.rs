@@ -1,6 +1,7 @@
 use std::slice;
 
 use campfire_geometry::Grid;
+use campfire_units::Surfaces;
 
 use crate::kind_room::KindRoom;
 use crate::room_rule::RoomRule;
@@ -45,15 +46,25 @@ impl WalkerKinds {
         kinds.collect::<Self>().ruled(self.rule.clone())
     }
 
-    /// The widest kind of each layer, by layer, trampling nothing, as the one every static body
-    /// blocks, their rooms by the same rule.
+    /// The widest kind of each layer that moves on the first surface, by layer, trampling nothing
+    /// and on that surface alone, as the one every static body and every wall of a surface
+    /// blocks, their rooms by the same rule; none of a layer of no such kind.
     pub(crate) fn widest(&self) -> Self {
         let widest = self
             .kinds
             .chunk_by(|a, b| a.layer == b.layer)
-            .map(|layer| Walker {
-                tramples: false,
-                ..*layer.last().expect("a chunk is never empty")
+            .filter_map(|layer| {
+                let radius = layer
+                    .iter()
+                    .filter(|kind| kind.grounded())
+                    .map(|kind| kind.radius)
+                    .max()?;
+                Some(Walker {
+                    radius,
+                    tramples: false,
+                    surfaces: Surfaces::FIRST,
+                    ..layer[0]
+                })
             });
         widest.collect::<Self>().ruled(self.rule.clone())
     }
@@ -94,7 +105,7 @@ impl<'a> IntoIterator for &'a WalkerKinds {
 #[cfg(test)]
 mod tests {
     use campfire_math::{Distance, Num};
-    use campfire_units::Layer;
+    use campfire_units::{Layer, Surface};
 
     use super::*;
 
@@ -104,6 +115,7 @@ mod tests {
             layer: Layer::new(layer),
             radius: Distance::new(Num::int(radius)).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         };
         let kinds = WalkerKinds::from([walker(1, 2), walker(0, 3), walker(0, 1), walker(0, 3)]);
         let held: Vec<Walker> = kinds.iter().copied().collect();
@@ -127,5 +139,24 @@ mod tests {
         );
         let widest: Vec<Walker> = kinds.widest().iter().copied().collect();
         assert_eq!(widest, [walker(0, 3), walker(1, 4)]);
+        // A kind of other surfaces is a kind of its own; the widest of a layer is of the widest
+        // kind that moves on the first surface, on it alone, and a layer of no such kind has
+        // none: a boat of radius 5 widens no layer, and an amphibian's radius 4 widens the first,
+        // on the ground alone.
+        let water = Surface::new(1);
+        let on = |surfaces, layer, radius| Walker {
+            surfaces,
+            ..walker(layer, radius)
+        };
+        let boat = on(Surfaces::NONE.with(water), 0, 5);
+        let amphibian = on(Surfaces::FIRST.with(water), 0, 4);
+        let kinds = WalkerKinds::from([boat, walker(0, 3), amphibian, on(boat.surfaces, 1, 2)]);
+        let held: Vec<Walker> = kinds.iter().copied().collect();
+        assert_eq!(
+            held,
+            [walker(0, 3), amphibian, boat, on(boat.surfaces, 1, 2)]
+        );
+        let widest: Vec<Walker> = kinds.widest().iter().copied().collect();
+        assert_eq!(widest, [walker(0, 4)]);
     }
 }

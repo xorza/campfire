@@ -4,7 +4,7 @@ use campfire_geometry::internals::{Density, KernelScene};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{INPUTS, Kind, Scale};
 use campfire_sim::IdAllocator;
-use campfire_units::Layer;
+use campfire_units::{Layer, Surfaces};
 use campfire_values::{Relations, TagSet};
 use criterion::Criterion;
 
@@ -49,6 +49,7 @@ pub(crate) fn steering(c: &mut Criterion) {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).expect("a bench's radius"),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let cells = scene_cells(span);
     let mut grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());

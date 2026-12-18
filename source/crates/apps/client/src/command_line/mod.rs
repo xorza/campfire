@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::path::{self, Path, PathBuf};
 
+use bevy::ecs::resource::Resource;
 use campfire_common::{DeclaredName, MapName, PlayerSlot, Tick};
 use campfire_host::{JoinRole, OrderFile, PlayerSlotBotArg, ReadReport, ReportCamera, ReportDir};
 use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
@@ -19,9 +20,9 @@ pub(crate) mod error;
 
 /// What the command line names: the orders file a bot plays, the player's key file, whether the
 /// player plays or watches and the teams it watches, the mode to play and its map, and the server:
-/// as its listing gives it, a local one, or a local one that replays a report, each with the data
-/// directory; a report names the mode, the map and the role itself; and whether a window times its
-/// render passes.
+/// as its listing gives it, a local one, one the player hosts, or a local one that replays a
+/// report, each with the data directory; a report names the mode, the map and the role itself; and
+/// whether a window times its render passes.
 #[derive(Debug)]
 pub(crate) struct Args {
     pub(crate) bot: Option<OrderFile>,
@@ -41,10 +42,12 @@ pub(crate) enum ClientJob {
     Session(Box<Args>),
 }
 
-/// What a command line that opens a mode's shell names: the mode's package directory.
-#[derive(Debug, PartialEq, Eq)]
+/// What a command line that opens a mode's shell names: the mode's package directory, and the data
+/// directory of the matches it starts.
+#[derive(Resource, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ShellArgs {
     pub(crate) mode: PathBuf,
+    pub(crate) data: PathBuf,
 }
 
 /// Where a game's console reads its requests and writes its replies.
@@ -73,16 +76,16 @@ pub(crate) enum PlayedServer {
         tick_hz: NonZeroU32,
         data: Option<PathBuf>,
     },
-    /// A local server, on a thread of the client's process, with the bots of `bots`, the values
-    /// `options` picks of the mode's options and `player_slot_picks` of its player slots' choices,
-    /// the teams `teams` picks of its player slots, its data in the data directory `data`, which
-    /// it needs.
-    Local {
-        bots: Vec<PlayerSlotBotArg>,
-        options: Vec<OptionValue>,
-        player_slot_picks: Vec<PlayerSlotPick>,
-        teams: Vec<TeamPick>,
-        data: PathBuf,
+    /// A local server, on a thread of the client's process.
+    Local(OwnServerArgs),
+    /// A server the player hosts, on a thread of the client's process, which waits for players in
+    /// the player slots `waits`, listening on `port` of every interface, the OS's choice when 0, on
+    /// the relays of the data directory's settings (08-sessions.md, The host's server runs in the
+    /// client).
+    Hosted {
+        server: OwnServerArgs,
+        waits: Vec<PlayerSlot>,
+        port: u16,
     },
     /// A local server that replays the report `report` through the tick `through`, its client
     /// watching with its camera where the report's stood, `camera`, its data in the data
@@ -94,6 +97,25 @@ pub(crate) enum PlayedServer {
         camera: ReportCamera,
         data: PathBuf,
     },
+}
+
+/// What a session on a server of the client's own names: the bots of `bots`, the values `options`
+/// picks of the mode's options and `player_slot_picks` of its player slots' choices, the teams
+/// `teams` picks of its player slots, and its data in the data directory `data`, which it needs.
+#[derive(Debug)]
+pub(crate) struct OwnServerArgs {
+    pub(crate) bots: Vec<PlayerSlotBotArg>,
+    pub(crate) options: Vec<OptionValue>,
+    pub(crate) player_slot_picks: Vec<PlayerSlotPick>,
+    pub(crate) teams: Vec<TeamPick>,
+    pub(crate) data: PathBuf,
+}
+
+/// What the line of a server of the client's own names: its mode's directory, and the rest.
+#[derive(Debug)]
+struct OwnServerRead {
+    mode: PathBuf,
+    server: OwnServerArgs,
 }
 
 /// The client's command line: one of its jobs, each a subcommand (02-engine-core.md, The
@@ -109,12 +131,16 @@ pub(crate) struct CommandLine {
 #[derive(Debug, clap::Subcommand)]
 enum Play {
     /// Opens the mode's shell, its main menu, where the player sets up a match and plays it
-    /// (shell.md, The shell is a client of no session)
+    /// (02-engine-core.md, The shell is a client of no session)
     Shell(Shell),
     /// Joins a session on a server, as its listing gives it
     Join(Join),
     /// Plays the mode alone on a local server, a thread of the client's process
     Local(Local),
+    /// Hosts a session of the mode on a server on a thread of the client's process, listed on the
+    /// relays of the data directory's settings, which players join over the network, the client's
+    /// player among them; the session ends as the client does
+    Host(Host),
     /// Opens a report the client wrote: a local server replays its log through its tick and holds
     /// there paused, the client watching every unit with its camera where the report's stood; the
     /// mode and the map are the report's (08-sessions.md, The client opens a report)
@@ -184,11 +210,33 @@ struct Join {
 struct Local {
     #[command(flatten)]
     player: Player,
-    /// The data directory, which keeps the local server's data and the newest receipt of the
-    /// session
+    #[command(flatten)]
+    server: OwnServer,
+}
+
+/// A session the player hosts.
+#[derive(Debug, clap::Args)]
+struct Host {
+    #[command(flatten)]
+    player: Player,
+    #[command(flatten)]
+    server: OwnServer,
+    /// A player slot whose player the match waits for before it starts, other than the host's
+    /// player's 0; every other player slot no bot holds is open to a late join
+    #[arg(long = "wait", value_name = "PLAYER_SLOT")]
+    waits: Vec<u32>,
+    /// The UDP port the server listens on, on every interface; the OS's choice by default
+    #[arg(long, value_name = "PORT", default_value_t = 0)]
+    port: u16,
+}
+
+/// What a session on a server of the client's own names.
+#[derive(Debug, clap::Args)]
+struct OwnServer {
+    /// The data directory, which keeps the server's data and the newest receipt of the session
     #[arg(long, value_name = "DIRECTORY")]
     data: PathBuf,
-    /// A bot of the mode, by its name, on the local server, in a player slot other than the
+    /// A bot of the mode, by its name, on the server, in a player slot other than the
     /// player's 0, or in any player slot of a client that watches
     #[arg(
         long = "server-bot",
@@ -196,7 +244,7 @@ struct Local {
         value_parser = PlayerSlotBotArg::mode
     )]
     server_bots: Vec<PlayerSlotBotArg>,
-    /// The order script of a bot of the local server, its orders at their ticks, in a player slot
+    /// The order script of a bot of the server, its orders at their ticks, in a player slot
     /// as `--server-bot` takes one
     #[arg(
         long = "server-orders",
@@ -204,16 +252,16 @@ struct Local {
         value_parser = PlayerSlotBotArg::orders
     )]
     server_orders: Vec<PlayerSlotBotArg>,
-    /// A value of one of the mode's options for the local server's session, as name=value; an
+    /// A value of one of the mode's options for the server's session, as name=value; an
     /// option not named takes its default
     #[arg(long = "option", value_name = "NAME=VALUE")]
     options: Vec<OptionValue>,
-    /// A value of one of the mode's choices of values for a player slot of the local server's
+    /// A value of one of the mode's choices of values for a player slot of the server's
     /// session, the player's 0 among them, as player_slot:choice=value; a player slot's choice not
     /// named starts unpicked
     #[arg(long = "pick", value_name = "PLAYER_SLOT:CHOICE=VALUE")]
     player_slot_picks: Vec<PlayerSlotPick>,
-    /// The team of a player slot of the local server's session, the player's 0 among them, as
+    /// The team of a player slot of the server's session, the player's 0 among them, as
     /// player_slot=team, by one of the mode's teams' names: the players of one team are allies; a
     /// player slot not named fills the teams in the mode's order
     #[arg(long = "team", value_name = "PLAYER_SLOT=TEAM")]
@@ -225,6 +273,9 @@ struct Local {
 /// The shell of a mode.
 #[derive(Debug, clap::Args)]
 struct Shell {
+    /// The data directory, which each match it starts keeps its data in
+    #[arg(long, value_name = "DIRECTORY")]
+    data: PathBuf,
     /// The mode's package directory
     mode: PathBuf,
 }
@@ -250,7 +301,7 @@ impl TryFrom<CommandLine> for ClientJob {
 
     fn try_from(line: CommandLine) -> Result<Self, ArgsError> {
         match line.play {
-            Play::Shell(Shell { mode }) => Ok(Self::Shell(ShellArgs { mode })),
+            Play::Shell(Shell { mode, data }) => Ok(Self::Shell(ShellArgs { mode, data })),
             Play::Join(join) => {
                 let server = PlayedServer::Remote {
                     address: join.address,
@@ -262,22 +313,24 @@ impl TryFrom<CommandLine> for ClientJob {
                 let args = join.player.args(join.watch, join.mode, server);
                 Ok(Self::Session(Box::new(args)))
             }
-            Play::Local(local) => {
-                let bots: Vec<_> = (local.server_bots.into_iter())
-                    .chain(local.server_orders)
-                    .collect();
-                let plays = |bot: &PlayerSlotBotArg| bot.player_slot == PlayerSlot::new(0);
-                if !local.player.spectate && bots.iter().any(plays) {
-                    return Err(ArgsError::ClientPlayerSlot);
-                }
-                let server = PlayedServer::Local {
-                    bots,
-                    options: local.options,
-                    player_slot_picks: local.player_slot_picks,
-                    teams: local.teams,
-                    data: local.data,
+            Play::Local(Local { player, server }) => {
+                let OwnServerRead { mode, server: own } = server.read(&player)?;
+                let args = player.args(Vec::new(), mode, PlayedServer::Local(own));
+                Ok(Self::Session(Box::new(args)))
+            }
+            Play::Host(Host {
+                player,
+                server,
+                waits,
+                port,
+            }) => {
+                let OwnServerRead { mode, server: own } = server.read(&player)?;
+                let server = PlayedServer::Hosted {
+                    server: own,
+                    waits: waits.into_iter().map(PlayerSlot::new).collect(),
+                    port,
                 };
-                let args = local.player.args(Vec::new(), local.mode, server);
+                let args = player.args(Vec::new(), mode, server);
                 Ok(Self::Session(Box::new(args)))
             }
             Play::Report(Report {
@@ -287,6 +340,30 @@ impl TryFrom<CommandLine> for ClientJob {
             }) => Args::of_report(&report, data, PassTimes::of(gpu_times))
                 .map(|args| Self::Session(Box::new(args))),
         }
+    }
+}
+
+impl OwnServer {
+    /// What a line of it names for `player`, and its mode's directory; an error for a server bot
+    /// in player slot 0 of a client that plays it.
+    fn read(self, player: &Player) -> Result<OwnServerRead, ArgsError> {
+        let bots: Vec<_> = (self.server_bots.into_iter())
+            .chain(self.server_orders)
+            .collect();
+        let plays = |bot: &PlayerSlotBotArg| bot.player_slot == PlayerSlot::new(0);
+        if !player.spectate && bots.iter().any(plays) {
+            return Err(ArgsError::ClientPlayerSlot);
+        }
+        Ok(OwnServerRead {
+            mode: self.mode,
+            server: OwnServerArgs {
+                bots,
+                options: self.options,
+                player_slot_picks: self.player_slot_picks,
+                teams: self.teams,
+                data: self.data,
+            },
+        })
     }
 }
 
@@ -351,7 +428,7 @@ impl PlayedServer {
     pub(crate) const fn camera(&self) -> Option<&ReportCamera> {
         match self {
             Self::Replay { camera, .. } => Some(camera),
-            Self::Remote { .. } | Self::Local { .. } => None,
+            Self::Remote { .. } | Self::Local(_) | Self::Hosted { .. } => None,
         }
     }
 }

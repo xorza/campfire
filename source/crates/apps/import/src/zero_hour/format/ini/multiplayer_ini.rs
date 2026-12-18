@@ -5,15 +5,25 @@ use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniLine, IniText};
 
 /// What the import reads of Zero Hour's `Multiplayer.ini` files: the choices of starting money,
 /// as `parseMultiplayerStartingMoneyChoiceDefinition` adds them, each with whether it is the
-/// default a skirmish starts with; and the players' colors, each `MultiplayerColor`'s `RGBColor`
-/// as `parseMultiplayerColorDefinition` adds them, in the files' order, as its search by name
-/// matches a tooltip's name and finds none; and `MultiplayerSettings`' `UseShroud`, none until a
-/// file sets it.
+/// default a skirmish starts with; and the players' colors, each `MultiplayerColor` as
+/// `parseMultiplayerColorDefinition` adds them, in the files' order, as its search by name
+/// matches a tooltip's name and finds none; and `MultiplayerSettings`' `UseShroud` and
+/// `MaxBeaconsPerPlayer`, none until a file sets them.
 #[derive(Debug, Default)]
 pub(crate) struct MultiplayerIni {
     money: Vec<MoneyChoice>,
-    colors: Vec<[u8; 3]>,
+    colors: Vec<MultiplayerColor>,
     use_shroud: Option<bool>,
+    max_beacons: Option<u8>,
+}
+
+/// A `MultiplayerColor`: its name, its `RGBColor`, and its `TooltipName`, the label of its name
+/// among the game's strings, none until it gives one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MultiplayerColor {
+    pub(crate) name: String,
+    pub(crate) rgb: [u8; 3],
+    pub(crate) tooltip: Option<String>,
 }
 
 /// The starting money a skirmish's host picks among, in the order the files give them, and the
@@ -41,14 +51,27 @@ impl MultiplayerIni {
                 "multiplayerstartingmoneychoice" => {}
                 "multiplayersettings" => {
                     for line in &block.fields {
-                        if line.word() == "useshroud" {
-                            self.use_shroud = Some(line.yes()?);
+                        match line.word() {
+                            "useshroud" => self.use_shroud = Some(line.yes()?),
+                            // A most below 0 refuses every beacon, as a most of 0 does.
+                            "maxbeaconsperplayer" => {
+                                let most = line.int()?.max(0);
+                                self.max_beacons = Some(
+                                    u8::try_from(most)
+                                        .map_err(|_| IniError::Range { line: line.number })?,
+                                );
+                            }
+                            _ => {}
                         }
                     }
                     continue;
                 }
                 "multiplayercolor" => {
-                    self.colors.push(Self::color(&block.fields)?);
+                    self.colors.push(MultiplayerColor {
+                        name: block.name()?.to_owned(),
+                        rgb: Self::color(&block.fields)?,
+                        tooltip: Self::tooltip(&block.fields)?,
+                    });
                     continue;
                 }
                 _ => continue,
@@ -77,8 +100,14 @@ impl MultiplayerIni {
         self.use_shroud.unwrap_or(true)
     }
 
+    /// The most beacons a player holds at once, `MaxBeaconsPerPlayer`, as `MultiplayerSettings`
+    /// starts it 3; a most of 0 refuses every beacon.
+    pub(crate) fn max_beacons(&self) -> u8 {
+        self.max_beacons.unwrap_or(3)
+    }
+
     /// The players' colors, in the files' order.
-    pub(crate) fn colors(&self) -> &[[u8; 3]] {
+    pub(crate) fn colors(&self) -> &[MultiplayerColor] {
         &self.colors
     }
 
@@ -90,13 +119,20 @@ impl MultiplayerIni {
             if line.word() != "rgbcolor" {
                 continue;
             }
-            let channels = line.int_coord(["R", "G", "B"])?;
-            for (channel, value) in color.iter_mut().zip(channels) {
-                *channel =
-                    u8::try_from(value).map_err(|_| IniError::Range { line: line.number })?;
-            }
+            color = line.rgb()?;
         }
         Ok(color)
+    }
+
+    /// A color's `TooltipName`, its last; none for a color of none.
+    fn tooltip(fields: &[IniLine<'_>]) -> Result<Option<String>, IniError> {
+        let mut tooltip = None;
+        for line in fields {
+            if line.word() == "tooltipname" {
+                tooltip = Some(line.value()?.to_owned());
+            }
+        }
+        Ok(tooltip)
     }
 
     /// The choices of starting money, the default the one marked `Default`; an error unless
@@ -158,18 +194,42 @@ mod tests {
         ini.read(MULTIPLAYER.as_bytes()).unwrap();
         // The colors in their order, a channel of a fraction its whole part, as `scanInt` reads
         // it; a channel past 255 or below 0 is refused.
-        assert_eq!(ini.colors(), [[255, 200, 0], [255, 0, 0]]);
+        let rgb = |ini: &MultiplayerIni| {
+            ini.colors()
+                .iter()
+                .map(|color| color.rgb)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rgb(&ini), [[255, 200, 0], [255, 0, 0]]);
+        // Each with its name and its tooltip's label, none for a color of none.
+        let gold = &ini.colors()[0];
+        assert_eq!(
+            (gold.name.as_str(), gold.tooltip.as_deref()),
+            ("ColorGold", Some("Color:Gold"))
+        );
+        assert_eq!(ini.colors()[1].tooltip, None);
         let mut whole = MultiplayerIni::default();
         whole
             .read(b"MultiplayerColor Half\n RGBColor = R:1.5 G:2 B:3\nEnd\n")
             .unwrap();
-        assert_eq!(whole.colors(), [[1, 2, 3]]);
+        assert_eq!(rgb(&whole), [[1, 2, 3]]);
         // A skirmish starts shrouded until a file's settings say it does not, as the game's.
         assert!(whole.uses_shroud());
         whole
             .read(b"MultiplayerSettings\n UseShroud = No\nEnd\n")
             .unwrap();
         assert!(!whole.uses_shroud());
+        // Three beacons a player until a file's settings give another most, a most below 0 none,
+        // and one past a byte refused.
+        assert_eq!(whole.max_beacons(), 3);
+        for (most, read) in [("5", 5), ("0", 0), ("-2", 0)] {
+            let text = format!("MultiplayerSettings\n MaxBeaconsPerPlayer = {most}\nEnd\n");
+            whole.read(text.as_bytes()).unwrap();
+            assert_eq!(whole.max_beacons(), read, "{most}");
+        }
+        let past = MultiplayerIni::default()
+            .read(b"MultiplayerSettings\n MaxBeaconsPerPlayer = 256\nEnd\n");
+        assert!(matches!(past, Err(IniError::Range { line: 2 })));
         for wrong in ["R:256 G:0 B:0", "R:-1 G:0 B:0"] {
             let text = format!("MultiplayerColor Wrong\n RGBColor = {wrong}\nEnd\n");
             let read = MultiplayerIni::default().read(text.as_bytes());

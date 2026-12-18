@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::zero_hour::format::ini::deliver_payload_ini::IniDeliverPayload;
 use crate::zero_hour::format::ini::error::IniError;
+use crate::zero_hour::format::ini::ini_decal::IniDecal;
 use crate::zero_hour::format::ini::ini_text::{FlagSet, IniBlock, IniLine, IniList, IniText};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
@@ -34,12 +35,15 @@ pub(crate) enum CreationKind {
 }
 
 /// An `Attack`, as `AttackNugget` reads it: the slot its list's object attacks the list's point
-/// with, `WeaponSlot`, `PRIMARY` by default, locked while it attacks, and the shots it fires,
-/// `NumberOfShots`, 1 by default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// with, `WeaponSlot`, `PRIMARY` by default, locked while it attacks, the shots it fires,
+/// `NumberOfShots`, 1 by default, and the decal its object's `RadiusDecalUpdate` shows about the
+/// point while it attacks, `DeliveryDecal`, of the radius `DeliveryDecalRadius`, 0 by default.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniAttack {
     pub(crate) slot: WeaponSlot,
     pub(crate) shots: i32,
+    pub(crate) decal: IniDecal,
+    pub(crate) decal_radius: f32,
 }
 
 /// A `CreateObject` or a `CreateDebris`, each field as `GenericObjectCreationNugget` reads it: its
@@ -149,14 +153,20 @@ impl CreationNugget {
                 let mut attack = IniAttack {
                     slot: WeaponSlot::Primary,
                     shots: 1,
+                    decal: IniDecal::new(),
+                    decal_radius: 0.0,
                 };
                 for line in &block.fields {
+                    if attack.decal.set(line)? {
+                        continue;
+                    }
                     match line.word() {
                         "weaponslot" => {
                             let slot = WeaponSlot::of(line.value()?);
                             attack.slot = slot.ok_or(IniError::WeaponSlot { line: line.number })?;
                         }
                         "numberofshots" => attack.shots = line.int()?,
+                        "deliverydecalradius" => attack.decal_radius = line.real()?,
                         _ => {}
                     }
                 }

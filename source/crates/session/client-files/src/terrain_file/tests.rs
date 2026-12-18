@@ -1,9 +1,12 @@
 use campfire_codec::{Binary, BinaryError};
 
 use super::*;
+use crate::map_lights::MapLight;
+use crate::water_surface::WaterVertex;
 
 /// A grid of 3 × 2 samples, two cells, with an overlay over the second and a decal triangle; a
-/// texture of 8 × 8 texels at two levels, of one copy and its border.
+/// texture of 8 × 8 texels at two levels, of one copy and its border; and a flowing water
+/// surface of one triangle.
 fn fields() -> TerrainFileFields {
     let quad = |[left, right]: [f32; 2], flip: bool| GroundQuad {
         uv: [
@@ -53,11 +56,33 @@ fn fields() -> TerrainFileFields {
             .to_vec(),
         triangles: vec![[0, 2, 1]],
     };
+    let water = WaterSurface {
+        texture: Some(PackagePath::parse("client/textures/water.ktx2").unwrap()),
+        color: [0.5, 0.75, 1.0],
+        flow: Vec2::new(0.0, -0.06),
+        vertices: [([0.0, 0.0], 0.0), ([10.0, 0.0], 0.5), ([10.0, 10.0], 1.0)]
+            .map(|([x, z], opacity)| WaterVertex {
+                position: Vec3::new(x, 7.0, z),
+                uv: Vec2::new(x, z),
+                opacity,
+            })
+            .to_vec(),
+        triangles: vec![[0, 2, 1]],
+    };
     TerrainFileFields {
         quads,
         decals,
         texture,
         surface,
+        lights: MapLights::new(
+            [0.25, 0.25, 0.25],
+            [MapLight {
+                color: [0.75, 0.75, 0.5],
+                direction: Vec3::new(1.0, -1.0, 0.0),
+            }],
+        )
+        .unwrap(),
+        water: vec![water],
     }
 }
 
@@ -169,6 +194,26 @@ fn a_terrain_reads_back_what_it_writes_and_each_flaw_is_refused() {
     assert_eq!(
         refused(|f| f.surface.specular = f32::NAN),
         TerrainFileError::Surface
+    );
+    // A water color past 1; an opacity past 1 or below 0, a flow or a point not finite; a
+    // triangle of its vertex 3, past the three. An opacity of exactly 0 and 1 holds, as the
+    // fixture's.
+    assert_eq!(
+        refused(|f| f.water[0].color[2] = 1.01),
+        TerrainFileError::WaterColor
+    );
+    for change in [
+        |f: &mut TerrainFileFields| f.water[0].vertices[2].opacity = 1.01,
+        |f: &mut TerrainFileFields| f.water[0].vertices[0].opacity = -0.01,
+        |f: &mut TerrainFileFields| f.water[0].flow.y = f32::NAN,
+        |f: &mut TerrainFileFields| f.water[0].vertices[1].position.x = f32::INFINITY,
+        |f: &mut TerrainFileFields| f.water[0].vertices[1].uv.x = f32::NAN,
+    ] {
+        assert_eq!(refused(change), TerrainFileError::WaterVertex);
+    }
+    assert_eq!(
+        refused(|f| f.water[0].triangles[0][2] = 3),
+        TerrainFileError::WaterTriangle(0)
     );
     // A file read is checked as one made is.
     let bytes = Binary::encode(&file);

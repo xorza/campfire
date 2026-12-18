@@ -14,6 +14,7 @@ use campfire_values::DashDelivery;
 
 use crate::body_index::BodyIndex;
 use crate::error::NavigationRefusal;
+use crate::footing::Footing;
 use crate::navigation_column::NavigationColumn;
 use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
@@ -196,10 +197,10 @@ fn knock_back_end(position: Vec3, from: Vec3, distance: Num) -> Vec3 {
 fn teleport(world: &mut World, entity: Entity, id: StableId, to: Vec3, now: Tick) {
     let mut position = world.resource::<MapBook>().bounds.clamp(to);
     let clearance = world.get_resource::<PathingGrid>().and_then(|grid| {
-        let walker = Walker::of(
-            world.get::<Body>(entity),
-            world.entity(entity).contains::<Trampler>(),
-        )?;
+        let unit = world.entity(entity);
+        let tramples = unit.contains::<Trampler>();
+        let surfaces = Footing::surfaces(unit.get::<Footing>());
+        let walker = Walker::of(unit.get::<Body>(), tramples, surfaces)?;
         grid.serving(walker)
     });
     if let Some(clearance) = clearance {

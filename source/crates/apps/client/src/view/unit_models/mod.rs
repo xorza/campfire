@@ -12,6 +12,7 @@ use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::name::Name;
 use bevy::ecs::observer::On;
 use bevy::ecs::query::{Allow, Changed, With, Without};
+use bevy::ecs::schedule::common_conditions::resource_changed;
 use bevy::ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::ecs::world::EntityWorldMut;
@@ -26,23 +27,25 @@ use bevy::pbr::{MeshMaterial3d, StandardMaterial};
 use bevy::transform::TransformSystems;
 use bevy::transform::components::Transform;
 use bevy::world_serialization::WorldInstanceReady;
-use campfire_client_files::{AnimationExtras, Axle, ClientObject, MaterialExtras, WheelSide};
+use campfire_client_files::{
+    AnimationExtras, Axle, ClientObject, MaterialExtras, SwayLook, WheelSide,
+};
 use campfire_combat::TurretAim;
 use campfire_common::{DeclaredName, ErrorReport};
 use campfire_declarations::ById;
 use campfire_names::MatchNames;
 use campfire_sim::Unpredicted;
 use campfire_units::{TypeOriginBook, Variations};
-use campfire_values::{PackageIndex, Team, UnitTags, UnitType};
+use campfire_values::{PackageIndex, UnitTags, UnitType};
 use serde::Deserialize;
 use tracing::{error, warn};
 
 use crate::view::client_data::ClientLoad;
 use crate::view::drawing::{Drawing, DrawingOf};
+use crate::view::drawing_sway::{DrawingSway, ObjectSway};
 use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
-use crate::view::guise::Guise;
 use crate::view::look_clips::{ClipTiming, HiddenPivot};
 use crate::view::match_colors::{MatchColors, Opacity, Paint};
 use crate::view::model_scenes::ModelScenes;
@@ -54,7 +57,9 @@ use crate::view::unit_models::at_bone::{AtBone, BoneNode};
 use crate::view::unit_models::dressed::{Dressed, NamedNodes};
 use crate::view::unit_models::tire_nodes::{TireNode, TireNodes};
 use crate::view::unit_models::turret_nodes::{TurretNode, TurretNodes};
+use crate::view::view_dice::ViewDice;
 use crate::view::wheel_pose::WheelPose;
+use crate::view::worn::{ChangedWorn, Worn};
 
 pub(crate) mod at_bone;
 pub(crate) mod dressed;
@@ -67,7 +72,7 @@ pub(crate) mod turret_nodes;
 /// spawns: the nodes its look hides hidden, the node its turret angle turns found, as a look's
 /// hidden nodes are its own, and each mesh tagged with its paint, which it paints again as its
 /// paint changes (02-engine-core.md, Material extras in a glTF extension;
-/// 02-engine-core.md, Team colors in the one material).
+/// 02-engine-core.md, Match colors in the one material).
 #[derive(Debug)]
 pub(crate) struct UnitModelsPlugin;
 
@@ -107,7 +112,9 @@ impl Plugin for UnitModelsPlugin {
             Update,
             (
                 Self::redress.in_set(DressSystems),
-                (Self::follow_teams, Self::follow_hiding, Self::repaint).chain(),
+                ObjectSway::sway,
+                (Self::follow_wearers, Self::follow_hiding, Self::repaint).chain(),
+                MatchColors::upload.run_if(resource_changed::<MatchColors>),
             ),
         );
     }
@@ -140,8 +147,9 @@ impl UnitModelsPlugin {
 
     /// Places each of the map's client objects (09-zero-hour.md, The multiplayer rule for client
     /// objects): a root on the ground at its point, at its height above the heightmap, turned by
-    /// its angle as a placed unit is, and its look's models over it, each at its scale; a look the
-    /// mode's package lacks is logged, and its object not drawn.
+    /// its angle as a placed unit is, and its look's models over it, each at its scale, swaying
+    /// of a look that sways, each by its own factors, drawn in the map's order from one seed; a
+    /// look the mode's package lacks is logged, and its object not drawn.
     fn place_objects(
         (load, heights): (Res<'_, ClientLoad>, Option<Res<'_, GroundHeights>>),
         (assets, mut loaded): (Res<'_, AssetServer>, ResMut<'_, ModelScenes>),
@@ -153,9 +161,11 @@ impl UnitModelsPlugin {
         };
         let heights = heights.as_deref();
         // Each look's models resolve once, for every object of it.
-        let mut resolved: BTreeMap<&DeclaredName, Vec<LookModel>> = BTreeMap::new();
+        let mut resolved: BTreeMap<&DeclaredName, (Vec<LookModel>, Option<SwayLook>)> =
+            BTreeMap::new();
+        let mut dice = ViewDice::new(Self::SWAY_SEED);
         for object in &load.objects.objects {
-            let models = match resolved.entry(&object.look) {
+            let (models, sway) = match resolved.entry(&object.look) {
                 Entry::Occupied(models) => models.into_mut(),
                 Entry::Vacant(new) => {
                     let Some(look) = looks.objects().get(&object.look) else {
@@ -164,27 +174,31 @@ impl UnitModelsPlugin {
                         continue;
                     };
                     let still = ModelSource::still(PackageIndex::MODE);
-                    new.insert(LookModel::all(still, &look.models, &mut scenes))
+                    let models = LookModel::all(still, &look.models, &mut scenes);
+                    new.insert((models, look.sway))
                 }
             };
-            let root = commands
-                .spawn((
-                    StillObject,
-                    Self::placed(object, heights),
-                    Visibility::default(),
-                ))
-                .id();
+            let placed = Self::placed(object, heights);
+            let mut root = commands.spawn((StillObject, placed, Visibility::default()));
+            if let Some(sway) = sway {
+                let rest = placed.rotation;
+                root.insert((ObjectSway { rest }, DrawingSway::new(sway, &mut dice)));
+            }
+            let root = root.id();
             let mut spawn = ModelSpawn {
                 scenes: &scenes,
                 loaded: &mut loaded,
                 assets: &assets,
             };
-            for model in &*models {
+            for model in models.iter() {
                 let bundle = model.bundle(&mut spawn, Paint::default());
                 commands.spawn((bundle, ChildOf(root)));
             }
         }
     }
+
+    /// The seed of the dice the client objects' sways are drawn by.
+    const SWAY_SEED: u64 = 0x5377_6179;
 
     /// Where `object` stands: its ground point, its height above the ground `heights` gives
     /// there, 0 on a map with none, and turned by its angle about the vertical.
@@ -229,9 +243,9 @@ impl UnitModelsPlugin {
         }
     }
 
-    /// Paints the models of each unit whose team changed, as a change of owner moves it to
-    /// another team, in its guise's team while it holds one.
-    fn follow_teams(
+    /// Paints the models of each unit whose owner or team changed in its new wearer's color, its
+    /// guise's while it holds one.
+    fn follow_wearers(
         units: Recolored<'_, '_>,
         roots: Query<'_, '_, &Children>,
         mut paints: Query<'_, '_, &mut Paint>,
@@ -240,13 +254,13 @@ impl UnitModelsPlugin {
             let Ok(models) = roots.get(drawing.root()) else {
                 continue;
             };
-            let team = Guise::team(worn);
+            let wearer = worn.wearer();
             let mut models = paints.iter_many_mut(models);
             while let Some(paint) = models.fetch_next() {
                 if let Ok(paint) = paint {
                     paint
-                        .map_unchanged(|paint| &mut paint.team)
-                        .set_if_neq(Some(team));
+                        .map_unchanged(|paint| &mut paint.wearer)
+                        .set_if_neq(Some(wearer));
                 }
             }
         }
@@ -668,12 +682,7 @@ impl GltfExtensionHandler for ExtrasHandler {
 }
 
 /// The units whose team changed, each with its drawing.
-type Recolored<'w, 's> = Query<
-    'w,
-    's,
-    ((&'static Team, Option<&'static Guise>), &'static Drawing),
-    (Changed<Team>, Allow<Unpredicted>),
->;
+type Recolored<'w, 's> = Query<'w, 's, (Worn, &'static Drawing), (ChangedWorn, Allow<Unpredicted>)>;
 
 /// The units whose tags changed since the last frame, each with its drawing.
 type Retagged<'w, 's> =

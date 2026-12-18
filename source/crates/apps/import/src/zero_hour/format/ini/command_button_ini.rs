@@ -4,6 +4,7 @@ use campfire_values::RelationSet;
 
 use crate::zero_hour::format::ini::error::IniError;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, FlagSet, IniText};
+use crate::zero_hour::format::ini::radius_cursor_type::RadiusCursorType;
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
 
 /// The command buttons of Zero Hour's `CommandButton.ini` files, as `ControlBar` reads them, by
@@ -15,11 +16,11 @@ pub(crate) struct CommandButtonIni {
 
 /// What the import reads of a button: its command, the object it makes, the upgrade it
 /// researches, or under its `Options`' `NEED_UPGRADE` needs, the label of its text in the string
-/// table, its `ButtonImage`, a mapped image's name, the sciences of its `Science` line: those it
+/// table, the label of its tooltip's description, `DescriptLabel`, its `ButtonImage`, a mapped image's name, the sciences of its `Science` line: those it
 /// needs, or for a purchase the one it buys, the special power it fires, `SpecialPower`, the
 /// slot it switches to, `WeaponSlot`, its first token as `INI::parseLookupList` reads it, the
-/// shots a fire of its weapon ends after, `MaxShotsToFire`, when it names them, and whether its
-/// `RadiusCursorType` sizes its cursor by its power's `RadiusCursorRadius`.
+/// shots a fire of its weapon ends after, `MaxShotsToFire`, when it names them, and its
+/// `RadiusCursorType`, none for `NONE`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CommandButton {
     pub(crate) command: ButtonCommand,
@@ -28,11 +29,12 @@ pub(crate) struct CommandButton {
     pub(crate) options: ButtonOptions,
     pub(crate) slot: Option<WeaponSlot>,
     pub(crate) label: Option<String>,
+    pub(crate) description: Option<String>,
     pub(crate) image: Option<String>,
     pub(crate) sciences: Vec<String>,
     pub(crate) power: Option<String>,
     pub(crate) shots: Option<i32>,
-    pub(crate) power_cursor: bool,
+    pub(crate) cursor: Option<RadiusCursorType>,
 }
 
 /// A button's `Command`, of those the import converts.
@@ -69,6 +71,9 @@ pub(crate) enum ButtonCommand {
     /// `SPECIAL_POWER_CONSTRUCT`: its building places its power's object as a build is placed,
     /// then fires the power there.
     SpecialPowerConstruct,
+    /// `SPECIAL_POWER_FROM_SHORTCUT`: the shortcut bar fires its power from the most ready of its
+    /// player's objects of it.
+    SpecialPowerFromShortcut,
     /// `TOGGLE_OVERCHARGE`: its plant turns its overcharge on or off.
     ToggleOvercharge,
     /// `SWITCH_WEAPON`: its units fire its slot alone until another switch.
@@ -155,7 +160,7 @@ impl CommandButton {
 
 impl ButtonCommand {
     /// Each command the import converts by its name, of `TheCommandNames`.
-    const NAMED: [(&'static str, Self); 21] = [
+    const NAMED: [(&'static str, Self); 22] = [
         ("UNIT_BUILD", Self::UnitBuild),
         ("DOZER_CONSTRUCT", Self::DozerConstruct),
         ("PLAYER_UPGRADE", Self::PlayerUpgrade),
@@ -171,6 +176,10 @@ impl ButtonCommand {
         ("PURCHASE_SCIENCE", Self::PurchaseScience),
         ("SPECIAL_POWER", Self::SpecialPower),
         ("SPECIAL_POWER_CONSTRUCT", Self::SpecialPowerConstruct),
+        (
+            "SPECIAL_POWER_FROM_SHORTCUT",
+            Self::SpecialPowerFromShortcut,
+        ),
         ("TOGGLE_OVERCHARGE", Self::ToggleOvercharge),
         ("SWITCH_WEAPON", Self::SwitchWeapon),
         ("SABOTAGE_BUILDING", Self::SabotageBuilding),
@@ -199,35 +208,6 @@ impl ButtonCommand {
         )
     }
 }
-
-/// The `RadiusCursorType`s `InGameUI::setRadiusCursor` sizes by the button's power's
-/// `RadiusCursorRadius`; the others size by a weapon or a guard.
-const POWER_CURSORS: [&str; 24] = [
-    "FRIENDLY_SPECIALPOWER",
-    "OFFENSIVE_SPECIALPOWER",
-    "SUPERWEAPON_SCATTER_AREA",
-    "EMERGENCY_REPAIR",
-    "PARTICLECANNON",
-    "A10STRIKE",
-    "SPECTREGUNSHIP",
-    "HELIX_NAPALM_BOMB",
-    "DAISYCUTTER",
-    "CARPETBOMB",
-    "PARADROP",
-    "SPYSATELLITE",
-    "NUCLEARMISSILE",
-    "EMPPULSE",
-    "ARTILLERYBARRAGE",
-    "FRENZY",
-    "NAPALMSTRIKE",
-    "CLUSTERMINES",
-    "SCUDSTORM",
-    "ANTHRAXBOMB",
-    "AMBUSH",
-    "RADAR",
-    "SPYDRONE",
-    "AMBULANCE",
-];
 
 impl CommandButtonIni {
     /// Reads one INI file, adding its buttons to those read before: a button read again keeps
@@ -266,11 +246,10 @@ impl CommandButtonIni {
                     "weaponslot" => button.slot = WeaponSlot::of(line.value()?),
                     "options" => line.set_flags(&mut button.options)?,
                     "textlabel" => button.label = Some(line.value()?.to_owned()),
+                    "descriptlabel" => button.description = Some(line.value()?.to_owned()),
                     "buttonimage" => button.image = Some(line.value()?.to_owned()),
                     "radiuscursortype" => {
-                        let cursor = line.value()?;
-                        button.power_cursor =
-                            (POWER_CURSORS.iter()).any(|power| power.eq_ignore_ascii_case(cursor));
+                        button.cursor = RadiusCursorType::of_button(line.value()?);
                     }
                     _ => {}
                 }
@@ -293,6 +272,7 @@ pub(crate) mod samples {
   Command = UNIT_BUILD\r
   Object = AmericaVehicleDozer\r
   TextLabel = CONTROLBAR:ConstructAmericaDozer\r
+  DescriptLabel = CONTROLBAR:ToolTipUSABuildDozer\r
   ButtonImage = SACDozer\r
 End\r
 CommandButton Command_SetRallyPoint\r
@@ -385,11 +365,12 @@ mod tests {
             options: ButtonOptions::default(),
             slot: None,
             label: Some("CONTROLBAR:ConstructAmericaDozer".to_owned()),
+            description: Some("CONTROLBAR:ToolTipUSABuildDozer".to_owned()),
             image: Some("SACDozer".to_owned()),
             sciences: Vec::new(),
             power: None,
             shots: None,
-            power_cursor: false,
+            cursor: None,
         };
         assert_eq!(ini.get("Command_ConstructAmericaDozer"), Some(&dozer));
         let rally = ini.get("Command_SetRallyPoint").unwrap();
@@ -483,8 +464,8 @@ mod tests {
             (wall.command, wall.options, wall.shots),
             (ButtonCommand::FireWeapon, options, Some(3))
         );
-        // A cursor of a power's type, of either case, sizes by its power, one of a weapon's or
-        // of none does not, and a later file's type replaces the one before.
+        // A cursor's type reads in either case, a later file's replaces the one before, and
+        // `NONE` is none.
         ini.read(
             b"CommandButton Bomb
  RadiusCursorType = daisycutter
@@ -501,9 +482,12 @@ End
 ",
         )
         .unwrap();
-        let sized =
-            ["Bomb", "Shell", "Drop", "Nuke"].map(|name| ini.get(name).unwrap().power_cursor);
-        assert_eq!(sized, [true, false, false, false]);
+        let cursors = ["Bomb", "Shell", "Drop", "Nuke"].map(|name| ini.get(name).unwrap().cursor);
+        let scatter = Some(RadiusCursorType::AttackScatterArea);
+        assert_eq!(
+            cursors,
+            [Some(RadiusCursorType::DaisyCutter), scatter, None, None]
+        );
         let fails = |text: &[u8]| CommandButtonIni::default().read(text).unwrap_err();
         assert_eq!(
             fails(b"CommandButton A\n Object\nEnd\n"),

@@ -1,6 +1,7 @@
 use bevy::app::{App, Plugin, Startup};
 use bevy::ecs::system::{Commands, Res};
 use campfire_items::ItemBook;
+use campfire_package::ShownText;
 use campfire_values::{ItemId, NameId};
 
 use crate::client_packages::ClientPackages;
@@ -35,7 +36,7 @@ impl ItemNamesPlugin {
                 .named(id.as_str())
                 .expect("an item of the book");
             names[at.index()] = texts
-                .text(&header.name, &item.name, &header.language)
+                .text(ShownText::own(header, &item.name))
                 .expect("the load checked each item's name");
         }
         commands.insert_resource(names.into_iter().collect::<NameTexts<ItemId>>());

@@ -1,6 +1,7 @@
 use campfire_geometry::{Bounds, Grid, Radius, Shape};
 use campfire_names::TagNames;
 use campfire_sim::IdAllocator;
+use campfire_units::Surfaces;
 
 use super::*;
 use crate::route::internals::PlannedRoute;
@@ -27,6 +28,7 @@ fn a_wide_walker_counts_every_unit_that_blocks_a_cell_of_its_window() {
         layer: Layer::FIRST,
         radius: Distance::new(wide).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let bounds = Bounds::new(
         [Num::from_int(-8).unwrap(); 2],
@@ -129,6 +131,7 @@ fn a_stuck_walker_waits_for_a_walker_ahead_but_not_for_the_one_it_steps_aside_fo
         layer: Layer::FIRST,
         radius: Distance::new(Num::ZERO).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let bounds = Bounds::new([Num::ZERO; 2], [Num::int(4), quarter]).unwrap();
     let cells = Grid::new(quarter, bounds).unwrap();
@@ -226,6 +229,7 @@ fn a_walker_that_passes_steers_round_no_unit_that_passes() {
         layer: Layer::FIRST,
         radius: Distance::new(quarter).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let bounds = Bounds::new([Num::int(-8); 2], [Num::int(8); 2]);
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
@@ -300,6 +304,7 @@ fn a_walk_that_may_move_an_idle_friend_walks_through_it_and_one_too_deep_goes_ro
         layer: Layer::FIRST,
         radius: Distance::new(quarter).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let bounds = Bounds::new([Num::int(-8); 2], [Num::int(8); 2]);
     let cells = Grid::new(quarter, bounds.unwrap()).unwrap();
@@ -423,6 +428,7 @@ fn a_walker_moves_aside_only_an_idle_unit_it_may_move_on_its_next_stretch() {
             layer: Layer::FIRST,
             radius: Distance::new(half).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         },
         stuck: false,
         passing: false,
@@ -558,6 +564,7 @@ fn a_goal_a_standing_unit_crowds_lies_within_the_two_radii_and_the_step_as_the_w
             layer: Layer::FIRST,
             radius: Distance::new(half).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         },
         stuck: true,
         passing: false,
@@ -595,6 +602,7 @@ fn a_friend_that_steps_aside_keeps_off_the_places_its_team_steps_aside_to() {
         layer: Layer::FIRST,
         radius: Distance::new(half).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let grid = PathingGrid::new(cells, WalkerKinds::from([walker]), &WallGrid::default());
     let mut ids = IdAllocator::default();

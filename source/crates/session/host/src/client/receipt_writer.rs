@@ -1,3 +1,4 @@
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
@@ -5,7 +6,7 @@ use bevy_ecs::system::{Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_protocol::SignedReceipt;
 use campfire_store::{DurableDir, DurableFile, EXIT_WAIT};
-use campfire_threads::{CloseWait, Job, LatestWriter};
+use campfire_threads::{CloseWait, Job, LatestWriter, WriterKeeps};
 use campfire_vitals::{Counter, SampleWindow};
 
 use crate::client::client_dir::ClientDir;
@@ -49,9 +50,12 @@ impl ReceiptWriter {
                 DurableFile::write(&file, &bytes)?;
                 Ok(())
             },
-            CloseWait {
-                wait: EXIT_WAIT,
-                unwritten: |waited| ReceiptWriteError::Unwritten { waited },
+            WriterKeeps {
+                most: NonZeroUsize::MIN,
+                close: CloseWait {
+                    wait: EXIT_WAIT,
+                    unwritten: |waited| ReceiptWriteError::Unwritten { waited },
+                },
             },
         );
         Self {

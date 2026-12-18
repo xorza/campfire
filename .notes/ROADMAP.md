@@ -122,13 +122,13 @@ The commands and mechanics a player meets within the first minutes of any skirmi
   - *Takes:* the losses *Particles and effects*, *Deaths* and *Wrecks*; `BoneFXDamage`, `BoneFXUpdate`, `TransitionDamageFX`, `InstantDeathBehavior`, `CreateObjectDie`, `DestroyDie`, `KeepObjectDie`, `UpgradeDie`, `DeletionUpdate`, `EnemyNearUpdate`, `BattleBusSlowDeathBehavior`.
 - **R28. The world drawn.**
   - *End:*
-    - water with its waves, which ground units go round and cross by its bridges;
+    - water, which ground units go round and cross by its bridges, and boats that rock on it;
     - tread marks;
     - swaying props;
     - radius decals for guard and power cursors;
     - the terrain lit as the original lights it;
     - snow and weather.
-  - *Takes:* the loss *Terrain light*; `WaveGuideUpdate`, `FloatUpdate`, `SwayClientUpdate`, `RadiusDecalUpdate`, the map's water areas.
+  - *Takes:* the loss *Terrain light*; `FloatUpdate`, `SwayClientUpdate`, `RadiusDecalUpdate`, the map's water areas.
 - **R29. EVA and sound left.**
   - *End:*
     - EVA announces an attack, a lost unit, low power and a superweapon's detection and readiness;
@@ -154,7 +154,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
 
 - **R31. Map scripts.**
   - *End:* a multiplayer map's own scripts run, such as triggers, areas, reinforcements and messages.
-  - *Takes:* the map's `PlayerScriptsList` and `PolygonTriggers`, as Rhai or data of a capability, `CommandButtonHuntUpdate`, `SpecialPowerCompletionDie`, which tells the scripts a power's object died.
+  - *Takes:* the map's `PlayerScriptsList` and `PolygonTriggers`, as Rhai or data of a capability, `CommandButtonHuntUpdate`, `SpecialPowerCompletionDie`, which tells the scripts a power's object died; `WaveGuideUpdate`, a wave a script sets off.
 - **R32. The campaign.**
   - *End:* a player plays the USA, China and GLA campaigns, with:
     - their objectives;

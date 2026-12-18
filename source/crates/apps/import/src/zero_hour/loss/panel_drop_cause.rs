@@ -28,4 +28,22 @@ pub enum PanelDropCause {
     Animation,
     /// A button's power's `RadiusCursorRadius` that no number holds, whose aim shows no ring.
     CursorRadius,
+    /// A button's `DescriptLabel` the string table lacks, whose tooltip shows no description.
+    NoDescription,
+    /// A scheme's `BuildUpClockColor` other than the first scheme's, as the HUD's clock is of one
+    /// color for every side.
+    ClockBySide,
+    /// A side no control bar's scheme takes, nor the scheme `Default`, whose faction's players see
+    /// the observer's bar; and the observer's, of none, which leaves the HUD's parts in their
+    /// corners.
+    NoScheme,
+    /// A powers' shortcut bar's button of another command than a power's from the shortcut, as
+    /// the selection of a type's units.
+    ShortcutCommand,
+    /// A powers' shortcut bar's button whose power no building's button of the import makes, or
+    /// that no button file gives.
+    NoShortcutPower,
+    /// A line of the control bar whose label the string table lacks, or whose string's
+    /// conversions are not the line's arguments, which shows its arguments alone.
+    LineText,
 }

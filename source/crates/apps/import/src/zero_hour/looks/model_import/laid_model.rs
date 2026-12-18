@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use campfire_client_files::TeamPaint;
+use campfire_client_files::WearerPaint;
 use campfire_values::PackagePath;
 use gltf_json::{Extras, Mesh, Node};
 
@@ -15,7 +15,9 @@ use crate::zero_hour::format::w3d::w3d_mesh::shader::{
 };
 use crate::zero_hour::install::art_paths::ArtPaths;
 use crate::zero_hour::looks::model_import::model_builder::ModelBuilder;
-use crate::zero_hour::looks::model_import::w3d_material::{self, MaterialKey, Source, Surface};
+use crate::zero_hour::looks::model_import::w3d_material::{
+    self, MaterialKey, MaterialTexture, Source,
+};
 
 /// A model laid by the import, not read from a file, as a map's drawn bridges: its glTF, its
 /// highest point, the files of the textures it draws with, and the names of those no archive
@@ -90,22 +92,22 @@ impl LaidModel {
             let Some(drawn) = geometry.primitive(&part.triangles, attributes, order) else {
                 continue;
             };
-            let surface = if let Some(path) = art.texture(&part.texture) {
+            let material_texture = if let Some(path) = art.texture(&part.texture) {
                 builder.textures.insert(path.clone());
-                Surface::Texture { path, flags: 0 }
+                MaterialTexture::Texture { path, flags: 0 }
             } else {
                 builder.missing_textures.insert(part.texture.clone());
-                Surface::Missing
+                MaterialTexture::Missing
             };
             let key = MaterialKey {
-                surface,
+                material_texture,
                 source: Source::Pass {
                     shader: BRIDGE,
                     material: VertexMaterial::WHITE,
                 },
                 two_sided: true,
                 depth_bias: 0,
-                team: TeamPaint::NONE,
+                wearer: WearerPaint::NONE,
             };
             let material = builder.material(key)?;
             primitives.push(ModelBuilder::primitive(

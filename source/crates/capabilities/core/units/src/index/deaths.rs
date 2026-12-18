@@ -4,6 +4,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::EntityRef;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_declarations::{Report, Role};
+use campfire_math::Num;
 use campfire_sim::StableId;
 use campfire_values::{DeathKind, TagSet, Team, UnitTags};
 
@@ -22,8 +23,15 @@ pub struct Deaths {
     entries: Vec<Death>,
     /// Each death's assisters, one run per death.
     assisters: Vec<StableId>,
-    /// The units of the deaths the damage pass recorded, sorted, once `index_killed` ran.
-    killed: Vec<StableId>,
+    /// The deaths the damage pass recorded, by their units, sorted, once `index_killed` ran.
+    killed: Vec<Killed>,
+}
+
+/// A death the damage pass recorded: its unit, and its place in the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Killed {
+    id: StableId,
+    at: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -32,13 +40,16 @@ struct Death {
     assisters: Range<usize>,
 }
 
-/// A death to record: the unit that fell, the unit that dealt its last damage, if any, and the
-/// kind of its death (04-capabilities/combat.md, A death has a kind).
+/// A death to record: the unit that fell, the unit that dealt its last damage, if any, the kind
+/// of its death (04-capabilities/combat.md, A death has a kind), and its overkill, the share of
+/// its most life the damage that killed it passed its life by, 0 for a death of no damage
+/// (04-capabilities/combat.md, A death takes a way of its type).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeathRecord {
     pub fallen: Fallen,
     pub killer: Option<StableId>,
     pub kind: DeathKind,
+    pub overkill: Num,
 }
 
 /// A unit that died, as it was when it died: its team, the player who owned it, if any, whether
@@ -74,6 +85,7 @@ pub struct DeathView<'a> {
     pub fallen: Fallen,
     pub killer: Option<StableId>,
     pub kind: DeathKind,
+    pub overkill: Num,
     pub assisters: &'a [StableId],
 }
 
@@ -108,6 +120,7 @@ impl Deaths {
             fallen: record.fallen,
             killer: record.killer,
             kind: record.kind,
+            overkill: record.overkill,
             assisters: &self.assisters[assisters.clone()],
         }
     }
@@ -116,14 +129,20 @@ impl Deaths {
     /// find them: once a tick, before the deaths with no killer join the record.
     pub fn index_killed(&mut self) {
         debug_assert!(self.killed.is_empty(), "the kills are indexed once a tick");
-        self.killed
-            .extend(self.entries.iter().map(|death| death.record.fallen.id));
+        let entries = self.entries.iter().enumerate();
+        let killed = entries.map(|(at, death)| Killed {
+            id: death.record.fallen.id,
+            at,
+        });
+        self.killed.extend(killed);
         self.killed.sort_unstable();
     }
 
-    /// Whether the damage pass killed `id` this tick, as `index_killed` sorted the kills.
-    pub fn killed(&self, id: StableId) -> bool {
-        self.killed.binary_search(&id).is_ok()
+    /// The death of `id` the damage pass recorded this tick, as `index_killed` sorted the kills;
+    /// none of a unit it did not kill.
+    pub fn killing(&self, id: StableId) -> Option<DeathView<'_>> {
+        let at = self.killed.binary_search_by_key(&id, |killed| killed.id);
+        at.ok().map(|at| self.get(self.killed[at].at))
     }
 
     /// The tick whose deaths the record holds.
@@ -205,6 +224,7 @@ mod tests {
             fallen: fallen(at),
             killer: None,
             kind: DeathKind::FIRST,
+            overkill: Num::int(i64::try_from(at).unwrap()),
         };
         let mut deaths = Deaths::default();
         deaths.clear(Tick::new(1));
@@ -214,8 +234,10 @@ mod tests {
         }
         deaths.index_killed();
         deaths.push(record(7), []);
-        let found = [1, 2, 5, 7, 9].map(|id| deaths.killed(unit(id)));
-        assert_eq!(found, [false, true, true, false, true]);
+        // Each kill found with its own record, its overkill its unit's place.
+        let found = [1, 2, 5, 7, 9].map(|id| deaths.killing(unit(id)).map(|view| view.overkill));
+        let overkill = |at| Some(Num::int(at));
+        assert_eq!(found, [None, overkill(2), overkill(5), None, overkill(9)]);
         // Four deaths, the order they came in, by a loop over the record as by `iter`.
         let order = |views: DeathViews<'_>| views.map(|view| view.fallen.id).collect::<Vec<_>>();
         assert_eq!(deaths.iter().len(), 4);
@@ -223,6 +245,6 @@ mod tests {
         assert_eq!(order(deaths.iter()), [5, 2, 9, 7].map(unit));
         deaths.clear(Tick::new(2));
         deaths.index_killed();
-        assert!(!deaths.killed(unit(5)));
+        assert!(deaths.killing(unit(5)).is_none());
     }
 }

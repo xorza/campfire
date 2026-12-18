@@ -10,14 +10,34 @@ use crate::zero_hour::install::samples::FixtureInstall;
 #[test]
 fn an_install_reads_each_file_from_the_first_archive_that_holds_it() {
     let FixtureInstall { test_dir, install } = FixtureInstall::new();
-    // The order, ignoring case: `a.big`, `b.big`, `c.big`, `zh_generals\base.big`; the
-    // duplicate skipped, the text file no archive.
+    // The order, ignoring case: `a.big`, `b.big`, `c.big`, the loose skirmish scripts,
+    // `zh_generals\base.big`; the duplicate skipped, the text files no archive, and a script
+    // outside `Data\Scripts` none the game reads.
     let names: Vec<String> = install
         .archives
         .iter()
         .map(|archive| archive.name.clone())
         .collect();
-    assert_eq!(names, ["A.big", "b.big", "c.BIG", "ZH_Generals/base.big"]);
+    assert_eq!(
+        names,
+        [
+            "A.big",
+            "b.big",
+            "c.BIG",
+            "Data/Scripts/SkirmishScripts.scb",
+            "ZH_Generals/base.big"
+        ]
+    );
+    // The loose scripts over the copy of an archive read before them.
+    let scripts = ArchivePath::of("data/scripts/skirmishscripts.scb");
+    assert_eq!(
+        install.read(&scripts).unwrap(),
+        test_dir.read("zh/Data/Scripts/SkirmishScripts.scb")
+    );
+    assert!(matches!(
+        install.read(&ArchivePath::of("stray.scb")),
+        Err(ZeroHourError::NotInArchives(_))
+    ));
     assert_eq!(
         install.read(&ArchivePath::of("shared.ini")).unwrap(),
         b"from A"
@@ -64,17 +84,18 @@ fn an_install_reads_each_file_from_the_first_archive_that_holds_it() {
         install.read(&ArchivePath::of("missing.ini")),
         Err(ZeroHourError::NotInArchives(path)) if path.as_str() == "missing.ini"
     ));
-    // Each archive's hash, in the load order.
+    // Each file's hash, in the load order.
     let hashed = install.hashed().unwrap();
-    let expected: Vec<HashedArchive> = [
+    let expected: Vec<HashedGameFile> = [
         "zh/A.big",
         "zh/b.big",
         "zh/c.BIG",
+        "zh/Data/Scripts/SkirmishScripts.scb",
         "zh/ZH_Generals/base.big",
     ]
     .into_iter()
     .zip(&names)
-    .map(|(file, name)| HashedArchive {
+    .map(|(file, name)| HashedGameFile {
         name: name.clone(),
         sha256: ContentHash::of(&test_dir.read(file)),
     })

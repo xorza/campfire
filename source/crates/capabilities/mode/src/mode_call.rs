@@ -13,6 +13,7 @@ use campfire_values::Scalar;
 use crate::choices::Choices;
 use crate::game_map::GameMap;
 use crate::match_end::{MatchEnd, MatchResult};
+use crate::match_picks::MatchPicks;
 use crate::mode_script::ModeScript;
 use crate::mode_spec::ModeSpec;
 use crate::mode_world::{ModeWorld, ModeWorldCrate};
@@ -104,6 +105,7 @@ impl CallExtension for ModeCall {
         world.commit_mode_fields::<AudienceAll>(all);
         if *world.resource::<Choices>() != self.choices {
             world.resource_mut::<Choices>().clone_from(&self.choices);
+            world.commit_picks(MatchPicks::of(&self.book.choices, &self.choices));
         }
     }
 }

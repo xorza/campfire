@@ -26,10 +26,15 @@ use campfire_values::Scalar;
 use campfire_visibility::DataKind;
 use campfire_visibility::{OutView, Setting, SpectatorFog, Visibility, VisibilityError};
 
+use bevy_ecs::system::RunSystemOnce;
+use campfire_protocol::{ListedSlot, ListingPhase, SlotHolder};
+
 use super::*;
 use crate::net_protocol::NetProtocolPlugin;
 use crate::sim_server::offering::CheckedJoins;
 use crate::sim_server::seat::Offered;
+use crate::sim_server::server_session::ServerSession;
+use crate::sim_server::session_standing::SessionStanding;
 
 /// A session of the lane mode's 2 player slots, with bots in player slots `bots` and player slots
 /// `open` open.
@@ -148,11 +153,11 @@ fn the_lobby_records_the_hosts_picks_of_the_modes_options() {
         setup.opening.options = options.iter().map(|text| text.parse().unwrap()).collect();
         Lobby::new(setup).map(|lobby| lobby.terms().options.clone())
     };
-    // The skirmish's 3 player slots, its money of 100 by default, or the 5,000 its host picks, its
-    // second value.
+    // The skirmish's 3 player slots, its limit's default, its first value, then its money of 100
+    // by default, or the 5,000 its host picks, its second value.
     let skirmish = || TestMode::Skirmish.packages();
-    assert_eq!(picked(skirmish(), 3, &[]), Ok(vec![0]));
-    assert_eq!(picked(skirmish(), 3, &["start_money=5000"]), Ok(vec![1]));
+    assert_eq!(picked(skirmish(), 3, &[]), Ok(vec![0, 0]));
+    assert_eq!(picked(skirmish(), 3, &["start_money=5000"]), Ok(vec![0, 1]));
     assert_eq!(
         picked(skirmish(), 3, &["start_money=7"]),
         Err(LobbyError::Options(PickError::NoValue {
@@ -213,6 +218,7 @@ impl Joining {
             session_id: lobby.terms().session_id(),
             seed_contribution: SeedContribution::new([6; 32]),
             expiration: TestKey::NOW + 60,
+            name: None,
         };
         Self {
             granted,
@@ -228,7 +234,7 @@ impl Joining {
     fn delegation(&self, main: u8, session: u8) -> Delegation {
         let terms = DelegationTerms {
             session_key: TestKey::of(session).x_only_public_key().0,
-            ..self.granted
+            ..self.granted.clone()
         };
         TestKey::delegation(TestKey::of(main), &terms)
     }
@@ -400,6 +406,81 @@ fn the_lobbys_players_take_its_player_slots_in_the_order_of_their_places() {
             (PlayerSlot::new(1), joining.delegation(5, 25))
         ]
     );
+}
+
+#[test]
+fn a_sessions_standing_counts_its_lobbys_open_player_slots_names_their_holders_then_its_phase() {
+    // Two player slots, the mode's bot `walk` in one: one is open until a player takes it, who
+    // then holds slot 0; the match names each slot's controller; a match that ended opens none and
+    // names no one.
+    let mut setup = setup(&[1], &[]);
+    let walk = DeclaredName::new("walk").unwrap();
+    let packages = TestMode::Lane.packages();
+    setup.opening.bots =
+        ServerBots::new([PlannedBot::mode(1, walk.clone())], None, &packages).unwrap();
+    let lobby = Lobby::new(setup).unwrap();
+    let joining = Joining::new(&lobby);
+    let delegation = joining.delegation(1, 21);
+    let mut app = App::new();
+    Seat::follow(&mut app);
+    app.add_plugins((TransportPlugin, MessagePlugin));
+    NetProtocolPlugin::register_messages(&mut app);
+    app.init_resource::<Clock>();
+    app.insert_resource(SessionStanding::OPENING);
+    app.insert_resource(ServerSession::Lobby(Box::new(lobby)));
+    let world = app.world_mut();
+    let follow = |world: &mut World| {
+        world.run_system_once(SessionStanding::follow).unwrap();
+        world.resource::<SessionStanding>().clone()
+    };
+    let bot = ListedSlot {
+        player_slot: 1,
+        holder: SlotHolder::Bot { name: Some(walk) },
+    };
+    let player = ListedSlot {
+        player_slot: 0,
+        holder: SlotHolder::Player {
+            main: *delegation.main_key(),
+            name: delegation.terms().name.clone(),
+        },
+    };
+    let standing = |phase, open, roster: &[ListedSlot]| SessionStanding {
+        phase,
+        open,
+        roster: roster.to_vec(),
+    };
+    assert_eq!(
+        follow(world),
+        standing(ListingPhase::Waiting, 1, std::slice::from_ref(&bot))
+    );
+    let link = links(world)[0];
+    let ServerSession::Lobby(lobby) = mem::take(&mut *world.resource_mut::<ServerSession>()) else {
+        unreachable!("the lobby just inserted");
+    };
+    assert_eq!(lobby.seat_player(world, link, delegation), Ok(()));
+    *world.resource_mut::<ServerSession>() = ServerSession::Lobby(lobby);
+    let seated = [player.clone(), bot];
+    assert_eq!(follow(world), standing(ListingPhase::Waiting, 0, &seated));
+    // The match's log names the player and the bot; of no server's bots, the bot by no name.
+    let ServerSession::Lobby(lobby) = mem::take(&mut *world.resource_mut::<ServerSession>()) else {
+        unreachable!("the lobby seated its player");
+    };
+    let mut seats = world.query::<(Entity, &Seat)>();
+    let started = lobby.start(seats.iter(world));
+    assert_eq!(
+        SessionStanding::of_log(&started.log, Some(&started.bots)),
+        seated
+    );
+    let nameless = ListedSlot {
+        player_slot: 1,
+        holder: SlotHolder::Bot { name: None },
+    };
+    assert_eq!(
+        SessionStanding::of_log(&started.log, None),
+        [player, nameless]
+    );
+    *world.resource_mut::<ServerSession>() = ServerSession::Ended;
+    assert_eq!(follow(world), standing(ListingPhase::Ended, 0, &[]));
 }
 
 #[test]

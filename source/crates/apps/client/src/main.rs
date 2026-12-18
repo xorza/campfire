@@ -13,10 +13,14 @@
 //! its speed through 0.5, 1, 2 and 4 times, saves, and loads its latest save by the keys of the
 //! mode's keys file, which names each act. `report` opens a report the client wrote.
 //!
+//! `shell --data <directory> <mode>` opens the mode's main menu, whose setup starts each match as
+//! a `local` client of its own process, in that data directory.
+//!
 //! Logs go to standard error, filtered by `RUST_LOG` (`info`, and the renderer's warnings, by
 //! default). With `CAMPFIRE_LOG` set to a path, they also go there as JSON lines, filtered by
 //! `CAMPFIRE_LOG_FILTER` (Campfire's `debug` by default) with the directives of
-//! `CAMPFIRE_LOG_FILTER_EXTRA` added.
+//! `CAMPFIRE_LOG_FILTER_EXTRA` added. A match the shell starts writes to that path with `.match`
+//! after it.
 
 use std::process::ExitCode;
 

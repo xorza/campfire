@@ -12,6 +12,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{
 use crate::zero_hour::format::ini::object_ini::ini_animation::IniAnimation;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
+use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_build::ProductionModule;
 use crate::zero_hour::format::ini::object_ini::ini_cleanup::IniCleanup;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
@@ -20,6 +21,7 @@ use crate::zero_hour::format::ini::object_ini::ini_convert::IniConvert;
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollide;
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_create_die::IniCreateDie;
+use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
@@ -31,12 +33,14 @@ use crate::zero_hour::format::ini::object_ini::ini_fire_collide::IniFireCollide;
 use crate::zero_hour::format::ini::object_ini::ini_fire_spread::IniFireSpread;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_float::IniFloat;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
 use crate::zero_hour::format::ini::object_ini::ini_gunship::IniGunship;
 use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
+use crate::zero_hour::format::ini::object_ini::ini_instant_death::IniInstantDeath;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
@@ -170,12 +174,16 @@ pub(super) enum ReadBlock {
     Propaganda,
     /// A `HordeUpdate`, whose objects fire faster together.
     Horde,
+    /// A `BeaconClientUpdate`, whose radar pulse the minimap draws.
+    BeaconPulse,
     /// A `SlavedUpdate`, whose object follows its master.
     Slaved,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
     UpgradeDie,
     /// A `CreateObjectDie`, whose object makes a creation list as it dies.
     CreateDie,
+    /// An `InstantDeathBehavior`, whose object plays its lists as it dies.
+    InstantDeath,
     /// An `OverchargeBehavior`, which its plant toggles.
     Overcharge,
     /// A `MissileLauncherBuildingUpdate`, whose door its power drives.
@@ -198,6 +206,8 @@ pub(super) enum ReadBlock {
     Detector,
     /// A `ToppleUpdate`, whose object a crusher fells.
     Topple,
+    /// A `FloatUpdate`, whose object's drawing rocks.
+    Float,
     /// A `PoisonedBehavior`, whose object a poison hurts over time.
     Poisoned,
     /// An `AnimationSteeringUpdate`, whose object's look steers.
@@ -208,6 +218,8 @@ pub(super) enum ReadBlock {
     FireSpread,
     /// A `FireWeaponCollide`, whose object fires at what touches it.
     FireCollide,
+    /// A `TransitionDamageFX` or a `BoneFXUpdate`, the object's last.
+    DamageFx,
     /// A `FireWeaponUpdate`, the object's last, whose weapon it fires at its place.
     FireWeapon,
     /// A `FireWeaponWhenDeadBehavior`, the object's last, whose weapon it fires as it dies.
@@ -327,9 +339,17 @@ impl OpenObject {
                 self.object.wanders = true;
                 return None;
             }
+            ModuleClass::RadiusDecal => {
+                self.object.radius_decal = true;
+                return None;
+            }
             ModuleClass::Topple => {
                 self.object.topple = Some(IniTopple::default());
                 ReadBlock::Topple
+            }
+            ModuleClass::Float => {
+                self.object.float = Some(IniFloat::default());
+                ReadBlock::Float
             }
             ModuleClass::Poisoned => {
                 self.object.poisoned = Some(IniPoisoned::default());
@@ -350,6 +370,10 @@ impl OpenObject {
             ModuleClass::FireCollide => {
                 self.object.fire_collides.push(IniFireCollide::default());
                 ReadBlock::FireCollide
+            }
+            ModuleClass::DamageFx(kind) => {
+                self.object.damage_fx.push(IniDamageFx::new(kind));
+                ReadBlock::DamageFx
             }
             ModuleClass::FireWeapon => {
                 self.object.fire_weapons.push(IniFireWeapon::default());
@@ -443,6 +467,10 @@ impl OpenObject {
             ModuleClass::CreateDie => {
                 self.object.create_dies.push(IniCreateDie::default());
                 ReadBlock::CreateDie
+            }
+            ModuleClass::InstantDeath => {
+                self.object.instant_deaths.push(IniInstantDeath::default());
+                ReadBlock::InstantDeath
             }
             ModuleClass::Overcharge => {
                 self.object.overcharge = Some(IniOvercharge::default());
@@ -650,9 +678,11 @@ impl Reading {
             | ReadBlock::CrateDie
             | ReadBlock::Propaganda
             | ReadBlock::Horde
+            | ReadBlock::BeaconPulse
             | ReadBlock::Slaved
             | ReadBlock::UpgradeDie
             | ReadBlock::CreateDie
+            | ReadBlock::InstantDeath
             | ReadBlock::Overcharge
             | ReadBlock::LauncherDoor
             | ReadBlock::NeutronBlast
@@ -664,11 +694,13 @@ impl Reading {
             | ReadBlock::Stealth
             | ReadBlock::Detector
             | ReadBlock::Topple
+            | ReadBlock::Float
             | ReadBlock::Poisoned
             | ReadBlock::Steering
             | ReadBlock::Flammable
             | ReadBlock::FireSpread
             | ReadBlock::FireCollide
+            | ReadBlock::DamageFx
             | ReadBlock::FireWeapon
             | ReadBlock::DeathWeapon
             | ReadBlock::EjectPilot
@@ -996,6 +1028,14 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
+            ReadBlock::BeaconPulse => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let pulse = open.object.beacon_pulse.as_mut();
+                let pulse = pulse.expect("a beacon's block opened its module");
+                if !pulse.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
             ReadBlock::Slaved => {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let slaved = open.object.slaved.as_mut();
@@ -1016,6 +1056,14 @@ impl Reading {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let module = open.object.create_dies.last_mut();
                 let module = module.expect("a creation death's block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::InstantDeath => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.instant_deaths.last_mut();
+                let module = module.expect("an instant death's block opened its module");
                 if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
@@ -1104,6 +1152,14 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                 }
             }
+            ReadBlock::Float => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let float = open.object.float.as_mut();
+                let float = float.expect("a float's block opened its module");
+                if !float.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
             ReadBlock::Poisoned => {
                 let open = self.object.as_mut().expect("a module is an object's");
                 let poisoned = open.object.poisoned.as_mut();
@@ -1133,6 +1189,14 @@ impl Reading {
                 let spread = open.object.fire_spread.as_mut();
                 let spread = spread.expect("a fire spread's block opened its module");
                 if !spread.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::DamageFx => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let module = open.object.damage_fx.last_mut();
+                let module = module.expect("a damage effects' block opened its module");
+                if !module.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }
@@ -1456,10 +1520,31 @@ impl Reading {
                     self.stack.push(ReadBlock::Other);
                     return Ok(());
                 }
-                if open.object.voices.field(word, at)? {
+                if word == "clientupdate"
+                    && tokens
+                        .get(1)
+                        .is_some_and(|class| class.eq_ignore_ascii_case("SwayClientUpdate"))
+                {
+                    open.object.sway_update = true;
+                    self.stack.push(ReadBlock::Other);
+                    return Ok(());
+                }
+                if word == "clientupdate"
+                    && tokens
+                        .get(1)
+                        .is_some_and(|class| class.eq_ignore_ascii_case("BeaconClientUpdate"))
+                {
+                    open.object.beacon_pulse = Some(IniBeaconPulse::default());
+                    self.stack.push(ReadBlock::BeaconPulse);
+                    return Ok(());
+                }
+                if open.object.voices.field(word, at)? || open.object.sounds.field(word, at)? {
                     return Ok(());
                 }
                 if word == "unitspecificsounds" && tokens.len() == 1 {
+                    // `parsePerUnitSounds` starts the block's sounds again.
+                    open.object.voices.create = None;
+                    open.object.sounds.open_unit_specific();
                     self.stack.push(ReadBlock::UnitSounds);
                     return Ok(());
                 }
@@ -1484,6 +1569,7 @@ impl Reading {
             ReadBlock::UnitSounds => {
                 let open = self.object.as_mut().expect("a block is an object's");
                 open.object.voices.unit_specific(word, at)?;
+                open.object.sounds.unit_specific(word, at)?;
             }
             ReadBlock::Object => self.object_field(word, at)?,
             ReadBlock::Other if ObjectFiles::opens(word, tokens) => {

@@ -1,7 +1,9 @@
+use campfire_client_files::SwayFrame;
 use campfire_math::Num;
 
 use super::*;
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::creation_list_ini::CreationListIni;
 use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     BoneSystem, DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
@@ -18,6 +20,7 @@ use crate::zero_hour::format::ini::object_ini::ini_cash_hack::{CashHackUpgrade, 
 use crate::zero_hour::format::ini::object_ini::ini_crate_collide::{CrateGift, IniCrateCollide};
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crate_template::CrateChoice;
+use crate::zero_hour::format::ini::object_ini::ini_die::{DieLeft, IniDie};
 use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::{IniExperience, IniStart};
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
@@ -35,11 +38,13 @@ use crate::zero_hour::format::ini::object_ini::ini_supply::{
     FactionList, GathererClass, IniSpawn, OverTime, SelfHeal, SupplyBoost, SupplyCenter,
     SupplyDock, SupplyGatherer,
 };
+use crate::zero_hour::format::ini::object_ini::ini_unit_sounds::IniUnitSounds;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::HealthChange;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
+use crate::zero_hour::format::ini::object_ini::ini_way::IniWay;
 use crate::zero_hour::format::ini::object_ini::module_class::CrateClass;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKinds;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind};
@@ -95,6 +100,11 @@ Object Rampart
 End
 Object Tank
   KindOf = VEHICLE
+End
+Object Palm
+  KindOf = SHRUBBERY
+  ClientUpdate = SwayClientUpdate ModuleTag_07
+  End
 End
 Object Cleared
   KindOf = PROP
@@ -305,6 +315,13 @@ fn kinds_fences_and_scales_place_objects_as_a_multiplayer_game_does() {
     assert_eq!(placed("Gravel"), PlacedAs::Prop);
     assert_eq!(placed("Fence"), PlacedAs::Unit);
     assert_eq!(placed("Tank"), PlacedAs::Unit);
+    // A tree sways in the world's frame, a unit of a `SwayClientUpdate` in its own, and one of
+    // neither not at all.
+    let sway = |name: &str| ini.named(name).unwrap().sway();
+    assert_eq!(sway("Oak"), Some(SwayFrame::World));
+    assert_eq!(sway("Palm"), Some(SwayFrame::Own));
+    assert_eq!(placed("Palm"), PlacedAs::Unit);
+    assert_eq!(sway("Tank"), None);
     // A bridge's tower is a prop, a landmark bridge the sim's before every other.
     assert_eq!(placed("Abutment"), PlacedAs::Prop);
     assert_eq!(placed("Landmark"), PlacedAs::Bridge);
@@ -1092,7 +1109,10 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
           Object Twice\n Prerequisites\n  Object = A\n End\n Prerequisites\n  Object = B\n End\nEnd\n\
           Object Refunded\n RefundValue = 300\nEnd\n\
           Object Voiced\n VoiceSelect = RangerVoiceSelect\n VoiceMove = NONE\n VoiceCreated = Made\n\
-           UnitSpecificSounds\n  VoiceCreate = RangerVoiceCreate\n  VoiceEnter = In\n End\nEnd\n\
+           SoundAmbient = Hum\n SoundAmbientRubble = Hum\n SoundAmbientRubble = NoSound\n\
+           SoundMoveLoop = NONE\n UnitSpecificSounds\n  VoiceCreate = Lost\n  Afterburner = Lost\n\
+           End\n UnitSpecificSounds\n  VoiceCreate = RangerVoiceCreate\n  VoiceEnter = In\n\
+           TurretMoveLoop = Turn\n End\nEnd\n\
           ObjectReskin VoicedRed Voiced\n VoiceSelect = Other\nEnd\n",
     )
     .unwrap();
@@ -1108,6 +1128,19 @@ fn an_object_gives_production_its_cost_time_set_prerequisites_queue_and_exit() {
     };
     assert_eq!(*ini.named("Voiced").unwrap().voices(), voiced);
     assert_eq!(*ini.named("VoicedRed").unwrap().voices(), voiced);
+    // Its sounds: `NoSound` clears a field, `NONE` names an event, and a second
+    // `UnitSpecificSounds` block starts its sounds again.
+    assert_eq!(
+        *ini.named("Voiced").unwrap().sounds(),
+        IniUnitSounds {
+            ambient: [Some("Hum".to_owned()), None, None],
+            rubble: None,
+            move_start: [None, None],
+            move_loop: [Some("NONE".to_owned()), None],
+            turret: Some("Turn".to_owned()),
+            afterburner: None,
+        }
+    );
     assert_eq!(
         build(&ini, "CenterRed"),
         build(&ini, "AmericaCommandCenter")
@@ -1538,35 +1571,85 @@ fn an_object_keeps_the_slow_death_a_normal_death_most_likely_takes() {
         Err(IniError::NoValue { line: 3 })
     );
 
-    // An `FXListDie` is no slow death; a normal death plays the list of its first that applies
-    // and names one: not the crush's, nor one of `NONE`, but the blast's.
-    let effect = |modules: &str| {
+    // An object's ways are its slow deaths of every level each of whose required statuses a tag
+    // says, a status of a sale none; its dies its `FXListDie`s of a list, its instant deaths but
+    // one of a level or of a death an earlier one takes, and its creation deaths of a list, of
+    // each kind in its order.
+    let read = |modules: &str| {
         let text = format!("Object A\n{modules}End\n");
         let mut files = ObjectFiles::default();
         files.read(text.as_bytes()).unwrap();
-        let object = files.objects().next().unwrap();
-        (
-            object.death_effect().map(str::to_owned),
-            object.slow_death().is_some(),
-        )
+        files.finish()
     };
     let fx = |fields: &str| format!("  Behavior = FXListDie M\n{fields}  End\n");
+    let instant = |fields: &str| format!("  Behavior = InstantDeathBehavior I\n{fields}  End\n");
+    let create = |fields: &str| format!("  Behavior = CreateObjectDie C\n{fields}  End\n");
     let modules = [
         fx("    DeathTypes = NONE +CRUSHED\n    DeathFX = FX_Crush\n"),
         fx("    DeathFX = NONE\n"),
-        fx("    DeathFX = FX_Blast\n"),
-        fx("    DeathFX = FX_Later\n"),
-    ]
-    .concat();
-    assert_eq!(effect(&modules), (Some("FX_Blast".to_owned()), false));
-    let modules = [
-        fx("    DeathTypes = NONE +CRUSHED\n    DeathFX = FX_Crush\n"),
-        fx("    DeathFX = FX_Blast\n"),
-        fx("    DeathFX = FX_Later\n"),
+        create("    CreationList = OCL_A\n"),
+        create(""),
+        instant("    FX = FX_X\n    VeterancyLevels = NONE +ELITE\n"),
+        instant("    FX = FX_A FX_B\n    FX = FX_C\n    OCL = OCL_B\n    Weapon = W\n"),
+        instant("    DeathTypes = NONE +BURNED\n"),
+        module("    RequiredStatus = SOLD\n"),
         module(""),
+        module("    VeterancyLevels = ALL -REGULAR\n"),
+        module("    ModifierBonusPerOverkillPercent = 20%\n    DestructionDelayVariance = 300\n"),
     ]
     .concat();
-    assert_eq!(effect(&modules), (Some("FX_Blast".to_owned()), true));
+    let objects = read(&modules);
+    let object = objects.objects().next().unwrap();
+    let dies: Vec<Result<String, DieLeft>> = (object.dies())
+        .map(|die| {
+            die.map(|die| match die {
+                IniDie::Effect(death) => death.effect.clone().unwrap(),
+                IniDie::Instant(death) => {
+                    let names = [&*death.effects, &death.objects, &death.weapons].concat();
+                    names.join(" ")
+                }
+                IniDie::Create(die) => die.list.clone().unwrap(),
+            })
+        })
+        .collect();
+    let named = |text: &str| Ok(text.to_owned());
+    assert_eq!(
+        dies,
+        [
+            named("FX_Crush"),
+            Err(DieLeft::Level),
+            named("FX_A FX_B FX_C OCL_B W"),
+            Err(DieLeft::Overlap),
+            named("OCL_A"),
+        ]
+    );
+    let taken: Vec<Result<(), DieLeft>> = object
+        .slow_deaths()
+        .map(|death| object.takes_way(death))
+        .collect();
+    assert_eq!(
+        taken,
+        [Err(DieLeft::Status), Ok(()), Err(DieLeft::Level), Ok(())]
+    );
+    let ways: Vec<[f32; 2]> = (object.death_ways())
+        .map(|way| match way {
+            IniWay::Slow(death) => [death.overkill_percent, death.delay_variance_ms],
+            IniWay::Collapse => panic!("a slow death's way"),
+        })
+        .collect();
+    assert_eq!(ways, [[0.0, 0.0], [20.0, 300.0]]);
+    // A building that collapses of no slow death takes its collapse's way; of one, its slow
+    // death's.
+    let collapse = "  Behavior = StructureCollapseUpdate C\n  End\n";
+    let objects = read(collapse);
+    let ways: Vec<IniWay<'_>> = objects.objects().next().unwrap().death_ways().collect();
+    assert_eq!(ways, [IniWay::Collapse]);
+    let objects = read(&[collapse, &module("")].concat());
+    let object = objects.objects().next().unwrap();
+    assert!(matches!(
+        object.death_ways().collect::<Vec<_>>()[..],
+        [IniWay::Slow(_)]
+    ));
 }
 
 #[test]
@@ -1910,4 +1993,48 @@ fn a_steering_update_reads_its_hold_and_an_object_of_none_has_none() {
             None,
         ]
     );
+}
+
+#[test]
+fn a_radius_decal_shows_the_decal_its_powers_attack_orders() {
+    // The storm's power orders a list of one attack of a decal of radius 200: of a
+    // `RadiusDecalUpdate`, its decal; of none, as the bare storm, none. An attack of no texture
+    // or of no radius shows none either.
+    let mut lists = CreationListIni::default();
+    let attack = |name: &str, radius: &str, texture: &str| {
+        format!(
+            "ObjectCreationList {name}\n Attack\n  DeliveryDecalRadius = {radius}\n  DeliveryDecal\n{texture}  End\n End\nEnd\n"
+        )
+    };
+    let storm = "   Texture = Storm\n";
+    let text = [
+        attack("OCL_Storm", "200", storm),
+        attack("OCL_Blank", "200", ""),
+        attack("OCL_Point", "0", storm),
+    ]
+    .concat();
+    lists.read(text.as_bytes()).unwrap();
+    let object = |name: &str, list: &str, decal: &str| {
+        format!(
+            "Object {name}\n Behavior = OCLSpecialPower M1\n  SpecialPowerTemplate = Storm\n  OCL = {list}\n End\n{decal}End\n"
+        )
+    };
+    let decal = " Behavior = RadiusDecalUpdate M2\n End\n";
+    let text = [
+        object("Storm", "OCL_Storm", decal),
+        object("BareStorm", "OCL_Storm", ""),
+        object("Blank", "OCL_Blank", decal),
+        object("Point", "OCL_Point", decal),
+    ]
+    .concat();
+    let mut ini = ObjectFiles::default();
+    ini.read(text.as_bytes()).unwrap();
+    let shown = |name: &str| {
+        let attack = ini.named(name).unwrap().attack_decal(&lists)?;
+        Some((attack.decal.texture.clone(), attack.decal_radius))
+    };
+    assert_eq!(shown("Storm"), Some(("Storm".to_owned(), 200.0)));
+    assert_eq!(shown("BareStorm"), None);
+    assert_eq!(shown("Blank"), None);
+    assert_eq!(shown("Point"), None);
 }

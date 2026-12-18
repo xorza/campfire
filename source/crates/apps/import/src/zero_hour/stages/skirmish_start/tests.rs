@@ -7,14 +7,16 @@ use crate::zero_hour::samples::declared;
 
 #[test]
 fn a_skirmish_starts_each_playable_faction_with_its_objects_and_offset() {
-    let start = |templates: &str| {
+    let start_of = |templates: &str, challenge: &str| {
         let mut rules = ZeroHourRules {
             ..ZeroHourRules::of_objects(ObjectIni::of(&[DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS]))
         };
         rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
         rules.templates.read(templates.as_bytes()).unwrap();
+        rules.challenge.read(challenge.as_bytes()).unwrap();
         SkirmishStart::of(&rules, &mut ImportNames::default())
     };
+    let start = |templates: &str| start_of(templates, "");
     // America's command center, turned to its −135°, of a sphere of radius 25, and its dozer,
     // 12.5 m along +z, on a ring of 25 × 0.7 and 25 × 1.3, 17.4999997 and 32.4999988, which
     // 32 bits round to 17.5 and 32.5; the observer, which no player plays, is no faction.
@@ -27,7 +29,9 @@ fn a_skirmish_starts_each_playable_faction_with_its_objects_and_offset() {
         offset: Num::int(25) / Num::int(2),
         inner: Num::int(35) / Num::int(2),
         outer: Num::int(65) / Num::int(2),
+        side: Some("America".to_owned()),
         base_side: Some("USA".to_owned()),
+        locked: false,
     };
     assert_eq!(
         start(PLAYER_TEMPLATES).unwrap(),
@@ -48,6 +52,22 @@ fn a_skirmish_starts_each_playable_faction_with_its_objects_and_offset() {
         .collect();
     assert_eq!(names, ["america", "rebels"]);
     assert!(factions[1].units.is_empty());
+    // A locked one is a faction, and none that a setup lists or a random pick draws; a game that
+    // locks them all has none to pick.
+    let locking = |names: &[&str]| {
+        let personas = (names.iter().enumerate())
+            .map(|(at, name)| format!(" GeneralPersona{at}\n PlayerTemplate = {name}\n END\n"));
+        format!("ChallengeGenerals\n{}END\n", personas.collect::<String>())
+    };
+    let locked = start_of(&more, &locking(&["Rebels"])).unwrap();
+    assert_eq!(locked.factions.len(), 2);
+    let open: Vec<&str> = locked.open().map(|faction| faction.name.as_str()).collect();
+    assert_eq!(open, ["america"]);
+    let refused = start_of(&more, &locking(&["Rebels", "FactionAmerica"]));
+    assert!(
+        matches!(refused, Err(ZeroHourError::NoFaction)),
+        "{refused:?}"
+    );
     // No template a player plays, or one of no building, is refused.
     let refused = start("PlayerTemplate FactionChina\n StartingBuilding = Lost\nEnd\n");
     assert!(

@@ -32,7 +32,7 @@ fn read(args: &[&str]) -> Args {
 
 #[test]
 fn a_shell_line_opens_the_modes_shell() {
-    let opened = ClientJob::try_from(line(&["shell", "modes/game"]).unwrap());
+    let opened = ClientJob::try_from(line(&["shell", "--data", "data", "modes/game"]).unwrap());
     let Ok(ClientJob::Shell(shell)) = opened else {
         panic!("a shell's line opens its shell: {opened:?}");
     };
@@ -40,6 +40,7 @@ fn a_shell_line_opens_the_modes_shell() {
         shell,
         ShellArgs {
             mode: PathBuf::from("modes/game"),
+            data: PathBuf::from("data"),
         }
     );
     assert_eq!(
@@ -101,13 +102,13 @@ fn the_command_line_names_a_remote_or_a_local_server_or_its_flaw() {
         "1=player_1",
     ]);
     assert_eq!(local.map, MapName::parse("lane"));
-    let PlayedServer::Local {
+    let PlayedServer::Local(OwnServerArgs {
         bots,
         options,
         player_slot_picks,
         teams,
         data,
-    } = local.server
+    }) = local.server
     else {
         panic!("a local server");
     };
@@ -364,7 +365,7 @@ fn a_spectator_watches_a_remote_or_a_local_server_and_names_teams_only_as_one() 
         "mode",
     ];
     let watcher = read(&[&local[..], &["--spectate"]].concat());
-    let PlayedServer::Local { bots, .. } = watcher.server else {
+    let PlayedServer::Local(OwnServerArgs { bots, .. }) = watcher.server else {
         panic!("a local server");
     };
     assert_eq!(watcher.role, RoleArg::Watch { teams: Vec::new() });
@@ -373,6 +374,37 @@ fn a_spectator_watches_a_remote_or_a_local_server_and_names_teams_only_as_one() 
         session_of(line(&local).unwrap()),
         Err(ArgsError::ClientPlayerSlot)
     ));
+    // A host's line names what a local one does, the slots its session waits for and its port,
+    // the OS's by default; it keeps slot 0 for its player too.
+    let host = |more: &[&'static str]| [&["host", "--data", "d", "mode"], more].concat();
+    let hosted = read(&host(&[
+        "--wait", "1", "--wait", "3", "--port", "4433", "--team", "1=b",
+    ]));
+    let PlayedServer::Hosted {
+        server,
+        waits,
+        port,
+    } = hosted.server
+    else {
+        panic!("a hosted server");
+    };
+    assert_eq!(waits, [PlayerSlot::new(1), PlayerSlot::new(3)]);
+    assert_eq!(port, 4433);
+    assert_eq!(server.data, PathBuf::from("d"));
+    assert_eq!(server.teams, ["1=b".parse().unwrap()]);
+    assert_eq!(hosted.mode, PathBuf::from("mode"));
+    let PlayedServer::Hosted { waits, port, .. } = read(&host(&[])).server else {
+        panic!("a hosted server");
+    };
+    assert_eq!((waits, port), (Vec::new(), 0));
+    assert!(matches!(
+        session_of(line(&host(&["--server-bot", "0=builder"])).unwrap()),
+        Err(ArgsError::ClientPlayerSlot)
+    ));
+    assert_eq!(
+        refused(&host(&["--wait", "one"])).kind(),
+        ErrorKind::ValueValidation
+    );
     let team = refused(&[&local[..], &["--spectate", "--watch", "west"]].concat());
     assert_eq!(team.kind(), ErrorKind::UnknownArgument);
 }

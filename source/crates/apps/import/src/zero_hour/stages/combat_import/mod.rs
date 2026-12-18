@@ -20,14 +20,13 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathTypes;
-use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_minefield::IniMinefield;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefense;
-use crate::zero_hour::format::ini::object_ini::ini_status_test::{IniStatusTest, ObjectStatus};
+use crate::zero_hour::format::ini::object_ini::ini_status_test::IniStatusTest;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::{
     SetCondition, SetConditions, SetKind,
@@ -963,7 +962,7 @@ impl CombatImport {
         }
         let slow_deaths = object.slow_deaths();
         for (at, death) in slow_deaths.clone().enumerate() {
-            if death.deaths.is_empty() {
+            if death.mux.deaths.is_empty() {
                 continue;
             }
             // `SlowDeathBehavior::onDie` draws one of the slow deaths that apply by their weights,
@@ -973,16 +972,16 @@ impl CombatImport {
                 .enumerate()
                 .filter(|&(other, _)| other != at);
             let drawn = others.any(|(_, other)| {
-                other.regular
-                    && !other.status.excludes(&death.status)
-                    && other.deaths.overlaps(death.deaths)
+                other.mux.regular()
+                    && !other.mux.status.excludes(&death.mux.status)
+                    && other.mux.deaths.overlaps(death.mux.deaths)
             });
-            let test = if !death.regular {
+            let test = if !death.mux.regular() {
                 Err(WeaponDropCause::DeathCondition)
             } else if drawn {
                 Err(WeaponDropCause::DeathChoice)
             } else {
-                let tags = status_tags(&death.status, object, &rules.names);
+                let tags = status_tags(&death.mux.status, object, &rules.names);
                 tags.map(|tags| (!tags.is_empty()).then(|| TagFilterData::new(tags)))
             };
             for phase in &death.phases {
@@ -992,7 +991,7 @@ impl CombatImport {
                 for weapon in drawn {
                     losses.drop(Dropped::of(weapon, WeaponDropCause::DeathDraw));
                 }
-                planned.push((first.as_str(), death.deaths, test.clone(), false));
+                planned.push((first.as_str(), death.mux.deaths, test.clone(), false));
             }
         }
         // A booby trap's weapon goes off past its host's body as it dies, of any death.
@@ -1539,34 +1538,21 @@ impl CombatImport {
     }
 }
 
-/// The tags of a death's `test` of `object`'s statuses, by the engine's tags that say them: a site
-/// for `UNDER_CONSTRUCTION`, and the rider's weapon set condition its rider change gives for a
-/// rider's status; each status the test exempts negated. A status no tag says drops the death's
-/// weapon (09-zero-hour.md, A death weapon is a death action).
+/// The tags of a death's `test` of `object`'s statuses, as `RulesNames::status_tag` says them;
+/// each status the test exempts negated. A status no tag says drops the death's weapon
+/// (09-zero-hour.md, A death weapon is a death action).
 fn status_tags(
     test: &IniStatusTest,
     object: &IniObject,
     names: &RulesNames,
 ) -> Result<Vec<FilterTag>, WeaponDropCause> {
-    let changes = object
-        .contain()
-        .filter(|contain| contain.class == ContainClass::RiderChange);
-    let changes = changes.map_or(&[][..], |contain| &contain.changes);
-    let tag = |status: ObjectStatus| match status {
-        ObjectStatus::UnderConstruction => Some(names.constructing.clone()),
-        ObjectStatus::Aflame => Some(names.aflame.clone()),
-        ObjectStatus::Rider(_) => (changes.iter())
-            .find(|change| change.status == Some(status))
-            .and_then(|change| change.weapon)
-            .map(|condition| names.set_condition(SetKind::Weapon, condition).clone()),
-        ObjectStatus::Unread => None,
-    };
     let required = test.required.iter().map(|&status| (status, false));
     let exempt = test.exempt.iter().map(|&status| (status, true));
     required
         .chain(exempt)
         .map(|(status, negated)| {
-            let name = tag(status).ok_or(WeaponDropCause::DeathCondition)?;
+            let name = names.status_tag(status, object);
+            let name = name.ok_or(WeaponDropCause::DeathCondition)?.clone();
             Ok(FilterTag { name, negated })
         })
         .collect()

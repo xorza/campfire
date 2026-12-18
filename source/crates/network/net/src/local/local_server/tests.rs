@@ -84,6 +84,7 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     client.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
     let setup = SimClientPlugin {
         main: Arc::new(TestKey::client_signer(keys.main)),
+        name: None,
         session: SessionSigner::new(TestKey::client_signer(keys.session)),
         server: server.pin(),
         role: JoinRole::Play,
@@ -107,6 +108,7 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
         server: elsewhere,
         packages: Arc::clone(&setup.packages),
         main: Arc::clone(&setup.main),
+        name: setup.name.clone(),
         os: setup.os.clone(),
         data: None,
         session: SessionSigner::new(TestKey::client_signer(keys.session)),
@@ -293,6 +295,7 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     watcher.add_plugins((OneThreadPlugins, TimePlugin, StatesPlugin));
     watcher.add_plugins(SimClientPlugin {
         main: Arc::new(TestKey::client_signer(keys.main)),
+        name: None,
         session: SessionSigner::new(TestKey::client_signer(keys.session)),
         server: server.pin(),
         role: JoinRole::Watch {

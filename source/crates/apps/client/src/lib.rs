@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use bevy::app::App;
 use campfire_bots::{BotNames, BotScript};
+use campfire_client_files::SettingsFile;
 use campfire_common::ErrorReport;
 use campfire_console::GameRole;
 use campfire_host::{
@@ -40,13 +41,16 @@ use crate::shell::ShellPlugin;
 
 mod action_names;
 mod build_preview;
+mod chat;
 mod client_module;
 mod client_packages;
 mod client_vitals;
 mod command_line;
 mod command_panel;
 mod connection;
+mod control_bar;
 mod control_groups;
+mod diplomacy;
 mod dock_click;
 mod end_screens;
 mod engine_text;
@@ -67,6 +71,7 @@ mod own_player;
 mod own_result;
 mod perk_panel;
 mod placing;
+mod player_settings;
 mod pointer;
 mod power_bar;
 mod public_timers;
@@ -81,6 +86,8 @@ mod shell;
 mod shop_panel;
 #[cfg(test)]
 mod test_app;
+#[cfg(test)]
+mod test_shaders;
 mod ui_style;
 mod use_click;
 mod view;
@@ -148,10 +155,15 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
     let seen = stdio.as_ref().map(ConsoleStdio::seen);
     let camera = args.server.camera().copied();
     let mut connection = Connection::open(args.server, role, &packages, seen)?;
+    let settings = (connection.data()).map_or_else(SettingsFile::default, |data| {
+        player_settings::read(data.layout())
+    });
+    let name = settings.name().cloned();
     let end = match script {
         Some(_) => ClientEnd::Bot,
         None => ClientEnd::Window {
             keeps: connection.keeps(),
+            settings,
             mode_dir: path::absolute(&args.mode)
                 .expect("the mode loaded from its directory, so its path resolves"),
             camera,
@@ -160,6 +172,7 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
     };
     let sim_client = SimClientPlugin {
         main,
+        name,
         session: SessionSigner::new(Signer::new(
             Os::SYSTEM.entropy.keypair(),
             Os::SYSTEM.entropy,

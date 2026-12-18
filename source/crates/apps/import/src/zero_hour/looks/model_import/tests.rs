@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use campfire_client_files::{Blend, MaterialExtras, TeamPaint};
+use campfire_client_files::{Blend, MaterialExtras, WearerPaint};
 use campfire_codec::Json;
 use campfire_store::internals::PinnedFile;
 
@@ -320,7 +320,7 @@ fn an_hlod_s_materials_are_its_shaders_and_its_parts_what_its_look_reads() {
         blend: Blend::Add,
         depth_write: false,
         depth_bias: 0,
-        team: TeamPaint::NONE,
+        wearer: WearerPaint::NONE,
     };
     assert_eq!(extras, [None, None, None, Some(flash)]);
     assert_eq!(
@@ -870,7 +870,7 @@ fn each_pass_and_detail_stage_is_a_layer_over_the_one_before() {
         blend,
         depth_write: false,
         depth_bias,
-        team: TeamPaint::NONE,
+        wearer: WearerPaint::NONE,
     };
     let materials = places(glow.iter().flat_map(|primitive| &primitive.material));
     assert_eq!(materials, [0, 1, 2, 3, 4]);
@@ -1081,7 +1081,7 @@ fn a_laid_model_draws_a_primitive_of_each_part_as_the_original_draws_a_bridge() 
             "{extras:?}"
         );
         assert!(extras.depth_write);
-        assert_eq!(extras.team, TeamPaint::NONE);
+        assert_eq!(extras.wearer, WearerPaint::NONE);
     }
     assert!(
         document

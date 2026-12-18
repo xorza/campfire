@@ -4,16 +4,17 @@ use bevy::app::{App, Plugin, PostStartup, Update};
 use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::camera::visibility::Visibility;
 use bevy::camera::{Camera, Camera3d};
-use bevy::color::ColorToPacked;
 use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut, Ref};
 use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
 use bevy::ecs::entity_disabling::Disabled;
+use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::lifecycle::RemovedComponents;
 use bevy::ecs::message::MessageWriter;
 use bevy::ecs::query::{Added, Allow, Changed, Or, With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
-use bevy::ecs::schedule::common_conditions::resource_exists;
+use bevy::ecs::schedule::common_conditions::{resource_added, resource_exists};
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::image::{Image, ImageSampler};
 use bevy::input::ButtonInput;
@@ -27,13 +28,15 @@ use campfire_client_files::{Minimap, RadarShown, TerrainQuads};
 use campfire_names::MatchNames;
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
-use campfire_sim::{Position, Unpredicted};
+use campfire_sim::{MatchRate, Position, SimTick, Unpredicted};
 use campfire_units::{Dead, HeightGrid, Owner, TypeOriginBook};
-use campfire_values::{NameId, Tag, Team, UnitTags, UnitType};
+use campfire_values::{NameId, Tag, UnitTags, UnitType};
 use campfire_vision::{CellBits, ExploredCells, SeenCells};
 
+use crate::input_map::{Act, InputMap};
 use crate::own_player::OwnPlayer;
 use crate::selection::{Selection, SelectionVoice};
+use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::camera_rig::CameraRig;
 use crate::view::client_data::ClientLoad;
 use crate::view::client_data::terrain_image::TerrainImage;
@@ -42,6 +45,8 @@ use crate::view::fog::{FogSight, MatchFog};
 use crate::view::guise::Guise;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
+use crate::view::minimap::radar_events::{AttackMarked, EventTime, RadarEvents};
+use crate::view::worn::{ChangedWorn, Worn};
 
 /// The minimap's terrain, as the client composes it at load (02-engine-core.md, The minimap is
 /// drawn from the terrain at load): its cells across and down, the frame that places them on the
@@ -88,8 +93,6 @@ pub(crate) struct MinimapView {
     image: Handle<Image>,
     radar: Radar,
     fog_cells: Vec<Option<usize>>,
-    /// The sRGB colors of the match's teams, by their places.
-    teams: Vec<[u8; 3]>,
     /// Who sees a unit of each type on the minimap, by the type's place.
     shown: Vec<RadarShown>,
 }
@@ -108,10 +111,11 @@ enum Radar {
 #[derive(Component, Debug)]
 struct MinimapNode;
 
-/// The minimap: a node at the window's bottom left of the terrain, the fog, the units its player
-/// sees and the camera's view, shown while its player holds a radar, which a click moves the camera
-/// from and a right click orders the selection's move from (02-engine-core.md, A minimap click
-/// moves the camera, a right click orders a move).
+/// The minimap: a node at the window's bottom left, or in the control bar's window of it once the
+/// bar lays (02-engine-core.md, The HUD's parts draw in the bar's windows), of the terrain, the
+/// fog, the units its player sees and the camera's view, shown while its player holds a radar,
+/// which a click moves the camera from and a right click orders the selection's move from
+/// (02-engine-core.md, A minimap click moves the camera, a right click orders a move).
 #[derive(Debug)]
 pub(crate) struct MinimapPlugin;
 
@@ -131,9 +135,8 @@ type ChangedUnits<'w, 's> = Query<
     (
         Or<(
             Changed<Position>,
-            Changed<Team>,
+            ChangedWorn,
             Changed<Guise>,
-            Changed<Owner>,
             Added<Dead>,
             Added<Disabled>,
         )>,
@@ -144,10 +147,21 @@ type ChangedUnits<'w, 's> = Query<
 
 impl Plugin for MinimapPlugin {
     fn build(&self, app: &mut App) {
+        app.add_message::<AttackMarked>();
         app.add_systems(PostStartup, MinimapView::spawn.before(ClientLoad::drop));
         app.add_systems(
             Update,
-            (MinimapView::show, MinimapView::draw, MinimapView::click)
+            (
+                MinimapView::move_in
+                    .run_if(resource_added::<BarHomes>)
+                    .after(BarSystems),
+                MinimapView::show,
+                RadarEvents::hear.run_if(resource_exists::<MatchRate>),
+                RadarEvents::hear_beacons,
+                MinimapView::draw,
+                MinimapView::click,
+                RadarEvents::view_last.run_if(InputMap::on(&[Act::ViewEvent])),
+            )
                 .chain()
                 .run_if(resource_exists::<MinimapView>),
         );
@@ -357,7 +371,7 @@ impl Frame {
     fn outline(self, texels: &mut [u8], side: usize, corners: [Vec2; 4], color: [u8; 3]) {
         for at in 0..4 {
             if let Some([from, to]) = self.clip(side, corners[at], corners[(at + 1) % 4]) {
-                line(texels, side, from, to, color);
+                line(texels, side, from, to, fill(color));
             }
         }
     }
@@ -372,11 +386,7 @@ impl MinimapView {
     /// terrain gave its ground.
     fn spawn(
         (ground, hud): (Option<Res<'_, MinimapGround>>, Option<Res<'_, MatchHud>>),
-        (colors, load, origins): (
-            Res<'_, MatchColors>,
-            Res<'_, ClientLoad>,
-            Res<'_, TypeOriginBook>,
-        ),
+        (load, origins): (Res<'_, ClientLoad>, Res<'_, TypeOriginBook>),
         mut images: ResMut<'_, Assets<Image>>,
         mut commands: Commands<'_, '_>,
     ) {
@@ -413,13 +423,6 @@ impl MinimapView {
             Visibility::Hidden,
             MinimapNode,
         ));
-        let teams = colors
-            .teams()
-            .map(|color| {
-                let [r, g, b, _] = color.to_srgba().to_u8_array();
-                [r, g, b]
-            })
-            .collect();
         let shown = origins
             .iter()
             .map(|(_, origin)| {
@@ -431,14 +434,31 @@ impl MinimapView {
             Some(_) => Radar::Unresolved,
             None => Radar::None,
         };
+        commands.insert_resource(RadarEvents::new(&look));
         commands.insert_resource(Self {
             look,
             image,
             radar,
             fog_cells: Vec::new(),
-            teams,
             shown,
         });
+    }
+
+    /// Moves the node into the control bar's window of it, square, as tall as the window and
+    /// centered across it, at most as wide.
+    fn move_in(
+        homes: Res<'_, BarHomes>,
+        node: Single<'_, '_, (Entity, &mut Node), With<MinimapNode>>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let (entity, mut node) = node.into_inner();
+        *node = Node {
+            height: Val::Percent(100.0),
+            max_width: Val::Percent(100.0),
+            aspect_ratio: Some(1.0),
+            ..Node::default()
+        };
+        commands.entity(entity).insert(ChildOf(homes.minimap));
     }
 
     /// Shows the minimap while its player holds a unit of the radar tag, at all times in a mode
@@ -479,9 +499,10 @@ impl MinimapView {
     }
 
     /// Writes the minimap's image again: the terrain, darkened by the fog, each unit its player's
-    /// team sees as a square of its team's color, and the camera's view on the ground. It writes
-    /// only as one of those changes, or as it shows again: an image written changes its texture,
-    /// which the renderer uploads whole.
+    /// team sees as a square of its team's color, the marks of its events, and the camera's view
+    /// on the ground. It writes only as one of those changes, as a tick passes while a mark shows
+    /// or after the last went, or as it shows again: an image written changes its texture, which
+    /// the renderer uploads whole.
     fn draw(
         (ground, fog): (Res<'_, MinimapGround>, Option<Res<'_, MatchFog>>),
         mut view: ResMut<'_, Self>,
@@ -491,11 +512,7 @@ impl MinimapView {
             Query<
                 '_,
                 '_,
-                (
-                    &Position,
-                    (&Team, &UnitType, Option<&Guise>),
-                    Option<&Owner>,
-                ),
+                (&Position, Worn, &UnitType, Option<&Owner>),
                 (Without<Dead>, Allow<Unpredicted>),
             >,
             ChangedUnits<'_, '_>,
@@ -510,7 +527,13 @@ impl MinimapView {
             Res<'_, MatchColors>,
             Single<'_, '_, (Ref<'_, Camera>, Ref<'_, GlobalTransform>), With<Camera3d>>,
         ),
-        node: Single<'_, '_, Ref<'_, Visibility>, With<MinimapNode>>,
+        (node, events, tick, rate, mut marked): (
+            Single<'_, '_, Ref<'_, Visibility>, With<MinimapNode>>,
+            Res<'_, RadarEvents>,
+            Res<'_, SimTick>,
+            Option<Res<'_, MatchRate>>,
+            Local<'_, bool>,
+        ),
     ) {
         // Each frame reads every reader of the units that left, lived again or came out, so a
         // frame that shows again reads none of before.
@@ -522,7 +545,14 @@ impl MinimapView {
         }
         let (seen, explored) = (own.seen_cells(), own.explored_cells());
         let (camera, place) = &*camera;
+        let time = rate.map(|rate| EventTime {
+            now: tick.start(),
+            rate: *rate,
+        });
+        let shows = time.is_some_and(|time| events.shows(time));
         let changed = node.is_changed()
+            || events.is_changed()
+            || ((shows || *marked) && tick.is_changed())
             || units_changed
             || colors.is_changed()
             || fog.as_ref().is_some_and(DetectChanges::is_changed)
@@ -537,7 +567,6 @@ impl MinimapView {
         let Self {
             image,
             fog_cells,
-            teams,
             look,
             shown,
             ..
@@ -571,11 +600,8 @@ impl MinimapView {
         let seen = seen.as_deref().map(SeenCells::cells);
         let own = own.player_slot();
         let dot = NonZeroUsize::from(look.dot).get();
-        for (position, (&team, &unit_type, guise), owner) in &units {
-            let (team, unit_type) = match guise {
-                Some(guise) => (guise.team, guise.unit_type),
-                None => (team, unit_type),
-            };
+        for (position, worn, &unit_type, owner) in &units {
+            let unit_type = worn.type_drawn(unit_type);
             let mine = owner.is_some_and(|owner| Some(owner.player_slot()) == own);
             let drawn = match shown.get(unit_type.index()).copied() {
                 Some(RadarShown::Everyone) | None => true,
@@ -595,12 +621,12 @@ impl MinimapView {
             if !sees {
                 continue;
             }
-            let color = teams
-                .get(colors.place(team))
-                .copied()
-                .unwrap_or([u8::MAX; 3]);
-            ground.unit(texels, point, dot, color);
+            ground.unit(texels, point, dot, colors.rgb(worn.wearer()));
         }
+        if let Some(time) = time {
+            events.draw(texels, &ground, time);
+        }
+        *marked = shows;
         if let Some(corners) = view_corners(camera, place) {
             ground.frame.outline(texels, side, corners, VIEW);
         }
@@ -673,6 +699,11 @@ fn view_corners(camera: &Camera, place: &GlobalTransform) -> Option<[Vec2; 4]> {
     Some(points)
 }
 
+/// A paint of a line in `color`.
+fn fill(color: [u8; 3]) -> impl FnMut(&mut [u8], f32) {
+    move |texel, _| texel.copy_from_slice(&color)
+}
+
 /// Fills a square of `dot` cells at `cell` of `texels`, `side` cells across, with `color`.
 fn square(texels: &mut [u8], side: usize, [column, row]: [usize; 2], dot: usize, color: [u8; 3]) {
     for near_row in row..(row + dot).min(side) {
@@ -683,17 +714,32 @@ fn square(texels: &mut [u8], side: usize, [column, row]: [usize; 2], dot: usize,
     }
 }
 
-/// Draws the line from cell `from` to cell `to` of `texels`, both cells of its grid of `side`
-/// cells across, in `color`, as Bresenham steps it: one cell more than the longer of its two
-/// spans, so at most `side` cells, each between its ends.
-fn line(texels: &mut [u8], side: usize, from: [usize; 2], to: [usize; 2], color: [u8; 3]) {
+/// Paints the line from cell `from` to cell `to` of `texels`, both cells of its grid of `side`
+/// cells across, as Bresenham steps it: one cell more than the longer of its two spans, so at most
+/// `side` cells, each between its ends. `paint` takes each cell's color and its share of the way
+/// from `from`, 0 there and 1 at `to`.
+fn line(
+    texels: &mut [u8],
+    side: usize,
+    from: [usize; 2],
+    to: [usize; 2],
+    mut paint: impl FnMut(&mut [u8], f32),
+) {
     debug_assert!(
         from.iter().chain(&to).all(|&at| at < side),
         "a line's ends are cells of the grid"
     );
+    let steps = to[0].abs_diff(from[0]).max(to[1].abs_diff(from[1]));
+    let mut step = 0;
     let mut write = |[x, y]: [usize; 2]| {
         let at = (y * side + x) * 4;
-        texels[at..at + 3].copy_from_slice(&color);
+        let share = if steps == 0 {
+            0.0
+        } else {
+            step as f32 / steps as f32
+        };
+        paint(&mut texels[at..at + 3], share);
+        step += 1;
     };
     let [mut x, mut y] = from;
     let (dx, dy) = (
@@ -722,6 +768,8 @@ fn line(texels: &mut [u8], side: usize, from: [usize; 2], to: [usize; 2], color:
     debug_assert_eq!([x, y], to, "the line ends at its end");
     write(to);
 }
+
+pub(super) mod radar_events;
 
 #[cfg(feature = "internals")]
 pub(crate) mod bench;

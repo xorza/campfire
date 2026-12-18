@@ -111,6 +111,7 @@ pub(crate) mod samples {
             text: None,
             hidden,
             disabled: false,
+            passes: false,
         }
     }
 

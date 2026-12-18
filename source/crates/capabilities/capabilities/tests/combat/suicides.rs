@@ -58,7 +58,9 @@ fn a_splash_at_its_source_goes_off_about_its_attacker_and_a_suicide_spends_it() 
     game.run_until(2);
     assert!(game.try_part::<Dead>(bomber).is_none());
     game.step();
-    assert!(game.try_part::<Dead>(bomber).is_some());
+    // Its own damage killed it.
+    let demise = game.try_part::<Demise>(bomber).copied();
+    assert_eq!(demise.map(|demise| demise.by_itself), Some(true));
     game.run_until(9);
     assert_eq!(healths(&game, units), [100, 70, 70, 100]);
 

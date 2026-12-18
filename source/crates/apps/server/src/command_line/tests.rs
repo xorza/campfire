@@ -37,6 +37,12 @@ fn the_command_line_reads_its_flags_in_any_order_or_its_flaw() {
         "--no-port-map",
         "--console",
         "stdio",
+        "--relay",
+        "wss://relay.example",
+        "--listed-address",
+        "203.0.113.7:4433",
+        "--relay",
+        "ws://127.0.0.1:7000",
     ])
     .unwrap();
     assert_eq!(args.data, PathBuf::from("d"));
@@ -63,6 +69,23 @@ fn the_command_line_reads_its_flags_in_any_order_or_its_flaw() {
     assert_eq!(args.address, SocketAddr::from(([0, 0, 0, 0], 4433)));
     assert!(!args.port_map);
     assert_eq!(args.console, Some(ConsoleArg::Stdio));
+    let listing = args.listing.unwrap();
+    let relays: Vec<&str> = listing.relays.iter().map(RelayUrl::as_str).collect();
+    assert_eq!(relays, ["wss://relay.example", "ws://127.0.0.1:7000"]);
+    assert_eq!(
+        listing.address,
+        Some(SocketAddr::from(([203, 0, 113, 7], 4433)))
+    );
+    // A relay alone lists by the address the server listens on.
+    let relay = read(&[
+        "--data",
+        "d",
+        "--relay",
+        "wss://r.example",
+        "mode",
+        "1.2.3.4:5",
+    ]);
+    assert_eq!(relay.unwrap().listing.unwrap().address, None);
     // The defaults, with no flag but `--data`.
     let plain = read(&["--data", "d", "mode", "0.0.0.0:4433"]).unwrap();
     assert_eq!(plain.times, SessionTimes::DEFAULT);
@@ -70,6 +93,7 @@ fn the_command_line_reads_its_flags_in_any_order_or_its_flaw() {
     assert!(plain.options.is_empty());
     assert!(plain.port_map);
     assert_eq!(plain.console, None);
+    assert!(plain.listing.is_none());
 
     let refused = |args: &[&str]| read(args).unwrap_err();
     for (args, kind) in [
@@ -103,6 +127,18 @@ fn the_command_line_reads_its_flags_in_any_order_or_its_flaw() {
             &["--data", "d", "--console", "socket", "mode", "0.0.0.0:4433"],
             ErrorKind::InvalidValue,
         ),
+        // A listed address with no relay to list it on.
+        (
+            &[
+                "--data",
+                "d",
+                "--listed-address",
+                "1.2.3.4:5",
+                "mode",
+                "0.0.0.0:4433",
+            ],
+            ErrorKind::MissingRequiredArgument,
+        ),
     ] {
         assert_eq!(refused(args).kind(), kind, "{args:?}");
     }
@@ -132,6 +168,20 @@ fn the_command_line_reads_its_flags_in_any_order_or_its_flaw() {
     assert_eq!(bot("--server-bot", "1"), Some(not_pair));
     let name = PlayerSlotBotArgError::Name("Attacker".to_owned());
     assert_eq!(bot("--server-bot", "1=Attacker"), Some(name));
+    let relay = invalid(&[
+        "--data",
+        "d",
+        "--relay",
+        "https://r.example",
+        "mode",
+        "0.0.0.0:4433",
+    ]);
+    assert_eq!(
+        relay.source().map(ToString::to_string).as_deref(),
+        Some(
+            "\"https://r.example\" is no relay's address: wss:// or ws://, a host, and a port of its own"
+        )
+    );
     let option = invalid(&["--data", "d", "--option", "money", "mode", "0.0.0.0:4433"]);
     assert_eq!(
         option.source().and_then(|error| error.downcast_ref()),

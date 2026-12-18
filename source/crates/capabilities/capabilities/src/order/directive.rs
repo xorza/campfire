@@ -26,9 +26,13 @@ pub(crate) type DirectiveDecoder = fn(&[u8]) -> Option<Directive>;
 
 impl<R: OrderRefs> Directive<R> {
     /// Whether its player carries it out, whatever units its order names, so its order goes to
-    /// none, as a perk's learn.
+    /// none, as a perk's learn or a beacon's place.
     pub const fn is_players(&self) -> bool {
-        matches!(self, Self::Progression(directive) if directive.is_players())
+        match self {
+            Self::Orders(directive) => directive.is_players(),
+            Self::Progression(directive) => directive.is_players(),
+            Self::Production(_) | Self::Items(_) => false,
+        }
     }
 
     /// The same directive with each reference as `refs` gives it (04-capabilities/control.md, A

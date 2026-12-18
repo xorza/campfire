@@ -7,10 +7,11 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
 
-/// A map's `client/maps/<name>/lights.toml`: the light its units are drawn in, as a fixed-function
-/// renderer lights them: the ambient color, and each directional light's color, added as it meets
-/// a surface's normal. Colors are a game's numbers, 1 a surface's full color, as it adds them to
-/// its colors; a direction is the way the light goes, on the engine's axes.
+/// A map's lights, as a fixed-function renderer lights a surface: its
+/// `client/maps/<name>/lights.toml` the light its units are drawn in, and its terrain file's its
+/// ground's. Each is the ambient color, and each directional light's color, added as it meets a
+/// surface's normal. Colors are a game's numbers, 1 a surface's full color, as it adds them to its
+/// colors; a direction is the way the light goes, on the engine's axes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MapLights {
     ambient: [f32; 3],

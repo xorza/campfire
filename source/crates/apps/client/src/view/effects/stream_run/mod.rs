@@ -9,7 +9,7 @@ use campfire_sim::StableId;
 use campfire_values::ActionId;
 
 use crate::view::effects::effect_plays::StreamPlay;
-use crate::view::effects::particle_quads::GroupQuads;
+use crate::view::effects::particle_quads::{GroupQuads, StripCross};
 
 /// The streams the match's projectiles draw (02-engine-core.md, A stream is a look of its
 /// shots): each the shots of one source and one action, in the order fired, a hole between two of
@@ -114,10 +114,7 @@ impl StreamRun {
     /// `TILED_TEXTURE_MAP`).
     pub(crate) fn build(&mut self, view: StreamView, place: impl Fn(Entity) -> Option<Vec3>) {
         for group in &mut self.groups {
-            group.positions.clear();
-            group.uvs.clear();
-            group.colors.clear();
-            group.indices.clear();
+            group.clear();
         }
         self.streams.retain_mut(|stream| {
             while let Some(&front) = stream.shots.front() {
@@ -172,28 +169,22 @@ impl StreamRun {
         let at = |index: usize| run[index].expect("a run holds no hole");
         let last = run.len() - 1;
         for index in 0..=last {
-            let point = at(index);
-            let along = at(index.min(last - 1) + 1) - at(index.max(1) - 1);
-            let side = along.cross(eye - point).normalize_or_zero() * (play.width * 0.5);
             #[expect(
                 clippy::cast_precision_loss,
                 reason = "a stream's shots number at most `ENTRIES`"
             )]
             let v = index as f32 * play.tiles + scroll;
-            for (end, u) in [(point - side, 0.0), (point + side, 1.0)] {
-                group.positions.push(end.to_array());
-                group.uvs.push([u, v]);
-                group.colors.push([1.0; 4]);
-            }
+            let cross = StripCross {
+                point: at(index),
+                along: at(index.min(last - 1) + 1) - at(index.max(1) - 1),
+                half: play.width * 0.5,
+                v,
+                color: [1.0; 4],
+            };
+            group.cross(cross, eye);
         }
         let shots = u32::try_from(run.len()).expect("a run's shots fit u32");
-        for index in 0..shots - 1 {
-            let left = first + 2 * index;
-            let [right, next_left, next_right] = [left + 1, left + 2, left + 3];
-            group
-                .indices
-                .extend_from_slice(&[left, right, next_left, next_left, right, next_right]);
-        }
+        group.join(first, shots);
     }
 
     /// The quads of the group `group`, which its mesh takes and gives its last frame's for.

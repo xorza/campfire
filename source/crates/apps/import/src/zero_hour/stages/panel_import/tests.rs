@@ -1,12 +1,14 @@
+use campfire_values::PackagePath;
+
 use super::*;
 use crate::zero_hour::format::csf::string_table::samples::csf;
-use crate::zero_hour::loss::import_loss::ImportLoss;
 
 /// The labels of the buttons: the dozer's marks `d`, the sell's `s`, the stop's a digit, and the
-/// guard's nothing.
+/// guard's nothing; and the dozer's description.
 fn strings() -> StringTable {
     StringTable::read(&csf(&[
         ("CONTROLBAR:Dozer", &[("&Dozer", None)]),
+        ("CONTROLBAR:TipDozer", &[("Builds\nRepairs", None)]),
         ("CONTROLBAR:Sell", &[("&Sell", None)]),
         ("CONTROLBAR:Stop", &[("Stop &1", None)]),
         ("CONTROLBAR:Guard", &[("Guard", None)]),
@@ -43,12 +45,18 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         let action = action.cloned();
         buttons.place(&mut losses, &strings, &center, (at, name), button, action);
     };
-    let train = button(
-        ButtonCommand::UnitBuild,
-        "CONTROLBAR:Dozer",
-        Some("SACDozer"),
-    );
-    let sell = button(ButtonCommand::Sell, "CONTROLBAR:Sell", Some("SSSell2"));
+    let train = CommandButton {
+        description: Some("CONTROLBAR:TipDozer".to_owned()),
+        ..button(
+            ButtonCommand::UnitBuild,
+            "CONTROLBAR:Dozer",
+            Some("SACDozer"),
+        )
+    };
+    let sell = CommandButton {
+        description: Some("CONTROLBAR:TipLost".to_owned()),
+        ..button(ButtonCommand::Sell, "CONTROLBAR:Sell", Some("SSSell2"))
+    };
     let stop = button(ButtonCommand::Stop, "CONTROLBAR:Stop", Some("Turned"));
     let follow = button(ButtonCommand::Other, "CONTROLBAR:Guard", None);
     let guard = button(ButtonCommand::Guard, "CONTROLBAR:Guard", None);
@@ -57,9 +65,9 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         "CONTROLBAR:Guard",
         None,
     );
-    // The dozer's train at 1, the sell at 14, the stop at 13, a command at 2 the engine holds no
-    // order for, a dozer's train again past 14, a train the import dropped at 3, and the guards
-    // of every target and of aircraft at 4 and 5.
+    // The dozer's train at 1, described, the sell at 14, of a description the table lacks, the
+    // stop at 13, a command at 2 the engine holds no order for, a dozer's train again past 14, a
+    // train the import dropped at 3, and the guards of every target and of aircraft at 4 and 5.
     place(1, "Command_ConstructAmericaDozer", &train, Some(&dozer));
     place(14, "Command_Sell", &sell, None);
     place(13, "Command_Stop", &stop, None);
@@ -82,20 +90,24 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
             at(5, PanelButton::Command(PanelCommand::GuardAir)),
         ]
     );
-    // The dozer's face, its key the letter after its `&`, and the stop's a digit's.
+    // The dozer's face, its key the letter after its `&`, and the stop's a digit's; the sell's
+    // description is lost, once.
     assert_eq!(
         buttons.actions[&dozer],
         ButtonFace {
             button: "Command_ConstructAmericaDozer".to_owned(),
             image: Some("SACDozer".to_owned()),
             key: Some(Key::KeyD),
-            cursor_power: None,
+            cursor: None,
+            description: Some("Builds\nRepairs".to_owned()),
         }
     );
     assert_eq!(buttons.commands[&PanelCommand::Stop].key, Some(Key::Digit1));
+    assert_eq!(buttons.commands[&PanelCommand::Sell].description, None);
     assert_eq!(
         causes(losses),
         [
+            ("Command_Sell".to_owned(), PanelDropCause::NoDescription),
             ("Command_Follow".to_owned(), PanelDropCause::Command),
             (
                 "Command_ConstructAmericaDozer".to_owned(),
@@ -142,7 +154,15 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
                 rect: PixelRect::new(63, 301, 123, 349).unwrap(),
             }),
             key: Some(Key::KeyD),
+            description: TextId::new("tip-action-train-americavehicledozer"),
         }
+    );
+    assert_eq!(
+        panel.texts,
+        BTreeMap::from([(
+            "tip-action-train-americavehicledozer".to_owned(),
+            TextPattern::from("Builds\nRepairs")
+        )])
     );
     let sold = &panel.grid.commands[&PanelCommand::Sell];
     assert_eq!((&sold.icon, sold.key), (&None, Some(Key::KeyS)));
@@ -187,23 +207,25 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
 fn an_action_s_cursor_takes_the_radius_of_the_power_its_button_s_cursor_sizes_by() {
     // Five casts of the center: a bomb of a power's cursor, of the radius 170; a scan of the same
     // power but a weapon's cursor; a drop of a power's cursor of a power of no radius; a strike of
-    // one whose radius is past what a number holds; and a hack of a power no file defines.
+    // one whose radius is past what a number holds; and a hack of a power no file defines. Each
+    // cursor keeps its type.
     let strings = strings();
     let center = TypeName::named("americacommandcenter");
     let mut buttons = PanelButtons::default();
     let mut losses = LossLog::default();
-    let cast = |power: &str, power_cursor| CommandButton {
+    let cast = |power: &str, cursor| CommandButton {
         power: Some(power.to_owned()),
-        power_cursor,
+        cursor: Some(cursor),
         ..button(ButtonCommand::SpecialPower, "CONTROLBAR:Dozer", None)
     };
+    let daisy = RadiusCursorType::DaisyCutter;
     let action = |name: &str| DeclaredName::new(name).unwrap();
     let casts = [
-        ("Bomb", cast("Bomb", true)),
-        ("Scan", cast("Bomb", false)),
-        ("Drop", cast("Drop", true)),
-        ("Strike", cast("Strike", true)),
-        ("Hack", cast("Hack", true)),
+        ("Bomb", cast("Bomb", daisy)),
+        ("Scan", cast("Bomb", RadiusCursorType::AttackScatterArea)),
+        ("Drop", cast("Drop", RadiusCursorType::Paradrop)),
+        ("Strike", cast("Strike", RadiusCursorType::A10Strike)),
+        ("Hack", cast("Hack", RadiusCursorType::Radar)),
     ];
     for (at, (name, button)) in (1..).zip(&casts) {
         let made = Some(action(&name.to_lowercase()));
@@ -224,12 +246,110 @@ End
         )
         .unwrap();
     let mut losses = LossLog::default();
-    let radii = buttons.cursor_radii(&powers, &mut losses);
+    let cursors = buttons.cursors(&powers, &mut losses);
     let radius = Distance::new(Num::int(170)).unwrap();
-    assert_eq!(radii, BTreeMap::from([(action("bomb"), radius)]));
+    let bomb = PowerCursor {
+        kind: daisy,
+        radius,
+    };
+    assert_eq!(cursors, BTreeMap::from([(action("bomb"), bomb)]));
     assert_eq!(
         causes(losses),
         [("Strike".to_owned(), PanelDropCause::CursorRadius)]
+    );
+}
+
+#[test]
+fn a_decal_draws_its_texture_by_its_alpha_to_its_owner_and_drops_the_rest() {
+    // The game's guard: its `.tga` found, of its color and its opacity throbbing each second.
+    let guard = IniDecal {
+        texture: "SCCGuard".to_owned(),
+        opacity: [0.5, 1.0],
+        color: [240, 240, 240, 255],
+        ..IniDecal::new()
+    };
+    let found =
+        |name: &str| (name == "SCCGuard.tga").then(|| ArchivePath::of("art/textures/sccguard.tga"));
+    // Each decal read into a panel of its own: what it draws, and what it loses.
+    let read = |decal: &IniDecal| {
+        let mut panel = PanelImport::default();
+        let mut losses = LossLog::default();
+        let drawn = panel.decal(decal, "guard", found, &mut losses).unwrap();
+        (drawn, losses.finish(), panel.textures)
+    };
+    let drawn = RadiusDecal::new(RadiusDecalFields {
+        texture: PackagePath::parse("client/textures/art/textures/sccguard.ktx2").unwrap(),
+        color: Some([240, 240, 240]),
+        opacity: [Num::HALF, Num::ONE],
+        throb_ms: NonZeroU32::new(1000).unwrap(),
+    })
+    .unwrap();
+    // The panel writes the found texture.
+    let sccguard = BTreeSet::from([ArchivePath::of("art/textures/sccguard.tga")]);
+    assert_eq!(read(&guard), (Some(drawn), Vec::new(), sccguard));
+    // One of no texture draws none, and loses nothing.
+    assert_eq!(read(&IniDecal::new()), (None, Vec::new(), BTreeSet::new()));
+    // One of another style, seen by every player, of no throb, or of an opacity past 1 is lost
+    // as a decal, and one of a texture no archive holds as its texture.
+    let dropped = || {
+        vec![ImportLoss::from(Dropped::of(
+            "guard",
+            EffectDropCause::Decal,
+        ))]
+    };
+    let lost = [
+        IniDecal {
+            style: DecalStyle::Other,
+            ..guard.clone()
+        },
+        IniDecal {
+            seen: DecalSeen::All,
+            ..guard.clone()
+        },
+        IniDecal {
+            throb_ms: 0.0,
+            ..guard.clone()
+        },
+        IniDecal {
+            opacity: [0.5, 1.5],
+            ..guard.clone()
+        },
+    ];
+    for decal in &lost {
+        assert_eq!(read(decal), (None, dropped(), BTreeSet::new()));
+    }
+    let gone = IniDecal {
+        texture: "SCCGone".to_owned(),
+        ..guard
+    };
+    let texture = vec![ImportLoss::Texture("SCCGone.tga".to_owned())];
+    assert_eq!(read(&gone), (None, texture, BTreeSet::new()));
+}
+
+#[test]
+fn a_button_s_clock_is_of_the_first_scheme_s_color_and_another_scheme_s_is_lost() {
+    // Of no scheme, the game's default; of America's 160 and GLA's 120, America's, GLA's lost; of
+    // China's alone, which sets none, the default too.
+    let clock = |text: &str| {
+        let mut schemes = ControlBarSchemeIni::default();
+        schemes.read(text.as_bytes()).unwrap();
+        let mut losses = LossLog::default();
+        let clock = PanelImport::clock(&schemes, &mut losses);
+        (clock, causes(losses))
+    };
+    assert_eq!(clock(""), (DEFAULT_CLOCK, Vec::new()));
+    let two = "ControlBarScheme America8x6\n BuildUpClockColor R:0 G:0 B:0 A:160\nEnd\n\
+               ControlBarScheme GLA8x6\n BuildUpClockColor R:0 G:0 B:0 A:120\nEnd\n";
+    assert_eq!(
+        clock(two),
+        (
+            [0, 0, 0, 160],
+            vec![("GLA8x6".to_owned(), PanelDropCause::ClockBySide)]
+        )
+    );
+    assert_eq!(
+        clock("ControlBarScheme China8x6\nEnd\n"),
+        ([0, 0, 0, 100], Vec::new())
     );
 }
 
@@ -261,7 +381,7 @@ fn a_disabled_unit_s_icon_loops_its_animation_s_images_and_drops_another_mode_or
     let mut losses = LossLog::default();
     let looped = animation(Anim2dMode::Loop, 2, &lightning);
     let icon = panel
-        .disabled_icon(Some(&looped), found, &mut losses)
+        .looped_icon(DISABLED_ANIMATION, Some(&looped), found, &mut losses)
         .unwrap();
     let frame = |left| PanelIcon {
         texture: game_path::texture(&atlas).unwrap(),
@@ -278,7 +398,7 @@ fn a_disabled_unit_s_icon_loops_its_animation_s_images_and_drops_another_mode_or
         None,
         Some(animation(Anim2dMode::Loop, 2, &["SCPLightning000", "Lost"])),
     ] {
-        let icon = panel.disabled_icon(animation.as_ref(), found, &mut losses);
+        let icon = panel.looped_icon(DISABLED_ANIMATION, animation.as_ref(), found, &mut losses);
         assert_eq!(icon.unwrap(), None);
     }
     // The log holds each name and cause once, so the two of another mode and count are one.

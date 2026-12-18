@@ -1,6 +1,6 @@
 use campfire_geometry::{Bounds, Polygon, Radius, Shape};
 use campfire_sim::IdAllocator;
-use campfire_units::{MapBook, Wall};
+use campfire_units::{MapBook, Surfaces, Wall};
 
 use crate::deck::Deck;
 use crate::deck_book::DeckBook;
@@ -12,6 +12,7 @@ fn ground(radius: Num) -> Walker {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     }
 }
 
@@ -21,6 +22,7 @@ fn air() -> Walker {
         layer: Layer::new(1),
         radius: Distance::new(Num::ONE).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     }
 }
 
@@ -201,6 +203,7 @@ fn a_wall_blocks_its_cells_and_those_a_walker_comes_closer_to_and_no_body_opens_
     let area = Polygon::new([corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)]);
     let wall = Wall {
         layer: Layer::FIRST,
+        surface: None,
         area: area.unwrap(),
     };
     let terrain = WallGrid::new(&cells, &[wall], &DeckBook::default(), &MapBook::default());
@@ -318,6 +321,7 @@ fn a_deck_opens_a_corridor_on_its_layer_and_walls_the_ground_where_it_stands_low
         layer: deck_layer,
         radius: Distance::new(Num::ONE).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let drawn = |walker: Walker| -> Vec<String> {
         let clearance = grid.clearance(walker);
@@ -394,6 +398,7 @@ fn the_walls_test_visits_and_finds_what_a_walk_cell_by_cell_does() {
         .into_iter()
         .map(|points| Wall {
             layer: Layer::FIRST,
+            surface: None,
             area: Polygon::new(points).unwrap(),
         })
         .collect();

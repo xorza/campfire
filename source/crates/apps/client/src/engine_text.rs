@@ -45,6 +45,8 @@ pub(crate) enum EngineMessage {
     IdleWorkers,
     /// A player's name, of its player slot's `number` from 1.
     PlayerName,
+    /// A line of chat, the `text` its player said after its `name`.
+    ChatLine,
 }
 
 /// The engine's English file.
@@ -87,6 +89,7 @@ impl EngineMessage {
             Self::Held => "perk-held",
             Self::IdleWorkers => "idle-workers",
             Self::PlayerName => "player-name",
+            Self::ChatLine => "chat-line",
         }
     }
 }
@@ -153,9 +156,11 @@ mod tests {
 
     #[test]
     fn the_engine_s_file_gives_each_of_its_messages_and_no_other() {
-        // Each message of an argument takes 1, and the rank 3 and 450.
+        // Each message of an argument takes 1, and the rank 3 and 450; a line of chat shows its
+        // text as it was said, of what Fluent would read as its own.
         let text = EngineText::english();
         let (one, three, many) = (1, 3, 450);
+        let (name, said) = ("Player 2", "gg { $text } [wp]");
         let args = |message| -> Vec<(&'static str, &dyn fmt::Display)> {
             match message {
                 EngineMessage::Seconds | EngineMessage::ReadyIn => vec![("seconds", &one)],
@@ -163,6 +168,7 @@ mod tests {
                 EngineMessage::Points => vec![("points", &one)],
                 EngineMessage::IdleWorkers => vec![("count", &three)],
                 EngineMessage::PlayerName => vec![("number", &three)],
+                EngineMessage::ChatLine => vec![("name", &name), ("text", &said)],
                 _ => Vec::new(),
             }
         };
@@ -193,6 +199,7 @@ mod tests {
                 "held",
                 "idle workers: 3",
                 "Player 3",
+                "[Player 2] gg { $text } [wp]",
             ]
         );
         let resource = FluentResource::try_new(ENGLISH.to_owned()).unwrap();

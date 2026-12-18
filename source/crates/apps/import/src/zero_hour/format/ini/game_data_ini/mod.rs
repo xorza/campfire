@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::error::IniError;
+use crate::zero_hour::format::ini::fx_list_ini::ShakeKind;
 use crate::zero_hour::format::ini::ini_text::{BlockKinds, IniText};
 use crate::zero_hour::format::ini::weapon_bonus::{BonusCondition, BonusField, WeaponBonusLine};
 
@@ -34,6 +35,13 @@ pub(crate) struct GameDataIni {
     pub(crate) really_damaged_threshold: f32,
     /// `MaxParticleCount`: the most particles alive at once.
     pub(crate) max_particles: u32,
+    /// The systems a body spreads over its model's bones of their prefixes, by `BodySystem`'s
+    /// order: `AutoFireParticleSmall`, `Medium`, `Large`, `AutoSmokeParticleSmall`, `Medium`,
+    /// `Large`, then `AutoAflameParticle`, each of its `Prefix`, `System` and `Max`
+    /// (`ActiveBody::updateBodyParticleSystems`).
+    pub(crate) body_systems: [BodySystem; 7],
+    /// What shows over a unit as its level rises (`Object::createVeterancyLevelFX`).
+    pub(crate) level_gain: LevelGain,
     /// `MaxTunnelCapacity`: how many riders a player's tunnel network holds, 0 by default.
     pub(crate) tunnel_capacity: u32,
     /// `Gravity`: the acceleration a falling object takes, in world units a second squared, as
@@ -89,6 +97,52 @@ pub(crate) struct GameDataIni {
     /// The control bar's power bar: `PowerBarBase`, `PowerBarIntervals` and `PowerBarYellowRange`
     /// (`W3DPowerDraw`).
     pub(crate) power_bar: IniPowerBar,
+    /// The view's shakes: each kind's intensity, `ShakeSubtleIntensity` to
+    /// `ShakeCineInsaneIntensity`, by `ShakeKind`'s order, `MaxShakeIntensity` and
+    /// `MaxShakeRange` (`W3DView::shake`).
+    pub(crate) shakes: IniShakes,
+}
+
+/// The view's shakes: each kind's intensity, by `ShakeKind`'s order, the most the view's
+/// intensity reaches, and the range past which a shake adds none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct IniShakes {
+    pub(crate) intensities: [f32; 6],
+    pub(crate) most: f32,
+    pub(crate) range: f32,
+}
+
+/// The 2D animation that shows over a unit as its level rises, `LevelGainAnimationName`, the
+/// seconds it shows, `LevelGainAnimationTime`, and how far it rises a second,
+/// `LevelGainAnimationZRise`; of no name, 0 and 0 by default.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct LevelGain {
+    pub(crate) animation: String,
+    pub(crate) seconds: f32,
+    pub(crate) rise: f32,
+}
+
+/// A system a body spreads over its model's bones: their prefix, the system's name and the most
+/// of it, of no prefix, no name and none by default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct BodySystem {
+    pub(crate) prefix: String,
+    pub(crate) system: String,
+    pub(crate) most: i32,
+}
+
+impl BodySystem {
+    /// The words of each system's fields, by their order, each the prefix of its `Prefix`,
+    /// `System` and `Max`.
+    const WORDS: [&str; 7] = [
+        "autofireparticlesmall",
+        "autofireparticlemedium",
+        "autofireparticlelarge",
+        "autosmokeparticlesmall",
+        "autosmokeparticlemedium",
+        "autosmokeparticlelarge",
+        "autoaflameparticle",
+    ];
 }
 
 /// A short player's production speed's bounds and its penalty, each 0 by default.
@@ -191,6 +245,8 @@ impl Default for GameDataIni {
             damaged_threshold: 0.5,
             really_damaged_threshold: 0.1,
             max_particles: 0,
+            body_systems: Default::default(),
+            level_gain: LevelGain::default(),
             tunnel_capacity: 0,
             gravity: -(game_frames::PER_SECOND * game_frames::PER_SECOND),
             ground_stiffness: 0.5,
@@ -227,7 +283,27 @@ impl Default for GameDataIni {
                 intervals: 3.0,
                 yellow_range: 5,
             },
+            shakes: IniShakes {
+                intensities: [0.5, 1.0, 2.5, 5.0, 8.0, 12.0],
+                most: 10.0,
+                range: 150.0,
+            },
         }
+    }
+}
+
+impl IniShakes {
+    /// The intensity of a shake of `kind`.
+    pub(crate) const fn intensity(&self, kind: ShakeKind) -> f32 {
+        let at = match kind {
+            ShakeKind::Subtle => 0,
+            ShakeKind::Normal => 1,
+            ShakeKind::Strong => 2,
+            ShakeKind::Severe => 3,
+            ShakeKind::CineExtreme => 4,
+            ShakeKind::CineInsane => 5,
+        };
+        self.intensities[at]
     }
 }
 
@@ -277,6 +353,11 @@ impl GameDataIni {
                         self.max_particles = count.ok_or(IniError::Range { line: line.number })?;
                     }
                     "sellpercentage" => self.sell_share = line.real()? / 100.0,
+                    "levelgainanimationname" => {
+                        line.value()?.clone_into(&mut self.level_gain.animation);
+                    }
+                    "levelgainanimationtime" => self.level_gain.seconds = line.real()?,
+                    "levelgainanimationzrise" => self.level_gain.rise = line.real()?,
                     "baseregenhealthpercentpersecond" => {
                         self.base_regen_share = line.real()? / 100.0;
                     }
@@ -366,6 +447,21 @@ impl GameDataIni {
                         // `INI::parsePercentToReal`.
                         self.veterancy[at].health = line.real()? / 100.0;
                     }
+                    word if word.starts_with("auto")
+                        && BodySystem::WORDS.iter().any(|head| word.starts_with(head)) =>
+                    {
+                        let (at, field) = (0..)
+                            .zip(BodySystem::WORDS)
+                            .find_map(|(at, head)| Some((at, word.strip_prefix(head)?)))
+                            .expect("one of the systems");
+                        let system = &mut self.body_systems[at];
+                        match field {
+                            "prefix" => line.value()?.clone_into(&mut system.prefix),
+                            "system" => line.value()?.clone_into(&mut system.system),
+                            "max" => system.most = line.int()?,
+                            _ => {}
+                        }
+                    }
                     level @ ("clearalpha" | "fogalpha" | "shroudalpha") => {
                         let at = ["clearalpha", "fogalpha", "shroudalpha"]
                             .iter()
@@ -394,6 +490,14 @@ impl GameDataIni {
                             "powerbarintervals" => &mut self.power_bar.intervals,
                             "baseregendelay" => &mut self.base_regen_ms,
                             "standardminefielddistance" => &mut self.minefield_distance,
+                            "shakesubtleintensity" => &mut self.shakes.intensities[0],
+                            "shakenormalintensity" => &mut self.shakes.intensities[1],
+                            "shakestrongintensity" => &mut self.shakes.intensities[2],
+                            "shakesevereintensity" => &mut self.shakes.intensities[3],
+                            "shakecineextremeintensity" => &mut self.shakes.intensities[4],
+                            "shakecineinsaneintensity" => &mut self.shakes.intensities[5],
+                            "maxshakeintensity" => &mut self.shakes.most,
+                            "maxshakerange" => &mut self.shakes.range,
                             _ => continue,
                         };
                         *field = line.real()?;
@@ -404,7 +508,8 @@ impl GameDataIni {
         Ok(())
     }
 
-    /// How many of each map's object lights the terrain and the objects are drawn in.
+    /// How many of each map's terrain lights and object lights the terrain and the objects are drawn
+    /// in.
     pub(crate) const fn global_lights(&self) -> usize {
         self.global_lights
     }

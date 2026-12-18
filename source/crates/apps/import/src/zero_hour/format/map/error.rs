@@ -86,6 +86,18 @@ pub enum MapReadError {
     /// A number of its lighting is not finite.
     #[error("a number of its lighting is not finite")]
     Lighting,
+    /// A river starts at a negative point.
+    #[error("a river starts at point {0}")]
+    RiverStart(i32),
+    /// A script's parameter is of a type the game does not read.
+    #[error("a script's parameter is of type {0}, which the game lacks")]
+    ParamType(i32),
+    /// A condition or an action is of a version that names no kind, which no shipped file holds.
+    #[error("a {0} of version {1} names no kind")]
+    Unnamed(Chunk, u16),
+    /// A scripts file names other than one side for each list of scripts.
+    #[error("a scripts file names {names} sides for {lists} lists of scripts")]
+    Sides { names: usize, lists: usize },
 }
 
 /// Why a map's terrain is not one the import converts: a count or an index that reaches past
@@ -141,7 +153,7 @@ pub enum Packing {
     Huffman,
 }
 
-/// A chunk of a map that the import reads.
+/// A chunk of a map or a scripts file that the import reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chunk {
     HeightMapData,
@@ -150,6 +162,17 @@ pub enum Chunk {
     Object,
     GlobalLighting,
     WorldInfo,
+    PolygonTriggers,
+    PlayerScriptsList,
+    ScriptList,
+    ScriptGroup,
+    Script,
+    OrCondition,
+    Condition,
+    ScriptAction,
+    ScriptActionFalse,
+    ScriptsPlayers,
+    ScriptTeams,
 }
 
 impl Chunk {
@@ -162,6 +185,17 @@ impl Chunk {
             Self::Object => "Object",
             Self::GlobalLighting => "GlobalLighting",
             Self::WorldInfo => "WorldInfo",
+            Self::PolygonTriggers => "PolygonTriggers",
+            Self::PlayerScriptsList => "PlayerScriptsList",
+            Self::ScriptList => "ScriptList",
+            Self::ScriptGroup => "ScriptGroup",
+            Self::Script => "Script",
+            Self::OrCondition => "OrCondition",
+            Self::Condition => "Condition",
+            Self::ScriptAction => "ScriptAction",
+            Self::ScriptActionFalse => "ScriptActionFalse",
+            Self::ScriptsPlayers => "ScriptsPlayers",
+            Self::ScriptTeams => "ScriptTeams",
         }
     }
 }

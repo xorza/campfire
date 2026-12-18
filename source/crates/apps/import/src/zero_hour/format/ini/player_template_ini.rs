@@ -16,8 +16,9 @@ pub(crate) struct PlayerTemplateIni {
 /// `PlayableSide`, its `Side`, whose skill sets its skirmish AI buys, its `BaseSide`, its `PreferredColor`, the objects a skirmish starts its player
 /// with, its `StartingBuilding` and its `StartingUnit0` to `StartingUnit9`, the sciences its
 /// player holds from the start, `IntrinsicSciences`, and the command sets of the sciences it buys,
-/// `PurchaseScienceCommandSetRank1`, `Rank3` and `Rank8`, and its faction's icon, its
-/// `SideIconImage`, each none or no when absent, as the template starts.
+/// `PurchaseScienceCommandSetRank1`, `Rank3` and `Rank8`, its faction's icon, its
+/// `SideIconImage`, its powers' shortcut bar, and the object its player's beacon is,
+/// `BeaconName`, each none or no when absent, as the template starts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PlayerTemplate {
     pub(crate) playable: bool,
@@ -29,6 +30,19 @@ pub(crate) struct PlayerTemplate {
     pub(crate) intrinsic: Vec<String>,
     pub(crate) purchases: [Option<String>; 3],
     pub(crate) side_icon: Option<String>,
+    pub(crate) shortcuts: ShortcutFields,
+    pub(crate) beacon: Option<String>,
+}
+
+/// A template's powers' shortcut bar: its command set, `SpecialPowerShortcutCommandSet`, its
+/// layout, `SpecialPowerShortcutWinName`, and the count of its buttons,
+/// `SpecialPowerShortcutButtonCount`, of which `ControlBar::initSpecialPowershortcutBar` makes no
+/// bar for a count of 0 or no layout.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ShortcutFields {
+    pub(crate) set: Option<String>,
+    pub(crate) window: Option<String>,
+    pub(crate) count: u8,
 }
 
 impl PlayerTemplateIni {
@@ -118,6 +132,18 @@ impl PlayerTemplate {
                 self.purchases[2] = Some(at.value()?.to_owned());
             }
             ("sideiconimage", _) => self.side_icon = Some(at.value()?.to_owned()),
+            ("beaconname", _) => self.beacon = Some(at.value()?.to_owned()),
+            ("specialpowershortcutcommandset", _) => {
+                self.shortcuts.set = Some(at.value()?.to_owned());
+            }
+            ("specialpowershortcutwinname", _) => {
+                self.shortcuts.window = Some(at.value()?.to_owned());
+            }
+            ("specialpowershortcutbuttoncount", _) => {
+                let count = at.int()?;
+                self.shortcuts.count =
+                    u8::try_from(count).map_err(|_| IniError::Range { line: at.number })?;
+            }
             (_, Some(index)) => self.units[index] = Some(at.value()?.to_owned()),
             _ => {}
         }
@@ -143,6 +169,9 @@ PlayerTemplate FactionAmerica\r
   IntrinsicSciences = SCIENCE_AMERICA\r
   PurchaseScienceCommandSetRank3 = SCIENCE_AMERICA_CommandSetRank3\r
   SideIconImage = SSUSA\r
+  SpecialPowerShortcutCommandSet  = SpecialPowerShortcutUSA\r
+  SpecialPowerShortcutWinName     = GenPowersShortcutBarUS.wnd\r
+  SpecialPowerShortcutButtonCount = 3\r
 End\r
 ";
 }
@@ -171,6 +200,14 @@ mod tests {
         );
         assert_eq!(america.side.as_deref(), Some("America"));
         assert_eq!(america.side_icon.as_deref(), Some("SSUSA"));
+        assert_eq!(
+            america.shortcuts,
+            ShortcutFields {
+                set: Some("SpecialPowerShortcutUSA".to_owned()),
+                window: Some("GenPowersShortcutBarUS.wnd".to_owned()),
+                count: 3,
+            }
+        );
         assert_eq!(
             ini.templates["FactionObserver"],
             PlayerTemplate {
@@ -218,6 +255,10 @@ mod tests {
             IniError::NoValue { line: 2 }
         );
         assert_eq!(fails(b"Side = America\n"), IniError::NotBlock { line: 1 });
+        assert_eq!(
+            fails(b"PlayerTemplate A\n SpecialPowerShortcutButtonCount = 256\nEnd\n"),
+            IniError::Range { line: 2 }
+        );
         assert_eq!(fails(b"End\n"), IniError::StrayEnd { line: 1 });
         assert_eq!(
             fails(b"PlayerTemplate\nEnd\n"),

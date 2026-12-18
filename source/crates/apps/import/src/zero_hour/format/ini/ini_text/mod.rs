@@ -159,6 +159,22 @@ impl IniLines<'_> {
 }
 
 impl<'a> IniLines<'a> {
+    /// The fields of each block whose head's word is `word`, wherever it stands, up to its next
+    /// `End`, in order, as the game finds a block of a map's `map.ini` among others whose modules
+    /// it does not read: no other block's line holds the word.
+    pub(crate) fn found_blocks(&'a self, word: &'a str) -> impl Iterator<Item = Vec<IniLine<'a>>> {
+        let mut lines = self.iter();
+        iter::from_fn(move || {
+            lines.by_ref().find(|line| line.word() == word)?;
+            Some(
+                lines
+                    .by_ref()
+                    .take_while(|line| line.word() != "end")
+                    .collect(),
+            )
+        })
+    }
+
     /// Its lists of the head word `kind`, in order, each of nuggets, each a block up to its
     /// `End`, until the first error: an `End` or another line outside a list, a list's head of
     /// no name, or a list the file ends inside. A line inside a nugget for which `inner` holds
@@ -276,6 +292,38 @@ impl<'a> IniLine<'a> {
         self.labelled(labels, IniLine::int_of)
     }
 
+    /// The value of a color field of whole numbers, as `INI::parseColorInt` reads `R:0 G:0 B:0
+    /// A:160`: the labels as `coord` reads them, its alpha 255 when the line ends before `A`, each
+    /// channel from 0 to 255.
+    pub(crate) fn color_int(&self) -> Result<[u8; 4], IniError> {
+        let parts = (self.tokens[1..].iter())
+            .flat_map(|&token| token.split(':'))
+            .filter(|part| !part.is_empty())
+            .count();
+        let channels = if parts <= 6 {
+            let [red, green, blue] = self.int_coord(["R", "G", "B"])?;
+            [red, green, blue, 255]
+        } else {
+            self.int_coord(["R", "G", "B", "A"])?
+        };
+        let mut color = [0; 4];
+        for (at, channel) in color.iter_mut().zip(channels) {
+            *at = u8::try_from(channel).map_err(|_| IniError::Range { line: self.number })?;
+        }
+        Ok(color)
+    }
+
+    /// The value of a color field of three channels, as `INI::parseRGBColor` reads `R:255 G:200
+    /// B:0`: each a whole number from 0 to 255; `Range` for one past them.
+    pub(crate) fn rgb(&self) -> Result<[u8; 3], IniError> {
+        let channels = self.int_coord(["R", "G", "B"])?;
+        let mut color = [0; 3];
+        for (at, channel) in color.iter_mut().zip(channels) {
+            *at = u8::try_from(channel).map_err(|_| IniError::Range { line: self.number })?;
+        }
+        Ok(color)
+    }
+
     /// The value of a field of names by label, as `parseFactionObjectCreationList` reads
     /// `Faction:America OCL:OCL_Pad`: the labels as `coord` reads them, each name as it stands.
     pub(crate) fn names_by<const N: usize>(
@@ -311,7 +359,7 @@ impl<'a> IniLine<'a> {
     }
 
     /// `value` as a real number, as `real` reads a field's, of the line `line`.
-    fn real_of(value: &str, line: usize) -> Result<f32, IniError> {
+    pub(crate) fn real_of(value: &str, line: usize) -> Result<f32, IniError> {
         let real = value
             .parse()
             .or_else(|_| value[..IniLine::real_prefix(value)].parse());
@@ -503,6 +551,16 @@ impl<'a> IniLine<'a> {
     pub(crate) fn named(&self) -> Result<Option<&'a str>, IniError> {
         let value = self.value()?;
         Ok((!value.eq_ignore_ascii_case("none")).then_some(value))
+    }
+
+    /// The names of a field of sounds, as `parseSoundsList` reads them, cut at every space, tab,
+    /// `,` and `=`.
+    pub(crate) fn sounds(&self) -> Vec<String> {
+        let tokens = self.tokens[1..].iter().flat_map(|token| token.split(','));
+        tokens
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect()
     }
 }
 

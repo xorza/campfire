@@ -28,6 +28,7 @@ fn every_module_s_systems_take_no_conflicting_access() {
         packages: &packages,
         mode_dir: &TestMode::Lane.dir(),
         keeps: &local(),
+        settings: &SettingsFile::default(),
         camera: None,
         passes: PassTimes::Timed,
     };
@@ -74,8 +75,13 @@ fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
         ClientModule::TerrainView,
         ClientModule::Minimap,
         ClientModule::Effects,
+        ClientModule::GroundDecals,
+        ClientModule::WeatherFall,
         ClientModule::Sounds,
         ClientModule::Hud,
+        ClientModule::ControlBar,
+        ClientModule::Chat,
+        ClientModule::Diplomacy,
         ClientModule::Selecting,
         ClientModule::ControlGroups,
         ClientModule::SelectionKeys,
@@ -128,7 +134,7 @@ fn a_window_adds_the_modules_whose_capabilities_its_mode_holds() {
     let stats = [Capability::Production, Capability::Stats];
     let conflicts = [&panel[..], &[ClientModule::UpgradeConflicts]].concat();
     assert_eq!(of(remote, &stats), with(&conflicts, remote));
-    let combat = [ClientModule::WeaponClips, ClientModule::DeathKeeps];
+    let combat = [ClientModule::WeaponClips];
     assert_eq!(of(remote, &[Capability::Combat]), with(&combat, remote));
     let shots = [Capability::Combat, Capability::Projectiles];
     let stand_ins = [&combat[..], &[ClientModule::ShotStandIns]].concat();

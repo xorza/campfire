@@ -217,6 +217,7 @@ impl AgainstAmerica {
         let bot: PlayerSlotPick = "1:faction=america".parse().expect("the bot's pick");
         let session = FixedSession::planned(packages, plan)
             .rate(rate)
+            .each_picked_in_order("start_place")
             .picked(picks.places())
             .player_slot_picked(&[player, bot]);
         MatchPlay::play(&session, tools, steps)
@@ -409,6 +410,7 @@ impl BaseStarts {
             .collect();
         let session = FixedSession::planned(packages, [PlayerSlotPlan::Player; 2])
             .rate(rate)
+            .each_picked_in_order("start_place")
             .picked(picks.places())
             .player_slot_picked(&player_slot_picks);
         MatchPlay::play(&session, tools, steps)
@@ -579,7 +581,7 @@ impl<'p> MatchPlay<'p> {
                 })
                 .count()
         });
-        let drops = [0, 1].map(|index| self.due.drops.get(index).copied().unwrap_or_default());
+        let drops = [0, 1].map(|player_slot| self.drops(player_slot));
         let world = self.game();
         let player = |player_slot| world.player_entity(PlayerSlot::new(player_slot));
         let ranks = [0, 1].map(|player_slot| {
@@ -598,11 +600,22 @@ impl<'p> MatchPlay<'p> {
             standing,
             ranks,
             perks,
-            think_ops: self.think_ops,
+            think_ops: self.think_ops(),
             stalls: self.stalls,
             drops,
             sight: self.sight,
         }
+    }
+
+    /// What the orders of player `player_slot`'s bot dropped so far.
+    pub(crate) fn drops(&self, player_slot: u32) -> BotDrops {
+        let index = PlayerSlot::new(player_slot).index();
+        self.due.drops.get(index).copied().unwrap_or_default()
+    }
+
+    /// The most operations one think of its bots ran so far.
+    pub(crate) const fn think_ops(&self) -> u64 {
+        self.think_ops
     }
 
     /// The farthest a unit of the first bot stood from its home, on the ground plane, in meters;

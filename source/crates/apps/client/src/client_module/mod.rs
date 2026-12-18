@@ -9,6 +9,7 @@ use bevy::state::app::StatesPlugin;
 use bevy::time::TimePlugin;
 use bevy::window::{ExitCondition, Window, WindowPlugin};
 use campfire_app_threads::OneThreadPlugins;
+use campfire_client_files::SettingsFile;
 use campfire_common::EnumAll;
 use campfire_declarations::CapabilitySet;
 use campfire_host::{ClientLayout, Pace, ReportCamera};
@@ -18,9 +19,12 @@ use campfire_sim::Capability;
 
 use crate::action_names::ActionNamesPlugin;
 use crate::build_preview::BuildPreviewPlugin;
+use crate::chat::ChatPlugin;
 use crate::command_panel::CommandPanelPlugin;
 use crate::command_panel::upgrade_conflicts::UpgradeConflictsPlugin;
+use crate::control_bar::ControlBarPlugin;
 use crate::control_groups::ControlGroupsPlugin;
+use crate::diplomacy::DiplomacyPlugin;
 use crate::end_screens::EndScreensPlugin;
 use crate::gather_click::GatherClickPlugin;
 use crate::hud::HudPlugin;
@@ -44,9 +48,9 @@ use crate::view::ViewPlugin;
 use crate::view::area_view::AreaViewPlugin;
 use crate::view::client_data::ClientFilesPlugin;
 use crate::view::effects::EffectsPlugin;
-use crate::view::effects::death_keeps::DeathKeepsPlugin;
 use crate::view::effects::topple_plays::TopplePlaysPlugin;
 use crate::view::fog::FogPlugin;
+use crate::view::ground_decals::GroundDecalsPlugin;
 use crate::view::look_states::LookStatesPlugin;
 use crate::view::minimap::MinimapPlugin;
 use crate::view::package_source::PackageAssets;
@@ -60,6 +64,7 @@ use crate::view::terrain_view::TerrainViewPlugin;
 use crate::view::unit_models::UnitModelsPlugin;
 use crate::view::view_console::ViewConsolePlugin;
 use crate::view::weapon_clips::WeaponClipsPlugin;
+use crate::view::weather_fall::WeatherFallPlugin;
 use crate::vitals_overlay::VitalsOverlayPlugin;
 use crate::window_layouts::WindowLayoutsPlugin;
 use crate::window_leave::WindowLeavePlugin;
@@ -95,10 +100,18 @@ pub(crate) enum ClientModule {
     Fog,
     Minimap,
     Effects,
-    DeathKeeps,
+    GroundDecals,
+    /// A map's weather, of a map that gives one.
+    WeatherFall,
     TopplePlays,
     Sounds,
     Hud,
+    /// The control bar, of a HUD file that gives one, whose windows the HUD's parts move into.
+    ControlBar,
+    /// The chat's entry and its lines.
+    Chat,
+    /// The diplomacy screen, of a HUD file that gives one.
+    Diplomacy,
     Selecting,
     ControlGroups,
     SelectionKeys,
@@ -123,14 +136,15 @@ pub(crate) enum ClientModule {
 }
 
 /// The client's own end: a bot's, whose script the sim client plays, with no window, or a
-/// window's, which draws the match, with what it keeps of the match, the directory of the mode
-/// it plays, a replayed report's camera, where the window's starts, and whether it times its
-/// render passes.
+/// window's, which draws the match, with what it keeps of the match, the player's settings, the
+/// directory of the mode it plays, a replayed report's camera, where the window's starts, and
+/// whether it times its render passes.
 #[derive(Debug)]
 pub(crate) enum ClientEnd {
     Bot,
     Window {
         keeps: WindowKeeps,
+        settings: SettingsFile,
         mode_dir: PathBuf,
         camera: Option<ReportCamera>,
         passes: PassTimes,
@@ -138,13 +152,14 @@ pub(crate) enum ClientEnd {
 }
 
 /// What the modules of a window's end read as they add their plugins: the mode's packages and
-/// directory, what the window keeps of its match, a replayed report's camera, and whether the
-/// window times its render passes.
+/// directory, what the window keeps of its match, the player's settings, a replayed report's
+/// camera, and whether the window times its render passes.
 #[derive(Debug)]
 struct WindowCx<'a> {
     packages: &'a Arc<ModePackages>,
     mode_dir: &'a Path,
     keeps: &'a WindowKeeps,
+    settings: &'a SettingsFile,
     camera: Option<&'a ReportCamera>,
     passes: PassTimes,
 }
@@ -193,7 +208,7 @@ impl ClientModule {
             | Self::RallyClick => &[Capability::Production],
             Self::RepairClick => &[Capability::Production, Capability::Navigation],
             Self::UseClick => &[Capability::Interaction],
-            Self::DeathKeeps | Self::WeaponClips => &[Capability::Combat],
+            Self::WeaponClips => &[Capability::Combat],
             Self::TopplePlays => &[Capability::Navigation],
             Self::ProducerDoors => &[Capability::Production],
             Self::ShotStandIns => &[Capability::Combat, Capability::Projectiles],
@@ -215,8 +230,13 @@ impl ClientModule {
             | Self::TerrainView
             | Self::Minimap
             | Self::Effects
+            | Self::GroundDecals
+            | Self::WeatherFall
             | Self::Sounds
             | Self::Hud
+            | Self::ControlBar
+            | Self::Chat
+            | Self::Diplomacy
             | Self::Selecting
             | Self::ControlGroups
             | Self::SelectionKeys
@@ -249,10 +269,14 @@ impl ClientModule {
             | Self::Fog
             | Self::Minimap
             | Self::Effects
-            | Self::DeathKeeps
+            | Self::GroundDecals
+            | Self::WeatherFall
             | Self::TopplePlays
             | Self::Sounds
             | Self::Hud
+            | Self::ControlBar
+            | Self::Chat
+            | Self::Diplomacy
             | Self::Selecting
             | Self::ControlGroups
             | Self::SelectionKeys
@@ -295,7 +319,7 @@ impl ClientEnd {
     /// window's end in the mode of `packages`, in the list's order, as Bevy builds its asset
     /// sources as its asset plugin is added, so the window's source goes first.
     pub(crate) fn add(self, app: &mut App, packages: &Arc<ModePackages>) {
-        let (keeps, mode_dir, camera, passes) = match self {
+        let (keeps, settings, mode_dir, camera, passes) = match self {
             Self::Bot => {
                 app.add_plugins((
                     OneThreadPlugins,
@@ -307,15 +331,17 @@ impl ClientEnd {
             }
             Self::Window {
                 keeps,
+                settings,
                 mode_dir,
                 camera,
                 passes,
-            } => (keeps, mode_dir, camera, passes),
+            } => (keeps, settings, mode_dir, camera, passes),
         };
         let cx = WindowCx {
             packages,
             mode_dir: &mode_dir,
             keeps: &keeps,
+            settings: &settings,
             camera: camera.as_ref(),
             passes,
         };
@@ -378,6 +404,7 @@ impl ClientModule {
             Self::ClientFiles => {
                 app.add_plugins(ClientFilesPlugin {
                     packages: Arc::clone(packages),
+                    settings: cx.settings.clone(),
                 });
             }
             Self::View => {
@@ -428,8 +455,11 @@ impl ClientModule {
             Self::Effects => {
                 app.add_plugins(EffectsPlugin);
             }
-            Self::DeathKeeps => {
-                app.add_plugins(DeathKeepsPlugin);
+            Self::GroundDecals => {
+                app.add_plugins(GroundDecalsPlugin);
+            }
+            Self::WeatherFall => {
+                app.add_plugins(WeatherFallPlugin);
             }
             Self::TopplePlays => {
                 app.add_plugins(TopplePlaysPlugin);
@@ -439,6 +469,15 @@ impl ClientModule {
             }
             Self::Hud => {
                 app.add_plugins(HudPlugin);
+            }
+            Self::ControlBar => {
+                app.add_plugins(ControlBarPlugin);
+            }
+            Self::Chat => {
+                app.add_plugins(ChatPlugin);
+            }
+            Self::Diplomacy => {
+                app.add_plugins(DiplomacyPlugin);
             }
             Self::Selecting => {
                 app.add_plugins(SelectingPlugin {

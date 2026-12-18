@@ -3,9 +3,9 @@ use campfire_math::{Distance, Num};
 use campfire_navigation::{
     DeckBook, DeckData, DeckLayer, DeckLayerData, DeckProblem, MapNavigationData, MapPathsData,
     MapProblem, ModeNavigationData, Navigation, NavigationDataError, PathData, PathWalk, WalkCheck,
-    Walker, WalkerKinds, WallData,
+    Walker, WalkerKinds, WallData, WallNames,
 };
-use campfire_units::{BodyShape, Layer, MapBook, MapPointError};
+use campfire_units::{BodyShape, Layer, MapBook, MapPointError, Surface, Surfaces, WallBook};
 use campfire_values::NameId;
 
 use super::*;
@@ -20,6 +20,7 @@ const fn ground(radius: Num) -> Walker {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     }
 }
 
@@ -56,6 +57,21 @@ fn layer_table(rules: &ModeNavigationData) -> Names<Layer> {
     Names::unique(rules.layers.iter().map(DeclaredName::as_str))
 }
 
+/// The names of the surfaces `rules` declares.
+fn surface_table(rules: &ModeNavigationData) -> Names<Surface> {
+    Names::unique(rules.surfaces.iter().map(DeclaredName::as_str))
+}
+
+/// The walls of `map`, on the layers and of the surfaces `rules` declares.
+fn walls_of(map: &MapData, rules: &ModeNavigationData) -> Result<WallBook, NavigationDataError> {
+    let ground = MapBook::of(map.sections(), None).unwrap();
+    let names = WallNames {
+        layers: Some(&layer_table(rules)),
+        surfaces: Some(&surface_table(rules)),
+    };
+    Navigation::walls_of(&ground, map.sections(), names)
+}
+
 /// `map` resolved as a mode of one team, `west`, of `rules`, and checked walkable for `walkers`,
 /// its placed units' bodies by their types' names as `body_of` gives them.
 fn check_walkable(
@@ -77,7 +93,7 @@ fn check_walkable(
     let layers = layer_table(rules);
     let ground = MapBook::of(map.sections(), None).unwrap();
     let navigation = NavigationBook::of(&ground, map.sections()).unwrap();
-    let walls = Navigation::walls_of(&ground, map.sections(), Some(&layers)).unwrap();
+    let walls = walls_of(map, rules).unwrap();
     let deck = DeckLayer::of(rules.deck.as_ref(), Some(&layers)).unwrap();
     let decks = DeckBook::of(&ground, deck, map.sections()).unwrap();
     let input = MapInput {
@@ -174,6 +190,7 @@ fn a_map_loads_only_if_the_widest_walker_reaches_every_waypoint_and_stands_on_ev
         layer: AIR,
         radius: Distance::new(half).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let both = [ground(half), flyer];
     let closed = corridor(&[(5, 0), (5, 2), (5, 4)], (8, 3));
@@ -210,6 +227,7 @@ fn a_wall_closes_a_way_and_loads_only_as_a_simple_polygon_on_a_declared_layer() 
         layer: AIR,
         radius: Distance::new(half).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let both = [ground(half), flyer];
     // A wall on the ground across the map from x = 5 to 6 closes the lane as the towers do, and
@@ -218,6 +236,7 @@ fn a_wall_closes_a_way_and_loads_only_as_a_simple_polygon_on_a_declared_layer() 
     // a simple polygon.
     let wall = |layer: Option<&str>, points: &[(i64, i64)]| WallData {
         layer: layer.map(|layer| DeclaredName::new(layer).unwrap()),
+        surface: None,
         points: points.iter().map(|&(x, z)| point(x, z)).collect(),
     };
     let walled = |walls: Vec<WallData>| {
@@ -285,22 +304,61 @@ fn a_wall_closes_a_way_and_loads_only_as_a_simple_polygon_on_a_declared_layer() 
             },
         ),
     ];
-    let walls = |map: &MapData, rules| {
-        let ground = MapBook::of(map.sections(), None).unwrap();
-        Navigation::walls_of(&ground, map.sections(), Some(&layer_table(rules)))
-    };
     for (wall, rules, error) in refused {
-        assert_eq!(walls(&walled(vec![wall]), rules), Err(error));
+        assert_eq!(walls_of(&walled(vec![wall]), rules), Err(error));
     }
     let lifted = walled(vec![wall(Some("air"), &[(5, 0), (6, 0), (6, 4)])]);
-    let walls = walls(&lifted, &layered).unwrap();
+    let walls = walls_of(&lifted, &layered).unwrap();
     assert_eq!(
         walls
             .walls()
             .iter()
-            .map(|wall| wall.layer)
+            .map(|wall| (wall.layer, wall.surface))
             .collect::<Vec<_>>(),
-        [AIR]
+        [(AIR, None)]
+    );
+    // A wall of a surface takes the surface the mode declares by its name, and one the mode
+    // does not declare is refused; water across the lane walls it for the ground walker as a
+    // wall of no surface does, and a boat, which moves on water alone, widens no layer the walk
+    // checks (04-capabilities/navigation.md, A walker moves on its surfaces).
+    let water = DeclaredName::new("water").unwrap();
+    let surfaced = ModeNavigationData {
+        surfaces: vec![DeclaredName::new("ground").unwrap(), water.clone()],
+        ..ModeNavigationData::default()
+    };
+    let wet = |points: &[(i64, i64)]| WallData {
+        surface: Some(water.clone()),
+        ..wall(None, points)
+    };
+    let lake = walled(vec![wet(&[(5, 0), (6, 0), (6, 4), (5, 4)])]);
+    assert_eq!(
+        walls_of(&lake, &rules),
+        Err(NavigationDataError::UnknownSurface(water.clone()))
+    );
+    let walls = walls_of(&lake, &surfaced).unwrap();
+    assert_eq!(
+        walls
+            .walls()
+            .iter()
+            .map(|wall| (wall.layer, wall.surface))
+            .collect::<Vec<_>>(),
+        [(Layer::FIRST, Some(Surface::new(1)))]
+    );
+    assert_eq!(
+        check_walkable(&lake, &both, &surfaced, corridor_body),
+        Err(MapProblem::WaypointUnreachable {
+            path: DeclaredName::new("lane").unwrap(),
+            waypoint: 1,
+        })
+    );
+    let boat = Walker {
+        radius: Distance::new(Num::int(2)).unwrap(),
+        surfaces: Surfaces::NONE.with(Surface::new(1)),
+        ..ground(half)
+    };
+    assert_eq!(
+        check_walkable(&across, &[flyer, boat], &rules, corridor_body),
+        Ok(())
     );
 }
 
@@ -354,6 +412,7 @@ fn a_low_deck_walls_the_ground_below_it_and_decks_load_only_apart_on_a_declared_
         layer: AIR,
         radius: Distance::new(Num::HALF).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let low = decked(vec![deck((5, 0), (5, 4), 2, at(1))]);
     assert_eq!(check_walkable(&low, &[air], &rules, corridor_body), Ok(()));
@@ -363,6 +422,7 @@ fn a_low_deck_walls_the_ground_below_it_and_decks_load_only_apart_on_a_declared_
         let mut map = decked(decks);
         map.section_mut::<MapNavigationData>().unwrap().walls = vec![WallData {
             layer: None,
+            surface: None,
             points: vec![point(4, 0), point(6, 0), point(6, 4), point(4, 4)],
         }];
         map
@@ -488,6 +548,7 @@ fn a_placed_box_lies_within_the_bounds_and_may_overlap_the_walls_and_the_bodies_
                 cell: Num::HALF,
                 walls: vec![WallData {
                     layer: None,
+                    surface: None,
                     points: vec![corner(6, 0), corner(8, 0), corner(8, 1), corner(6, 1)],
                 }],
                 decks: Vec::new(),

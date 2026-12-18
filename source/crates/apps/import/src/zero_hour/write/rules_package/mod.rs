@@ -12,7 +12,10 @@ use campfire_mode::{
     ChoiceData, ListEntry, ModeData, ModeParam, ModePatch, Offers, OptionData, RelationData,
     TeamData, TeamManifest,
 };
-use campfire_orders::{ModeGuardData, ModeGuardPatch, ModeRetaliationData, ModeRetaliationPatch};
+use campfire_orders::{
+    ModeBeaconData, ModeBeaconPatch, ModeGuardData, ModeGuardPatch, ModeRetaliationData,
+    ModeRetaliationPatch,
+};
 use campfire_package::{
     BotData, BotList, Dependency, Language, ModeManifest, PackageHeader, ScriptOrder, TickRange,
 };
@@ -29,7 +32,8 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
 use crate::zero_hour::modifiers::mode_modifiers::ModeModifiers;
-use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::rules::rules_names::{self, RulesNames};
+use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::contain_import::ContainImport;
 use crate::zero_hour::stages::crate_import::CrateImport;
@@ -41,17 +45,19 @@ use crate::zero_hour::stages::production_import::ProductionImport;
 use crate::zero_hour::stages::production_import::faction_base::BaseSources;
 use crate::zero_hour::stages::production_import::faction_base::FactionBase;
 use crate::zero_hour::stages::science_import::ScienceImport;
-use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
+use crate::zero_hour::stages::skirmish_ai_file::SkirmishAiFile;
+use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart, StartPlaces};
 use crate::zero_hour::stages::upgrade_import::UpgradeImport;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::crush_import::CrushImport;
 use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
 /// of the Zero Hour check's bots runs, rounded up, as a longer match's bases grow
 /// (09-zero-hour.md, The bots' limits are measured).
-const BOT_LIMIT: u64 = 50_000;
+const BOT_LIMIT: u64 = 170_000;
 
 /// How many of each unit type a player slot that starts with a base gets (09-zero-hour.md, A base
 /// start).
@@ -81,28 +87,37 @@ pub(crate) const RULES_FILES: [(&str, &[u8]); 4] = [
     ),
 ];
 
-/// The mode's bots, both of the rules package's bot script, each thinking every 10 s, as a move
-/// each second restarts the army's paths before it gets far, and each keeping 3 gatherers for
-/// each drop-off: the `builder`, which builds its base and trains no army, and the `attacker`,
-/// which also sends an army of 30 at the enemy, as 12 die against a base's defenses, guarding 400
-/// round its start while it gathers, going at the nearest enemy it sees within 5,000, all of a map
-/// with no vision, and attacking within 300 of it; each searches its builds' places on a grid of
-/// the pathfind cell, 10, within 64 cells, as the mode's script finds a start's room
-/// (09-zero-hour.md, A builder and an attacker; 04-capabilities/control.md, A bot gathers).
+/// The mode's bots, all of the rules package's bot script, each searching its builds' places on a
+/// grid of the pathfind cell, 10, within 64 cells, as the mode's script finds a start's room: the
+/// skirmish AI at each level, `easy`, `medium` and `hard`, which runs the skirmish data's scripts
+/// and thinks each second, as its scripts' delays and timers count seconds (skirmish-ai.md, Three
+/// levels); and two the Zero Hour check plays, each thinking every 10 s, as a move each second
+/// restarts the army's paths before it gets far, and each keeping 3 gatherers for each drop-off:
+/// the `builder`, which builds its base and trains no army, and the `attacker`, which also sends
+/// an army of 30 at the enemy, as 12 die against a base's defenses, guarding 400 round its start
+/// while it gathers, going at the nearest enemy it sees within 5,000, all of a map with no vision,
+/// and attacking within 300 of it (09-zero-hour.md, A builder and an attacker;
+/// 04-capabilities/control.md, A bot gathers).
 fn bots() -> BotList {
     let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
     let script = ScriptSource::Rules {
         package: PackageName::new(RULES).expect("the rules package's name"),
         path: PackagePath::parse("scripts/bot.rhai").expect("the rules' bot script's path"),
     };
-    let bot = |params: &[(&str, i64)]| BotData {
+    let bot = |think_ms: u32, params: &[(&str, i64)], data: Option<PackagePath>| BotData {
         script: script.clone(),
-        think_ms: NonZeroU32::new(10000).expect("10 s is no zero"),
+        think_ms: NonZeroU32::new(think_ms).expect("a think's time is no zero"),
         params: params
             .iter()
             .map(|&(name, value)| (declared(name), ModeParam::Value(Scalar::Int(value))))
             .collect(),
+        data,
     };
+    let skirmish = SkirmishAiFile::path();
+    let levels = (rules_names::LEVELS.iter().zip(0..)).map(|(&name, level)| {
+        let params = [("level", level), ("place_gap", 10), ("place_steps", 64)];
+        (declared(name), bot(1000, &params, Some(skirmish.clone())))
+    });
     let builder = [
         ("army", 0),
         ("gatherers", 3),
@@ -118,10 +133,14 @@ fn bots() -> BotList {
         ("place_gap", 10),
         ("place_steps", 64),
     ];
-    BotList::new(BTreeMap::from([
-        (declared("builder"), bot(&builder)),
-        (declared("attacker"), bot(&attacker)),
-    ]))
+    let checked = [
+        (declared(rules_names::BUILDER), bot(10_000, &builder, None)),
+        (
+            declared(rules_names::ATTACKER),
+            bot(10_000, &attacker, None),
+        ),
+    ];
+    BotList::new(levels.chain(checked).collect())
 }
 
 /// The imported package's manifest: a mode of eight players, each on a team of its own unless its
@@ -169,8 +188,8 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
             .expect("a range of one rate holds it"),
         teams,
         max_move_speed,
-        // A bot's think of the check's plays runs up to 22,839 operations, and each pool holds a
-        // whole call (09-zero-hour.md, The bots' limits are measured).
+        // A bot's think of the check's plays runs up to 82,711 operations, the skirmish AI's first,
+        // and each pool holds a whole call (09-zero-hour.md, The bots' limits are measured).
         script_limits: ScriptLimits::new(ScriptLimitsData {
             per_call: NonZeroU64::new(BOT_LIMIT).expect("a limit is no zero"),
             player: BOT_LIMIT,
@@ -182,12 +201,13 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
     }
 }
 
-/// What the mode's data is made of: the skirmish's start, the trains, builds and researches, the
+/// What the mode's data is made of: the skirmish's start, the players' colors, the trains, builds and researches, the
 /// weapons and armors, the starting money, and what the stages gave each type and the mode's
 /// modifiers.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ModeImport<'a> {
     pub(crate) start: &'a SkirmishStart,
+    pub(crate) colors: &'a ColorChoice,
     pub(crate) additions: &'a Additions,
     pub(crate) production: &'a ProductionImport,
     pub(crate) combat: &'a CombatImport,
@@ -197,6 +217,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) start_money: &'a MoneyChoices,
     pub(crate) retaliation: Option<&'a ModeRetaliationPatch>,
     pub(crate) guard: &'a ModeGuardPatch,
+    pub(crate) beacons: Option<&'a ModeBeaconPatch>,
     pub(crate) heals: &'a HealImport,
     pub(crate) modifiers: &'a ModeModifiers,
     pub(crate) energy: &'a EnergyImport,
@@ -222,6 +243,7 @@ impl ModeImport<'_> {
     pub(crate) fn data(self) -> String {
         let Self {
             start,
+            colors,
             additions,
             production,
             combat,
@@ -231,6 +253,7 @@ impl ModeImport<'_> {
             start_money,
             retaliation,
             guard,
+            beacons,
             heals,
             modifiers,
             energy,
@@ -320,7 +343,9 @@ impl ModeImport<'_> {
             declared("base_count"),
             ModeParam::Value(Scalar::Int(BASE_COUNT)),
         );
-        let params = params.chain([base_count]).collect();
+        let open = start.open().map(|faction| faction.name.clone());
+        let drawn = (declared("drawn_factions"), list(&open.collect::<Vec<_>>()));
+        let params = params.chain([base_count, drawn]).collect();
         let start_choice = ChoiceData {
             name: text("choice-start"),
             offers: Offers::Values,
@@ -342,6 +367,14 @@ impl ModeImport<'_> {
                 .map(|rank| declared(&format!("rank_{rank}")))
                 .collect(),
         };
+        let place_choice = ChoiceData {
+            name: text("choice-start-place"),
+            offers: Offers::Values,
+            unique: true,
+            count: NonZeroU8::MIN,
+            slot: None,
+            values: StartPlaces::values(),
+        };
         let faction = ChoiceData {
             name: text("choice-faction"),
             offers: Offers::Values,
@@ -360,7 +393,7 @@ impl ModeImport<'_> {
             .map(|&value| Scalar::Int(i64::from(value)));
         let money = OptionData::new(money.collect(), Scalar::Int(i64::from(start_money.default)))
             .expect("the multiplayer settings' read checks that their choices make an option");
-        let mut options = BTreeMap::from([(declared("start_money"), money)]);
+        let mut options = BTreeMap::from([(declared(rules_names::START_MONEY), money)]);
         // The skirmish's restriction of no limit, or of one (04-capabilities/production.md, A type
         // may be limited).
         if limits.optioned() {
@@ -394,6 +427,8 @@ impl ModeImport<'_> {
                 (FactionStart::choice(), faction),
                 (declared("start"), start_choice),
                 (declared("rank"), rank_choice),
+                (StartPlaces::choice(), place_choice),
+                (ColorChoice::choice(), colors.data()),
             ])),
             ..ModePatch::default()
         });
@@ -402,6 +437,9 @@ impl ModeImport<'_> {
         }
         if *guard != ModeGuardPatch::default() {
             writer.patch::<ModeGuardData>(guard);
+        }
+        if let Some(beacons) = beacons {
+            writer.patch::<ModeBeaconData>(beacons);
         }
         if energy.power != ModePowerPatch::default() {
             writer.patch::<ModePowerData>(&energy.power);
@@ -564,57 +602,18 @@ pub(crate) fn guard(ai: HumanAi) -> Result<ModeGuardPatch, ZeroHourError> {
 
 /// The imported package's text in its own language: the names its mode data gives, and each text
 /// of each map of `texts`, an action's name or a window's label by its message.
-pub(crate) fn mode_text(texts: &[&BTreeMap<String, String>]) -> String {
+pub(crate) fn mode_text(texts: &[&BTreeMap<String, TextPattern>]) -> String {
     let mut text = String::from(
-        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n",
+        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n\
+         choice-start-place = Start place\nchoice-color = Color\n",
     );
     for team in ImportTeam::all() {
         writeln!(text, "{} = {}", team.text_id(), team.text()).expect("text writes into a string");
     }
     for (id, value) in texts.iter().copied().flatten() {
-        writeln!(text, "{id} = {}", fluent_value(value)).expect("text writes into a string");
+        writeln!(text, "{id} = {}", value.fluent()).expect("text writes into a string");
     }
     text
-}
-
-/// `text` as a Fluent message's value that gives it back: each line past the first indented, and
-/// as a string literal each of what Fluent reads as syntax or drops: a brace, a later line's
-/// leading `[`, `*` or `.`, the spaces that start or end a line, and an empty line.
-fn fluent_value(text: &str) -> String {
-    let mut value = String::with_capacity(text.len());
-    for (at, line) in text.split('\n').enumerate() {
-        if at > 0 {
-            value.push_str("\n    ");
-        }
-        let core = line.trim_matches(' ');
-        if core.is_empty() {
-            push_literal(&mut value, line);
-            continue;
-        }
-        let lead = &line[..line.len() - line.trim_start_matches(' ').len()];
-        let trail = &line[line.trim_end_matches(' ').len()..];
-        if !lead.is_empty() {
-            push_literal(&mut value, lead);
-        }
-        for (place, char) in core.char_indices() {
-            match char {
-                '{' | '}' => push_literal(&mut value, &core[place..=place]),
-                '[' | '*' | '.' if place == 0 && at > 0 && lead.is_empty() => {
-                    push_literal(&mut value, &core[place..=place]);
-                }
-                _ => value.push(char),
-            }
-        }
-        if !trail.is_empty() {
-            push_literal(&mut value, trail);
-        }
-    }
-    value
-}
-
-/// Pushes `text`, of no quote or backslash, as a Fluent string literal.
-fn push_literal(value: &mut String, text: &str) {
-    write!(value, r#"{{"{text}"}}"#).expect("text writes into a string");
 }
 
 #[cfg(test)]

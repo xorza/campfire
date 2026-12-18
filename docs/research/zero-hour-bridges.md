@@ -48,4 +48,4 @@ What the original does with a bridge: where its maps hold one, how it lays its d
 
 ## Water
 
-- **Water stops the ground.** A pathfinding cell any of whose corners lies under a water area is `CELL_WATER` (`Pathfinder::classifyMapCell`, `TerrainLogic::isUnderwater`), which only a locomotor of the `WATER` surface crosses; in the install only the Spy Drone, the amphibious transport and two boats have one. Campfire imports no water: each river a bridge crosses is dry ground today.
+- **Water stops the ground.** A pathfinding cell any of whose corners lies under a water area is `CELL_WATER` (`Pathfinder::classifyMapCell`, `TerrainLogic::isUnderwater`), which only a locomotor of the `WATER` surface crosses; in the install only the Spy Drone, the amphibious transport and two boats have one.

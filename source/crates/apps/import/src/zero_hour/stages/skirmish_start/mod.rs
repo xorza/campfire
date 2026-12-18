@@ -10,12 +10,16 @@ use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierSource}
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::import_names::ImportNames;
+use crate::zero_hour::types::import_team::SLOTS;
 
 /// The lead of a template's name that its faction's name drops: `FactionChina` is `china`.
 const LEAD: &str = "Faction";
 
 /// The mode's choice of a player's faction, whose value names the player's faction.
 const CHOICE: &str = "faction";
+
+/// The mode's choice of a player's start place, one player slot's each.
+const PLACE_CHOICE: &str = "start_place";
 
 /// What a skirmish starts each player with, by the faction it picked, which the mode's params
 /// give its script (09-zero-hour.md, A skirmish starts with the faction's start objects;
@@ -41,11 +45,21 @@ pub(crate) struct FactionStart {
     pub(crate) offset: Num,
     pub(crate) inner: Num,
     pub(crate) outer: Num,
+    /// Its template's `Side`, whose text names it in the skirmish's setup, none for one of none.
+    pub(crate) side: Option<String>,
     /// Its template's `BaseSide`, whose music the skirmish scripts play, none for one of none.
     pub(crate) base_side: Option<String>,
+    /// Whether the game locks it, so a setup lists it not and no random pick draws it
+    /// (09-zero-hour.md, A locked general is no pick of the setup).
+    pub(crate) locked: bool,
 }
 
 impl SkirmishStart {
+    /// The factions a player slot picks of in the setup and a random one is drawn of, in order.
+    pub(crate) fn open(&self) -> impl Iterator<Item = &FactionStart> {
+        self.factions.iter().filter(|faction| !faction.locked)
+    }
+
     /// Gives the mode each faction's modifier, of nothing, which a type's entry tests for its
     /// owner's faction (09-zero-hour.md, A faction is a player modifier).
     pub(crate) fn declare(&self, modifiers: &mut ModeModifiers) -> Result<(), ZeroHourError> {
@@ -70,10 +84,30 @@ impl SkirmishStart {
                 FactionStart::of(rules, names, template_name, template)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if factions.is_empty() {
+        if factions.iter().all(|faction| faction.locked) {
             return Err(ZeroHourError::NoFaction);
         }
         Ok(Self { factions })
+    }
+}
+
+/// The mode's choice of a player's start place, whose n-th value, `place_<n>`, is the map's
+/// `Player_<n>_Start` (09-zero-hour.md, A start of no pick is drawn).
+#[derive(Debug)]
+pub(crate) struct StartPlaces;
+
+impl StartPlaces {
+    /// The choice's name.
+    pub(crate) fn choice() -> DeclaredName {
+        DeclaredName::new(PLACE_CHOICE).expect("the place's choice is a declared name")
+    }
+
+    /// Its values, as many as a skirmish's player slots.
+    pub(crate) fn values() -> Vec<DeclaredName> {
+        (1..=SLOTS)
+            .map(|place| format!("place_{place}"))
+            .map(|value| DeclaredName::new(&value).expect("a place is a declared name"))
+            .collect()
     }
 }
 
@@ -115,7 +149,9 @@ impl FactionStart {
             offset: offset?,
             inner: inner?,
             outer: outer?,
+            side: template.side.clone(),
             base_side: template.base_side.clone(),
+            locked: rules.challenge.locks(template_name),
         })
     }
 

@@ -92,6 +92,9 @@ pub enum DeathError {
     /// A name in `combat.deaths` of an action of another kind.
     #[error("`combat.deaths` names {0}, an action not of the kind `death`")]
     NotDeath(DeclaredName),
+    /// More ways in `combat.on_death` than a way's id counts.
+    #[error("`combat.on_death` lists more than 256 ways")]
+    TooManyWays,
 }
 
 /// Why an action's detonation breaks a rule of combat (04-capabilities/combat.md, A detonation is

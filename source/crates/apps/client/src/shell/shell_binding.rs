@@ -1,11 +1,11 @@
-use campfire_client_files::{LayoutFile, MenuAction, ShellFile, WindowKind};
+use campfire_client_files::{LayoutFile, MainMenu, MenuAction, WindowKind};
 use campfire_common::DeclaredName;
 
 use crate::layout_bind_error::LayoutBindError;
 
-/// The mode's shell, `client/shell.toml`, bound to its main menu's layout: the layout, each button
-/// of no action disabled, the place of each drop-down, and of each button with its action, each
-/// window found once, as the shell opens (shell.md, The shell file binds the menus).
+/// The main menu of the mode's shell, `client/shell.toml`, bound to its layout: the layout, each
+/// button of no action disabled, the place of each drop-down, and of each button with its action,
+/// each window found once, as the shell opens (02-engine-core.md, The shell file binds the menus).
 #[derive(Debug)]
 pub(crate) struct ShellBinding {
     pub(crate) layout: LayoutFile,
@@ -21,18 +21,20 @@ pub(crate) struct BoundButton {
 }
 
 /// What a click on a button does: show the drop-down at a place among the menu's, the others
-/// hidden, or leave the shell.
+/// hidden, open the setup of a match, the options menu or the lobby, or leave the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BoundAction {
     Show(usize),
+    Setup,
+    Options,
+    Lobby,
     Leave,
 }
 
 impl ShellBinding {
-    /// The shell of `file`, `layout` the layout its main menu names; an error for a window the
-    /// layout lacks.
-    pub(crate) fn bind(file: &ShellFile, layout: &LayoutFile) -> Result<Self, LayoutBindError> {
-        let menu = &file.main_menu;
+    /// The main menu `menu`, `layout` the layout it names; an error for a window the layout
+    /// lacks.
+    pub(crate) fn bind(menu: &MainMenu, layout: &LayoutFile) -> Result<Self, LayoutBindError> {
         let name = menu.layout();
         let place = |window: &DeclaredName| {
             layout
@@ -54,6 +56,9 @@ impl ShellBinding {
                             .expect("a shell file's button shows one of its menus");
                         BoundAction::Show(at)
                     }
+                    MenuAction::Setup => BoundAction::Setup,
+                    MenuAction::Options => BoundAction::Options,
+                    MenuAction::Lobby => BoundAction::Lobby,
                     MenuAction::Leave => BoundAction::Leave,
                 };
                 Ok(BoundButton {
@@ -62,20 +67,25 @@ impl ShellBinding {
                 })
             })
             .collect::<Result<Vec<_>, LayoutBindError>>()?;
-        let mut windows = layout.windows().to_vec();
-        for (at, window) in windows.iter_mut().enumerate() {
-            if window.kind == WindowKind::Button && !buttons.iter().any(|bound| bound.window == at)
-            {
-                window.disabled = true;
-            }
-        }
-        let layout = LayoutFile::new(layout.size(), windows)
-            .expect("a layout of its own windows, some disabled, is a layout");
+        let acts = |at| buttons.iter().any(|bound| bound.window == at);
         Ok(Self {
-            layout,
+            layout: Self::disabled_but(layout, acts),
             menus,
             buttons,
         })
+    }
+
+    /// `layout`, each of its buttons whose place `acts` does not take disabled, as one that does
+    /// nothing.
+    pub(super) fn disabled_but(layout: &LayoutFile, acts: impl Fn(usize) -> bool) -> LayoutFile {
+        let mut windows = layout.windows().to_vec();
+        for (at, window) in windows.iter_mut().enumerate() {
+            if window.kind == WindowKind::Button && !acts(at) {
+                window.disabled = true;
+            }
+        }
+        LayoutFile::new(layout.size(), windows)
+            .expect("a layout of its own windows, some disabled, is a layout")
     }
 }
 
@@ -84,8 +94,7 @@ pub(crate) mod samples {
     use std::num::NonZeroU16;
 
     use campfire_client_files::{
-        ByState, LayoutFile, LayoutWindow, MainMenu, MenuAction, MenuButton, PixelRect, ShellFile,
-        WindowKind,
+        ByState, LayoutFile, LayoutWindow, MainMenu, MenuAction, MenuButton, PixelRect, WindowKind,
     };
     use campfire_common::DeclaredName;
 
@@ -94,7 +103,8 @@ pub(crate) mod samples {
     }
 
     /// The main menu's layout, 800 by 600: its root; the drop-down `main` of the buttons
-    /// `single`, `options` and `exit`; and the drop-down `single`, hidden, of its button `back`.
+    /// `single`, `options` and `exit`; the drop-down `single_menu`, hidden, of its buttons `back`
+    /// and `skirmish`; and the buttons `credits` and `network` of the main drop-down.
     pub(crate) fn layout() -> LayoutFile {
         let window =
             |own: &str, parent: Option<u16>, kind: WindowKind, hidden: bool| LayoutWindow {
@@ -106,6 +116,7 @@ pub(crate) mod samples {
                 text: None,
                 hidden,
                 disabled: false,
+                passes: false,
             };
         let windows = vec![
             window("root", None, WindowKind::Plain, false),
@@ -115,29 +126,35 @@ pub(crate) mod samples {
             window("exit", Some(1), WindowKind::Button, false),
             window("single_menu", Some(0), WindowKind::Plain, true),
             window("back", Some(5), WindowKind::Button, false),
+            window("skirmish", Some(5), WindowKind::Button, false),
+            window("credits", Some(1), WindowKind::Button, false),
+            window("network", Some(1), WindowKind::Button, false),
         ];
         let size = [800, 600].map(|edge| NonZeroU16::new(edge).unwrap());
         LayoutFile::new(size, windows).unwrap()
     }
 
-    /// The shell of `layout`: `single` shows the single player's drop-down, `back` the main one,
-    /// and `exit` leaves; `options` has no action.
-    pub(crate) fn file() -> ShellFile {
+    /// The main menu of `layout`: `single` shows the single player's drop-down, `back` the main
+    /// one, `skirmish` opens the setup, `options` the options menu, `network` the lobby, and
+    /// `exit` leaves; `credits` has no action.
+    pub(crate) fn menu() -> MainMenu {
         let button = |window: &str, action| MenuButton {
             window: name(window),
             action,
         };
-        let main_menu = MainMenu::new(
+        MainMenu::new(
             name("main_menu"),
             vec![name("main"), name("single_menu")],
             vec![
                 button("single", MenuAction::Show(name("single_menu"))),
                 button("back", MenuAction::Show(name("main"))),
+                button("skirmish", MenuAction::Setup),
+                button("options", MenuAction::Options),
+                button("network", MenuAction::Lobby),
                 button("exit", MenuAction::Leave),
             ],
         )
-        .unwrap();
-        ShellFile { main_menu }
+        .unwrap()
     }
 }
 
@@ -147,12 +164,12 @@ mod tests {
     use campfire_common::DeclaredName;
 
     use crate::layout_bind_error::LayoutBindError;
-    use crate::shell::shell_binding::samples::{file, layout, name};
+    use crate::shell::shell_binding::samples::{layout, menu, name};
     use crate::shell::shell_binding::{BoundAction, BoundButton, ShellBinding};
 
     #[test]
     fn the_shell_binds_its_buttons_and_disables_one_of_no_action() {
-        let bound = ShellBinding::bind(&file(), &layout()).unwrap();
+        let bound = ShellBinding::bind(&menu(), &layout()).unwrap();
         assert_eq!(bound.menus, [1, 5]);
         assert_eq!(
             bound.buttons,
@@ -166,23 +183,35 @@ mod tests {
                     action: BoundAction::Show(0),
                 },
                 BoundButton {
+                    window: 7,
+                    action: BoundAction::Setup,
+                },
+                BoundButton {
+                    window: 3,
+                    action: BoundAction::Options,
+                },
+                BoundButton {
+                    window: 9,
+                    action: BoundAction::Lobby,
+                },
+                BoundButton {
                     window: 4,
                     action: BoundAction::Leave,
                 },
             ]
         );
-        // `options` alone, a button of no action, draws disabled; a plain window never does.
+        // `credits` alone, a button of no action, draws disabled; a plain window never does.
         let disabled: Vec<&str> = (bound.layout.windows().iter())
             .filter(|window| window.disabled)
             .filter_map(|window: &LayoutWindow| window.name.as_ref().map(DeclaredName::as_str))
             .collect();
-        assert_eq!(disabled, ["options"]);
+        assert_eq!(disabled, ["credits"]);
         let full = layout();
         let mut windows = full.windows().to_vec();
-        windows.pop();
+        windows.remove(6);
         let backless = LayoutFile::new(full.size(), windows).unwrap();
         assert_eq!(
-            ShellBinding::bind(&file(), &backless).unwrap_err(),
+            ShellBinding::bind(&menu(), &backless).unwrap_err(),
             LayoutBindError::NoWindow {
                 layout: name("main_menu"),
                 window: name("back"),

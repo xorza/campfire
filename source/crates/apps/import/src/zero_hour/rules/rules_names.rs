@@ -3,9 +3,19 @@ use campfire_values::{AnyOf, FilterData, FilterTag, RelationSet, Stat, TagFilter
 
 use crate::zero_hour::format::ini::battle_plan::BattlePlan;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
+use crate::zero_hour::format::ini::object_ini::ini_die_mux::IniDieMux;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::ini_status_test::ObjectStatus;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{KindMask, ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::format::ini::weapon_slot::WeaponSlot;
+
+/// The mode's bots, and its option of the money each player starts with, by their names: the
+/// skirmish AI at each of its levels, and the builder and the attacker the Zero Hour check plays.
+pub(crate) const LEVELS: [&str; 3] = ["easy", "medium", "hard"];
+pub(crate) const BUILDER: &str = "builder";
+pub(crate) const ATTACKER: &str = "attacker";
+pub(crate) const START_MONEY: &str = "start_money";
 
 /// The names the import's stages write that the rules package beside the mode declares,
 /// `source/packages/zero-hour/data/rules.toml`, each checked once as the import's rules are
@@ -320,14 +330,18 @@ pub(crate) struct RulesNames {
     pub(crate) unorphaned: TagFilterData,
     /// The tags of the markers the players start at and their starting units rally at, which a
     /// map's `Player_<n>_Start` and `Player_<n>_Rally` waypoints carry, and their param, the
-    /// player slot, from 0 (09-zero-hour.md, A skirmish starts with the faction's start objects).
+    /// start place, from 0 (09-zero-hour.md, A skirmish starts with the faction's start objects).
     pub(crate) start: DeclaredName,
     pub(crate) rally: DeclaredName,
-    pub(crate) player_slot: DeclaredName,
+    pub(crate) place: DeclaredName,
     /// The tag of a marker made from a waypoint, which the mode's scripts find the waypoints by,
     /// and its param, the waypoint's name.
     pub(crate) waypoint: DeclaredName,
     pub(crate) waypoint_name: DeclaredName,
+    /// The surfaces a walker moves on, the ground and the water, of a locomotor's `Surfaces`
+    /// (09-zero-hour.md, Water is a surface).
+    pub(crate) ground: DeclaredName,
+    pub(crate) water: DeclaredName,
     /// The layer a flier's body moves on (04-capabilities/navigation.md, Fliers share a layer).
     pub(crate) air: DeclaredName,
     /// The slot kinds of a type's weapons and of its trains, builds and gather.
@@ -474,6 +488,48 @@ impl RulesNames {
 }
 
 impl RulesNames {
+    /// The engine's tag that says `object` holds the status `status`: a site's for
+    /// `UNDER_CONSTRUCTION`, a flame's for `AFLAME`, and for a rider's, the weapon set condition
+    /// its rider change gives it; none for a status no tag says.
+    pub(crate) fn status_tag(
+        &self,
+        status: ObjectStatus,
+        object: &IniObject,
+    ) -> Option<&DeclaredName> {
+        match status {
+            ObjectStatus::UnderConstruction => Some(&self.constructing),
+            ObjectStatus::Aflame => Some(&self.aflame),
+            ObjectStatus::Rider(_) => object
+                .rider_condition(status)
+                .map(|condition| self.set_condition(SetKind::Weapon, condition)),
+            ObjectStatus::Unread => None,
+        }
+    }
+
+    /// The test of a way's or a die's die test `mux` of `object`, its required statuses each a
+    /// tag and its exempt statuses each a negated tag; an exempt status no tag says is left out,
+    /// as no unit holds what no tag says; none for a test of no tag. Each of its required
+    /// statuses a tag says, as `IniObject::takes_way` takes a way and `IniObject::dies` a die.
+    pub(crate) fn die_when(&self, mux: &IniDieMux, object: &IniObject) -> Option<TagFilterData> {
+        let required = mux.status.required.iter().map(|&status| {
+            let name = self.status_tag(status, object);
+            let name = name.expect("each required status is said");
+            FilterTag {
+                name: name.clone(),
+                negated: false,
+            }
+        });
+        let exempt = mux.status.exempt.iter().filter_map(|&status| {
+            let name = self.status_tag(status, object)?;
+            Some(FilterTag {
+                name: name.clone(),
+                negated: true,
+            })
+        });
+        let tags: Vec<FilterTag> = required.chain(exempt).collect();
+        (!tags.is_empty()).then(|| TagFilterData::new(tags))
+    }
+
     /// The tag of `condition` in a set of `kind`: the armor set's `PLAYER_UPGRADE` its own, and
     /// every other condition's one of both kinds, as a salvage crate sets the weapon's and the
     /// armor's levels together (`SalvageCrateCollide`).
@@ -693,9 +749,11 @@ impl Default for RulesNames {
             aircraft: name("aircraft"),
             start: name("start"),
             rally: name("rally"),
-            player_slot: name("player_slot"),
+            place: name("place"),
             waypoint: name("waypoint"),
             waypoint_name: name("name"),
+            ground: name("ground"),
+            water: name("water"),
             air: name("air"),
             weapon_slot: name("weapon"),
             command_slot: name("command"),

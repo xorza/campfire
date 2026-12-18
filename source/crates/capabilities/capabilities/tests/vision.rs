@@ -27,7 +27,7 @@ use campfire_units::{
 };
 use campfire_values::{
     EngineStat, PackageIndex, Rank, Relation, RelationSet, Stat, TagProperties, Team, TeamSet,
-    TypeScope, UnitType, VisionShare,
+    TypeScope, UnitTags, UnitType, VisionShare,
 };
 use campfire_vision::*;
 
@@ -196,16 +196,20 @@ fn a_sight_scale_widens_a_units_sight_by_its_stats() {
 fn friendly_teams_share_vision_as_one_group_unless_their_vision_is_off() {
     // A match of 64 one-unit teams, the most a map with vision holds. Team 0 at the origin sees
     // 3 m; team 40 at (6, 0) sees 2 m, so neither sees the other's cell; team 63 at (−2, 0), in
-    // team 0's sight, sees nothing; team 1, far off at (9, 9), sees nothing either.
+    // team 0's sight, sees nothing; team 1, far off at (9, 9), sees nothing either. A secret unit
+    // of team 63 stands at (1, 0), in team 0's sight, and one of team 1 at (0, 1), in it too
+    // (04-capabilities/control.md, Beacons).
     let mut game = vision_match_of_teams(64);
     let units = [
         (0, 0, 0, Some(3)),
         (40, 6, 0, Some(2)),
         (63, -2, 0, None),
         (1, 9, 9, None),
+        (63, 1, 0, None),
+        (1, 0, 1, None),
     ]
     .map(|(team, x, z, sight)| Vision::spawn_seer(&mut game, x, z, Team::new(team), sight));
-    let [zero, forty, sixty_three, one] = units;
+    let [zero, forty, sixty_three, one, secret, enemy_secret] = units;
     // 0 and 40 friends that share vision, 0 and 63 friends with vision off.
     let mut relations = game.relations_mut();
     relations.set(
@@ -230,6 +234,24 @@ fn friendly_teams_share_vision_as_one_group_unless_their_vision_is_off() {
     assert_eq!(Vision::seen_by(&game, forty), teams(&[0, 40]));
     assert_eq!(Vision::seen_by(&game, sixty_three), teams(&[0, 40, 63]));
     assert_eq!(Vision::seen_by(&game, one), teams(&[1]));
+    assert_eq!(Vision::seen_by(&game, secret), teams(&[0, 40, 63]));
+    assert_eq!(Vision::seen_by(&game, enemy_secret), teams(&[0, 1, 40]));
+    // Kept secret, each is seen by its team and its friends alone, whether their vision is shared
+    // and whether they see its cell: team 63's by 63 and 0, whose vision is apart, not 40, which
+    // sees it through 0 but is no friend of 63; team 1's by 1 alone, far off, though 0 and 40 see
+    // its cell. The property is an engine tag's alone, which no test tag holds, so the test holds
+    // it on the units' derived tags, which, spawned, no change of their modifiers or status
+    // derives again.
+    for id in [secret, enemy_secret] {
+        let tags = UnitTags {
+            properties: TagProperties::default().with_secret(),
+            ..UnitTags::default()
+        };
+        game.insert_parts(id, tags);
+    }
+    game.step();
+    assert_eq!(Vision::seen_by(&game, secret), teams(&[0, 63]));
+    assert_eq!(Vision::seen_by(&game, enemy_secret), teams(&[1]));
 
     // With vision off between 0 and 40, as between 0 and 63, each team sees alone.
     let mut relations = game.relations_mut();
@@ -899,6 +921,7 @@ fn a_disguise_ends_as_a_team_hostile_to_its_own_detects_it() {
         Disguise {
             unit_type: husk,
             team: Team::new(0),
+            player_slot: None,
             reveal_range: None,
         },
     );

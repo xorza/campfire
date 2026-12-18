@@ -28,12 +28,52 @@ pub(crate) fn lighting() -> Vec<u8> {
     bytes
 }
 
+/// A `PolygonTriggers` of version 4: a script's area, a standing water area 1 high over the
+/// samples at -10, -10 and 0, -10, which lie 0 and 0.625 high, a polygon of water of one point,
+/// and a river 5 high past the samples, from its point 0.
+pub(crate) fn polygons() -> Vec<u8> {
+    let polygon = |name: &str, water: bool, river: Option<i32>, points: &[[i32; 3]]| {
+        [
+            ChunkWriter::text(name.as_bytes()),
+            ChunkWriter::text(b"Default Layer"),
+            7_i32.to_le_bytes().to_vec(),
+            vec![u8::from(water), u8::from(river.is_some())],
+            river.unwrap_or(0).to_le_bytes().to_vec(),
+            i32::try_from(points.len()).unwrap().to_le_bytes().to_vec(),
+            points
+                .iter()
+                .flatten()
+                .flat_map(|at| at.to_le_bytes())
+                .collect(),
+        ]
+        .concat()
+    };
+    [
+        4_i32.to_le_bytes().to_vec(),
+        polygon("Script", false, None, &[[0, 0, 0], [10, 0, 0], [0, 10, 0]]),
+        polygon(
+            "Pond",
+            true,
+            None,
+            &[[-15, -15, 1], [5, -15, 1], [5, -5, 1], [-15, -5, 1]],
+        ),
+        polygon("Drop", true, None, &[[0, 0, 9]]),
+        polygon(
+            "Stream",
+            true,
+            Some(0),
+            &[[100, 0, 5], [110, 0, 5], [110, 50, 5], [100, 50, 5]],
+        ),
+    ]
+    .concat()
+}
+
 /// A map of 4 × 3 samples with a border of 1, its terrain's `BlendTileData` of `version`,
 /// beside a chunk the import skips. Its objects: a tank, a rock 4.5 below the ground at an
 /// angle past π, and a waypoint, which the import keeps; a road's start and end; a tree past the
 /// heights, a prop 1 above the ground, its reskin, fluff, a wall a unit walks on, a prop of no
 /// model, a template no object names and one of another case; and an object too high for the
-/// game to keep, which it does not.
+/// game to keep, which it does not; and the water areas of `polygons`.
 pub(crate) fn map(version: u16) -> Vec<u8> {
     let mut writer = ChunkWriter::default();
     let heights = [
@@ -135,6 +175,7 @@ pub(crate) fn map(version: u16) -> Vec<u8> {
         writer.chunk("WorldInfo", 1, &[0, 0]),
         writer.chunk("ObjectsList", 3, &objects.concat()),
         writer.chunk("GlobalLighting", 3, &lighting()),
+        writer.chunk("PolygonTriggers", 4, &polygons()),
     ];
     writer.file(&chunks)
 }

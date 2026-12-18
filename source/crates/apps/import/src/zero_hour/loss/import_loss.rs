@@ -21,6 +21,7 @@ use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
 use crate::zero_hour::loss::skipped_model::SkippedModel;
+use crate::zero_hour::loss::skirmish_drop_cause::SkirmishDropCause;
 use crate::zero_hour::loss::slave_drop_cause::SlaveDropCause;
 use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
 use crate::zero_hour::loss::stealth_drop_cause::StealthDropCause;
@@ -44,6 +45,9 @@ pub enum ImportLoss {
     Texture(String),
     /// Cells of a map whose terrain draws a tile of no texture, by their count.
     UntexturedCells { map: MapName, cells: usize },
+    /// A map's weather of a number no weather holds, by the map's name, which falls nowhere
+    /// (02-engine-core.md, Weather falls about the camera).
+    Weather(MapName),
     /// The looks of objects of no unit type, which nothing draws, by their count, with each model,
     /// animation and texture no other look draws (09-zero-hour.md, A look is a unit type's).
     UnnamedLooks { looks: usize },
@@ -130,6 +134,9 @@ pub enum ImportLoss {
     /// An audio event, by its name, or a part of how the game plays it, the import does not
     /// convert (09-zero-hour.md, Sound).
     Sound(Dropped<SoundDropCause>),
+    /// A name of the skirmish AI's data the import does not convert (skirmish-ai.md, A script
+    /// keeps its parts and its parameters by type).
+    Skirmish(Dropped<SkirmishDropCause>),
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).
     Contain(Dropped<ContainDropCause>),
@@ -157,6 +164,10 @@ pub enum ImportLoss {
     /// A window of a layout, or a part of one, by the window's name, the import does not convert
     /// (09-zero-hour.md, A layout converts what the client draws).
     Window(Dropped<WindowDropCause>),
+    /// A playable template's beacon, by the template's name and the beacon's, other than the
+    /// mode's one, which is the first playable template's, so its players place the mode's
+    /// (04-capabilities/control.md, What beacons leave out, planned).
+    Beacon { template: String, beacon: String },
 }
 
 /// What the loss is, then the part of the install it is of, and why.
@@ -188,6 +199,9 @@ impl Display for ImportLoss {
                 f,
                 "a map's terrain draws cells of a tile with no texture: {map}, {cells} cells"
             ),
+            Self::Weather(map) => {
+                write!(f, "a map's weather holds a number no weather holds: {map}")
+            }
             Self::Waypoint { map, waypoint } => write!(
                 f,
                 "a map's waypoint past its bounds is dropped: {map}, {waypoint}"
@@ -277,6 +291,7 @@ impl Display for ImportLoss {
             Self::Panel(button) => write!(f, "a panel's button is not shown whole: {button}"),
             Self::Power(button) => write!(f, "a special power is not a cast: {button}"),
             Self::Sound(event) => write!(f, "a sound is not played whole: {event}"),
+            Self::Skirmish(name) => write!(f, "a skirmish AI's name is not converted: {name}"),
             Self::Contain(contain) => {
                 write!(
                     f,
@@ -303,6 +318,11 @@ impl Display for ImportLoss {
                 )
             }
             Self::Window(dropped) => write!(f, "a window is not drawn whole: {dropped}"),
+            Self::Beacon { template, beacon } => write!(
+                f,
+                "a faction's beacon is not the mode's, and its players place the mode's: \
+                 {template}, {beacon}"
+            ),
         }
     }
 }
@@ -330,6 +350,7 @@ dropped_losses!(
     Panel(PanelDropCause),
     Power(PowerDropCause),
     Sound(SoundDropCause),
+    Skirmish(SkirmishDropCause),
     Contain(ContainDropCause),
     Heal(HealDropCause),
     Crate(CrateDropCause),

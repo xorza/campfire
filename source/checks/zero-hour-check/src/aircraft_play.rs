@@ -77,6 +77,7 @@ impl AircraftPlay {
         .into();
         let session = FixedSession::planned(packages, [PlayerSlotPlan::Player; 2])
             .rate(rate)
+            .each_picked_in_order("start_place")
             .picked(picks.places())
             .player_slot_picked(&player_slot_picks);
         match MatchPlay::play(&session, tools, Self::steps) {

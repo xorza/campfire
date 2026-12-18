@@ -20,6 +20,7 @@ const PLAY: SprungPlay = SprungPlay {
     accelerating: 0.05,
     braking: 0.05,
     ride: RidePlay::Treads,
+    rock: None,
 };
 
 /// The poses at the steps of a chassis of `play`, facing `x`, as `velocities` and `normal` carry
@@ -233,10 +234,22 @@ fn a_tilt_pitches_its_nose_and_rolls_its_left_down_and_draws_between_its_steps()
     assert!((side - Vec3::new(0.0, -0.1_f32.sin(), -0.1_f32.cos())).length() < 1e-6);
     let yawed = turned(Pose { yaw: 0.1, ..level }, Vec3::X);
     assert!((yawed - Vec3::new(0.1_f32.cos(), 0.0, -0.1_f32.sin())).length() < 1e-6);
-    // A quarter of the way from the first step's tilt, −0.05π, to the second's, −0.1π.
-    let root = Entity::from_raw_u32(1).unwrap();
+    // A quarter of the way from the first step's tilt, −0.05π, to the second's, −0.1π; and two
+    // floating drawings, one added after the first step, whose rock of a pitch of 0.5 rad at
+    // 0.4π a step and a roll of no rate stands, a quarter past the first step, at a phase of
+    // 1.25 × 0.4π = π/2 for both: pitched 0.5 rad down, rolled none.
+    let [root, floating, late] = [1, 2, 3].map(|at| Entity::from_raw_u32(at).unwrap());
+    let sway = |rate| SwayPlay { angle: 0.5, rate };
+    let rocking = ChassisPlay::Sprung(SprungPlay {
+        rock: Some(RockPlay {
+            pitch: sway(0.4 * PI),
+            roll: sway(0.0),
+        }),
+        ..PLAY
+    });
     let mut run = ChassisRun::new(SEED);
     run.add(root, ChassisPlay::Sprung(PLAY), Vec3::ZERO);
+    run.add(floating, rocking, Vec3::ZERO);
     let carried = |_| {
         Some(Ride {
             yaw: 0.0,
@@ -247,13 +260,25 @@ fn a_tilt_pitches_its_nose_and_rolls_its_left_down_and_draws_between_its_steps()
         })
     };
     run.step(STEP, carried);
+    run.add(late, rocking, Vec3::ZERO);
     run.step(STEP, carried);
     let poses: Vec<ChassisDrawn> = run.poses(0.25).collect();
-    assert_eq!(poses.len(), 1);
-    assert_eq!(poses[0].root, root);
+    let roots: Vec<Entity> = poses.iter().map(|drawn| drawn.root).collect();
+    assert_eq!(roots, [root, floating, late]);
     let quarter = poses[0].pose;
     assert!((quarter.pitch + 0.0625 * PI).abs() < 1e-6, "{poses:?}");
     assert_eq!([quarter.roll, quarter.yaw, quarter.height], [0.0; 3]);
+    assert_eq!(poses[0].rock, Quat::IDENTITY);
+    let pitched = Pose {
+        pitch: 0.5,
+        ..Pose::default()
+    };
+    for drawn in &poses[1..] {
+        assert!(drawn.rock.abs_diff_eq(pitched.turn(), 1e-6), "{poses:?}");
+    }
+    // Their springs' poses are their own: the late one has stepped once.
+    assert_eq!(poses[1].pose, quarter);
+    assert_ne!(poses[2].pose, quarter);
     // A drawing gone takes its chassis with it.
     run.step(STEP, |_| None);
     assert_eq!(run.poses(0.0).count(), 0);

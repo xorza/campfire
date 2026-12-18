@@ -10,6 +10,7 @@ use crate::scripts::hook::{Hook, HookDecl};
 use crate::scripts::script_args::ScriptArgs;
 use crate::scripts::script_budgets::ScriptBudgets;
 use crate::scripts::script_failures::ScriptFailures;
+use crate::scripts::script_memory::ScriptMemory;
 use crate::scripts::script_value::ScriptValue;
 use crate::scripts::script_work::ScriptWork;
 use crate::scripts::view::call_sight::CallSight;
@@ -117,19 +118,36 @@ impl ScriptBatch<'_> {
     }
 
     /// Calls the hook `H` of `script` with `args` in the running call, which reads, from
-    /// `budget`, a caller's own, as a bot's think draws from its driver's.
-    pub fn call_from<H: HookDecl>(
+    /// `budget`, a caller's own, as a bot's think draws from its driver's, with `memory` bound as
+    /// `this`: the memory as it found it when the call fails, or leaves it no table or past its
+    /// bounds (skirmish-ai.md, A bot keeps a memory between thinks).
+    pub fn call_on<H: HookDecl>(
         &mut self,
         budget: &mut Budget,
         script: ScriptId,
+        memory: &mut ScriptMemory,
         args: H::Args,
     ) -> Result<ScriptValue, CallError> {
         debug_assert!(
             self.ctx.frame().is_pure(),
             "a call from its caller's budget reads"
         );
-        let called = call_in::<H>(self.host, budget, script, args);
+        let kept = memory.clone();
+        let hook = Hook::of::<H>();
+        let this = memory.as_engine_mut();
+        let called = self
+            .host
+            .call_on(budget, script, hook.name, this, args.into_engine())
+            .map(ScriptValue::of_engine)
+            .map_err(CallError::from_script);
         self.count::<H>();
+        let called = called.and_then(|value| {
+            memory.check().map_err(CallError::Memory)?;
+            Ok(value)
+        });
+        if called.is_err() {
+            *memory = kept;
+        }
         called
     }
 

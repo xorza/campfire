@@ -17,7 +17,7 @@ use crate::window_layouts::layout_sources::LayoutSources;
 
 /// A slider's parts, on its window's entity: its row of boxes, each drawing its filled or its
 /// empty image, its row of highlight's boxes, shown under the pointer, and its thumb, which
-/// draws nothing and which a drag moves (shell.md, A slider is a row of boxes).
+/// draws nothing and which a drag moves (02-engine-core.md, A slider is a row of boxes).
 #[derive(Component, Debug)]
 pub(crate) struct DrawnSlider {
     row: SliderRow,

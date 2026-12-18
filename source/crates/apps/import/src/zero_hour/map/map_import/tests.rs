@@ -4,7 +4,6 @@ use bevy_math::UVec2;
 use campfire_codec::TomlTable;
 use campfire_declarations::SectionReaders;
 use campfire_units::{GroundError, MetricData};
-use campfire_values::PackagePath;
 
 use super::*;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
@@ -14,6 +13,7 @@ use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::format::map::terrain::{BlendShape, BlendTile};
+use crate::zero_hour::samples::declared;
 
 /// The map of `text`, read as the engine reads the sections the import writes.
 fn read_map(text: &str) -> MapData {
@@ -142,6 +142,8 @@ impl MapFixture {
             road_textures: &road_textures,
             bridge_models: &BridgeModels::default(),
             bridge_look: &DeclaredName::new("bridges_0").unwrap(),
+            water: &WaterTransparency::default(),
+            water_texture: None,
         };
         MapImport::new(file, sources)
     }
@@ -155,20 +157,33 @@ fn a_map_s_lights_are_its_time_of_day_s_on_the_engine_s_axes() {
     let imported = fixture.import(&file, &mut names, 3).unwrap();
     // The afternoon's lights: light `l` of time 2 has ambient [2, l, 0], diffuse [2, l, 1]
     // and position [2, l, 2], which is the engine's [2, 2, −l]. The objects' lights are 3 to
-    // 5, after the terrain's 0 to 2, which the import drops; their ambient is light 3's.
-    let object_light = |at: f32| MapLight {
+    // 5, their ambient light 3's; the terrain's, 0 to 2, are its file's, their ambient light 0's.
+    let light = |at: f32| MapLight {
         color: [2.0, at, 1.0],
         direction: Vec3::new(2.0, 2.0, -at),
     };
     assert_eq!(
         MapLights::decode(&imported.lights).unwrap(),
-        MapLights::new([2.0, 3.0, 0.0], [3.0, 4.0, 5.0].map(object_light)).unwrap()
+        MapLights::new([2.0, 3.0, 0.0], [3.0, 4.0, 5.0].map(light)).unwrap()
+    );
+    let terrain = TerrainFile::decode(&imported.terrain).unwrap();
+    assert_eq!(
+        *terrain.lights(),
+        MapLights::new([2.0, 0.0, 0.0], [0.0, 1.0, 2.0].map(light)).unwrap()
     );
     // Drawn in two lights, each keeps its first two.
     let two = fixture.import(&file, &mut names, 2).unwrap();
     assert_eq!(MapLights::decode(&two.lights).unwrap().lights().len(), 2);
+    let terrain = TerrainFile::decode(&two.terrain).unwrap();
+    assert_eq!(terrain.lights().lights().len(), 2);
     // An object light it draws that goes no way is refused; one it does not draw is not.
     file.lights[1].position = [0.0; 3];
+    let refused = fixture.import(&file, &mut names, 3).map(drop);
+    assert_eq!(refused, Err(MapError::LightDirection));
+    assert!(fixture.import(&file, &mut names, 1).is_ok());
+    // So is a terrain light.
+    file.lights[1].position = [1.0; 3];
+    file.terrain_lights[1].position = [0.0; 3];
     let refused = fixture.import(&file, &mut names, 3).map(drop);
     assert_eq!(refused, Err(MapError::LightDirection));
     assert!(fixture.import(&file, &mut names, 1).is_ok());
@@ -477,12 +492,14 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         );
     }
     // Its navigation's cells are the pathfinder's, of 10 m. Its cliffs, the game's cells
-    // [0, 0] and [3, 2] of 4 × 3, grow over [0, 0] to [1, 1] and [2, 1] to [3, 2]: the runs 0
-    // to 1 of row 0, 0 to 3 of row 1 and 2 to 3 of row 2. The game's row `y` of its 3 rows of
-    // samples spans z from −10 + 20 − 10 (y + 1) = −10 y to 10 − 10 y, as the heights' north
-    // west is (−10, −10), and column `x` x from −10 + 10 x. In the bounds, the walls are x
-    // −10 to 10 by z 0 to 10, x −10 to 30 by z −10 to 0, and x 10 to 30 by z −20 to −10 cut
-    // at the bounds' z −15.0174521.
+    // [0, 0] and [3, 2] of 4 × 3, grow over [0, 0] to [1, 1] and [2, 1] to [3, 2] but the
+    // cells [0, 0] and [1, 0], a corner of each under the standing water, which stay water:
+    // the cliffs' runs 0 to 3 of row 1 and 2 to 3 of row 2, and the water's 0 to 1 of row 0.
+    // The game's row `y` of its 3 rows of samples spans z from −10 + 20 − 10 (y + 1) = −10 y to
+    // 10 − 10 y, as the heights' north west is (−10, −10), and column `x` x from −10 + 10 x. In
+    // the bounds, the cliffs' walls are x −10 to 30 by z −10 to 0 and x 10 to 30 by z −20 to
+    // −10 cut at the bounds' z −15.0174521, and the water's, of the surface water, x −10 to 10
+    // by z 0 to 10 (09-zero-hour.md, Water is a surface).
     let navigation = map.section::<MapNavigationData>().unwrap();
     assert_eq!(navigation.cell, Num::int(10));
     // Its grid's cells are the partition's, of 40 m, with no brush, shrouded.
@@ -497,23 +514,26 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
             .to_vec()
     };
     let walls: Vec<_> = (navigation.walls.iter().cloned())
-        .map(|wall| wall.points)
+        .map(|wall| (wall.surface, wall.points))
         .collect();
     assert_eq!(
         walls,
         [
-            square([-10, 0, 10, 10]),
-            square([-10, -10, 30, 0]),
-            [[10, -15], [30, -15], [30, -10], [10, -10]]
-                .map(|[x, z]| {
-                    let z = if z == -15 {
-                        "-15.0174521".parse().unwrap()
-                    } else {
-                        Num::int(z)
-                    };
-                    MapPoint::Ground([Num::int(x), z])
-                })
-                .to_vec(),
+            (None, square([-10, -10, 30, 0])),
+            (
+                None,
+                [[10, -15], [30, -15], [30, -10], [10, -10]]
+                    .map(|[x, z]| {
+                        let z = if z == -15 {
+                            "-15.0174521".parse().unwrap()
+                        } else {
+                            Num::int(z)
+                        };
+                        MapPoint::Ground([Num::int(x), z])
+                    })
+                    .to_vec(),
+            ),
+            (Some(declared("water")), square([-10, 0, 10, 10])),
         ]
     );
     // The tank, a vehicle, drives on its treads, 30.5 m and 90° a second, a circle of √(4² + 3²) =
@@ -566,12 +586,12 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
                 .map,
         )
         .markers;
-        let player_slot = DeclaredName::new("player_slot").unwrap();
+        let place = DeclaredName::new("place").unwrap();
         let marked = |marker: &MarkerData| {
             let tags = marker.tags.iter().map(DeclaredName::as_str);
             let mut marked = tags.collect::<Vec<_>>().join(" ");
-            if let Some(ModeParam::Value(Scalar::Int(slot))) = marker.params.get(&player_slot) {
-                marked = format!("{marked} {slot}");
+            if let Some(ModeParam::Value(Scalar::Int(place))) = marker.params.get(&place) {
+                marked = format!("{marked} {place}");
             }
             marked
         };
@@ -652,4 +672,34 @@ fn a_map_whose_waypoints_or_objects_the_engine_cannot_hold_is_refused() {
     file.objects[1].position[0] = 0.0;
     file.objects[1].angle = f32::INFINITY;
     assert_eq!(import(&file), Err(MapError::Placement(1)));
+}
+
+#[test]
+fn a_maps_starts_are_shares_of_its_play_area_from_its_north_west() {
+    let heights = |boundary| MapHeights {
+        width: 0,
+        depth: 0,
+        border: 0,
+        boundary,
+        samples: Vec::new(),
+    };
+    let point = |x: i32, z: i32| Some([Num::int(x.into()), Num::int(z.into())]);
+    // A play area of 2 × 1 cells is 20 wide and 10 deep, its north at the engine's z −10: a
+    // start 5 in on its north edge, one at its middle 2 from its south, and one past its
+    // south-east corner, on it.
+    let starts = vec![point(5, -10), point(10, -2), point(30, 5)];
+    let of =
+        |boundary, starts: &[Option<[Num; 2]>]| MapStarts::of(&heights(boundary), starts.to_vec());
+    let size = [2, 1].map(|edge| NonZeroU32::new(edge).unwrap());
+    let shares = vec![[0.25, 0.0], [0.5, 0.8], [1.0, 1.0]];
+    let made = MapStarts {
+        size,
+        starts: shares,
+    };
+    assert_eq!(of(Some([2, 1]), &starts), Some(made));
+    // None of no start, of a start its bounds drop, and of no play area.
+    assert_eq!(of(Some([2, 1]), &[]), None);
+    assert_eq!(of(Some([2, 1]), &[starts[0], None]), None);
+    assert_eq!(of(None, &starts), None);
+    assert_eq!(of(Some([0, 1]), &starts), None);
 }

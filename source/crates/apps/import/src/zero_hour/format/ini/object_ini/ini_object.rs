@@ -1,14 +1,16 @@
 use std::collections::BTreeMap;
 
-use campfire_client_files::ModelScale;
+use campfire_client_files::{ModelScale, SwayFrame};
 
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::creation_list_ini::{CreationListIni, IniAttack};
 use crate::zero_hour::format::ini::object_ini::draw_module::{DrawKind, DrawModule};
 use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, FightData, IniBody};
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_assist::IniAssist;
 use crate::zero_hour::format::ini::object_ini::ini_auto_heal::IniAutoHeal;
 use crate::zero_hour::format::ini::object_ini::ini_battle_plan::IniBattlePlan;
+use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_build::IniBuild;
 use crate::zero_hour::format::ini::object_ini::ini_cleanup::IniCleanup;
 use crate::zero_hour::format::ini::object_ini::ini_collapse::IniCollapse;
@@ -18,24 +20,28 @@ use crate::zero_hour::format::ini::object_ini::ini_crate_collide::IniCrateCollid
 use crate::zero_hour::format::ini::object_ini::ini_crate_die::IniCrateDie;
 use crate::zero_hour::format::ini::object_ini::ini_create_die::IniCreateDie;
 use crate::zero_hour::format::ini::object_ini::ini_crush::IniCrush;
+use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
 use crate::zero_hour::format::ini::object_ini::ini_death::IniDeath;
 use crate::zero_hour::format::ini::object_ini::ini_death_weapon::IniDeathWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_demo_trap::IniDemoTrap;
 use crate::zero_hour::format::ini::object_ini::ini_detector::IniDetector;
+use crate::zero_hour::format::ini::object_ini::ini_die::{DieLeft, IniDie};
+use crate::zero_hour::format::ini::object_ini::ini_die_mux::IniDieMux;
 use crate::zero_hour::format::ini::object_ini::ini_eject_pilot::IniEjectPilot;
 use crate::zero_hour::format::ini::object_ini::ini_emp::IniEmp;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
-use crate::zero_hour::format::ini::object_ini::ini_fall::IniFall;
 use crate::zero_hour::format::ini::object_ini::ini_fire_collide::IniFireCollide;
 use crate::zero_hour::format::ini::object_ini::ini_fire_spread::IniFireSpread;
 use crate::zero_hour::format::ini::object_ini::ini_fire_weapon::IniFireWeapon;
 use crate::zero_hour::format::ini::object_ini::ini_flammable::IniFlammable;
+use crate::zero_hour::format::ini::object_ini::ini_float::IniFloat;
 use crate::zero_hour::format::ini::object_ini::ini_grant_stealth::IniGrantStealth;
 use crate::zero_hour::format::ini::object_ini::ini_gunship::IniGunship;
 use crate::zero_hour::format::ini::object_ini::ini_gunship_deployment::IniGunshipDeployment;
 use crate::zero_hour::format::ini::object_ini::ini_height_die::IniHeightDie;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_horde::IniHorde;
+use crate::zero_hour::format::ini::object_ini::ini_instant_death::IniInstantDeath;
 use crate::zero_hour::format::ini::object_ini::ini_laser_draw::IniLaserDraw;
 use crate::zero_hour::format::ini::object_ini::ini_launcher_door::IniLauncherDoor;
 use crate::zero_hour::format::ini::object_ini::ini_leaflet_drop::IniLeafletDrop;
@@ -56,18 +62,21 @@ use crate::zero_hour::format::ini::object_ini::ini_sabotage::IniSabotage;
 use crate::zero_hour::format::ini::object_ini::ini_shroud_change::IniShroudChange;
 use crate::zero_hour::format::ini::object_ini::ini_slaved::IniSlaved;
 use crate::zero_hour::format::ini::object_ini::ini_special_ability::IniSpecialAbility;
+use crate::zero_hour::format::ini::object_ini::ini_status_test::ObjectStatus;
 use crate::zero_hour::format::ini::object_ini::ini_stealth::IniStealth;
 use crate::zero_hour::format::ini::object_ini::ini_steering::IniSteering;
 use crate::zero_hour::format::ini::object_ini::ini_sticky_bomb::IniStickyBomb;
 use crate::zero_hour::format::ini::object_ini::ini_stream_draw::IniStreamDraw;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSupply;
 use crate::zero_hour::format::ini::object_ini::ini_topple::IniTopple;
+use crate::zero_hour::format::ini::object_ini::ini_unit_sounds::IniUnitSounds;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_die::IniUpgradeDie;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::{
     IniUpgradeModule, UpgradeEffect,
 };
 use crate::zero_hour::format::ini::object_ini::ini_uplink_cannon::IniUplinkCannon;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
+use crate::zero_hour::format::ini::object_ini::ini_way::IniWay;
 use crate::zero_hour::format::ini::object_ini::ini_weapon_bonus::IniWeaponBonus;
 use crate::zero_hour::format::ini::object_ini::object_kinds::{ObjectKind, ObjectKinds};
 use crate::zero_hour::format::ini::object_ini::set_condition::SetCondition;
@@ -89,6 +98,8 @@ pub(crate) struct IniObject {
     /// Whether it has an `AnimatedParticleSysBoneClientUpdate`, which moves the systems of its
     /// first model draw's states to their bones each frame.
     pub(super) bone_update: bool,
+    /// Whether it has a `SwayClientUpdate`, which sways its drawing in the breeze.
+    pub(super) sway_update: bool,
     pub(super) kinds: ObjectKinds,
     pub(super) fence_width: f32,
     pub(super) fence_x_offset: f32,
@@ -125,14 +136,20 @@ pub(crate) struct IniObject {
     pub(super) propaganda: Option<IniPropaganda>,
     /// Its last `HordeUpdate`, none when it has none.
     pub(super) horde: Option<IniHorde>,
+    /// Its last `BeaconClientUpdate`, none when it has none.
+    pub(super) beacon_pulse: Option<IniBeaconPulse>,
     /// Its last `SlavedUpdate`, none when it has none.
     pub(super) slaved: Option<IniSlaved>,
     /// Whether it has a `WanderAIUpdate`.
     pub(super) wanders: bool,
+    /// Whether it has a `RadiusDecalUpdate`.
+    pub(super) radius_decal: bool,
     /// Its `UpgradeDie`s, in the order it gives them.
     pub(super) upgrade_dies: Vec<IniUpgradeDie>,
     /// Its `CreateObjectDie`s, in the order it gives them.
     pub(super) create_dies: Vec<IniCreateDie>,
+    /// Its `InstantDeathBehavior`s, in the order it gives them.
+    pub(super) instant_deaths: Vec<IniInstantDeath>,
     /// Its `OverchargeBehavior`, none when it has none.
     pub(super) overcharge: Option<IniOvercharge>,
     /// Its `MissileLauncherBuildingUpdate`, none when it has none.
@@ -167,6 +184,7 @@ pub(crate) struct IniObject {
     /// Its `DozerAIUpdate`'s or `WorkerAIUpdate`'s repair, none when it has neither.
     pub(super) repair: Option<IniRepair>,
     pub(super) voices: IniVoices,
+    pub(super) sounds: IniUnitSounds,
     /// Its `VisionRange`, 0 when absent, and its `ShroudClearingRange`, -1 when absent, as
     /// `ThingTemplate` starts them.
     pub(super) vision_range: f32,
@@ -204,6 +222,8 @@ pub(crate) struct IniObject {
     pub(super) minefield: Option<IniMinefield>,
     pub(super) crush: IniCrush,
     pub(super) topple: Option<IniTopple>,
+    /// Its last `FloatUpdate`, which rocks its drawing.
+    pub(super) float: Option<IniFloat>,
     pub(super) collapse: Option<IniCollapse>,
     pub(super) poisoned: Option<IniPoisoned>,
     pub(super) steering: Option<IniSteering>,
@@ -211,6 +231,7 @@ pub(crate) struct IniObject {
     pub(super) fire_spread: Option<IniFireSpread>,
     /// Its `FireWeaponCollide`s, in the order it gives them.
     pub(super) fire_collides: Vec<IniFireCollide>,
+    pub(super) damage_fx: Vec<IniDamageFx>,
     /// Its `FireWeaponUpdate`s, in the order it gives them.
     pub(super) fire_weapons: Vec<IniFireWeapon>,
     pub(super) death_weapons: Vec<IniDeathWeapon>,
@@ -296,6 +317,7 @@ impl IniObject {
             file,
             draws: Vec::new(),
             bone_update: false,
+            sway_update: false,
             kinds: ObjectKinds::default(),
             fence_width: 0.0,
             fence_x_offset: 0.0,
@@ -319,10 +341,13 @@ impl IniObject {
             crate_dies: Vec::new(),
             propaganda: None,
             horde: None,
+            beacon_pulse: None,
             slaved: None,
             wanders: false,
+            radius_decal: false,
             upgrade_dies: Vec::new(),
             create_dies: Vec::new(),
+            instant_deaths: Vec::new(),
             overcharge: None,
             launcher_door: None,
             neutron_blast: None,
@@ -340,6 +365,7 @@ impl IniObject {
             emp: None,
             repair: None,
             voices: IniVoices::default(),
+            sounds: IniUnitSounds::default(),
             vision_range: 0.0,
             shroud_clearing_range: -1.0,
             reveal_to_all_range: -1.0,
@@ -360,12 +386,14 @@ impl IniObject {
             minefield: None,
             crush: IniCrush::default(),
             topple: None,
+            float: None,
             collapse: None,
             poisoned: None,
             steering: None,
             flammable: None,
             fire_spread: None,
             fire_collides: Vec::new(),
+            damage_fx: Vec::new(),
             fire_weapons: Vec::new(),
             death_weapons: Vec::new(),
             eject_pilots: Vec::new(),
@@ -498,6 +526,11 @@ impl IniObject {
         &self.voices
     }
 
+    /// The sounds it plays by what it does.
+    pub(crate) const fn sounds(&self) -> &IniUnitSounds {
+        &self.sounds
+    }
+
     /// The slow death a normal death of it most likely takes, as `SlowDeathBehavior::onDie` draws
     /// one by weight among those that apply: of the most weight, the first of a tie; none when
     /// none applies, as it is then destroyed at once.
@@ -548,6 +581,11 @@ impl IniObject {
         &self.fire_collides
     }
 
+    /// Its `TransitionDamageFX` and `BoneFXUpdate` modules, in its order.
+    pub(crate) fn damage_fx(&self) -> &[IniDamageFx] {
+        &self.damage_fx
+    }
+
     /// How it falls once felled, of an object of a `ToppleUpdate`, whatever its life, with the
     /// slow death its death by toppling most likely takes, as `slow_death` chooses one of a normal
     /// death; none of no slow death of `TOPPLED` (09-zero-hour.md, `ToppleUpdate` fells for a
@@ -566,26 +604,95 @@ impl IniObject {
         self.collapse.as_ref()
     }
 
-    /// The fall a normal death of it takes, its first aircraft's slow death that applies; none
-    /// when none does.
-    pub(crate) fn fall(&self) -> Option<&IniFall> {
-        self.fall_death()?.fall.as_ref()
+    /// Its die modules whose look plays as its death starts, in the order of their kinds,
+    /// `FXListDie`s, `InstantDeathBehavior`s and `CreateObjectDie`s, each in its order, or why
+    /// its look leaves one; an `FXListDie` of no list and a `CreateObjectDie` of none play
+    /// nothing, and are left out.
+    pub(crate) fn dies(&self) -> impl Iterator<Item = Result<IniDie<'_>, DieLeft>> {
+        let effects = self.deaths.iter().filter(|death| {
+            death
+                .effect
+                .as_deref()
+                .is_some_and(|effect| !effect.is_empty() && !effect.eq_ignore_ascii_case("none"))
+        });
+        let instants = self.instant_deaths.iter().enumerate().map(|(at, death)| {
+            let earlier = self.instant_deaths[..at].iter();
+            let taken = earlier.filter(|earlier| self.takes_die(&earlier.mux).is_ok());
+            if taken
+                .into_iter()
+                .any(|earlier| earlier.mux.deaths.overlaps(death.mux.deaths))
+            {
+                return Err(DieLeft::Overlap);
+            }
+            Ok(IniDie::Instant(death))
+        });
+        let creates = self.create_dies.iter().filter(|die| die.list.is_some());
+        let dies = effects.map(|death| Ok(IniDie::Effect(death)));
+        let dies = dies
+            .chain(instants)
+            .chain(creates.map(|die| Ok(IniDie::Create(die))));
+        dies.map(|die| {
+            let die = die?;
+            self.takes_die(die.mux())?;
+            Ok(die)
+        })
     }
 
-    /// The aircraft's slow death a normal death of it takes, its first that applies; none when
-    /// none does.
-    pub(crate) fn fall_death(&self) -> Option<&IniDeath> {
-        let mut applies = self.deaths.iter().filter(|death| death.applies());
-        applies.find(|death| death.fall.is_some())
+    /// Whether its look takes a die module of the test `mux`: one of every level, each of whose
+    /// required statuses a tag says.
+    fn takes_die(&self, mux: &IniDieMux) -> Result<(), DieLeft> {
+        if !mux.every_level() {
+            return Err(DieLeft::Level);
+        }
+        if !self.says_each(&mux.status.required) {
+            return Err(DieLeft::Status);
+        }
+        Ok(())
     }
 
-    /// The effect list a normal death of it plays: the `DeathFX` of its first `FXListDie` that
-    /// applies and names one (09-zero-hour.md, Particles and effects); none when none does.
-    pub(crate) fn death_effect(&self) -> Option<&str> {
-        let effects = self.deaths.iter().filter(|death| death.applies());
-        effects
-            .filter_map(|death| death.effect.as_deref())
-            .find(|effect| !effect.is_empty() && !effect.eq_ignore_ascii_case("none"))
+    /// The ways of its type's death, in its order: each slow death it takes a way of, or, of a
+    /// building of none that collapses, its collapse.
+    pub(crate) fn death_ways(&self) -> impl Iterator<Item = IniWay<'_>> {
+        let slow = self
+            .slow_deaths()
+            .filter(|death| self.takes_way(death).is_ok());
+        let collapse =
+            (self.collapse.is_some() && slow.clone().next().is_none()).then_some(IniWay::Collapse);
+        slow.map(IniWay::Slow).chain(collapse)
+    }
+
+    /// Whether its slow death `death` is a way of its type's death, or why it is not: one of
+    /// every level, as no retail slow death tests a level, each of whose required statuses a tag
+    /// says, as one no tag says is never held.
+    pub(crate) fn takes_way(&self, death: &IniDeath) -> Result<(), DieLeft> {
+        self.takes_die(&death.mux)
+    }
+
+    /// Whether a tag says `status` of it: a site's, a flame's, and a rider's its rider change
+    /// gives a weapon set condition for.
+    pub(crate) fn says(&self, status: ObjectStatus) -> bool {
+        match status {
+            ObjectStatus::UnderConstruction | ObjectStatus::Aflame => true,
+            ObjectStatus::Rider(_) => self.rider_condition(status).is_some(),
+            ObjectStatus::Unread => false,
+        }
+    }
+
+    /// Whether a tag says each of `statuses` of it.
+    fn says_each(&self, statuses: &[ObjectStatus]) -> bool {
+        statuses.iter().all(|&status| self.says(status))
+    }
+
+    /// The weapon set condition its rider change gives its container as a rider of the status
+    /// `status` rides, none of none.
+    pub(crate) fn rider_condition(&self, status: ObjectStatus) -> Option<SetCondition> {
+        let changes = (self.contain.as_ref())
+            .filter(|contain| contain.class == ContainClass::RiderChange)
+            .map_or(&[][..], |contain| &contain.changes);
+        changes
+            .iter()
+            .find(|change| change.status == Some(status))?
+            .weapon
     }
 
     /// Its upgrade modules, in the order it gives them.
@@ -704,9 +811,42 @@ impl IniObject {
         !self.kinds.holds(ObjectKind::NoCollide)
     }
 
+    /// Its last `FloatUpdate`, none when it has none.
+    pub(crate) const fn float(&self) -> Option<IniFloat> {
+        self.float
+    }
+
+    /// The frame its drawing sways in the breeze in, none of one that does not sway: the world's
+    /// of an `OPTIMIZED_TREE`, as the tree buffer sways every tree it draws by offsets in the
+    /// world, else its own of a `SwayClientUpdate`, which turns its instance matrix.
+    pub(crate) fn sway(&self) -> Option<SwayFrame> {
+        if self.placed_as() == PlacedAs::Tree {
+            Some(SwayFrame::World)
+        } else {
+            self.sway_update.then_some(SwayFrame::Own)
+        }
+    }
+
     /// Whether it wanders, of a `WanderAIUpdate`.
     pub(crate) const fn wanders(&self) -> bool {
         self.wanders
+    }
+
+    /// The decal its power's attack shows about its point while it attacks, of a
+    /// `RadiusDecalUpdate` and a power whose list of `lists` orders it the attack, as
+    /// `AttackNugget::create` hands its `RadiusDecalUpdate` the decal (02-engine-core.md, A radius
+    /// is a decal on the ground); none of no texture or of no radius past 0, which
+    /// `createRadiusDecal` draws none of.
+    pub(crate) fn attack_decal<'l>(&self, lists: &'l CreationListIni) -> Option<&'l IniAttack> {
+        if !self.radius_decal {
+            return None;
+        }
+        let attack = self
+            .powers
+            .ocl
+            .iter()
+            .find_map(|power| power.attack(lists))?;
+        (!attack.decal.texture.is_empty() && attack.decal_radius > 0.0).then_some(attack)
     }
 
     /// Whether it is a dozer, of `KindOf`.
@@ -852,6 +992,11 @@ impl IniObject {
     /// Its last `HordeUpdate`, none when it has none.
     pub(crate) const fn horde(&self) -> Option<&IniHorde> {
         self.horde.as_ref()
+    }
+
+    /// Its last `BeaconClientUpdate`, its radar's pulse, none when it has none.
+    pub(crate) const fn beacon_pulse(&self) -> Option<IniBeaconPulse> {
+        self.beacon_pulse
     }
 
     /// Its last `SlavedUpdate`, none when it has none.

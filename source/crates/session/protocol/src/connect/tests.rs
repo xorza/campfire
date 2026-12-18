@@ -49,6 +49,7 @@ fn delegation(change: impl FnOnce(&mut DelegationTerms)) -> Delegation {
         session_id: terms.session_id(),
         seed_contribution: SeedContribution::new([3; 32]),
         expiration: EXPIRATION,
+        name: None,
     };
     change(&mut granted);
     TestKey::delegation(TestKey::of(1), &granted)

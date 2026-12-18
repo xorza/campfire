@@ -45,6 +45,8 @@ use crate::view::model_scenes::ModelScenes;
 use crate::view::unit_looks::UnitLooks;
 use crate::view::unit_looks::look_model::ModelSpawn;
 use crate::view::unit_looks::look_scenes::LookScenes;
+use crate::view::wearer::Wearer;
+use crate::view::worn::Worn;
 
 /// The build preview (02-engine-core.md, A command panel from the actions): while the player places
 /// a build, its building's look follows the ground point under the cursor, at its type's angle,
@@ -73,11 +75,11 @@ enum Fit {
 }
 
 impl Fit {
-    /// The paint of the preview's look for the builder's `team`: tinted red where the building
+    /// The paint of the preview's look in the builder's color, of `wearer`: tinted red where the building
     /// may not stand, as Zero Hour tints its placement's drawable.
-    fn paint(self, team: Option<Team>) -> Paint {
+    fn paint(self, wearer: Option<Wearer>) -> Paint {
         Paint {
-            team,
+            wearer,
             tint: (self == Self::Blocked).then_some(Tint::Blocked),
             opacity: Opacity::Full,
         }
@@ -282,13 +284,13 @@ impl BuildPreviewPlugin {
         ghost.fit = fit;
     }
 
-    /// Gives the preview's footprint the tint of its fit, and its look the builder's team and,
+    /// Gives the preview's footprint the tint of its fit, and its look the builder's color and,
     /// where the building may not stand, the blocked tint.
     fn tint(
         tints: Res<'_, Tints>,
         (index, builders): (
             Res<'_, EntityIndex>,
-            Query<'_, '_, &Team, Allow<Unpredicted>>,
+            Query<'_, '_, Worn, Allow<Unpredicted>>,
         ),
         ghost: Single<'_, '_, (&Ghost, &Children)>,
         mut figures: Query<'_, '_, &mut MeshMaterial3d<StandardMaterial>>,
@@ -304,11 +306,11 @@ impl BuildPreviewPlugin {
         {
             figure.0 = tint.clone();
         }
-        let team = index
+        let wearer = index
             .get(ghost.placing.builder)
             .and_then(|builder| builders.get(builder).ok())
-            .copied();
-        let paint = ghost.fit.paint(team);
+            .map(|worn| worn.wearer());
+        let paint = ghost.fit.paint(wearer);
         let mut models = paints.iter_many_mut(models);
         while let Some(model) = models.fetch_next() {
             if let Ok(mut model) = model {
@@ -475,18 +477,18 @@ mod tests {
         // and at (8, 0) 10, past it, at any angle.
         assert_eq!(fit_of(round, 7, 0), Fit::Clear);
         assert_eq!(fit_of(round, 8, 90), Fit::Blocked);
-        // Its look takes the builder's team, and red where it may not stand.
-        let team = Some(Team::new(1));
+        // Its look takes the builder's color, and red where it may not stand.
+        let wearer = Some(Wearer::Team(Team::new(1)));
         assert_eq!(
-            [Fit::Clear.paint(team), Fit::Blocked.paint(team)],
+            [Fit::Clear.paint(wearer), Fit::Blocked.paint(wearer)],
             [
                 Paint {
-                    team,
+                    wearer,
                     tint: None,
                     opacity: Opacity::Full
                 },
                 Paint {
-                    team,
+                    wearer,
                     tint: Some(Tint::Blocked),
                     opacity: Opacity::Full
                 }

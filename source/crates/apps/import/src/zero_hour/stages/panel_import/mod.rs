@@ -1,12 +1,15 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU8;
+use std::num::{NonZeroU8, NonZeroU32};
 
 use campfire_client_files::{
     ButtonLook, EmptyUpgrade, Key, PanelButton, PanelCommand, PanelGrid, PanelIcon, PanelPlace,
-    PanelPlaces, PanelUpgrade, PixelRect, PlaceOrder, TagIcon,
+    PanelPlaces, PanelUpgrade, PixelRect, PlaceOrder, RadiusDecal, RadiusDecalFields, SizedDecal,
+    TagIcon,
 };
 use campfire_common::DeclaredName;
 use campfire_math::{Distance, Num};
+use campfire_values::TextId;
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
@@ -14,14 +17,21 @@ use crate::zero_hour::format::csf::string_table::StringTable;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::animation_2d_ini::{Anim2dMode, IniAnimation};
 use crate::zero_hour::format::ini::command_button_ini::{ButtonCommand, CommandButton};
+use crate::zero_hour::format::ini::control_bar_scheme_ini::{ControlBarSchemeIni, DEFAULT_CLOCK};
+use crate::zero_hour::format::ini::ini_decal::{DecalSeen, DecalStyle, IniDecal};
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
+use crate::zero_hour::format::ini::radius_cursor_type::RadiusCursorType;
 use crate::zero_hour::format::ini::special_power_ini::SpecialPowerIni;
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::loss::dropped::Dropped;
+use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::image_miss::ImageMiss;
+use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
+use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::type_name::TypeName;
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The buttons of the install's command sets as its producers' panels place them
 /// (02-engine-core.md, A look places its buttons): each producer's places, the places of each
@@ -37,24 +47,41 @@ pub(crate) struct PanelButtons {
     made: BTreeMap<(TypeName, String), DeclaredName>,
 }
 
-/// What a button shows: its name, for what it loses, its mapped image's name, its key, and the
-/// power whose `RadiusCursorRadius` sizes the cursor that aims it, none for a button of no
-/// power's cursor.
+/// What a button shows: its name, for what it loses, its mapped image's name, its key, the
+/// cursor that aims it, of its power's size, none for a button of no power's cursor, and the
+/// text of its description, none for a button of none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ButtonFace {
     pub(crate) button: String,
     pub(crate) image: Option<String>,
     pub(crate) key: Option<Key>,
-    pub(crate) cursor_power: Option<String>,
+    pub(crate) cursor: Option<FaceCursor>,
+    pub(crate) description: Option<String>,
 }
 
-/// The panel the client draws of the buttons: each action's icon and key, the radius of the
-/// cursor that aims each action whose button's power sizes one, the grid, its commands' icons
-/// and keys, and the atlases its icons draw from, each once, to convert.
+/// The cursor a button aims by: its type, and the power whose `RadiusCursorRadius` sizes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FaceCursor {
+    pub(crate) kind: RadiusCursorType,
+    pub(crate) power: String,
+}
+
+/// The cursor that aims an action: its type, whose decal it draws, and its radius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PowerCursor {
+    pub(crate) kind: RadiusCursorType,
+    pub(crate) radius: Distance,
+}
+
+/// The panel the client draws of the buttons: each action's icon, key and description, the decal
+/// of the cursor that aims each action whose button's power sizes one, the grid, its commands'
+/// icons, keys and descriptions, the descriptions' texts by their messages, and the atlases its
+/// icons draw from, each once, to convert.
 #[derive(Debug, Default)]
 pub(crate) struct PanelImport {
     pub(crate) actions: BTreeMap<DeclaredName, ButtonLook>,
-    pub(crate) cursor_radii: BTreeMap<DeclaredName, Distance>,
+    pub(crate) texts: BTreeMap<String, TextPattern>,
+    pub(crate) cursors: BTreeMap<DeclaredName, SizedDecal>,
     pub(crate) grid: PanelGrid,
     pub(crate) textures: BTreeSet<ArchivePath>,
     /// The icons of a veteran, an elite and a heroic unit, as `Drawable` draws `SCVeter1` to
@@ -109,21 +136,19 @@ impl PanelButtons {
         }
     }
 
-    /// The radius of the cursor that aims each action whose button's cursor sizes by its power,
-    /// that power's `RadiusCursorRadius` in `powers`, as `InGameUI::setRadiusCursor` sizes it
+    /// The cursor that aims each action whose button's cursor sizes by its power, of that
+    /// power's `RadiusCursorRadius` in `powers`, as `InGameUI::setRadiusCursor` sizes it
     /// (02-engine-core.md, An aimed action shows its radius); none for a power of none past 0, as
     /// it draws none, or of one no number holds, written to `losses`.
-    pub(crate) fn cursor_radii(
+    pub(crate) fn cursors(
         &self,
         powers: &SpecialPowerIni,
         losses: &mut LossLog,
-    ) -> BTreeMap<DeclaredName, Distance> {
-        let mut radii = BTreeMap::new();
+    ) -> BTreeMap<DeclaredName, PowerCursor> {
+        let mut cursors = BTreeMap::new();
         for (action, face) in &self.actions {
-            let Some(power) = face
-                .cursor_power
-                .as_deref()
-                .and_then(|name| powers.named(name))
+            let Some((cursor, power)) = (face.cursor.as_ref())
+                .and_then(|cursor| Some((cursor, powers.named(&cursor.power)?)))
             else {
                 continue;
             };
@@ -132,13 +157,12 @@ impl PanelButtons {
                 continue;
             };
             if radius > Num::ZERO {
-                radii.insert(
-                    action.clone(),
-                    Distance::new(radius).expect("a radius past 0"),
-                );
+                let radius = Distance::new(radius).expect("a radius past 0");
+                let kind = cursor.kind;
+                cursors.insert(action.clone(), PowerCursor { kind, radius });
             }
         }
-        radii
+        cursors
     }
 
     /// The action `producer`'s buttons made of the button `name`, when they made one.
@@ -186,8 +210,10 @@ impl PanelButtons {
     }
 
     /// The button `name`, `button`, which made `action`, at `place` of a panel, its key of its
-    /// label in `strings`, its face kept, the first of its action's or command's; a command of an
-    /// order the engine holds places it; another is dropped, as is a place past the last.
+    /// label in `strings` and its description's text there, its face kept, the first of its
+    /// action's or command's, its description's label the table lacks written to `losses`; a
+    /// command of an order the engine holds places it; another is dropped, as is a place past the
+    /// last.
     fn placed(
         &mut self,
         losses: &mut LossLog,
@@ -212,6 +238,7 @@ impl PanelButtons {
             | ButtonCommand::PurchaseScience
             | ButtonCommand::SpecialPower
             | ButtonCommand::SpecialPowerConstruct
+            | ButtonCommand::SpecialPowerFromShortcut
             | ButtonCommand::ToggleOvercharge
             | ButtonCommand::SwitchWeapon
             | ButtonCommand::SabotageBuilding
@@ -236,18 +263,34 @@ impl PanelButtons {
             losses.drop(Dropped::of(name, PanelDropCause::Place));
             return None;
         };
-        let face = || ButtonFace {
-            button: name.to_owned(),
-            image: button.image.clone(),
-            key: Self::key(strings, button),
-            cursor_power: button.power.clone().filter(|_| button.power_cursor),
+        let face = |losses: &mut LossLog| {
+            let label = button.description.as_deref();
+            let description = label.and_then(|label| strings.get(label));
+            if label.is_some() && description.is_none() {
+                losses.drop(Dropped::of(name, PanelDropCause::NoDescription));
+            }
+            ButtonFace {
+                button: name.to_owned(),
+                image: button.image.clone(),
+                key: Self::key(strings, button),
+                cursor: button
+                    .cursor
+                    .filter(|kind| kind.sizes_by_power())
+                    .zip(button.power.clone())
+                    .map(|(kind, power)| FaceCursor { kind, power }),
+                description: description.map(str::to_owned),
+            }
         };
         match &placed {
             PanelButton::Action(action) => {
-                self.actions.entry(action.clone()).or_insert_with(face);
+                if let Entry::Vacant(vacant) = self.actions.entry(action.clone()) {
+                    vacant.insert(face(losses));
+                }
             }
             PanelButton::Command(command) => {
-                self.commands.entry(*command).or_insert_with(face);
+                if let Entry::Vacant(vacant) = self.commands.entry(*command) {
+                    vacant.insert(face(losses));
+                }
             }
         }
         Some(PanelPlace {
@@ -290,27 +333,67 @@ impl PanelImport {
         let found = |name: Option<&str>| Self::found(images, &texture, name);
         panel.level_icons = panel.icons_of(&LEVEL_IMAGES, found, losses)?;
         panel.power_icons = panel.icons_of(&POWER_IMAGES, found, losses)?;
-        let mut look = |face: &ButtonFace| -> Result<ButtonLook, ZeroHourError> {
+        let mut texts = BTreeMap::new();
+        let mut look = |face: &ButtonFace, message: String| -> Result<ButtonLook, ZeroHourError> {
             if face.key.is_none() {
                 losses.drop(Dropped::of(&face.button, PanelDropCause::NoKey));
             }
             let icon = panel.icon(found(face.image.as_deref()), &face.button, losses)?;
+            let description = face.description.as_ref().map(|text| {
+                let id = TextId::new(&message).expect("a description's message is a text id");
+                texts.insert(message, text.as_str().into());
+                id
+            });
             Ok(ButtonLook {
                 icon,
                 key: face.key,
+                description,
             })
         };
         let mut actions = BTreeMap::new();
         for (action, face) in &buttons.actions {
-            actions.insert(action.clone(), look(face)?);
+            let message = format!("tip-action-{}", action.as_str().replace('_', "-"));
+            actions.insert(action.clone(), look(face, message)?);
         }
         let mut commands = BTreeMap::new();
         for (&command, face) in &buttons.commands {
-            commands.insert(command, look(face)?);
+            commands.insert(command, look(face, Self::command_tip(command).to_owned())?);
         }
         panel.actions = actions;
         panel.grid.commands = commands;
+        panel.texts = texts;
         Ok(panel)
+    }
+
+    /// The color of a button's clock, the first of `schemes`' by their names, as every side's
+    /// scheme of the game's gives the same; a scheme of another written to `losses`; the game's
+    /// default of no scheme (02-engine-core.md, A button's clock shows what remains).
+    pub(crate) fn clock(schemes: &ControlBarSchemeIni, losses: &mut LossLog) -> [u8; 4] {
+        let mut schemes = schemes.schemes();
+        let Some(first) = schemes.next() else {
+            return DEFAULT_CLOCK;
+        };
+        for scheme in schemes {
+            if scheme.clock != first.clock {
+                losses.drop(Dropped::of(&scheme.name, PanelDropCause::ClockBySide));
+            }
+        }
+        first.clock
+    }
+
+    /// The message of the description of `command`'s button, apart from every action's, whose
+    /// messages start `tip-action-`.
+    const fn command_tip(command: PanelCommand) -> &'static str {
+        match command {
+            PanelCommand::Sell => "tip-command-sell",
+            PanelCommand::Stop => "tip-command-stop",
+            PanelCommand::AttackMove => "tip-command-attack-move",
+            PanelCommand::Rally => "tip-command-rally",
+            PanelCommand::Exit => "tip-command-exit",
+            PanelCommand::Evacuate => "tip-command-evacuate",
+            PanelCommand::Guard => "tip-command-guard",
+            PanelCommand::GuardAir => "tip-command-guard-air",
+        }
     }
 
     /// The icons of each image of `names` as `found` finds them, their textures kept; none when
@@ -334,19 +417,21 @@ impl PanelImport {
         icons.into_iter().map(|found| self.image(found)).collect()
     }
 
-    /// The icon of `animation`, the 2D animation `DISABLED_ANIMATION`, each of its images as
-    /// `found` finds it, a frame each `AnimationDelay`, in a loop, as `Drawable::drawDisabled`
-    /// draws it over a disabled unit's bars (09-zero-hour.md, A disabled unit shows its
-    /// lightning); none, written to `losses`, of no animation, of one of another mode or count of
-    /// images, or of an image the panel does not draw.
-    pub(crate) fn disabled_icon(
+    /// The icon of `animation`, the 2D animation `name`, each of its images as `found` finds it,
+    /// a frame each `AnimationDelay`, in a loop, as `Drawable::drawDisabled` draws
+    /// `DISABLED_ANIMATION` over a disabled unit's bars (09-zero-hour.md, A disabled unit shows
+    /// its lightning) and `createVeterancyLevelFX` the level's gain over a unit (02-engine-core.md,
+    /// A level's rise shows over its unit); none, written to `losses`, of no animation, of one of
+    /// another mode or count of images, or of an image the panel does not draw.
+    pub(crate) fn looped_icon(
         &mut self,
+        name: &str,
         animation: Option<&IniAnimation>,
         found: impl Fn(Option<&str>) -> Result<FoundImage, ImageMiss>,
         losses: &mut LossLog,
     ) -> Result<Option<TagIcon>, ZeroHourError> {
         let mut drop = |cause| {
-            losses.drop(Dropped::of(DISABLED_ANIMATION, cause));
+            losses.drop(Dropped::of(name, cause));
             Ok(None)
         };
         let Some(animation) = animation else {
@@ -377,6 +462,51 @@ impl PanelImport {
                 Ok(None)
             }
         }
+    }
+
+    /// The decal of `decal`, its texture among those the panel writes, as
+    /// `RadiusDecalTemplate::createRadiusDecal` draws it (02-engine-core.md, A radius is a decal on
+    /// the ground): none of no texture, which draws none; or one the client cannot draw as the
+    /// game does, of a style but the alpha decal's, a throb of no frame, an opacity past 0 to 1
+    /// or seen by every player, dropped as `item`'s, or of a texture no archive holds, its name
+    /// that of the game's `.tga`, each written to `losses`.
+    pub(crate) fn decal(
+        &mut self,
+        decal: &IniDecal,
+        item: &str,
+        texture: impl Fn(&str) -> Option<ArchivePath>,
+        losses: &mut LossLog,
+    ) -> Result<Option<RadiusDecal>, ZeroHourError> {
+        if decal.texture.is_empty() {
+            return Ok(None);
+        }
+        let throb_ms = game_time::of_duration(decal.throb_ms).ok();
+        let throb_ms = throb_ms.and_then(|ms| NonZeroU32::new(u32::try_from(ms).ok()?));
+        let opacity = decal
+            .opacity
+            .map(|opacity| game_float::to_num(opacity).ok());
+        let (DecalStyle::Alpha, DecalSeen::Owner, Some(throb_ms), [Some(low), Some(high)]) =
+            (decal.style, decal.seen, throb_ms, opacity)
+        else {
+            losses.drop(Dropped::of(item, EffectDropCause::Decal));
+            return Ok(None);
+        };
+        let name = format!("{}.tga", decal.texture);
+        let Some(path) = texture(&name) else {
+            losses.drop(ImportLoss::Texture(name));
+            return Ok(None);
+        };
+        let Ok(made) = RadiusDecal::new(RadiusDecalFields {
+            texture: game_path::texture(&path)?,
+            color: decal.rgb(),
+            opacity: [low, high],
+            throb_ms,
+        }) else {
+            losses.drop(Dropped::of(item, EffectDropCause::Decal));
+            return Ok(None);
+        };
+        self.textures.insert(path);
+        Ok(Some(made))
     }
 
     /// The image of `found`, its texture among those the panel writes.

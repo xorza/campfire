@@ -950,11 +950,11 @@ struct LimitCase {
 fn a_mode_loads_up_to_each_limit_and_fails_one_past_it() {
     let base = moba::tree();
     let cases = [
-        // The 3v3's 25 tags and the engine's 20 leave 467 of the 512 a match holds for the mode's
+        // The 3v3's 25 tags and the engine's 21 leave 466 of the 512 a match holds for the mode's
         // own.
         LimitCase {
             more: declared_tags,
-            allowed: 467,
+            allowed: 466,
             refused: |problem| rule(problem, &TypesError::TooManyTags),
         },
         // `level` and 31 more fill the 32 tracks a unit holds.

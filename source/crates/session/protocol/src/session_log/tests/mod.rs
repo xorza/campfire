@@ -88,6 +88,7 @@ fn delegation_with(player_slot: u32, change: impl FnOnce(&mut DelegationTerms)) 
         session_id: session_id(),
         seed_contribution: SeedContribution::new(CONTRIBUTIONS[player_slot as usize]),
         expiration: TestKey::NOW + 86_400,
+        name: None,
     };
     change(&mut terms);
     let main_key = TestKey::of(u8::try_from(11 + player_slot).unwrap());
@@ -1429,6 +1430,7 @@ fn mixed_delegation(main: u32, key: u32) -> Delegation {
         session_id: mixed_terms().session_id(),
         seed_contribution: SeedContribution::new([6; 32]),
         expiration: TestKey::NOW + 86_400,
+        name: None,
     };
     let main_key = TestKey::of(u8::try_from(11 + main).unwrap());
     TestKey::delegation(main_key, &terms)

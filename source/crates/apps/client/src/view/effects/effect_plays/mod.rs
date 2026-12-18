@@ -1,19 +1,22 @@
-use std::num::NonZeroU8;
+pub(crate) mod damage_play;
+pub(crate) mod death_play;
+
+use std::num::{NonZeroU8, NonZeroU64};
 use std::time::Duration;
 
 use bevy::ecs::resource::Resource;
 use campfire_client_files::{BeamStrips, BeamTiles, ClientUnits};
-use campfire_common::Ticks;
 use campfire_names::MatchNames;
 use campfire_units::TypeOriginBook;
 use campfire_values::{ActionId, NameId, PackageIndex, PackagePath, UnitType};
 
-use crate::view::dying::dying_play::{DyingPlay, TopplePlay};
+use crate::view::dying::dying_play::TopplePlay;
 use crate::view::effects::chassis_run::ChassisPlay;
 use crate::view::effects::chassis_run::overlap::RiddenPlay;
 use crate::view::effects::effect_book::{EffectBook, ListId, SoundId};
-use crate::view::effects::fall_run::FallPlay;
-use crate::view::effects::wreck_run::WreckPlay;
+use crate::view::effects::effect_plays::damage_play::DamagePlay;
+use crate::view::effects::effect_plays::death_play::{DeathPlay, WayPlay};
+use crate::view::effects::type_way::TypeWay;
 use crate::view::float_num::FloatNum;
 use crate::view::system_id::SystemId;
 
@@ -33,15 +36,15 @@ pub(crate) struct EffectPlays {
     beam_textures: Vec<PackagePath>,
 }
 
-/// What a unit type plays: its death and its fall, how its drawing moves as it dies and as it is
-/// felled, its treads and its chassis, its projectile's end, trail and stream, each if its look
-/// gives one the book holds, its beam from orbit, whether its look or a variation's turns tires,
-/// whose wheels its chassis gives it, and how a chassis on treads rides over its unit.
+/// What a unit type plays: its death, how its drawing moves as it is felled, what it plays by its
+/// damage, its treads and its chassis, its projectile's end, trail
+/// and stream, each if its look gives one the book holds, its beam from orbit, whether its look
+/// or a variation's turns tires, whose wheels its chassis gives it, and how a chassis on treads
+/// rides over its unit.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TypePlays {
-    pub(crate) death: Option<DeathPlays>,
-    pub(crate) fall: Option<FallPlay>,
-    pub(crate) dying: Option<DyingPlay>,
+    pub(crate) death: Option<DeathPlay>,
+    pub(crate) damage: Option<DamagePlay>,
     pub(crate) topple: Option<TopplePlay>,
     pub(crate) tread: Option<TreadPlay>,
     pub(crate) chassis: Option<ChassisPlay>,
@@ -59,8 +62,16 @@ pub(crate) struct TypePlays {
 pub(crate) struct ActionPlays {
     pub(crate) fire: Option<ListId>,
     pub(crate) hit: Option<ListId>,
-    pub(crate) fire_sound: Option<SoundId>,
+    pub(crate) fire_sound: Option<FireSoundPlay>,
     pub(crate) beam: Option<ShotBeamPlay>,
+}
+
+/// An action's fire's sound: its id, and how long past each shot its play lasts, none for a play
+/// no shot holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FireSoundPlay {
+    pub(crate) sound: SoundId,
+    pub(crate) held: Option<Duration>,
 }
 
 /// A shot's beam (02-engine-core.md, A beam is a look of its shot): its strips, by their place
@@ -77,20 +88,6 @@ pub(crate) struct ShotBeamPlay {
 pub(crate) struct OrbitPlay {
     pub(crate) strips: usize,
     pub(crate) height: f32,
-}
-
-/// The lists a type's death plays, of those the book holds: as its unit dies, at the middle of its
-/// keep, and as it goes (02-engine-core.md, A death plays its phases); and the wrecks each of those
-/// phases throws, of each one list drawn at random (02-engine-core.md, A death names its wrecks by
-/// phase); and the ticks its type keeps its dead, none until combat's part of the client gives
-/// them, and in a mode of no combat.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct DeathPlays {
-    pub(crate) start: Vec<ListId>,
-    pub(crate) middle: Vec<ListId>,
-    pub(crate) end: Vec<ListId>,
-    pub(crate) wrecks: [Vec<Vec<WreckPlay>>; 3],
-    pub(crate) kept: Option<Ticks>,
 }
 
 /// What a type's treads play (02-engine-core.md, A tread throws dust while it drives;
@@ -188,20 +185,7 @@ impl EffectPlays {
                 continue;
             };
             let list = |name: &Option<_>| book.list_id(name.as_ref()?);
-            let lists = |names: &[_]| names.iter().filter_map(|name| book.list_id(name)).collect();
-            let throws = |lists| WreckPlay::lists(lists, PackageIndex::MODE);
-            let wrecks = &look.death.wrecks;
-            let death = DeathPlays {
-                start: lists(&look.death.start),
-                middle: lists(&look.death.middle),
-                end: lists(&look.death.end),
-                wrecks: [
-                    throws(&wrecks.start),
-                    throws(&wrecks.middle),
-                    throws(&wrecks.end),
-                ],
-                kept: None,
-            };
+            let death = DeathPlay::of(&look.death, book, names);
             let tread = TreadPlay {
                 systems: (look.tread.systems.iter())
                     .filter_map(|name| book.id(name))
@@ -219,9 +203,8 @@ impl EffectPlays {
                 shots: stream.shots,
             });
             let of_type = TypePlays {
-                death: (death != DeathPlays::default()).then_some(death),
-                fall: (look.death.fall.as_ref()).map(|fall| FallPlay::of(fall, book)),
-                dying: look.death.motion.as_ref().map(DyingPlay::of),
+                death: (!death.is_empty()).then_some(death),
+                damage: (look.damage.as_ref()).map(|damage| DamagePlay::of(damage, book, names)),
                 topple: look.topple.as_ref().map(TopplePlay::of),
                 tread: (tread != TreadPlay::default()).then_some(tread),
                 chassis: look.chassis.as_ref().map(ChassisPlay::of),
@@ -249,7 +232,14 @@ impl EffectPlays {
             let of_action = ActionPlays {
                 fire: look.fire.as_ref().and_then(|name| book.list_id(name)),
                 hit: look.hit.as_ref().and_then(|name| book.list_id(name)),
-                fire_sound: (look.fire_sound.as_ref()).and_then(|name| book.sound_id(name)),
+                fire_sound: look.fire_sound.as_ref().and_then(|fire| {
+                    Some(FireSoundPlay {
+                        sound: book.sound_id(&fire.sound)?,
+                        held: fire
+                            .held_ms
+                            .map(|held| Duration::from_millis(NonZeroU64::from(held).get())),
+                    })
+                }),
                 beam,
             };
             Self::set(&mut plays.actions, action.index(), of_action);
@@ -305,10 +295,9 @@ impl EffectPlays {
         *self.actions.get(action.index())?
     }
 
-    /// Each type's death plays, to give each the ticks its type keeps its dead.
-    pub(crate) fn deaths_mut(&mut self) -> impl Iterator<Item = (UnitType, &mut DeathPlays)> {
-        let types = self.types.iter_mut().enumerate();
-        types.filter_map(|(at, plays)| Some((UnitType::at(at), plays.as_mut()?.death.as_mut()?)))
+    /// What the way `way` of a type's death plays; none for a way that plays nothing.
+    pub(crate) fn of_way(&self, way: TypeWay) -> Option<&WayPlay> {
+        self.of_type(way.unit_type)?.death.as_ref()?.way(way.way)
     }
 
     /// The textures of the tracks, each once, by their groups.

@@ -22,33 +22,37 @@ use campfire_combat::DefenseShots;
 use campfire_host::ReceivedTick;
 use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::{Avatar, Body, BodyUnit, Dead, Facing, MoveStep, Variation};
-use campfire_values::{Team, UnitType};
+use campfire_values::UnitType;
 
 use crate::view::drawing::{Drawing, DrawingOf, Drawn, Undrawn};
+use crate::view::drawing_sway::DrawingSway;
 use crate::view::dying::{DyingDrawing, DyingPose};
 use crate::view::effects::chassis_run::Tilts;
 use crate::view::fire_seen::FireSeen;
 use crate::view::float_num::FloatNum;
-use crate::view::footing::Footing;
+use crate::view::footprint::Footprint;
 use crate::view::ghost::LeavesGhost;
 use crate::view::glide::state_track::StateStop;
 use crate::view::glide::{Follows, FrameClocks, Glide, Spot};
-use crate::view::guise::Guise;
+use crate::view::ground_decals::{GroundDecals, ShownDecal};
 use crate::view::look::{Condition, Look, Pose, ShapeKind, UnitShape};
 use crate::view::look_states::LookStates;
 use crate::view::map_metric::{self, Lifts};
 use crate::view::match_colors::MatchColors;
 use crate::view::palette::Palette;
 use crate::view::unit_looks::UnitLooks;
+use crate::view::view_dice::ViewDice;
+use crate::view::worn::Worn;
 
 /// What a root's glide moves: its glide and its transform, whether it turns as its unit faces,
-/// whether its chassis tilts it, and its dying.
+/// whether its chassis tilts it, its dying, and its sway in the breeze.
 type GlidedRoot = (
     &'static Glide,
     &'static mut Transform,
     Has<Turns>,
     Has<Tilts>,
     Option<&'static DyingDrawing>,
+    Option<&'static DrawingSway>,
 );
 
 /// Draws each unit: a root on the ground, which glides between the places the sim gives its unit,
@@ -77,7 +81,7 @@ type NewUnits<'w, 's> = Query<
     (
         Entity,
         &'static Position,
-        &'static Team,
+        Worn,
         Has<MoveStep>,
         Has<Avatar>,
         Has<Dead>,
@@ -88,7 +92,6 @@ type NewUnits<'w, 's> = Query<
         Option<&'static Facing>,
         Option<&'static SlotTimes>,
         Option<&'static DefenseShots>,
-        Option<&'static Guise>,
     ),
     (
         With<BodyUnit>,
@@ -134,7 +137,11 @@ impl UnitDrawings {
         newest: Res<'_, ReceivedTick>,
         units: NewUnits<'_, '_>,
         looks: Res<'_, UnitLooks>,
-        (lifts, colors): (Lifts<'_>, Res<'_, MatchColors>),
+        (lifts, colors, decals): (
+            Lifts<'_>,
+            Res<'_, MatchColors>,
+            Option<Res<'_, GroundDecals>>,
+        ),
         mut meshes: ResMut<'_, Assets<Mesh>>,
         mut capsules: Local<'_, BTreeMap<[u32; 2], Handle<Mesh>>>,
         mut cuboids: Local<'_, BTreeMap<[u32; 3], Handle<Mesh>>>,
@@ -144,7 +151,7 @@ impl UnitDrawings {
         for (
             unit,
             &position,
-            team,
+            worn,
             walks,
             avatar,
             dead,
@@ -155,16 +162,12 @@ impl UnitDrawings {
             facing,
             times,
             shots,
-            guise,
         ) in &units
         {
             let Some(follows) = Follows::of(received, *newest) else {
                 continue;
             };
-            let (unit_type, team) = match guise {
-                Some(guise) => (guise.unit_type, guise.team),
-                None => (unit_type, *team),
-            };
+            let unit_type = worn.type_drawn(unit_type);
             let at = map_metric::ground(position, heights);
             let variation = variation.copied();
             match looks.draws(unit_type, variation) {
@@ -205,18 +208,28 @@ impl UnitDrawings {
                     if !walks {
                         drawing.insert(LeavesGhost);
                     }
+                    // Its factors drawn by its unit, so a drawing of it drawn again sways alike.
+                    if let Some(sway) = looks.sway(unit_type) {
+                        let mut dice = ViewDice::new(unit.to_bits());
+                        drawing.insert(DrawingSway::new(sway, &mut dice));
+                    }
+                    // The decal of its power's attack, hidden until it attacks the ground.
+                    if let Some(sized) = decals.as_ref().and_then(|decals| decals.attack(unit_type))
+                    {
+                        drawing.insert(ShownDecal { sized, at: None });
+                    }
                     continue;
                 }
                 None => {}
             }
             let shape = UnitShape::of(ShapeKind::of(avatar, walks), body, None);
-            let mesh = match shape.footing {
-                Footing::Circle(_) => capsules
+            let mesh = match shape.footprint {
+                Footprint::Circle(_) => capsules
                     .entry([shape.radius.to_bits(), shape.length().to_bits()])
                     .or_insert_with(|| {
                         meshes.add(Capsule3d::new(shape.radius, shape.length()).mesh())
                     }),
-                Footing::Box { half, .. } => {
+                Footprint::Box { half, .. } => {
                     let size = [2.0 * half[0], shape.height, 2.0 * half[1]];
                     cuboids.entry(size.map(f32::to_bits)).or_insert_with(|| {
                         meshes.add(Cuboid::new(size[0], size[1], size[2]).mesh())
@@ -224,7 +237,7 @@ impl UnitDrawings {
                 }
             };
             let alive = if received {
-                &palette.teams[colors.place(team)]
+                &palette.worn[colors.place(worn.wearer())]
             } else {
                 &palette.own
             };
@@ -308,7 +321,7 @@ impl UnitDrawings {
                 .and_then(|target| roots.get(target.root()).ok())
                 .map(|(transform, _, _)| transform.translation);
             let lean = aim.map_or(Quat::IDENTITY, |to| lean_toward(root.translation, to));
-            let rotation = lean * shape.footing.upright();
+            let rotation = lean * shape.footprint.upright();
             if figure.rotation != rotation {
                 figure.rotation = rotation;
             }
@@ -401,7 +414,8 @@ impl UnitDrawings {
     }
 
     /// Moves each root along its glide, by the frame's clocks as they run now, at any speed of a
-    /// local match, and a dying one by its dying's pose from there.
+    /// local match, a dying one by its dying's pose from there, and turns a living one that
+    /// sways by its sway at the time drawn (02-engine-core.md, A drawing sways in the breeze).
     pub(super) fn glide(
         time: Res<'_, Time>,
         clocks: FrameClocks<'_>,
@@ -409,7 +423,7 @@ impl UnitDrawings {
     ) {
         let now = time.elapsed();
         let clock = clocks.get();
-        for (glide, mut transform, turns, tilts, dying) in &mut roots {
+        for (glide, mut transform, turns, tilts, dying, sway) in &mut roots {
             let spot = glide.at(clock);
             let pose = dying.map_or(DyingPose::STILL, |dying| dying.pose(now));
             let point = spot.point + pose.offset;
@@ -424,9 +438,15 @@ impl UnitDrawings {
             } else {
                 Quat::IDENTITY
             };
-            let rotation = pose.tilt * facing;
+            // A drawing sways while it lives, as a toppled tree's falls instead.
+            let sway = sway.filter(|_| dying.is_none());
+            let rest = pose.tilt * facing;
+            let rotation = sway.map_or(rest, |sway| sway.turn(rest, now));
             // A root its chassis tilts its chassis turns.
-            if (turns || dying.is_some()) && !tilts && transform.rotation != rotation {
+            if (turns || dying.is_some() || sway.is_some())
+                && !tilts
+                && transform.rotation != rotation
+            {
                 transform.rotation = rotation;
             }
         }

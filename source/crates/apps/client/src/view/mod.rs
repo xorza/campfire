@@ -1,10 +1,14 @@
 use bevy::app::{App, FixedPostUpdate, Plugin, Startup, Update};
 use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::schedule::common_conditions::resource_changed;
+use campfire_stats::Level;
 
 use crate::engine_text::EngineText;
 use crate::view::effects::EffectSystems;
 use crate::view::ghost::Ghost;
 use crate::view::guise::Guise;
+use crate::view::level_rise::{LevelRise, SeenLevel};
+use crate::view::match_colors::MatchColors;
 use crate::view::match_scene::MatchScene;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::shot_drawings::ShotDrawings;
@@ -15,21 +19,25 @@ use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
 
 pub(crate) mod area_view;
+pub(crate) mod bar_homes;
 pub(crate) mod camera_rig;
 pub(crate) mod client_data;
 pub(crate) mod clip_clock;
 pub(crate) mod drawing;
+pub(crate) mod drawing_sway;
 pub(crate) mod dying;
 pub(crate) mod effects;
 pub(crate) mod file_material;
 pub(crate) mod fire_seen;
 pub(crate) mod float_num;
 pub(crate) mod fog;
-pub(crate) mod footing;
+pub(crate) mod footprint;
 pub(crate) mod ghost;
 pub(crate) mod glide;
+pub(crate) mod ground_decals;
 pub(crate) mod ground_heights;
 pub(crate) mod guise;
+pub(crate) mod level_rise;
 pub(crate) mod look;
 pub(crate) mod look_clips;
 pub(crate) mod look_states;
@@ -49,6 +57,7 @@ pub(crate) mod player_camera;
 pub(crate) mod producer_doors;
 pub(crate) mod saved_views;
 pub(crate) mod scene_lights;
+pub(crate) mod shortcut_homes;
 pub(crate) mod shot_drawings;
 pub(crate) mod shot_dress;
 pub(crate) mod shot_frame;
@@ -65,9 +74,13 @@ pub(crate) mod unit_looks;
 pub(crate) mod unit_models;
 pub(crate) mod view_console;
 pub(crate) mod view_dice;
+pub(crate) mod view_shake;
 pub(crate) mod view_systems;
 pub(crate) mod weapon_clips;
+pub(crate) mod wearer;
+pub(crate) mod weather_fall;
 pub(crate) mod wheel_pose;
+pub(crate) mod worn;
 
 /// Draws the match: the map's lights, its ground as a plane over its bounds where no terrain draws
 /// it, a capsule for every unit the client holds, colored by team, a projectile's models turned
@@ -84,6 +97,10 @@ impl Plugin for ViewPlugin {
         app.init_resource::<LookScenes>();
         app.init_resource::<ShotStandIns>();
         app.add_systems(Startup, MatchScene::set);
+        app.add_systems(
+            Update,
+            MatchScene::recolor.run_if(resource_changed::<MatchColors>),
+        );
         app.add_systems(FixedPostUpdate, UnitDrawings::step);
         app.configure_sets(Update, DrawSystems.in_set(ViewSystems));
         app.add_systems(Update, Guise::wear.before(DrawSystems).in_set(ViewSystems));
@@ -113,5 +130,11 @@ impl Plugin for ViewPlugin {
         app.add_observer(UnitDrawings::unhide);
         app.add_observer(Ghost::leave);
         app.add_systems(Update, (Ghost::forget_dying, Ghost::clear, Trailing::end));
+        app.add_message::<LevelRise>();
+        app.register_required_components::<Level, SeenLevel>();
+        app.add_systems(
+            Update,
+            LevelRise::see.after(DrawSystems).in_set(ViewSystems),
+        );
     }
 }

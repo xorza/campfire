@@ -304,7 +304,20 @@ fn the_ranks_lists_remove_the_particles_a_scan_of_every_particle_would() {
             assert_eq!(index.is_some(), makes, "the particle {made}");
             held.extend(index.map(|index| (index, rank, made)));
         }
-        let mut slots: Vec<u32> = held.iter().map(|&(index, ..)| index).collect();
+        // The system's own list holds them in the order they were made, each made after the
+        // one before it.
+        let first = run.system(slot).oldest;
+        let listed = std::iter::successors(first, |&index| {
+            run.particles[usize::try_from(index).unwrap()].system_newer
+        });
+        let listed: Vec<u32> = listed.collect();
+        let made_order: Vec<u32> = held.iter().map(|&(index, ..)| index).collect();
+        assert_eq!(listed, made_order, "after the draw {made}");
+        let ordinals = listed
+            .iter()
+            .map(|&index| run.particles[usize::try_from(index).unwrap()].ordinal);
+        assert!(ordinals.is_sorted_by(|a, b| a < b), "after the draw {made}");
+        let mut slots = made_order;
         slots.sort_unstable();
         assert_eq!(alive(&run), slots, "after the draw {made}");
     }
@@ -412,13 +425,21 @@ fn a_list_starts_its_systems_turned_and_offset_as_its_source_and_delayed_as_it_s
         ..smoke
     };
     let systems = BTreeMap::from([(name("smoke"), system()), (name("flash"), system())]);
-    let lists = BTreeMap::from([(
-        name("hit"),
-        EffectList {
-            systems: vec![smoke, flash],
-            sounds: Vec::new(),
-        },
-    )]);
+    // The hit shakes the view; a quiet list of the flash alone shakes and pulses nothing.
+    let quiet = EffectList {
+        systems: vec![flash.clone()],
+        sounds: Vec::new(),
+        shake: None,
+        pulses: Vec::new(),
+        scorches: Vec::new(),
+        tracers: Vec::new(),
+    };
+    let hit = EffectList {
+        systems: vec![smoke, flash],
+        shake: Some(2.5),
+        ..quiet.clone()
+    };
+    let lists = BTreeMap::from([(name("hit"), hit), (name("quiet"), quiet)]);
     let fields = EffectsFields {
         systems,
         lists,
@@ -431,12 +452,25 @@ fn a_list_starts_its_systems_turned_and_offset_as_its_source_and_delayed_as_it_s
         Quat::from_rotation_y(FRAC_PI_2),
         Vec3::new(10.0, 0.0, 0.0),
     );
-    run.play(
+    let hit = book.list_id(&name("hit")).unwrap();
+    run.play(&book, hit, source, |_, _| 5.0);
+    // The hit is felt at its source's place, once; the quiet list is not.
+    let felt: Vec<FeltAt> = run.take_felt().collect();
+    assert_eq!(
+        felt,
+        [FeltAt {
+            list: hit,
+            at: Vec3::new(10.0, 0.0, 0.0),
+        }]
+    );
+    let mut other = ParticleRun::new(2);
+    other.play(
         &book,
-        book.list_id(&name("hit")).unwrap(),
+        book.list_id(&name("quiet")).unwrap(),
         source,
         |_, _| 5.0,
     );
+    assert_eq!(other.take_felt().count(), 0);
     let started: Vec<(SystemId, Vec3, u32)> = run
         .order
         .iter()
@@ -507,4 +541,93 @@ fn a_moved_system_s_burst_spreads_along_its_move_since_its_last_step() {
         .collect();
     xs.sort_by(f32::total_cmp);
     assert_eq!(xs, [0.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_wind_turns_to_and_fro_or_round_and_pushes_its_particles_less_past_its_full_reach() {
+    // A wind of no turn as it starts at 0, round by a quarter turn a step, pushing 2 within 1 of
+    // its system and none from 3.
+    let wind = ParticleWind {
+        turn: WindTurn::Circular { change: FRAC_PI_2 },
+        start: Spread::ZERO,
+        end: Spread::ZERO,
+        push: Spread::of(2.0),
+        full: 1.0,
+        reach: 3.0,
+    };
+    // Its push falls from 2 at 1 to none at 3: 2 × (1 − (2 − 1) / (3 − 1)) = 1 at 2.
+    let pushes = [0.0, 1.0, 2.0, 3.0, 4.0].map(|at| ParticleRun::wind_push(&wind, 2.0, at));
+    assert_eq!(pushes, [2.0, 2.0, 1.0, 0.0, 0.0]);
+    // A particle made at the system's place: the wind turns before each burst, so its first step
+    // pushes it 2 at a quarter turn, along `−z`; its second 1 at a half, along `−x`, 2 away; its
+    // third 3 − √5 at three quarters, along `z`, √5 away.
+    let blown = ParticleSystem {
+        wind: Some(wind),
+        ..system()
+    };
+    let book = book(100, [("blown", blown)]);
+    let mut run = ParticleRun::new(1);
+    start(&mut run, &book, "blown", Vec3::ZERO);
+    let expected = [
+        Vec3::new(0.0, 0.0, -2.0),
+        Vec3::new(-1.0, 0.0, -2.0),
+        Vec3::new(-1.0, 0.0, -2.0 + 3.0 - 5.0_f32.sqrt()),
+    ];
+    for expected in expected {
+        run.step(&book, level);
+        let first = run.particles[0].position;
+        assert!(first.abs_diff_eq(expected, 1e-6), "{first} {expected}");
+    }
+
+    // Round, the angle keeps within a turn: 3 + 4 − 2π, and 3 − 4 + 2π.
+    let slot = 0;
+    for (change, angle) in [(4.0, 7.0 - TAU), (-4.0, TAU - 1.0)] {
+        run.system_mut(slot).wind = Some(LiveWind {
+            angle: 3.0,
+            change,
+            start: 0.0,
+            end: 0.0,
+            toward: WindToward::End,
+        });
+        let round = ParticleWind {
+            turn: WindTurn::Circular { change },
+            ..wind
+        };
+        run.turn_wind(slot, &round);
+        let turned = run.system(slot).wind.unwrap().angle;
+        assert!((turned - angle).abs() < 1e-6, "{turned} {angle}");
+    }
+    // To and fro between 0 and 1 from the middle, by 0.4 times the share of half the span its
+    // distance from the middle leaves, at least 0.05: 0.5 + 0.4 = 0.9, + (1 − 0.4 / 0.5) × 0.4
+    // = 0.98, + 0.05 = 1.03, past its end, so it turns back at a change of 0.3, its ends drawn
+    // again, and goes back by its least, 1.03 − 0.05 = 0.98.
+    let pong = ParticleWind {
+        turn: WindTurn::PingPong {
+            change: 0.4,
+            changes: Spread::of(0.3),
+            least: 0.05,
+        },
+        start: Spread::ZERO,
+        end: Spread::of(1.0),
+        ..wind
+    };
+    run.system_mut(slot).wind = Some(LiveWind {
+        angle: 0.5,
+        change: 0.4,
+        start: 0.0,
+        end: 1.0,
+        toward: WindToward::End,
+    });
+    for (angle, toward) in [
+        (0.9, WindToward::End),
+        (0.98, WindToward::End),
+        (1.03, WindToward::Start),
+        (0.98, WindToward::Start),
+    ] {
+        run.turn_wind(slot, &pong);
+        let live = run.system(slot).wind.unwrap();
+        assert!((live.angle - angle).abs() < 1e-6, "{} {angle}", live.angle);
+        assert_eq!(live.toward, toward);
+    }
+    assert_eq!(run.system(slot).wind.unwrap().change, 0.3);
 }

@@ -5,7 +5,7 @@ use campfire_common::DeclaredName;
 use campfire_values::TagFilterData;
 use serde::Serialize;
 
-use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
+use crate::zero_hour::format::ini::death_type::DeathTypes;
 use crate::zero_hour::stages::combat_import::imported_weapon::WeaponSpawn;
 
 /// A weapon its type fires at its place as it dies: the action of its attack, none for one that
@@ -40,17 +40,8 @@ pub(crate) struct Detonation<'a> {
 #[derive(Debug, Serialize)]
 struct Detonate<'a> {
     weapon: &'a DeclaredName,
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     past_host: bool,
-}
-
-/// Whether `on` is false, as a flag of no default is left out.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's `skip_serializing_if` passes the field by reference"
-)]
-const fn is_false(on: &bool) -> bool {
-    !*on
 }
 
 impl<'a> Detonation<'a> {
@@ -72,11 +63,7 @@ impl DeathFire {
             when: self.when.clone(),
             ..ActionKeys::new(Targeting::None)
         };
-        let deaths = if self.deaths == DeathTypes::ALL {
-            Vec::new()
-        } else {
-            self.deaths.iter().map(DeathType::kind).collect()
-        };
+        let deaths = self.deaths.kinds();
         let mut table = keys.table(&DeathActionData { deaths });
         let mut listed: Vec<TomlValue> = Vec::with_capacity(1 + self.spawns.len());
         if let Some(weapon) = &self.strike {

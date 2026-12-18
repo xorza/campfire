@@ -1,6 +1,13 @@
+use std::cmp::Ordering;
+use std::f32::consts::TAU;
 use std::fmt::Write as _;
 
-use campfire_actions::{ActionBook, ActionSlots, ActionTarget, Price};
+use bevy::color::Color;
+use bevy::ui::AngularColorStop;
+
+use campfire_actions::{
+    Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTime,
+};
 use campfire_capabilities::Order;
 use campfire_client_files::{Chord, GridCell, Key, PanelCommand};
 use campfire_common::{Tick, Ticks};
@@ -91,9 +98,11 @@ pub(super) enum ButtonValue<'a> {
         price: Price,
         seconds: u64,
     },
-    /// A cast on its cooldown, ready in whole seconds, rounded up.
+    /// A cast on its cooldown, ready in whole seconds, rounded up, and the share of its
+    /// cooldown run, in whole percent rounded down.
     Cooling {
         seconds: u64,
+        percent: u64,
     },
     Done,
     Nothing,
@@ -107,12 +116,13 @@ pub(super) enum Pressed {
     Aim(AimedCommand),
 }
 
-/// A button's tooltip: its name, its key, and its cost.
+/// A button's tooltip: its name, its key, its cost, and its description.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ButtonTip<'a> {
     pub(super) name: &'a str,
     pub(super) key: Option<Key>,
     pub(super) value: ButtonValue<'a>,
+    pub(super) description: Option<&'a str>,
 }
 
 impl Button {
@@ -122,6 +132,15 @@ impl Button {
             Does::Action { action, .. } => names.of(action),
             Does::Command(command) => &looks.command(command).name,
             Does::Exit { .. } => &looks.command(PanelCommand::Exit).name,
+        }
+    }
+
+    /// Its description, as its action's or its command's look gives it; none of a look of none.
+    pub(super) fn description(self, looks: &PanelLooks) -> Option<&str> {
+        match self.does {
+            Does::Action { action, .. } => looks.description(action),
+            Does::Command(command) => looks.command(command).description.as_deref(),
+            Does::Exit { .. } => looks.command(PanelCommand::Exit).description.as_deref(),
         }
     }
 
@@ -205,7 +224,7 @@ impl Button {
         Some(match self.does {
             Does::Action {
                 slot,
-                making: Makes::Train | Makes::Research(_) | Makes::Cast(CastTakes::Nothing),
+                making: Makes::Train | Makes::Research(_),
                 ..
             } => {
                 let target = ActionTarget::None;
@@ -214,8 +233,8 @@ impl Button {
             Does::Action {
                 slot,
                 action,
-                making: Makes::Cast(takes @ (CastTakes::Unit | CastTakes::Point)),
-            } => Pressed::Aim(AimedCommand::cast(unit, slot, action, takes)?),
+                making: Makes::Cast(takes),
+            } => Pressed::cast(unit, slot, action, takes),
             Does::Action {
                 slot,
                 action,
@@ -313,6 +332,19 @@ impl Makes {
     }
 }
 
+impl Pressed {
+    /// What a press of the cast of `unit`'s `slot`, of its action `action` that takes `takes`,
+    /// does: a cast that takes no target orders the unit, and one that takes one aims at it.
+    pub(super) fn cast(unit: StableId, slot: u8, action: ActionId, takes: CastTakes) -> Self {
+        if let Some(aimed) = AimedCommand::cast(unit, slot, action, takes) {
+            Self::Aim(aimed)
+        } else {
+            let target = ActionTarget::None;
+            Self::Order(Order::one(unit, OrdersDirective::Slot { slot, target }))
+        }
+    }
+}
+
 impl ButtonValue<'_> {
     /// Appends to `out` each cost's amount at its price, then the seconds; a cooling cast's time
     /// until it is ready; that its research is held; or nothing, in `text`'s words.
@@ -329,7 +361,7 @@ impl ButtonValue<'_> {
                 }
                 text.write(EngineMessage::Seconds, &[("seconds", &seconds)], out);
             }
-            Self::Cooling { seconds } => {
+            Self::Cooling { seconds, .. } => {
                 text.write(EngineMessage::ReadyIn, &[("seconds", &seconds)], out);
             }
             Self::Done => text.write(EngineMessage::Done, &[], out),
@@ -340,7 +372,8 @@ impl ButtonValue<'_> {
 
 impl ButtonTip<'_> {
     /// Appends to `out` its name, its key's cap in brackets, then its cost, each after two
-    /// spaces, in `text`'s words.
+    /// spaces, in `text`'s words, then its description on the lines under them, as Zero Hour's
+    /// `ControlBarPopupDescription.wnd` shows it under its name and cost.
     pub(super) fn write(self, text: &EngineText, out: &mut String) {
         out.push_str(self.name);
         if let Some(key) = self.key {
@@ -350,6 +383,10 @@ impl ButtonTip<'_> {
             out.push_str("  ");
             self.value.write(text, out);
         }
+        if let Some(description) = self.description {
+            out.push('\n');
+            out.push_str(description);
+        }
     }
 }
 
@@ -357,15 +394,62 @@ impl ButtonTip<'_> {
 /// rounded down, so 100 shows only once its time ends.
 pub(super) fn head_percent(head: HeadTimes, now: Tick) -> u64 {
     let time = head.done().since(head.start()).map_or(0, Ticks::get);
-    let left = head.done().since(now).map_or(0, Ticks::get).min(time);
-    match time {
-        0 => 100,
-        _ => (time - left) * 100 / time,
-    }
+    let left = head.done().since(now).map_or(0, Ticks::get);
+    run_percent(left, time).unwrap_or(100)
 }
 
-/// The share of `time` that `progress` is, in whole percent rounded down, from 0 to 100; 100 for
-/// a build of no time. A site's progress is at most its time, as the sim's check of it holds.
+/// The tick a cast of `action` may start again at `now`: its slot's of the times `time`, and its
+/// player's of `player`, under the action its player keeps it under, where its player keeps it;
+/// none for neither.
+pub(super) fn cast_ready(
+    action: &Action,
+    time: Option<SlotTime>,
+    player: Option<&PlayerCooldowns>,
+    now: Tick,
+) -> Option<Tick> {
+    let unit = time.map(|time| time.ready_by(now));
+    let player = (action.cooldown.kept())
+        .zip(player)
+        .map(|(kept, held)| held.ready_at(kept));
+    unit.into_iter().chain(player).max()
+}
+
+/// The share of a cast's `cooldown` run with `left` ticks of it left, in whole percent rounded
+/// down, as `SpecialPowerModule::getPercentReady` reads a power's reload; 0 for no cooldown, and
+/// for more left than the cooldown, as its rank's shorter cooldown learned while it cools leaves
+/// (02-engine-core.md, A cast's clock is its cooldown's).
+pub(super) fn ready_percent(left: u64, cooldown: Ticks) -> u64 {
+    run_percent(left, cooldown.get()).unwrap_or(0)
+}
+
+/// The share of `time` run with `left` of it left, in whole percent rounded down, none of no
+/// time.
+fn run_percent(left: u64, time: u64) -> Option<u64> {
+    (time > 0).then(|| (time - left.min(time)) * 100 / time)
+}
+
+/// The stops of the clock over a button whose work is `percent` done, in `color`, from twelve
+/// o'clock round as the hand sweeps: clear up to the hand, then `color` to twelve again, so it
+/// darkens what remains, the whole button at 0; all clear from 100 and for no work, as
+/// `drawRemainingRectClock` draws nothing past 99 (02-engine-core.md, A button's clock shows what
+/// remains).
+pub(super) fn clock_stops(percent: Option<u64>, color: Color) -> [AngularColorStop; 4] {
+    let clear = Color::NONE;
+    let Some(percent) = percent.filter(|&percent| percent < 100) else {
+        return [0.0, 0.0, 0.0, TAU].map(|angle| AngularColorStop::new(clear, angle));
+    };
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a share from 0 to 99 is exact in f32"
+    )]
+    let hand = TAU * percent as f32 / 100.0;
+    [(clear, 0.0), (clear, hand), (color, hand), (color, TAU)]
+        .map(|(color, angle)| AngularColorStop::new(color, angle))
+}
+
+/// The share of `time` that `progress` is, in whole percent rounded to the nearest, a tie to the
+/// even, as Zero Hour's `%.0f` of a site's percent rounds it, from 0 to 100; 100 for a build of no
+/// time. A site's progress is at most its time, as the sim's check of it holds.
 pub(super) fn site_percent(progress: Num, time: Num) -> i64 {
     debug_assert!(
         Num::ZERO <= progress && progress <= time.max(Num::ZERO),
@@ -375,5 +459,11 @@ pub(super) fn site_percent(progress: Num, time: Num) -> i64 {
     if time <= 0 {
         return 100;
     }
-    i64::try_from(progress * 100 / time).expect("a share from 0 to 100 fits")
+    let (whole, left) = (progress * 100 / time, progress * 100 % time);
+    let up = match (2 * left).cmp(&time) {
+        Ordering::Greater => 1,
+        Ordering::Equal => whole % 2,
+        Ordering::Less => 0,
+    };
+    i64::try_from(whole + up).expect("a share from 0 to 100 fits")
 }

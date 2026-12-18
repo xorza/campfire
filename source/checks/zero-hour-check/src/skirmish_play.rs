@@ -171,6 +171,7 @@ impl SkirmishPlay {
         let plan = [PlayerSlotPlan::Player, PlayerSlotPlan::Bot];
         let session = FixedSession::planned(packages, plan)
             .rate(rate)
+            .each_picked_in_order("start_place")
             .picked(picks.places())
             // America, whose start the play reads, in place of a faction drawn (09-zero-hour.md,
             // No pick is Random).

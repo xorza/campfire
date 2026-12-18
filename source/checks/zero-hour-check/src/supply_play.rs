@@ -63,6 +63,7 @@ impl SupplyPlay {
         let china: PlayerSlotPick = CHINA.parse().expect("the play's pick");
         let session = FixedSession::planned(packages, [PlayerSlotPlan::Player])
             .rate(rate)
+            .each_picked_in_order("start_place")
             .picked(picks.places())
             .player_slot_picked(&[china]);
         let mut play = MatchPlay::new(session.start(), session.packages(), tools);

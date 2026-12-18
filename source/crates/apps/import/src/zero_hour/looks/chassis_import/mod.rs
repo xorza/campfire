@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use campfire_client_files::{
-    AirRide, Bounce, Chassis, ChassisRide, ClientUnit, SprungChassis, Suspension, Sway,
+    AirRide, Bounce, Chassis, ChassisRide, ClientUnit, Rock, SprungChassis, Suspension, Sway,
     ThrustChassis, WheelRide, Wobble,
 };
 use campfire_common::DeclaredName;
@@ -28,7 +28,9 @@ impl ChassisImport {
     /// moves its drawing has one, as `Drawable::calcPhysicsXform` moves the drawing of its
     /// current locomotor, a parent of build variations its first variation's, whose locomotor its
     /// type moves by (09-zero-hour.md, A variation varies the body and the look alone); one of a
-    /// number the engine cannot hold goes, written to `losses`.
+    /// number the engine cannot hold goes, written to `losses`; and the rock of each that floats,
+    /// of its chassis on springs, a float that lifts its object or of no such chassis written to
+    /// `losses` (02-engine-core.md, A floating drawing rocks with the match's steps).
     pub(crate) fn name(
         rules: &ZeroHourRules,
         looks: &mut BTreeMap<DeclaredName, ClientUnit>,
@@ -50,8 +52,34 @@ impl ChassisImport {
                     Err(_) => losses.drop(Dropped::of(&object.name, EffectDropCause::Number)),
                 }
             }
+            let Some(float) = object.float() else {
+                continue;
+            };
+            if float.lifts {
+                losses.drop(Dropped::of(&object.name, EffectDropCause::FloatLift));
+            }
+            match &mut look.chassis {
+                Some(Chassis::Sprung(sprung)) => sprung.rock = Some(Self::rock()),
+                Some(Chassis::Thrust(_)) | None => {
+                    losses.drop(Dropped::of(&object.name, EffectDropCause::FloatChassis));
+                }
+            }
         }
         Ok(())
+    }
+
+    /// A float's rock, as `FloatUpdate::update` turns its drawing each frame, the effects' step:
+    /// 0.05 radians about its left by the sine of the frame times 0.0291, its pitch, and about its
+    /// facing by the sine of the frame times 0.0515, its roll.
+    fn rock() -> Rock {
+        let sway = |rate: f32| Sway {
+            angle: game_float::to_num(0.05).expect("0.05 is a number"),
+            rate: game_float::to_num(rate).expect("a rate of a float is a number"),
+        };
+        Rock {
+            pitch: sway(0.0291),
+            roll: sway(0.0515),
+        }
     }
 
     /// The chassis of `locomotor`, of the object of `geometry`, by its appearance: a thrust's, or
@@ -121,6 +149,7 @@ impl ChassisImport {
             accelerating: radians(chassis.accelerating)?,
             braking: radians(chassis.braking)?,
             ride,
+            rock: None,
         })))
     }
 

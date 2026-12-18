@@ -34,6 +34,7 @@ fn delegation() -> Delegation {
         session_id: SessionId::new([8; 32]),
         seed_contribution: SeedContribution::new([6; 32]),
         expiration: TestKey::NOW + 86_400,
+        name: None,
     };
     TestKey::delegation(TestKey::of(11), &terms)
 }

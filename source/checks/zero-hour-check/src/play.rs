@@ -162,16 +162,18 @@ pub(crate) enum Play {
     Attack,
     /// China and America, allies, against two GLA players on Tournament Tundra.
     Alliance,
+    /// The skirmish AI at each level builds its base on Tournament Tundra.
+    SkirmishAi,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
 
 /// Its name on the command line, which names its probe's file.
 impl Play {
-    /// The map its match plays: the check's, but for the alliance play, which needs four starts.
+    /// The map its match plays: the check's, but for the plays of more than two starts.
     pub(crate) const fn map(self) -> &'static str {
         match self {
-            Self::Alliance => ALLIANCE_MAP,
+            Self::Alliance | Self::SkirmishAi => ALLIANCE_MAP,
             Self::Fence => FENCE_MAP,
             _ => MAP,
         }

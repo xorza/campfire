@@ -1,14 +1,16 @@
 //! What the check expects: what the game's data gives by a closed form, and the shapes of what
 //! it measures, which `golden.toml` pins.
 
+use std::collections::BTreeMap;
+
 use campfire_bots::OrderUnsent;
 use campfire_client_files::{ClientUnits, StateAnimation};
 use campfire_common::{DeclaredName, PackageFingerprint};
 use campfire_import::{
     AnimationDropCause, BridgeDropCause, ButtonDropCause, ContainDropCause, CrateDropCause,
     DecoyDropCause, EffectDropCause, HealDropCause, HoleDropCause, PanelDropCause, PowerDropCause,
-    RoadDropCause, SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause,
-    UpgradeDropCause, WeaponDropCause, WindowDropCause,
+    RoadDropCause, SkirmishDropCause, SoundDropCause, StateDropCause, StealthDropCause,
+    SupplyDropCause, UpgradeDropCause, WeaponDropCause, WindowDropCause,
 };
 use campfire_math::Num;
 use campfire_mode::MatchResult;
@@ -389,6 +391,8 @@ pub(crate) struct DroppedCounts {
     pub(crate) no_rule: u64,
     pub(crate) no_scan: u64,
     pub(crate) aim_only: u64,
+    pub(crate) too_many_beacons: u64,
+    pub(crate) no_beacon: u64,
 }
 
 impl UnsentCounts {
@@ -433,6 +437,8 @@ impl DropCause for OrderDropCause {
             Self::NoRule => &mut counts.no_rule,
             Self::NoScan => &mut counts.no_scan,
             Self::AimOnly => &mut counts.aim_only,
+            Self::TooManyBeacons => &mut counts.too_many_beacons,
+            Self::NoBeacon => &mut counts.no_beacon,
         };
         *counted += 1;
     }
@@ -587,6 +593,7 @@ pub(crate) struct OrdersSteps {
     pub(crate) kept: bool,
     pub(crate) broke: bool,
     pub(crate) guarding: bool,
+    pub(crate) beacons: [usize; 4],
 }
 
 /// The ticks of the orders play's steps no closed form gives: the scatter's, from its order until
@@ -1216,8 +1223,8 @@ pub(crate) struct JetTicks {
 /// How the alliance play's 2v2 stood: of each ally's units as the match starts, how many the
 /// allies' team saw and how many it held; the hits the allies dealt each other, and the enemies,
 /// until it ended or its limit passed; and the tick it ended, its result and each player's score,
-/// if it did (08-sessions.md, A player slot's team is the host's pick; 04-capabilities/games.md, A player's
-/// tallies are the mode's).
+/// if it did (08-sessions.md, A player slot's team is the host's pick; 04-capabilities/games.md, A
+/// player's tallies are the mode's).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AllianceEnd {
@@ -1227,6 +1234,17 @@ pub(crate) struct AllianceEnd {
     pub(crate) ended: Option<u64>,
     pub(crate) result: Option<MatchResult>,
     pub(crate) scores: Vec<FinalScore>,
+}
+
+/// How the skirmish AI play's bots stood after its time: how many units of each type each held,
+/// each whole and alive, by the type's name; the most operations one think ran; and what each
+/// bot's orders dropped (skirmish-ai.md, Three levels).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SkirmishAiBases {
+    pub(crate) held: Vec<BTreeMap<String, usize>>,
+    pub(crate) think_ops: u64,
+    pub(crate) drops: Vec<BotDrops>,
 }
 
 /// A player's row of the score screen as its match ends: its units built, lost and destroyed, its
@@ -1564,13 +1582,16 @@ pub(crate) struct HealCounts {
 
 /// How many particle systems and effect lists the import converts, how many textures the systems
 /// draw; how many actions name a fire effect and a hit effect, how many unit looks a trail, an end
-/// and a death effect, and how many look states a weapon slot's fire bone; and how many systems and
-/// lists it drops one or more parts of for each cause, in the order of `EffectDropCause::ALL`
-/// (09-zero-hour.md, Particles and effects).
+/// and a death effect, how many look states a weapon slot's fire bone, and how many unit looks
+/// play effects by their damage's stages and how many spread systems over their nodes; and how many
+/// systems and lists it drops one or more parts of for each cause, in the order of
+/// `EffectDropCause::ALL` (09-zero-hour.md, Particles and effects; 02-engine-core.md, A look plays
+/// effects by its unit's damage).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{systems} systems, {lists} lists, {textures} textures, {fires} fires, {hits} hits, \
-     {trails} trails, {ends} ends, {deaths} deaths, {bones} states of fire bones, dropped {:?}",
+     {trails} trails, {ends} ends, {deaths} deaths, {bones} states of fire bones, {staged} \
+     staged, {spreading} spreading, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
@@ -1584,6 +1605,8 @@ pub(crate) struct EffectCounts {
     pub(crate) ends: usize,
     pub(crate) deaths: usize,
     pub(crate) bones: usize,
+    pub(crate) staged: usize,
+    pub(crate) spreading: usize,
     pub(crate) dropped: CauseCounts<{ EffectDropCause::ALL.len() }>,
 }
 
@@ -1631,11 +1654,17 @@ pub(crate) struct EndCounts {
 }
 
 /// How many layouts the shell draws, how many windows they hold, how many of them show a text of
-/// the package's, how many drop-downs its main menu shows one at a time, and how many of its
-/// buttons have an action (shell.md, Zero Hour's main menu is its own).
+/// the package's, how many drop-downs its main menu shows one at a time, how many of its
+/// buttons have an action, how many rows its skirmish's factions, its colors and its starting
+/// money hold, how many maps its setup offers, how many of those have a picture, and how many
+/// settings its options' sliders set (09-zero-hour.md, Zero Hour's main menu is its own;
+/// 09-zero-hour.md, Zero Hour's skirmish setup is its own; 09-zero-hour.md, Zero Hour's options are
+/// its own).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
-    "{layouts} layouts, {windows} windows, {labels} labels, {menus} menus, {buttons} buttons"
+    "{layouts} layouts, {windows} windows, {labels} labels, {menus} menus, {buttons} buttons, \
+     {factions} factions, {colors} colors, {money} starting moneys, {maps} maps, \
+     {pictures} pictures, {sliders} sliders, {lobby} lobby windows"
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ShellCounts {
@@ -1644,6 +1673,14 @@ pub(crate) struct ShellCounts {
     pub(crate) labels: usize,
     pub(crate) menus: usize,
     pub(crate) buttons: usize,
+    pub(crate) factions: usize,
+    pub(crate) colors: usize,
+    pub(crate) money: usize,
+    pub(crate) maps: usize,
+    pub(crate) pictures: usize,
+    pub(crate) sliders: usize,
+    /// The windows the lobby binds, those of the chosen session's among them.
+    pub(crate) lobby: usize,
 }
 
 /// How many sounds the import converts, how many effect lists, actions' fires and looks name
@@ -1666,6 +1703,27 @@ pub(crate) struct SoundCounts {
     pub(crate) tracks: usize,
     pub(crate) playlists: usize,
     pub(crate) dropped: CauseCounts<{ SoundDropCause::ALL.len() }>,
+}
+
+/// How many factions the import gives a skirmish AI, how many structures their build lists hold,
+/// how many scripts, of them in groups, and teams they hold, and how many names of the original's
+/// it drops or keeps unconverted for each cause, in the order of `SkirmishDropCause::ALL`
+/// (skirmish-ai.md, A script keeps its parts and its parameters by type).
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[display(
+    "{factions} factions, {structures} structures, {scripts} scripts, {grouped} grouped, \
+     {groups} groups, {teams} teams, dropped {:?}",
+    dropped
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SkirmishAiCounts {
+    pub(crate) factions: usize,
+    pub(crate) structures: usize,
+    pub(crate) scripts: usize,
+    pub(crate) grouped: usize,
+    pub(crate) groups: usize,
+    pub(crate) teams: usize,
+    pub(crate) dropped: CauseCounts<{ SkirmishDropCause::ALL.len() }>,
 }
 
 /// How many trains and builds the import converts from every command set, how many unit types it
@@ -1784,9 +1842,13 @@ impl OrdersSteps {
     /// The radii of its body each unit steps on a scatter, the rules package's `[scatter]`.
     const SCATTER_RADII: i64 = 4;
 
+    /// The beacons a player holds at once, `MaxBeaconsPerPlayer` of the first playable template.
+    const BEACONS_MOST: usize = 3;
+
     /// The steps of `ticks` when two Crusaders of bodies of `radius` scatter along their line, each
     /// by its radii, so they stand twice that farther apart; a path ends at its last point; a
-    /// shot at the ground keeps its aim; and a formation and a guard hold.
+    /// shot at the ground keeps its aim; a formation and a guard hold; and a player holds its most
+    /// beacons of one more placed, which its team alone sees, until it removes them.
     pub(crate) fn expected(ticks: OrdersTicks, radius: Num) -> Self {
         Self {
             ticks,
@@ -1800,6 +1862,7 @@ impl OrdersSteps {
             kept: true,
             broke: true,
             guarding: true,
+            beacons: [Self::BEACONS_MOST, Self::BEACONS_MOST, 0, 0],
         }
     }
 }
@@ -2181,12 +2244,13 @@ impl SpawnSteps {
 }
 
 impl GunshipSteps {
-    /// The Spectre Gunship's steps: its one gunship, circling for `SpectreGunshipDeploymentUpdate`'s
-    /// `OrbitTime` of 15 s, 450 ticks, then flying off, its first look on a frame its
-    /// `HowitzerFiringRate` of 9 frames divides, as `SpectreGunshipUpdate` counts its frames,
-    /// killing the dozer it was cast at, and 34 of its howitzer's shells taking 64 each of the
-    /// command center beside it, 2176, `SpectreHowitzerGun`'s 80 at the 80 % `StructureArmorTough`
-    /// takes of an explosion, as its wings circle by their locomotor.
+    /// The Spectre Gunship's steps: its one gunship, circling for
+    /// `SpectreGunshipDeploymentUpdate`'s `OrbitTime` of 15 s, 450 ticks, then flying off, its
+    /// first look on a frame its `HowitzerFiringRate` of 9 frames divides, as
+    /// `SpectreGunshipUpdate` counts its frames, killing the dozer it was cast at, and 34 of its
+    /// howitzer's shells taking 64 each of the command center beside it, 2176,
+    /// `SpectreHowitzerGun`'s 80 at the 80 % `StructureArmorTough` takes of an explosion, as its
+    /// wings circle by their locomotor.
     pub(crate) const SPECTRE_GUNSHIP: Self = Self {
         gunships: 1,
         circled_ticks: 15 * HZ,

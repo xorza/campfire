@@ -3,10 +3,13 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use campfire_common::{Bytes32, PlayerSlot, Tick};
 use campfire_host::{ClientFrame, InputLogged, Listening, MatchStarted, OrdersSent, ServerFrame};
+use campfire_protocol::{RelayUrl, ServerListing};
+use campfire_relays::internals::TestRelay;
+use campfire_relays::{NostrFilter, RelayReader};
 
 use crate::binaries::Binaries;
 use crate::error::CheckError;
@@ -36,7 +39,8 @@ pub(crate) const RESTARTED: usize = 1;
 const SERVER_STOP: Tick = Tick::new(50);
 
 /// A match of the real server and one bot per script, each a process on `127.0.0.1`, each
-/// logging JSON to a file in the run's directory; beside them, an impostor bot that pins the
+/// logging JSON to a file in the run's directory, the server listing its session on a relay of
+/// the check's own, by whose listing the bots join; beside them, an impostor bot that pins the
 /// wrong TLS key plays the first script.
 #[derive(Debug)]
 pub(crate) struct LanMatch<'a> {
@@ -70,6 +74,15 @@ pub(crate) struct Played {
     pub(crate) bots: Vec<ProcessOutcome>,
     pub(crate) rejoined: ProcessOutcome,
     pub(crate) impostor: ProcessOutcome,
+    pub(crate) listed: SessionListings,
+}
+
+/// The listings of the session the relay gave: the first, which the bots joined by, and the last
+/// it held once every process ended.
+#[derive(Debug, Default)]
+pub(crate) struct SessionListings {
+    pub(crate) joined_by: Option<ServerListing>,
+    pub(crate) last: Option<ServerListing>,
 }
 
 /// What the first server's start came to: it listened, or it ended as the outcome says.
@@ -80,8 +93,8 @@ enum Listened {
 }
 
 impl Played {
-    /// A match whose server never listened, which ended as `server` says, of `bots` bots none of
-    /// which started.
+    /// A match whose server never listened, or never listed its session, which ended as `server`
+    /// says, of `bots` bots none of which started.
     fn unplayed(server: ProcessOutcome, bots: usize) -> Self {
         Self {
             server,
@@ -89,6 +102,7 @@ impl Played {
             bots: vec![ProcessOutcome::NotStarted; bots],
             rejoined: ProcessOutcome::NotStarted,
             impostor: ProcessOutcome::NotStarted,
+            listed: SessionListings::default(),
         }
     }
 }
@@ -140,27 +154,32 @@ impl<'a> LanMatch<'a> {
             .or_insert_with(|| LogTail::new(process, self.dir))
     }
 
-    /// Starts the server on a port the OS picks, waits until it listens; starts the impostor and
-    /// waits until it ended, so its start shares the machine with no order; starts the bots;
-    /// once the server logged the first order of every bot, stops bot `RESTARTED` and starts it
-    /// again with its key file; once it logged an input
-    /// stamped `SERVER_STOP` or later, stops the server and starts it again on its data directory
-    /// and its port; and waits until every process ended or the deadline passed.
+    /// Starts a relay and the server on a port the OS picks, listing its session there, waits
+    /// until it listens and the relay gives its listing, by which the bots join; starts the
+    /// impostor and waits until it ended, so its start shares the machine with no order; starts
+    /// the bots; once the server logged the first order of every bot, stops bot `RESTARTED` and
+    /// starts it again with its key file; once it logged an input stamped `SERVER_STOP` or later,
+    /// stops the server and starts it again on its data directory and its port; and waits until
+    /// every process ended or the deadline passed.
     pub(crate) fn play(&mut self) -> Result<Played, CheckError> {
         let deadline = Instant::now() + self.deadline;
         let mut children = ProcessGroup::default();
+        let relay = TestRelay::start();
         let any_port = SocketAddr::from(([127, 0, 0, 1], 0));
-        children.spawn(Process::Server, self.dir, &mut self.server(any_port))?;
-        let Listening {
-            address,
-            tls_key,
-            server_key,
-            tick_hz,
-            ..
-        } = match self.listen(&mut children, deadline)? {
+        let mut server = self.server(any_port, relay.url());
+        children.spawn(Process::Server, self.dir, &mut server)?;
+        let listening = match self.listen(&mut children, deadline)? {
             Listened::Yes(listening) => listening,
             Listened::No(outcome) => return Ok(Played::unplayed(outcome, self.scripts.len())),
         };
+        let Some(listing) = Self::listing(relay.url(), deadline) else {
+            let outcome = children.stop(Process::Server)?;
+            return Ok(Played::unplayed(outcome, self.scripts.len()));
+        };
+        let address = listing.fields().address;
+        let tls_key = listing.fields().tls_key;
+        let server_key = *listing.server_key();
+        let tick_hz = listing.fields().tick_hz;
         let wrong = Bytes32::new(tls_key.as_bytes().map(|byte| !byte)).to_string();
         let tls_key = tls_key.to_string();
         // The bots' starts borrow what the match holds apart from its logs, which the waits read.
@@ -202,7 +221,7 @@ impl<'a> LanMatch<'a> {
             children.replace(restarted, again, dir, &mut command)?;
         }
         if self.logged_by(SERVER_STOP, deadline)? {
-            let mut command = self.server(address);
+            let mut command = self.server(listening.address, relay.url());
             children.replace(Process::Server, Process::ServerAgain, dir, &mut command)?;
         }
         let mut ended = children.wait(deadline)?;
@@ -215,7 +234,37 @@ impl<'a> LanMatch<'a> {
                 .collect(),
             rejoined: outcome(Process::Rejoined(RESTARTED)),
             impostor: outcome(Process::Impostor),
+            listed: SessionListings {
+                joined_by: Some(listing),
+                last: (relay.events().into_iter().rev())
+                    .find_map(|event| ServerListing::from_event(event).ok()),
+            },
         })
+    }
+
+    /// The first live listing a reader of `relay` gives, waiting until the deadline at most.
+    fn listing(relay: &RelayUrl, deadline: Instant) -> Option<ServerListing> {
+        let filter = NostrFilter {
+            kinds: vec![ServerListing::KIND],
+            tags: Vec::new(),
+        };
+        let mut reader = RelayReader::start(vec![relay.clone()], &filter);
+        while Instant::now() < deadline {
+            let mut events = Vec::new();
+            reader.drain(&mut events);
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("the clock is after 1970")
+                .as_secs();
+            let live = (events.into_iter())
+                .filter_map(|event| ServerListing::from_event(event).ok())
+                .find(|listing| listing.live(now));
+            if live.is_some() {
+                return live;
+            }
+            thread::sleep(POLL);
+        }
+        None
     }
 
     /// Waits until the first server among `children` listens, ends, or the deadline passed, when
@@ -241,12 +290,14 @@ impl<'a> LanMatch<'a> {
         }
     }
 
-    /// The server on its data directory, listening on `address`.
-    fn server(&self, address: SocketAddr) -> Command {
+    /// The server on its data directory, listening on `address`, listing its session on `relay`.
+    fn server(&self, address: SocketAddr, relay: &RelayUrl) -> Command {
         let mut command = framed(&self.binaries.server);
         command
             .arg("--data")
             .arg(self.dir.join(SERVER_DATA))
+            .arg("--relay")
+            .arg(relay.as_str())
             .arg(self.mode)
             .arg(address.to_string());
         command

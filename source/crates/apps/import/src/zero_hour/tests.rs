@@ -9,20 +9,21 @@ use campfire_actions::{
 };
 use campfire_client_files::{
     ActionLook, AnimationMode, Axle, BarrelFlash, ClientModel, ClientUnit, ClientUnitsFields,
-    ClipRounds, ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown, LookState,
-    LookTransition, LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook, PanelButton,
-    PanelCommand, PanelPlace, Press, Ridden, StateAnimation, StateBone, StateClip, StatePlay,
-    StateSystem, SystemBones, Tire, TireLook, WheelSide,
+    ClipRounds, ColorsFile, ConditionTest, FireBarrel, FireBone, Key, LookDraw, LookShown,
+    LookState, LookTransition, LookVariation, ModelScale, ModelTop, NodeUpgrade, ObjectLook,
+    PanelButton, PanelCommand, PanelPlace, PlayerColors, PlayerSetting, Press, Ridden,
+    StateAnimation, StateBone, StateClip, StatePlay, StateSystem, SwayFrame, SystemBones, Tire,
+    TireLook, WheelSide,
 };
 use campfire_client_files::{
-    CameraFile, Chord, ClientUnits, EndFile, HitMark, HudFile, IdleWorkers, KeyModifiers, KeysFile,
-    LayoutFile, PanelPlaces, PerkPage, PerkPlace, PerksFile, PlaceOrder, RadarShown, ShellFile,
-    ShownBars, TeamColors,
+    ButtonProgress, CameraFile, Chord, ClientUnits, EndFile, HitMark, HudFile, IdleWorkers,
+    KeyModifiers, KeysFile, LayoutFile, PanelPlaces, PerkPage, PerkPlace, PerksFile, PlaceOrder,
+    RadarShown, ShellFile, ShownBars,
 };
 use campfire_codec::Toml;
 use campfire_combat::{
-    ArmorShare, AttackData, BarrelData, BonusData, ClipData, ClipRefill, CombatData,
-    ModeCombatData, OnDeath, PitchData, ScatterData, SplashData, TurretData, UnitOffset,
+    ArmorShare, AttackData, BarrelData, BonusData, ClipData, ClipRefill, CombatData, DeathWayData,
+    ModeCombatData, OnDeathData, PitchData, ScatterData, SplashData, TurretData, UnitOffset,
     WeaponValue,
 };
 use campfire_common::DeclaredName;
@@ -70,11 +71,13 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::player_template_ini::samples::PLAYER_TEMPLATES;
 use crate::zero_hour::format::ini::upgrade_ini::samples::UPGRADES;
+use crate::zero_hour::format::ini::water_ini::WaterTransparency;
 use crate::zero_hour::format::ini::weapon_ini::samples::WEAPONS;
 use crate::zero_hour::format::map::map_file::ZeroHourMap;
 use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::install::samples::{FixtureInstall, fixture, packed_map};
 use crate::zero_hour::looks::animation_import::ConvertedAnimation;
+use crate::zero_hour::looks::breeze::Breeze;
 use crate::zero_hour::looks::look_flags::FlagCondition;
 use crate::zero_hour::looks::look_flags::LookFlags;
 use crate::zero_hour::looks::looks_import::LooksImport;
@@ -115,9 +118,15 @@ use crate::zero_hour::types::stores::Stores;
 
 /// The fixture install's version, as its archives hold their bytes now.
 fn version_of(test_dir: &TestDir) -> &'static [GameVersion] {
-    let archives = ["A.big", "b.big", "c.BIG", "ZH_Generals/base.big"]
-        .map(|path| (path, ContentHash::of(&test_dir.read(format!("zh/{path}")))));
-    GameVersion::fixture("fixture", archives)
+    let files = [
+        "A.big",
+        "b.big",
+        "c.BIG",
+        "ZH_Generals/base.big",
+        "Data/Scripts/SkirmishScripts.scb",
+    ];
+    let files = files.map(|path| (path, ContentHash::of(&test_dir.read(format!("zh/{path}")))));
+    GameVersion::fixture("fixture", files)
 }
 
 /// The fixture install, imported into `one/` of its test directory.
@@ -316,6 +325,7 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
                 names(&["americapowerplant", "americabarracks"])
             ),
             (declared("base_count"), ModeParam::Value(Scalar::Int(2))),
+            (declared("drawn_factions"), names(&["america"])),
             // The sample's dozer builds and does not gather, and no building takes a load.
             (declared("drop_offs_america"), names(&[])),
             (declared("gatherers_america"), names(&[])),
@@ -381,6 +391,7 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
         slot: None,
         values: all_declared(values),
     };
+    let places = [1, 2, 3, 4, 5, 6, 7, 8].map(|place| format!("place_{place}"));
     assert_eq!(
         data.choices,
         BTreeMap::from([
@@ -395,6 +406,21 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
                     "choice-rank",
                     &["rank_1", "rank_2", "rank_3", "rank_4", "rank_5"]
                 )
+            ),
+            (
+                declared("start_place"),
+                ChoiceData {
+                    unique: true,
+                    ..choice("choice-start-place", &places.each_ref().map(String::as_str))
+                }
+            ),
+            // The fixture's two colors, one player's each.
+            (
+                declared("color"),
+                ChoiceData {
+                    unique: true,
+                    ..choice("choice-color", &["gold", "red"])
+                }
             ),
         ])
     );
@@ -734,11 +760,14 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     assert_eq!(format!("{actions:#?}"), format!("{expected:#?}"));
     // The names, of the string table's labels, their hotkeys' markers dropped and `&&` an
     // `&`, braces escaped as Fluent reads them; the power plant's, the ranger's and the
-    // pathfinder's labels the table lacks, so their objects' names; then the labels the end's
-    // windows show.
+    // pathfinder's labels the table lacks, so their objects' names; the dozer's description, its
+    // second line indented; then the chat's labels, the control bar's lines, the money's of its
+    // format string and the site's, whose label the table lacks, of its percent alone, the
+    // labels the end's windows show, and the texts of the setup's rows, none of them in the
+    // table.
     assert_eq!(
         test_dir.read_text("one/game/locale/en.ftl"),
-        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
+        "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
          team-player-3 = Player 3\nteam-player-4 = Player 4\nteam-player-5 = Player 5\n\
          team-player-6 = Player 6\nteam-player-7 = Player 7\nteam-player-8 = Player 8\n\
          team-neutral = Neutral\n\
@@ -750,8 +779,30 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          action-train-americainfantrypathfinder = AmericaInfantryPathfinder\n\
          action-train-americainfantryranger = AmericaInfantryRanger\n\
          action-train-americavehicledozer = Dozer\n\
+         tip-action-train-americavehicledozer = Builds structures\n    Repairs them\n\
+         chat-allies = Allies\nchat-everyone = Everyone\n\
+         control-bar-funds = $ { $money }\ncontrol-bar-site = { $percent }\n\
+         diplomacy-alive = PlayerAlive\ndiplomacy-dead = PlayerDead\n\
          label-gui-mainmenu = Main Menu\n\
-         label-gui-unitsbuilt = Units Built\n"
+         label-gui-unitsbuilt = Units Built\n\
+         setup-color-gold = Gold\n\
+         setup-color-random = ???\n\
+         setup-color-red = red\n\
+         setup-faction-america = America\n\
+         setup-money-10000 = $10000\n\
+         setup-money-20000 = $20000\n\
+         setup-money-5000 = $5000\n\
+         setup-player-closed = Closed\n\
+         setup-player-easy = EasyAI\n\
+         setup-player-hard = HardAI\n\
+         setup-player-medium = MediumAI\n\
+         setup-player-open = Open\n\
+         setup-random = Random\n\
+         setup-team-0 = 0\n\
+         setup-team-1 = 1\n\
+         setup-team-2 = 2\n\
+         setup-team-3 = 3\n\
+         setup-team-4 = 4\n"
     );
     // The buttons dropped, each by its cause, in the order the sets are read: the dozer's, then
     // the barracks', which the dozer's set makes, the research of no upgrade last.
@@ -905,7 +956,7 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     // A type's death and its turret's tolerance and slot kind are Zero Hour's rules data, which
     // lies under each type's own.
     let combat = |armor: Option<&str>| CombatData {
-        on_death: OnDeath::Despawn,
+        on_death: OnDeathData::Despawn,
         armor: armor.map(declared),
         armors: Vec::new(),
         deaths: Vec::new(),
@@ -920,9 +971,10 @@ fn an_imported_type_holds_its_combat_its_slots_and_its_production() {
     let lives = Some(all_declared(&["life"]));
     // The ranger's slow death keeps it 1001 ms, ⌈1001 · 0.03⌉ = 31 of the game's frames, 1033 ms.
     let kept = CombatData {
-        on_death: OnDeath::Keep {
-            ms: NonZeroU32::new(1033).unwrap(),
-        },
+        on_death: OnDeathData::Ways(vec![DeathWayData {
+            weight: NonZeroU32::new(10).unwrap(),
+            ..DeathWayData::kept(1033)
+        }]),
         ..combat(Some("humanarmor"))
     };
     assert_eq!(
@@ -1243,6 +1295,8 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         road_textures: &[],
         bridge_models: &BridgeModels::default(),
         bridge_look: &DeclaredName::new("bridges_0").unwrap(),
+        water: &WaterTransparency::default(),
+        water_texture: None,
     };
     let expected = MapImport::new(&file, sources).unwrap();
     assert_eq!(
@@ -1343,6 +1397,19 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
         (hud.bars, hud.hit_mark, hud.idle_workers),
         (ShownBars::Selected, HitMark::Hidden, IdleWorkers::Counted)
     );
+    // A button's clock of America's scheme, black at alpha 160.
+    assert_eq!(hud.progress, ButtonProgress::Clock([0, 0, 0, 160]));
+    // The control bar: America's of its scheme, the observer's for a player of no faction, and
+    // the windows the HUD draws in, of their layouts.
+    let bar = hud.control_bar.expect("the import lays a control bar");
+    assert_eq!(bar.choice, declared("faction"));
+    assert_eq!(
+        bar.layouts,
+        BTreeMap::from([(declared("america"), declared("control_bar_america8x6"))])
+    );
+    assert_eq!(bar.unpicked, declared("control_bar_observer8x6"));
+    assert_eq!(bar.windows.places.len(), 14);
+    assert_eq!(bar.windows.funds, declared("money_display"));
     // The selection's sets by the game's kinds.
     let selecting = test_dir.read_text("one/game/client/selecting.toml");
     assert_eq!(
@@ -1382,22 +1449,37 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
         picking,
         "tiers = [\"all:!structure\"]\nleast_radius_px = 10.0\n"
     );
-    let colors = test_dir.read_text("one/game/client/team_colors.toml");
-    let colors = Toml::parse::<TeamColors>(&colors).unwrap();
+    let colors = test_dir.read_text("one/game/client/colors.toml");
+    let colors = Toml::parse::<ColorsFile>(&colors).unwrap();
     // The eight slots take the fixture's two colors in turn; the neutral team, the ninth, the
     // civilians' white, as the fixture's templates give it none.
     let (gold, red) = ([255, 200, 0], [255, 0, 0]);
     let mut slots = [gold, red].repeat(4);
     slots.push([255; 3]);
-    assert_eq!(colors.colors(), slots);
-    // The end's screens: its three layouts, and its file, which names them, its one row and its
-    // faction's icon; and the shell's main menu, and its file.
+    assert_eq!(colors.teams(), slots);
+    // Each player draws in its pick of the mode's colors.
+    let players = PlayerColors {
+        choice: declared("color"),
+        values: BTreeMap::from([(declared("gold"), gold), (declared("red"), red)]),
+    };
+    assert_eq!(colors.players(), Some(&players));
+    // The control bar's layouts, the chat's and the diplomacy screen's; the end's screens: its three layouts, and its
+    // file, which names them, its one row and its faction's icon; and the shell's main menu, its
+    // options, its skirmish's setup and its maps, its lobby, and its file.
     assert_eq!(
         test_dir.names("one/game/client/layouts"),
         [
+            "control_bar_america8x6.toml",
+            "control_bar_observer8x6.toml",
             "defeat.toml",
+            "diplomacy.toml",
+            "in_game_chat.toml",
+            "lan_lobby.toml",
             "main_menu.toml",
+            "options_menu.toml",
             "score_screen.toml",
+            "skirmish.toml",
+            "skirmish_maps.toml",
             "victorious.toml"
         ]
     );
@@ -1411,7 +1493,15 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     assert_eq!(end.score.icons().unwrap().icons.len(), 1);
     let shell =
         Toml::parse::<ShellFile>(&test_dir.read_text("one/game/client/shell.toml")).unwrap();
-    assert_eq!(shell.main_menu.buttons().len(), 8);
+    assert_eq!(shell.main_menu().buttons().len(), 11);
+    assert_eq!(shell.setup().unwrap().fields().slots.len(), 8);
+    assert_eq!(shell.lobby().unwrap().fields().layout.as_str(), "lan_lobby");
+    // The fixture's game data and no audio settings: the scroll's slider alone, of its own 50.
+    let sliders = &shell.options().unwrap().fields().sliders;
+    let own: Vec<(PlayerSetting, f32)> = (sliders.iter())
+        .map(|slider| (slider.setting, slider.own))
+        .collect();
+    assert_eq!(own, [(PlayerSetting::Scroll, 50.0)]);
     // Each texture a model, the terrain or a window draws with once, at its path in the
     // archives, as its conversion gives it: the model's rock, the terrain's sand, whose TGA is
     // the sign's, and the sign, which the end's windows draw, whose bytes the package stores
@@ -1473,9 +1563,9 @@ fn an_install_of_two_maps_of_one_name_or_of_an_unknown_version_does_not_import()
     assert!(matches!(
         ZeroHour::open_among(&test_dir.path("zh"), known),
         Err(ZeroHourError::UnknownVersion {
-            archive,
+            file,
             difference: VersionDifference::OtherBytes,
-        }) if archive == "c.big"
+        }) if file == "c.big"
     ));
 }
 
@@ -1525,7 +1615,8 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             },
         ]
     );
-    // The flash's texture is in no archive: its triangle is untextured, and the import says so.
+    // The flash's texture is in no archive: its triangle is untextured, and the import says so;
+    // as the water's, which the fixture map's pond draws, is in none either.
     let textures: Vec<&str> = imported
         .losses
         .iter()
@@ -1534,7 +1625,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             _ => None,
         })
         .collect();
-    assert_eq!(textures, ["gone.tga"]);
+    assert_eq!(textures, ["TWWater01.tga", "gone.tga"]);
     // The rocks, a fence 10 m long at a scale of 2, draw the rock moved 5 m back from the middle
     // of their line, 2.5 at their scale (09-zero-hour.md, A fence is a line).
     assert_eq!(
@@ -1842,6 +1933,10 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
         });
         PanelPlaces::try_from(places.collect::<Vec<_>>()).unwrap()
     };
+    let swaying = |frame, model| ObjectLook {
+        sway: Some(Breeze::START.sway(frame)),
+        ..ObjectLook::new(vec![model])
+    };
     let expected = ClientUnits::new(ClientUnitsFields {
         units: looks(vec![
             (
@@ -1957,17 +2052,22 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
             .into_iter()
             .chain([(armor.clone(), ConditionTest::Tag { tag: armor.clone() })])
             .collect(),
+        // The tree sways in the world's frame, the rock of a `SwayClientUpdate` and its reskin in
+        // their own, each by the breeze a match starts with.
         objects: [
             ("bush", ObjectLook::new(vec![model("tank", &[])])),
-            ("oak", ObjectLook::new(vec![model("rock01", &[])])),
-            ("rock", ObjectLook::new(vec![scaled("rock01", 1.5, &[])])),
-            ("rockred", ObjectLook::new(vec![scaled("rock01", 1.5, &[])])),
+            ("oak", swaying(SwayFrame::World, model("rock01", &[]))),
+            ("rock", swaying(SwayFrame::Own, scaled("rock01", 1.5, &[]))),
+            (
+                "rockred",
+                swaying(SwayFrame::Own, scaled("rock01", 1.5, &[])),
+            ),
         ]
         .into_iter()
         .map(|(name, look)| (DeclaredName::new(name).unwrap(), look))
         .collect(),
         // The buttons' keys, the letters their labels mark, the dozer's `d` and the barracks'
-        // `r`; the fixture maps no image, so none has an icon.
+        // `r`, and the dozer's description; the fixture maps no image, so none has an icon.
         actions: BTreeMap::from([
             (
                 declared("build_americabarracks"),
@@ -1980,6 +2080,7 @@ fn an_import_writes_each_model_once_and_each_object_s_models() {
                 declared("train_americavehicledozer"),
                 ActionLook {
                     key: Some(Key::KeyD),
+                    description: TextId::new("tip-action-train-americavehicledozer"),
                     ..ActionLook::default()
                 },
             ),

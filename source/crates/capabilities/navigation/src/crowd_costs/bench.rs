@@ -3,7 +3,7 @@ use std::hint::black_box;
 use campfire_geometry::internals::{Density, KernelScene};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{Kind, Scale};
-use campfire_units::Layer;
+use campfire_units::{Layer, Surfaces};
 use campfire_values::Team;
 use criterion::Criterion;
 
@@ -39,6 +39,7 @@ pub(crate) fn crowd_costs(c: &mut Criterion) {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).expect("a bench's radius"),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let mut costs = CrowdCosts::new(scene_cells(span), &WalkerKinds::from([walker]), []);
     let mut group = Kind::Atomic.group(c, "crowd_costs", Scale::Sample);
