@@ -14,8 +14,9 @@
 // within 40 cells of the original's pathfind cell, 10, a cell clear of each body, and `base_count`
 // of each of its base units at the room nearest its rally within 40, each left out with no room. A
 // slot no player or bot held as the match started, and a player the map has no place left for,
-// start with no unit. Every player starts with the skirmish's money, `start_money`, as the game gives
-// each its starting cash. Each held player with no pick of a color last draws one no other player
+// start with no unit; on a map that declares its players, a player of no faction is drawn none.
+// Every player starts with the skirmish's money, `start_money`, as the game gives each its
+// starting cash. Each held player with no pick of a color last draws one no other player
 // holds, which then counts as its pick, as the original's `populateRandomSideAndColor` draws a
 // slot's Random color among those not taken; drawn last, it moves no other draw.
 fn on_match_start(ctx) {
@@ -29,6 +30,9 @@ fn on_match_start(ctx) {
             continue;
         }
         let picked = ctx.chosen(player, "faction");
+        if picked.is_empty() && !ctx.map.players.is_empty() {
+            continue;
+        }
         let faction = if picked.is_empty() {
             let drawn = ctx.pick(factions);
             ctx.choose(player, "faction", drawn);
@@ -77,6 +81,16 @@ fn on_match_start(ctx) {
         }
     }
     draw_colors(ctx);
+    start_map_scripts(ctx);
+}
+
+// A skirmish AI's money, which its script gives its own player as `doPlayerGiveMoney` adds it:
+// granted to a bot alone, a player's own input of it ignored (03-game-scripting.md, A bot's money
+// is the mode's to give).
+fn on_input(ctx, player, name, value) {
+    if name == "give" && player.is_bot && value > 0 {
+        ctx.add_resource(player, "money", value);
+    }
 }
 
 // Gives each held player with no color one no other player holds, each as likely.
@@ -207,4 +221,1606 @@ fn place_points(ctx, tag) {
         }
     }
     points
+}
+
+// The map's own scripts, as its data file holds them, run as the original's `ScriptEngine` runs
+// them once a frame, each tick a frame (09-zero-hour.md, A map's scripts run as its mode's): what
+// they change is the mode's state, each script's and group's active flag, each script's next
+// frame of evaluation, each counter's value and whether it counts down, a timer, and each flag's
+// value, by place, and how each player regards each, a row of the players' count a player, as the
+// map's sides set it (campaign.md, A side's regard is its own); and the units the scripts keep,
+// as `map_kept` reads them, at first those the map places on its teams the scripts name, and each
+// name's newest unit a script made, none (campaign.md, A team is its prototype's newest
+// instance). A map of no script sets no timer.
+fn start_map_scripts(ctx) {
+    let data = ctx.map.data;
+    if data == () {
+        return;
+    }
+    let scripts = data.get("scripts");
+    let active = [];
+    let next = [];
+    for at in 0..scripts.len() {
+        active.push(scripts.at(at).get("active"));
+        next.push(0);
+    }
+    let groups = data.get("groups");
+    let on = [];
+    for at in 0..groups.len() {
+        on.push(groups.at(at).get("active"));
+    }
+    let counters = [];
+    let timers = [];
+    for at in 0..data.get("counters") {
+        counters.push(0);
+        timers.push(false);
+    }
+    ctx.state.map_active = active;
+    ctx.state.map_next = next;
+    ctx.state.map_groups = on;
+    let flags = [];
+    for at in 0..data.get("flags") {
+        flags.push(false);
+    }
+    let regards = [];
+    let rows = data.get("regards");
+    if rows != () {
+        for row in 0..rows.len() {
+            for at in 0..rows.len() {
+                regards.push(rows.at(row).at(at));
+            }
+        }
+    }
+    ctx.state.map_counters = counters;
+    ctx.state.map_timers = timers;
+    ctx.state.map_flags = flags;
+    ctx.state.map_regards = regards;
+    // Of each team, the instance the load makes: a singleton's, inactive, as `initTeam` makes it,
+    // and one of placed units or a player's own, active, whose creation's script runs, as the
+    // load's `setActive` sets it created.
+    let ids = [];
+    let starts = [0];
+    let slots = [0];
+    let states = [];
+    let teams = data.get("teams") ?? [];
+    for team in 0..teams.len() {
+        let entry = teams.at(team);
+        let places = entry.get("units");
+        for at in 0..places.len() {
+            let unit = ctx.map.unit(places.at(at)).unit;
+            if unit != () {
+                ids.push(unit.id);
+            }
+        }
+        if places.len() > 0 || entry.get("kept") == true {
+            starts.push(ids.len());
+            states.push(1 | 2);
+        } else if entry.get("singleton") == true {
+            starts.push(ids.len());
+            states.push(0);
+        }
+        slots.push(states.len());
+    }
+    let holders = [];
+    holders.pad(data.get("names") ?? 0, -1);
+    ctx.state.map_unit_ids = ids;
+    ctx.state.map_team_starts = starts;
+    ctx.state.map_team_slots = slots;
+    ctx.state.map_team_states = states;
+    ctx.state.map_teams_created = states.contains(3);
+    ctx.state.map_name_holders = holders;
+    ctx.every("map_scripts", 1);
+}
+
+fn on_timer(ctx, name, data) {
+    if name == "map_scripts" {
+        run_map_scripts(ctx);
+    }
+}
+
+// A frame of the map's scripts, as `ScriptEngine::update` runs it: each timer counts down to -1,
+// then each script in order that is no subroutine, of an active group that is no subroutine, as
+// `run_map_script` runs it. What a script changes, the next sees.
+fn run_map_scripts(ctx) {
+    let map = ctx.map;
+    let data = map.data;
+    let run = #{
+        frame: ctx.state.map_frame,
+        active: ctx.state.map_active,
+        next: ctx.state.map_next,
+        groups: ctx.state.map_groups,
+        counters: ctx.state.map_counters,
+        timers: ctx.state.map_timers,
+        flags: ctx.state.map_flags,
+        regards: ctx.state.map_regards,
+        ids: (),
+        starts: (),
+        slots: (),
+        states: (),
+        holders: (),
+        conds: [],
+        nexts: [],
+        calling: (),
+        kept_changed: false,
+        fresh: #{},
+        ways: (),
+        way_at: (),
+    };
+    let scripts = data.get("scripts");
+    if ctx.state.map_teams_created {
+        run.create_map_teams(ctx, map, scripts);
+    }
+    if ctx.state.map_deliveries.len() > 0 {
+        run.deliver_map_teams(ctx);
+    }
+    for at in 0..run.counters.len() {
+        if run.timers[at] && run.counters[at] >= 0 {
+            run.counters[at] -= 1;
+        }
+    }
+    let groups = data.get("groups");
+    for at in 0..scripts.len() {
+        // Of the checks `run_map_script` makes, the one that ends most scripts, ahead of its call.
+        if !run.active[at] {
+            continue;
+        }
+        let script = scripts.at(at);
+        let group = script.get("group");
+        if script.get("subroutine") {
+            continue;
+        }
+        if group != () && (!run.groups[group] || groups.at(group).get("subroutine")) {
+            continue;
+        }
+        run.run_map_script(ctx, map, scripts, at, 0);
+    }
+    if run.ids != () {
+        run.update_map_teams(ctx);
+    }
+    ctx.state.map_frame = run.frame + 1;
+    ctx.state.map_active = run.active;
+    ctx.state.map_next = run.next;
+    ctx.state.map_groups = run.groups;
+    ctx.state.map_counters = run.counters;
+    ctx.state.map_timers = run.timers;
+    ctx.state.map_flags = run.flags;
+    ctx.state.map_regards = run.regards;
+    // The kept units, as many as the map's teams the scripts name place, are written back only
+    // by a frame that read and changed them (`map_kept`).
+    if run.kept_changed {
+        ctx.state.map_unit_ids = run.ids;
+        ctx.state.map_team_starts = run.starts;
+        ctx.state.map_team_slots = run.slots;
+        ctx.state.map_team_states = run.states;
+        ctx.state.map_name_holders = run.holders;
+    }
+}
+
+// The start of a frame of the map's scripts that follows one that set an instance created, of
+// the frame's run `this`, as `updateTeamStates` ended the frame before: each instance created
+// then runs its team's creation's script as the calling team, in order, one created by such a
+// script at the next frame's start. It runs here, not at the end of the frame before, so the
+// units it reads have spawned, as the original's are made at once (campaign.md, A team is its
+// prototype's newest instance).
+fn create_map_teams(ctx, map, scripts) {
+    this.map_kept(ctx);
+    ctx.state.map_teams_created = false;
+    let teams = map.data.get("teams");
+    for at in 0..this.states.len() {
+        if (this.states[at] & 2) != 0 {
+            this.states[at] += 6;
+            this.kept_changed = true;
+        }
+    }
+    for team in 0..(this.slots.len() - 1) {
+        let instance = this.slots[team];
+        while instance < this.slots[team + 1] {
+            if (this.states[instance] & 8) == 0 {
+                instance += 1;
+                continue;
+            }
+            this.states[instance] -= 8;
+            let script = teams.at(team).get("on_create");
+            if script != () {
+                this.calling = instance;
+                for sub in this.map_called(map, scripts, script) {
+                    this.run_map_script(ctx, map, scripts, sub, 1);
+                }
+                instance = this.calling;
+                this.calling = ();
+            }
+            instance += 1;
+        }
+    }
+}
+
+// The end of a frame of the map's scripts that read its teams, of the frame's run `this`, as
+// `updateTeamStates` ends one: each instance its units left this frame that stays empty is
+// dropped, but those `map_drop_empty` keeps; then whether an instance was set created.
+fn update_map_teams(ctx) {
+    for team in 0..(this.slots.len() - 1) {
+        let instance = this.slots[team];
+        while instance < this.slots[team + 1] {
+            if (this.states[instance] & 4) != 0 {
+                this.states[instance] -= 4;
+                if this.map_drop_empty(ctx, team, instance) {
+                    continue;
+                }
+            }
+            instance += 1;
+        }
+    }
+    for state in this.states {
+        if (state & 2) != 0 {
+            ctx.state.map_teams_created = true;
+            break;
+        }
+    }
+}
+
+// Runs the script of place `at` of `scripts`, `depth` subroutine calls deep, of the frame's run
+// `this`, as `executeScript` runs one: one active, of the level of `difficulty`, the option's
+// place among easy, normal and hard, whose frame of evaluation came, sets its next one its delay
+// on, then, for each instance of its condition team, runs its actions in order when its
+// conditions hold, and is done then if it runs once, else its actions for false; an action of a
+// kind the mode does not run does nothing. A subroutine's call runs in the action, so the actions
+// live here, each level of calls one of Rhai's.
+fn run_map_script(ctx, map, scripts, at, depth) {
+    let script = scripts.at(at);
+    let leveled = script.get("levels").at(ctx.params.difficulty);
+    if !this.active[at] || !leveled || this.frame < this.next[at] {
+        return;
+    }
+    let delay = script.get("delay_frames");
+    if delay > 0 {
+        this.next[at] = this.frame + delay;
+    }
+    // Once for each instance of its condition team, newest first, as each of them, else once of
+    // none (campaign.md, A team is its prototype's newest instance). A script of none, which most
+    // are, keeps no condition team unless a caller's is held.
+    let team = script.get("team");
+    let held = team != () || !this.conds.is_empty();
+    if held {
+        let instance = ();
+        if team != () {
+            this.map_kept(ctx);
+            this.map_prune(ctx, team);
+            if this.slots[team] < this.slots[team + 1] {
+                instance = this.slots[team];
+            }
+        }
+        this.conds.push(instance);
+        this.nexts.push(if instance == () { () } else { instance + 1 });
+    }
+    let sounds = map.data.get("sounds");
+    loop {
+        let holds = this.map_conditions_hold(ctx, map, script.get("conditions"));
+        let actions = if holds { script.get("actions") } else { script.get("actions_false") };
+        for step in 0..actions.len() {
+            let action = actions.at(step);
+            let params = action.get("params");
+            switch action.get("kind") {
+                // (`doNamedKill`)
+                "named_kill" => {
+                    let unit = this.map_living(ctx, map, params.at(0));
+                    if unit != () {
+                        ctx.kill(unit);
+                    }
+                }
+                // Of no source and no resistance (`doNamedDamage`).
+                "named_damage" => {
+                    let unit = this.map_living(ctx, map, params.at(0));
+                    if unit != () {
+                        ctx.damage(unit, "unresistable", params.at(1));
+                    }
+                }
+                // Gone with no death (`doNamedDelete`).
+                "named_delete" => {
+                    let unit = this.map_living(ctx, map, params.at(0));
+                    if unit != () {
+                        ctx.remove_unit(unit);
+                    }
+                }
+                // The money of its boxes, as the import counts them (`doSetWarehouseValue`).
+                "warehouse_set_value" => {
+                    let unit = this.map_living(ctx, map, params.at(0));
+                    if unit != () {
+                        ctx.set_node_amount(unit, params.at(1));
+                    }
+                }
+                // A timer of frames, or of seconds as the import counts their frames (`setTimer`).
+                "set_timer" | "set_millisecond_timer" => {
+                    this.set_map_timer(params.at(0), params.at(1));
+                }
+                "set_random_timer" => {
+                    this.set_map_timer(params.at(0), map_draw(ctx, params.at(1), params.at(2)));
+                }
+                // Whole seconds, as `GameLogicRandomValue` takes integers, each 30 frames
+                // (09-zero-hour.md, A draw is the script's stream).
+                "set_random_msec_timer" => {
+                    let seconds = map_draw(ctx, params.at(1), params.at(2));
+                    this.set_map_timer(params.at(0), seconds * 30);
+                }
+                // (`pauseTimer`)
+                "stop_timer" => {
+                    this.timers[params.at(0)] = false;
+                }
+                // A timer of time left counts down again (`restartTimer`).
+                "restart_timer" => {
+                    let counter = params.at(0);
+                    if this.counters[counter] > 0 {
+                        this.timers[counter] = true;
+                    }
+                }
+                // (`setCounter`)
+                "set_counter" => {
+                    this.counters[params.at(0)] = params.at(1);
+                }
+                // (`addCounter`, `subCounter`)
+                "increment_counter" => {
+                    this.counters[params.at(1)] += params.at(0);
+                }
+                "decrement_counter" => {
+                    this.counters[params.at(1)] -= params.at(0);
+                }
+                // (`setFlag`)
+                "set_flag" => {
+                    this.flags[params.at(0)] = params.at(1);
+                }
+                // The script and the group of its name (`enableScript`, `disableScript`).
+                "enable_script" => {
+                    this.enable_map_script(params.at(0), true);
+                }
+                "disable_script" => {
+                    this.enable_map_script(params.at(0), false);
+                }
+                // (`callSubroutine`)
+                "call_subroutine" => {
+                    if depth < 16 {
+                        for sub in this.map_called(map, scripts, params.at(0)) {
+                            this.run_map_script(ctx, map, scripts, sub, depth + 1);
+                        }
+                    }
+                }
+                // (`NO_OP`)
+                "no_op" => {}
+                // At the waypoint (`createUnitOnTeamAt`).
+                "create_named_on_team_at_waypoint" => {
+                    this.make_map_unit(ctx, map, params.at(0), params.at(1), params.at(2), params.at(3));
+                }
+                "create_unnamed_on_team_at_waypoint" => {
+                    this.make_map_unit(ctx, map, (), params.at(0), params.at(1), params.at(2));
+                }
+                "create_reinforcement_team" => {
+                    this.reinforce_map_team(ctx, map, params.at(0), params.at(1));
+                }
+                "team_delete" => {
+                    this.delete_map_team(ctx, params.at(0));
+                }
+                "team_merge_into_team" => {
+                    this.merge_map_teams(ctx, params.at(0), params.at(1));
+                }
+                // To the waypoint, as one group (`doMoveToWaypoint`).
+                "move_team_to" => {
+                    map_move(ctx, this.map_team_units(ctx, params.at(0)), this.map_waypoint(ctx, params.at(1)));
+                }
+                // (`doNamedMoveToWaypoint`)
+                "move_named_unit_to" => {
+                    let unit = this.map_living(ctx, map, params.at(0));
+                    let units = if unit == () { [] } else { [unit] };
+                    map_move(ctx, units, this.map_waypoint(ctx, params.at(1)));
+                }
+                // From the path's waypoint nearest the team's middle, as one group, or each unit on its
+                // own draws; exactly or not, alike (`doTeamFollowWaypoints`) (campaign.md, A path is
+                // ordered whole).
+                "team_follow_waypoints" | "team_follow_waypoints_exact" => {
+                    this.follow_map_team(ctx, params);
+                }
+                // From the path's waypoint nearest the unit (`doNamedFollowWaypoints`).
+                "named_follow_waypoints" | "named_follow_waypoints_exact" => {
+                    let unit = this.map_living(ctx, map, params.at(0));
+                    if unit != () {
+                        let way = this.map_path_start(ctx, params.at(1).get("path"), unit.position);
+                        this.follow_map_path(ctx, [unit], way);
+                    }
+                }
+                // (`groupIdle`, `aiIdle`)
+                "team_stop" | "named_stop" => {
+                    map_order(ctx, this.map_units_of(ctx, map, params.at(0)), "stop");
+                }
+                // Each seeks the nearest enemy anywhere until another order (`aiHunt`).
+                "team_hunt" | "named_hunt" => {
+                    map_order(ctx, this.map_units_of(ctx, map, params.at(0)), "hunt");
+                }
+                // Its units stop, then leave it (`doTeamStop`).
+                "team_stop_and_disband" => {
+                    map_order(ctx, this.map_team_units(ctx, params.at(0)), "stop");
+                    this.disband_map_team(ctx, params.at(0));
+                }
+                // Each unit of each player a person plays (`setUnitsShouldIdleOrResume`).
+                "idle_all_units" => {
+                    for player in ctx.players {
+                        if player.is_held && !player.is_bot {
+                            map_order(ctx, player.units, "stop");
+                        }
+                    }
+                }
+                // Each unit where it stands (`aiGuardPosition`).
+                "team_guard" | "named_guard" => {
+                    for unit in this.map_units_of(ctx, map, params.at(0)) {
+                        map_guard(ctx, [unit], unit.position);
+                    }
+                }
+                // As one group (`groupGuardPosition`).
+                "team_guard_position" => {
+                    let at = this.map_waypoint(ctx, params.at(1));
+                    if at != () {
+                        map_guard(ctx, this.map_team_units(ctx, params.at(0)), at);
+                    }
+                }
+                // Where the unit stands as the action runs (`groupGuardObject`) (campaign.md, A guard of
+                // a unit keeps its place).
+                "team_guard_object" => {
+                    let unit = this.map_living(ctx, map, params.at(1));
+                    if unit != () {
+                        map_guard(ctx, this.map_team_units(ctx, params.at(0)), unit.position);
+                    }
+                }
+                // (`groupAttackObject`, `aiAttackObject`)
+                "team_attack_named" | "named_attack_named" => {
+                    let units = this.map_units_of(ctx, map, params.at(0));
+                    map_attack(ctx, units, this.map_living(ctx, map, params.at(1)));
+                }
+                // The victim's unit nearest the attackers' middle (`groupAttackTeam`) (campaign.md, An
+                // attack of a team takes its nearest unit).
+                "team_attack_team" | "named_attack_team" => {
+                    let units = this.map_units_of(ctx, map, params.at(0));
+                    if !units.is_empty() {
+                        let victims = this.map_team_units(ctx, params.at(1));
+                        map_attack(ctx, units, map_nearest(victims, map_middle(units)));
+                    }
+                }
+                // A transport's or a building's, alike (`groupEnter`, `aiEnter`).
+                "team_enter_named" | "named_enter_named" | "team_garrison_specific_building"
+                    | "named_garrison_specific_building" => {
+                    let into = this.map_living(ctx, map, params.at(1));
+                    if into != () {
+                        let units = this.map_units_of(ctx, map, params.at(0));
+                        map_order(ctx, units, #{ enter: #{ target: #{ id: into.id } } });
+                    }
+                }
+                // The unit out of the building it holds (`doUnitExitBuilding`).
+                "named_exit_building" => {
+                    let id = this.map_holder_id(ctx, map, params.at(0));
+                    let container = if id == () { () } else { ctx.container_of(id) };
+                    if container != () {
+                        map_order(ctx, [container], #{ exit: #{ rider: #{ id: id } } });
+                    }
+                }
+                // Each of its units out of what it rides (`doTeamExitAllBuildings`).
+                "team_exit_all_buildings" => {
+                    for rider in this.map_team_riders(ctx, params.at(0)) {
+                        map_order(ctx, [rider.container], #{ exit: #{ rider: #{ id: rider.id } } });
+                    }
+                }
+                // The nearest buildings its player may garrison, filled in turn
+                // (`doTeamGarrisonNearestBuilding`, `doUnitGarrisonNearestBuilding`).
+                "team_garrison_nearest_building" | "named_garrison_nearest_building" => {
+                    garrison_nearest(ctx, this.map_units_of(ctx, map, params.at(0)));
+                }
+                // Each along the path from its waypoint nearest it, as a panic runs it (`doTeamPanic`).
+                "team_panic" => {
+                    let path = params.at(1).get("path");
+                    for unit in this.map_team_units(ctx, params.at(0)) {
+                        let way = this.map_path_start(ctx, path, unit.position);
+                        this.follow_map_path(ctx, [unit], way);
+                    }
+                }
+                // Every rider out (`aiEvacuate`, `groupEvacuate`).
+                "named_exit_all" | "team_exit_all" | "exit_specific_building" => {
+                    map_order(ctx, this.map_units_of(ctx, map, params.at(0)), "evacuate");
+                }
+                // How the first player regards the second, then the two teams' relation of both
+                // regards, of two players of the map (`updatePlayerRelationTowardPlayer`) (campaign.md,
+                // A side's regard is its own).
+                "player_relates_player" => {
+                    let a = params.at(0).get("player");
+                    let b = params.at(1).get("player");
+                    if a != () && b != () && a != b {
+                        this.relate_map_players(ctx, a, b, params.at(2));
+                    }
+                }
+                // (`setFade`)
+                "camera_fade_add" => {
+                    map_fade(ctx, FadeBlend::Add, params);
+                }
+                "camera_fade_subtract" => {
+                    map_fade(ctx, FadeBlend::Subtract, params);
+                }
+                "camera_fade_multiply" => {
+                    map_fade(ctx, FadeBlend::Multiply, params);
+                }
+                "camera_fade_saturate" => {
+                    map_fade(ctx, FadeBlend::Saturate, params);
+                }
+                // A sound the package made, heard by everyone as the original plays it to each
+                // local player (`doPlaySoundEffect`).
+                "play_sound_effect" => {
+                    let sound = sounds.at(params.at(0)).get("sound");
+                    if sound != () {
+                        ctx.play_sound(sound);
+                    }
+                }
+                // Its volume in place of its own, of each play to come and those playing
+                // (`doSoundOverrideVolume`).
+                "audio_override_volume_type" => {
+                    let sound = sounds.at(params.at(0)).get("sound");
+                    if sound != () {
+                        ctx.set_sound_volume(sound, params.at(1));
+                    }
+                }
+                // The person's team wins, as the local player's victory ends the original's mission
+                // (`doVictory`); on a map of no person, nothing.
+                "victory" => {
+                    let person = map_person(ctx);
+                    if person != () {
+                        ctx.win(person.team);
+                    }
+                }
+                // The person's team loses: the first team that regards it as an enemy wins, of none a
+                // draw, as the local player's defeat ends the original's mission (`doDefeat`)
+                // (campaign.md, A mission's defeat is its enemy's win).
+                "defeat" => {
+                    let person = map_person(ctx);
+                    if person != () {
+                        map_lose(ctx, person.team);
+                    }
+                }
+            }
+        }
+        if holds && script.get("one_shot") {
+            this.active[at] = false;
+        }
+        if team == () {
+            break;
+        }
+        let next = this.nexts[-1];
+        if next == () || next >= this.slots[team + 1] {
+            break;
+        }
+        this.conds[-1] = next;
+        this.nexts[-1] = next + 1;
+    }
+    if held {
+        this.conds.pop();
+        this.nexts.pop();
+    }
+}
+
+// The places of the scripts a call of the subroutine `places` names runs, of the frame's run
+// `this`: of the group of its name, a subroutine and active, its scripts that are none, else the
+// script of its name, a subroutine, a call past sixteen deep running none (`callSubroutine`,
+// `runScript`) (campaign.md, A subroutine runs as the frame does, to a depth). Its caller runs
+// them, so a call deep takes one of Rhai's levels of calls.
+fn map_called(map, scripts, places) {
+    let group = places.get("group");
+    let called = places.get("script");
+    let run = [];
+    if group != () {
+        let entry = map.data.get("groups").at(group);
+        if entry.get("subroutine") && this.groups[group] {
+            for sub in entry.get("start")..entry.get("end") {
+                if !scripts.at(sub).get("subroutine") {
+                    run.push(sub);
+                }
+            }
+        }
+    } else if called != () && scripts.at(called).get("subroutine") {
+        run.push(called);
+    }
+    run
+}
+
+// Whether any of `conditions`' lists holds whole, as `evaluateConditions` reads them, of the
+// frame's run `this`: an empty list holds none.
+fn map_conditions_hold(ctx, map, conditions) {
+    for any in 0..conditions.len() {
+        let all = conditions.at(any);
+        if all.len() == 0 {
+            continue;
+        }
+        let holds = true;
+        for at in 0..all.len() {
+            if !this.map_condition(ctx, map, all.at(at)) {
+                holds = false;
+                break;
+            }
+        }
+        if holds {
+            return true;
+        }
+    }
+    false
+}
+
+// Whether `condition` holds, of the frame's run `this`; a kind the mode does not run never holds.
+fn map_condition(ctx, map, condition) {
+    let params = condition.get("params");
+    switch condition.get("kind") {
+        "condition_true" => true,
+        // A unit is destroyed once it dies, or is gone once the map placed it or a script made
+        // it; a name of no unit names none that existed (`evaluateNamedUnitDestroyed`).
+        "named_destroyed" => {
+            let named = params.at(0);
+            let unit = this.map_holder(ctx, map, named);
+            if unit != () {
+                !this.map_fresh(unit.id) && !unit.is_alive
+            } else {
+                named.get("unit") != () || this.map_named_made(ctx, named)
+            }
+        }
+        // A timer that counts down and is below 1; one stopped or never set has not expired
+        // (`evaluateTimer`).
+        "timer_expired" => {
+            let counter = params.at(0);
+            this.timers[counter] && this.counters[counter] < 1
+        }
+        // (`evaluateCounter`)
+        "counter" => {
+            let value = this.counters[params.at(0)];
+            let than = params.at(2);
+            switch params.at(1) {
+                "<" => value < than,
+                "<=" => value <= than,
+                "==" => value == than,
+                ">=" => value >= than,
+                ">" => value > than,
+                _ => value != than,
+            }
+        }
+        // A player holds no object but projectiles, mines and inert ones; a name of no player
+        // names one destroyed (`evaluateAllDestroyed`, `Team::hasAnyObjects`).
+        "player_all_destroyed" => {
+            let at = params.at(0).get("player");
+            at == () || !holds_objects(ctx.players[at])
+        }
+        // (`evaluateFlag`)
+        "flag" => this.flags[params.at(0)] == params.at(1),
+        // A unit that lives (`evaluateNamedUnitExists`).
+        "named_not_destroyed" => this.map_holds(ctx, map, params.at(0)),
+        // A living unit of the player's (`evaluateNamedOwnedByPlayer`).
+        "named_owned_by_player" => {
+            let unit = this.map_living(ctx, map, params.at(0));
+            let at = params.at(1).get("player");
+            if unit == () || at == () {
+                false
+            } else {
+                let owner = unit.owner;
+                owner != () && owner == ctx.players[at]
+            }
+        }
+        // A living unit whose last damage the player's side dealt (`evaluateNamedAttackedByPlayer`)
+        // (04-capabilities/combat.md, A unit keeps whose damage was last).
+        "named_attacked_by_player" => {
+            let unit = this.map_living(ctx, map, params.at(0));
+            let at = params.at(1).get("player");
+            if unit == () || at == () {
+                false
+            } else {
+                let by = unit.last_damaged_by;
+                by != () && by == ctx.players[at]
+            }
+        }
+        _ => false,
+    }
+}
+
+// Sets how the player of place `a` regards the player of place `b`, `regard` the original's
+// `Relationship` number, of the frame's run `this`, then the relation of their teams: hostile when
+// either regards the other an enemy, friendly when either an ally and neither an enemy, and
+// neutral else (campaign.md, A pair's relation is either side's, an enemy's first).
+fn relate_map_players(ctx, a, b, regard) {
+    let count = ctx.map.players.len();
+    this.regards[a * count + b] = regard;
+    let other = this.regards[b * count + a];
+    let relation = if regard == 0 || other == 0 {
+        Relation::Hostile
+    } else if regard == 2 || other == 2 {
+        Relation::Friendly
+    } else {
+        Relation::Neutral
+    };
+    let teams = [ctx.players[a].team, ctx.players[b].team];
+    if teams[0] != teams[1] {
+        ctx.set_relation(teams[0], teams[1], relation);
+    }
+}
+
+// Sets the counter `counter` of the frame's run `this` to `frames`, counting down.
+fn set_map_timer(counter, frames) {
+    this.counters[counter] = frames;
+    this.timers[counter] = true;
+}
+
+// Sets the script and the group `places` names, of the frame's run `this`, active or not.
+fn enable_map_script(places, active) {
+    let script = places.get("script");
+    if script != () {
+        this.active[script] = active;
+    }
+    let group = places.get("group");
+    if group != () {
+        this.groups[group] = active;
+    }
+}
+
+// The player a person plays on a map that declares its players: the first of no bot, as the map's
+// person's player slot is the session's one player's; `()` on a map whose host gives its players.
+fn map_person(ctx) {
+    if ctx.map.players.is_empty() {
+        return ();
+    }
+    for player in ctx.players {
+        if player.is_held && !player.is_bot {
+            return player;
+        }
+    }
+    ()
+}
+
+// Ends the match in the defeat of `team`: the first other team that regards it as hostile wins,
+// and of none it is a draw.
+fn map_lose(ctx, team) {
+    for player in ctx.players {
+        if player.team != team && ctx.relation(player.team, team) == Relation::Hostile {
+            ctx.win(player.team);
+            return;
+        }
+    }
+    ctx.draw();
+}
+
+// Whether `player` holds an object that counts for it: a living unit but a projectile, a mine or
+// an inert one (`Team::hasAnyObjects`).
+fn holds_objects(player) {
+    for unit in player.units {
+        if !unit.has_tag("projectile") && !unit.has_tag("mine") && !unit.has_tag("inert") {
+            return true;
+        }
+    }
+    false
+}
+
+// A whole number from `least` to `most`, as `GameLogicRandomValue` draws one; `most` of none
+// past `least`, drawing none.
+fn map_draw(ctx, least, most) {
+    if least < most { ctx.random_int(least, most) } else { most }
+}
+
+// The fade of `blend` that `params` give: its levels, then its rise, its hold and its fall in
+// milliseconds.
+fn map_fade(ctx, blend, params) {
+    ctx.fade(blend, #{
+        from: params.at(0),
+        to: params.at(1),
+        rise_ms: params.at(2),
+        hold_ms: params.at(3),
+        fall_ms: params.at(4),
+    });
+}
+
+// The living unit that holds the name `named` gives, of the frame's run `this`, as `map_holder`
+// finds it; `()` for one dead or gone, a name of no unit, or a unit made this frame, which spawns
+// as the call ends and is read from the next (campaign.md, A made unit acts from the next frame).
+fn map_living(ctx, map, named) {
+    let unit = this.map_holder(ctx, map, named);
+    if unit == () || this.map_fresh(unit.id) || !unit.is_alive { () } else { unit }
+}
+
+// Whether a living unit holds the name `named` gives, of the frame's run `this`, one made this
+// frame among them.
+fn map_holds(ctx, map, named) {
+    let unit = this.map_holder(ctx, map, named);
+    unit != () && (this.map_fresh(unit.id) || unit.is_alive)
+}
+
+// Whether the unit of the id `id` was made this frame, of the frame's run `this`.
+fn map_fresh(id) {
+    `${id}` in this.fresh
+}
+
+// The unit of the id `id`, of the frame's run `this`, living or dead: one made this frame as its
+// spawn gave it, else as the match holds it; `()` once gone.
+fn map_unit(ctx, id) {
+    let made = this.fresh[`${id}`];
+    if made != () { made } else { ctx.unit(id) }
+}
+
+// The unit that holds the name `named` gives, of the frame's run `this`, living or dead, as
+// `getUnitNamed` finds it: the newest a script made of the name, else the one `map` placed of it;
+// `()` for a name of no unit, or a unit gone (campaign.md, A name is its newest unit's).
+fn map_holder(ctx, map, named) {
+    let id = this.map_holder_id(ctx, map, named);
+    if id == () { () } else { this.map_unit(ctx, id) }
+}
+
+// The id of the unit that holds the name `named` gives, of the frame's run `this`, as
+// `map_holder` finds it, out of the world or not; `()` for a name of no unit.
+fn map_holder_id(ctx, map, named) {
+    this.map_kept(ctx);
+    let made = this.holders[named.get("name")];
+    if made >= 0 {
+        return made;
+    }
+    let place = named.get("unit");
+    if place == () { () } else { map.unit(place).id }
+}
+
+// Whether a script made a unit of the name `named` gives, of the frame's run `this`.
+fn map_named_made(ctx, named) {
+    this.map_kept(ctx);
+    this.holders[named.get("name")] >= 0
+}
+
+// Reads into the frame's run `this`, once a frame and only a frame that asks, the kept units from
+// the mode's state: their ids, each instance's together, the start of each instance's, the
+// instances of each team together, newest first, where each team's start, each instance's state,
+// and the id of each name's newest unit a script made, -1 for none, so a frame that names none
+// reads none, and no read walks a list but its own team's (campaign.md, A team is its
+// prototype's newest instance). An instance's state is bits: 1 active, 2 set created, yet to run
+// its team's creation's script, as `Team::setActive` sets it; and of the frame alone, 4 left by
+// its units, so it stays to the frame's end, as `TeamPrototype::updateState` deletes an empty one
+// then, and 8 running its creation's script.
+fn map_kept(ctx) {
+    if this.ids == () {
+        this.ids = ctx.state.map_unit_ids;
+        this.starts = ctx.state.map_team_starts;
+        this.slots = ctx.state.map_team_slots;
+        this.states = ctx.state.map_team_states;
+        this.holders = ctx.state.map_name_holders;
+    }
+}
+
+// Moves each instance's start past instance `instance` by `by`, of the frame's run `this`.
+fn map_shift_starts(instance, by) {
+    for at in (instance + 1)..this.starts.len() {
+        this.starts[at] += by;
+    }
+}
+
+// The instance the team the param `named` names means, of the frame's run `this`, as
+// `getTeamNamed` finds it: the calling team's, or the condition team's, of its prototype, else its
+// newest, a singleton's only while active; `()` for a team of none, or a param of no team.
+fn map_instance(ctx, named) {
+    let team = named.get("team");
+    if team == () {
+        return ();
+    }
+    this.map_kept(ctx);
+    let cond = if this.conds.is_empty() { () } else { this.conds[-1] };
+    for held in [this.calling, cond] {
+        if held != () && held >= this.slots[team] && held < this.slots[team + 1] {
+            return held;
+        }
+    }
+    this.map_prune(ctx, team);
+    let newest = this.slots[team];
+    if newest == this.slots[team + 1] {
+        return ();
+    }
+    let entry = ctx.map.data.get("teams").at(team);
+    let inactive = (this.states[newest] & 1) == 0;
+    if entry.get("singleton") == true && inactive { () } else { newest }
+}
+
+// The instance of the team `team` a unit made on it joins, of the frame's run `this`, as
+// `createTeam` makes one where `getTeamNamed` finds none: its newest, a singleton's set active,
+// else a new active one.
+fn map_instance_made(ctx, team) {
+    let found = this.map_instance(ctx, #{ team: team });
+    if found != () {
+        return found;
+    }
+    let entry = ctx.map.data.get("teams").at(team);
+    let first = this.slots[team];
+    if entry.get("singleton") == true && first < this.slots[team + 1] {
+        this.map_activate(first);
+        return first;
+    }
+    let made = this.map_new_instance(team);
+    this.map_activate(made);
+    made
+}
+
+// Sets the instance `instance` active, of the frame's run `this`, which then runs its team's
+// creation's script as the next frame starts, as `Team::setActive` sets it created.
+fn map_activate(instance) {
+    if (this.states[instance] & 1) == 0 {
+        this.states[instance] += 3;
+        this.kept_changed = true;
+    }
+}
+
+// A new inactive instance of the team `team`, of no unit, its newest, of the frame's run `this`,
+// which keeps its calling and condition teams' places, as `createInactiveTeam` prepends one to
+// its prototype's list.
+fn map_new_instance(team) {
+    let at = this.slots[team];
+    this.starts.insert(at, this.starts[at]);
+    this.states.insert(at, 0);
+    for later in (team + 1)..this.slots.len() {
+        this.slots[later] += 1;
+    }
+    this.map_shift_held(at, 1);
+    this.kept_changed = true;
+    at
+}
+
+// The places of the calling and the condition teams, and the next instance each condition team's
+// run visits, of the frame's run `this`, once an instance is put at `at`, `by` 1, or taken from
+// it, `by` -1: a place of the instance taken is none, and a next one past it its place.
+fn map_shift_held(at, by) {
+    this.calling = map_shifted(this.calling, at, by);
+    for level in 0..this.conds.len() {
+        this.conds[level] = map_shifted(this.conds[level], at, by);
+        let next = this.nexts[level];
+        if next != () && (next > at || (by > 0 && next == at)) {
+            this.nexts[level] = next + by;
+        }
+    }
+}
+
+// The place `place` once an instance is put at `at`, `by` 1, or taken from it, `by` -1; `()`
+// for none, or for the instance taken.
+fn map_shifted(place, at, by) {
+    if place == () || place < at {
+        place
+    } else if by < 0 && place == at {
+        ()
+    } else {
+        place + by
+    }
+}
+
+// Drops, of the frame's run `this`, each instance of the team `team` whose units are gone, out of
+// the world and riding nothing, as a dead object leaves its team and `TeamPrototype::updateState`
+// deletes an empty instance at the end of the frame they died before; one its units left this
+// frame stays to the frame's end. It reads each instance's units up to its first there, dropping
+// those gone before it, so a team whose instances last, as the civilians' of 768, reads none.
+fn map_prune(ctx, team) {
+    let entry = ctx.map.data.get("teams").at(team);
+    if entry.get("singleton") == true || entry.get("kept") == true {
+        return;
+    }
+    let instance = this.slots[team];
+    while instance < this.slots[team + 1] {
+        let at = this.starts[instance];
+        while at < this.starts[instance + 1] && !this.map_present(ctx, this.ids[at]) {
+            this.ids.remove(at);
+            this.map_shift_starts(instance, -1);
+            this.kept_changed = true;
+        }
+        let left = (this.states[instance] & 4) != 0;
+        if left || !this.map_drop_empty(ctx, team, instance) {
+            instance += 1;
+        }
+    }
+}
+
+// Whether the unit of the id `id` is still its team's, of the frame's run `this`: made this frame,
+// in the world, dead or not, or riding a container.
+fn map_present(ctx, id) {
+    this.map_fresh(id) || ctx.unit(id) != () || ctx.container_of(id) != ()
+}
+
+// Drops the instance `instance` of the team `team` when it holds no unit, of the frame's run
+// `this`, but an inactive one, being made, a singleton's, a player's own, and the calling and
+// condition teams the frame runs for (`TeamPrototype::updateState`); whether it dropped it.
+fn map_drop_empty(ctx, team, instance) {
+    let entry = ctx.map.data.get("teams").at(team);
+    let lasts = entry.get("singleton") == true || entry.get("kept") == true;
+    let empty = this.starts[instance] == this.starts[instance + 1];
+    let active = (this.states[instance] & 1) != 0;
+    let held = instance == this.calling || this.conds.contains(instance);
+    if !empty || lasts || !active || held {
+        return false;
+    }
+    this.starts.remove(instance);
+    this.states.remove(instance);
+    for later in (team + 1)..this.slots.len() {
+        this.slots[later] -= 1;
+    }
+    this.map_shift_held(instance, -1);
+    this.kept_changed = true;
+    true
+}
+
+// The living units of the instance `instance`, of the frame's run `this`, but those made this
+// frame and those inside a container, out of the world, which stay its; none for `()`. Its units
+// gone it drops, as they are no team's.
+fn map_instance_units(ctx, instance) {
+    if instance == () {
+        return [];
+    }
+    let units = [];
+    let at = this.starts[instance];
+    while at < this.starts[instance + 1] {
+        let id = this.ids[at];
+        if this.map_fresh(id) {
+            at += 1;
+            continue;
+        }
+        let unit = ctx.unit(id);
+        if unit == () {
+            if ctx.container_of(id) == () {
+                this.ids.remove(at);
+                this.map_shift_starts(instance, -1);
+                this.kept_changed = true;
+            } else {
+                at += 1;
+            }
+            continue;
+        }
+        if unit.is_alive {
+            units.push(unit);
+        }
+        at += 1;
+    }
+    units
+}
+
+// The living units of the team `named` names, of the frame's run `this`, as `map_instance` finds
+// its instance; none for a name of no team.
+fn map_team_units(ctx, named) {
+    this.map_instance_units(ctx, this.map_instance(ctx, named))
+}
+
+// Each unit of the team `named` names that rides inside a container, of the frame's run `this`,
+// with the container: `#{ id, container }`; none for a name of no team.
+fn map_team_riders(ctx, named) {
+    let instance = this.map_instance(ctx, named);
+    if instance == () {
+        return [];
+    }
+    let riders = [];
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        let id = this.ids[at];
+        if !this.map_fresh(id) && ctx.unit(id) == () {
+            let container = ctx.container_of(id);
+            if container != () {
+                riders.push(#{ id: id, container: container });
+            }
+        }
+    }
+    riders
+}
+
+// Takes the units of the instance `instance` off it, of the frame's run `this`, but those `kept`,
+// as they join their player's own; the instance stays to the frame's end.
+fn map_leave_instance(instance, kept) {
+    let start = this.starts[instance];
+    let len = this.starts[instance + 1] - start;
+    if len == 0 {
+        return;
+    }
+    this.ids.splice(start, len, kept);
+    this.map_shift_starts(instance, kept.len() - len);
+    this.states[instance] = this.states[instance] | 4;
+    this.kept_changed = true;
+}
+
+// Puts the unit `unit`, made this frame, on the instance `instance`, of the frame's run `this`,
+// under the name `named` names unless `()`.
+fn map_join(instance, unit, named) {
+    this.ids.insert(this.starts[instance + 1], unit.id);
+    this.map_shift_starts(instance, 1);
+    if named != () {
+        this.holders[named.get("name")] = unit.id;
+    }
+    this.fresh[`${unit.id}`] = unit;
+    this.kept_changed = true;
+}
+
+// Spawns a unit of the type `unit_type` for the team `team` of `map`, at the room nearest `at`
+// within 8 cells of 10, as the original's stand where they are put and push apart, its team's
+// player's, or of no player for a team of the neutral side; `()` with no room (campaign.md, A
+// made unit takes the room nearest its point).
+fn map_spawn(ctx, map, team, unit_type, at) {
+    let entry = map.data.get("teams").at(team);
+    let player = entry.get("player");
+    let room = ctx.room_near(unit_type, at, 10, 8);
+    if room == () {
+        ()
+    } else if player == () {
+        ctx.spawn_unit(unit_type, entry.get("team"), room)
+    } else {
+        ctx.spawn_unit(unit_type, entry.get("team"), room, ctx.players[player])
+    }
+}
+
+// Makes a unit of the frame's run `this`, as `createUnitOnTeamAt` makes one: of the type `of_type`
+// names on the team `team` names, of the name `named` names unless `()`, at the waypoint `way`
+// names; none while a living unit holds the name, of a type, a team or a waypoint the map has
+// none of, or past the 16,384 units the run keeps.
+fn make_map_unit(ctx, map, named, of_type, team_named, way) {
+    this.map_kept(ctx);
+    let unit_type = of_type.get("unit_type");
+    let team = team_named.get("team");
+    let at = this.map_waypoint(ctx, way);
+    if unit_type == () || team == () || at == () || this.ids.len() >= 16384 {
+        return;
+    }
+    if named != () && this.map_holds(ctx, map, named) {
+        return;
+    }
+    let unit = map_spawn(ctx, map, team, unit_type, at);
+    if unit != () {
+        this.map_join(this.map_instance_made(ctx, team), unit, named);
+    }
+}
+
+// A new instance of the team `named` names, of the frame's run `this`, as
+// `doCreateReinforcements` makes one: the most of each unit type its reinforcement brings, at its
+// starting waypoint, else at the waypoint `way` names; a singleton's one instance takes them. Of a
+// team that starts full, each starts inside the first of its own transports that takes it, those
+// made first (`PartitionSolver`); of a transport, each other the transport takes starts inside
+// it, in another made as it fills, and the transports deliver them to the waypoint, which sets the
+// instance active as they let them out (`AIMoveAndEvacuateState`), while the rest walk there;
+// with none, the instance is set active and walks there as one group. None for a team of no
+// reinforcement, a waypoint the map has none of, or past the 16,384 units the run keeps
+// (campaign.md, A reinforcement's transport delivers it).
+fn reinforce_map_team(ctx, map, named, way) {
+    this.map_kept(ctx);
+    let team = named.get("team");
+    let to = this.map_waypoint(ctx, way);
+    if team == () || to == () {
+        return;
+    }
+    let entry = map.data.get("teams").at(team);
+    let brings = entry.get("reinforcement");
+    if brings == () {
+        return;
+    }
+    let origin = brings.get("origin");
+    let from = if origin == () { to } else { this.map_waypoint(ctx, #{ waypoint: origin }) };
+    let first = this.slots[team];
+    let instance = if entry.get("singleton") == true && first < this.slots[team + 1] {
+        first
+    } else {
+        this.map_new_instance(team)
+    };
+    let carrier = brings.get("transport");
+    let transports = [];
+    if carrier != () {
+        let transport = map_spawn(ctx, map, team, carrier, from);
+        if transport != () {
+            this.map_join(instance, transport, ());
+            transports.push(transport);
+        }
+    }
+    let members = brings.get("members");
+    let full = brings.get("starts_full") == true;
+    // Of a team that starts full, a member type that carries another comes first, its transports
+    // made before the units they hold.
+    let order = [];
+    for each in 0..members.len() {
+        let carries = false;
+        let holder = members.at(each).get("unit_type");
+        for other in 0..members.len() {
+            if full && ctx.can_ride(members.at(other).get("unit_type"), holder) {
+                carries = true;
+                break;
+            }
+        }
+        if carries {
+            order.insert(0, each);
+        } else {
+            order.push(each);
+        }
+    }
+    let holders = [];
+    let walkers = [];
+    for each in order {
+        let member = members.at(each);
+        let unit_type = member.get("unit_type");
+        let carried = carrier != () && unit_type != carrier && ctx.can_ride(unit_type, carrier);
+        for count in 0..member.get("count") {
+            if this.ids.len() >= 16384 {
+                break;
+            }
+            let unit = ();
+            if full {
+                for holder in holders {
+                    unit = ctx.spawn_rider(holder, unit_type);
+                    if unit != () {
+                        break;
+                    }
+                }
+            }
+            if unit == () && carried && transports.len() > 0 {
+                unit = ctx.spawn_rider(transports[-1], unit_type);
+                if unit == () && this.ids.len() < 16383 {
+                    let transport = map_spawn(ctx, map, team, carrier, from);
+                    if transport != () {
+                        this.map_join(instance, transport, ());
+                        transports.push(transport);
+                        unit = ctx.spawn_rider(transport, unit_type);
+                    }
+                }
+            }
+            if unit == () {
+                unit = map_spawn(ctx, map, team, unit_type, from);
+                if unit != () {
+                    walkers.push(unit);
+                }
+            }
+            if unit != () {
+                this.map_join(instance, unit, ());
+                if full {
+                    holders.push(unit);
+                }
+            }
+        }
+    }
+    if transports.is_empty() {
+        this.map_activate(instance);
+        if from != to {
+            map_move(ctx, walkers, to);
+        }
+        return;
+    }
+    map_move(ctx, walkers, to);
+    map_move(ctx, transports, to);
+    let back = if brings.get("transports_exit") != true {
+        -1
+    } else if origin == () {
+        way.get("waypoint")
+    } else {
+        origin
+    };
+    // A transport past the 16,384 values the mode's state holds stays where it was made.
+    let deliveries = ctx.state.map_deliveries;
+    for transport in transports {
+        if deliveries.len() + 3 > 16384 {
+            break;
+        }
+        deliveries += [transport.id, back, 0];
+    }
+    ctx.state.map_deliveries = deliveries;
+}
+
+// The transports a reinforcement made, of the frame's run `this`, each as `AIMoveAndEvacuateState`
+// takes it on: once at its destination, or as far as it got, it lets its riders out, and once
+// empty sets its instance active, then, of a team whose transports leave, flies back to its
+// starting waypoint and is gone there (`AIMoveAndDeleteState`). A delivery is its transport's id,
+// the waypoint it leaves for, -1 for none, and its stage: 0 on its way, 1 letting out, 2 leaving.
+// The way out, as its way in, shows from the frame after its order (campaign.md, A
+// reinforcement's transport delivers it).
+fn deliver_map_teams(ctx) {
+    let deliveries = ctx.state.map_deliveries;
+    let kept = [];
+    let at = 0;
+    while at < deliveries.len() {
+        let id = deliveries[at];
+        let back = deliveries[at + 1];
+        let stage = deliveries[at + 2];
+        at += 3;
+        let transport = ctx.unit(id);
+        if transport == () {
+            continue;
+        }
+        if stage == 0 {
+            if !transport.has_destination {
+                map_order(ctx, [transport], "evacuate");
+                stage = 1;
+            }
+        } else if stage == 1 {
+            if transport.passengers.len() == 0 {
+                this.map_kept(ctx);
+                let instance = this.map_instance_of(id);
+                if instance != () {
+                    this.map_activate(instance);
+                }
+                if back < 0 {
+                    continue;
+                }
+                map_move(ctx, [transport], this.map_waypoint(ctx, #{ waypoint: back }));
+                stage = 2;
+            }
+        } else if !transport.has_destination {
+            ctx.remove_unit(transport);
+            continue;
+        }
+        kept += [id, back, stage];
+    }
+    if kept != deliveries {
+        ctx.state.map_deliveries = kept;
+    }
+}
+
+// The instance whose units hold the id `id`, of the frame's run `this`; `()` for an id of none.
+fn map_instance_of(id) {
+    let at = this.ids.index_of(id);
+    if at < 0 {
+        return ();
+    }
+    let instance = 0;
+    while this.starts[instance + 1] <= at {
+        instance += 1;
+    }
+    instance
+}
+
+// Its living units gone, with no death, of the team `named` names, of the frame's run `this`, and
+// off the team at once, so no later action of the frame takes them again (`Team::deleteTeam`); one
+// made this frame, which has not spawned, stays.
+fn delete_map_team(ctx, named) {
+    let instance = this.map_instance(ctx, named);
+    if instance == () {
+        return;
+    }
+    for unit in this.map_instance_units(ctx, instance) {
+        ctx.remove_unit(unit);
+    }
+    let made = [];
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        if this.map_fresh(this.ids[at]) {
+            made.push(this.ids[at]);
+        }
+    }
+    this.map_leave_instance(instance, made);
+}
+
+// Its units join the team `into` names, of the frame's run `this`, each of its own player still,
+// those of the team `from` names, and the team `into` names active: its first instance when
+// `getTeamNamed` finds none, as `findTeam` finds one, of a new one when it has none
+// (`doMergeTeamIntoTeam`) (campaign.md, A merge keeps each unit's player).
+fn merge_map_teams(ctx, from, into) {
+    let source = this.map_instance(ctx, from);
+    let team = into.get("team");
+    if source == () || team == () {
+        return;
+    }
+    let target = this.map_instance(ctx, into);
+    if target == () {
+        let first = this.slots[team];
+        target = if first < this.slots[team + 1] {
+            first
+        } else {
+            this.map_new_instance(team)
+        };
+        source = this.map_instance(ctx, from);
+    }
+    if target == source {
+        return;
+    }
+    let start = this.starts[source];
+    let len = this.starts[source + 1] - start;
+    if len > 0 {
+        let moved = this.ids.extract(start, len);
+        this.map_leave_instance(source, []);
+        this.ids.splice(this.starts[target + 1], 0, moved);
+        this.map_shift_starts(target, len);
+    }
+    this.map_activate(target);
+}
+
+// Takes the units of the team `named` names off it, of the frame's run `this`, as they join their
+// player's own (`doTeamStop`).
+fn disband_map_team(ctx, named) {
+    let instance = this.map_instance(ctx, named);
+    if instance != () {
+        this.map_leave_instance(instance, []);
+    }
+}
+
+// Orders the units of the team `params` names, of the frame's run `this`, along the path it names
+// from its waypoint nearest their middle, as one group when it says so, else each on its own
+// draws.
+fn follow_map_team(ctx, params) {
+    let units = this.map_team_units(ctx, params.at(0));
+    if units.is_empty() {
+        return;
+    }
+    let way = this.map_path_start(ctx, params.at(1).get("path"), map_middle(units));
+    if params.at(2) {
+        this.follow_map_path(ctx, units, way);
+    } else {
+        for unit in units {
+            this.follow_map_path(ctx, [unit], way);
+        }
+    }
+}
+
+// The living units the param `named` names, of the frame's run `this`: a team's, or a named unit
+// alone; none for a name of no unit or no team.
+fn map_units_of(ctx, map, named) {
+    if named.get("team") != () {
+        return this.map_team_units(ctx, named);
+    }
+    let unit = this.map_living(ctx, map, named);
+    if unit == () { [] } else { [unit] }
+}
+
+// Orders `units` into the buildings their first's player may garrison, nearest to it first, as
+// `canPlayerGarrison` lets a player into a structure whose entry gives it its riders' side, its
+// own or a neutral one that holds none: each building the infantry in turn while its room left
+// holds the next, a unit it cannot take passed over, as `doTeamGarrisonNearestBuilding` passes
+// over one not of `INFANTRY` or of `NO_GARRISON`; a leader of `MONEY_HACKER` takes its player's
+// internet centers in their place.
+fn garrison_nearest(ctx, units) {
+    if units.is_empty() {
+        return;
+    }
+    let leader = units[0];
+    let far = ctx.map.min.distance_to(ctx.map.max);
+    let found = [];
+    if leader.has_tag("money_hacker") {
+        for building in ctx.find(leader, leader.position, far, "allies:internet_center") {
+            if building.owner == leader.owner {
+                found.push(building);
+            }
+        }
+    } else {
+        for building in ctx.find(leader, leader.position, far, "allies:structure") {
+            if building.owner == leader.owner && building.is_garrison {
+                found.push(building);
+            }
+        }
+        for building in ctx.find(leader, leader.position, far, "neutrals:structure") {
+            if building.is_garrison && building.passengers.is_empty() {
+                found.push(building);
+            }
+        }
+    }
+    let near = [];
+    for building in found {
+        near.push(#{ unit: building, to: leader.position.distance_to(building.position) });
+    }
+    near.sort(|a, b| if a.to < b.to { -1 } else if a.to > b.to { 1 } else { 0 });
+    let next = 0;
+    for building in near {
+        let left = building.unit.room;
+        while left != () && left > 0 {
+            if next >= units.len() {
+                return;
+            }
+            let unit = units[next];
+            next += 1;
+            let takes = building.unit.room_of(unit);
+            if unit.has_tag("infantry") && !unit.has_tag("no_garrison") && takes != () {
+                if takes > left {
+                    next -= 1;
+                    break;
+                }
+                map_order(ctx, [unit], #{ enter: #{ target: #{ id: building.unit.id } } });
+                left -= takes;
+            }
+        }
+    }
+}
+
+// Orders `units` the orders `orders`; nothing for no unit.
+fn map_order(ctx, units, orders) {
+    if !units.is_empty() {
+        ctx.order(units, #{ orders: orders });
+    }
+}
+
+// Orders `units` to guard `point`, as one group, taking every target.
+fn map_guard(ctx, units, point) {
+    map_order(ctx, units, #{ guard: #{ at: [point.x, point.z], targets: "all" } });
+}
+
+// Orders `units` to attack `target`; nothing for no target.
+fn map_attack(ctx, units, target) {
+    if target != () {
+        map_order(ctx, units, #{ attack: #{ target: #{ id: target.id } } });
+    }
+}
+
+// The unit of `units` nearest `point` on the ground plane, the first of a tie; `()` of none.
+fn map_nearest(units, point) {
+    let best = ();
+    let least = 0;
+    for unit in units {
+        let x = unit.position.x - point.x;
+        let z = unit.position.z - point.z;
+        let distance = x * x + z * z;
+        if best == () || distance < least {
+            best = unit;
+            least = distance;
+        }
+    }
+    best
+}
+
+// Orders `units` to walk to `point`, as one group; nothing for no unit or no point.
+fn map_move(ctx, units, point) {
+    if !units.is_empty() && point != () {
+        ctx.order(units, #{ orders: #{ move: #{ to: [point.x, point.z] } } });
+    }
+}
+
+// The point of the waypoint `named` names, of the frame's run `this`; `()` for a name of none.
+fn map_waypoint(ctx, named) {
+    let at = named.get("waypoint");
+    if at == () {
+        return ();
+    }
+    this.map_ways(ctx);
+    this.ways[at].position
+}
+
+// Reads the map's waypoints into the frame's run `this` once a frame, in order, and the place of
+// each by its marker's name.
+fn map_ways(ctx) {
+    if this.ways != () {
+        return;
+    }
+    this.ways = ctx.map.markers("waypoint");
+    this.way_at = #{};
+    for at in 0..this.ways.len() {
+        this.way_at[this.ways[at].name] = at;
+    }
+}
+
+// The waypoint of the path `label` nearest `from` on the ground plane, the first of a tie, as
+// `getClosestWaypointOnPath` finds it, of the frame's run `this`; `()` for a path of none.
+fn map_path_start(ctx, label, from) {
+    this.map_ways(ctx);
+    let best = ();
+    let least = 0;
+    for way in this.ways {
+        let labels = way.params["labels"] ?? [];
+        if labels.contains(label) {
+            let x = way.position.x - from.x;
+            let z = way.position.z - from.z;
+            let distance = x * x + z * z;
+            if best == () || distance < least {
+                best = way;
+                least = distance;
+            }
+        }
+    }
+    best
+}
+
+// Orders `units` along a path from the waypoint `way`, of the frame's run `this`: to it, then on to
+// a link of each waypoint, drawn among those but the one back to the waypoint it came from, as
+// `AIFollowWaypointPathState` takes one, until a waypoint of no other link; at most 64 waypoints,
+// as the skirmish AI's follow, nothing for no waypoint (campaign.md, A path is ordered whole).
+fn follow_map_path(ctx, units, way) {
+    if way == () {
+        return;
+    }
+    ctx.order(units, #{ orders: #{ move: #{ to: [way.position.x, way.position.z] } } });
+    let prior = "";
+    let at = way;
+    for step in 1..64 {
+        let links = [];
+        for link in at.params["links"] ?? [] {
+            if link != prior && link in this.way_at {
+                links.push(link);
+            }
+        }
+        if links.is_empty() {
+            return;
+        }
+        prior = at.name;
+        at = this.ways[this.way_at[links[map_draw(ctx, 0, links.len() - 1)]]];
+        ctx.order(units, #{ orders: #{ waypoint: #{ to: [at.position.x, at.position.z] } } });
+    }
+}
+
+// The middle of `units`' positions on the ground plane, as `Team::getEstimateTeamPosition` and
+// the follow's center take it.
+fn map_middle(units) {
+    let x = num(0);
+    let z = num(0);
+    for unit in units {
+        x += unit.position.x;
+        z += unit.position.z;
+    }
+    vector(x / units.len(), 0, z / units.len())
 }

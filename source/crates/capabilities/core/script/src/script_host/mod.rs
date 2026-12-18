@@ -37,7 +37,7 @@ const MAX_FUNCTION_EXPR_DEPTH: usize = 32;
 /// Rhai bounds a value with every value below it, and checks a method's object whole after each
 /// call, so a bot's memory, `this`, meets these bounds after each of its methods: a value holds as
 /// many items in its arrays, and as many in its maps, as a memory holds values, and 64 KiB of
-/// text, past the names of the largest side's skirmish scripts (skirmish-ai.md, A bot keeps a
+/// text, past the names of the largest side's skirmish scripts (03-game-scripting.md, A bot keeps a
 /// memory between thinks).
 const MAX_STRING_SIZE: usize = 1 << 16;
 const MAX_ARRAY_SIZE: usize = ScriptHost::MOST_VALUES;

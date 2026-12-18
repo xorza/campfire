@@ -2,7 +2,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_common::{Tick, Ticks};
 use campfire_names::MatchNames;
-use campfire_script::{ListPlace, StateValue};
+use campfire_script::{ListPlace, StateType, StateValue};
 use campfire_sim::SimResource;
 use campfire_values::NameId;
 use serde::{Deserialize, Serialize};
@@ -128,6 +128,7 @@ impl SimResource for Timers {
     // among those due with it only while its number is the highest. A repeating timer of no
     // ticks would be due again as it fires, in the same tick, without end. A name the mode does
     // not declare has no text for `on_timer`, and a script past the mode's list no `on_timer`.
+    // Data of an enum's member has no declaration to read it by, as a script's data is never one.
     fn check(&self, world: &World) -> bool {
         let names = world.resource::<MatchNames>().count::<TimerId>();
         let mode = world.get_resource::<MatchMode>();
@@ -139,7 +140,8 @@ impl SimResource for Timers {
         let each = self.timers.iter().all(|timer| {
             let repeats = timer.every.is_none_or(|every| every >= Ticks::ONE);
             let named = timer.name.index() < names && timer.script.index() < scripts;
-            timer.seq < self.next_seq && repeats && named
+            let data = (timer.data.as_ref()).is_none_or(|data| data.kind() != StateType::Enum);
+            timer.seq < self.next_seq && repeats && named && data
         });
         ordered && each && self.next_seq <= Tick::LIMIT.get()
     }

@@ -1,9 +1,12 @@
 use bevy::ecs::message::Messages;
 use bevy::image::Image;
 use bevy::ui::InteractionDisabled;
+use campfire_mode::OptionValue;
 use campfire_test_packages::TestMode;
+use campfire_values::Scalar;
 
 use super::*;
+use crate::shell::campaign_run::CampaignRun;
 use crate::shell::shell_binding::samples;
 use crate::test_app;
 
@@ -18,7 +21,8 @@ fn shell() -> App {
     let mode = TestMode::Lane.packages().read();
     let texts = Texts::new(&mode, &[]).unwrap();
     app.insert_resource(ShellMode { mode, texts });
-    let binding = ShellBinding::bind(&samples::menu(), &samples::layout()).unwrap();
+    let binding =
+        ShellBinding::bind(&samples::menu(), &samples::campaigns(), &samples::layout()).unwrap();
     app.insert_resource(ShellMenus(binding));
     app.update();
     app.update();
@@ -96,4 +100,37 @@ fn the_shell_leaves_as_its_window_is_closed() {
     (app.world_mut()).write_message(WindowCloseRequested { window });
     app.update();
     assert_eq!(exits(&app), 1);
+}
+
+#[test]
+fn a_campaigns_button_picks_it_and_shows_its_levels() {
+    let mut app = shell();
+    let mode = TestMode::Skirmish.packages().read();
+    let hard = OptionValue {
+        name: samples::name("difficulty"),
+        value: Scalar::Int(2),
+    };
+    let plays = std::slice::from_ref(&hard);
+    let maps = mode.maps().unwrap();
+    let campaigns = ShellCampaigns::of(&samples::campaigns(), plays, &maps, mode.data());
+    app.insert_resource(campaigns.unwrap());
+    // `usa`, in the single player's drop-down, shows the levels' alone and picks `usa`.
+    let [main, single, levels, usa] = [1, 5, 11, 10];
+    click(&mut app, 2, PointerButton::Primary);
+    assert!(shown(&mut app, single));
+    assert!(!shown(&mut app, levels));
+    click(&mut app, usa, PointerButton::Secondary);
+    assert_eq!(
+        app.world().resource::<ShellCampaigns>().run(hard.clone()),
+        None
+    );
+    click(&mut app, usa, PointerButton::Primary);
+    assert!(shown(&mut app, levels));
+    assert!(!shown(&mut app, single));
+    assert!(!shown(&mut app, main));
+    let missions = samples::campaigns()[1].missions.clone();
+    assert_eq!(
+        app.world().resource::<ShellCampaigns>().run(hard.clone()),
+        Some(CampaignRun::new(missions, hard))
+    );
 }

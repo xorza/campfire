@@ -21,10 +21,13 @@ pub(crate) struct ShellMap {
 }
 
 impl ShellMaps {
-    /// The maps of `mode` that have a preview, their names of `texts`; an error for a preview that
-    /// does not read, or for a mode of none.
-    pub(crate) fn of(mode: &ModeRead, texts: &Texts) -> Result<Self, ShellLoadError> {
-        let names = (mode.maps()).map_err(|error| ShellLoadError::Maps(Box::new(error)))?;
+    /// The maps of `mode`, of the names `names`, that have a preview, their names of `texts`; an
+    /// error for a preview that does not read, or for a mode of none.
+    pub(crate) fn of(
+        mode: &ModeRead,
+        texts: &Texts,
+        names: Vec<MapName>,
+    ) -> Result<Self, ShellLoadError> {
         let package = mode.mode().package;
         let header = &package.header;
         let mut maps = Vec::with_capacity(names.len());

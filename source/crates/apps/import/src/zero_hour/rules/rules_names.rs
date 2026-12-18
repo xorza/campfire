@@ -17,6 +17,9 @@ pub(crate) const BUILDER: &str = "builder";
 pub(crate) const ATTACKER: &str = "attacker";
 pub(crate) const START_MONEY: &str = "start_money";
 
+/// The mode's option of the level of difficulty a map's scripts run at.
+pub(crate) const DIFFICULTY: &str = "difficulty";
+
 /// The names the import's stages write that the rules package beside the mode declares,
 /// `source/packages/zero-hour/data/rules.toml`, each checked once as the import's rules are
 /// read, and the filters the stages write, made of them: a stage takes a name, never its text.
@@ -76,11 +79,12 @@ pub(crate) struct RulesNames {
     /// The tag of a type that counts for a multiplayer victory (09-zero-hour.md, Defeat by the
     /// last building that counts).
     pub(crate) counts_for_victory: DeclaredName,
-    /// The tags of a structure, a wall, a base defense, infantry, a vehicle and an aircraft, of the
-    /// objects' `KindOf` and `FenceWidth`.
+    /// The tags of a structure, a wall, a base defense, a tech building's base defense, infantry, a
+    /// vehicle and an aircraft, of the objects' `KindOf` and `FenceWidth`.
     pub(crate) structure: DeclaredName,
     pub(crate) wall: DeclaredName,
     pub(crate) base_defense: DeclaredName,
+    pub(crate) tech_base_defense: DeclaredName,
     pub(crate) infantry: DeclaredName,
     pub(crate) vehicle: DeclaredName,
     pub(crate) aircraft: DeclaredName,
@@ -233,6 +237,9 @@ pub(crate) struct RulesNames {
     /// weapon reaches and a mine detector detects alone.
     pub(crate) mine: DeclaredName,
     pub(crate) demo_trap: DeclaredName,
+    /// The tag of an inert object, of `KindOf = INERT`, as a radiation field, which counts for no
+    /// player's objects, as `Team::hasAnyObjects` skips it.
+    pub(crate) inert: DeclaredName,
     /// The tag of a cliff jumper, of `KindOf = CLIFF_JUMPER`, which a disguise passes over.
     pub(crate) cliff_jumper: DeclaredName,
     /// The tag of a money hacker, of `KindOf = MONEY_HACKER`, which an Internet Center takes.
@@ -335,9 +342,17 @@ pub(crate) struct RulesNames {
     pub(crate) rally: DeclaredName,
     pub(crate) place: DeclaredName,
     /// The tag of a marker made from a waypoint, which the mode's scripts find the waypoints by,
-    /// and its param, the waypoint's name.
+    /// and its params, the labels of the paths it is a point of and the markers of the waypoints
+    /// it links to, which a bot walks a path by (09-zero-hour.md, A waypoint's links and labels are
+    /// its marker's params).
     pub(crate) waypoint: DeclaredName,
-    pub(crate) waypoint_name: DeclaredName,
+    pub(crate) labels: DeclaredName,
+    pub(crate) links: DeclaredName,
+    /// The tag of a marker made from an area a map's scripts name (09-zero-hour.md, An area is a
+    /// marker of a region).
+    pub(crate) area: DeclaredName,
+    /// The param of a waypoint's or an area's marker that keeps its name in the map.
+    pub(crate) marker_name: DeclaredName,
     /// The surfaces a walker moves on, the ground and the water, of a locomotor's `Surfaces`
     /// (09-zero-hour.md, Water is a surface).
     pub(crate) ground: DeclaredName,
@@ -426,10 +441,11 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 52] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 54] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
+            (ObjectKind::TechBaseDefense, &self.tech_base_defense),
             (ObjectKind::Infantry, &self.infantry),
             (ObjectKind::Vehicle, &self.vehicle),
             (ObjectKind::Aircraft, &self.aircraft),
@@ -469,6 +485,7 @@ impl RulesNames {
             (ObjectKind::BallisticMissile, &self.ballistic_missile),
             (ObjectKind::Mine, &self.mine),
             (ObjectKind::Demotrap, &self.demo_trap),
+            (ObjectKind::Inert, &self.inert),
             (ObjectKind::CliffJumper, &self.cliff_jumper),
             (ObjectKind::MoneyHacker, &self.money_hacker),
             (ObjectKind::Parachutable, &self.parachutable),
@@ -608,6 +625,7 @@ impl Default for RulesNames {
             enter: name("enter"),
             counts_for_victory: name("counts_for_victory"),
             base_defense: name("base_defense"),
+            tech_base_defense: name("tech_base_defense"),
             radar: name("radar"),
             camouflaged: AnyOf::new(vec![
                 tagged(&name("can_stealth"), false),
@@ -712,6 +730,7 @@ impl Default for RulesNames {
             ballistic_missile: name("ballistic_missile"),
             mine: name("mine"),
             demo_trap: name("demo_trap"),
+            inert: name("inert"),
             cliff_jumper: name("cliff_jumper"),
             money_hacker: name("money_hacker"),
             parachutable: name("parachutable"),
@@ -751,7 +770,10 @@ impl Default for RulesNames {
             rally: name("rally"),
             place: name("place"),
             waypoint: name("waypoint"),
-            waypoint_name: name("name"),
+            labels: name("labels"),
+            links: name("links"),
+            area: name("area"),
+            marker_name: name("name"),
             ground: name("ground"),
             water: name("water"),
             air: name("air"),

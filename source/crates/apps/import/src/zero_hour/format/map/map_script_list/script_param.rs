@@ -74,6 +74,10 @@ pub(crate) enum ParamType {
 }
 
 impl ParamType {
+    /// The operators of a comparison, in the order of their numbers (`Parameter::LESS_THAN` to
+    /// `NOT_EQUAL`).
+    pub(crate) const COMPARISONS: [&str; 6] = ["<", "<=", "==", ">=", ">", "!="];
+
     /// Every type, by its number in a file.
     const ALL: [Self; 52] = [
         Self::Int,

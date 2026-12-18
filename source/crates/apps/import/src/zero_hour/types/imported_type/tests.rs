@@ -656,7 +656,7 @@ const LIVING: &str = "Object Soldier
   End
 End
 Object Center
-  KindOf = STRUCTURE MP_COUNT_FOR_VICTORY FS_BASE_DEFENSE COMMANDCENTER
+  KindOf = STRUCTURE MP_COUNT_FOR_VICTORY FS_BASE_DEFENSE TECH_BASE_DEFENSE COMMANDCENTER
   BuildCost = 2000
   Body = StructureBody ModuleTag_02
     MaxHealth = 5000.0
@@ -1002,6 +1002,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
                 "counts_for_victory",
                 "structure",
                 "base_defense",
+                "tech_base_defense",
                 "command_center",
                 "faction_structure",
             ],

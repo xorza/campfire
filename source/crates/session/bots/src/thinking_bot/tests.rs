@@ -1,5 +1,6 @@
 use campfire_capabilities::Order;
 use campfire_harness::{FixedMatch, FixedSession};
+use campfire_mode::InputType;
 use campfire_package::{LoadProblem, ModePackages, ScriptProblem};
 use campfire_script::{ApiError, FailureKind, MemoryRefusal};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
@@ -7,6 +8,7 @@ use campfire_visibility::DataKind;
 
 use super::*;
 use crate::bot_script::BotScript;
+use crate::bot_script::error::BotScriptError;
 use crate::bot_script::tests::Heard;
 use crate::order_script::OrderScript;
 
@@ -171,6 +173,50 @@ fn a_bots_think_fails_on_what_is_no_unit_no_directive_not_its_own_or_past_its_bu
 }
 
 #[test]
+fn a_bots_think_sends_the_modes_inputs_as_an_order_script_does_or_fails() {
+    // The proving mode declares `fund`, an integer, and `pick`, a text: a think's two inputs give
+    // the payloads an order script's two give, in the order sent.
+    let inputs = "\n[inputs]\nfund = \"int\"\npick = \"string\"\n";
+    let with = |body: &str| {
+        let mut tree = proving(&format!("fn on_bot_think(ctx) {{ {body} }}"));
+        tree.edit("modes/proving/data/mode.toml", Edit::Append(inputs));
+        let (packages, fixed) = (
+            tree.packages(),
+            FixedSession::new(tree.packages(), 2).start(),
+        );
+        (packages, fixed)
+    };
+    let (packages, mut fixed) = with("ctx.input(\"fund\", 4000); ctx.input(\"pick\", \"oak\");");
+    let thought = think(&packages, &mut fixed, 100_000).unwrap();
+    let script = "[[input]]\ntick = 0\nname = \"fund\"\nvalue = 4000\n\
+                  [[input]]\ntick = 0\nname = \"pick\"\nvalue = \"oak\"\n";
+    let expected = scripted(&packages, &mut fixed, script);
+    assert_eq!(thought.inputs.len(), 2);
+    assert_eq!(thought.inputs, expected.inputs);
+    assert_eq!(thought.sent, []);
+    // A name the mode does not declare, and a value of another type, fail as an order script's
+    // do; a value of no input's type fails the call.
+    let name = |text| DeclaredName::new(text).unwrap();
+    let (packages, mut fixed) = with("ctx.input(\"gift\", 1);");
+    let undeclared = think(&packages, &mut fixed, 100_000).unwrap_err();
+    assert!(
+        matches!(&undeclared, ThinkError::Names(BotScriptError::NoInput(of)) if *of == name("gift")),
+        "{undeclared}"
+    );
+    let (packages, mut fixed) = with("ctx.input(\"fund\", \"4000\");");
+    let typed = think(&packages, &mut fixed, 100_000).unwrap_err();
+    assert!(
+        matches!(&typed, ThinkError::Names(BotScriptError::InputType { name: of, declared: InputType::Int }) if *of == name("fund")),
+        "{typed}"
+    );
+    let (packages, mut fixed) = with("ctx.input(\"fund\", #{ a: 1 });");
+    let ThinkError::Call(failed) = think(&packages, &mut fixed, 100_000).unwrap_err() else {
+        panic!("a table is no input's value");
+    };
+    assert_eq!(failed.kind(), FailureKind::Api(ApiError::NotAnInput));
+}
+
+#[test]
 fn a_bot_reads_its_data_file_and_keeps_its_memory_between_thinks() {
     // The walker reads `data/walker.toml` of the mode's package, its tables, lists and values,
     // and counts its thinks in its memory, `this`: each think moves its hero to (10 × the count
@@ -273,15 +319,18 @@ fn a_bot_script_may_use_only_what_a_bots_think_may() {
 #[test]
 fn a_bots_think_reads_what_its_units_may_start() {
     // The bot stops its barracks when they may train a guard, for its player's 100 gold, and its
-    // hero may not start its first ability, `fan`, as a think lists trains and builds alone.
-    // Before the first tick no holdings count the units, so nothing may start; after it, the
-    // stop goes to both barracks in one order.
+    // hero when it may start its first ability, `fan`, a cast in a direction, which the mode has
+    // it learn at the end of tick 0. The holdings count the units the match starts with, so before
+    // the first tick the barracks' stop goes alone, and after it the hero's goes too.
     let script = r#"
 fn on_bot_think(ctx) {
     let barracks = ctx.own_units("barracks");
     let hero = ctx.own_units(ctx.params.hero)[0];
-    if ctx.can_start(barracks[0], "train_guard") && !ctx.can_start(hero, "fan") {
+    if ctx.can_start(barracks[0], "train_guard") {
         ctx.order(barracks, #{ orders: "stop" });
+    }
+    if ctx.can_start(hero, "fan") {
+        ctx.order([hero], #{ orders: "stop" });
     }
 }
 "#;
@@ -290,9 +339,9 @@ fn on_bot_think(ctx) {
         tree.packages(),
         FixedSession::new(tree.packages(), 2).start(),
     );
-    assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 0);
-    fixed.step();
     assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 1);
+    fixed.step();
+    assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 2);
 }
 
 #[test]
@@ -351,6 +400,42 @@ fn a_paced_bot_thinks_in_its_phase_and_waits_out_a_spent_budget() {
     assert_eq!(play(&mut fixed, 4, 10), 0);
     assert_eq!(play(&mut fixed, 5, 100_000), 1);
     assert_eq!(play(&mut fixed, 6, 100_000), 0);
+}
+
+#[test]
+fn a_bots_think_reads_what_an_action_aims_at_and_what_its_units_began() {
+    // The lancer's fan aims in a direction, its quake at a point, its snare at none and its attack
+    // at a unit; no package names `gone`. Once the hero learned its abilities, the first think
+    // finds no action begun and orders the fan, of a windup of 4 ticks; the next finds the fan
+    // begun, as its cooldown keeps it from starting again, and stops the hero.
+    let script = r#"
+fn on_bot_think(ctx) {
+    let aims = [ctx.aim("fan"), ctx.aim("quake"), ctx.aim("snare"), ctx.aim("attack")];
+    if aims != ["direction", "point", "none", "unit"] || ctx.aim("gone") != () {
+        return;
+    }
+    let hero = ctx.own_units(ctx.params.hero);
+    let begun = ctx.begun(hero[0]);
+    if begun == "fan" {
+        ctx.order(hero, #{ orders: "stop" });
+    } else if begun == () && ctx.can_start(hero[0], "fan") {
+        ctx.order(hero, #{ orders: #{ slot: #{ slot: "fan", target: #{ point: [5, 0] } } } });
+    }
+}
+"#;
+    let tree = proving(script);
+    let (packages, mut fixed) = (
+        tree.packages(),
+        FixedSession::new(tree.packages(), 2).start(),
+    );
+    fixed.step();
+    let first = think(&packages, &mut fixed, 100_000).unwrap();
+    assert_eq!(first.sent.len(), 1);
+    let _ = fixed.send(0, Tick::new(1), &Order::payload(&first.sent));
+    fixed.step();
+    let second = think(&packages, &mut fixed, 100_000).unwrap();
+    assert_eq!(second.sent.len(), 1);
+    assert_ne!(second.sent, first.sent);
 }
 
 #[test]

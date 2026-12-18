@@ -17,6 +17,7 @@ use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
 use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
+use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
@@ -53,6 +54,23 @@ pub enum ImportLoss {
     UnnamedLooks { looks: usize },
     /// A waypoint of a map past its bounds, by its name, which the import drops.
     Waypoint { map: MapName, waypoint: String },
+    /// An area of a map's scripts of a point past its bounds or of edges that cross, by its name,
+    /// which the import drops (09-zero-hour.md, An area is a marker of a region).
+    Area { map: MapName, area: String },
+    /// A map's path label that reads as a number, which the import drops from each waypoint, as a
+    /// marker's text is no number.
+    Label { map: MapName, label: String },
+    /// Two of a map's sides that regard each other apart, one of them an enemy or an ally the
+    /// other is not, which play as the relation of either, an enemy's first (campaign.md, A pair's
+    /// relation is either side's, an enemy's first).
+    Relation { map: MapName, sides: String },
+    /// A campaign of no mission, or of a mission whose map the import does not write, by its name
+    /// and the map's path, which no button plays (campaign.md, A campaign is the shell's list of
+    /// missions).
+    Campaign {
+        campaign: String,
+        map: Option<String>,
+    },
     /// A map's road segments of a type the import does not draw (09-zero-hour.md, A road's type is
     /// `Roads.ini`'s).
     Road { map: MapName, dropped: DroppedRoads },
@@ -134,9 +152,12 @@ pub enum ImportLoss {
     /// An audio event, by its name, or a part of how the game plays it, the import does not
     /// convert (09-zero-hour.md, Sound).
     Sound(Dropped<SoundDropCause>),
-    /// A name of the skirmish AI's data the import does not convert (skirmish-ai.md, A script
+    /// A name of the skirmish AI's data the import does not convert (09-zero-hour.md, A script
     /// keeps its parts and its parameters by type).
     Skirmish(Dropped<SkirmishDropCause>),
+    /// A part of a map's scripts the mode does not run, by the map's name and the part's
+    /// (09-zero-hour.md, A map's scripts run as its mode's).
+    MapScript(Dropped<MapScriptDropCause>),
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).
     Contain(Dropped<ContainDropCause>),
@@ -205,6 +226,25 @@ impl Display for ImportLoss {
             Self::Waypoint { map, waypoint } => write!(
                 f,
                 "a map's waypoint past its bounds is dropped: {map}, {waypoint}"
+            ),
+            Self::Area { map, area } => write!(
+                f,
+                "a map's area past its bounds or of crossed edges is dropped: {map}, {area}"
+            ),
+            Self::Label { map, label } => write!(
+                f,
+                "a map's path label of a number is dropped: {map}, {label}"
+            ),
+            Self::Relation { map, sides } => write!(
+                f,
+                "two of a map's sides that regard each other apart play as one relation: {map}, \
+                 {sides}"
+            ),
+            Self::Campaign { campaign, map } => write!(
+                f,
+                "a campaign of no mission, or of a map not imported, is not played: {campaign}, \
+                 {}",
+                map.as_deref().unwrap_or("no mission")
             ),
             Self::Road { map, dropped } => {
                 write!(f, "a map's road segments are not drawn: {map}, {dropped}")
@@ -292,6 +332,7 @@ impl Display for ImportLoss {
             Self::Power(button) => write!(f, "a special power is not a cast: {button}"),
             Self::Sound(event) => write!(f, "a sound is not played whole: {event}"),
             Self::Skirmish(name) => write!(f, "a skirmish AI's name is not converted: {name}"),
+            Self::MapScript(part) => write!(f, "a map's script part is not run: {part}"),
             Self::Contain(contain) => {
                 write!(
                     f,
@@ -351,6 +392,7 @@ dropped_losses!(
     Power(PowerDropCause),
     Sound(SoundDropCause),
     Skirmish(SkirmishDropCause),
+    MapScript(MapScriptDropCause),
     Contain(ContainDropCause),
     Heal(HealDropCause),
     Crate(CrateDropCause),

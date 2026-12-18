@@ -1,6 +1,8 @@
+use campfire_common::StableNumber;
 use campfire_geometry::{Placed, Shape};
 use campfire_math::Distance;
 use campfire_names::Filter;
+use campfire_sim::StableId;
 use campfire_values::{Named, Param, Tag, Team, UnitType};
 use campfire_visibility::DataKind;
 
@@ -40,6 +42,15 @@ impl ViewApi {
             .bind(field("position", "where it stands"), |unit: &mut Unit| {
                 unit.read(|row| row.position)
             })
+            .bind(
+                field(
+                    "id",
+                    "its stable id, which names it from one call to the next, as a bot's memory \
+                     keeps its units",
+                ),
+                // The id's bits as an int, which keeps each id apart.
+                |unit: &mut Unit| u64::from(unit.id).cast_signed(),
+            )
             .bind(
                 field(
                     "radius",
@@ -149,8 +160,21 @@ impl ViewApi {
         );
     }
 
-    /// `ctx.find`, `ctx.find_visible` and `ctx.nearest_visible`.
+    /// `ctx.unit`, `ctx.find`, `ctx.find_visible` and `ctx.nearest_visible`.
     pub fn register_queries(api: &mut ApiBuilder<'_>) {
+        let unit = MemberDecl::call(
+            "unit",
+            &[&["id"]],
+            "the unit of the stable id `id`, as `unit.id` gives it, living or dead; `()` for a \
+             unit gone, one out of the world inside a container, or an id of no unit, as a \
+             script keeps its units by their ids from one call to the next",
+        );
+        api.call(unit, |ctx: &mut Ctx, id: i64| {
+            let id = u64::try_from(id)
+                .ok()
+                .map(|bits| StableId::from(StableNumber::new(bits)));
+            Ok(ctx.view().unit_value(id))
+        });
         let find = MemberDecl::call(
             "find",
             &[&["of", "position", "radius", "filter"]],

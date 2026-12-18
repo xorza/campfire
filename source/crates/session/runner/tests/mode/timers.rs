@@ -29,6 +29,10 @@ fn a_restore_check_needs_the_timers_in_order_and_numbered_below_the_next() {
     let mut unlisted = timers.clone();
     unlisted.timers_mut()[0].script = ListPlace::new(1).unwrap();
     assert!(!unlisted.check(&world));
+    // Data of an enum's member, which no script's data is, fails.
+    let mut member = timers.clone();
+    member.timers_mut()[0].data = Some(StateValue::Member(0));
+    assert!(!member.check(&world));
     let mut swapped = timers.clone();
     swapped.timers_mut().swap(0, 1);
     assert!(!swapped.check(&world));

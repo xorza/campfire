@@ -427,14 +427,20 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
     let money = [5000, 10000, 20000].map(Scalar::Int).into();
     assert_eq!(
         data.options,
-        BTreeMap::from([(
-            declared("start_money"),
-            OptionData::new(money, Scalar::Int(10000)).unwrap()
-        )])
+        BTreeMap::from([
+            (
+                declared("start_money"),
+                OptionData::new(money, Scalar::Int(10000)).unwrap()
+            ),
+            (
+                declared("difficulty"),
+                OptionData::new([0, 1, 2].map(Scalar::Int).into(), Scalar::Int(1)).unwrap()
+            ),
+        ])
     );
-    // Each of the eight players regards the neutral team as neutral, as the original's players
+    // Each of the fifteen players regards the neutral team as neutral, as the original's players
     // regard its neutral player.
-    let neutral: Vec<RelationData> = (1..=8)
+    let neutral: Vec<RelationData> = (1..=15)
         .map(|player| RelationData {
             teams: [declared(&format!("player_{player}")), declared("neutral")],
             relation: Relation::Neutral,
@@ -456,13 +462,17 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
         Capability::Combat,
         Capability::Vision,
     ];
-    // Eight players, each a team of one slot, and the neutral team of none.
-    assert_eq!(manifest.teams.len(), 9);
-    assert!(
-        manifest.teams[..8]
-            .iter()
-            .all(|team| team.player_slots == 1)
-    );
+    // Eight players, each a team of one slot of room for eight, seven more teams of a map's
+    // sides, of no slot and room for one, and the neutral team of none.
+    let counts: Vec<[u32; 2]> = (manifest.teams.iter())
+        .map(|team| [team.player_slots, team.most.unwrap_or(team.player_slots)])
+        .collect();
+    let expected: Vec<[u32; 2]> = [[1, 8]; 8]
+        .into_iter()
+        .chain([[0, 1]; 7])
+        .chain([[0, 0]])
+        .collect();
+    assert_eq!(counts, expected);
     assert!(
         drives
             .iter()
@@ -770,6 +780,9 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
          team-player-3 = Player 3\nteam-player-4 = Player 4\nteam-player-5 = Player 5\n\
          team-player-6 = Player 6\nteam-player-7 = Player 7\nteam-player-8 = Player 8\n\
+         team-player-9 = Player 9\nteam-player-10 = Player 10\nteam-player-11 = Player 11\n\
+         team-player-12 = Player 12\nteam-player-13 = Player 13\nteam-player-14 = Player 14\n\
+         team-player-15 = Player 15\n\
          team-neutral = Neutral\n\
          action-build-americabarracks = Barracks & {\"{\"}Yard{\"}\"}\n\
          action-build-americapowerplant = AmericaPowerPlant\n\

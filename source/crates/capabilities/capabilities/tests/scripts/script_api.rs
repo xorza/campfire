@@ -655,40 +655,31 @@ fn the_data_fields_are_the_schemas() {
 /// The names the registry binds that no package's script uses yet, in the registry's order: each
 /// is a capability's rule an engine test's script proves, which a mode of the genre it serves
 /// calls, as a mode's end, a player's resources and supply, or a unit's pools and level.
-const UNUSED: [&str; 33] = [
+const UNUSED: [&str; 24] = [
     "Ctx.cancel_timer",
     "Ctx.capture",
-    "Ctx.kill",
     "Ctx.land",
     "Ctx.origin",
     "Ctx.range",
-    "Ctx.relation",
     "Ctx.remove_player_modifier",
     "Ctx.set_bounty_share",
     "Ctx.set_out",
-    "Ctx.set_relation",
     "Ctx.take_resource",
     "Damage.action",
     "Damage.hit",
-    "Data.keys",
     "Heal.action",
     "Heal.is_leech",
     "Hit.direction",
-    "Marker.name",
     "MatchResult.is_draw",
     "MatchResult.winner",
     "Player.supply_cap",
     "Player.supply_used",
     "Unit.load",
     "Unit.modifier",
-    "Unit.node_amount",
     "Unit.points",
     "Unit.pool",
-    "Unit.radius",
     "Unit.track_level",
     "Unit.xp",
-    "Vector.direction_to",
-    "Vector.rotated",
 ];
 
 /// The most bytes a test reads of one package script: far past the largest.

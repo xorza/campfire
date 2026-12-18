@@ -1,5 +1,5 @@
 use campfire_common::DeclaredName;
-use campfire_values::PackagePath;
+use campfire_values::{PackagePath, Scalar};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -9,13 +9,17 @@ use crate::error::ShellFileError;
 use crate::lobby_menu::LobbyMenu;
 use crate::options_menu::OptionsMenu;
 use crate::setup_menu::SetupMenu;
+use crate::shell_campaign::ShellCampaign;
 
-/// A mode's `client/shell.toml`: the shell the client opens with no session, its main menu, and
-/// the setup of a match, the options menu and the lobby its menu opens, if any; a mode of no file
-/// has no shell (02-engine-core.md, The shell file binds the menus).
+/// A mode's `client/shell.toml`: the shell the client opens with no session, its main menu, the
+/// setup of a match, the options menu and the lobby its menu opens, if any, and the campaigns its
+/// buttons play; a mode of no file has no shell (02-engine-core.md, The shell file binds the
+/// menus).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ShellFile {
     main_menu: MainMenu,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    campaigns: Vec<ShellCampaign>,
     #[serde(skip_serializing_if = "Option::is_none")]
     setup: Option<SetupMenu>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,8 +54,10 @@ pub struct MenuButton {
 }
 
 /// What a click on a menu's button does: show a drop-down of the menu, the others hidden, open
-/// the shell's setup of a match, its options menu or its lobby in the menu's place, or leave the
-/// shell.
+/// the shell's setup of a match, its options menu or its lobby in the menu's place, pick a
+/// campaign of the shell's and show a drop-down, play the picked campaign from its first mission,
+/// the mode's option `option` at `value`, or leave the shell (campaign.md, A campaign is the
+/// shell's list of missions).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MenuAction {
@@ -59,13 +65,26 @@ pub enum MenuAction {
     Setup,
     Options,
     Lobby,
+    Campaign {
+        campaign: DeclaredName,
+        show: DeclaredName,
+    },
+    PlayCampaign {
+        option: DeclaredName,
+        value: Scalar,
+    },
     Leave,
 }
 
 impl ShellFile {
-    /// The shell of `main_menu` and the `screens` it opens; an error for a button that opens a
-    /// screen of none.
-    pub fn new(main_menu: MainMenu, screens: ShellScreens) -> Result<Self, ShellFileError> {
+    /// The shell of `main_menu`, the `screens` it opens and the `campaigns` it plays; an error for
+    /// a button that opens a screen of none or picks a campaign of none, for a campaign named
+    /// twice or of no mission, and for a button that plays a campaign in a shell of none.
+    pub fn new(
+        main_menu: MainMenu,
+        screens: ShellScreens,
+        campaigns: Vec<ShellCampaign>,
+    ) -> Result<Self, ShellFileError> {
         let ShellScreens {
             setup,
             options,
@@ -73,7 +92,7 @@ impl ShellFile {
         } = screens;
         for button in &main_menu.buttons {
             let window = || button.window.clone();
-            match button.action {
+            match &button.action {
                 MenuAction::Setup if setup.is_none() => {
                     return Err(ShellFileError::NoSetup(window()));
                 }
@@ -82,6 +101,14 @@ impl ShellFile {
                 }
                 MenuAction::Lobby if lobby.is_none() => {
                     return Err(ShellFileError::NoLobby(window()));
+                }
+                MenuAction::Campaign { campaign, .. }
+                    if !campaigns.iter().any(|held| held.name == *campaign) =>
+                {
+                    return Err(ShellFileError::NoCampaign(campaign.clone()));
+                }
+                MenuAction::PlayCampaign { .. } if campaigns.is_empty() => {
+                    return Err(ShellFileError::NoCampaigns(window()));
                 }
                 _ => {}
             }
@@ -94,8 +121,20 @@ impl ShellFile {
         {
             return Err(ShellFileError::NoSetup(host.clone()));
         }
+        for (at, campaign) in campaigns.iter().enumerate() {
+            if campaigns[..at]
+                .iter()
+                .any(|before| before.name == campaign.name)
+            {
+                return Err(ShellFileError::CampaignTwice(campaign.name.clone()));
+            }
+            if campaign.missions.is_empty() {
+                return Err(ShellFileError::NoMission(campaign.name.clone()));
+            }
+        }
         Ok(Self {
             main_menu,
+            campaigns,
             setup,
             options,
             lobby,
@@ -104,6 +143,11 @@ impl ShellFile {
 
     pub const fn main_menu(&self) -> &MainMenu {
         &self.main_menu
+    }
+
+    /// The campaigns its buttons play, each of a name of its own and one mission at least.
+    pub fn campaigns(&self) -> &[ShellCampaign] {
+        &self.campaigns
     }
 
     /// Its setup of a match, none of a shell that sets up none.
@@ -148,7 +192,7 @@ impl MainMenu {
             {
                 return Err(ShellFileError::ButtonTwice(button.window.clone()));
             }
-            if let MenuAction::Show(menu) = &button.action
+            if let MenuAction::Show(menu) | MenuAction::Campaign { show: menu, .. } = &button.action
                 && !menus.contains(menu)
             {
                 return Err(ShellFileError::NoMenu(menu.clone()));
@@ -184,6 +228,8 @@ impl<'de> Deserialize<'de> for ShellFile {
         struct Fields {
             main_menu: MainMenu,
             #[serde(default)]
+            campaigns: Vec<ShellCampaign>,
+            #[serde(default)]
             setup: Option<SetupMenu>,
             #[serde(default)]
             options: Option<OptionsMenu>,
@@ -192,6 +238,7 @@ impl<'de> Deserialize<'de> for ShellFile {
         }
         let Fields {
             main_menu,
+            campaigns,
             setup,
             options,
             lobby,
@@ -201,7 +248,7 @@ impl<'de> Deserialize<'de> for ShellFile {
             options,
             lobby,
         };
-        Self::new(main_menu, screens).map_err(D::Error::custom)
+        Self::new(main_menu, screens, campaigns).map_err(D::Error::custom)
     }
 }
 

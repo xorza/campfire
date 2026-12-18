@@ -5,7 +5,7 @@ use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, Sc
 use crate::zero_hour::format::map::skirmish_scripts::samples::{
     skirmish_scripts, skirmish_scripts_of,
 };
-use crate::zero_hour::format::map::skirmish_scripts::team_template::{TeamScripts, TeamUnits};
+use crate::zero_hour::format::map::team_template::{TeamScripts, TeamUnits};
 
 #[test]
 fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
@@ -34,10 +34,16 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
                     value(ParamType::Int, 3, ""),
                 ],
             }],
-            vec![MapScriptCall {
-                kind: "CONDITION_TRUE".to_owned(),
-                params: Vec::new(),
-            }],
+            vec![
+                MapScriptCall {
+                    kind: "CONDITION_TRUE".to_owned(),
+                    params: Vec::new(),
+                },
+                MapScriptCall {
+                    kind: "TEAM_HAS_UNITS".to_owned(),
+                    params: vec![value(ParamType::Team, 0, "USA Team")],
+                },
+            ],
         ],
         actions: vec![MapScriptCall {
             kind: "SKIRMISH_BUILD_BUILDING".to_owned(),
@@ -58,8 +64,15 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
                     real: 2.5,
                     text: String::new(),
                 },
+                value(ParamType::SkirmishWaypointPath, 0, "Center"),
+                value(ParamType::WaypointPath, 0, "Tank3 Path"),
+                value(ParamType::SpecialPower, 0, "SuperweaponClusterMines"),
+                value(ParamType::SpecialPower, 0, "SuperweaponGone"),
+                value(ParamType::CommandButton, 0, "Command_UpgradeControlRods"),
+                value(ParamType::CommandButtonAbility, 0, "Command_Gone"),
             ],
         }],
+        unnamed: None,
     };
     // A script of version 1 waits no delay.
     let inner = MapScript {
@@ -74,6 +87,7 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
         conditions: Vec::new(),
         actions: Vec::new(),
         actions_false: Vec::new(),
+        unnamed: None,
     };
     let america = MapScriptList {
         scripts: vec![top],
@@ -97,8 +111,8 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
             },
         ]
     );
-    // A unit type of no count is no unit, nor a count of no type; a value of no entry is the
-    // game's default.
+    // A unit type of no count is no unit, nor a count of no type, nor one of a name of no
+    // template, `<none>` or empty; a value of no entry is the game's default.
     assert_eq!(
         read.teams,
         [TeamTemplate {
@@ -132,6 +146,12 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
             initial_idle_frames: 60,
             destroyed_threshold: 0.5,
             attack_common_target: true,
+            auto_reinforce: true,
+            singleton: true,
+            transport: "AmericaVehicleChinook".to_owned(),
+            origin: "Landing".to_owned(),
+            starts_full: true,
+            transports_exit: true,
         }]
     );
 }

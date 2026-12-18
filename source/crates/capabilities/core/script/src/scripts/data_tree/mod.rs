@@ -2,13 +2,19 @@ use std::fmt;
 use std::sync::Arc;
 
 use campfire_math::Num;
-use campfire_script::{ScriptHandle, ScriptList, ScriptText, ScriptValue, plain_script_arg};
 use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 
-/// A data file of a bot's package, as `ctx.data` reads it: a tree of tables, lists and values,
-/// held flat and read in place, so no think copies a node it does not read (skirmish-ai.md, A bot
-/// reads a data file of its package). Its first node is the file's table.
+use crate::plain_script_arg;
+use crate::scripts::api_holder::ScriptHandle;
+use crate::scripts::script_text::ScriptText;
+use crate::scripts::script_value::ScriptValue;
+use crate::scripts::script_value::script_list::ScriptList;
+
+/// A data file of a package, as a bot's `ctx.data` and `ctx.map.data` read it: a tree of tables,
+/// lists and values, held flat and read in place, so no call copies a node it does not read
+/// (03-game-scripting.md, A bot reads a data file of its package). Its first node is the file's
+/// table.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DataTree {
     nodes: Vec<TreeNode>,
@@ -51,10 +57,10 @@ struct TreeEntry {
     node: u32,
 }
 
-/// A table or a list of a bot's data as a script holds it, `Data` in scripts: its tree, shared,
+/// A table or a list of a data file as a script holds it, `Data` in scripts: its tree, shared,
 /// and its node's place.
 #[derive(Debug, Clone)]
-pub(crate) struct DataNode {
+pub struct DataNode {
     tree: Arc<DataTree>,
     node: u32,
 }
@@ -103,7 +109,7 @@ struct TreeFull;
 
 impl fmt::Display for TreeFull {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a bot's data of more nodes than a u32 counts")
+        f.write_str("a data file of more nodes than a u32 counts")
     }
 }
 
@@ -212,7 +218,7 @@ impl TreeSeed<'_> {
 
 impl DataNode {
     /// The handle of the table of `tree`.
-    pub(crate) fn root(tree: Arc<DataTree>) -> Self {
+    pub fn root(tree: Arc<DataTree>) -> Self {
         debug_assert!(
             matches!(tree.nodes.first(), Some(TreeNode::Table(_))),
             "a data file is a table"
@@ -287,7 +293,7 @@ plain_script_arg!(DataNode);
 
 impl ScriptHandle for DataNode {
     const NAME: &'static str = "Data";
-    const TITLE: &'static str = "Data, `ctx.data`";
+    const TITLE: &'static str = "Data, `ctx.data` and `ctx.map.data`";
 }
 
 #[cfg(test)]

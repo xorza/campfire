@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::observer::On;
 use bevy_ecs::query::Allow;
@@ -39,10 +40,11 @@ impl Level {
         self.0.get()
     }
 
-    /// The observer that sets a unit's level as progression raises it.
+    /// The observer that sets a unit's level as progression raises it, a rider's in its container
+    /// too, which a container's weapon may give experience.
     pub(crate) fn raise(
         raised: On<'_, '_, LevelRaised>,
-        mut levels: Query<'_, '_, &mut Self, Allow<Unpredicted>>,
+        mut levels: Query<'_, '_, &mut Self, (Allow<Unpredicted>, Allow<Disabled>)>,
     ) {
         let mut level = levels
             .get_mut(raised.entity)
@@ -103,4 +105,23 @@ impl SimComponent for Level {
 impl Replication for Level {
     const KIND: DataKind = DataKind::Unit;
     type Sending = SentPredicted;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_level_rises_on_a_unit_out_of_the_world_too() {
+        // A rider is disabled while it rides, and its level rises from 1 to 3 all the same.
+        let mut world = World::new();
+        world.add_observer(Level::raise);
+        let rider = world.spawn((Level::default(), Disabled)).id();
+        let level = NonZeroU32::new(3).unwrap();
+        world.trigger(LevelRaised {
+            entity: rider,
+            level,
+        });
+        assert_eq!(world.get::<Level>(rider), Some(&Level(level)));
+    }
 }

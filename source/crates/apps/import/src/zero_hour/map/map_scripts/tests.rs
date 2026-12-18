@@ -1,0 +1,1117 @@
+use campfire_units::MapPoint;
+
+use super::*;
+use crate::zero_hour::format::map::error::Chunk;
+use crate::zero_hour::format::map::map_script_list::ScriptGroup;
+use crate::zero_hour::format::map::map_script_list::map_script::UnnamedCall;
+use crate::zero_hour::format::map::team_template::{TeamScripts, TeamUnits};
+
+/// A supply box's money, `ValuePerSupplyBox` of `GameData.ini`.
+const BOX: NonZeroU32 = NonZeroU32::new(75).unwrap();
+
+fn param(kind: ParamType, int: i32, text: &str) -> ScriptParam {
+    ScriptParam::Value {
+        kind,
+        int,
+        real: 0.0,
+        text: text.to_owned(),
+    }
+}
+
+fn real(value: f32) -> ScriptParam {
+    ScriptParam::Value {
+        kind: ParamType::Real,
+        int: 0,
+        real: value,
+        text: String::new(),
+    }
+}
+
+fn counter(name: &str) -> ScriptParam {
+    param(ParamType::Counter, 0, name)
+}
+
+fn call(kind: &str, params: Vec<ScriptParam>) -> MapScriptCall {
+    MapScriptCall {
+        kind: kind.to_owned(),
+        params,
+    }
+}
+
+fn script(
+    name: &str,
+    conditions: Vec<Vec<MapScriptCall>>,
+    actions: Vec<MapScriptCall>,
+) -> MapScript {
+    MapScript {
+        name: name.to_owned(),
+        active: true,
+        one_shot: true,
+        easy: true,
+        normal: true,
+        hard: true,
+        subroutine: false,
+        delay_s: 0,
+        conditions,
+        actions,
+        actions_false: Vec::new(),
+        unnamed: None,
+    }
+}
+
+fn side(name: &str, faction: &str, scripts: Vec<MapScript>, groups: Vec<ScriptGroup>) -> MapSide {
+    MapSide {
+        name: name.to_owned(),
+        faction: faction.to_owned(),
+        scripts: MapScriptList { scripts, groups },
+        ..MapSide::default()
+    }
+}
+
+fn unit(name: Option<&str>) -> PlacedUnitData {
+    PlacedUnitData {
+        unit_type: DeclaredName::new("wall").unwrap(),
+        team: DeclaredName::new("neutral").unwrap(),
+        position: MapPoint::Ground([Num::ZERO; 2]),
+        angle: Num::ZERO,
+        height: Num::ZERO,
+        path: None,
+        from: None,
+        variation: None,
+        name: name.map(str::to_owned),
+        owner: None,
+    }
+}
+
+fn kill(name: &str) -> MapScriptCall {
+    call("NAMED_KILL", vec![param(ParamType::Unit, 0, name)])
+}
+
+fn destroyed(name: &str) -> MapScriptCall {
+    call("NAMED_DESTROYED", vec![param(ParamType::Unit, 0, name)])
+}
+
+#[test]
+fn a_match_runs_the_civilian_sides_and_the_first_again() {
+    // The neutral side and America's are dropped; the civilians' and the rain's run in the sides'
+    // order, then the civilians' again, as the first human's copy, but for a script of a call that
+    // names no kind. Of the units, the wall is the second, 1; the arch is no unit, though an
+    // object, a prop, holds its name, and the tower no object at all. A kind of a side's parameter
+    // is not run, as a skirmish's sides name no player.
+    let walls = ScriptGroup {
+        name: "Walls".to_owned(),
+        active: true,
+        subroutine: false,
+        scripts: vec![script(
+            "Wall",
+            vec![vec![destroyed("Wall")]],
+            vec![kill("Arch"), kill("Tower")],
+        )],
+    };
+    let mut old = script("Old", Vec::new(), Vec::new());
+    old.unnamed = Some(UnnamedCall {
+        chunk: Chunk::Condition,
+        version: 3,
+    });
+    let destroyed_side = call(
+        "PLAYER_ALL_DESTROYED",
+        vec![param(ParamType::Side, 0, "<Local Player>")],
+    );
+    let mut slow = script(
+        "Slow",
+        vec![vec![destroyed_side]],
+        vec![call("MOVE_CAMERA_TO", Vec::new())],
+    );
+    slow.delay_s = 2;
+    slow.normal = false;
+    slow.hard = false;
+    let sides = [
+        side(
+            "",
+            "",
+            vec![script("Reveal", Vec::new(), Vec::new())],
+            Vec::new(),
+        ),
+        side("PlyrCivilian", "FactionCivilian", vec![slow], vec![walls]),
+        side(
+            "SkirmishAmerica",
+            "FactionAmerica",
+            vec![script("Ai", Vec::new(), Vec::new())],
+            Vec::new(),
+        ),
+        side(
+            "Rain",
+            "FactionCivilian",
+            vec![old, script("Flash", Vec::new(), Vec::new())],
+            Vec::new(),
+        ),
+    ];
+    let units = [unit(Some("Gate")), unit(Some("Wall")), unit(None)];
+    let objects = BTreeSet::from(["Arch".to_owned(), "Gate".to_owned(), "Wall".to_owned()]);
+    let names = ScriptNames {
+        units: &units,
+        objects: &objects,
+        box_value: BOX,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+    };
+    let converted = MapScripts::of_skirmish(&sides, names).unwrap();
+    let file = converted.file.unwrap();
+    let named: Vec<(&str, Option<usize>)> = (file.scripts.iter())
+        .map(|entry| (entry.name.as_str(), entry.group))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("Slow", None),
+            ("Wall", Some(0)),
+            ("Flash", None),
+            ("Slow", None),
+            ("Wall", Some(1)),
+        ]
+    );
+    assert_eq!(file.groups.len(), 2);
+    assert_eq!(file.groups[1].name, "Walls");
+    // 2 s of 30 frames each; a script of the easy level alone is kept, marked.
+    assert_eq!(file.scripts[0].delay_frames, 60);
+    assert_eq!(file.scripts[0].levels, [true, false, false]);
+    assert_eq!(file.scripts[1].levels, [true; 3]);
+    // A kind the mode does not run keeps no parameter, and is written down.
+    assert_eq!(
+        file.scripts[0].actions,
+        [CallEntry {
+            kind: "move_camera_to".to_owned(),
+            params: Vec::new(),
+        }]
+    );
+    // The names take their places by their first use, of the copy too, as a unit's name is
+    // no list's: the wall 0, the arch 1, the tower 2.
+    let named = |name, unit| MapParam::Unit(UnitPlace { name, unit });
+    let wall = &file.scripts[1];
+    assert_eq!(
+        wall.conditions,
+        [[CallEntry {
+            kind: "named_destroyed".to_owned(),
+            params: vec![named(0, Some(1))],
+        }]]
+    );
+    assert_eq!(
+        wall.actions
+            .iter()
+            .map(|call| &call.params[0])
+            .collect::<Vec<_>>(),
+        [&named(1, None), &named(2, None)]
+    );
+    assert_eq!(file.scripts[4].conditions[0][0].params, [named(0, Some(1))]);
+    assert_eq!(file.names, 3);
+    assert_eq!(
+        file.scripts[0].conditions,
+        [[CallEntry {
+            kind: "player_all_destroyed".to_owned(),
+            params: Vec::new(),
+        }]]
+    );
+    assert_eq!(
+        converted.not_run,
+        BTreeSet::from([
+            "move_camera_to".to_owned(),
+            "player_all_destroyed".to_owned()
+        ])
+    );
+    assert_eq!(converted.no_unit, BTreeSet::from(["Arch".to_owned()]));
+    assert_eq!(converted.unnamed, BTreeSet::from(["Old".to_owned()]));
+}
+
+#[test]
+fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+    };
+    // Of no civilian side, the last side left is kept, and no copy is made.
+    let one = [
+        side(
+            "",
+            "",
+            vec![script("First", Vec::new(), Vec::new())],
+            Vec::new(),
+        ),
+        side(
+            "PlyrAmerica",
+            "FactionAmerica",
+            vec![script("Last", Vec::new(), Vec::new())],
+            Vec::new(),
+        ),
+    ];
+    let file = MapScripts::of_skirmish(&one, names).unwrap().file.unwrap();
+    let named: Vec<&str> = file
+        .scripts
+        .iter()
+        .map(|entry| entry.name.as_str())
+        .collect();
+    assert_eq!(named, ["Last"]);
+    // A civilian side of no script runs none.
+    let none = [side(
+        "PlyrCivilian",
+        "FactionCivilian",
+        Vec::new(),
+        Vec::new(),
+    )];
+    assert_eq!(
+        MapScripts::of_skirmish(&none, names).unwrap(),
+        MapScripts::default()
+    );
+}
+
+#[test]
+fn a_docks_value_is_the_money_of_its_boxes() {
+    // The value 20,000 is 266.67 boxes of 75, so 267, 20,025; 150 is 2 whole, 150; 1 a box, 75;
+    // and 0 and below none, 0. The dock is the map's first unit, 0.
+    let objects = BTreeSet::new();
+    let units = [unit(Some("Dock"))];
+    let names = ScriptNames {
+        units: &units,
+        objects: &objects,
+        box_value: BOX,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+    };
+    let values = [20_000, 150, 1, 0, -5];
+    let sets = values.map(|value| {
+        let dock = param(ParamType::Unit, 0, "Dock");
+        call(
+            "WAREHOUSE_SET_VALUE",
+            vec![dock, param(ParamType::Int, value, "")],
+        )
+    });
+    let sides = [side(
+        "PlyrCivilian",
+        "FactionCivilian",
+        vec![script("Values", Vec::new(), sets.to_vec())],
+        Vec::new(),
+    )];
+    let converted = MapScripts::of_skirmish(&sides, names).unwrap();
+    let file = converted.file.unwrap();
+    let set: Vec<&[MapParam]> = (file.scripts[0].actions.iter())
+        .map(|call| call.params.as_slice())
+        .collect();
+    let dock = MapParam::Unit(UnitPlace {
+        name: 0,
+        unit: Some(0),
+    });
+    let amounts = [20_025, 150, 75, 0, 0].map(|amount| [dock.clone(), MapParam::Int(amount)]);
+    assert_eq!(
+        set,
+        amounts
+            .iter()
+            .map(<[MapParam; 2]>::as_slice)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(converted.not_run, BTreeSet::new());
+}
+
+#[test]
+fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
+    // The rain's lightning, as Eastern Everglades runs it: its counters take their places by
+    // their first use, `Between_Flash_Times` 0 and `Flash_Times` 1, in the order a frame meets
+    // them; the copy's are its own, 2 and 3, as its qualifier sets its names apart. A script's
+    // name is the places of its script and its group: `Reset` the second script, 1, of no group;
+    // `Rain` the first group, 0, of no script.
+    let lightning = script(
+        "Lightning",
+        vec![vec![
+            call("TIMER_EXPIRED", vec![counter("Between_Flash_Times")]),
+            call(
+                "COUNTER",
+                vec![
+                    counter("Flash_Times"),
+                    param(ParamType::Comparison, 3, ""),
+                    param(ParamType::Int, 0, ""),
+                ],
+            ),
+        ]],
+        vec![
+            call(
+                "CAMERA_FADE_ADD",
+                vec![
+                    real(0.6),
+                    real(0.0),
+                    param(ParamType::Int, 1, ""),
+                    param(ParamType::Int, 2, ""),
+                    param(ParamType::Int, 3, ""),
+                ],
+            ),
+            call(
+                "PLAY_SOUND_EFFECT",
+                vec![param(ParamType::Sound, 0, "Thunder")],
+            ),
+            call(
+                "AUDIO_OVERRIDE_VOLUME_TYPE",
+                vec![param(ParamType::Sound, 0, "Rain"), real(200.0)],
+            ),
+            call(
+                "PLAY_SOUND_EFFECT",
+                vec![param(ParamType::Sound, 0, "Thunder")],
+            ),
+        ],
+    );
+    let reset = script(
+        "Reset",
+        Vec::new(),
+        vec![
+            call(
+                "SET_RANDOM_MSEC_TIMER",
+                vec![counter("Lightning"), real(15.9), real(30.0)],
+            ),
+            call(
+                "SET_MILLISECOND_TIMER",
+                vec![counter("Lightning"), real(0.25)],
+            ),
+            call("ENABLE_SCRIPT", vec![param(ParamType::Script, 0, "Reset")]),
+            call("DISABLE_SCRIPT", vec![param(ParamType::Script, 0, "Rain")]),
+            call("ENABLE_SCRIPT", vec![param(ParamType::Script, 0, "None")]),
+        ],
+    );
+    let rain = ScriptGroup {
+        name: "Rain".to_owned(),
+        active: true,
+        subroutine: false,
+        scripts: Vec::new(),
+    };
+    let sides = [side(
+        "PlyrCivilian",
+        "FactionCivilian",
+        vec![lightning, reset],
+        vec![rain],
+    )];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+    };
+    let converted = MapScripts::of_skirmish(&sides, names).unwrap();
+    let file = converted.file.unwrap();
+    // Two counters and the lightning's timer of each list.
+    assert_eq!(file.counters, 6);
+    assert_eq!(file.sounds, ["Thunder", "Rain"]);
+    let entry = |kind: &str, params: Vec<MapParam>| CallEntry {
+        kind: kind.to_owned(),
+        params,
+    };
+    let int = MapParam::Int;
+    let decimal = |text: &str| MapParam::Decimal(text.parse().unwrap());
+    let places = |script, group| MapParam::Script(ScriptPlaces { script, group });
+    assert_eq!(
+        file.scripts[0].conditions,
+        [[
+            entry("timer_expired", vec![int(0)]),
+            entry("counter", vec![int(1), MapParam::Operator(">="), int(0)]),
+        ]]
+    );
+    // The fade's 0.6 is the `f32`'s, 0.60000002384185791015625, which a step of 2⁻²⁴ rounds to
+    // 10066330 / 2²⁴; its frames 1, 2 and 3 are 33, 66 and 100 ms. The volume of 200 % is 2.
+    let six = MapParam::Decimal(Num::from_bits(10_066_330));
+    assert_eq!(
+        file.scripts[0].actions,
+        [
+            entry(
+                "camera_fade_add",
+                vec![six, decimal("0"), int(33), int(66), int(100)]
+            ),
+            entry("play_sound_effect", vec![int(0)]),
+            entry("audio_override_volume_type", vec![int(1), decimal("2")]),
+            entry("play_sound_effect", vec![int(0)]),
+        ]
+    );
+    // 15.9 s is cut to 15; 0.25 s is `ceil(0.25 × 1000 × 0.03)`, 8 frames, as 7.5 rounds up.
+    assert_eq!(
+        file.scripts[1].actions,
+        [
+            entry("set_random_msec_timer", vec![int(2), int(15), int(30)]),
+            entry("set_millisecond_timer", vec![int(2), int(8)]),
+            entry("enable_script", vec![places(Some(1), None)]),
+            entry("disable_script", vec![places(None, Some(0))]),
+            entry("enable_script", vec![places(None, None)]),
+        ]
+    );
+    // The copy's script of the name `Reset` is its own, 3, and its counters too.
+    assert_eq!(
+        file.scripts[3].actions[2],
+        entry("enable_script", vec![places(Some(3), None)])
+    );
+    assert_eq!(file.scripts[2].conditions[0][1].params[0], int(4));
+    assert_eq!(file.scripts[3].actions[0].params[0], int(5));
+    // Each sound is the package's of the game's, or lost.
+    let thunder = DeclaredName::new("thunder").unwrap();
+    let made = BTreeMap::from([
+        ("Thunder".to_owned(), Some(thunder.clone())),
+        ("Rain".to_owned(), None),
+    ]);
+    assert_eq!(
+        file.named(&made).sounds,
+        [
+            NamedSound::Sound { sound: thunder },
+            NamedSound::Lost(LostName {
+                lost: "Rain".to_owned()
+            })
+        ]
+    );
+}
+
+#[test]
+fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
+    // A decimal where the kind reads a whole number, a parameter short, one too many, a fade's
+    // level past 1, a fade's negative frames, a negative volume, a random timer's negative
+    // seconds, and a timer's frames past an `i32`.
+    let fade = |level: f32, frames: i32| {
+        call(
+            "CAMERA_FADE_MULTIPLY",
+            vec![
+                real(level),
+                real(0.0),
+                param(ParamType::Int, frames, ""),
+                param(ParamType::Int, 0, ""),
+                param(ParamType::Int, 0, ""),
+            ],
+        )
+    };
+    let wall = || param(ParamType::Unit, 0, "Wall");
+    let refused = [
+        call("NAMED_DAMAGE", vec![wall(), real(0.0)]),
+        call("NAMED_DAMAGE", vec![wall()]),
+        call("NAMED_KILL", vec![wall(), wall()]),
+        fade(1.5, 0),
+        fade(1.0, -1),
+        call(
+            "AUDIO_OVERRIDE_VOLUME_TYPE",
+            vec![param(ParamType::Sound, 0, "Rain"), real(-1.0)],
+        ),
+        call(
+            "SET_RANDOM_MSEC_TIMER",
+            vec![counter("Timer"), real(-1.0), real(2.0)],
+        ),
+        call(
+            "SET_MILLISECOND_TIMER",
+            vec![counter("Timer"), real(f32::MAX)],
+        ),
+    ];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+    };
+    for action in refused {
+        let sides = [side(
+            "PlyrCivilian",
+            "FactionCivilian",
+            vec![script("Bad", Vec::new(), vec![action.clone()])],
+            Vec::new(),
+        )];
+        let converted = MapScripts::of_skirmish(&sides, names);
+        assert!(
+            matches!(&converted, Err(MapError::ScriptParam(script)) if script == "Bad"),
+            "{action:?}: {converted:?}"
+        );
+    }
+    // The bounds themselves are taken.
+    let sides = [side(
+        "PlyrCivilian",
+        "FactionCivilian",
+        vec![script("Good", Vec::new(), vec![fade(1.0, 0)])],
+        Vec::new(),
+    )];
+    assert!(MapScripts::of_skirmish(&sides, names).is_ok());
+}
+
+#[test]
+fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
+    // The neutral side's list, then The_Player's, then GLA's, none copied: `<Local Player>` is the
+    // person, The_Player, 0, `<This Player>` the list's own player, none of the neutral side's,
+    // and a name of no player is lost.
+    let destroyed = |side: &str| {
+        call(
+            "PLAYER_ALL_DESTROYED",
+            vec![param(ParamType::Side, 0, side)],
+        )
+    };
+    let won = script(
+        "Won",
+        vec![vec![destroyed("GLA"), destroyed("<This Player>")]],
+        vec![call("VICTORY", Vec::new())],
+    );
+    let lost = script(
+        "Lost",
+        vec![vec![destroyed("<Local Player>")]],
+        vec![call("DEFEAT", Vec::new())],
+    );
+    let gla = script(
+        "Gla",
+        vec![vec![destroyed("<This Player>"), destroyed("Nobody")]],
+        Vec::new(),
+    );
+    let sides = [
+        side("", "", vec![won], Vec::new()),
+        side("The_Player", "FactionAmerica", vec![lost], Vec::new()),
+        side("GLA", "FactionGLA", vec![gla], Vec::new()),
+    ];
+    let player = |name: &str, plays| MapPlayerData {
+        name: name.to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays,
+        picks: BTreeMap::new(),
+    };
+    let players = [
+        player("The_Player", MapPlays::Person),
+        player("GLA", MapPlays::Nobody),
+    ];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+    };
+    let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
+    assert_eq!(converted.not_run, BTreeSet::new());
+    let file = converted.file.unwrap();
+    let named: Vec<&str> = file
+        .scripts
+        .iter()
+        .map(|entry| entry.name.as_str())
+        .collect();
+    assert_eq!(named, ["Won", "Lost", "Gla"]);
+    let of = |player| MapParam::Player(PlayerPlace { player });
+    let lost = |name: &str| {
+        MapParam::Lost(LostName {
+            lost: name.to_owned(),
+        })
+    };
+    let params = |at: usize| -> Vec<&MapParam> {
+        (file.scripts[at].conditions[0].iter())
+            .map(|call| &call.params[0])
+            .collect()
+    };
+    assert_eq!(params(0), [&of(1), &lost("<This Player>")]);
+    assert_eq!(params(1), [&of(0)]);
+    assert_eq!(params(2), [&of(1), &lost("Nobody")]);
+    assert_eq!(file.scripts[0].actions[0].kind, "victory");
+    assert_eq!(file.scripts[1].actions[0].kind, "defeat");
+    assert_eq!(
+        file.scripts[0].conditions[0][0].kind,
+        "player_all_destroyed"
+    );
+}
+
+#[test]
+fn flags_subroutines_and_regards_take_their_places() {
+    // The_Player names GLA an enemy, and GLA names The_Player nothing, so The_Player regards GLA
+    // as an enemy, 0, and GLA it as neutral, 1; each regards itself an ally, 2. `Done` is the
+    // first flag, 0, `Seen` the second, 1; `Sub` the subroutine script of place 0, and `Folder`
+    // the group of place 0, whose two scripts are the places 2 and 3, past `Init`, 1.
+    let flag = |name: &str| param(ParamType::Flag, 0, name);
+    let truth = |value| param(ParamType::Boolean, value, "");
+    let tank = || param(ParamType::Unit, 0, "Tank");
+    let side_of = |name: &str| param(ParamType::Side, 0, name);
+    let mut sub = script("Sub", Vec::new(), vec![call("NO_OP", Vec::new())]);
+    sub.subroutine = true;
+    let init = script(
+        "Init",
+        vec![vec![
+            call("FLAG", vec![flag("Done"), truth(0)]),
+            call("NAMED_NOT_DESTROYED", vec![tank()]),
+            call("NAMED_OWNED_BY_PLAYER", vec![tank(), side_of("GLA")]),
+            call(
+                "NAMED_ATTACKED_BY_PLAYER",
+                vec![tank(), side_of("<Local Player>")],
+            ),
+        ]],
+        vec![
+            call("SET_FLAG", vec![flag("Done"), truth(1)]),
+            call("SET_FLAG", vec![flag("Seen"), truth(7)]),
+            call(
+                "CALL_SUBROUTINE",
+                vec![param(ParamType::ScriptSubroutine, 0, "Sub")],
+            ),
+            call(
+                "CALL_SUBROUTINE",
+                vec![param(ParamType::ScriptSubroutine, 0, "Folder")],
+            ),
+            call(
+                "PLAYER_RELATES_PLAYER",
+                vec![
+                    side_of("<This Player>"),
+                    side_of("GLA"),
+                    param(ParamType::Relation, 2, ""),
+                ],
+            ),
+        ],
+    );
+    let folder = ScriptGroup {
+        name: "Folder".to_owned(),
+        active: true,
+        subroutine: true,
+        scripts: vec![
+            script("First", Vec::new(), Vec::new()),
+            script("Second", Vec::new(), Vec::new()),
+        ],
+    };
+    let player_side = MapSide {
+        enemies: vec!["GLA".to_owned()],
+        ..side(
+            "The_Player",
+            "FactionAmerica",
+            vec![sub, init],
+            vec![folder],
+        )
+    };
+    let sides = |relates: i32| {
+        let mut gla = side("GLA", "FactionGLA", Vec::new(), Vec::new());
+        gla.scripts.scripts.push(script(
+            "Relates",
+            Vec::new(),
+            vec![call(
+                "PLAYER_RELATES_PLAYER",
+                vec![
+                    side_of("GLA"),
+                    side_of("The_Player"),
+                    param(ParamType::Relation, relates, ""),
+                ],
+            )],
+        ));
+        [player_side.clone(), gla]
+    };
+    let player = |name: &str, plays| MapPlayerData {
+        name: name.to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays,
+        picks: BTreeMap::new(),
+    };
+    let players = [
+        player("The_Player", MapPlays::Person),
+        player("GLA", MapPlays::Nobody),
+    ];
+    let units = [unit(Some("Tank"))];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &units,
+        objects: &objects,
+        box_value: BOX,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+    };
+    let converted = MapScripts::of_sides(&sides(0), &players, names).unwrap();
+    assert_eq!(converted.not_run, BTreeSet::new());
+    let file = converted.file.unwrap();
+    assert_eq!(file.flags, 2);
+    assert_eq!(file.regards, [[2, 0], [1, 2]]);
+    let groups: Vec<[usize; 2]> = (file.groups.iter())
+        .map(|group| [group.start, group.end])
+        .collect();
+    assert_eq!(groups, [[2, 4]]);
+    let entry = |kind: &str, params: Vec<MapParam>| CallEntry {
+        kind: kind.to_owned(),
+        params,
+    };
+    let int = MapParam::Int;
+    let the_tank = || {
+        MapParam::Unit(UnitPlace {
+            name: 0,
+            unit: Some(0),
+        })
+    };
+    let of = |player| MapParam::Player(PlayerPlace { player });
+    let places = |script, group| MapParam::Script(ScriptPlaces { script, group });
+    assert_eq!(
+        file.scripts[1].conditions,
+        [[
+            entry("flag", vec![int(0), MapParam::Bool(false)]),
+            entry("named_not_destroyed", vec![the_tank()]),
+            entry("named_owned_by_player", vec![the_tank(), of(1)]),
+            entry("named_attacked_by_player", vec![the_tank(), of(0)]),
+        ]]
+    );
+    assert_eq!(
+        file.scripts[1].actions,
+        [
+            entry("set_flag", vec![int(0), MapParam::Bool(true)]),
+            entry("set_flag", vec![int(1), MapParam::Bool(true)]),
+            entry("call_subroutine", vec![places(Some(0), None)]),
+            entry("call_subroutine", vec![places(None, Some(0))]),
+            entry("player_relates_player", vec![of(0), of(1), int(2)]),
+        ]
+    );
+    assert_eq!(file.scripts[0].actions, [entry("no_op", Vec::new())]);
+    // A relation of no `Relationship`, past `ALLIES`, is refused.
+    let converted = MapScripts::of_sides(&sides(3), &players, names);
+    assert!(
+        matches!(&converted, Err(MapError::ScriptParam(script)) if script == "Relates"),
+        "{converted:?}"
+    );
+}
+
+#[test]
+fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
+    // Of the map's teams, `Convoy` is the first the scripts name, 0, and `Raiders` the second, 1,
+    // and `Idle` none, so the file holds no `Idle`; `Gate` is the waypoint of place 1,
+    // past `Start`; `Humvee` the package's `usa_humvee`, and `Ghost` a template it made none of,
+    // written down; `Nowhere` names no team and no waypoint. `Lead` is the first name, 0, of no
+    // unit the map places. A path's label is lower case.
+    let team = |name: &str, player| TeamEntry {
+        name: name.to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        player,
+        units: vec![0],
+        singleton: false,
+        kept: false,
+        on_create: None,
+        reinforcement: None,
+    };
+    let teams = [
+        team("Raiders", Some(0)),
+        team("Idle", None),
+        team("Convoy", None),
+    ];
+    let waypoints = ["Start".to_owned(), "Gate".to_owned()];
+    let humvee = DeclaredName::new("usa_humvee").unwrap();
+    let types = BTreeMap::from([
+        ("Humvee".to_owned(), Some(humvee.clone())),
+        ("Ghost".to_owned(), None),
+    ]);
+    let lead = || param(ParamType::Unit, 0, "Lead");
+    let of_type = |name: &str| param(ParamType::ObjectType, 0, name);
+    let team_named = |name: &str| param(ParamType::Team, 0, name);
+    let at = |name: &str| param(ParamType::Waypoint, 0, name);
+    let path = |label: &str| param(ParamType::WaypointPath, 0, label);
+    let actions = vec![
+        call(
+            "CREATE_NAMED_ON_TEAM_AT_WAYPOINT",
+            vec![lead(), of_type("Humvee"), team_named("Convoy"), at("Gate")],
+        ),
+        call(
+            "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT",
+            vec![of_type("Ghost"), team_named("Nowhere"), at("Nowhere")],
+        ),
+        call(
+            "CREATE_NAMED_ON_TEAM_AT_WAYPOINT",
+            vec![
+                lead(),
+                of_type("Humvee"),
+                team_named("Raiders"),
+                at("Start"),
+            ],
+        ),
+        call(
+            "TEAM_FOLLOW_WAYPOINTS",
+            vec![
+                team_named("Convoy"),
+                path("Road_East"),
+                param(ParamType::Boolean, 1, ""),
+            ],
+        ),
+        call("NAMED_FOLLOW_WAYPOINTS_EXACT", vec![lead(), path("Road")]),
+        call(
+            "TEAM_MERGE_INTO_TEAM",
+            vec![team_named("Raiders"), team_named("Convoy")],
+        ),
+        call("MOVE_NAMED_UNIT_TO", vec![lead(), at("Start")]),
+    ];
+    let players = [MapPlayerData {
+        name: "The_Player".to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays: MapPlays::Person,
+        picks: BTreeMap::new(),
+    }];
+    let sides = [side(
+        "The_Player",
+        "FactionAmerica",
+        vec![script("Make", Vec::new(), actions)],
+        Vec::new(),
+    )];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        teams: &teams,
+        templates: &[],
+        waypoints: &waypoints,
+        types: &types,
+        delivers: &BTreeSet::new(),
+    };
+    assert_eq!(
+        MapScripts::object_types(&sides),
+        BTreeSet::from(["Ghost", "Humvee"])
+    );
+    let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
+    assert_eq!(converted.not_run, BTreeSet::new());
+    assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
+    let file = converted.file.unwrap();
+    assert_eq!(file.teams, [teams[2].clone(), teams[0].clone()]);
+    assert_eq!(file.names, 1);
+    let lead = || {
+        MapParam::Unit(UnitPlace {
+            name: 0,
+            unit: None,
+        })
+    };
+    let of_team = |team| MapParam::Team(TeamPlace { team });
+    let lost = |name: &str| {
+        MapParam::Lost(LostName {
+            lost: name.to_owned(),
+        })
+    };
+    let humvee = || {
+        MapParam::Type(TypeName {
+            unit_type: humvee.clone(),
+        })
+    };
+    let path = |label: &str| {
+        MapParam::Path(PathLabel {
+            path: label.to_owned(),
+        })
+    };
+    let params: Vec<&[MapParam]> = (file.scripts[0].actions.iter())
+        .map(|call| call.params.as_slice())
+        .collect();
+    let at = |waypoint| MapParam::Waypoint(WaypointPlace { waypoint });
+    assert_eq!(
+        params,
+        [
+            &[lead(), humvee(), of_team(0), at(1)][..],
+            &[lost("Ghost"), lost("Nowhere"), lost("Nowhere")],
+            &[lead(), humvee(), of_team(1), at(0)],
+            &[of_team(0), path("road_east"), MapParam::Bool(true)],
+            &[lead(), path("road")],
+            &[of_team(1), of_team(0)],
+            &[lead(), at(0)],
+        ]
+    );
+}
+
+#[test]
+fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_instances() {
+    // `Wave`, of 3 at most, brings 2 Humvees and a `Ghost`, a template the package made none of,
+    // written down and left out, from `Start`, in a Humvee that leaves, and runs `Arrived` as it
+    // is made; `Guard`, a singleton, brings 1 Humvee from its destination, `Nowhere` naming no
+    // waypoint; `teamThe_Player`, the player's own, stays once empty; `Drop` brings 1 Humvee from
+    // `Start` in a `Plane` that delivers its payload from the air, written down, which brings it
+    // at its destination with no transport; and `Lone`, of 1 at most, counts as a singleton. `Watch`'s conditions name `Lone` then `Wave` then `Guard`: of them it
+    // runs for `Wave`'s instances, the one of several; `Hold`'s name `Lone` and `Guard`, so it
+    // runs for `Guard`'s, the last of one; `Make` names none. No run kind names `Lone`, as the
+    // mode does not run `TEAM_DESTROYED`, so the file holds no `Lone`.
+    let humvee = DeclaredName::new("usa_humvee").unwrap();
+    let base = |name: &str| TeamEntry {
+        name: name.to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        player: Some(0),
+        units: Vec::new(),
+        singleton: false,
+        kept: false,
+        on_create: None,
+        reinforcement: None,
+    };
+    let names = ["Wave", "Guard", "teamThe_Player", "Drop", "Lone"];
+    let teams = names.map(base);
+    let units = |kind: &str, most| TeamUnits {
+        kind: kind.to_owned(),
+        least: 0,
+        most,
+    };
+    let templates = [
+        TeamTemplate {
+            name: "Wave".to_owned(),
+            owner: "The_Player".to_owned(),
+            units: vec![units("Humvee", 2), units("Ghost", 1)],
+            most_instances: 3,
+            scripts: TeamScripts {
+                on_create: "Arrived".to_owned(),
+                ..TeamScripts::default()
+            },
+            transport: "Humvee".to_owned(),
+            origin: "Start".to_owned(),
+            transports_exit: true,
+            ..TeamTemplate::default()
+        },
+        TeamTemplate {
+            name: "Guard".to_owned(),
+            owner: "The_Player".to_owned(),
+            units: vec![units("Humvee", 1)],
+            most_instances: 5,
+            singleton: true,
+            origin: "Nowhere".to_owned(),
+            ..TeamTemplate::default()
+        },
+        TeamTemplate {
+            name: "teamThe_Player".to_owned(),
+            owner: "The_Player".to_owned(),
+            most_instances: 5,
+            ..TeamTemplate::default()
+        },
+        TeamTemplate {
+            name: "Drop".to_owned(),
+            owner: "The_Player".to_owned(),
+            units: vec![units("Humvee", 1)],
+            most_instances: 5,
+            transport: "Plane".to_owned(),
+            origin: "Start".to_owned(),
+            ..TeamTemplate::default()
+        },
+        TeamTemplate {
+            name: "Lone".to_owned(),
+            owner: "The_Player".to_owned(),
+            most_instances: 1,
+            ..TeamTemplate::default()
+        },
+    ];
+    let waypoints = ["Gate".to_owned(), "Start".to_owned()];
+    let types = BTreeMap::from([
+        ("Humvee".to_owned(), Some(humvee.clone())),
+        ("Ghost".to_owned(), None),
+    ]);
+    let team_named = |name: &str| param(ParamType::Team, 0, name);
+    let named = |names: &[&str]| {
+        vec![
+            (names.iter())
+                .map(|name| call("TEAM_DESTROYED", vec![team_named(name)]))
+                .collect(),
+        ]
+    };
+    let make = vec![
+        call(
+            "CREATE_REINFORCEMENT_TEAM",
+            vec![team_named("Wave"), param(ParamType::Waypoint, 0, "Gate")],
+        ),
+        call("TEAM_STOP", vec![team_named("Guard")]),
+        call("TEAM_STOP", vec![team_named("teamThe_Player")]),
+        call(
+            "CREATE_REINFORCEMENT_TEAM",
+            vec![team_named("Drop"), param(ParamType::Waypoint, 0, "Gate")],
+        ),
+    ];
+    let mut arrived = script("Arrived", Vec::new(), vec![call("NO_OP", Vec::new())]);
+    arrived.subroutine = true;
+    let scripts = vec![
+        script("Make", Vec::new(), make),
+        script("Watch", named(&["Lone", "Wave", "Guard"]), Vec::new()),
+        script("Hold", named(&["Lone", "Guard"]), Vec::new()),
+        arrived,
+    ];
+    let players = [MapPlayerData {
+        name: "The_Player".to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays: MapPlays::Person,
+        picks: BTreeMap::new(),
+    }];
+    let sides = [side("The_Player", "FactionAmerica", scripts, Vec::new())];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        teams: &teams,
+        templates: &templates,
+        waypoints: &waypoints,
+        types: &types,
+        delivers: &BTreeSet::from(["Plane".to_owned()]),
+    };
+    let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
+    assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
+    assert_eq!(converted.delivers, BTreeSet::from(["Plane".to_owned()]));
+    let file = converted.file.unwrap();
+    let in_order: Vec<&str> = file.teams.iter().map(|team| team.name.as_str()).collect();
+    assert_eq!(in_order, ["Wave", "Guard", "teamThe_Player", "Drop"]);
+    assert_eq!(
+        file.teams[0],
+        TeamEntry {
+            on_create: Some(ScriptPlaces {
+                script: Some(3),
+                group: None,
+            }),
+            reinforcement: Some(TeamReinforcement {
+                members: vec![TeamMember {
+                    unit_type: humvee.clone(),
+                    count: 2,
+                }],
+                origin: Some(1),
+                transport: Some(humvee.clone()),
+                starts_full: false,
+                transports_exit: true,
+            }),
+            ..base("Wave")
+        }
+    );
+    assert_eq!(
+        file.teams[1],
+        TeamEntry {
+            singleton: true,
+            reinforcement: Some(TeamReinforcement {
+                members: vec![TeamMember {
+                    unit_type: humvee,
+                    count: 1,
+                }],
+                origin: None,
+                transport: None,
+                starts_full: false,
+                transports_exit: false,
+            }),
+            ..base("Guard")
+        }
+    );
+    assert_eq!(
+        file.teams[2],
+        TeamEntry {
+            kept: true,
+            ..base("teamThe_Player")
+        }
+    );
+    assert_eq!(
+        file.teams[3],
+        TeamEntry {
+            reinforcement: Some(TeamReinforcement {
+                members: vec![TeamMember {
+                    unit_type: DeclaredName::new("usa_humvee").unwrap(),
+                    count: 1,
+                }],
+                origin: None,
+                transport: None,
+                starts_full: false,
+                transports_exit: false,
+            }),
+            ..base("Drop")
+        }
+    );
+    let condition_teams: Vec<Option<i64>> = file.scripts.iter().map(|script| script.team).collect();
+    assert_eq!(condition_teams, [None, Some(0), Some(1), None]);
+}

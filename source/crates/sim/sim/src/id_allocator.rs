@@ -25,6 +25,18 @@ impl IdAllocator {
         self.next = self.next.checked_add(1).expect("stable ids exhausted");
         id
     }
+
+    /// The first of `count` ids handed out in a row, each never again, as `count` allocations
+    /// give them; the next one, unspent, for none.
+    pub fn allocate_run(&mut self, count: u64) -> StableId {
+        let first = StableId::new(self.next);
+        self.next = self.next.checked_add(count).expect("stable ids exhausted");
+        debug_assert!(
+            self.next <= StableId::MATCH.get(),
+            "the allocator hands out no named id"
+        );
+        first
+    }
 }
 
 impl SimResource for IdAllocator {
@@ -49,5 +61,15 @@ mod tests {
         assert!(last.check(&world));
         assert_eq!(last.allocate(), StableId::new(Tick::LIMIT.get()));
         assert!(!last.check(&world));
+    }
+
+    #[test]
+    fn a_run_hands_out_its_ids_as_as_many_allocations_would() {
+        // From 5, a run of 3 gives 5, 6 and 7, and the next allocation 8; a run of none gives
+        // the next id, 8, and spends none.
+        let mut ids = IdAllocator { next: 5 };
+        assert_eq!(ids.allocate_run(3), StableId::new(5));
+        assert_eq!(ids.allocate_run(0), StableId::new(8));
+        assert_eq!(ids.allocate(), StableId::new(8));
     }
 }

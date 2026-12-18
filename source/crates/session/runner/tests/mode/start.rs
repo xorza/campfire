@@ -1,7 +1,12 @@
-use campfire_common::Tick;
+use campfire_common::{DeclaredName, StableNumber, Tick};
 use campfire_mode::internals::MarkerOf;
+use campfire_package::LoadProblem;
+use campfire_protocol::internals::TestKey;
+use campfire_protocol::{InputRules, PlayerSlotPlan, SeedChain, SegmentCount};
+use campfire_runner::{HostChoices, SessionRules, TermsError};
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Position;
+use campfire_sim::internals::SimWorldInternals;
 use campfire_values::Named;
 
 use super::*;
@@ -110,6 +115,44 @@ fn the_start_spawns_the_map_then_runs_on_match_start_and_timers_never_fire_early
         ]
     );
     assert!(Mode::failures(&mut game).is_empty());
+}
+
+#[test]
+fn a_script_reads_the_units_the_map_places() {
+    // The arena places one unit, a tower of team a at (−8, 0) and of no name, which the map's
+    // units give as its file holds it, beside the units the start spawned; its id is the one the
+    // load set aside, the match's first, 0, which the start spawned it with, and its handle the
+    // living tower's, which `unit` gives by its place, and none past it or before. The map's
+    // bounds run from (−10, −5) to (10, 6), and it has no data file.
+    let script = "fn on_match_start(ctx) { let placed = ctx.map.units; let tower = placed[0]; \
+                  let min = ctx.map.min; let max = ctx.map.max; \
+                  ctx.state.phase = `${placed.len()} ${tower.unit_type} ${tower.team} \
+                  ${tower.position.x} ${tower.position.z} ${tower.id} ${tower.name == ()} \
+                  ${tower.unit.id} ${tower.unit.is_alive} ${ctx.map.unit(0).id} \
+                  ${ctx.map.unit(1) == ()} ${ctx.map.unit(-1) == ()} \
+                  ${min.x} ${min.z} ${max.x} ${max.z} ${ctx.map.data == ()}`; }";
+    let game = mode_match(script, ScriptLimits::ROOMY);
+    assert_eq!(
+        Mode::field(&game, "phase"),
+        StateValue::Text("1 tower a -8 0 0 true 0 true 0 true true -10 -5 10 6 true".into())
+    );
+    // A data file beside the map's is its data, read in place.
+    let read = "fn on_match_start(ctx) { let data = ctx.map.data; \
+                ctx.state.phase = `${data.get(\"scripts\").len()} \
+                ${data.get(\"scripts\").at(1).get(\"delay\")} ${data.get(\"none\") == ()}`; }";
+    let mut tree = mode_packages(read);
+    tree.edit(
+        MAP_DATA,
+        Edit::Create("[[scripts]]\ndelay = 0\n\n[[scripts]]\ndelay = 30\n"),
+    );
+    let game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    assert_eq!(
+        Mode::field(&game, "phase"),
+        StateValue::Text("2 30 true".into())
+    );
+    let first = StableId::from(StableNumber::new(0));
+    let tower = Units::type_named(&game, "tower").unwrap();
+    assert_eq!(game.try_part::<UnitType>(first), Some(&tower));
 }
 
 #[test]
@@ -734,3 +777,106 @@ fn on_timer(ctx, name, data) {
     assert_eq!(Mode::failures(&mut game), []);
     assert!(game.resource::<Timers>().due(Tick::new(u64::MAX)).is_none());
 }
+
+#[test]
+fn a_session_on_a_map_of_players_plays_them_and_their_units() {
+    // The arena declares three players: Alpha of team a, whom a person plays, Bravo of a and
+    // Charlie of b, whom no one plays; its tower, of a, is Bravo's. The map makes a and b neutral,
+    // where the mode leaves them hostile, and keeps the mode's a and neutral.
+    let script = "fn on_match_start(ctx) { let players = ctx.map.players; \
+                  ctx.state.phase = `${players.len()} ${players[0]} ${players[2]}`; }";
+    let mut tree = mode_packages(script);
+    tree.edit(
+        MAP,
+        Edit::Replace("path = \"mid\"\n", "path = \"mid\"\nowner = 1\n"),
+    );
+    tree.edit(MAP, Edit::Append(MAP_PLAYERS));
+    let packages = tree.packages();
+    let rules = SessionRules::of(&packages);
+    let map = rules.map_players(PlayerSlotPlan::Open).unwrap();
+    assert_eq!(
+        map.plans,
+        [
+            PlayerSlotPlan::Open,
+            PlayerSlotPlan::Bot,
+            PlayerSlotPlan::Bot
+        ]
+    );
+    assert_eq!(map.picks.teams.places(), [0, 0, 1]);
+    // The terms of the map's plan, its open player slot taken or not, check; a bot in the
+    // person's player slot, the host's own picks, or two player slots do not.
+    let terms = |plans: &[PlayerSlotPlan], picks: &HostPicks| {
+        rules.terms(HostChoices {
+            server_key: TestKey::server().x_only_public_key().0,
+            seed_commitment: SeedChain::new([7; 32], SegmentCount::MIN).commitment(),
+            tick_hz: packages.manifest().tick_hz.default(),
+            inputs: InputRules::LAN,
+            player_slots: plans.to_vec(),
+            visibility: rules.visibility().settings(),
+            picks,
+        })
+    };
+    let [open, bot, player] = [
+        PlayerSlotPlan::Open,
+        PlayerSlotPlan::Bot,
+        PlayerSlotPlan::Player,
+    ];
+    assert!(terms(&[open, bot, bot], &map.picks).is_ok());
+    assert!(terms(&[player, bot, bot], &map.picks).is_ok());
+    let refused =
+        |plans: &[PlayerSlotPlan], picks: &HostPicks| terms(plans, picks).map(|_| ()).unwrap_err();
+    assert_eq!(
+        refused(&[bot, bot, bot], &map.picks),
+        TermsError::OtherPlayers
+    );
+    let picks = HostPicks::defaults(packages.data(), 3);
+    assert_eq!(refused(&[open, bot, bot], &picks), TermsError::OtherPlayers);
+    let picks = HostPicks::defaults(packages.data(), 2);
+    assert_eq!(refused(&[open, bot], &picks), TermsError::OtherPlayers);
+
+    let mut game = MatchBuild::test_target_picked(&packages, 3, &map.picks);
+    Mode::start_held(&mut game).unwrap();
+    assert_eq!(
+        Mode::field(&game, "phase"),
+        StateValue::Text("3 Alpha Charlie".into())
+    );
+    let tower = Mode::entity_by_id(&game, 0);
+    let owner = game.get::<Owner>(tower).copied().map(Owner::player_slot);
+    assert_eq!(owner, Some(PlayerSlot::new(1)));
+    let relations = game.relations();
+    let [a, b, neutral] = [0, 1, 2].map(Team::new);
+    assert_eq!(relations.between(a, b), Relation::Neutral);
+    assert_eq!(relations.between(a, neutral), Relation::Neutral);
+    assert_eq!(relations.between(b, neutral), Relation::Hostile);
+
+    // A player's pick of a choice the mode lacks refuses the mode's load.
+    let mut picking = mode_packages(script);
+    let picks = MAP_PLAYERS.replace("team = \"b\"\n", "team = \"b\"\npicks = { nope = \"x\" }\n");
+    picking.edit(MAP, Edit::Append(&picks));
+    let error = picking.load().unwrap_err();
+    let unknown = PlayerSlotPickError::Unknown(DeclaredName::new("nope").unwrap());
+    assert!(matches!(
+        &*error.problem,
+        LoadProblem::MapPlayers(HostPickError::PlayerSlot(error)) if *error == unknown
+    ));
+}
+
+/// The players a test of a map of players gives the arena, and a and b's relation there.
+const MAP_PLAYERS: &str = r#"
+[[players]]
+name = "Alpha"
+team = "a"
+plays = "person"
+
+[[players]]
+name = "Bravo"
+team = "a"
+
+[[players]]
+name = "Charlie"
+team = "b"
+
+[[relations]]
+teams = ["a", "b"]
+relation = "neutral"
+"#;

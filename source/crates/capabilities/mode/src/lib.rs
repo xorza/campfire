@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionSlots, ActionsSystems};
-use campfire_combat::{Weigh, Weighers};
+use campfire_combat::{CombatSystems, Weigh, Weighers};
 use campfire_common::{EnumAll, PlayerSlot};
 use campfire_declarations::{
     BookAt, BookCx, BookError, BookPlace, ById, Declarations, InstallCx, Module, ModuleSystems,
@@ -21,21 +21,24 @@ use campfire_navigation::{NavigationBook, OnPath, Walker, WalkerOnPath};
 use campfire_players::{
     MatchEntity, Player, PlayerSlotHolder, Players, PlayersWorld, StartingPlayerSlot,
 };
-use campfire_production::{LimitBook, LimitData, ModeLimitsData, ProductionSystems, TypeLimits};
+use campfire_production::{
+    LimitBook, LimitData, ModeLimitsData, Production, ProductionSystems, TypeLimits,
+};
 use campfire_script::{
     ApiVersion, CallError, Ctx, Hook, HookSet, ModeEvents, PlannedCapability, ScriptRole,
     ScriptText, Status,
 };
 use campfire_sim::{Breach, Capability, IdAllocator, SimSystems, SimTick};
 use campfire_units::{
-    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, Owner, ScriptBook, SpawnAt,
-    Spawner, UnitEntity, UnitsSystems,
+    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, MapBook, Owner, ScriptBook,
+    SpawnAt, Spawner, UnitEntity, UnitsSystems,
 };
 use campfire_values::{Allegiance, Relations, Scalar, UnitType};
 use campfire_vision::VisionSystems;
 
 use crate::bounty_book::Bounty;
-use crate::game_map::GameMap;
+use crate::game_map::{GameMap, GameMapParts};
+use crate::map_unit::MapUnit;
 use crate::mode_api::ModeApi;
 use crate::mode_call::ModeCall;
 use crate::mode_hooks::{
@@ -64,13 +67,19 @@ mod host_picks;
 mod income_clock;
 mod income_data;
 mod input_book;
+mod input_data;
 mod loadout;
 mod loadout_setup;
 mod map_data;
+mod map_player;
+mod map_player_data;
+mod map_unit;
+mod map_victory;
 mod marker;
 mod marker_spec;
 mod marker_tag;
 mod match_end;
+mod match_fade;
 mod match_mode;
 mod match_picks;
 mod match_tallies;
@@ -89,6 +98,8 @@ mod mode_queue;
 mod mode_schema;
 mod mode_script;
 mod mode_setup;
+mod mode_sound_id;
+mod mode_sounds;
 mod mode_spec;
 mod mode_state;
 mod mode_teams;
@@ -148,12 +159,17 @@ pub use crate::host_picks::HostPicks;
 pub use crate::income_clock::{CaptureBonus, IncomeClock};
 pub use crate::income_data::{IncomeData, IncomePays};
 pub use crate::input_book::InputBook;
+pub use crate::input_data::InputData;
 pub use crate::loadout_setup::LoadoutSetup;
 pub use crate::map_data::{MapData, MapPatch, MapSeed, MarkerData, PlacedUnitData};
+pub use crate::map_player::MapPlayer;
+pub use crate::map_player_data::{MapPlayerData, MapPlays};
+pub use crate::map_victory::MapVictory;
 pub use crate::marker::{Marker, MarkerInfo};
 pub use crate::marker_spec::MarkerSpec;
 pub use crate::marker_tag::MarkerTag;
 pub use crate::match_end::{MatchEnd, MatchResult};
+pub use crate::match_fade::{FadeBlend, MatchFade};
 pub use crate::match_mode::MatchMode;
 pub use crate::match_picks::MatchPicks;
 pub use crate::match_tallies::MatchTallies;
@@ -165,6 +181,8 @@ pub use crate::mode_load::ModeLoad;
 pub use crate::mode_map::{MapInput, ModeMap};
 pub use crate::mode_queue::{ModeQueue, ModeQueues};
 pub use crate::mode_setup::ModeSetup;
+pub use crate::mode_sound_id::ModeSoundId;
+pub use crate::mode_sounds::ModeSounds;
 pub use crate::mode_spec::{MapStart, ModeSpec, SpecLoad};
 pub use crate::mode_state::{ModeAudience, ModeState};
 pub use crate::mode_teams::ModeTeams;
@@ -208,7 +226,8 @@ pub struct Mode;
 /// The mode's steps.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
 pub enum ModeSystems {
-    /// The tick's mode inputs run its script, once the tick started and before any order.
+    /// The tick's mode inputs run its script, once the tick started and before any order or upkeep
+    /// of a unit.
     Inputs,
     /// Once the trains spawned: the tick's deaths end players and the match, then pay their
     /// bounties.
@@ -230,7 +249,9 @@ impl ModuleSystems for ModeSystems {
 
     fn place(self) -> SetPlace {
         match self {
+            // Before the units' upkeep at the inputs, as before any order.
             Self::Inputs => (SetPlace::stage(SimSystems::Inputs).after(UnitsSystems::Begin))
+                .before(CombatSystems::StreakAtInputs)
                 .before(ActionsSystems::Toggle),
             Self::Deaths => SetPlace::stage(SimSystems::Mode)
                 .after(ProductionSystems::Finish)
@@ -266,6 +287,8 @@ impl Module for Mode {
         d.component::<ModeState<AudienceNone>>();
         d.component::<ModeState<AudienceAll>>();
         d.component::<MatchPicks>();
+        d.component::<ModeSounds>();
+        d.component::<MatchFade>();
         d.component::<PlayerState<AudienceNone>>();
         d.component::<PlayerState<AudienceOwner>>();
         d.component::<PlayerState<AudienceTeam>>();
@@ -291,6 +314,9 @@ impl Module for Mode {
         });
         d.part::<MatchEntity, ModeState<AudienceNone>>(ModeState::spawned);
         d.part::<MatchEntity, ModeState<AudienceAll>>(ModeState::spawned);
+        d.part::<MatchEntity, ModeSounds>(|at| {
+            ModeSounds::spawned(at.world().resource::<MatchNames>().count::<ModeSoundId>())
+        });
         d.part::<MatchEntity, MatchPicks>(|at| {
             let book = at.world().resource::<MatchMode>();
             let choices = at.world().resource::<Choices>();
@@ -417,7 +443,12 @@ impl Mode {
             relations,
             placed,
             markers,
+            players,
         } = map;
+        // The map's units take their ids at the load, before any unit spawns, so a script reads
+        // each one's id as the start spawns it.
+        let count = u64::try_from(placed.len()).expect("a map's units count in u64");
+        let first = world.resource_mut::<IdAllocator>().allocate_run(count);
         let names = world.resource::<MatchNames>().clone();
         let tags = names.tables().table::<MarkerTag>();
         let tags = tags.expect("the mode declares its marker tags");
@@ -425,13 +456,25 @@ impl Mode {
             .get_resource::<NavigationBook>()
             .map(|book| &book.paths);
         let path_names = paths.into_iter().flat_map(|paths| paths.names().texts());
-        let map = GameMap::new(path_names.map(ScriptText::from), &markers, tags);
+        let bounds = world.resource::<MapBook>().bounds;
+        let parts = GameMapParts {
+            markers: &markers,
+            tags,
+            placed: &placed,
+            first,
+            players: &players,
+            bounds,
+            data: setup.map_data.cloned(),
+        };
+        let map = GameMap::new(path_names.map(ScriptText::from), parts);
         let script = ModeScript::new(setup.data, &setup.picks.options, map);
         let (data, player_slot_picks) = (setup.data, &setup.picks.player_slots);
         let start = MapStart {
             teams,
             placed,
+            first,
             relations,
+            players,
         };
         let load = SpecLoad {
             start,
@@ -544,13 +587,13 @@ impl Mode {
         // The map's placed units are one batch: each stands before a capability reacts to any,
         // so the bodies that stand cost one update of what tracks them.
         Spawner::spawn_all(world, |batch| {
-            for placed in &book.placed {
+            for (place, placed) in (0..).zip(&book.placed) {
                 let at = SpawnAt {
-                    id: batch.world().resource_mut::<IdAllocator>().allocate(),
+                    id: MapUnit::id_of(book.first, place),
                     unit_type: placed.unit_type,
                     side: Allegiance {
                         team: placed.team,
-                        owner: None,
+                        owner: placed.owner,
                     },
                     position: placed.position,
                     angle: placed.angle,
@@ -577,6 +620,7 @@ impl Mode {
                 world.insert_resource(SaveAsked::new(now));
             }
         }
+        Production::start(world);
         Victory::start(world);
         Ok(())
     }
@@ -663,7 +707,7 @@ pub mod internals {
         pub fn start_held(world: &mut World) -> Result<(), CallError> {
             Self::start(
                 world,
-                &vec![PlayerSlotHolder::Held; Self::player_slots(world)],
+                &vec![PlayerSlotHolder::Player; Self::player_slots(world)],
             )
         }
 

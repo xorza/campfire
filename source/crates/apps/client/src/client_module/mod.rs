@@ -57,6 +57,7 @@ use crate::view::package_source::PackageAssets;
 use crate::view::package_source::package_loads::PackageLoads;
 use crate::view::player_camera::PlayerCameraPlugin;
 use crate::view::producer_doors::ProducerDoorsPlugin;
+use crate::view::screen_fade::ScreenFadePlugin;
 use crate::view::shot_stand_ins::ShotStandInsPlugin;
 use crate::view::sounds::SoundsPlugin;
 use crate::view::tag_marks::TagMarksPlugin;
@@ -103,6 +104,8 @@ pub(crate) enum ClientModule {
     GroundDecals,
     /// A map's weather, of a map that gives one.
     WeatherFall,
+    /// The match's fade over the world's view.
+    ScreenFade,
     TopplePlays,
     Sounds,
     Hud,
@@ -232,6 +235,7 @@ impl ClientModule {
             | Self::Effects
             | Self::GroundDecals
             | Self::WeatherFall
+            | Self::ScreenFade
             | Self::Sounds
             | Self::Hud
             | Self::ControlBar
@@ -271,6 +275,7 @@ impl ClientModule {
             | Self::Effects
             | Self::GroundDecals
             | Self::WeatherFall
+            | Self::ScreenFade
             | Self::TopplePlays
             | Self::Sounds
             | Self::Hud
@@ -460,6 +465,9 @@ impl ClientModule {
             }
             Self::WeatherFall => {
                 app.add_plugins(WeatherFallPlugin);
+            }
+            Self::ScreenFade => {
+                app.add_plugins(ScreenFadePlugin);
             }
             Self::TopplePlays => {
                 app.add_plugins(TopplePlaysPlugin);

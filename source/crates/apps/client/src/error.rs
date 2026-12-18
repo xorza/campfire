@@ -2,7 +2,7 @@ use std::io;
 
 use campfire_bots::BotScriptError;
 use campfire_client_files::ClientFileError;
-use campfire_common::{DeclaredName, ExitStatus};
+use campfire_common::{DeclaredName, ExitStatus, MapName};
 use campfire_host::{KeyFileError, OrderFileError};
 use campfire_net::{HostedServerError, LocalServerError};
 use campfire_net_socket::BindError;
@@ -84,6 +84,11 @@ pub(crate) enum ShellLoadError {
     NoMap,
     #[error("the shell does not find its own program, which plays its matches")]
     Program(#[source] io::Error),
+    /// A mission of a campaign of the shell is of this map, which the mode lacks.
+    #[error("a campaign's mission is of the map `{0}`, which the mode lacks")]
+    CampaignMap(MapName),
+    #[error("the shell's campaigns play at what the mode does not offer")]
+    Campaign(#[source] SetupBindError),
 }
 
 /// What the setup of a match names that its mode does not offer.

@@ -49,6 +49,7 @@ mod defense_play;
 mod demolitions_play;
 mod deploy_play;
 mod disable_play;
+mod dock_play;
 mod drone_play;
 mod drop_zone_play;
 mod entry_play;
@@ -66,7 +67,9 @@ mod hole_play;
 mod import_check;
 mod import_stamp;
 mod jet_play;
+mod lightning_play;
 mod line_play;
+mod map_scripts_counted;
 mod match_play;
 mod mines_play;
 mod missile_play;
@@ -87,6 +90,7 @@ mod science_play;
 mod scrambler_play;
 mod sets_play;
 mod shield_play;
+mod sides_play;
 mod skirmish_ai_play;
 mod skirmish_play;
 mod spawn_play;
@@ -98,7 +102,9 @@ mod superweapon_play;
 mod supply_play;
 mod toxin_play;
 mod transport_play;
+mod tunnel_guard_play;
 mod tunnel_play;
+mod wall_play;
 mod worker_play;
 
 /// Runs the check as its command line says, and gives the process's exit status.
@@ -198,6 +204,7 @@ fn check(out: &Path, selection: &PlaySelection) -> Result<Vec<CheckFailure>, Che
     check.shell()?;
     check.sounds()?;
     check.skirmish_ai()?;
+    check.map_scripts()?;
     check.combat();
     check.movers();
     check.plays()

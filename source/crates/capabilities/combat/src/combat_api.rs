@@ -2,8 +2,8 @@ use campfire_actions::{ActionData, ActionsColumn};
 use campfire_codec::StructFields;
 use campfire_math::Num;
 use campfire_script::{
-    ApiBuilder, ApiHolder, ApiVersion, CapabilityRefusal, Checked, Ctx, MemberDecl, RoleSet,
-    ScriptTicks, ScriptValue, ScriptWindow, Status, Unit,
+    ApiBuilder, ApiHolder, ApiVersion, CapabilityRefusal, Checked, Ctx, MemberDecl, PlayerHandle,
+    RoleSet, ScriptTicks, ScriptValue, ScriptWindow, Status, Unit,
 };
 use campfire_values::{Block, TagProperty};
 use campfire_visibility::DataKind;
@@ -82,6 +82,20 @@ impl CombatApi {
         api.method(recent_attackers, |unit: Unit, ms: ScriptWindow| {
             CombatColumn::recent_attackers(&unit, ms)
         })
+        .bind(
+            MemberDecl::field(
+                ApiHolder::of::<Unit>(),
+                "last_damaged_by",
+                "the player whose side dealt the last damage it took, `()` before any or when that \
+                 damage was of no player's side",
+            ),
+            |unit: &mut Unit| -> Checked<ScriptValue> {
+                let last = CombatColumn::last_damaged_by(unit)?;
+                Ok(last.map_or(ScriptValue::UNIT, |slot| {
+                    ScriptValue::of(PlayerHandle::new(slot))
+                }))
+            },
+        )
         .bind(
             MemberDecl::field(
                 ApiHolder::of::<Unit>(),

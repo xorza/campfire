@@ -40,7 +40,7 @@ fn a_map_reads_its_own_fields_and_each_section_apart() {
             { unit_type = "creep", team = "red", position = [1, 2, 3], angle = "22.5", height = 4, path = "lane", from = "end" },
             { unit_type = "tower", team = "blue", position = [-1, 0, -1] },
         ]
-        markers = [{ name = "camp", tags = ["spawn"], region = { min = [0, 0, 0], max = [2, 2, 2] }, team = "red", params = { count = 3, kind = "wolf" } }]
+        markers = [{ name = "camp", tags = ["spawn"], region = [[0, 0, 0], [2, 0, 0], [0, 0, 2]], team = "red", params = { count = 3, kind = "wolf" } }]
     "#;
     let map = read(text).unwrap();
     let int = Num::int;
@@ -117,6 +117,7 @@ fn a_placed_unit_stands_its_height_above_the_ground_or_on_it() {
         unit_type = "rock"
         team = "neutral"
         position = [3, 2]
+        name = "Player1 Garrison1"
         "#,
     )
     .unwrap();
@@ -133,7 +134,10 @@ fn a_placed_unit_stands_its_height_above_the_ground_or_on_it() {
                 Num::int(45) / Num::int(2),
                 Num::int(-9) / Num::int(2)
             ),
-            rock(MapPoint::ground(3, 2), Num::ZERO, Num::ZERO),
+            PlacedUnitData {
+                name: Some("Player1 Garrison1".to_owned()),
+                ..rock(MapPoint::ground(3, 2), Num::ZERO, Num::ZERO)
+            },
         ]
     );
 }

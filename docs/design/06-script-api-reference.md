@@ -14,12 +14,15 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `add_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | adds `amount`, at least 0, of the player resource `name`, one the mode declares, to `player` |
 | `add_xp` | `(unit: Unit, track: text, amount: Num)`, `track` a track | every role of the sim | progression | since 1.0 | gives `unit` `amount` of experience on `track`, one of its unit type's |
 | `after` | `(name: text, ms: ms)` or `(name: text, ms: ms, data: any)`, `name` a timer | mode | core | since 1.0 | calls `on_timer` with `name`, one the mode declares, and `data`, `()` if not given, `ms` from the call, rounded up to whole ticks, at least one |
+| `aim` | `(action: text)` | bot | orders | since 1.0 | what the action `action`, of any package, the first of its name, aims at: "none", "point", "direction" or "unit"; `()` for a name no package gives an action |
 | `all_avatars` | `()` or `(team: text)`, `team` a team | every role of the sim | core | since 1.0 | the avatars, living or dead, of every team or of `team`, by stable id |
 | `all_units_tagged` | `(tag: text)`, `tag` a tag | every role of the sim | core | since 1.0 | the units of a tag, living or dead, by stable id |
 | `attack_hit` | `(target: Unit)` | action, modifier, AI | combat | since 1.0 | an extra attack of the acting unit on `target`, with the weapon it would choose against `target` at any distance, struck at once: no crit, no `on_attack`, and nothing when no weapon selects it |
 | `avatars` | `()` or `(team: text)`, `team` a team | every role of the sim | core | since 1.0 | the living avatars of every team or of `team`, by stable id |
+| `begun` | `(unit: Unit)` | bot | orders | since 1.0 | the name of the action `unit`, the bot's own, had begun as the think began: an attack, or a cast, a charge or a channel past its walk in range; `()` with none |
 | `can_choose` | `(player: Player, choice: text, value: text)`, `choice` a choice | mode | core | since 1.0 | whether `player` may choose `value` of `choice`: no other player chose it in a unique choice |
-| `can_start` | `(unit: Unit, action: text)` | bot | orders | since 1.0 | whether `unit`, the bot's own, may start the train or the build of its slot that holds the action `action`, of any package, as the think began, as the order's own checks find it; a build's place its order finds |
+| `can_ride` | `(rider: text, container: text)`, `rider` a unit type, `container` a unit type | every role of the sim | interaction | since 1.0 | whether a unit of the type `rider` rides an empty container of the type `container` of its own team, by the container's entry alone |
+| `can_start` | `(unit: Unit, action: text)` | bot | orders | since 1.0 | whether `unit`, the bot's own, may start the train, the build or the cast of its slot that holds the action `action`, of any package, as the think began, as the order's own checks find it; a build's place and a cast's point or unit its order finds, so a cast at a unit is ready but for its target |
 | `cancel_timer` | `(name: text)`, `name` a timer | mode | core | since 1.0 | ends every timer of `name` the call's script set, those the call set before among them |
 | `capture` | `(unit: Unit, by: Unit)` | every role of the sim | interaction | since 1.0 | gives `unit` the side of `by`, its player and team; nothing to a unit of that side, or to a container that takes its riders' side |
 | `carry` | read | mode | core | planned | the carry the session loaded, which the mode writes for the next session |
@@ -27,6 +30,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `charged` | read | action | abilities | since 1.0 | the share of its most a charged action charged, from 0 to 1 |
 | `choose` | `(player: Player, choice: text, values: array or text)`, `choice` a choice | mode's own script | core | since 1.0 | records `values`, as many as `choice` takes, each a value it offers, none twice and, in a unique choice, none another player chose, as what `player` chose of it; one value may be given alone |
 | `chosen` | `(player: Player, choice: text)`, `choice` a choice | mode, bot | core | since 1.0 | the values `player` chose of `choice`, in order; empty before the player chose |
+| `container_of` | `(id: int)` | every role of the sim | interaction | since 1.0 | the container the unit of the stable id `id` rides or garrisons in, as `unit.id` gives it, a unit out of the world that `ctx.unit` does not give; `()` for a unit that rides nothing, an id of no unit, or a container whose riders the caller does not receive |
+| `cost` | `(action: text, resource: text)`, `resource` a player resource | bot | orders | since 1.0 | what the action `action`, of any package, the first of its name, costs of the player resource `resource` at its first rank, 0 when it costs none of it; `()` for a name no package gives an action |
 | `cut_cooldown` | `(unit: Unit, action: text, ms: ms)`, `action` an action | every role of the sim | abilities | since 1.0 | takes `ms` off the cooldown of `unit`'s action `action`, of the script's package |
 | `damage` | `(unit: Unit, kind: text, amount: Num)` or `(unit: Unit, kind: text, amount: Num, source: Unit)`, `kind` a damage kind | every role of the sim | combat | since 1.0 | deals `amount` of `kind`, one of the mode's `[combat] damage_kinds`, to `unit`, from `source`, else from the acting unit |
 | `dash` | `(unit: Unit, to: Vector or Unit, speed: Num)` | every role of the sim | navigation | since 1.0 | moves `unit` on the ground plane at `speed` meters a second to `to`: a point, or a unit it follows until their bodies touch |
@@ -35,6 +40,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `drop` | `(unit, slot)` | every role of the sim | items | planned | drops the item in `unit`'s inventory slot `slot` at its feet |
 | `enemies` | `(team: text)`, `team` a team, gives a list of team names | every role | core | since 1.0 | the playing teams' names that `team` may attack, hostile or neutral, in order |
 | `every` | `(name: text, ms: ms)` or `(name: text, ms: ms, data: any)`, `name` a timer | mode | core | since 1.0 | calls `on_timer` as `after` does, and again each `ms` after, until its cancel |
+| `fade` | `(blend: FadeBlend, fade: map)`, `blend` a `FadeBlend` | mode | core | since 1.0 | sets the match's one fade over every player's view by `blend`, in place of any: `fade` is a table of `from` and `to`, levels from 0 to 1, and `rise_ms`, `hold_ms` and `fall_ms`, each rounded up to whole ticks, 0 for 0; it rises from `from` to `to`, holds `to`, then falls back |
 | `find` | `(of: Unit, position: Vector, radius: Num, filter: text)`, `filter` a filter | every role of the sim | core | since 1.0 | the living targets whose bodies come within `radius` of `position`, as an area's, that `filter` selects for `of`, seen or not, by stable id |
 | `find_visible` | `(of: Unit, position: Vector, radius: Num, filter: text)`, `filter` a filter | every role | core | since 1.0 | as `find`, of the units `of`'s team sees, every unit in a match with no vision; a bot's `of` is of its team's vision group |
 | `generate` | `(region)` | mode | core | planned | builds the map's region `region` through `on_generate` |
@@ -42,7 +48,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `grant` | `(unit: Unit, kind: text, ids: array)`, `kind` a slot kind | mode | abilities | since 1.0 | puts the actions `ids`, loadout entries the mode depends on, in the slot kind `kind` of `unit`, after its slots of that kind, at the kind's first rank |
 | `grant_perk` | `(player: Player, id: text)`, `id` a perk | mode | progression | since 1.0 | gives `player` the perk `id`, with no point and no requirement, and its modifier |
 | `heal` | `(unit: Unit, amount: Num)` | every role of the sim | combat | since 1.0 | heals `unit`'s life pool, times one plus its `heal_scale` stat |
-| `is_idle` | `(unit: Unit)` | bot | orders | since 1.0 | whether `unit`, the bot's own, stood idle as the think began: no action under way, no target, nowhere to walk, no gather and no build |
+| `input` | `(name: text, value: any)` | bot | orders | since 1.0 | sends the mode input `name` of `value`, an integer, a text or a list of texts, as a player sends one, once the think returns; the mode declares its name and its value's type |
+| `is_idle` | `(unit: Unit)` | bot | orders | since 1.0 | whether `unit`, the bot's own, stood idle as the think began: no action under way, no target, nowhere to walk, no gather, no build and no guard |
 | `kill` | `(unit: Unit)` | mode | combat | since 1.0 | takes `unit`'s life whole: it dies as the next tick's deaths find it, with no killer; nothing for a unit that does not live |
 | `knock_back` | `(unit: Unit, from: Vector, distance: Num, ms: ms)` | every role of the sim | navigation | since 1.0 | moves `unit` `distance` straight away from `from` over `ms` |
 | `land` | `(position: Vector)` | action | areas | since 1.0 | lands one more of the action's areas at `position`, its own cast; the new area, which spawns later in the tick |
@@ -51,7 +58,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `map` | read | every role | core | since 1.0 | the map: its paths and its markers |
 | `nearest_visible` | `(of: Unit, radius: Num, filter: text)`, `filter` a filter | every role | core | since 1.0 | the nearest living target, center to center, whose body `radius` from the edge of `of`'s reaches, as a weapon's range, that `filter` selects and `of`'s team sees, every unit in a match with no vision, `()` with none; a bot's `of` is of its team's vision group |
 | `offers` | `(choice: text)`, `choice` a choice | mode, bot | core | since 1.0 | the values `choice` offers, in order: the avatars in the order of the mode's dependencies, the loadout entries by id, or the values it lists |
-| `order` | `(units: array, directive: map)` | bot | orders | since 1.0 | gives `units`, a list of the bot's own, the order `directive`, a table as an order script's `directive` writes it, once the think returns |
+| `order` | `(units: array, directive: map)` | mode, bot | orders | since 1.0 | gives `units` the order `directive`, a table as an order script's `directive` writes it: a bot's to a list of its own, once the think returns; the mode's to each living unit of the list that a player owns, as its owner's command after the players' own at the next Inputs, its units named by id and its locations by their points |
 | `order_action` | `(slot, target)` | AI | orders | planned | the unit that thinks casts the action in its slot `slot` at `target`, as a player's action order does |
 | `order_attack` | `(target: Unit)` | AI | orders | since 1.0 | the unit that thinks attacks `target`, a living enemy that one of its weapons selects |
 | `order_follow_path` | `()` | AI | orders | since 1.0 | the unit that thinks drops its target and walks its path again |
@@ -61,15 +68,18 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `own_units` | `(type: text)`, `type` a unit type | bot | orders | since 1.0 | the bot's own living units of `type`, by stable id, its sites among them |
 | `params` | read | every role | core | since 1.0 | the params: an ability's at its rank, a modifier's then its ability's, the mode's, or a bot's then the mode's |
 | `pick` | `(list: array)` | every role of the sim | core | since 1.0 | an entry of `list`, each as likely, from the secret stream |
+| `play_sound` | `(sound: text)`, `sound` a sound | mode | core | since 1.0 | plays `sound`, one the mode declares, flat for every player |
 | `player` | read | bot | orders | since 1.0 | the bot's own player |
 | `players` | read | every role | core | since 1.0 | the session's players, by slot, whatever controls each |
 | `purge` | `(unit, tag)` | every role of the sim | stats | planned | ends every modifier on `unit` that grants `tag` |
 | `quest` | `(player, id)` | every role of the sim | quests | planned | the stage of `player`'s quest `id`, `()` before it starts |
 | `quest_stage` | `(player, id, stage)` | every role of the sim | quests | planned | sets the stage of `player`'s quest `id` |
+| `random_int` | `(min: int, max: int)` | every role of the sim | core | since 1.0 | a whole number from `min` to `max`, both possible, each as likely, from the secret stream |
 | `range` | read | action | abilities | since 1.0 | the ability's range at its rank in meters, `()` for a global one |
 | `relation` | `(a: text, b: text)`, `a` a team, `b` a team | every role of the sim | core | since 1.0 | how team `a` regards team `b`, as the match began the call |
 | `remove_modifier` | `(m: Modifier)` | every role of the sim | stats | since 1.0 | ends the modifier of `m` at once |
 | `remove_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | takes the modifier `id` of the script's package from `player`, and so from each unit it owns, if it holds it |
+| `remove_unit` | `(unit: Unit)` | mode | core | since 1.0 | takes `unit` out of the match as the tick ends, with no death, as a timed life ends; nothing for a dead unit |
 | `respawn` | `(unit: Unit, ms: ms)` | mode | combat | since 1.0 | brings back `unit`, dead and of a type that stays, `ms` from the call |
 | `restore` | `(unit: Unit, pool: text, amount: Num)`, `pool` a pool | every role of the sim | stats | since 1.0 | gives `unit` back `amount` of its `pool`, unscaled, when it lives |
 | `result` | read | mode | core | since 1.0 | how the match ended, before the call or by its `ctx.win` or `ctx.draw`; `()` while it runs |
@@ -79,15 +89,19 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `save` | `()` | mode | core | since 1.0 | asks for a save at the end of the tick |
 | `scale_cooldowns` | `(unit: Unit, kind: text, fraction: Num)`, `kind` a slot kind | every role of the sim | abilities | since 1.0 | takes `fraction` of what is left off the cooldowns of `unit`'s abilities in the slot kind `kind` |
 | `set_bounty_share` | `(player: Player, share: text)` | mode | core | since 1.0 | sets `player`'s share of the cost of each unit its units kill that a death pays, `share` the text of a decimal from 0 to 1, as a power raises it, of a mode of a `[bounty]` |
+| `set_node_amount` | `(unit: Unit, amount: int)` | mode | production | since 1.0 | sets what the node `unit` holds to `amount`, a whole number from 0, as the call ends; nothing for a unit that is no node |
 | `set_out` | `(player: Player, out: bool)` | mode | core | since 1.0 | holds `player` out of play while `out`, as when every avatar it holds is dead |
 | `set_relation` | `(a: text, b: text, relation: Relation)`, `a` a team, `b` a team, `relation` a `Relation` | every role of the sim | core | since 1.0 | sets how teams `a` and `b` regard each other, their vision as it was |
+| `set_sound_volume` | `(sound: text, volume: Num)`, `sound` a sound | mode | core | since 1.0 | sets the volume of each play of `sound`, one the mode declares, those playing and those to come, to `volume`, 0 or more, in place of its event's |
 | `spawn_group` | `(team: text, path: text, from: PathEnd, types: array)`, `team` a team, `path` a path, `from` a `PathEnd` | mode | core | since 1.0 | spawns `types` of `team` in order at the end `from` of `path`, walking it from there |
+| `spawn_rider` | `(container: Unit, type: text)`, `type` a unit type | mode | interaction | since 1.0 | a new unit of `type` inside `container`, a unit the call spawned or one standing, of its team and its player, which spawns as the call applies; `()` when the container's entry does not take it, or has no room left for it, less the riders the call put in it already |
 | `spawn_unit` | `(type: text, team: text, position: Vector)` or `(type: text, team: text, position: Vector, player: Player)` or `(type: text, team: text, position: Vector, player: Player, angle: Num)`, `type` a unit type, `team` a team | mode | core | since 1.0 | spawns a unit of `type` on `team` at `position`, within the map's bounds, owned by `player` if given, who plays on `team`, facing `angle` degrees from +x as a facing turns, 0 if not given, when the call ends, refused where its body would overlap a wall, a body that stands or one the call spawns; the new unit, for `grant` and its `.state` |
 | `state` | read | mode's own script | core | since 1.0 | the mode's state fields, by name, to read and write |
 | `take_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | takes `amount`, at least 0, of the player resource `name` from `player`, which must hold it |
 | `teams` | read, gives a list of team names | every role | core | since 1.0 | the playing teams' names, the teams with slots |
 | `teleport` | `(unit: Unit, position: Vector)` | every role of the sim | navigation | since 1.0 | puts `unit` at `position` at once, or at the nearest place it may stand |
 | `time_ms` | read | bot | orders | since 1.0 | the match's time as the think began, in ms from its first tick, rounded down |
+| `unit` | `(id: int)` | every role of the sim | core | since 1.0 | the unit of the stable id `id`, as `unit.id` gives it, living or dead; `()` for a unit gone, one out of the world inside a container, or an id of no unit, as a script keeps its units by their ids from one call to the next |
 | `units_tagged` | `(tag: text)`, `tag` a tag | every role of the sim | core | since 1.0 | the living units of a tag, by stable id |
 | `win` | `(team: text)`, `team` a team | mode's own script | core | since 1.0 | ends the match, which `team` wins; a call once it ended does nothing |
 
@@ -106,15 +120,15 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `source` | read | combat | since 1.0 | the unit that dealt it, `()` when gone or none |
 | `target` | read | combat | since 1.0 | the unit it is dealt to |
 
-## Data, `ctx.data`
+## Data, `ctx.data` and `ctx.map.data`
 
 | Name | Form | Capability | Status | What it is |
 | --- | --- | --- | --- | --- |
-| `at` | `(index: int)` | orders | since 1.0 | the value of its list's item at `index`, from 0, a table or a list as a `Data`; `()` past its items, or of a table |
-| `get` | `(key: text)` | orders | since 1.0 | the value of its table's entry `key`, a table or a list as a `Data`; `()` for a key it lacks, or of a list |
-| `keys` | `()` | orders | since 1.0 | its table's keys, in order; none of a list |
-| `len` | `()` | orders | since 1.0 | the count of its table's entries or its list's items |
-| `text_at` | `(index: int)` | orders | since 1.0 | its list's item at `index` when it is a text; `()` for any other value, past its items, or of a table |
+| `at` | `(index: int)` | core | since 1.0 | the value of its list's item at `index`, from 0, a table or a list as a `Data`; `()` past its items, or of a table |
+| `get` | `(key: text)` | core | since 1.0 | the value of its table's entry `key`, a table or a list as a `Data`; `()` for a key it lacks, or of a list |
+| `keys` | `()` | core | since 1.0 | its table's keys, in order; none of a list |
+| `len` | `()` | core | since 1.0 | the count of its table's entries or its list's items |
+| `text_at` | `(index: int)` | core | since 1.0 | its list's item at `index` when it is a text; `()` for any other value, past its items, or of a table |
 
 ## Heal `h`
 
@@ -142,13 +156,34 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 
 | Name | Form | Capability | Status | What it is |
 | --- | --- | --- | --- | --- |
+| `data` | read | core | since 1.0 | its data file, a table, `()` for a map of none |
 | `markers` | `(tag: text)`, `tag` a marker with tag | core | since 1.0 | the markers with `tag`, in the map's order |
+| `max` | read | core | since 1.0 | the corner of its bounds of the most `x` and `z`, on the ground, as no unit stands past |
+| `min` | read | core | since 1.0 | the corner of its bounds of the least `x` and `z`, on the ground, as no unit stands past |
 | `paths` | read, gives a list of path names | navigation | since 1.0 | the paths' names |
+| `players` | read | core | since 1.0 | the names of the players the map declares, in their player slots' order, as its own format names them; empty for a map whose session's host gives its players |
+| `unit` | `(index: int)` | core | since 1.0 | the unit the map places at `index` of `units`, from 0, as a script finds one it named by its place; `()` past them |
+| `units` | read | core | since 1.0 | the units the map places at the start, in the map's order, as its file holds them for every client, whether they live or not |
+
+## Map unit, of `ctx.map.units`
+
+| Name | Form | Capability | Status | What it is |
+| --- | --- | --- | --- | --- |
+| `id` | read | core | since 1.0 | the stable id it spawned with, as `unit.id` gives it: the match's first ids go to the map's units, in the map's order |
+| `name` | read | core | since 1.0 | the name the map's scripts call it by, `()` with none |
+| `position` | read | core | since 1.0 | its point as the map places it |
+| `team` | read, gives a team | core | since 1.0 | its team's name |
+| `unit` | read | core | since 1.0 | the unit it spawned as, living or dead, `()` once it is gone or for a unit the view does not show |
+| `unit_type` | read, gives a unit type | core | since 1.0 | its unit type's name |
 
 ## Marker, of `ctx.map.markers(tag)`
 
 | Name | Form | Capability | Status | What it is |
 | --- | --- | --- | --- | --- |
+| `center` | read | core | since 1.0 | the middle of its region's bounds on the ground plane, `()` for a point |
+| `has_point` | `(position: Vector)` | core | since 1.0 | whether `position` lies in its region, inside or on its edge, on the ground plane; false for a point |
+| `max` | read | core | since 1.0 | the corner of its region's bounds of the most `x` and `z`, on the ground, `()` for a point |
+| `min` | read | core | since 1.0 | the corner of its region's bounds of the least `x` and `z`, on the ground, `()` for a point |
 | `name` | read | core | since 1.0 | its name |
 | `params` | read | core | since 1.0 | its params, by name |
 | `position` | read | core | since 1.0 | its point, `()` for a region |
@@ -177,6 +212,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `!=` | operator | core | since 1.0 | whether the two are two players |
 | `==` | operator | core | since 1.0 | whether the two are one player |
 | `has_perk` | `(id: text)`, `id` a perk | progression | since 1.0 | whether it has the perk `id` |
+| `is_bot` | read | core | since 1.0 | whether a bot plays its slot: one held it as the match started, and no player took it since |
 | `is_held` | read | core | since 1.0 | whether a player or a bot held its slot as the match started |
 | `is_out` | read | core | since 1.0 | whether it is out of play, as the last tick's end derived it |
 | `perk_points` | read | progression | since 1.0 | its unspent points to learn perks, which a player of a track of points has |
@@ -200,19 +236,22 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `attack_target` | read | combat | since 1.0 | the unit its attack aims at, `()` with none |
 | `can_reach` | `(unit: Unit, range: Num)` | core | since 1.0 | whether `range` from the edge of its body reaches the other's, as a weapon's range and `nearest_visible` measure, boxes too |
 | `can_see` | `(unit: Unit)` | vision | since 1.0 | whether its team sees the other unit |
+| `has_destination` | read | navigation | since 1.0 | whether it has somewhere to walk to, which it drops as it arrives or gives up |
 | `has_modifier` | `(id: text)`, `id` a modifier | stats | since 1.0 | whether it carries the modifier of the script's package |
 | `has_tag` | `(tag: text)`, `tag` a tag | core | since 1.0 | whether it has the tag, of its type or a modifier |
-| `inside` | read | interaction | planned | the host it rides or garrisons in, `()` with none |
+| `id` | read | core | since 1.0 | its stable id, which names it from one call to the next, as a bot's memory keeps its units |
 | `is_alive` | read | core | since 1.0 | whether it lives |
 | `is_avatar` | read | core | since 1.0 | whether it is an avatar |
 | `is_enemy_of` | `(unit: Unit)` | core | since 1.0 | whether its team may attack the other's, hostile or neutral |
+| `is_garrison` | read | interaction | since 1.0 | whether its entry gives it its riders' side, as a garrison does; false for no container |
+| `last_damaged_by` | read | combat | since 1.0 | the player whose side dealt the last damage it took, `()` before any or when that damage was of no player's side |
 | `level` | read | stats | since 1.0 | its level |
 | `load` | read | production | since 1.0 | the amount it carries, 0 with none |
 | `modifier` | `(id: text)` or `(id: text, source: Unit)`, `id` a modifier | stats | since 1.0 | its instance of the modifier `id` of the script's package, to read or remove: the one from `source`, or the first, from no source before any, then by source; `()` with none |
 | `node_amount` | read | production | since 1.0 | the amount it holds as a node, `()` when it is no node |
 | `owner` | read | core | since 1.0 | its player, `()` with none |
 | `params` | read | core | since 1.0 | its unit type's params, unresolved |
-| `passengers` | read | interaction | planned | the units inside it, by stable id |
+| `passengers` | read | interaction | since 1.0 | the stable ids of the units inside it, in the order they entered, none for no container; read as its riders are received |
 | `path` | read, gives a path | navigation | since 1.0 | the name of the path it walks, `()` with none |
 | `points` | read | progression | since 1.0 | its unspent points, which a unit with the `level` track has |
 | `pool` | `(name: text)`, `name` a pool | stats | since 1.0 | the current amount of its pool `name` |
@@ -221,6 +260,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `queue` | read, gives a list of unit type names | production | since 1.0 | the unit types its queue trains, first the one under way, none with no queue |
 | `radius` | read | core | since 1.0 | its body's radius, 0 with no body, `()` for a box |
 | `recent_attackers` | `(ms: ms)` | combat | since 1.0 | the living units that struck it within the last `ms`, rounded up to whole ticks |
+| `room` | read | interaction | since 1.0 | the room its container has left, its network's for a network's, `()` for no container; read as its riders are received |
+| `room_of` | `(rider: Unit)` | interaction | since 1.0 | the room `rider` would take of its container, as the container counts its riders, `()` when it is no container or `rider` rides nothing |
 | `site_progress` | read | production | since 1.0 | the share of its build's time its site reached, from 0 to 1, `()` when it is no site |
 | `spawn_position` | read | core | since 1.0 | where it spawned, where it respawns; `()` with none |
 | `stat` | `(name: text)`, `name` a stat | stats | since 1.0 | its value of a stat the mode declares |
@@ -255,6 +296,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- |
 | `Relation` | `Hostile`, `Neutral`, `Friendly` |
 | `PathEnd` | `Start`, `End` |
+| `FadeBlend` | `Add`, `Subtract`, `Multiply`, `Saturate` |
 
 ## Hooks
 
@@ -395,6 +437,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `limits` | production | since 1.0 |
 | `items` | items | since 1.0 |
 | `guard` | orders | since 1.0 |
+| `hunt` | orders | since 1.0 |
 | `retaliation` | orders | since 1.0 |
 | `scatter` | orders | since 1.0 |
 | `beacons` | orders | since 1.0 |
@@ -402,7 +445,9 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `choices` | core | since 1.0 |
 | `inputs` | core | since 1.0 |
 | `timers` | core | since 1.0 |
+| `sounds` | core | since 1.0 |
 | `marker_params` | core | since 1.0 |
+| `marker_tags` | core | since 1.0 |
 | `state_version` | core | planned |
 | `state` | core | since 1.0 |
 | `player_state` | core | since 1.0 |

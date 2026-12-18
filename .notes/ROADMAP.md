@@ -144,11 +144,11 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - build from the original's build lists;
     - expand to new supplies;
     - garrison;
-    - repair and rebuild, a broken bridge by its scaffolds among them;
+    - repair and rebuild;
     - research;
     - fire their powers;
     - attack in waves of teams.
-  - *Takes:* *Bots that end a match of equals* and a bot that fires its powers, both planned in [Zero Hour](../docs/design/09-zero-hour.md); `AIData.ini`, the skirmish scripts' behaviors; `BridgeScaffoldBehavior` and the repair of a bridge, which only the AI and the scripts order ([Repair](../docs/research/zero-hour-bridges.md#repair)); a computer player's gatherer's doubled scan, `getWarehouseScanDistance`, planned in [Zero Hour](../docs/design/09-zero-hour.md). It needs R16 to R18.
+  - *Takes:* *Bots that end a match of equals* and a bot that fires its powers, both planned in [Zero Hour](../docs/design/09-zero-hour.md); `AIData.ini`, the skirmish scripts' behaviors; a computer player's gatherer's doubled scan, `getWarehouseScanDistance`, planned in [Zero Hour](../docs/design/09-zero-hour.md). It needs R16 to R18.
 
 ## Phase 8: beyond the skirmish
 
@@ -161,7 +161,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - briefings;
     - cinematics;
     - campaign-only objects such as dams, railroads, prisons and the Baikonur launch.
-  - *Takes:* the quests capability planned in [Quests](../docs/design/04-capabilities/quests.md); a carrier's deck, of the loss *Jets*; `DamDie`, `RailroadBehavior`, `RailedTransportAIUpdate`, `RailedTransportDockUpdate`, `PrisonBehavior`, `PrisonDockUpdate`, `POWTruckAIUpdate`, `POWTruckBehavior`, `CheckpointUpdate`, `BaikonurLaunchPower`, `FlightDeckBehavior`, `TensileFormationUpdate`, `PropagandaCenterBehavior`; the battleships' `FireWeaponPower`.
+  - *Takes:* the quests capability planned in [Quests](../docs/design/04-capabilities/quests.md); a carrier's deck, of the loss *Jets*; `DamDie`, `RailroadBehavior`, `RailedTransportAIUpdate`, `RailedTransportDockUpdate`, `PrisonBehavior`, `PrisonDockUpdate`, `POWTruckAIUpdate`, `POWTruckBehavior`, `CheckpointUpdate`, `BaikonurLaunchPower`, `FlightDeckBehavior`, `TensileFormationUpdate`, `PropagandaCenterBehavior`; the battleships' `FireWeaponPower`; from R31, which no multiplayer map's script needs, `CommandButtonHuntUpdate`, `WaveGuideUpdate` and `PLAYER_BUILT_UPGRADE`.
 - **R33. Generals' Challenge.**
   - *End:* a player fights the challenge's generals in their order, with their maps, scripts and taunts.
   - *Takes:* the challenge's maps and its AI personalities. It needs R30 and R31.

@@ -21,7 +21,7 @@ use campfire_protocol::{
     SeedContribution, Signer,
 };
 use campfire_store::internals::TestDir;
-use campfire_test_packages::TestMode;
+use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_values::Scalar;
 use campfire_visibility::DataKind;
 use campfire_visibility::{OutView, Setting, SpectatorFog, Visibility, VisibilityError};
@@ -153,11 +153,14 @@ fn the_lobby_records_the_hosts_picks_of_the_modes_options() {
         setup.opening.options = options.iter().map(|text| text.parse().unwrap()).collect();
         Lobby::new(setup).map(|lobby| lobby.terms().options.clone())
     };
-    // The skirmish's 3 player slots, its limit's default, its first value, then its money of 100
-    // by default, or the 5,000 its host picks, its second value.
+    // The skirmish's 3 player slots, its difficulty's default, its second value, its limit's, its
+    // first, then its money of 100 by default, or the 5,000 its host picks, its second value.
     let skirmish = || TestMode::Skirmish.packages();
-    assert_eq!(picked(skirmish(), 3, &[]), Ok(vec![0, 0]));
-    assert_eq!(picked(skirmish(), 3, &["start_money=5000"]), Ok(vec![0, 1]));
+    assert_eq!(picked(skirmish(), 3, &[]), Ok(vec![1, 0, 0]));
+    assert_eq!(
+        picked(skirmish(), 3, &["start_money=5000"]),
+        Ok(vec![1, 0, 1])
+    );
     assert_eq!(
         picked(skirmish(), 3, &["start_money=7"]),
         Err(LobbyError::Options(PickError::NoValue {
@@ -200,6 +203,52 @@ fn the_lobby_records_the_hosts_picks_of_the_modes_options() {
     );
     assert_eq!(teamed(&["0=east"]).ok(), Some(vec![1, SlotTeams::NONE]));
     assert_eq!(teamed(&[]).ok(), Some(vec![SlotTeams::NONE; 2]));
+}
+
+#[test]
+fn a_lobby_on_a_map_of_players_plans_and_picks_as_the_map_fixes() {
+    // The hooks arena declares Alpha, a person's, and Bravo of team a, and Charlie of b, the two
+    // no one's; the lobby's own count of 2 player slots gives way to the map's 3.
+    let mut tree = PackageTree::of(TestMode::Hooks);
+    tree.edit(
+        "modes/hooks/map/arena/map.toml",
+        Edit::Append(
+            "\n[[players]]\nname = \"Alpha\"\nteam = \"a\"\nplays = \"person\"\n\n[[players]]\n\
+             name = \"Bravo\"\nteam = \"a\"\n\n[[players]]\nname = \"Charlie\"\nteam = \"b\"\n",
+        ),
+    );
+    let packages = Arc::new(tree.packages());
+    let tick_hz = packages.manifest().tick_hz.default();
+    let script = OrderScript::parse("end = 1").unwrap();
+    let bots = |slots: &[u32]| {
+        let planned = (slots.iter()).map(|&slot| PlannedBot::orders(slot, script.clone()));
+        ServerBots::new(planned, None, &packages).unwrap()
+    };
+    let lobby = |bot: &[u32], open: &[u32], teams: &[&str]| {
+        let mut setup = setup(&[], open);
+        setup.tick_hz = tick_hz;
+        setup.opening.bots = bots(bot);
+        setup.opening.packages = Arc::clone(&packages);
+        setup.opening.teams = teams.iter().map(|team| team.parse().unwrap()).collect();
+        Lobby::new(setup)
+    };
+    let [player, bot] = [PlayerSlotPlan::Player, PlayerSlotPlan::Bot];
+    let fixed = lobby(&[], &[], &[]).unwrap();
+    assert_eq!(fixed.terms().player_slots, [player, bot, bot]);
+    assert_eq!(fixed.terms().teams, [0, 0, 1]);
+    assert_eq!(fixed.checked().picks.teams.places(), [0, 0, 1]);
+    // The host gives Charlie a bot to play.
+    let hosted = lobby(&[2], &[], &[]).unwrap();
+    assert_eq!(hosted.terms().player_slots, [player, bot, bot]);
+    assert_eq!(hosted.bots().player_slots.len(), 1);
+    // A bot or an open player slot in the person's leaves no player, and a team of the host's own
+    // is not the map's.
+    assert_eq!(lobby(&[0], &[], &[]).err(), Some(LobbyError::NoPlayer));
+    assert_eq!(lobby(&[], &[0], &[]).err(), Some(LobbyError::NoPlayer));
+    assert_eq!(
+        lobby(&[], &[], &["0=a"]).err(),
+        Some(LobbyError::Terms(TermsError::OtherPlayers))
+    );
 }
 
 /// What a lobby's players join with: the terms their delegations grant, and the challenge it

@@ -9,6 +9,7 @@ use campfire_sim::{Breach, Capability, Either, SimEdgeSystems, SimSystems, Stabl
 use campfire_units::{LoweredSamples, UnitEntity, UnitsWorld};
 use campfire_values::{Relations, ResourceId, Team};
 
+use crate::bot_plays::BotPlays;
 use crate::commanded_units::CommandedUnits;
 use crate::held_at_start::{HeldAtStart, PlayerSlotHolder, StartingPlayerSlot};
 use crate::held_out::HeldOut;
@@ -18,8 +19,10 @@ use crate::player::Player;
 use crate::player_resources::PlayerResources;
 use crate::players_call::PlayersCall;
 use crate::players_world::PlayersWorld;
+use crate::refused_scripted_commands::RefusedScriptedCommands;
 use crate::resource_book::ResourceBook;
 use crate::resources_data::ResourcesData;
+use crate::scripted_commands::ScriptedCommands;
 use crate::tick_selects::TickSelects;
 
 /// The players and the match as entities: what spawns them, and the units each player's orders
@@ -32,7 +35,8 @@ pub struct Players;
 pub enum PlayersSystems {
     /// Before Inputs: the tick's selects resolve, so every capability's orders read them.
     Select,
-    /// Once Inputs closes: each player commands the units of its last select.
+    /// Once Inputs closes: each player commands the units of its last select, and the mode's
+    /// commands, read, are gone.
     Commit,
 }
 
@@ -62,10 +66,13 @@ impl Module for Players {
         d.component::<Player>();
         d.component::<HeldOut>();
         d.component::<HeldAtStart>();
+        d.component::<BotPlays>();
         d.component::<OutOfPlay>();
         d.component::<PlayerResources>();
         d.component::<CommandedUnits>();
         d.scratch::<TickSelects>();
+        d.resource::<ScriptedCommands>();
+        d.report::<RefusedScriptedCommands>();
         d.call_extension::<PlayersCall>();
         d.require::<Player, Team>();
         d.host::<Team, Either<UnitEntity, Player>>();
@@ -82,8 +89,10 @@ impl Module for Players {
     }
 
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
+        cx.server(PlayersSystems::Select, BotPlays::take_joined);
         cx.add(PlayersSystems::Select, TickSelects::resolve);
         cx.add(PlayersSystems::Commit, TickSelects::commit);
+        cx.server(PlayersSystems::Commit, ScriptedCommands::clear);
     }
 }
 
@@ -134,7 +143,10 @@ impl Players {
             start.team,
         );
         match start.holder {
-            PlayerSlotHolder::Held => EntityParts::<Player>::spawn(world, (core, HeldAtStart)),
+            PlayerSlotHolder::Player => EntityParts::<Player>::spawn(world, (core, HeldAtStart)),
+            PlayerSlotHolder::Bot => {
+                EntityParts::<Player>::spawn(world, (core, HeldAtStart, BotPlays))
+            }
             PlayerSlotHolder::Open => EntityParts::<Player>::spawn(world, core),
         }
     }
@@ -164,7 +176,7 @@ pub(crate) mod internals {
             let teams: Vec<Team> = teams.into_iter().collect();
             let held = |team| StartingPlayerSlot {
                 team,
-                holder: PlayerSlotHolder::Held,
+                holder: PlayerSlotHolder::Player,
             };
             Self::spawn_match(world, teams.iter().copied().map(held));
             let entity = world.match_entity().expect("the match's entity spawned");

@@ -15,11 +15,11 @@ use crate::pins::{
     AircraftTicks, AllianceEnd, BotBase, BotMatchEnd, BridgeCounts, CombatTicks, ContainedCounts,
     CrateCounts, DefenseTicks, DeploySteps, DrivenCounts, DroneTicks, DropZoneTicks, EffectCounts,
     EndCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts, HelicopterTicks,
-    JetTicks, LookCounts, MapCounts, MissileTicks, OrdersTicks, PanelCounts, PlanSteps, PowerSteps,
-    ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps, ShellCounts, ShieldSteps,
-    SkirmishAiBases, SkirmishAiCounts, SkirmishTicks, SoundCounts, StealthCounts,
-    SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks,
-    UpgradedCounts,
+    JetTicks, LookCounts, MapCounts, MapScriptCounts, MissileTicks, OrdersTicks, PanelCounts,
+    PlanSteps, PowerSteps, ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps,
+    ShellCounts, ShieldSteps, SidesSteps, SkirmishAiBases, SkirmishAiCounts, SkirmishTicks,
+    SoundCounts, StealthCounts, SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts,
+    TransportTicks, TunnelGuardSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -64,6 +64,7 @@ pub(crate) struct Golden {
     pub(crate) shell: ShellCounts,
     pub(crate) sounds: SoundCounts,
     pub(crate) skirmish_ai: SkirmishAiCounts,
+    pub(crate) map_scripts: MapScriptCounts,
     pub(crate) fought: FoughtCounts,
     pub(crate) driven: DrivenCounts,
     pub(crate) skirmish: SkirmishTicks,
@@ -96,6 +97,8 @@ pub(crate) struct Golden {
     pub(crate) attack: BotMatchEnd,
     pub(crate) alliance: AllianceEnd,
     pub(crate) skirmish_ai_bases: SkirmishAiBases,
+    pub(crate) tunnel_guard: TunnelGuardSteps,
+    pub(crate) sides: SidesSteps,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -124,6 +127,7 @@ pub(crate) struct Measured {
     pub(crate) shell: Option<ShellCounts>,
     pub(crate) sounds: Option<SoundCounts>,
     pub(crate) skirmish_ai: Option<SkirmishAiCounts>,
+    pub(crate) map_scripts: Option<MapScriptCounts>,
     pub(crate) fought: Option<FoughtCounts>,
     pub(crate) driven: Option<DrivenCounts>,
     pub(crate) skirmish: Option<SkirmishTicks>,
@@ -156,6 +160,8 @@ pub(crate) struct Measured {
     pub(crate) attack: Option<BotMatchEnd>,
     pub(crate) alliance: Option<AllianceEnd>,
     pub(crate) skirmish_ai_bases: Option<SkirmishAiBases>,
+    pub(crate) tunnel_guard: Option<TunnelGuardSteps>,
+    pub(crate) sides: Option<SidesSteps>,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -225,6 +231,7 @@ impl Measured {
             shell: self.shell?,
             sounds: self.sounds?,
             skirmish_ai: self.skirmish_ai?,
+            map_scripts: self.map_scripts?,
             fought: self.fought?,
             driven: self.driven?,
             skirmish: self.skirmish?,
@@ -257,6 +264,8 @@ impl Measured {
             attack: self.attack?,
             alliance: self.alliance?,
             skirmish_ai_bases: self.skirmish_ai_bases?,
+            tunnel_guard: self.tunnel_guard?,
+            sides: self.sides?,
             work: self.work,
         })
     }

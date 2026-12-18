@@ -499,7 +499,7 @@ fn a_script_reads_each_players_player_slot_units_play_and_resources_and_kills_an
 fn on_match_start(ctx) {
     let player_slots = "";
     for player in ctx.players {
-        player_slots += if player.is_held { "h" } else { "o" };
+        player_slots += if player.is_bot { "b" } else if player.is_held { "h" } else { "o" };
     }
     ctx.state.kind = player_slots;
 }
@@ -507,11 +507,21 @@ fn on_match_start(ctx) {
 fn take_input(ctx, player, name, value) {
     let first = ctx.players[0];
     let last = ctx.players[2];
-    if value == "count" {
+    if value == "bots" {
+        let bots = "";
+        for player in ctx.players {
+            bots += if player.is_bot { "b" } else { "-" };
+        }
+        ctx.state.kind = bots;
+    } else if value == "count" {
         ctx.state.seen = first.units.len();
     } else if value == "kill" {
         for unit in first.units {
             ctx.kill(unit);
+        }
+    } else if value == "remove" {
+        for unit in ctx.players[1].units {
+            ctx.remove_unit(unit);
         }
     } else if value == "spend" {
         ctx.add_resource(player, "gold", 10);
@@ -534,13 +544,28 @@ fn take_input(ctx, player, name, value) {
     let script = format!("{script}{PICKING}");
     let mut game = installed(&mode_packages(&script), ScriptLimits::ROOMY);
     let players = Mode::player_slots(&game);
-    let mut holders = vec![PlayerSlotHolder::Held; players];
+    // Player slot 1 starts open and 2 a bot's; a bot's is held too.
+    let mut holders = vec![PlayerSlotHolder::Player; players];
     holders[1] = PlayerSlotHolder::Open;
+    holders[2] = PlayerSlotHolder::Bot;
     Mode::start(&mut game, &holders).unwrap();
-    let player_slots: String = (0..players)
-        .map(|at| if at == 1 { 'o' } else { 'h' })
-        .collect();
-    assert_eq!(Mode::field(&game, "kind"), StateValue::Text(player_slots));
+    let marks = |of: fn(usize) -> char| (0..players).map(of).collect::<String>();
+    let start = marks(|at| match at {
+        1 => 'o',
+        2 => 'b',
+        _ => 'h',
+    });
+    assert_eq!(Mode::field(&game, "kind"), StateValue::Text(start));
+    // A player who joins the bot's player slot plays it from the join's tick on; a leave gives
+    // it to no bot.
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "bots"))]);
+    let bot_at_2 = marks(|at| if at == 2 { 'b' } else { '-' });
+    assert_eq!(Mode::field(&game, "kind"), StateValue::Text(bot_at_2));
+    let (joined, left) = (PlayerSlotEventKind::Joined, PlayerSlotEventKind::Left);
+    Mode::tick_player_slots(&mut game, &[(2, joined)]);
+    Mode::tick_player_slots(&mut game, &[(2, left)]);
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "bots"))]);
+    assert_eq!(Mode::field(&game, "kind"), StateValue::Text(marks(|_| '-')));
     let grunt = |game: &mut Match, slot| {
         let owner = Owner::new(PlayerSlot::new(slot));
         Spawn::named(game, "grunt", Vec3::ZERO)
@@ -562,6 +587,13 @@ fn take_input(ctx, player, name, value) {
     // A unit no longer living is killed by nothing: a second kill of the dead changes nothing.
     Mode::tick_inputs(&mut game, &[(0, input("probe", "count"))]);
     assert_eq!(Mode::field(&game, "seen"), StateValue::Int(0));
+    // A removal takes the other player's grunt out as the tick ends, with no death.
+    assert!(game.try_part::<UnitType>(others).is_some());
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "remove"))]);
+    assert_eq!(Mode::failures(&mut game), []);
+    assert_eq!(game.try_part::<UnitType>(others), None);
+    let died = game.resource::<Deaths>().iter().count();
+    assert_eq!(died, 0);
     // 10 gold added and 4 taken reads 6 within the call. A take of 7 of the 6, and an amount
     // below 0 to add or to take, fail, and the gold stays 6.
     Mode::tick_inputs(&mut game, &[(0, input("probe", "spend"))]);
@@ -584,4 +616,19 @@ fn take_input(ctx, player, name, value) {
     assert_eq!(Mode::field(&game, "count"), StateValue::Int(0));
     Mode::tick_inputs(&mut game, &[(0, input("probe", "read"))]);
     assert_eq!(Mode::field(&game, "count"), StateValue::Int(1));
+}
+
+#[test]
+fn the_modes_inputs_run_before_a_weapons_streak_at_the_ticks_inputs() {
+    // A weapon's shot streak takes its parts at the tick's inputs, where the mode's inputs call
+    // its script: the strict schedule refuses a match of both unless their sets order them.
+    let mut tree = mode_packages(SCRIPT);
+    let weapon = "\n[actions.streaking]\nkind = \"attack\"\ntargeting = \"enemies\"\n\
+                  range = \"1.0\"\nwindup_ms = 0\nperiod_ms = 500\namount = \"1\"\n\
+                  damage_kind = \"true\"\n\
+                  streak = { coast_ms = 1000, stages = [{ shots = 2, modifier = \"blessing\" }] }\n";
+    tree.edit(DATA, Edit::Append(weapon));
+    let mut game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    Mode::tick_inputs(&mut game, &[(0, input("hero", "hero-x"))]);
+    assert_eq!(Mode::field(&game, "inputs"), StateValue::Int(1));
 }

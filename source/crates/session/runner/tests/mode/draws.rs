@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 
 use campfire_math::{Rng, RngStream};
 use campfire_sim::SimRng;
@@ -25,6 +25,12 @@ fn take_input(ctx, player, name, value) {
         ctx.state.kind = `${ctx.chance(0)} ${ctx.chance(1)}`;
     } else if value == "empty" {
         ctx.pick([]);
+    } else if value == "ints" {
+        ctx.state.kind = `${ctx.random_int(-2, 7)} ${ctx.random_int(5, 5)}`;
+    } else if value == "backwards" {
+        ctx.random_int(3, 2);
+    } else if value == "widest" {
+        ctx.random_int(-9223372036854775807 - 1, 9223372036854775807);
     }
 }
 "#;
@@ -56,11 +62,21 @@ fn take_input(ctx, player, name, value) {
         Mode::field(&game, "kind"),
         StateValue::Text("false true".into())
     );
-    // A probability outside 0 to 1, and a pick from nothing, fail the call.
+    // A whole number from -2 to 7 is -2 and one of the 10 below 10 drawn; one from 5 to 5 is 5,
+    // drawn too, as a draw always takes its word.
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "ints"))]);
+    let mut rng = mode_sequence(&game);
+    let ten = NonZeroU64::new(10).unwrap();
+    let ints = format!("{} {}", rng.below(ten).cast_signed() - 2, 5);
+    assert_eq!(Mode::field(&game, "kind"), StateValue::Text(ints));
+    // A probability outside 0 to 1, a pick from nothing, a draw whose `min` passes its `max` and
+    // one of every `i64`, whose span of 2⁶⁴ no `u64` counts, fail the call.
     let refused = [
         ("below", ApiError::NotAProbability),
         ("above", ApiError::NotAProbability),
         ("empty", ApiError::EmptyPick),
+        ("backwards", ApiError::NotARange),
+        ("widest", ApiError::NotARange),
     ];
     for (value, error) in refused {
         Mode::tick_inputs(&mut game, &[(0, input("probe", value))]);

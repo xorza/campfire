@@ -52,11 +52,28 @@ impl FixedSession {
     /// A session of `packages` at its manifest's default rate, under the LAN's input limits, its
     /// player slots as `plan` opens them.
     pub fn planned(packages: ModePackages, plan: impl IntoIterator<Item = PlayerSlotPlan>) -> Self {
+        let player_slots: Vec<PlayerSlotPlan> = plan.into_iter().collect();
+        let picks = HostPicks::defaults(packages.data(), player_slots.len());
+        Self::of_picks(packages, player_slots, &picks)
+    }
+
+    /// A session of `packages` on a map of players at its manifest's default rate, under the LAN's
+    /// input limits, each player slot a person plays held by a player, as the map's players fix
+    /// them (campaign.md, A map declares its players).
+    pub fn of_map(packages: ModePackages) -> Self {
+        let map = SessionRules::of(&packages).map_players(PlayerSlotPlan::Player);
+        let map = map.expect("a map that declares its players");
+        Self::of_picks(packages, map.plans, &map.picks)
+    }
+
+    fn of_picks(
+        packages: ModePackages,
+        player_slots: Vec<PlayerSlotPlan>,
+        picks: &HostPicks,
+    ) -> Self {
         let tick_hz = packages.manifest().tick_hz.default();
         let session_rules = SessionRules::of(&packages);
         let visibility = session_rules.visibility().settings();
-        let player_slots: Vec<PlayerSlotPlan> = plan.into_iter().collect();
-        let picks = HostPicks::defaults(packages.data(), player_slots.len());
         let terms = session_rules
             .terms(HostChoices {
                 server_key: server_key(),
@@ -65,7 +82,7 @@ impl FixedSession {
                 inputs: InputRules::LAN,
                 player_slots,
                 visibility,
-                picks: &picks,
+                picks,
             })
             .unwrap()
             .terms;

@@ -1,0 +1,136 @@
+//! The match's fade over the world's view (03-game-scripting.md, A fade is the match's).
+
+use bevy::app::{App, Plugin, Startup, Update};
+use bevy::asset::{Assets, embedded_asset};
+use bevy::camera::visibility::Visibility;
+use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut, Ref};
+use bevy::ecs::component::Component;
+use bevy::ecs::query::Allow;
+use bevy::ecs::resource::Resource;
+use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::system::{Commands, Query, Res, ResMut};
+use bevy::picking::Pickable;
+use bevy::ui::{GlobalZIndex, Node, PositionType, Val};
+use bevy::ui_render::UiMaterialPlugin;
+use bevy::ui_render::ui_material::MaterialNode;
+use campfire_common::Tick;
+use campfire_mode::{FadeBlend, MatchFade};
+use campfire_sim::{SimTick, Unpredicted};
+
+use crate::view::float_num::FloatNum;
+use crate::view::screen_fade::fade_material::FadeMaterial;
+use crate::view::view_systems::ViewSystems;
+
+mod fade_material;
+
+/// Draws the match's fade over the world's view, under every node of the HUD, as
+/// `W3DStatusCircle` draws it over the 3D scene: a gray of the fade's level each tick, by its
+/// blend; a saturating fade in two passes.
+#[derive(Debug)]
+pub(crate) struct ScreenFadePlugin;
+
+/// The fade the client shows: the tick of the client's it first held the match's fade in, from
+/// which it steps it, as the client sees the fade a while after the server set it, so it shows
+/// the whole of a short one.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+struct ShownFade {
+    begun: Tick,
+}
+
+/// A pass of the fade's: the second draws only a saturating fade's.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+struct FadePass {
+    second: bool,
+}
+
+/// What a pass of the fade draws: its blend and the level of its gray.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct FadeLook {
+    blend: FadeBlend,
+    level: f32,
+}
+
+/// Under every node of the HUD, which stand at 0 and above.
+const UNDER_HUD: GlobalZIndex = GlobalZIndex(i32::MIN);
+
+impl Plugin for ScreenFadePlugin {
+    fn build(&self, app: &mut App) {
+        embedded_asset!(app, "fade.wesl");
+        app.add_plugins(UiMaterialPlugin::<FadeMaterial>::default());
+        app.insert_resource(ShownFade { begun: Tick::ZERO });
+        app.add_systems(Startup, Self::spawn);
+        app.add_systems(Update, Self::draw.after(ViewSystems));
+    }
+}
+
+impl ScreenFadePlugin {
+    /// Spawns the fade's two passes over the whole window, hidden, which no pointer picks.
+    fn spawn(mut materials: ResMut<'_, Assets<FadeMaterial>>, mut commands: Commands<'_, '_>) {
+        for second in [false, true] {
+            let material = materials.add(FadeMaterial::new(FadeBlend::Add, 0.0));
+            commands.spawn((
+                FadePass { second },
+                MaterialNode(material),
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..Node::default()
+                },
+                UNDER_HUD,
+                Pickable::IGNORE,
+                Visibility::Hidden,
+            ));
+        }
+    }
+
+    /// Draws the match's fade at the client's tick, from the tick it first held it in: each pass
+    /// shows its look, or hides of none; a pass whose look stays as it was is left as it was.
+    fn draw(
+        (tick, fades): (
+            Res<'_, SimTick>,
+            Query<'_, '_, Ref<'_, MatchFade>, Allow<Unpredicted>>,
+        ),
+        mut shown: ResMut<'_, ShownFade>,
+        mut passes: Query<'_, '_, (&FadePass, &MaterialNode<FadeMaterial>, &mut Visibility)>,
+        mut materials: ResMut<'_, Assets<FadeMaterial>>,
+    ) {
+        let now = tick.start();
+        let fade = fades.single().ok();
+        if fade.as_ref().is_some_and(DetectChanges::is_changed) {
+            shown.begun = now;
+        }
+        let look = fade.and_then(|fade| FadeLook::of(&fade, shown.begun, now));
+        for (pass, node, mut visibility) in &mut passes {
+            let look = look.filter(|look| !pass.second || look.blend == FadeBlend::Saturate);
+            let Some(look) = look else {
+                visibility.set_if_neq(Visibility::Hidden);
+                continue;
+            };
+            visibility.set_if_neq(Visibility::Inherited);
+            let material = FadeMaterial::new(look.blend, look.level);
+            if materials.get(&node.0) != Some(&material)
+                && let Some(mut held) = materials.get_mut(&node.0)
+            {
+                *held = material;
+            }
+        }
+    }
+}
+
+impl FadeLook {
+    /// What the fade `fade` shows at the client's tick `now`, the client first holding it at its
+    /// tick `begun`: its level as many ticks from its start as `now` is from `begun`; none past
+    /// its end.
+    fn of(fade: &MatchFade, begun: Tick, now: Tick) -> Option<Self> {
+        let since = now.since(begun)?;
+        let level = fade.level(fade.start.after(since))?;
+        Some(Self {
+            blend: fade.blend,
+            level: level.float(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

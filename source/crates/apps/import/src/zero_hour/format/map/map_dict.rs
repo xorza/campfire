@@ -7,13 +7,23 @@ use crate::zero_hour::format::map::chunk_reader::ChunkReader;
 use crate::zero_hour::format::map::error::MapReadError;
 
 /// A dictionary value the import reads, or a text of UTF-16 it skips.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) enum DictValue<'a> {
     Bool(bool),
     Int(i32),
     Real(f32),
     Text(&'a [u8]),
     Other,
+}
+
+impl<'a> DictValue<'a> {
+    /// Its text, none for a value of another type, as the game's `Dict::getAsciiString` reads one.
+    pub(crate) const fn text(self) -> Option<&'a [u8]> {
+        match self {
+            Self::Text(text) => Some(text),
+            Self::Bool(_) | Self::Int(_) | Self::Real(_) | Self::Other => None,
+        }
+    }
 }
 
 /// Reads the dictionary at the front of `body`, its keys named by `names`, and calls `entry` with

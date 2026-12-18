@@ -42,8 +42,12 @@ mod formation;
 mod guard;
 mod guard_book;
 mod guarding;
+mod hunt;
+mod hunt_book;
+mod hunting;
 mod mode_beacon_data;
 mod mode_guard_data;
+mod mode_hunt_data;
 mod mode_retaliation_data;
 mod mode_scatter_data;
 mod next_turn;
@@ -83,8 +87,12 @@ pub use crate::formation::{Formation, FormationKey, FormationPlace};
 pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSweep, GuardTargets};
 pub use crate::guard_book::GuardBook;
 pub use crate::guarding::Guarding;
+pub use crate::hunt::Hunt;
+pub use crate::hunt_book::HuntBook;
+pub use crate::hunting::Hunting;
 pub use crate::mode_beacon_data::{ModeBeaconData, ModeBeaconPatch};
 pub use crate::mode_guard_data::{ModeGuardData, ModeGuardPatch};
+pub use crate::mode_hunt_data::{ModeHuntData, ModeHuntPatch};
 pub use crate::mode_retaliation_data::{ModeRetaliationData, ModeRetaliationPatch};
 pub use crate::mode_scatter_data::{ModeScatterData, ModeScatterPatch};
 pub use crate::next_turn::{NextTurn, TurnSpec};
@@ -164,6 +172,11 @@ impl Module for Orders {
         d.component::<Guard>();
         d.timed::<Guard>();
         d.part::<BodyUnit, Guard>(|at| at.of_type::<Acquire>().map(|_| Guard::NONE));
+        d.section::<ModeHuntData>();
+        d.book::<HuntBook>(HuntBook::build);
+        d.component::<Hunt>();
+        d.timed::<Hunt>();
+        d.part::<BodyUnit, Hunt>(|at| at.of_type::<Acquire>().map(|_| Hunt::NONE));
         d.book::<ById<UnitType, Acquire>>(Acquire::book);
         d.listed::<SweepEffectData>();
         d.section::<ModeRetaliationData>();
@@ -234,6 +247,7 @@ impl Module for Orders {
             OrdersSystems::Scan,
             (
                 UnitGrid::before_reading(Guarding::watch),
+                UnitGrid::before_reading(Hunting::seek),
                 UnitGrid::before_reading(Acquiring::scan),
             )
                 .chain()
@@ -318,6 +332,7 @@ pub mod internals {
     use crate::beacon_book::{BeaconBook, BeaconRule};
     use crate::error::AiError;
     use crate::guard_book::{GuardBook, GuardRule};
+    use crate::hunt_book::HuntBook;
     use crate::retaliate::Retaliate;
     use crate::retaliation_book::{RetaliationBook, RetaliationRule};
     use crate::scatter_book::ScatterBook;
@@ -417,6 +432,13 @@ pub mod internals {
                 return_scan: time(return_scan_ms),
             };
             GuardBook::amend(world, |_, book| book.0 = Some(rule));
+        }
+
+        /// Gives the match the mode's `[hunt]`, seeking each `scan_ms`.
+        pub fn load_hunt(world: &mut World, scan_ms: u64) {
+            let rate = *world.resource::<MatchRate>();
+            let scan = rate.duration(scan_ms).expect("a test's time");
+            HuntBook::amend(world, |_, book| book.0 = Some(scan));
         }
 
         /// Gives the match the mode's `[scatter]`, of `radii`.

@@ -43,6 +43,7 @@ pub use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 pub use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
 pub use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
 pub use crate::zero_hour::loss::import_loss::ImportLoss;
+pub use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 pub use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 pub use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 pub use crate::zero_hour::loss::road_drop_cause::RoadDropCause;

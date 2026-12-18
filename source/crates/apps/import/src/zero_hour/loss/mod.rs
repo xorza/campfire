@@ -17,6 +17,7 @@ pub(crate) mod hole_drop_cause;
 pub(crate) mod image_miss;
 pub(crate) mod import_loss;
 pub(crate) mod loss_log;
+pub(crate) mod map_script_drop_cause;
 pub(crate) mod panel_drop_cause;
 pub(crate) mod part_error;
 pub(crate) mod power_drop_cause;

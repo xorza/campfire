@@ -2,24 +2,25 @@ use std::sync::Arc;
 
 use campfire_actions::ActionBook;
 use campfire_capabilities::{
-    Books, GroundLocation, Location, MarkerLocation, NamedRefs, NearLocation,
+    Books, GroundLocation, Location, MarkerLocation, NamedRefs, NearLocation, RiderRef, UnitRef,
 };
 use campfire_common::DeclaredName;
 use campfire_geometry::{Bounds, GridReach, GridReachError};
 use campfire_items::ItemBook;
 use campfire_math::{Num, Vec3};
-use campfire_mode::{InputBook, InputType, MarkerSpec};
+use campfire_mode::{InputBook, MarkerSpec};
 use campfire_names::Filter;
 use campfire_progression::PerkBook;
+use campfire_sim::StableId;
 use campfire_units::{GroundPoint, MapBook, RefMap, UnitTypeBook};
 use campfire_values::{
-    ActionId, Article, FilterData, ItemId, NameKind, NameScope, Named as _, PerkId, TypeScope,
-    UnitType, UnknownName,
+    ActionId, Article, ItemId, NameKind, NameScope, Named as _, PerkId, TypeScope, UnitType,
+    UnknownName,
 };
 
 use crate::bot_script::error::BotScriptError;
-use crate::loaded::{ActionName, Loaded, LoadedPlace};
-use crate::order_script::{ScriptedInput, ScriptedValue};
+use crate::loaded::{ActionName, Loaded, LoadedPlace, LoadedUnit};
+use crate::order_script::ScriptedInput;
 
 /// The kind of a map marker's name, which a bot's script names a location by.
 const MARKERS: NameKind = NameKind::new("marker", Article::A, NameScope::Match);
@@ -68,12 +69,7 @@ impl<'b> BotNames<'b> {
             .inputs
             .input_type(name)
             .ok_or_else(|| BotScriptError::NoInput(name.clone()))?;
-        let of_type = matches!(
-            (&input.value, declared),
-            (ScriptedValue::Text(_), InputType::String)
-                | (ScriptedValue::List(_), InputType::StringList)
-        );
-        if of_type {
+        if input.value.input_type() == declared {
             Ok(())
         } else {
             Err(BotScriptError::InputType {
@@ -99,53 +95,62 @@ impl<'b> BotNames<'b> {
 }
 
 impl LoadRefs<'_, '_> {
-    /// The filter of `unit`, its names resolved, as every reference to a unit takes it.
-    fn filter(&self, unit: &FilterData) -> Result<Filter, BotScriptError> {
-        Ok(Filter::resolve(unit, self.names.types.tags())?)
+    /// `unit`, the names of its filter resolved, as every reference to a unit takes it.
+    fn unit_ref(&self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        Ok(match unit {
+            UnitRef::Nearest(filter) => {
+                LoadedUnit::Nearest(Filter::resolve(&filter, self.names.types.tags())?)
+            }
+            UnitRef::Id { id } => LoadedUnit::Id(id),
+        })
     }
 }
 
 impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
     type Error = BotScriptError;
 
-    fn unit(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn unit(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
     }
 
-    fn attack(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn attack(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
     }
 
-    fn forced(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn forced(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
     }
 
-    fn aimed(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn aimed(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
     }
 
-    fn used(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn used(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
     }
 
-    fn entered(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn entered(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
     }
 
-    fn repaired(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn rider(&mut self, rider: RiderRef) -> Result<StableId, BotScriptError> {
+        Ok(rider.id)
     }
 
-    fn docked(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn repaired(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
     }
 
-    fn shop(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn docked(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
     }
 
-    fn site(&mut self, unit: FilterData) -> Result<Filter, BotScriptError> {
-        self.filter(&unit)
+    fn shop(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
+    }
+
+    fn site(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
+        self.unit_ref(unit)
     }
 
     /// The actions of the name in every package that names one so, as a unit's slots may hold an

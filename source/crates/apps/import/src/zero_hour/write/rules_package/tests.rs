@@ -55,6 +55,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             crush: &CrushImport::default(),
             upgrades: &UpgradeImport::default(),
             drones: &DroneImport::default(),
+            sounds: &BTreeSet::new(),
         }
         .data()
     };
@@ -163,6 +164,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         crush: &CrushImport::default(),
         upgrades: &UpgradeImport::default(),
         drones: &DroneImport::default(),
+        sounds: &BTreeSet::new(),
     }
     .data();
     assert!(
@@ -295,6 +297,7 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         &names.structure,
         &names.wall,
         &names.base_defense,
+        &names.tech_base_defense,
         &names.infantry,
         &names.vehicle,
         &names.aircraft,
@@ -316,6 +319,8 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         &names.score,
         &names.score_create,
         &names.score_destroy,
+        &names.mine,
+        &names.inert,
     ] {
         assert!(tags.holds(tag.as_str()), "{tag}");
     }
@@ -361,7 +366,17 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
     let marker_params = rules.take::<Vec<DeclaredName>>("marker_params");
     assert_eq!(
         marker_params.unwrap().unwrap(),
-        [names.waypoint_name.clone(), names.place.clone()]
+        [
+            names.marker_name.clone(),
+            names.place.clone(),
+            names.labels.clone(),
+            names.links.clone(),
+        ]
+    );
+    let marker_tags = rules.take::<Vec<DeclaredName>>("marker_tags");
+    assert_eq!(
+        marker_tags.unwrap().unwrap(),
+        [names.area.clone(), names.waypoint.clone()]
     );
     let slots = rules.take::<Vec<SlotKindData>>("slots").unwrap().unwrap();
     let slots: Vec<&DeclaredName> = slots.iter().map(|slot| &slot.name).collect();
@@ -381,11 +396,11 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
 
 #[test]
 fn a_mode_s_text_holds_its_names_then_each_text() {
-    // A mode's text holds its names, each of its eight players' teams among them, then
+    // A mode's text holds its names, each of its fifteen players' teams among them, then
     // each action's.
     let texts = [("action-train-a".to_owned(), TextPattern::from("A & {B}"))].into();
     let mut teams = String::new();
-    for player in 1..=8 {
+    for player in 1..=15 {
         writeln!(teams, "team-player-{player} = Player {player}").unwrap();
     }
     assert_eq!(
@@ -414,15 +429,19 @@ fn two_stages_actions_of_one_id_are_a_logic_error() {
 }
 
 #[test]
-fn the_bot_runs_each_kind_the_import_counts_as_run() {
-    let (_, script) = RULES_FILES
-        .iter()
-        .find(|(path, _)| *path == "scripts/bot.rhai")
-        .unwrap();
-    let script = std::str::from_utf8(script).unwrap();
+fn the_bot_and_the_mode_run_each_kind_the_import_counts_as_run() {
+    let script = |name: &str| {
+        let (_, script) = RULES_FILES.iter().find(|(path, _)| *path == name).unwrap();
+        std::str::from_utf8(script).unwrap()
+    };
+    let (bot, mode) = (script("scripts/bot.rhai"), script("scripts/mode.rhai"));
     for kind in AiCall::RUN {
-        assert!(script.contains(&format!("\"{kind}\"")), "{kind}");
+        assert!(bot.contains(&format!("\"{kind}\"")), "{kind}");
     }
-    // A kind the bot does not name is none of them.
-    assert!(!script.contains("\"move_to\""));
+    for kind in MapScripts::RUN.map(|kind| kind.name) {
+        assert!(mode.contains(&format!("\"{kind}\"")), "{kind}");
+    }
+    // A kind neither names is none of them.
+    assert!(!bot.contains("\"move_to\""));
+    assert!(!mode.contains("\"set_cave_index\""));
 }

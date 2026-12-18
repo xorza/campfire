@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
+use std::mem;
 use std::num::NonZeroUsize;
 
 use bevy::app::{App, Plugin, PostStartup, Update};
 use bevy::asset::{AssetPath, AssetServer, Assets, Handle};
 use bevy::audio::{
-    AddAudioSource, AudioPlayer, AudioSinkPlayback, AudioSource, PlaybackSettings,
+    AddAudioSource, AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, PlaybackSettings,
     SpatialAudioSink, SpatialListener, Volume,
 };
 use bevy::camera::{Camera, Camera3d};
@@ -22,12 +23,12 @@ use bevy::time::Time;
 use bevy::transform::components::{GlobalTransform, Transform};
 use campfire_actions::PublicTimers;
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundClass, SoundCull, SoundFile, SoundLimit, SoundLoops, SoundRange,
-    SoundVolumes, Whose, ZoomBoost,
+    Hearers, Listener, Music, SoundClass, SoundCull, SoundEvent, SoundFile, SoundLimit, SoundLoops,
+    SoundRange, SoundVolumes, Whose, ZoomBoost,
 };
 use campfire_combat::TurretAim;
 use campfire_common::{DeclaredName, PlayerSlot};
-use campfire_mode::{ChoiceData, MatchPicks};
+use campfire_mode::{ChoiceData, MatchPicks, ModeSounds};
 use campfire_names::MatchNames;
 use campfire_players::Player;
 use campfire_production::{MadeAt, PlayerPower};
@@ -45,6 +46,7 @@ use crate::view::client_data::ClientLoad;
 use crate::view::drawing::DrawingOf;
 use crate::view::effects::effect_book::{EffectBook, SoundId};
 use crate::view::effects::particle_run::{HeardAt, HeldAt, ParticleRun, SoundSource};
+use crate::view::float_num::FloatNum;
 use crate::view::fog::MatchFog;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::level_rise::LevelRise;
@@ -95,7 +97,10 @@ pub(crate) struct SoundsPlugin;
 /// The match's sounds: each sound's files, by the sound's id, the turn of each sound of files in
 /// turn and the first file each play of it drew last, the mode's sound file, each type's voices and
 /// sounds, the sound of a unit's rise, the playlist of the player's pick, once known, and its next
-/// track, the plays started, which order them by age, and the dice of the draws.
+/// track, the plays started, which order them by age, the dice of the draws, and the mode's sounds
+/// (03-game-scripting.md, A mode's sounds are its declared ones): each one's sound, by its id, none
+/// for one the effects lack, the count of its plays the client heard, none before it held them, the
+/// volume of each sound in place of its event's, by the sound's id, and its plays the frame asks.
 #[derive(Resource, Debug)]
 struct MatchSounds {
     files: Vec<EventFiles>,
@@ -108,6 +113,10 @@ struct MatchSounds {
     track: usize,
     started: u64,
     dice: ViewDice,
+    mode: Vec<Option<SoundId>>,
+    heard: Option<u64>,
+    volumes: Vec<Option<f32>>,
+    asked: Vec<SoundId>,
 }
 
 /// A type's voices, each by its sound's id.
@@ -120,13 +129,14 @@ struct TypeVoices {
 }
 
 /// A sound playing: its id, its place, none for a flat one, the entity whose place it follows,
-/// none for none, the volume its draw gave, and the count of plays before it, its age.
+/// none for none, the share of its sound's volume its draw kept, and the count of plays before it,
+/// its age.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 struct PlayingSound {
     sound: SoundId,
     at: Option<Vec3>,
     follows: Option<Entity>,
-    volume: f32,
+    kept: f32,
     started: u64,
 }
 
@@ -288,6 +298,7 @@ impl Plugin for SoundsPlugin {
                         Self::announce
                             .run_if(resource_exists::<MatchAnnouncer>)
                             .run_if(resource_exists::<MatchRate>),
+                        Self::mode_plays,
                         Self::play,
                         Self::release,
                         Self::mix,
@@ -303,6 +314,13 @@ impl Plugin for SoundsPlugin {
                 .after(ViewSystems)
                 .after(SelectionSystems),
         );
+    }
+}
+
+impl MatchSounds {
+    /// The volume of `sound`, of `event`: the mode's in place of the event's, where it set one.
+    fn volume(&self, sound: SoundId, event: &SoundEvent) -> f32 {
+        self.volumes[sound.index()].unwrap_or(event.volume)
     }
 }
 
@@ -374,6 +392,18 @@ impl SoundsPlugin {
             }
             id
         });
+        let mode = (packages.packages.data().sounds.iter())
+            .map(|name| {
+                let id = book.and_then(|book| book.sound_id(name));
+                if id.is_none() {
+                    error!(
+                        sound = name.as_str(),
+                        "a sound of the mode's is none of the effects file's"
+                    );
+                }
+                id
+            })
+            .collect();
         if let (Some(announcer), Some(book)) = (&load.sound.announcer, book) {
             commands.insert_resource(MatchAnnouncer::of(announcer, book, &names));
         }
@@ -392,6 +422,10 @@ impl SoundsPlugin {
             track: 0,
             started: 0,
             dice: ViewDice::new(0x5eed_50da),
+            mode,
+            heard: None,
+            volumes: vec![None; sounds.len()],
+            asked: Vec::new(),
         });
     }
 
@@ -642,11 +676,57 @@ impl SoundsPlugin {
         announcer.hear(frame, &mut sounds.dice);
     }
 
+    /// Takes the match's sounds as they change (03-game-scripting.md, A mode's sounds are its
+    /// declared ones): asks each play past those the client heard, none at the first it holds,
+    /// which plays it missed; and takes their volumes, each flat play of a sound whose volume
+    /// changed set again.
+    fn mode_plays(
+        (book, match_sounds): (
+            Res<'_, EffectBook>,
+            Query<'_, '_, Ref<'_, ModeSounds>, Allow<Unpredicted>>,
+        ),
+        mut sounds: ResMut<'_, MatchSounds>,
+        mut flat: Query<'_, '_, (&PlayingSound, &mut AudioSink)>,
+    ) {
+        let Ok(mode) = match_sounds.single() else {
+            return;
+        };
+        if !mode.is_changed() {
+            return;
+        }
+        let sounds = &mut *sounds;
+        if let Some(heard) = sounds.heard {
+            let asked = mode
+                .since(heard)
+                .filter_map(|sound| sounds.mode[sound.index()]);
+            sounds.asked.extend(asked);
+        }
+        sounds.heard = Some(mode.played());
+        let mut changed = false;
+        for (&sound, volume) in sounds.mode.iter().zip(mode.volumes()) {
+            let Some(sound) = sound else {
+                continue;
+            };
+            let volume = volume.map(FloatNum::float);
+            let held = &mut sounds.volumes[sound.index()];
+            changed |= *held != volume;
+            *held = volume;
+        }
+        if !changed {
+            return;
+        }
+        for (play, mut sink) in &mut flat {
+            let event = book.sound(play.sound);
+            let volume = sounds.volume(play.sound, event) * play.kept;
+            sink.set_volume(start_volume(volume, None, event.class, sounds.mix.volumes));
+        }
+    }
+
     /// Starts each sound the frame's effects, fires, voices and units played, and each a holder
     /// holds that plays for it no more, that the player hears there, its files loaded, and its
     /// limit leaves room for among the plays alive and those the frame started, the oldest of an
     /// interrupting sound stopped in its place; a play its holder holds still it holds to the later
-    /// time; and the announcer's, flat, which speaks while it plays.
+    /// time; the announcer's, flat, which speaks while it plays; and the mode's, flat.
     fn play(
         (own, fog, hearing): (
             OwnPlayer<'_, '_>,
@@ -670,9 +750,10 @@ impl SoundsPlugin {
     ) {
         let told = announcer.and_then(|mut announcer| announcer.take_asked());
         let mut spoken = None;
-        if run.is_silent() && told.is_none() {
+        if run.is_silent() && told.is_none() && sounds.asked.is_empty() {
             return;
         }
+        let mut asked = mem::take(&mut sounds.asked);
         live.clear();
         live.extend(playing.iter().map(|(entity, play)| LivePlay {
             entity,
@@ -716,7 +797,8 @@ impl SoundsPlugin {
             let drawn = sounds.dice.below(count);
             let first = sounds.picks[ask.sound.index()].next(event.pick, count.get(), drawn);
             let loss = sounds.dice.share();
-            let volume = event.volume * (1.0 - event.loss * loss);
+            let kept = 1.0 - event.loss * loss;
+            let volume = sounds.volume(ask.sound, event) * kept;
             let rate = sounds.dice.share();
             let [low, high] = event.pitch;
             let speed = low + (high - low) * rate;
@@ -744,7 +826,7 @@ impl SoundsPlugin {
                 sound: ask.sound,
                 at,
                 follows: ask.follows,
-                volume,
+                kept,
                 started: sounds.started,
             };
             let entity = commands.spawn((
@@ -775,6 +857,15 @@ impl SoundsPlugin {
                 source: None,
             };
             spoken = start(ask).map(|started| started.entity);
+        }
+        for &sound in &asked {
+            start(PlayAsk {
+                sound,
+                at: None,
+                holder: None,
+                follows: None,
+                source: None,
+            });
         }
         for heard in run.take_heard() {
             start(PlayAsk {
@@ -809,6 +900,8 @@ impl SoundsPlugin {
                 });
             }
         }
+        asked.clear();
+        sounds.asked = asked;
         if let Some(spoken) = spoken {
             commands.entity(spoken).insert(Spoken);
         }
@@ -875,9 +968,9 @@ impl SoundsPlugin {
         });
     }
 
-    /// Sets each positional play's volume by its draw, its class, its fade from the listener and
-    /// the zoom, and stands its emitter in its direction from the listener; a flat play keeps the
-    /// volume it started at (`start_volume`).
+    /// Sets each positional play's volume by its sound's, its draw, its class, its fade from the
+    /// listener and the zoom, at most 1, and stands its emitter in its direction from the listener;
+    /// a flat play keeps the volume it started at (`start_volume`).
     fn mix(
         (book, sounds, hearing): (Res<'_, EffectBook>, Res<'_, MatchSounds>, Res<'_, Hearing>),
         mut positional: Query<'_, '_, (&PlayingSound, &mut SpatialAudioSink, &mut Transform)>,
@@ -888,7 +981,8 @@ impl SoundsPlugin {
                 continue;
             };
             let heard = Heard::of(at, range, *hearing);
-            let volume = play.volume * volumes.positional * heard.share;
+            let volume = sounds.volume(play.sound, book.sound(play.sound)) * play.kept;
+            let volume = (volume * volumes.positional * heard.share).min(1.0);
             sink.set_volume(Volume::Linear(volume));
             transform.translation = heard.emitter;
         }
@@ -1039,9 +1133,11 @@ fn hears(
 }
 
 /// The volume a play of the draw `volume` of a sound of `class` starts at: a flat one's own, its
-/// draw times its class's of `volumes`, the flat sounds' or the speech's, which nothing changes
-/// while it plays; one at the place `at` none, until the mix hears it from the listener
-/// (02-engine-core.md, The speech is a class of its own).
+/// draw times its class's of `volumes`, the flat sounds' or the speech's, at most 1, as OpenAL
+/// clamps a source's gain to its `AL_MAX_GAIN` of 1, which only a change of its sound's volume
+/// changes while it plays; one at the place `at` none, until the mix hears it from the listener
+/// (02-engine-core.md, The speech is a class of its own; 03-game-scripting.md, A mode's sounds are
+/// its declared ones).
 fn start_volume(volume: f32, at: Option<Vec3>, class: SoundClass, volumes: SoundVolumes) -> Volume {
     let share = match class {
         SoundClass::Effect => volumes.flat,
@@ -1049,7 +1145,7 @@ fn start_volume(volume: f32, at: Option<Vec3>, class: SoundClass, volumes: Sound
     };
     match at {
         Some(_) => Volume::Linear(0.0),
-        None => Volume::Linear(volume * share),
+        None => Volume::Linear((volume * share).min(1.0)),
     }
 }
 

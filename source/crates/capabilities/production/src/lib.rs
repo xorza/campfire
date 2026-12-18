@@ -619,6 +619,12 @@ impl Module for Production {
 }
 
 impl Production {
+    /// Counts the units the match starts with, once they spawn, so what a unit may start is
+    /// known before the first tick.
+    pub fn start(world: &mut World) {
+        Holdings::start(world);
+    }
+
     /// The engine tag of a site, a building under construction: it blocks its attacks, casts and
     /// uses, so no action of its starts.
     pub const CONSTRUCTING: EngineTag = EngineTag::new(

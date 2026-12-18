@@ -2,6 +2,9 @@
 name = "mode-name"
 
 scripts = [{ package = "zero-hour", path = "scripts/mode.rhai" }]
+# The timer and the state the rules package's mode runs a map's scripts by, as the import declares
+# them.
+timers = ["map_scripts"]
 
 # The name players see of each team.
 [teams.player_1]
@@ -101,6 +104,11 @@ levels = [100]
 values = [100, 5000]
 default = 100
 
+# The level of difficulty a map's scripts run at, easy, normal or hard, as the import writes it.
+[options.difficulty]
+values = [0, 1, 2]
+default = 1
+
 # A limit no script of the mode reads, which a shell's setup picks by a check box.
 [options.limit]
 values = [0, 1]
@@ -140,3 +148,48 @@ params = { army = 30, gatherers = 3, guard = 400, sight = 5000, reach = 300, pla
 [modifiers.faction_base]
 
 [modifiers.faction_outpost]
+
+[state.map_frame]
+type = "int"
+
+[state.map_active]
+type = "bool_list"
+
+[state.map_next]
+type = "int_list"
+
+[state.map_groups]
+type = "bool_list"
+
+[state.map_counters]
+type = "int_list"
+
+[state.map_timers]
+type = "bool_list"
+
+[state.map_flags]
+type = "bool_list"
+
+[state.map_regards]
+type = "int_list"
+
+[state.map_unit_ids]
+type = "int_list"
+
+[state.map_team_starts]
+type = "int_list"
+
+[state.map_team_slots]
+type = "int_list"
+
+[state.map_team_states]
+type = "int_list"
+
+[state.map_teams_created]
+type = "bool"
+
+[state.map_deliveries]
+type = "int_list"
+
+[state.map_name_holders]
+type = "int_list"

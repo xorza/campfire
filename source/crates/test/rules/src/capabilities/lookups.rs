@@ -16,7 +16,7 @@ const BOTS: &str = "crates/session/bots";
 /// Each runs in a script call, which resolves the names it is given once, as its arguments' types
 /// take them, in the load, which resolves the packages' names once, or as a bot starts. The test
 /// fails when a lookup appears and when one listed here is gone.
-const LOOKUPS: [(&str, &str); 159] = [
+const LOOKUPS: [(&str, &str); 162] = [
     // The load, each module's books by their builders.
     ("abilities/recharge_effect_data.rs", "try_named"),
     ("actions/action_book.rs", "named"),
@@ -83,6 +83,7 @@ const LOOKUPS: [(&str, &str); 159] = [
     ("items/items_rules.rs", "named"),
     ("items/shop.rs", "try_named"),
     ("mode/game_map.rs", "named"),
+    ("mode/host_picks.rs", "named"),
     ("mode/mode_data.rs", "named"),
     ("mode/mode_map/mod.rs", "named"),
     ("mode/mode_map/mod.rs", "type_named"),
@@ -153,6 +154,8 @@ const LOOKUPS: [(&str, &str); 159] = [
     ("bots/bot_script/bot_names.rs", "actions_named"),
     ("bots/bot_script/bot_names.rs", "named"),
     ("bots/bot_script/bot_names.rs", "try_named"),
+    // A bot's `ctx.cost`, a script call, the action it names by the action book's index.
+    ("bot/bot_call.rs", "actions_named"),
     // The load, and a filter a script names.
     ("names/filter.rs", "named"),
     ("names/match_names.rs", "named"),
@@ -173,6 +176,7 @@ const LOOKUPS: [(&str, &str); 159] = [
     ("mode/mode_hooks.rs", "input_type_named"),
     ("mode/mode_schema.rs", "named"),
     ("mode/mode_script.rs", "named"),
+    ("mode/mode_sound_id.rs", "named"),
     ("mode/roster.rs", "named"),
     ("mode/timer_id.rs", "named"),
     ("mode/type_income.rs", "try_named"),

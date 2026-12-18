@@ -89,6 +89,7 @@ part BodyUnit Boarding
 part BodyUnit NextTurn<Acquire>
 part BodyUnit AttackMove
 part BodyUnit Guard
+part BodyUnit Hunt
 part BodyUnit NextTurn<Ai>
 part BodyUnit Wanders
 part BodyUnit Waypoints
@@ -97,6 +98,7 @@ part MatchEntity TypeLimits
 part MatchEntity Relations
 part MatchEntity ModeState<AudienceNone>
 part MatchEntity ModeState<AudienceAll>
+part MatchEntity ModeSounds
 part MatchEntity MatchPicks
 part Player PlayerState<AudienceNone>
 part Player PlayerState<AudienceOwner>
@@ -221,6 +223,7 @@ book interaction ById<UnitType, EnterSpec>
 book interaction ById<UnitType, RiderSize>
 book interaction ById<UnitType, PickupSpec>
 book orders GuardBook
+book orders HuntBook
 book orders ById<UnitType, Acquire>
 book orders RetaliationBook
 book orders ById<UnitType, Retaliate>

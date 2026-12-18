@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use crate::pins::{ALLIANCE_MAP, FENCE_MAP, MAP};
+use crate::pins::{ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, LIGHTNING_MAP, MAP, SIDES_MAP, WALL_MAP};
 
 /// A play of the check, by the name its command line gives it.
 /// The golden file keys a play's work by the same name.
@@ -164,6 +164,18 @@ pub(crate) enum Play {
     Alliance,
     /// The skirmish AI at each level builds its base on Tournament Tundra.
     SkirmishAi,
+    /// GLA's hard skirmish AI keeps its tunnel guard in its tunnels, lets it out at America's
+    /// tanks, and takes it back.
+    TunnelGuard,
+    /// America's Crusader fells a fortress wall of Fallen Empire, whose map's scripts then kill
+    /// the arch beside it and damage the wall past it.
+    Wall,
+    /// Tournament Desert's scripts set its supply docks' values as the match starts.
+    Docks,
+    /// Eastern Everglades' rain scripts set their sounds' volumes, then flash and thunder.
+    Lightning,
+    /// The USA's first mission starts each side as a player of its own team.
+    Sides,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
@@ -173,8 +185,12 @@ impl Play {
     /// The map its match plays: the check's, but for the plays of more than two starts.
     pub(crate) const fn map(self) -> &'static str {
         match self {
-            Self::Alliance | Self::SkirmishAi => ALLIANCE_MAP,
+            Self::Alliance | Self::SkirmishAi | Self::TunnelGuard => ALLIANCE_MAP,
             Self::Fence => FENCE_MAP,
+            Self::Wall => WALL_MAP,
+            Self::Docks => DOCK_MAP,
+            Self::Lightning => LIGHTNING_MAP,
+            Self::Sides => SIDES_MAP,
             _ => MAP,
         }
     }

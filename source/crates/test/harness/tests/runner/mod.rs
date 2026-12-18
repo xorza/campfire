@@ -3,6 +3,7 @@ mod decks;
 mod joins;
 mod lane_match;
 mod late_rules;
+mod map_scripts;
 mod match_3v3;
 mod moba;
 mod proving_match;

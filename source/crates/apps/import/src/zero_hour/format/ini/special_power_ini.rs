@@ -16,7 +16,10 @@ pub(crate) struct SpecialPowerIni {
 /// ready again, `ReloadTime`, 0 by default; the science its player needs for it,
 /// `RequiredScience`, none by default or of `NONE`; whether its player keeps one timer for
 /// it, `SharedSyncedTimer`, no by default; whether every player sees its timer, `PublicTimer`, no
-/// by default; and the radius of the cursor that aims it, `RadiusCursorRadius`, 0 by default.
+/// by default; the radius of the cursor that aims it, `RadiusCursorRadius`, 0 by default; and
+/// whether its `Enum` lays cluster mines, `SPECIAL_CLUSTER_MINES` or `NUKE_SPECIAL_CLUSTER_MINES`,
+/// which the skirmish AI lays at its own base's entrances
+/// (`AISkirmishPlayer::computeSuperweaponTarget`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct IniSpecialPower {
     pub(crate) kind: SpecialPowerKind,
@@ -26,6 +29,7 @@ pub(crate) struct IniSpecialPower {
     pub(crate) shared: bool,
     pub(crate) public: bool,
     pub(crate) cursor_radius: f32,
+    pub(crate) mines: bool,
 }
 
 /// A power's `Enum`, of those whose effect a `SpecialAbilityUpdate` triggers that the import
@@ -165,6 +169,12 @@ impl SpecialPowerKind {
 }
 
 impl SpecialPowerIni {
+    /// The `Enum`s of the powers that lay cluster mines.
+    const MINES: [(&'static str, bool); 2] = [
+        ("SPECIAL_CLUSTER_MINES", true),
+        ("NUKE_SPECIAL_CLUSTER_MINES", true),
+    ];
+
     /// Reads one INI file, adding its powers to those read before: a power read again keeps the
     /// fields it does not name.
     pub(crate) fn read(&mut self, bytes: &[u8]) -> Result<(), IniError> {
@@ -180,6 +190,7 @@ impl SpecialPowerIni {
                         let named = &SpecialPowerKind::NAMED;
                         power.kind = line.listed_or(named, SpecialPowerKind::Other)?;
                         power.superweapon = line.listed_or(&Superweapon::NAMED, None)?;
+                        power.mines = line.listed_or(&Self::MINES, false)?;
                     }
                     "reloadtime" => {
                         power.reload_ms = u32::try_from(line.int()?)
@@ -224,7 +235,7 @@ mod tests {
     use crate::zero_hour::format::ini::special_power_ini::samples::SPECIAL_POWERS;
 
     #[test]
-    fn a_power_takes_its_kind_reload_science_shared_and_public_timer_and_cursor_radius() {
+    fn a_power_takes_its_kind_reload_science_shared_and_public_timer_cursor_radius_and_mines() {
         let mut ini = SpecialPowerIni::default();
         ini.read(SPECIAL_POWERS.as_bytes()).unwrap();
         assert_eq!(
@@ -237,6 +248,7 @@ mod tests {
                 shared: true,
                 public: false,
                 cursor_radius: 100.0,
+                mines: false,
             })
         );
         ini.read(b"SpecialPower SuperweaponEmergencyRepair\n PublicTimer = Yes\nEnd\n")
@@ -266,6 +278,12 @@ mod tests {
             ]
         );
         assert_eq!(ini.named("C").unwrap().kind, SpecialPowerKind::Other);
+        // Each general's cluster mines lay mines, of any case; a neutron missile none.
+        let mines = b"SpecialPower E\n Enum = special_cluster_mines\nEnd\n\
+            SpecialPower F\n Enum = NUKE_SPECIAL_CLUSTER_MINES\nEnd\n";
+        ini.read(mines).unwrap();
+        let mines = |name| ini.named(name).unwrap().mines;
+        assert_eq!(["C", "E", "F"].map(mines), [false, true, true]);
         let wrong = b"SpecialPower A\n ReloadTime = -1\nEnd\n";
         assert_eq!(
             SpecialPowerIni::default().read(wrong),

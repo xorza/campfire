@@ -76,6 +76,7 @@ fn the_command_line_names_a_remote_or_a_local_server_or_its_flaw() {
     let remote = read(&joined(&["--key", "k"]));
     assert_eq!((remote.key, remote.mode), (Some("k".into()), "mode".into()));
     assert_eq!(remote.map, None);
+    assert_eq!(remote.outcome, None);
     assert!(matches!(
         remote.server,
         PlayedServer::Remote { address, tick_hz, data: None, .. }
@@ -100,8 +101,11 @@ fn the_command_line_names_a_remote_or_a_local_server_or_its_flaw() {
         "0:faction=china",
         "--team",
         "1=player_1",
+        "--outcome",
+        "stdout",
     ]);
     assert_eq!(local.map, MapName::parse("lane"));
+    assert_eq!(local.outcome, Some(OutcomeArg::Stdout));
     let PlayedServer::Local(OwnServerArgs {
         bots,
         options,
@@ -125,7 +129,7 @@ fn the_command_line_names_a_remote_or_a_local_server_or_its_flaw() {
     let orders = BotArg::Orders(OrderFile::from(PathBuf::from("a.toml")));
     assert_eq!(bots, [(2, builder), (1, orders)]);
 
-    let refusals: [(Vec<&str>, ErrorKind); 19] = [
+    let refusals: [(Vec<&str>, ErrorKind); 21] = [
         // A job is named: a mode alone is none, and no word at all shows the help as a refusal.
         (vec!["mode"], ErrorKind::InvalidSubcommand),
         (vec![], ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand),
@@ -142,6 +146,24 @@ fn the_command_line_names_a_remote_or_a_local_server_or_its_flaw() {
         ),
         (
             vec!["local", "--data", "d", "--data", "e", "mode"],
+            ErrorKind::ArgumentConflict,
+        ),
+        // An outcome goes to the standard output alone, which a console takes.
+        (
+            vec!["local", "--data", "d", "--outcome", "file", "mode"],
+            ErrorKind::InvalidValue,
+        ),
+        (
+            vec![
+                "local",
+                "--data",
+                "d",
+                "--outcome",
+                "stdout",
+                "--console",
+                "stdio",
+                "mode",
+            ],
             ErrorKind::ArgumentConflict,
         ),
         // A join needs each of the server's words, and takes none past them, nor a bot, an

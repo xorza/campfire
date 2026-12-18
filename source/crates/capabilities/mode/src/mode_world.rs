@@ -113,8 +113,10 @@ impl ModeWorldCrate for World {
 pub(crate) mod internals {
     use bevy_ecs::world::World;
     use campfire_script::StateValue;
+    use campfire_sim::StableId;
     use campfire_units::{AudienceAll, AudienceNone};
 
+    use crate::map_unit::MapUnit;
     use crate::match_mode::MatchMode;
     use crate::mode_world::ModeWorldCrate;
 
@@ -123,6 +125,10 @@ pub(crate) mod internals {
         /// The mode's state in the match, every field in the order of their names, as a
         /// mode call reads it.
         fn mode_state(&self) -> Vec<StateValue>;
+
+        /// The id of the last unit the map places of the name `name`, as the map's scripts call
+        /// it; `None` for a name no placed unit holds.
+        fn map_unit_named(&self, name: &str) -> Option<StableId>;
     }
 
     impl ModeWorldInternals for World {
@@ -136,6 +142,15 @@ pub(crate) mod internals {
                 .schema
                 .merge_state(none, all, &mut state);
             state
+        }
+
+        fn map_unit_named(&self, name: &str) -> Option<StableId> {
+            let mode = self.resource::<MatchMode>();
+            let placed = (0..).zip(&mode.placed);
+            let (place, _) = placed
+                .filter(|(_, unit)| unit.name.as_deref() == Some(name))
+                .last()?;
+            Some(MapUnit::id_of(mode.first, place))
         }
     }
 }

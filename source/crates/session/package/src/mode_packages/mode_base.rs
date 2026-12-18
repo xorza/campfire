@@ -3,13 +3,13 @@ use std::collections::btree_map::Entry;
 use std::iter;
 use std::sync::Arc;
 
-use campfire_capabilities::{DataTree, PackageContent, Release};
+use campfire_capabilities::{PackageContent, Release};
 use campfire_codec::TomlTable;
 use campfire_common::DeclaredName;
 use campfire_declarations::{ScriptAt, SourceKind, SourcePackage};
 use campfire_mode::ModeData;
 use campfire_package_format::{ContentError, PackageFiles};
-use campfire_script::{ScriptApi, ScriptHost, ScriptId, ScriptUses};
+use campfire_script::{DataTree, ScriptApi, ScriptHost, ScriptId, ScriptUses};
 use campfire_sim::Capability;
 use campfire_units::ScriptBook;
 use campfire_values::PackageIndex;

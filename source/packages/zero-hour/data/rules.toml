@@ -3,9 +3,18 @@
 
 # What its players earn and spend.
 resources = ["money"]
-# The params of a waypoint's marker: its name, and the player slot of a start or a rally, from 0,
-# which its scripts find a slot's start and rally by; a map of no waypoint has them on no marker.
-marker_params = ["name", "place"]
+# The params of a waypoint's or an area's marker: its name, the player slot of a start or a rally,
+# from 0, which its scripts find a slot's start and rally by, and a waypoint's path labels and the
+# markers of the waypoints it links to, which a bot walks a path by; a map of no waypoint or area
+# has them on no marker (09-zero-hour.md, A waypoint's links and labels are its marker's params).
+marker_params = ["name", "place", "labels", "links"]
+# The tags of the markers of a waypoint and of an area, which its bot reads and a map may hold none
+# of.
+marker_tags = ["area", "waypoint"]
+# The money a skirmish AI's script gives its own player, as `doPlayerGiveMoney` adds it, which the
+# mode grants a bot alone (03-game-scripting.md, A bot's money is the mode's to give).
+[inputs]
+give = "int"
 
 # The stats its units drive by, their acceleration a mover's (04-capabilities/navigation.md, A type
 # moves by its movement model), the life they live by, the rate of fire a stage of continuous fire
@@ -147,6 +156,9 @@ damage_scale = { stat = "damage_taken", spares = [
 
 [tags.base_defense]
 
+# A tech building's base defense, of `KindOf = TECH_BASE_DEFENSE`, which a sneak attack avoids.
+[tags.tech_base_defense]
+
 [tags.infantry]
 
 # A vehicle, of `KindOf = VEHICLE`, whose powers' bursts heal it.
@@ -211,6 +223,10 @@ damage_scale = { stat = "damage_taken", spares = [
 
 # A vehicle whose pilot a shot killed, `DISABLED_UNMANNED`, which any infantry crews.
 [tags.unmanned]
+
+# A hacker that makes money, of `KindOf = MONEY_HACKER`, which a skirmish team garrisons in an
+# internet center.
+[tags.money_hacker]
 
 # A vehicle a hijacker took, `OBJECT_STATUS_HIJACKED`, which no hijacker takes again
 # and whose death ejects no pilot.
@@ -419,6 +435,12 @@ blocks = ["move"]
 
 [tags.score_destroy]
 
+# The tags of objects that count for no player's, as `Team::hasAnyObjects` skips them beside a
+# projectile: a mine, of `KindOf = MINE`, and an inert object, of `INERT`, as a radiation field.
+[tags.mine]
+
+[tags.inert]
+
 # The tags of the markers its players start at and their starting units rally at; its layers, the
 # ground, the air its helicopters fly in (04-capabilities/navigation.md, Fliers share a layer) and
 # the bridges its ground units cross, which wall the ground under a deck less than 10 above it, as
@@ -526,6 +548,11 @@ outer = "0"
 chase_ms = 0
 scan_ms = 500
 return_scan_ms = 1000
+
+# A hunt seeks each second, as `AIHuntState`'s `ENEMY_SCAN_RATE` of a second's frames
+# (04-capabilities/control.md, A hunt seeks the nearest enemy anywhere).
+[hunt]
+scan_ms = 1000
 
 # The slot kinds of its units' weapons, of their command buttons, and of the entry a rider runs.
 [[slots]]

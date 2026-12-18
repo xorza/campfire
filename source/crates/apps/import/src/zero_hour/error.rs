@@ -402,8 +402,9 @@ pub enum MapError {
     /// Its heights and the points its objects stand at make no bounds within the world's bound.
     #[error("its heights and its objects' points make no bounds within the world's bound")]
     Bounds,
-    /// A waypoint's name, which a marker's param keeps, is not ASCII.
-    #[error("a waypoint's name is not ASCII")]
+    /// A waypoint's name or path label, or an area's name, which a marker's param keeps, is not
+    /// ASCII.
+    #[error("a waypoint's name or path label, or an area's name, is not ASCII")]
     NotAscii,
     /// The terrain converts to no terrain file: a cliff's coordinates are not finite.
     #[error("its terrain converts to no terrain file")]
@@ -418,9 +419,17 @@ pub enum MapError {
     /// Two waypoints share an id.
     #[error("two waypoints have id {0}")]
     WaypointTwice(i32),
-    /// A waypoint's name reads as a number, which a marker's param would take for one.
-    #[error("waypoint name {0} reads as a number")]
-    WaypointName(String),
+    /// A waypoint's name or path label, or an area's name, reads as a number, which a marker's
+    /// param would take for one.
+    #[error("waypoint or area text {0} reads as a number")]
+    NumberText(String),
+    /// A script, by its name, holds a parameter the mode reads of a type the import does not
+    /// convert.
+    #[error("its script {0} holds a parameter the import does not convert")]
+    ScriptParam(String),
+    /// It names more sides than a game's players, past the neutral one.
+    #[error("it names {0} sides, more than a game's players")]
+    Sides(usize),
     /// A light it draws its objects in goes no way.
     #[error("a light it draws its objects in goes no way")]
     LightDirection,

@@ -335,4 +335,18 @@ fn a_player_whose_units_are_on_two_teams_holds_once() {
     assert!(Binary::decodes_again(holders));
     let twice = Binary::encode(&vec![PlayerSlot::new(0); 2]);
     assert!(Binary::decode::<VictoryHolders>(&twice).is_err());
+
+    // On a map its scripts alone end, the mode's victory counts no player.
+    tree.edit(MAP, Edit::Set("victory", "\"scripts\""));
+    let mut game = installed(&tree, ScriptLimits::ROOMY);
+    Spawn::named(&game, "grunt", (20, 0, 20))
+        .team(Team::new(0))
+        .owner(PlayerSlot::new(0))
+        .place(&mut game);
+    Mode::start_held(&mut game).unwrap();
+    let none: Vec<PlayerSlot> = Vec::new();
+    assert_eq!(
+        Binary::encode(game.resource::<VictoryHolders>()),
+        Binary::encode(&none)
+    );
 }

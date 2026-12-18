@@ -29,6 +29,7 @@ fn shell(dir: &TestDir) -> App {
     app.insert_resource(ShellMode { mode, texts });
     let menus = ShellBinding::bind(
         &shell_binding::samples::menu(),
+        &shell_binding::samples::campaigns(),
         &shell_binding::samples::layout(),
     );
     app.insert_resource(ShellMenus(menus.unwrap()));

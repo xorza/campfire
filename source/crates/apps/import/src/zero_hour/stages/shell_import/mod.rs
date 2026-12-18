@@ -1,12 +1,18 @@
 use std::collections::BTreeMap;
 
 use campfire_client_files::{
-    LayoutFile, MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens,
+    LayoutFile, MainMenu, MenuAction, MenuButton, ShellCampaign, ShellFile, ShellScreens,
 };
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, MapName};
+use campfire_values::Scalar;
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
+use crate::zero_hour::format::ini::campaign_ini::{CampaignIni, IniCampaign};
+use crate::zero_hour::loss::import_loss::ImportLoss;
+use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names;
 use crate::zero_hour::rules::shell_layouts::ShellLayouts;
 use crate::zero_hour::stages::layout_import::{self, LayoutImport};
 use crate::zero_hour::stages::shell_import::lobby_import::LobbyImport;
@@ -43,6 +49,20 @@ const SHOWS: [(&str, &str); 7] = [
     ("ButtonLoadReplayBack", "MapBorder2"),
     ("ButtonDiffBack", "MapBorder"),
 ];
+/// The buttons that pick a campaign, each of the campaign's name, as `MainMenuSystem` sets each,
+/// which then show the drop-down of the difficulty.
+const CAMPAIGNS: [(&str, &str); 3] = [
+    ("ButtonUSA", "usa"),
+    ("ButtonGLA", "gla"),
+    ("ButtonChina", "china"),
+];
+const LEVELS_MENU: &str = "MapBorder4";
+
+/// The buttons that play the picked campaign, each at its level's place among the mode's
+/// difficulty's values, as `prepareCampaignGame` sets `DIFFICULTY_EASY` to `DIFFICULTY_HARD`
+/// (campaign.md, The difficulty is the mode's option).
+const LEVELS: [(&str, i64); 3] = [("ButtonEasy", 0), ("ButtonMedium", 1), ("ButtonHard", 2)];
+
 const ACTIONS: [(&str, MenuAction); 4] = [
     ("ButtonSkirmish", MenuAction::Setup),
     ("ButtonOptions", MenuAction::Options),
@@ -50,17 +70,22 @@ const ACTIONS: [(&str, MenuAction); 4] = [
     ("ButtonExit", MenuAction::Leave),
 ];
 
-/// What the shell's menus offer: the skirmish's setup's picks, and the options' own settings.
+/// What the shell's menus offer: the skirmish's setup's picks, the options' own settings, and the
+/// campaigns of `Campaign.ini` on the maps the import writes.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ShellSources<'a> {
     pub(crate) setup: SetupSources<'a>,
     pub(crate) options: OptionsSources<'a>,
+    pub(crate) campaigns: &'a CampaignIni,
+    pub(crate) maps: &'a [MapName],
 }
 
 impl ShellImport {
     /// The shell of `layouts`, as the game opens its main menu: its first drop-down shown, the
     /// others hidden; its skirmish's setup picking of `sources`, its options' sliders taking the
-    /// mode's own of them, and its LAN lobby.
+    /// mode's own of them, its LAN lobby, and the USA's, GLA's and China's campaigns of `sources`,
+    /// each written to the losses that has no mission or a mission of a map not imported, whose
+    /// buttons then do nothing (campaign.md, A campaign is the shell's list of missions).
     pub(crate) fn convert<F: Fn(&str) -> Option<ArchivePath>>(
         layouts: &ShellLayouts,
         sources: ShellSources<'_>,
@@ -73,7 +98,25 @@ impl ShellImport {
         }
         let named = |own: &str| layout_import::window_name(own).expect("a menu's window is named");
         let shows = SHOWS.map(|(button, shown)| (button, MenuAction::Show(named(shown))));
-        let buttons = (shows.into_iter().chain(ACTIONS))
+        let campaigns = Self::campaigns(sources, import.losses);
+        let picks = (CAMPAIGNS.into_iter())
+            .filter(|(_, name)| campaigns.iter().any(|held| held.name.as_str() == *name))
+            .map(|(button, name)| {
+                let campaign = DeclaredName::new(name).expect("a campaign's name is a name");
+                let show = named(LEVELS_MENU);
+                (button, MenuAction::Campaign { campaign, show })
+            });
+        let option =
+            DeclaredName::new(rules_names::DIFFICULTY).expect("an option's name is a name");
+        let levels =
+            (LEVELS.into_iter())
+                .filter(|_| !campaigns.is_empty())
+                .map(|(button, value)| {
+                    let option = option.clone();
+                    let value = Scalar::Int(value);
+                    (button, MenuAction::PlayCampaign { option, value })
+                });
+        let buttons = (shows.into_iter().chain(picks).chain(levels).chain(ACTIONS))
             .map(|(button, action)| -> Result<MenuButton, ZeroHourError> {
                 menu.own_window(button)?;
                 Ok(MenuButton {
@@ -100,8 +143,53 @@ impl ShellImport {
         };
         Ok(Self {
             layouts: converted,
-            file: ShellFile::new(main_menu, screens)?,
+            file: ShellFile::new(main_menu, screens, campaigns)?,
         })
+    }
+
+    /// The campaigns of `sources` the buttons of `CAMPAIGNS` pick, each of one mission at least and
+    /// every mission's map imported; each other written to `losses`.
+    fn campaigns(sources: ShellSources<'_>, losses: &mut LossLog) -> Vec<ShellCampaign> {
+        let mut campaigns = Vec::with_capacity(CAMPAIGNS.len());
+        for (_, name) in CAMPAIGNS {
+            let Some(campaign) = sources.campaigns.campaign(name) else {
+                continue;
+            };
+            match Self::missions(campaign, sources.maps) {
+                Ok(missions) => campaigns.push(ShellCampaign {
+                    name: DeclaredName::new(name).expect("a campaign's name is a name"),
+                    missions,
+                }),
+                Err(map) => losses.drop(ImportLoss::Campaign {
+                    campaign: campaign.name.clone(),
+                    map,
+                }),
+            }
+        }
+        campaigns
+    }
+
+    /// The maps of `campaign`'s missions, each of `maps`, by its directory, as the install's maps
+    /// are each `Maps\<name>\<name>.map`; the path of the first that is no map of `maps`, or none
+    /// for a campaign of no mission.
+    fn missions(campaign: &IniCampaign, maps: &[MapName]) -> Result<Vec<MapName>, Option<String>> {
+        if campaign.maps.is_empty() {
+            return Err(None);
+        }
+        (campaign.maps.iter())
+            .map(|path| {
+                let archived = ArchivePath::of(path);
+                let names: Vec<&str> = archived.names().collect();
+                let ["maps", dir, file] = names[..] else {
+                    return Err(Some(path.clone()));
+                };
+                let name = (file.strip_suffix(".map") == Some(dir))
+                    .then(|| ImportName::of(dir.as_bytes()).map().ok())
+                    .flatten();
+                name.filter(|name| maps.contains(name))
+                    .ok_or_else(|| Some(path.clone()))
+            })
+            .collect()
     }
 }
 

@@ -6,12 +6,16 @@ use crate::zero_hour::format::map::chunk_reader::ChunkReader;
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
 
-/// A team template, as `TeamTemplateInfo` reads its dictionary: its name, its owner's side, its
-/// units, its production's priority, its rise on success and its fall on failure, the most
-/// instances of it, its production's condition, the scripts its life runs, whether its condition's
-/// actions run as it is made, whether the AI may recruit its units, its attitude, the frames its
-/// units idle as they are made, the share of its units whose loss destroys it, and whether its
-/// units attack a common target; each value of no entry the game's default.
+/// A team template, as `TeamTemplateInfo` reads its dictionary, of a map's sides or of the skirmish
+/// scripts: its name, its owner's side, its units, its production's priority, its rise on success
+/// and its fall on failure, the most instances of it, its production's condition, the scripts its
+/// life runs, whether its condition's actions run as it is made, whether the AI may recruit its
+/// units, its attitude, the frames its units idle as they are made, the share of its units whose
+/// loss destroys it, whether its units attack a common target, whether the AI trains a unit it
+/// lost again, whether it is a singleton, of one instance, and its reinforcement's: the template
+/// of its transport, empty for none, the waypoint it starts at, empty for its destination,
+/// whether its units start inside its transports, and whether its transports leave the map once
+/// they let them out; each value of no entry the game's default.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TeamTemplate {
     pub(crate) name: String,
@@ -29,6 +33,12 @@ pub(crate) struct TeamTemplate {
     pub(crate) initial_idle_frames: i32,
     pub(crate) destroyed_threshold: f32,
     pub(crate) attack_common_target: bool,
+    pub(crate) auto_reinforce: bool,
+    pub(crate) singleton: bool,
+    pub(crate) transport: String,
+    pub(crate) origin: String,
+    pub(crate) starts_full: bool,
+    pub(crate) transports_exit: bool,
 }
 
 /// A unit type of a team, with the least and the most of it the team is built with.
@@ -58,10 +68,14 @@ impl TeamTemplate {
     const UNIT_TYPES: usize = 7;
     /// The most generic hooks of a team, `MAX_GENERIC_SCRIPTS`.
     const HOOKS: usize = 16;
+    /// The name the editor gives a template it holds none of, `NONE_STRING`.
+    const NONE: &str = "<none>";
 
     /// The team whose dictionary is at the front of `body`, its keys named by `names`; a unit
     /// type is one of it when its name is given and its most is above 0, as `TeamTemplateInfo`
-    /// counts them, so a `<none>` of no count is none.
+    /// counts them, so a `<none>` of no count is none, and when it names a template, as
+    /// `doCreateReinforcements` passes over one `findTemplate` finds none of, empty or `<none>`;
+    /// a transport or an origin of `<none>` is none, empty.
     pub(crate) fn read(
         body: &mut ChunkReader<'_>,
         names: &BTreeMap<u32, &[u8]>,
@@ -80,6 +94,14 @@ impl TeamTemplate {
                 _ => 0,
             };
             let flag = |value: &DictValue<'_>| matches!(value, DictValue::Bool(true));
+            let named = |value: &DictValue<'_>| {
+                let name = text(value);
+                if name == Self::NONE {
+                    String::new()
+                } else {
+                    name
+                }
+            };
             // The place among `of`'s of the key of `prefix` and a number of `of`, as hooks
             // count from 0 and unit types from 1.
             let numbered = |prefix: &[u8], of: RangeInclusive<usize>| {
@@ -113,6 +135,12 @@ impl TeamTemplate {
                     }
                 }
                 b"teamAttackCommonTarget" => team.attack_common_target = flag(&value),
+                b"teamAutoReinforce" => team.auto_reinforce = flag(&value),
+                b"teamIsSingleton" => team.singleton = flag(&value),
+                b"teamTransport" => team.transport = named(&value),
+                b"teamReinforcementOrigin" => team.origin = named(&value),
+                b"teamStartsFull" => team.starts_full = flag(&value),
+                b"teamTransportsExit" => team.transports_exit = flag(&value),
                 _ => {
                     let unit = 1..=Self::UNIT_TYPES;
                     if let Some(at) = numbered(b"teamGenericScriptHook", 0..=Self::HOOKS - 1) {
@@ -135,7 +163,7 @@ impl TeamTemplate {
                     most,
                 })
             })
-            .filter(|units| units.most > 0)
+            .filter(|units| units.most > 0 && !units.kind.is_empty() && units.kind != Self::NONE)
             .collect();
         team.scripts.hooks = hooks.into_iter().filter(|hook| !hook.is_empty()).collect();
         Ok(team)

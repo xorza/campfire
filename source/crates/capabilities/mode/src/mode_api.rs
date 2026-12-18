@@ -1,15 +1,16 @@
 use campfire_actions::{ActionSlots, ActionsColumn, SlotKind, SlotKindData};
+use campfire_codec::TomlValue;
 use campfire_common::PlayerSlot;
 use campfire_geometry::{GridReach, GridSearch, Placed, RingSearch, Rings};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{NavigationColumn, PathEnd, RoomAsk, RoomSearch, SpawningBody};
-use campfire_players::{PlayerResources, PlayerSlotHolder, PlayersCall, ResourceAmount};
+use campfire_players::{PlayerResources, PlayersCall, ResourceAmount};
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, ArgCtx, CapabilityRefusal, Checked, Ctx,
     DataTable, Frame, IdName, IdNames, ListPlace, Listing, MaybeName, MemberDecl,
-    PlannedCapability, PlayerHandle, RoleSet, ScriptCall, ScriptHandle, ScriptList, ScriptPosition,
-    ScriptText, ScriptTicks, ScriptValue, StateField, StateType, StateValue, Status, TextArg, Unit,
-    UnitAt,
+    PlannedCapability, PlayerHandle, RoleSet, ScriptCall, ScriptHandle, ScriptList, ScriptMap,
+    ScriptPosition, ScriptText, ScriptTicks, ScriptValue, StateField, StateType, StateValue,
+    Status, TextArg, Unit, UnitAt,
 };
 use campfire_sim::{Capability, StableId};
 use campfire_units::{Body, SpawnAt, Units};
@@ -17,19 +18,23 @@ use campfire_values::{
     ActionId, Allegiance, NameId, Named, PathId, Relation, ResourceId, Share, Tag, Team, UnitType,
 };
 use campfire_visibility::DataKind;
+use serde::Deserialize;
 
 use crate::bounty_data::{BountyData, ModeBountyData};
 use crate::choice_data::ChoiceData;
 use crate::choice_id::ChoiceId;
 use crate::error::ModeRefusal;
 use crate::game_map::GameMap;
+use crate::map_unit::MapUnit;
 use crate::marker::Marker;
 use crate::marker_tag::MarkerTag;
 use crate::match_end::MatchResult;
+use crate::match_fade::{FadeBlend, MatchFade};
 use crate::mode_call::ModeCall;
 use crate::mode_ctx::ModeCtx;
 use crate::mode_data::ModeData;
 use crate::mode_effect::{ModeEffect, SlotGrant};
+use crate::mode_sound_id::ModeSoundId;
 use crate::mode_spec::ModeSpec;
 use crate::option_data::OptionData;
 use crate::player_state_access::PlayerStateAccess;
@@ -48,6 +53,18 @@ use crate::victory_data::VictoryData;
 /// choices and resources, spawns, grants, timers and the match's end.
 #[derive(Debug)]
 pub(crate) struct ModeApi;
+
+/// A fade's table as a script gives it: its levels, and the milliseconds of its rise, its hold and
+/// its fall.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FadeTable {
+    from: Num,
+    to: Num,
+    rise_ms: u64,
+    hold_ms: u64,
+    fall_ms: u64,
+}
 
 /// A unit a script spawns: of `unit_type` on `team` at `position`, owned by `owner` if it names
 /// one, who plays on `team`, facing `angle` degrees from `+x`.
@@ -73,7 +90,9 @@ pub(crate) struct StateAccess(Ctx);
 
 impl ModeApi {
     pub(crate) fn register(api: &mut ApiBuilder<'_>) {
-        api.engine_enum::<Relation>().engine_enum::<PathEnd>();
+        api.engine_enum::<Relation>()
+            .engine_enum::<PathEnd>()
+            .engine_enum::<FadeBlend>();
         Self::register_map(api);
         Self::register_reads(api);
         Self::register_choices(api);
@@ -491,6 +510,45 @@ impl ModeApi {
         )
         .call(
             MemberDecl::mode_call(
+                "remove_unit",
+                &[&["unit"]],
+                "takes `unit` out of the match as the tick ends, with no death, as a timed life \
+                 ends; nothing for a dead unit",
+            ),
+            |ctx: &mut Ctx, unit: Unit| ctx.queue(ModeEffect::Remove { unit: unit.id }),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "play_sound",
+                &[&["sound"]],
+                "plays `sound`, one the mode declares, flat for every player",
+            ),
+            |ctx: &mut Ctx, sound: ModeSoundId| ctx.queue(ModeEffect::PlaySound(sound)),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_sound_volume",
+                &[&["sound", "volume"]],
+                "sets the volume of each play of `sound`, one the mode declares, those playing and \
+                 those to come, to `volume`, 0 or more, in place of its event's",
+            ),
+            |ctx: &mut Ctx, sound: ModeSoundId, volume: Num| {
+                Self::set_sound_volume(ctx, sound, volume)
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "fade",
+                &[&["blend", "fade"]],
+                "sets the match's one fade over every player's view by `blend`, in place of any: \
+                 `fade` is a table of `from` and `to`, levels from 0 to 1, and `rise_ms`, \
+                 `hold_ms` and `fall_ms`, each rounded up to whole ticks, 0 for 0; it rises from \
+                 `from` to `to`, holds `to`, then falls back",
+            ),
+            |ctx: &mut Ctx, blend: FadeBlend, fade: ScriptMap| Self::fade(ctx, blend, fade),
+        )
+        .call(
+            MemberDecl::mode_call(
                 "set_out",
                 &[&["player", "out"]],
                 "holds `player` out of play while `out`, as when every avatar it holds is dead",
@@ -539,7 +597,7 @@ impl ModeApi {
         );
     }
 
-    /// `ctx.map`, its paths and its markers.
+    /// `ctx.map`, its paths, its markers and the units it places.
     fn register_map(api: &mut ApiBuilder<'_>) {
         let field =
             |name, description| MemberDecl::field(ApiHolder::of::<Marker>(), name, description);
@@ -557,6 +615,100 @@ impl ModeApi {
                     "the markers with `tag`, in the map's order",
                 ),
                 |map: GameMap, tag: MarkerTag| Ok(map.markers(tag)),
+            )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "units",
+                    "the units the map places at the start, in the map's order, as its file holds \
+                     them for every client, whether they live or not",
+                ),
+                |map: &mut GameMap| map.units(),
+            )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "players",
+                    "the names of the players the map declares, in their player slots' order, as \
+                     its own format names them; empty for a map whose session's host gives its \
+                     players",
+                ),
+                |map: &mut GameMap| map.players(),
+            )
+            .method(
+                MemberDecl::method(
+                    ApiHolder::of::<GameMap>(),
+                    "unit",
+                    &[&["index"]],
+                    "the unit the map places at `index` of `units`, from 0, as a script finds one \
+                     it named by its place; `()` past them",
+                ),
+                |map: GameMap, index: i64| Ok(map.unit(index)),
+            )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "min",
+                    "the corner of its bounds of the least `x` and `z`, on the ground, as no unit \
+                     stands past",
+                ),
+                |map: &mut GameMap| map.min(),
+            )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "max",
+                    "the corner of its bounds of the most `x` and `z`, on the ground, as no unit \
+                     stands past",
+                ),
+                |map: &mut GameMap| map.max(),
+            )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "data",
+                    "its data file, a table, `()` for a map of none",
+                ),
+                |map: &mut GameMap| map.data(),
+            );
+        let placed =
+            |name, description| MemberDecl::field(ApiHolder::of::<MapUnit>(), name, description);
+        api.ty::<MapUnit>()
+            .bind(
+                placed("unit_type", "its unit type's name"),
+                |ctx: &Ctx, unit: &mut MapUnit| ctx.view().names().name(unit.unit_type),
+            )
+            .bind(
+                placed("team", "its team's name"),
+                |ctx: &Ctx, unit: &mut MapUnit| ctx.view().names().name(unit.team),
+            )
+            .bind(
+                placed("position", "its point as the map places it"),
+                |unit: &mut MapUnit| unit.position,
+            )
+            .bind(
+                placed(
+                    "id",
+                    "the stable id it spawned with, as `unit.id` gives it: the match's first ids \
+                     go to the map's units, in the map's order",
+                ),
+                // The id's bits as an int, as `unit.id` gives them.
+                |unit: &mut MapUnit| u64::from(unit.id).cast_signed(),
+            )
+            .bind(
+                placed(
+                    "name",
+                    "the name the map's scripts call it by, `()` with none",
+                ),
+                |unit: &mut MapUnit| (unit.name.clone()).map_or(ScriptValue::UNIT, ScriptValue::of),
+            )
+            .bind(
+                placed(
+                    "unit",
+                    "the unit it spawned as, living or dead, `()` once it is gone or for a unit the \
+                     view does not show",
+                ),
+                |ctx: &Ctx, unit: &mut MapUnit| ctx.view().unit_value(Some(unit.id)),
             );
         api.ty::<Marker>()
             .bind(field("name", "its name"), |marker: &mut Marker| {
@@ -570,6 +722,39 @@ impl ModeApi {
                         .position
                         .map_or(ScriptValue::UNIT, ScriptValue::of)
                 },
+            )
+            .bind(
+                field(
+                    "center",
+                    "the middle of its region's bounds on the ground plane, `()` for a point",
+                ),
+                |marker: &mut Marker| marker.center().map_or(ScriptValue::UNIT, ScriptValue::of),
+            )
+            .bind(
+                field(
+                    "min",
+                    "the corner of its region's bounds of the least `x` and `z`, on the ground, \
+                     `()` for a point",
+                ),
+                |marker: &mut Marker| marker.min().map_or(ScriptValue::UNIT, ScriptValue::of),
+            )
+            .bind(
+                field(
+                    "max",
+                    "the corner of its region's bounds of the most `x` and `z`, on the ground, \
+                     `()` for a point",
+                ),
+                |marker: &mut Marker| marker.max().map_or(ScriptValue::UNIT, ScriptValue::of),
+            )
+            .method(
+                MemberDecl::method(
+                    ApiHolder::of::<Marker>(),
+                    "has_point",
+                    &[&["position"]],
+                    "whether `position` lies in its region, inside or on its edge, on the ground \
+                     plane; false for a point",
+                ),
+                |marker: Marker, position: Vec3| Ok(marker.contains(position)),
             )
             .bind(
                 field("team", "its team's name, `()` with none"),
@@ -976,6 +1161,40 @@ impl ModeApi {
         }))
     }
 
+    /// Queues `volume`, 0 or more, as the volume of `sound`'s plays.
+    fn set_sound_volume(ctx: &Ctx, sound: ModeSoundId, volume: Num) -> Checked<()> {
+        if volume < Num::ZERO {
+            return Err(ModeRefusal::NegativeVolume.fail().into());
+        }
+        ctx.queue(ModeEffect::SoundVolume { sound, volume })
+    }
+
+    /// Queues the fade of `blend` that `fade` reads as, from the call's tick; a table that is no
+    /// fade, of a level outside 0 to 1, or of a phase past `u32::MAX` ticks fails the call.
+    fn fade(ctx: &Ctx, blend: FadeBlend, fade: ScriptMap) -> Checked<()> {
+        let refused = || ModeRefusal::NotAFade.fail();
+        let table = TomlValue::try_of(&ScriptValue::of(fade))
+            .ok()
+            .and_then(|value| value.read::<FadeTable>().ok())
+            .ok_or_else(refused)?;
+        let levels = Num::ZERO..=Num::ONE;
+        if !(levels.contains(&table.from) && levels.contains(&table.to)) {
+            return Err(refused().into());
+        }
+        let rate = ctx.view().rate();
+        let ticks = |ms: u64| u32::try_from(rate.window(ms).get()).map_err(|_| refused());
+        let start = ctx.frame().now();
+        ctx.queue(ModeEffect::Fade(MatchFade {
+            blend,
+            from: table.from,
+            to: table.to,
+            rise: ticks(table.rise_ms)?,
+            hold: ticks(table.hold_ms)?,
+            fall: ticks(table.fall_ms)?,
+            start,
+        }))
+    }
+
     /// Queues a change of how teams `a` and `b`, two of the mode's, regard each other.
     fn set_relation(ctx: &Ctx, a: Team, b: Team, relation: Relation) -> Checked<()> {
         if a == b {
@@ -990,7 +1209,16 @@ impl ModeApi {
         let players = frame
             .extension::<PlayersCall>()
             .expect("every call holds the players'");
-        players.holder(player_slot) == Some(PlayerSlotHolder::Held)
+        players.is_held(player_slot) == Some(true)
+    }
+
+    /// Whether a bot plays `player_slot`: one held it as the match started, and no player took it.
+    fn is_bot(ctx: &Ctx, player_slot: PlayerSlot) -> bool {
+        let frame = ctx.frame();
+        let players = frame
+            .extension::<PlayersCall>()
+            .expect("every call holds the players'");
+        players.is_bot(player_slot) == Some(true)
     }
 
     /// The living units of player `player_slot` that the view's viewer sees, by stable id.
@@ -1046,6 +1274,14 @@ impl ModeApi {
                 "whether a player or a bot held its slot as the match started",
             ),
             |ctx: &Ctx, player: &mut PlayerHandle| Self::is_held(ctx, player.player_slot()),
+        )
+        .bind(
+            field(
+                "is_bot",
+                "whether a bot plays its slot: one held it as the match started, and no player \
+                 took it since",
+            ),
+            |ctx: &Ctx, player: &mut PlayerHandle| Self::is_bot(ctx, player.player_slot()),
         )
         .bind(
             field(

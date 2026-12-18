@@ -216,9 +216,11 @@ pub enum ModeError {
     /// A point of the map has the shape of the other metric's points.
     #[error("a point of the map does not fit its metric")]
     PointShape,
-    /// The marker's region is not a box within the map's bounds of its metric, or the marker has
-    /// a point too.
-    #[error("marker \"{0}\": the region is no box within the bounds, or has a point too")]
+    /// The marker's region is not a simple polygon within the map's bounds of its metric, or the
+    /// marker has a point too.
+    #[error(
+        "marker \"{0}\": the region is no simple polygon within the bounds, or has a point too"
+    )]
     Region(DeclaredName),
     /// A placed unit of a spatial map gives a height, which its point holds.
     #[error("a placed unit of a spatial map gives a height")]
@@ -226,6 +228,9 @@ pub enum ModeError {
     /// A point of the map is outside its bounds.
     #[error("a map point is outside the map's bounds")]
     OutOfBounds,
+    /// A placed unit of the type names an owner past the map's players, or one of another team.
+    #[error("a placed \"{0}\" names an owner past the map's players or of another team")]
+    Owner(DeclaredName),
 }
 
 /// Why the mode's kill bounty does not load: a fault of its data.
@@ -264,6 +269,8 @@ pub enum ModeRefusal {
     ChoiceTaken,
     /// A resource amount to add or take below 0.
     NegativeAmount,
+    /// A sound's volume below 0.
+    NegativeVolume,
     /// A body with no room where it would spawn: past the bounds, or over a wall, a body that
     /// stands or one the call spawns.
     NoRoom,
@@ -280,6 +287,9 @@ pub enum ModeRefusal {
     ResourceOverflow,
     /// A resource to take of which the player holds less.
     ResourceShort,
+    /// A fade's table that reads as no fade, of a level outside 0 to 1, or of a phase past
+    /// `u32::MAX` ticks.
+    NotAFade,
     /// A bounty share's text that writes no decimal from 0 to 1 of at most 9 digits.
     NotAShare,
     /// A bounty share in a mode of no `[bounty]`.
@@ -314,6 +324,7 @@ impl CapabilityRefusal for ModeRefusal {
             Self::ChoiceCount => "count of values is not the choice's",
             Self::ChoiceTaken => "value is another player's choice",
             Self::NegativeAmount => "resource amount is below 0",
+            Self::NegativeVolume => "sound's volume is below 0",
             Self::NoRoom => {
                 "the body has no room there: past the bounds, or over a wall, a body that stands \
                  or one the call spawns"
@@ -324,6 +335,10 @@ impl CapabilityRefusal for ModeRefusal {
             Self::RepeatedChoiceValue => "value is chosen twice",
             Self::ResourceOverflow => "player resource overflows",
             Self::ResourceShort => "player holds less of the resource",
+            Self::NotAFade => {
+                "fade is no table of `from` and `to` from 0 to 1 and `rise_ms`, `hold_ms` and \
+                 `fall_ms` of at most 4,294,967,295 ticks"
+            }
             Self::NotAShare => "bounty share is no decimal from 0 to 1 of at most 9 digits",
             Self::NoBounty => "the mode gives no [bounty]",
             Self::RoomSearch => {

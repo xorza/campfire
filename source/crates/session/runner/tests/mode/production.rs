@@ -249,6 +249,12 @@ fn on_input(ctx, player, name, value) {
         for unit in ctx.all_units_tagged("grunt") {
             ctx.state.count = ctx.state.count * 100 + unit.load;
         }
+    } else if value == "fill" {
+        for unit in ctx.all_units_tagged("grunt") {
+            ctx.set_node_amount(unit, 40);
+        }
+    } else if value == "drain" {
+        ctx.set_node_amount(ctx.all_units_tagged("grunt")[0], -1);
     } else if value == "built" {
         ctx.state.kind = "";
         for unit in ctx.all_units_tagged("grunt") {
@@ -345,6 +351,23 @@ fn on_input(ctx, player, name, value) {
         StateValue::Text("0.25 -;- -;- -;- 25;".into())
     );
     assert_eq!(Mode::failures(&mut game), []);
+    // A set of every grunt's amount sets the node's alone, read a tick later; an amount below 0
+    // fails the call.
+    Mode::tick_inputs(&mut game, &[(0, input("phase", "fill"))]);
+    Mode::tick_inputs(&mut game, &[(0, input("phase", "built"))]);
+    assert_eq!(
+        Mode::field(&game, "kind"),
+        StateValue::Text("0.25 -;- -;- -;- 40;".into())
+    );
+    assert_eq!(
+        game.try_part::<Node>(grunts[3]).map(|node| node.amount()),
+        Some(40)
+    );
+    Mode::tick_inputs(&mut game, &[(0, input("phase", "drain"))]);
+    assert_eq!(
+        Mode::failures(&mut game),
+        [FailureKind::Api(ProductionRefusal::NotAnAmount.refused())]
+    );
     // A mode that counts no supply fails the call.
     let mut uncounted = mode_match(script, ScriptLimits::ROOMY);
     Mode::tick_inputs(&mut uncounted, &[(0, input("phase", "read"))]);

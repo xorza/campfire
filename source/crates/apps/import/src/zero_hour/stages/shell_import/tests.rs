@@ -13,7 +13,6 @@ use crate::zero_hour::format::wnd::wnd_file::WndFile;
 use crate::zero_hour::format::wnd::wnd_file::samples::{
     game_info, lan_lobby, main_menu, options_menu, skirmish_setup,
 };
-use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
@@ -50,6 +49,8 @@ struct Offered {
     limits: LimitImport,
     audio: AudioSettings,
     game_data: GameDataIni,
+    campaigns: CampaignIni,
+    maps: Vec<MapName>,
 }
 
 impl Offered {
@@ -82,6 +83,8 @@ impl Offered {
                 ..AudioSettings::default()
             },
             game_data: GameDataIni::default(),
+            campaigns: CampaignIni::default(),
+            maps: Vec::new(),
         }
     }
 
@@ -97,6 +100,8 @@ impl Offered {
                 audio: &self.audio,
                 game_data: &self.game_data,
             },
+            campaigns: &self.campaigns,
+            maps: &self.maps,
         }
     }
 }
@@ -167,11 +172,12 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
             ("button_exit", MenuAction::Leave),
         ]
     );
-    // The fixture's string file lacks each of the 15 buttons' labels, the main menu's 11 and the
+    // The fixture's string file lacks each of the 21 buttons' labels, the main menu's 17 and the
     // options' 4, and the game info's 3 texts' labels, so each drops its label; the lobby's
-    // buttons are of none.
+    // buttons are of none. Of no campaign, the shell holds none, and no button picks or plays one.
+    assert_eq!(shell.file.campaigns(), []);
     let causes = causes(losses);
-    assert_eq!(causes.len(), 18);
+    assert_eq!(causes.len(), 24);
     assert!(
         (causes.iter()).all(|(_, cause)| *cause == WindowDropCause::Label),
         "{causes:?}"
@@ -459,5 +465,75 @@ fn the_lobby_binds_the_games_join_back_host_name_players_chat_and_the_chosen_ses
     assert!(
         matches!(&refused, Err(ZeroHourError::NoWindow { window, .. }) if window == "ButtonJoin"),
         "{refused:?}"
+    );
+}
+
+#[test]
+fn the_campaigns_buttons_pick_each_campaign_of_imported_maps_and_play_it_at_a_level() {
+    // USA's two missions are maps the import writes, in the chain's order; GLA's second is not,
+    // so GLA is dropped and its button does nothing; China is not in the file.
+    let sources = Sources::new();
+    let (mut panel, mut losses) = (PanelImport::default(), LossLog::default());
+    let mut import = sources.import(&mut panel, &mut losses);
+    let mut offered = Offered::new();
+    offered
+        .campaigns
+        .read(
+            b"Campaign USA\n FirstMission A\n Mission B\n  Map Maps\\MD_USA02\\MD_USA02.map\n \
+              End\n Mission A\n  Map Maps\\MD_USA01\\MD_USA01.map\n  NextMission B\n End\nEnd\n\
+              Campaign GLA\n FirstMission A\n Mission A\n  Map Maps\\MD_GLA01\\MD_GLA01.map\n  \
+              NextMission B\n End\n Mission B\n  Map Maps\\Lost\\Lost.map\n End\nEnd\n",
+        )
+        .unwrap();
+    let map = |text: &str| MapName::parse(text).unwrap();
+    offered.maps = vec![map("md_gla01"), map("md_usa01"), map("md_usa02")];
+    let shell = ShellImport::convert(&layouts(&[]), offered.sources(), &mut import).unwrap();
+    drop(import);
+    let name = |text: &str| DeclaredName::new(text).unwrap();
+    assert_eq!(
+        shell.file.campaigns(),
+        [ShellCampaign {
+            name: name("usa"),
+            missions: vec![map("md_usa01"), map("md_usa02")],
+        }]
+    );
+    let buttons: Vec<(&str, MenuAction)> = (shell.file.main_menu().buttons().iter())
+        .map(|button| (button.window.as_str(), button.action.clone()))
+        .filter(|(_, action)| {
+            matches!(
+                action,
+                MenuAction::Campaign { .. } | MenuAction::PlayCampaign { .. }
+            )
+        })
+        .collect();
+    let level = |value| MenuAction::PlayCampaign {
+        option: name("difficulty"),
+        value: Scalar::Int(value),
+    };
+    assert_eq!(
+        buttons,
+        [
+            (
+                "button_usa",
+                MenuAction::Campaign {
+                    campaign: name("usa"),
+                    show: name("map_border4"),
+                }
+            ),
+            ("button_easy", level(0)),
+            ("button_medium", level(1)),
+            ("button_hard", level(2)),
+        ]
+    );
+    let campaigns: Vec<ImportLoss> = (losses.losses().iter())
+        .filter(|loss| matches!(loss, ImportLoss::Campaign { .. }))
+        .cloned()
+        .collect();
+    assert_eq!(
+        campaigns,
+        [ImportLoss::Campaign {
+            campaign: "gla".to_owned(),
+            map: Some("Maps\\Lost\\Lost.map".to_owned()),
+        }]
     );
 }

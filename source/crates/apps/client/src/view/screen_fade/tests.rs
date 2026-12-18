@@ -1,0 +1,35 @@
+use campfire_math::{Num, Rounding};
+
+use super::*;
+
+#[test]
+fn a_fade_shows_from_the_tick_the_client_first_held_it() {
+    // The rain's lightning, 0.6 to 0 over a rise of 1, a hold of 2 and a fall of 2, which the
+    // server set in tick 10 and the client first held at its tick 14: it shows 0.6 at 14, then
+    // steps a level a tick, 0.2 at 18, and none from 20; none before 14.
+    let six = Num::from_bits(Num::ONE.to_bits() * 3 / 5);
+    let fade = MatchFade {
+        blend: FadeBlend::Add,
+        from: six,
+        to: Num::ZERO,
+        rise: 1,
+        hold: 2,
+        fall: 2,
+        start: Tick::new(10),
+    };
+    let look = |now| FadeLook::of(&fade, Tick::new(14), Tick::new(now)).map(|look| look.level);
+    let third = six
+        .checked_mul_div_int(1, 3, Rounding::NearestEven)
+        .unwrap();
+    assert_eq!(look(13), None);
+    assert_eq!(look(14), Some(six.float()));
+    assert_eq!(look(15), Some(0.0));
+    assert_eq!(look(18), Some(third.float()));
+    assert_eq!(look(20), None);
+    assert_eq!(
+        FadeLook::of(&fade, Tick::new(14), Tick::new(14))
+            .unwrap()
+            .blend,
+        FadeBlend::Add
+    );
+}

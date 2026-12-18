@@ -76,7 +76,9 @@ fn a_landmark_stands_on_its_towers_pushed_out_from_its_corners() {
         angle: 0.0,
         flags: 0,
         template: "Landmark".to_owned(),
+        name: None,
         waypoint: None,
+        owner: String::new(),
     };
     let place = object.placement().unwrap();
     let placed = |template: &str| PlacedBridge {

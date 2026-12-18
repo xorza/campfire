@@ -17,6 +17,13 @@ impl MapFile {
             .expect("a map's name is a package path's name")
     }
 
+    /// Where a mode's package holds the data file of the map `map`, which its scripts read as
+    /// `ctx.map.data`, when it has one (03-game-scripting.md, A map's scripts read its data file).
+    pub fn data_path(map: &MapName) -> PackagePath {
+        PackagePath::parse(&format!("{}/{map}/data.toml", PackageFiles::MAPS))
+            .expect("a map's name is a package path's name")
+    }
+
     /// The name of the map whose file `path` is, as `path` spells it; none for any other path.
     pub(crate) fn map_of(path: &PackagePath) -> Option<&str> {
         let name = path
@@ -45,6 +52,9 @@ mod tests {
         let path = MapFile::path(&alpine);
         assert_eq!(path.as_str(), "map/alpine/map.toml");
         assert_eq!(MapFile::map_of(&path), Some("alpine"));
+        let data = MapFile::data_path(&alpine);
+        assert_eq!(data.as_str(), "map/alpine/data.toml");
+        assert_eq!(MapFile::map_of(&data), None);
         for other in [
             "map/a/b/map.toml",
             "map/alpine/heights.bin",

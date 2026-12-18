@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::num::{NonZeroU8, NonZeroUsize};
 
+use bevy_ecs::system::SystemState;
 use campfire_abilities::internals::MANA;
 use campfire_abilities::*;
 use campfire_actions::internals::LooseDues;
@@ -21,12 +22,15 @@ use campfire_math::{Num, Rng, RngStream, Vec3};
 use campfire_navigation::{Navigation, Paths};
 use campfire_orders::{HeldOrder, OrderDropCause, Orders, OrdersDirective, Resetting, UnitOrder};
 use campfire_players::{DroppedOrders, PlayersWorld};
+use campfire_production::StartChecks;
 use campfire_progression::{Experience, TrackBook, TrackSet};
 use campfire_script::FailureKind;
 use campfire_script::internals::FailedCall;
 use campfire_script::{BudgetOf, CapabilityRefusal, ScriptBudgets, ScriptLimits, ScriptLimitsData};
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{Capability, DueIndex, Position, SimComponent, SimRng, SimWorld, StableId};
+use campfire_sim::{
+    Capability, DueIndex, Position, SimComponent, SimRng, SimTick, SimWorld, StableId,
+};
 use campfire_stats::{ModifierData, Modifiers, Pools, Stats};
 use campfire_units::internals::Spawn;
 use campfire_units::{
@@ -1282,7 +1286,8 @@ fn a_public_cooldown_lists_on_its_owners_timers_once_its_unit_is_no_site_and_liv
 fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_and_a_toggle() {
     // Power: a public cooldown of 1000 ms, 30 ticks, its player's, at 10 mana a cast. Player 0's two
     // casters share it, and player 1's caster has its own: in tick 0 the first of player 0 casts,
-    // in tick 1 its second may not and player 1's may, and in tick 30 player 0's second may.
+    // in tick 1 its second may not and player 1's may, and in tick 30 player 0's second may, as a
+    // bot's start checks find it too.
     let mut game = Abilities::match_of(
         ScriptLimits::ROOMY,
         &[Capability::Stats, Capability::Abilities],
@@ -1345,6 +1350,17 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
     };
     let idle = "fn on_resolve(ctx, caster, target) {}";
     let aura = Abilities::load(&mut game, "aura", &aura, idle);
+    // Flare is a cast at a point, Bolt one at a unit, which a start's check takes no point for.
+    let at = |targeting| ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("cast.rhai").unwrap()),
+            ..ActionData::of(targeting, CastData::default()).keys
+        },
+        ..ActionData::of(Targeting::None, CastData::default())
+    };
+    let flare = Abilities::load(&mut game, "flare", &at(Targeting::Point), idle);
+    let all = vec![FilterData::parse("all").unwrap()];
+    let bolt = Abilities::load(&mut game, "bolt", &at(Targeting::Unit(all)), idle);
     for player_slot in [0, 1] {
         let player = game.player_entity(PlayerSlot::new(player_slot)).unwrap();
         game.entity_mut(player)
@@ -1355,7 +1371,7 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
             .parts((
                 Owner::new(PlayerSlot::new(player_slot)),
                 TimedSlots::new(ActionSlots::new(
-                    [power, trim, aura, twin]
+                    [power, trim, aura, twin, flare, bolt]
                         .map(|action| (action, SlotKind::new(0), Rank::new(1))),
                 )),
             ))
@@ -1371,12 +1387,29 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
         game.get::<PlayerCooldowns>(player).unwrap().clone()
     };
     assert_eq!(held(&game).ready_at(power), Tick::new(30));
+    // In tick 1 the second may start neither Power nor Twin, which its player keeps under Power,
+    // and player 1's may; Flare starts, and Bolt, at a unit, is ready but for its target.
+    let may_start = |game: &mut Match, unit, slots: &[u8]| {
+        let now = game.resource::<SimTick>().end();
+        let mut checks = SystemState::<StartChecks<'_, '_>>::new(game);
+        let checks = checks.get(game).unwrap();
+        slots
+            .iter()
+            .map(|&slot| checks.may_start(unit, slot, now))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        may_start(&mut game, second, &[0, 3, 4, 5]),
+        [false, false, true, true]
+    );
+    assert_eq!(may_start(&mut game, other, &[0, 3]), [true, true]);
     Abilities::casts(
         &mut game,
         &[(second, ActionTarget::None), (other, ActionTarget::None)],
     );
     assert_eq!(mana(&game), [90, 100, 90]);
     game.run_until(30);
+    assert_eq!(may_start(&mut game, second, &[0, 3]), [true, true]);
     Abilities::cast(&mut game, second, ActionTarget::None);
     assert_eq!(mana(&game), [90, 90, 90]);
     // A save and a restore keep the player's cooldown, now to tick 60.

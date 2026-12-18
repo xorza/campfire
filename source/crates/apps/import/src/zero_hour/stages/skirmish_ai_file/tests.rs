@@ -10,12 +10,31 @@ use crate::zero_hour::stages::skirmish_ai_file::ai_script::{AiCall, AiParam, Los
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::types::imported_type::ImportedType;
 
-/// The objects of the conversion: America's command center, its power plant, a ranger, a Humvee
-/// of no unit type, and no Patriot.
-const OBJECTS: &str = "Object AmericaCommandCenter\n  KindOf = STRUCTURE COMMANDCENTER\nEnd\n\
-    Object AmericaPowerPlant\n  KindOf = STRUCTURE\nEnd\n\
+/// The objects of the conversion: America's command center, a box of radii 30 and 40 that
+/// generates cash, its power plant, a cylinder of 20 built at −45° that leaves a hole of the
+/// object `Pit` as it dies, a ranger, a Humvee of no unit type, no Patriot, a supply dock, a
+/// structure of a dock module that leaves a hole of no object, and a pile of one that is no
+/// structure.
+const OBJECTS: &str = "Object AmericaCommandCenter\n  KindOf = STRUCTURE COMMANDCENTER CASH_GENERATOR\n\
+    Geometry = BOX\n  GeometryMajorRadius = 30\n  GeometryMinorRadius = 40\nEnd\n\
+    Object AmericaPowerPlant\n  KindOf = STRUCTURE\n  Geometry = CYLINDER\n\
+    GeometryMajorRadius = 20\n  PlacementViewAngle = -45\n\
+    Behavior = RebuildHoleExposeDie D\n    HoleName = Pit\n    HoleMaxHealth = 50\n  End\nEnd\n\
+    Object Pit\n  KindOf = STRUCTURE\nEnd\n\
     Object AmericaInfantryRanger\nEnd\n\
-    Object AmericaVehicleHumvee\nEnd\n";
+    Object AmericaVehicleHumvee\nEnd\n\
+    Object SupplyDock\n  KindOf = STRUCTURE\n  Geometry = CYLINDER\n  GeometryMajorRadius = 25\n\
+    Behavior = SupplyWarehouseDockUpdate M1\n    StartingBoxes = 400\n  End\n\
+    Behavior = RebuildHoleExposeDie D\n    HoleName = Gone\n    HoleMaxHealth = 50\n  End\nEnd\n\
+    Object SupplyPile\n  Behavior = SupplyWarehouseDockUpdate M1\n  End\nEnd\n\
+    Object House\n  KindOf = STRUCTURE\n  Behavior = GarrisonContain M1\n    ContainMax = 5\n  End\nEnd\n\
+    Object Shed\n  KindOf = STRUCTURE\n  Behavior = GarrisonContain M1\n  End\nEnd\n\
+    Object Wagon\n  Behavior = GarrisonContain M1\n  End\nEnd\n\
+    Object TechOilDerrick\n  KindOf = STRUCTURE TECH_BUILDING\nEnd\n\
+    Object TechHut\n  KindOf = TECH_BUILDING\nEnd\n\
+    Object TechShack\n  KindOf = STRUCTURE TECH_BUILDING\nEnd\n\
+    Object GLATunnelNetwork\n  KindOf = STRUCTURE\n  Behavior = TunnelContain M1\n  End\nEnd\n\
+    Object GLATunnelCart\n  Behavior = TunnelContain M1\n  End\nEnd\n";
 
 fn name(text: &str) -> DeclaredName {
     DeclaredName::new(text).unwrap()
@@ -55,6 +74,13 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.ai.read(AI_DATA.as_bytes()).unwrap();
     rules.skirmish = SkirmishScripts::read(&skirmish_scripts()).unwrap();
+    // America's default team gives its priority and is no team of the AI's.
+    rules.skirmish.teams.push(TeamTemplate {
+        name: "teamSkirmishAmerica".to_owned(),
+        owner: "SkirmishAmerica".to_owned(),
+        priority: 7,
+        ..TeamTemplate::default()
+    });
     let faction = |faction: &str, side: Option<&str>| FactionStart {
         name: name(faction),
         building: name("americacommandcenter"),
@@ -78,7 +104,16 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     let typed = [
         "AmericaCommandCenter",
         "AmericaPowerPlant",
+        "AmericaPowerPlant_Hole",
         "AmericaInfantryRanger",
+        "SupplyDock",
+        "SupplyPile",
+        "House",
+        "Wagon",
+        "TechOilDerrick",
+        "TechHut",
+        "GLATunnelNetwork",
+        "GLATunnelCart",
     ];
     let types = ImportedTypes::new(
         typed
@@ -101,7 +136,33 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         perks: BTreeMap::from([(name("science_paradrop1"), perk)]),
         ..ScienceImport::default()
     };
-    let production = ProductionImport::researching("Upgrade_AmericaTOWMissile");
+    // The cluster mines, of a cursor of 125, made twice, of China's command center and of its
+    // general's, a third time of the first's again; the gone power, of a template but no action.
+    rules
+        .powers
+        .read(
+            b"SpecialPower SuperweaponClusterMines\n  Enum = SPECIAL_CLUSTER_MINES\n\
+        RadiusCursorRadius = 125\nEnd\nSpecialPower SuperweaponGone\nEnd\n",
+        )
+        .unwrap();
+    let mines = "SuperweaponClusterMines";
+    let production = ProductionImport::researching("Upgrade_AmericaTOWMissile")
+        .with_power(
+            "nuke_chinacommandcenter",
+            mines,
+            "power_superweaponclustermines_2",
+        )
+        .with_power("chinacommandcenter", mines, "power_superweaponclustermines")
+        .with_button(
+            "americapowerplant",
+            "Command_UpgradeControlRods",
+            "research_upgrade_americaadvancedcontrolrods",
+        )
+        .with_button(
+            "americapowerplant_hole",
+            "Command_UpgradeControlRods",
+            "research_upgrade_americaadvancedcontrolrods_2",
+        );
     let sources = SkirmishAiSources {
         rules: &rules,
         start: &start,
@@ -129,6 +190,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             defense_distance: Num::int(150),
             supply_safe_radius: Num::int(300),
             rebuild_delay_s: 30,
+            guard_chase_ms: 10_000,
         }
     );
     assert_eq!(
@@ -140,6 +202,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     assert!(china.build_list.is_empty());
     assert!(china.scripts.is_empty());
     assert!(china.teams.is_empty());
+    assert_eq!(china.default_priority, 0);
     let america = &file.factions[&name("america")];
     assert_eq!(america.side, "America");
     assert_eq!(america.gatherers, [2, 3, 4]);
@@ -173,9 +236,52 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             },
         ]
     );
+    // The base's center is the middle of the two spots, −2,673,687,452 and −520,501,550.5 bits,
+    // the tie to the even; the command center is the farther, √((159.37… + 0.4·50)² + (31.02… +
+    // 20)²) = 186.48…, rounded once to the game's f32; its ring 150 beyond turns 4 / 336.48…
+    // radians, 0.6811…°, for each unit of a defense's radius.
+    assert_eq!(
+        america.base,
+        BaseCircle {
+            center: [Num::from_bits(-2_673_687_452), Num::from_bits(-520_501_550)],
+            radius: Num::from_bits(3_128_624_384),
+            defense_degrees: Num::from_bits(11_427_273),
+        }
+    );
+    assert_eq!(china.base.radius, Num::ZERO);
+    // The structures its names resolved to, of their radii and angles, the dock among them, the
+    // only supply source: the pile is no structure.
+    let structure = |radius: i64, degrees: i64, cash_generator, hole: Option<&str>| AiStructure {
+        radius: Num::int(radius),
+        degrees: Num::int(degrees),
+        cash_generator,
+        hole: hole.map(name),
+    };
+    // The plant's hole is its type of the import's name; the dock's names no object, so none.
+    assert_eq!(
+        file.structures,
+        BTreeMap::from([
+            (name("americacommandcenter"), structure(50, 0, true, None)),
+            (
+                name("americapowerplant"),
+                structure(20, -45, false, Some("americapowerplant_hole"))
+            ),
+            (name("supplydock"), structure(25, 0, false, None)),
+        ])
+    );
+    assert_eq!(file.supply_sources, [name("supplydock")]);
+    // The garrisons: the house, a structure of a garrison, of its room of 5; not the shed, of no
+    // type, nor the wagon, no structure; and none of them among the structures the scripts name.
+    assert_eq!(file.garrisons, BTreeMap::from([(name("house"), 5)]));
+    // The tech buildings: the derrick, a structure of `TECH_BUILDING`; not the hut, no structure,
+    // nor the shack, of no type. The tunnels: the network, not the cart, no structure.
+    assert_eq!(file.tech_buildings, [name("techoilderrick")]);
+    assert_eq!(file.tunnels, [name("glatunnelnetwork")]);
     // Each parameter by its type: the counter's name, the comparison's operator, the integer,
     // the object type's unit type, the point, the perk, the science of no perk lost, the
-    // upgrade's modifier, the upgrade of no research lost, the flag and the real.
+    // upgrade's modifier, the upgrade of no research lost, the flag, the real, the paths in
+    // lower case, the power by its own name, the power of no action lost, the button by its own
+    // name and the button of no action lost.
     let text = |text: &str| AiParam::Text(text.to_owned());
     let lost = |lost: &str| {
         AiParam::Lost(LostName {
@@ -193,6 +299,10 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         }]
     );
     assert_eq!(top.conditions[1][0].kind, "condition_true");
+    // Its team's condition names its condition team, the sample's singleton; `Inner` names none.
+    assert_eq!(top.conditions[1][1].params, [text("USA Team")]);
+    assert_eq!(top.team, "USA Team");
+    assert_eq!(america.groups[0].scripts[0].team, "");
     assert_eq!(
         top.actions,
         [AiCall {
@@ -210,7 +320,45 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             lost("Upgrade_Gone"),
             AiParam::Flag(true),
             AiParam::Decimal(decimal("2.5")),
+            text("center"),
+            text("tank3 path"),
+            text("SuperweaponClusterMines"),
+            lost("SuperweaponGone"),
+            text("Command_UpgradeControlRods"),
+            lost("Command_Gone"),
         ]
+    );
+    // The mines keep their actions in order, each once, their cursor's radius and their aim.
+    assert_eq!(
+        file.powers,
+        BTreeMap::from([(
+            mines.to_owned(),
+            AiPower {
+                actions: vec![
+                    name("power_superweaponclustermines"),
+                    name("power_superweaponclustermines_2"),
+                ],
+                radius: Num::int(125),
+                aim: PowerAim::Mines,
+            }
+        )])
+    );
+    // The control rods' button, of the action each type whose command set holds it made.
+    assert_eq!(
+        file.buttons,
+        BTreeMap::from([(
+            "Command_UpgradeControlRods".to_owned(),
+            BTreeMap::from([
+                (
+                    name("americapowerplant"),
+                    name("research_upgrade_americaadvancedcontrolrods")
+                ),
+                (
+                    name("americapowerplant_hole"),
+                    name("research_upgrade_americaadvancedcontrolrods_2")
+                ),
+            ])
+        )])
     );
     let group = &america.groups[0];
     assert_eq!(
@@ -222,6 +370,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     let [team] = &*america.teams else {
         panic!("one team");
     };
+    assert_eq!(america.default_priority, 7);
     assert_eq!(
         team.units,
         [AiTeamUnits {
@@ -241,6 +390,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         [
             dropped("SCIENCE_Gone", SkirmishDropCause::NoPerk),
             dropped("Upgrade_Gone", SkirmishDropCause::NoResearch),
+            dropped("SuperweaponGone", SkirmishDropCause::NoPower),
+            dropped("Command_Gone", SkirmishDropCause::NoButton),
             dropped("move_to", SkirmishDropCause::NotRun),
             dropped("AmericaVehicleHumvee", SkirmishDropCause::NoType),
             dropped("AmericaPatriotBattery", SkirmishDropCause::NoObject),
@@ -280,6 +431,9 @@ fn a_text_that_reads_as_a_number_is_refused() {
     let names = AiNames {
         sources,
         losses: &mut losses,
+        structures: BTreeMap::new(),
+        powers: BTreeMap::new(),
+        buttons: BTreeMap::new(),
     };
     assert_eq!(names.text("Top").unwrap(), "Top");
     assert!(matches!(

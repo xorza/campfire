@@ -419,8 +419,8 @@ fn every_player_starts_with_the_money_the_host_picked_and_a_replay_plays_with_it
     ];
     let fixed = skirmish(plan);
     assert_eq!([0, 1, 2].map(|slot| money(fixed.game(), slot)), [100; 3]);
-    let picked = session(plan).picked(&[0, 1]);
-    assert_eq!(picked.terms().options, [0, 1]);
+    let picked = session(plan).picked(&[1, 0, 1]);
+    assert_eq!(picked.terms().options, [1, 0, 1]);
     let mut fixed = picked.start();
     assert_eq!([0, 1, 2].map(|slot| money(fixed.game(), slot)), [5000; 3]);
     // The published log replays to the same money, its session of the terms' pick.

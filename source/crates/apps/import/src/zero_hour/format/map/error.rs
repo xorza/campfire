@@ -92,12 +92,15 @@ pub enum MapReadError {
     /// A script's parameter is of a type the game does not read.
     #[error("a script's parameter is of type {0}, which the game lacks")]
     ParamType(i32),
-    /// A condition or an action is of a version that names no kind, which no shipped file holds.
+    /// A condition or an action of a file that must name each is of a version that names none.
     #[error("a {0} of version {1} names no kind")]
     Unnamed(Chunk, u16),
     /// A scripts file names other than one side for each list of scripts.
     #[error("a scripts file names {names} sides for {lists} lists of scripts")]
     Sides { names: usize, lists: usize },
+    /// A map holds more sides than the game reads.
+    #[error("it holds {0} sides, past the most the game reads")]
+    SideCount(usize),
 }
 
 /// Why a map's terrain is not one the import converts: a count or an index that reaches past
@@ -163,7 +166,8 @@ pub enum Chunk {
     GlobalLighting,
     WorldInfo,
     PolygonTriggers,
-    PlayerScriptsList,
+    WaypointsList,
+    SidesList,
     ScriptList,
     ScriptGroup,
     Script,
@@ -186,7 +190,8 @@ impl Chunk {
             Self::GlobalLighting => "GlobalLighting",
             Self::WorldInfo => "WorldInfo",
             Self::PolygonTriggers => "PolygonTriggers",
-            Self::PlayerScriptsList => "PlayerScriptsList",
+            Self::WaypointsList => "WaypointsList",
+            Self::SidesList => "SidesList",
             Self::ScriptList => "ScriptList",
             Self::ScriptGroup => "ScriptGroup",
             Self::Script => "Script",

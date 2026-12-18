@@ -23,6 +23,7 @@ use crate::defense_play::DefensePlay;
 use crate::demolitions_play::DemolitionsPlay;
 use crate::deploy_play::DeployPlay;
 use crate::disable_play::DisablePlay;
+use crate::dock_play::DockPlay;
 use crate::drone_play::DronePlay;
 use crate::drop_zone_play::DropZonePlay;
 use crate::entry_play::EntryPlay;
@@ -37,6 +38,7 @@ use crate::helicopter_play::HelicopterPlay;
 use crate::hijack_play::HijackPlay;
 use crate::hole_play::HolePlay;
 use crate::jet_play::JetPlay;
+use crate::lightning_play::LightningPlay;
 use crate::line_play::LinePlay;
 use crate::match_play::PlayTools;
 use crate::mines_play::MinesPlay;
@@ -47,12 +49,13 @@ use crate::pilot_play::PilotPlay;
 use crate::pins::{
     AircraftTicks, AllianceEnd, AvengerSteps, BikeSteps, BotMatchEnd, BountySteps, CaptureSteps,
     CombatSteps, ConstructSteps, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps,
-    DisableSteps, DroneSteps, DropZoneSteps, EntrySteps, FenceSteps, FireWallSteps, FrenzySteps,
-    GarrisonSteps, GunshipSteps, HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps,
-    MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps, PlanSteps, PowerSteps,
-    RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps,
-    SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps,
-    ToxinSteps, TransportSteps, TunnelSteps, WorkerSteps,
+    DisableSteps, DockSteps, DroneSteps, DropZoneSteps, EntrySteps, FenceSteps, FireWallSteps,
+    FrenzySteps, GarrisonSteps, GunshipSteps, HelicopterSteps, HijackSteps, HoleSteps, JetTicks,
+    LightningSteps, LineSteps, MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps,
+    PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps,
+    ShieldSteps, SidesSteps, SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps,
+    SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps,
+    WallSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -65,6 +68,7 @@ use crate::science_play::SciencePlay;
 use crate::scrambler_play::ScramblerPlay;
 use crate::sets_play::SetsPlay;
 use crate::shield_play::ShieldPlay;
+use crate::sides_play::SidesPlay;
 use crate::skirmish_ai_play::SkirmishAiPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::spawn_play::SpawnPlay;
@@ -76,7 +80,9 @@ use crate::superweapon_play::SuperweaponPlay;
 use crate::supply_play::SupplyPlay;
 use crate::toxin_play::ToxinPlay;
 use crate::transport_play::TransportPlay;
+use crate::tunnel_guard_play::TunnelGuardPlay;
 use crate::tunnel_play::TunnelPlay;
+use crate::wall_play::WallPlay;
 use crate::worker_play::WorkerPlay;
 
 /// What each play's match is made of: the mode in `dir`, read again, on the play's map, at `rate`
@@ -149,6 +155,9 @@ pub(crate) enum PlayOutcome {
     Line(LineSteps),
     Crush(CrushSteps),
     Fence(FenceSteps),
+    Wall(WallSteps),
+    Docks(DockSteps),
+    Lightning(LightningSteps),
     FireWall(FireWallSteps),
     Toxin(ToxinSteps),
     Cannon(SuperweaponSteps),
@@ -167,6 +176,8 @@ pub(crate) enum PlayOutcome {
     Attack(BotMatchEnd),
     Alliance(AllianceEnd),
     SkirmishAi(SkirmishAiBases),
+    TunnelGuard(TunnelGuardSteps),
+    Sides(SidesSteps),
     Drive(StartDrive),
 }
 
@@ -340,6 +351,11 @@ impl PlayRunner<'_> {
             Play::Line => PlayOutcome::Line(LinePlay::run(packages, rate, tools, failures)?),
             Play::Crush => PlayOutcome::Crush(CrushPlay::run(packages, rate, tools, failures)?),
             Play::Fence => PlayOutcome::Fence(FencePlay::run(packages, rate, tools, failures)?),
+            Play::Wall => PlayOutcome::Wall(WallPlay::run(packages, rate, tools, failures)?),
+            Play::Docks => PlayOutcome::Docks(DockPlay::run(packages, rate, tools, failures)?),
+            Play::Lightning => {
+                PlayOutcome::Lightning(LightningPlay::run(packages, rate, tools, failures)?)
+            }
             Play::FireWall => {
                 PlayOutcome::FireWall(FireWallPlay::run(packages, rate, tools, failures)?)
             }
@@ -385,6 +401,10 @@ impl PlayRunner<'_> {
             }
             Play::SkirmishAi => {
                 PlayOutcome::SkirmishAi(SkirmishAiPlay::run(packages, rate, tools, failures)?)
+            }
+            Play::Sides => PlayOutcome::Sides(SidesPlay::run(packages, rate, tools, failures)?),
+            Play::TunnelGuard => {
+                PlayOutcome::TunnelGuard(TunnelGuardPlay::run(packages, rate, tools, failures)?)
             }
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),
         })

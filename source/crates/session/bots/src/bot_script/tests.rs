@@ -2,10 +2,11 @@ use std::num::{NonZeroU8, NonZeroU32};
 use std::sync::Arc;
 
 use campfire_actions::{ActionBook, ActionSlots, ActionTarget};
-use campfire_capabilities::Books;
+use campfire_capabilities::{Books, UnitRef};
 use campfire_common::DeclaredName;
 use campfire_items::{Inventory, ItemStack};
 use campfire_mode::InputType;
+use campfire_names::Filter;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{IdAllocator, SimWorld};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
@@ -24,7 +25,7 @@ use crate::bot_view::HeldBotView;
 /// The books of the lane mode, its map with a marker of a region, `camp`, beside its spawns.
 fn lane_books() -> Arc<Books> {
     let camp = "[[markers]]\nname = \"camp\"\ntags = [\"camp\"]\n\
-                region = { min = [-4, -4], max = [-2, -2] }\n";
+                region = [[-4, -4], [-2, -4], [-2, -2], [-4, -2]]\n";
     let packages = PackageTree::of(TestMode::Lane)
         .edit("modes/lane/map/lane/map.toml", Edit::Append(camp))
         .packages();
@@ -72,6 +73,13 @@ fn a_bot_takes_its_inputs_and_its_orders_apart_each_once() {
             declared: InputType::String,
         }
     );
+    assert_eq!(
+        refused("name = \"pick\"\nvalue = 3"),
+        BotScriptError::InputType {
+            name: name("pick"),
+            declared: InputType::String,
+        }
+    );
 }
 
 #[test]
@@ -103,7 +111,9 @@ fn a_bot_resolves_each_name_of_its_script_as_it_starts_or_refuses_the_first_the_
         cast.directive,
         Directive::Orders(OrdersDirective::Slot {
             slot: ActionName(firsts.into()),
-            target: ActionTarget::Unit(Filter::resolve(&enemies, tags).unwrap()),
+            target: ActionTarget::Unit(LoadedUnit::Nearest(
+                Filter::resolve(&enemies, tags).unwrap()
+            )),
         })
     );
     // A marker's point, the east spawn's at (0, 2), and a point of the map; neither names a slot.
@@ -238,11 +248,13 @@ fn a_due_order_of_a_slot_goes_to_its_units_by_the_place_each_holds_the_action_at
     assert_eq!(slotted, []);
 }
 
-/// What a bot's step gave: the orders of each payload sent, as typed values, so a failure names
-/// them, and why each unsent order went unsent.
+/// What a bot's step gave: the orders of each payload of orders sent, as typed values, so a
+/// failure names them, each payload of a mode input as its bytes, and why each unsent order went
+/// unsent.
 #[derive(Debug, Default)]
 pub(crate) struct Heard {
     pub(crate) sent: Vec<Order>,
+    pub(crate) inputs: Vec<Vec<u8>>,
     pub(crate) unsent: Vec<OrderUnsent>,
 }
 
@@ -253,8 +265,10 @@ impl BotSink for Heard {
     }
 
     fn send(&mut self, _: PlayerSlot, payload: &[u8]) {
-        let orders = Order::of_payload(payload).expect("a bot sends orders");
-        self.sent.extend(orders);
+        match Order::of_payload(payload) {
+            Some(orders) => self.sent.extend(orders),
+            None => self.inputs.push(payload.to_vec()),
+        }
     }
 
     fn unsent(&mut self, _: PlayerSlot, _: &Directive<NamedRefs>, cause: OrderUnsent) {
@@ -279,14 +293,24 @@ fn a_due_order_finds_its_slot_among_its_units_and_its_target_by_its_filter_or_go
     // uses none, as the lane holds no unit a hero may use, though it sees the runner. Then the
     // runner's life falls to 0, before the deaths mark it dead: in tick 3 the cast still finds
     // it, as its action aims at nothing and its start takes any unit, but the attack does not,
-    // as the attack takes only a living one: each search runs its order's own test.
+    // as the attack takes only a living one: each search runs its order's own test. An attack on
+    // the runner by its id goes as the search does: unsent in tick 0, unseen, sent in tick 2, and
+    // unsent in tick 3, dead; and in tick 2 a use of the runner and an attack on the walker
+    // itself go unsent, as neither order takes its target. An exit of the runner by its id goes
+    // in tick 0, unseen, as a rider is out of the world and its container tests it.
     let session = FixedSession::new(TestMode::Lane.packages(), 2);
     let mut fixed = session.start();
     let units = MatchUnits::of(fixed.game());
     let [walker, runner] = [0, 1].map(|slot| units.hero(slot));
     let cast = "directive.orders.slot = { slot = \"first\", target.unit = \"enemies:avatar\" }";
+    let by_id = |id: StableId| format!("directive.orders.attack.target.id = {}", u64::from(id));
+    let (at_runner, at_walker) = (by_id(runner), by_id(walker));
+    let use_runner = format!("directive.orders.use.target.id = {}", u64::from(runner));
+    let exit_runner = format!("directive.orders.exit.rider.id = {}", u64::from(runner));
     let text = format!(
-        "[[order]]\ntick = 0\n{cast}\n[[order]]\ntick = 1\n{cast}\n\
+        "[[order]]\ntick = 0\n{cast}\n[[order]]\ntick = 0\n{at_runner}\n\
+         [[order]]\ntick = 0\n{exit_runner}\n\
+         [[order]]\ntick = 1\n{cast}\n\
          [[order]]\ntick = 1\ndirective.orders.slot = {{ slot = \"creep_attack\", target = \"none\" }}\n\
          [[order]]\ntick = 1\ndirective.orders.attack.target = \"enemies:avatar:stunned\"\n\
          [[order]]\ntick = 1\nunits = \"tower_bolt\"\ndirective.orders.move.to = [1, 1]\n\
@@ -294,8 +318,11 @@ fn a_due_order_finds_its_slot_among_its_units_and_its_target_by_its_filter_or_go
          {{ at = {{ near = [0, 0], gap = 1, steps = 2 }}, angle = 0 }} }}\n\
          [[order]]\ntick = 2\ndirective.orders.attack.target = \"enemies:avatar\"\n\
          [[order]]\ntick = 2\ndirective.orders.use.target = \"enemies:avatar\"\n\
+         [[order]]\ntick = 2\n{at_runner}\n[[order]]\ntick = 2\n{use_runner}\n\
+         [[order]]\ntick = 2\n{at_walker}\n\
          [[order]]\ntick = 3\n{cast}\n\
-         [[order]]\ntick = 3\ndirective.orders.attack.target = \"enemies:avatar\"\n"
+         [[order]]\ntick = 3\ndirective.orders.attack.target = \"enemies:avatar\"\n\
+         [[order]]\ntick = 3\n{at_runner}\n"
     );
     let books = session.packages().load_books();
     let names = BotNames::new(books);
@@ -315,8 +342,9 @@ fn a_due_order_finds_its_slot_among_its_units_and_its_target_by_its_filter_or_go
         heard
     };
     let first = step(&fixed, 0);
-    assert_eq!(first.sent, []);
-    assert_eq!(first.unsent, [OrderUnsent::NoTarget]);
+    let exit = Order::one(walker, OrdersDirective::Exit { rider: runner });
+    assert_eq!(first.sent, [exit]);
+    assert_eq!(first.unsent, [OrderUnsent::NoTarget; 2]);
     fixed.step();
     let second = step(&fixed, 1);
     let cast = Order::one(
@@ -339,15 +367,15 @@ fn a_due_order_finds_its_slot_among_its_units_and_its_target_by_its_filter_or_go
     fixed.step();
     let third = step(&fixed, 2);
     let attack = Order::one(walker, OrdersDirective::Attack { target: runner });
-    assert_eq!(third.sent, [attack]);
-    assert_eq!(third.unsent, [OrderUnsent::NoTarget]);
+    assert_eq!(third.sent, [attack.clone(), attack]);
+    assert_eq!(third.unsent, [OrderUnsent::NoTarget; 3]);
     let runner = fixed.game().unit_entity(runner);
     let mut life = fixed.game_mut().get_mut::<Life>(runner).unwrap();
     let full = life.max();
     life.take(full);
     let fourth = step(&fixed, 3);
     assert_eq!(fourth.sent, [cast]);
-    assert_eq!(fourth.unsent, [OrderUnsent::NoTarget]);
+    assert_eq!(fourth.unsent, [OrderUnsent::NoTarget; 2]);
 }
 
 #[test]
@@ -373,7 +401,7 @@ fn an_attack_goes_to_the_units_that_may_attack_its_target_and_the_others_attack_
     let think = ThinkOrder {
         units: vec![unarmed, walker],
         directive: Directive::Orders(OrdersDirective::Attack {
-            target: FilterData::parse("enemies:avatar").unwrap(),
+            target: UnitRef::Nearest(FilterData::parse("enemies:avatar").unwrap()),
         }),
     };
     let order = BotOrder::of_think(think, Tick::new(1), &names).unwrap();

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
-use campfire_geometry::Bounds;
+use campfire_geometry::Polygon;
 use campfire_math::Vec3;
 use campfire_values::Team;
 
@@ -14,7 +14,7 @@ pub struct MarkerSpec {
     pub name: DeclaredName,
     pub tags: Box<[DeclaredName]>,
     pub position: Option<Vec3>,
-    pub region: Option<Bounds>,
+    pub region: Option<Polygon>,
     pub team: Option<Team>,
     pub params: BTreeMap<DeclaredName, ModeParam>,
 }

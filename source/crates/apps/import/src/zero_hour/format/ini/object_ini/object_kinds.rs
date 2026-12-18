@@ -47,7 +47,8 @@ pub(crate) struct ObjectKinds(u128);
 /// (04-capabilities/interaction.md, A rider may work inside); and a parachute, which takes no
 /// crate; and an object an EMP spares in the air, and one whose spawns are its weapons, which an
 /// EMP disables though it is no vehicle (09-zero-hour.md, A leaflet's and a pulse's ends disable);
-/// and a hazard, which a cleanup scans for (09-zero-hour.md, An ambulance cleans what its scan
+/// and an inert object, as a radiation field, which counts for no player's objects
+/// (campaign.md, A player of no object is destroyed); and a hazard, which a cleanup scans for (09-zero-hour.md, An ambulance cleans what its scan
 /// finds); and a bridge's tower, which a map draws as a prop (09-zero-hour.md, A landmark bridge
 /// holds a deck and stands on its towers); and a dock whose model's dock bones go unread
 /// (04-capabilities/production.md, A node's workers wait at its places); and a defensive wall,
@@ -56,7 +57,10 @@ pub(crate) struct ObjectKinds(u128);
 /// is ridden); and an object that collides with nothing, whose walker has no body (09-zero-hour.md,
 /// An object of no collision walks of no body); and an object a helipad makes, whose jet's
 /// ambient sound plays while it lives, as no jet's engines' does (09-zero-hour.md, A jet's
-/// engines run while it moves or burns).
+/// engines run while it moves or burns); and a tech building's base defense, which a sneak attack
+/// of the skirmish AI avoids as it avoids a faction's (09-zero-hour.md, A power fires at what the
+/// bot sees); and a tech building, which the skirmish AI lists (09-zero-hour.md, A tech building
+/// near the base is the map's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -119,6 +123,7 @@ pub(crate) enum ObjectKind {
     Unattackable,
     Mine,
     Demotrap,
+    Inert,
     CliffJumper,
     CanAttack,
     MoneyHacker,
@@ -134,6 +139,8 @@ pub(crate) enum ObjectKind {
     LowOverlappable,
     NoCollide,
     ProducedAtHelipad,
+    TechBaseDefense,
+    TechBuilding,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

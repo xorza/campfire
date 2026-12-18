@@ -6,9 +6,13 @@ use campfire_values::TextId;
 /// skirmish holds them (09-zero-hour.md, Eight teams, one player each by default).
 pub(crate) const SLOTS: u8 = 8;
 
-/// A team of the imported mode: a player's own, of a slot from 1 to `SLOTS`, or the neutral team
-/// every placed object stands on until the map's sides are read (09-zero-hour.md, Eight teams, one
-/// player each by default).
+/// The named sides a map holds, `MAX_PLAYER_COUNT` past the neutral one, each a player of a team
+/// of its own on a map no skirmish plays (campaign.md, A side is a player of its own team).
+pub(crate) const SIDES: u8 = 15;
+
+/// A team of the imported mode: a player's own, from 1 to `SIDES`, the first `SLOTS` a skirmish's,
+/// or the neutral team every placed object of no side stands on (09-zero-hour.md, Eight teams,
+/// one player each by default).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ImportTeam {
     Player(u8),
@@ -21,9 +25,28 @@ impl ImportTeam {
         Self::players().chain([Self::Neutral])
     }
 
-    /// The players' teams, in their slots' order.
+    /// The players' teams, in their order.
     pub(crate) fn players() -> impl Iterator<Item = Self> {
-        (1..=SLOTS).map(Self::Player)
+        (1..=SIDES).map(Self::Player)
+    }
+
+    /// The players a skirmish's host may put on it, as a lobby's team holds them: up to every
+    /// player of a skirmish on a skirmish's, one side's on a side's alone, and none on the neutral
+    /// team.
+    pub(crate) fn most(self) -> u32 {
+        match self {
+            Self::Player(slot) if slot <= SLOTS => u32::from(SLOTS),
+            Self::Player(_) => 1,
+            Self::Neutral => 0,
+        }
+    }
+
+    /// The player slots a skirmish of it opens by default: one on each of a skirmish's teams.
+    pub(crate) const fn player_slots(self) -> u32 {
+        match self {
+            Self::Player(slot) if slot <= SLOTS => 1,
+            Self::Player(_) | Self::Neutral => 0,
+        }
     }
 
     /// Its name in the mode: `player_<slot>`, or `neutral`.
@@ -62,11 +85,23 @@ mod tests {
         let names: Vec<String> = ImportTeam::all()
             .map(|team| team.name().to_string())
             .collect();
-        assert_eq!(names.len(), usize::from(SLOTS) + 1);
+        assert_eq!(names.len(), usize::from(SIDES) + 1);
         assert_eq!(
-            [&names[0], &names[7], &names[8]],
-            ["player_1", "player_8", "neutral"]
+            [&names[0], &names[7], &names[8], &names[14], &names[15]],
+            ["player_1", "player_8", "player_9", "player_15", "neutral"]
         );
+        // A skirmish's eight teams open a player slot each and hold its eight players; a side's
+        // team past them opens none and holds its one; the neutral team holds none.
+        let teams = [
+            ImportTeam::Player(1),
+            ImportTeam::Player(8),
+            ImportTeam::Player(9),
+        ];
+        let teams = teams.into_iter().chain([ImportTeam::Neutral]);
+        let counts: Vec<[u32; 2]> = teams
+            .map(|team| [team.player_slots(), team.most()])
+            .collect();
+        assert_eq!(counts, [[1, 8], [1, 8], [0, 1], [0, 0]]);
         assert_eq!(ImportTeam::Player(3).text_id().as_str(), "team-player-3");
         assert_eq!(ImportTeam::Neutral.text_id().as_str(), "team-neutral");
         assert_eq!(

@@ -73,6 +73,19 @@ impl Riders {
         self.riders.iter().map(|rider| u64::from(rider.room)).sum()
     }
 
+    /// The room its riders hold against the capacity of `spec`, its container's entry: none for a
+    /// container of changes, which takes a rider in place of the one inside
+    /// (04-capabilities/interaction.md, A rider may change its container), its player's network's
+    /// for a network's, as `network` gives it, none for a container no player holds
+    /// (04-capabilities/interaction.md, A container may share its riders with its player's
+    /// others), and its own riders' for any other.
+    pub(crate) fn held(&self, spec: &EnterSpec, network: impl FnOnce() -> Option<u64>) -> u64 {
+        if !spec.changes.is_empty() {
+            return 0;
+        }
+        (spec.network.then(network).flatten()).unwrap_or_else(|| self.room())
+    }
+
     /// The player and the team it had before a rider's player took it, while one holds it.
     pub const fn held_from(&self) -> Option<HeldFrom> {
         self.held_from

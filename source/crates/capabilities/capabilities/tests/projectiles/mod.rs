@@ -5,7 +5,7 @@ use campfire_capabilities::{Match, Release};
 use campfire_codec::{Binary, BinaryError};
 use campfire_combat::internals::Armed;
 use campfire_combat::{Combat, OnDeath, ROLL_STREAM, RecentAttack, RecentAttackers};
-use campfire_common::{SegmentSeed, Tick};
+use campfire_common::{PlayerSlot, SegmentSeed, Tick};
 use campfire_declarations::ById;
 use campfire_declarations::internals::BookLoad;
 use campfire_deliveries::Delivering;
@@ -20,7 +20,7 @@ use campfire_sim::{Capability, Position, SimComponent, SimWorld, SnapshotError, 
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, DashTo, Dead, Deaths, ForcedStep, Layer, Life, MapBook, SeenBy,
+    BodyForm, BodyShape, DashTo, Dead, Deaths, ForcedStep, Layer, Life, MapBook, Owner, SeenBy,
     UnitTypeCore, Units,
 };
 use campfire_values::{ActionId, FilterData, Rank, Team, TypeScope, UnitType};
@@ -509,11 +509,16 @@ fn a_projectile_that_outlives_its_source_kills_with_no_killer() {
     // Two shooters fire at a target of 60 health in tick 2, from 5 m either side: both projectiles
     // strike in tick 12, 30 damage each, the lower id's first. The first shooter despawns in tick
     // 5, as a dead creep does, so its strike has no source that exists: the second one's strike
-    // kills, and it alone is the killer's. Were the second shooter gone too, no one would be.
+    // kills, and it alone is the killer's. Were the second shooter gone too, no one would be. The
+    // shooters are players 1 and 2's, and the last damage player 2's, gone or not.
     for second_goes in [false, true] {
         let mut game = volley_match();
         let volley = Volley::place(&mut game);
-        let shooters = [0, 10].map(|x| Spawn::of(volley.shooter, (x, 0, 0)).place(&mut game));
+        let shooters = [(0, 1), (10, 2)].map(|(x, player)| {
+            Spawn::of(volley.shooter, (x, 0, 0))
+                .parts(Owner::new(PlayerSlot::new(player)))
+                .place(&mut game)
+        });
         let victim = Spawn::of(volley.target, (5, 0, 0))
             .team(Team::new(1))
             .place(&mut game);
@@ -557,6 +562,8 @@ fn a_projectile_that_outlives_its_source_kills_with_no_killer() {
             .map(|attack| attack.source)
             .collect();
         assert_eq!(attackers, killer.into_iter().collect::<Vec<_>>());
+        let attackers = game.get::<RecentAttackers>(victim_entity).unwrap();
+        assert_eq!(attackers.last(), Some(PlayerSlot::new(2)));
     }
 }
 

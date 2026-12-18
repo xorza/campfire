@@ -702,6 +702,14 @@ impl ProductionImport {
                     self.take(cx, producer, named, made)
                 }));
             }
+            // The hack its unit's supply makes, of its `HackInternetAIUpdate`, whose button the
+            // panel places (09-zero-hour.md, A hack is a channel with no end).
+            ButtonCommand::HackInternet => {
+                return Ok(ButtonMade {
+                    action: self.supply.hack(cx, producer.object),
+                    unit: None,
+                });
+            }
             ButtonCommand::SwitchWeapon => {
                 let made = self.switches.switch(cx, &mut self.needed, producer, named);
                 return Ok(made.map_or_else(ButtonMade::default, |made| {
@@ -1182,6 +1190,25 @@ pub(crate) mod samples {
             let mut made = Self::default();
             made.powered.insert((producer, power.to_owned()), action);
             made
+        }
+
+        /// It with the action `action` that `producer`'s button `button` made.
+        pub(crate) fn with_button(mut self, producer: &str, button: &str, action: &str) -> Self {
+            (self.panel).made_sample(TypeName::named(producer), button, action);
+            self
+        }
+
+        /// It with the action `action` made of the power `power` of `producer`, a toggle, as a
+        /// reader of the powers' actions alone sees it.
+        pub(crate) fn with_power(mut self, producer: &str, power: &str, action: &str) -> Self {
+            let action = DeclaredName::new(action).unwrap();
+            let made = ImportedAction {
+                keys: ActionKeys::new(Targeting::None),
+                made: MadeSection::Toggle,
+            };
+            self.actions.insert(action.clone(), made);
+            (self.powered).insert((TypeName::named(producer), power.to_owned()), action);
+            self
         }
     }
 }

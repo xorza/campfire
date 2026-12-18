@@ -6,10 +6,12 @@ use campfire_declarations::{ById, ByIdBuilder};
 use campfire_names::Teams;
 use campfire_navigation::Walker;
 use campfire_production::TypeLimits;
+use campfire_sim::StableId;
 use campfire_units::{BodyForm, ScriptBook};
 use campfire_values::{Names, Relations, Team, UnitType};
 
 use crate::choice_specs::ChoiceSpecs;
+use crate::map_player::MapPlayer;
 use crate::mode_schema::ModeSchema;
 use crate::mode_setup::ModeSetup;
 use crate::mode_units::ModeUnits;
@@ -38,6 +40,8 @@ pub struct ModeSpec {
     slots: ById<UnitType, ActionSlots>,
     /// The units the map places from the start.
     pub(crate) placed: Vec<PlacedUnit>,
+    /// The first of the ids the load set aside for `placed`, in their order.
+    pub(crate) first: StableId,
     /// Whether the mode gives a `[bounty]`, whose share each player holds.
     pub(crate) bounty: bool,
     /// How the teams regard each other as the match starts, and which friendly pairs share
@@ -47,13 +51,16 @@ pub struct ModeSpec {
     pub(crate) limits: TypeLimits,
 }
 
-/// What the mode's map gives its book: the teams' names, the units it places, and how the teams
-/// regard each other as the match starts.
+/// What the mode's map gives its book: the teams' names, the units it places, how the teams
+/// regard each other as the match starts, and the players it declares.
 #[derive(Debug)]
 pub struct MapStart {
     pub(crate) teams: Arc<Names<Team>>,
     pub(crate) placed: Vec<PlacedUnit>,
+    /// The first of the ids the load set aside for `placed`, in their order.
+    pub(crate) first: StableId,
     pub relations: Relations,
+    pub(crate) players: Vec<MapPlayer>,
 }
 
 /// What the mode's book takes of the load beside its setup: what its map gives, the ranks of
@@ -97,7 +104,9 @@ impl ModeSpec {
         let MapStart {
             teams,
             placed,
+            first,
             relations,
+            players,
         } = start;
         let player_slots = (setup.picks.teams.teams(setup.teams))
             .expect("the session checked its team picks against the teams");
@@ -106,6 +115,13 @@ impl ModeSpec {
             usize::try_from(setup.players).expect("players fit usize"),
             "a team pick of each player slot"
         );
+        if !players.is_empty() {
+            let on = players.iter().map(|player| player.team);
+            assert!(
+                on.eq(player_slots.iter().copied()),
+                "the session checked its players against the map's"
+            );
+        }
         let teams = Teams::new(
             teams,
             setup.teams.iter().map(TeamManifest::most),
@@ -126,6 +142,7 @@ impl ModeSpec {
             walkers: walkers.cloned().unwrap_or_default(),
             slots: slots.clone(),
             placed,
+            first,
             bounty,
             relations,
             limits,

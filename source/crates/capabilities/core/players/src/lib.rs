@@ -5,7 +5,9 @@
 // in none (07-determinism-core.md, One step: an `i128`, rounded once).
 #![warn(clippy::float_arithmetic)]
 
+mod bot_plays;
 mod capability_directive;
+mod command_source;
 mod commanded_units;
 mod dropped_orders;
 mod gain_kind;
@@ -22,14 +24,17 @@ mod player_rows;
 mod players;
 mod players_call;
 mod players_world;
+mod refused_scripted_commands;
 mod resource_amount;
 mod resource_book;
 mod resources_data;
+mod scripted_commands;
 mod select;
 mod tick_commands;
 mod tick_selects;
 
 pub use crate::capability_directive::CapabilityDirective;
+pub use crate::command_source::CommandSource;
 pub use crate::commanded_units::CommandedUnits;
 pub use crate::dropped_orders::{DroppedOrder, DroppedOrders};
 pub use crate::gain_kind::GainKind;
@@ -46,9 +51,11 @@ pub use crate::player_rows::{PlayerRows, PlayerRowsMut};
 pub use crate::players::{Players, PlayersSystems};
 pub use crate::players_call::PlayersCall;
 pub use crate::players_world::PlayersWorld;
+pub use crate::refused_scripted_commands::RefusedScriptedCommands;
 pub use crate::resource_amount::ResourceAmount;
 pub use crate::resource_book::ResourceBook;
 pub use crate::resources_data::ResourcesData;
+pub use crate::scripted_commands::{ScriptedCommands, ScriptedCommandsFull};
 pub use crate::select::{Select, Selecting};
 pub use crate::tick_commands::{TickCommand, TickCommands};
 pub use crate::tick_selects::TickSelects;

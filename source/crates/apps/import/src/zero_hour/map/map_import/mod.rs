@@ -9,9 +9,11 @@ use campfire_client_files::{
 use campfire_codec::{Binary, Toml};
 use campfire_common::DeclaredName;
 use campfire_declarations::SectionWriter;
-use campfire_geometry::Bounds;
+use campfire_geometry::{Bounds, Polygon};
 use campfire_math::{Num, Rounding, SinCos};
-use campfire_mode::{MapData, MapPatch, MarkerData, ModeParam, PlacedUnitData};
+use campfire_mode::{
+    ListEntry, MapData, MapPatch, MapVictory, MarkerData, ModeParam, PlacedUnitData, RegionData,
+};
 use campfire_navigation::MapNavigationData;
 use campfire_units::{
     BoundsData, CellSplit, CoarseSpan, Ground, GroundData, HeightGrid, MapPoint, PlayData,
@@ -22,11 +24,14 @@ use campfire_vision::{GridData, GridLooks};
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
+use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
 use crate::zero_hour::format::ini::water_ini::WaterTransparency;
 use crate::zero_hour::format::map::PATHFIND_CELL;
 use crate::zero_hour::format::map::map_file::{MapHeights, ZeroHourMap};
 use crate::zero_hour::format::map::map_object::ObjectPlace;
+use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::axes::cell_frame::CellFrame;
 use crate::zero_hour::looks::model_import::laid_model::LaidMesh;
@@ -37,7 +42,9 @@ use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::bridge_towers::{BridgeTowers, PlacedBridge, TowerSources};
 use crate::zero_hour::map::ground_walls::GroundWalls;
 use crate::zero_hour::map::map_bridges::{BridgeSources, LaidBridges, MapBridges};
+use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_roads::MapRoads;
+use crate::zero_hour::map::map_scripts::{MapScripts, ScriptNames, TeamEntry};
 use crate::zero_hour::map::road_buffer::RoadBuffer;
 use crate::zero_hour::map::road_mesh::RoadGround;
 use crate::zero_hour::map::road_pieces::RoadPieces;
@@ -54,7 +61,9 @@ use crate::zero_hour::types::imported_type::ImportedType;
 /// `client/maps/<name>/terrain.bin`, `client/maps/<name>/lights.toml` and
 /// `client/maps/<name>/objects.toml` and `client/maps/<name>/conditions.toml`; how many cells its
 /// terrain draws a tile of with no texture; the road pieces it draws, and those it does not draw
-/// as the game does; and the names of the waypoints it dropped, past its bounds.
+/// as the game does; and the names of the waypoints it dropped, past its bounds, of the areas it
+/// dropped, past its bounds or of crossed edges, and the path labels it dropped, which read as
+/// numbers, each once.
 #[derive(Debug)]
 pub(crate) struct MapImport {
     pub(crate) map: String,
@@ -67,10 +76,18 @@ pub(crate) struct MapImport {
     pub(crate) objects: Vec<u8>,
     pub(crate) conditions: Vec<u8>,
     pub(crate) dropped_waypoints: Vec<String>,
+    pub(crate) dropped_areas: Vec<String>,
+    pub(crate) dropped_labels: BTreeSet<String>,
     pub(crate) bridges: ImportedBridges,
     /// Its play area and its starts on it; none for a map no skirmish plays, and for one whose
     /// start its bounds drop.
     pub(crate) starts: Option<MapStarts>,
+    /// The scripts a match of it runs: a skirmish's, or every side's of a map of players; none of a
+    /// map of neither.
+    pub(crate) scripts: MapScripts,
+    /// The names of each pair of its sides that regard each other apart, which play as one
+    /// relation (campaign.md, A pair's relation is either side's, an enemy's first).
+    pub(crate) split_relations: Vec<[String; 2]>,
 }
 
 /// A skirmish map's play area, its width and its depth in its heights' cells, and each of its
@@ -97,11 +114,14 @@ pub(crate) struct ImportedBridges {
     pub(crate) towers: usize,
 }
 
-/// A waypoint of a map's objects: its id, its name and its ground point.
+/// A waypoint of a map's objects: its id, its name, its path labels, whether its links link back,
+/// and its ground point.
 #[derive(Debug)]
 struct Waypoint {
     id: u32,
     name: String,
+    labels: Vec<String>,
+    both_ways: bool,
     position: [Num; 2],
 }
 
@@ -213,8 +233,9 @@ impl MapImport {
     /// (09-zero-hour.md, Cliffs are walls; 09-zero-hour.md, Water is a surface); its
     /// first `lights` object lights, as the game draws `NumberGlobalLights` of each, and its first
     /// `lights` terrain lights as the terrain's, each set's ambient color its first light's, as
-    /// the game takes it; its roads as the terrain's decals, after its overlays; and its water as
-    /// the terrain's surfaces, lit by its terrain lights.
+    /// the game takes it; its roads as the terrain's decals, after its overlays; its water as
+    /// the terrain's surfaces, lit by its terrain lights; and, of a map no skirmish plays, its
+    /// named sides as its players, each unit of a side's team its player's.
     pub(crate) fn new(file: &ZeroHourMap, sources: MapSources<'_, '_>) -> Result<Self, MapError> {
         let MapSources {
             rules,
@@ -298,6 +319,9 @@ impl MapImport {
         let neutral = ImportTeam::Neutral.name();
         let mut bridges = Vec::new();
         let mut units = Vec::new();
+        // The team or side each of `bridges` and of `units` is placed on, in their order.
+        let mut bridge_owners = Vec::new();
+        let mut unit_owners = Vec::new();
         let mut client = ClientObjects::default();
         let mut waypoints = Vec::new();
         let mut ids = BTreeSet::new();
@@ -330,6 +354,8 @@ impl MapImport {
             mesh
         });
         let mut towers = 0;
+        let mut dropped_labels = BTreeSet::new();
+        let holders = Self::name_holders(file, ini);
         for (at, object) in file.objects.iter().enumerate() {
             if object.is_road_or_bridge() {
                 continue;
@@ -343,15 +369,26 @@ impl MapImport {
                 if !ids.insert(id) {
                     return Err(MapError::WaypointTwice(waypoint.id));
                 }
-                let name = String::from_utf8(waypoint.name.clone())
-                    .ok()
-                    .filter(|name| name.is_ascii())
-                    .ok_or(MapError::NotAscii)?;
-                // A marker's param that reads as a decimal is taken for a number.
-                if name.parse::<Num>().is_ok() {
-                    return Err(MapError::WaypointName(name));
+                // (09-zero-hour.md, A path's label is lower case)
+                let mut labels = Vec::new();
+                for label in &waypoint.labels {
+                    match Self::marker_text(label) {
+                        Ok(text) => labels.push(text.to_ascii_lowercase()),
+                        // A label of a number, which a marker's text may not be, no skirmish
+                        // path, and so no script the import reads, names: it is dropped.
+                        Err(MapError::NumberText(text)) => {
+                            dropped_labels.insert(text);
+                        }
+                        Err(error) => return Err(error),
+                    }
                 }
-                waypoints.push(Waypoint { id, name, position });
+                waypoints.push(Waypoint {
+                    id,
+                    name: Self::marker_text(&waypoint.name)?,
+                    labels,
+                    both_ways: waypoint.both_ways,
+                    position,
+                });
             } else {
                 let Some(template) = ini.named(&object.template) else {
                     continue;
@@ -416,9 +453,13 @@ impl MapImport {
                     path: None,
                     from: None,
                     variation: variation.map(|placed| placed.place),
+                    name: (object.name.clone())
+                        .filter(|name| holders.get(name.as_str()) == Some(&at)),
+                    owner: None,
                 };
                 if placed == PlacedAs::Bridge {
                     bridges.push(unit);
+                    bridge_owners.push(object.owner.as_str());
                     let bridge = PlacedBridge {
                         template,
                         place,
@@ -436,10 +477,12 @@ impl MapImport {
                     client.objects.extend(stood);
                 } else {
                     units.push(unit);
+                    unit_owners.push(object.owner.as_str());
                 }
             }
         }
         bridges.append(&mut units);
+        bridge_owners.append(&mut unit_owners);
         let bounds = Bounds::new(low, high).ok_or(MapError::Bounds)?;
         // A waypoint past the heights and the placed bodies marks no place of the map, as a
         // camera's point far off does: it is dropped, and reported.
@@ -454,20 +497,85 @@ impl MapImport {
                 .any(|waypoint| waypoint.skirmish() == start)
         });
         let places = starts.last().filter(|&places| places >= 2).unwrap_or(0);
+        // A map no skirmish plays plays its sides, each a player, which owns the units of its
+        // teams (campaign.md, A side is a player of its own team).
+        let players = if places == 0 {
+            MapPlayers::of(&file.sides, &file.teams, &rules.templates)?
+        } else {
+            MapPlayers::default()
+        };
+        for (unit, owner) in bridges.iter_mut().zip(&bridge_owners) {
+            if let Some(side) = players.owner_of(owner) {
+                unit.team = side.team.clone();
+                unit.owner = Some(side.owner);
+            }
+        }
+        let place = |at: usize| i64::try_from(at).expect("a place fits i64");
+        let teams: Vec<TeamEntry> = (file.teams.iter())
+            .map(|map_team| {
+                let side = players.owner_of(&map_team.name);
+                let units = (bridge_owners.iter().enumerate())
+                    .filter(|(_, owner)| **owner == map_team.name)
+                    .map(|(at, _)| place(at))
+                    .collect();
+                TeamEntry {
+                    name: map_team.name.clone(),
+                    team: side.map_or_else(|| neutral.clone(), |side| side.team.clone()),
+                    player: side.map(|side| i64::from(side.owner)),
+                    units,
+                    singleton: false,
+                    kept: false,
+                    on_create: None,
+                    reinforcement: None,
+                }
+            })
+            .collect();
+        let MapPlayers {
+            players,
+            relations,
+            split: split_relations,
+            ..
+        } = players;
         let mut starts = vec![None; usize::from(places)];
         let mut markers = Vec::new();
+        let mut waypoint_names = Vec::new();
         let mut dropped_waypoints = Vec::new();
         let rule_names = &rules.names;
+        let kept_ids: BTreeSet<u32> = (waypoints.iter())
+            .filter(|waypoint| bounds.clamp_ground(waypoint.position) == waypoint.position)
+            .map(|waypoint| waypoint.id)
+            .collect();
+        let links = Self::links(&waypoints, &file.links);
         for waypoint in waypoints {
             let point = waypoint.skirmish().filter(|point| point.place() <= places);
-            let Waypoint { id, name, position } = waypoint;
+            let Waypoint {
+                id,
+                name,
+                labels,
+                position,
+                ..
+            } = waypoint;
             if bounds.clamp_ground(position) != position {
                 dropped_waypoints.push(name);
                 continue;
             }
+            waypoint_names.push(name.clone());
             let mut tags = vec![rule_names.waypoint.clone()];
             let mut params =
-                BTreeMap::from([(rule_names.waypoint_name.clone(), ModeParam::Text(name))]);
+                BTreeMap::from([(rule_names.marker_name.clone(), ModeParam::Text(name))]);
+            if !labels.is_empty() {
+                let labels = labels.into_iter().map(ListEntry::Text).collect();
+                params.insert(rule_names.labels.clone(), ModeParam::List(labels));
+            }
+            // A link to a waypoint the bounds dropped leads to no marker, and is dropped with it.
+            let kept = |to: &&u32| kept_ids.contains(to);
+            let linked: Vec<ListEntry> = (links.get(&id).into_iter().flatten())
+                .filter(kept)
+                .map(|&to| ListEntry::Name(Self::waypoint_marker(to)))
+                .collect();
+            if !linked.is_empty() {
+                params.insert(rule_names.links.clone(), ModeParam::List(linked));
+            }
             if let Some(point) = point {
                 tags.push(match point {
                     SkirmishPoint::Start(_) => rule_names.start.clone(),
@@ -481,12 +589,37 @@ impl MapImport {
                 params.insert(rule_names.place.clone(), ModeParam::Value(place));
             }
             markers.push(MarkerData {
-                name: DeclaredName::new(&format!("w{id}")).expect("a `w` and digits are a name"),
+                name: Self::waypoint_marker(id),
                 tags,
                 position: Some(MapPoint::Ground(position)),
                 region: None,
                 team: None,
                 params,
+            });
+        }
+        let mut dropped_areas = Vec::new();
+        for (at, area) in file.areas.iter().enumerate() {
+            let name = Self::marker_text(&area.name)?;
+            let points = area.points.iter().map(|&[x, y]| {
+                axes::ground([Num::int(i64::from(x)), Num::int(i64::from(y))])
+                    .filter(|&point| bounds.clamp_ground(point) == point)
+            });
+            let points: Option<Vec<[Num; 2]>> = points.collect();
+            // An area of a point past the bounds, or one whose edges cross, the engine's region
+            // does not hold: it is dropped, and reported.
+            let Some(points) = points.filter(|points| Polygon::new(points.clone()).is_ok()) else {
+                dropped_areas.push(name);
+                continue;
+            };
+            markers.push(MarkerData {
+                name: DeclaredName::new(&format!("a{at}")).expect("an `a` and digits are a name"),
+                tags: vec![rule_names.area.clone()],
+                position: None,
+                region: Some(RegionData(
+                    points.into_iter().map(MapPoint::Ground).collect(),
+                )),
+                team: None,
+                params: BTreeMap::from([(rule_names.marker_name.clone(), ModeParam::Text(name))]),
             });
         }
         let cliffs: Vec<bool> = file
@@ -506,6 +639,27 @@ impl MapImport {
         // vision capability; 09-zero-hour.md, The grid looks by cells), the sections it gives,
         // then the units and markers of the mode's own.
         let deck_count = decks.len();
+        let starts = MapStarts::of(&file.heights, starts);
+        let objects = holders.keys().map(|&name| name.to_owned()).collect();
+        let types = Self::script_types(&file.sides, &file.teams, ini, names, rules);
+        let delivers = Self::delivering(&file.teams, ini);
+        let names = ScriptNames {
+            units: &bridges,
+            objects: &objects,
+            box_value: rules.game_data.box_value,
+            teams: &teams,
+            templates: &file.teams,
+            waypoints: &waypoint_names,
+            types: &types,
+            delivers: &delivers,
+        };
+        let scripts = if starts.is_some() {
+            MapScripts::of_skirmish(&file.sides, names)?
+        } else if !players.is_empty() {
+            MapScripts::of_sides(&file.sides, &players, names)?
+        } else {
+            MapScripts::default()
+        };
         let mut map = SectionWriter::default();
         map.section(&BoundsData(bounds))
             .section(&PlayData(Self::play(&file.heights, bounds)))
@@ -526,6 +680,9 @@ impl MapImport {
             .own::<MapData>(&MapPatch {
                 units: (!bridges.is_empty()).then_some(bridges),
                 markers: (!markers.is_empty()).then_some(markers),
+                victory: (!players.is_empty()).then_some(MapVictory::Scripts),
+                players: (!players.is_empty()).then_some(players),
+                relations: (!relations.is_empty()).then_some(relations),
             });
         Ok(Self {
             map: Toml::write(&map.into_table()),
@@ -541,6 +698,8 @@ impl MapImport {
             }
             .encode(),
             dropped_waypoints,
+            dropped_areas,
+            dropped_labels,
             bridges: ImportedBridges {
                 laid,
                 drawn: drawn_bridges,
@@ -548,8 +707,122 @@ impl MapImport {
                 dropped: dropped_bridges,
                 towers,
             },
-            starts: MapStarts::of(&file.heights, starts),
+            starts,
+            scripts,
+            split_relations,
         })
+    }
+
+    /// The place among `file`'s objects of the one that holds each name, of those the game makes
+    /// an object of, of a template `ini` defines: the last of a name, as the script engine's cache
+    /// lists the objects newest first and finds a name's first (`ScriptEngine::createNamedCache`)
+    /// (09-zero-hour.md, A name is its last object's).
+    fn name_holders<'f>(file: &'f ZeroHourMap, ini: &ObjectIni) -> BTreeMap<&'f str, usize> {
+        let objects = file.objects.iter().enumerate().filter(|(_, object)| {
+            object.waypoint.is_none()
+                && !object.is_road_or_bridge()
+                && ini.named(&object.template).is_some()
+        });
+        objects
+            .filter_map(|(at, object)| Some((object.name.as_deref()?, at)))
+            .collect()
+    }
+
+    /// The text of a waypoint's name or path label, or an area's name, as a marker's param keeps
+    /// it: an error for one not ASCII, or one that reads as a decimal, which a param takes for a
+    /// number.
+    fn marker_text(bytes: &[u8]) -> Result<String, MapError> {
+        let text = String::from_utf8(bytes.to_vec())
+            .ok()
+            .filter(|text| text.is_ascii())
+            .ok_or(MapError::NotAscii)?;
+        if text.parse::<Num>().is_ok() {
+            return Err(MapError::NumberText(text));
+        }
+        Ok(text)
+    }
+
+    /// The unit type `names` gives each template the scripts of `sides` create and each of `teams`
+    /// brings, a unit of it or its transport, of a variation its parent's, as a placed one's
+    /// (09-zero-hour.md, A chassis converts to the parent of its file); none of a template `ini`
+    /// does not define, or of one the package makes no type of.
+    fn script_types<'r>(
+        sides: &[MapSide],
+        teams: &[TeamTemplate],
+        ini: &'r ObjectIni,
+        names: &mut ImportNames<'r>,
+        rules: &'r ZeroHourRules,
+    ) -> BTreeMap<String, Option<DeclaredName>> {
+        let brought = teams.iter().flat_map(|team| {
+            let members = team.units.iter().map(|units| units.kind.as_str());
+            members.chain((!team.transport.is_empty()).then_some(team.transport.as_str()))
+        });
+        let mut templates = MapScripts::object_types(sides);
+        templates.extend(brought);
+        (templates.into_iter())
+            .map(|template_name| {
+                let unit_type = ini.named(template_name).and_then(|template| {
+                    let variation = rules.variations.placed(template);
+                    let of_type =
+                        variation.map_or(template, |placed| &rules.objects[placed.parent]);
+                    let named = names.unit_type(of_type, rules).ok()?;
+                    Some(named.name.declared().clone())
+                });
+                (template_name.to_owned(), unit_type)
+            })
+            .collect()
+    }
+
+    /// The templates of the transports `teams` name that deliver their payload from the air, of a
+    /// `DeliverPayloadAIUpdate`, as `doCreateReinforcements` asks of its transport.
+    fn delivering(teams: &[TeamTemplate], ini: &ObjectIni) -> BTreeSet<String> {
+        (teams.iter())
+            .map(|team| team.transport.as_str())
+            .filter(|&name| {
+                ini.named(name)
+                    .is_some_and(|object| object.fight().delivery.is_some())
+            })
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The name of the marker of the waypoint `id`.
+    fn waypoint_marker(id: u32) -> DeclaredName {
+        DeclaredName::new(&format!("w{id}")).expect("a `w` and digits are a name")
+    }
+
+    /// The waypoints each of `waypoints` links to, by id, as `TerrainLogic::addWaypointLink` adds
+    /// `links` in order: a link between two waypoints the map holds, from one to another, each
+    /// once, and back as well from a waypoint that links both ways unless the link was there; at
+    /// most `MAX_LINKS` from a waypoint, as `Waypoint::addLink` passes over more.
+    fn links(waypoints: &[Waypoint], links: &[[i32; 2]]) -> BTreeMap<u32, Vec<u32>> {
+        const MAX_LINKS: usize = 8;
+        let both_ways: BTreeMap<u32, bool> = (waypoints.iter())
+            .map(|waypoint| (waypoint.id, waypoint.both_ways))
+            .collect();
+        let mut linked: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        let add = |linked: &mut BTreeMap<u32, Vec<u32>>, from: u32, to: u32| {
+            let out = linked.entry(from).or_default();
+            if out.len() < MAX_LINKS {
+                out.push(to);
+            }
+        };
+        for &[from, to] in links {
+            let (Ok(from), Ok(to)) = (u32::try_from(from), u32::try_from(to)) else {
+                continue;
+            };
+            let (Some(&back), true) = (both_ways.get(&from), both_ways.contains_key(&to)) else {
+                continue;
+            };
+            if from == to || linked.get(&from).is_some_and(|out| out.contains(&to)) {
+                continue;
+            }
+            add(&mut linked, from, to);
+            if back && !linked.get(&to).is_some_and(|out| out.contains(&from)) {
+                add(&mut linked, to, from);
+            }
+        }
+        linked
     }
 
     /// The ground as the original's logic reads it (04-capabilities/00-overview.md, The sim's

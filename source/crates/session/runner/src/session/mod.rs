@@ -523,7 +523,8 @@ impl Session {
         let starts = self.log.header().player_slots.iter();
         starts
             .map(|start| match start {
-                PlayerSlotStart::Player(_) | PlayerSlotStart::Bot => PlayerSlotHolder::Held,
+                PlayerSlotStart::Player(_) => PlayerSlotHolder::Player,
+                PlayerSlotStart::Bot => PlayerSlotHolder::Bot,
                 PlayerSlotStart::Open => PlayerSlotHolder::Open,
             })
             .collect()

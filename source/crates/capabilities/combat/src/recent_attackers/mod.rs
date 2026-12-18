@@ -1,7 +1,7 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_common::Ticks;
+use campfire_common::{PlayerSlot, Ticks};
 use campfire_sim::{EntityIndex, SimComponent, StableId};
 use campfire_states::{NotSent, Replication};
 use campfire_units::UnitEntity;
@@ -11,18 +11,41 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::recent_attack::RecentAttack;
 
-/// Who struck a unit, and the last tick each did, by stable id. An attacker that no longer exists,
-/// and a strike older than the mode remembers one, is forgotten as a new attacker comes, so the
-/// list never holds more than the units that lived, or that struck within that time, since then
-/// (04-capabilities/combat.md, A mode may bound how long a strike is remembered); each reader
-/// skips those gone.
+/// Who struck a unit, and the last tick each did, by stable id, and the player whose side dealt
+/// the last damage it took. An attacker that no longer exists, and a strike older than the mode
+/// remembers one, is forgotten as a new attacker comes, so the list never holds more than the
+/// units that lived, or that struck within that time, since then (04-capabilities/combat.md, A
+/// mode may bound how long a strike is remembered); each reader skips those gone. The last damage's
+/// player is kept once its source is gone (04-capabilities/combat.md, A unit keeps whose damage
+/// was last).
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct RecentAttackers(Vec<RecentAttack>);
+pub struct RecentAttackers {
+    attacks: Vec<RecentAttack>,
+    last: Option<PlayerSlot>,
+}
+
+/// `RecentAttackers` as a snapshot holds it, before its order is checked.
+#[derive(Debug, Deserialize)]
+struct Decoded {
+    attacks: Vec<RecentAttack>,
+    last: Option<PlayerSlot>,
+}
 
 impl RecentAttackers {
     pub fn iter(&self) -> impl Iterator<Item = RecentAttack> + '_ {
-        self.0.iter().copied()
+        self.attacks.iter().copied()
+    }
+
+    /// The player whose side dealt the last damage the unit took, none before any or when that
+    /// damage was of no player's side.
+    pub const fn last(&self) -> Option<PlayerSlot> {
+        self.last
+    }
+
+    /// Records that the unit took damage dealt for the side of `owner`, none for a side of no
+    /// player or no side.
+    pub const fn take_damage(&mut self, owner: Option<PlayerSlot>) {
+        self.last = owner;
     }
 
     /// Records `strike`, of a source `index` holds. A new attacker first makes it forget each
@@ -33,7 +56,7 @@ impl RecentAttackers {
         let RecentAttack { source, tick } = strike;
         debug_assert!(index.get(source).is_some(), "a source that exists");
         if let Ok(at) = self.at(source) {
-            self.0[at].tick = tick;
+            self.attacks[at].tick = tick;
             return;
         }
         // A strike later than `tick`, as a rollback can leave, is no older.
@@ -41,20 +64,25 @@ impl RecentAttackers {
             let age = kept.zip(tick.since(attack.tick));
             age.is_none_or(|(kept, age)| age <= kept)
         };
-        self.0
+        self.attacks
             .retain(|attack| index.get(attack.source).is_some() && remembered(attack));
-        let at = self.0.partition_point(|attack| attack.source < source);
-        self.0.insert(at, strike);
+        let at = self
+            .attacks
+            .partition_point(|attack| attack.source < source);
+        self.attacks.insert(at, strike);
     }
 
     /// Where `source` is in the list, or where it would go.
     fn at(&self, source: StableId) -> Result<usize, usize> {
-        self.0.binary_search_by_key(&source, |attack| attack.source)
+        self.attacks
+            .binary_search_by_key(&source, |attack| attack.source)
     }
 
-    /// Forgets every attacker, as the unit comes back, and keeps the buffer.
+    /// Forgets every attacker and the last damage's player, as the unit comes back, and keeps the
+    /// buffer.
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.attacks.clear();
+        self.last = None;
     }
 }
 
@@ -62,11 +90,11 @@ impl RecentAttackers {
 /// `record`'s search relies on, fail to decode.
 impl<'de> Deserialize<'de> for RecentAttackers {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let attacks = Vec::<RecentAttack>::deserialize(deserializer)?;
+        let Decoded { attacks, last } = Decoded::deserialize(deserializer)?;
         if !attacks.is_sorted_by(|a, b| a.source < b.source) {
             return Err(D::Error::custom("attackers in order, each once"));
         }
-        Ok(Self(attacks))
+        Ok(Self { attacks, last })
     }
 }
 

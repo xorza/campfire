@@ -8,7 +8,9 @@ use crate::zero_hour::format::map::map_script_list::script_param::ScriptParam;
 
 /// A script, as `Script::ParseScript` reads one: its name, its flags, the seconds between two of
 /// its evaluations, 0 for every frame, its conditions, a list of lists any one of which holds when
-/// all of its own hold, its actions, and its actions when its conditions do not hold.
+/// all of its own hold, its actions, and its actions when its conditions do not hold; and the first
+/// of its calls of a version that names no kind, which the game matches by its number alone, in
+/// the order of its own list of kinds, and none of its lists holds.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MapScript {
     pub(crate) name: String,
@@ -22,6 +24,20 @@ pub(crate) struct MapScript {
     pub(crate) conditions: Vec<Vec<MapScriptCall>>,
     pub(crate) actions: Vec<MapScriptCall>,
     pub(crate) actions_false: Vec<MapScriptCall>,
+    pub(crate) unnamed: Option<UnnamedCall>,
+}
+
+/// A condition or an action of a version that names no kind: its chunk and its version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UnnamedCall {
+    pub(crate) chunk: Chunk,
+    pub(crate) version: u16,
+}
+
+impl From<UnnamedCall> for MapReadError {
+    fn from(call: UnnamedCall) -> Self {
+        Self::Unnamed(call.chunk, call.version)
+    }
 }
 
 /// A condition or an action of a script: its kind, the game's internal name, as
@@ -66,6 +82,7 @@ impl MapScript {
             conditions: Vec::new(),
             actions: Vec::new(),
             actions_false: Vec::new(),
+            unnamed: None,
         };
         while !body.is_empty() {
             let inner = body.chunk()?;
@@ -77,43 +94,47 @@ impl MapScript {
                     while !conditions.is_empty() {
                         let condition = conditions.chunk()?;
                         if ChunkFile::name_of(names, &condition)? == b"Condition" {
-                            all.push(MapScriptCall::read(condition, Chunk::Condition, names)?);
+                            all.extend(script.call(condition, Chunk::Condition, names)?);
                         }
                     }
                     script.conditions.push(all);
                 }
                 b"ScriptAction" => {
-                    let action = MapScriptCall::read(inner, Chunk::ScriptAction, names)?;
-                    script.actions.push(action);
+                    let action = script.call(inner, Chunk::ScriptAction, names)?;
+                    script.actions.extend(action);
                 }
                 b"ScriptActionFalse" => {
-                    let action = MapScriptCall::read(inner, Chunk::ScriptActionFalse, names)?;
-                    script.actions_false.push(action);
+                    let action = script.call(inner, Chunk::ScriptActionFalse, names)?;
+                    script.actions_false.extend(action);
                 }
                 _ => {}
             }
         }
         Ok(script)
     }
-}
 
-impl MapScriptCall {
     /// The condition or the action of `chunk`, of `kind`: its type's number, its internal name,
     /// which a `Condition` of version 4 and an action of version 2, the last of each, give and the
-    /// game matches its kind by, then its count of parameters and each; an error for an older
-    /// version, which names none and no shipped file holds.
-    fn read(
+    /// game matches its kind by, then its count of parameters and each; none for an older
+    /// version, which names none, as Generals' own maps hold, and the script keeps the first such.
+    fn call(
+        &mut self,
         chunk: RawChunk<'_>,
         kind: Chunk,
         names: &BTreeMap<u32, &[u8]>,
-    ) -> Result<Self, MapReadError> {
+    ) -> Result<Option<MapScriptCall>, MapReadError> {
         let named = match kind {
             Chunk::Condition => 4,
             _ => 2,
         };
         chunk.check_version(kind, 1..=named)?;
         if chunk.version < named {
-            return Err(MapReadError::Unnamed(kind, chunk.version));
+            let call = UnnamedCall {
+                chunk: kind,
+                version: chunk.version,
+            };
+            self.unnamed = self.unnamed.or(Some(call));
+            return Ok(None);
         }
         let mut body: ChunkReader<'_> = chunk.body;
         body.cursor.i32()?;
@@ -123,9 +144,9 @@ impl MapScriptCall {
             .map(|_| ScriptParam::read(&mut body))
             .collect::<Result<_, _>>()?;
         body.ended(kind)?;
-        Ok(Self {
+        Ok(Some(MapScriptCall {
             kind: latin_1::text(name),
             params,
-        })
+        }))
     }
 }

@@ -1,0 +1,1067 @@
+//! A map's own scripts, as Zero Hour's rules package's mode runs them, played by a test mode
+//! (09-zero-hour.md, A map's scripts run as its mode's).
+
+use bevy_ecs::world::World;
+use campfire_common::{StableNumber, Tick};
+use campfire_harness::{FixedMatch, FixedSession};
+use campfire_interaction::Riders;
+use campfire_math::Num;
+use campfire_mode::internals::ModeWorldInternals;
+use campfire_mode::{MatchEnd, MatchResult, ModeWorld};
+use campfire_script::StateValue;
+use campfire_sim::{Position, SimWorld, StableId};
+use campfire_test_packages::{Edit, PackageTree, TestMode};
+use campfire_units::{Destination, UnitsWorld};
+use campfire_values::{Relation, Relations, Team};
+
+#[test]
+fn a_map_of_players_runs_its_scripts_at_the_picked_level_and_ends_by_them() {
+    // The field declares Hero, a person's, of the faction base, and Enemy, no one's, of no
+    // faction, so it holds no unit and its player is destroyed; the scripts alone end the match.
+    // Of the normal level, the default, its defeat runs: Enemy's team, the first hostile to Hero's,
+    // wins. Of the hard level, its victory runs: Hero's team wins. A destroyed check of Hero, who
+    // holds its center, holds at no level, and one of a name of no player holds at each.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(MAP_SCRIPTS),
+    );
+    let packages = tree.packages();
+    let ended = |places: &[u8]| {
+        let session = FixedSession::of_map(tree.packages()).picked(places);
+        let mut fixed = session.start();
+        fixed.step();
+        fixed.game().match_end().map(MatchEnd::result)
+    };
+    let teams = |name: &str| {
+        let teams = &packages.manifest().teams;
+        let at = teams
+            .iter()
+            .position(|team| team.name.as_str() == name)
+            .unwrap();
+        Team::new(u8::try_from(at).unwrap())
+    };
+    assert_eq!(ended(&[1, 0, 0]), Some(MatchResult::Won(teams("player_2"))));
+    assert_eq!(ended(&[2, 0, 0]), Some(MatchResult::Won(teams("player_1"))));
+    // Of the easy level, no script of the hard or the normal runs, and the match goes on.
+    assert_eq!(ended(&[0, 0, 0]), None);
+}
+
+#[test]
+fn a_maps_scripts_keep_flags_call_subroutines_read_named_units_and_relate_players() {
+    // Start, one shot, sets the flag and calls Sub, which sets counter 0 to 5, the subroutine
+    // group Folder, whose script InGroup adds 1 to counter 1 and whose subroutine script it skips,
+    // and Loop, which adds 1 to counter 2 and calls itself, run sixteen deep, the bound; then Hero
+    // takes Enemy as an ally. Flagged, past it, sees the flag and Tank, Enemy's, living, and adds
+    // 10 to counter 0; NotMine sees Tank of no Hero's and struck by none, and sets counter 3 to 7.
+    // Hero takes Enemy as an ally, and Enemy Hero as neutral: their teams turn friendly.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(TANK));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(CALLS),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    fixed.step();
+    let world = fixed.game();
+    assert_eq!(world.match_end(), None);
+    let state = world.mode_state();
+    // State in the order of its fields' names.
+    let field = |name: &str| {
+        let names = packages.data().state.keys();
+        let at = names.into_iter().position(|field| field.as_str() == name);
+        &state[at.unwrap()]
+    };
+    assert_eq!(field("map_flags"), &StateValue::BoolList(vec![true]));
+    assert_eq!(
+        field("map_counters"),
+        &StateValue::IntList(vec![15, 1, 16, 7])
+    );
+    assert_eq!(field("map_regards"), &StateValue::IntList(vec![2, 2, 1, 2]));
+    let teams = |name: &str| {
+        let teams = &packages.manifest().teams;
+        let at = teams.iter().position(|team| team.name.as_str() == name);
+        Team::new(u8::try_from(at.unwrap()).unwrap())
+    };
+    let relations = world
+        .get::<Relations>(world.match_entity().unwrap())
+        .unwrap();
+    assert_eq!(
+        relations.between(teams("player_1"), teams("player_2")),
+        Relation::Friendly
+    );
+}
+
+#[test]
+fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
+    // Make creates Lead, Enemy's dozer of Convoy, at Road_1, but no second Tank while Tank lives,
+    // nor a unit of a type the package has none of; then Raiders, Tank's team, merges into Convoy.
+    // A frame on, Go moves Convoy to Road_2, as one group, then sets Tank on the road from its
+    // waypoint nearest it, Road_1, 5 m off: Tank walks to Road_1, and Lead, at Road_1, keeps its
+    // offset from the pair's middle at (0, −12.5), so walks to 2.5 m short of Road_2
+    // (04-capabilities/navigation.md, Formation only away from the group). Two frames on, Halt
+    // stops Convoy, which stands from the next frame on; two frames later Gone deletes Convoy, Tank
+    // and Lead, and Dead then sees Lead, made by a script, destroyed.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(TANK));
+    tree.edit(map, Edit::Append(ROAD));
+    // The dozers walk 1 m a second, the most the mode allows.
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.stats.move_speed", "{ base = 1 }"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(TEAMS),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let field = |world: &World, name: &str| {
+        let names = packages.data().state.keys();
+        let at = names.into_iter().position(|field| field.as_str() == name);
+        world.mode_state()[at.unwrap()].clone()
+    };
+    fixed.step();
+    fixed.step();
+    let world = fixed.game();
+    let StateValue::IntList(ids) = field(world, "map_unit_ids") else {
+        panic!("the kept units are a list of ids");
+    };
+    let id = |id: i64| StableId::from(StableNumber::new(u64::try_from(id).unwrap()));
+    // Raiders' Tank joined Convoy after Lead: Convoy's one instance, made by Lead's create,
+    // holds the two, active, and Raiders' instance, left empty and active, went at the frame's end.
+    let [lead, tank] = ids[..] else {
+        panic!("Tank and Lead are kept: {ids:?}");
+    };
+    let (lead, tank) = (id(lead), id(tank));
+    assert_eq!(
+        field(world, "map_team_starts"),
+        StateValue::IntList(vec![0, 2])
+    );
+    assert_eq!(
+        field(world, "map_team_slots"),
+        StateValue::IntList(vec![0, 0, 1])
+    );
+    assert_eq!(
+        field(world, "map_team_states"),
+        StateValue::IntList(vec![1])
+    );
+    assert_eq!(
+        field(world, "map_name_holders"),
+        StateValue::IntList(vec![-1, u64::from(lead).cast_signed()])
+    );
+    let enemy = |unit| world.allegiance_of(unit).unwrap().owner;
+    assert_eq!(enemy(lead), enemy(tank));
+    fixed.step();
+    let world = fixed.game();
+    let goal = |world: &World, unit| {
+        let entity = world.entity_of(unit).unwrap();
+        world
+            .get::<Destination>(entity)
+            .unwrap()
+            .get()
+            .map(|at| [at.x, at.z])
+    };
+    assert_eq!(goal(world, tank), Some([Num::ZERO, Num::int(-15)]));
+    assert_eq!(
+        goal(world, lead),
+        Some([Num::ZERO, Num::int(12) + Num::HALF])
+    );
+    assert_eq!(
+        field(world, "map_counters"),
+        StateValue::IntList(vec![-1, 1, 0, 0])
+    );
+    fixed.step();
+    fixed.step();
+    fixed.step();
+    let world = fixed.game();
+    assert_eq!(goal(world, tank), None);
+    assert_eq!(goal(world, lead), None);
+    fixed.step();
+    fixed.step();
+    let world = fixed.game();
+    assert_eq!(world.entity_of(tank), None);
+    assert_eq!(world.entity_of(lead), None);
+    assert_eq!(
+        field(world, "map_unit_ids"),
+        StateValue::IntList(Vec::new())
+    );
+    assert_eq!(
+        field(world, "map_team_slots"),
+        StateValue::IntList(vec![0, 0, 0])
+    );
+    assert_eq!(
+        field(world, "map_counters"),
+        StateValue::IntList(vec![-1, -1, 9, -1])
+    );
+}
+
+#[test]
+fn a_maps_scripts_reinforce_their_teams_and_run_for_each_instance() {
+    // Call brings Wave twice, two instances of 2 of Enemy's dozers each, from Road_1 to Road_2,
+    // the newer first, and Guard, a singleton, whose one instance, inactive since the load, takes
+    // its dozer at Road_2, its destination. Each, of Wave's instances, counts each in counter 1.
+    // As the next frame starts, each new instance of Wave runs Arrived as the calling team, which
+    // counts it in counter 0 and stops it, so the older stands from the frame after; then Cut
+    // deletes Wave, its newest instance's units: that instance stays to the frame's end, so Each
+    // counts it, then goes, and the older one is left.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(ROAD));
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.stats.move_speed", "{ base = 1 }"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(REINFORCE),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let field = |world: &World, name: &str| {
+        let names = packages.data().state.keys();
+        let at = names.into_iter().position(|field| field.as_str() == name);
+        world.mode_state()[at.unwrap()].clone()
+    };
+    let ints = |values: &[i64]| StateValue::IntList(values.to_vec());
+    let world = fixed.game();
+    assert_eq!(field(world, "map_team_slots"), ints(&[0, 0, 1]));
+    assert_eq!(field(world, "map_team_states"), ints(&[0]));
+    fixed.step();
+    let world = fixed.game();
+    let StateValue::IntList(ids) = field(world, "map_unit_ids") else {
+        panic!("the kept units are a list of ids");
+    };
+    let [newer_1, newer_2, older_1, older_2, guard] = ids[..] else {
+        panic!("two instances of 2 and Guard's 1 are kept: {ids:?}");
+    };
+    assert!(older_2 < newer_1);
+    assert_eq!(field(world, "map_team_starts"), ints(&[0, 2, 4, 5]));
+    assert_eq!(field(world, "map_team_slots"), ints(&[0, 2, 3]));
+    assert_eq!(field(world, "map_team_states"), ints(&[3, 3, 3]));
+    assert_eq!(field(world, "map_counters"), ints(&[0, 2, 1]));
+    fixed.step();
+    let world = fixed.game();
+    let id = |id: i64| StableId::from(StableNumber::new(u64::try_from(id).unwrap()));
+    assert_eq!(
+        field(world, "map_unit_ids"),
+        ints(&[older_1, older_2, guard])
+    );
+    assert_eq!(field(world, "map_team_starts"), ints(&[0, 2, 3]));
+    assert_eq!(field(world, "map_team_slots"), ints(&[0, 1, 2]));
+    assert_eq!(field(world, "map_team_states"), ints(&[1, 1]));
+    assert_eq!(field(world, "map_counters"), ints(&[2, 4, 0]));
+    let goal = |unit| {
+        let entity = world.entity_of(id(unit)).unwrap();
+        world
+            .get::<Destination>(entity)
+            .unwrap()
+            .get()
+            .map(|at| [at.x, at.z])
+    };
+    // Wave's older instance walks to Road_2 as one group, from one point, as a dozer of the test
+    // mode has no body; Guard stands at its destination.
+    let road_2 = Some([Num::ZERO, Num::int(15)]);
+    assert_eq!(goal(older_1), road_2);
+    assert_eq!(goal(older_2), road_2);
+    assert_eq!(goal(guard), None);
+    fixed.step();
+    let world = fixed.game();
+    assert_eq!(world.entity_of(id(newer_1)), None);
+    assert_eq!(world.entity_of(id(newer_2)), None);
+    assert_eq!(field(world, "map_counters"), ints(&[2, 5, -1]));
+    let stopped = |unit| {
+        let entity = world.entity_of(id(unit)).unwrap();
+        world.get::<Destination>(entity).unwrap().get()
+    };
+    assert_eq!(stopped(older_1), None);
+    assert_eq!(stopped(older_2), None);
+}
+
+#[test]
+fn a_maps_reinforcements_ride_their_transports_and_start_inside_their_own() {
+    // Call brings Drop, 3 of Enemy's troopers in trucks of 2 from Road_1, and Full, 2 troopers
+    // and a jeep of 2 that starts full. Drop's first truck takes 2, a second its third; the
+    // trucks drive to Road_2 while the instance stays inactive, let them out there, which sets it
+    // active, then drive back to Road_1 and are gone there. Full's jeep, made first, takes its 2,
+    // and the instance, set active at once, drives to Road_2 (campaign.md, A reinforcement's
+    // transport delivers it).
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(ROAD));
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Append(TRANSPORTS),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/manifest.toml",
+        Edit::Replace("\"interaction\"]", "\"interaction\", \"abilities\"]"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/manifest.toml",
+        Edit::Replace("max_move_speed = \"1.0\"", "max_move_speed = \"10.0\""),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append(ENTRY),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(DELIVER),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let field = |world: &World, name: &str| {
+        let names = packages.data().state.keys();
+        let at = names.into_iter().position(|field| field.as_str() == name);
+        world.mode_state()[at.unwrap()].clone()
+    };
+    let ints = |values: &[i64]| StateValue::IntList(values.to_vec());
+    let id = |id: i64| StableId::from(StableNumber::new(u64::try_from(id).unwrap()));
+    fixed.step();
+    let world = fixed.game();
+    let StateValue::IntList(ids) = field(world, "map_unit_ids") else {
+        panic!("the kept units are a list of ids");
+    };
+    let [truck_1, a, b, truck_2, c, jeep, d, e] = ids[..] else {
+        panic!("Drop's trucks and troopers and Full's jeep and troopers are kept: {ids:?}");
+    };
+    assert_eq!(field(world, "map_team_starts"), ints(&[0, 5, 8]));
+    assert_eq!(field(world, "map_team_states"), ints(&[0, 3]));
+    let riders = |world: &World, unit| {
+        let entity = world.entity_of(id(unit));
+        let riders = entity.and_then(|entity| world.get::<Riders>(entity));
+        let riders = riders.into_iter().flat_map(Riders::iter);
+        riders
+            .map(|rider| u64::from(rider.id).cast_signed())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(riders(world, truck_1), [a, b]);
+    assert_eq!(riders(world, truck_2), [c]);
+    assert_eq!(riders(world, jeep), [d, e]);
+    assert_eq!(
+        field(world, "map_deliveries"),
+        ints(&[truck_1, 0, 0, truck_2, 0, 0])
+    );
+    // The trucks drive 1/3 m a tick from the order's Inputs at tick 1, so cover the 30 m to
+    // Road_2 by tick 90's end: tick 91's frame finds them there and orders them out, which
+    // tick 92's Inputs carries out at once, so its frame finds them empty, sets Drop active and
+    // sends them back, the 90 ticks from tick 93 to tick 182; tick 183's frame finds them there
+    // and removes them, gone the tick after.
+    let until = |fixed: &mut FixedMatch, tick: u64| {
+        while fixed.next_tick() <= Tick::new(tick) {
+            fixed.step();
+        }
+    };
+    until(&mut fixed, 90);
+    let world = fixed.game();
+    assert_eq!(
+        field(world, "map_deliveries"),
+        ints(&[truck_1, 0, 0, truck_2, 0, 0])
+    );
+    until(&mut fixed, 91);
+    let world = fixed.game();
+    assert_eq!(
+        field(world, "map_deliveries"),
+        ints(&[truck_1, 0, 1, truck_2, 0, 1])
+    );
+    assert_eq!(field(world, "map_team_states"), ints(&[0, 1]));
+    assert_eq!(riders(world, truck_1), [a, b]);
+    until(&mut fixed, 92);
+    let world = fixed.game();
+    assert_eq!(
+        field(world, "map_deliveries"),
+        ints(&[truck_1, 0, 2, truck_2, 0, 2])
+    );
+    assert_eq!(field(world, "map_team_states"), ints(&[3, 1]));
+    assert!(riders(world, truck_1).is_empty());
+    assert!(riders(world, truck_2).is_empty());
+    let road_2 = Num::int(15);
+    let at = |world: &World, unit| {
+        let entity = world.entity_of(id(unit)).unwrap();
+        world.get::<Position>(entity).unwrap().get().z
+    };
+    // Out at the center of a free cell by its truck, which stands on the line z = 15 between
+    // two (04-capabilities/interaction.md, A rider leaves at a free cell by the container).
+    let out = road_2 - Num::HALF;
+    assert_eq!([a, b, c].map(|unit| at(world, unit)), [out; 3]);
+    until(&mut fixed, 93);
+    assert_eq!(field(fixed.game(), "map_team_states"), ints(&[1, 1]));
+    until(&mut fixed, 182);
+    assert_eq!(
+        field(fixed.game(), "map_deliveries"),
+        ints(&[truck_1, 0, 2, truck_2, 0, 2])
+    );
+    until(&mut fixed, 183);
+    let world = fixed.game();
+    assert_eq!(field(world, "map_deliveries"), ints(&[]));
+    assert!(world.entity_of(id(truck_1)).is_some());
+    until(&mut fixed, 184);
+    let world = fixed.game();
+    assert_eq!(world.entity_of(id(truck_1)), None);
+    assert_eq!(world.entity_of(id(truck_2)), None);
+    // Full's jeep stands at Road_2 with its two inside, as a team that starts full drives in.
+    assert_eq!(riders(world, jeep), [d, e]);
+    assert_eq!(at(world, jeep), road_2);
+}
+
+/// A trooper, which walks 1 m a second, and the trucks and the jeep of 2 riders, which drive
+/// 10 m a second.
+const TRANSPORTS: &str = r#"
+[units.trooper]
+tags = ["infantry"]
+pools = ["life"]
+stats = { life = { base = 5 }, move_speed = { base = 1 } }
+combat = { on_death = "despawn" }
+rides = { size = 1 }
+uses = { kind = "use" }
+
+[units.truck]
+tags = ["vehicle"]
+pools = ["life"]
+stats = { life = { base = 10 }, move_speed = { base = 10 } }
+combat = { on_death = "despawn" }
+enter = { action = "enter", capacity = 2, riders = ["all:infantry"] }
+
+[units.jeep]
+tags = ["vehicle"]
+pools = ["life"]
+stats = { life = { base = 10 }, move_speed = { base = 10 } }
+combat = { on_death = "despawn" }
+enter = { action = "enter", capacity = 2, riders = ["all:infantry"] }
+"#;
+
+/// The field's scripts of `a_maps_reinforcements_ride_their_transports_and_start_inside_their_
+/// own`: Drop, of 3 troopers in trucks from Road_1, which leave, and Full, of 2 troopers and a
+/// jeep that starts full, from Road_1.
+const DELIVER: &str = r#"
+counters = 0
+flags = 0
+names = 0
+sounds = []
+groups = []
+teams = [
+    { name = "Drop", team = "player_2", player = 1, units = [], reinforcement = { members = [{ unit_type = "trooper", count = 3 }], origin = 0, transport = "truck", transports_exit = true } },
+    { name = "Full", team = "player_2", player = 1, units = [], reinforcement = { members = [{ unit_type = "trooper", count = 2 }, { unit_type = "jeep", count = 1 }], origin = 0, starts_full = true } },
+]
+
+[[scripts]]
+name = "Call"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "create_reinforcement_team", params = [{ team = 0 }, { waypoint = 1 }] },
+    { kind = "create_reinforcement_team", params = [{ team = 1 }, { waypoint = 1 }] },
+]
+actions_false = []
+"#;
+
+/// The field's scripts of `a_maps_scripts_reinforce_their_teams_and_run_for_each_instance`: Wave,
+/// of 2 dozers from Road_1, which runs Arrived as it is made, and Guard, a singleton of 1.
+const REINFORCE: &str = r#"
+counters = 3
+flags = 0
+names = 0
+sounds = []
+groups = []
+teams = [
+    { name = "Wave", team = "player_2", player = 1, units = [], on_create = { script = 3 }, reinforcement = { members = [{ unit_type = "dozer", count = 2 }], origin = 0 } },
+    { name = "Guard", team = "player_2", player = 1, units = [], singleton = true, reinforcement = { members = [{ unit_type = "dozer", count = 1 }] } },
+]
+
+[[scripts]]
+name = "Call"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "create_reinforcement_team", params = [{ team = 0 }, { waypoint = 1 }] },
+    { kind = "create_reinforcement_team", params = [{ team = 0 }, { waypoint = 1 }] },
+    { kind = "create_reinforcement_team", params = [{ team = 1 }, { waypoint = 1 }] },
+    { kind = "set_timer", params = [2, 1] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Cut"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [2] }]]
+actions = [{ kind = "team_delete", params = [{ team = 0 }] }]
+actions_false = []
+
+[[scripts]]
+name = "Each"
+active = true
+one_shot = false
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [{ kind = "increment_counter", params = [1, 1] }]
+actions_false = []
+team = 0
+
+[[scripts]]
+name = "Arrived"
+active = true
+one_shot = false
+subroutine = true
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "increment_counter", params = [1, 0] },
+    { kind = "team_stop", params = [{ team = 0 }] },
+]
+actions_false = []
+"#;
+
+/// Two waypoints of the road, Road_1 to Road_2, 30 m apart.
+const ROAD: &str = r#"
+[[markers]]
+name = "w4"
+tags = ["waypoint"]
+position = [0, -15]
+params = { name = "Road_1", labels = ["road"], links = ["w5"] }
+
+[[markers]]
+name = "w5"
+tags = ["waypoint"]
+position = [0, 15]
+params = { name = "Road_2", labels = ["road"] }
+"#;
+
+/// The field's scripts of `a_maps_scripts_make_merge_move_and_delete_their_teams_units`: Raiders
+/// of Tank and Convoy of none, both Enemy's; the names Tank, 0, and Lead, 1.
+const TEAMS: &str = r#"
+counters = 4
+flags = 0
+names = 2
+sounds = []
+groups = []
+teams = [
+    { name = "Raiders", team = "player_2", player = 1, units = [0] },
+    { name = "Convoy", team = "player_2", player = 1, units = [] },
+]
+
+[[scripts]]
+name = "Make"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "create_named_on_team_at_waypoint", params = [{ name = 1 }, { unit_type = "dozer" }, { team = 1 }, { waypoint = 0 }] },
+    { kind = "create_named_on_team_at_waypoint", params = [{ name = 0, unit = 0 }, { unit_type = "dozer" }, { team = 1 }, { waypoint = 0 }] },
+    { kind = "create_unnamed_on_team_at_waypoint", params = [{ lost = "Ghost" }, { team = 0 }, { waypoint = 0 }] },
+    { kind = "team_merge_into_team", params = [{ team = 0 }, { team = 1 }] },
+    { kind = "set_timer", params = [0, 1] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Go"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [0] }]]
+actions = [
+    { kind = "move_team_to", params = [{ team = 1 }, { waypoint = 1 }] },
+    { kind = "named_follow_waypoints", params = [{ name = 0, unit = 0 }, { path = "road" }] },
+    { kind = "set_timer", params = [1, 2] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Halt"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [1] }]]
+actions = [
+    { kind = "team_stop", params = [{ team = 1 }] },
+    { kind = "set_timer", params = [3, 2] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Gone"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [3] }]]
+actions = [{ kind = "team_delete", params = [{ team = 1 }] }]
+actions_false = []
+
+[[scripts]]
+name = "Dead"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "named_destroyed", params = [{ name = 1 }] }]]
+actions = [{ kind = "set_counter", params = [2, 9] }]
+actions_false = []
+"#;
+
+/// The players a test of a map of players gives the field.
+const MAP_PLAYERS: &str = r#"
+[[players]]
+name = "Hero"
+team = "player_1"
+plays = "person"
+picks = { faction = "base" }
+
+[[players]]
+name = "Enemy"
+team = "player_2"
+"#;
+
+/// Enemy's dozer, Tank, the map's unit 0.
+const TANK: &str = r#"
+[[units]]
+unit_type = "dozer"
+team = "player_2"
+owner = 1
+name = "Tank"
+position = [0, -10]
+"#;
+
+/// The field's scripts of `a_maps_scripts_keep_flags_call_subroutines_read_named_units_and_relate_
+/// players`: of each level, each but Loop and NotMine one shot.
+const CALLS: &str = r#"
+counters = 4
+flags = 1
+names = 1
+sounds = []
+regards = [[2, 1], [1, 2]]
+groups = [{ name = "Folder", active = true, subroutine = true, start = 5, end = 7 }]
+
+[[scripts]]
+name = "Start"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "set_flag", params = [0, true] },
+    { kind = "call_subroutine", params = [{ script = 1 }] },
+    { kind = "call_subroutine", params = [{ group = 0 }] },
+    { kind = "call_subroutine", params = [{ script = 4 }] },
+    { kind = "player_relates_player", params = [{ player = 0 }, { player = 1 }, 2] },
+    { kind = "no_op" },
+]
+actions_false = []
+
+[[scripts]]
+name = "Sub"
+active = true
+one_shot = true
+subroutine = true
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [{ kind = "set_counter", params = [0, 5] }]
+actions_false = []
+
+[[scripts]]
+name = "Flagged"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[
+    { kind = "flag", params = [0, true] },
+    { kind = "named_not_destroyed", params = [{ name = 0, unit = 0 }] },
+    { kind = "named_owned_by_player", params = [{ name = 0, unit = 0 }, { player = 1 }] },
+]]
+actions = [{ kind = "increment_counter", params = [10, 0] }]
+actions_false = []
+
+[[scripts]]
+name = "NotMine"
+active = true
+one_shot = false
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [
+    [{ kind = "named_owned_by_player", params = [{ name = 0, unit = 0 }, { player = 0 }] }],
+    [{ kind = "named_attacked_by_player", params = [{ name = 0, unit = 0 }, { player = 0 }] }],
+]
+actions = []
+actions_false = [{ kind = "set_counter", params = [3, 7] }]
+
+[[scripts]]
+name = "Loop"
+active = true
+one_shot = false
+subroutine = true
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "increment_counter", params = [1, 2] },
+    { kind = "call_subroutine", params = [{ script = 4 }] },
+]
+actions_false = []
+
+[[scripts]]
+name = "InGroup"
+group = 0
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [{ kind = "increment_counter", params = [1, 1] }]
+actions_false = []
+
+[[scripts]]
+name = "SubInGroup"
+group = 0
+active = true
+one_shot = true
+subroutine = true
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [{ kind = "increment_counter", params = [100, 1] }]
+actions_false = []
+"#;
+
+/// The field's scripts: a defeat of the normal level once Enemy holds nothing, a victory of the
+/// hard once it holds nothing and a name of no player names one destroyed, and a defeat of every
+/// level once Hero holds nothing.
+const MAP_SCRIPTS: &str = r#"
+counters = 0
+flags = 0
+names = 0
+sounds = []
+groups = []
+
+[[scripts]]
+name = "Lost"
+active = true
+one_shot = true
+subroutine = false
+levels = [false, true, false]
+delay_frames = 0
+conditions = [[{ kind = "player_all_destroyed", params = [{ player = 1 }] }]]
+actions = [{ kind = "defeat" }]
+actions_false = []
+
+[[scripts]]
+name = "Won"
+active = true
+one_shot = true
+subroutine = false
+levels = [false, false, true]
+delay_frames = 0
+conditions = [[
+    { kind = "player_all_destroyed", params = [{ player = 1 }] },
+    { kind = "player_all_destroyed", params = [{ lost = "Nobody" }] },
+]]
+actions = [{ kind = "victory" }]
+actions_false = []
+
+[[scripts]]
+name = "Hero"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "player_all_destroyed", params = [{ player = 0 }] }]]
+actions = [{ kind = "defeat" }]
+actions_false = []
+"#;
+
+#[test]
+fn a_maps_scripts_garrison_their_team_in_the_nearest_buildings_and_let_it_out() {
+    // Squad, Enemy's troopers A, B and C at x = 2, takes the neutral buildings that capture, near
+    // to far from A: Near of 2 at x = 5 takes A and B, Far at x = 8 takes C. The shed at x = 3
+    // does not capture, and Hero's bunker at (2, 3) is an enemy's: neither takes one. Inside, the
+    // three stay Squad's. Out lets A out of Near, then All lets B and C out, and Flee sends the
+    // three along the flight's path (campaign.md, A rider stays its team's; campaign.md, A
+    // garrison takes a building its entry captures).
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(SQUAD));
+    tree.edit(map, Edit::Append(FLIGHT));
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Append(GARRISONS),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/manifest.toml",
+        Edit::Replace("\"interaction\"]", "\"interaction\", \"abilities\"]"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append(ENTRY),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(GARRISON),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let field = |world: &World, name: &str| {
+        let names = packages.data().state.keys();
+        let at = names.into_iter().position(|field| field.as_str() == name);
+        world.mode_state()[at.unwrap()].clone()
+    };
+    let unit = |world: &World, name| world.map_unit_named(name).unwrap();
+    let riders = |world: &World, name| {
+        let entity = world.entity_of(unit(world, name)).unwrap();
+        let riders = world.get::<Riders>(entity).unwrap();
+        let names = ["A", "B", "C"].map(|rider| (unit(world, rider), rider));
+        let named = |id| names.iter().find(|(of, _)| *of == id).unwrap().1;
+        riders
+            .iter()
+            .map(|rider| named(rider.id))
+            .collect::<Vec<_>>()
+    };
+    // Each step is a tick, and the scripts run from tick 0: the trooper walks 1 m a second, 1/30
+    // m a tick, from x = 2 to its building's reach, and enters as it reaches it.
+    let mut until = |tick: u64| {
+        while fixed.next_tick() <= Tick::new(tick) {
+            fixed.step();
+        }
+        let world = fixed.game();
+        let kept = field(world, "map_unit_ids");
+        (riders(world, "Near"), riders(world, "Far"), kept)
+    };
+    let all = || StateValue::IntList(vec![0, 1, 2]);
+    assert_eq!(until(60), (vec![], vec![], all()));
+    assert_eq!(until(61), (vec!["A"], vec![], all()));
+    assert_eq!(until(66), (vec!["A", "B"], vec![], all()));
+    assert_eq!(until(154), (vec!["A", "B"], vec!["C"], all()));
+    // Out, at tick 240, lets A out, and stops Squad, whose B and C, inside, stay its.
+    assert_eq!(until(241), (vec!["B"], vec!["C"], all()));
+    // All, 60 ticks on, lets the two out.
+    assert_eq!(until(301), (vec![], vec![], all()));
+    // Flee, 60 ticks on, sends each along the path from its waypoint nearest it, Flee_1.
+    until(361);
+    let world = fixed.game();
+    let goal = |name| {
+        let entity = world.entity_of(unit(world, name)).unwrap();
+        world
+            .get::<Destination>(entity)
+            .unwrap()
+            .get()
+            .map(|at| [at.x, at.z])
+    };
+    let flee = Some([Num::int(10), Num::int(5)]);
+    assert_eq!(["A", "B", "C"].map(goal), [flee; 3]);
+}
+
+/// Enemy's troopers A, B and C, the map's units 0 to 2; the neutral shed, Near and Far, 3 to 5;
+/// Hero's bunker, 6.
+const SQUAD: &str = r#"
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "A"
+position = [2, 0]
+
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "B"
+position = [2, 1]
+
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "C"
+position = [2, -1]
+
+[[units]]
+unit_type = "shed"
+team = "neutral"
+position = [3, 0]
+
+[[units]]
+unit_type = "bunker"
+team = "neutral"
+name = "Near"
+position = [5, 0]
+
+[[units]]
+unit_type = "bunker"
+team = "neutral"
+name = "Far"
+position = [8, 0]
+
+[[units]]
+unit_type = "bunker"
+team = "player_1"
+owner = 0
+position = [2, 3]
+"#;
+
+/// The action of an entry, and Enemy's team neutral to the neutral side's, as Zero Hour's mode
+/// gives each player's team.
+const ENTRY: &str = r#"
+[actions.enter]
+kind = "enter"
+range = "1"
+targeting = "all"
+
+[[relations]]
+relation = "neutral"
+teams = ["player_2", "neutral"]
+vision = false
+"#;
+
+/// A trooper, which walks 1 m a second, and the buildings of 2 riders: a bunker, which takes its
+/// riders' side, and a shed, which does not.
+const GARRISONS: &str = r#"
+[units.trooper]
+tags = ["infantry"]
+pools = ["life"]
+stats = { life = { base = 5 }, move_speed = { base = 1 } }
+combat = { on_death = "despawn" }
+rides = { size = 1 }
+uses = { kind = "use" }
+
+[units.bunker]
+tags = ["structure"]
+pools = ["life"]
+stats = { life = { base = 10 } }
+combat = { on_death = "despawn" }
+enter = { action = "enter", capacity = 2, counts = "one", capture = true, riders = ["all:infantry"] }
+
+[units.shed]
+tags = ["structure"]
+pools = ["life"]
+stats = { life = { base = 10 } }
+combat = { on_death = "despawn" }
+enter = { action = "enter", capacity = 2, counts = "one", riders = ["all:infantry"] }
+"#;
+
+/// The field's scripts of `a_maps_scripts_garrison_their_team_in_the_nearest_buildings_and_let_
+/// it_out`: Squad, Enemy's, of A, B and C; the name A, 0; Garrison, then Out, All and Flee, each
+/// on the timer the one before it sets.
+const GARRISON: &str = r#"
+counters = 3
+flags = 0
+names = 1
+sounds = []
+groups = []
+teams = [{ name = "Squad", team = "player_2", player = 1, units = [0, 1, 2] }]
+
+[[scripts]]
+name = "Garrison"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "team_garrison_nearest_building", params = [{ team = 0 }] },
+    { kind = "set_timer", params = [0, 240] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Out"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [0] }]]
+actions = [
+    { kind = "named_exit_building", params = [{ name = 0, unit = 0 }] },
+    { kind = "team_stop", params = [{ team = 0 }] },
+    { kind = "set_timer", params = [1, 60] },
+]
+actions_false = []
+
+[[scripts]]
+name = "All"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [1] }]]
+actions = [
+    { kind = "team_exit_all_buildings", params = [{ team = 0 }] },
+    { kind = "set_timer", params = [2, 60] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Flee"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [2] }]]
+actions = [{ kind = "team_panic", params = [{ team = 0 }, { path = "flee" }] }]
+actions_false = []
+"#;
+
+/// The flight's path, Flee_1 to Flee_2.
+const FLIGHT: &str = r#"
+[[markers]]
+name = "w4"
+tags = ["waypoint"]
+position = [10, 5]
+params = { name = "Flee_1", labels = ["flee"], links = ["w5"] }
+
+[[markers]]
+name = "w5"
+tags = ["waypoint"]
+position = [15, 15]
+params = { name = "Flee_2", labels = ["flee"] }
+"#;

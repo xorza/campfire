@@ -41,4 +41,8 @@ pub enum TermsError {
     /// The picks the terms carry are none of the mode's options or player slots' choices.
     #[error("the host's picks")]
     Picks(#[from] HostPickError),
+    /// The terms of a session on a map of players plan other player slots, picks or teams than
+    /// the map's players fix (campaign.md, A map declares its players).
+    #[error("the player slots, their picks or their teams are not the map's players'")]
+    OtherPlayers,
 }

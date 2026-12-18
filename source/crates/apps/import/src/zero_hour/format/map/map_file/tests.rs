@@ -219,9 +219,12 @@ fn a_map_reads_its_heights_terrain_and_kept_objects_packed_or_not() {
         read.objects[2].waypoint,
         Some(Waypoint {
             id: 3,
-            name: b"Fixture_Center".to_vec()
+            name: b"Fixture_Center".to_vec(),
+            labels: Vec::new(),
+            both_ways: false,
         })
     );
+    assert_eq!(read.links, [[3, 7], [3, 3]]);
     assert_eq!(read.objects[0].waypoint, None);
     assert!(read.objects[3].is_road_start() && read.objects[4].is_road_end());
     assert!(read.objects[3].is_road_or_bridge() && !read.objects[5].is_road_or_bridge());
@@ -238,8 +241,15 @@ fn a_map_reads_its_heights_terrain_and_kept_objects_packed_or_not() {
     assert_eq!(read.lights, [3, 4, 5].map(light));
     assert_eq!(read.terrain_lights, [0, 1, 2].map(light));
     assert_eq!(read.time, TimeOfDay::Afternoon);
-    // Its water areas: the pond and the stream, the script's area and the polygon of one point
-    // dropped, each at its first point's height.
+    // Its water areas: the pond and the stream, the polygon of one point dropped, each at its
+    // first point's height; and the script's area.
+    assert_eq!(
+        read.areas,
+        [TriggerArea {
+            name: b"Script".to_vec(),
+            points: vec![[0, 0], [10, 0], [0, 10]],
+        }]
+    );
     assert_eq!(
         read.water,
         [
@@ -258,9 +268,9 @@ fn a_map_reads_its_heights_terrain_and_kept_objects_packed_or_not() {
 }
 
 #[test]
-fn water_areas_are_read_by_their_version_and_a_river_starts_at_a_point() {
+fn polygons_are_read_by_their_version_and_a_river_starts_at_a_point() {
     let read = |version: u16, bytes: &[u8]| {
-        ZeroHourMap::water(RawChunk {
+        ZeroHourMap::polygons(RawChunk {
             id: 0,
             version,
             body: ChunkReader::new(bytes),
@@ -279,11 +289,10 @@ fn water_areas_are_read_by_their_version_and_a_river_starts_at_a_point() {
     .concat();
     assert_eq!(
         read(2, &two),
-        Ok(vec![WaterArea::new(
-            6,
-            vec![[4, 5], [7, 8]],
-            WaterKind::Standing
-        )])
+        Ok(Polygons {
+            water: vec![WaterArea::new(6, vec![[4, 5], [7, 8]], WaterKind::Standing)],
+            areas: Vec::new(),
+        })
     );
     // A river that starts before its first point is refused; a version past 4 or before 2 too.
     let mut river = polygons();

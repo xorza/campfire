@@ -33,7 +33,7 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     Enter { target: R::Unit },
     /// Let `rider` out of the container the order's unit is, after the riders before it
     /// (04-capabilities/interaction.md, A rider leaves at a free cell by the container).
-    Exit { rider: R::Unit },
+    Exit { rider: R::Rider },
     /// Let every rider out of the container the order's unit is, in their order.
     Evacuate,
     /// Walk to a point on the ground plane as a move does, attacking each enemy the scan finds on
@@ -71,6 +71,9 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     PlaceBeacon { at: R::Ground },
     /// Remove each of its units that is its player's beacon.
     RemoveBeacon,
+    /// Seek the nearest enemy anywhere and attack it, again after each, until another order
+    /// (04-capabilities/control.md, A hunt seeks the nearest enemy anywhere).
+    Hunt,
 }
 
 impl Copy for OrdersDirective {}
@@ -128,7 +131,7 @@ impl<R: OrderRefs> OrdersDirective<R> {
                 target: refs.entered(target)?,
             },
             Self::Exit { rider } => OrdersDirective::Exit {
-                rider: refs.unit(rider)?,
+                rider: refs.rider(rider)?,
             },
             Self::Evacuate => OrdersDirective::Evacuate,
             Self::Waypoint { to } => OrdersDirective::Waypoint {
@@ -136,6 +139,7 @@ impl<R: OrderRefs> OrdersDirective<R> {
             },
             Self::Scatter => OrdersDirective::Scatter,
             Self::Formation => OrdersDirective::Formation,
+            Self::Hunt => OrdersDirective::Hunt,
             Self::Guard { at, targets } => OrdersDirective::Guard {
                 at: refs.ground(at)?,
                 targets,

@@ -5,6 +5,7 @@ fn an_input_is_its_name_then_its_value_in_its_declared_type() {
     let types = |name: &str| match name {
         "hero" => Some(InputType::String),
         "spells" => Some(InputType::StringList),
+        "money" => Some(InputType::Int),
         _ => None,
     };
     let hero = ModeInput {
@@ -28,6 +29,14 @@ fn an_input_is_its_name_then_its_value_in_its_declared_type() {
     let expected = [&[6][..], b"spells", &[2, 5], b"haste", &[4], b"mend"].concat();
     assert_eq!(body, expected);
     assert_eq!(ModeInput::decode(&body, types), Some(spells.clone()));
+    // An integer is its zigzag varint: 4000 is 8000, 0x40 with the high bit, then 8000 >> 7, 62.
+    let money = ModeInput {
+        name: "money",
+        value: InputValue::Int(4000),
+    };
+    let body = encode(&money);
+    assert_eq!(body, [&[5][..], b"money", &[0xC0, 62]].concat());
+    assert_eq!(ModeInput::decode(&body, types), Some(money));
 
     // A name the mode does not declare, a value of another type, a short body and trailing
     // bytes: none decodes.
@@ -39,10 +48,15 @@ fn an_input_is_its_name_then_its_value_in_its_declared_type() {
         name: "hero",
         value: InputValue::StringList(vec!["rime"]),
     };
+    let as_text = ModeInput {
+        name: "money",
+        value: InputValue::String("4000"),
+    };
     let hero = encode(&hero);
     for flawed in [
         encode(&unknown),
         encode(&as_list),
+        encode(&as_text),
         hero[..hero.len() - 1].to_vec(),
         [hero.as_slice(), &[0]].concat(),
     ] {

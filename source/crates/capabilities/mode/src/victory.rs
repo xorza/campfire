@@ -13,6 +13,8 @@ use campfire_values::{Tag, Team, UnitTags};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::map_data::MapData;
+use crate::map_victory::MapVictory;
 use crate::match_end::MatchResult;
 use crate::mode_world::{ModeWorld, ModeWorldCrate};
 use crate::victory_data::{Defeat, VictoryData};
@@ -57,12 +59,17 @@ pub(crate) struct Holding {
 }
 
 impl VictoryBook {
-    /// The victory of the mode's `[victory]`, its tag resolved; an error for a tag the match does
-    /// not declare, and in a match without combat, whose deaths it follows.
+    /// The victory of the mode's `[victory]`, its tag resolved, none on a map its scripts alone
+    /// end (campaign.md, A mission ends by its scripts); an error for a tag the match does not
+    /// declare, and in a match without combat, whose deaths it follows.
     pub(crate) fn build(cx: &BookCx<'_>) -> Result<Self, BookError> {
         let Some(data) = cx.mode_section::<VictoryData>() else {
             return Ok(Self(None));
         };
+        let map = cx.given::<MapData>().expect("the load gives its map");
+        if map.victory == MapVictory::Scripts {
+            return Ok(Self(None));
+        }
         cx.require(Capability::Combat, || {
             BookAt::mode(BookPlace::Section(VictoryData::KEY))
         })?;

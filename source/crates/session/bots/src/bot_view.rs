@@ -11,6 +11,7 @@ use campfire_common::{PlayerSlot, Tick};
 use campfire_interaction::Using;
 use campfire_items::{Inventory, Shopping};
 use campfire_names::Filter;
+use campfire_orders::Guard;
 use campfire_players::OnMatch;
 use campfire_production::{
     Activity, ActivityParts, BuildPlaces, Builder, Docker, Docking, GatherView, Gatherer,
@@ -81,7 +82,7 @@ pub type ClientBotView<'w, 's> = BotView<'w, 's, ByHolding>;
 pub type ServerBotView<'w, 's> = BotView<'w, 's, ByVision>;
 
 /// What a `BotView` reads of a unit's orders: the action under way and its target, where it walks
-/// to, its gather loop, its build order, its repair and its dock order.
+/// to, its gather loop, its build order, its repair and its dock order, and its guard.
 type UnitOrders = (
     Option<&'static ActionProgress>,
     Option<&'static Destination>,
@@ -90,6 +91,7 @@ type UnitOrders = (
     Option<&'static Builder>,
     Option<&'static Repairer>,
     Option<&'static Docker>,
+    Option<&'static Guard>,
 );
 
 /// What a `BotView` reads of each unit.
@@ -135,9 +137,9 @@ impl<S: TeamSight> BotView<'_, '_, S> {
 
     /// Puts in `facts` what the units of the player of `player_slot` are in tick `now`: each train
     /// and build each may start, as the order's own checks find them, by unit, rising, then by
-    /// slot; and each that stands idle, with no action under way, no target, no destination, no
+    /// slot; each that stands idle, with no action under way, no target, no destination, no
     /// gather loop, no build order, no repair and no dock order (04-capabilities/control.md, A
-    /// bot gathers).
+    /// bot gathers); and each whose action has begun, with the action, by unit, rising.
     pub(crate) fn facts(
         &self,
         player_slot: PlayerSlot,
@@ -148,19 +150,28 @@ impl<S: TeamSight> BotView<'_, '_, S> {
         let BotFacts {
             startable: starts,
             idle,
+            begun,
         } = facts;
         self.players.owned(player_slot, owned);
         starts.clear();
         idle.clear();
+        begun.clear();
         idle.extend(owned.iter().copied().filter(|&id| self.idle(id)));
         for &id in &*owned {
-            let Some((.., Some(slots), _, _)) = self
-                .index
-                .get(id)
-                .and_then(|entity| self.units.get(entity).ok())
-            else {
+            let Some(entity) = self.index.get(id) else {
                 continue;
             };
+            let Ok((.., Some(slots), _, _)) = self.units.get(entity) else {
+                continue;
+            };
+            let progress =
+                (self.orders.get(entity).ok()).and_then(|(progress, ..)| progress?.in_progress());
+            if let Some(action) = progress
+                .filter(|underway| underway.begun())
+                .and_then(|underway| slots.slot(underway.slot())?.action)
+            {
+                begun.push((id, action));
+            }
             let held = slots
                 .indexed()
                 .filter_map(|(at, slot)| Some((at, slot.action?)));
@@ -171,7 +182,12 @@ impl<S: TeamSight> BotView<'_, '_, S> {
             }
         }
         debug_assert!(
-            starts.is_sorted_by_key(|&(id, _)| id) && idle.is_sorted(),
+            starts.is_sorted_by_key(|&(id, _)| id),
+            "the units of a bot's facts rise"
+        );
+        debug_assert!(idle.is_sorted(), "the units of a bot's facts rise");
+        debug_assert!(
+            begun.is_sorted_by_key(|&(id, _)| id),
             "the units of a bot's facts rise"
         );
     }
@@ -182,11 +198,16 @@ impl<S: TeamSight> BotView<'_, '_, S> {
         let Some(entity) = self.index.get(id) else {
             return false;
         };
-        let Ok((progress, destination, at_work, gatherer, builder, repairer, docker)) =
+        let Ok((progress, destination, at_work, gatherer, builder, repairer, docker, guard)) =
             self.orders.get(entity)
         else {
             return false;
         };
+        // A guard is a standing order, as the original's guard state is no idle one
+        // (04-capabilities/control.md, A guard is a standing order at a point).
+        if guard.is_some_and(|guard| guard.post().is_some()) {
+            return false;
+        }
         let parts = ActivityParts {
             progress,
             destination,
@@ -237,6 +258,24 @@ impl<S: TeamSight> BotView<'_, '_, S> {
         self.nearest_where(units[0], filter, |target| {
             units.iter().any(|&unit| self.takes(unit, role, target))
         })
+    }
+
+    /// The unit `id`, when its team sees it, its tags let it be a target, and the order of one of
+    /// `units` takes it as `role`, as `nearest` takes one; none else.
+    pub(crate) fn taken(
+        &self,
+        units: &[StableId],
+        role: UnitRole,
+        id: StableId,
+    ) -> Option<StableId> {
+        let (_, _, &team, ..) = self.units.get(self.index.get(units[0])?).ok()?;
+        let (&found, _, _, _, tags, dead) = self.units.get(self.index.get(id)?).ok()?;
+        let tags = tags.copied().unwrap_or_default();
+        let target = !dead && !tags.properties.blocks(Block::Target);
+        let taken = target
+            && self.seen.sees(team, found)
+            && units.iter().any(|&unit| self.takes(unit, role, found));
+        taken.then_some(found)
     }
 
     /// Whether one of the weapons of the unit `unit` selects `target`, as its attack order's test

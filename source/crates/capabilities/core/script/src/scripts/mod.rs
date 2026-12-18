@@ -18,6 +18,7 @@ pub(crate) mod ctx;
 pub(crate) mod ctx_fn;
 pub(crate) mod data_section;
 pub(crate) mod data_table;
+pub(crate) mod data_tree;
 mod distance_arg;
 pub(crate) mod error;
 pub(crate) mod event_phase;

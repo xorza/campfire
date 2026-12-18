@@ -44,6 +44,7 @@ impl MatchBuild {
         let setup = ModeSetup {
             scripts: packages.mode_scripts(),
             data: packages.data(),
+            map_data: packages.map_data(),
             picks,
             teams: &packages.manifest().teams,
             players,

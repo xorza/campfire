@@ -1,9 +1,13 @@
 use campfire_actions::ActionTarget;
-use campfire_capabilities::{GroundLocation, Location, MarkerLocation, NearLocation};
+use campfire_capabilities::{
+    GroundLocation, Location, MarkerLocation, NearLocation, RiderRef, UnitRef,
+};
+use campfire_common::StableNumber;
 use campfire_items::ItemsDirective;
 use campfire_math::Num;
 use campfire_orders::OrdersDirective;
 use campfire_progression::ProgressionDirective;
+use campfire_sim::StableId;
 use campfire_units::{BuildTarget, MapPoint};
 use campfire_values::FilterData;
 
@@ -105,7 +109,8 @@ fn a_script_reads_its_orders_in_tick_order_or_its_flaw() {
 fn a_script_reads_its_mode_inputs_in_tick_order_or_its_flaw() {
     let script = OrderScript::parse(
         "end = 20\n[[input]]\ntick = 0\nname = \"hero\"\nvalue = \"hero-x\"\n\
-         [[input]]\ntick = 0\nname = \"spells\"\nvalue = [\"haste\", \"mend\"]\n",
+         [[input]]\ntick = 0\nname = \"spells\"\nvalue = [\"haste\", \"mend\"]\n\
+         [[input]]\ntick = 1\nname = \"money\"\nvalue = 4000\n",
     )
     .unwrap();
     assert_eq!(
@@ -114,12 +119,17 @@ fn a_script_reads_its_mode_inputs_in_tick_order_or_its_flaw() {
             ScriptedInput {
                 tick: Tick::new(0),
                 name: DeclaredName::new("hero").unwrap(),
-                value: ScriptedValue::Text("hero-x".to_owned()),
+                value: InputData::Text("hero-x".to_owned()),
             },
             ScriptedInput {
                 tick: Tick::new(0),
                 name: DeclaredName::new("spells").unwrap(),
-                value: ScriptedValue::List(vec!["haste".to_owned(), "mend".to_owned()]),
+                value: InputData::List(vec!["haste".to_owned(), "mend".to_owned()]),
+            },
+            ScriptedInput {
+                tick: Tick::new(1),
+                name: DeclaredName::new("money").unwrap(),
+                value: InputData::Int(4000),
             },
         ]
     );
@@ -155,7 +165,7 @@ fn a_script_reads_its_mode_inputs_in_tick_order_or_its_flaw() {
     );
     // A value of another shape, and a field the entry does not know.
     for flawed in [
-        "[[input]]\ntick = 4\nname = \"a\"\nvalue = 3\n",
+        "[[input]]\ntick = 4\nname = \"a\"\nvalue = 3.5\n",
         "[[input]]\ntick = 4\nname = \"a\"\nvalue = \"x\"\ndirective.orders = \"stop\"\n",
         "[[input]]\ntick = 4\nvalue = \"x\"\n",
     ] {
@@ -179,11 +189,13 @@ fn an_order_names_its_units_by_type_its_slot_and_item_by_name_its_target_by_a_fi
          [[order]]\ntick = 6\ndirective.orders.move.to.marker = \"east_spawn\"\n\
          [[order]]\ntick = 7\nunits = \"dozer\"\ndirective.orders.build = { slot = \"barracks\", target.point = \
          { at = { near = { marker = \"west_spawn\" }, gap = \"2.5\", steps = 8 }, angle = 0 } }\n\
-         [[order]]\ntick = 8\ndirective.orders.attack_move.to = [10, \"-2.5\"]\n",
+         [[order]]\ntick = 8\ndirective.orders.attack_move.to = [10, \"-2.5\"]\n\
+         [[order]]\ntick = 9\ndirective.orders.enter.target.id = 7\n\
+         [[order]]\ntick = 10\ndirective.orders.exit.rider.id = 7\n",
     )
     .unwrap();
     let num = |value| Num::from_int(value).unwrap();
-    let filter = |text| FilterData::parse(text).unwrap();
+    let filter = |text| UnitRef::Nearest(FilterData::parse(text).unwrap());
     let marker = |text| Location::Marker(MarkerLocation { marker: name(text) });
     let typed = |text| ScriptedUnits::Typed(name(text));
     let build = OrdersDirective::Build {
@@ -255,6 +267,23 @@ fn an_order_names_its_units_by_type_its_slot_and_item_by_name_its_target_by_a_fi
             8,
             Directive::Orders(OrdersDirective::AttackMove {
                 to: at(num(10), num(-3) + Num::HALF),
+            }),
+        ),
+        // A unit by the stable id a think read, as `unit.id` gives it.
+        order(
+            9,
+            Directive::Orders(OrdersDirective::Enter {
+                target: UnitRef::Id {
+                    id: StableId::from(StableNumber::new(7)),
+                },
+            }),
+        ),
+        order(
+            10,
+            Directive::Orders(OrdersDirective::Exit {
+                rider: RiderRef {
+                    id: StableId::from(StableNumber::new(7)),
+                },
             }),
         ),
     ];

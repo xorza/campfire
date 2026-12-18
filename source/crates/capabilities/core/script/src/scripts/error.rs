@@ -97,6 +97,10 @@ pub enum ApiError {
     /// A pick from an empty list.
     #[error("pick from an empty list")]
     EmptyPick,
+    /// A draw between two whole numbers whose first is past its second, or whose span no
+    /// draw counts.
+    #[error("a draw's `min` past its `max`, or a span past every count")]
+    NotARange,
     /// A call that acts as its unit with no acting unit, as the mode's, or one that is gone.
     #[error("the call has no acting unit")]
     NoActingUnit,
@@ -106,9 +110,18 @@ pub enum ApiError {
     /// A list of units with a value that is no unit.
     #[error("value is no unit")]
     NotAUnit,
-    /// A bot's order whose table reads as no directive, as an order script's `directive` reads.
+    /// An order whose table reads as no directive, as an order script's `directive` reads.
     #[error("table is no directive")]
     NotADirective,
+    /// A mode's order of a directive its player carries out, or that names a unit by a filter, a
+    /// location by a marker, a slot, a place, an item or a perk, which a mode's order does not
+    /// resolve (04-capabilities/control.md, A mode orders units as their owner does).
+    #[error("directive is no mode's order")]
+    NotAModeDirective,
+    /// A bot's mode input whose name is no name or whose value is no integer, text or list of
+    /// texts.
+    #[error("no mode input")]
+    NotAnInput,
     /// A capability's own refusal, which its own enum of refusals gives.
     #[error("{0}")]
     Refused(Refusal),

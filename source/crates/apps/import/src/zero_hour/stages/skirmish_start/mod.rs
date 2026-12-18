@@ -163,9 +163,9 @@ impl FactionStart {
 
     /// The name of the faction of the template `template_name`, the template's without the lead
     /// `Faction`.
-    pub(crate) fn name_of(template_name: &str) -> Result<DeclaredName, ZeroHourError> {
+    pub(crate) fn name_of(template_name: &str) -> Result<DeclaredName, NameError> {
         let faction = template_name.strip_prefix(LEAD).unwrap_or(template_name);
-        Ok(ImportName::of(faction.as_bytes()).declared()?)
+        ImportName::of(faction.as_bytes()).declared()
     }
 
     /// The modifier of the faction `faction`, `faction_<faction>`, which the rules script gives

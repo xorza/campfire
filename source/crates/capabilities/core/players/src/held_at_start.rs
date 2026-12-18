@@ -17,14 +17,15 @@ use crate::player::Player;
 #[component(immutable)]
 pub(crate) struct HeldAtStart;
 
-/// Whether a player or a bot held a player slot as the match started.
+/// Who held a player slot as the match started: a player, a bot, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayerSlotHolder {
-    Held,
+    Player,
+    Bot,
     Open,
 }
 
-/// A player slot as the match starts: its team, and whether a player or a bot holds it.
+/// A player slot as the match starts: its team, and who holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartingPlayerSlot {
     pub team: Team,

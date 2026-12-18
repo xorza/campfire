@@ -70,6 +70,7 @@ mod set_match;
 mod settings_file;
 mod setup_menu;
 mod shake_carry;
+mod shell_campaign;
 mod shell_file;
 mod sound_event;
 mod sound_file;
@@ -194,6 +195,7 @@ pub use crate::setup_menu::{
     SetupPick, SetupPlayer, SetupSeat, SetupSlot, SetupTeams, ValueRow,
 };
 pub use crate::shake_carry::ShakeCarry;
+pub use crate::shell_campaign::ShellCampaign;
 pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens};
 pub use crate::sound_event::{
     Hearers, SoundClass, SoundCull, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange,

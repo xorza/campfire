@@ -2,11 +2,14 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use bevy_ecs::world::World;
-use campfire_capabilities::{BotCall, DataTree, OnBotThink};
+use campfire_actions::ActionBook;
+use campfire_capabilities::{BotCall, OnBotThink, ThinkInput};
 use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_mode::{ModeParam, ModeWorld};
 use campfire_package::ModeBot;
-use campfire_script::{Budget, CallError, CallStart, Ctx, ScriptId, ScriptMemory, ScriptsWorld};
+use campfire_script::{
+    Budget, CallError, CallStart, Ctx, DataTree, ScriptId, ScriptMemory, ScriptsWorld,
+};
 use campfire_sim::MatchRate;
 use campfire_values::PlayerView;
 
@@ -16,6 +19,7 @@ use crate::bot_script::bot_names::BotNames;
 use crate::bot_script::bot_sink::BotSink;
 use crate::bot_script::error::ThinkError;
 use crate::bot_view::HeldBotView;
+use crate::order_script::ScriptedInput;
 
 /// A bot of its game's script, as a mode names it: the script it thinks by, its params, its data
 /// file, and the time between two thinks (03-game-scripting.md, A bot is a Rhai script of its
@@ -78,9 +82,10 @@ impl ThinkingBot {
     }
 
     /// Thinks once in the match of `world` as `think` says: calls the bot's script with its
-    /// params and its data, `memory` its `this`, then sends each order it gave, for its units as
-    /// the view holds them, as an order script's step sends its orders; an error, and no order
-    /// sent, when its call fails or an order names what the match lacks.
+    /// params and its data, `memory` its `this`, then sends each mode input it sent and each
+    /// order it gave, for its units as the view holds them, as an order script's step sends its
+    /// inputs and its orders; an error, and nothing sent, when its call fails, an order names what
+    /// the match lacks or an input is not of the mode's.
     pub(crate) fn think<S: BotSink>(
         &self,
         world: &mut World,
@@ -104,31 +109,53 @@ impl ThinkingBot {
         };
         {
             let ctx = world.non_send::<Ctx>().clone();
+            let actions = world.resource::<ActionBook>().clone();
             let mut frame = ctx.frame();
             let call = frame
                 .extension_mut::<BotCall>()
                 .expect("a match that runs scripts holds a bot's call");
-            call.ready(&self.params, self.data.as_ref());
+            call.ready(&self.params, self.data.as_ref(), &actions);
             view.get(world)
                 .facts(player_slot, now, &mut buffers.owned, call.facts_mut());
         }
         let given = &mut buffers.given;
+        let sent = &mut buffers.sent;
         given.clear();
+        sent.clear();
         world.script_batch(|batch| {
             let ctx = batch.ctx().clone();
             batch.run(CallStart::bot(player, now), |batch| {
                 batch.call_on::<OnBotThink>(budget, self.script, memory, (ctx.clone(),))
             })?;
-            ctx.frame()
+            let mut frame = ctx.frame();
+            let call = frame
                 .extension_mut::<BotCall>()
-                .expect("the frame holds a bot's call")
-                .take_orders(given);
+                .expect("the frame holds a bot's call");
+            call.take_orders(given);
+            call.take_inputs(sent);
             Ok::<_, CallError>(())
         })?;
         let orders = given
             .drain(..)
             .map(|order| BotOrder::of_think(order, now, names))
             .collect::<Result<Vec<_>, _>>()?;
+        let inputs = sent
+            .drain(..)
+            .map(|ThinkInput { name, value }| {
+                let input = ScriptedInput {
+                    tick: now,
+                    name,
+                    value,
+                };
+                names.input(&input).map(|()| input)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let BotBuffers { payload, body, .. } = buffers;
+        for input in &inputs {
+            payload.clear();
+            input.write_payload(body, payload);
+            sink.send(player_slot, payload);
+        }
         let view = view.get(world);
         for order in &orders {
             order.send(player_slot, &view, buffers, sink);

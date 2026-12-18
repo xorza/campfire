@@ -178,3 +178,17 @@ fn a_path_enters_the_bounds_past_the_farthest_near_edge_it_crosses() {
     );
     assert_eq!(entry(-30, 2, slant), None);
 }
+
+#[test]
+fn a_polygons_bounds_are_its_points_least_and_most() {
+    // The arrow (0, 0), (4, 2), (0, 4), (1, 2): x and z from 0 to 4, its notch's point inside.
+    let polygon = |points: [[i64; 2]; 3]| Polygon::new(points.map(|point| point.map(Num::int)));
+    let arrow = [[0, 0], [4, 2], [0, 4], [1, 2]].map(|point| point.map(Num::int));
+    let arrow = Bounds::of(&Polygon::new(arrow).unwrap());
+    assert_eq!(arrow.min(), [Num::ZERO; 2]);
+    assert_eq!(arrow.max(), [Num::int(4); 2]);
+    // The triangle (-2, 1), (4, 1), (1, 6): its lows from two points, its highs from two others.
+    let triangle = Bounds::of(&polygon([[-2, 1], [4, 1], [1, 6]]).unwrap());
+    assert_eq!(triangle.min(), [Num::int(-2), Num::int(1)]);
+    assert_eq!(triangle.max(), [Num::int(4), Num::int(6)]);
+}

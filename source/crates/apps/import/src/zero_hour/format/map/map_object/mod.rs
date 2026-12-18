@@ -11,22 +11,30 @@ use crate::zero_hour::format::map::map_dict::{self, DictValue};
 
 /// An object of a map's `ObjectsList`, as `WorldHeightMap::ParseObjectData` reads it: its
 /// position, `z` above the ground, its angle in radians, its flags, its template's name, as
-/// `handleNameChange` renames it before the game spawns it, and whether its properties make it a
-/// waypoint.
+/// `handleNameChange` renames it before the game spawns it, the name scripts call it by, its
+/// `objectName` in Latin-1, as the scripts' texts read, when it has one, and whether its
+/// properties make it a waypoint.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MapObject {
     pub(crate) position: [f32; 3],
     pub(crate) angle: f32,
     pub(crate) flags: u32,
     pub(crate) template: String,
+    pub(crate) name: Option<String>,
     pub(crate) waypoint: Option<Waypoint>,
+    /// The name of the team or the side it is placed on (`originalOwner`), empty for none.
+    pub(crate) owner: String,
 }
 
-/// A waypoint's id, and its name, empty when its properties give none.
+/// A waypoint's id, its name, empty when its properties give none, the labels of the paths it is
+/// a point of, `waypointPathLabel1` to `waypointPathLabel3` in order, each that is not empty, and
+/// whether a link from it links back (`TerrainLogic::addWaypoint`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Waypoint {
     pub(crate) id: i32,
     pub(crate) name: Vec<u8>,
+    pub(crate) labels: Vec<Vec<u8>>,
+    pub(crate) both_ways: bool,
 }
 
 /// An object placed on the game's ground: its `[x, y]`, its height above the ground, and its angle
@@ -91,11 +99,24 @@ impl MapObject {
         // a waypoint when its `waypointID` is an integer.
         let mut id = None;
         let mut name = None;
+        let mut object_name = None;
+        let mut owner = None;
+        let mut labels = [None; 3];
+        let mut both_ways = false;
         map_dict::read(body, names, |key, value| match (key, value) {
             (b"waypointID", DictValue::Int(value)) => id = Some(value),
             (b"waypointID", _) => id = None,
             (b"waypointName", DictValue::Text(value)) => name = Some(value),
             (b"waypointName", _) => name = None,
+            (b"objectName", DictValue::Text(value)) => object_name = Some(value),
+            (b"objectName", _) => object_name = None,
+            (b"originalOwner", value) => owner = value.text(),
+            (b"waypointPathLabel1", value) => labels[0] = value.text(),
+            (b"waypointPathLabel2", value) => labels[1] = value.text(),
+            (b"waypointPathLabel3", value) => labels[2] = value.text(),
+            (b"waypointPathBiDirectional", value) => {
+                both_ways = matches!(value, DictValue::Bool(true));
+            }
             _ => {}
         })?;
         Ok(Self {
@@ -103,9 +124,16 @@ impl MapObject {
             angle,
             flags,
             template,
+            name: (object_name.filter(|name| !name.is_empty())).map(latin_1::text),
+            owner: owner.map_or_else(String::new, latin_1::text),
             waypoint: id.map(|id| Waypoint {
                 id,
                 name: name.unwrap_or_default().to_vec(),
+                labels: (labels.into_iter().flatten())
+                    .filter(|label| !label.is_empty())
+                    .map(<[u8]>::to_vec)
+                    .collect(),
+                both_ways,
             }),
         })
     }
@@ -289,132 +317,4 @@ pub(crate) mod samples {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
-    use crate::zero_hour::format::map::map_object::samples::body;
-
-    #[test]
-    fn an_angle_turns_to_degrees_as_the_game_normalizes_it() {
-        // 180/π · 2²⁴ = 961,263,668.78…; π/2 in `f32` is 1.57079637…, past the true 1.57079632…,
-        // so 90.0000025… degrees, 1,509,949,482.02… in steps of 2⁻²⁴.
-        let degrees = |radians: f32| MapObject::degrees(radians).unwrap().to_bits();
-        assert_eq!(degrees(1.0), 961_263_669);
-        assert_eq!(degrees(-1.0), -961_263_669);
-        assert_eq!(degrees(PI / 2.0), 1_509_949_482);
-        assert_eq!(degrees(0.0), 0);
-        // 2⁻³⁰ radians is 57.3 · 2⁻³⁰ degrees, 0.89 of a step; 2⁻³¹ is 0.45, rounded to 0.
-        assert_eq!(degrees(2.0_f32.powi(-30)), 1);
-        assert_eq!(degrees(2.0_f32.powi(-31)), 0);
-        assert_eq!(degrees(f32::from_bits(1)), 0);
-
-        // 4.729842 is past π by less than a turn: one step of 2π in `f32`, as the game takes it.
-        let past = 4.729_842_f32;
-        assert_eq!(MapObject::normalized(past), Some(past - 2.0 * PI));
-        assert_eq!(MapObject::normalized(-PI), Some(PI));
-        assert_eq!(MapObject::normalized(PI), Some(PI));
-        assert_eq!(MapObject::normalized(f32::NAN), Some(0.0));
-        assert_eq!(MapObject::normalized(f32::INFINITY), None);
-        assert_eq!(MapObject::normalized(f32::NEG_INFINITY), None);
-        assert_eq!(MapObject::normalized(1e30), None);
-        // At most 32 turns either way: 31.25 turns takes 31 steps of 2π in `f32`, to a quarter
-        // turn; 32 turns, the most, takes 32, and the next angle past it is none.
-        let turn = 2.0 * PI;
-        let stepped = |from: f32, steps: u32| (0..steps).fold(from, |angle, _| angle - turn);
-        let quarter = MapObject::normalized(31.25 * turn).unwrap();
-        assert_eq!(quarter, stepped(31.25 * turn, 31));
-        assert!((quarter - PI / 2.0).abs() < 1e-4, "{quarter}");
-        assert_eq!(
-            MapObject::normalized(-31.25 * turn),
-            Some(-stepped(31.25 * turn, 31))
-        );
-        let most = 32.0 * turn;
-        assert_eq!(MapObject::normalized(most), Some(stepped(most, 32)));
-        assert_eq!(MapObject::normalized(most.next_up()), None);
-        assert_eq!(MapObject::normalized(33.0 * turn), None);
-        assert_eq!(MapObject::normalized(-33.0 * turn), None);
-    }
-
-    #[test]
-    fn an_object_keeps_each_keys_last_value_and_its_height_unless_past_the_games_bounds() {
-        let mut writer = ChunkWriter::default();
-        let read = |writer: &ChunkWriter, entries: &[Vec<u8>]| {
-            let bytes = body([1.0, 2.0, 0.0], 0.0, 0, "Rock", entries);
-            MapObject::read(&mut ChunkReader::new(&bytes), &writer.table()).unwrap()
-        };
-        let id = writer.entry("waypointID", 1, &7_i32.to_le_bytes());
-        let name = writer.entry("waypointName", 3, &ChunkWriter::text(b"Start"));
-        let as_real = writer.entry("waypointID", 2, &1.0_f32.to_le_bytes());
-        let waypoint = read(&writer, &[id.clone(), name.clone()]);
-        assert_eq!(
-            waypoint.waypoint,
-            Some(Waypoint {
-                id: 7,
-                name: b"Start".to_vec()
-            })
-        );
-        // An id set again as a real makes no waypoint, as the game's `Dict` keeps the last type.
-        assert_eq!(read(&writer, &[id, as_real, name]).waypoint, None);
-        // `handleNameChange` renames two templates, each matched of its case alone.
-        let template = |name: &str| {
-            let bytes = body([0.0; 3], 0.0, 0, name, &[]);
-            let object = MapObject::read(&mut ChunkReader::new(&bytes), &writer.table());
-            object.unwrap().template
-        };
-        assert_eq!(template("AmericaTankLeopard"), "AmericaTankCrusader");
-        assert_eq!(template("AmericaVehicleHumVee"), "AmericaVehicleHumvee");
-        assert_eq!(template("AmericaVehicleHumvee"), "AmericaVehicleHumvee");
-        assert_eq!(template("americatankleopard"), "americatankleopard");
-
-        // The game drops an object past −1,000 or 1,593.75, not one at either, nor a NaN height,
-        // whose placement the engine cannot hold.
-        let at = |z: f32| MapObject {
-            position: [0.0, 0.0, z],
-            ..waypoint.clone()
-        };
-        assert!(at(-1000.0).is_kept() && at(1593.75).is_kept() && at(f32::NAN).is_kept());
-        assert!(!at(-1000.1).is_kept() && !at(1594.0).is_kept());
-        assert_eq!(at(f32::NAN).placement(), None);
-    }
-
-    #[test]
-    fn a_position_reads_exactly_in_the_game_s_frame() {
-        let object = MapObject {
-            position: [30.0, 20.0, -4.5],
-            angle: PI / 2.0,
-            flags: 0,
-            template: "Rock".to_owned(),
-            waypoint: None,
-        };
-        let placement = object.placement().unwrap();
-        assert_eq!(placement.ground, [Num::int(30), Num::int(20)]);
-        assert_eq!(placement.height, Num::int(-9) / Num::int(2));
-        assert_eq!(placement.degrees.to_bits(), 1_509_949_482);
-        assert_eq!(placement.radians, PI / 2.0);
-        // An angle past a half turn normalizes by a whole turn, as the game's: 3π/2 is −π/2 in
-        // `f32` steps, 3π/2 − 2π.
-        let turned = MapObject {
-            angle: 3.0 * PI / 2.0,
-            ..object.clone()
-        };
-        assert_eq!(
-            turned.placement().unwrap().radians,
-            3.0 * PI / 2.0 - 2.0 * PI
-        );
-        // The ends of a drawn bridge, apart from a road's.
-        let flagged = |flags| MapObject {
-            flags,
-            ..object.clone()
-        };
-        let ends = |object: &MapObject| [object.is_bridge_start(), object.is_bridge_end()];
-        assert_eq!(ends(&flagged(0x10)), [true, false]);
-        assert_eq!(ends(&flagged(0x20)), [false, true]);
-        assert_eq!(ends(&flagged(0x02 | 0x04)), [false, false]);
-        assert!(flagged(0x10).is_road_or_bridge() && flagged(0x20).is_road_or_bridge());
-        let far = MapObject {
-            position: [f32::INFINITY, 0.0, 0.0],
-            ..object
-        };
-        assert_eq!(far.placement(), None);
-    }
-}
+mod tests;

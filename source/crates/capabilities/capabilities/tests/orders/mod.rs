@@ -25,7 +25,7 @@ use campfire_navigation::{
 use campfire_orders::*;
 use campfire_players::{
     CommandedUnits, DroppedOrder, DroppedOrders, OrderUnits, OutOfPlay, Players, PlayersWorld,
-    Selecting,
+    ScriptedCommands, Selecting,
 };
 use campfire_production::Production;
 use campfire_script::{
@@ -52,6 +52,7 @@ mod acquire;
 mod beacons;
 mod groups;
 mod guard;
+mod hunt;
 mod player_orders;
 mod retaliation;
 mod think;

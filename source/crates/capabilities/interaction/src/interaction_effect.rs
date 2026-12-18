@@ -2,7 +2,7 @@ use bevy_ecs::world::World;
 use campfire_names::Filter;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, StableId};
-use campfire_values::Allegiance;
+use campfire_values::{Allegiance, UnitType};
 
 use crate::containers::Containers;
 use crate::riders::Riders;
@@ -23,6 +23,13 @@ pub(crate) enum InteractionEffect {
     /// `unit` takes `side`, unless it holds it or is a container that takes its riders' side
     /// (04-capabilities/interaction.md, A capture is an effect).
     Capture { unit: StableId, side: Allegiance },
+    /// The rider `rider` of `unit_type` spawns inside `container`, a unit the call spawned
+    /// before it (04-capabilities/interaction.md, A script spawns a rider inside).
+    SpawnRider {
+        container: StableId,
+        rider: StableId,
+        unit_type: UnitType,
+    },
 }
 
 impl Effect for InteractionEffect {
@@ -54,6 +61,11 @@ impl Effect for InteractionEffect {
                     Containers::capture(world, unit, side);
                 }
             }
+            Self::SpawnRider {
+                container,
+                rider,
+                unit_type,
+            } => Containers::spawn_rider(world, container, unit_type, rider),
         }
     }
 }

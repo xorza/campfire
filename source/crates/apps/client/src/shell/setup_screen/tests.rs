@@ -30,7 +30,12 @@ fn setup() -> App {
     let texts = Texts::new(&mode, &[]).unwrap();
     app.insert_resource(ShellMode { mode, texts });
     let menu = shell_binding::samples::menu();
-    let menus = ShellBinding::bind(&menu, &shell_binding::samples::layout()).unwrap();
+    let menus = ShellBinding::bind(
+        &menu,
+        &shell_binding::samples::campaigns(),
+        &shell_binding::samples::layout(),
+    )
+    .unwrap();
     app.insert_resource(ShellMenus(menus));
     let binding = SetupBinding::sample();
     app.insert_resource(SetupState::new(&binding.fields, &binding.defaults));
@@ -286,7 +291,7 @@ fn a_map_is_taken_from_its_list_and_its_starts_stand_on_its_picture() {
 fn a_mode_s_map_of_a_preview_is_listed_by_its_name_and_its_players() {
     let mode = mode();
     let texts = Texts::new(&mode, &[]).unwrap();
-    let maps = ShellMaps::of(&mode, &texts).unwrap();
+    let maps = ShellMaps::of(&mode, &texts, mode.maps().unwrap()).unwrap();
     let shown: Vec<&str> = maps.iter().map(|map| map.shown.as_str()).collect();
     assert_eq!(shown, ["The Field (3)"]);
 }

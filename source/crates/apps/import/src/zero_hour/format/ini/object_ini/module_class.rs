@@ -67,6 +67,8 @@ pub(crate) enum ModuleClass {
     RadiusDecal,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
     UpgradeDie,
+    /// A `SpecialPowerCompletionDie`, whose object completes its special power as it dies.
+    CompletionDie,
     /// A `CreateObjectDie`, whose object makes a creation list as it dies.
     CreateDie,
     /// An `InstantDeathBehavior`, whose object plays an effect list, makes a creation list and
@@ -364,6 +366,7 @@ impl ModuleClass {
         ("wanderaiupdate", Self::Wander),
         ("radiusdecalupdate", Self::RadiusDecal),
         ("upgradedie", Self::UpgradeDie),
+        ("specialpowercompletiondie", Self::CompletionDie),
         ("createobjectdie", Self::CreateDie),
         ("instantdeathbehavior", Self::InstantDeath),
         ("overchargebehavior", Self::Overcharge),

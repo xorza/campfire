@@ -17,8 +17,6 @@ pub use crate::bot_script::error::{BotScriptError, OrderUnsent, ThinkError};
 pub use crate::bot_script::{BotOrder, BotScript, BotUnits};
 pub use crate::bot_view::{BotView, ClientBotView, HeldBotView, ServerBotView};
 pub use crate::order_script::error::OrderScriptError;
-pub use crate::order_script::{
-    OrderScript, ScriptedInput, ScriptedOrder, ScriptedUnits, ScriptedValue,
-};
+pub use crate::order_script::{OrderScript, ScriptedInput, ScriptedOrder, ScriptedUnits};
 pub use crate::thinking_bot::{PacedBot, Think, ThinkingBot};
 pub use crate::tick_bots::{PlayerSlotPlay, TickBot, TickBots, TickThinks};

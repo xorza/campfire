@@ -17,6 +17,7 @@ use campfire_units::{
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
 use crate::containers::Containers;
+use crate::interaction_column::RowReads;
 use crate::use_orders::UseOrders;
 
 mod boarding;
@@ -31,6 +32,7 @@ mod error;
 mod fire_point;
 mod interaction_api;
 mod interaction_books;
+mod interaction_column;
 mod interaction_effect;
 mod interaction_rules;
 mod network;
@@ -61,6 +63,7 @@ pub use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, Ride
 pub use crate::error::{EnterError, InsideError, PickupError, UseError};
 pub use crate::fire_point::FirePoint;
 pub use crate::interaction_api::InteractionApi;
+pub use crate::interaction_column::InteractionColumn;
 pub use crate::network::Network;
 pub use crate::pickup::Pickup;
 pub use crate::pickup_action_data::PickupActionData;
@@ -268,6 +271,7 @@ impl Module for Interaction {
         d.rule(Self::insides_rule);
         d.check::<ActionSlots>(Self::users_hold_their_slot);
         d.api(InteractionApi::register);
+        d.column::<InteractionColumn, RowReads>(InteractionColumn::fill_row);
         d.observer(UseOrders::ordered);
     }
 

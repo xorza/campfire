@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::num::{NonZeroU8, NonZeroU32, NonZeroU64};
 
@@ -31,6 +31,7 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
+use crate::zero_hour::map::map_scripts::MapScripts;
 use crate::zero_hour::modifiers::mode_modifiers::ModeModifiers;
 use crate::zero_hour::rules::rules_names::{self, RulesNames};
 use crate::zero_hour::stages::color_choice::ColorChoice;
@@ -51,7 +52,7 @@ use crate::zero_hour::stages::upgrade_import::UpgradeImport;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::crush_import::CrushImport;
-use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
+use crate::zero_hour::types::import_team::ImportTeam;
 use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
@@ -90,7 +91,7 @@ pub(crate) const RULES_FILES: [(&str, &[u8]); 4] = [
 /// The mode's bots, all of the rules package's bot script, each searching its builds' places on a
 /// grid of the pathfind cell, 10, within 64 cells, as the mode's script finds a start's room: the
 /// skirmish AI at each level, `easy`, `medium` and `hard`, which runs the skirmish data's scripts
-/// and thinks each second, as its scripts' delays and timers count seconds (skirmish-ai.md, Three
+/// and thinks each second, as its scripts' delays and timers count seconds (09-zero-hour.md, Three
 /// levels); and two the Zero Hour check plays, each thinking every 10 s, as a move each second
 /// restarts the army's paths before it gets far, and each keeping 3 gatherers for each drop-off:
 /// the `builder`, which builds its base and trains no army, and the `attacker`, which also sends
@@ -145,7 +146,8 @@ fn bots() -> BotList {
 
 /// The imported package's manifest: a mode of eight players, each on a team of its own unless its
 /// host puts up to all eight on one, as a lobby's team makes allies (09-zero-hour.md, Eight teams,
-/// one player each by default), beside the `neutral` team every placed object stands on, whose
+/// one player each by default), beside a team for each further side a map no skirmish plays holds
+/// (campaign.md, A side is a player of its own team) and the `neutral` team, whose
 /// units drive, are made and fight with shells and missiles: of `stats`, `orders`, `navigation`,
 /// `abilities`, `production`, `combat` and `projectiles`, no unit faster than `max_move_speed`, at
 /// the game's 30 logic frames a second, depending on the rules package beside it
@@ -154,8 +156,8 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
     let teams = ImportTeam::all()
         .map(|team| TeamManifest {
             name: team.name(),
-            player_slots: u32::from(team != ImportTeam::Neutral),
-            most: (team != ImportTeam::Neutral).then_some(u32::from(SLOTS)),
+            player_slots: team.player_slots(),
+            most: (team != ImportTeam::Neutral).then_some(team.most()),
         })
         .collect();
     let package = |name| PackageName::new(name).expect("a package's name");
@@ -226,6 +228,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) crush: &'a CrushImport,
     pub(crate) upgrades: &'a UpgradeImport,
     pub(crate) drones: &'a DroneImport,
+    pub(crate) sounds: &'a BTreeSet<DeclaredName>,
 }
 
 impl ModeImport<'_> {
@@ -238,8 +241,9 @@ impl ModeImport<'_> {
     /// start; 09-zero-hour.md, A base start), and the option of the money it starts with, of
     /// `start_money`'s values (09-zero-hour.md, The import writes Zero Hour's money as an option);
     /// the armors, the weapons and the stats of their damage bonuses of `combat` (09-zero-hour.md),
-    /// the trains, builds and researches of `production` (04-capabilities/production.md), and the
-    /// modifiers the stages gave, `modifiers`, each under its name.
+    /// the trains, builds and researches of `production` (04-capabilities/production.md), the
+    /// modifiers the stages gave, `modifiers`, each under its name, and the sounds the maps'
+    /// scripts play, `sounds` (03-game-scripting.md, A mode's sounds are its declared ones).
     pub(crate) fn data(self) -> String {
         let Self {
             start,
@@ -262,6 +266,7 @@ impl ModeImport<'_> {
             crush,
             upgrades,
             drones,
+            sounds,
         } = self;
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
         let text = |id: &str| TextId::new(id).expect("a message id the import gives");
@@ -393,7 +398,16 @@ impl ModeImport<'_> {
             .map(|&value| Scalar::Int(i64::from(value)));
         let money = OptionData::new(money.collect(), Scalar::Int(i64::from(start_money.default)))
             .expect("the multiplayer settings' read checks that their choices make an option");
-        let mut options = BTreeMap::from([(declared(rules_names::START_MONEY), money)]);
+        // The level of difficulty a map's scripts run at, easy, normal or hard by its place, of
+        // normal by default, as `ScriptEngine` starts at `DIFFICULTY_NORMAL` and a campaign's menu
+        // sets it (campaign.md, The difficulty is the mode's option).
+        let levels = (0..3).map(Scalar::Int).collect();
+        let difficulty = OptionData::new(levels, Scalar::Int(1));
+        let difficulty = difficulty.expect("three levels make an option of the second");
+        let mut options = BTreeMap::from([
+            (declared(rules_names::START_MONEY), money),
+            (declared(rules_names::DIFFICULTY), difficulty),
+        ]);
         // The skirmish's restriction of no limit, or of one (04-capabilities/production.md, A type
         // may be limited).
         if limits.optioned() {
@@ -423,6 +437,9 @@ impl ModeImport<'_> {
             relations: Some(relations.collect()),
             params: Some(params),
             options: Some(options),
+            timers: Some(BTreeSet::from([declared(MapScripts::TIMER)])),
+            state: Some(MapScripts::state()),
+            sounds: Some(sounds.clone()),
             choices: Some(BTreeMap::from([
                 (FactionStart::choice(), faction),
                 (declared("start"), start_choice),

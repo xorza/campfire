@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use campfire_capabilities::{Books, DataTree, PackageContent, PackageScript, Release};
+use campfire_capabilities::{Books, PackageContent, PackageScript, Release};
 use campfire_common::{DeclaredName, MapName, PackageFingerprint};
 use campfire_mode::{MapData, ModeData, ModeParam};
 use campfire_package_format::{ContentError, PackageFinder, PackagePlace};
-use campfire_script::{ModeScripts, ScriptId};
+use campfire_script::{DataTree, ModeScripts, ScriptId};
 use campfire_sim::MatchRate;
 use campfire_units::HeightGrid;
 
@@ -44,6 +44,8 @@ pub struct ModePackages {
     map: MapData,
     /// The map's height grid, `map/<name>/heights.bin`, when it has one.
     heights: Option<HeightGrid>,
+    /// The map's data file, `map/<name>/data.toml`, when it has one, read once as the map loaded.
+    map_data: Option<Arc<DataTree>>,
 }
 
 /// A bot a mode names, as a match runs it: its script, by its place among the scripts a match
@@ -173,6 +175,11 @@ impl ModePackages {
         self.heights.as_ref()
     }
 
+    /// The map's data file, when it has one.
+    pub const fn map_data(&self) -> Option<&Arc<DataTree>> {
+        self.map_data.as_ref()
+    }
+
     /// The packages it depends on, in the order of their names in its manifest.
     pub fn dependencies(&self) -> &[Dependent] {
         &self.base.dependencies
@@ -224,6 +231,11 @@ impl ModePackages {
             Err(ContentError::Missing { .. }) => None,
             Err(error) => return Err(fail(LoadProblem::Content(error))),
         };
+        let map_data = match files.read_data(&MapFile::data_path(&map_name)) {
+            Ok(tree) => Some(Arc::new(tree)),
+            Err(ContentError::Missing { .. }) => None,
+            Err(error) => return Err(fail(LoadProblem::Content(error))),
+        };
         let parts = ModeParts {
             base: &base,
             map: &map,
@@ -241,6 +253,7 @@ impl ModePackages {
             map_name,
             map,
             heights,
+            map_data,
         })
     }
 

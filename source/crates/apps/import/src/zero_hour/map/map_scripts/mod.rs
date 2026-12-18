@@ -1,0 +1,1126 @@
+//! A map's own scripts, which the import converts to the map's data file and the rules package's
+//! mode runs (09-zero-hour.md, A map's scripts run as its mode's).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::{NonZeroU32, NonZeroU64};
+
+use campfire_common::DeclaredName;
+use campfire_math::Num;
+use campfire_mode::{MapPlayerData, MapPlays, PlacedUnitData};
+use campfire_script::{Audience, StateDecl, StateFieldDecl, StateType};
+use campfire_values::Relation;
+use serde::Serialize;
+
+use crate::zero_hour::error::MapError;
+use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::map::map_script_list::MapScriptList;
+use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
+use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
+use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
+use crate::zero_hour::map::map_players::MapPlayers;
+
+/// The scripts a match of a map runs, as its data file holds them, in the order a frame runs
+/// them, their groups, how many counters and timers they name, how many flags, how many names
+/// they give units, the sounds they play, each by its place, as `S`: the game's name of each as
+/// the import reads them, then what the package made of it; the map's teams they name, by their
+/// first use; and how each of the
+/// map's players regards each, by their places, as the original's `Relationship` numbers it, none
+/// on a map of no players (campaign.md, A side's regard is its own).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct MapScriptsFile<S> {
+    pub(crate) scripts: Vec<ScriptEntry>,
+    pub(crate) groups: Vec<GroupEntry>,
+    pub(crate) counters: usize,
+    pub(crate) flags: usize,
+    pub(crate) names: usize,
+    pub(crate) sounds: Vec<S>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) teams: Vec<TeamEntry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) regards: Vec<Vec<i64>>,
+}
+
+/// A script: its name, its group's place among the file's groups, none outside a group, its
+/// flags, whether it runs at each level of difficulty, easy, normal and hard, by the level's
+/// place, as `executeScript` tests `getGlobalDifficulty`, the frames between two of its
+/// evaluations, 0 for every frame, its conditions as a list of lists, any one of which holds when
+/// all of its own hold, its actions, its actions when its conditions do not hold, and the place of
+/// the team its conditions name whose every instance it runs for, as `ScriptEngine` picks a
+/// script's condition team: one of several instances, else a singleton's.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct ScriptEntry {
+    pub(crate) name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) group: Option<usize>,
+    pub(crate) active: bool,
+    pub(crate) one_shot: bool,
+    pub(crate) subroutine: bool,
+    pub(crate) levels: [bool; 3],
+    pub(crate) delay_frames: i64,
+    pub(crate) conditions: Vec<Vec<CallEntry>>,
+    pub(crate) actions: Vec<CallEntry>,
+    pub(crate) actions_false: Vec<CallEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) team: Option<i64>,
+}
+
+/// A group of scripts: its name, whether it is active and a subroutine, and the places of its
+/// scripts, from `start` up to `end`, as the file holds a group's scripts together.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct GroupEntry {
+    pub(crate) name: String,
+    pub(crate) active: bool,
+    pub(crate) subroutine: bool,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+}
+
+/// A condition or an action: its kind, the original's internal name in lower case, and, for a
+/// kind the mode runs, its parameters in order; a kind it does not run keeps none, and holds
+/// false or does nothing.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct CallEntry {
+    pub(crate) kind: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) params: Vec<MapParam>,
+}
+
+/// A parameter as the mode reads it: a whole number, which a counter's, a flag's and a sound's
+/// place and a relation's number are too; a truth; a decimal; a comparison's operator; a unit's
+/// name, a table `{ name = <place>, unit = <place> }`; a player, by its place among the map's
+/// players, a table `{ player = <place> }`; a team, by its place among the map's teams, a table
+/// `{ team = <place> }`; a waypoint, by its place among the map's markers of `waypoint`, a table
+/// `{ waypoint = <place> }`; a path's label, a table `{ path = "<label>" }`; a unit type, a table
+/// `{ unit_type = "<type>" }`; a name of nothing of the map, as the original names it, a table
+/// `{ lost = "<name>" }`, which names no place; or the places of the script and the group a
+/// script's name names, a table of `script` and `group`, each absent where none holds the name.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub(crate) enum MapParam {
+    Int(i64),
+    Bool(bool),
+    Decimal(Num),
+    Operator(&'static str),
+    Unit(UnitPlace),
+    Player(PlayerPlace),
+    Team(TeamPlace),
+    Waypoint(WaypointPlace),
+    Path(PathLabel),
+    Type(TypeName),
+    Lost(LostName),
+    Script(ScriptPlaces),
+}
+
+/// A unit's name: its place among the names the map's scripts give units, as the mode keeps the
+/// unit a script made of each, and the place among the map's units of the one the map places of
+/// it, none for a name of none (campaign.md, A name is its newest unit's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct UnitPlace {
+    pub(crate) name: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) unit: Option<i64>,
+}
+
+/// A team's place among the map's teams.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct TeamPlace {
+    pub(crate) team: i64,
+}
+
+/// A waypoint's place among the map's markers of `waypoint`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct WaypointPlace {
+    pub(crate) waypoint: i64,
+}
+
+/// The label of a path of waypoints, in lower case, as their markers' `labels` hold it
+/// (09-zero-hour.md, A path's label is lower case).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct PathLabel {
+    pub(crate) path: String,
+}
+
+/// The unit type the package made of an object's template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TypeName {
+    pub(crate) unit_type: DeclaredName,
+}
+
+/// A team prototype of the map's, as `TeamFactory::initFromSides` makes one: its name, the team
+/// of the mode its units spawn on, the place of the player that owns it among the map's players,
+/// none for the neutral side's, the places among the map's units of those placed on it, whether
+/// it is a singleton, whose one instance a name finds only while active, whether an instance of it
+/// stays once empty, as a player's own team does, the places of the subroutine each new instance
+/// of it runs as the frame it is set active in ends, and what a reinforcement of it brings
+/// (campaign.md, A team is its prototype's newest instance).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TeamEntry {
+    pub(crate) name: String,
+    pub(crate) team: DeclaredName,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) player: Option<i64>,
+    pub(crate) units: Vec<i64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) singleton: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) kept: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) on_create: Option<ScriptPlaces>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) reinforcement: Option<TeamReinforcement>,
+}
+
+/// What `CREATE_REINFORCEMENT_TEAM` makes of a team, as `doCreateReinforcements` reads its
+/// template: its units, each type with its most, the place among the map's waypoints of the one it
+/// starts at, none to start at its destination, the unit type of its transport, none for none or
+/// one that delivers its payload from the air, whether its units start inside its own transports,
+/// and whether its transports leave the map once they let them out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TeamReinforcement {
+    pub(crate) members: Vec<TeamMember>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) origin: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) transport: Option<DeclaredName>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) starts_full: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) transports_exit: bool,
+}
+
+/// A unit type of a reinforcement, and how many of it it brings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TeamMember {
+    pub(crate) unit_type: DeclaredName,
+    pub(crate) count: i64,
+}
+
+/// A player's place among the map's players.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct PlayerPlace {
+    pub(crate) player: i64,
+}
+
+/// A name of no unit, player or sound of the package's, as the original names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct LostName {
+    pub(crate) lost: String,
+}
+
+/// The places of the first script and the first group of a name, as `ScriptEngine::findScript`
+/// and `findGroup` find them (09-zero-hour.md, A script is enabled by its places).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct ScriptPlaces {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) script: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) group: Option<i64>,
+}
+
+/// A sound of a map's scripts as its data file names it: a table `{ sound = "<name>" }` of the
+/// package's sound of the game's event, or `{ lost = "<name>" }` of the game's name of an event
+/// the import made none of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub(crate) enum NamedSound {
+    Sound { sound: DeclaredName },
+    Lost(LostName),
+}
+
+/// What the import made of a map's scripts: its data file, none for a map whose match runs no
+/// script, the kinds it keeps that the mode does not run, the names of the original's objects its
+/// scripts name that the map's import made no unit of, the templates its scripts create that the
+/// package made no unit type of, the names of the scripts it drops for a call that names no kind,
+/// and the templates of the transports its teams' reinforcements name that deliver their payload
+/// from the air, whose units come at their destination with none.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct MapScripts {
+    pub(crate) file: Option<MapScriptsFile<String>>,
+    pub(crate) not_run: BTreeSet<String>,
+    pub(crate) no_unit: BTreeSet<String>,
+    pub(crate) no_type: BTreeSet<String>,
+    pub(crate) unnamed: BTreeSet<String>,
+    pub(crate) delivers: BTreeSet<String>,
+}
+
+/// A kind of condition or action the rules package's mode runs: its name, the original's in lower
+/// case, and the types of its parameters, as its template gives them (`ScriptEngine::init`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RunKind {
+    pub(crate) name: &'static str,
+    params: &'static [ParamType],
+}
+
+/// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a
+/// unit by, the names the original's objects hold, units or not, the money of a supply box, the
+/// map's teams, the names of its waypoints, in the order of their markers, and the unit type the
+/// package made of each template the scripts create or a team brings, by its name, none of one
+/// it made none of, those of them that deliver their payload from the air, and the template of
+/// each of the map's teams.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ScriptNames<'a> {
+    pub(crate) units: &'a [PlacedUnitData],
+    pub(crate) objects: &'a BTreeSet<String>,
+    pub(crate) box_value: NonZeroU32,
+    pub(crate) teams: &'a [TeamEntry],
+    pub(crate) templates: &'a [TeamTemplate],
+    pub(crate) waypoints: &'a [String],
+    pub(crate) types: &'a BTreeMap<String, Option<DeclaredName>>,
+    pub(crate) delivers: &'a BTreeSet<String>,
+}
+
+/// A name of a script, a group, a counter or a sound of one list: whether its list is the first
+/// human's copy, whose names of scripts and counters its qualifier sets apart from the others'
+/// (`Parameter::qualify`), and its name.
+type ListName<'a> = (bool, &'a str);
+
+/// A list of scripts a match runs: whether it is the first human's copy, and the place of the
+/// player whose list it is, `<This Player>` of its scripts, none for a list of no player's.
+#[derive(Debug, Clone, Copy)]
+struct RunList<'a> {
+    copy: bool,
+    this: Option<usize>,
+    list: &'a MapScriptList,
+}
+
+/// `ScriptNames` as the conversion reads them: each named unit's place by its name; each player's
+/// place by its name, and the person's; each team by its name, and each waypoint's place by its
+/// name, the first of a name; the places of the first script and the first group of each name;
+/// each counter's, each flag's, each team's, each unit's name's and each sound's place, by its
+/// first use, as `allocateCounter` and `allocateFlag` make one; and whether the list converting is
+/// the copy, and whose it is.
+#[derive(Debug)]
+struct Resolve<'a> {
+    by_name: BTreeMap<&'a str, usize>,
+    players: BTreeMap<&'a str, usize>,
+    person: Option<usize>,
+    objects: &'a BTreeSet<String>,
+    box_value: NonZeroU32,
+    team_entries: BTreeMap<&'a str, &'a TeamEntry>,
+    templates: BTreeMap<&'a str, &'a TeamTemplate>,
+    teams: BTreeMap<&'a str, usize>,
+    waypoints: BTreeMap<&'a str, usize>,
+    types: &'a BTreeMap<String, Option<DeclaredName>>,
+    delivers: &'a BTreeSet<String>,
+    names: BTreeMap<&'a str, usize>,
+    scripts: BTreeMap<ListName<'a>, usize>,
+    groups: BTreeMap<ListName<'a>, usize>,
+    counters: BTreeMap<ListName<'a>, usize>,
+    flags: BTreeMap<ListName<'a>, usize>,
+    sounds: BTreeMap<&'a str, usize>,
+    copy: bool,
+    this: Option<usize>,
+}
+
+impl MapScripts {
+    /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
+    /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
+    pub(crate) const RUN: [RunKind; 73] = {
+        use ParamType::{
+            Boolean, Comparison, Counter, Flag, Int, ObjectType, Real, Relation, Script,
+            ScriptSubroutine, Side, Sound, Team, Unit, Waypoint, WaypointPath,
+        };
+        const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
+        const fn kind(name: &'static str, params: &'static [ParamType]) -> RunKind {
+            RunKind { name, params }
+        }
+        [
+            kind("condition_true", &[]),
+            kind("named_destroyed", &[Unit]),
+            kind("timer_expired", &[Counter]),
+            kind("counter", &[Counter, Comparison, Int]),
+            kind("player_all_destroyed", &[Side]),
+            kind("flag", &[Flag, Boolean]),
+            kind("named_not_destroyed", &[Unit]),
+            kind("named_owned_by_player", &[Unit, Side]),
+            kind("named_attacked_by_player", &[Unit, Side]),
+            kind("named_kill", &[Unit]),
+            kind("named_damage", &[Unit, Int]),
+            kind("named_delete", &[Unit]),
+            kind(Self::WAREHOUSE, &[Unit, Int]),
+            kind("set_timer", &[Counter, Int]),
+            kind(Self::MSEC_TIMER, &[Counter, Real]),
+            kind("set_random_timer", &[Counter, Int, Int]),
+            kind(Self::RANDOM_MSEC_TIMER, &[Counter, Real, Real]),
+            kind("stop_timer", &[Counter]),
+            kind("restart_timer", &[Counter]),
+            kind("set_counter", &[Counter, Int]),
+            kind("increment_counter", &[Int, Counter]),
+            kind("decrement_counter", &[Int, Counter]),
+            kind("enable_script", &[Script]),
+            kind("disable_script", &[Script]),
+            kind("camera_fade_add", FADE),
+            kind("camera_fade_subtract", FADE),
+            kind("camera_fade_multiply", FADE),
+            kind("camera_fade_saturate", FADE),
+            kind("play_sound_effect", &[Sound]),
+            kind(Self::VOLUME, &[Sound, Real]),
+            kind("victory", &[]),
+            kind("defeat", &[]),
+            kind("set_flag", &[Flag, Boolean]),
+            kind("call_subroutine", &[ScriptSubroutine]),
+            kind("no_op", &[]),
+            kind(Self::RELATES, &[Side, Side, Relation]),
+            kind(
+                "create_named_on_team_at_waypoint",
+                &[Unit, ObjectType, Team, Waypoint],
+            ),
+            kind(
+                "create_unnamed_on_team_at_waypoint",
+                &[ObjectType, Team, Waypoint],
+            ),
+            kind("create_reinforcement_team", &[Team, Waypoint]),
+            kind("team_delete", &[Team]),
+            kind("team_merge_into_team", &[Team, Team]),
+            kind("move_team_to", &[Team, Waypoint]),
+            kind("move_named_unit_to", &[Unit, Waypoint]),
+            kind("team_follow_waypoints", &[Team, WaypointPath, Boolean]),
+            kind(
+                "team_follow_waypoints_exact",
+                &[Team, WaypointPath, Boolean],
+            ),
+            kind("named_follow_waypoints", &[Unit, WaypointPath]),
+            kind("named_follow_waypoints_exact", &[Unit, WaypointPath]),
+            kind("team_stop", &[Team]),
+            kind("named_stop", &[Unit]),
+            kind("team_hunt", &[Team]),
+            kind("named_hunt", &[Unit]),
+            kind("team_stop_and_disband", &[Team]),
+            kind("idle_all_units", &[]),
+            kind("team_guard", &[Team]),
+            kind("named_guard", &[Unit]),
+            kind("team_guard_position", &[Team, Waypoint]),
+            kind("team_guard_object", &[Team, Unit]),
+            kind("team_attack_team", &[Team, Team]),
+            kind("team_attack_named", &[Team, Unit]),
+            kind("named_attack_named", &[Unit, Unit]),
+            kind("named_attack_team", &[Unit, Team]),
+            kind("team_enter_named", &[Team, Unit]),
+            kind("named_enter_named", &[Unit, Unit]),
+            kind("team_garrison_specific_building", &[Team, Unit]),
+            kind("named_garrison_specific_building", &[Unit, Unit]),
+            kind("named_exit_all", &[Unit]),
+            kind("team_exit_all", &[Team]),
+            kind("exit_specific_building", &[Unit]),
+            kind("named_exit_building", &[Unit]),
+            kind("team_exit_all_buildings", &[Team]),
+            kind("team_garrison_nearest_building", &[Team]),
+            kind("named_garrison_nearest_building", &[Unit]),
+            kind("team_panic", &[Team, WaypointPath]),
+        ]
+    };
+
+    /// The action that sets how a player regards another.
+    const RELATES: &str = "player_relates_player";
+
+    /// The action that sets a supply dock's value.
+    const WAREHOUSE: &str = "warehouse_set_value";
+
+    /// The action that sets a timer of seconds.
+    const MSEC_TIMER: &str = "set_millisecond_timer";
+
+    /// The action that sets a timer of a random whole number of seconds.
+    const RANDOM_MSEC_TIMER: &str = "set_random_msec_timer";
+
+    /// The action that sets a sound's volume.
+    const VOLUME: &str = "audio_override_volume_type";
+
+    /// The prefix of the actions that set the fade.
+    const FADE: &str = "camera_fade_";
+
+    /// The mode's timer that runs the map's scripts each tick.
+    pub(crate) const TIMER: &str = "map_scripts";
+
+    /// The fields of the mode's state that hold what the map's scripts change, none sent to a
+    /// client: the frames run, and, by place, whether each script and each group is active, the
+    /// frame each script is next evaluated at, each counter's value and whether it counts down, a
+    /// timer, each flag's value, and how each player regards each, a row of the players' count a
+    /// player; the units the scripts keep, on a team or of a name: the id of each, each instance's
+    /// first among them, each team's first instance, newest first, each instance's state, and
+    /// whether one was set created, and the unit each name holds, -1 for none, as a unit gone leaves the list of units
+    /// alone (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
+    /// prototype's newest instance).
+    pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
+        let field = |kind| StateFieldDecl {
+            decl: StateDecl::new(kind, None).expect("a type's zero is its default"),
+            audience: Audience::None,
+        };
+        [
+            ("map_frame", StateType::Int),
+            ("map_active", StateType::BoolList),
+            ("map_next", StateType::IntList),
+            ("map_groups", StateType::BoolList),
+            ("map_counters", StateType::IntList),
+            ("map_timers", StateType::BoolList),
+            ("map_flags", StateType::BoolList),
+            ("map_regards", StateType::IntList),
+            ("map_unit_ids", StateType::IntList),
+            ("map_team_starts", StateType::IntList),
+            ("map_team_slots", StateType::IntList),
+            ("map_team_states", StateType::IntList),
+            ("map_teams_created", StateType::Bool),
+            ("map_deliveries", StateType::IntList),
+            ("map_name_holders", StateType::IntList),
+        ]
+        .into_iter()
+        .map(|(name, kind)| {
+            (
+                DeclaredName::new(name).expect("a field's name"),
+                field(kind),
+            )
+        })
+        .collect()
+    }
+
+    /// The frames of a second (`LOGICFRAMES_PER_SECOND`), as a script's delay counts them.
+    const FRAMES_PER_SECOND: i64 = 30;
+
+    /// The frames of a millisecond, `LOGICFRAMES_PER_MSEC_REAL`, as the game's `f32` holds it.
+    const FRAMES_PER_MS: f32 = 30.0 / 1000.0;
+
+    /// The most seconds a random timer of seconds draws from, whose frames fit the `i32` a timer
+    /// counts in: `i32::MAX / 30`.
+    const RANDOM_SECONDS_MAX: i64 = 71_582_788;
+
+    /// The scripts a multiplayer match of the map of `sides` runs, as `prepareForMP_or_Skirmish`
+    /// and `Player::initFromDict` leave them: the lists of the sides of the civilian faction,
+    /// each once, in the sides' order, then the first of them again, as the first human player
+    /// takes a copy of it, whose names of scripts, teams, counters and flags its qualifier sets
+    /// apart; every other side's list is dropped with its side, but for the last side left, which
+    /// the game keeps. A unit's name resolves by `names`, and no side's to a player; an error for
+    /// a parameter the mode reads of a type it does not, or of a value its kind does not take.
+    pub(crate) fn of_skirmish(sides: &[MapSide], names: ScriptNames<'_>) -> Result<Self, MapError> {
+        let mut kept: Vec<&MapSide> = sides.iter().collect();
+        let mut at = 0;
+        while at < kept.len() {
+            if kept[at].faction == Self::CIVILIAN {
+                at += 1;
+            } else if kept.len() == 1 {
+                break;
+            } else {
+                kept.remove(at);
+            }
+        }
+        let copied = sides.iter().find(|side| side.faction == Self::CIVILIAN);
+        let lists: Vec<RunList<'_>> = (kept.iter().map(|side| (false, *side)))
+            .chain(copied.map(|side| (true, side)))
+            .map(|(copy, side)| RunList {
+                copy,
+                this: None,
+                list: &side.scripts,
+            })
+            .collect();
+        Self::convert(&lists, &[], names)
+    }
+
+    /// The scripts a match of the map of `sides` and its `players` runs, as `ScriptEngine::update`
+    /// runs every side's list in the sides' order, none copied, each as its side's player's,
+    /// `<This Player>` of its scripts, and the neutral side's of none (campaign.md, Every side's
+    /// list runs), and how each player's side regards each other's, as `PlayerList::newGame` sets
+    /// it, and itself as an ally. A unit's name resolves by `names`, and a side's to its player,
+    /// `<Local Player>` to the person's; an error as `of_skirmish` gives one.
+    pub(crate) fn of_sides(
+        sides: &[MapSide],
+        players: &[MapPlayerData],
+        names: ScriptNames<'_>,
+    ) -> Result<Self, MapError> {
+        let lists: Vec<RunList<'_>> = (sides.iter())
+            .map(|side| RunList {
+                copy: false,
+                this: players.iter().position(|player| player.name == side.name),
+                list: &side.scripts,
+            })
+            .collect();
+        let mut converted = Self::convert(&lists, players, names)?;
+        if let Some(file) = &mut converted.file {
+            let side = |player: &MapPlayerData| {
+                let named = sides.iter().find(|side| side.name == player.name);
+                named.expect("a map's player is of its side")
+            };
+            file.regards = (players.iter())
+                .map(|player| {
+                    (players.iter())
+                        .map(|other| {
+                            let relation = if player.name == other.name {
+                                Relation::Friendly
+                            } else {
+                                MapPlayers::regard(side(player), side(other))
+                            };
+                            Self::relation_number(relation)
+                        })
+                        .collect()
+                })
+                .collect();
+        }
+        Ok(converted)
+    }
+
+    /// The names of the templates the calls of `sides`' scripts create, of the kinds the mode
+    /// runs, for the package to make a unit type of each.
+    pub(crate) fn object_types(sides: &[MapSide]) -> BTreeSet<&str> {
+        let lists = sides.iter().map(|side| &side.scripts);
+        let scripts = lists.flat_map(|list| {
+            let grouped = list.groups.iter().flat_map(|group| &group.scripts);
+            list.scripts.iter().chain(grouped)
+        });
+        let calls = scripts.flat_map(|script| {
+            let conditions = script.conditions.iter().flatten();
+            conditions
+                .chain(&script.actions)
+                .chain(&script.actions_false)
+        });
+        let runs = |call: &&MapScriptCall| {
+            let kind = call.kind.to_ascii_lowercase();
+            Self::RUN.iter().any(|run| run.name == kind)
+        };
+        let params = calls.filter(runs).flat_map(|call| &call.params);
+        params
+            .filter_map(|param| match param {
+                ScriptParam::Value {
+                    kind: ParamType::ObjectType,
+                    text,
+                    ..
+                } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `relation`'s number, as the original's `Relationship` numbers `ENEMIES`, `NEUTRAL` and
+    /// `ALLIES`.
+    const fn relation_number(relation: Relation) -> i64 {
+        match relation {
+            Relation::Hostile => 0,
+            Relation::Neutral => 1,
+            Relation::Friendly => 2,
+        }
+    }
+
+    /// The scripts of `lists`, in their order, of a map of `players`.
+    fn convert(
+        lists: &[RunList<'_>],
+        players: &[MapPlayerData],
+        names: ScriptNames<'_>,
+    ) -> Result<Self, MapError> {
+        let mut resolve = Resolve {
+            by_name: (names.units.iter().enumerate())
+                .filter_map(|(at, unit)| Some((unit.name.as_deref()?, at)))
+                .collect(),
+            players: (players.iter().enumerate())
+                .map(|(at, player)| (player.name.as_str(), at))
+                .collect(),
+            person: (players.iter()).position(|player| player.plays == MapPlays::Person),
+            objects: names.objects,
+            box_value: names.box_value,
+            team_entries: BTreeMap::new(),
+            templates: (names.templates.iter())
+                .map(|template| (template.name.as_str(), template))
+                .collect(),
+            teams: BTreeMap::new(),
+            waypoints: BTreeMap::new(),
+            types: names.types,
+            delivers: names.delivers,
+            names: BTreeMap::new(),
+            scripts: BTreeMap::new(),
+            groups: BTreeMap::new(),
+            counters: BTreeMap::new(),
+            flags: BTreeMap::new(),
+            sounds: BTreeMap::new(),
+            copy: false,
+            this: None,
+        };
+        for team in names.teams {
+            resolve.team_entries.entry(&team.name).or_insert(team);
+        }
+        for (at, waypoint) in names.waypoints.iter().enumerate() {
+            resolve.waypoints.entry(waypoint).or_insert(at);
+        }
+        resolve.place(lists);
+        let mut converted = Self::default();
+        let mut file = MapScriptsFile {
+            scripts: Vec::new(),
+            groups: Vec::new(),
+            counters: 0,
+            flags: 0,
+            names: 0,
+            sounds: Vec::new(),
+            teams: Vec::new(),
+            regards: Vec::new(),
+        };
+        for run in lists {
+            resolve.copy = run.copy;
+            resolve.this = run.this;
+            converted.list(run.list, &mut resolve, &mut file)?;
+        }
+        file.counters = resolve.counters.len();
+        file.flags = resolve.flags.len();
+        file.names = resolve.names.len();
+        let mut teams = vec![None; resolve.teams.len()];
+        for (name, place) in &resolve.teams {
+            teams[*place] = Some(converted.team(resolve.team_entries[name], &resolve));
+        }
+        file.teams = teams.into_iter().flatten().collect();
+        let mut sounds = vec![String::new(); resolve.sounds.len()];
+        for (name, place) in resolve.sounds {
+            name.clone_into(&mut sounds[place]);
+        }
+        file.sounds = sounds;
+        if !file.scripts.is_empty() {
+            converted.file = Some(file);
+        }
+        Ok(converted)
+    }
+
+    /// The faction of the sides whose scripts a multiplayer match keeps.
+    const CIVILIAN: &str = "FactionCivilian";
+
+    /// Adds the scripts of `list` to `file`: those outside a group, then each group's; a script
+    /// of a call that names no kind is dropped, written down, as the mode cannot tell what it does.
+    fn list<'a>(
+        &mut self,
+        list: &'a MapScriptList,
+        resolve: &mut Resolve<'a>,
+        file: &mut MapScriptsFile<String>,
+    ) -> Result<(), MapError> {
+        for script in &list.scripts {
+            if self.named(script) {
+                let entry = self.script(script, None, resolve)?;
+                file.scripts.push(entry);
+            }
+        }
+        for group in &list.groups {
+            let place = file.groups.len();
+            let start = file.scripts.len();
+            for script in &group.scripts {
+                if self.named(script) {
+                    let entry = self.script(script, Some(place), resolve)?;
+                    file.scripts.push(entry);
+                }
+            }
+            file.groups.push(GroupEntry {
+                name: group.name.clone(),
+                active: group.active,
+                subroutine: group.subroutine,
+                start,
+                end: file.scripts.len(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Whether each call of `script` names its kind; else its name is written down.
+    fn named(&mut self, script: &MapScript) -> bool {
+        if script.unnamed.is_some() {
+            self.unnamed.insert(script.name.clone());
+        }
+        script.unnamed.is_none()
+    }
+
+    /// The entry of `script`, of the group of place `group`.
+    fn script<'a>(
+        &mut self,
+        script: &'a MapScript,
+        group: Option<usize>,
+        resolve: &mut Resolve<'a>,
+    ) -> Result<ScriptEntry, MapError> {
+        let mut calls = |calls: &'a [MapScriptCall]| {
+            calls
+                .iter()
+                .map(|call| self.call(call, &script.name, resolve))
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let conditions = (script.conditions.iter())
+            .map(|all| calls(all))
+            .collect::<Result<_, _>>()?;
+        let actions = calls(&script.actions)?;
+        let actions_false = calls(&script.actions_false)?;
+        Ok(ScriptEntry {
+            name: script.name.clone(),
+            group,
+            active: script.active,
+            one_shot: script.one_shot,
+            subroutine: script.subroutine,
+            levels: [script.easy, script.normal, script.hard],
+            delay_frames: i64::from(script.delay_s) * Self::FRAMES_PER_SECOND,
+            conditions,
+            actions,
+            actions_false,
+            team: Self::condition_team(script, resolve),
+        })
+    }
+
+    /// The place of the team whose instances `script` runs for: the first team its conditions
+    /// name of several instances, else the last of one, as `ScriptEngine::setConditionTeam`
+    /// picks it, a template of fewer than 2 instances counting as one; none for no team.
+    fn condition_team<'a>(script: &'a MapScript, resolve: &mut Resolve<'a>) -> Option<i64> {
+        let named = (script.conditions.iter().flatten())
+            .flat_map(|call| &call.params)
+            .filter_map(|param| match param {
+                ScriptParam::Value {
+                    kind: ParamType::Team,
+                    text,
+                    ..
+                } => Some(text.as_str()),
+                _ => None,
+            })
+            .filter_map(|name| Some((name, *resolve.templates.get(name)?)));
+        let mut single = None;
+        let mut several = None;
+        for (name, template) in named {
+            if template.singleton || template.most_instances < 2 {
+                single = Some(name);
+            } else if several.is_none() {
+                several = Some(name);
+            }
+        }
+        let name = several.or(single)?;
+        resolve.team_entries.contains_key(name).then(|| {
+            let next = resolve.teams.len();
+            let at = *resolve.teams.entry(name).or_insert(next);
+            i64::try_from(at).expect("a place fits i64")
+        })
+    }
+
+    /// The entry of the team `base`, of the template of its name: a singleton's, kept as the
+    /// player's own team `team<player>` is, its creation's subroutine, as `runScript` finds it in
+    /// the lists' order, and its reinforcement, of the unit types the package made, each other
+    /// written down, and of no transport and no origin for a transport that delivers its payload
+    /// from the air, written down, as no script flies its delivery (09-zero-hour.md, A
+    /// reinforcement's delivery from the air).
+    fn team(&mut self, base: &TeamEntry, resolve: &Resolve<'_>) -> TeamEntry {
+        let place = |at: usize| i64::try_from(at).expect("a place fits i64");
+        let Some(template) = resolve.templates.get(base.name.as_str()) else {
+            return base.clone();
+        };
+        let first = |places: &BTreeMap<ListName<'_>, usize>, name: &str| {
+            let at = (places.get(&(false, name))).or_else(|| places.get(&(true, name)));
+            at.copied().map(place)
+        };
+        let on_create = &template.scripts.on_create;
+        let on_create = ScriptPlaces {
+            script: first(&resolve.scripts, on_create),
+            group: first(&resolve.groups, on_create),
+        };
+        let mut unit_type = |name: &str| match resolve.types.get(name) {
+            Some(Some(unit_type)) => Some(unit_type.clone()),
+            Some(None) => {
+                self.no_type.insert(name.to_owned());
+                None
+            }
+            None => None,
+        };
+        let members: Vec<TeamMember> = (template.units.iter())
+            .filter_map(|units| {
+                Some(TeamMember {
+                    unit_type: unit_type(&units.kind)?,
+                    count: i64::from(units.most),
+                })
+            })
+            .collect();
+        let delivers = resolve.delivers.contains(&template.transport);
+        let transport = (!template.transport.is_empty() && !delivers)
+            .then(|| unit_type(&template.transport))
+            .flatten();
+        let origin = (resolve.waypoints.get(template.origin.as_str()))
+            .filter(|_| !delivers)
+            .copied()
+            .map(place);
+        if delivers && !members.is_empty() {
+            self.delivers.insert(template.transport.clone());
+        }
+        let reinforcement = (!members.is_empty()).then_some(TeamReinforcement {
+            members,
+            origin,
+            transport,
+            starts_full: template.starts_full,
+            transports_exit: template.transports_exit,
+        });
+        TeamEntry {
+            singleton: template.singleton,
+            kept: template.name == format!("team{}", template.owner),
+            on_create: (on_create.script.is_some() || on_create.group.is_some())
+                .then_some(on_create),
+            reinforcement,
+            ..base.clone()
+        }
+    }
+
+    /// The call of `call`, of the script `script`: a kind the mode does not run with no
+    /// parameter, written down, as is a kind of a side's parameter on a map of no players, whose
+    /// sides name none; a kind it runs with each parameter as `MapParam` gives it, a
+    /// unit's name of no unit written down when an object of the original holds it, then as
+    /// `adjust` takes it; an error for parameters other than its kind's types, or a value the kind
+    /// does not take.
+    fn call<'a>(
+        &mut self,
+        call: &'a MapScriptCall,
+        script: &str,
+        resolve: &mut Resolve<'a>,
+    ) -> Result<CallEntry, MapError> {
+        let kind = call.kind.to_ascii_lowercase();
+        let sided = |run: &RunKind| run.params.contains(&ParamType::Side);
+        let runs = |run: &&RunKind| run.name == kind && !(resolve.players.is_empty() && sided(run));
+        let Some(run) = Self::RUN.iter().find(runs) else {
+            self.not_run.insert(kind.clone());
+            return Ok(CallEntry {
+                kind,
+                params: Vec::new(),
+            });
+        };
+        let refused = || MapError::ScriptParam(script.to_owned());
+        let typed = |(param, &want): (&ScriptParam, &ParamType)| matches!(param, ScriptParam::Value { kind, .. } if *kind == want);
+        if call.params.len() != run.params.len() || !call.params.iter().zip(run.params).all(typed) {
+            return Err(refused());
+        }
+        let place = |at: usize| i64::try_from(at).expect("a place fits i64");
+        let lost = |text: &String| MapParam::Lost(LostName { lost: text.clone() });
+        let mut params = Vec::with_capacity(call.params.len());
+        for param in &call.params {
+            let ScriptParam::Value {
+                kind,
+                int,
+                real,
+                text,
+            } = param
+            else {
+                return Err(refused());
+            };
+            params.push(match kind {
+                ParamType::Int => MapParam::Int(i64::from(*int)),
+                ParamType::Real => {
+                    MapParam::Decimal(game_float::to_num(*real).map_err(|_| refused())?)
+                }
+                ParamType::Comparison => {
+                    let at = usize::try_from(*int).map_err(|_| refused())?;
+                    MapParam::Operator(ParamType::COMPARISONS.get(at).ok_or_else(refused)?)
+                }
+                ParamType::Counter => {
+                    let next = resolve.counters.len();
+                    let counter = resolve.counters.entry((resolve.copy, text)).or_insert(next);
+                    MapParam::Int(place(*counter))
+                }
+                ParamType::Flag => {
+                    let next = resolve.flags.len();
+                    let flag = resolve.flags.entry((resolve.copy, text)).or_insert(next);
+                    MapParam::Int(place(*flag))
+                }
+                ParamType::Boolean => MapParam::Bool(*int != 0),
+                ParamType::Relation => MapParam::Int(i64::from(*int)),
+                ParamType::Sound => {
+                    let next = resolve.sounds.len();
+                    MapParam::Int(place(*resolve.sounds.entry(text).or_insert(next)))
+                }
+                ParamType::Script | ParamType::ScriptSubroutine => {
+                    let named = (resolve.copy, text.as_str());
+                    MapParam::Script(ScriptPlaces {
+                        script: resolve.scripts.get(&named).copied().map(place),
+                        group: resolve.groups.get(&named).copied().map(place),
+                    })
+                }
+                ParamType::Side => match resolve.player(text) {
+                    Some(at) => MapParam::Player(PlayerPlace { player: place(at) }),
+                    None => lost(text),
+                },
+                ParamType::Unit => {
+                    let unit = resolve.by_name.get(text.as_str()).copied();
+                    if unit.is_none() && resolve.objects.contains(text) {
+                        self.no_unit.insert(text.clone());
+                    }
+                    let next = resolve.names.len();
+                    let name = *resolve.names.entry(text).or_insert(next);
+                    MapParam::Unit(UnitPlace {
+                        name: place(name),
+                        unit: unit.map(place),
+                    })
+                }
+                ParamType::Team => {
+                    if resolve.team_entries.contains_key(text.as_str()) {
+                        let next = resolve.teams.len();
+                        let at = *resolve.teams.entry(text).or_insert(next);
+                        MapParam::Team(TeamPlace { team: place(at) })
+                    } else {
+                        lost(text)
+                    }
+                }
+                ParamType::Waypoint => match resolve.waypoints.get(text.as_str()) {
+                    Some(&at) => MapParam::Waypoint(WaypointPlace {
+                        waypoint: place(at),
+                    }),
+                    None => lost(text),
+                },
+                ParamType::WaypointPath => MapParam::Path(PathLabel {
+                    path: text.to_ascii_lowercase(),
+                }),
+                ParamType::ObjectType => match resolve.types.get(text) {
+                    Some(Some(unit_type)) => MapParam::Type(TypeName {
+                        unit_type: unit_type.clone(),
+                    }),
+                    Some(None) => {
+                        self.no_type.insert(text.clone());
+                        lost(text)
+                    }
+                    None => lost(text),
+                },
+
+                _ => return Err(refused()),
+            });
+        }
+        Self::adjust(&kind, &call.params, &mut params, resolve.box_value).ok_or_else(refused)?;
+        Ok(CallEntry { kind, params })
+    }
+
+    /// Turns `params`, of a call of `kind` whose parameters the file gives as `raw`, into what
+    /// the mode takes, none for a value it does not take: a dock's value into the money of its
+    /// boxes, `ceil(value / box_value)` of them, none below 0, as
+    /// `SupplyWarehouseDockUpdate::setCashValue` stores boxes (09-zero-hour.md, A dock's value is
+    /// its boxes' money); a timer's seconds into its frames, `ceil(s × 1000 × 0.03)` in `f32`, as
+    /// `setTimer` counts them; a random timer's seconds into whole seconds, cut toward 0, as
+    /// `GameLogicRandomValue` takes integers, of 0 to `RANDOM_SECONDS_MAX` (09-zero-hour.md, A draw
+    /// is the script's stream); a fade's levels, of 0 to 1, as they are, and its frames, 0 or
+    /// more, into milliseconds, `floor(f × 1000 / 30)`, which the mode's ticks of 30 a second
+    /// round up to the frames again; a volume's percent into a share, 0 or more, as
+    /// `doSoundOverrideVolume` divides it by 100; and a relation's number as it is, one of
+    /// `Relationship`'s three.
+    fn adjust(
+        kind: &str,
+        raw: &[ScriptParam],
+        params: &mut [MapParam],
+        box_value: NonZeroU32,
+    ) -> Option<()> {
+        let real = |at: usize| match raw.get(at)? {
+            ScriptParam::Value {
+                kind: ParamType::Real,
+                real,
+                ..
+            } => Some(*real),
+            _ => None,
+        };
+        match kind {
+            Self::WAREHOUSE => {
+                if let Some(MapParam::Int(value)) = params.get_mut(1) {
+                    let box_value = NonZeroU64::from(box_value);
+                    let boxes = u64::try_from(*value).unwrap_or(0).div_ceil(box_value.get());
+                    let money = boxes * box_value.get();
+                    *value = i64::try_from(money).expect("whole boxes of an `i32` value fit i64");
+                }
+            }
+            Self::MSEC_TIMER => {
+                let frames = (real(1)? * 1000.0 * Self::FRAMES_PER_MS).ceil();
+                *params.get_mut(1)? = MapParam::Int(Self::whole(frames)?);
+            }
+            Self::RANDOM_MSEC_TIMER => {
+                for at in [1, 2] {
+                    let seconds = Self::whole(real(at)?.trunc())?;
+                    if !(0..=Self::RANDOM_SECONDS_MAX).contains(&seconds) {
+                        return None;
+                    }
+                    *params.get_mut(at)? = MapParam::Int(seconds);
+                }
+            }
+            Self::RELATES => {
+                if !matches!(params.get(2)?, MapParam::Int(0..=2)) {
+                    return None;
+                }
+            }
+            Self::VOLUME => {
+                let share = real(1)? / 100.0;
+                if share < 0.0 {
+                    return None;
+                }
+                *params.get_mut(1)? = MapParam::Decimal(game_float::to_num(share).ok()?);
+            }
+            fade if fade.starts_with(Self::FADE) => {
+                for at in [0, 1] {
+                    if !(0.0..=1.0).contains(&real(at)?) {
+                        return None;
+                    }
+                }
+                for param in params.get_mut(2..5)? {
+                    let MapParam::Int(frames) = param else {
+                        return None;
+                    };
+                    if *frames < 0 {
+                        return None;
+                    }
+                    *frames = *frames * 1000 / Self::FRAMES_PER_SECOND;
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
+    /// `value`, a whole `f32`, as the game's `Int`; none past one.
+    fn whole(value: f32) -> Option<i64> {
+        // An `i32`'s range, whose ends, ±2³¹, an `f32` holds exactly.
+        let least = i32::MIN as f32;
+        let range = least..-least;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a whole `f32` within an `i32`"
+        )]
+        range.contains(&value).then(|| i64::from(value as i32))
+    }
+}
+
+impl<'a> Resolve<'a> {
+    /// The place of the player `name` names, as `getPlayerFromAsciiString` finds one, by its exact
+    /// name: `<Local Player>` the person, `<This Player>` the list's own; none of no player.
+    fn player(&self, name: &str) -> Option<usize> {
+        match name {
+            "<Local Player>" => self.person,
+            "<This Player>" => self.this,
+            name => self.players.get(name).copied(),
+        }
+    }
+
+    /// Places the first script and the first group of each name of `lists`, of the scripts the
+    /// match keeps, in the order `MapScripts::list` adds them.
+    fn place(&mut self, lists: &[RunList<'a>]) {
+        let mut scripts = 0;
+        let mut groups = 0;
+        for &RunList { copy, list, .. } in lists {
+            let grouped = list.groups.iter().flat_map(|group| &group.scripts);
+            for script in list.scripts.iter().chain(grouped) {
+                if script.unnamed.is_none() {
+                    self.scripts.entry((copy, &script.name)).or_insert(scripts);
+                    scripts += 1;
+                }
+            }
+            for group in &list.groups {
+                self.groups.entry((copy, &group.name)).or_insert(groups);
+                groups += 1;
+            }
+        }
+    }
+}
+
+impl MapScriptsFile<String> {
+    /// The file with each sound as the package names the game's, by `sounds`, and each the
+    /// package made none of lost.
+    pub(crate) fn named(
+        self,
+        sounds: &BTreeMap<String, Option<DeclaredName>>,
+    ) -> MapScriptsFile<NamedSound> {
+        let named = |lost: String| match sounds.get(&lost) {
+            Some(Some(sound)) => NamedSound::Sound {
+                sound: sound.clone(),
+            },
+            _ => NamedSound::Lost(LostName { lost }),
+        };
+        MapScriptsFile {
+            scripts: self.scripts,
+            groups: self.groups,
+            counters: self.counters,
+            flags: self.flags,
+            names: self.names,
+            sounds: self.sounds.into_iter().map(named).collect(),
+            teams: self.teams,
+            regards: self.regards,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
