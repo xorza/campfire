@@ -10,11 +10,14 @@ use crate::fact::Fact;
 #[derive(Debug, Default)]
 pub struct NamedScripts(Vec<NamedScript>);
 
-/// A script that data of the package at `package` names, to serve `role`.
+/// A script of the package at `package` that data of the package at `by` names, to serve `role`:
+/// the names of a package's scope it gives are `by`'s (06-script-api.md, A script means the names
+/// of the package that names it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedScript {
     pub package: PackageIndex,
     pub path: PackagePath,
+    pub by: PackageIndex,
     pub role: ScriptRole,
     pub params: ScriptParams,
 }
@@ -31,21 +34,9 @@ pub enum ScriptParams {
 impl Fact for NamedScripts {}
 
 impl NamedScripts {
-    /// Adds that data of the package at `package` names the script at `path` to serve `role`,
-    /// reading `params`.
-    pub fn name(
-        &mut self,
-        package: PackageIndex,
-        path: &PackagePath,
-        role: ScriptRole,
-        params: ScriptParams,
-    ) {
-        self.0.push(NamedScript {
-            package,
-            path: path.clone(),
-            role,
-            params,
-        });
+    /// Adds `script`, which data names.
+    pub fn name(&mut self, script: NamedScript) {
+        self.0.push(script);
     }
 
     /// Each script data names, in the order the modules named them.

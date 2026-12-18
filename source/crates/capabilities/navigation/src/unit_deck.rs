@@ -1,6 +1,5 @@
 use campfire_sim::StableId;
-
-use crate::deck::Deck;
+use campfire_units::Deck;
 
 /// A living unit's deck, by its unit's id (04-capabilities/navigation.md, Two kinds of deck).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

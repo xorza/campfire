@@ -25,8 +25,7 @@ pub enum OrderDropCause {
     /// An order the mode gives no rule for, as a scatter in a mode of no `[scatter]`, a guard in
     /// one of no `[guard]` or a hunt in one of no `[hunt]`.
     NoRule,
-    /// A guard of a unit with no idle scan or no sight, or a hunt of one with no idle scan
-    /// (04-capabilities/control.md, The mode's `[guard]` gives its numbers).
+    /// A hunt of a unit with no idle scan, whose filter of targets the hunt takes.
     NoScan,
     /// An order other than a move to a unit its player commands only by aims
     /// (04-capabilities/airfields.md, A unit may aim only).

@@ -9,8 +9,8 @@ fn body(id: StableId, x: i64, z: i64, radius: Num) -> IndexedBody {
         id,
         position: Vec3::new(Num::int(x), Num::ZERO, Num::int(z)),
         shape: Shape::Circle(Radius::new(radius).unwrap()),
-        layer: Layer::FIRST,
-        trampled: false,
+        layers: Layer::FIRST.into(),
+        opening: BodyOpening::NONE,
     }
 }
 
@@ -22,7 +22,7 @@ fn near_on(statics: &BodyIndex, layer: Layer, x: i64, z: i64, reach: Num) -> Vec
         Vec3::new(Num::int(x), Num::ZERO, Num::int(z)),
         reach,
         |body| {
-            assert_eq!(body.layer, layer);
+            assert!(body.layers.holds(layer));
             found.push(body.id);
         },
     );
@@ -88,7 +88,7 @@ fn the_index_finds_each_body_near_once_and_follows_its_changes() {
         moved[1],
         moved[2],
         IndexedBody {
-            layer: air,
+            layers: air.into(),
             ..body(above, -9, -10, Num::ONE)
         },
     ];
@@ -264,8 +264,8 @@ fn a_segment_is_blocked_exactly_when_a_body_comes_closer_reach() {
             shape: Shape::Circle(
                 Radius::new(Num::from_bits(next(3).cast_signed() * quarter)).unwrap(),
             ),
-            layer: Layer::FIRST,
-            trampled: false,
+            layers: Layer::FIRST.into(),
+            opening: BodyOpening::NONE,
         });
     }
     assert!(fine.update(&scattered));
@@ -305,7 +305,7 @@ fn a_layer_whose_rows_spread_wide_still_meets_exactly_its_bodies() {
     let mut ids = IdAllocator::default();
     let far = 1 << 18;
     let mut on = |layer: u8, z: i64| IndexedBody {
-        layer: Layer::new(layer),
+        layers: Layer::new(layer).into(),
         ..body(ids.allocate(), 0, z, Num::ONE)
     };
     let bodies = [on(0, 0), on(1, 2), on(0, far), on(1, far - 2)];
@@ -341,12 +341,12 @@ fn a_route_is_blocked_only_by_a_body_of_its_layer_the_last_update_put_in() {
     // comes 2 m from the second, not closer; one at (11, 5), 1 m. One on the second layer at
     // (5, 0) stands on the first leg, and blocks no walker of the first.
     let mut ids = IdAllocator::default();
-    let mut post = |x, z, layer| IndexedBody {
+    let mut post = |x, z, layer: Layer| IndexedBody {
         id: ids.allocate(),
         position: Vec3::from((x, 0, z)),
         shape: Shape::Circle(Radius::new(Num::ONE).unwrap()),
-        layer,
-        trampled: false,
+        layers: layer.into(),
+        opening: BodyOpening::NONE,
     };
     let (far, touching, near, above) = (
         post(5, 3, Layer::FIRST),

@@ -7,7 +7,7 @@ use campfire_measure::{Allocations, Kind, Scale};
 use campfire_script::{Budget, CallStart, Ctx, ListPlace, ScriptArgs, ScriptHost, ScriptId};
 use campfire_sim::{SimTick, StableId};
 use campfire_units::Units;
-use campfire_values::{DamageKind, DeathKind, UnitType};
+use campfire_values::{DamageKind, DeathKind, PackageIndex, UnitType};
 use criterion::Criterion;
 
 use crate::fixed_session::fixed_match::FixedMatch;
@@ -83,7 +83,7 @@ impl CallScene {
         let unit = self.unit;
         let handle = ctx.view().unit(unit).expect("a unit of the 3v3");
         let start = match case {
-            Case::Find | Case::Think => CallStart::think(unit, now),
+            Case::Find | Case::Think => CallStart::think(unit, PackageIndex::MODE, now),
             // The 3v3 lists its own script alone.
             Case::Weigh => CallStart::pure(ListPlace::FIRST, now),
         };

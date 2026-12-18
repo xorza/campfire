@@ -574,9 +574,12 @@ where
         };
         let low_pass = match event.low_pass {
             share if !positional || share <= 0.0 => None,
-            share if share <= 1.0 => Some(share),
-            _ => {
-                drop(SoundDropCause::Numbers);
+            share if share < 1.0 => Some(share),
+            // All of the frequencies heard is no low pass.
+            share => {
+                if share > 1.0 {
+                    drop(SoundDropCause::Numbers);
+                }
                 None
             }
         };

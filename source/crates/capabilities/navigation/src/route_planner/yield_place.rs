@@ -39,10 +39,11 @@ impl RoutePlanner {
         let own = walkable.clearance.walker().layer;
         let at = |position, side| IndexedBody {
             position,
-            layer: match side {
+            layers: match side {
                 LayerSide::Own => own,
                 LayerSide::Twin => walkable.twin.expect("a twin's side").layer(),
-            },
+            }
+            .into(),
             ..body
         };
         // A place on `side` that a route to it ends on, as a point over a deck is the deck's
@@ -57,7 +58,7 @@ impl RoutePlanner {
                 && passage.clears(place)
                 && asides
                     .iter()
-                    .filter(|aside| aside.layer == place.layer)
+                    .filter(|aside| aside.layers == place.layers)
                     .all(|aside| !aside.overlaps(placed))
         };
         let open = Walkable {

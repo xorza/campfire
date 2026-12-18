@@ -7,6 +7,7 @@ use campfire_sim::IdAllocator;
 use campfire_units::{Layer, Surfaces};
 
 use super::*;
+use crate::body_index::opening::BodyOpening;
 
 #[test]
 fn counts_kept_through_moves_are_those_counted_afresh() {
@@ -58,8 +59,8 @@ fn counts_kept_through_moves_are_those_counted_afresh() {
                     tenths(&mut rng, 20, 100),
                 ),
                 shape: Shape::Circle(Radius::new(tenths(&mut rng, 3, 16)).unwrap()),
-                layer: Layer::FIRST,
-                trampled: false,
+                layers: Layer::FIRST.into(),
+                opening: BodyOpening::NONE,
             },
             team: [
                 None,
@@ -175,8 +176,8 @@ fn the_cells_units_hold_are_marked_column_by_column() {
             id,
             position: Vec3::new(Num::int(x) + Num::HALF, Num::ZERO, Num::int(z) + Num::HALF),
             shape: Shape::Circle(radius),
-            layer: Layer::FIRST,
-            trampled: false,
+            layers: Layer::FIRST.into(),
+            opening: BodyOpening::NONE,
         },
         team: Some(Team::new(0)),
         standing: Standing::Movable,
@@ -224,8 +225,8 @@ fn a_cell_costs_by_whether_its_walker_may_move_the_units_of_its_team_in_it() {
             id,
             position,
             shape: Shape::Circle(Radius::new(Num::HALF).unwrap()),
-            layer: Layer::FIRST,
-            trampled: false,
+            layers: Layer::FIRST.into(),
+            opening: BodyOpening::NONE,
         },
         team,
         standing,

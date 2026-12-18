@@ -12,8 +12,8 @@ use crate::view::view_dice::ViewDice;
 pub(crate) mod dying_play;
 pub(crate) mod topple_curve;
 
-/// On a drawing's root whose unit dies or falls: how it moves from `since`, in app time, which
-/// its glide adds to the spot it stands on.
+/// On a drawing's root whose unit dies or falls: how it moves from `since`, by the match's clock,
+/// which its glide adds to the spot it stands on.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DyingDrawing {
     pub(crate) since: Duration,
@@ -72,7 +72,7 @@ impl DyingPose {
 }
 
 impl DyingDrawing {
-    /// Its pose at `now`, in app time; still before its start.
+    /// Its pose at `now`, by the match's clock; still before its start.
     pub(crate) fn pose(&self, now: Duration) -> DyingPose {
         let age = now.saturating_sub(self.since).as_secs_f32();
         match self.motion {

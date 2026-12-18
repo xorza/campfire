@@ -8,7 +8,7 @@ use campfire_package::{
 use campfire_script::{ListPlace, ModeScripts, ScriptId, StateValue};
 use campfire_sim::Capability;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_values::{Named, PackageName, Param, Scalar};
+use campfire_values::{ModifierId, Named, PackageName, Param, Scalar};
 
 const MODE_DATA: &str = "modes/ruled/data/mode.toml";
 /// The ruled mode's list: the rules package's script alone.
@@ -107,6 +107,43 @@ fn a_unit_type_s_ai_is_a_script_of_a_rules_package_the_mode_depends_on() {
             "{other}: {refused:?}"
         );
     }
+}
+
+#[test]
+fn a_shared_script_names_only_what_each_package_that_names_it_holds() {
+    const LANE: &str = "modes/lane/data/mode.toml";
+    const WALKER: &str = "heroes/walker/data/avatar.toml";
+    const UNITS: &str = "modes/lane/data/units.toml";
+    // A script of the rules package, the AI of a type of the walker's package, reads `kindled`.
+    let script = "fn on_think(ctx, unit) { let kindled = unit.has_modifier(\"kindled\"); }";
+    let imp = "\n[units.imp]\ntags = [\"test\"]\norders = { ai = { package = \"test-ai\", path = \
+               \"scripts/kindle.rhai\" }, think_ms = 250 }\n";
+    let held = "\n[modifiers.kindled]\n";
+    let mut base = PackageTree::of(TestMode::Lane);
+    base.edit("ai/scripts/kindle.rhai", Edit::Create(script));
+    base.edit(WALKER, Edit::Append(imp));
+    let refused = |tree: &PackageTree| {
+        let error = tree.load().unwrap_err();
+        assert!(
+            matches!(
+                &*error.problem,
+                LoadProblem::Unknown { of: ModifierId::NAMES, at: Place::Script(path), name }
+                    if path.as_str() == "scripts/kindle.rhai" && name == "kindled"
+            ),
+            "{error:?}"
+        );
+    };
+    // The mode's modifier is none of the walker's package; its own is the one the script means.
+    let mut mode_holds = base.clone();
+    mode_holds.edit(LANE, Edit::Append(held));
+    refused(&mode_holds);
+    base.edit(WALKER, Edit::Append(held));
+    base.load().unwrap();
+    // A type of the mode that takes the same AI needs the mode to hold one too.
+    base.edit(UNITS, Edit::Append(imp));
+    refused(&base);
+    base.edit(LANE, Edit::Append(held));
+    base.load().unwrap();
 }
 
 #[test]

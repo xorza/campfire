@@ -10,7 +10,9 @@ use campfire_values::{Relations, TagSet, Team};
 
 use crate::aside_depth::AsideDepth;
 use crate::blocking::Bearing;
+use crate::body_index::opening::BodyOpening;
 use crate::body_index::{BodyIndex, IndexedBody};
+use crate::body_layers::BodyLayers;
 use crate::crush_spec::CrushSide;
 use crate::gait::Gait;
 use crate::moves::Moves;
@@ -45,8 +47,8 @@ pub(crate) struct Steering {
     still_apart: Vec<IndexedBody>,
     /// The bodies of the units that walk, by layer, which a stuck walker searches for those it
     /// touches, and the buffer they are read into.
-    walking: BodyGrid<Layer, StableId>,
-    moving: Vec<Indexed<Layer, StableId>>,
+    walking: BodyGrid<BodyLayers, StableId>,
+    moving: Vec<Indexed<BodyLayers, StableId>>,
     /// The bodies of the units of a team that step aside, at the places they walk to, by layer
     /// and team, which no other friend that steps aside takes, and the buffer they are read into.
     asides: BodyGrid<AsideKey, StableId>,
@@ -66,11 +68,11 @@ pub(crate) struct Steering {
 
 /// A walker that may steer this tick: its unit, where it stands, the way it goes, as its brake
 /// reads it, if any, its team, if any, its gait and whether its route goes through its team's
-/// units, which say which idle friends it moves aside, its step, its kind, whether walkers keep it
-/// back, whether it passes through the others that pass, its route's goal, the unit it passes
-/// through, if any, the one its walk goes into or the container that let it out, how deep its walk
-/// is in a chain of steps aside, the crush of its type, if any, and how many waypoints ahead keep
-/// its layer.
+/// units, which say which idle friends it moves aside, its step, its kind, its layers, whether
+/// walkers keep it back, whether it passes through the others that pass, its route's goal, the unit
+/// it passes through, if any, the one its walk goes into or the container that let it out, how deep
+/// its walk is in a chain of steps aside, the crush of its type, if any, and how many waypoints
+/// ahead keep its layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Steered {
     pub id: StableId,
@@ -81,6 +83,7 @@ pub(crate) struct Steered {
     pub(crate) through: bool,
     pub(crate) step: Num,
     pub(crate) walker: Walker,
+    pub(crate) layers: BodyLayers,
     pub(crate) stuck: bool,
     pub(crate) passing: bool,
     pub(crate) goal: Vec3,
@@ -114,7 +117,7 @@ impl AsidePlace {
         Indexed {
             id: self.body.id,
             key: AsideKey {
-                layer: self.body.layer,
+                layer: self.body.layers.own(),
                 team: self.team,
             },
             body: Placed::new(self.body.position, self.body.shape),
@@ -244,7 +247,7 @@ impl Steering {
             if walks {
                 self.moving.push(Indexed {
                     id: body.id,
-                    key: body.layer,
+                    key: body.layers,
                     body: Placed::new(body.position, body.shape),
                 });
             } else {
@@ -565,7 +568,7 @@ impl Steering {
                         || ignores == Some(other.id)
                         || !touching
                         || !ahead
-                        || other.key != walker.layer
+                        || !other.key.meets(steered.layers)
                         || passes
                     {
                         return ControlFlow::Continue(());
@@ -578,8 +581,8 @@ impl Steering {
                         id: other.id,
                         position: other.body.position,
                         shape: other.body.shape,
-                        layer: other.key,
-                        trampled: false,
+                        layers: other.key,
+                        opening: BodyOpening::NONE,
                     });
                     ControlFlow::Continue(())
                 });
@@ -643,7 +646,7 @@ impl Steering {
         };
         blockers.clear();
         crossed.clear();
-        standing.near(body.layer, body.position, near, |other| {
+        standing.near(body.layers.own(), body.position, near, |other| {
             if other.id == body.id || passes(other) {
                 return;
             }
@@ -669,15 +672,15 @@ impl Steering {
         places: &mut Vec<IndexedBody>,
     ) {
         let holds = |key: AsideKey| {
-            key.team == team && (key.layer == body.layer || Some(key.layer) == twin)
+            key.team == team && (key.layer == body.layers.own() || Some(key.layer) == twin)
         };
         let near = Self::cells(grid, Self::YIELD_WINDOW) + grid.cell() / 2 + body.shape.bound();
         let of = |place: &Indexed<AsideKey, StableId>| IndexedBody {
             id: place.id,
             position: place.body.position,
             shape: place.body.shape,
-            layer: place.key.layer,
-            trampled: false,
+            layers: place.key.layer.into(),
+            opening: BodyOpening::NONE,
         };
         places.clear();
         self.asides.visit_near(body.position, near, |place| {

@@ -3,7 +3,7 @@
 
 use campfire_sim::{SimComponent, SnapshotError};
 
-use campfire_units::{Surface, UnitTypeCore};
+use campfire_units::UnitTypeCore;
 use campfire_values::TypeScope;
 
 use super::*;

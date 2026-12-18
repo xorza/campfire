@@ -20,12 +20,19 @@ use campfire_sim::{Capability, Position, SimComponent, SimWorld, SnapshotError, 
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, DashTo, Dead, Deaths, ForcedStep, Layer, Life, MapBook, Owner, SeenBy,
-    UnitTypeCore, Units,
+    BodyForm, BodyShape, DashTo, Dead, Deaths, Deck, ForcedStep, Layer, Life, MapBook, MatchDecks,
+    Owner, SeenBy, UnitTypeCore, Units,
 };
 use campfire_values::{ActionId, FilterData, Rank, Team, TypeScope, UnitType};
 use campfire_vision::{Sight, Vision};
 use serde::Serialize;
+
+/// A deck flat at `height` over a map of no other, 10 m each way about the origin.
+fn deck_over(game: &mut Match, height: Num) {
+    let [from, to] = [-10, 10].map(|x| [Num::int(x), Num::ZERO]);
+    let deck = Deck::new(from, to, Num::int(20), [height; 2]).unwrap();
+    game.insert_resource(MatchDecks::of_map(&[deck]));
+}
 
 /// A projectile type of 15 m/s, half a meter a tick, that hits enemies; homing, or along a line
 /// of `width` for `range` that ends at its first hit when `stop_on_hit`.

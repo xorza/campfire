@@ -330,7 +330,7 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
     );
     assert_eq!(
         navigation.surfaces,
-        [names.ground.clone(), names.water.clone()]
+        [&names.ground, &names.water, &names.rubble].map(Clone::clone)
     );
     // A walker's room is as wide as the original's `getRadiusAndCenter` makes its diameter, of
     // 10 m cells, in 32-bit arithmetic: a diameter between 10 and 20 counts 20; ⌊d / 10 + 0.3⌋,

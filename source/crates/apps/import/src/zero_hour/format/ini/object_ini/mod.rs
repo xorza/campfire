@@ -11,6 +11,7 @@ use crate::zero_hour::format::ini::object_ini::object_reading::{
     OPEN_ALONE, OPEN_WITH_VALUE, OpenObject, Reading,
 };
 
+pub(crate) mod die_end;
 pub(crate) mod draw_module;
 pub(crate) mod fight_data;
 pub(crate) mod geometry;

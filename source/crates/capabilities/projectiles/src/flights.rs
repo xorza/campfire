@@ -403,7 +403,8 @@ impl TickFlights<'_> {
     /// that center by at most its type's `follow`, with its count of points kept. At its point, its
     /// sphere of half its width meets the volumes of the living units its type's `hits` selects,
     /// and of the unit it aimed at, never its source's: the one of the lowest stable id is its hit,
-    /// and it ends there.
+    /// and it ends there. One that falls through a deck stops on it, and ends there if it hits no
+    /// unit (04-capabilities/combat.md, A shot meets the deck over its point).
     fn curve(
         &mut self,
         targets: &Targets<'_, '_>,
@@ -464,6 +465,8 @@ impl TickFlights<'_> {
         let curve = Curve::new(from, end, &shape, ground.highest_along(from, end));
         let point = curve.point(steps, points);
         let here = ground.point(position.get());
+        let decked = targets.decks().fallen_through(here, point);
+        let point = decked.unwrap_or(point);
         let moved = ground.position(point);
         if !moved.within_bound() {
             self.reach(fired, Reached::End, hit(position.get(), flown, None));
@@ -485,11 +488,16 @@ impl TickFlights<'_> {
             aimed,
             hits: &spec.hits,
         };
-        let Some(met) = self.met(targets, sphere) else {
-            return false;
-        };
-        self.end_on(fired, targets, met, hit(moved, flown, step.normalized()));
-        true
+        let hit = hit(moved, flown, step.normalized());
+        if let Some(met) = self.met(targets, sphere) {
+            self.end_on(fired, targets, met, hit);
+            return true;
+        }
+        if decked.is_some() {
+            self.reach(fired, Reached::End, hit);
+            return true;
+        }
+        false
     }
 
     /// Flies `aloft` a step of its steer (04-capabilities/actions.md, A projectile may be steered).
@@ -516,7 +524,8 @@ impl TickFlights<'_> {
     /// width meets the volumes of the living units its type's `hits` selects, and of the unit it
     /// aimed at, never its source's (04-capabilities/actions.md, A steered flight meets the units
     /// on its way): the one of the lowest stable id is its hit, and it ends there; one that tracks
-    /// no unit ends at its point, unless it falls.
+    /// no unit ends at its point, unless it falls. One that falls through a deck, unless it coasts,
+    /// stops and ends on it, as a curve does.
     fn steered(
         &mut self,
         targets: &Targets<'_, '_>,
@@ -660,6 +669,11 @@ impl TickFlights<'_> {
                 }
             }
         };
+        // One that coasts is inert, so no deck ends it.
+        let decked = (!coasts)
+            .then(|| targets.decks().fallen_through(here, point))
+            .flatten();
+        let point = decked.unwrap_or(point);
         let moved = ground.position(point);
         let grounded = ground.metric() == Metric::Planar && moved.y < Num::ZERO;
         if !moved.within_bound() || grounded {
@@ -698,7 +712,8 @@ impl TickFlights<'_> {
             self.end_on(fired, targets, met, hit(moved, flown, direction));
             return true;
         }
-        if tracked.is_none() && fell_from.is_none() && point == to {
+        let arrived = tracked.is_none() && fell_from.is_none() && point == to;
+        if decked.is_some() || arrived {
             self.reach(fired, Reached::End, hit(moved, flown, direction));
             return true;
         }
@@ -709,13 +724,13 @@ impl TickFlights<'_> {
     /// rest): it stands below where it fell from by its drop over the ticks it fell, each tick's
     /// point computed from the start. Its sphere of half its width there meets the volumes of the
     /// living units its type's `hits` selects, and of the unit it aimed at, never its source's, the
-    /// one of the lowest stable id its hit, where it ends; else it ends where its height falls
-    /// below its end height, where its sphere meets the volume of a living unit its fall's `over`
-    /// selects, or, on a planar map, on the ground, held there, as Zero Hour's bomb dies once below
-    /// its `HeightDieUpdate`'s height, over the structures under it of
-    /// `TargetHeightIncludesStructures` (04-capabilities/actions.md, A fall may end over the
-    /// structures under it), and its physics holds it to the ground; and where its drop leaves the
-    /// world's bound or what a number holds.
+    /// one of the lowest stable id its hit, where it ends; else it ends where its height over the
+    /// deck or the ground under it falls below its end height, where its sphere meets the volume of
+    /// a living unit its fall's `over` selects, or, on a planar map, on the ground, held there, as
+    /// Zero Hour's bomb dies once below its `HeightDieUpdate`'s height, over the structures under
+    /// it of `TargetHeightIncludesStructures` (04-capabilities/actions.md, A fall may end over the
+    /// structures under it), and its physics holds it to the ground; on a deck it falls through, as
+    /// a curve does; and where its drop leaves the world's bound or what a number holds.
     fn fall(
         &mut self,
         targets: &Targets<'_, '_>,
@@ -761,6 +776,9 @@ impl TickFlights<'_> {
         } else {
             stands
         };
+        let [here, below] = [position.get(), stands].map(|at| ground.point(at));
+        let decked = targets.decks().fallen_through(here, below);
+        let stands = decked.map_or(stands, |at| ground.position(at));
         *position = Position::from(stands);
         state.steps = steps;
         let sphere = Sphere {
@@ -778,7 +796,8 @@ impl TickFlights<'_> {
             self.end_on(fired, targets, met, hit(stands));
             return true;
         }
-        if grounded || stands.y < fall.end_height || over {
+        let height = targets.decks().height_over(ground, stands);
+        if grounded || decked.is_some() || height < fall.end_height || over {
             self.reach(fired, Reached::End, hit(stands));
             return true;
         }

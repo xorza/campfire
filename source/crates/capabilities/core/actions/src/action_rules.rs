@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookAt, BookCx, BookError, BookPlace, NamedScripts, NamedTexts, ScriptParams, Section,
-    SourceKind, UnitTypeData,
+    BookAt, BookCx, BookError, BookPlace, NamedScript, NamedScripts, NamedTexts, ScriptParams,
+    Section, SourceKind, UnitTypeData,
 };
 use campfire_script::ScriptRole;
 use campfire_sim::Capability;
@@ -57,7 +57,13 @@ impl Actions {
             for action in actions.into_iter().flat_map(|actions| actions.0.values()) {
                 if let Some(script) = &action.keys.script {
                     let params = ScriptParams::Named(action.keys.params.keys().cloned().collect());
-                    scripts.name(package, script, ScriptRole::Action, params);
+                    scripts.name(NamedScript {
+                        package,
+                        path: script.clone(),
+                        by: package,
+                        role: ScriptRole::Action,
+                        params,
+                    });
                 }
             }
         }

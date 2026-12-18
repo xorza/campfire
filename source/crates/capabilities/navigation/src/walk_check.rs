@@ -5,6 +5,7 @@ use campfire_sim::IdAllocator;
 use campfire_units::{Body, MapBook, WallBook};
 use campfire_values::UnitType;
 
+use crate::body_index::opening::BodyOpening;
 use crate::body_index::{BodyIndex, IndexedBody};
 use crate::deck_book::DeckBook;
 use crate::deck_joins::LayerSide;
@@ -66,12 +67,14 @@ impl WalkCheck<'_> {
             .placed
             .iter()
             .map(|placed| {
-                IndexedBody::of(
-                    ids.allocate(),
-                    placed.position,
-                    &placed.body,
-                    placed.trampled,
-                )
+                let opening = BodyOpening {
+                    trampled: placed.trampled,
+                    surface: None,
+                };
+                IndexedBody {
+                    opening,
+                    ..IndexedBody::of(ids.allocate(), placed.position, &placed.body)
+                }
             })
             .collect();
         for (placed, body) in self.placed.iter().zip(&structures) {

@@ -875,7 +875,7 @@ pub mod internals {
                     ctx.begin_alone(world, start).unwrap();
                 }
                 ProbeRole::Ai => ctx
-                    .begin_alone(world, CallStart::think(actor, now))
+                    .begin_alone(world, CallStart::think(actor, PackageIndex::MODE, now))
                     .unwrap(),
                 ProbeRole::Bot => {
                     let player_slot = PlayerSlot::new(0);

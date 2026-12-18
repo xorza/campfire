@@ -48,12 +48,12 @@ fn a_call_draws_from_its_payers_budget_and_only_a_call_no_player_causes_waits() 
         (paid(mode), Some(BudgetOf::Player(slot)), Spent::Fails),
         // A think, of any unit's, and a pure hook, which draws from none.
         (
-            CallStart::think(unit, now),
+            CallStart::think(unit, PackageIndex::MODE, now),
             Some(BudgetOf::Think),
             Spent::Waits,
         ),
         (
-            paid(CallStart::think(unit, now)),
+            paid(CallStart::think(unit, PackageIndex::MODE, now)),
             Some(BudgetOf::Think),
             Spent::Waits,
         ),

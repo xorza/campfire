@@ -76,7 +76,6 @@ impl RouteBudget {
         self.count(planned.work);
         self.searches.add(1);
         // A widening: `u64::from` is no const fn.
-        // A widening: `u64::from` is no const fn.
         self.cells.add(planned.expanded as u64);
     }
 

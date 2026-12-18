@@ -3,11 +3,13 @@ use std::collections::BTreeMap;
 use campfire_geometry::{Bounds, PolygonError};
 use campfire_math::{Distance, Num};
 use campfire_navigation::{
-    DeckBook, DeckData, DeckLayer, DeckLayerData, DeckProblem, MapNavigationData, MapPathsData,
-    MapProblem, ModeNavigationData, Navigation, NavigationDataError, PathData, PathWalk, WalkCheck,
-    Walker, WalkerKinds, WallData, WallNames,
+    DeckBook, DeckData, DeckLayer, DeckLayerData, MapNavigationData, MapPathsData, MapProblem,
+    ModeNavigationData, Navigation, NavigationDataError, PathData, PathWalk, WalkCheck, Walker,
+    WalkerKinds, WallData, WallNames,
 };
-use campfire_units::{BodyShape, Layer, MapBook, MapPointError, Surface, Surfaces, WallBook};
+use campfire_units::{
+    BodyShape, DeckProblem, Layer, MapBook, MapPointError, Surface, Surfaces, WallBook,
+};
 use campfire_values::{NameId, Relation};
 
 use super::*;

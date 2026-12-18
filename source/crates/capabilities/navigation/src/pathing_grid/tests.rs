@@ -1,8 +1,8 @@
 use campfire_geometry::{Bounds, Polygon, Radius, Shape};
 use campfire_sim::IdAllocator;
-use campfire_units::{MapBook, Surfaces, Wall};
+use campfire_units::{BodyForm, BodyShape, Deck, MapBook, Surfaces, Wall};
 
-use crate::deck::Deck;
+use crate::body_index::opening::BodyOpening;
 use crate::deck_book::DeckBook;
 
 use super::*;
@@ -112,8 +112,8 @@ fn a_static_body_blocks_the_cells_closer_than_the_two_radii() {
         id: ids.allocate(),
         position: at(Num::ZERO, Num::ZERO),
         shape: Shape::Circle(Radius::new(Num::ONE).unwrap()),
-        layer: Layer::FIRST,
-        trampled: false,
+        layers: Layer::FIRST.into(),
+        opening: BodyOpening::NONE,
     };
     follow(&mut grid, &mut index, &[tower]);
     let small = ["......", "......", "..##..", "..##..", "......", "......"];
@@ -129,15 +129,15 @@ fn a_static_body_blocks_the_cells_closer_than_the_two_radii() {
         id: ids.allocate(),
         position: at(Num::int(2), -(Num::int(1) + Num::HALF)),
         shape: Shape::Circle(Radius::new(Num::HALF).unwrap()),
-        layer: Layer::FIRST,
-        trampled: false,
+        layers: Layer::FIRST.into(),
+        opening: BodyOpening::NONE,
     };
     let corner = IndexedBody {
         id: ids.allocate(),
         position: at(-(Num::int(2) + Num::HALF), Num::int(2) + Num::HALF),
         shape: Shape::Circle(Radius::new(Num::HALF).unwrap()),
-        layer: Layer::FIRST,
-        trampled: false,
+        layers: Layer::FIRST.into(),
+        opening: BodyOpening::NONE,
     };
     follow(&mut grid, &mut index, &[tower, post, corner]);
     let small = ["......", "....##", "..##..", "..##..", "......", "#....."];
@@ -165,7 +165,7 @@ fn a_static_body_blocks_the_cells_closer_than_the_two_radii() {
     assert_eq!(drawn(&grid, air()), ["......"; 6]);
     let cloud = IndexedBody {
         id: ids.allocate(),
-        layer: air().layer,
+        layers: air().layer.into(),
         ..tower
     };
     follow(&mut grid, &mut index, &[tower, post, corner, cloud]);
@@ -256,8 +256,8 @@ fn a_wall_blocks_its_cells_and_those_a_walker_comes_closer_to_and_no_body_opens_
         id: IdAllocator::default().allocate(),
         position: Vec3::ZERO,
         shape: Shape::Circle(Radius::new(Num::ONE).unwrap()),
-        layer: Layer::FIRST,
-        trampled: false,
+        layers: Layer::FIRST.into(),
+        opening: BodyOpening::NONE,
     };
     index.update(&[tower]);
     grid.update(&index);
@@ -371,6 +371,23 @@ fn a_deck_opens_a_corridor_on_its_layer_and_walls_the_ground_where_it_stands_low
     };
     assert!(grid.serving(on_deck).is_some());
     assert!(grid.serving(small_deck).is_none());
+    // At the deck's ends, past x = ±3, its walker is on the ground too, and one on the ground that
+    // the deck would hold up there, to x = ±(3 + 1 + 2 + 1) and z = ±2, on the deck too; over the
+    // deck, past it and in the air neither is.
+    let body = |layer| BodyForm::new(BodyShape::circle(Num::ONE).unwrap(), layer).at(Num::ZERO);
+    let other = |layer, x: i64, z: i64| {
+        let at = Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
+        grid.end_layer(&body(layer), at)
+    };
+    assert_eq!(other(deck_layer, 3, 0), None);
+    assert_eq!(other(deck_layer, 4, 0), Some(Layer::FIRST));
+    assert_eq!(other(Layer::FIRST, 3, 0), None);
+    for (x, z) in [(4, 0), (-7, 2), (7, -2)] {
+        assert_eq!(other(Layer::FIRST, x, z), Some(deck_layer), "{x} {z}");
+    }
+    assert_eq!(other(Layer::FIRST, 8, 0), None);
+    assert_eq!(other(Layer::FIRST, 4, 3), None);
+    assert_eq!(other(air().layer, 4, 0), None);
 }
 
 #[test]

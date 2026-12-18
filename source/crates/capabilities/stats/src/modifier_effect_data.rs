@@ -56,9 +56,9 @@ impl Listed for ModifierEffectData {
         let add = MemberDecl::call(
             "add_modifier",
             &[&["unit", "id"], &["unit", "id", "duration_ms"]],
-            "applies the modifier `id` of the script's package to `unit` from the acting unit, with \
-             the call's action at its rank, which gives each param the modifier reads and does not \
-             declare, and returns its handle",
+            "applies the modifier `id` of the package that names the script to `unit` from the \
+             acting unit, with the call's action at its rank, which gives each param the modifier \
+             reads and does not declare, and returns its handle",
         )
         .applies(Applies::WithAction);
         api.call(add, |ctx: &mut Ctx, target: Unit, id: ModifierId| {

@@ -21,7 +21,7 @@ use bevy::picking::events::{Pointer, PointerClick, PointerPress};
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::render::RenderPlugin;
 use bevy::render::settings::WgpuSettings;
-use bevy::time::{TimePlugin, TimeUpdateStrategy};
+use bevy::time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use bevy::window::{ExitCondition, WindowPlugin};
 use bevy::winit::WinitPlugin;
 use bevy::world_serialization::WorldAsset;
@@ -31,10 +31,9 @@ use campfire_client_files::{ColorsFile, HudFile, PickingFile, SelectingFile};
 use campfire_common::Tick;
 use campfire_geometry::Metric;
 use campfire_host::{JoinState, ReceivedTick, ShownTick, TickRun};
-use campfire_navigation::DeckBook;
-use campfire_sim::{EntityIndex, SimTick, Unpredicted};
+use campfire_sim::{EntityIndex, MatchRate, SimTick, Unpredicted};
 use campfire_test_packages::TestMode;
-use campfire_units::{MapBook, MatchGround};
+use campfire_units::{MapBook, MatchDecks, MatchGround};
 
 use crate::input_map::InputMap;
 use crate::selection::Selection;
@@ -57,6 +56,14 @@ pub(crate) fn view() -> App {
     app.init_asset::<StandardMaterial>();
     add_match(&mut app);
     app
+}
+
+/// Runs the match of `app` at `hz` ticks a second, the rate of its session and of its clock.
+pub(crate) fn at_rate(app: &mut App, hz: u32) {
+    let rate = MatchRate::new(NonZeroU32::new(hz).expect("a rate"));
+    let mut fixed = app.world_mut().resource_mut::<Time<Fixed>>();
+    fixed.set_timestep(rate.length());
+    app.insert_resource(rate);
 }
 
 /// Has the client of `app` play its match: the second player slot of the lane mode, of its
@@ -117,7 +124,7 @@ pub(crate) fn add_match(app: &mut App) {
     app.init_resource::<TickRun>();
     app.init_resource::<MapBook>();
     app.insert_resource(MatchGround::of(&MapBook::default()));
-    app.init_resource::<DeckBook>();
+    app.init_resource::<MatchDecks>();
     app.init_resource::<ActionBook>();
     app.insert_resource(SlotKindBook(Arc::default()));
     let hz = NonZeroU32::new(30).expect("a rate");

@@ -6,7 +6,7 @@ use campfire_declarations::{BookCx, BookError, NameSets, NamedScripts, NamedText
 use campfire_mode::{MapData, ModeData};
 use campfire_names::{Filter, KindNames, NameHeld};
 use campfire_units::{PoolId, TypeParamsData};
-use campfire_values::{ActionId, ModifierId, NameKind, Named, Names, Param, ResourceId, TextId};
+use campfire_values::{ActionId, ModifierId, NameKind, Named, Names, Param, ResourceId};
 
 /// The names of a match's packages that scripts and data name, each kind of id as the names its
 /// module declares, and the names of no id of their own as the modules' sections give them: what
@@ -102,7 +102,7 @@ impl LoadNames {
                 let resources = resources.map_or(&no_resources, |resources| &**resources);
                 CostTarget::named(pools, resources, name).is_some()
             }
-            ModifierId::NAMES | ActionId::NAMES | TextId::NAMES | Param::NAMES | Filter::NAMES => {
+            ModifierId::NAMES | ActionId::NAMES | Param::NAMES | Filter::NAMES => {
                 return None;
             }
             _ => false,

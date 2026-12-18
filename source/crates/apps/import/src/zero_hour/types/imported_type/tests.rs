@@ -280,6 +280,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             vision: None,
             wander: None,
             trampled: false,
+            remains: None,
         })
     };
     let stands = |body| {
@@ -309,6 +310,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             vision: None,
             wander: None,
             trampled: false,
+            remains: None,
         })
     };
     // A structure stands of the tag of its kind, and one of a body, not small, flattens the
@@ -343,8 +345,8 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
         drives(half(61), int(90), half(13), int(20), Gait::Step)
     );
     // The boat moves by its hull on the surface water alone, and the amphibian by its treads on
-    // the ground and the water, each a cylinder of 6.5 by 20 (09-zero-hour.md, Water is a
-    // surface).
+    // the ground, the water and rubble, each a cylinder of 6.5 by 20 (09-zero-hour.md, Water is
+    // a surface; 09-zero-hour.md, A dead building stands as rubble).
     let on = |speed, turn_rate, surfaces: &[&str]| {
         let mut unit = drives(speed, turn_rate, half(13), int(20), Gait::Step).into_unit();
         let surfaces = surfaces.iter().map(|&name| declared(name)).collect();
@@ -354,7 +356,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     assert_eq!(of("Boat").unwrap(), on(int(20), int(60), &["water"]));
     assert_eq!(
         of("Amphibian").unwrap(),
-        on(half(61), int(90), &["ground", "water"])
+        on(half(61), int(90), &["ground", "water", "rubble"])
     );
     // Under the game's default gravity of 900 a second squared, the helicopter's lift of 120
     // lifts it not, so its flight is none the engine holds; under the shipped 64, it hovers at
@@ -569,6 +571,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
                 declared("wall")
             ])),
             trampled: true,
+            remains: None,
             ..stands(body(boxed([half(55), int(2)]), int(10))).into_unit()
         })
     );
@@ -918,6 +921,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             deck: None,
             flattens: false,
             trampled: false,
+            remains: None,
             crush: None,
             topple: None,
             mover: None,
@@ -1609,6 +1613,55 @@ Object Hut
     DestructionDelay = 2000
   End
 End
+Object Cottage
+  KindOf = STRUCTURE
+  Geometry = CYLINDER
+  GeometryMajorRadius = 9.0
+  Body = StructureBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  Behavior = GarrisonContain ModuleTag_03
+  End
+End
+ObjectReskin Barn Cottage
+End
+Object Depot
+  KindOf = STRUCTURE
+  Geometry = CYLINDER
+  GeometryMajorRadius = 9.0
+  Body = StructureBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  Behavior = SlowDeathBehavior ModuleTag_03
+    DestructionDelay = 3000
+  End
+End
+Object Kiosk
+  KindOf = STRUCTURE
+  Geometry = CYLINDER
+  GeometryMajorRadius = 9.0
+  Body = StructureBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+End
+Object Sign
+  KindOf = STRUCTURE
+  GeometryIsSmall = Yes
+  Body = StructureBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  Behavior = KeepObjectDie ModuleTag_03
+  End
+End
+Object Bomb
+  Geometry = CYLINDER
+  GeometryMajorRadius = 9.0
+  Body = ActiveBody ModuleTag_02
+    MaxHealth = 100.0
+  End
+  Behavior = FXListDie ModuleTag_03
+  End
+End
 "]));
     rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
     let of = |name: &str| ImportedType::of(rules.objects.named(name).unwrap(), &rules);
@@ -1736,4 +1789,20 @@ End
     };
     let ways = OnDeathData::Ways(vec![crush, DeathWayData::kept(2000)]);
     assert_eq!(kept("Hut"), ways);
+    // A cottage no die module of which destroys it, and its reskin, stay dead as rubble, the
+    // ground of a depot too while its slow death keeps it; a kiosk of no die module goes at once
+    // with its body, a small sign, of no body, stays and leaves no ground, and a bomb its die
+    // modules leave goes, as no structure.
+    let rubble = Some(RemainsData(declared("rubble")));
+    let left = |name: &str| {
+        let unit = of(name).unwrap().into_unit();
+        (unit.combat.unwrap().on_death, unit.remains)
+    };
+    for name in ["Cottage", "Barn"] {
+        assert_eq!(left(name), (Some(OnDeathData::Stay), rubble.clone()));
+    }
+    assert_eq!(left("Depot"), (Some(ms(3000)), rubble));
+    assert_eq!(left("Kiosk"), (None, None));
+    assert_eq!(left("Sign"), (Some(OnDeathData::Stay), None));
+    assert_eq!(left("Bomb"), (None, None));
 }

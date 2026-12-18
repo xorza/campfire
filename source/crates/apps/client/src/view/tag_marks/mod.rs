@@ -14,6 +14,7 @@ use campfire_values::{Tag, TagSet, UnitTags};
 use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::match_colors::{MatchColors, Paint, Tint};
 use crate::view::match_hud::MatchHud;
+use crate::view::view_clock::ViewClock;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
 
 /// Marks each drawn unit by the tags it holds, as the HUD file's tag marks say: tints its models,
@@ -98,7 +99,7 @@ impl TagMarksPlugin {
     /// each of its marks faded out and it holds none, or its drawing went; no other drawing is
     /// read.
     fn fade(
-        (marks, time): (Res<'_, TagMarks>, Res<'_, Time>),
+        (marks, time): (Res<'_, TagMarks>, Res<'_, Time<ViewClock>>),
         mut fading: ResMut<'_, FadingMarks>,
         tagged: Tagged<'_, '_>,
         roots: Query<'_, '_, (&DrawingOf, Option<&Children>)>,

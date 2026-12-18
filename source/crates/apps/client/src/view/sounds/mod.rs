@@ -19,7 +19,7 @@ use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::common_conditions::resource_exists;
 use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::math::Vec3;
-use bevy::time::Time;
+use bevy::time::{Time, Virtual};
 use bevy::transform::components::{GlobalTransform, Transform};
 use campfire_actions::PublicTimers;
 use campfire_client_files::{
@@ -62,6 +62,7 @@ use crate::view::sounds::sound_play::{PlayStop, SoundPlay};
 use crate::view::sounds::timer_watch::PlayerTimers;
 use crate::view::sounds::type_sounds::{TypeSounds, UnitPlay};
 use crate::view::sounds::unit_sound_state::{SoundFacts, UnitAsk, UnitSoundState};
+use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 use crate::view::view_systems::ViewSystems;
 
@@ -69,6 +70,7 @@ mod announcer_queue;
 mod event_files;
 mod file_pick;
 mod held_plays;
+mod low_pass;
 mod match_announcer;
 mod play_portions;
 mod playlist;
@@ -235,6 +237,15 @@ type SoundingRoots<'w, 's> = Query<
 type PlayerTimerRows<'w, 's> =
     Query<'w, 's, (&'static Player, &'static Team, &'static PublicTimers), Allow<Unpredicted>>;
 
+/// What says whether a play is heard, and whether it starts still: the player, the fog, where the
+/// listener hears from, and the frame's time, which a pause stops.
+type Listening<'w, 's> = (
+    OwnPlayer<'w, 's>,
+    Option<Res<'w, MatchFog>>,
+    Res<'w, Hearing>,
+    Res<'w, Time<Virtual>>,
+);
+
 /// The cameras of the world's view, the one a play off the screen is muffled by.
 type ViewCameras<'w, 's> =
     Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera3d>>;
@@ -258,6 +269,12 @@ struct Ears;
 struct Hearing {
     at: Vec3,
     zoom: f32,
+}
+
+/// A pause of the match, with the count of plays started before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MatchPause {
+    started: u64,
 }
 
 /// How the listener hears a positional play this frame: the share of its volume its distance and
@@ -302,6 +319,7 @@ impl Plugin for SoundsPlugin {
                         Self::play,
                         Self::release,
                         Self::mix,
+                        Self::pause,
                     )
                         .chain()
                         .run_if(resource_exists::<EffectBook>),
@@ -314,6 +332,14 @@ impl Plugin for SoundsPlugin {
                 .after(ViewSystems)
                 .after(SelectionSystems),
         );
+    }
+}
+
+impl MatchPause {
+    /// Whether it stills `play`: one of a place, or one that played as it began; a flat one
+    /// started since answers the player, as a voice does.
+    const fn stills(self, play: &PlayingSound) -> bool {
+        play.at.is_some() || play.started <= self.started
     }
 }
 
@@ -544,7 +570,7 @@ impl SoundsPlugin {
     /// holds, and one played once as its sound starts to hold (02-engine-core.md, A unit's sound
     /// follows what it does; 02-engine-core.md, A turret turns for two ticks).
     fn unit_sounds(
-        (time, rate): (Res<'_, Time>, Res<'_, MatchRate>),
+        (time, rate): (Res<'_, Time<ViewClock>>, Res<'_, MatchRate>),
         (sounds, mut run): (Res<'_, MatchSounds>, ResMut<'_, ParticleRun>),
         (drawn, mut roots): (
             Query<'_, '_, (Entity, &DrawingOf), Added<DrawingOf>>,
@@ -728,11 +754,7 @@ impl SoundsPlugin {
     /// interrupting sound stopped in its place; a play its holder holds still it holds to the later
     /// time; the announcer's, flat, which speaks while it plays; and the mode's, flat.
     fn play(
-        (own, fog, hearing): (
-            OwnPlayer<'_, '_>,
-            Option<Res<'_, MatchFog>>,
-            Res<'_, Hearing>,
-        ),
+        (own, fog, hearing, frame): Listening<'_, '_>,
         (book, mut run, announcer): (
             Res<'_, EffectBook>,
             ResMut<'_, ParticleRun>,
@@ -835,6 +857,7 @@ impl SoundsPlugin {
                     volume: start_volume(volume, play.at, event.class, sounds.mix.volumes),
                     speed,
                     spatial: play.at.is_some(),
+                    paused: frame.is_paused() && play.at.is_some(),
                     ..PlaybackSettings::DESPAWN
                 },
                 Transform::default(),
@@ -935,7 +958,11 @@ impl SoundsPlugin {
     /// not see); and releases the held plays: one past its time stops, its holder's cut forgotten
     /// (02-engine-core.md, A loop is held).
     fn release(
-        (time, book, hearing): (Res<'_, Time>, Res<'_, EffectBook>, Res<'_, Hearing>),
+        (time, book, hearing): (
+            Res<'_, Time<ViewClock>>,
+            Res<'_, EffectBook>,
+            Res<'_, Hearing>,
+        ),
         mut held: ResMut<'_, HeldPlays>,
         mut playing: Query<'_, '_, (Entity, &mut PlayingSound)>,
         places: Query<'_, '_, &GlobalTransform, Without<PlayingSound>>,
@@ -985,6 +1012,39 @@ impl SoundsPlugin {
             let volume = (volume * volumes.positional * heard.share).min(1.0);
             sink.set_volume(Volume::Linear(volume));
             transform.translation = heard.emitter;
+        }
+    }
+
+    /// Pauses the match's plays while the match stands, and plays them on as it runs again
+    /// (02-engine-core.md, A pause stills the match's sounds).
+    fn pause(
+        (frame, sounds): (Res<'_, Time<Virtual>>, Res<'_, MatchSounds>),
+        mut pause: Local<'_, Option<MatchPause>>,
+        plays: Query<'_, '_, (&PlayingSound, Option<&AudioSink>, Option<&SpatialAudioSink>)>,
+    ) {
+        if !frame.is_paused() && pause.is_none() {
+            return;
+        }
+        *pause = frame.is_paused().then(|| {
+            pause.unwrap_or(MatchPause {
+                started: sounds.started,
+            })
+        });
+        for (play, flat, positional) in &plays {
+            let stilled = pause.is_some_and(|pause| pause.stills(play));
+            let turn = |sink: &dyn AudioSinkPlayback| {
+                if stilled && !sink.is_paused() {
+                    sink.pause();
+                } else if !stilled && sink.is_paused() {
+                    sink.play();
+                }
+            };
+            if let Some(sink) = flat {
+                turn(sink);
+            }
+            if let Some(sink) = positional {
+                turn(sink);
+            }
         }
     }
 

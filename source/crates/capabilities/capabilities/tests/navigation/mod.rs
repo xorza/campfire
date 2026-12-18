@@ -16,7 +16,7 @@ use campfire_sim::{
 };
 use campfire_units::{
     ArrivedShort, AtWork, Body, BodyForm, BodyShape, Dead, Destination, Facing, Layer, Leaving,
-    MapBook, Surfaces, TurnStep, Units, WalkGoal, Wall,
+    MapBook, Remains, Surface, Surfaces, TurnStep, Units, UnitsWorld, WalkGoal, Wall,
 };
 use campfire_values::{Block, PathId, Team};
 

@@ -323,11 +323,13 @@ pub mod internals {
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{MatchRate, StableId};
     use campfire_units::{ScriptBook, UnitTypeCore, Units};
-    use campfire_values::{FilterData, PackagePath, Scalar, ScriptSource, TagFilterData, UnitType};
+    use campfire_values::{
+        FilterData, PackageIndex, PackagePath, Scalar, ScriptSource, TagFilterData, UnitType,
+    };
 
     use crate::Orders;
     use crate::acquire::Acquire;
-    use crate::ai::Ai;
+    use crate::ai::{Ai, ThinkScript};
     use crate::ai_data::AiData;
     use crate::beacon_book::{BeaconBook, BeaconRule};
     use crate::error::AiError;
@@ -338,8 +340,9 @@ pub mod internals {
     use crate::scatter_book::ScatterBook;
 
     impl Orders {
-        /// Gives `unit_type` its AI, with its compiled script: the think period in milliseconds
-        /// becomes whole ticks at the match's rate, rounded up, and at least one.
+        /// Gives `unit_type`, of the mode's package, its AI, with its compiled script: the think
+        /// period in milliseconds becomes whole ticks at the match's rate, rounded up, and at
+        /// least one.
         pub fn load_ai(
             world: &mut World,
             unit_type: UnitType,
@@ -347,6 +350,10 @@ pub mod internals {
             script: ScriptId,
         ) -> Result<(), AiError> {
             let rate = *world.resource::<MatchRate>();
+            let script = ThinkScript {
+                id: script,
+                by: PackageIndex::MODE,
+            };
             let ai = Ai::of(data, script, world.resource::<ScriptBook>(), rate)?;
             ById::<UnitType, Ai>::amend(world, |_, book| book.set(unit_type, ai));
             Ok(())

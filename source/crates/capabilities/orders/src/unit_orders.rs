@@ -10,6 +10,7 @@ use campfire_actions::{
 };
 use campfire_common::Ticks;
 use campfire_declarations::{ById, Role, Scratch};
+use campfire_geometry::Metric;
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{Altitude, PartyKey, Route};
 use campfire_players::{CommandSource, DroppedOrders, OrderedUnits, TickCommands};
@@ -254,7 +255,17 @@ impl UnitOrders {
                     .is_some_and(|sights| sights.get(unit_type).is_some())
             };
             let player = order.player_slot;
-            for (id, entity, (team, _, walks, slots, tags, _, &unit_type, firing)) in controlled {
+            // Where an order of a unit at `unit` that names the point `[x, z]` aims: at the point
+            // of the bounds nearest it, on the deck over it or the ground, or in 3D space at the
+            // unit's height (04-capabilities/combat.md, A shot meets the deck over its point).
+            let aim_at = |point: [Num; 2], unit: Vec3| {
+                let [x, z] = map.bounds.clamp_ground(point);
+                match targets.metric() {
+                    Metric::Planar => targets.decks().surface(targets.ground(), [x, z]),
+                    Metric::Spatial => Vec3::new(x, unit.y, z),
+                }
+            };
+            for (id, entity, (team, &at, walks, slots, tags, _, &unit_type, firing)) in controlled {
                 if aimers.contains(entity) {
                     dropped.refuse(Some(id), OrderDropCause::AimOnly);
                     continue;
@@ -321,10 +332,7 @@ impl UnitOrders {
                     OrdersDirective::ForceAttack { target } => attack(AttackAim::Forced(target)),
                     OrdersDirective::AttackGround {
                         at: GroundPoint { x, z },
-                    } => {
-                        let [x, z] = map.bounds.clamp_ground([x, z]);
-                        attack(AttackAim::Ground(Vec3::new(x, Num::ZERO, z)))
-                    }
+                    } => attack(AttackAim::Ground(aim_at([x, z], at.get()))),
                     OrdersDirective::Slot { slot, target } => {
                         let kind = slots
                             .and_then(|slots| slots.learned(slot))
@@ -344,7 +352,16 @@ impl UnitOrders {
                             (
                                 Some(ActionKind::Cast | ActionKind::Train | ActionKind::Research),
                                 _,
-                            ) => Ok(UnitOrder::Slot { slot, target }),
+                            ) => Ok(UnitOrder::Slot {
+                                slot,
+                                target: match target {
+                                    ActionTarget::Point(point) => {
+                                        let point = [point.x, point.z];
+                                        ActionTarget::Point(aim_at(point, at.get()))
+                                    }
+                                    target => target,
+                                },
+                            }),
                             (Some(ActionKind::Gather), ActionTarget::Unit(target)) => {
                                 Ok(UnitOrder::Gather { slot, target })
                             }
@@ -368,7 +385,15 @@ impl UnitOrders {
                         targets,
                     } => match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
                         (false, _) => Err(OrderDropCause::NoWalker),
-                        (true, false) => Err(OrderDropCause::NoScan),
+                        // With no target to ever take, its guard is the walk to its point
+                        // (04-capabilities/control.md, A guard that can take nothing walks to its
+                        // point).
+                        (true, false) => Ok(UnitOrder::Move {
+                            x,
+                            z,
+                            party: None,
+                            pace: None,
+                        }),
                         (true, true) => Ok(UnitOrder::Guard {
                             x,
                             z,

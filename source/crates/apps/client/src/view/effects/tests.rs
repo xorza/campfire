@@ -12,7 +12,7 @@ use bevy::math::{Affine3A, Quat, Vec2, Vec3};
 use bevy::mesh::{Mesh, Mesh3d};
 use bevy::pbr::MeshMaterial3d;
 use bevy::render::storage::ShaderBuffer;
-use bevy::time::TimeUpdateStrategy;
+use bevy::time::{Fixed, Time, TimeUpdateStrategy};
 use bevy::transform::components::GlobalTransform;
 use bevy::world_serialization::WorldAsset;
 use campfire_actions::{
@@ -31,7 +31,7 @@ use campfire_math::{Distance, Num};
 use campfire_names::{Filters, TagNames};
 use campfire_navigation::{DrivenOver, Toppled};
 use campfire_projectiles::{Flight, Payload, Projectile};
-use campfire_sim::{IdAllocator, MatchRate, Position, Unpredicted};
+use campfire_sim::{IdAllocator, Position, Unpredicted};
 use campfire_units::{Body, BodyUnit, Dead, Facing, Life, Meter, MoveStep, TypeOrigin};
 use campfire_values::{
     ActionId, DamageKind, DeathKind, NameId, Names, PackageIndex, Rank, Tag, TagSet, Team,
@@ -278,7 +278,7 @@ impl Stage {
         app.insert_resource(data);
         app.insert_resource(origins);
         app.insert_resource(names);
-        app.insert_resource(MatchRate::new(32.try_into().unwrap()));
+        test_app::at_rate(&mut app, 32);
         // The tank defends with its zap.
         let defense = Pulse {
             action: zap,
@@ -331,9 +331,8 @@ impl Stage {
     }
 
     /// Spawns a tank the client only receives, of one slot of its cannon and its defense, and runs
-    /// a frame, which
-    /// draws it; then dresses its model as its scene would: a `muzzle` at (5, 1, 0) and a hidden
-    /// `flash`. The unit, its drawing's root, and the two nodes.
+    /// a frame, which draws it; then dresses its model as its scene would: a `muzzle` at (5, 1, 0)
+    /// and a hidden `flash`. The unit, its drawing's root, and the two nodes.
     fn tank(&mut self) -> [Entity; 4] {
         let slots = ActionSlots::new([(self.cannon, SlotKind::new(0), Some(Rank::FIRST))]);
         let times = SlotTimes::ready(&slots);
@@ -538,6 +537,25 @@ fn a_shot_and_a_death_play_their_lists_and_a_group_draws_its_particles() {
     let scorched = stage.app.world().resource::<ScorchRun>().places();
     assert_eq!(scorched, [Vec2::ZERO; 2]);
     assert_eq!(stage.meshes(), [[8, 12], [12, 18]]);
+}
+
+#[test]
+fn a_death_sinks_its_drawing_by_the_matchs_clock() {
+    // At twice the match's speed, its ticks of 1/32 s run one each 1/64 s, so a frame of 1/32 s is
+    // 1/16 s of the match: 2 m/s from its start sinks it 2 / 16 = 0.125 m a frame.
+    let mut stage = Stage::new(Some(effects()));
+    let mut fixed = stage.app.world_mut().resource_mut::<Time<Fixed>>();
+    fixed.set_timestep(FRAME / 2);
+    let [unit, root, ..] = stage.tank();
+    let decay = Decay { at: Tick::new(50) };
+    let dies = (Dead, demise(), decay);
+    stage.app.world_mut().entity_mut(unit).insert(dies);
+    stage.frame();
+    for sunk in [0.125, 0.25] {
+        stage.frame();
+        let placed = stage.app.world().get::<Transform>(root).unwrap();
+        assert_eq!(placed.translation, Vec3::new(0.0, -sunk, 0.0));
+    }
 }
 
 #[test]

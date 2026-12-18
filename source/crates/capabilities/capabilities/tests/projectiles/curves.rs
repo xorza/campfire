@@ -423,6 +423,45 @@ fn a_shell_at_the_ground_lands_at_its_point_and_splashes_there() {
 }
 
 #[test]
+fn a_shell_that_falls_through_a_deck_ends_on_it() {
+    // A deck 1 m high over the shooter and the target. The shell at the ground under it, at
+    // (8, 0, 0), falls from (4, 3, 0) in tick 5 and meets the deck at x = 4 + 4 × ⅔, where its
+    // splash of ½ m reaches an enemy that stands on the deck about (8, 1, 0), its edge ⅓ m away,
+    // and not the target under it, a meter down. Over no deck it ends at the target instead
+    // (04-capabilities/combat.md, A shot meets the deck over its point).
+    let splash = Splash::new(
+        Num::HALF,
+        Filter::of_release_relations(RelationSet::Enemies),
+        true,
+    )
+    .unwrap();
+    for (decked, healths) in [(true, [100, 70]), (false, [70, 100])] {
+        let mut above = None;
+        let mut shot = Shot::new(
+            |armed| armed.splashing(splash.clone()),
+            |game, volley| {
+                if decked {
+                    deck_over(game, Num::ONE);
+                }
+                let enemy = Spawn::of(volley.flat, (8, 1, 0)).team(Team::new(1));
+                above = Some(enemy.place(game));
+            },
+        );
+        let ground = AttackAim::Ground(Vec3::from((8, 0, 0)));
+        Combat::aim(&mut shot.game, shot.shooter, ground);
+        shot.through(4);
+        assert_eq!(
+            Projectiles::projectiles(&shot.game),
+            [Vec3::from((4, 3, 0))]
+        );
+        shot.through(5);
+        assert_eq!(Projectiles::projectiles(&shot.game), []);
+        let units = [shot.target, above.unwrap()];
+        assert_eq!(units.map(|id| Stats::health(&shot.game, id)), healths);
+    }
+}
+
+#[test]
 fn a_shells_splash_damages_the_units_of_its_relations_within_its_radius_once_each() {
     // A splash of 2 m at the enemies: the shell ends on the target's center, (8, 0, 0), in tick
     // 5. An enemy whose body's edge lies 1.5 m from it takes the damage, and so does one exactly
@@ -618,6 +657,19 @@ fn a_shell_scatters_to_the_point_its_two_draws_give_and_follows_no_unit() {
     };
     assert_eq!((aimed_at, aimed), (to, None));
     assert_ne!(to, Vec3::from((8, 0, 0)));
+    // At a target on a deck 2 m high, it falls on the deck, and at one under it, on the ground.
+    for (stands, height) in [(2, 2), (0, 0)] {
+        let mut shot = Shot::new(
+            |armed| armed.scattering(Num::int(3)),
+            |game, _| deck_over(game, Num::int(2)),
+        );
+        put(&mut shot.game, shot.target, Vec3::from((8, stands, 0)));
+        shot.through(3);
+        let Flight::Curve { to: aimed_at, .. } = flight(&mut shot.game) else {
+            panic!("a curve");
+        };
+        assert_eq!(aimed_at, Vec3::new(to.x, Num::int(height), to.z));
+    }
     // A scatter of 0 aims at the target itself.
     let mut shot = Shot::new(|armed| armed.scattering(Num::ZERO), |_, _| {});
     shot.through(3);

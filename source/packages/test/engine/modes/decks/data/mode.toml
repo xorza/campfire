@@ -20,7 +20,8 @@ max = "health"
 name = "team-one"
 
 # Walkers walk the ground and step onto the decks' layer at their entries; a deck less than 2 m
-# above the ground walls the ground under it.
+# above the ground walls the ground under it. The fallen span is rubble, which no walker walks on.
 [navigation]
 layers = ["ground", "deck"]
+surfaces = ["ground", "rubble"]
 deck = { layer = "deck", over = "ground", clearance = "2" }

@@ -21,7 +21,7 @@ use campfire_units::{BodyForm, BodyShape, Deaths, Layer, UnitTypeCore, Units};
 use campfire_values::{FilterData, PackageIndex, Ranked, RelationSet, Team, TypeScope, UnitType};
 
 use crate::abilities::effect;
-use crate::projectiles::{target, volley_match, volley_match_of};
+use crate::projectiles::{deck_over, target, volley_match, volley_match_of};
 
 /// A match of a bomb that falls as `fall` says, toward 30 m/s, 1 m a tick at the tests' 30 ticks
 /// a second, hitting `hits`; a source of team 0 far off, and an enemy 2 m tall, of a circle of
@@ -199,6 +199,21 @@ fn a_bomb_falls_toward_its_speed_and_ends_below_its_height_on_the_ground_or_on_a
     want.push(None);
     assert_eq!(heights(&mut game, 4), want);
     assert_eq!(Stats::health(&game, enemy), 90);
+}
+
+#[test]
+fn a_bomb_that_falls_through_a_deck_ends_on_it() {
+    // Falling from 5 m to 4.5, 3.75, 2.875, 1.9375 and 0.96875 m, it ends in its fourth tick on a
+    // deck at 2 m, and in its fifth on one at 1.9375 m, which its fourth only reaches. One that
+    // ends below 1 m ends in its third tick over the deck at 2 m, 0.875 m over it.
+    for (height, end_height, stood) in [("2", 0, 3), ("1.9375", 0, 4), ("2", 1, 2)] {
+        let fall = FreeFallData::new(Num::int(450), Num::int(end_height)).unwrap();
+        let (mut game, _) = drop(fall, ProjectileHits::Nothing, (10, 0, 0));
+        deck_over(&mut game, height.parse().unwrap());
+        let fell: Vec<bool> = heights(&mut game, 5).iter().map(Option::is_some).collect();
+        let want: Vec<bool> = (0..5).map(|tick| tick < stood).collect();
+        assert_eq!(fell, want, "a deck at {height} m");
+    }
 }
 
 #[test]

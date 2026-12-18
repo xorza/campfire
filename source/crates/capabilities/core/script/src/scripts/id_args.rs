@@ -7,13 +7,14 @@ use campfire_values::{
 
 use crate::name_script_arg;
 
-// An ability a script names is of the script's package.
+// An ability a script names is of the package that names the script (06-script-api.md, A script
+// means the names of the package that names it).
 name_script_arg!(ActionId, |ctx, name| {
     let package = ctx.frame().package();
     ctx.view().names().named((package, name))
 });
 
-// A modifier a script names is of the script's package.
+// A modifier a script names is of the package that names the script, as an ability is.
 name_script_arg!(ModifierId, |ctx, name| {
     let package = ctx.frame().package();
     ctx.view().names().named((package, name))

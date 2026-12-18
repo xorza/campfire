@@ -19,9 +19,9 @@ use campfire_math::{Num, Vec3};
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimEdgeSystems, SimSystems};
 use campfire_units::{
-    BodyUnit, Dead, DeclaredTags, FliesOff, FlightGoal, Layer, MapBook, MatchGround, MoveStep,
-    OnWings, OpenCellAsk, OpenCellRun, OpenCellStand, SpawnCallbacks, Surface, TurnPivot, UnitGrid,
-    UnitTracker, UnitsSystems, WallBook,
+    BodyUnit, Dead, DeclaredTags, FliesOff, FlightGoal, Layer, MapBook, MatchDecks, MatchGround,
+    MoveStep, OnWings, OpenCellAsk, OpenCellRun, OpenCellStand, Remains, SpawnCallbacks, Surface,
+    TurnPivot, UnitGrid, UnitTracker, UnitsSystems, WallBook,
 };
 use campfire_values::{EngineTag, PathId, TagProperties, UnitType};
 
@@ -55,12 +55,14 @@ mod aside_depth;
 pub mod bench;
 mod blocking;
 mod body_index;
+mod body_layers;
 mod braked_step;
 mod broadphase;
 mod cell_widths;
 mod collider;
 mod collision_work;
 mod collisions;
+mod corridor;
 mod crossing;
 mod crowd_book;
 mod crowd_costs;
@@ -68,7 +70,6 @@ mod crush_action_data;
 mod crush_data;
 mod crush_spec;
 mod crushing;
-mod deck;
 mod deck_book;
 mod deck_data;
 mod deck_joins;
@@ -113,6 +114,7 @@ mod paths;
 mod planned_legs;
 mod progress;
 mod regions;
+mod remains_data;
 mod room_data;
 mod room_making;
 mod room_rule;
@@ -152,22 +154,21 @@ mod zero_hour;
 pub use crate::altitude::Altitude;
 pub use crate::arrived_at::ArrivedAt;
 pub use crate::body_index::IndexedBody;
+pub use crate::body_index::opening::BodyOpening;
+pub use crate::body_layers::BodyLayers;
 pub use crate::cell_widths::CellWidths;
 pub use crate::collision_work::CollisionWork;
 pub use crate::crossing::Crossing;
 pub use crate::crush_action_data::CrushActionData;
 pub use crate::crush_data::CrushData;
 pub use crate::crush_spec::CrushSpec;
-pub use crate::deck::Deck;
 pub use crate::deck_book::{DeckBook, DeckLayer};
 pub use crate::deck_data::DeckData;
 pub use crate::deck_layer_data::DeckLayerData;
 pub use crate::deck_unit_data::DeckUnitData;
 pub use crate::decked::Decked;
 pub use crate::driven_over::DrivenOver;
-pub use crate::error::{
-    CrushError, DeckProblem, MapProblem, NavigationDataError, NavigationRefusal,
-};
+pub use crate::error::{CrushError, MapProblem, NavigationDataError, NavigationRefusal};
 pub use crate::flight_data::{FlightData, FlightRise, WingsData};
 pub use crate::flight_lift::FlightLift;
 pub use crate::footing::Footing;
@@ -193,6 +194,7 @@ pub use crate::path_walk::PathWalk;
 pub use crate::path_walker::{PathEnd, PathWalker};
 pub use crate::paths::Paths;
 pub use crate::progress::Progress;
+pub use crate::remains_data::RemainsData;
 pub use crate::room_data::RoomData;
 pub use crate::room_making::RoomMakingRun;
 pub use crate::room_rule::RoomRule;
@@ -290,6 +292,7 @@ impl Module for Navigation {
         d.section::<UnitNavigationData>();
         d.section::<DeckUnitData>();
         d.section::<TrampledUnitData>();
+        d.section::<RemainsData>();
         d.section::<CrushData>();
         d.section::<ToppleData>();
         d.section::<FlightData>();
@@ -375,6 +378,11 @@ impl Module for Navigation {
         // A type's static body may be trampled).
         d.part::<BodyUnit, Trampled>(|at| at.of_type::<Trampled>().copied());
         d.part::<BodyUnit, Trampler>(|at| at.of_type::<Trampler>().copied());
+        d.book::<ById<UnitType, Remains>>(RemainsData::book);
+        d.component::<Remains>();
+        // A unit of a type of remains carries what its dead body is ground of
+        // (04-capabilities/navigation.md, A dead body leaves ground of its remains).
+        d.part::<BodyUnit, Remains>(|at| at.of_type::<Remains>().copied());
         d.book::<ById<UnitType, Footing>>(Footing::book);
         d.component::<Footing>();
         // A walker of other surfaces than the mode's first alone carries them
@@ -549,6 +557,9 @@ impl Navigation {
             world.resource::<DeckBook>(),
             world.resource::<MapBook>(),
         );
+        let decks = terrain.decks().layer.as_ref();
+        let decks = MatchDecks::of_map(decks.map_or(&[], |layer| &layer.decks));
+        world.insert_resource(decks);
         world.insert_resource(BodyIndex::default());
         let teams = world.resource::<CrowdBook>().teams.iter().copied();
         let crowd = CrowdCosts::new(grid, &walkers, teams);

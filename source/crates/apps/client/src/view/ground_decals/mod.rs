@@ -34,6 +34,7 @@ use crate::view::map_metric::{self, Lifts};
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
 use crate::view::package_source::PackageAssets;
+use crate::view::view_clock::ViewClock;
 use crate::view::view_systems::ViewSystems;
 use crate::view::wearer::Wearer;
 
@@ -275,12 +276,7 @@ impl GroundDecals {
     /// Draws each decal shown over the ground, as `lay` lays them, its owner's color the
     /// client's own player's, white for a client of none.
     fn draw(
-        (time, own, colors, heights): (
-            Res<'_, Time>,
-            OwnPlayer<'_, '_>,
-            Res<'_, MatchColors>,
-            Option<Res<'_, GroundHeights>>,
-        ),
+        (time, own, colors, heights): DrawReads<'_, '_>,
         shown: Query<'_, '_, &ShownDecal>,
         mut decals: ResMut<'_, Self>,
         mut meshes: ResMut<'_, Assets<Mesh>>,
@@ -332,6 +328,15 @@ impl GroundDecals {
         }
     }
 }
+
+/// What a frame's draw reads beside the decals: the match's clock, the player whose color an
+/// owner's decal wears, and the drawn ground's heights.
+type DrawReads<'w, 's> = (
+    Res<'w, Time<ViewClock>>,
+    OwnPlayer<'w, 's>,
+    Res<'w, MatchColors>,
+    Option<Res<'w, GroundHeights>>,
+);
 
 /// What a frame lays the decals by: its owner's color, the ground and the match's time.
 #[derive(Debug, Clone, Copy)]

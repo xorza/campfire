@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 
 use bevy::ecs::lifecycle::Add;
 use bevy::ecs::observer::On;
-use bevy::ecs::query::Allow;
+use bevy::ecs::query::{Allow, With};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Query, ResMut};
 use campfire_client_files::{AnnounceWhen, Announcer, Whose};
@@ -16,6 +16,7 @@ use campfire_values::{ActionId, PackageIndex, Tag, TagSet, UnitTags};
 use tracing::error;
 
 use crate::own_player::OwnPlayer;
+use crate::view::drawing::Drawing;
 use crate::view::effects::effect_book::{EffectBook, SoundId};
 use crate::view::sounds::announcer_queue::{AnnounceTimes, AnnouncerQueue, QueueStep};
 use crate::view::sounds::timer_watch::{MomentKind, PlayerTimers, TimerWatch};
@@ -66,6 +67,9 @@ enum AnnounceTest {
         whose: Whose,
     },
 }
+
+/// What a death reads of its unit: its owner, its tags and how it died.
+type LostParts = (&'static Owner, &'static UnitTags, Option<&'static Demise>);
 
 impl MatchAnnouncer {
     /// The announcer of `announcer`, its sounds by their ids in `book`, its tags and actions by
@@ -179,13 +183,14 @@ impl MatchAnnouncer {
         self.attacked = self.attacked.union(tags);
     }
 
-    /// Takes the death of the unit that `Dead` reached, of the player's, but one its own damage
-    /// killed, as `Object::onDie` tells no death of its own source (02-engine-core.md, An
-    /// announcement tells what its player's client sees).
+    /// Takes the death of the unit that `Dead` reached, of the player's and drawn before, as one
+    /// that reaches the client dead died unseen, but one its own damage killed, as
+    /// `Object::onDie` tells no death of its own source (02-engine-core.md, An announcement tells
+    /// what its player's client sees).
     pub(super) fn lose(
         added: On<'_, '_, Add<Dead>>,
         own: OwnPlayer<'_, '_>,
-        units: Query<'_, '_, (&Owner, &UnitTags, Option<&Demise>), Allow<Unpredicted>>,
+        units: Query<'_, '_, LostParts, (With<Drawing>, Allow<Unpredicted>)>,
         announcer: Option<ResMut<'_, Self>>,
     ) {
         let (Some(mut announcer), Ok((owner, tags, demise))) = (announcer, units.get(added.entity))

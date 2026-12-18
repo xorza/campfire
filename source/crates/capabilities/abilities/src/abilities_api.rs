@@ -46,7 +46,8 @@ impl AbilitiesApi {
             call(
                 "cut_cooldown",
                 &[&["unit", "action", "ms"]],
-                "takes `ms` off the cooldown of `unit`'s action `action`, of the script's package",
+                "takes `ms` off the cooldown of `unit`'s action `action`, of the package that \
+                 names the script",
             ),
             |ctx: &mut Ctx, unit: Unit, id: ActionId, ms: ScriptCut| {
                 Self::reduce_cooldown(ctx, &unit, id, ms)
@@ -62,7 +63,8 @@ impl AbilitiesApi {
             call(
                 "add_charge",
                 &[&["unit", "action"]],
-                "gives `unit`'s ability `action`, of the script's package, a charge, up to its most",
+                "gives `unit`'s ability `action`, of the package that names the script, a charge, \
+                 up to its most",
             ),
             |ctx: &mut Ctx, unit: Unit, action: ActionId| Self::add_charge(ctx, &unit, action),
         )
@@ -110,8 +112,8 @@ impl AbilitiesApi {
         }
     }
 
-    /// Queues `ms` off the cooldown of `unit`'s action `action` of the script's package, which
-    /// it holds.
+    /// Queues `ms` off the cooldown of `unit`'s action `action` of the package that names the
+    /// script, which it holds.
     fn reduce_cooldown(ctx: &Ctx, unit: &Unit, action: ActionId, ms: ScriptCut) -> Checked<()> {
         Self::check_held(ctx, unit, action)?;
         let cut = ms.get();
@@ -122,8 +124,8 @@ impl AbilitiesApi {
         })
     }
 
-    /// Queues a charge more of `unit`'s action `action` of the script's package, which it holds and
-    /// which has charges.
+    /// Queues a charge more of `unit`'s action `action` of the package that names the script,
+    /// which it holds and which has charges.
     fn add_charge(ctx: &Ctx, unit: &Unit, action: ActionId) -> Checked<()> {
         Self::check_held(ctx, unit, action)?;
         if !ActionsColumn::has_charges(ctx.view(), action) {

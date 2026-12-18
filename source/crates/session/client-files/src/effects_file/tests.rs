@@ -591,7 +591,7 @@ fn a_list_plays_its_sounds_and_a_sound_that_does_not_hold_or_is_not_held_is_refu
     assert!(refused("silent = 800.0", "silent = 175.0").contains("`tank_boom`"));
     assert!(refused("full = 175.0", "full = -1.0").contains("`tank_boom`"));
     assert!(refused("low_pass = 0.5", "low_pass = 0.0").contains("`tank_boom`"));
-    assert!(refused("low_pass = 0.5", "low_pass = 1.5").contains("`tank_boom`"));
+    assert!(refused("low_pass = 0.5", "low_pass = 1.0").contains("`tank_boom`"));
     let owner = "heard_by = \"owner\"";
     let culled = "heard_by = \"owner\"\n        cull = \"far\"";
     assert!(refused(owner, culled).contains("`click`"));

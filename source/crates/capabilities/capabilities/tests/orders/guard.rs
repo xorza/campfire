@@ -245,16 +245,10 @@ fn a_guard_of_air_targets_passes_over_a_ground_unit_for_a_flier() {
 }
 
 #[test]
-fn a_guard_drops_for_a_mode_of_none_a_blind_unit_or_a_still_one_and_any_other_order() {
+fn a_guard_drops_for_a_mode_of_none_or_a_still_unit_and_any_other_order() {
     let mut post = Post::place(false, true, &[]);
     post.order(&[post.guard], GuardTargets::All);
     assert_eq!(dropped(&post.game), [(None, OrderDropCause::NoRule)]);
-    let mut blind = Post::place(true, false, &[]);
-    blind.order(&[blind.guard], GuardTargets::All);
-    assert_eq!(
-        dropped(&blind.game),
-        [(Some(blind.guard), OrderDropCause::NoScan)]
-    );
     let mut still = Post::place(true, true, &[]);
     let dummy = Spawn::of(still.dummy, (2, 0, 0))
         .team(Team::new(0))
@@ -281,6 +275,50 @@ fn a_guard_drops_for_a_mode_of_none_a_blind_unit_or_a_still_one_and_any_other_or
     assert_eq!(moved.phase(), None);
     moved.game.steps(6);
     assert_eq!(moved.x(), Num::int(3));
+}
+
+#[test]
+fn a_guard_of_a_unit_with_no_sight_or_no_scan_walks_to_its_point_and_keeps_none() {
+    // Beside a guard of both, each ordered from the origin to x = 3: all walk there, a meter a
+    // tick, and the guard of both alone keeps its post and takes the enemy at 5 m.
+    let Books {
+        mut game,
+        guard: whole,
+        dummy,
+    } = Books::load(true, true);
+    let blind = armed(&mut game, combatant(100, 1, 1, 5, 0), Some(meter()));
+    Orders::load_acquire(&mut game, blind, 100, &["enemies"]);
+    let idle = armed(&mut game, combatant(100, 1, 1, 5, 0), Some(meter()));
+    Units::give_type(&mut game, idle, Sight::new(Num::int(2)).unwrap());
+    let units = [(whole, 0), (blind, 2), (idle, 4)].map(|(unit_type, z)| {
+        Spawn::of(unit_type, (0, 0, z))
+            .team(Team::new(0))
+            .owner(PlayerSlot::new(0))
+            .place(&mut game)
+    });
+    let at = GroundPoint {
+        x: Num::int(3),
+        z: Num::int(2),
+    };
+    let targets = GuardTargets::All;
+    let directive = OrdersDirective::Guard { at, targets };
+    game.step_with(&[(PlayerSlot::new(0), &order_to(&units, directive))]);
+    assert_eq!(dropped(&game), []);
+    let posts = units.map(|unit| {
+        let post = game.try_part::<Guard>(unit).and_then(|guard| guard.post());
+        post.map(|post| post.at.x)
+    });
+    assert_eq!(posts, [Some(Num::int(3)), None, None]);
+    let enemy = Spawn::of(dummy, (5, 0, 2))
+        .team(Team::new(1))
+        .place(&mut game);
+    game.steps(12);
+    let taken = units.map(|unit| game.part::<ActionProgress>(unit).attack_target());
+    assert_eq!(
+        taken.map(|aim| aim.and_then(AttackAim::unit)),
+        [Some(enemy), None, None]
+    );
+    assert_eq!(game.part::<Position>(units[1]).get().x, Num::int(3));
 }
 
 #[test]

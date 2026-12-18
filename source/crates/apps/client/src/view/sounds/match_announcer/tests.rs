@@ -10,6 +10,7 @@ use campfire_values::{DeathKind, NameId, Names};
 
 use super::*;
 use crate::test_app;
+use crate::view::drawing::DrawingOf;
 
 #[test]
 fn the_announcer_tells_the_highest_of_its_due_in_the_players_voice_once_a_tick() {
@@ -231,8 +232,16 @@ fn a_death_of_the_players_unit_is_lost_but_one_its_own_damage_killed() {
         unit(0, tag(4), Some(demise(false))),
     ];
     for unit in units {
+        world.spawn(DrawingOf(unit));
         world.entity_mut(unit).insert(Dead);
     }
+    // One that reaches the client dead, before its drawing, died unseen.
+    let owner = Owner::new(PlayerSlot::new(1));
+    let tags = UnitTags {
+        tags: tag(5),
+        ..UnitTags::default()
+    };
+    world.spawn((owner, tags, Dead));
     let lost = world.resource::<MatchAnnouncer>().lost;
     assert_eq!(lost, tag(1).union(tag(3)));
 }

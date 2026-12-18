@@ -22,16 +22,17 @@ use crate::view::effects::wreck_run::{WreckPlay, WreckRun};
 use crate::view::effects::{EffectsPlugin, WreckSpawns};
 use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
+use crate::view::view_clock::ViewClock;
 
 /// The deaths under way: each a death whose start played and whose middle or end is still to.
 #[derive(Resource, Debug, Default)]
 pub(super) struct DeathsUnderWay(Vec<DeathUnderWay>);
 
-/// What a death's phases are played by: the drawn ground's heights, the app's clock and the
-/// frame's clocks a drawing glides on, and the server's state the client holds.
+/// What a death's phases are played by: the drawn ground's heights, the match's clock and
+/// the frame's clocks a drawing glides on, and the server's state the client holds.
 type DeathTimes<'w> = (
     Option<Res<'w, GroundHeights>>,
-    Res<'w, Time>,
+    Res<'w, Time<ViewClock>>,
     FrameClocks<'w>,
     Res<'w, ReceivedTick>,
 );

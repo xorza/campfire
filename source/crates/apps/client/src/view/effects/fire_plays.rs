@@ -23,6 +23,7 @@ use crate::view::look_states::LookStates;
 use crate::view::map_metric::{self, Lifts};
 use crate::view::unit_looks::UnitLooks;
 use crate::view::unit_models::dressed::Dressed;
+use crate::view::view_clock::ViewClock;
 
 /// A unit as its drawing fires its shot: its type and its drawing.
 type Shooters<'w, 's> = Query<'w, 's, (&'static UnitType, &'static Drawing), Allow<Unpredicted>>;
@@ -56,7 +57,7 @@ impl EffectsPlugin {
     /// of no barrel, as the game's weapon plays one its draw does not (`Weapon.cpp`). In every
     /// mode: a match of no effects shows the flashes alone. A shot of a unit gone fires nothing.
     pub(super) fn fire(
-        (looks, time): (Res<'_, UnitLooks>, Res<'_, Time>),
+        (looks, time): (Res<'_, UnitLooks>, Res<'_, Time<ViewClock>>),
         (mut shots, mut flashes): (ResMut<'_, SeenShots>, ResMut<'_, MuzzleFlashes>),
         shooters: Shooters<'_, '_>,
         (mut seen, states, dressed): FiringParts<'_, '_>,
@@ -101,7 +102,11 @@ impl EffectsPlugin {
     /// of its shot). A slot's shot aims at what its unit's attack aims at, a defense's at the unit
     /// it struck; a target the client does not hold is struck by no hit and drawn no beam.
     pub(super) fn play_fires(
-        (book, plays, time): (Res<'_, EffectBook>, Res<'_, EffectPlays>, Res<'_, Time>),
+        (book, plays, time): (
+            Res<'_, EffectBook>,
+            Res<'_, EffectPlays>,
+            Res<'_, Time<ViewClock>>,
+        ),
         (mut run, mut follows, mut beams, mut tracers_run): (
             ResMut<'_, ParticleRun>,
             ResMut<'_, DrawingFollows>,

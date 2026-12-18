@@ -35,7 +35,7 @@ pub(crate) struct Pointer<'w, 's> {
     drawings: Query<'w, 's, &'static Transform, With<DrawingOf>>,
     under: Res<'w, UnderMouse>,
     heights: Option<Res<'w, GroundHeights>>,
-    decks: DeckSurfaces<'w, 's>,
+    decks: DeckSurfaces<'w>,
     hovers: Res<'w, HoverMap>,
     nodes: Query<'w, 's, (), With<Node>>,
 }

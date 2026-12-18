@@ -1,14 +1,16 @@
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Has, With, Without};
+use bevy_ecs::query::{Allow, Has, Without};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Local, Query, Res, ResMut, SystemId};
 use campfire_common::Tick;
 use campfire_declarations::OneShot;
-use campfire_sim::{DueIndex, SimTick, StableId, UnitDues};
-use campfire_units::{Body, Dead, Destination, Layer, MatchGround, Tracking, WalkGoal};
+use campfire_sim::{DueIndex, SimTick, StableId, UnitDues, Unpredicted};
+use campfire_units::{
+    Body, Dead, Destination, Layer, MatchDecks, MatchGround, Remains, Tracking, WalkGoal,
+};
 
+use crate::body_index::opening::BodyOpening;
 use crate::body_index::{BodyIndex, IndexedBody};
-use crate::deck::Deck;
 use crate::decked::Decked;
 use crate::footing::Footing;
 use crate::path_walker::PathWalker;
@@ -69,16 +71,31 @@ type RoutedWalkers<'w, 's> = Query<
     Without<Dead>,
 >;
 
+/// What of a static body's unit tells its deck and its opening: whether its type is a deck and
+/// is trampled, whether it is dead, and what its dead body is ground of.
+type StaticMarks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Has<Decked>,
+        Has<Trampled>,
+        Has<Dead>,
+        Option<&'static Remains>,
+    ),
+    Allow<Unpredicted>,
+>;
+
 impl StaticTracking {
-    /// Gives the static index and the pathing grid the static bodies: the living units that cannot
-    /// walk, those the client only holds among them. It runs as each tick starts, so a new or a
-    /// restored match fills them; again as Collide starts, so collision parts walkers from the
-    /// static bodies as they stand then; as a box spawns, so the walkers it moves out land clear
-    /// of it; and once the tick's last stage is done, so the index holds the bodies as they stand
-    /// at each boundary. A run whose tracker finds the static bodies as the last run took them
-    /// ends there; every other run reads them into `taken`, a buffer it keeps, and applies their
-    /// change to the walkers' routes, as `follow_statics` says. A new index's first fill changes
-    /// no route: its bodies stood there before it, as after a restore or a late join.
+    /// Gives the static index and the pathing grid the static bodies: the units that cannot walk,
+    /// the living and the dead of a type of remains, those the client only holds among them. It
+    /// runs as each tick starts, so a new or a restored match fills them; again as Collide starts,
+    /// so collision parts walkers from the static bodies as they stand then; as a box spawns, so
+    /// the walkers it moves out land clear of it; and once the tick's last stage is done, so the
+    /// index holds the bodies as they stand at each boundary. A run whose tracker finds the static
+    /// bodies as the last run took them ends there; every other run reads them into `taken`, a
+    /// buffer it keeps, and applies their change to the walkers' routes, as `follow_statics` says.
+    /// A new index's first fill changes no route: its bodies stood there before it, as after a
+    /// restore or a late join.
     pub(super) fn track_static_bodies(
         tick: Res<'_, SimTick>,
         mut index: ResMut<'_, BodyIndex>,
@@ -86,10 +103,10 @@ impl StaticTracking {
         mut statics: Tracking<'_, '_, StaticBodies>,
         mut walkers: RoutedWalkers<'_, '_>,
         (mut taken, mut asks): (Local<'_, Vec<IndexedBody>>, ResMut<'_, DueIndex<Route>>),
-        (ground, decked, trampled, mut decks): (
+        (ground, mut match_decks, marks, mut decks): (
             Res<'_, MatchGround>,
-            Query<'_, '_, (), With<Decked>>,
-            Query<'_, '_, (), With<Trampled>>,
+            ResMut<'_, MatchDecks>,
+            StaticMarks<'_, '_>,
             Local<'_, Vec<UnitDeck>>,
         ),
     ) {
@@ -100,10 +117,18 @@ impl StaticTracking {
         decks.clear();
         for unit in statics.units() {
             let body = unit.body.expect("a static body has its body");
-            let trampled = trampled.contains(unit.entity);
-            taken.push(IndexedBody::of(unit.id, unit.position, body, trampled));
-            if decked.contains(unit.entity) {
-                let deck = Deck::of_unit(&ground, unit.position, body);
+            let (decked, trampled, dead, remains) =
+                marks.get(unit.entity).expect("a static body is a unit's");
+            let opening = BodyOpening {
+                trampled,
+                surface: remains.filter(|_| dead).map(|remains| remains.0),
+            };
+            taken.push(IndexedBody {
+                opening,
+                ..IndexedBody::of(unit.id, unit.position, body)
+            });
+            if decked && !dead {
+                let deck = Decked::deck(&ground, unit.position, body);
                 decks.push(UnitDeck { id: unit.id, deck });
             }
         }
@@ -119,6 +144,7 @@ impl StaticTracking {
         };
         grid.update(&index);
         let change = grid.set_unit_decks(&decks);
+        match_decks.set_units(decks.iter().map(|unit| unit.deck));
         if filled {
             let deck_layer = grid.decks().map(|decks| decks.layer);
             let follow = Follow {

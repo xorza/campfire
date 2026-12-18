@@ -18,6 +18,7 @@ use campfire_values::{
 
 use crate::crush_spec::CrushSpec;
 use crate::driven_over::DrivenOver;
+use crate::pathing_grid::PathingGrid;
 use crate::topple_data::ToppleData;
 use crate::toppled::Toppled;
 use crate::walking::Walking;
@@ -58,6 +59,7 @@ type Drive = (
         Res<'static, ById<UnitType, CrushSpec>>,
         Res<'static, ById<UnitType, ToppleData>>,
         Res<'static, ActionBook>,
+        Option<Res<'static, PathingGrid>>,
     ),
 );
 
@@ -99,18 +101,18 @@ pub(crate) struct Over {
 pub(crate) struct Crushing;
 
 impl Crushing {
-    /// Each crusher that walks, after the units collided, crushes each unit of its layer that
-    /// its crush selects, by how its team regards the unit's and the unit's tags, that it
-    /// reaches. A unit of a type that topples it reaches once their bodies overlap, or, of no
-    /// body, once its center lies within the crusher's body, and falls away from it, or to the
-    /// nearer of its sides, its fall's tick now, and lies its topple's time, unless another
-    /// felled it first, in stable-id order. Any other unit it reaches once its center lies within
-    /// its body, at most its radius from its center, and ahead of the way it faces, the dot of the
-    /// two above 0, and a living one of the life pool takes its crush's action. The casts go by the
-    /// crusher's stable id, then the crushed unit's, each in one call, the crusher acting and the
-    /// unit reached, as a pickup's take runs. Each crusher drives over the unit, of a body and a
-    /// type that does not topple, that its crush selects and its body overlaps, the nearest, then
-    /// of the lower stable id; a crusher that does not walk over none.
+    /// Each crusher that walks, after the units collided, crushes each unit it meets on a layer
+    /// that its crush selects, by how its team regards the unit's and the unit's tags, that it
+    /// reaches. A unit of a type that topples it reaches once their bodies overlap, or, of no body,
+    /// once its center lies within the crusher's body, and falls away from it, or to the nearer of
+    /// its sides, its fall's tick now, and lies its topple's time, unless another felled it first,
+    /// in stable-id order. Any other unit it reaches once its center lies within its body, at most
+    /// its radius from its center, and ahead of the way it faces, the dot of the two above 0, and a
+    /// living one of the life pool takes its crush's action. The casts go by the crusher's stable
+    /// id, then the crushed unit's, each in one call, the crusher acting and the unit reached, as a
+    /// pickup's take runs. Each crusher drives over the unit, of a body and a type that does not
+    /// topple, that its crush selects and its body overlaps, the nearest, then of the lower stable
+    /// id; a crusher that does not walk over none.
     pub(crate) fn crush(
         world: &mut World,
         drive: &mut SystemState<Drive>,
@@ -124,8 +126,9 @@ impl Crushing {
         falls.clear();
         overs.clear();
         let read = drive.get(world);
-        let (crushers, others, targets, near, (specs, topples, actions)) =
+        let (crushers, others, targets, near, (specs, topples, actions, grid)) =
             read.expect("a match of crushers holds their books");
+        let grid = grid.as_deref();
         for (
             (entity, &id),
             position,
@@ -160,6 +163,7 @@ impl Crushing {
             };
             let at = position.get();
             let own = Placed::new(at, body.shape());
+            let layers = PathingGrid::body_layers(grid, body, at);
             near.current().visit_near(at, radius, |near| {
                 let other = near.body.position;
                 let Ok((Some(&theirs), their_type, their_tags, (their_body, their_facing))) =
@@ -168,8 +172,12 @@ impl Crushing {
                     return ControlFlow::Continue(());
                 };
                 let tags = their_tags.map_or(TagSet::NONE, |tags| tags.tags);
+                let theirs_on = their_body.map_or_else(
+                    || Body::layer_of(None).into(),
+                    |their_body| PathingGrid::body_layers(grid, their_body, other),
+                );
                 let selected = near.id != id
-                    && Body::layer_of(their_body) == body.layer()
+                    && layers.meets(theirs_on)
                     && spec.crushes.selects(targets.relation(team, theirs), tags);
                 if !selected {
                     return ControlFlow::Continue(());

@@ -1,13 +1,13 @@
 use std::ops::ControlFlow;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Allow, Has, Without};
+use bevy_ecs::query::{Allow, Has, With, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_geometry::Placed;
 use campfire_math::{Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_sim::{Position, Unpredicted};
-use campfire_units::{Body, Dead, MapBook, MoveStep, Surfaces, UnitsNear, WallBook};
+use campfire_units::{Body, Dead, MapBook, MoveStep, Remains, Surfaces, UnitsNear, WallBook};
 use campfire_values::{Relation, Relations, TagSet, Team, UnitTags};
 use campfire_vision::{PointSight, TeamSight, VisionBook};
 
@@ -27,7 +27,11 @@ pub struct Placement<'w, 's, S: TeamSight> {
     points: PointSight<'w, 's>,
     near: UnitsNear<'w>,
     units: Query<'w, 's, PlacedUnit<S>, (Without<Dead>, Allow<Unpredicted>)>,
+    remains: Query<'w, 's, RemainingUnit, (With<Dead>, With<Remains>, Allow<Unpredicted>)>,
 }
+
+/// What a placement reads of a dead unit that leaves its remains: where it lies, and its body.
+type RemainingUnit = (&'static Position, &'static Body);
 
 /// What a placement reads of a living unit near it: where it stands, its body, its team and
 /// tags, whether it walks, and what `S` reads to tell the teams that see it.
@@ -107,20 +111,25 @@ impl<S: TeamSight> Placement<'_, '_, S> {
 
     /// The units a build of `body` at `position` clears, seen or not, as Zero Hour's
     /// `clearRemovableForConstruction` removes each it finds under the building: those whose
-    /// body on its layer overlaps its inside, each into `cleared`, which it empties first
-    /// (04-capabilities/production.md, A build clears what its tag says).
+    /// body on its layer overlaps its inside, each into `cleared`, which it empties first, the
+    /// living of a cleared tag (04-capabilities/production.md, A build clears what its tag says)
+    /// and the dead of a type of remains (04-capabilities/production.md, A build clears the
+    /// remains under it).
     pub fn cleared(&self, position: Vec3, body: Body, cleared: &mut Vec<Entity>) {
         cleared.clear();
         let placed = Placed::new(position, body.shape());
         let reach = placed.shape.bound();
         self.near.current().visit_near(position, reach, |indexed| {
-            let Ok((at, other, _, Some(tags), _, _)) = self.units.get(indexed.key) else {
-                return ControlFlow::Continue(());
+            let living = || {
+                let (at, other, _, tags, _, _) = self.units.get(indexed.key).ok()?;
+                let clears = tags.is_some_and(|tags| tags.properties.is_cleared());
+                clears.then_some((at, other?))
             };
-            let under = other
-                .filter(|other| other.layer() == body.layer())
-                .is_some_and(|other| placed.overlaps(Placed::new(at.get(), other.shape())));
-            if tags.properties.is_cleared() && under {
+            let found = self.remains.get(indexed.key).ok().or_else(living);
+            let under = found
+                .filter(|(_, other)| other.layer() == body.layer())
+                .is_some_and(|(at, other)| placed.overlaps(Placed::new(at.get(), other.shape())));
+            if under {
                 cleared.push(indexed.key);
             }
             ControlFlow::Continue(())

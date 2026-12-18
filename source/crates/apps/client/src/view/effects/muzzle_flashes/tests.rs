@@ -8,7 +8,7 @@ use super::*;
 /// Shows the flash of a shot of `nodes`, for 100 ms from now.
 fn shot_shows(
     In(nodes): In<Vec<Entity>>,
-    (mut flashes, time): (ResMut<'_, MuzzleFlashes>, Res<'_, Time>),
+    (mut flashes, time): (ResMut<'_, MuzzleFlashes>, Res<'_, Time<ViewClock>>),
     mut visibilities: Query<'_, '_, &mut Visibility>,
 ) {
     let until = time.elapsed() + Duration::from_millis(100);
@@ -20,7 +20,7 @@ fn a_shot_shows_its_flash_for_its_time_and_a_later_shot_from_then() {
     // A drawing of two models, each of a hidden flash, which a barrel's flash names both of, and
     // a hull it names none of.
     let mut world = World::new();
-    world.insert_resource(Time::<()>::default());
+    world.init_resource::<Time<ViewClock>>();
     world.init_resource::<MuzzleFlashes>();
     let root = world.spawn(Name::new("root")).id();
     let flash = |world: &mut World, parent| {
@@ -37,7 +37,7 @@ fn a_shot_shows_its_flash_for_its_time_and_a_later_shot_from_then() {
             .unwrap();
     };
     let at = |world: &mut World, ms| {
-        let mut time = world.resource_mut::<Time>();
+        let mut time = world.resource_mut::<Time<ViewClock>>();
         let past = Duration::from_millis(ms) - time.elapsed();
         time.advance_by(past);
         world.run_system_once(MuzzleFlashes::hide_ended).unwrap();

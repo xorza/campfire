@@ -5,6 +5,7 @@ use super::*;
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::creation_list_ini::CreationListIni;
 use crate::zero_hour::format::ini::death_type::{DeathType, DeathTypes};
+use crate::zero_hour::format::ini::object_ini::die_end::DieEnd;
 use crate::zero_hour::format::ini::object_ini::draw_module::{
     BoneSystem, DrawKind, DrawModule, HideShow, StateLook, WeaponBones,
 };
@@ -1650,6 +1651,40 @@ fn an_object_keeps_the_slow_death_a_normal_death_most_likely_takes() {
         object.death_ways().collect::<Vec<_>>()[..],
         [IniWay::Slow(_)]
     ));
+
+    // What its die modules leave of an object: one of none goes by the default `DestroyDie`, as
+    // one of modules of no die interface; one of any other stays, unless one drops, fells or
+    // destroys it, whatever their order.
+    let end = |classes: &[&str]| {
+        let module = |class: &&str| format!("  Behavior = {class} M\n  End\n");
+        let modules: String = classes.iter().map(module).collect();
+        read(&modules).objects().next().unwrap().die_end()
+    };
+    assert_eq!(end(&[]), DieEnd::Unsaid);
+    assert_eq!(
+        end(&["PhysicsBehavior", "AutoHealBehavior"]),
+        DieEnd::Unsaid
+    );
+    for class in [
+        "BridgeBehavior",
+        "FXListDie",
+        "GarrisonContain",
+        "keepobjectdie",
+        "TechBuildingBehavior",
+    ] {
+        assert_eq!(end(&[class]), DieEnd::Stays, "{class}");
+        assert_eq!(end(&[class, "StructureToppleUpdate"]), DieEnd::Falls);
+        assert_eq!(end(&["StructureCollapseUpdate", class]), DieEnd::Falls);
+        assert_eq!(end(&["DestroyDie", class]), DieEnd::Destroyed, "{class}");
+    }
+    for class in [
+        "InstantDeathBehavior",
+        "JetSlowDeathBehavior",
+        "SlowDeathBehavior",
+    ] {
+        let classes = ["GarrisonContain", "StructureCollapseUpdate", class];
+        assert_eq!(end(&classes), DieEnd::Destroyed, "{class}");
+    }
 }
 
 #[test]

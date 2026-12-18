@@ -2,7 +2,7 @@ use campfire_common::{DeclaredName, EnumAll};
 use campfire_geometry::PolygonError;
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Capability;
-use campfire_units::MapPointError;
+use campfire_units::{DeckProblem, MapPointError};
 use thiserror::Error;
 
 /// Why a map cannot be walked as its mode needs, for the widest walker among the map's walls and
@@ -98,6 +98,9 @@ pub enum NavigationDataError {
     /// A unit type of `trampled = true` walks, or has no body.
     #[error("a trampling on a type of no body, or one that walks")]
     TrampledNotStatic,
+    /// A unit type of `remains` walks, or has no body.
+    #[error("remains on a type of no body, or one that walks")]
+    RemainsNotStatic,
     /// A unit type of `deck = true` walks, or its body is no box.
     #[error("a deck on a type whose body is no box that stands")]
     DeckNotBox,
@@ -114,20 +117,6 @@ pub enum NavigationDataError {
     /// Decks `first` and `second`, counted from 0, overlap on the one deck layer.
     #[error("decks {first} and {second} overlap")]
     DecksOverlap { first: usize, second: usize },
-}
-
-/// Why a deck's ends and width make no deck.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum DeckProblem {
-    /// Its two ends are one point.
-    #[error("its ends meet")]
-    EndsMeet,
-    /// Its width is not above 0.
-    #[error("its width is not above 0")]
-    Width,
-    /// It reaches past the world's bound.
-    #[error("it reaches past the world's bound")]
-    PastBound,
 }
 
 /// Why the navigation capability refused a script call: a script gave it a value it does not

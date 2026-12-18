@@ -3,12 +3,12 @@ use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::lifecycle::Remove;
 use bevy::ecs::observer::On;
-use bevy::ecs::query::{Added, Allow, Has};
+use bevy::ecs::query::{Added, Allow, Has, Or, With};
 use bevy::ecs::system::{Commands, Query, Res};
 use bevy::math::Vec3;
 use bevy::transform::components::Transform;
+use campfire_combat::Decay;
 use campfire_sim::Unpredicted;
-use campfire_units::Dead;
 
 use crate::own_player::OwnPlayer;
 use crate::view::drawing::{Drawing, DrawingOf, TornOff};
@@ -49,6 +49,13 @@ type LeftRoots<'w, 's> = Query<
     ),
 >;
 
+/// The units whose death takes them away, as their decay or their drawing reached the client.
+type NewlyDying = (
+    With<Decay>,
+    Or<(Added<Decay>, Added<Drawing>)>,
+    Allow<Unpredicted>,
+);
+
 /// What stays of a drawing whose unit left: a torn one, which outlives its unit, a ghost, one
 /// that trails on to its unit's last state, or nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +81,8 @@ impl Left<'_> {
     }
 }
 
-/// On the drawing of a unit that does not walk and does not die: what it leaves when it leaves.
+/// On the drawing of a unit that does not walk and no death takes away: what it leaves when it
+/// leaves.
 #[derive(Component, Debug)]
 pub(crate) struct LeavesGhost;
 
@@ -116,9 +124,9 @@ impl Ghost {
     }
 
     /// Takes the ghost of each dying unit away before it leaves: a death the client saw leaves
-    /// none.
+    /// none. A dead unit of no decay stays where it died, so it leaves one as the living do.
     pub(crate) fn forget_dying(
-        dying: Query<'_, '_, &Drawing, (Added<Dead>, Allow<Unpredicted>)>,
+        dying: Query<'_, '_, &Drawing, NewlyDying>,
         mut commands: Commands<'_, '_>,
     ) {
         for drawing in &dying {

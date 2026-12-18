@@ -353,10 +353,12 @@ pub(crate) struct RulesNames {
     pub(crate) area: DeclaredName,
     /// The param of a waypoint's or an area's marker that keeps its name in the map.
     pub(crate) marker_name: DeclaredName,
-    /// The surfaces a walker moves on, the ground and the water, of a locomotor's `Surfaces`
-    /// (09-zero-hour.md, Water is a surface).
+    /// The surfaces a walker moves on, the ground, the water and a dead building's rubble, of a
+    /// locomotor's `Surfaces` (09-zero-hour.md, Water is a surface; 09-zero-hour.md, A dead
+    /// building stands as rubble).
     pub(crate) ground: DeclaredName,
     pub(crate) water: DeclaredName,
+    pub(crate) rubble: DeclaredName,
     /// The layer a flier's body moves on (04-capabilities/navigation.md, Fliers share a layer).
     pub(crate) air: DeclaredName,
     /// The slot kinds of a type's weapons and of its trains, builds and gather.
@@ -776,6 +778,7 @@ impl Default for RulesNames {
             marker_name: name("name"),
             ground: name("ground"),
             water: name("water"),
+            rubble: name("rubble"),
             air: name("air"),
             weapon_slot: name("weapon"),
             command_slot: name("command"),

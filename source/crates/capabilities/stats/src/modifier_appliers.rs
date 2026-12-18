@@ -1,6 +1,6 @@
 use campfire_actions::ActionsData;
 use campfire_common::DeclaredName;
-use campfire_declarations::{BookCx, BookError, Fact};
+use campfire_declarations::{BookCx, BookError, Fact, ScriptAt};
 use campfire_script::{AppliedModifier, Applies, ScriptUses};
 use campfire_values::{PackageIndex, PackagePath};
 
@@ -54,7 +54,13 @@ impl ModifierAppliers {
                     appliers.apply(package, modifier.as_str(), way.clone());
                 }
                 if let Some(script) = &action.keys.script {
-                    appliers.script(cx, package, script, &way)?;
+                    for applied in Self::applied(cx, package, script)? {
+                        let way = match applied.applies {
+                            Applies::WithAction => way.clone(),
+                            Applies::WithoutAction => Way::NoAction,
+                        };
+                        appliers.apply(package, &applied.name, way);
+                    }
                 }
             }
             let modifiers = source.content.get::<ModifiersData>();
@@ -87,8 +93,8 @@ impl ModifierAppliers {
                 appliers.apply(unit.package, upgrade.modifier.as_str(), Way::NoAction);
             }
         }
-        for mode in &cx.source().mode_scripts {
-            appliers.script(cx, mode.package, mode.path, &Way::NoAction)?;
+        for &listed in &cx.source().mode_scripts {
+            appliers.script(cx, listed, PackageIndex::MODE)?;
         }
         Ok(appliers)
     }
@@ -102,22 +108,17 @@ impl ModifierAppliers {
         });
     }
 
-    /// Adds what the script at `path` of the package at `package` applies: with its action as
-    /// `way` applies it, and with none as no action does; an error for a script the package
-    /// does not hold.
+    /// Adds that the script `at`, which data of the package at `by` names to serve no action,
+    /// applies `by`'s modifiers of the names it gives (06-script-api.md, A script means the names
+    /// of the package that names it); an error for a script its package does not hold.
     pub fn script(
         &mut self,
         cx: &BookCx<'_>,
-        package: PackageIndex,
-        path: &PackagePath,
-        way: &Way,
+        at: ScriptAt<'_>,
+        by: PackageIndex,
     ) -> Result<(), BookError> {
-        for applied in Self::applied(cx, package, path)? {
-            let way = match applied.applies {
-                Applies::WithAction => way.clone(),
-                Applies::WithoutAction => Way::NoAction,
-            };
-            self.apply(package, &applied.name, way);
+        for applied in Self::applied(cx, at.package, at.path)? {
+            self.apply(by, &applied.name, Way::NoAction);
         }
         Ok(())
     }

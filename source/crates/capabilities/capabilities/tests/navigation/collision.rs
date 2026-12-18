@@ -82,6 +82,77 @@ fn bodies_brake_part_and_block_the_way() {
 }
 
 #[test]
+fn a_dead_body_blocks_the_walkers_that_do_not_move_on_its_remains_until_it_goes() {
+    // Over 1 m cells from (0, 0) to (10, 6), a tower of 1 m at (5, 3), whose dead body is ground
+    // of the second surface, between a soldier of half a meter, which moves on both surfaces, and
+    // a truck of half a meter, which moves on the first. The tower's middle cell, column 5 and
+    // row 3 of 10, is closed to both while it lives, open to the soldier alone once it is dead,
+    // and to both once it is gone.
+    let half = Num::HALF;
+    let rubble = Surface::new(1);
+    let truck = ground(half);
+    let soldier = Walker {
+        surfaces: Surfaces::FIRST.with(rubble),
+        ..truck
+    };
+    let middle = 3 * 10 + 5;
+    let open =
+        |game: &Match| [soldier, truck].map(|kind| Navigation::cell_open(game, kind, middle));
+    let mut game = walk_match();
+    Navigation::load_open_pathing(&mut game, Num::ONE, [0, 0], [10, 6], [soldier, truck]);
+    let tower = Navigation::walker_at(&mut game, (5, 0, 3))
+        .circle(Num::ONE)
+        .place(&mut game);
+    game.insert_parts(tower, Remains(rubble));
+    let plain = Navigation::walker_at(&mut game, (1, 0, 1))
+        .circle(half)
+        .place(&mut game);
+    game.step();
+    assert_eq!(open(&game), [false, false]);
+    assert!(!Navigation::cell_open(&game, truck, 10 + 1));
+    for dead in [tower, plain] {
+        game.insert_parts(dead, Dead);
+    }
+    game.step();
+    assert_eq!(open(&game), [true, false]);
+    // The body of a type of no remains goes as its unit dies.
+    assert!(Navigation::cell_open(&game, truck, 10 + 1));
+    // The soldier's route is the line over the dead tower, half a meter a tick from (1, 3) to
+    // (9, 3), which it walks in 16 ticks with no push; the truck's goes round it, and no collision
+    // ever leaves the two closer than their radii, 1.5 m.
+    let goal = Vec3::from((9, 0, 3));
+    let walker = Navigation::walker_at(&mut game, (1, 0, 3))
+        .circle(half)
+        .walks(half, Some(goal))
+        .place(&mut game);
+    game.insert_parts(walker, Footing(soldier.surfaces));
+    game.step();
+    assert_eq!(Navigation::ahead(&game, walker), [goal]);
+    for _ in 1..16 {
+        assert_eq!(game.part::<Position>(walker).get().z, Num::int(3));
+        game.step();
+    }
+    assert_eq!(game.part::<Position>(walker).get(), goal);
+    let truck = Navigation::walker_at(&mut game, (1, 0, 3))
+        .circle(half)
+        .walks(half, Some(halves(17, 7)))
+        .place(&mut game);
+    game.step();
+    assert!(Navigation::ahead(&game, truck).len() > 1);
+    for _ in 0..40 {
+        let at = game.part::<Position>(truck).get();
+        let [x, z] = [at.x - Num::int(5), at.z - Num::int(3)];
+        assert!(x * x + z * z >= Num::int(9) / 4, "{at:?}");
+        game.step();
+    }
+    assert_eq!(game.part::<Position>(truck).get(), halves(17, 7));
+    let tower = game.entity_of(tower).unwrap();
+    game.remove_units(&[tower]);
+    game.step();
+    assert_eq!(open(&game), [true, true]);
+}
+
+#[test]
 fn a_client_parts_its_units_only_from_held_units_that_cannot_walk() {
     // Two own walkers along z = 0 and z = 4, a quarter meter a tick from x = 0 towards x = 4,
     // each with a held unit of the same size, 0.5 m, at x = 2 in its way: on z = 0 one that

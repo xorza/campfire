@@ -137,8 +137,8 @@ pub(crate) struct OrderDues<'a> {
 }
 
 /// An order a unit took now, which whoever gave it announces: the one place that marks a reset,
-/// keeps the guard and the hunt the order leaves and triggers `UnitOrdered`, so an order given once its
-/// wind-down ended is announced as one given at once (04-capabilities/control.md, A given order
+/// keeps the guard and the hunt the order leaves and triggers `UnitOrdered`, so an order given once
+/// its wind-down ended is announced as one given at once (04-capabilities/control.md, A given order
 /// is an event).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct GivenOrder {
@@ -186,24 +186,24 @@ impl UnitOrder {
     /// loops is the kind of the `GivenOrder` it gives back, which its caller announces. A move, an
     /// attack-move or a reset drops the unit's target and leaves its path until it is told to
     /// follow it again; an attack-move gives a unit that scans its goal, which every other order
-    /// drops; a move's point clamps to the bounds, and a slot's point to the ground within them, at
-    /// the unit's height. A group's move asks for its route at once, as one of its party. An attack
-    /// on another target cancels one in its windup; a slot's cast or train replaces an action not
-    /// resolved yet, or releases the charge of its own slot. A stop ends what is under way, with
-    /// nothing spent, drops the target and the destination, and leaves the path; a queue of trains
-    /// stays. A build, its point taken into the bounds, and a gather drop the target and the
-    /// destination. Every order cuts a channel and ends a cast that walks in range, with its walk,
-    /// and an attack cancels a charge; but any order other than a stop that a channel which winds
-    /// down takes, or a wind-down, waits in the unit's held order, in place of any held before,
-    /// until the wind-down ends, and a stop ends both at once (04-capabilities/actions.md, A
-    /// channel with no end). A move, or a waypoint to a unit on no move, starts a move of no path
+    /// drops; a move's point clamps to the bounds, at the unit's height, and a slot's is its aim,
+    /// as its check placed it. A group's move asks for its route at once, as one of its party. An
+    /// attack on another target cancels one in its windup; a slot's cast or train replaces an
+    /// action not resolved yet, or releases the charge of its own slot. A stop ends what is under
+    /// way, with nothing spent, drops the target and the destination, and leaves the path; a queue
+    /// of trains stays. A build, its point taken into the bounds, and a gather drop the target and
+    /// the destination. Every order cuts a channel and ends a cast that walks in range, with its
+    /// walk, and an attack cancels a charge; but any order other than a stop that a channel which
+    /// winds down takes, or a wind-down, waits in the unit's held order, in place of any held
+    /// before, until the wind-down ends, and a stop ends both at once (04-capabilities/actions.md,
+    /// A channel with no end). A move, or a waypoint to a unit on no move, starts a move of no path
     /// beyond its point; a waypoint to one on a move appends its point, clamped to the bounds at
     /// the unit's height, to the path, and the unit keeps its walk; any other order but an exit or
     /// an evacuation drops the path (04-capabilities/control.md, Any order other than a waypoint
     /// drops the path). A formation's move walks at its pace, and any other walk an order sets at
     /// the unit's own step; a formation takes the unit's place in it at once, held or not, and is
-    /// not announced, as it changes no loop of the unit; an aim is given at once, held or not,
-    /// and changes nothing of the unit's but its announce. A guard walks the unit to its point, which
+    /// not announced, as it changes no loop of the unit; an aim is given at once, held or not, and
+    /// changes nothing of the unit's but its announce. A guard walks the unit to its point, which
     /// its announce gives it until any other order but an exit, an evacuation or a formation,
     /// scanning first in this tick (04-capabilities/control.md, A guard is a standing order at a
     /// point). What it does to the unit's progress, its route and its path makes the unit due in
@@ -337,10 +337,6 @@ impl UnitOrder {
                 return Some(given);
             }
             Self::Slot { slot, target } => {
-                let target = match target {
-                    ActionTarget::Point(point) => ActionTarget::Point(ground(point.x, point.z)),
-                    target => target,
-                };
                 if let Some(underway) = &mut underway {
                     underway.order(slot, target, dues);
                 }

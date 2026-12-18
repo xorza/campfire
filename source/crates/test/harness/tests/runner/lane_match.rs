@@ -388,6 +388,44 @@ fn a_failed_script_call_logs_its_tick_unit_hook_and_why() {
     );
 }
 
+#[test]
+fn a_rules_packages_scripts_name_the_modifiers_of_the_mode_that_names_them() {
+    // `marked` is the lane's own: the rules package holds none, but a script of the mode's list
+    // gives it to each player, and the tower's AI reads whether its tower carries it, a call that
+    // fails for a name that is none.
+    let reads = Edit::Replace(
+        "fn on_think(ctx, tower) {\n",
+        "fn on_think(ctx, tower) {\n    let marked = tower.has_modifier(\"marked\");\n",
+    );
+    let starts = "fn on_match_start(ctx) {\n    for player in ctx.players {\n        \
+                  ctx.add_player_modifier(player, \"marked\");\n    }\n}\n";
+    let list = "scripts = [{ path = \"scripts/mode.rhai\", mode = true }, { package = \
+                \"test-ai\", path = \"scripts/start.rhai\" }]";
+    let packages = PackageTree::of(TestMode::Lane)
+        .edit("ai/scripts/tower_ai.rhai", reads)
+        .edit("ai/scripts/start.rhai", Edit::Create(starts))
+        .edit(
+            "modes/lane/data/mode.toml",
+            Edit::Replace("scripts = [\"scripts/mode.rhai\"]", list),
+        )
+        .edit(
+            "modes/lane/data/mode.toml",
+            Edit::Append("\n[modifiers.marked]\n"),
+        )
+        .packages();
+    let mut fixed = FixedSession::new(packages, 2).start();
+    // The west's tower, id 0, thinks in tick 0, and the east's in tick 1.
+    fixed.step();
+    fixed.step();
+    assert_eq!(fixed.log_check().take::<ScriptCallFailed>(), []);
+    let world = fixed.game();
+    let marked = Stats::modifier(world, PackageIndex::MODE, "marked").unwrap();
+    for player_slot in [0, 1] {
+        let player = world.player_entity(PlayerSlot::new(player_slot)).unwrap();
+        assert!(world.get::<PlayerModifiers>(player).unwrap().holds(marked));
+    }
+}
+
 /// The state hash of each of the first 300 ticks of a lane match of `packages`.
 fn hashes(packages: ModePackages) -> Vec<StateHash> {
     let session = FixedSession::new(packages, 2);

@@ -3,10 +3,10 @@ use campfire_common::DeclaredName;
 use campfire_declarations::{Book, BookAt, BookCx, BookError, BookPlace, ById, Section, Sections};
 use campfire_geometry::Grid;
 use campfire_math::{Distance, Num, Vec3};
-use campfire_units::{BodyForm, Layer, MapBook, MapPoint};
+use campfire_units::{Body, BodyForm, Deck, Layer, MapBook, MapPoint};
 use campfire_values::{Names, UnitType};
 
-use crate::deck::Deck;
+use crate::corridor::Corridor;
 use crate::deck_layer_data::DeckLayerData;
 use crate::error::NavigationDataError;
 use crate::map_navigation_data::MapNavigationData;
@@ -171,7 +171,12 @@ impl DeckLayer {
         mut mark: impl FnMut(usize),
     ) {
         for deck in &self.decks {
-            deck.corridor(grid, radius, &mut mark);
+            let corridor = Corridor {
+                deck,
+                grid,
+                reach: radius,
+            };
+            corridor.cells(&mut mark);
         }
     }
 
@@ -180,7 +185,12 @@ impl DeckLayer {
     /// (04-capabilities/navigation.md, A deck opens a corridor of cells).
     pub(crate) fn entry_cells(&self, grid: &Grid, radius: Distance, mut mark: impl FnMut(usize)) {
         for deck in &self.decks {
-            deck.entries(grid, radius, &mut mark);
+            let corridor = Corridor {
+                deck,
+                grid,
+                reach: radius,
+            };
+            corridor.entries(&mut mark);
         }
     }
 
@@ -203,13 +213,32 @@ impl DeckLayer {
         }
     }
 
-    /// The height of the deck under `point`, `[x, z]`, of those whose corridors for a walker of
-    /// `radius` hold it, the first's; none where none does.
-    pub(crate) fn height_at(&self, grid: &Grid, radius: Distance, point: [Num; 2]) -> Option<Num> {
+    /// The layer beside its own that `body`, a walker's whose center lies at `point`, `[x, z]`,
+    /// stands on at a deck's end: past the ends of every deck, one on the deck layer stands on the
+    /// base too, and one on the base that a deck would hold up there, were its reach its body's
+    /// radius, on the deck layer (04-capabilities/navigation.md, A deck's end is on both layers).
+    pub(crate) fn end_layer(&self, grid: &Grid, body: &Body, point: [Num; 2]) -> Option<Layer> {
+        let layer = body.layer();
+        if layer != self.layer && layer != self.over {
+            return None;
+        }
+        if self.holds(point) {
+            return None;
+        }
+        if layer == self.layer {
+            return Some(self.over);
+        }
+        let reach = body.radius().and_then(Distance::new)?;
+        self.height_at(grid, reach, point).map(|_| self.layer)
+    }
+
+    /// The height of the deck under `point`, `[x, z]`, of those that hold up a walker of `reach`
+    /// there, the first's; none where none does.
+    pub(crate) fn height_at(&self, grid: &Grid, reach: Distance, point: [Num; 2]) -> Option<Num> {
         let deck = self
             .decks
             .iter()
-            .find(|deck| deck.corridor_holds(grid, radius, point))?;
+            .find(|deck| Corridor { deck, grid, reach }.holds_up(point))?;
         Some(deck.height_at(point))
     }
 }

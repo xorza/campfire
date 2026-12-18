@@ -9,6 +9,7 @@ use campfire_common::Tick;
 use campfire_host::{ReceivedTick, ShownAt, ShownTick};
 
 use crate::view::glide::state_track::{StateStop, StateTrack};
+use crate::view::view_clock::ViewClock;
 
 pub(crate) mod state_track;
 
@@ -41,8 +42,9 @@ pub(crate) struct Spot {
     pub(crate) yaw: f32,
 }
 
-/// The clocks a frame is drawn at: how long a tick lasts now, the share of the next tick that
-/// passed, and the instant received units are shown at, none before the client's timeline syncs.
+/// The clocks a frame is drawn at: how long a tick lasts by the match's clock, the share of the
+/// next tick that passed, and the instant received units are shown at, none before the client's
+/// timeline syncs.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FrameClock {
     pub(crate) timestep: Duration,
@@ -50,10 +52,11 @@ pub(crate) struct FrameClock {
     pub(crate) shown: Option<ShownAt>,
 }
 
-/// The clocks a system reads to draw a frame: the fixed clock and the instant received units are
-/// shown at.
+/// The clocks a system reads to draw a frame: the match's clock, the fixed clock and the instant
+/// received units are shown at.
 #[derive(SystemParam, Debug)]
 pub(crate) struct FrameClocks<'w> {
+    clock: Res<'w, Time<ViewClock>>,
     fixed: Res<'w, Time<Fixed>>,
     shown: Res<'w, ShownTick>,
 }
@@ -62,7 +65,7 @@ impl FrameClocks<'_> {
     /// The frame's clock.
     pub(crate) fn get(&self) -> FrameClock {
         FrameClock {
-            timestep: self.fixed.timestep(),
+            timestep: self.clock.context().timestep(),
             fraction: self.fixed.overstep_fraction(),
             shown: self.shown.get(),
         }
@@ -162,15 +165,15 @@ impl Glide {
         }
     }
 
-    /// The meters a second its drawing walks on `clock`, as `PhysicsBehavior::getVelocityMagnitude`
-    /// gives a unit's: its velocity's length.
+    /// The meters a second of the match its drawing walks on `clock`, as
+    /// `PhysicsBehavior::getVelocityMagnitude` gives a unit's: its velocity's length.
     pub(crate) fn speed(&self, clock: FrameClock) -> f32 {
         self.velocity(clock).length()
     }
 
-    /// The velocity its drawing moves at on `clock`, in meters a second: a predicted unit's step
-    /// of its last tick; a received unit's step between the two states it is drawn between, none
-    /// before its first and past its last.
+    /// The velocity its drawing moves at on `clock`, in meters a second of the match: a predicted
+    /// unit's step of its last tick; a received unit's step between the two states it is drawn
+    /// between, none before its first and past its last.
     pub(crate) fn velocity(&self, clock: FrameClock) -> Vec3 {
         if clock.timestep.is_zero() {
             return Vec3::ZERO;

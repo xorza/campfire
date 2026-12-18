@@ -1513,11 +1513,14 @@ impl Reading {
                 }
                 if word == "behavior"
                     && let Some(&token) = tokens.get(1)
-                    && let Some(class) = ModuleClass::of(token)
-                    && let Some(block) = open.behavior(class, token)
                 {
-                    self.stack.push(block);
-                    return Ok(());
+                    open.object.die_end.take(token);
+                    if let Some(class) = ModuleClass::of(token)
+                        && let Some(block) = open.behavior(class, token)
+                    {
+                        self.stack.push(block);
+                        return Ok(());
+                    }
                 }
                 if let Some(block) = open.object.fight.open(word, tokens) {
                     self.stack.push(ReadBlock::Fight(block));

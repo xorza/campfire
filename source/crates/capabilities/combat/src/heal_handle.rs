@@ -46,7 +46,7 @@ impl HealHandle {
                     ApiHolder::of::<Self>(),
                     "is_action",
                     &[&["action"]],
-                    "whether `action`, an action of the script's package, gave it",
+                    "whether `action`, an action of the package that names the script, gave it",
                 ),
                 |h: Self, action: ActionId| Ok(h.heal.action == Some(action)),
             );

@@ -4,9 +4,9 @@ use campfire_geometry::{BodyGrid, Indexed, Placed, Radius, Shape};
 use campfire_math::{Direction, Num, Vec3};
 use campfire_names::Filter;
 use campfire_sim::StableId;
-use campfire_units::Layer;
 use campfire_values::{Relations, TagSet, Team};
 
+use crate::body_layers::BodyLayers;
 use crate::braked_step::Braked;
 use crate::crush_spec::CrushSide;
 use crate::gait::Stepping;
@@ -18,7 +18,7 @@ use crate::gait::Stepping;
 #[derive(Debug, Default)]
 pub(crate) struct Blocking {
     units: Vec<Blocker>,
-    grid: BodyGrid<Layer, u32>,
+    grid: BodyGrid<BodyLayers, u32>,
     relations: Relations,
 }
 
@@ -33,7 +33,7 @@ pub(crate) struct Blocker {
     pub(crate) id: StableId,
     pub(crate) position: Vec3,
     pub(crate) radius: Num,
-    pub(crate) layer: Layer,
+    pub(crate) layers: BodyLayers,
     pub(crate) team: Option<Team>,
     pub(crate) way: Option<Direction<2>>,
     pub(crate) pace: Num,
@@ -105,7 +105,7 @@ impl Blocking {
             .rebuild(units.iter().enumerate().filter_map(|(at, unit)| {
                 Some(Indexed {
                     id: u32::try_from(at).expect("a tick's units fit a u32"),
-                    key: unit.layer,
+                    key: unit.layers,
                     body: Placed::new(unit.position, Shape::Circle(Radius::new(unit.radius)?)),
                 })
             }));
@@ -143,7 +143,7 @@ impl Blocking {
             .visit_near(walker.position, step + walker.radius, |indexed| {
                 let unit = self.units[indexed.id as usize];
                 if unit.id == walker.id
-                    || indexed.key != walker.layer
+                    || !indexed.key.meets(walker.layers)
                     || walker.ignores == Some(unit.id)
                     || unit.ignores == Some(walker.id)
                     || self.passes(&walker, &unit)

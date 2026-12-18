@@ -133,10 +133,11 @@ impl CallStart {
         }
     }
 
-    /// `on_think` of `id` in tick `now`.
-    pub const fn think(id: StableId, now: Tick) -> Self {
+    /// `on_think` of `id` in tick `now`, whose type is of `package`.
+    pub const fn think(id: StableId, package: PackageIndex, now: Tick) -> Self {
         Self {
             acting: Some(id),
+            package,
             ..Self::mode(ScriptRole::Ai, now)
         }
     }

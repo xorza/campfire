@@ -16,6 +16,7 @@ use crate::view::shot_stand_ins::ShotStandIns;
 use crate::view::trailing::Trailing;
 use crate::view::unit_drawings::UnitDrawings;
 use crate::view::unit_looks::look_scenes::LookScenes;
+use crate::view::view_clock::ViewClockPlugin;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
 
 pub(crate) mod area_view;
@@ -73,6 +74,7 @@ pub(crate) mod trailing;
 pub(crate) mod unit_drawings;
 pub(crate) mod unit_looks;
 pub(crate) mod unit_models;
+pub(crate) mod view_clock;
 pub(crate) mod view_console;
 pub(crate) mod view_dice;
 pub(crate) mod view_shake;
@@ -93,6 +95,7 @@ pub(crate) struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(ViewClockPlugin);
         app.insert_resource(EngineText::english());
         app.init_resource::<ModelScenes>();
         app.init_resource::<LookScenes>();

@@ -30,13 +30,14 @@ macro_rules! rules {
     };
 }
 
-const RULES: [Rule; 55] = rules![
+const RULES: [Rule; 56] = rules![
     bans::each_banned_call_goes_through_its_proxy_alone,
     bans::a_crates_clippy_toml_is_the_workspaces_with_its_own_entries,
     bans::no_tick_reads_removals_that_age_with_the_app,
     bans::no_capability_despawns_a_unit_past_its_removal,
     bans::each_crate_a_match_runs_on_bans_floats,
     bans::no_crate_a_match_runs_on_reads_the_wall_clock,
+    bans::no_drawing_of_the_match_reads_the_frames_time,
     capabilities::genre_words::no_capability_names_a_genres_words,
     capabilities::genre_words::no_crate_names_a_game_outside_its_module,
     capabilities::lookups::a_name_is_looked_up_only_by_a_script_call_or_the_load,

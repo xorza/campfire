@@ -49,6 +49,7 @@ use crate::view::unit_models::DressSystems;
 use crate::view::unit_models::Replaces;
 use crate::view::unit_models::at_bone::AtBone;
 use crate::view::unit_models::dressed::Dressed;
+use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 use crate::view::view_systems::{DrawSystems, ViewSystems};
 use crate::view::weapon_clips::WeaponClips;
@@ -202,20 +203,20 @@ type AttackQuery<'w, 's> = Query<
     Allow<Unpredicted>,
 >;
 
-/// What a pick reads beside the units: the app's time, the looks, the sim's tick, which an
+/// What a pick reads beside the units: the match's clock, the looks, the sim's tick, which an
 /// attack's phase and a door's stage read, and its rate, at which an action's door counts its
 /// times, and the weapons' clips.
 type PickReads<'w> = (
-    Res<'w, Time>,
+    Res<'w, Time<ViewClock>>,
     Res<'w, UnitLooks>,
     (Res<'w, SimTick>, Res<'w, MatchRate>),
     Res<'w, WeaponClips>,
 );
 
-/// What a play reads beside the units: the app's time and the frame's clocks, the looks, the sim's
-/// tick, and the tag marks, which still a unit's clips.
+/// What a play reads beside the units: the match's clock and the frame's clocks, the looks, the
+/// sim's tick, and the tag marks, which still a unit's clips.
 type PlayReads<'w> = (
-    Res<'w, Time>,
+    Res<'w, Time<ViewClock>>,
     FrameClocks<'w>,
     Res<'w, UnitLooks>,
     Res<'w, SimTick>,

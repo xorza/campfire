@@ -9,17 +9,19 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::StableId;
 use campfire_units::{Body, Layer};
 
+use crate::body_index::opening::{BodyOpening, Passer};
+use crate::body_layers::BodyLayers;
 use crate::segment::Segment;
 use crate::walker::Walker;
 
 #[cfg(feature = "internals")]
 pub(crate) mod bench;
+pub(crate) mod opening;
 
 /// Bodies that stand, in geometry's grid of bodies by the size of each, every layer's in one,
-/// each with its layer and whether it is trampled as its key, so a query sees only the bodies its
-/// walker meets
+/// each with its layer and its opening as its key, so a query sees only the bodies its walker meets
 /// (04-capabilities/navigation.md, The static index is geometry's body grid). As a resource it
-/// holds the static bodies, those of the living units that cannot walk: collision finds a
+/// holds the static bodies, those of the units that cannot walk: collision finds a
 /// walker's static contacts in it, and the pathing grid the static bodies near one that changed.
 /// Steering keeps another for the units that stand this tick. Derived from the bodies, not
 /// state: it keeps what each change of them took away and put in, and builds its grid again.
@@ -37,38 +39,36 @@ pub(crate) struct BodyIndex {
     filled: bool,
 }
 
-/// A unit's body as an index of bodies that stand sees it: its unit, place, shape and layer, and
-/// whether a trampler walks through it (04-capabilities/navigation.md, A type's static body may be
-/// trampled).
+/// A unit's body as an index of bodies that stand sees it: its unit, place, shape and layers, and
+/// which walkers pass through it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndexedBody {
     pub id: StableId,
     pub position: Vec3,
     pub shape: Shape,
-    pub layer: Layer,
-    pub trampled: bool,
+    pub layers: BodyLayers,
+    pub opening: BodyOpening,
 }
 
 /// A body's key in the grid of bodies: what a walker reads of it to tell whether it meets it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct StaticKey {
-    layer: Layer,
-    trampled: bool,
+    layers: BodyLayers,
+    opening: BodyOpening,
 }
 
-/// The bodies a query of the index meets: those of `layer`, but the trampled ones for a walker
-/// that tramples them (04-capabilities/navigation.md, A type's static body may be trampled). A
-/// layer alone meets each body on it.
+/// The bodies a query of the index meets: those of `layer`, but the ones whose opening admits
+/// `passer`. A layer alone meets each body on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Meets {
     layer: Layer,
-    tramples: bool,
+    passer: Passer,
 }
 
 impl Meets {
     /// Whether it meets the body of `key`.
     fn key(self, key: StaticKey) -> bool {
-        key.layer == self.layer && !(key.trampled && self.tramples)
+        key.layers.holds(self.layer) && !key.opening.admits(self.passer)
     }
 }
 
@@ -76,7 +76,7 @@ impl From<Layer> for Meets {
     fn from(layer: Layer) -> Self {
         Self {
             layer,
-            tramples: false,
+            passer: Passer::NONE,
         }
     }
 }
@@ -85,7 +85,7 @@ impl From<Walker> for Meets {
     fn from(walker: Walker) -> Self {
         Self {
             layer: walker.layer,
-            tramples: walker.tramples,
+            passer: walker.into(),
         }
     }
 }
@@ -115,24 +115,25 @@ impl IndexedBody {
             id: entry.id,
             position: entry.body.position,
             shape: entry.body.shape,
-            layer: entry.key.layer,
-            trampled: entry.key.trampled,
+            layers: entry.key.layers,
+            opening: entry.key.opening,
         }
     }
 
-    /// The body `body` of unit `id`, standing at `position`, trampled or not.
-    pub const fn of(id: StableId, position: Vec3, body: &Body, trampled: bool) -> Self {
+    /// The body `body` of unit `id`, standing at `position`, on its layer alone, which blocks every
+    /// walker.
+    pub fn of(id: StableId, position: Vec3, body: &Body) -> Self {
         Self {
             id,
             position,
             shape: body.shape(),
-            layer: body.layer(),
-            trampled,
+            layers: body.layer().into(),
+            opening: BodyOpening::NONE,
         }
     }
 
-    /// Whether `walker` meets it: it lies on the walker's layer, and the walker does not trample
-    /// it.
+    /// Whether `walker` meets it: the walker's layer is among its own, and its opening does not
+    /// admit the walker.
     pub(crate) fn meets(&self, walker: Walker) -> bool {
         Meets::from(walker).key(self.key())
     }
@@ -140,8 +141,8 @@ impl IndexedBody {
     /// Its key in the grid of bodies.
     const fn key(&self) -> StaticKey {
         StaticKey {
-            layer: self.layer,
-            trampled: self.trampled,
+            layers: self.layers,
+            opening: self.opening,
         }
     }
 

@@ -148,6 +148,12 @@ impl MatchProcess {
         OwnResult::of_output(&output)
     }
 
+    /// Waits until its process ended, which the shell has not seen yet.
+    #[cfg(test)]
+    pub(crate) fn wait(&mut self) {
+        self.child.wait().unwrap();
+    }
+
     /// The shell's window.
     pub(crate) fn window() -> Window {
         Window {

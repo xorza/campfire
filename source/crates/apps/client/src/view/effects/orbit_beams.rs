@@ -13,6 +13,7 @@ use crate::view::drawing::Drawing;
 use crate::view::effects::EffectsPlugin;
 use crate::view::effects::beam_run::{BeamRun, StandingBeam};
 use crate::view::effects::effect_plays::EffectPlays;
+use crate::view::view_clock::ViewClock;
 
 impl EffectsPlugin {
     /// Stands the beam of each unit whose type falls one from orbit, as its swell gives it
@@ -25,7 +26,11 @@ impl EffectsPlugin {
             Res<'_, EffectPlays>,
             Option<Res<'_, ById<UnitType, Pulses>>>,
         ),
-        (tick, fixed): (Res<'_, SimTick>, Res<'_, Time<Fixed>>),
+        (tick, clock, fixed): (
+            Res<'_, SimTick>,
+            Res<'_, Time<ViewClock>>,
+            Res<'_, Time<Fixed>>,
+        ),
         mut beams: ResMut<'_, BeamRun>,
         units: Query<'_, '_, (&UnitType, &Swelling, &Drawing), Allow<Unpredicted>>,
         roots: Query<'_, '_, &GlobalTransform>,
@@ -55,7 +60,8 @@ impl EffectsPlugin {
                 top: bottom + Vec3::Y * orbit.height,
                 bottom,
                 scale: swell_scale(swelling, swell, now, fraction),
-                since: fixed
+                since: clock
+                    .context()
                     .timestep()
                     .mul_f64(ticks_f64(since) + f64::from(fraction)),
             });

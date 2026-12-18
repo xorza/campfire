@@ -82,7 +82,7 @@ impl DamageHandle {
                     ApiHolder::of::<Self>(),
                     "is_action",
                     &[&["action"]],
-                    "whether `action`, an action of the script's package, dealt it",
+                    "whether `action`, an action of the package that names the script, dealt it",
                 ),
                 |d: Self, action: ActionId| Ok(d.damage.action == Some(action)),
             );

@@ -41,6 +41,7 @@ use crate::view::map_metric::{self, Lifts};
 use crate::view::match_colors::MatchColors;
 use crate::view::palette::Palette;
 use crate::view::unit_looks::UnitLooks;
+use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 use crate::view::worn::Worn;
 
@@ -417,7 +418,7 @@ impl UnitDrawings {
     /// local match, a dying one by its dying's pose from there, and turns a living one that
     /// sways by its sway at the time drawn (02-engine-core.md, A drawing sways in the breeze).
     pub(super) fn glide(
-        time: Res<'_, Time>,
+        time: Res<'_, Time<ViewClock>>,
         clocks: FrameClocks<'_>,
         mut roots: Query<'_, '_, GlidedRoot>,
     ) {

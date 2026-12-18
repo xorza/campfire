@@ -8,6 +8,7 @@ use campfire_sim::IdAllocator;
 use campfire_units::Facing;
 
 use super::*;
+use crate::body_index::opening::BodyOpening;
 use crate::broadphase::Broadphase;
 /// A body of a test's row: a walker's collider, or, `fixed`, a circle that stands where a
 /// walker's would, which the stage holds in its static index and never pushes.
@@ -38,8 +39,8 @@ impl Staged {
             id: self.id,
             position: self.point,
             shape: Shape::Circle(Radius::new(self.radius).unwrap()),
-            layer: self.layer,
-            trampled: false,
+            layers: self.layers,
+            opening: BodyOpening::NONE,
         }
     }
 }
@@ -57,7 +58,8 @@ fn row(at: &[(Num, Num, bool)]) -> Vec<Staged> {
                 point: Vec3::new(x, Num::int(2), z),
                 radius: Num::ONE,
                 room: Num::ONE,
-                layer: Layer::FIRST,
+                layers: Layer::FIRST.into(),
+                group: Layer::FIRST,
                 walking: movable,
                 passing: false,
                 weight: Num::ONE,
@@ -478,8 +480,8 @@ fn a_walker_parts_from_a_body_that_stands_and_takes_the_whole_overlap() {
         id: IdAllocator::default().allocate(),
         position: Vec3::new(Num::ONE + Num::HALF, Num::ZERO, Num::ZERO),
         shape: Shape::Box(BodyBox::new(sides, Num::ZERO).unwrap()),
-        layer: Layer::FIRST,
-        trampled: false,
+        layers: Layer::FIRST.into(),
+        opening: BodyOpening::NONE,
     };
     assert!(walker.near_fixed(&boxed) && walker.overlaps_fixed(&boxed));
     assert!(walker.part(Other::Fixed(&boxed), Pass::Last));
@@ -498,7 +500,7 @@ fn a_walker_parts_from_a_body_that_stands_and_takes_the_whole_overlap() {
     assert_eq!(wide.point.x, -Num::QUARTER - Num::EPSILON);
     // One of another layer, or that walks into the box, has no contact with it.
     let mut above = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
-    above.layer = Layer::new(1);
+    above.layers = Layer::new(1).into();
     let mut entering = row(&[(Num::ZERO, Num::ZERO, true)])[0].collider;
     entering.ignores = Some(boxed.id);
     for mut walker in [above, entering] {

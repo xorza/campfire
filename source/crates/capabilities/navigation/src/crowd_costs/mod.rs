@@ -223,7 +223,7 @@ impl CrowdCosts {
                     if was != is {
                         let moved = was.team == is.team
                             && was.standing == is.standing
-                            && was.body.layer == is.body.layer;
+                            && was.body.layers == is.body.layers;
                         if moved {
                             self.recount(was, is);
                         } else {
@@ -300,7 +300,7 @@ impl CrowdCosts {
             .ok()?;
         let stamp = self.stamps[at];
         runs.clear();
-        if stamp.body.layer == walker.layer {
+        if stamp.body.layers.holds(walker.layer) {
             stamp
                 .body
                 .spans_closer(&self.lattice(walker), walker.radius.get(), |run| {
@@ -322,7 +322,7 @@ impl CrowdCosts {
         })
     }
 
-    /// Adds `stamp`'s unit to the counts of each kind of its layer, and of its team in each, or
+    /// Adds `stamp`'s unit to the counts of each kind of its layers, and of its team in each, or
     /// takes it away, as `change` says.
     fn count(&mut self, stamp: Stamp, change: Change) {
         let Stamp {
@@ -338,7 +338,7 @@ impl CrowdCosts {
         for kind in self
             .kinds
             .iter_mut()
-            .filter(|kind| kind.walker.layer == body.layer)
+            .filter(|kind| body.layers.holds(kind.walker.layer))
         {
             kind.units = units(kind.units);
             let team = team.map(|team| {
@@ -363,19 +363,19 @@ impl CrowdCosts {
         }
     }
 
-    /// Moves `was`'s unit to `is`, of its team and standing on its layer: counts only the cells
+    /// Moves `was`'s unit to `is`, of its team and standing on its layers: counts only the cells
     /// each kind's footprint gained or lost, row by row, as the take of the one and the add of
     /// the other leave every other cell's counts as they were.
     fn recount(&mut self, was: Stamp, is: Stamp) {
         debug_assert!(
-            was.team == is.team && was.standing == is.standing && was.body.layer == is.body.layer,
-            "a move keeps the unit's team, standing and layer"
+            was.team == is.team && was.standing == is.standing && was.body.layers == is.body.layers,
+            "a move keeps the unit's team, standing and layers"
         );
         let (old, new) = (&mut self.old_runs, &mut self.new_runs);
         for kind in self
             .kinds
             .iter_mut()
-            .filter(|kind| kind.walker.layer == is.body.layer)
+            .filter(|kind| is.body.layers.holds(kind.walker.layer))
         {
             old.clear();
             new.clear();

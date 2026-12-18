@@ -13,6 +13,7 @@ use crate::view::dying::DyingDrawing;
 use crate::view::effects::EffectSystems;
 use crate::view::effects::effect_plays::EffectPlays;
 use crate::view::float_num::FloatNum;
+use crate::view::view_clock::ViewClock;
 
 /// A unit felled, or drawn felled, since the last frame: its fall, its type and its drawing.
 type Felled = (&'static Toppled, &'static UnitType, &'static Drawing);
@@ -39,7 +40,11 @@ impl TopplePlaysPlugin {
     /// whose fall a rollback took back (02-engine-core.md, A dying look may sink, collapse or
     /// fall).
     fn fell(
-        (plays, time, rate): (Res<'_, EffectPlays>, Res<'_, Time>, Res<'_, MatchRate>),
+        (plays, time, rate): (
+            Res<'_, EffectPlays>,
+            Res<'_, Time<ViewClock>>,
+            Res<'_, MatchRate>,
+        ),
         felled: Query<'_, '_, Felled, FelledNow>,
         (mut stood, units): (
             RemovedComponents<'_, '_, Toppled>,

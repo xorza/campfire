@@ -9,6 +9,7 @@ use bevy::transform::components::Transform;
 use campfire_client_files::{SwayFrame, SwayLook};
 
 use crate::view::float_num::FloatNum;
+use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 
 /// On the root of a drawing whose look sways in the breeze (02-engine-core.md, A drawing sways in
@@ -63,7 +64,7 @@ impl DrawingSway {
 impl ObjectSway {
     /// Turns each swaying client object by its sway at the time drawn.
     pub(crate) fn sway(
-        time: Res<'_, Time>,
+        time: Res<'_, Time<ViewClock>>,
         mut roots: Query<'_, '_, (&Self, &DrawingSway, &mut Transform)>,
     ) {
         let elapsed = time.elapsed();

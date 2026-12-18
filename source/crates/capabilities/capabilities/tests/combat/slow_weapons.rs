@@ -155,7 +155,9 @@ fn a_splash_of_no_projectile_goes_off_about_its_target_as_its_hit_lands() {
     // a radius of 2, it strikes the target as unscattered; at a radius of 40, a miss past 4 m,
     // beyond the splash and the target's body, it strikes the ground where it fell and spares the
     // target. A target alone, 6 m along `x`.
-    let scattered = |radius: i64| {
+    // Where the target stands on a deck 5 m up, a strike that misses it by 2½ m falls on the
+    // deck too, its edge 1½ m away, and with no deck on the ground under the target.
+    let scattered = |radius: Num, stands: i32, decked: bool| {
         let splash = Splash::new(
             Num::int(2),
             Filter::of_release_relations(RelationSet::Enemies),
@@ -164,13 +166,20 @@ fn a_splash_of_no_projectile_goes_off_about_its_target_as_its_hit_lands() {
         .unwrap();
         let gunner = combatant(100, 8, 2, 5, 30)
             .splashing(splash)
-            .scattering(Num::int(radius));
+            .scattering(radius);
         let mut game = fight_match();
         let [gunner, target] = load_types(&mut game, [gunner, dummy()]);
+        let round = BodyForm::new(BodyShape::circle(Num::ONE).unwrap(), Layer::FIRST);
+        Units::give_type(&mut game, target, round);
         let gunner = Spawn::of(gunner, (0, 0, 0)).place(&mut game);
-        let target = Spawn::of(target, (6, 0, 0))
+        let target = Spawn::of(target, (6, stands, 0))
             .team(Team::new(1))
             .place(&mut game);
+        if decked {
+            let [from, to] = [-10, 10].map(|x| [Num::int(x), Num::ZERO]);
+            let deck = Deck::new(from, to, Num::int(20), [Num::int(5); 2]).unwrap();
+            game.insert_resource(MatchDecks::of_map(&[deck]));
+        }
         Combat::attack(&mut game, gunner, target);
         game.run_until(3);
         let mut draws = Rng::new(
@@ -179,17 +188,17 @@ fn a_splash_of_no_projectile_goes_off_about_its_target_as_its_hit_lands() {
             gunner.get(),
             Tick::new(2),
         );
-        (
-            Stats::health(&game, target),
-            Num::int(radius) * draws.fraction(),
-        )
+        (Stats::health(&game, target), radius * draws.fraction())
     };
-    let (near, near_miss) = scattered(2);
-    let (far, far_miss) = scattered(40);
+    let (near, near_miss) = scattered(Num::int(2), 0, false);
+    let (far, far_miss) = scattered(Num::int(40), 0, false);
     assert!(near_miss <= Num::int(2));
     assert!(
         far_miss > Num::int(4),
         "the seed's draw misses past the target"
     );
     assert_eq!([near, far], [70, 100]);
+    let radius = Num::int(40).checked_mul_div(Num::int(5) / 2, far_miss, Rounding::NearestEven);
+    let healths = [true, false].map(|decked| scattered(radius.unwrap(), 5, decked).0);
+    assert_eq!(healths, [70, 100]);
 }

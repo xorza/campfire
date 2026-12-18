@@ -1,7 +1,7 @@
 use bevy_math::Vec3;
 use campfire_math::Num;
-use campfire_navigation::{Deck, DeckData};
-use campfire_units::{Ground, MapPoint};
+use campfire_navigation::DeckData;
+use campfire_units::{Deck, Ground, MapPoint};
 
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::game_float;

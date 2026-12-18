@@ -7,21 +7,27 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::{Position, StableId};
 use campfire_units::{Body, Dead, Life, MatchGround, MoveStep, UnitsWorld};
 
-use crate::deck::Deck;
+use crate::corridor::Corridor;
 use crate::decked::Decked;
+use crate::footing::Footing;
 use crate::pathing_grid::PathingGrid;
 use crate::route::{Route, RouteCursor, RouteRef};
+use crate::trampler::Trampler;
+use crate::walker::Walker;
+
+/// What of a walker, beside its body, says its kind: whether it tramples, and its footing.
+type WalkerKind = (Has<Trampler>, Option<&'static Footing>);
 
 /// The passes of the walkers on the decks: a walker takes the layer of the leg it walks, stands at
-/// its deck's height while it is on the deck layer, and goes back to its base where no corridor
-/// holds it (04-capabilities/navigation.md, A walker takes its leg's layer;
+/// its deck's height while it is on the deck layer, and goes back to its base where no deck holds
+/// it up (04-capabilities/navigation.md, A walker takes its leg's layer;
 /// 04-capabilities/navigation.md, A walker on a deck stands at its height).
 #[derive(Debug)]
 pub(crate) struct DeckWalking;
 
 impl DeckWalking {
-    /// Kills each living walker on the deck layer whose corridor of a deck whose unit died this
-    /// tick holds it, as a unit of no life dies, or its life drained, with no killer
+    /// Kills each living walker on the deck layer that a deck whose unit died this tick holds up,
+    /// as a unit of no life dies, or its life drained, with no killer
     /// (04-capabilities/navigation.md, A deck falls with its unit).
     pub(crate) fn fall(
         mut commands: Commands<'_, '_>,
@@ -30,7 +36,7 @@ impl DeckWalking {
         walkers: Query<
             '_,
             '_,
-            (&StableId, &Position, &Body, Has<Life>),
+            (&StableId, &Position, &Body, WalkerKind, Has<Life>),
             (With<MoveStep>, Without<Dead>),
         >,
     ) {
@@ -42,13 +48,19 @@ impl DeckWalking {
             .expect("a match of decks has a deck layer")
             .layer;
         for (position, body) in &fallen {
-            let deck = Deck::of_unit(&ground, position.get(), body);
-            for (&id, at, walker, life) in &walkers {
+            let deck = Decked::deck(&ground, position.get(), body);
+            let holds_up = |reach, at: Vec3| {
+                let corridor = Corridor {
+                    deck: &deck,
+                    grid: grid.grid(),
+                    reach,
+                };
+                corridor.holds_up([at.x, at.z])
+            };
+            for (&id, at, walker, kind, life) in &walkers {
                 let at = at.get();
-                let radius = walker.radius().and_then(Distance::new);
-                let radius = radius.expect("a walker's body is a circle");
-                if walker.layer() == layer && deck.corridor_holds(grid.grid(), radius, [at.x, at.z])
-                {
+                let reach = || Self::reach(&grid, walker, kind);
+                if walker.layer() == layer && holds_up(reach(), at) {
                     commands.queue(move |world: &mut World| {
                         if life {
                             world.drain_life(id);
@@ -89,15 +101,15 @@ impl DeckWalking {
 
     /// Stands each walker on the deck layer that moved or stepped onto it at its deck's height
     /// over the ground, and one that stepped back to the decks' base on the ground, as a body
-    /// that spawns keeps the height it spawns at; one that no corridor of its radius holds goes
-    /// back to the base, on the ground.
+    /// that spawns keeps the height it spawns at; one that no deck holds up goes back to the base,
+    /// on the ground.
     pub(crate) fn stand(
         mut commands: Commands<'_, '_>,
         (ground, grid): (Res<'_, MatchGround>, Res<'_, PathingGrid>),
         mut walkers: Query<
             '_,
             '_,
-            (Entity, Ref<'_, Body>, &mut Position),
+            (Entity, Ref<'_, Body>, &mut Position, WalkerKind),
             (
                 With<MoveStep>,
                 Or<(Changed<Position>, Changed<Body>)>,
@@ -106,12 +118,11 @@ impl DeckWalking {
         >,
     ) {
         let layer = grid.decks().expect("a match of decks has a deck layer");
-        for (entity, body, mut position) in &mut walkers {
+        for (entity, body, mut position, kind) in &mut walkers {
             let at = position.get();
             let height = if body.layer() == layer.layer {
-                let radius = body.radius().and_then(Distance::new);
-                let radius = radius.expect("a walker's body is a circle");
-                let deck = layer.height_at(grid.grid(), radius, [at.x, at.z]);
+                let reach = Self::reach(&grid, &body, kind);
+                let deck = layer.height_at(grid.grid(), reach, [at.x, at.z]);
                 if deck.is_none() {
                     commands.entity(entity).insert(body.on(layer.over));
                 }
@@ -124,5 +135,14 @@ impl DeckWalking {
             };
             position.set_if_neq(Position::from(Vec3::new(at.x, height, at.z)));
         }
+    }
+
+    /// The reach on `grid` of the room of a walker of `body` that tramples or not, of a footing.
+    fn reach(
+        grid: &PathingGrid,
+        body: &Body,
+        (tramples, footing): (bool, Option<&Footing>),
+    ) -> Distance {
+        grid.reach(Walker::walking(Some(body), tramples, footing))
     }
 }

@@ -11,7 +11,7 @@ use campfire_orders::OrdersDirective;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, StableId};
 use campfire_test_packages::TestMode;
-use campfire_units::{Body, Dead, GroundPoint, Layer, Units, UnitsWorld};
+use campfire_units::{Body, Dead, GroundPoint, Layer, MatchDecks, MatchGround, Units, UnitsWorld};
 use campfire_values::UnitType;
 
 /// The layer of the decks, the mode's second.
@@ -24,6 +24,15 @@ fn stands(fixed: &FixedMatch, unit: StableId) -> (Vec3, Layer) {
         world.part::<Position>(unit).get(),
         world.part::<Body>(unit).layer(),
     )
+}
+
+/// How high the surface an aim at `(x, z)` meets stands above the ground
+/// (04-capabilities/combat.md, A shot meets the deck over its point).
+fn surface(fixed: &FixedMatch, x: Num, z: i64) -> Num {
+    let world = fixed.game();
+    let ground = world.resource::<MatchGround>();
+    let decks = world.resource::<MatchDecks>();
+    decks.surface(ground, [x, Num::int(z)]).y
 }
 
 /// Player 0 sends a move of `unit` to `(x, z)`, stamped for the next tick.
@@ -78,6 +87,11 @@ mod scripted_match {
         fixed.step();
         let landed = (Vec3::new(half(-13), int(3), int(4)), DECK);
         assert_eq!(stands(&fixed, lander), landed);
+        // An aim meets the map's decks, the low one's middle at ½ m, and the span at its 1 m.
+        assert_eq!(surface(&fixed, half(-13), 4), int(3));
+        assert_eq!(surface(&fixed, Num::ZERO, -4), Num::HALF);
+        assert_eq!(surface(&fixed, Num::ZERO, 0), Num::ONE);
+        assert_eq!(surface(&fixed, Num::ZERO, 3), Num::ZERO);
         walk(&mut fixed, crosser, [int(8), int(-4)]);
         walk(&mut fixed, ducker, [half(-13), int(7)]);
         // A goal under the low deck, where it walls the ground, is on it: 2.5 m along it, 0.375 m
@@ -135,6 +149,8 @@ mod scripted_match {
         // The span dies between two ticks; the next drains the faller's life as it collides, and
         // its deaths find it.
         assert_eq!(died, fell.map(|fell| fell + 1));
+        assert_eq!(surface(&fixed, Num::ZERO, 0), Num::ZERO);
+        assert_eq!(surface(&fixed, Num::ZERO, -4), Num::HALF);
         assert_eq!(
             stands(&fixed, crosser),
             (point(int(8), int(-4)), Layer::FIRST)

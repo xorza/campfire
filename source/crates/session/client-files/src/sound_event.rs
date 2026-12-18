@@ -141,9 +141,7 @@ impl SoundEvent {
             && self.range.is_none_or(SoundRange::holds)
             && (self.range.is_some() || self.cull.is_never())
             && (self.range.is_none() || self.class.is_effect())
-            && self
-                .low_pass
-                .is_none_or(|share| share > 0.0 && share <= 1.0)
+            && self.low_pass.is_none_or(|share| share > 0.0 && share < 1.0)
     }
 
     const fn own_pitch() -> [f32; 2] {

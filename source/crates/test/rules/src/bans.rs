@@ -1074,6 +1074,64 @@ fn a_tick_s_removal_reader_is_found_in_production_code_alone() {
     );
 }
 
+/// The directory of the client's view of the match, which draws and sounds by the match's clock
+/// (02-engine-core.md, The match is drawn by its own clock).
+const MATCH_VIEW: &str = "crates/apps/client/src/view/";
+
+/// The files of the view that keep the frame's time: the camera's and the water's.
+const FRAME_TIMED: [&str; 2] = [
+    "crates/apps/client/src/view/player_camera/mod.rs",
+    "crates/apps/client/src/view/terrain_view/mod.rs",
+];
+
+/// The line of each place where the production code of `file`, not a comment nor a gated item,
+/// names Bevy's `Time` of no clock, the frame's, as a system's parameter does.
+fn frame_times(file: &SourceFile) -> Vec<usize> {
+    let Some(code) = file.production() else {
+        return Vec::new();
+    };
+    (1..)
+        .zip(code.lines())
+        .filter(|(_, line)| line.contains(", Time>"))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+pub(crate) fn no_drawing_of_the_match_reads_the_frames_time(workspace: &Workspace) {
+    let timed = Allowlist::new(&FRAME_TIMED);
+    let mut found = Vec::new();
+    for file in workspace.sources() {
+        if file.gate.is_some() || !file.path.starts_with(MATCH_VIEW) {
+            continue;
+        }
+        let lines = frame_times(file);
+        if !lines.is_empty() && !timed.allows(|path| file.path == *path) {
+            found.extend(lines.iter().map(|line| format!("{}:{line}", file.path)));
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
+    assert_eq!(timed.unused(), Vec::<&&str>::new());
+}
+
+#[test]
+fn a_read_of_the_frames_time_is_found_in_production_code_alone() {
+    // The frame's time is found; the match's clock, the fixed one, a mention in a comment and a
+    // test's read are not.
+    let sample = concat!(
+        "/// Unlike `Res<'_, Time>`.\n",
+        "fn f(time: Res<'_, Time>, clock: Res<'_, Time<ViewClock>>) {}\n",
+        "fn g(clock: Res<'_, Time<ViewClock>>, fixed: Res<'_, Time<Fixed>>) {}\n",
+        "type Times<'w> = (Res<'w, Time>,);\n",
+        "\n#[cfg(test)]\nmod tests {\n",
+        "    fn h(time: Res<'_, Time>) {}\n",
+        "}\n",
+    );
+    assert_eq!(
+        frame_times(&SourceFile::new("crates/apps/client/src/view/a.rs", sample)),
+        [2, 4]
+    );
+}
+
 /// The one file of the capabilities' crates whose production code despawns the entity it holds:
 /// the units' world, whose removal runs the leave callbacks first (02-engine-core.md, A removal
 /// runs its callbacks on the remover's path).

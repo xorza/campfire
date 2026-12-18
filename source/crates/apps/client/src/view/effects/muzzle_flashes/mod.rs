@@ -7,6 +7,8 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Query, Res, ResMut};
 use bevy::time::Time;
 
+use crate::view::view_clock::ViewClock;
+
 /// The muzzle flashes shots show, each node until the time it hides again, as Zero Hour shows a
 /// barrel's flash while its recoil starts and hides it each frame after (`W3DModelDraw::
 /// handleClientRecoil`) (02-engine-core.md, A shot shows its barrel's flash).
@@ -46,7 +48,7 @@ impl MuzzleFlashes {
 
     /// Hides each flash whose time ended, of a node still drawn.
     pub(crate) fn hide_ended(
-        time: Res<'_, Time>,
+        time: Res<'_, Time<ViewClock>>,
         mut flashes: ResMut<'_, Self>,
         mut visibilities: Query<'_, '_, &mut Visibility>,
     ) {

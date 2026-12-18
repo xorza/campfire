@@ -39,6 +39,7 @@ part BodyUnit RecentAttackers
 part BodyUnit Decked
 part BodyUnit Trampled
 part BodyUnit Trampler
+part BodyUnit Remains
 part BodyUnit Footing
 part BodyUnit Route
 part BodyUnit Progress
@@ -177,6 +178,7 @@ book navigation DeckBook
 book navigation ById<UnitType, Decked>
 book navigation ById<UnitType, Trampled>
 book navigation ById<UnitType, Trampler>
+book navigation ById<UnitType, Remains>
 book navigation ById<UnitType, Footing>
 book vision ById<UnitType, Sight>
 book vision VisionBook

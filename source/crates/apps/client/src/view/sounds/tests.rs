@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::asset::AssetApp;
-use bevy::audio::{Decodable, SampleRate};
+use bevy::audio::Decodable;
 use bevy::ecs::world::World;
 use campfire_client_files::{ClientFile, EffectsFile, LifeShare, SoundPick, SoundWhen, UnitSound};
 use campfire_math::Num;
@@ -18,7 +18,6 @@ use super::*;
 use crate::test_app;
 use crate::view::sounds::event_files::EventSources;
 use crate::view::sounds::play_portions::Portion;
-use crate::view::sounds::sound_play::cutoff_hz;
 use crate::view::sounds::type_sounds::SoundTest;
 
 /// A flat play starts at its draw times its class's volume, the flat sounds' or the speech's, and
@@ -72,6 +71,7 @@ fn sounds_app(effects: &str) -> App {
     app.init_asset::<AudioSource>();
     app.init_asset::<SoundPlay>();
     app.init_resource::<HeldPlays>();
+    app.init_resource::<Time<ViewClock>>();
     let book = EffectBook::new(&EffectsFile::decode(effects.as_bytes()).unwrap());
     let mut sources = app.world_mut().resource_mut::<Assets<AudioSource>>();
     let files: Vec<_> = (book.sounds().iter())
@@ -129,9 +129,8 @@ fn id(app: &App, name: &str) -> SoundId {
     book.sound_id(&name).unwrap()
 }
 
-/// Hears each sound of `names` at a place, runs the frame's play, and gives the plays alive, by
-/// their ages.
-fn played(app: &mut App, names: &[&'static str]) -> Vec<Alive> {
+/// Hears each sound of `names` at a place, and runs the frame's play.
+fn hear(app: &mut App, names: &[&str]) {
     for name in names {
         let heard = HeardAt {
             sound: id(app, name),
@@ -144,6 +143,12 @@ fn played(app: &mut App, names: &[&'static str]) -> Vec<Alive> {
     app.world_mut()
         .run_system_cached(SoundsPlugin::play)
         .unwrap();
+}
+
+/// Hears each sound of `names` at a place, runs the frame's play, and gives the plays alive, by
+/// their ages.
+fn played(app: &mut App, names: &[&'static str]) -> Vec<Alive> {
+    hear(app, names);
     let ids = ["once", "newest", "shot"].map(|name| (id(app, name), name));
     let world = app.world_mut();
     let mut playing = world.query::<(&PlayingSound, &PlaybackSettings)>();
@@ -563,20 +568,20 @@ fn a_play_plays_its_attack_its_files_after_their_delay_for_its_loops_and_its_dec
 }
 
 /// A WAV file of `samples`, 16-bit PCM, mono at 8 kHz.
-fn wav(samples: &[i16]) -> AudioSource {
+fn wav(channels: u16, samples: &[i16]) -> AudioSource {
     let data = u32::try_from(samples.len() * 2).unwrap();
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"RIFF");
     bytes.extend_from_slice(&(36 + data).to_le_bytes());
     bytes.extend_from_slice(b"WAVEfmt ");
     bytes.extend_from_slice(&16_u32.to_le_bytes());
-    for half in [1_u16, 1] {
+    for half in [1_u16, channels] {
         bytes.extend_from_slice(&half.to_le_bytes());
     }
-    for word in [8_000_u32, 16_000] {
+    for word in [8_000_u32, 16_000 * u32::from(channels)] {
         bytes.extend_from_slice(&word.to_le_bytes());
     }
-    for half in [2_u16, 16] {
+    for half in [2 * channels, 16] {
         bytes.extend_from_slice(&half.to_le_bytes());
     }
     bytes.extend_from_slice(b"data");
@@ -603,9 +608,9 @@ fn a_plays_source_chains_its_portions_samples_and_ends_at_a_stop() {
     let file = EffectsFile::decode(text.as_bytes()).unwrap();
     let event = &file.sounds()[&DeclaredName::new("it").unwrap()];
     let sources = Arc::new(EventSources {
-        files: Box::new([wav(&[1000, 2000])]),
-        attack: Box::new([wav(&[3000])]),
-        decay: Box::new([wav(&[4000])]),
+        files: Box::new([wav(1, &[1000, 2000])]),
+        attack: Box::new([wav(1, &[3000])]),
+        decay: Box::new([wav(1, &[4000])]),
     });
     let play = |loops, stop: &PlayStop| {
         let draw = PlayDraw {
@@ -687,18 +692,6 @@ fn a_play_is_culled_far_or_unseen_and_one_off_the_screen_is_muffled() {
     assert!(!in_frame(Vec3::new(0.0, -1.01, 0.5)));
     assert!(!in_frame(Vec3::new(0.0, 0.0, 0.0)));
     assert!(!in_frame(Vec3::new(0.0, 0.0, -0.5)));
-    // A low pass of half lets a 44.1 kHz file's frequencies through to 22,050 / 2 Hz, 60 % of an
-    // 8 kHz one's to 2,400 Hz, and a share of nearly none 1 Hz.
-    let rate = |hz| SampleRate::new(hz).unwrap();
-    assert_eq!(cutoff_hz(rate(44_100), 0.5), 11_025);
-    assert_eq!(cutoff_hz(rate(8_000), 0.6), 2_400);
-    assert_eq!(cutoff_hz(rate(8_000), 1e-6), 1);
-    // A muffled play keeps its samples' count and changes them; its silence stays silent.
-    let sources = Arc::new(EventSources {
-        files: Box::new([wav(&[8000, -8000, 8000, -8000])]),
-        attack: Box::new([]),
-        decay: Box::new([]),
-    });
     let text = r#"step = 0.03125
         cap = 100
         [sounds.it]
@@ -707,25 +700,40 @@ fn a_play_is_culled_far_or_unseen_and_one_off_the_screen_is_muffled() {
         heard_by = "everyone""#;
     let file = EffectsFile::decode(text.as_bytes()).unwrap();
     let event = &file.sounds()[&DeclaredName::new("it").unwrap()];
-    let play = |muffled: bool| {
+    let play = |file: AudioSource, low_pass: Option<f32>| {
+        let sources = Arc::new(EventSources {
+            files: Box::new([file]),
+            attack: Box::new([]),
+            decay: Box::new([]),
+        });
         let draw = PlayDraw {
             first: 0,
             loops: SoundLoops::ONCE,
             dice: ViewDice::new(3),
         };
-        let play = SoundPlay::new(
-            Arc::clone(&sources),
-            PlayPortions::new(event, draw),
-            PlayStop::default(),
-        );
-        let play = if muffled { play.muffled(0.25) } else { play };
+        let play = SoundPlay::new(sources, PlayPortions::new(event, draw), PlayStop::default());
+        let play = match low_pass {
+            Some(share) => play.muffled(share),
+            None => play,
+        };
         play.decoder().collect::<Vec<f32>>()
     };
-    let (clear, muffled) = (play(false), play(true));
     let loud = 8000.0 / 32_768.0;
-    assert_eq!(clear, [loud, -loud, loud, -loud]);
-    assert_eq!(muffled.len(), 4);
-    assert_ne!(muffled, clear);
+    let left = || wav(1, &[8000, 8000, 8000]);
+    assert_eq!(play(left(), None), [loud; 3]);
+    // At half of the highest frequency, a quarter of the rate, the cosine is 0 and the sine 1, so
+    // the output is (x0 + 2 x1 + x2) / 4 of the last three samples; at a third of it, of a cosine
+    // of 1/2 and a sine of √3/2, the first output is (1/4) / (1 + √3/2) = 1 − √3/2 of the sample.
+    let heard = [0.25 * loud, 0.75 * loud, loud];
+    assert_eq!(play(left(), Some(0.5)), heard);
+    let third = play(left(), Some(1.0 / 3.0))[0] / loud;
+    assert!((third - 0.133_974_6).abs() < 1e-6);
+    // Each channel of a stereo file is heard as it would be alone.
+    let right = wav(1, &[-4000, -4000, -4000]);
+    assert_eq!(play(right, Some(0.5)), heard.map(|sample| -0.5 * sample));
+    let both = wav(2, &[8000, -4000, 8000, -4000, 8000, -4000]);
+    let pairs: Vec<f32> = heard.iter().flat_map(|l| [*l, -0.5 * l]).collect();
+    assert_eq!(play(both, Some(0.5)), pairs);
 }
 
 #[test]
@@ -1162,4 +1170,41 @@ fn the_modes_plays_sound_flat_each_once_past_those_the_client_heard_at_its_volum
             ("shot", 4, false, Volume::Linear(0.1875))
         ]
     );
+}
+
+#[test]
+fn a_pause_stills_the_plays_of_a_place_and_those_before_it() {
+    let effects = r#"
+        step = 0.03125
+        cap = 100
+        [sounds.hum]
+        files = ["client/sounds/a.wav"]
+        volume = 1.0
+        range = { full = 10.0, silent = 100.0 }
+        heard_by = "everyone"
+    "#;
+    let mut app = sounds_app(effects);
+    let starts_still = |app: &mut App| {
+        hear(app, &["hum"]);
+        let world = app.world_mut();
+        let mut plays = world.query::<(&PlayingSound, &PlaybackSettings)>();
+        let newest = plays.iter(world).max_by_key(|(play, _)| play.started);
+        newest.expect("a play").1.paused
+    };
+    assert!(!starts_still(&mut app));
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    assert!(starts_still(&mut app));
+    let play = |at, started| PlayingSound {
+        sound: id(&app, "hum"),
+        at,
+        follows: None,
+        kept: 1.0,
+        started,
+    };
+    // Four plays started before the pause: the fourth is stilled, the fifth, a voice's, plays.
+    let pause = MatchPause { started: 4 };
+    assert!(pause.stills(&play(None, 4)));
+    assert!(!pause.stills(&play(None, 5)));
+    assert!(pause.stills(&play(Some(Vec3::ZERO), 4)));
+    assert!(pause.stills(&play(Some(Vec3::ZERO), 5)));
 }

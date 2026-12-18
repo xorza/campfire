@@ -1,6 +1,11 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
 use bevy::ecs::message::Messages;
 use bevy::image::Image;
 use bevy::ui::InteractionDisabled;
+use bevy::window::{PrimaryWindow, Window};
+use bevy::winit::{UpdateMode, WinitSettings};
 use campfire_mode::OptionValue;
 use campfire_test_packages::TestMode;
 use campfire_values::Scalar;
@@ -133,4 +138,36 @@ fn a_campaigns_button_picks_it_and_shows_its_levels() {
         app.world().resource::<ShellCampaigns>().run(hard.clone()),
         Some(CampaignRun::new(missions, hard))
     );
+}
+
+#[test]
+fn a_match_that_ended_before_its_first_frame_is_held_through_it() {
+    let mut app = shell();
+    app.init_resource::<WinitSettings>();
+    app.insert_resource(ShellArgs {
+        mode: PathBuf::from("mode"),
+        data: PathBuf::from("data"),
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    // The test's own program refuses the line, and is gone before the shell's next frame.
+    let program = MatchProgram::own().unwrap();
+    let mut played = program.play(vec!["--no-such-flag".into()]).unwrap();
+    played.wait();
+    app.insert_resource(program);
+    app.insert_resource(played);
+    let windows = |app: &mut App| {
+        let world = app.world_mut();
+        let mut windows = world.query_filtered::<(), With<PrimaryWindow>>();
+        windows.iter(world).count()
+    };
+    let wake = |app: &App| app.world().resource::<WinitSettings>().focused_mode;
+    app.update();
+    assert!(app.world().contains_resource::<MatchProcess>());
+    assert_eq!(windows(&mut app), 0);
+    let waiting = UpdateMode::reactive_low_power(Duration::from_millis(50));
+    assert_eq!(wake(&app), waiting);
+    app.update();
+    assert!(!app.world().contains_resource::<MatchProcess>());
+    assert_eq!(windows(&mut app), 1);
+    assert_eq!(wake(&app), WinitSettings::default().focused_mode);
 }

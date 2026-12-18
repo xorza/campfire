@@ -11,7 +11,7 @@ use campfire_geometry::BodyBox;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::{BountyData, IncomeData, IncomePays, Pays};
 use campfire_navigation::{
-    CrushData, DeckUnitData, FlightData, FlightLift, FlightRise, Gait, ToppleData,
+    CrushData, DeckUnitData, FlightData, FlightLift, FlightRise, Gait, RemainsData, ToppleData,
     TrampledUnitData, UnitNavigationData, WingsData,
 };
 use campfire_orders::{AcquirePatch, RetaliatePatch, WanderData, WanderRange};
@@ -28,6 +28,7 @@ use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::locomotor_ini::Locomotor;
+use crate::zero_hour::format::ini::object_ini::die_end::DieEnd;
 use crate::zero_hour::format::ini::object_ini::fight_data::{
     BodyKind, IniBody, IniTurretPitch, IniTurretSweep,
 };
@@ -128,6 +129,9 @@ pub(crate) struct ImportedUnit {
     flattens: bool,
     /// Whether a crusher walks through its body, of a fence (09-zero-hour.md, A fence is trampled).
     trampled: bool,
+    /// The ground its dead body is, of a building its death keeps (09-zero-hour.md, A dead
+    /// building stands as rubble).
+    remains: Option<RemainsData>,
     /// The units it drives over, of a type that drives and crushes (09-zero-hour.md, The
     /// levels become tags).
     crush: Option<CrushData>,
@@ -306,16 +310,21 @@ impl ImportedType {
                     Gait::Step
                 };
                 let data = UnitNavigationData::new(gait, radius * radius);
-                // A walker whose locomotor moves on water moves on it, and on the ground when it
-                // drives (09-zero-hour.md, Water is a surface).
-                let sails = drive.filter(|locomotor| locomotor.sails());
-                let surfaces = sails.map(|locomotor| {
-                    let ground = locomotor.drives().then(|| names.ground.clone());
-                    ground.into_iter().chain([names.water.clone()]).collect()
-                });
-                let data = match surfaces {
-                    Some(surfaces) => data.and_then(|data| data.on(surfaces)),
-                    None => data,
+                // A walker whose locomotor moves on water or rubble moves on them, and on the
+                // ground when it drives (09-zero-hour.md, Water is a surface; 09-zero-hour.md, A
+                // dead building stands as rubble).
+                let past_ground = [
+                    (drive.is_some_and(Locomotor::sails), &names.water),
+                    (drive.is_some_and(Locomotor::climbs_rubble), &names.rubble),
+                ];
+                let data = if past_ground.iter().any(|&(moves, _)| moves) {
+                    let ground = (drive.is_some_and(Locomotor::drives), &names.ground);
+                    let surfaces = [ground].into_iter().chain(past_ground);
+                    let surfaces = surfaces.filter(|&(moves, _)| moves);
+                    let surfaces = surfaces.map(|(_, surface)| surface.clone()).collect();
+                    data.and_then(|data| data.on(surfaces))
+                } else {
+                    data
                 };
                 data.ok_or(TypeError::Body)
             })
@@ -492,7 +501,18 @@ impl ImportedType {
         };
         let ways = object.death_ways().map(way);
         let ways = ways.collect::<Result<Vec<_>, TypeError>>()?;
-        let on_death = (!ways.is_empty()).then_some(OnDeathData::Ways(ways));
+        // A building its die modules leave stays dead as its rubble, for the rest of the match; a
+        // bomb they leave, which the original strews about its map, goes as it dies
+        // (09-zero-hour.md, A dead building stands as rubble).
+        let stays = object.is_structure() && object.die_end() == DieEnd::Stays;
+        let on_death = if ways.is_empty() {
+            stays.then_some(OnDeathData::Stay)
+        } else {
+            Some(OnDeathData::Ways(ways))
+        };
+        let body_stands = collision.is_some() && object.is_structure() && drive.is_none();
+        let remains = (life.is_some() && body_stands && on_death.is_some())
+            .then(|| RemainsData(names.rubble.clone()));
         // A `DeployStyleAIUpdate` deploys its unit to attack, which holds `deployed` from its
         // unpack to the end of its pack (09-zero-hour.md, The Nuke Cannon deploys).
         let deploy = fight
@@ -616,6 +636,7 @@ impl ImportedType {
             deck,
             flattens,
             trampled: fence.is_some(),
+            remains,
             crush,
             topple,
             mover,
@@ -1085,6 +1106,9 @@ impl ImportedType {
         }
         if unit.trampled {
             writer.section(&TrampledUnitData);
+        }
+        if let Some(remains) = &unit.remains {
+            writer.section(remains);
         }
         if let Some(crush) = &unit.crush {
             writer.section(crush);

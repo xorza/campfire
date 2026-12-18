@@ -28,6 +28,7 @@ use crate::view::ground_heights::GroundHeights;
 use crate::view::look_states::LookStates;
 use crate::view::unit_looks::{Showing, UnitLooks};
 use crate::view::unit_models::dressed::Dressed;
+use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 
 /// The effects each drawing of a look of damage plays (02-engine-core.md, A look plays effects by
@@ -357,7 +358,7 @@ impl EffectsPlugin {
         (mut run, mut damage, time): (
             ResMut<'_, ParticleRun>,
             ResMut<'_, DamageRun>,
-            Res<'_, Time>,
+            Res<'_, Time<ViewClock>>,
         ),
         heights: Option<Res<'_, GroundHeights>>,
         added: Query<'_, '_, (Entity, &DrawingOf, &LookStates), Added<LookStates>>,

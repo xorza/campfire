@@ -538,6 +538,39 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // The remains of a creep, which walks: only a static body remains; and of a surface the mode
+    // does not declare.
+    Flaw::of(
+        UNITS,
+        Edit::Replace(
+            r#"collision = { radius = "0.35" }"#,
+            "collision = { radius = \"0.35\" }\nremains = \"rubble\"",
+        ),
+        MODE,
+        |problem| {
+            rule_at(
+                problem,
+                &unit_type("melee_creep"),
+                &NavigationDataError::RemainsNotStatic,
+            )
+        },
+    ),
+    Flaw::of(
+        UNITS,
+        Edit::Replace(
+            r#"tags = ["structure", "tower", "true_sight"]"#,
+            "tags = [\"structure\", \"tower\", \"true_sight\"]\nremains = \"rubble\"",
+        ),
+        MODE,
+        |problem| {
+            let rubble = DeclaredName::new("rubble").unwrap();
+            rule_at(
+                problem,
+                &unit_type("tower"),
+                &NavigationDataError::UnknownSurface(rubble),
+            )
+        },
+    ),
     Flaw::of(
         UNITS,
         Edit::Replace(

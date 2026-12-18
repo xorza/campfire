@@ -85,7 +85,7 @@ fn looks_app(units: &str, name: &str) -> (App, UnitType) {
     };
     let mut scenes = LookScenes::default();
     app.insert_resource(UnitLooks::of(types, &data, &mut scenes));
-    app.insert_resource(MatchRate::new(NonZeroU32::new(30).unwrap()));
+    test_app::at_rate(&mut app, 30);
     app.insert_resource(scenes);
     app.insert_resource(data);
     step(&mut app, 0);

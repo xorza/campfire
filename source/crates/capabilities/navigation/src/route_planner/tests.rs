@@ -7,12 +7,12 @@ use campfire_common::{SegmentSeed, Tick};
 use campfire_geometry::{Bounds, Polygon, Radius, Shape};
 use campfire_math::{Rng, RngStream};
 use campfire_sim::IdAllocator;
-use campfire_units::{Layer, MapBook, Surfaces, Wall};
+use campfire_units::{Deck, Layer, MapBook, Surfaces, Wall};
 use campfire_values::Team;
 
 use super::*;
+use crate::body_index::opening::BodyOpening;
 use crate::crowd_costs::{CrowdWalls, Stamp, Standing};
-use crate::deck::Deck;
 use crate::deck_book::{DeckBook, DeckLayer};
 use crate::pathing_grid::PathingGrid;
 use crate::terrain::WallGrid;
@@ -64,8 +64,8 @@ fn walled(rows: &[&str]) -> Walled {
                     id: ids.allocate(),
                     position: quarters(center(column), center(row)),
                     shape: Shape::Circle(Radius::new(quarter).unwrap()),
-                    layer: Layer::FIRST,
-                    trampled: false,
+                    layers: Layer::FIRST.into(),
+                    opening: BodyOpening::NONE,
                 });
             }
         }
@@ -93,8 +93,8 @@ fn a_route_says_whether_it_goes_through_a_cell_its_teams_units_stand_in() {
                 id: IdAllocator::default().allocate(),
                 position: quarters(10, 6),
                 shape: Shape::Circle(Radius::new(Num::QUARTER).unwrap()),
-                layer: Layer::FIRST,
-                trampled: false,
+                layers: Layer::FIRST.into(),
+                opening: BodyOpening::NONE,
             },
             team: Some(team),
             standing: Standing::Movable,
@@ -427,8 +427,8 @@ fn a_window_marks_exactly_its_cells_among_all_its_blockers_cells() {
                 shape: Shape::Circle(
                     Radius::new(Num::from_bits(radius << (Num::FRAC_BITS - 2))).unwrap(),
                 ),
-                layer: Layer::FIRST,
-                trampled: false,
+                layers: Layer::FIRST.into(),
+                opening: BodyOpening::NONE,
             }
         });
     let radius = walker().radius;
@@ -668,8 +668,8 @@ fn a_friend_steps_aside_to_no_place_another_friend_steps_aside_to() {
         id: ids.allocate(),
         position,
         shape: Shape::Circle(Radius::new(Num::QUARTER).unwrap()),
-        layer: Layer::FIRST,
-        trampled: false,
+        layers: Layer::FIRST.into(),
+        opening: BodyOpening::NONE,
     };
     let friend = body(quarters(18, 10));
     let [over_to, below, touching] =
@@ -732,8 +732,8 @@ fn a_friend_steps_aside_across_the_friends_it_may_not_move_and_ends_on_none() {
         id: ids.allocate(),
         position,
         shape: Shape::Circle(Radius::new(Num::QUARTER).unwrap()),
-        layer: Layer::FIRST,
-        trampled: false,
+        layers: Layer::FIRST.into(),
+        opening: BodyOpening::NONE,
     };
     let friend = body(quarters(18, 10));
     let ring: Vec<_> = [14, 18, 22]
@@ -884,8 +884,8 @@ fn a_route_crosses_a_deck_at_its_entries_and_keeps_each_legs_layer() {
         id: ids.allocate(),
         position: half(7),
         shape: Shape::Circle(Radius::new(Num::HALF).unwrap()),
-        layer: deck_layer,
-        trampled: false,
+        layers: deck_layer.into(),
+        opening: BodyOpening::NONE,
     };
     let points = [half(1), goal];
     let passage = Passage {
@@ -905,9 +905,9 @@ fn a_route_crosses_a_deck_at_its_entries_and_keeps_each_legs_layer() {
         twin: None,
         ..short
     };
-    let aside = |x: i64, z: i64, layer| IndexedBody {
+    let aside = |x: i64, z: i64, layer: Layer| IndexedBody {
         position: Vec3::new(Num::int(x) / 2, Num::ZERO, Num::int(z)),
-        layer,
+        layers: layer.into(),
         ..friend
     };
     let mut off = |layer| IndexedBody {

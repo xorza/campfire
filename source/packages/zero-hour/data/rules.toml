@@ -462,7 +462,7 @@ blocks = ["move"]
 [navigation]
 spawn_tags = ["start", "rally"]
 layers = ["ground", "air", "bridge"]
-surfaces = ["ground", "water"]
+surfaces = ["ground", "water", "rubble"]
 deck = { layer = "bridge", over = "ground", clearance = "10" }
 crossing = "steps_pass"
 passing = ["air"]

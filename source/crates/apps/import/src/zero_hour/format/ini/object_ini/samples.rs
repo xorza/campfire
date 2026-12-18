@@ -274,6 +274,8 @@ Armor = StructureArmor\r
 UnitCreatePoint = X:-18.0 Y:35.0 Z:0.0\r
 NaturalRallyPoint = X:60.0 Y:35.0 Z:0.0\r
   End\r
+  Behavior = DestroyDie ModuleTag_14\r
+  End\r
 End\r
 Object AmericaVehicleDozer\r
   KindOf = VEHICLE\r

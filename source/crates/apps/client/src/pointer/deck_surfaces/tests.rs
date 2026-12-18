@@ -1,3 +1,8 @@
+use bevy::ecs::system::SystemState;
+use bevy::ecs::world::World;
+use campfire_math::Num;
+use campfire_units::Deck;
+
 use super::*;
 
 /// A deck's surface from (0, 1, 2) to (10, 3, 2), 4 wide, rising 2 over its 10 along `x`.
@@ -33,4 +38,24 @@ fn a_ray_meets_a_deck_s_surface_within_its_corners_ahead_of_it() {
         Vec3::ZERO,
     ];
     assert_eq!(surface_hit(Vec3::new(-1.0, 0.0, 0.5), Vec3::X, flat), None);
+}
+
+#[test]
+fn a_click_meets_the_highest_deck_under_it_the_maps_or_a_units() {
+    // The map's deck from x = 0 to 10 at 6 m, and a unit's from 5 to 15 at 9 m, each 4 m wide.
+    let deck = |x: i64, height: i64| {
+        let [from, to] = [x, x + 10].map(|x| [Num::int(x), Num::ZERO]);
+        Deck::new(from, to, Num::int(4), [Num::int(height); 2]).unwrap()
+    };
+    let mut decks = MatchDecks::of_map(&[deck(0, 6)]);
+    decks.set_units([deck(5, 9)]);
+    let mut world = World::new();
+    world.insert_resource(decks);
+    let mut state = SystemState::<DeckSurfaces<'_>>::new(&mut world);
+    let surfaces = state.get(&world).unwrap();
+    let hit = |x: f32| surfaces.hit(Vec3::new(x, 50.0, 1.0), Vec3::NEG_Y);
+    assert_eq!(hit(2.0), Some(Vec3::new(2.0, 6.0, 1.0)));
+    assert_eq!(hit(7.0), Some(Vec3::new(7.0, 9.0, 1.0)));
+    assert_eq!(hit(12.0), Some(Vec3::new(12.0, 9.0, 1.0)));
+    assert_eq!(hit(16.0), None);
 }

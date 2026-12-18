@@ -39,8 +39,8 @@ use campfire_sim::{
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, Dead, Destination, GroundPoint, Layer, Life, MoveStep, Owner, SeenBy,
-    UnitTypeCore, Units, UnitsWorld, WalkGoal,
+    BodyForm, BodyShape, Dead, Deck, Destination, GroundPoint, Layer, Life, MatchDecks, MoveStep,
+    Owner, SeenBy, UnitTypeCore, Units, UnitsWorld, WalkGoal,
 };
 use campfire_values::{PackagePath, PathId, Rank, Scalar, ScriptSource, Team, TeamSet, UnitType};
 use campfire_visibility::{OutView, SettingValue};

@@ -166,9 +166,10 @@ struct Surfaces(u8);
 /// `TheLocomotorSurfaceTypeNames`, in order.
 const SURFACES: [&str; 5] = ["ground", "water", "cliff", "air", "rubble"];
 
-/// The bits of `WATER` and `AIR` among the surfaces.
+/// The bits of `WATER`, `AIR` and `RUBBLE` among the surfaces.
 const WATER: usize = 1;
 const AIR: usize = 3;
+const RUBBLE: usize = 4;
 
 /// The template's number of a braking or a turning speed it leaves out, `BIGNUM`, a frame.
 const BIGNUM: f32 = 99_999.0;
@@ -205,6 +206,11 @@ impl Locomotor {
     /// Whether it moves on `WATER`.
     pub(crate) const fn sails(&self) -> bool {
         self.surfaces.0 & (1 << WATER) != 0
+    }
+
+    /// Whether it moves on `RUBBLE`.
+    pub(crate) const fn climbs_rubble(&self) -> bool {
+        self.surfaces.0 & (1 << RUBBLE) != 0
     }
 
     /// Whether it moves on `AIR`.
@@ -364,9 +370,9 @@ pub(crate) mod samples {
     /// `Data\INI\Locomotor.ini` of the fixture install: a tank's treads, which drive on the
     /// ground and over rubble, a jet's wings, which only fly, a parachute's canopy and a free
     /// fall, which hover as low as they go, a boat's hull, which moves on water alone, and an
-    /// amphibian's treads, on the ground and the water.
+    /// amphibian's treads, on the ground, the water and rubble.
     pub(crate) const LOCOMOTORS: &str = "Locomotor TankTreads\r
-  Surfaces = GROUND RUBBLE\r
+  Surfaces = GROUND\r
   Speed = 30.5 ; units a second\r
   TurnRate = 90\r
   Acceleration = 30\r
@@ -423,7 +429,7 @@ Locomotor BoatHull\r
   TurnRate = 60\r
 End\r
 Locomotor AmphibiousTreads\r
-  Surfaces = GROUND WATER\r
+  Surfaces = GROUND WATER RUBBLE\r
   Speed = 30.5\r
   TurnRate = 90\r
 End\r
@@ -441,18 +447,24 @@ mod tests {
         ini.read(LOCOMOTORS.as_bytes()).unwrap();
         let treads = *ini.get("TankTreads").unwrap();
         assert_eq!((treads.speed, treads.turn_rate), (30.5, 90.0));
-        // Ground and rubble, bits 0 and 4: it drives; the jet's air alone, bit 3, does not.
-        assert_eq!(treads.surfaces, Surfaces(0b1_0001));
+        // Ground, bit 0: it drives; the jet's air alone, bit 3, does not.
+        assert_eq!(treads.surfaces, Surfaces(0b1));
         assert!(treads.drives());
         assert!(!ini.get("JetWings").unwrap().drives());
-        // The boat's hull moves on water alone, bit 1, and the amphibian's treads on the ground
-        // and the water; the tank's treads on no water.
+        // The boat's hull moves on water alone, bit 1, and the amphibian's treads on the ground,
+        // the water and rubble, bits 0, 1 and 4; the tank's treads on neither of the two.
         let hull = *ini.get("BoatHull").unwrap();
         assert_eq!(hull.surfaces, Surfaces(0b10));
         assert!(hull.sails() && !hull.drives() && !hull.flies());
+        assert_eq!(
+            ini.get("AmphibiousTreads").unwrap().surfaces,
+            Surfaces(0b1_0011)
+        );
         assert!(ini.get("AmphibiousTreads").unwrap().sails());
         assert!(ini.get("AmphibiousTreads").unwrap().drives());
         assert!(!treads.sails());
+        assert!(ini.get("AmphibiousTreads").unwrap().climbs_rubble());
+        assert!(!treads.climbs_rubble());
         // The helicopter's rotors fly on the air alone, and hover; the jet's wings do not hover,
         // and the treads drive, of no airborne height, the template's `INT_MAX`.
         let rotors = *ini.get("HeliRotors").unwrap();
@@ -479,7 +491,7 @@ mod tests {
             .unwrap();
         let slowed = *ini.get("TankTreads").unwrap();
         assert_eq!((slowed.speed, slowed.turn_rate), (15.0, 90.0));
-        assert_eq!(slowed.surfaces, Surfaces(0b1_1000));
+        assert_eq!(slowed.surfaces, Surfaces(0b1000));
         assert!(!slowed.drives());
         assert!(ini.get("tanktreads").is_none());
         // A new locomotor of no field holds none of them; `NONE` clears its surfaces.

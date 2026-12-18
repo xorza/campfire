@@ -5,7 +5,9 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_declarations::ById;
 use campfire_players::OnMatch;
 use campfire_sim::{EntityIndex, Keyed, Ordered, Position, StableId, Unpredicted};
-use campfire_units::{Body, Dead, Destination, Facing, ForcedMove, Leaving, MoveStep};
+use campfire_units::{
+    Body, Dead, Destination, Facing, ForcedMove, Leaving, MoveStep, TrackedUnits,
+};
 use campfire_values::{Motion, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::body_index::BodyIndex;
@@ -20,21 +22,15 @@ use crate::gait::{Gait, Stepping};
 use crate::pathing_grid::PathingGrid;
 use crate::route_budget::RouteBudget;
 use crate::route_planner::{RoutePlanner, Walkable};
-use crate::toppled::Toppled;
+use crate::static_bodies::StaticBodies;
 use crate::trampler::Trampler;
 use crate::unit_navigation_data::UnitNavigationData;
 use crate::unparted_pairs::UnpartedPairs;
 use crate::walker::Walker;
 use crate::walking::Walking;
 
-/// The living units that cannot walk, those a client only holds among them: the static bodies.
-type StaticUnits = (
-    With<Body>,
-    Without<MoveStep>,
-    Without<Dead>,
-    Without<Toppled>,
-    Allow<Unpredicted>,
-);
+/// The units of the static index, those a client only holds among them.
+type StaticUnits = (<StaticBodies as TrackedUnits>::Filter, Allow<Unpredicted>);
 
 /// The walkers' collision: the bodies that overlap parted, and none left in a static body.
 #[derive(Debug)]
@@ -142,15 +138,15 @@ impl Collisions {
             // A unit of no kind of the grid's, whose type its book holds no walker for, meets the
             // static bodies by its radius.
             let walker = Walker::walking(Some(body), tramples, footing);
-            let served = grid.and_then(|grid| grid.serving(walker));
-            let room = served.map_or(radius, |clearance| clearance.reach().get());
+            let room = grid.map_or(radius, |grid| grid.reach(walker).get());
             Collider {
                 id,
                 entity,
                 point: position.get(),
                 radius,
                 room,
-                layer: body.layer(),
+                layers: PathingGrid::body_layers(grid, body, position.get()),
+                group: grid.map_or_else(|| body.layer(), |grid| grid.base_of(body.layer())),
                 tramples,
                 surfaces: walker.surfaces,
                 walking: Walking::walks(destination, tags, Motion::Own),

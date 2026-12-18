@@ -12,7 +12,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{SimComponent, SimWorld, StableId};
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
-use campfire_units::{BodyForm, BodyShape, Dead, Layer, UnitTypeCore, Units};
+use campfire_units::{BodyForm, BodyShape, Dead, Deck, Layer, MatchDecks, UnitTypeCore, Units};
 use campfire_values::{Team, TypeScope, UnitType};
 
 use crate::projectiles::{put, target, volley_match};
@@ -576,6 +576,38 @@ fn a_cruising_missile_holds_its_height_until_its_dive_and_one_ends_on_the_ground
     game.step();
     assert_eq!(standing(&game), None);
     assert_eq!(Stats::health(&game, target), 100);
+}
+
+#[test]
+fn a_steered_missile_that_falls_through_a_deck_ends_on_it_unless_it_coasts() {
+    // From (0, 4, 0) at a target at (8, 0, 0), over a deck that rises a meter a meter, at 1.5 + x
+    // m. Turning at once, it falls along (2, −1, 0) / √5, at 4 − x / 2 m, so it meets the deck at
+    // x = 5 / 3, in its second step, and ends there; coasting its first 4 ticks, it flies level,
+    // inert, under the deck past x = 2.5 to (3, 4, 0) in its third.
+    for (ignition_ms, ends) in [(0, true), (133, false)] {
+        let data = missile(steer(5400).ignition_ms(ignition_ms).build().unwrap());
+        let mut game = volley_match();
+        let core = UnitTypeCore::default();
+        let shell = Units::load_type(&mut game, TypeScope::Mode, "missile", &core);
+        Projectiles::load_type(&mut game, shell, &data);
+        let unit = target().load(&mut game);
+        let source = Spawn::of(unit, (0, 0, 9)).place(&mut game);
+        let aimed = Spawn::of(unit, (8, 0, 0)).team(Team::new(1));
+        let aimed = aimed.place(&mut game);
+        let [from, to] = [0, 10].map(|x| [Num::int(x), Num::ZERO]);
+        let heights = [Num::int(3) / 2, Num::int(23) / 2];
+        let deck = Deck::new(from, to, Num::int(4), heights).unwrap();
+        game.insert_resource(MatchDecks::of_map(&[deck]));
+        Projectiles::fire_aimed(&mut game, source, shell, Vec3::from((0, 4, 0)), aimed);
+        game.steps(2);
+        assert!(standing(&game).is_some());
+        game.step();
+        assert_eq!(standing(&game).is_none(), ends);
+        game.step();
+        let coasted = (!ends).then_some(Vec3::from((3, 4, 0)));
+        assert_eq!(standing(&game), coasted);
+        assert_eq!(Stats::health(&game, aimed), 100);
+    }
 }
 
 #[test]

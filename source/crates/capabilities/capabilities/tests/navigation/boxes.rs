@@ -1,5 +1,5 @@
 use campfire_units::internals::Spawn;
-use campfire_units::{DashTo, ForcedMove, ForcedStep, Spawner};
+use campfire_units::{DashTo, Deck, ForcedMove, ForcedStep, Spawner};
 
 use super::*;
 use crate::ONE;
@@ -398,4 +398,89 @@ fn a_walker_of_whole_cells_walks_into_a_box_through_the_cells_it_alone_blocks() 
     };
     assert!(!walk(false));
     assert!(walk(true));
+}
+
+/// A match of 10 m cells over ±150 by ±100 m, rooms of Zero Hour's widths, a deck from (−50, 0) to
+/// (50, 0), 150 m wide and 2 m high, and the ground walled from x = −70 to 70. A walker of 14 m is
+/// 28 m wide, three cells, so its room reaches 15 m and its corridor 15 + 20 m past each end, to
+/// the centers at x = ±85, the only ones past the walls its room keeps off; the corridor of its
+/// body would end at ±84.
+fn deck_match() -> Match {
+    let widths = [Num::from_bits(167_772_176), Num::int(27), Num::int(37)];
+    let cells = RoomRule::Cells(CellWidths::new(widths.to_vec()).unwrap());
+    let at = |x: i64, z: i64| [Num::int(x), Num::int(z)];
+    let mut game = walk_match();
+    game.insert_resource(DeckBook {
+        layer: Some(DeckLayer {
+            layer: AIR,
+            over: Layer::FIRST,
+            clearance: Num::ONE,
+            decks: vec![Deck::new(at(-50, 0), at(50, 0), Num::int(150), [Num::int(2); 2]).unwrap()],
+        }),
+    });
+    let chasm = Wall {
+        layer: Layer::FIRST,
+        surface: None,
+        area: Polygon::new([at(-70, -100), at(70, -100), at(70, 100), at(-70, 100)]).unwrap(),
+    };
+    Navigation::load_walls(&mut game, &[chasm]);
+    let bounds = Bounds::new(at(-150, -100), at(150, 100)).unwrap();
+    let grid = Grid::new(Num::int(10), bounds).unwrap();
+    let kinds = WalkerKinds::from([ground(Num::int(14))]).ruled(cells);
+    Navigation::load_pathing(&mut game, grid, kinds);
+    game
+}
+
+#[test]
+fn a_walker_of_whole_cells_crosses_a_deck_its_room_reaches_past_its_body_to_enter() {
+    // From (−100, 0) to (100, 0), 2 m a tick, it walks the deck over the walls at its height, and
+    // the ground past them.
+    let mut game = deck_match();
+    let walker = Navigation::walker_at(&mut game, (-100, 0, 0))
+        .circle(Num::int(14))
+        .walks(Num::int(2), Some(Vec3::from((100, 0, 0))))
+        .place(&mut game);
+    let mut crossed = 0;
+    for _ in 0..200 {
+        game.step();
+        let stands = game.part::<Position>(walker).get();
+        let layer = game.part::<Body>(walker).layer();
+        if stands.x.max(-stands.x) < Num::int(70) {
+            assert_eq!((layer, stands.y), (AIR, Num::int(2)), "{stands:?}");
+            crossed += 1;
+        }
+    }
+    assert!(crossed > 0);
+    assert_eq!(game.part::<Position>(walker).get(), Vec3::from((100, 0, 0)));
+    assert_eq!(game.part::<Body>(walker).layer(), Layer::FIRST);
+}
+
+#[test]
+fn a_walker_on_a_decks_end_and_one_on_the_ground_there_keep_apart() {
+    // Two cross the deck one behind the other, from (−100, 5) and (−140, 5) to (130, 5) and
+    // (90, 5), the one ahead a quarter meter a tick, the one behind 2 m: it comes up to the first
+    // as that one stands on the deck's layer past its end and it on the ground, and follows it,
+    // their centers the two radii, 28 m, apart all the way.
+    let mut game = deck_match();
+    let mut walker = |x: i16, step| {
+        Navigation::walker_at(&mut game, (x, 0, 5))
+            .circle(Num::int(14))
+            .walks(step, Some(Vec3::from((x + 230, 0, 5))))
+            .place(&mut game)
+    };
+    let ahead = walker(-100, QUARTER);
+    let behind = walker(-140, Num::int(2));
+    let mut across_layers = 0;
+    for _ in 0..1000 {
+        game.step();
+        let [one, other] = [ahead, behind].map(|unit| game.part::<Position>(unit).get());
+        let off = one.ground_offset(other).length();
+        assert!(off >= Num::int(28), "{one:?} {other:?}");
+        let [one, other] = [ahead, behind].map(|unit| game.part::<Body>(unit).layer());
+        across_layers += usize::from(off == Num::int(28) && one != other);
+    }
+    assert!(across_layers > 0);
+    let at = game.part::<Position>(ahead).get();
+    assert_eq!(at, Vec3::from((130, 0, 5)));
+    assert_eq!(game.part::<Position>(behind).get(), Vec3::from((90, 0, 5)));
 }

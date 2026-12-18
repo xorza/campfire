@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use campfire_actions::{ActionData, ActionRanks, ActionsData};
 use campfire_common::DeclaredName;
 use campfire_declarations::{
-    BookAt, BookCx, BookError, BookPlace, Fact, NamedScripts, ScriptParams, Section,
+    BookAt, BookCx, BookError, BookPlace, Fact, NamedScript, NamedScripts, ScriptParams, Section,
 };
 use campfire_math::Num;
 use campfire_script::{ParamProblem, ScriptRole, ScriptUses};
@@ -90,7 +90,13 @@ impl ModifierWays {
                 let readable: BTreeSet<&DeclaredName> =
                     modifier.params.keys().chain(given).collect();
                 let params = ScriptParams::Named(readable.into_iter().cloned().collect());
-                scripts.name(package, script, ScriptRole::Modifier, params);
+                scripts.name(NamedScript {
+                    package,
+                    path: script.clone(),
+                    by: package,
+                    role: ScriptRole::Modifier,
+                    params,
+                });
             }
         }
         Ok(())

@@ -4,21 +4,21 @@ use crate::body_index::BodyIndex;
 use crate::collider::Collider;
 use crate::collider::contact::{Contact, ContactBodies};
 
-/// Finds the pairs of bodies of one layer within each other's personal space, `Collider::near`'s.
-/// Two walkers come from a sort of the walkers by layer, level and cell, in levels by size from a
-/// base cell twice the narrowest walker's space: a walker goes into the least level whose cell is
-/// twice its space, so two of one level that are near sit in the same cell or in cells side by
-/// side, and each occupied cell pairs its own walkers, and those of the cell to its right and of
-/// the three below it, so each pair of cells is visited once; cursors that only move forward find
-/// those cells. A walker and one of a coarser level that are near lie less than the coarser cell
-/// apart, so each occupied cell pairs its walkers with those of the nine cells around its own at
-/// each coarser level of its layer; a wide walker so costs its own level's few cells, not every
-/// walker's. A sort, not a grid over the map, as a map may be wide and its bodies few; each
-/// walker's cell is one `CellKey` above its index, so the sort and every search compare one number,
-/// as `BodyGrid`'s do. A walker and a static body come from the static index, so a wide structure
-/// does not make the cells wide, two static bodies never part, and the colliders hold the walkers
-/// alone. The buffers stay between ticks, so a tick allocates nothing once they have grown, and
-/// costs `n log n` and the pairs of bodies in cells side by side.
+/// Finds the pairs of bodies that meet on a layer within each other's personal space,
+/// `Collider::near`'s. Two walkers come from a sort of the walkers by group, level and cell, in
+/// levels by size from a base cell twice the narrowest walker's space: a walker goes into the least
+/// level whose cell is twice its space, so two of one level that are near sit in the same cell or
+/// in cells side by side, and each occupied cell pairs its own walkers, and those of the cell to
+/// its right and of the three below it, so each pair of cells is visited once; cursors that only
+/// move forward find those cells. A walker and one of a coarser level that are near lie less than
+/// the coarser cell apart, so each occupied cell pairs its walkers with those of the nine cells
+/// around its own at each coarser level of its layer; a wide walker so costs its own level's few
+/// cells, not every walker's. A sort, not a grid over the map, as a map may be wide and its bodies
+/// few; each walker's cell is one `CellKey` above its index, so the sort and every search compare
+/// one number, as `BodyGrid`'s do. A walker and a static body come from the static index, so a wide
+/// structure does not make the cells wide, two static bodies never part, and the colliders hold the
+/// walkers alone. The buffers stay between ticks, so a tick allocates nothing once they have grown,
+/// and costs `n log n` and the pairs of bodies in cells side by side.
 #[derive(Debug, Default)]
 pub(crate) struct Broadphase {
     /// Each walker's cell above its index, sorted by layer, level and cell, row by row, then by
@@ -72,7 +72,7 @@ impl Broadphase {
             .extend(walkers.clone().map(|(index, collider)| {
                 let level = levels.level(collider.space());
                 let cell = CellKey::new(
-                    collider.layer.get(),
+                    collider.group.get(),
                     level,
                     levels.index(level, collider.point.z.to_bits()),
                     levels.index(level, collider.point.x.to_bits()),
@@ -224,6 +224,7 @@ pub(crate) mod internals {
     use campfire_sim::{IdAllocator, StableId};
     use campfire_units::{Layer, Surfaces};
 
+    use crate::body_index::opening::BodyOpening;
     use crate::body_index::{BodyIndex, IndexedBody};
     use crate::collider::Collider;
     use crate::gait::Stepping;
@@ -254,7 +255,8 @@ pub(crate) mod internals {
                 point: self.point,
                 radius: radius.get(),
                 room: radius.get(),
-                layer: self.layer,
+                layers: self.layer.into(),
+                group: self.layer,
                 tramples: false,
                 surfaces: Surfaces::FIRST,
                 walking: self.walking,
@@ -271,13 +273,13 @@ pub(crate) mod internals {
         }
 
         /// Its body as an index holds it.
-        pub(crate) const fn indexed(&self) -> IndexedBody {
+        pub(crate) fn indexed(&self) -> IndexedBody {
             IndexedBody {
                 id: self.id,
                 position: self.point,
                 shape: self.shape,
-                layer: self.layer,
-                trampled: false,
+                layers: self.layer.into(),
+                opening: BodyOpening::NONE,
             }
         }
     }

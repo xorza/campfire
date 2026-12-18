@@ -1,41 +1,22 @@
-use bevy::ecs::query::{Allow, With, Without};
-use bevy::ecs::system::{Query, Res, SystemParam};
+use bevy::ecs::system::{Res, SystemParam};
 use bevy::math::Vec3;
-use campfire_navigation::{Deck, DeckBook, Decked};
-use campfire_sim::{Position, Unpredicted};
-use campfire_units::{Body, Dead, MatchGround};
+use campfire_units::MatchDecks;
 
 use crate::view::float_num::FloatNum;
 
-/// The surfaces of the living decks the client holds, which a click picks its point on: the
-/// map's, and each living unit's of a deck (02-engine-core.md, A click over a deck picks its point
-/// on the deck).
+/// The surfaces of the living decks the client holds, the map's and its units', which a click
+/// picks its point on, as the order it gives aims there (02-engine-core.md, A click over a deck
+/// picks its point on the deck).
 #[derive(SystemParam)]
-pub(super) struct DeckSurfaces<'w, 's> {
-    book: Res<'w, DeckBook>,
-    ground: Res<'w, MatchGround>,
-    units: DeckedUnits<'w, 's>,
+pub(super) struct DeckSurfaces<'w> {
+    decks: Res<'w, MatchDecks>,
 }
 
-/// The living units of a deck the client holds, each one's position and body.
-type DeckedUnits<'w, 's> = Query<
-    'w,
-    's,
-    (&'static Position, &'static Body),
-    (With<Decked>, Without<Dead>, Allow<Unpredicted>),
->;
-
-impl DeckSurfaces<'_, '_> {
+impl DeckSurfaces<'_> {
     /// The highest point where the ray from `origin` along `direction` meets a deck, as
     /// `TerrainLogic::pickBridge` picks a bridge; none past them all.
     pub(super) fn hit(&self, origin: Vec3, direction: Vec3) -> Option<Vec3> {
-        let Some(layer) = &self.book.layer else {
-            return None;
-        };
-        let units = (self.units.iter())
-            .map(|(position, body)| Deck::of_unit(&self.ground, position.get(), body));
-        let decks = layer.decks.iter().copied().chain(units);
-        let hits = decks.filter_map(|deck| {
+        let hits = self.decks.all().iter().filter_map(|deck| {
             let corners = deck
                 .surface()
                 .map(|corner| Vec3::new(corner.x.float(), corner.y.float(), corner.z.float()));

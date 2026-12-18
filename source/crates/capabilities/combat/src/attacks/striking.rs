@@ -11,7 +11,8 @@ use campfire_players::{PlayerResources, PlayerRows, PlayerRowsMut};
 use campfire_sim::{EntityIndex, Position, SimRng, TickClock};
 use campfire_stats::{PoolBook, UnitPools, UnitStats};
 use campfire_units::{
-    Acting, AimOffset, Body, BreakTicks, Dead, Due, Facing, ForcedMove, MatchGround, Owner,
+    Acting, AimOffset, Body, BreakTicks, Dead, Due, Facing, ForcedMove, MatchDecks, MatchGround,
+    Owner,
 };
 use campfire_values::{ActionId, Allegiance, Motion, TagSet, Team, UnitTags, UnitType};
 
@@ -166,11 +167,11 @@ impl Striking {
             ),
             (Without<Dead>, Acting),
         >,
-        (index, aims, dead, ground, mut held): (
+        (index, aims, dead, (ground, decks), mut held): (
             Res<'_, EntityIndex>,
             Query<'_, '_, AimedUnit, Without<Dead>>,
             Query<'_, '_, (), With<Dead>>,
-            Res<'_, MatchGround>,
+            (Res<'_, MatchGround>, Res<'_, MatchDecks>),
             Option<ResMut<'_, HeldHits>>,
         ),
         (mut going, mut indexes, mut streaks, mut fired_units, (mut splashes, mut ends)): (
@@ -332,8 +333,9 @@ impl Striking {
                 // A shot at a place of its pattern aims at the ground there, of no tags, as Zero
                 // Hour's drops its victim for the pattern's point.
                 let patterned = weapon.pattern().zip(place).zip(aimed);
-                let patterned = patterned
-                    .map(|((pattern, place), (position, _))| pattern.point(place, position));
+                let patterned = patterned.map(|((pattern, place), (position, _))| {
+                    decks.strayed(&ground, position, pattern.point(place, position))
+                });
                 let aimed = patterned.map_or(aimed, |at| Some((at, TagSet::NONE)));
                 let scattered = weapon.scatter().zip(aimed).and_then(|(scatter, aimed)| {
                     let (position, tags) = aimed;
@@ -341,7 +343,7 @@ impl Striking {
                         let mut draws = rng.open(SCATTER_STREAM, source);
                         [draws.fraction(), draws.fraction()]
                     });
-                    shot.map(|shot| shot.point)
+                    shot.map(|shot| decks.strayed(&ground, position, shot.point))
                 });
                 let target = match (scattered.or(patterned), shot) {
                     (Some(at), _) | (None, AttackAim::Ground(at)) => ActionTarget::Point(at),
@@ -396,7 +398,7 @@ impl Striking {
                     });
                     scattered
                         .filter(|scattered| shot.unit().is_none() || scattered.miss > reach)
-                        .map(|scattered| scattered.point)
+                        .map(|scattered| decks.strayed(&ground, position, scattered.point))
                 });
                 // Where the hit strikes, and the body there. A weapon of no projectile and no
                 // splash at the ground strikes no unit (04-capabilities/combat.md, A shot at the

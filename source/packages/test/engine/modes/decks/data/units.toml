@@ -6,7 +6,9 @@ stats = { health = { base = 100 }, move_speed = { base = "3" } }
 combat = {}
 collision = { radius = "0.5" }
 
-# A span 6 m long and 2 m wide whose box is a deck at the height it stands at while it stands.
+# A span 6 m long and 2 m wide whose box is a deck at the height it stands at while it stands,
+# and which lies dead for the rest of the match once it falls.
 [units.span]
 deck = true
+remains = "rubble"
 collision = { box = ["6", "2"], height = "0.5" }

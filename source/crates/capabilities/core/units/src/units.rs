@@ -46,6 +46,7 @@ use crate::kind::working_rider::WorkingRider;
 use crate::map::ground_data::GroundData;
 use crate::map::lowered_samples::LoweredSamples;
 use crate::map::map_book::{BoundsData, MapBook, MetricData, PlayData};
+use crate::map::match_decks::MatchDecks;
 use crate::map::match_ground::MatchGround;
 use crate::script::script_book::ScriptBook;
 use crate::script::units_api::UnitsApi;
@@ -227,6 +228,7 @@ impl Module for Units {
         d.book::<MapBook>(MapBook::build);
         d.component::<LoweredSamples>();
         d.cache::<MatchGround>();
+        d.cache::<MatchDecks>();
         d.book::<ScriptBook>(ScriptBook::build);
         d.column::<UnitsColumn, StateRowReads>(UnitsColumn::fill_state);
         d.call_extension::<UnitsCall>();

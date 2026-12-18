@@ -4,6 +4,7 @@ use campfire_client_files::{ModelScale, SwayFrame};
 
 use crate::zero_hour::format::game_frames;
 use crate::zero_hour::format::ini::creation_list_ini::{CreationListIni, IniAttack};
+use crate::zero_hour::format::ini::object_ini::die_end::DieEnd;
 use crate::zero_hour::format::ini::object_ini::draw_module::{DrawKind, DrawModule};
 use crate::zero_hour::format::ini::object_ini::fight_data::{BodyKind, FightData, IniBody};
 use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
@@ -228,6 +229,8 @@ pub(crate) struct IniObject {
     /// Its last `FloatUpdate`, which rocks its drawing.
     pub(super) float: Option<IniFloat>,
     pub(super) collapse: Option<IniCollapse>,
+    /// What its die modules leave of it.
+    pub(super) die_end: DieEnd,
     pub(super) poisoned: Option<IniPoisoned>,
     pub(super) steering: Option<IniSteering>,
     pub(super) flammable: Option<IniFlammable>,
@@ -392,6 +395,7 @@ impl IniObject {
             topple: None,
             float: None,
             collapse: None,
+            die_end: DieEnd::default(),
             poisoned: None,
             steering: None,
             flammable: None,
@@ -601,6 +605,11 @@ impl IniObject {
         });
         let death = applies.rev().max_by_key(|death| death.weight)?;
         Some(IniFelled { topple, death })
+    }
+
+    /// What its die modules leave of it.
+    pub(crate) const fn die_end(&self) -> DieEnd {
+        self.die_end
     }
 
     /// Its `StructureCollapseUpdate`, none of none.

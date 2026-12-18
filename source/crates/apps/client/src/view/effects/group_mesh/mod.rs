@@ -30,6 +30,7 @@ use crate::view::effects::tracer_run::{TracerRun, TracerView};
 use crate::view::effects::track_run::TrackRun;
 use crate::view::file_material::FileMaterial;
 use crate::view::ground_heights::GroundHeights;
+use crate::view::view_clock::ViewClock;
 
 /// The particles' draw groups, by the book's groups: the frame's quads, and each group's mesh.
 #[derive(Resource, Debug)]
@@ -163,7 +164,7 @@ impl EffectsPlugin {
             Res<'_, EffectBook>,
             Res<'_, ParticleRun>,
             Res<'_, EffectSteps>,
-            Res<'_, Time>,
+            Res<'_, Time<ViewClock>>,
         ),
         (mut particles, mut tracks, mut track_meshes): (
             ResMut<'_, ParticleMeshes>,
@@ -242,7 +243,7 @@ impl EffectsPlugin {
     /// the meshes that hold any. A beam starts at a barrel, a node within its drawing, so it
     /// reads where the last frame placed each in the world.
     pub(super) fn draw_beams(
-        (plays, time): (Res<'_, EffectPlays>, Res<'_, Time>),
+        (plays, time): (Res<'_, EffectPlays>, Res<'_, Time<ViewClock>>),
         (mut beams, mut beam_meshes): (ResMut<'_, BeamRun>, ResMut<'_, BeamMeshes>),
         camera: Single<'_, '_, &Transform, With<Camera3d>>,
         nodes: Query<'_, '_, &GlobalTransform>,

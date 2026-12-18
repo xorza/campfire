@@ -85,6 +85,7 @@ pub(crate) fn steering(c: &mut Criterion) {
                     through: false,
                     step: Num::QUARTER,
                     walker,
+                    layers: walker.layer.into(),
                     stuck: false,
                     passing: false,
                     goal,

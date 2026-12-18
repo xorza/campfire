@@ -9,7 +9,7 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_script::LivingUnit;
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
-use campfire_units::{Body, BodyUnit, Dead, Disguise, Life, MatchGround, UnitLife};
+use campfire_units::{Body, BodyUnit, Dead, Disguise, Life, MatchDecks, MatchGround, UnitLife};
 use campfire_values::{Block, Relation, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::action_range::ActionRange;
@@ -27,6 +27,7 @@ pub struct Targets<'w, 's> {
     index: Res<'w, EntityIndex>,
     relations: OnMatch<'w, 's, Relations>,
     ground: Res<'w, MatchGround>,
+    decks: Res<'w, MatchDecks>,
     reach: Res<'w, ReachBook>,
     lives: Option<Res<'w, ById<UnitType, Life>>>,
     disguises: Query<'w, 's, &'static Disguise, Allow<Unpredicted>>,
@@ -306,6 +307,11 @@ impl Targets<'_, '_> {
     /// The ground the units stand on.
     pub fn ground(&self) -> &MatchGround {
         &self.ground
+    }
+
+    /// The decks over it.
+    pub fn decks(&self) -> &MatchDecks {
+        &self.decks
     }
 
     /// The unit of `row`.

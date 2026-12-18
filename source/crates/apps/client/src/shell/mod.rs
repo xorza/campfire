@@ -15,7 +15,7 @@ use bevy::ecs::query::{Added, With};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::common_conditions::{
-    on_message, resource_added, resource_changed, resource_exists,
+    not, on_message, resource_added, resource_changed, resource_exists,
 };
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::log::LogPlugin;
@@ -136,7 +136,11 @@ impl Plugin for ShellPlugin {
                 Self::show_menu.run_if(resource_changed::<ShellScreen>),
                 Self::close.run_if(on_message::<WindowCloseRequested>),
                 MatchProcess::hide_window.run_if(resource_added::<MatchProcess>),
-                MatchProcess::await_end.run_if(resource_exists::<MatchProcess>),
+                // Every system sees a match start, one that ends at once too, and the window goes
+                // before it comes back.
+                MatchProcess::await_end
+                    .run_if(resource_exists::<MatchProcess>)
+                    .run_if(not(resource_added::<MatchProcess>)),
             ),
         );
     }

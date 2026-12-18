@@ -121,7 +121,7 @@ impl Steerings {
     pub(super) fn price_crowds(
         bodies: SteerBodies<'_, '_>,
         (crowd, tick, rate): (Res<'_, CrowdBook>, Res<'_, SimTick>, Res<'_, MatchRate>),
-        costs: Option<ResMut<'_, CrowdCosts>>,
+        (grid, costs): (Option<Res<'_, PathingGrid>>, Option<ResMut<'_, CrowdCosts>>),
     ) {
         let Some(mut costs) = costs else {
             return;
@@ -146,7 +146,10 @@ impl Steerings {
                     Standing::Held
                 };
                 Some(Stamp {
-                    body: IndexedBody::of(id, at.get(), body, false),
+                    body: IndexedBody {
+                        layers: PathingGrid::body_layers(grid.as_deref(), body, at.get()),
+                        ..IndexedBody::of(id, at.get(), body)
+                    },
                     team,
                     standing,
                 })
@@ -218,7 +221,10 @@ impl Steerings {
                 (progress, at_work, arrived, hemmed),
             )| {
                 TickBody {
-                    body: IndexedBody::of(id, at.get(), body, false),
+                    body: IndexedBody {
+                        layers: PathingGrid::body_layers(Some(&grid), body, at.get()),
+                        ..IndexedBody::of(id, at.get(), body)
+                    },
                     team: team.copied(),
                     gait: UnitNavigationData::gait_of(&navigation, unit_type),
                     walks: Walking::walks(destination, tags, Motion::Own),
@@ -256,8 +262,8 @@ impl Steerings {
                         grid.layer_at(Walker::walking(Some(body), tramples, footing), place);
                     Some(AsidePlace {
                         body: IndexedBody {
-                            layer,
-                            ..IndexedBody::of(id, place, body, false)
+                            layers: layer.into(),
+                            ..IndexedBody::of(id, place, body)
                         },
                         team: *team?,
                     })
@@ -333,6 +339,7 @@ impl Steerings {
                 through: route.read().is_through(),
                 step: step.get(),
                 walker: Walker::walking(Some(body), tramples, footing),
+                layers: PathingGrid::body_layers(Some(&grid), body, at.get()),
                 stuck: stuck_for >= stuck_ticks,
                 passing: crowd.passes(body.layer(), tags),
                 goal,
@@ -453,7 +460,7 @@ impl Steerings {
                 points: &passages[aside.passage.start as usize..aside.passage.end as usize],
                 radius: aside.radius,
             };
-            let friend = IndexedBody::of(id, position.get(), body, false);
+            let friend = IndexedBody::of(id, position.get(), body);
             let ours = *team.expect("a friend that steps aside is of a team");
             // One that its stretch put on the way, but that the walker's route ahead passes, stays.
             if passage.clears(friend) {

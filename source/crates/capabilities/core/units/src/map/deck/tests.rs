@@ -1,8 +1,7 @@
 use campfire_geometry::{Bounds, Grid};
 use campfire_math::{Num, Vec3};
 
-use crate::deck::Deck;
-use crate::error::DeckProblem;
+use crate::map::deck::{Deck, DeckProblem};
 
 fn point(x: i64, z: i64) -> [Num; 2] {
     [Num::int(x), Num::int(z)]
@@ -123,4 +122,34 @@ fn decks_overlap_when_they_share_more_than_an_edge() {
     assert!(!deck.overlaps(&other(point(12, -5), point(20, 3), 2)));
     // The same diagonal moved onto its end.
     assert!(deck.overlaps(&other(point(8, -5), point(16, 3), 2)));
+}
+
+#[test]
+fn a_line_falls_through_a_deck_where_it_passes_from_on_or_above_it_to_under_it() {
+    let deck = deck();
+    let at = |x: i64, y: i64, z: i64| Vec3::new(Num::int(x), Num::int(y), Num::int(z));
+    let middle = Some(at(5, 2, 0));
+    for (from, to, met) in [
+        // Straight down onto its middle, 2 m high, and from its surface itself.
+        (at(5, 4, 0), at(5, 0, 0), middle),
+        (at(5, 2, 0), at(5, 1, 0), middle),
+        // Onto its surface and no further, up through it, and wholly over it.
+        (at(5, 4, 0), at(5, 2, 0), None),
+        (at(5, 0, 0), at(5, 4, 0), None),
+        (at(0, 4, 0), at(10, 4, 0), None),
+        // 2 m over its first end at 1 m and 2 m under its last at 3 m: half the way.
+        (at(0, 3, 0), at(10, 1, 0), middle),
+        // The same line from 10 m before its first end, and to 10 m past its last.
+        (at(-10, 5, 0), at(10, 1, 0), middle),
+        (at(0, 3, 0), at(20, -1, 0), middle),
+        // Past its ends.
+        (at(-1, 4, 0), at(-1, 0, 0), None),
+        (at(11, 4, 0), at(11, 0, 0), None),
+        // On its edge at z = 2, and half a meter past it: from z = 6 to −1 at x = 5, the line
+        // meets the plane half the way, at z = 2.5.
+        (at(5, 4, 2), at(5, 0, 2), Some(at(5, 2, 2))),
+        (at(5, 4, 6), at(5, 0, -1), None),
+    ] {
+        assert_eq!(deck.fallen_through(from, to), met, "{from:?} to {to:?}");
+    }
 }

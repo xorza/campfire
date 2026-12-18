@@ -303,7 +303,9 @@ impl ModuleSystems for CombatSystems {
 
     fn place(self) -> SetPlace {
         match self {
-            Self::Respawn => SetPlace::at(UnitsSystems::Begin),
+            // Before the steps that start the tick, which so find the units that live again, as
+            // navigation finds the static bodies.
+            Self::Respawn => SetPlace::stage(SimSystems::Inputs).before(UnitsSystems::Begin),
             Self::StreakAtInputs => SetPlace::stage(SimSystems::Inputs)
                 .after(UnitsSystems::Begin)
                 .before(ActionsSystems::HoldAtInputs),

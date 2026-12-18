@@ -7,9 +7,11 @@ use campfire_declarations::Cache;
 use campfire_geometry::Grid;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::StableId;
-use campfire_units::Layer;
+use campfire_units::{Body, Layer};
 
 use crate::body_index::{BodyIndex, IndexedBody};
+use crate::body_layers::BodyLayers;
+use crate::corridor::Corridor;
 use crate::crowd_costs::CrowdPrice;
 use crate::deck_book::DeckLayer;
 use crate::deck_joins::{DeckJoins, LayerSide};
@@ -243,7 +245,12 @@ impl PathingGrid {
             let regions = &mut regions[at];
             dirty.fill(false);
             for unit in &closed {
-                unit.deck.corridor(room.lattice(), room.reach(), |cell| {
+                let corridor = Corridor {
+                    deck: &unit.deck,
+                    grid: room.lattice(),
+                    reach: room.reach(),
+                };
+                corridor.cells(|cell| {
                     let bit = 1 << (cell % 64);
                     if walls[cell / 64] & bit == 0 {
                         walls[cell / 64] |= bit;
@@ -254,7 +261,12 @@ impl PathingGrid {
             }
             let living = decks.decks[..self.joins.map_decks()].iter();
             for deck in living.chain(units.iter().map(|unit| &unit.deck)) {
-                deck.corridor(room.lattice(), room.reach(), |cell| {
+                let corridor = Corridor {
+                    deck,
+                    grid: room.lattice(),
+                    reach: room.reach(),
+                };
+                corridor.cells(|cell| {
                     let bit = 1 << (cell % 64);
                     if walls[cell / 64] & bit != 0 {
                         walls[cell / 64] &= !bit;
@@ -321,11 +333,38 @@ impl PathingGrid {
         Some(self.clearance_at(at, walker))
     }
 
+    /// How near its point a static body may come to `walker`: its room's reach, or the radius of
+    /// one of no kind of the mode's.
+    pub(crate) fn reach(&self, walker: Walker) -> Distance {
+        self.serving(walker)
+            .map_or(walker.radius, |clearance| clearance.reach())
+    }
+
     /// The cells `walker`, a walking unit's, may stand in: every unit that walks is of one of the
     /// mode's kinds of walker, as the load builds them and a restore checks its route.
     pub(crate) fn clearance(&self, walker: Walker) -> Clearance<'_> {
         self.serving(walker)
             .expect("a walking unit's kind of walker")
+    }
+
+    /// The layers `body`, a walker's at `at`, meets others on, on `grid`, if its match has one
+    /// (04-capabilities/navigation.md, A deck's end is on both layers).
+    pub(crate) fn body_layers(grid: Option<&Self>, body: &Body, at: Vec3) -> BodyLayers {
+        BodyLayers::new(body.layer(), grid.and_then(|grid| grid.end_layer(body, at)))
+    }
+
+    /// The other layer `body`, a walker's at `at`, stands on at a deck's end, as
+    /// `DeckLayer::end_layer` says; none elsewhere, or with no decks.
+    fn end_layer(&self, body: &Body, at: Vec3) -> Option<Layer> {
+        self.decks()?.end_layer(self.grid(), body, [at.x, at.z])
+    }
+
+    /// The layer the decks of `layer` lie over, or `layer` of none: one for every two layers on
+    /// which two bodies may meet.
+    pub(crate) fn base_of(&self, layer: Layer) -> Layer {
+        self.decks()
+            .filter(|decks| decks.layer == layer)
+            .map_or(layer, |decks| decks.over)
     }
 
     /// The layers a route's search spans: two where the decks give a kind a twin, else one.

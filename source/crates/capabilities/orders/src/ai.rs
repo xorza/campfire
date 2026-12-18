@@ -1,22 +1,30 @@
 use campfire_common::Ticks;
 use campfire_declarations::{
-    BookCx, BookError, ById, ByIdBuilder, NamedScripts, PerId, ScriptParams,
+    BookCx, BookError, ById, ByIdBuilder, NamedScript, NamedScripts, PerId, ScriptAt, ScriptParams,
 };
 use campfire_script::{Ctx, Hook, HookDecl, ScriptId, ScriptRole, Unit};
 use campfire_sim::MatchRate;
-use campfire_stats::{ModifierAppliers, Way};
+use campfire_stats::ModifierAppliers;
 use campfire_units::ScriptBook;
-use campfire_values::{TimeTooLarge, UnitType};
+use campfire_values::{PackageIndex, TimeTooLarge, UnitType};
 
 use crate::ai_data::AiData;
 use crate::error::AiError;
 use crate::next_turn::{NextTurn, TurnSpec};
 
-/// A unit type's AI: its compiled script, and its period in whole ticks, at least one.
+/// A unit type's AI: its script, and its period in whole ticks, at least one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ai {
-    pub(crate) script: ScriptId,
+    pub(crate) script: ThinkScript,
     pub(crate) period: Ticks,
+}
+
+/// An AI's compiled script, and the package of the type that names it, whose names it means
+/// (06-script-api.md, A script means the names of the package that names it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ThinkScript {
+    pub(crate) id: ScriptId,
+    pub(crate) by: PackageIndex,
 }
 
 /// `on_think(ctx, unit)`: a unit's AI thinks, each period of its unit type's.
@@ -34,14 +42,14 @@ impl Ai {
     /// The AI of `data`, whose script is `script`, which defines the hooks `scripts` gives, its
     /// period at `rate`, a tick at the least; an error for a period too long to count, or a
     /// script that defines no `on_think`.
-    pub fn of(
+    pub(crate) fn of(
         data: &AiData,
-        script: ScriptId,
+        script: ThinkScript,
         scripts: &ScriptBook,
         rate: MatchRate,
     ) -> Result<Self, AiError> {
         let thinks = scripts
-            .defines(Some(script), ScriptRole::Ai)
+            .defines(Some(script.id), ScriptRole::Ai)
             .contains(Hook::of::<OnThink>());
         let period = rate.duration(data.think_ms).ok_or(TimeTooLarge)?;
         if !thinks {
@@ -60,8 +68,11 @@ impl Ai {
     ) -> Result<(), BookError> {
         for unit in cx.standing() {
             if let Some(orders) = unit.data.section::<AiData>() {
-                let package = cx.script_package(unit.package, &orders.ai)?;
-                appliers.script(cx, package, orders.ai.path(), &Way::NoAction)?;
+                let at = ScriptAt {
+                    package: cx.script_package(unit.package, &orders.ai)?,
+                    path: orders.ai.path(),
+                };
+                appliers.script(cx, at, unit.package)?;
             }
         }
         Ok(())
@@ -75,9 +86,13 @@ impl Ai {
     ) -> Result<(), BookError> {
         for unit in cx.types() {
             if let Some(orders) = unit.data.section::<AiData>() {
-                let package = cx.script_package(unit.package, &orders.ai)?;
-                let path = orders.ai.path();
-                scripts.name(package, path, ScriptRole::Ai, ScriptParams::Mode);
+                scripts.name(NamedScript {
+                    package: cx.script_package(unit.package, &orders.ai)?,
+                    path: orders.ai.path().clone(),
+                    by: unit.package,
+                    role: ScriptRole::Ai,
+                    params: ScriptParams::Mode,
+                });
             }
         }
         Ok(())
@@ -102,7 +117,10 @@ impl Ai {
             let Some(orders) = unit.data.section::<AiData>() else {
                 continue;
             };
-            let script = cx.script_of(unit.package, &orders.ai)?;
+            let script = ThinkScript {
+                id: cx.script_of(unit.package, &orders.ai)?,
+                by: unit.package,
+            };
             let ai = Self::of(orders, script, scripts, cx.rate())
                 .map_err(|error| unit.at().rule(error))?;
             book.set(unit.unit_type, ai);

@@ -734,3 +734,48 @@ fn a_stop_ends_what_is_under_way_and_stands_the_unit_off_its_path() {
     game.step_with(&[(PlayerSlot::new(0), &stop)]);
     assert_eq!(changed(&game), before);
 }
+
+#[test]
+fn an_order_at_a_point_over_a_deck_aims_on_the_deck() {
+    // A deck from (5, 0) to (9, 0), 2 m wide, rising from 1 to 3 m: at (6, 0) 1 + 2 × ¼ = 1.5 m
+    // high. An attack on the ground and a slot's point there aim at its surface, and at (6, 3),
+    // beside it, at the ground, from a hero at any height and whatever height the order names
+    // (04-capabilities/combat.md, A shot meets the deck over its point).
+    let mut game = orders_match();
+    let TwoHeroes { first: hero, .. } = trainer(&mut game);
+    let [from, to] = [5, 9].map(|x| [Num::int(x), Num::ZERO]);
+    let deck = Deck::new(from, to, Num::int(2), [Num::ONE, Num::int(3)]).unwrap();
+    game.insert_resource(MatchDecks::of_map(&[deck]));
+    let entity = game.unit_entity(hero);
+    for (unit_y, z, y) in [
+        (0, 0, Num::int(3) / 2),
+        (4, 0, Num::int(3) / 2),
+        (0, 3, Num::ZERO),
+        (4, 3, Num::ZERO),
+    ] {
+        game.entity_mut(entity)
+            .insert(Position::from(Vec3::from((0, unit_y, 0))));
+        let [x, z] = [6, z].map(Num::int);
+        let ground = OrdersDirective::AttackGround {
+            at: GroundPoint { x, z },
+        };
+        game.step_with(&[(PlayerSlot::new(0), &order_to(&[hero], ground))]);
+        let point = Vec3::new(x, y, z);
+        let aim = game.part::<ActionProgress>(hero).attack_target();
+        assert_eq!(aim, Some(AttackAim::Ground(point)));
+        let slot = OrdersDirective::Slot {
+            slot: 1,
+            target: ActionTarget::Point(Vec3::new(x, Num::int(9), z)),
+        };
+        game.step_with(&[(PlayerSlot::new(0), &order_to(&[hero], slot))]);
+        let ordered = InProgress::Order {
+            aim: SlotAim {
+                slot: 1,
+                target: ActionTarget::Point(point),
+            },
+            phase: OrderPhase::Ordered,
+        };
+        let progress = game.part::<ActionProgress>(hero).in_progress();
+        assert_eq!(progress, Some(ordered));
+    }
+}

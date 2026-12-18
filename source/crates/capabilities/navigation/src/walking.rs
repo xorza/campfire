@@ -165,7 +165,7 @@ impl Walking {
                     id,
                     position: position.get(),
                     radius: body?.shape().bound(),
-                    layer: body?.layer(),
+                    layers: PathingGrid::body_layers(grid.as_deref(), body?, position.get()),
                     team: team.copied(),
                     way,
                     pace,

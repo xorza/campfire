@@ -1,8 +1,6 @@
 use campfire_geometry::Grid;
-use campfire_math::{Distance, Num, Rounding, Vec3};
-use campfire_units::{Body, MatchGround};
-
-use crate::error::DeckProblem;
+use campfire_math::{Num, Rounding, Vec3};
+use thiserror::Error;
 
 /// A deck: a rectangle of the ground plane from the middle of one end, `from`, along its axis for
 /// its length to the middle of the other, of a half width, whose surface rises along its length
@@ -17,6 +15,20 @@ pub struct Deck {
     length: Num,
     half_width: Num,
     heights: [Num; 2],
+}
+
+/// Why a deck's ends and width make no deck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum DeckProblem {
+    /// Its two ends are one point.
+    #[error("its ends meet")]
+    EndsMeet,
+    /// Its width is not above 0.
+    #[error("its width is not above 0")]
+    Width,
+    /// It reaches past the world's bound.
+    #[error("it reaches past the world's bound")]
+    PastBound,
 }
 
 impl Deck {
@@ -47,64 +59,17 @@ impl Deck {
         })
     }
 
-    /// The deck of a unit of a deck at `position` with `body`, a box, along its longer edge, flat
-    /// at the height the unit stands at over the match's `ground` there, as `Bridge::Bridge(Object*)`
-    /// lays a landmark bridge's corners at its object's height (04-capabilities/navigation.md, Two
-    /// kinds of deck).
-    pub fn of_unit(ground: &MatchGround, position: Vec3, body: &Body) -> Self {
-        let half_edges = body.half_edges().expect("a deck's body is a box");
-        let under = ground.point(Vec3::new(position.x, Num::ZERO, position.z)).y;
-        let height = under + position.y;
-        let [long, short] = half_edges.map(|[x, z]| Vec3::new(x, Num::ZERO, z));
-        let [long, short] = if long.length() >= short.length() {
-            [long, short]
-        } else {
-            [short, long]
-        };
-        let center = Vec3::new(position.x, Num::ZERO, position.z);
-        let [from, to] = [center - long, center + long].map(|end| [end.x, end.z]);
-        Self::new(from, to, short.length() * 2, [height; 2])
-            .expect("a box within the world's bound is a deck")
-    }
-
-    /// How far a corridor for a walker of `radius` reaches past each of its ends, on `grid`.
-    pub(crate) fn lengthen(grid: &Grid, radius: Distance) -> Num {
-        radius.get() + grid.cell() * 2
-    }
-
-    /// Calls `mark` with each cell of its corridor on `grid` for a walker of `radius`, as
-    /// `DeckLayer::corridor_cells` gives them.
-    pub(crate) fn corridor(&self, grid: &Grid, radius: Distance, mark: impl FnMut(usize)) {
-        self.cells(grid, Self::lengthen(grid, radius), radius.get(), mark);
-    }
-
-    /// Calls `mark` with each cell of its corridor on `grid` for a walker of `radius` past its
-    /// ends, as `DeckLayer::entry_cells` gives them.
-    pub(crate) fn entries(&self, grid: &Grid, radius: Distance, mut mark: impl FnMut(usize)) {
-        self.corridor(grid, radius, |cell| {
-            let center = grid.center(cell, Num::ZERO);
-            if !self.spans([center.x, center.z]) {
-                mark(cell);
-            }
-        });
-    }
-
-    /// Whether its corridor for a walker of `radius` on `grid` holds `point`, `[x, z]`.
-    pub(crate) fn corridor_holds(&self, grid: &Grid, radius: Distance, point: [Num; 2]) -> bool {
-        self.holds(point, Self::lengthen(grid, radius), radius.get())
-    }
-
     /// Where `point`, `[x, z]`, lies on the deck: how far along its axis from its first end,
     /// below 0 before it and past its length beyond its last, and how far across it from its
     /// axis, to its left above 0.
-    pub(crate) fn place(&self, [x, z]: [Num; 2]) -> [Num; 2] {
+    fn place(&self, [x, z]: [Num; 2]) -> [Num; 2] {
         let offset = Vec3::new(x, Num::ZERO, z) - self.from;
         [offset.dot(self.axis), offset.dot(self.across())]
     }
 
     /// Whether `point`, `[x, z]`, lies on the deck lengthened by `lengthen` at each end and drawn
     /// in by `inset` at each side, its edges in.
-    pub(crate) fn holds(&self, point: [Num; 2], lengthen: Num, inset: Num) -> bool {
+    pub fn holds(&self, point: [Num; 2], lengthen: Num, inset: Num) -> bool {
         let [along, across] = self.place(point);
         let within = -lengthen <= along && along <= self.length + lengthen;
         within && across.abs() <= self.half_width - inset
@@ -112,7 +77,7 @@ impl Deck {
 
     /// Whether `point`, `[x, z]`, lies between the deck's ends, its ends in, wherever it lies
     /// across it.
-    pub(crate) fn spans(&self, point: [Num; 2]) -> bool {
+    pub fn spans(&self, point: [Num; 2]) -> bool {
         let [along, _] = self.place(point);
         Num::ZERO <= along && along <= self.length
     }
@@ -120,13 +85,7 @@ impl Deck {
     /// Calls `mark` with each cell of `grid` whose center the deck holds, lengthened by
     /// `lengthen` and drawn in by `inset` as `holds` takes them, in order. A deck may reach past
     /// the grid, and holds no cell there.
-    pub(crate) fn cells(
-        &self,
-        grid: &Grid,
-        lengthen: Num,
-        inset: Num,
-        mut mark: impl FnMut(usize),
-    ) {
+    pub fn cells(&self, grid: &Grid, lengthen: Num, inset: Num, mut mark: impl FnMut(usize)) {
         if inset > self.half_width {
             return;
         }
@@ -150,7 +109,7 @@ impl Deck {
     /// The deck's surface's height over `point`, `[x, z]`: its first end's before it, its last
     /// end's past it, and between them the line from one to the other, as the plane through its
     /// corners gives it (`Bridge::getBridgeHeight`).
-    pub(crate) fn height_at(&self, point: [Num; 2]) -> Num {
+    pub fn height_at(&self, point: [Num; 2]) -> Num {
         let [along, _] = self.place(point);
         let along = along.clamp(Num::ZERO, self.length);
         let [first, last] = self.heights;
@@ -158,6 +117,35 @@ impl Deck {
             .checked_mul_div(along, self.length, Rounding::NearestEven)
             .expect("a rise along a deck within the world's bound fits");
         first + rise
+    }
+
+    /// Where the line in space from `from` to `to` falls through its surface, its edges in: from
+    /// on or above it to under it, as `DumbProjectileBehavior::update` finds a shell that fell
+    /// through a bridge; none for a line that does not.
+    pub(crate) fn fallen_through(&self, from: Vec3, to: Vec3) -> Option<Vec3> {
+        let [first, last] = [from, to].map(|point| self.place([point.x, point.z])[0]);
+        if first.max(last) < Num::ZERO || first.min(last) > self.length {
+            return None;
+        }
+        // Between its ends its surface is a plane, so the line's height over it runs straight.
+        let between = |along: Num| {
+            let within = along.clamp(Num::ZERO, self.length);
+            if within == along {
+                return None;
+            }
+            Some(Self::between(from, to, within - first, last - first))
+        };
+        let from = between(first).unwrap_or(from);
+        let to = between(last).unwrap_or(to);
+        let over = |point: Vec3| point.y - self.height_at([point.x, point.z]);
+        let (above, under) = (over(from), over(to));
+        if above < Num::ZERO || under >= Num::ZERO {
+            return None;
+        }
+        let met = Self::between(from, to, above, above - under);
+        let ground = [met.x, met.z];
+        let [_, across] = self.place(ground);
+        (across.abs() <= self.half_width).then(|| Vec3::new(met.x, self.height_at(ground), met.z))
     }
 
     /// The corners of its surface, each at its end's height, in turn about it from its first
@@ -190,6 +178,17 @@ impl Deck {
             let [ours, theirs] = [span(&ours, axis), span(&theirs, axis)];
             ours[0] < theirs[1] && theirs[0] < ours[1]
         })
+    }
+
+    /// The point `part ÷ whole` of the way from `from` to `to`, a share from 0 to 1.
+    fn between(from: Vec3, to: Vec3, part: Num, whole: Num) -> Vec3 {
+        let axis = |from: Num, to: Num| {
+            let way = (to - from)
+                .checked_mul_div(part, whole, Rounding::NearestEven)
+                .expect("a share of a way fits");
+            from + way
+        };
+        Vec3::new(axis(from.x, to.x), axis(from.y, to.y), axis(from.z, to.z))
     }
 
     /// The unit vector across the deck, to the left of its axis.

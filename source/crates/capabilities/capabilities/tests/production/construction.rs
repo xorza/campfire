@@ -17,8 +17,8 @@ use campfire_production::internals::TestBuild;
 use campfire_sim::{EntityIndex, Position, SnapshotError};
 use campfire_units::{
     BuildTarget, CellSplit, Deaths, Ground, GroundPoint, HeightGrid, Leader, Life, Lifespan,
-    LivingSpawns, LoweredSample, LoweredSamples, MapBook, MapSpace, MatchGround, SeenBy, SpawnOf,
-    StatId, Surfaces, UnitsWorld, Wall,
+    LivingSpawns, LoweredSample, LoweredSamples, MapBook, MapSpace, MatchGround, Remains, SeenBy,
+    SpawnOf, StatId, Surface, Surfaces, UnitsWorld, Wall,
 };
 use campfire_values::{DeathKind, RelationSet, Share, TagProperties, TeamSet};
 use campfire_vision::{ByVision, Sight, Vision};
@@ -1371,7 +1371,9 @@ fn a_placement_refuses_walls_static_bodies_seen_enemies_the_bounds_and_its_rules
     assert_eq!((shop.depots(&mut game).len(), shop.gold(&game)), (1, 85));
     // A static body a build clears, an enemy's under the box and a friend's beside it: the build
     // passes over the first, as Zero Hour's fences are `CLEARED_BY_BUILD`, removes it as its site
-    // spawns, and leaves the second, which its box does not reach.
+    // spawns, and leaves the second, which its box does not reach. So it does with two dead bodies
+    // that are ground of their remains, and it leaves a dead unit of no remains under it, which
+    // may live again.
     let Building {
         mut game,
         shop,
@@ -1388,11 +1390,26 @@ fn a_placement_refuses_walls_static_bodies_seen_enemies_the_bounds_and_its_rules
     };
     let under = fence(&mut game, halves(2, 0), Team::new(2));
     let beside = fence(&mut game, halves(0, 8), Team::new(0));
+    let dead = |game: &mut Match, at| {
+        let body = BodyForm::new(BodyShape::circle(Num::ONE).unwrap(), Layer::FIRST);
+        let dead = Navigation::walker_at(game, at)
+            .team(Team::new(2))
+            .body(body)
+            .place(game);
+        game.insert_parts(dead, Dead);
+        dead
+    };
+    let remains = [halves(-2, 0), halves(0, 8)].map(|at| dead(&mut game, at));
+    for id in remains {
+        game.insert_parts(id, Remains(Surface::FIRST));
+    }
+    let fallen = dead(&mut game, halves(0, 0));
     let builder = yard.builder(&mut game, halves(-6, 0), Team::new(0), 0);
     Production::build_at(&mut game, builder, 0, 0);
     assert_eq!((shop.depots(&mut game).len(), shop.gold(&game)), (1, 85));
-    assert_eq!(game.entity_of(under), None);
-    assert!(game.entity_of(beside).is_some());
+    let kept =
+        [under, beside, remains[0], remains[1], fallen].map(|id| game.entity_of(id).is_some());
+    assert_eq!(kept, [false, true, false, true, true]);
     // An enemy at (0, 3), its edge 1.5 m from the box's, within the rules' 2 m: a rule reads it
     // only when team 0 sees it. So the near rule passes and the away rule refuses by the seen
     // enemy alone, and the hidden one, seen by its own team, is as no enemy.

@@ -15,6 +15,7 @@ use crate::view::effects::track_run::TrackRun;
 use crate::view::effects::tread_run::{Driven, TreadRun};
 use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
+use crate::view::view_clock::ViewClock;
 use crate::view::wheel_pose::WheelPose;
 
 /// The units and the projectiles drawn of late, of their types and drawings.
@@ -41,7 +42,7 @@ impl EffectsPlugin {
         (book, plays): (Res<'_, EffectBook>, Res<'_, EffectPlays>),
         (mut run, mut treads, mut tracks, mut chassis): DriveRuns<'_>,
         (time, clocks, heights): (
-            Res<'_, Time>,
+            Res<'_, Time<ViewClock>>,
             FrameClocks<'_>,
             Option<Res<'_, GroundHeights>>,
         ),

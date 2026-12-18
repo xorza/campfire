@@ -6,10 +6,11 @@ use std::time::Duration;
 use bevy::asset::Asset;
 use bevy::audio::{AudioSource, Decodable};
 use bevy::reflect::TypePath;
-use rodio::source::{BltFilter, FromIter, Zero, from_iter};
+use rodio::source::{FromIter, Zero, from_iter};
 use rodio::{ChannelCount, Sample, SampleRate, Source};
 
 use crate::view::sounds::event_files::EventSources;
+use crate::view::sounds::low_pass::LowPass;
 use crate::view::sounds::play_portions::{PlayPortions, Portion};
 
 /// A play of a sound as one source of Bevy's audio, its portions one after another, each file
@@ -44,7 +45,7 @@ type FileDecoder = <AudioSource as Decodable>::Decoder;
 /// A portion's samples: a file's, decoded, as they are or through a low pass, or a silence's.
 pub(super) enum PortionSource {
     File(FileDecoder),
-    Muffled(BltFilter<FileDecoder>),
+    Muffled(LowPass<FileDecoder>),
     Silence(Zero),
 }
 
@@ -119,16 +120,12 @@ impl Iterator for PlayDecoder {
 }
 
 impl PortionSource {
-    /// The samples of `file`, through a low pass that lets `low_pass` of its highest frequency,
-    /// half its rate, through, as `LowPassCutoff` names the share of frequencies heard; as they are
-    /// of none.
+    /// The samples of `file`, through a low pass that lets `low_pass` of its highest frequency
+    /// through, or as they are of none.
     fn file(file: FileDecoder, low_pass: Option<f32>) -> Self {
         match low_pass {
             None => Self::File(file),
-            Some(share) => {
-                let cutoff = cutoff_hz(file.sample_rate(), share);
-                Self::Muffled(file.low_pass(cutoff))
-            }
+            Some(share) => Self::Muffled(LowPass::new(file, share)),
         }
     }
 
@@ -194,16 +191,4 @@ impl Source for PortionSource {
             Self::Silence(silence) => silence.total_duration(),
         }
     }
-}
-
-/// The cutoff of a low pass that lets `share` of the highest frequency of a file of `rate`, half
-/// its rate, through, in whole hertz, 1 at least.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a share of a rate is a frequency of a u32's range, cut to a whole hertz"
-)]
-pub(super) fn cutoff_hz(rate: SampleRate, share: f32) -> u32 {
-    let highest = f64::from(rate.get()) / 2.0;
-    (highest * f64::from(share)).max(1.0) as u32
 }

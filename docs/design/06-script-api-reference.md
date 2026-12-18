@@ -6,11 +6,11 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 
 | Name | Form | Roles | Capability | Status | What it is |
 | --- | --- | --- | --- | --- | --- |
-| `add_charge` | `(unit: Unit, action: text)`, `action` an action | every role of the sim | abilities | since 1.0 | gives `unit`'s ability `action`, of the script's package, a charge, up to its most |
+| `add_charge` | `(unit: Unit, action: text)`, `action` an action | every role of the sim | abilities | since 1.0 | gives `unit`'s ability `action`, of the package that names the script, a charge, up to its most |
 | `add_levels` | `(unit: Unit, track: text, levels: int)`, `track` a track | every role of the sim | progression | since 1.0 | gives `unit` the experience its type needs for `levels` levels more on `track`, one of its unit type's, none past the track's last |
-| `add_modifier` | `(unit: Unit, id: text)` or `(unit: Unit, id: text, duration_ms: ms)`, `id` a modifier | every role of the sim | stats | since 1.0 | applies the modifier `id` of the script's package to `unit` from the acting unit, with the call's action at its rank, which gives each param the modifier reads and does not declare, and returns its handle |
+| `add_modifier` | `(unit: Unit, id: text)` or `(unit: Unit, id: text, duration_ms: ms)`, `id` a modifier | every role of the sim | stats | since 1.0 | applies the modifier `id` of the package that names the script to `unit` from the acting unit, with the call's action at its rank, which gives each param the modifier reads and does not declare, and returns its handle |
 | `add_player_levels` | `(player: Player, track: text, levels: int)`, `track` a track | mode | progression | since 1.0 | gives `player` the experience it needs for `levels` levels more on `track`, a player track, none past the track's last, and the points they give |
-| `add_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | gives `player` the modifier `id` of the script's package, which every living unit it owns that the modifier's `affects` selects holds from no source and with no action, so the modifier declares each param it reads |
+| `add_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | gives `player` the modifier `id` of the package that names the script, which every living unit it owns that the modifier's `affects` selects holds from no source and with no action, so the modifier declares each param it reads |
 | `add_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | adds `amount`, at least 0, of the player resource `name`, one the mode declares, to `player` |
 | `add_xp` | `(unit: Unit, track: text, amount: Num)`, `track` a track | every role of the sim | progression | since 1.0 | gives `unit` `amount` of experience on `track`, one of its unit type's |
 | `after` | `(name: text, ms: ms)` or `(name: text, ms: ms, data: any)`, `name` a timer | mode | core | since 1.0 | calls `on_timer` with `name`, one the mode declares, and `data`, `()` if not given, `ms` from the call, rounded up to whole ticks, at least one |
@@ -32,7 +32,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `chosen` | `(player: Player, choice: text)`, `choice` a choice | mode, bot | core | since 1.0 | the values `player` chose of `choice`, in order; empty before the player chose |
 | `container_of` | `(id: int)` | every role of the sim | interaction | since 1.0 | the container the unit of the stable id `id` rides or garrisons in, as `unit.id` gives it, a unit out of the world that `ctx.unit` does not give; `()` for a unit that rides nothing, an id of no unit, or a container whose riders the caller does not receive |
 | `cost` | `(action: text, resource: text)`, `resource` a player resource | bot | orders | since 1.0 | what the action `action`, of any package, the first of its name, costs of the player resource `resource` at its first rank, 0 when it costs none of it; `()` for a name no package gives an action |
-| `cut_cooldown` | `(unit: Unit, action: text, ms: ms)`, `action` an action | every role of the sim | abilities | since 1.0 | takes `ms` off the cooldown of `unit`'s action `action`, of the script's package |
+| `cut_cooldown` | `(unit: Unit, action: text, ms: ms)`, `action` an action | every role of the sim | abilities | since 1.0 | takes `ms` off the cooldown of `unit`'s action `action`, of the package that names the script |
 | `damage` | `(unit: Unit, kind: text, amount: Num)` or `(unit: Unit, kind: text, amount: Num, source: Unit)`, `kind` a damage kind | every role of the sim | combat | since 1.0 | deals `amount` of `kind`, one of the mode's `[combat] damage_kinds`, to `unit`, from `source`, else from the acting unit |
 | `dash` | `(unit: Unit, to: Vector or Unit, speed: Num)` | every role of the sim | navigation | since 1.0 | moves `unit` on the ground plane at `speed` meters a second to `to`: a point, or a unit it follows until their bodies touch |
 | `data` | read | bot | orders | since 1.0 | the bot's data file, a table, `()` for a bot of none |
@@ -78,7 +78,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `range` | read | action | abilities | since 1.0 | the ability's range at its rank in meters, `()` for a global one |
 | `relation` | `(a: text, b: text)`, `a` a team, `b` a team | every role of the sim | core | since 1.0 | how team `a` regards team `b`, as the match began the call |
 | `remove_modifier` | `(m: Modifier)` | every role of the sim | stats | since 1.0 | ends the modifier of `m` at once |
-| `remove_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | takes the modifier `id` of the script's package from `player`, and so from each unit it owns, if it holds it |
+| `remove_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | takes the modifier `id` of the package that names the script from `player`, and so from each unit it owns, if it holds it |
 | `remove_unit` | `(unit: Unit)` | mode | core | since 1.0 | takes `unit` out of the match as the tick ends, with no death, as a timed life ends; nothing for a dead unit |
 | `respawn` | `(unit: Unit, ms: ms)` | mode | combat | since 1.0 | brings back `unit`, dead and of a type that stays, `ms` from the call |
 | `restore` | `(unit: Unit, pool: text, amount: Num)`, `pool` a pool | every role of the sim | stats | since 1.0 | gives `unit` back `amount` of its `pool`, unscaled, when it lives |
@@ -112,7 +112,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `action` | read, gives an action | combat | since 1.0 | the action that dealt it: an ability, or an attack's weapon; `()` for none |
 | `amount` | read | combat | since 1.0 | raw in `calc_damage`, final in a hook |
 | `hit` | read | combat | since 1.0 | how its projectile or area reached the target, `()` for damage none delivered |
-| `is_action` | `(action: text)`, `action` an action | combat | since 1.0 | whether `action`, an action of the script's package, dealt it |
+| `is_action` | `(action: text)`, `action` an action | combat | since 1.0 | whether `action`, an action of the package that names the script, dealt it |
 | `is_attack` | read | combat | since 1.0 | whether an attack dealt it |
 | `is_extra` | read | combat | since 1.0 | whether `ctx.attack_hit` dealt it |
 | `kind` | read, gives a damage kind | combat | since 1.0 | one of the mode's `[combat] damage_kinds` |
@@ -136,7 +136,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | --- | --- | --- | --- | --- |
 | `action` | read, gives an action | combat | since 1.0 | the action that gave it, `()` for none |
 | `amount` | read | combat | since 1.0 | before `calc_heal` and the heal scale |
-| `is_action` | `(action: text)`, `action` an action | combat | since 1.0 | whether `action`, an action of the script's package, gave it |
+| `is_action` | `(action: text)`, `action` an action | combat | since 1.0 | whether `action`, an action of the package that names the script, gave it |
 | `is_leech` | read | combat | since 1.0 | whether its source's leech gave it |
 | `source` | read | combat | since 1.0 | the unit that gave it, `()` when gone or none |
 | `target` | read | combat | since 1.0 | the unit it heals |
@@ -237,7 +237,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `can_reach` | `(unit: Unit, range: Num)` | core | since 1.0 | whether `range` from the edge of its body reaches the other's, as a weapon's range and `nearest_visible` measure, boxes too |
 | `can_see` | `(unit: Unit)` | vision | since 1.0 | whether its team sees the other unit |
 | `has_destination` | read | navigation | since 1.0 | whether it has somewhere to walk to, which it drops as it arrives or gives up |
-| `has_modifier` | `(id: text)`, `id` a modifier | stats | since 1.0 | whether it carries the modifier of the script's package |
+| `has_modifier` | `(id: text)`, `id` a modifier | stats | since 1.0 | whether it carries the modifier of the package that names the script |
 | `has_tag` | `(tag: text)`, `tag` a tag | core | since 1.0 | whether it has the tag, of its type or a modifier |
 | `id` | read | core | since 1.0 | its stable id, which names it from one call to the next, as a bot's memory keeps its units |
 | `is_alive` | read | core | since 1.0 | whether it lives |
@@ -247,7 +247,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `last_damaged_by` | read | combat | since 1.0 | the player whose side dealt the last damage it took, `()` before any or when that damage was of no player's side |
 | `level` | read | stats | since 1.0 | its level |
 | `load` | read | production | since 1.0 | the amount it carries, 0 with none |
-| `modifier` | `(id: text)` or `(id: text, source: Unit)`, `id` a modifier | stats | since 1.0 | its instance of the modifier `id` of the script's package, to read or remove: the one from `source`, or the first, from no source before any, then by source; `()` with none |
+| `modifier` | `(id: text)` or `(id: text, source: Unit)`, `id` a modifier | stats | since 1.0 | its instance of the modifier `id` of the package that names the script, to read or remove: the one from `source`, or the first, from no source before any, then by source; `()` with none |
 | `node_amount` | read | production | since 1.0 | the amount it holds as a node, `()` when it is no node |
 | `owner` | read | core | since 1.0 | its player, `()` with none |
 | `params` | read | core | since 1.0 | its unit type's params, unresolved |
@@ -375,6 +375,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `navigation` | navigation | since 1.0 |
 | `deck` | navigation | since 1.0 |
 | `trampled` | navigation | since 1.0 |
+| `remains` | navigation | since 1.0 |
 | `crush` | navigation | since 1.0 |
 | `topple` | navigation | since 1.0 |
 | `flight` | navigation | since 1.0 |

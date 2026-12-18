@@ -1,6 +1,6 @@
 use campfire_names::TagNames;
 use campfire_sim::IdAllocator;
-use campfire_units::Facing;
+use campfire_units::{Facing, Layer};
 
 use super::*;
 use crate::crossing::Crossing;
@@ -13,7 +13,7 @@ fn unit(id: StableId, (x, z): (Num, Num), way: Option<[i128; 2]>, pace: Num) -> 
         id,
         position: Vec3::new(x, Num::ZERO, z),
         radius: Num::int(5) / 8,
-        layer: Layer::FIRST,
+        layers: Layer::FIRST.into(),
         team: Some(Team::new(0)),
         way: way.and_then(Direction::of),
         pace,
@@ -156,7 +156,7 @@ fn a_unit_walked_into_passed_through_or_of_another_layer_blocks_nothing() {
     };
     assert_eq!(step_past(&walker, &[back]), None);
     let air = Blocker {
-        layer: Layer::new(1),
+        layers: Layer::new(1).into(),
         ..ahead
     };
     assert_eq!(step_past(&walker, &[air]), None);

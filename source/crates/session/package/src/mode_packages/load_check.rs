@@ -44,16 +44,25 @@ pub(crate) struct LoadCheck<'a> {
 #[derive(Debug)]
 struct PackageNames<'a> {
     package: &'a Package,
-    content: &'a PackageContent,
     /// What data says of each script it names.
     scripts: BTreeMap<&'a PackagePath, ScriptUse<'a>>,
 }
 
-/// What data says of a script: the roles it serves, and the params its `ctx.params` may read.
+/// What data says of a script: the roles it serves, the packages whose data names it, whose names
+/// it means (06-script-api.md, A script means the names of the package that names it), and the
+/// params its `ctx.params` may read.
 #[derive(Debug, Default)]
 struct ScriptUse<'a> {
     roles: BTreeSet<ScriptRole>,
+    by: BTreeSet<PackageIndex>,
     params: BTreeSet<&'a str>,
+}
+
+/// A role a script serves, for the package at `by` whose data names it so.
+#[derive(Debug, Clone, Copy)]
+struct Served {
+    role: ScriptRole,
+    by: PackageIndex,
 }
 
 impl<'a> LoadCheck<'a> {
@@ -117,27 +126,39 @@ impl<'a> LoadCheck<'a> {
                 text(view.package, &named.text, &at)?;
             }
         }
-        let mut names = PackageNames::new(view.package, view.content);
+        let mut names = PackageNames::new(view.package);
         let mode_params: Vec<&str> = base.data.param_names().map(DeclaredName::as_str).collect();
         for path in base.listed_in(view.index) {
-            names.serve(path, ScriptRole::Mode, mode_params.iter().copied());
+            let served = Served {
+                role: ScriptRole::Mode,
+                by: PackageIndex::MODE,
+            };
+            names.serve(path, served, mode_params.iter().copied());
         }
         for bot in base.bots_in(view.index) {
             let own = bot.params.keys().map(DeclaredName::as_str);
             let params = own.chain(mode_params.iter().copied());
-            names.serve(bot.script.path(), ScriptRole::Bot, params);
+            let served = Served {
+                role: ScriptRole::Bot,
+                by: PackageIndex::MODE,
+            };
+            names.serve(bot.script.path(), served, params);
         }
         for named in self.names.scripts() {
             if !of_package(named.package) {
                 continue;
             }
+            let served = Served {
+                role: named.role,
+                by: named.by,
+            };
             match &named.params {
                 ScriptParams::Named(params) => {
                     let params = params.iter().map(DeclaredName::as_str);
-                    names.serve(&named.path, named.role, params);
+                    names.serve(&named.path, served, params);
                 }
                 ScriptParams::Mode => {
-                    names.serve(&named.path, named.role, mode_params.iter().copied());
+                    names.serve(&named.path, served, mode_params.iter().copied());
                 }
             }
         }
@@ -271,12 +292,13 @@ impl<'a> LoadCheck<'a> {
         }
         for script in &package.scripts {
             let path = &script.path;
-            let Some(ScriptUse { roles, params }) = names.scripts.get(path) else {
+            let Some(script_use) = names.scripts.get(path) else {
                 return Err(LoadProblem::Script {
                     path: path.clone(),
                     problem: ScriptProblem::Unreferenced,
                 });
             };
+            let ScriptUse { roles, params, .. } = script_use;
             let at = Place::Script(path.clone());
             let facts = &script.facts;
             let fail = |problem| LoadProblem::Script {
@@ -356,7 +378,7 @@ impl<'a> LoadCheck<'a> {
                 });
             }
             for named in &facts.names {
-                self.script_name(named, names, path)?;
+                self.script_name(named, script_use, &at)?;
             }
             if let Some(member) = facts.switched.first() {
                 return Err(fail(ScriptProblem::NameSwitch(member.clone())));
@@ -370,7 +392,7 @@ impl<'a> LoadCheck<'a> {
                     name: compared.name.clone(),
                     applies: None,
                 };
-                self.script_name(&named, names, path)?;
+                self.script_name(&named, script_use, &at)?;
             }
             let declared = |field: &&String| {
                 self.base.data.state.contains_key(field.as_str())
@@ -497,33 +519,32 @@ impl<'a> LoadCheck<'a> {
         undeclared.map(Some).ok_or(problem)
     }
 
-    /// A name the script at `path` gives an argument of a name kind is one of its kind that the
-    /// match has: a modifier, an ability or a message one of the script's package's, as `package`
-    /// holds them; a param one data gives the script; a unit type one of the mode's scope.
+    /// A name the script at `at`, which data uses as `script`, gives an argument of a name kind is
+    /// one of its kind that the match has: a modifier or an ability one of each package's that
+    /// names the script; a param one data gives the script; a unit type one of the mode's scope.
     fn script_name(
         &self,
         named: &ScriptName,
-        package: &PackageNames<'_>,
-        path: &PackagePath,
+        script: &ScriptUse<'_>,
+        at: &Place,
     ) -> Result<(), LoadProblem> {
-        let at = Place::Script(path.clone());
         let unknown = || LoadProblem::Unknown {
             of: named.kind,
             at: at.clone(),
             name: named.name.clone(),
         };
         let name = named.name.as_str();
+        let in_each = |holds: fn(&PackageContent, &str) -> bool| {
+            let mut by = script.by.iter();
+            by.all(|&by| holds(self.base.package(by).content, name))
+        };
         let known = match self.names.has(named.kind, name) {
             Some(known) => known,
             None => match named.kind {
-                ModifierId::NAMES => package.content.modifiers().contains_key(name),
-                ActionId::NAMES => package.content.actions().contains_key(name),
-                TextId::NAMES => package.package.text.gives(name),
-                Param::NAMES => package
-                    .scripts
-                    .get(path)
-                    .is_some_and(|script| script.params.contains(name)),
-                Filter::NAMES => return self.filter_text(name, &at),
+                ModifierId::NAMES => in_each(|held, name| held.modifiers().contains_key(name)),
+                ActionId::NAMES => in_each(|held, name| held.actions().contains_key(name)),
+                Param::NAMES => script.params.contains(name),
+                Filter::NAMES => return self.filter_text(name, at),
                 kind => unreachable!("the load's names hold every {kind}"),
             },
         };
@@ -722,23 +743,23 @@ fn book_place(base: &ModeBase, BookAt { package, place }: BookAt) -> Place {
 }
 
 impl<'a> PackageNames<'a> {
-    const fn new(package: &'a Package, content: &'a PackageContent) -> Self {
+    const fn new(package: &'a Package) -> Self {
         PackageNames {
             package,
-            content,
             scripts: BTreeMap::new(),
         }
     }
 
-    /// Records that `script` serves `role`, and may read `params`.
+    /// Records that `script` serves `served`, and may read `params`.
     fn serve(
         &mut self,
         script: &'a PackagePath,
-        role: ScriptRole,
+        served: Served,
         params: impl IntoIterator<Item = &'a str>,
     ) {
         let used = self.scripts.entry(script).or_default();
-        used.roles.insert(role);
+        used.roles.insert(served.role);
+        used.by.insert(served.by);
         used.params.extend(params);
     }
 }
@@ -780,7 +801,6 @@ fn shown_named(actions: &BTreeMap<DeclaredName, ActionData>) -> Result<(), LoadP
     }
 }
 
-/// Whether `names` holds `name`.
 /// Whether a package that targets `api`, which the release loads, may use `name`, of `status`:
 /// one that runs since a version no later than `api`.
 fn standing(name: &str, status: Status, api: ApiVersion) -> Result<(), ScriptProblem> {

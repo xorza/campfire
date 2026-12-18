@@ -65,7 +65,7 @@ impl StatsApi {
             method(
                 "has_modifier",
                 &[&["id"]],
-                "whether it carries the modifier of the script's package",
+                "whether it carries the modifier of the package that names the script",
             ),
             |unit: Unit, id: ModifierId| {
                 StatsColumn::has_modifier(unit.view(), unit.admit(DataKind::Modifiers)?, id)
@@ -74,7 +74,9 @@ impl StatsApi {
         let modifier = method(
             "modifier",
             &[&["id"], &["id", "source"]],
-            "its instance of the modifier `id` of the script's package, to read or remove: the one from `source`, or the first, from no source before any, then by source; `()` with none",
+            "its instance of the modifier `id` of the package that names the script, to read or \
+             remove: the one from `source`, or the first, from no source before any, then by \
+             source; `()` with none",
         );
         api.method(modifier, |ctx: &Ctx, unit: Unit, id: ModifierId| {
             Self::modifier(ctx, &unit, id, CarriedPick::First)
@@ -109,9 +111,9 @@ impl StatsApi {
             call(
                 "add_player_modifier",
                 &[&["player", "id"]],
-                "gives `player` the modifier `id` of the script's package, which every living unit \
-                 it owns that the modifier's `affects` selects holds from no source and with no \
-                 action, so the modifier declares each param it reads",
+                "gives `player` the modifier `id` of the package that names the script, which \
+                 every living unit it owns that the modifier's `affects` selects holds from no \
+                 source and with no action, so the modifier declares each param it reads",
             )
             .applies(Applies::WithoutAction),
             |ctx: &mut Ctx, player: PlayerSlot, id: ModifierId| {
@@ -122,8 +124,8 @@ impl StatsApi {
             call(
                 "remove_player_modifier",
                 &[&["player", "id"]],
-                "takes the modifier `id` of the script's package from `player`, and so from each \
-                 unit it owns, if it holds it",
+                "takes the modifier `id` of the package that names the script from `player`, and \
+                 so from each unit it owns, if it holds it",
             ),
             |ctx: &mut Ctx, player: PlayerSlot, id: ModifierId| {
                 ctx.queue(StatsEffect::RemovePlayer { player, id })

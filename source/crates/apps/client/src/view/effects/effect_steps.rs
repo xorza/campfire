@@ -31,6 +31,7 @@ use crate::view::float_num::FloatNum;
 use crate::view::glide::{FrameClocks, Glide};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::shot_heading::ShotHeading;
+use crate::view::view_clock::ViewClock;
 use crate::view::view_shake::ViewShake;
 use crate::view::wheel_pose::WheelPose;
 
@@ -97,7 +98,7 @@ impl EffectsPlugin {
     /// drawing, between its last two steps (02-engine-core.md, Particles, wreck pieces and falls
     /// are drawn between their last two steps).
     pub(super) fn step(
-        (time, clocks): (Res<'_, Time>, FrameClocks<'_>),
+        (time, clocks): (Res<'_, Time<ViewClock>>, FrameClocks<'_>),
         (book, plays, mut steps): (
             Res<'_, EffectBook>,
             Res<'_, EffectPlays>,

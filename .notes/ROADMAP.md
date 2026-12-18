@@ -119,7 +119,7 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - the effects a unit's damage plays at its bones, `BoneFXUpdate`'s;
     - veterancy effects;
     - a death that plays by its death type.
-  - *Takes:* the losses *Particles and effects*, *Deaths* and *Wrecks*; `BoneFXDamage`, `BoneFXUpdate`, `TransitionDamageFX`, `InstantDeathBehavior`, `CreateObjectDie`, `DestroyDie`, `KeepObjectDie`, `UpgradeDie`, `DeletionUpdate`, `EnemyNearUpdate`, `BattleBusSlowDeathBehavior`.
+  - *Takes:* the losses *Particles and effects*, *Deaths* and *Wrecks*; `BoneFXDamage`, `BoneFXUpdate`, `TransitionDamageFX`, `InstantDeathBehavior`, `CreateObjectDie`, `UpgradeDie`, `DeletionUpdate`, `EnemyNearUpdate`, `BattleBusSlowDeathBehavior`.
 - **R28. The world drawn.**
   - *End:*
     - water, which ground units go round and cross by its bridges, and boats that rock on it;

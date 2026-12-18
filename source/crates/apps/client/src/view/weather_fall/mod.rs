@@ -21,6 +21,7 @@ use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::float_num::FloatNum;
 use crate::view::package_source::PackageAssets;
 use crate::view::pixel_scale::PixelScale;
+use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 
 /// Draws a map's weather (02-engine-core.md, Weather falls about the camera).
@@ -123,7 +124,7 @@ impl WeatherFall {
 
     /// Lays the frame's flakes about the camera and shows them.
     fn draw(
-        time: Res<'_, Time>,
+        time: Res<'_, Time<ViewClock>>,
         camera: Single<'_, '_, (&Transform, &Projection), With<Camera3d>>,
         window: Single<'_, '_, &Window, With<PrimaryWindow>>,
         mut fall: ResMut<'_, Self>,

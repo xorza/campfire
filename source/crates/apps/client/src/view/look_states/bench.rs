@@ -35,6 +35,7 @@ use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::{LookTypes, UnitLooks};
 use crate::view::unit_models::ModelPivots;
 use crate::view::unit_models::dressed::Dressed;
+use crate::view::view_clock::ViewClock;
 use crate::view::weapon_clips::WeaponClips;
 
 /// The drawings of a battle: half walk, each on a clip that loops, and half stand, each on a clip
@@ -88,7 +89,7 @@ pub(crate) fn pick_play(c: &mut Criterion) {
     world.init_resource::<LookClips>();
     world.init_resource::<WeaponClips>();
     world.init_resource::<ProducerDoors>();
-    world.init_resource::<Time>();
+    world.init_resource::<Time<ViewClock>>();
     world.init_resource::<Time<Fixed>>();
     world.insert_resource(SimTick::new(Tick::new(0)));
     world.init_resource::<ShownTick>();
@@ -143,7 +144,7 @@ pub(crate) fn pick_play(c: &mut Criterion) {
     let pick = world.register_system(LookStatesPlugin::pick);
     let play = world.register_system(LookStatesPlugin::play);
     let frame = |world: &mut World| {
-        world.resource_mut::<Time>().advance_by(FRAME);
+        world.resource_mut::<Time<ViewClock>>().advance_by(FRAME);
         for &[unit, _] in drawn.iter().step_by(2) {
             let mut position = world.get_mut::<Position>(unit).expect("a walker");
             position.set_changed();

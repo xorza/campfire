@@ -29,6 +29,15 @@ What the original does with a bridge: where its maps hold one, how it lays its d
 - **A low deck blocks the ground.** Each cell of a bridge's layer that is not impassable and not an entry point, under which the ground rises within 10 units of the deck, marks the ground cell under it `CELL_BRIDGE_IMPASSABLE`, an obstacle cell excepted (`classifyLayerMapCell`). Where the deck stands higher, ground units pass under it.
 - **A landmark bridge's footprint is an obstacle.** `Pathfinder::newMap` classifies every object's footprint, a landmark bridge's box among them, so nothing passes under one; a bridge tower's footprint is skipped (`Pathfinder::classifyObjectFootprint`).
 
+## Shots at a bridge
+
+Read from GeneralsX's sources on 2026-12-18.
+
+- **A click picks the bridge.** `W3DView::screenToTerrain` takes the higher of the terrain's point and the bridge's under the cursor (`TerrainLogic::pickBridge`), so a force-fire at a bridge, drawn or landmark, names a point at its deck's height.
+- **A scattered shot falls on its target's layer.** `WeaponTemplate::fireWeaponTemplate` takes the height of a scattered shot's point from its victim's layer, the ground's for a shot at a point (`getLayerHeight`).
+- **A shell that falls through a bridge detonates on it.** `DumbProjectileBehavior::update` and, for an armed missile, `MissileAIUpdate::update` set the projectile's layer to the highest bridge under it each frame (`getHighestLayerForDestination`); as that turns from a bridge to the ground while the projectile is over the bridge's area, it detonates 2 units above the deck.
+- **A bomb ends over the bridge.** `HeightDieUpdate` measures a dropped object's height from the highest bridge under it.
+
 ## A bridge's life
 
 - **A drawn bridge never dies.** `GenericBridge` has an `ImmortalBody` of 1 health, whose `internalChangeHealth` never lowers health below 1, and the code that would give it towers is compiled out, "since they aren't destructable" (`#define no_BRIDGE_TOWERS`).

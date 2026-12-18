@@ -7,6 +7,7 @@ use campfire_values::Team;
 
 use crate::blocking::Bearing;
 use crate::body_index::{BodyIndex, IndexedBody};
+use crate::body_layers::BodyLayers;
 use crate::collider::contact::{Contact, ContactBodies};
 use crate::gait::Stepping;
 use crate::walker::Walker;
@@ -15,9 +16,10 @@ pub(crate) mod contact;
 
 /// A living walker's body as collision sees it, a circle: where it stands, its radius, and its
 /// room's reach, which a body that stands keeps from it (04-capabilities/navigation.md, A walker's
-/// body and its room are apart), its layer and whether it tramples, as a trampler passes through
-/// each trampled static body (04-capabilities/navigation.md, A type's static body may be trampled),
-/// the surfaces it moves on, which make its kind of walker, whether it walks now, to a destination,
+/// body and its room are apart), its layers and the group the broadphase sorts it in, one for every
+/// two layers on which bodies may meet, whether it tramples, as a trampler passes through each
+/// trampled static body (04-capabilities/navigation.md, A type's static body may be trampled), the
+/// surfaces it moves on, which make its kind of walker, whether it walks now, to a destination,
 /// and whether it passes through another that passes, as a worker in its gather loop or a body of a
 /// passing layer does; its weight against another walker it parts from, and, for a unit that
 /// drives, the way it faces, the one way it may be pushed; its team; whether it leaves its
@@ -37,7 +39,8 @@ pub(crate) struct Collider {
     pub(crate) point: Vec3,
     pub radius: Num,
     pub(crate) room: Num,
-    pub(crate) layer: Layer,
+    pub(crate) layers: BodyLayers,
+    pub(crate) group: Layer,
     pub(crate) tramples: bool,
     pub(crate) surfaces: Surfaces,
     pub(crate) walking: bool,
@@ -127,7 +130,7 @@ impl Collider {
     /// Its kind of walker, of its body's radius.
     pub(crate) const fn walker(&self) -> Walker {
         Walker {
-            layer: self.layer,
+            layer: self.layers.own(),
             radius: Distance::new(self.radius).expect("a collider's radius is a body's"),
             tramples: self.tramples,
             surfaces: self.surfaces,
@@ -348,11 +351,11 @@ impl Collider {
             };
             let Ok(at) = colliders.binary_search_by_key(&id, |other| other.id) else {
                 return statics.any_near(one.walker(), one.point, one.fixed_space(), |body| {
-                    body.id == id && one.layer == body.layer && one.covers(body)
+                    body.id == id && body.layers.holds(one.layers.own()) && one.covers(body)
                 });
             };
             let other = &colliders[at];
-            one.layer == other.layer
+            one.layers.meets(other.layers)
                 && Overlap::of(one.point, other.point, one.radius + other.radius).is_some()
         }));
     }
@@ -388,7 +391,7 @@ impl Collider {
     /// way).
     fn may_separate(&self, other: &Self) -> bool {
         let crossing = (self.walking && other.walking) && self.stepping.crosses(other.stepping);
-        self.layer == other.layer
+        self.layers.meets(other.layers)
             && !(self.passing && other.passing)
             && self.ignores != Some(other.id)
             && other.ignores != Some(self.id)
@@ -398,7 +401,7 @@ impl Collider {
     /// Whether it may part from `body`, which stands: they are of one layer, and it does not
     /// walk into the body.
     fn may_part_from(&self, body: &IndexedBody) -> bool {
-        self.layer == body.layer && self.ignores != Some(body.id)
+        body.layers.holds(self.layers.own()) && self.ignores != Some(body.id)
     }
 
     /// How `other` lies from `self`, two walkers, when the two overlap and may part, in bits of a

@@ -75,7 +75,7 @@ fn a_mark_stills_a_unit_of_its_tag_only_when_it_says_so() {
 
 /// The frame's fade over `world` after `ms` more milliseconds: the roots listed, and their fades.
 fn faded(world: &mut World, ms: u64) -> (Vec<Entity>, Vec<f32>) {
-    let mut time = world.resource_mut::<Time>();
+    let mut time = world.resource_mut::<Time<ViewClock>>();
     time.advance_by(Duration::from_millis(ms));
     world.run_system_cached(TagMarksPlugin::fade).unwrap();
     let fading = world.resource::<FadingMarks>();
@@ -87,7 +87,7 @@ fn a_frames_fade_lists_the_units_that_take_a_marked_tag_until_each_mark_faded_ou
     let mut world = World::new();
     world.insert_resource(marks());
     world.init_resource::<FadingMarks>();
-    world.init_resource::<Time>();
+    world.init_resource::<Time<ViewClock>>();
     // Three drawn units, each of one model.
     let units = [(); 3].map(|()| world.spawn(UnitTags::default()).id());
     let roots = units.map(|unit| world.spawn(DrawingOf(unit)).id());
