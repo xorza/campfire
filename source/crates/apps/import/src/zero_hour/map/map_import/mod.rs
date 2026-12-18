@@ -30,6 +30,7 @@ use crate::zero_hour::format::ini::water_ini::WaterTransparency;
 use crate::zero_hour::format::map::PATHFIND_CELL;
 use crate::zero_hour::format::map::map_file::{MapHeights, ZeroHourMap};
 use crate::zero_hour::format::map::map_object::ObjectPlace;
+use crate::zero_hour::format::map::map_side::MapSide;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::axes::cell_frame::CellFrame;
 use crate::zero_hour::looks::model_import::laid_model::LaidMesh;
@@ -42,7 +43,7 @@ use crate::zero_hour::map::ground_walls::GroundWalls;
 use crate::zero_hour::map::map_bridges::{BridgeSources, LaidBridges, MapBridges};
 use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_roads::MapRoads;
-use crate::zero_hour::map::map_scripts::{MapScripts, ScriptNames};
+use crate::zero_hour::map::map_scripts::{MapScripts, ScriptNames, TeamEntry};
 use crate::zero_hour::map::road_buffer::RoadBuffer;
 use crate::zero_hour::map::road_mesh::RoadGround;
 use crate::zero_hour::map::road_pieces::RoadPieces;
@@ -502,12 +503,28 @@ impl MapImport {
         } else {
             MapPlayers::default()
         };
-        for (unit, owner) in bridges.iter_mut().zip(bridge_owners) {
+        for (unit, owner) in bridges.iter_mut().zip(&bridge_owners) {
             if let Some(side) = players.owner_of(owner) {
                 unit.team = side.team.clone();
                 unit.owner = Some(side.owner);
             }
         }
+        let place = |at: usize| i64::try_from(at).expect("a place fits i64");
+        let teams: Vec<TeamEntry> = (file.teams.iter())
+            .map(|map_team| {
+                let side = players.owner_of(&map_team.name);
+                let units = (bridge_owners.iter().enumerate())
+                    .filter(|(_, owner)| **owner == map_team.name)
+                    .map(|(at, _)| place(at))
+                    .collect();
+                TeamEntry {
+                    name: map_team.name.clone(),
+                    team: side.map_or_else(|| neutral.clone(), |side| side.team.clone()),
+                    player: side.map(|side| i64::from(side.owner)),
+                    units,
+                }
+            })
+            .collect();
         let MapPlayers {
             players,
             relations,
@@ -516,6 +533,7 @@ impl MapImport {
         } = players;
         let mut starts = vec![None; usize::from(places)];
         let mut markers = Vec::new();
+        let mut waypoint_names = Vec::new();
         let mut dropped_waypoints = Vec::new();
         let rule_names = &rules.names;
         let kept_ids: BTreeSet<u32> = (waypoints.iter())
@@ -536,6 +554,7 @@ impl MapImport {
                 dropped_waypoints.push(name);
                 continue;
             }
+            waypoint_names.push(name.clone());
             let mut tags = vec![rule_names.waypoint.clone()];
             let mut params =
                 BTreeMap::from([(rule_names.marker_name.clone(), ModeParam::Text(name))]);
@@ -617,10 +636,14 @@ impl MapImport {
         let deck_count = decks.len();
         let starts = MapStarts::of(&file.heights, starts);
         let objects = holders.keys().map(|&name| name.to_owned()).collect();
+        let types = Self::script_types(&file.sides, ini, names, rules);
         let names = ScriptNames {
             units: &bridges,
             objects: &objects,
             box_value: rules.game_data.box_value,
+            teams: &teams,
+            waypoints: &waypoint_names,
+            types: &types,
         };
         let scripts = if starts.is_some() {
             MapScripts::of_skirmish(&file.sides, names)?
@@ -709,6 +732,29 @@ impl MapImport {
             return Err(MapError::NumberText(text));
         }
         Ok(text)
+    }
+
+    /// The unit type `names` gives each template the scripts of `sides` create, of a variation its
+    /// parent's, as a placed one's (09-zero-hour.md, A chassis converts to the parent of its
+    /// file); none of a template `ini` does not define, or of one the package makes no type of.
+    fn script_types<'r>(
+        sides: &[MapSide],
+        ini: &'r ObjectIni,
+        names: &mut ImportNames<'r>,
+        rules: &'r ZeroHourRules,
+    ) -> BTreeMap<String, Option<DeclaredName>> {
+        (MapScripts::object_types(sides).into_iter())
+            .map(|template_name| {
+                let unit_type = ini.named(template_name).and_then(|template| {
+                    let variation = rules.variations.placed(template);
+                    let of_type =
+                        variation.map_or(template, |placed| &rules.objects[placed.parent]);
+                    let named = names.unit_type(of_type, rules).ok()?;
+                    Some(named.name.declared().clone())
+                });
+                (template_name.to_owned(), unit_type)
+            })
+            .collect()
     }
 
     /// The name of the marker of the waypoint `id`.

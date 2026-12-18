@@ -151,6 +151,9 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         units: &units,
         objects: &objects,
         box_value: BOX,
+        teams: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -181,17 +184,15 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
             params: Vec::new(),
         }]
     );
-    let lost = |name: &str| {
-        MapParam::Lost(LostName {
-            lost: name.to_owned(),
-        })
-    };
+    // The names take their places by their first use, of the copy too, as a unit's name is
+    // no list's: the wall 0, the arch 1, the tower 2.
+    let named = |name, unit| MapParam::Unit(UnitPlace { name, unit });
     let wall = &file.scripts[1];
     assert_eq!(
         wall.conditions,
         [[CallEntry {
             kind: "named_destroyed".to_owned(),
-            params: vec![MapParam::Unit(UnitPlace { unit: 1 })],
+            params: vec![named(0, Some(1))],
         }]]
     );
     assert_eq!(
@@ -199,8 +200,10 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
             .iter()
             .map(|call| &call.params[0])
             .collect::<Vec<_>>(),
-        [&lost("Arch"), &lost("Tower")]
+        [&named(1, None), &named(2, None)]
     );
+    assert_eq!(file.scripts[4].conditions[0][0].params, [named(0, Some(1))]);
+    assert_eq!(file.names, 3);
     assert_eq!(
         file.scripts[0].conditions,
         [[CallEntry {
@@ -226,6 +229,9 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         units: &[],
         objects: &objects,
         box_value: BOX,
+        teams: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
     };
     // Of no civilian side, the last side left is kept, and no copy is made.
     let one = [
@@ -272,6 +278,9 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         units: &units,
         objects: &objects,
         box_value: BOX,
+        teams: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
     };
     let values = [20_000, 150, 1, 0, -5];
     let sets = values.map(|value| {
@@ -292,7 +301,10 @@ fn a_docks_value_is_the_money_of_its_boxes() {
     let set: Vec<&[MapParam]> = (file.scripts[0].actions.iter())
         .map(|call| call.params.as_slice())
         .collect();
-    let dock = MapParam::Unit(UnitPlace { unit: 0 });
+    let dock = MapParam::Unit(UnitPlace {
+        name: 0,
+        unit: Some(0),
+    });
     let amounts = [20_025, 150, 75, 0, 0].map(|amount| [dock.clone(), MapParam::Int(amount)]);
     assert_eq!(
         set,
@@ -383,6 +395,9 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         units: &[],
         objects: &objects,
         box_value: BOX,
+        teams: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -495,6 +510,9 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         units: &[],
         objects: &objects,
         box_value: BOX,
+        teams: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
     };
     for action in refused {
         let sides = [side(
@@ -565,6 +583,9 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         units: &[],
         objects: &objects,
         box_value: BOX,
+        teams: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -691,6 +712,9 @@ fn flags_subroutines_and_regards_take_their_places() {
         units: &units,
         objects: &objects,
         box_value: BOX,
+        teams: &[],
+        waypoints: &[],
+        types: &BTreeMap::new(),
     };
     let converted = MapScripts::of_sides(&sides(0), &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -706,7 +730,12 @@ fn flags_subroutines_and_regards_take_their_places() {
         params,
     };
     let int = MapParam::Int;
-    let the_tank = || MapParam::Unit(UnitPlace { unit: 0 });
+    let the_tank = || {
+        MapParam::Unit(UnitPlace {
+            name: 0,
+            unit: Some(0),
+        })
+    };
     let of = |player| MapParam::Player(PlayerPlace { player });
     let places = |script, group| MapParam::Script(ScriptPlaces { script, group });
     assert_eq!(
@@ -734,5 +763,138 @@ fn flags_subroutines_and_regards_take_their_places() {
     assert!(
         matches!(&converted, Err(MapError::ScriptParam(script)) if script == "Relates"),
         "{converted:?}"
+    );
+}
+
+#[test]
+fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
+    // Of the map's teams, `Convoy` is the first the scripts name, 0, and `Raiders` the second, 1,
+    // and `Idle` none, so the file holds no `Idle`; `Gate` is the waypoint of place 1,
+    // past `Start`; `Humvee` the package's `usa_humvee`, and `Ghost` a template it made none of,
+    // written down; `Nowhere` names no team and no waypoint. `Lead` is the first name, 0, of no
+    // unit the map places. A path's label is lower case.
+    let team = |name: &str, player| TeamEntry {
+        name: name.to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        player,
+        units: vec![0],
+    };
+    let teams = [
+        team("Raiders", Some(0)),
+        team("Idle", None),
+        team("Convoy", None),
+    ];
+    let waypoints = ["Start".to_owned(), "Gate".to_owned()];
+    let humvee = DeclaredName::new("usa_humvee").unwrap();
+    let types = BTreeMap::from([
+        ("Humvee".to_owned(), Some(humvee.clone())),
+        ("Ghost".to_owned(), None),
+    ]);
+    let lead = || param(ParamType::Unit, 0, "Lead");
+    let of_type = |name: &str| param(ParamType::ObjectType, 0, name);
+    let team_named = |name: &str| param(ParamType::Team, 0, name);
+    let at = |name: &str| param(ParamType::Waypoint, 0, name);
+    let path = |label: &str| param(ParamType::WaypointPath, 0, label);
+    let actions = vec![
+        call(
+            "CREATE_NAMED_ON_TEAM_AT_WAYPOINT",
+            vec![lead(), of_type("Humvee"), team_named("Convoy"), at("Gate")],
+        ),
+        call(
+            "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT",
+            vec![of_type("Ghost"), team_named("Nowhere"), at("Nowhere")],
+        ),
+        call(
+            "CREATE_NAMED_ON_TEAM_AT_WAYPOINT",
+            vec![
+                lead(),
+                of_type("Humvee"),
+                team_named("Raiders"),
+                at("Start"),
+            ],
+        ),
+        call(
+            "TEAM_FOLLOW_WAYPOINTS",
+            vec![
+                team_named("Convoy"),
+                path("Road_East"),
+                param(ParamType::Boolean, 1, ""),
+            ],
+        ),
+        call("NAMED_FOLLOW_WAYPOINTS_EXACT", vec![lead(), path("Road")]),
+        call(
+            "TEAM_MERGE_INTO_TEAM",
+            vec![team_named("Raiders"), team_named("Convoy")],
+        ),
+        call("MOVE_NAMED_UNIT_TO", vec![lead(), at("Start")]),
+    ];
+    let players = [MapPlayerData {
+        name: "The_Player".to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays: MapPlays::Person,
+        picks: BTreeMap::new(),
+    }];
+    let sides = [side(
+        "The_Player",
+        "FactionAmerica",
+        vec![script("Make", Vec::new(), actions)],
+        Vec::new(),
+    )];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        teams: &teams,
+        waypoints: &waypoints,
+        types: &types,
+    };
+    assert_eq!(
+        MapScripts::object_types(&sides),
+        BTreeSet::from(["Ghost", "Humvee"])
+    );
+    let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
+    assert_eq!(converted.not_run, BTreeSet::new());
+    assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
+    let file = converted.file.unwrap();
+    assert_eq!(file.teams, [teams[2].clone(), teams[0].clone()]);
+    assert_eq!(file.names, 1);
+    let lead = || {
+        MapParam::Unit(UnitPlace {
+            name: 0,
+            unit: None,
+        })
+    };
+    let of_team = |team| MapParam::Team(TeamPlace { team });
+    let lost = |name: &str| {
+        MapParam::Lost(LostName {
+            lost: name.to_owned(),
+        })
+    };
+    let humvee = || {
+        MapParam::Type(TypeName {
+            unit_type: humvee.clone(),
+        })
+    };
+    let path = |label: &str| {
+        MapParam::Path(PathLabel {
+            path: label.to_owned(),
+        })
+    };
+    let params: Vec<&[MapParam]> = (file.scripts[0].actions.iter())
+        .map(|call| call.params.as_slice())
+        .collect();
+    let at = |waypoint| MapParam::Waypoint(WaypointPlace { waypoint });
+    assert_eq!(
+        params,
+        [
+            &[lead(), humvee(), of_team(0), at(1)][..],
+            &[lost("Ghost"), lost("Nowhere"), lost("Nowhere")],
+            &[lead(), humvee(), of_team(1), at(0)],
+            &[of_team(0), path("road_east"), MapParam::Bool(true)],
+            &[lead(), path("road")],
+            &[of_team(1), of_team(0)],
+            &[lead(), at(0)],
+        ]
     );
 }

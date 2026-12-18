@@ -19,8 +19,10 @@ use crate::player::Player;
 use crate::player_resources::PlayerResources;
 use crate::players_call::PlayersCall;
 use crate::players_world::PlayersWorld;
+use crate::refused_scripted_commands::RefusedScriptedCommands;
 use crate::resource_book::ResourceBook;
 use crate::resources_data::ResourcesData;
+use crate::scripted_commands::ScriptedCommands;
 use crate::tick_selects::TickSelects;
 
 /// The players and the match as entities: what spawns them, and the units each player's orders
@@ -33,7 +35,8 @@ pub struct Players;
 pub enum PlayersSystems {
     /// Before Inputs: the tick's selects resolve, so every capability's orders read them.
     Select,
-    /// Once Inputs closes: each player commands the units of its last select.
+    /// Once Inputs closes: each player commands the units of its last select, and the mode's
+    /// commands, read, are gone.
     Commit,
 }
 
@@ -68,6 +71,8 @@ impl Module for Players {
         d.component::<PlayerResources>();
         d.component::<CommandedUnits>();
         d.scratch::<TickSelects>();
+        d.resource::<ScriptedCommands>();
+        d.report::<RefusedScriptedCommands>();
         d.call_extension::<PlayersCall>();
         d.require::<Player, Team>();
         d.host::<Team, Either<UnitEntity, Player>>();
@@ -87,6 +92,7 @@ impl Module for Players {
         cx.server(PlayersSystems::Select, BotPlays::take_joined);
         cx.add(PlayersSystems::Select, TickSelects::resolve);
         cx.add(PlayersSystems::Commit, TickSelects::commit);
+        cx.server(PlayersSystems::Commit, ScriptedCommands::clear);
     }
 }
 

@@ -172,3 +172,18 @@ type = "bool_list"
 
 [state.map_regards]
 type = "int_list"
+
+[state.map_units]
+type = "unit_list"
+
+[state.map_unit_ids]
+type = "int_list"
+
+[state.map_unit_teams]
+type = "int_list"
+
+[state.map_unit_names]
+type = "int_list"
+
+[state.map_names_made]
+type = "int_list"

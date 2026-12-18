@@ -15,10 +15,12 @@ use campfire_values::{ResourceId, UnitType};
 use crate::bot::bot_call::{BotCall, ThinkInput, ThinkOrder};
 use crate::order::directive::Directive;
 use crate::order::named_refs::NamedRefs;
+use crate::order::order_effect::OrderEffect;
 
 /// The script API of a bot's think, which only a bot's calls use: its own player, its own units,
-/// and its orders; a bot reads the rest through the calls the sim's roles share with it
-/// (03-game-scripting.md, A bot is a Rhai script of its game, which the server's bot driver runs).
+/// and its orders, which the mode gives too; a bot reads the rest through the calls the sim's
+/// roles share with it (03-game-scripting.md, A bot is a Rhai script of its game, which the
+/// server's bot driver runs).
 #[derive(Debug)]
 pub(crate) struct BotApi;
 
@@ -148,14 +150,25 @@ impl BotApi {
             |ctx: &mut Ctx, unit: Unit| Self::begun(ctx, &unit),
         )
         .call(
-            bot(MemberDecl::call(
+            MemberDecl::call(
                 "order",
                 &[&["units", "directive"]],
-                "gives `units`, a list of the bot's own, the order `directive`, a table as an \
-                     order script's `directive` writes it, once the think returns",
-            )),
+                "gives `units` the order `directive`, a table as an order script's `directive` \
+                     writes it: a bot's to a list of its own, once the think returns; the mode's \
+                     to each living unit of the list that a player owns, as its owner's command \
+                     after the players' own at the next Inputs, its units named by id and its \
+                     locations by their points",
+            )
+            .roles(RoleSet::of(&[ScriptRole::Bot, ScriptRole::Mode]))
+            .capability(Capability::Orders),
             |ctx: &mut Ctx, units: ScriptList, directive: ScriptMap| -> Checked<()> {
-                Self::order(ctx, &units, directive)
+                let units = Self::units(&units)?;
+                let directive = Self::directive(directive)?;
+                if ctx.frame().role() == Some(ScriptRole::Mode) {
+                    OrderEffect::give(ctx, units.iter().map(|unit| unit.id).collect(), directive)
+                } else {
+                    Self::order(ctx, &units, directive)
+                }
             },
         )
         .call(
@@ -231,30 +244,37 @@ impl BotApi {
         payer.ok_or_else(|| ApiError::NotForRole.fail().into())
     }
 
-    /// Queues the order `directive` to `units`; a list with a value that is no unit, a unit that
-    /// is not the bot's own, as `can_start` and `is_idle` refuse one, or a table that reads as no
-    /// directive, fails the call.
-    fn order(ctx: &Ctx, units: &ScriptList, directive: ScriptMap) -> Checked<()> {
-        let units = units
-            .iter()
-            .map(|value| value.clone().try_cast::<Unit>())
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| ApiError::NotAUnit.fail())?;
-        for unit in &units {
+    /// Queues the order `directive` to `units`; a unit that is not the bot's own, as `can_start`
+    /// and `is_idle` refuse one, fails the call.
+    fn order(ctx: &Ctx, units: &[Unit], directive: Directive<NamedRefs>) -> Checked<()> {
+        for unit in units {
             Self::own(ctx, unit)?;
         }
         let units = units.iter().map(|unit| unit.id).collect();
-        let value = ScriptValue::of(directive);
-        let directive = TomlValue::try_of(&value)
-            .ok()
-            .and_then(|value| value.read::<Directive<NamedRefs>>().ok())
-            .ok_or_else(|| ApiError::NotADirective.fail())?;
         let mut frame = ctx.frame();
         let call = frame
             .extension_mut::<BotCall>()
             .expect("a bot's think runs in a frame of its call");
         call.give(ThinkOrder { units, directive });
         Ok(())
+    }
+
+    /// The units of `units`; a value that is no unit fails the call.
+    fn units(units: &ScriptList) -> Checked<Vec<Unit>> {
+        let units = units.iter().map(|value| value.clone().try_cast::<Unit>());
+        Ok(units
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| ApiError::NotAUnit.fail())?)
+    }
+
+    /// The directive `directive` reads as, as an order script's `directive` does; a table that
+    /// reads as none fails the call.
+    fn directive(directive: ScriptMap) -> Checked<Directive<NamedRefs>> {
+        let value = ScriptValue::of(directive);
+        let directive = TomlValue::try_of(&value)
+            .ok()
+            .and_then(|value| value.read::<Directive<NamedRefs>>().ok());
+        Ok(directive.ok_or_else(|| ApiError::NotADirective.fail())?)
     }
 
     fn input(ctx: &Ctx, name: &ScriptText, value: &ScriptValue) -> Checked<()> {

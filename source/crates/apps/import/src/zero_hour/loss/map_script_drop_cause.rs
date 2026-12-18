@@ -11,6 +11,9 @@ pub enum MapScriptDropCause {
     /// A name of an object of the original that the map's import made no unit of, which no
     /// script finds.
     NoUnit,
+    /// A template of the original that a script creates a unit of and the package made no unit
+    /// type of: the script creates none.
+    NoType,
     /// A script of a call of a version that names no kind, which the game reads by its number in
     /// its own list of kinds: the script is dropped, never run.
     Unnamed,

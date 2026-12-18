@@ -20,18 +20,22 @@ use crate::zero_hour::format::map::map_side::MapSide;
 use crate::zero_hour::map::map_players::MapPlayers;
 
 /// The scripts a match of a map runs, as its data file holds them, in the order a frame runs
-/// them, their groups, how many counters and timers they name, how many flags, the sounds they
-/// play, each by its place, as `S`: the game's name of each as the import reads them, then what
-/// the package made of it; and how each of the map's players regards each, by their places, as
-/// the original's `Relationship` numbers it, none on a map of no players (campaign.md, A side's
-/// regard is its own).
+/// them, their groups, how many counters and timers they name, how many flags, how many names
+/// they give units, the sounds they play, each by its place, as `S`: the game's name of each as
+/// the import reads them, then what the package made of it; the map's teams they name, by their
+/// first use; and how each of the
+/// map's players regards each, by their places, as the original's `Relationship` numbers it, none
+/// on a map of no players (campaign.md, A side's regard is its own).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct MapScriptsFile<S> {
     pub(crate) scripts: Vec<ScriptEntry>,
     pub(crate) groups: Vec<GroupEntry>,
     pub(crate) counters: usize,
     pub(crate) flags: usize,
+    pub(crate) names: usize,
     pub(crate) sounds: Vec<S>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) teams: Vec<TeamEntry>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) regards: Vec<Vec<i64>>,
 }
@@ -78,10 +82,13 @@ pub(crate) struct CallEntry {
 }
 
 /// A parameter as the mode reads it: a whole number, which a counter's, a flag's and a sound's
-/// place and a relation's number are too; a truth; a decimal; a comparison's operator; a named unit, by its place among the map's units, a
-/// table `{ unit = <place> }`; a player, by its place among the map's players, a table
-/// `{ player = <place> }`; a name of no unit or player of the map, as the original names it, a
-/// table `{ lost = "<name>" }`, which names no place; or the places of the script and the group a
+/// place and a relation's number are too; a truth; a decimal; a comparison's operator; a unit's
+/// name, a table `{ name = <place>, unit = <place> }`; a player, by its place among the map's
+/// players, a table `{ player = <place> }`; a team, by its place among the map's teams, a table
+/// `{ team = <place> }`; a waypoint, by its place among the map's markers of `waypoint`, a table
+/// `{ waypoint = <place> }`; a path's label, a table `{ path = "<label>" }`; a unit type, a table
+/// `{ unit_type = "<type>" }`; a name of nothing of the map, as the original names it, a table
+/// `{ lost = "<name>" }`, which names no place; or the places of the script and the group a
 /// script's name names, a table of `script` and `group`, each absent where none holds the name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
@@ -92,14 +99,60 @@ pub(crate) enum MapParam {
     Operator(&'static str),
     Unit(UnitPlace),
     Player(PlayerPlace),
+    Team(TeamPlace),
+    Waypoint(WaypointPlace),
+    Path(PathLabel),
+    Type(TypeName),
     Lost(LostName),
     Script(ScriptPlaces),
 }
 
-/// A named unit's place among the map's units.
+/// A unit's name: its place among the names the map's scripts give units, as the mode keeps the
+/// unit a script made of each, and the place among the map's units of the one the map places of
+/// it, none for a name of none (campaign.md, A name is its newest unit's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct UnitPlace {
-    pub(crate) unit: i64,
+    pub(crate) name: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) unit: Option<i64>,
+}
+
+/// A team's place among the map's teams.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct TeamPlace {
+    pub(crate) team: i64,
+}
+
+/// A waypoint's place among the map's markers of `waypoint`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct WaypointPlace {
+    pub(crate) waypoint: i64,
+}
+
+/// The label of a path of waypoints, in lower case, as their markers' `labels` hold it
+/// (09-zero-hour.md, A path's label is lower case).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct PathLabel {
+    pub(crate) path: String,
+}
+
+/// The unit type the package made of an object's template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TypeName {
+    pub(crate) unit_type: DeclaredName,
+}
+
+/// A team of the map's, as `TeamFactory::initFromSides` makes one of each prototype: its name,
+/// the team of the mode its units spawn on, the place of the player that owns it among the map's
+/// players, none for the neutral side's, and the places among the map's units of those placed on
+/// it (campaign.md, A team is one group of its prototype).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TeamEntry {
+    pub(crate) name: String,
+    pub(crate) team: DeclaredName,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) player: Option<i64>,
+    pub(crate) units: Vec<i64>,
 }
 
 /// A player's place among the map's players.
@@ -136,13 +189,15 @@ pub(crate) enum NamedSound {
 
 /// What the import made of a map's scripts: its data file, none for a map whose match runs no
 /// script, the kinds it keeps that the mode does not run, the names of the original's objects its
-/// scripts name that the map's import made no unit of, and the names of the scripts it drops for a
-/// call that names no kind.
+/// scripts name that the map's import made no unit of, the templates its scripts create that the
+/// package made no unit type of, and the names of the scripts it drops for a call that names no
+/// kind.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct MapScripts {
     pub(crate) file: Option<MapScriptsFile<String>>,
     pub(crate) not_run: BTreeSet<String>,
     pub(crate) no_unit: BTreeSet<String>,
+    pub(crate) no_type: BTreeSet<String>,
     pub(crate) unnamed: BTreeSet<String>,
 }
 
@@ -155,12 +210,17 @@ pub(crate) struct RunKind {
 }
 
 /// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a
-/// unit by, the names the original's objects hold, units or not, and the money of a supply box.
+/// unit by, the names the original's objects hold, units or not, the money of a supply box, the
+/// map's teams, the names of its waypoints, in the order of their markers, and the unit type the
+/// package made of each template the scripts create, by its name, none of one it made none of.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScriptNames<'a> {
     pub(crate) units: &'a [PlacedUnitData],
     pub(crate) objects: &'a BTreeSet<String>,
     pub(crate) box_value: NonZeroU32,
+    pub(crate) teams: &'a [TeamEntry],
+    pub(crate) waypoints: &'a [String],
+    pub(crate) types: &'a BTreeMap<String, Option<DeclaredName>>,
 }
 
 /// A name of a script, a group, a counter or a sound of one list: whether its list is the first
@@ -178,10 +238,11 @@ struct RunList<'a> {
 }
 
 /// `ScriptNames` as the conversion reads them: each named unit's place by its name; each player's
-/// place by its name, and the person's; the places of the first script and the first group of
-/// each name; each counter's, each flag's and each sound's place, by its first use, as
-/// `allocateCounter` and `allocateFlag` make one; and whether the list converting is the copy, and
-/// whose it is.
+/// place by its name, and the person's; each team by its name, and each waypoint's place by its
+/// name, the first of a name; the places of the first script and the first group of each name;
+/// each counter's, each flag's, each team's, each unit's name's and each sound's place, by its
+/// first use, as `allocateCounter` and `allocateFlag` make one; and whether the list converting is
+/// the copy, and whose it is.
 #[derive(Debug)]
 struct Resolve<'a> {
     by_name: BTreeMap<&'a str, usize>,
@@ -189,6 +250,11 @@ struct Resolve<'a> {
     person: Option<usize>,
     objects: &'a BTreeSet<String>,
     box_value: NonZeroU32,
+    team_entries: BTreeMap<&'a str, &'a TeamEntry>,
+    teams: BTreeMap<&'a str, usize>,
+    waypoints: BTreeMap<&'a str, usize>,
+    types: &'a BTreeMap<String, Option<DeclaredName>>,
+    names: BTreeMap<&'a str, usize>,
     scripts: BTreeMap<ListName<'a>, usize>,
     groups: BTreeMap<ListName<'a>, usize>,
     counters: BTreeMap<ListName<'a>, usize>,
@@ -201,10 +267,10 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 36] = {
+    pub(crate) const RUN: [RunKind; 46] = {
         use ParamType::{
-            Boolean, Comparison, Counter, Flag, Int, Real, Relation, Script, ScriptSubroutine,
-            Side, Sound, Unit,
+            Boolean, Comparison, Counter, Flag, Int, ObjectType, Real, Relation, Script,
+            ScriptSubroutine, Side, Sound, Team, Unit, Waypoint, WaypointPath,
         };
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
         const fn kind(name: &'static str, params: &'static [ParamType]) -> RunKind {
@@ -247,6 +313,25 @@ impl MapScripts {
             kind("call_subroutine", &[ScriptSubroutine]),
             kind("no_op", &[]),
             kind(Self::RELATES, &[Side, Side, Relation]),
+            kind(
+                "create_named_on_team_at_waypoint",
+                &[Unit, ObjectType, Team, Waypoint],
+            ),
+            kind(
+                "create_unnamed_on_team_at_waypoint",
+                &[ObjectType, Team, Waypoint],
+            ),
+            kind("team_delete", &[Team]),
+            kind("team_merge_into_team", &[Team, Team]),
+            kind("move_team_to", &[Team, Waypoint]),
+            kind("move_named_unit_to", &[Unit, Waypoint]),
+            kind("team_follow_waypoints", &[Team, WaypointPath, Boolean]),
+            kind(
+                "team_follow_waypoints_exact",
+                &[Team, WaypointPath, Boolean],
+            ),
+            kind("named_follow_waypoints", &[Unit, WaypointPath]),
+            kind("named_follow_waypoints_exact", &[Unit, WaypointPath]),
         ]
     };
 
@@ -275,7 +360,10 @@ impl MapScripts {
     /// client: the frames run, and, by place, whether each script and each group is active, the
     /// frame each script is next evaluated at, each counter's value and whether it counts down, a
     /// timer, each flag's value, and how each player regards each, a row of the players' count a
-    /// player (09-zero-hour.md, The scripts' memory is the mode's state).
+    /// player; the units the scripts keep, on a team or of a name, the id, the team and the name of
+    /// each of them, by place, -1 for none, as a unit gone leaves the list of units alone; and the
+    /// names the scripts made a unit of (09-zero-hour.md, The scripts' memory is the mode's
+    /// state).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
         let field = |kind| StateFieldDecl {
             decl: StateDecl::new(kind, None).expect("a type's zero is its default"),
@@ -290,6 +378,11 @@ impl MapScripts {
             ("map_timers", StateType::BoolList),
             ("map_flags", StateType::BoolList),
             ("map_regards", StateType::IntList),
+            ("map_units", StateType::UnitList),
+            ("map_unit_ids", StateType::IntList),
+            ("map_unit_teams", StateType::IntList),
+            ("map_unit_names", StateType::IntList),
+            ("map_names_made", StateType::IntList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -384,6 +477,37 @@ impl MapScripts {
         Ok(converted)
     }
 
+    /// The names of the templates the calls of `sides`' scripts create, of the kinds the mode
+    /// runs, for the package to make a unit type of each.
+    pub(crate) fn object_types(sides: &[MapSide]) -> BTreeSet<&str> {
+        let lists = sides.iter().map(|side| &side.scripts);
+        let scripts = lists.flat_map(|list| {
+            let grouped = list.groups.iter().flat_map(|group| &group.scripts);
+            list.scripts.iter().chain(grouped)
+        });
+        let calls = scripts.flat_map(|script| {
+            let conditions = script.conditions.iter().flatten();
+            conditions
+                .chain(&script.actions)
+                .chain(&script.actions_false)
+        });
+        let runs = |call: &&MapScriptCall| {
+            let kind = call.kind.to_ascii_lowercase();
+            Self::RUN.iter().any(|run| run.name == kind)
+        };
+        let params = calls.filter(runs).flat_map(|call| &call.params);
+        params
+            .filter_map(|param| match param {
+                ScriptParam::Value {
+                    kind: ParamType::ObjectType,
+                    text,
+                    ..
+                } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// `relation`'s number, as the original's `Relationship` numbers `ENEMIES`, `NEUTRAL` and
     /// `ALLIES`.
     const fn relation_number(relation: Relation) -> i64 {
@@ -410,6 +534,11 @@ impl MapScripts {
             person: (players.iter()).position(|player| player.plays == MapPlays::Person),
             objects: names.objects,
             box_value: names.box_value,
+            team_entries: BTreeMap::new(),
+            teams: BTreeMap::new(),
+            waypoints: BTreeMap::new(),
+            types: names.types,
+            names: BTreeMap::new(),
             scripts: BTreeMap::new(),
             groups: BTreeMap::new(),
             counters: BTreeMap::new(),
@@ -418,6 +547,12 @@ impl MapScripts {
             copy: false,
             this: None,
         };
+        for team in names.teams {
+            resolve.team_entries.entry(&team.name).or_insert(team);
+        }
+        for (at, waypoint) in names.waypoints.iter().enumerate() {
+            resolve.waypoints.entry(waypoint).or_insert(at);
+        }
         resolve.place(lists);
         let mut converted = Self::default();
         let mut file = MapScriptsFile {
@@ -425,7 +560,9 @@ impl MapScripts {
             groups: Vec::new(),
             counters: 0,
             flags: 0,
+            names: 0,
             sounds: Vec::new(),
+            teams: Vec::new(),
             regards: Vec::new(),
         };
         for run in lists {
@@ -435,6 +572,12 @@ impl MapScripts {
         }
         file.counters = resolve.counters.len();
         file.flags = resolve.flags.len();
+        file.names = resolve.names.len();
+        let mut teams = vec![None; resolve.teams.len()];
+        for (name, place) in &resolve.teams {
+            teams[*place] = Some(resolve.team_entries[name].clone());
+        }
+        file.teams = teams.into_iter().flatten().collect();
         let mut sounds = vec![String::new(); resolve.sounds.len()];
         for (name, place) in resolve.sounds {
             name.clone_into(&mut sounds[place]);
@@ -549,6 +692,7 @@ impl MapScripts {
             return Err(refused());
         }
         let place = |at: usize| i64::try_from(at).expect("a place fits i64");
+        let lost = |text: &String| MapParam::Lost(LostName { lost: text.clone() });
         let mut params = Vec::with_capacity(call.params.len());
         for param in &call.params {
             let ScriptParam::Value {
@@ -594,18 +738,49 @@ impl MapScripts {
                 }
                 ParamType::Side => match resolve.player(text) {
                     Some(at) => MapParam::Player(PlayerPlace { player: place(at) }),
-                    None => MapParam::Lost(LostName { lost: text.clone() }),
+                    None => lost(text),
                 },
                 ParamType::Unit => {
-                    if let Some(&at) = resolve.by_name.get(text.as_str()) {
-                        MapParam::Unit(UnitPlace { unit: place(at) })
+                    let unit = resolve.by_name.get(text.as_str()).copied();
+                    if unit.is_none() && resolve.objects.contains(text) {
+                        self.no_unit.insert(text.clone());
+                    }
+                    let next = resolve.names.len();
+                    let name = *resolve.names.entry(text).or_insert(next);
+                    MapParam::Unit(UnitPlace {
+                        name: place(name),
+                        unit: unit.map(place),
+                    })
+                }
+                ParamType::Team => {
+                    if resolve.team_entries.contains_key(text.as_str()) {
+                        let next = resolve.teams.len();
+                        let at = *resolve.teams.entry(text).or_insert(next);
+                        MapParam::Team(TeamPlace { team: place(at) })
                     } else {
-                        if resolve.objects.contains(text) {
-                            self.no_unit.insert(text.clone());
-                        }
-                        MapParam::Lost(LostName { lost: text.clone() })
+                        lost(text)
                     }
                 }
+                ParamType::Waypoint => match resolve.waypoints.get(text.as_str()) {
+                    Some(&at) => MapParam::Waypoint(WaypointPlace {
+                        waypoint: place(at),
+                    }),
+                    None => lost(text),
+                },
+                ParamType::WaypointPath => MapParam::Path(PathLabel {
+                    path: text.to_ascii_lowercase(),
+                }),
+                ParamType::ObjectType => match resolve.types.get(text) {
+                    Some(Some(unit_type)) => MapParam::Type(TypeName {
+                        unit_type: unit_type.clone(),
+                    }),
+                    Some(None) => {
+                        self.no_type.insert(text.clone());
+                        lost(text)
+                    }
+                    None => lost(text),
+                },
+
                 _ => return Err(refused()),
             });
         }
@@ -757,7 +932,9 @@ impl MapScriptsFile<String> {
             groups: self.groups,
             counters: self.counters,
             flags: self.flags,
+            names: self.names,
             sounds: self.sounds.into_iter().map(named).collect(),
+            teams: self.teams,
             regards: self.regards,
         }
     }

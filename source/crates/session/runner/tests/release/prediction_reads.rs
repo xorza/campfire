@@ -212,6 +212,8 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_orders::guarding::Guarding::watch",
         // The bot's mark of a slot a player joins, which no client reads.
         "campfire_players::bot_plays::BotPlays::take_joined",
+        // The empty of the mode's orders, which a client never holds.
+        "campfire_players::scripted_commands::ScriptedCommands::clear",
         // The work shown before the scan and again before units move.
         "campfire_production::builder::Builder::show_work",
         "campfire_production::builder::Builder::show_work",

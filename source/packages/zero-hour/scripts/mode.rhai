@@ -228,7 +228,10 @@ fn place_points(ctx, tag) {
 // they change is the mode's state, each script's and group's active flag, each script's next
 // frame of evaluation, each counter's value and whether it counts down, a timer, and each flag's
 // value, by place, and how each player regards each, a row of the players' count a player, as the
-// map's sides set it (campaign.md, A side's regard is its own). A map of no script sets no timer.
+// map's sides set it (campaign.md, A side's regard is its own); and the units the scripts keep,
+// each its id, its team's place and its name's, -1 for none, at first those the map places on its
+// teams the scripts name, each on its team, and the names the scripts made a unit of (campaign.md,
+// A team is one group of its prototype). A map of no script sets no timer.
 fn start_map_scripts(ctx) {
     let data = ctx.map.data;
     if data == () {
@@ -272,6 +275,29 @@ fn start_map_scripts(ctx) {
     ctx.state.map_timers = timers;
     ctx.state.map_flags = flags;
     ctx.state.map_regards = regards;
+    let units = [];
+    let ids = [];
+    let unit_teams = [];
+    let unit_names = [];
+    let teams = data.get("teams");
+    if teams != () {
+        for team in 0..teams.len() {
+            let places = teams.at(team).get("units");
+            for at in 0..places.len() {
+                let unit = ctx.map.unit(places.at(at)).unit;
+                if unit != () {
+                    units.push(unit);
+                    ids.push(unit.id);
+                    unit_teams.push(team);
+                    unit_names.push(-1);
+                }
+            }
+        }
+    }
+    ctx.state.map_units = units;
+    ctx.state.map_unit_ids = ids;
+    ctx.state.map_unit_teams = unit_teams;
+    ctx.state.map_unit_names = unit_names;
     ctx.every("map_scripts", 1);
 }
 
@@ -296,6 +322,17 @@ fn run_map_scripts(ctx) {
         timers: ctx.state.map_timers,
         flags: ctx.state.map_flags,
         regards: ctx.state.map_regards,
+        units: (),
+        ids: (),
+        unit_teams: (),
+        unit_names: (),
+        names_made: (),
+        kept_changed: false,
+        by_id: (),
+        by_name: (),
+        fresh: #{},
+        ways: (),
+        way_at: (),
     };
     for at in 0..run.counters.len() {
         if run.timers[at] && run.counters[at] >= 0 {
@@ -327,6 +364,15 @@ fn run_map_scripts(ctx) {
     ctx.state.map_timers = run.timers;
     ctx.state.map_flags = run.flags;
     ctx.state.map_regards = run.regards;
+    // The kept units, as many as the map's teams the scripts name place, are written back only
+    // by a frame that read and changed them (`map_index`).
+    if run.kept_changed {
+        ctx.state.map_units = run.units;
+        ctx.state.map_unit_ids = run.ids;
+        ctx.state.map_unit_teams = run.unit_teams;
+        ctx.state.map_unit_names = run.unit_names;
+        ctx.state.map_names_made = run.names_made;
+    }
 }
 
 // Runs the script of place `at` of `scripts`, `depth` subroutine calls deep, of the frame's run
@@ -355,28 +401,28 @@ fn run_map_script(ctx, map, scripts, at, depth) {
         switch action.get("kind") {
             // (`doNamedKill`)
             "named_kill" => {
-                let unit = map_living(map, params.at(0));
+                let unit = this.map_living(ctx, map, params.at(0));
                 if unit != () {
                     ctx.kill(unit);
                 }
             }
             // Of no source and no resistance (`doNamedDamage`).
             "named_damage" => {
-                let unit = map_living(map, params.at(0));
+                let unit = this.map_living(ctx, map, params.at(0));
                 if unit != () {
                     ctx.damage(unit, "unresistable", params.at(1));
                 }
             }
             // Gone with no death (`doNamedDelete`).
             "named_delete" => {
-                let unit = map_living(map, params.at(0));
+                let unit = this.map_living(ctx, map, params.at(0));
                 if unit != () {
                     ctx.remove_unit(unit);
                 }
             }
             // The money of its boxes, as the import counts them (`doSetWarehouseValue`).
             "warehouse_set_value" => {
-                let unit = map_living(map, params.at(0));
+                let unit = this.map_living(ctx, map, params.at(0));
                 if unit != () {
                     ctx.set_node_amount(unit, params.at(1));
                 }
@@ -452,6 +498,43 @@ fn run_map_script(ctx, map, scripts, at, depth) {
             }
             // (`NO_OP`)
             "no_op" => {}
+            // At the waypoint (`createUnitOnTeamAt`).
+            "create_named_on_team_at_waypoint" => {
+                this.make_map_unit(ctx, map, params.at(0), params.at(1), params.at(2), params.at(3));
+            }
+            "create_unnamed_on_team_at_waypoint" => {
+                this.make_map_unit(ctx, map, (), params.at(0), params.at(1), params.at(2));
+            }
+            "team_delete" => {
+                this.delete_map_team(ctx, params.at(0));
+            }
+            "team_merge_into_team" => {
+                this.merge_map_teams(ctx, params.at(0), params.at(1));
+            }
+            // To the waypoint, as one group (`doMoveToWaypoint`).
+            "move_team_to" => {
+                map_move(ctx, this.map_team_units(ctx, params.at(0)), this.map_waypoint(ctx, params.at(1)));
+            }
+            // (`doNamedMoveToWaypoint`)
+            "move_named_unit_to" => {
+                let unit = this.map_living(ctx, map, params.at(0));
+                let units = if unit == () { [] } else { [unit] };
+                map_move(ctx, units, this.map_waypoint(ctx, params.at(1)));
+            }
+            // From the path's waypoint nearest the team's middle, as one group, or each unit on its
+            // own draws; exactly or not, alike (`doTeamFollowWaypoints`) (campaign.md, A path is
+            // ordered whole).
+            "team_follow_waypoints" | "team_follow_waypoints_exact" => {
+                this.follow_map_team(ctx, params);
+            }
+            // From the path's waypoint nearest the unit (`doNamedFollowWaypoints`).
+            "named_follow_waypoints" | "named_follow_waypoints_exact" => {
+                let unit = this.map_living(ctx, map, params.at(0));
+                if unit != () {
+                    let way = this.map_path_start(ctx, params.at(1).get("path"), unit.position);
+                    this.follow_map_path(ctx, [unit], way);
+                }
+            }
             // How the first player regards the second, then the two teams' relation of both
             // regards, of two players of the map (`updatePlayerRelationTowardPlayer`) (campaign.md,
             // A side's regard is its own).
@@ -542,15 +625,15 @@ fn map_condition(ctx, map, condition) {
     let params = condition.get("params");
     switch condition.get("kind") {
         "condition_true" => true,
-        // A unit is destroyed once it dies, or is gone once the map placed it; a name of no unit
-        // names none that existed (`evaluateNamedUnitDestroyed`).
+        // A unit is destroyed once it dies, or is gone once the map placed it or a script made
+        // it; a name of no unit names none that existed (`evaluateNamedUnitDestroyed`).
         "named_destroyed" => {
-            let place = params.at(0).get("unit");
-            if place == () {
-                false
+            let named = params.at(0);
+            let unit = this.map_holder(ctx, map, named);
+            if unit != () {
+                !this.map_fresh(unit) && !unit.is_alive
             } else {
-                let unit = map.unit(place).unit;
-                unit == () || !unit.is_alive
+                named.get("unit") != () || this.names_made.contains(named.get("name"))
             }
         }
         // A timer that counts down and is below 1; one stopped or never set has not expired
@@ -581,10 +664,10 @@ fn map_condition(ctx, map, condition) {
         // (`evaluateFlag`)
         "flag" => this.flags[params.at(0)] == params.at(1),
         // A unit that lives (`evaluateNamedUnitExists`).
-        "named_not_destroyed" => map_living(map, params.at(0)) != (),
+        "named_not_destroyed" => this.map_holds(ctx, map, params.at(0)),
         // A living unit of the player's (`evaluateNamedOwnedByPlayer`).
         "named_owned_by_player" => {
-            let unit = map_living(map, params.at(0));
+            let unit = this.map_living(ctx, map, params.at(0));
             let at = params.at(1).get("player");
             if unit == () || at == () {
                 false
@@ -596,7 +679,7 @@ fn map_condition(ctx, map, condition) {
         // A living unit whose last damage the player's side dealt (`evaluateNamedAttackedByPlayer`)
         // (04-capabilities/combat.md, A unit keeps whose damage was last).
         "named_attacked_by_player" => {
-            let unit = map_living(map, params.at(0));
+            let unit = this.map_living(ctx, map, params.at(0));
             let at = params.at(1).get("player");
             if unit == () || at == () {
                 false
@@ -703,13 +786,298 @@ fn map_fade(ctx, blend, params) {
     });
 }
 
-// The living unit `map` placed at the place `named` holds; `()` for one dead or gone, or a name of
-// no unit.
-fn map_living(map, named) {
+// The living unit that holds the name `named` gives, of the frame's run `this`, as `map_holder`
+// finds it; `()` for one dead or gone, a name of no unit, or a unit made this frame, which spawns
+// as the call ends and is read from the next (campaign.md, A made unit acts from the next frame).
+fn map_living(ctx, map, named) {
+    let unit = this.map_holder(ctx, map, named);
+    if unit == () || this.map_fresh(unit) || !unit.is_alive { () } else { unit }
+}
+
+// Whether a living unit holds the name `named` gives, of the frame's run `this`, one made this
+// frame among them.
+fn map_holds(ctx, map, named) {
+    let unit = this.map_holder(ctx, map, named);
+    unit != () && (this.map_fresh(unit) || unit.is_alive)
+}
+
+// Whether `unit` was made this frame, of the frame's run `this`.
+fn map_fresh(unit) {
+    `${unit.id}` in this.fresh
+}
+
+// The unit that holds the name `named` gives, of the frame's run `this`, living or dead, as
+// `getUnitNamed` finds it: the newest a script made of the name, else the one `map` placed of it;
+// `()` for a name of no unit, or a unit gone (campaign.md, A name is its newest unit's).
+fn map_holder(ctx, map, named) {
+    this.map_index(ctx);
+    let made = this.by_name[`${named.get("name")}`];
+    if made != () {
+        return this.by_id[`${made}`];
+    }
     let place = named.get("unit");
-    if place == () {
+    if place == () { () } else { map.unit(place).unit }
+}
+
+// The kept unit of the id `id`, of the frame's run `this`, living or dead; `()` once gone.
+fn map_kept(ctx, id) {
+    this.map_index(ctx);
+    this.by_id[`${id}`]
+}
+
+// Reads into the frame's run `this`, once a frame and only a frame that asks, the kept units from
+// the mode's state, those gone dropped, then each by its id, and the id of the newest of each name
+// a script made a unit of, so a frame that names none reads none, and a lookup of either walks no
+// list.
+fn map_index(ctx) {
+    if this.by_id != () {
+        return;
+    }
+    this.units = ctx.state.map_units;
+    this.ids = ctx.state.map_unit_ids;
+    this.unit_teams = ctx.state.map_unit_teams;
+    this.unit_names = ctx.state.map_unit_names;
+    this.names_made = ctx.state.map_names_made;
+    this.forget_gone_units();
+    this.by_id = #{};
+    for unit in this.units {
+        this.by_id[`${unit.id}`] = unit;
+    }
+    this.by_name = #{};
+    for at in 0..this.unit_names.len() {
+        if this.unit_names[at] >= 0 {
+            this.by_name[`${this.unit_names[at]}`] = this.ids[at];
+        }
+    }
+}
+
+// The living units of the team `named` names, of the frame's run `this`, but those made this
+// frame; none for a name of no team.
+fn map_team_units(ctx, named) {
+    this.map_index(ctx);
+    let team = named.get("team");
+    let units = [];
+    for at in 0..this.unit_teams.len() {
+        if this.unit_teams[at] == team {
+            let unit = this.map_kept(ctx, this.ids[at]);
+            if unit != () && !this.map_fresh(unit) && unit.is_alive {
+                units.push(unit);
+            }
+        }
+    }
+    units
+}
+
+// Drops of the frame's run `this` the ids, the teams and the names of the kept units gone, as the
+// state's list of units leaves them out.
+fn forget_gone_units() {
+    if this.units.len() == this.ids.len() {
+        return;
+    }
+    let present = #{};
+    for unit in this.units {
+        present[`${unit.id}`] = true;
+    }
+    let ids = [];
+    let unit_teams = [];
+    let unit_names = [];
+    for at in 0..this.ids.len() {
+        if `${this.ids[at]}` in present {
+            ids.push(this.ids[at]);
+            unit_teams.push(this.unit_teams[at]);
+            unit_names.push(this.unit_names[at]);
+        }
+    }
+    this.ids = ids;
+    this.unit_teams = unit_teams;
+    this.unit_names = unit_names;
+    this.kept_changed = true;
+}
+
+// Makes a unit of the frame's run `this`, as `createUnitOnTeamAt` makes one: of the type `of_type`
+// names on the team `team` names, of the name `named` names unless `()`, at the waypoint `way`
+// names, its team's player's, or of no player for a team of the neutral side; none while a living
+// unit holds the name, of a type, a team or a waypoint the map has none of, or past the 16,384
+// units the run keeps. It stands at the room nearest the point within 8 cells of 10, as the
+// original's stand where they are put and push apart (campaign.md, A made unit takes the room
+// nearest its point).
+fn make_map_unit(ctx, map, named, of_type, team_named, way) {
+    this.map_index(ctx);
+    let unit_type = of_type.get("unit_type");
+    let team = team_named.get("team");
+    let at = this.map_waypoint(ctx, way);
+    if unit_type == () || team == () || at == () || this.ids.len() >= 16384 {
+        return;
+    }
+    if named != () && this.map_holds(ctx, map, named) {
+        return;
+    }
+    let entry = map.data.get("teams").at(team);
+    let player = entry.get("player");
+    let room = ctx.room_near(unit_type, at, 10, 8);
+    if room == () {
+        return;
+    }
+    let unit = if player == () {
+        ctx.spawn_unit(unit_type, entry.get("team"), room)
+    } else {
+        ctx.spawn_unit(unit_type, entry.get("team"), room, ctx.players[player])
+    };
+    let name = if named == () { -1 } else { named.get("name") };
+    this.units.push(unit);
+    this.ids.push(unit.id);
+    this.unit_teams.push(team);
+    this.unit_names.push(name);
+    this.fresh[`${unit.id}`] = true;
+    this.kept_changed = true;
+    this.by_id[`${unit.id}`] = unit;
+    if name >= 0 {
+        this.by_name[`${name}`] = unit.id;
+    }
+    if name >= 0 && !this.names_made.contains(name) {
+        this.names_made.push(name);
+    }
+}
+
+// Its living units gone, with no death, of the team `named` names, of the frame's run `this`, each
+// off the team at once, so no later action of the frame takes it again (`Team::deleteTeam`).
+fn delete_map_team(ctx, named) {
+    this.map_index(ctx);
+    let team = named.get("team");
+    for at in 0..this.unit_teams.len() {
+        if this.unit_teams[at] == team {
+            let unit = this.map_kept(ctx, this.ids[at]);
+            if unit != () && !this.map_fresh(unit) && unit.is_alive {
+                ctx.remove_unit(unit);
+                this.unit_teams[at] = -1;
+                this.kept_changed = true;
+            }
+        }
+    }
+}
+
+// Its units join the team `into` names, of the frame's run `this`, each of its own player still,
+// those of the team `from` names (`doMergeTeamIntoTeam`) (campaign.md, A merge keeps each unit's
+// player).
+fn merge_map_teams(ctx, from, into) {
+    this.map_index(ctx);
+    let from = from.get("team");
+    let into = into.get("team");
+    if from == () || into == () {
+        return;
+    }
+    for at in 0..this.unit_teams.len() {
+        if this.unit_teams[at] == from {
+            this.unit_teams[at] = into;
+            this.kept_changed = true;
+        }
+    }
+}
+
+// Orders the units of the team `params` names, of the frame's run `this`, along the path it names
+// from its waypoint nearest their middle, as one group when it says so, else each on its own
+// draws.
+fn follow_map_team(ctx, params) {
+    let units = this.map_team_units(ctx, params.at(0));
+    if units.is_empty() {
+        return;
+    }
+    let way = this.map_path_start(ctx, params.at(1).get("path"), map_middle(units));
+    if params.at(2) {
+        this.follow_map_path(ctx, units, way);
+    } else {
+        for unit in units {
+            this.follow_map_path(ctx, [unit], way);
+        }
+    }
+}
+
+// Orders `units` to walk to `point`, as one group; nothing for no unit or no point.
+fn map_move(ctx, units, point) {
+    if !units.is_empty() && point != () {
+        ctx.order(units, #{ orders: #{ move: #{ to: [point.x, point.z] } } });
+    }
+}
+
+// The point of the waypoint `named` names, of the frame's run `this`; `()` for a name of none.
+fn map_waypoint(ctx, named) {
+    let at = named.get("waypoint");
+    if at == () {
         return ();
     }
-    let unit = map.unit(place).unit;
-    if unit == () || !unit.is_alive { () } else { unit }
+    this.map_ways(ctx);
+    this.ways[at].position
+}
+
+// Reads the map's waypoints into the frame's run `this` once a frame, in order, and the place of
+// each by its marker's name.
+fn map_ways(ctx) {
+    if this.ways != () {
+        return;
+    }
+    this.ways = ctx.map.markers("waypoint");
+    this.way_at = #{};
+    for at in 0..this.ways.len() {
+        this.way_at[this.ways[at].name] = at;
+    }
+}
+
+// The waypoint of the path `label` nearest `from` on the ground plane, the first of a tie, as
+// `getClosestWaypointOnPath` finds it, of the frame's run `this`; `()` for a path of none.
+fn map_path_start(ctx, label, from) {
+    this.map_ways(ctx);
+    let best = ();
+    let least = 0;
+    for way in this.ways {
+        let labels = way.params["labels"] ?? [];
+        if labels.contains(label) {
+            let x = way.position.x - from.x;
+            let z = way.position.z - from.z;
+            let distance = x * x + z * z;
+            if best == () || distance < least {
+                best = way;
+                least = distance;
+            }
+        }
+    }
+    best
+}
+
+// Orders `units` along a path from the waypoint `way`, of the frame's run `this`: to it, then on to
+// a link of each waypoint, drawn among those but the one back to the waypoint it came from, as
+// `AIFollowWaypointPathState` takes one, until a waypoint of no other link; at most 64 waypoints,
+// as the skirmish AI's follow, nothing for no waypoint (campaign.md, A path is ordered whole).
+fn follow_map_path(ctx, units, way) {
+    if way == () {
+        return;
+    }
+    ctx.order(units, #{ orders: #{ move: #{ to: [way.position.x, way.position.z] } } });
+    let prior = "";
+    let at = way;
+    for step in 1..64 {
+        let links = [];
+        for link in at.params["links"] ?? [] {
+            if link != prior && link in this.way_at {
+                links.push(link);
+            }
+        }
+        if links.is_empty() {
+            return;
+        }
+        prior = at.name;
+        at = this.ways[this.way_at[links[map_draw(ctx, 0, links.len() - 1)]]];
+        ctx.order(units, #{ orders: #{ waypoint: #{ to: [at.position.x, at.position.z] } } });
+    }
+}
+
+// The middle of `units`' positions on the ground plane, as `Team::getEstimateTeamPosition` and
+// the follow's center take it.
+fn map_middle(units) {
+    let x = num(0);
+    let z = num(0);
+    for unit in units {
+        x += unit.position.x;
+        z += unit.position.z;
+    }
+    vector(x / units.len(), 0, z / units.len())
 }

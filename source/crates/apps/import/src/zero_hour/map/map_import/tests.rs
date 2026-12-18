@@ -11,8 +11,13 @@ use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_O
 use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_file::samples::map;
+use crate::zero_hour::format::map::map_script_list::MapScriptList;
+use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
+use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
+use crate::zero_hour::format::map::map_team::MapTeam;
 use crate::zero_hour::format::map::terrain::{BlendShape, BlendTile};
 use crate::zero_hour::format::map::trigger_area::TriggerArea;
+use crate::zero_hour::map::map_scripts::{LostName, MapParam, TeamPlace, TypeName, WaypointPlace};
 use crate::zero_hour::samples::declared;
 
 /// The map of `text`, read as the engine reads the sections the import writes.
@@ -772,6 +777,116 @@ fn a_maps_waypoints_keep_their_labels_and_links_and_its_areas_their_polygons() {
         .map(|marker| marker.name.as_str())
         .collect();
     assert_eq!(areas, ["a0"]);
+}
+
+#[test]
+fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make() {
+    // A map of one side, The_Player, whose script makes a tank of Convoy at Fixture_Center, the
+    // map's one waypoint, 0, and a unit of `Nowhere`, a template no object defines, then deletes
+    // Wild. Convoy, The_Player's, holds the tank, the map's unit 1, and Wild, of the neutral
+    // side, the rock of 2,000 m up, 2; teamThe_Player, which no script names, is left out.
+    let fixture = MapFixture::new();
+    let mut file = ZeroHourMap::read(&map(8)).unwrap();
+    let mut own = |template: &str, owner: &str| {
+        let object = (file.objects.iter_mut())
+            .find(|object| object.template == template)
+            .unwrap();
+        owner.clone_into(&mut object.owner);
+    };
+    own("AmericaTankCrusader", "Convoy");
+    own("Rocks1", "Wild");
+    let text = |kind, text: &str| ScriptParam::Value {
+        kind,
+        int: 0,
+        real: 0.0,
+        text: text.to_owned(),
+    };
+    let create = |template: &str| MapScriptCall {
+        kind: "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT".to_owned(),
+        params: vec![
+            text(ParamType::ObjectType, template),
+            text(ParamType::Team, "Convoy"),
+            text(ParamType::Waypoint, "Fixture_Center"),
+        ],
+    };
+    let delete = MapScriptCall {
+        kind: "TEAM_DELETE".to_owned(),
+        params: vec![text(ParamType::Team, "Wild")],
+    };
+    let script = MapScript {
+        name: "Make".to_owned(),
+        active: true,
+        one_shot: true,
+        easy: true,
+        normal: true,
+        hard: true,
+        subroutine: false,
+        delay_s: 0,
+        conditions: Vec::new(),
+        actions: vec![create("AmericaTankCrusader"), create("Nowhere"), delete],
+        actions_false: Vec::new(),
+        unnamed: None,
+    };
+    file.sides = vec![MapSide {
+        name: "The_Player".to_owned(),
+        scripts: MapScriptList {
+            scripts: vec![script],
+            groups: Vec::new(),
+        },
+        ..MapSide::default()
+    }];
+    let team = |name: &str, owner: &str| MapTeam {
+        name: name.to_owned(),
+        owner: owner.to_owned(),
+    };
+    file.teams = vec![
+        team("teamThe_Player", "The_Player"),
+        team("Convoy", "The_Player"),
+        team("Wild", ""),
+    ];
+    let imported = fixture
+        .import(&file, &mut ImportNames::default(), 3)
+        .unwrap();
+    let map = read_map(&imported.map);
+    let units: Vec<&str> = (map.units.iter())
+        .map(|unit| unit.unit_type.as_str())
+        .collect();
+    assert_eq!(units, ["fortresswall", "americatankcrusader", "rocks1"]);
+    let scripts = imported.scripts;
+    assert_eq!(scripts.no_type, BTreeSet::from(["Nowhere".to_owned()]));
+    let file = scripts.file.unwrap();
+    let entry = |name: &str, team: &str, player, units| TeamEntry {
+        name: name.to_owned(),
+        team: declared(team),
+        player,
+        units,
+    };
+    assert_eq!(
+        file.teams,
+        [
+            entry("Convoy", "player_1", Some(0), vec![1]),
+            entry("Wild", "neutral", None, vec![2]),
+        ]
+    );
+    let params: Vec<&[MapParam]> = (file.scripts[0].actions.iter())
+        .map(|call| call.params.as_slice())
+        .collect();
+    let convoy = MapParam::Team(TeamPlace { team: 0 });
+    let center = MapParam::Waypoint(WaypointPlace { waypoint: 0 });
+    let tank = MapParam::Type(TypeName {
+        unit_type: declared("americatankcrusader"),
+    });
+    let nowhere = MapParam::Lost(LostName {
+        lost: "Nowhere".to_owned(),
+    });
+    assert_eq!(
+        params,
+        [
+            &[tank, convoy.clone(), center.clone()][..],
+            &[nowhere, convoy, center],
+            &[MapParam::Team(TeamPlace { team: 1 })],
+        ]
+    );
 }
 
 #[test]

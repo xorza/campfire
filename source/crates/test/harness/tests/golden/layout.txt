@@ -1,4 +1,4 @@
-data_version 200
+data_version 201
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -95,6 +95,7 @@ players.match 38f27f78ec03c9db
 players.out_of_play 38f27f78ec03c9db
 players.player 69d8c998cbad47c0
 players.resources 9761b2da852cfb31
+players.scripted_commands 260c5017d10ab37b
 production.builder 26e6fd92ccae1e7e
 production.completed_sites a418e571afbca2f9
 production.docker 39d65649305b8d0c

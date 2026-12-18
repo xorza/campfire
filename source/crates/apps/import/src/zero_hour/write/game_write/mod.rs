@@ -617,6 +617,7 @@ impl<'r> GameWrite<'r> {
             let parts = [
                 (&scripts.not_run, MapScriptDropCause::NotRun),
                 (&scripts.no_unit, MapScriptDropCause::NoUnit),
+                (&scripts.no_type, MapScriptDropCause::NoType),
                 (&scripts.unnamed, MapScriptDropCause::Unnamed),
             ];
             for (parts, cause) in parts {

@@ -11,6 +11,7 @@ use crate::capability_directive::CapabilityDirective;
 use crate::commanded_units::CommandedUnits;
 use crate::out_of_play::OutOfPlay;
 use crate::player_rows::PlayerRows;
+use crate::scripted_commands::{ScriptedCommand, ScriptedCommands};
 use crate::tick_selects::TickSelects;
 
 /// The orders of one capability among the tick's inputs, of directive `A`, each decoded as it is
@@ -19,13 +20,16 @@ use crate::tick_selects::TickSelects;
 /// none. A body that is no such order is left out, and so is each order of a player out of play in
 /// a session whose players out of play see what a spectator sees: it would act on what its team
 /// does not see (10-replication-audiences.md, A player out of play sees what its team sees, or what
-/// a spectator sees).
+/// a spectator sees). Then, on a match that computes the state, the orders the mode's scripts gave,
+/// each to its own units, whatever sees them (04-capabilities/control.md, A mode orders units as
+/// their owner does); a client holds none, and takes what they did from its server.
 #[derive(SystemParam, Debug)]
 pub struct TickCommands<'w, 's, A: CapabilityDirective> {
     inputs: Res<'w, TickInputs>,
     facts: Res<'w, MatchFacts>,
     out: PlayerRows<'w, 's, OutOfPlay>,
     selects: Res<'w, TickSelects>,
+    scripted: Option<Res<'w, ScriptedCommands>>,
     commanded: PlayerRows<'w, 's, CommandedUnits>,
     /// The orders each player sent this tick so far, for the next one's number.
     sent: Local<'s, Vec<Sent>>,
@@ -51,7 +55,8 @@ struct Sent {
 }
 
 impl<A: CapabilityDirective> TickCommands<'_, '_, A> {
-    /// Gives `apply` each order of the tick, in input order.
+    /// Gives `apply` each order of the tick, in input order, then each the mode's scripts gave,
+    /// in the order given, each numbered after its player's own.
     pub fn for_each(&mut self, mut apply: impl FnMut(TickCommand<'_, A>)) {
         let spectating = self.facts.visibility.out() == OutView::Spectators;
         self.sent.clear();
@@ -68,6 +73,22 @@ impl<A: CapabilityDirective> TickCommands<'_, '_, A> {
                 Some(held.get())
             });
             let units = units.unwrap_or_default();
+            apply(TickCommand {
+                player_slot,
+                number: number(&mut self.sent, player_slot),
+                directive,
+                units,
+            });
+        }
+        for ScriptedCommand {
+            player_slot,
+            units,
+            body,
+        } in (self.scripted.iter()).flat_map(|scripted| scripted.of(A::CAPABILITY))
+        {
+            let Some(directive) = A::decode(body) else {
+                continue;
+            };
             apply(TickCommand {
                 player_slot,
                 number: number(&mut self.sent, player_slot),
