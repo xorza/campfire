@@ -277,6 +277,7 @@ const MANIFEST: &str = "modes/hooks/manifest.toml";
 const DATA: &str = "modes/hooks/data/mode.toml";
 const UNITS: &str = "modes/hooks/data/units.toml";
 const MAP: &str = "modes/hooks/map/arena/map.toml";
+const MAP_DATA: &str = "modes/hooks/map/arena/data.toml";
 const LOCALE: &str = "modes/hooks/locale/en.ftl";
 const HERO_X: &str = "heroes/x/data/avatar.toml";
 const HERO_Y: &str = "heroes/y/data/avatar.toml";

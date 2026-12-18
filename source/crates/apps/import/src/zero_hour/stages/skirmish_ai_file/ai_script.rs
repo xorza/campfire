@@ -582,6 +582,7 @@ mod tests {
                 .collect(),
             actions: Vec::new(),
             actions_false: Vec::new(),
+            unnamed: None,
         };
         let found = |names: &[&[ScriptParam]]| {
             AiScript::condition_team(&script(names), "Side", &teams).to_owned()

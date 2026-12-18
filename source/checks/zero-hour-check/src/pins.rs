@@ -8,9 +8,10 @@ use campfire_client_files::{ClientUnits, StateAnimation};
 use campfire_common::{DeclaredName, PackageFingerprint};
 use campfire_import::{
     AnimationDropCause, BridgeDropCause, ButtonDropCause, ContainDropCause, CrateDropCause,
-    DecoyDropCause, EffectDropCause, HealDropCause, HoleDropCause, PanelDropCause, PowerDropCause,
-    RoadDropCause, SkirmishDropCause, SoundDropCause, StateDropCause, StealthDropCause,
-    SupplyDropCause, UpgradeDropCause, WeaponDropCause, WindowDropCause,
+    DecoyDropCause, EffectDropCause, HealDropCause, HoleDropCause, MapScriptDropCause,
+    PanelDropCause, PowerDropCause, RoadDropCause, SkirmishDropCause, SoundDropCause,
+    StateDropCause, StealthDropCause, SupplyDropCause, UpgradeDropCause, WeaponDropCause,
+    WindowDropCause,
 };
 use campfire_math::Num;
 use campfire_mode::MatchResult;
@@ -31,6 +32,9 @@ pub(crate) const ALLIANCE_MAP: &str = "tournament_tundra";
 
 /// The map the fence play plays, of chain-link fences.
 pub(crate) const FENCE_MAP: &str = "tournament_urban";
+
+/// The map the wall play plays, of fortress walls its scripts fell together.
+pub(crate) const WALL_MAP: &str = "fallen_empire";
 
 /// The ticks a second the plays run at.
 pub(crate) const HZ: u64 = 30;
@@ -749,6 +753,16 @@ pub(crate) struct FenceSteps {
     pub(crate) felled: bool,
     pub(crate) sideways: bool,
     pub(crate) crossed: bool,
+}
+
+/// The wall play's steps (map-scripts.md, A map's scripts run as its mode's; map-scripts.md,
+/// The civilians' scripts run twice): the ticks from the wall's fall to the arch's that the
+/// scripts kill, none when it stands, and the life left of the wall they damage, none once it is
+/// gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WallSteps {
+    pub(crate) arch_ticks: Option<u64>,
+    pub(crate) neighbour_life: Option<i64>,
 }
 
 /// The toxin play's steps (09-zero-hour.md, A poison is its hit's modifier;
@@ -1755,6 +1769,27 @@ pub(crate) struct SkirmishAiCounts {
     pub(crate) dropped: CauseCounts<{ SkirmishDropCause::ALL.len() }>,
 }
 
+/// How many maps the import writes a file of scripts for, how many scripts they hold, of them in
+/// groups, how many groups, conditions and actions, and how many parts of the original's it drops
+/// for each cause, in the order of `MapScriptDropCause::ALL` (map-scripts.md, A map's scripts run
+/// as its mode's).
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[display(
+    "{maps} maps, {scripts} scripts, {grouped} grouped, {groups} groups, {conditions} conditions, \
+     {actions} actions, dropped {:?}",
+    dropped
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MapScriptCounts {
+    pub(crate) maps: usize,
+    pub(crate) scripts: usize,
+    pub(crate) grouped: usize,
+    pub(crate) groups: usize,
+    pub(crate) conditions: usize,
+    pub(crate) actions: usize,
+    pub(crate) dropped: CauseCounts<{ MapScriptDropCause::ALL.len() }>,
+}
+
 /// How many trains and builds the import converts from every command set, how many unit types it
 /// gives a sale, how many buttons it drops for each cause, in the order of `ButtonDropCause::ALL`
 /// (09-zero-hour.md, Every command set's trains and builds are imported), how many powers it
@@ -1982,6 +2017,19 @@ impl FenceSteps {
             felled: true,
             sideways: true,
             crossed: true,
+        }
+    }
+}
+
+impl WallSteps {
+    /// The play's measures: the arch falls in the wall's tick, as the scripts run after the
+    /// tick's deaths (map-scripts.md, A map's scripts see a death in its tick), and the wall
+    /// past, of a fortress wall's 2000, took 600 of each of the two runs of the civilian list:
+    /// 2000 - 2 * 600 = 800.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            arch_ticks: Some(0),
+            neighbour_life: Some(800),
         }
     }
 }

@@ -2,6 +2,9 @@
 name = "mode-name"
 
 scripts = [{ package = "zero-hour", path = "scripts/mode.rhai" }]
+# The timer and the state the rules package's mode runs a map's scripts by, as the import declares
+# them.
+timers = ["map_scripts"]
 
 # The name players see of each team.
 [teams.player_1]
@@ -140,3 +143,15 @@ params = { army = 30, gatherers = 3, guard = 400, sight = 5000, reach = 300, pla
 [modifiers.faction_base]
 
 [modifiers.faction_outpost]
+
+[state.map_frame]
+type = "int"
+
+[state.map_active]
+type = "bool_list"
+
+[state.map_next]
+type = "int_list"
+
+[state.map_groups]
+type = "bool_list"

@@ -58,6 +58,7 @@ use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::image_miss::ImageMiss;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
@@ -579,6 +580,21 @@ impl<'r> GameWrite<'r> {
             }
             self.writer
                 .write(ClientObjects::path(&name), &imported.objects)?;
+            let scripts = &imported.scripts;
+            if let Some(file) = &scripts.file {
+                self.writer
+                    .write(MapFile::data_path(&name), Toml::write(file).as_bytes())?;
+            }
+            let parts = [
+                (&scripts.not_run, MapScriptDropCause::NotRun),
+                (&scripts.no_unit, MapScriptDropCause::NoUnit),
+                (&scripts.unnamed, MapScriptDropCause::Unnamed),
+            ];
+            for (parts, cause) in parts {
+                for part in parts {
+                    losses.drop(Dropped::of(&format!("{name}: {part}"), cause));
+                }
+            }
             if let Some(starts) = imported.starts {
                 let id = format!("map-{name}");
                 let shown = (file.name.as_deref()).and_then(|label| game.strings.get(label));

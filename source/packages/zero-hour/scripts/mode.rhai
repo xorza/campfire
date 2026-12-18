@@ -77,6 +77,7 @@ fn on_match_start(ctx) {
         }
     }
     draw_colors(ctx);
+    start_map_scripts(ctx);
 }
 
 // A skirmish AI's money, which its script gives its own player as `doPlayerGiveMoney` adds it:
@@ -216,4 +217,154 @@ fn place_points(ctx, tag) {
         }
     }
     points
+}
+
+// The map's own scripts, as its data file holds them, run as the original's `ScriptEngine` runs
+// them once a frame, each tick a frame (map-scripts.md, A map's scripts run as its mode's): what
+// they change is the mode's state, each script's and group's active flag and each script's next
+// frame of evaluation, by place. A map of no script sets no timer.
+fn start_map_scripts(ctx) {
+    let data = ctx.map.data;
+    if data == () {
+        return;
+    }
+    let scripts = data.get("scripts");
+    let active = [];
+    let next = [];
+    for at in 0..scripts.len() {
+        active.push(scripts.at(at).get("active"));
+        next.push(0);
+    }
+    let groups = data.get("groups");
+    let on = [];
+    for at in 0..groups.len() {
+        on.push(groups.at(at).get("active"));
+    }
+    ctx.state.map_active = active;
+    ctx.state.map_next = next;
+    ctx.state.map_groups = on;
+    ctx.every("map_scripts", 1);
+}
+
+fn on_timer(ctx, name, data) {
+    if name == "map_scripts" {
+        run_map_scripts(ctx);
+    }
+}
+
+// A frame of the map's scripts, as `ScriptEngine::executeScript` runs each in order: one active,
+// of an active group that is no subroutine, of the normal level, whose frame of evaluation came,
+// sets its next one its delay on, then runs its actions when its conditions hold, and is done
+// then if it runs once, else its actions for false.
+fn run_map_scripts(ctx) {
+    let frame = ctx.state.map_frame;
+    let active = ctx.state.map_active;
+    let next = ctx.state.map_next;
+    let on = ctx.state.map_groups;
+    let map = ctx.map;
+    let data = map.data;
+    let scripts = data.get("scripts");
+    let groups = data.get("groups");
+    for at in 0..scripts.len() {
+        let script = scripts.at(at);
+        if !active[at] || script.get("subroutine") || !script.get("normal") || frame < next[at] {
+            continue;
+        }
+        let group = script.get("group");
+        if group != () && (!on[group] || groups.at(group).get("subroutine")) {
+            continue;
+        }
+        let delay = script.get("delay_frames");
+        if delay > 0 {
+            next[at] = frame + delay;
+        }
+        if map_conditions_hold(map, script.get("conditions")) {
+            run_map_actions(ctx, map, script.get("actions"));
+            if script.get("one_shot") {
+                active[at] = false;
+            }
+        } else {
+            run_map_actions(ctx, map, script.get("actions_false"));
+        }
+    }
+    ctx.state.map_frame = frame + 1;
+    ctx.state.map_active = active;
+    ctx.state.map_next = next;
+}
+
+// Whether any of `conditions`' lists holds whole, as `evaluateConditions` reads them: an empty
+// list holds none.
+fn map_conditions_hold(map, conditions) {
+    for any in 0..conditions.len() {
+        let all = conditions.at(any);
+        if all.len() == 0 {
+            continue;
+        }
+        let holds = true;
+        for at in 0..all.len() {
+            if !map_condition(map, all.at(at)) {
+                holds = false;
+                break;
+            }
+        }
+        if holds {
+            return true;
+        }
+    }
+    false
+}
+
+// Whether `condition` holds; a kind the mode does not run never holds.
+fn map_condition(map, condition) {
+    let params = condition.get("params");
+    switch condition.get("kind") {
+        "condition_true" => true,
+        // A unit is destroyed once it dies, or is gone once the map placed it; a name of no unit
+        // names none that existed (`evaluateNamedUnitDestroyed`).
+        "named_destroyed" => {
+            let place = params.at(0).get("unit");
+            if place == () {
+                false
+            } else {
+                let unit = map.unit(place).unit;
+                unit == () || !unit.is_alive
+            }
+        }
+        _ => false,
+    }
+}
+
+// Runs each of `actions` in order; a kind the mode does not run does nothing.
+fn run_map_actions(ctx, map, actions) {
+    for at in 0..actions.len() {
+        let action = actions.at(at);
+        let params = action.get("params");
+        switch action.get("kind") {
+            // (`doNamedKill`)
+            "named_kill" => {
+                let unit = map_living(map, params.at(0));
+                if unit != () {
+                    ctx.kill(unit);
+                }
+            }
+            // Of no source and no resistance (`doNamedDamage`).
+            "named_damage" => {
+                let unit = map_living(map, params.at(0));
+                if unit != () {
+                    ctx.damage(unit, "unresistable", params.at(1));
+                }
+            }
+        }
+    }
+}
+
+// The living unit `map` placed at the place `named` holds; `()` for one dead or gone, or a name of
+// no unit.
+fn map_living(map, named) {
+    let place = named.get("unit");
+    if place == () {
+        return ();
+    }
+    let unit = map.unit(place).unit;
+    if unit == () || !unit.is_alive { () } else { unit }
 }

@@ -52,7 +52,7 @@ use crate::pins::{
     MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps, PlanSteps, PowerSteps,
     RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps,
     SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps,
-    ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, WorkerSteps,
+    ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, WallSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -78,6 +78,7 @@ use crate::toxin_play::ToxinPlay;
 use crate::transport_play::TransportPlay;
 use crate::tunnel_guard_play::TunnelGuardPlay;
 use crate::tunnel_play::TunnelPlay;
+use crate::wall_play::WallPlay;
 use crate::worker_play::WorkerPlay;
 
 /// What each play's match is made of: the mode in `dir`, read again, on the play's map, at `rate`
@@ -150,6 +151,7 @@ pub(crate) enum PlayOutcome {
     Line(LineSteps),
     Crush(CrushSteps),
     Fence(FenceSteps),
+    Wall(WallSteps),
     FireWall(FireWallSteps),
     Toxin(ToxinSteps),
     Cannon(SuperweaponSteps),
@@ -342,6 +344,7 @@ impl PlayRunner<'_> {
             Play::Line => PlayOutcome::Line(LinePlay::run(packages, rate, tools, failures)?),
             Play::Crush => PlayOutcome::Crush(CrushPlay::run(packages, rate, tools, failures)?),
             Play::Fence => PlayOutcome::Fence(FencePlay::run(packages, rate, tools, failures)?),
+            Play::Wall => PlayOutcome::Wall(WallPlay::run(packages, rate, tools, failures)?),
             Play::FireWall => {
                 PlayOutcome::FireWall(FireWallPlay::run(packages, rate, tools, failures)?)
             }

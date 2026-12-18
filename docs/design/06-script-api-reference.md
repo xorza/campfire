@@ -110,15 +110,15 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `source` | read | combat | since 1.0 | the unit that dealt it, `()` when gone or none |
 | `target` | read | combat | since 1.0 | the unit it is dealt to |
 
-## Data, `ctx.data`
+## Data, `ctx.data` and `ctx.map.data`
 
 | Name | Form | Capability | Status | What it is |
 | --- | --- | --- | --- | --- |
-| `at` | `(index: int)` | orders | since 1.0 | the value of its list's item at `index`, from 0, a table or a list as a `Data`; `()` past its items, or of a table |
-| `get` | `(key: text)` | orders | since 1.0 | the value of its table's entry `key`, a table or a list as a `Data`; `()` for a key it lacks, or of a list |
-| `keys` | `()` | orders | since 1.0 | its table's keys, in order; none of a list |
-| `len` | `()` | orders | since 1.0 | the count of its table's entries or its list's items |
-| `text_at` | `(index: int)` | orders | since 1.0 | its list's item at `index` when it is a text; `()` for any other value, past its items, or of a table |
+| `at` | `(index: int)` | core | since 1.0 | the value of its list's item at `index`, from 0, a table or a list as a `Data`; `()` past its items, or of a table |
+| `get` | `(key: text)` | core | since 1.0 | the value of its table's entry `key`, a table or a list as a `Data`; `()` for a key it lacks, or of a list |
+| `keys` | `()` | core | since 1.0 | its table's keys, in order; none of a list |
+| `len` | `()` | core | since 1.0 | the count of its table's entries or its list's items |
+| `text_at` | `(index: int)` | core | since 1.0 | its list's item at `index` when it is a text; `()` for any other value, past its items, or of a table |
 
 ## Heal `h`
 
@@ -146,10 +146,12 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 
 | Name | Form | Capability | Status | What it is |
 | --- | --- | --- | --- | --- |
+| `data` | read | core | since 1.0 | its data file, a table, `()` for a map of none |
 | `markers` | `(tag: text)`, `tag` a marker with tag | core | since 1.0 | the markers with `tag`, in the map's order |
 | `max` | read | core | since 1.0 | the corner of its bounds of the most `x` and `z`, on the ground, as no unit stands past |
 | `min` | read | core | since 1.0 | the corner of its bounds of the least `x` and `z`, on the ground, as no unit stands past |
 | `paths` | read, gives a list of path names | navigation | since 1.0 | the paths' names |
+| `unit` | `(index: int)` | core | since 1.0 | the unit the map places at `index` of `units`, from 0, as a script finds one it named by its place; `()` past them |
 | `units` | read | core | since 1.0 | the units the map places at the start, in the map's order, as its file holds them for every client, whether they live or not |
 
 ## Map unit, of `ctx.map.units`
@@ -160,6 +162,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `name` | read | core | since 1.0 | the name the map's scripts call it by, `()` with none |
 | `position` | read | core | since 1.0 | its point as the map places it |
 | `team` | read, gives a team | core | since 1.0 | its team's name |
+| `unit` | read | core | since 1.0 | the unit it spawned as, living or dead, `()` once it is gone or for a unit the view does not show |
 | `unit_type` | read, gives a unit type | core | since 1.0 | its unit type's name |
 
 ## Marker, of `ctx.map.markers(tag)`

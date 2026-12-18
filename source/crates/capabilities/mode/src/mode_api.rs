@@ -568,6 +568,16 @@ impl ModeApi {
                 ),
                 |map: &mut GameMap| map.units(),
             )
+            .method(
+                MemberDecl::method(
+                    ApiHolder::of::<GameMap>(),
+                    "unit",
+                    &[&["index"]],
+                    "the unit the map places at `index` of `units`, from 0, as a script finds one \
+                     it named by its place; `()` past them",
+                ),
+                |map: GameMap, index: i64| Ok(map.unit(index)),
+            )
             .bind(
                 MemberDecl::field(
                     ApiHolder::of::<GameMap>(),
@@ -585,6 +595,14 @@ impl ModeApi {
                      stands past",
                 ),
                 |map: &mut GameMap| map.max(),
+            )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "data",
+                    "its data file, a table, `()` for a map of none",
+                ),
+                |map: &mut GameMap| map.data(),
             );
         let placed =
             |name, description| MemberDecl::field(ApiHolder::of::<MapUnit>(), name, description);
@@ -616,6 +634,14 @@ impl ModeApi {
                     "the name the map's scripts call it by, `()` with none",
                 ),
                 |unit: &mut MapUnit| (unit.name.clone()).map_or(ScriptValue::UNIT, ScriptValue::of),
+            )
+            .bind(
+                placed(
+                    "unit",
+                    "the unit it spawned as, living or dead, `()` once it is gone or for a unit the \
+                     view does not show",
+                ),
+                |ctx: &Ctx, unit: &mut MapUnit| ctx.view().unit_value(Some(unit.id)),
             );
         api.ty::<Marker>()
             .bind(field("name", "its name"), |marker: &mut Marker| {

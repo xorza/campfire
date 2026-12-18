@@ -5,12 +5,12 @@ use campfire_actions::{ActionBook, Aim};
 use campfire_common::DeclaredName;
 use campfire_mode::{InputData, ModeParam};
 use campfire_script::{
-    CallError, CallExtension, CallParams, CallStart, Commit, ParamScope, ScriptRole, ScriptValue,
+    CallError, CallExtension, CallParams, CallStart, Commit, DataTree, ParamScope, ScriptRole,
+    ScriptValue,
 };
 use campfire_sim::StableId;
 use campfire_values::{ActionId, Rank, ResourceId, Scalar};
 
-use crate::bot::data_tree::DataTree;
 use crate::order::directive::Directive;
 use crate::order::named_refs::NamedRefs;
 

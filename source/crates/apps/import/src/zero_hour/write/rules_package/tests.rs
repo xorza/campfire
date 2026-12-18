@@ -425,15 +425,19 @@ fn two_stages_actions_of_one_id_are_a_logic_error() {
 }
 
 #[test]
-fn the_bot_runs_each_kind_the_import_counts_as_run() {
-    let (_, script) = RULES_FILES
-        .iter()
-        .find(|(path, _)| *path == "scripts/bot.rhai")
-        .unwrap();
-    let script = std::str::from_utf8(script).unwrap();
+fn the_bot_and_the_mode_run_each_kind_the_import_counts_as_run() {
+    let script = |name: &str| {
+        let (_, script) = RULES_FILES.iter().find(|(path, _)| *path == name).unwrap();
+        std::str::from_utf8(script).unwrap()
+    };
+    let (bot, mode) = (script("scripts/bot.rhai"), script("scripts/mode.rhai"));
     for kind in AiCall::RUN {
-        assert!(script.contains(&format!("\"{kind}\"")), "{kind}");
+        assert!(bot.contains(&format!("\"{kind}\"")), "{kind}");
     }
-    // A kind the bot does not name is none of them.
-    assert!(!script.contains("\"move_to\""));
+    for kind in MapScripts::RUN {
+        assert!(mode.contains(&format!("\"{kind}\"")), "{kind}");
+    }
+    // A kind neither names is none of them.
+    assert!(!bot.contains("\"move_to\""));
+    assert!(!mode.contains("\"named_delete\""));
 }

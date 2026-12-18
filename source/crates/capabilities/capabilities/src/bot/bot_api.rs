@@ -6,14 +6,13 @@ use campfire_codec::TomlValue;
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_mode::InputData;
 use campfire_script::{
-    ApiBuilder, ApiError, ApiHolder, Checked, Ctx, HookDecl, MemberDecl, PlayerHandle, RoleSet,
+    ApiBuilder, ApiError, Checked, Ctx, DataNode, HookDecl, MemberDecl, PlayerHandle, RoleSet,
     ScriptList, ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
 };
 use campfire_sim::Capability;
 use campfire_values::{ResourceId, UnitType};
 
 use crate::bot::bot_call::{BotCall, ThinkInput, ThinkOrder};
-use crate::bot::data_tree::DataNode;
 use crate::order::directive::Directive;
 use crate::order::named_refs::NamedRefs;
 
@@ -37,50 +36,6 @@ impl HookDecl for OnBotThink {
 impl BotApi {
     pub(crate) fn register(api: &mut ApiBuilder<'_>) {
         let bot = |decl: MemberDecl| decl.roles(RoleSet::BOT).capability(Capability::Orders);
-        let data = |name, forms, description| {
-            MemberDecl::method(ApiHolder::of::<DataNode>(), name, forms, description)
-                .capability(Capability::Orders)
-        };
-        api.ty::<DataNode>()
-            .method(
-                data(
-                    "get",
-                    &[&["key"]],
-                    "the value of its table's entry `key`, a table or a list as a `Data`; `()` \
-                         for a key it lacks, or of a list",
-                ),
-                |node: DataNode, key: ScriptText| Ok(node.get(key.as_str())),
-            )
-            .method(
-                data(
-                    "at",
-                    &[&["index"]],
-                    "the value of its list's item at `index`, from 0, a table or a list as a \
-                         `Data`; `()` past its items, or of a table",
-                ),
-                |node: DataNode, index: i64| Ok(node.at(index)),
-            )
-            .method(
-                data(
-                    "text_at",
-                    &[&["index"]],
-                    "its list's item at `index` when it is a text; `()` for any other value, past \
-                         its items, or of a table",
-                ),
-                |node: DataNode, index: i64| Ok(node.text_at(index)),
-            )
-            .method(
-                data(
-                    "len",
-                    &[&[]],
-                    "the count of its table's entries or its list's items",
-                ),
-                |node: DataNode| Ok(node.len()),
-            )
-            .method(
-                data("keys", &[&[]], "its table's keys, in order; none of a list"),
-                |node: DataNode| Ok(node.keys()),
-            );
         api.call(
             bot(MemberDecl::value("player", "the bot's own player")),
             |ctx: &mut Ctx| Ok(PlayerHandle::new(Self::player_slot(ctx)?)),

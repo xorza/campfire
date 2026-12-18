@@ -445,6 +445,7 @@ impl Mode {
             placed: &placed,
             first,
             bounds,
+            data: setup.map_data.cloned(),
         };
         let map = GameMap::new(path_names.map(ScriptText::from), parts);
         let script = ModeScript::new(setup.data, &setup.picks.options, map);

@@ -17,13 +17,13 @@ use crate::pins::{
     DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FenceSteps,
     FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
     GunshipSteps, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps,
-    LookCounts, MapCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts, PathSteps,
-    PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps,
-    RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShellCounts,
-    ShieldSteps, SkirmishAiBases, SkirmishAiCounts, SoundCounts, SpawnSteps, SpySteps, StealSteps,
-    StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
-    ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
-    WorkerSteps,
+    LookCounts, MapCounts, MapScriptCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts,
+    PathSteps, PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps, RangerLook,
+    RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps,
+    ShellCounts, ShieldSteps, SkirmishAiBases, SkirmishAiCounts, SoundCounts, SpawnSteps, SpySteps,
+    StealSteps, StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps,
+    TerrainDrawn, ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, UpgradeSteps,
+    UpgradedCounts, WallSteps, WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -110,6 +110,10 @@ pub(crate) enum CheckFailure {
     /// drops by cause.
     #[display("it converted the skirmish AI as {_0}")]
     SkirmishAi(Box<Differs<SkirmishAiCounts>>),
+    /// The import's maps' scripts: the maps of a file of them, their scripts, those of a group,
+    /// their groups and calls, and the parts dropped by cause.
+    #[display("it converted the maps' scripts as {_0}")]
+    MapScripts(Box<Differs<MapScriptCounts>>),
     /// The import's particle systems, effect lists, their textures and the effects dropped by
     /// cause differ from the pinned.
     #[display("it converted effects as {_0}")]
@@ -294,6 +298,9 @@ pub(crate) enum CheckFailure {
     /// The fence play's fall or crossing differ from the expected.
     #[display("it played the fence as {_0}")]
     FencePlay(Box<Differs<FenceSteps>>),
+    /// The wall play's scripts' kill or damage differ from the expected.
+    #[display("it played the wall as {_0}")]
+    WallPlay(Box<Differs<WallSteps>>),
     /// The toxin play's poisons, field or kills differ from the expected.
     #[display("it played the toxin as {_0}")]
     ToxinPlay(Box<Differs<ToxinSteps>>),

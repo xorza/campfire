@@ -38,8 +38,8 @@ impl MapScriptList {
         chunk: RawChunk<'_>,
         names: &BTreeMap<u32, &[u8]>,
     ) -> Result<Vec<Self>, MapReadError> {
-        // The game writes its version as 5, the enumerator after the conditions' fourth.
-        chunk.check_version(Chunk::PlayerScriptsList, 5..=5)?;
+        // The game writes its version as the enumerator after the conditions' last, which grew
+        // with their versions, and reads any (`ScriptList::ParseScriptsDataChunk`).
         let mut lists = Vec::new();
         let mut body = chunk.body;
         while !body.is_empty() {

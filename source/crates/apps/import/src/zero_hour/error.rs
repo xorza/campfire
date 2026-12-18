@@ -423,6 +423,10 @@ pub enum MapError {
     /// param would take for one.
     #[error("waypoint or area text {0} reads as a number")]
     NumberText(String),
+    /// A script, by its name, holds a parameter the mode reads of a type the import does not
+    /// convert.
+    #[error("its script {0} holds a parameter the import does not convert")]
+    ScriptParam(String),
     /// A light it draws its objects in goes no way.
     #[error("a light it draws its objects in goes no way")]
     LightDirection,

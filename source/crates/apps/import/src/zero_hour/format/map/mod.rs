@@ -7,6 +7,7 @@ pub(crate) mod map_dict;
 pub(crate) mod map_file;
 pub(crate) mod map_object;
 pub(crate) mod map_script_list;
+pub(crate) mod map_side;
 pub(crate) mod skirmish_scripts;
 pub(crate) mod terrain;
 pub(crate) mod time_of_day;

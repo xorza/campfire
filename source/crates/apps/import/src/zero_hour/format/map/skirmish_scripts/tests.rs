@@ -72,6 +72,7 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
                 value(ParamType::CommandButtonAbility, 0, "Command_Gone"),
             ],
         }],
+        unnamed: None,
     };
     // A script of version 1 waits no delay.
     let inner = MapScript {
@@ -86,6 +87,7 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
         conditions: Vec::new(),
         actions: Vec::new(),
         actions_false: Vec::new(),
+        unnamed: None,
     };
     let america = MapScriptList {
         scripts: vec![top],

@@ -7,7 +7,6 @@ use campfire_units::{GroundError, MetricData};
 
 use super::*;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
-use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
 use crate::zero_hour::format::look_conditions::LookConditions;
@@ -212,6 +211,39 @@ fn a_placed_variation_stands_as_its_parents_type_of_its_place_and_its_own_body()
     assert_eq!((jeep.unit_type.as_str(), jeep.variation), ("jeep", Some(1)));
     let bounds = Toml::parse("min = [\"-10.9998477\", \"-15.0174521\"]\nmax = [35, 10]").unwrap();
     assert_eq!(map.bounds(), bounds);
+}
+
+#[test]
+fn a_name_stays_on_the_last_object_of_it_the_game_makes() {
+    // The tank and the first rock are named `Twin`, the rock after the tank; the wall `Gate`, and
+    // so is the object of a template no object names after it, which the game makes no object of.
+    // The rock and the wall keep their names, as the game's cache finds a name's newest object
+    // first (map-scripts.md, A name is its last object's).
+    let fixture = MapFixture::new();
+    let mut file = ZeroHourMap::read(&map(8)).unwrap();
+    let name = |file: &mut ZeroHourMap, template: &str, name: &str| {
+        let object = (file.objects.iter_mut())
+            .find(|object| object.template == template)
+            .unwrap();
+        object.name = Some(name.to_owned());
+    };
+    name(&mut file, "AmericaTankCrusader", "Twin");
+    name(&mut file, "Rocks1", "Twin");
+    name(&mut file, "FortressWall", "Gate");
+    name(&mut file, "Nowhere", "Gate");
+    let mut names = ImportNames::default();
+    let map = read_map(&fixture.import(&file, &mut names, 3).unwrap().map);
+    let named: Vec<(&str, Option<&str>)> = (map.units.iter())
+        .map(|unit| (unit.unit_type.as_str(), unit.name.as_deref()))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("fortresswall", Some("Gate")),
+            ("americatankcrusader", None),
+            ("rocks1", Some("Twin")),
+        ]
+    );
 }
 
 #[test]

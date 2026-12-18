@@ -1,11 +1,13 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use campfire_common::DeclaredName;
 use campfire_geometry::Bounds;
 use campfire_math::{Num, Vec3};
 use campfire_script::{
-    IdNames, ScriptHandle, ScriptList, ScriptText, ScriptValue, plain_script_arg,
+    DataNode, DataTree, IdNames, ScriptHandle, ScriptList, ScriptText, ScriptValue,
+    plain_script_arg,
 };
 use campfire_sim::StableId;
 use campfire_values::{NameId, Names, PathId};
@@ -17,7 +19,7 @@ use crate::marker_tag::MarkerTag;
 use crate::placed_unit::PlacedUnit;
 
 /// `ctx.map`: the map's paths, by name, its markers, in the map's order, with the tags they hold,
-/// the units it places, and its bounds. A clone shares them, as each `ctx.map` read gives one.
+/// the units it places, its bounds, and its data file. A clone shares them, as each `ctx.map` read gives one.
 #[derive(Debug, Clone)]
 pub(crate) struct GameMap(Rc<MapFields>);
 
@@ -34,11 +36,13 @@ struct MapFields {
     /// Where each tag's run starts in `by_tag`, then where the last one ends.
     starts: Box<[u32]>,
     bounds: Bounds,
+    data: Option<Arc<DataTree>>,
 }
 
 /// What a `GameMap` is made of: its markers, their params as scripts read them, whose tags are
-/// among `tags`, as `GameMap::tag_names` makes them, the units it places, and its bounds.
-#[derive(Debug, Clone, Copy)]
+/// among `tags`, as `GameMap::tag_names` makes them, the units it places, its bounds and its data
+/// file.
+#[derive(Debug, Clone)]
 pub(crate) struct GameMapParts<'a> {
     pub(crate) markers: &'a [MarkerSpec],
     pub(crate) tags: &'a Names<MarkerTag>,
@@ -46,6 +50,8 @@ pub(crate) struct GameMapParts<'a> {
     /// The first of the placed units' ids, which run in the map's order.
     pub(crate) first: StableId,
     pub(crate) bounds: Bounds,
+    /// The map's data file, when it has one.
+    pub(crate) data: Option<Arc<DataTree>>,
 }
 
 impl GameMap {
@@ -67,6 +73,7 @@ impl GameMap {
             placed,
             first,
             bounds,
+            data,
         } = parts;
         let mut held: Vec<(MarkerTag, u32)> = Vec::new();
         for (at, marker) in markers.iter().enumerate() {
@@ -105,6 +112,7 @@ impl GameMap {
             by_tag: held.into_iter().map(|(_, at)| at).collect(),
             starts: starts.into_boxed_slice(),
             bounds,
+            data,
         }))
     }
 
@@ -125,9 +133,25 @@ impl GameMap {
         IdNames::of_list(self.0.paths.clone())
     }
 
+    /// Its data file's table, `()` for a map of none.
+    pub(crate) fn data(&self) -> ScriptValue {
+        let data = self.0.data.as_ref();
+        data.map_or(ScriptValue::UNIT, |tree| {
+            ScriptValue::of(DataNode::root(Arc::clone(tree)))
+        })
+    }
+
     /// The units the map places, in the map's order.
     pub(crate) fn units(&self) -> ScriptList {
         self.0.units.clone()
+    }
+
+    /// The unit it places at `index` of its units; `()` past them, and for a negative index.
+    pub(crate) fn unit(&self, index: i64) -> ScriptValue {
+        let unit = usize::try_from(index)
+            .ok()
+            .and_then(|at| self.0.units.get(at));
+        unit.cloned().unwrap_or(ScriptValue::UNIT)
     }
 
     /// The markers with tag `tag`, in the map's order.
@@ -217,6 +241,7 @@ mod tests {
             placed: &[],
             first: IdAllocator::default().allocate(),
             bounds: Bounds::new([Num::int(-2), Num::ZERO], [Num::int(4), Num::int(6)]).unwrap(),
+            data: None,
         };
         let map = GameMap::new(std::iter::empty::<ScriptText>(), parts);
         // Its corners lie on the ground.

@@ -10,6 +10,7 @@ pub(crate) mod map_bridge_counts;
 pub(crate) mod map_bridges;
 pub(crate) mod map_import;
 pub(crate) mod map_roads;
+pub(crate) mod map_scripts;
 pub(crate) mod road_buffer;
 pub(crate) mod road_decals;
 pub(crate) mod road_mesh;

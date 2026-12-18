@@ -17,6 +17,7 @@ use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
 use crate::zero_hour::loss::eject_drop_cause::EjectDropCause;
 use crate::zero_hour::loss::heal_drop_cause::HealDropCause;
 use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
+use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::power_drop_cause::PowerDropCause;
 use crate::zero_hour::loss::skipped_model::SkipReason;
@@ -143,6 +144,9 @@ pub enum ImportLoss {
     /// A name of the skirmish AI's data the import does not convert (09-zero-hour.md, A script
     /// keeps its parts and its parameters by type).
     Skirmish(Dropped<SkirmishDropCause>),
+    /// A part of a map's scripts the mode does not run, by the map's name and the part's
+    /// (map-scripts.md, A map's scripts run as its mode's).
+    MapScript(Dropped<MapScriptDropCause>),
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).
     Contain(Dropped<ContainDropCause>),
@@ -306,6 +310,7 @@ impl Display for ImportLoss {
             Self::Power(button) => write!(f, "a special power is not a cast: {button}"),
             Self::Sound(event) => write!(f, "a sound is not played whole: {event}"),
             Self::Skirmish(name) => write!(f, "a skirmish AI's name is not converted: {name}"),
+            Self::MapScript(part) => write!(f, "a map's script part is not run: {part}"),
             Self::Contain(contain) => {
                 write!(
                     f,
@@ -365,6 +370,7 @@ dropped_losses!(
     Power(PowerDropCause),
     Sound(SoundDropCause),
     Skirmish(SkirmishDropCause),
+    MapScript(MapScriptDropCause),
     Contain(ContainDropCause),
     Heal(HealDropCause),
     Crate(CrateDropCause),

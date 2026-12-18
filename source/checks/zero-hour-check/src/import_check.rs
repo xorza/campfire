@@ -14,9 +14,9 @@ use campfire_geometry::Grid;
 use campfire_import::{
     AnimationDropCause, BridgeDropCause, ButtonDropCause, ContainDropCause, CrateDropCause,
     DecoyDropCause, EffectDropCause, HealDropCause, HoleDropCause, ImportLoss, Imported,
-    PanelDropCause, PowerDropCause, RoadDropCause, SkirmishAiFile, SkirmishDropCause,
-    SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause, UpgradeDropCause,
-    WeaponDropCause, WindowDropCause,
+    MapScriptDropCause, PanelDropCause, PowerDropCause, RoadDropCause, SkirmishAiFile,
+    SkirmishDropCause, SoundDropCause, StateDropCause, StealthDropCause, SupplyDropCause,
+    UpgradeDropCause, WeaponDropCause, WindowDropCause,
 };
 use campfire_interaction::{EnterData, FireData, PickupData, RiderCount, RidesData};
 use campfire_math::{Num, Vec3};
@@ -43,18 +43,19 @@ use crate::decal_ground::DecalGround;
 use crate::error::CheckError;
 use crate::failure::{CheckFailure, Differs};
 use crate::golden::{Golden, Measured};
+use crate::map_scripts_counted::MapScriptsCounted;
 use crate::pins::{
     AvengerSteps, BikeSteps, BountySteps, BridgeCounts, CaptureSteps, CombatSteps, ConstructSteps,
     ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DrivenCounts,
     DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FenceSteps,
     FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
     GunshipSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, LineSteps, LookCounts,
-    MapCounts, MinesSteps, OrdersSteps, PanelCounts, PathSteps, PilotSteps, ProducedCounts,
-    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScramblerSteps,
-    SetsSteps, ShellCounts, SkirmishAiCounts, SkirmishTicks, SoundCounts, SpawnSteps, SpySteps,
-    StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures, SuperweaponSteps, SuppliedCounts,
-    SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps,
-    UpgradeSteps, UpgradedCounts, WorkerSteps,
+    MapCounts, MapScriptCounts, MinesSteps, OrdersSteps, PanelCounts, PathSteps, PilotSteps,
+    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
+    ScramblerSteps, SetsSteps, ShellCounts, SkirmishAiCounts, SkirmishTicks, SoundCounts,
+    SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures,
+    SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps,
+    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WallSteps, WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
@@ -839,6 +840,44 @@ impl ImportCheck<'_> {
             .extend(Differs::of(sounds, expected).map(CheckFailure::Sounds));
         self.measured.sounds = Some(sounds);
         info!(%sounds, "the sounds");
+        Ok(())
+    }
+
+    /// The maps of a file of scripts, their scripts, those of a group, their groups, conditions
+    /// and actions, and the parts dropped, by cause.
+    pub(crate) fn map_scripts(&mut self) -> Result<(), CheckError> {
+        let mut counts = MapScriptCounts {
+            maps: 0,
+            scripts: 0,
+            grouped: 0,
+            groups: 0,
+            conditions: 0,
+            actions: 0,
+            dropped: self.dropped(MapScriptDropCause::ALL, |loss| match loss {
+                ImportLoss::MapScript(part) => Some(part.cause),
+                _ => None,
+            }),
+        };
+        for package in self.packages.packages() {
+            let files = &package.package.files;
+            let paths = files.files_under("map");
+            for path in paths.filter(|path| path.as_str().ends_with("/data.toml")) {
+                let file: MapScriptsCounted = files.read_data(path)?;
+                counts.maps += 1;
+                counts.scripts += file.scripts.len();
+                counts.groups += file.groups.len();
+                for script in &file.scripts {
+                    counts.grouped += usize::from(script.group.is_some());
+                    counts.conditions += script.conditions.iter().map(Vec::len).sum::<usize>();
+                    counts.actions += script.actions.len() + script.actions_false.len();
+                }
+            }
+        }
+        let expected = self.pinned(|golden| golden.map_scripts, counts);
+        self.failures
+            .extend(Differs::of(counts, expected).map(CheckFailure::MapScripts));
+        self.measured.map_scripts = Some(counts);
+        info!(%counts, "the maps' scripts");
         Ok(())
     }
 
@@ -1687,6 +1726,14 @@ impl ImportCheck<'_> {
                     sideways = fence.sideways,
                     crossed = fence.crossed,
                     "player 1's Crusader drove across a chain-link fence, felling it to its side"
+                );
+            }
+            PlayOutcome::Wall(wall) => {
+                self.failures
+                    .extend(Differs::of(wall, WallSteps::expected()).map(CheckFailure::WallPlay));
+                info!(
+                    ?wall,
+                    "player 1's Crusader felled a wall, and the map's scripts the rest"
                 );
             }
             PlayOutcome::FireWall(fire_wall) => {

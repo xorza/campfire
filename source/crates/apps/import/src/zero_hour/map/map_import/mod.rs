@@ -24,6 +24,7 @@ use campfire_vision::{GridData, GridLooks};
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
+use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
 use crate::zero_hour::format::ini::water_ini::WaterTransparency;
 use crate::zero_hour::format::map::PATHFIND_CELL;
@@ -40,6 +41,7 @@ use crate::zero_hour::map::bridge_towers::{BridgeTowers, PlacedBridge, TowerSour
 use crate::zero_hour::map::ground_walls::GroundWalls;
 use crate::zero_hour::map::map_bridges::{BridgeSources, LaidBridges, MapBridges};
 use crate::zero_hour::map::map_roads::MapRoads;
+use crate::zero_hour::map::map_scripts::{MapScripts, ScriptNames};
 use crate::zero_hour::map::road_buffer::RoadBuffer;
 use crate::zero_hour::map::road_mesh::RoadGround;
 use crate::zero_hour::map::road_pieces::RoadPieces;
@@ -77,6 +79,8 @@ pub(crate) struct MapImport {
     /// Its play area and its starts on it; none for a map no skirmish plays, and for one whose
     /// start its bounds drop.
     pub(crate) starts: Option<MapStarts>,
+    /// The scripts a multiplayer match of it runs; none for a map no skirmish plays.
+    pub(crate) scripts: MapScripts,
 }
 
 /// A skirmish map's play area, its width and its depth in its heights' cells, and each of its
@@ -340,6 +344,7 @@ impl MapImport {
         });
         let mut towers = 0;
         let mut dropped_labels = BTreeSet::new();
+        let holders = Self::name_holders(file, ini);
         for (at, object) in file.objects.iter().enumerate() {
             if object.is_road_or_bridge() {
                 continue;
@@ -437,7 +442,8 @@ impl MapImport {
                     path: None,
                     from: None,
                     variation: variation.map(|placed| placed.place),
-                    name: object.name.clone(),
+                    name: (object.name.clone())
+                        .filter(|name| holders.get(name.as_str()) == Some(&at)),
                 };
                 if placed == PlacedAs::Bridge {
                     bridges.push(unit);
@@ -577,6 +583,17 @@ impl MapImport {
         // vision capability; 09-zero-hour.md, The grid looks by cells), the sections it gives,
         // then the units and markers of the mode's own.
         let deck_count = decks.len();
+        let starts = MapStarts::of(&file.heights, starts);
+        let scripts = if starts.is_some() {
+            let objects = holders.keys().map(|&name| name.to_owned()).collect();
+            let names = ScriptNames {
+                units: &bridges,
+                objects: &objects,
+            };
+            MapScripts::convert(&file.sides, names)?
+        } else {
+            MapScripts::default()
+        };
         let mut map = SectionWriter::default();
         map.section(&BoundsData(bounds))
             .section(&PlayData(Self::play(&file.heights, bounds)))
@@ -621,8 +638,24 @@ impl MapImport {
                 dropped: dropped_bridges,
                 towers,
             },
-            starts: MapStarts::of(&file.heights, starts),
+            starts,
+            scripts,
         })
+    }
+
+    /// The place among `file`'s objects of the one that holds each name, of those the game makes
+    /// an object of, of a template `ini` defines: the last of a name, as the script engine's cache
+    /// lists the objects newest first and finds a name's first (`ScriptEngine::createNamedCache`)
+    /// (map-scripts.md, A name is its last object's).
+    fn name_holders<'f>(file: &'f ZeroHourMap, ini: &ObjectIni) -> BTreeMap<&'f str, usize> {
+        let objects = file.objects.iter().enumerate().filter(|(_, object)| {
+            object.waypoint.is_none()
+                && !object.is_road_or_bridge()
+                && ini.named(&object.template).is_some()
+        });
+        objects
+            .filter_map(|(at, object)| Some((object.name.as_deref()?, at)))
+            .collect()
     }
 
     /// The text of a waypoint's name or path label, or an area's name, as a marker's param keeps

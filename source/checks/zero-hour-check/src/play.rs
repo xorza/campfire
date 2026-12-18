@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use crate::pins::{ALLIANCE_MAP, FENCE_MAP, MAP};
+use crate::pins::{ALLIANCE_MAP, FENCE_MAP, MAP, WALL_MAP};
 
 /// A play of the check, by the name its command line gives it.
 /// The golden file keys a play's work by the same name.
@@ -167,6 +167,9 @@ pub(crate) enum Play {
     /// GLA's hard skirmish AI keeps its tunnel guard in its tunnels, lets it out at America's
     /// tanks, and takes it back.
     TunnelGuard,
+    /// America's Crusader fells a fortress wall of Fallen Empire, whose map's scripts then kill
+    /// the arch beside it and damage the wall past it.
+    Wall,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
@@ -178,6 +181,7 @@ impl Play {
         match self {
             Self::Alliance | Self::SkirmishAi | Self::TunnelGuard => ALLIANCE_MAP,
             Self::Fence => FENCE_MAP,
+            Self::Wall => WALL_MAP,
             _ => MAP,
         }
     }

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::num::{NonZeroU8, NonZeroU32, NonZeroU64};
 
@@ -31,6 +31,7 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
+use crate::zero_hour::map::map_scripts::MapScripts;
 use crate::zero_hour::modifiers::mode_modifiers::ModeModifiers;
 use crate::zero_hour::rules::rules_names::{self, RulesNames};
 use crate::zero_hour::stages::color_choice::ColorChoice;
@@ -428,6 +429,8 @@ impl ModeImport<'_> {
             relations: Some(relations.collect()),
             params: Some(params),
             options: Some(options),
+            timers: Some(BTreeSet::from([declared(MapScripts::TIMER)])),
+            state: Some(MapScripts::state()),
             choices: Some(BTreeMap::from([
                 (FactionStart::choice(), faction),
                 (declared("start"), start_choice),

@@ -27,6 +27,7 @@ pub use crate::scripts::ctx::{Ctx, Params};
 pub use crate::scripts::ctx_fn::{CtxFn, Fallible, GetFn, MethodFn, Plain, WithCtx, WithoutCtx};
 pub use crate::scripts::data_section::DataSection;
 pub use crate::scripts::data_table::DataTable;
+pub use crate::scripts::data_tree::{DataNode, DataTree};
 pub use crate::scripts::error::{
     ApiError, CallError, Checked, CtxMisuse, FailureKind, ParamProblem, Refusal,
 };

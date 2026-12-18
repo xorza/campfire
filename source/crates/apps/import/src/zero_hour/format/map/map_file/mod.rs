@@ -10,6 +10,7 @@ use crate::zero_hour::format::map::chunk_reader::{ChunkReader, RawChunk};
 use crate::zero_hour::format::map::error::{Chunk, MapReadError, Packing};
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
 use crate::zero_hour::format::map::map_object::MapObject;
+use crate::zero_hour::format::map::map_side::MapSide;
 use crate::zero_hour::format::map::terrain::{
     BlendShape, BlendTile, CliffUv, Terrain, TerrainCell, TerrainFields, TextureClass,
 };
@@ -48,6 +49,8 @@ pub(crate) struct ZeroHourMap {
     /// The label of its name in the string table, its world dictionary's `mapName`; none for a map
     /// of none.
     pub(crate) name: Option<String>,
+    /// Its sides with their scripts, in the file's order (`SidesList`); none for a map of none.
+    pub(crate) sides: Vec<MapSide>,
 }
 
 /// The polygon triggers of a map: its water areas and the areas its scripts name.
@@ -137,7 +140,7 @@ impl ZeroHourMap {
             names,
             chunks: mut reader,
         } = ChunkFile::read(&bytes)?;
-        let mut chunks: [Option<RawChunk<'_>>; 7] = [const { None }; 7];
+        let mut chunks: [Option<RawChunk<'_>>; 8] = [const { None }; 8];
         let kinds = [
             Chunk::HeightMapData,
             Chunk::BlendTileData,
@@ -146,6 +149,7 @@ impl ZeroHourMap {
             Chunk::WorldInfo,
             Chunk::PolygonTriggers,
             Chunk::WaypointsList,
+            Chunk::SidesList,
         ];
         while !reader.is_empty() {
             let chunk = reader.chunk()?;
@@ -157,7 +161,16 @@ impl ZeroHourMap {
                 return Err(MapReadError::Twice(kinds[at]));
             }
         }
-        let [heights, terrain, objects, lighting, world, polygons, links] = chunks;
+        let [
+            heights,
+            terrain,
+            objects,
+            lighting,
+            world,
+            polygons,
+            links,
+            sides,
+        ] = chunks;
         let heights = Self::heights(heights.ok_or(MapReadError::Missing(Chunk::HeightMapData))?)?;
         let terrain = Self::terrain(
             terrain.ok_or(MapReadError::Missing(Chunk::BlendTileData))?,
@@ -179,6 +192,8 @@ impl ZeroHourMap {
             .transpose()?
             .unwrap_or_default();
         let links = links.map(Self::links).transpose()?.unwrap_or_default();
+        let sides = sides.map(|sides| MapSide::read_all(sides, &names));
+        let sides = sides.transpose()?.unwrap_or_default();
         Ok(Self {
             heights,
             terrain,
@@ -194,6 +209,7 @@ impl ZeroHourMap {
                 snow: world.snowy,
             },
             name: world.name,
+            sides,
         })
     }
 

@@ -117,17 +117,34 @@ fn the_start_spawns_the_map_then_runs_on_match_start_and_timers_never_fire_early
 fn a_script_reads_the_units_the_map_places() {
     // The arena places one unit, a tower of team a at (−8, 0) and of no name, which the map's
     // units give as its file holds it, beside the units the start spawned; its id is the one the
-    // load set aside, the match's first, 0, which the start spawned it with. The map's bounds run
-    // from (−10, −5) to (10, 6).
+    // load set aside, the match's first, 0, which the start spawned it with, and its handle the
+    // living tower's, which `unit` gives by its place, and none past it or before. The map's
+    // bounds run from (−10, −5) to (10, 6), and it has no data file.
     let script = "fn on_match_start(ctx) { let placed = ctx.map.units; let tower = placed[0]; \
                   let min = ctx.map.min; let max = ctx.map.max; \
                   ctx.state.phase = `${placed.len()} ${tower.unit_type} ${tower.team} \
                   ${tower.position.x} ${tower.position.z} ${tower.id} ${tower.name == ()} \
-                  ${min.x} ${min.z} ${max.x} ${max.z}`; }";
+                  ${tower.unit.id} ${tower.unit.is_alive} ${ctx.map.unit(0).id} \
+                  ${ctx.map.unit(1) == ()} ${ctx.map.unit(-1) == ()} \
+                  ${min.x} ${min.z} ${max.x} ${max.z} ${ctx.map.data == ()}`; }";
     let game = mode_match(script, ScriptLimits::ROOMY);
     assert_eq!(
         Mode::field(&game, "phase"),
-        StateValue::Text("1 tower a -8 0 0 true -10 -5 10 6".into())
+        StateValue::Text("1 tower a -8 0 0 true 0 true 0 true true -10 -5 10 6 true".into())
+    );
+    // A data file beside the map's is its data, read in place.
+    let read = "fn on_match_start(ctx) { let data = ctx.map.data; \
+                ctx.state.phase = `${data.get(\"scripts\").len()} \
+                ${data.get(\"scripts\").at(1).get(\"delay\")} ${data.get(\"none\") == ()}`; }";
+    let mut tree = mode_packages(read);
+    tree.edit(
+        MAP_DATA,
+        Edit::Create("[[scripts]]\ndelay = 0\n\n[[scripts]]\ndelay = 30\n"),
+    );
+    let game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    assert_eq!(
+        Mode::field(&game, "phase"),
+        StateValue::Text("2 30 true".into())
     );
     let first = StableId::from(StableNumber::new(0));
     let tower = Units::type_named(&game, "tower").unwrap();

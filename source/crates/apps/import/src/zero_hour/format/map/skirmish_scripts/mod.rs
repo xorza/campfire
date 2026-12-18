@@ -30,7 +30,8 @@ pub(crate) struct ScriptSide {
 
 impl SkirmishScripts {
     /// The file of `bytes`: its `PlayerScriptsList`, its `ScriptsPlayers`, the side of each list in
-    /// order, and its `ScriptTeams`; an error for a file of other than one side for each list.
+    /// order, and its `ScriptTeams`; an error for a file of other than one side for each list, or of a
+    /// call that names no kind, as the AI runs each by its name.
     pub(crate) fn read(bytes: &[u8]) -> Result<Self, MapReadError> {
         let ChunkFile { names, mut chunks } = ChunkFile::read(bytes)?;
         let mut lists = Vec::new();
@@ -50,6 +51,13 @@ impl SkirmishScripts {
                 }
                 _ => {}
             }
+        }
+        let mut scripts = lists.iter().flat_map(|list| {
+            let grouped = list.groups.iter().flat_map(|group| &group.scripts);
+            list.scripts.iter().chain(grouped)
+        });
+        if let Some(call) = scripts.find_map(|script| script.unnamed) {
+            return Err(call.into());
         }
         if lists.len() != sides.len() {
             return Err(MapReadError::Sides {
