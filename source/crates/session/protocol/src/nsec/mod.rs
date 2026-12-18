@@ -1,6 +1,6 @@
 use std::str;
 
-use secp256k1::{Keypair, Secp256k1, SecretKey};
+use secp256k1::Keypair;
 use zeroize::Zeroizing;
 
 use crate::nsec::error::NsecError;
@@ -37,8 +37,7 @@ pub fn encode_nsec(signer: &Signer) -> Zeroizing<String> {
 pub fn decode_nsec(bytes: &[u8]) -> Result<Keypair, NsecError> {
     let text = str::from_utf8(bytes).map_err(NsecError::NotText)?;
     let bytes = bech32::decode(NSEC, text.trim())?;
-    let secret = SecretKey::from_byte_array(&bytes).map_err(|_| NsecError::NotKey)?;
-    Ok(Keypair::from_secret_key(&Secp256k1::new(), &secret))
+    Keypair::from_secret_bytes(*bytes).map_err(|_| NsecError::NotKey)
 }
 
 #[cfg(test)]

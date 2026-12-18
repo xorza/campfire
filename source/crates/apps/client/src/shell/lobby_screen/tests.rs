@@ -131,7 +131,7 @@ fn texts(app: &mut App, control: LobbyControl) -> Vec<String> {
 
 /// The name of the test's player `player`'s key.
 fn key_name(player: u8) -> String {
-    let key = MainKey::new(TestKey::of(player).x_only_public_key().0.serialize());
+    let key = MainKey::new(TestKey::of(player).x_only_public_key().0.to_byte_array());
     PlayerName::of_key(&key).to_string()
 }
 
@@ -264,7 +264,7 @@ fn the_lobby_lists_its_modes_sessions_the_joinable_first_and_keeps_the_chosen_on
         phase: ListingPhase::Playing,
         ..fields(3, "arena", 0)
     };
-    let main = |player: u8| MainKey::new(TestKey::of(player).x_only_public_key().0.serialize());
+    let main = |player: u8| MainKey::new(TestKey::of(player).x_only_public_key().0.to_byte_array());
     let bot = |player_slot, name: &str| ListedSlot {
         player_slot,
         holder: SlotHolder::Bot {

@@ -19,7 +19,7 @@ const EXPIRATION: u64 = TestKey::NOW + 60;
 
 fn terms() -> SessionTerms {
     SessionTerms {
-        server_key: XOnlyPublicKey::from_byte_array(&[8; 32]).unwrap(),
+        server_key: XOnlyPublicKey::from_byte_array([8; 32]).unwrap(),
         tick_hz: NonZeroU32::new(30).unwrap(),
         inputs: InputRules {
             max_lead: Ticks::new(30),
@@ -89,7 +89,7 @@ fn a_server_takes_only_an_answer_to_its_challenge_over_its_binding() {
         Err(ConnectError::Expired)
     );
 
-    let elsewhere = XOnlyPublicKey::from_byte_array(&[9; 32]).unwrap();
+    let elsewhere = XOnlyPublicKey::from_byte_array([9; 32]).unwrap();
     let other_server = delegation(|granted| granted.server_key = elsewhere);
     let other_session = delegation(|granted| granted.session_id = SessionId::new([1; 32]));
     let other_key =

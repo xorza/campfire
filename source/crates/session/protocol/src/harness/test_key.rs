@@ -1,6 +1,6 @@
 use std::array;
 
-use secp256k1::{Keypair, Secp256k1, SecretKey};
+use secp256k1::Keypair;
 
 use crate::delegation::{Delegation, DelegationTerms};
 use crate::entropy::Entropy;
@@ -31,8 +31,7 @@ impl TestKey {
     /// The key whose secret is 32 bytes of `byte`: every byte but 0 and 255 gives one, as 32
     /// bytes of 255 pass the curve's order.
     pub fn of(byte: u8) -> Keypair {
-        let secret = SecretKey::from_byte_array(&[byte; 32]).expect("a secret key below the order");
-        Keypair::from_secret_key(&Secp256k1::new(), &secret)
+        Keypair::from_secret_bytes([byte; 32]).expect("a secret key below the order")
     }
 
     /// The key the tests' servers sign with.
@@ -71,7 +70,7 @@ impl TestKey {
     pub fn players() -> [PlayerKeys; Self::PLAYERS as usize] {
         let mut players: [PlayerKeys; Self::PLAYERS as usize] =
             array::from_fn(|player_slot| Self::pair(u8::try_from(2 * player_slot + 1).unwrap()));
-        players.sort_by_key(|keys| keys.main.x_only_public_key().0.serialize());
+        players.sort_by_key(|keys| keys.main.x_only_public_key().0.to_byte_array());
         players
     }
 
@@ -114,7 +113,7 @@ mod tests {
         assert_eq!(players[3].main, TestKey::player(3).main);
         let mains: Vec<[u8; 32]> = players
             .iter()
-            .map(|keys| keys.main.x_only_public_key().0.serialize())
+            .map(|keys| keys.main.x_only_public_key().0.to_byte_array())
             .collect();
         assert!(mains.is_sorted());
         assert_eq!(players[0].main, TestKey::of(15));
@@ -129,7 +128,7 @@ mod tests {
             .flat_map(|keys| [keys.main, keys.session])
             .chain([TestKey::server()])
             .collect();
-        keys.sort_by_key(Keypair::secret_bytes);
+        keys.sort_by_key(Keypair::to_secret_bytes);
         keys.dedup();
         assert_eq!(keys.len(), 2 * 8 + 2 * 2 + 1);
     }

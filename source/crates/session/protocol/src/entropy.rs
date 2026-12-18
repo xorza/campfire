@@ -1,4 +1,4 @@
-use secp256k1::{Keypair, Secp256k1, SecretKey};
+use secp256k1::Keypair;
 use zeroize::Zeroizing;
 
 /// What fills a key, a seed contribution, a challenge or BIP-340's auxiliary randomness.
@@ -39,14 +39,16 @@ fn keypair_of(mut fill: impl FnMut(&mut [u8; 32])) -> Keypair {
     loop {
         let mut secret = Zeroizing::new([0; 32]);
         fill(&mut secret);
-        if let Ok(secret) = SecretKey::from_byte_array(&secret) {
-            return Keypair::from_secret_key(&Secp256k1::new(), &secret);
+        if let Ok(key) = Keypair::from_secret_bytes(*secret) {
+            return key;
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use secp256k1::SecretKey;
+
     use super::*;
 
     #[test]
@@ -54,8 +56,8 @@ mod tests {
         // Zero is no secret key: the next draw, 32 bytes of 7, is the key.
         let mut draws = [[0; 32], [7; 32]].into_iter();
         let key = keypair_of(|bytes| *bytes = draws.next().unwrap());
-        let seven = SecretKey::from_byte_array(&[7; 32]).unwrap();
-        assert_eq!(key, Keypair::from_secret_key(&Secp256k1::new(), &seven));
+        let seven = SecretKey::from_secret_bytes([7; 32]).unwrap();
+        assert_eq!(key, Keypair::from_secret_key(&seven));
         assert_eq!(draws.next(), None);
         assert_eq!(Entropy::Fixed(7).keypair(), key);
     }

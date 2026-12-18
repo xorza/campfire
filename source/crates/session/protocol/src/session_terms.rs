@@ -81,7 +81,7 @@ impl SessionTerms {
         let release = self.release.as_str();
         let mut hasher = DomainHasher::new(SESSION_ID_DOMAIN);
         hasher
-            .update(&self.server_key.serialize())
+            .update(&self.server_key.to_byte_array())
             .update(&self.tick_hz.get().to_le_bytes())
             .update(&self.inputs.max_lead.get().to_le_bytes())
             .update(&self.inputs.max_payload_len.to_le_bytes())

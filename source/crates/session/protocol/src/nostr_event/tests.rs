@@ -26,7 +26,7 @@ fn an_event_nostr_wrote_reads_back_in_its_spelling_with_its_id_and_signature() {
     assert!(event.signature_holds());
     assert_eq!(
         event.pubkey,
-        Bytes32::new(TestKey::of(11).x_only_public_key().0.serialize())
+        Bytes32::new(TestKey::of(11).x_only_public_key().0.to_byte_array())
     );
     assert_eq!((event.created_at, event.kind), (1_700_000_000, 1));
     let tags = [&["t", "a\"b"][..], &["e", "x\u{0}y", ""]];

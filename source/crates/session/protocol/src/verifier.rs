@@ -1,20 +1,18 @@
-use secp256k1::{Secp256k1, VerifyOnly, XOnlyPublicKey, schnorr};
+use secp256k1::{XOnlyPublicKey, schnorr};
 
 use crate::signature::Signature;
 use crate::signed::{self, Signed};
 
-/// The context that checks signatures, and the scratch a message of no fixed length is written
-/// into, cleared and refilled, so no check allocates.
+/// What checks signatures, on the curve library's own context: the scratch a message of no fixed
+/// length is written into, cleared and refilled, so no check allocates.
 #[derive(Debug)]
 pub struct Verifier {
-    secp: Secp256k1<VerifyOnly>,
     message: Vec<u8>,
 }
 
 impl Verifier {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
-            secp: Secp256k1::verification_only(),
             message: Vec::new(),
         }
     }
@@ -41,7 +39,7 @@ impl Verifier {
         message: &[u8],
     ) -> bool {
         let signature = schnorr::Signature::from_byte_array(signature.to_bytes());
-        self.secp.verify_schnorr(&signature, message, key).is_ok()
+        schnorr::verify(&signature, message, key).is_ok()
     }
 }
 

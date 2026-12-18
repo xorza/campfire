@@ -166,7 +166,7 @@ impl Offering {
         checked.answered.sort_by_key(|(_, delegation)| {
             (
                 *delegation.main_key(),
-                delegation.terms().session_key.serialize(),
+                delegation.terms().session_key.to_byte_array(),
             )
         });
     }

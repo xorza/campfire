@@ -44,7 +44,7 @@ struct DeferredCheck {
 }
 
 impl SignatureChecks {
-    pub(super) fn new() -> Self {
+    pub(super) const fn new() -> Self {
         Self {
             verifier: Verifier::new(),
             message: Vec::new(),

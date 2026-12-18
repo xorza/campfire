@@ -106,7 +106,7 @@ fn held(player_slots: &[u32]) -> Vec<ListedSlot> {
                         .main
                         .x_only_public_key()
                         .0
-                        .serialize(),
+                        .to_byte_array(),
                 ),
                 name: None,
             },

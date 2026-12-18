@@ -58,11 +58,11 @@ impl Delegation {
         let tags = [
             custom(
                 DelegationTag::SessionKey,
-                Bytes32::new(terms.session_key.serialize()).to_string(),
+                Bytes32::new(terms.session_key.to_byte_array()).to_string(),
             ),
             custom(
                 DelegationTag::ServerKey,
-                Bytes32::new(terms.server_key.serialize()).to_string(),
+                Bytes32::new(terms.server_key.to_byte_array()).to_string(),
             ),
             custom(DelegationTag::SessionId, terms.session_id.to_string()),
             custom(
@@ -104,7 +104,7 @@ impl Delegation {
                 .ok_or(DelegationError::MalformedTag(delegation_tag))
         };
         let key = |delegation_tag: DelegationTag| {
-            XOnlyPublicKey::from_byte_array(&bytes(delegation_tag)?)
+            XOnlyPublicKey::from_byte_array(bytes(delegation_tag)?)
                 .ok()
                 .ok_or(DelegationError::MalformedTag(delegation_tag))
         };

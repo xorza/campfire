@@ -162,7 +162,7 @@ fn a_client_joins_only_the_session_its_server_offers_and_it_can_play() {
     assert_eq!(granted.session_key, TestKey::of(2).x_only_public_key().0);
     assert_eq!(
         delegation.main_key(),
-        &MainKey::new(TestKey::of(1).x_only_public_key().0.serialize())
+        &MainKey::new(TestKey::of(1).x_only_public_key().0.to_byte_array())
     );
     assert_eq!(
         (granted.seed_contribution, granted.expiration),

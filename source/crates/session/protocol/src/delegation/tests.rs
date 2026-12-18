@@ -13,7 +13,7 @@ fn main_key() -> Keypair {
 fn terms() -> DelegationTerms {
     DelegationTerms {
         session_key: TestKey::of(21).x_only_public_key().0,
-        server_key: XOnlyPublicKey::from_byte_array(&[41; 32]).unwrap(),
+        server_key: XOnlyPublicKey::from_byte_array([41; 32]).unwrap(),
         session_id: SessionId::new([31; 32]),
         seed_contribution: SeedContribution::new([51; 32]),
         expiration: TestKey::NOW + 86_400,
@@ -36,7 +36,7 @@ fn tags(change: impl FnOnce(&mut Vec<Vec<String>>)) -> Vec<Vec<String>> {
     let mut tags = vec![
         vec![
             DelegationTag::SessionKey.name().to_owned(),
-            Bytes32::new(terms().session_key.serialize()).to_string(),
+            Bytes32::new(terms().session_key.to_byte_array()).to_string(),
         ],
         vec![DelegationTag::ServerKey.name().to_owned(), "29".repeat(32)],
         vec![DelegationTag::SessionId.name().to_owned(), "1f".repeat(32)],
@@ -64,7 +64,7 @@ fn a_signed_delegation_reads_back_its_terms() {
     assert_eq!(delegation.terms(), &terms());
     assert_eq!(
         delegation.main_key(),
-        &MainKey::new(main_key().x_only_public_key().0.serialize())
+        &MainKey::new(main_key().x_only_public_key().0.to_byte_array())
     );
 
     // The event is of the delegation kind, with one tag per term in hex or decimal ([41; 32] is

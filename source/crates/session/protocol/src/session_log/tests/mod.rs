@@ -67,7 +67,7 @@ const DEPENDENCIES: [PackageFingerprint; 2] = [
 
 /// An x-only key of the bytes `[byte; 32]`, which must be the x of a point on the curve.
 fn x_only(byte: u8) -> XOnlyPublicKey {
-    XOnlyPublicKey::from_byte_array(&[byte; 32]).unwrap()
+    XOnlyPublicKey::from_byte_array([byte; 32]).unwrap()
 }
 
 fn server_key() -> XOnlyPublicKey {
@@ -892,7 +892,7 @@ fn a_delegation_for_another_server_or_session_is_refused() {
     // The id, as the protocol spells it (05-protocol-spec.md, Keys).
     let mut spelled = Hasher::new_derive_key("campfire/session-id/v7");
     spelled
-        .update(&server_key().serialize())
+        .update(&server_key().to_byte_array())
         .update(&300_u32.to_le_bytes())
         .update(&2_u64.to_le_bytes())
         .update(&4_u32.to_le_bytes())
@@ -1009,7 +1009,7 @@ fn frame(
 ) -> Vec<u8> {
     let mut bytes = b"campfire/session-log/v15".to_vec();
     let terms = &header.terms;
-    put(&mut bytes, &terms.server_key.serialize());
+    put(&mut bytes, &terms.server_key.to_byte_array());
     put(&mut bytes, &terms.tick_hz);
     put(&mut bytes, &terms.inputs.max_lead);
     put(&mut bytes, &terms.inputs.max_payload_len);
@@ -1142,7 +1142,7 @@ fn a_log_file_has_its_layout() {
     let expected = [
         &b"campfire/session-log/v15"[..],
         // The terms, and no session id: it is their hash.
-        &server_key().serialize(),
+        &server_key().to_byte_array(),
         // 300 ticks a second = 0b10_0101100: varint 0xAC 0x02. Max input lead 2, payload length
         // 4, inputs per tick 2.
         &[0xAC, 0x02, 2, 4, 2],

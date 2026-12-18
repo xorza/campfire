@@ -126,7 +126,7 @@ impl ServerListing {
         if event.kind() != Self::KIND {
             return Err(ListingError::WrongKind);
         }
-        let server_key = XOnlyPublicKey::from_byte_array(event.author().as_bytes())
+        let server_key = XOnlyPublicKey::from_byte_array(*event.author().as_bytes())
             .map_err(|_| ListingError::NoKey)?;
         let fields = ListingFields {
             session_id: Self::parsed(&event, ListingTag::Session)?,

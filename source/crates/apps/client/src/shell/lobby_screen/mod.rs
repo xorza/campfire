@@ -495,7 +495,7 @@ impl LobbyState {
 
     /// The name of the player's key.
     fn key_name(&self) -> PlayerName {
-        PlayerName::of_key(&MainKey::new(self.main.public_key().serialize()))
+        PlayerName::of_key(&MainKey::new(self.main.public_key().to_byte_array()))
     }
 
     /// Takes `text` as the player's name, writing the settings when it changes, which their

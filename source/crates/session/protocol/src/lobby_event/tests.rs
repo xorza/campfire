@@ -72,7 +72,7 @@ fn a_presence_writes_its_fields_in_tags_and_lives_for_its_lifetime() {
     assert_eq!(presence.event().content(), "");
     assert_eq!(
         *presence.author(),
-        MainKey::new(main.public_key().serialize())
+        MainKey::new(main.public_key().to_byte_array())
     );
     assert_eq!(presence.fields(), &fields(Some("Kassad")));
     // Here until it expires, 120 s on; one of a player who left is never here.
@@ -201,7 +201,10 @@ fn a_line_holds_its_mode_and_its_text_and_refuses_one_of_no_line() {
     assert_eq!(line.event().content(), "gg");
     assert_eq!(line.text(), &text);
     assert_eq!(line.mode(), mode());
-    assert_eq!(*line.author(), MainKey::new(main.public_key().serialize()));
+    assert_eq!(
+        *line.author(),
+        MainKey::new(main.public_key().to_byte_array())
+    );
     assert_eq!(LobbyLine::from_event(line.event().clone()).unwrap(), line);
     // A text untrimmed reads trimmed; one empty, past 255 characters or of a control character
     // is refused, as is a line of no mode.

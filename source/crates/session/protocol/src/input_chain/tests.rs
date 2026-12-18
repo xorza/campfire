@@ -1,5 +1,5 @@
 use blake3::Hasher;
-use secp256k1::{Secp256k1, schnorr};
+use secp256k1::schnorr;
 
 use super::*;
 use crate::harness::test_key::TestKey;
@@ -79,7 +79,6 @@ fn the_hash_and_the_signature_cover_every_field_in_their_layout() {
 
     // The session key signs `domain ‖ session id ‖ u32 player slot ‖ u64 seq ‖ head`, the seq being
     // the last input's: the signature holds over that message as secp256k1 checks it.
-    let secp = Secp256k1::verification_only();
     let (session_key, session) = (TestKey::of(21), SessionId::new([41; 32]));
     let mut chain = InputChain::new(PlayerSlot::new(1), root(1));
     chain.extend(Tick::new(0), b"a");
@@ -94,7 +93,7 @@ fn the_hash_and_the_signature_cover_every_field_in_their_layout() {
     .concat();
     let key = session_key.x_only_public_key().0;
     let schnorr = schnorr::Signature::from_byte_array(signature.to_bytes());
-    assert_eq!(secp.verify_schnorr(&schnorr, &message, &key), Ok(()));
+    assert_eq!(schnorr::verify(&schnorr, &message, &key), Ok(()));
 
     // Another session, key or head, and the signature does not hold.
     assert!(Verifier::new().verifies(&signature, &key, &chain.signed_head(session)));
