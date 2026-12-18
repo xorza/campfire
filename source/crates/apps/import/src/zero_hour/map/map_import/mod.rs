@@ -437,6 +437,7 @@ impl MapImport {
                     path: None,
                     from: None,
                     variation: variation.map(|placed| placed.place),
+                    name: object.name.clone(),
                 };
                 if placed == PlacedAs::Bridge {
                     bridges.push(unit);

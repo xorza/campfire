@@ -117,6 +117,7 @@ fn a_placed_unit_stands_its_height_above_the_ground_or_on_it() {
         unit_type = "rock"
         team = "neutral"
         position = [3, 2]
+        name = "Player1 Garrison1"
         "#,
     )
     .unwrap();
@@ -133,7 +134,10 @@ fn a_placed_unit_stands_its_height_above_the_ground_or_on_it() {
                 Num::int(45) / Num::int(2),
                 Num::int(-9) / Num::int(2)
             ),
-            rock(MapPoint::ground(3, 2), Num::ZERO, Num::ZERO),
+            PlacedUnitData {
+                name: Some("Player1 Garrison1".to_owned()),
+                ..rock(MapPoint::ground(3, 2), Num::ZERO, Num::ZERO)
+            },
         ]
     );
 }

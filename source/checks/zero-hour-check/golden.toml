@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "760124b41d78e7f151981a4d4116c221589282ff759c33c05320f9cecaf89603"
-rules = "f715c4c3f2b712fcd6eb6af43b4c70683f24ca658cb3024e2dccc2a7be3b51d4"
+game = "0f7cc4becc25d03cc1159783f83e7a7fee747ab92b20f50a013f54ad8504bfab"
+rules = "ada9d599f4998f40a7d731dd7f0ada7b7576e123e71262c0e66b082b7fee83d9"
 
 [map]
 heights = [270, 340]
@@ -181,7 +181,7 @@ scripts = 0
 grouped = 3873
 groups = 371
 teams = 1326
-dropped = [19, 0, 0, 0, 27]
+dropped = [19, 0, 0, 0, 21]
 
 [fought]
 weapons = 304
@@ -637,7 +637,7 @@ counts = [0, 1, 0, 0, 1, 0, 0]
 score = 0
 
 [skirmish_ai_bases]
-think_ops = 106603
+think_ops = 109398
 
 [[skirmish_ai_bases.held]]
 americaairfield = 1
@@ -680,13 +680,13 @@ glasupplystash = 1
 
 [[skirmish_ai_bases.drops]]
 unread = 0
-untaken = 8
+untaken = 9
 
 [skirmish_ai_bases.drops.unsent]
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 0
+no_target = 2
 no_place = 1
 no_stack = 0
 
@@ -705,7 +705,7 @@ no_build = 0
 unusable = 0
 path_full = 0
 no_rule = 0
-no_scan = 4
+no_scan = 5
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
@@ -1720,19 +1720,19 @@ searches = 9166
 cells = 567297
 
 [work.skirmish-ai]
-pairs = 92389
+pairs = 90701
 
 [work.skirmish-ai.scripts]
 action = 0
 modifier = 0
 mode = 1683
 ai = 0
-bot = 31904959
+bot = 32083249
 
 [work.skirmish-ai.routes]
-work = 364148794
-searches = 77943
-cells = 6546238
+work = 364162092
+searches = 78104
+cells = 6547828
 
 [work.drive]
 pairs = 27

@@ -4,8 +4,9 @@ use campfire_units::Variation;
 use campfire_values::{PathId, Team, UnitType};
 
 /// A unit of the map, names resolved: on its path, if it names one, turned by its angle in
-/// degrees if it has a box body, and of its variation, if it names one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// degrees if it has a box body, of its variation, if it names one, and of the name its map's
+/// scripts call it by, if it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlacedUnit {
     pub(crate) unit_type: UnitType,
     pub team: Team,
@@ -13,6 +14,7 @@ pub struct PlacedUnit {
     pub position: Vec3,
     pub(crate) angle: Num,
     pub(crate) variation: Option<Variation>,
+    pub(crate) name: Option<Box<str>>,
 }
 
 /// The path a placed unit is on, and the end it walks it from, if it walks it.

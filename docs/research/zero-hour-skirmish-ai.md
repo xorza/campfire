@@ -73,3 +73,14 @@ Read on 18 December 2026 from GeneralsX (`AIPlayer.cpp`, `AISkirmishPlayer.cpp`,
 - **The value in an area.** `evaluateSkirmishValueInArea` sums the build costs of the player's living, non-inert units inside the area, which `[Skirmish]My…` names of the AI's own start.
 - **A dozer to build.** `findDozer` skips a worker ferrying supplies and a dozer already building, and prefers the nearest idle one; a site whose dozer is gone gets another, and one whose dozer lives is resumed (`processBaseBuilding`).
 - **The money.** `PLAYER_GIVE_MONEY` deposits its amount; the expansions give 4,000, and the scripts give 200 to 20,000.
+
+## Garrisons, captures and transports
+
+Read on 18 December 2026 from GeneralsX (`ScriptActions.cpp`, `ScriptConditions.cpp`, `ActionManager.cpp`, `PartitionManager.cpp`, `PartitionSolver.cpp`, `WorldHeightMap.cpp`) and the install's `SkirmishScripts.scb`.
+
+- **The kinds.** The skirmish scripts call `NAMED_NOT_DESTROYED` 576 times and `TEAM_ENTER_NAMED` 288 times, each of a building `Player<n> Garrison<k>`, `TEAM_LOAD_TRANSPORTS` 33, `TEAM_CAPTURE_NEAREST_UNOWNED_FACTION_UNIT` 28, `TEAM_GARRISON_NEAREST_BUILDING` 18, `SKIRMISH_UNOWNED_FACTION_UNIT_EXISTS` 12, `SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE` 12, `TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE` 17 and `TEAM_GUARD_IN_TUNNEL_NETWORK` 4.
+- **A unit's name.** A map object's name is its dictionary's `objectName`, which `getUnitNamed` finds; `NAMED_NOT_DESTROYED` holds while that object exists and is not effectively dead.
+- **A garrison.** `doTeamGarrisonNearestBuilding` searches from the team's first member, the leader, without bound (`REALLY_FAR`), near to far: the internet centers for a `MONEY_HACKER` leader, else the buildings `canPlayerGarrison` passes, a living structure of a garrisonable contain, the player's own, or of a neutral relationship and empty. It fills each building's `getContainMax() - getContainCount()` from the members in their order, passing over a member not `INFANTRY` or of `NO_GARRISON`, each ordered to enter.
+- **A load.** `doLoadAllTransports` makes each `TRANSPORT` member a space of its `getContainMax()`, whatever it holds, and each other member an entry of its `TransportSlotCount`; the partition solver's `PREFER_FAST_SOLUTION` sorts both from the largest with `std::sort`, an unstable sort, and places each entry in the first space it fits, each placed member ordered to enter its transport, one of size 0 too.
+- **A capture.** `doTeamCaptureNearestUnownedFactionUnit` has the whole group enter the object, of an enemy or neutral player, disabled as `UNMANNED`, nearest the group's center in 2D, without bound; `evaluateSkirmishUnownedFactionUnitComparison` counts the neutral player's objects disabled so.
+- **An exit.** `doTeamExitAll` has each member exit what it rides (`aiExit`).

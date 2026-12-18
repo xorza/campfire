@@ -96,6 +96,9 @@ pub struct PlacedUnitData {
     pub from: Option<PathEnd>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variation: Option<u8>,
+    /// The name its map's scripts call it by, as an outside format names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// A named place of the map, which scripts read by its tags: a point, or the polygon of `region`,
@@ -236,6 +239,7 @@ pub(crate) mod internals {
                 path: None,
                 from: None,
                 variation: None,
+                name: None,
             }
         }
     }

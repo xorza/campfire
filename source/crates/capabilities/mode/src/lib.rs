@@ -30,14 +30,15 @@ use campfire_script::{
 };
 use campfire_sim::{Breach, Capability, IdAllocator, SimSystems, SimTick};
 use campfire_units::{
-    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, Owner, ScriptBook, SpawnAt,
-    Spawner, UnitEntity, UnitsSystems,
+    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, MapBook, Owner, ScriptBook,
+    SpawnAt, Spawner, UnitEntity, UnitsSystems,
 };
 use campfire_values::{Allegiance, Relations, Scalar, UnitType};
 use campfire_vision::VisionSystems;
 
 use crate::bounty_book::Bounty;
-use crate::game_map::GameMap;
+use crate::game_map::{GameMap, GameMapParts};
+use crate::map_unit::MapUnit;
 use crate::mode_api::ModeApi;
 use crate::mode_call::ModeCall;
 use crate::mode_hooks::{
@@ -426,6 +427,10 @@ impl Mode {
             placed,
             markers,
         } = map;
+        // The map's units take their ids at the load, before any unit spawns, so a script reads
+        // each one's id as the start spawns it.
+        let count = u64::try_from(placed.len()).expect("a map's units count in u64");
+        let first = world.resource_mut::<IdAllocator>().allocate_run(count);
         let names = world.resource::<MatchNames>().clone();
         let tags = names.tables().table::<MarkerTag>();
         let tags = tags.expect("the mode declares its marker tags");
@@ -433,12 +438,21 @@ impl Mode {
             .get_resource::<NavigationBook>()
             .map(|book| &book.paths);
         let path_names = paths.into_iter().flat_map(|paths| paths.names().texts());
-        let map = GameMap::new(path_names.map(ScriptText::from), &markers, tags, &placed);
+        let bounds = world.resource::<MapBook>().bounds;
+        let parts = GameMapParts {
+            markers: &markers,
+            tags,
+            placed: &placed,
+            first,
+            bounds,
+        };
+        let map = GameMap::new(path_names.map(ScriptText::from), parts);
         let script = ModeScript::new(setup.data, &setup.picks.options, map);
         let (data, player_slot_picks) = (setup.data, &setup.picks.player_slots);
         let start = MapStart {
             teams,
             placed,
+            first,
             relations,
         };
         let load = SpecLoad {
@@ -552,9 +566,9 @@ impl Mode {
         // The map's placed units are one batch: each stands before a capability reacts to any,
         // so the bodies that stand cost one update of what tracks them.
         Spawner::spawn_all(world, |batch| {
-            for placed in &book.placed {
+            for (place, placed) in (0..).zip(&book.placed) {
                 let at = SpawnAt {
-                    id: batch.world().resource_mut::<IdAllocator>().allocate(),
+                    id: MapUnit::id_of(book.first, place),
                     unit_type: placed.unit_type,
                     side: Allegiance {
                         team: placed.team,

@@ -186,23 +186,19 @@ impl Riders {
             .map(|owner| owner.player_slot());
         let side = spec.sides(held_by, owner);
         let room = spec.counts.room_of(size.get());
-        // A network's riders fill the capacity of each of its containers together
-        // (04-capabilities/interaction.md, A container may share its riders with its player's
-        // others), and a container of changes takes a rider of a change in place of the one it
-        // holds (04-capabilities/interaction.md, A rider may change its container).
+        // A container of changes takes a rider of a change alone (04-capabilities/interaction.md,
+        // A rider may change its container).
         let changes = &spec.changes;
         let changes_it = changes.is_empty()
             || (rider_unit.get::<UnitType>())
                 .is_some_and(|&typed| changes.iter().any(|change| change.unit_type == typed));
-        let held = match held_by.filter(|_| spec.network) {
-            _ if !changes.is_empty() => 0,
-            Some(player) => {
+        let held = riders.held(spec, || {
+            held_by.map(|player| {
                 let mut network = Network::default();
                 network.gather_world(world, player);
                 network.room(world)
-            }
-            None => riders.room(),
-        };
+            })
+        });
         let fits = held + u64::from(room) <= u64::from(spec.capacity);
         let hurt = spec.takes_life(rider_unit.get::<Life>());
         (!full && spec.admits(relation, tags) && side && fits && hurt && changes_it).then_some(room)

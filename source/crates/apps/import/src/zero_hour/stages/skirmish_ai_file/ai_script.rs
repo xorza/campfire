@@ -184,7 +184,7 @@ impl AiCall {
 
     /// The kinds of the conditions, then of the actions, that the rules package's bot runs,
     /// `packages/zero-hour/scripts/bot.rhai`, whose test finds each there.
-    pub(crate) const RUN: [&str; 60] = [
+    pub(crate) const RUN: [&str; 66] = [
         "condition_true",
         "flag",
         "counter",
@@ -199,6 +199,8 @@ impl AiCall {
         "skirmish_player_faction",
         "player_acquired_science",
         "team_has_units",
+        "named_not_destroyed",
+        "skirmish_unowned_faction_unit_exists",
         "team_destroyed",
         "team_inside_area_partially",
         "player_has_comparison_unit_type_in_trigger_area",
@@ -245,6 +247,10 @@ impl AiCall {
         "skirmish_move_to_approach_path",
         "skirmish_follow_approach_path",
         "team_exit_all",
+        "team_enter_named",
+        "team_garrison_nearest_building",
+        "team_load_transports",
+        "team_capture_nearest_unowned_faction_unit",
     ];
 
     /// The call of `call`, of the script `script`, its kind written down when the bot does not run

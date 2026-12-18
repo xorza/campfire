@@ -145,6 +145,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | Name | Form | Capability | Status | What it is |
 | --- | --- | --- | --- | --- |
 | `markers` | `(tag: text)`, `tag` a marker with tag | core | since 1.0 | the markers with `tag`, in the map's order |
+| `max` | read | core | since 1.0 | the corner of its bounds of the most `x` and `z`, on the ground, as no unit stands past |
+| `min` | read | core | since 1.0 | the corner of its bounds of the least `x` and `z`, on the ground, as no unit stands past |
 | `paths` | read, gives a list of path names | navigation | since 1.0 | the paths' names |
 | `units` | read | core | since 1.0 | the units the map places at the start, in the map's order, as its file holds them for every client, whether they live or not |
 
@@ -152,6 +154,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 
 | Name | Form | Capability | Status | What it is |
 | --- | --- | --- | --- | --- |
+| `id` | read | core | since 1.0 | the stable id it spawned with, as `unit.id` gives it: the match's first ids go to the map's units, in the map's order |
+| `name` | read | core | since 1.0 | the name the map's scripts call it by, `()` with none |
 | `position` | read | core | since 1.0 | its point as the map places it |
 | `team` | read, gives a team | core | since 1.0 | its team's name |
 | `unit_type` | read, gives a unit type | core | since 1.0 | its unit type's name |
@@ -227,7 +231,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `node_amount` | read | production | since 1.0 | the amount it holds as a node, `()` when it is no node |
 | `owner` | read | core | since 1.0 | its player, `()` with none |
 | `params` | read | core | since 1.0 | its unit type's params, unresolved |
-| `passengers` | read | interaction | planned | the units inside it, by stable id |
+| `passengers` | read | interaction | since 1.0 | the stable ids of the units inside it, in the order they entered, none for no container; read as its riders are received |
 | `path` | read, gives a path | navigation | since 1.0 | the name of the path it walks, `()` with none |
 | `points` | read | progression | since 1.0 | its unspent points, which a unit with the `level` track has |
 | `pool` | `(name: text)`, `name` a pool | stats | since 1.0 | the current amount of its pool `name` |
@@ -236,6 +240,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `queue` | read, gives a list of unit type names | production | since 1.0 | the unit types its queue trains, first the one under way, none with no queue |
 | `radius` | read | core | since 1.0 | its body's radius, 0 with no body, `()` for a box |
 | `recent_attackers` | `(ms: ms)` | combat | since 1.0 | the living units that struck it within the last `ms`, rounded up to whole ticks |
+| `room` | read | interaction | since 1.0 | the room its container has left, its network's for a network's, `()` for no container; read as its riders are received |
+| `room_of` | `(rider: Unit)` | interaction | since 1.0 | the room `rider` would take of its container, as the container counts its riders, `()` when it is no container or `rider` rides nothing |
 | `site_progress` | read | production | since 1.0 | the share of its build's time its site reached, from 0 to 1, `()` when it is no site |
 | `spawn_position` | read | core | since 1.0 | where it spawned, where it respawns; `()` with none |
 | `stat` | `(name: text)`, `name` a stat | stats | since 1.0 | its value of a stat the mode declares |

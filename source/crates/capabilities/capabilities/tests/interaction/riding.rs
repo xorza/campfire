@@ -1784,6 +1784,70 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
 }
 
 #[test]
+fn a_script_reads_a_containers_riders_and_the_room_it_has_left() {
+    // A cast's script reads its target's passengers, its room left and the room its caster, of
+    // size 2, would take, and fails when they are not as expected. Player 0's humvee of 3 by
+    // sizes holds a walking caster, of size 1: 3 - 1 = 2 left, of which the caster takes 2.
+    // Player 0's two tunnels of 3, one each, share the room their network has left, 3 - 1 = 2,
+    // the second holding no rider itself, and the caster takes 1. A caster is no container: none
+    // inside, and no room. A second probe expects of the second tunnel what the humvee reads, and
+    // fails, as the script's check does.
+    let (mut game, rides) = Rides::load();
+    let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
+    let tunnel = container(&mut game, rides.tunnel, 2, 0, Some(0));
+    let other = container(&mut game, rides.tunnel, 4, 0, Some(0));
+    let walker = rider(&mut game, "walking caster", 1, 0, 0);
+    let tunneler = rider(&mut game, "walking caster", 3, 0, 0);
+    let bare = Spawn::named(&game, "caster", (6, 0, 0))
+        .team(Team::new(0))
+        .place(&mut game);
+    let id = |unit: StableId| u64::from(unit);
+    let expected = [
+        (humvee, format!("[{}] 2 2", id(walker))),
+        (tunnel, format!("[{}] 2 1", id(tunneler))),
+        (other, "[] 2 1".to_owned()),
+        (bare, "[]  ".to_owned()),
+    ];
+    let entry = |unit: StableId, read: &str| format!("\"{}\": \"{read}\"", id(unit));
+    let table: Vec<String> = (expected.iter())
+        .map(|(unit, read)| entry(*unit, read))
+        .collect();
+    let script = format!(
+        "fn on_resolve(ctx, caster, target) {{ let expected = #{{ {} }}; \
+         let read = `${{target.passengers}} ${{target.room}} ${{target.room_of(caster)}}`; \
+         if read != expected[`${{target.id}}`] {{ throw read; }} }}",
+        table.join(", ")
+    );
+    let wrong = script.replace(&entry(other, "[] 2 1"), &entry(other, &expected[0].1));
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let data = ActionData {
+        keys: ActionKeys {
+            range: Some(Ranked::One(RangeField::Range(ActionRange::meters(
+                Num::int(20),
+            )))),
+            script: Some(PackagePath::parse("probe.rhai").unwrap()),
+            ..ActionData::of(unit(), CastData::default()).keys
+        },
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let [probe, checker] = [("probe", &script), ("wrong", &wrong)].map(|(name, text)| {
+        let action = Abilities::load(&mut game, name, &data, text);
+        Spawn::named(&game, "caster", (-3, 0, 0))
+            .team(Team::new(0))
+            .parts(Abilities::caster_parts(action, 1))
+            .place(&mut game)
+    });
+    enter(&mut game, 0, walker, humvee);
+    enter(&mut game, 0, tunneler, tunnel);
+    for (target, _) in &expected {
+        Abilities::cast(&mut game, probe, ActionTarget::Unit(*target));
+    }
+    assert_eq!(failed(&mut game), []);
+    Abilities::cast(&mut game, checker, ActionTarget::Unit(other));
+    assert_eq!(failed(&mut game).len(), 1);
+}
+
+#[test]
 fn a_riders_timers_wait_inside_and_act_on_its_first_tick_out() {
     let (mut game, rides) = Rides::load();
     // A rider whose life ends with tick 10 enters in tick 3: its end comes inside, where nothing

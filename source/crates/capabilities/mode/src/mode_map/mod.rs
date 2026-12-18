@@ -158,6 +158,7 @@ impl ModeMap {
                 position: map.placed_at(&unit.position, unit.height)?,
                 angle: unit.angle,
                 variation,
+                name: unit.name.as_deref().map(Box::from),
             });
         }
         let markers = Self::markers(map, team)?;

@@ -1,7 +1,8 @@
-use campfire_common::Tick;
+use campfire_common::{StableNumber, Tick};
 use campfire_mode::internals::MarkerOf;
 use campfire_script::CapabilityRefusal;
 use campfire_sim::Position;
+use campfire_sim::internals::SimWorldInternals;
 use campfire_values::Named;
 
 use super::*;
@@ -114,16 +115,23 @@ fn the_start_spawns_the_map_then_runs_on_match_start_and_timers_never_fire_early
 
 #[test]
 fn a_script_reads_the_units_the_map_places() {
-    // The arena places one unit, a tower of team a at (−8, 0), which the map's units give as its
-    // file holds it, beside the units the start spawned.
+    // The arena places one unit, a tower of team a at (−8, 0) and of no name, which the map's
+    // units give as its file holds it, beside the units the start spawned; its id is the one the
+    // load set aside, the match's first, 0, which the start spawned it with. The map's bounds run
+    // from (−10, −5) to (10, 6).
     let script = "fn on_match_start(ctx) { let placed = ctx.map.units; let tower = placed[0]; \
+                  let min = ctx.map.min; let max = ctx.map.max; \
                   ctx.state.phase = `${placed.len()} ${tower.unit_type} ${tower.team} \
-                  ${tower.position.x} ${tower.position.z}`; }";
+                  ${tower.position.x} ${tower.position.z} ${tower.id} ${tower.name == ()} \
+                  ${min.x} ${min.z} ${max.x} ${max.z}`; }";
     let game = mode_match(script, ScriptLimits::ROOMY);
     assert_eq!(
         Mode::field(&game, "phase"),
-        StateValue::Text("1 tower a -8 0".into())
+        StateValue::Text("1 tower a -8 0 0 true -10 -5 10 6".into())
     );
+    let first = StableId::from(StableNumber::new(0));
+    let tower = Units::type_named(&game, "tower").unwrap();
+    assert_eq!(game.try_part::<UnitType>(first), Some(&tower));
 }
 
 #[test]

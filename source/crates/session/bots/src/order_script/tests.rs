@@ -1,9 +1,11 @@
 use campfire_actions::ActionTarget;
-use campfire_capabilities::{GroundLocation, Location, MarkerLocation, NearLocation};
+use campfire_capabilities::{GroundLocation, Location, MarkerLocation, NearLocation, UnitRef};
+use campfire_common::StableNumber;
 use campfire_items::ItemsDirective;
 use campfire_math::Num;
 use campfire_orders::OrdersDirective;
 use campfire_progression::ProgressionDirective;
+use campfire_sim::StableId;
 use campfire_units::{BuildTarget, MapPoint};
 use campfire_values::FilterData;
 
@@ -185,11 +187,12 @@ fn an_order_names_its_units_by_type_its_slot_and_item_by_name_its_target_by_a_fi
          [[order]]\ntick = 6\ndirective.orders.move.to.marker = \"east_spawn\"\n\
          [[order]]\ntick = 7\nunits = \"dozer\"\ndirective.orders.build = { slot = \"barracks\", target.point = \
          { at = { near = { marker = \"west_spawn\" }, gap = \"2.5\", steps = 8 }, angle = 0 } }\n\
-         [[order]]\ntick = 8\ndirective.orders.attack_move.to = [10, \"-2.5\"]\n",
+         [[order]]\ntick = 8\ndirective.orders.attack_move.to = [10, \"-2.5\"]\n\
+         [[order]]\ntick = 9\ndirective.orders.enter.target.id = 7\n",
     )
     .unwrap();
     let num = |value| Num::from_int(value).unwrap();
-    let filter = |text| FilterData::parse(text).unwrap();
+    let filter = |text| UnitRef::Nearest(FilterData::parse(text).unwrap());
     let marker = |text| Location::Marker(MarkerLocation { marker: name(text) });
     let typed = |text| ScriptedUnits::Typed(name(text));
     let build = OrdersDirective::Build {
@@ -261,6 +264,15 @@ fn an_order_names_its_units_by_type_its_slot_and_item_by_name_its_target_by_a_fi
             8,
             Directive::Orders(OrdersDirective::AttackMove {
                 to: at(num(10), num(-3) + Num::HALF),
+            }),
+        ),
+        // A unit by the stable id a think read, as `unit.id` gives it.
+        order(
+            9,
+            Directive::Orders(OrdersDirective::Enter {
+                target: UnitRef::Id {
+                    id: StableId::from(StableNumber::new(7)),
+                },
             }),
         ),
     ];

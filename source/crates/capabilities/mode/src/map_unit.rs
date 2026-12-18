@@ -1,26 +1,45 @@
+use campfire_common::StableNumber;
 use campfire_math::Vec3;
-use campfire_script::{ScriptHandle, plain_script_arg};
+use campfire_script::{ScriptHandle, ScriptText, plain_script_arg};
+use campfire_sim::StableId;
 use campfire_values::{Team, UnitType};
 
 use crate::placed_unit::PlacedUnit;
 
-/// A unit the map places at the start, as `ctx.map.units` lists it: its unit type, its team and
-/// its point, which the map's file holds for every client, whether the unit still lives or not
+/// A unit the map places at the start, as `ctx.map.units` lists it: its unit type, its team, its
+/// point, which the map's file holds for every client, whether the unit still lives or not, the
+/// stable id the load set aside for it, which the start spawns it with, and the name its map's
+/// scripts call it by, if it has one
 /// (04-capabilities/00-overview.md, A script reads what the map places).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct MapUnit {
     pub(crate) unit_type: UnitType,
     pub(crate) team: Team,
     pub(crate) position: Vec3,
+    pub(crate) id: StableId,
+    pub(crate) name: Option<ScriptText>,
 }
 
-impl From<&PlacedUnit> for MapUnit {
-    fn from(placed: &PlacedUnit) -> Self {
+impl MapUnit {
+    /// The map's unit `placed`, the map's `at`th, of the map's units whose ids run from `first`.
+    pub(crate) fn of(first: StableId, at: u64, placed: &PlacedUnit) -> Self {
         Self {
             unit_type: placed.unit_type,
             team: placed.team,
             position: placed.position,
+            id: Self::id_of(first, at),
+            name: placed.name.as_deref().map(ScriptText::from),
         }
+    }
+
+    /// The stable id of the map's unit of place `at`, of the map's units whose ids run from
+    /// `first`, in the map's order.
+    pub(crate) fn id_of(first: StableId, at: u64) -> StableId {
+        let id = first
+            .get()
+            .checked_add(at)
+            .expect("the load set the map's ids aside");
+        StableId::from(StableNumber::new(id))
     }
 }
 

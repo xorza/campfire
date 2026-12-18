@@ -2,9 +2,12 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use campfire_common::DeclaredName;
+use campfire_geometry::Bounds;
+use campfire_math::{Num, Vec3};
 use campfire_script::{
     IdNames, ScriptHandle, ScriptList, ScriptText, ScriptValue, plain_script_arg,
 };
+use campfire_sim::StableId;
 use campfire_values::{NameId, Names, PathId};
 
 use crate::map_unit::MapUnit;
@@ -14,12 +17,12 @@ use crate::marker_tag::MarkerTag;
 use crate::placed_unit::PlacedUnit;
 
 /// `ctx.map`: the map's paths, by name, its markers, in the map's order, with the tags they hold,
-/// and the units it places. A clone shares them, as each `ctx.map` read gives one.
-#[derive(Debug, Clone, Default)]
+/// the units it places, and its bounds. A clone shares them, as each `ctx.map` read gives one.
+#[derive(Debug, Clone)]
 pub(crate) struct GameMap(Rc<MapFields>);
 
 /// The fields of a `GameMap`.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct MapFields {
     paths: ScriptList,
     markers: Box<[Marker]>,
@@ -30,6 +33,19 @@ struct MapFields {
     by_tag: Box<[u32]>,
     /// Where each tag's run starts in `by_tag`, then where the last one ends.
     starts: Box<[u32]>,
+    bounds: Bounds,
+}
+
+/// What a `GameMap` is made of: its markers, their params as scripts read them, whose tags are
+/// among `tags`, as `GameMap::tag_names` makes them, the units it places, and its bounds.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GameMapParts<'a> {
+    pub(crate) markers: &'a [MarkerSpec],
+    pub(crate) tags: &'a Names<MarkerTag>,
+    pub(crate) placed: &'a [PlacedUnit],
+    /// The first of the placed units' ids, which run in the map's order.
+    pub(crate) first: StableId,
+    pub(crate) bounds: Bounds,
 }
 
 impl GameMap {
@@ -43,14 +59,15 @@ impl GameMap {
         Names::all_of(names).expect("each tag once, below the limit")
     }
 
-    /// The map of `paths`, by name, `markers`, their params as scripts read them, whose tags are
-    /// among `tags`, as `tag_names` makes them, and the units of `placed`.
-    pub(crate) fn new(
-        paths: impl Iterator<Item = ScriptText>,
-        markers: &[MarkerSpec],
-        tags: &Names<MarkerTag>,
-        placed: &[PlacedUnit],
-    ) -> Self {
+    /// The map of `paths`, by name, and of `parts`.
+    pub(crate) fn new(paths: impl Iterator<Item = ScriptText>, parts: GameMapParts<'_>) -> Self {
+        let GameMapParts {
+            markers,
+            tags,
+            placed,
+            first,
+            bounds,
+        } = parts;
         let mut held: Vec<(MarkerTag, u32)> = Vec::new();
         for (at, marker) in markers.iter().enumerate() {
             let at = u32::try_from(at).expect("markers fit u32");
@@ -82,12 +99,25 @@ impl GameMap {
         Self(Rc::new(MapFields {
             paths: paths.map(ScriptValue::of).collect(),
             markers: markers.collect(),
-            units: (placed.iter())
-                .map(|placed| ScriptValue::of(MapUnit::from(placed)))
+            units: ((0..).zip(placed))
+                .map(|(at, placed)| ScriptValue::of(MapUnit::of(first, at, placed)))
                 .collect(),
             by_tag: held.into_iter().map(|(_, at)| at).collect(),
             starts: starts.into_boxed_slice(),
+            bounds,
         }))
+    }
+
+    /// The corner of its bounds of the least `x` and `z`, on the ground.
+    pub(crate) fn min(&self) -> Vec3 {
+        let [x, z] = self.0.bounds.min();
+        Vec3::new(x, Num::ZERO, z)
+    }
+
+    /// The corner of its bounds of the most `x` and `z`, on the ground.
+    pub(crate) fn max(&self) -> Vec3 {
+        let [x, z] = self.0.bounds.max();
+        Vec3::new(x, Num::ZERO, z)
     }
 
     /// The paths' names, by path.
@@ -149,9 +179,12 @@ mod tests {
     use std::collections::BTreeMap;
 
     use campfire_common::DeclaredName;
+    use campfire_geometry::Bounds;
+    use campfire_math::{Num, Vec3};
     use campfire_script::ScriptText;
+    use campfire_sim::IdAllocator;
 
-    use crate::game_map::GameMap;
+    use crate::game_map::{GameMap, GameMapParts};
     use crate::marker_spec::MarkerSpec;
 
     #[test]
@@ -178,7 +211,17 @@ mod tests {
         let spawn_tags = ["spawn", "start"].map(|tag| DeclaredName::new(tag).unwrap());
         let marked = markers.iter().flat_map(|marker| &marker.tags);
         let tags = GameMap::tag_names(marked.chain(&spawn_tags));
-        let map = GameMap::new(std::iter::empty::<ScriptText>(), &markers, &tags, &[]);
+        let parts = GameMapParts {
+            markers: &markers,
+            tags: &tags,
+            placed: &[],
+            first: IdAllocator::default().allocate(),
+            bounds: Bounds::new([Num::int(-2), Num::ZERO], [Num::int(4), Num::int(6)]).unwrap(),
+        };
+        let map = GameMap::new(std::iter::empty::<ScriptText>(), parts);
+        // Its corners lie on the ground.
+        assert_eq!(map.min(), Vec3::new(Num::int(-2), Num::ZERO, Num::ZERO));
+        assert_eq!(map.max(), Vec3::new(Num::int(4), Num::ZERO, Num::int(6)));
         assert_eq!(
             tags.texts().collect::<Vec<_>>(),
             ["camp", "exit", "spawn", "start"]

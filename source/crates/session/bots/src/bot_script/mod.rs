@@ -2,7 +2,6 @@ use bevy_ecs::resource::Resource;
 use campfire_capabilities::{Directive, NamedRefs, Order, ThinkOrder};
 use campfire_common::{PlayerSlot, Tick};
 use campfire_math::{Num, Vec3};
-use campfire_names::Filter;
 use campfire_orders::OrdersDirective;
 use campfire_players::OrderUnits;
 use campfire_production::PlaceSearch;
@@ -16,7 +15,7 @@ use crate::bot_script::bot_names::BotNames;
 use crate::bot_script::bot_sink::BotSink;
 use crate::bot_script::error::{BotScriptError, OrderUnsent};
 use crate::bot_view::{BotView, UnitRole};
-use crate::loaded::{ActionName, Loaded, LoadedPlace};
+use crate::loaded::{ActionName, Loaded, LoadedPlace, LoadedUnit};
 use crate::order_script::{OrderScript, ScriptedInput, ScriptedUnits};
 
 pub(crate) mod bot_buffers;
@@ -352,55 +351,58 @@ impl<S: TeamSight> DueRefs<'_, '_, '_, S> {
             .expect("an order of a slot finds its units' place of it first")
     }
 
-    /// The nearest unit `filter` selects that the order takes as `role`.
-    fn nearest(&self, role: UnitRole, filter: Filter) -> Result<StableId, OrderUnsent> {
-        self.view
-            .nearest(self.units, role, filter)
-            .ok_or(OrderUnsent::NoTarget)
+    /// The unit `unit` names that the order takes as `role`: the nearest its filter selects, or
+    /// the one of its id.
+    fn target(&self, role: UnitRole, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        let found = match unit {
+            LoadedUnit::Nearest(filter) => self.view.nearest(self.units, role, filter),
+            LoadedUnit::Id(id) => self.view.taken(self.units, role, id),
+        };
+        found.ok_or(OrderUnsent::NoTarget)
     }
 }
 
 impl<S: TeamSight> RefMap<Loaded, Ids> for DueRefs<'_, '_, '_, S> {
     type Error = OrderUnsent;
 
-    fn unit(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Seen, unit)
+    fn unit(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Seen, unit)
     }
 
-    fn attack(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Attacked, unit)
+    fn attack(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Attacked, unit)
     }
 
-    fn forced(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Forced, unit)
+    fn forced(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Forced, unit)
     }
 
-    fn aimed(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Aimed(self.order_slot()), unit)
+    fn aimed(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Aimed(self.order_slot()), unit)
     }
 
-    fn used(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Used, unit)
+    fn used(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Used, unit)
     }
 
-    fn entered(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Entered, unit)
+    fn entered(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Entered, unit)
     }
 
-    fn repaired(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Repaired, unit)
+    fn repaired(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Repaired, unit)
     }
 
-    fn docked(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Docked, unit)
+    fn docked(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Docked, unit)
     }
 
-    fn shop(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Shop, unit)
+    fn shop(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Shop, unit)
     }
 
-    fn site(&mut self, unit: Filter) -> Result<StableId, OrderUnsent> {
-        self.nearest(UnitRole::Site(self.order_slot()), unit)
+    fn site(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
+        self.target(UnitRole::Site(self.order_slot()), unit)
     }
 
     fn slot(&mut self, _: ActionName) -> Result<u8, OrderUnsent> {

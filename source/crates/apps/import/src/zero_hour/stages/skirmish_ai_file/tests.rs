@@ -22,7 +22,10 @@ const OBJECTS: &str = "Object AmericaCommandCenter\n  KindOf = STRUCTURE COMMAND
     Object AmericaVehicleHumvee\nEnd\n\
     Object SupplyDock\n  KindOf = STRUCTURE\n  Geometry = CYLINDER\n  GeometryMajorRadius = 25\n\
     Behavior = SupplyWarehouseDockUpdate M1\n    StartingBoxes = 400\n  End\nEnd\n\
-    Object SupplyPile\n  Behavior = SupplyWarehouseDockUpdate M1\n  End\nEnd\n";
+    Object SupplyPile\n  Behavior = SupplyWarehouseDockUpdate M1\n  End\nEnd\n\
+    Object House\n  KindOf = STRUCTURE\n  Behavior = GarrisonContain M1\n  End\nEnd\n\
+    Object Shed\n  KindOf = STRUCTURE\n  Behavior = GarrisonContain M1\n  End\nEnd\n\
+    Object Wagon\n  Behavior = GarrisonContain M1\n  End\nEnd\n";
 
 fn name(text: &str) -> DeclaredName {
     DeclaredName::new(text).unwrap()
@@ -95,6 +98,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         "AmericaInfantryRanger",
         "SupplyDock",
         "SupplyPile",
+        "House",
+        "Wagon",
     ];
     let types = ImportedTypes::new(
         typed
@@ -219,6 +224,9 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         ])
     );
     assert_eq!(file.supply_sources, [name("supplydock")]);
+    // The garrisons: the house, a structure of a garrison; not the shed, of no type, nor the
+    // wagon, no structure; and none of them among the structures the scripts name.
+    assert_eq!(file.garrisons, [name("house")]);
     // Each parameter by its type: the counter's name, the comparison's operator, the integer,
     // the object type's unit type, the point, the perk, the science of no perk lost, the
     // upgrade's modifier, the upgrade of no research lost, the flag, the real, and the paths in

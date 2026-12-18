@@ -246,6 +246,24 @@ impl<S: TeamSight> BotView<'_, '_, S> {
         })
     }
 
+    /// The unit `id`, when its team sees it, its tags let it be a target, and the order of one of
+    /// `units` takes it as `role`, as `nearest` takes one; none else.
+    pub(crate) fn taken(
+        &self,
+        units: &[StableId],
+        role: UnitRole,
+        id: StableId,
+    ) -> Option<StableId> {
+        let (_, _, &team, ..) = self.units.get(self.index.get(units[0])?).ok()?;
+        let (&found, _, _, _, tags, dead) = self.units.get(self.index.get(id)?).ok()?;
+        let tags = tags.copied().unwrap_or_default();
+        let target = !dead && !tags.properties.blocks(Block::Target);
+        let taken = target
+            && self.seen.sees(team, found)
+            && units.iter().any(|&unit| self.takes(unit, role, found));
+        taken.then_some(found)
+    }
+
     /// Whether one of the weapons of the unit `unit` selects `target`, as its attack order's test
     /// does.
     pub(crate) fn may_attack(&self, unit: StableId, target: StableId) -> bool {

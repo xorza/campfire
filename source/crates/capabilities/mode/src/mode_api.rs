@@ -567,6 +567,24 @@ impl ModeApi {
                      them for every client, whether they live or not",
                 ),
                 |map: &mut GameMap| map.units(),
+            )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "min",
+                    "the corner of its bounds of the least `x` and `z`, on the ground, as no unit \
+                     stands past",
+                ),
+                |map: &mut GameMap| map.min(),
+            )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "max",
+                    "the corner of its bounds of the most `x` and `z`, on the ground, as no unit \
+                     stands past",
+                ),
+                |map: &mut GameMap| map.max(),
             );
         let placed =
             |name, description| MemberDecl::field(ApiHolder::of::<MapUnit>(), name, description);
@@ -582,6 +600,22 @@ impl ModeApi {
             .bind(
                 placed("position", "its point as the map places it"),
                 |unit: &mut MapUnit| unit.position,
+            )
+            .bind(
+                placed(
+                    "id",
+                    "the stable id it spawned with, as `unit.id` gives it: the match's first ids \
+                     go to the map's units, in the map's order",
+                ),
+                // The id's bits as an int, as `unit.id` gives them.
+                |unit: &mut MapUnit| u64::from(unit.id).cast_signed(),
+            )
+            .bind(
+                placed(
+                    "name",
+                    "the name the map's scripts call it by, `()` with none",
+                ),
+                |unit: &mut MapUnit| (unit.name.clone()).map_or(ScriptValue::UNIT, ScriptValue::of),
             );
         api.ty::<Marker>()
             .bind(field("name", "its name"), |marker: &mut Marker| {

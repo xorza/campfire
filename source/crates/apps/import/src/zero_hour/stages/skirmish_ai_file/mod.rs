@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::{BuildEntry, SkirmishAi};
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::map::skirmish_scripts::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
@@ -28,14 +29,17 @@ use crate::zero_hour::types::unit_types::ImportedTypes;
 pub(crate) mod ai_script;
 
 /// The skirmish AI's data: the values of its timing, each faction's, by the faction's name, each
-/// structure its data names and each supply source, by unit type, and the supply sources, the
-/// structures a supply dock module gives, which the AI expands to (`AIPlayer::findSupplyCenter`).
+/// structure its data names and each supply source, by unit type, the supply sources, the
+/// structures a supply dock module gives, which the AI expands to (`AIPlayer::findSupplyCenter`),
+/// and the garrisons, the structures of a `GarrisonContain`, which a team garrisons
+/// (`ActionManager::canPlayerGarrison`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkirmishAiFile {
     pub(crate) values: AiValues,
     pub(crate) factions: BTreeMap<DeclaredName, FactionAi>,
     pub(crate) structures: BTreeMap<DeclaredName, AiStructure>,
     pub(crate) supply_sources: Vec<DeclaredName>,
+    pub(crate) garrisons: Vec<DeclaredName>,
 }
 
 /// A structure, as the AI places it: the radius of its bounding circle, which its base's circle,
@@ -241,21 +245,30 @@ impl SkirmishAiFile {
             );
         }
         let mut supply_sources = Vec::new();
+        let mut garrisons = Vec::new();
         for object in sources.rules.objects.objects() {
-            let structure = object.kinds().holds(ObjectKind::Structure);
-            if structure
-                && object.supply().dock.is_some()
+            if !object.kinds().holds(ObjectKind::Structure) {
+                continue;
+            }
+            if object.supply().dock.is_some()
                 && let Ok(kind) = names.unit_type(&object.name)
             {
                 supply_sources.push(kind);
             }
+            if object.garrisons()
+                && let Ok(kind) = names.declared(object)
+            {
+                garrisons.push(kind);
+            }
         }
         supply_sources.sort();
+        garrisons.sort();
         Ok(Self {
             values,
             factions,
             structures: names.structures,
             supply_sources,
+            garrisons,
         })
     }
 }
@@ -482,11 +495,7 @@ impl AiNames<'_> {
     fn unit_type(&mut self, object: &str) -> Result<DeclaredName, SkirmishDropCause> {
         let object =
             (self.sources.rules.objects.named(object)).ok_or(SkirmishDropCause::NoObject)?;
-        let name = TypeName::of(object).map_err(|_| SkirmishDropCause::NoType)?;
-        if !self.sources.types.holds(name.declared()) {
-            return Err(SkirmishDropCause::NoType);
-        }
-        let kind = name.declared().clone();
+        let kind = self.declared(object)?;
         if object.kinds().holds(ObjectKind::Structure) && !self.structures.contains_key(&kind) {
             let radius = object.geometry().bounding_circle();
             let degrees = object.build().placement_angle.unwrap_or(Num::ZERO);
@@ -498,6 +507,16 @@ impl AiNames<'_> {
             self.structures.insert(kind.clone(), structure);
         }
         Ok(kind)
+    }
+
+    /// The unit type `object` imported as, recorded nowhere; an error for an object the import
+    /// made no type of.
+    fn declared(&self, object: &IniObject) -> Result<DeclaredName, SkirmishDropCause> {
+        let name = TypeName::of(object).map_err(|_| SkirmishDropCause::NoType)?;
+        if !self.sources.types.holds(name.declared()) {
+            return Err(SkirmishDropCause::NoType);
+        }
+        Ok(name.declared().clone())
     }
 
     /// The text `text` of the original's, as its own name: an error for one that reads as a

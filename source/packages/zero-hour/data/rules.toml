@@ -221,6 +221,10 @@ damage_scale = { stat = "damage_taken", spares = [
 # A vehicle whose pilot a shot killed, `DISABLED_UNMANNED`, which any infantry crews.
 [tags.unmanned]
 
+# A hacker that makes money, of `KindOf = MONEY_HACKER`, which a skirmish team garrisons in an
+# internet center.
+[tags.money_hacker]
+
 # A vehicle a hijacker took, `OBJECT_STATUS_HIJACKED`, which no hijacker takes again
 # and whose death ejects no pilot.
 [tags.hijacked]

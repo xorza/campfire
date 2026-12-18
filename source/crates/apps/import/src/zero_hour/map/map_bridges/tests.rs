@@ -25,6 +25,7 @@ fn object(template: &str, [x, y]: [f32; 2], flags: u32) -> MapObject {
         angle: 0.0,
         flags,
         template: template.to_owned(),
+        name: None,
         waypoint: None,
     }
 }

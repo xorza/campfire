@@ -54,9 +54,9 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R30. The skirmish AI**, as [the roadmap](ROADMAP.md) ends it, by [its proposal](../docs/design/skirmish-ai.md).
-  - [ ] **Batch 5, garrisons, captures and transports.** Touches the rules package, and the bot's view where a garrison or a transport shows in it.
   - [ ] **Batch 6, powers.** The general's powers the scripts fire, and the sciences they buy. Touches the rules package.
   - [ ] **Batch 7, repairs, rebuilds and bridges.** Touches the rules package.
+  - [ ] **Batch 8, tech buildings and tunnels.** `SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE`, `TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE` and `TEAM_GUARD_IN_TUNNEL_NETWORK`, which need the import's tag of `KindOf = TECH_BUILDING` and a guard inside a tunnel network. Touches the import, the rules package and the bot.
   - [ ] **The end.** A scripted match plays a level's base and its first wave, the Zero Hour check's plays hold each level, and the proposal's decisions fold into the system documents.
 - [ ] **R31. Map scripts**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it.
@@ -98,6 +98,10 @@ What the plan's steps decided on the way; each is written with its refused optio
 - **R30 Batch 4, priority entries in the bot's own list.** The bot keeps its build list whole in memory, entries to build first added at its head, one place a call, as the place search replaces the original's legality loop, both sides of a defense ring stopping at 60°; refused: the import adding entries, which the scripts' timing decides ([A priority entry is the bot's own](../docs/design/skirmish-ai.md#decisions)).
 - **R30 Batch 4, a builder keeps its site.** A site keeps the builder the bot ordered to it, resumed when it idles and replaced when it is gone, and a builder at a site builds no other, as `findDozer` skips a dozer of a pending build; refused: Batch 2's builder for a stalled site, which took one off another site so two sites took turns ([A builder at a site builds no other](../docs/design/skirmish-ai.md#decisions)).
 - **R30 Batch 4, the mode's inputs before a unit's upkeep.** `ModeSystems::Inputs` runs before combat's streaks and gains at the tick's inputs, which the strict schedule refused unordered as the Zero Hour mode came to read an input; a rider's level rises inside its container, which `Level::raise` reads past `Disabled`.
+- **R30 Batch 5, a target by its id.** A bot's order names a unit by a filter or by `#{ id: unit.id }`, which the order takes as it is due when its team sees the unit and the order would take it as the nearest, as Zero Hour's AI orders the object its search found ([A bot's script names what it orders](../docs/design/04-capabilities/control.md#orders)).
+- **R30 Batch 5, a container's riders as a view column.** `unit.passengers`, `unit.room` and `unit.room_of(rider)` read the interaction's rows, the room a network's for a tunnel, as the script view reads each capability's parts ([A script reads a container's riders](../docs/design/04-capabilities/interaction.md#uses)).
+- **R30 Batch 5, the map's names, ids and bounds.** The import keeps a map object's `objectName`, and `ctx.map.units` gives each its name and the id the start spawned it with, the match's first ids in the map's order, and `ctx.map.min` and `max` the map's bounds, which a search of the whole map reaches ([A script reads what the map places](../docs/design/04-capabilities/00-overview.md#space-and-map)).
+- **R30 Batch 5, entries of what the bot sees.** A garrison, a load, a crew and a named unit are found among what the bot sees, transports by their room left, and a team's exit evacuates each container of a member ([A team enters by the engine's entries](../docs/design/skirmish-ai.md#decisions)).
 - **R30 Batch 1, a folded map's keys.** The load check takes the keys of a map of constants, which Rhai's parse folds into one constant, as the keys of the script's own maps, so `this += #{ count: 0 }` declares `count`.
 - **A setup is data of the shell file.** The shell binds a game's own setup windows to the mode's choices, options and teams, as `client/shell.toml` says, not a screen of its own or of code for one game ([The shell](../docs/design/02-engine-core.md#the-shell)).
 - **A start is a pick the mode's script draws.** A player slot's start is a pick of the unique choice `start_place`, drawn by the script for a slot of none, as `populateRandomStartPosition` draws it, so every way into a match draws alike ([Zero Hour](../docs/design/09-zero-hour.md#decisions), [Zero Hour's shell](../docs/research/zero-hour-shell.md#the-skirmish-setup)).
@@ -185,6 +189,8 @@ What the plan's steps decided on the way; each is written with its refused optio
 - **R25b Batch 3, the locked general.** The Boss general stays a value of the mode's choice, as the Challenge plays it, and the setup and the random draw pass it over, read from `ChallengeMode.ini`'s `StartsEnabled` ([Zero Hour](../docs/design/09-zero-hour.md#decisions)).
 
 ## Changed
+
+- **R30 Batch 5, three kinds later.** The tech buildings' condition, a move towards the nearest of a type and the tunnels' guard go to Batch 8: they need the import's tag of `KindOf = TECH_BUILDING`, which its tag `tech_building` of `FS_TECHNOLOGY` is not, and a guard inside a tunnel network the engine lacks.
 
 - **R29 Batch 4, no ally's attack.** EVA does not announce an ally's base under attack, which the batch named: the original never does, as `tryUnderAttackEvent` runs only for the local player's own objects ([EVA](../docs/research/zero-hour-audio.md#eva)).
 - **R28 Batch 2, floats without waves.** A boat's drawing rocks on its chassis; the wave guide moves to R31, as only a map's script sets a wave off and no multiplayer map places one.

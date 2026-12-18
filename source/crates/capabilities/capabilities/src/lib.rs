@@ -39,6 +39,7 @@ pub use crate::match_vitals::{MatchVitals, WorkSection};
 pub use crate::order::directive::Directive;
 pub use crate::order::location::{GroundLocation, Location, MarkerLocation, NearLocation};
 pub use crate::order::named_refs::NamedRefs;
+pub use crate::order::unit_ref::UnitRef;
 pub use crate::order::{Order, OrderPayloads, OrderPayloadsIter};
 pub use crate::release::Release;
 pub use crate::release::error::{CapabilityError, CheckedBooksError};

@@ -290,7 +290,7 @@ fn skirmish(ctx, me, faction, home, ai) {
     this.seen = #{
         ai: ai, me: me, home: home, foe: (), own: #{}, own_n: #{}, foe_n: (), base: [],
         units: #{}, fresh: [], team_of: #{}, money: me.resource("money"), busy: [], areas: #{},
-        ways: (), data: ctx.data, eye: (),
+        ways: (), data: ctx.data, eye: (), inside: #{},
     };
     let known = #{};
     for unit in me.units {
@@ -307,6 +307,9 @@ fn skirmish(ctx, me, faction, home, ai) {
         known[key] = true;
         if !(key in this.known) {
             this.seen.fresh.push(unit);
+        }
+        for rider in unit.passengers {
+            this.seen.inside[`${rider}`] = unit;
         }
     }
     this.known = known;
@@ -355,9 +358,12 @@ fn skirmish(ctx, me, faction, home, ai) {
 // team's, -1 for none; when it may next pick a team to build and check its teams; whether an
 // action of a sequential script gave an order; the ids of the units it held; the supply sources
 // the map places, each with its place in the map's list, the amount last seen of each, by it, and
-// the one it last built by, as `m_curWarehouseID`; and its defenses' counts and their six angles
-// in degrees, the front's left and right, the flank's and the back door's. The scripts lie
-// flat, the top ones first, as `findScript` and `findGroup` find the first of a name.
+// the one it last built by, as `m_curWarehouseID`; its defenses' counts and their six angles
+// in degrees, the front's left and right, the flank's and the back door's; the unit types of a
+// garrison; the units the map places under a name, the first of each name, as `getUnitNamed`
+// finds one; and the length of the map's diagonal, a search of which reaches the whole map, as
+// `REALLY_FAR` does. The scripts lie flat, the top ones first, as `findScript` and `findGroup`
+// find the first of a name.
 fn begin(ctx, ai) {
     let level = ctx.params.level;
     let names = [];
@@ -424,11 +430,22 @@ fn begin(ctx, ai) {
     for at in 0..listed.len() {
         kinds[listed.at(at)] = true;
     }
+    let garrisons = #{};
+    let listed = ctx.data.get("garrisons");
+    for at in 0..listed.len() {
+        garrisons[listed.at(at)] = true;
+    }
     let sources = [];
+    let named = #{};
     let placed = ctx.map.units;
     for at in 0..placed.len() {
-        if placed[at].unit_type in kinds {
-            sources.push(#{ at: at, unit: placed[at] });
+        let unit = placed[at];
+        if unit.unit_type in kinds {
+            sources.push(#{ at: at, unit: unit });
+        }
+        let name = unit.name;
+        if name != () && !(name in named) {
+            named[name] = unit;
         }
     }
     this += #{
@@ -440,6 +457,7 @@ fn begin(ctx, ai) {
         pc_next: pc_next, teams: [], team_id: 0, calling: -1, cond: -1, team_ready: false,
         team_at: 90, team_check: 0, known: #{}, given: false, sources: sources, supplies: #{},
         warehouse: (), defense: #{ front: 0, flank: 0, angles: angles }, costs: #{},
+        garrisons: garrisons, named: named, far: ctx.map.min.distance_to(ctx.map.max),
     };
 }
 
@@ -626,6 +644,19 @@ fn holds(ctx, condition) {
             player == this.seen.me && perk != () && player.has_perk(perk)
         }
         "team_has_units" => this.team_has_units(p.at(0)),
+        "named_not_destroyed" => this.named_unit(ctx, p.at(0)) != (),
+        "skirmish_unowned_faction_unit_exists" => {
+            let eye = this.seen.eye;
+            let count = 0;
+            if eye != () {
+                for unit in ctx.find_visible(eye, eye.position, this.far, "all:unmanned") {
+                    if unit.owner == () {
+                        count += 1;
+                    }
+                }
+            }
+            compare(count, p.at(1), p.at(2))
+        }
         "supply_source_safe" => {
             let source = if this.side(p.at(0)) == this.seen.me {
                 this.supply_source(ctx, p.at(1))
@@ -649,7 +680,7 @@ fn holds(ctx, condition) {
         }
         "team_destroyed" => {
             let id = this.team_named(p.at(0));
-            id >= 0 && this.units_of(id).is_empty()
+            id >= 0 && this.alive_of(id) == 0
         }
         "team_inside_area_partially" => {
             let id = this.team_named(p.at(0));
@@ -762,9 +793,10 @@ fn act(ctx, actions) {
 
 // Runs `action`, as `ScriptActions` runs its kind; nothing of a kind the bot does not run. The
 // music, and the base's and the units' construction, which a skirmish player holds from its start,
-// do nothing, as does a team's exit from what it rides, which the bot's teams never enter. A team
-// guards an area at its center, attacks one by an attack-move to its center, and hunts, with or
-// without its command button, as `hunt_with` (skirmish-ai.md, A team's orders are the engine's).
+// do nothing. A team guards an area at its center, attacks one by an attack-move to its center,
+// and hunts, with or without its command button, as `hunt_with` (skirmish-ai.md, A team's orders
+// are the engine's); it enters, garrisons, loads, crews and leaves as the engine's entries do
+// (skirmish-ai.md, A team enters by the engine's entries).
 fn act_one(ctx, action) {
     let p = action.get("params");
     switch action.get("kind") {
@@ -893,8 +925,22 @@ fn act_one(ctx, action) {
                 this.follow(ctx, id, way);
             }
         }
+        "team_enter_named" => {
+            let id = this.team_named(p.at(0));
+            let into = this.named_unit(ctx, p.at(1));
+            if into != () {
+                this.team_order(ctx, id, "");
+                this.order_team(ctx, id, #{ orders: #{ enter: #{ target: #{ id: into.id } } } });
+            }
+        }
+        "team_garrison_nearest_building" => this.garrison_nearest(ctx, this.team_named(p.at(0))),
+        "team_load_transports" => this.load_transports(ctx, this.team_named(p.at(0))),
+        "team_capture_nearest_unowned_faction_unit" => {
+            this.capture_nearest(ctx, this.team_named(p.at(0)));
+        }
+        "team_exit_all" => this.exit_all(ctx, this.team_named(p.at(0))),
         "no_op" | "music_set_track" | "player_enable_base_construction"
-            | "player_enable_unit_construction" | "team_exit_all" => (),
+            | "player_enable_unit_construction" => (),
         _ => (),
     }
 }
@@ -1446,10 +1492,10 @@ fn team_named(name) {
 fn team_has_units(name) {
     let at = this.slot(this.team_named("<This Team>"));
     if name == "<This Team>" || at >= 0 && this.team_names[this.teams[at].t] == name {
-        return at >= 0 && !this.units_of(this.teams[at].id).is_empty();
+        return at >= 0 && this.alive_of(this.teams[at].id) > 0;
     }
     for id in this.instances_of(this.team_names.index_of(name)) {
-        if !this.units_of(id).is_empty() {
+        if this.alive_of(id) > 0 {
             return true;
         }
     }
@@ -1472,6 +1518,13 @@ fn units_of(id) {
     units
 }
 
+// The count of the living members of the instance `id`, those inside its player's containers among
+// them, as a rider counts among its team's objects; 0 for -1.
+fn alive_of(id) {
+    let at = this.slot(id);
+    if at < 0 { 0 } else { this.teams[at].members.len() }
+}
+
 // A new instance of the team `t` in the state `state`: 0 queued to build, 1 ready, 2 active, 3
 // made by a merge's search and inactive, as `TeamFactory::findTeam` makes one; of `orders`, its
 // work orders, each its unit type, the count it needs and has, the factory that trains its next
@@ -1492,8 +1545,9 @@ fn new_team(t, state, orders, first) {
     }
 }
 
-// Each instance's members as the think began, the dead among them gone; each unit made since the
-// last think joins the queued team whose work order its factory trained it for, the nearest
+// Each instance's members as the think began, the dead among them gone and those inside its
+// player's containers kept, as a rider stays a member of its team; each unit made since the last
+// think joins the queued team whose work order its factory trained it for, the nearest
 // factory training its type, as `AIPlayer::onUnitProduced` matches the order; then each work
 // order whose factory is gone, or whose queue no longer holds its type, trains again, as
 // `WorkOrder::validateFactory`, the bot's order having been refused.
@@ -1501,7 +1555,8 @@ fn refresh_teams(ctx) {
     for at in 0..this.teams.len() {
         let kept = [];
         for member in this.teams[at].members {
-            if `${member}` in this.seen.units {
+            let key = `${member}`;
+            if key in this.seen.units || key in this.seen.inside {
                 kept.push(member);
                 this.seen.team_of[`${member}`] = this.teams[at].id;
             }
@@ -1537,7 +1592,7 @@ fn refresh_teams(ctx) {
         if best >= 0 {
             this.teams[best].orders[best_order].done += 1;
             this.teams[best].orders[best_order].factory = -1;
-            this.join(unit, this.teams[best].id);
+            this.join(unit.id, this.teams[best].id);
         }
     }
     let queued = #{};
@@ -1569,14 +1624,15 @@ fn refresh_teams(ctx) {
     }
 }
 
-// Moves `unit` into the instance `id`, from the instance that held it or the default team.
+// Moves the unit of the id `unit` into the instance `id`, from the instance that held it or the
+// default team.
 fn join(unit, id) {
-    let key = `${unit.id}`;
+    let key = `${unit}`;
     let from = this.slot(this.seen.team_of[key] ?? -1);
     if from >= 0 {
         let kept = [];
         for member in this.teams[from].members {
-            if member != unit.id {
+            if member != unit {
                 kept.push(member);
             }
         }
@@ -1584,7 +1640,7 @@ fn join(unit, id) {
     }
     let at = this.slot(id);
     if at >= 0 {
-        this.teams[at].members.push(unit.id);
+        this.teams[at].members.push(unit);
         this.seen.team_of[key] = id;
     } else {
         this.seen.team_of.remove(key);
@@ -1612,6 +1668,188 @@ fn team_order(ctx, id, standing) {
 // Stops the instance `id`'s members, as `AIGroup::groupIdle`.
 fn idle_team(ctx, id) {
     this.order_team(ctx, id, #{ orders: "stop" });
+}
+
+// The unit the map placed under the name `name`, the first of it, while the bot sees it living, as
+// `getUnitNamed` finds it; `()` else, as what the bot does not see is false.
+fn named_unit(ctx, name) {
+    let placed = this.named[name];
+    let eye = this.seen.eye;
+    if placed == () || eye == () {
+        return ();
+    }
+    for unit in ctx.find_visible(eye, placed.position, 1, "all") {
+        if unit.id == placed.id {
+            return unit;
+        }
+    }
+    ()
+}
+
+// Orders the instance `id`'s infantry into the buildings its player may garrison that the bot
+// sees, the nearest to its leader first, each to the room it has left, as
+// `doTeamGarrisonNearestBuilding` fills each from the members in their order, passing over a member
+// of no infantry or of `no_garrison`: a building of a garrison its player holds, or one of a
+// neutral team with none inside, as `canPlayerGarrison`; for a hacker leader, its player's internet
+// centers.
+fn garrison_nearest(ctx, id) {
+    let units = this.units_of(id);
+    if units.is_empty() {
+        return;
+    }
+    let leader = units[0];
+    let me = this.seen.me;
+    let found = [];
+    if leader.has_tag("money_hacker") {
+        for building in ctx.find_visible(leader, leader.position, this.far, "allies:internet_center") {
+            if building.owner == me {
+                found.push(building);
+            }
+        }
+    } else {
+        for building in ctx.find_visible(leader, leader.position, this.far, "allies:structure") {
+            if building.owner == me && building.unit_type in this.garrisons {
+                found.push(building);
+            }
+        }
+        for building in ctx.find_visible(leader, leader.position, this.far, "neutrals:structure") {
+            if building.unit_type in this.garrisons && building.passengers.is_empty() {
+                found.push(building);
+            }
+        }
+    }
+    let near = [];
+    for building in found {
+        near.push(#{ unit: building, to: leader.position.distance_to(building.position) });
+    }
+    this.team_order(ctx, id, "");
+    let next = 0;
+    for building in by_least(near, "to") {
+        let room = building.unit.room;
+        let filled = 0;
+        while room != () && filled < room {
+            if next >= units.len() {
+                return;
+            }
+            let unit = units[next];
+            next += 1;
+            if unit.has_tag("infantry") && !unit.has_tag("no_garrison") {
+                let target = #{ id: building.unit.id };
+                ctx.order([unit], #{ orders: #{ enter: #{ target: target } } });
+                this.given = true;
+                filled += 1;
+            }
+        }
+    }
+}
+
+// Orders the instance `id`'s members into its transports, as `doLoadAllTransports` with the
+// partition solver's fast solution: each member of `transport` a space of the room it has left, the
+// rest each of the room it takes of the first space, the largest first, into the first space of
+// room for it, the most room first; a tie keeps the members' order, and a member of no room stays.
+fn load_transports(ctx, id) {
+    let spaces = [];
+    let riders = [];
+    for unit in this.units_of(id) {
+        if unit.has_tag("transport") {
+            let room = unit.room;
+            if room != () {
+                spaces.push(#{ unit: unit, room: room });
+            }
+        } else {
+            riders.push(unit);
+        }
+    }
+    if spaces.is_empty() {
+        return;
+    }
+    spaces = by_most(spaces, "room");
+    let sized = [];
+    for rider in riders {
+        let size = spaces[0].unit.room_of(rider);
+        if size != () {
+            sized.push(#{ unit: rider, size: size });
+        }
+    }
+    this.team_order(ctx, id, "");
+    for rider in by_most(sized, "size") {
+        for at in 0..spaces.len() {
+            if rider.size <= spaces[at].room {
+                spaces[at].room -= rider.size;
+                let target = #{ id: spaces[at].unit.id };
+                ctx.order([rider.unit], #{ orders: #{ enter: #{ target: target } } });
+                this.given = true;
+                break;
+            }
+        }
+    }
+}
+
+// Orders the instance `id` to crew the unmanned unit of an enemy or a neutral team nearest its
+// center that the bot sees, as `doTeamCaptureNearestUnownedFactionUnit` has the group enter it.
+fn capture_nearest(ctx, id) {
+    let units = this.units_of(id);
+    if units.is_empty() {
+        return;
+    }
+    let center = this.team_center(units);
+    let best = ();
+    let distance = 0;
+    for unit in ctx.find_visible(units[0], center, this.far, "enemies:unmanned") {
+        let to = center.distance_to(unit.position);
+        if best == () || to < distance {
+            best = unit;
+            distance = to;
+        }
+    }
+    if best != () {
+        this.team_order(ctx, id, "");
+        this.order_team(ctx, id, #{ orders: #{ "use": #{ target: #{ id: best.id } } } });
+    }
+}
+
+// Orders each of its player's containers that holds a member of the instance `id` to let its
+// riders out, once, as `doTeamExitAll` has each member exit what it rides.
+fn exit_all(ctx, id) {
+    let at = this.slot(id);
+    if at < 0 {
+        return;
+    }
+    let done = [];
+    for member in this.teams[at].members {
+        let container = this.seen.inside[`${member}`];
+        if container != () && !done.contains(container.id) {
+            done.push(container.id);
+            ctx.order([container], #{ orders: "evacuate" });
+            this.given = true;
+        }
+    }
+}
+
+// The tables of `list` by their `key`, from the least, a tie in their order, as a stable sort.
+fn by_least(list, key) {
+    let sorted = [];
+    for item in list {
+        let at = sorted.len();
+        while at > 0 && sorted[at - 1][key] > item[key] {
+            at -= 1;
+        }
+        sorted.insert(at, item);
+    }
+    sorted
+}
+
+// The tables of `list` by their `key`, from the most, a tie in their order, as a stable sort.
+fn by_most(list, key) {
+    let sorted = [];
+    for item in list {
+        let at = sorted.len();
+        while at > 0 && sorted[at - 1][key] < item[key] {
+            at -= 1;
+        }
+        sorted.insert(at, item);
+    }
+    sorted
 }
 
 // The marker of the area the script's name `name` names, as
@@ -1734,8 +1972,8 @@ fn merge(ctx, from, into) {
     if source < 0 || target < 0 || source == target {
         return;
     }
-    for unit in this.units_of(source) {
-        this.join(unit, target);
+    for member in this.teams[this.slot(source)].members {
+        this.join(member, target);
     }
     this.delete_team(source);
     this.activate(target);
@@ -1882,7 +2120,7 @@ fn team_lives(ctx) {
                 continue;
             }
             if team.get("on_destroyed") != "" {
-                let cur = this.units_of(id).len();
+                let cur = this.alive_of(id);
                 let threshold = (cur - cur * team.get("destroyed_threshold")).floor();
                 if threshold > cur - 1 {
                     threshold = cur - 1;
@@ -1897,8 +2135,9 @@ fn team_lives(ctx) {
         let units = this.units_of(id);
         if team.get("on_destroyed") != "" {
             let prev = this.teams[at].cur;
-            this.teams[at].cur = units.len();
-            if units.len() != prev && units.len() <= this.teams[at].threshold {
+            let alive = this.alive_of(id);
+            this.teams[at].cur = alive;
+            if alive != prev && alive <= this.teams[at].threshold {
                 this.teams[at].threshold = -1;
                 this.run_for(ctx, team.get("on_destroyed"), id);
                 at = this.slot(id);
@@ -1955,7 +2194,7 @@ fn sequential(ctx) {
         if at < 0 || this.teams[at].seq.is_empty() {
             continue;
         }
-        if this.units_of(id).is_empty() {
+        if this.alive_of(id) == 0 {
             this.teams[at].seq = [];
             continue;
         }
@@ -2058,7 +2297,7 @@ fn check_ready(ctx) {
         let target = this.teams[at].reinforce;
         if target >= 0 {
             for unit in units {
-                this.join(unit, target);
+                this.join(unit.id, target);
             }
             this.delete_team(id);
         } else {
@@ -2327,7 +2566,7 @@ fn recruit_team(ctx, t, radius) {
             if unit == () {
                 break;
             }
-            this.join(unit, team.id);
+            this.join(unit.id, team.id);
             let home = this.seen.home;
             ctx.order([unit], #{ orders: #{ move: #{ to: [home.x, home.z] } } });
             recruited += 1;
@@ -2401,7 +2640,7 @@ fn queue_units(ctx) {
                     break;
                 }
                 this.teams[at].orders[o].done += 1;
-                this.join(unit, id);
+                this.join(unit.id, id);
                 let home = this.seen.home;
                 ctx.order([unit], #{ orders: #{ move: #{ to: [home.x, home.z] } } });
             }
@@ -2507,7 +2746,7 @@ fn reinforce(ctx, least) {
     this.teams.insert(0, queued);
     let unit = this.recruit(t, kind, ctx.data.get("values").get("recruit_radius"));
     if unit != () {
-        this.join(unit, queued.id);
+        this.join(unit.id, queued.id);
         this.teams[0].orders[0].done = 1;
         ctx.order([unit], #{ orders: "stop" });
     } else {
