@@ -54,7 +54,12 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R31. Map scripts**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R31. Map scripts**, as [the roadmap](ROADMAP.md) ends it, by [its proposal](../docs/design/map-scripts.md).
+  - [ ] **Batch 1, the map's scripts and a wall's fall.** The import reads each map's scripts list from its sides and writes it, its named units, counters and timers resolved, as the map's data; the engine reads a map's `data` file into the tree a bot's reads into and gives `ctx.map.data` to every role; the rules package's mode script runs each script once a tick, its memory in the mode's state, with `CONDITION_TRUE`, `NAMED_DESTROYED`, `NAMED_KILL` and `NAMED_DAMAGE`, so Fallen Empire's walls fall as the original's. Touches the import, the package, mode, the scripts and the rules package.
+  - [ ] **Batch 2, the map's start.** `WAREHOUSE_SET_VALUE`, by a script's set of a node's amount, so Tournament Desert's docks hold 20,000 and 40,000; `NAMED_DELETE`, by a removal of a unit with no death, so Mountain Guns starts without `RemoveMeTech`; `MAP_REVEAL_ALL_PERM`, so Hovercraft lies revealed; and `SET_CAVE_INDEX`, so Desert Fury's caves join in pairs. Touches production, combat, vision, interaction, the import and the rules package.
+  - [ ] **Batch 3, the civilians.** `TEAM_SET_OVERRIDE_RELATION_TO_TEAM`, `TEAM_SET_ATTITUDE`, `SKIRMISH_PLAYER_HAS_UNITS_IN_AREA` and `TEAM_ATTACK_AREA`, so Mountain Guns' civilian guns fight every player, and `TEAM_WANDER`, so Golden Oasis' civilians wander the market. Touches teams, orders, the import and the rules package.
+  - [ ] **Batch 4, the rain's lightning.** `TIMER_EXPIRED`, `COUNTER`, the timers' and counters' actions, `ENABLE_SCRIPT`, `CAMERA_FADE_ADD`, `PLAY_SOUND_EFFECT` and `AUDIO_OVERRIDE_VOLUME_TYPE`, so Eastern Everglades' and Rocky Rampage's lightning flashes with its thunder. Touches the client's view and sound, the import and the rules package.
+  - [ ] **The end.** A play of each map holds its scripts, and the proposal's decisions fold into the system documents.
 - [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R33. Generals' Challenge**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R34. Saves and replays**, as [the roadmap](ROADMAP.md) ends it.
