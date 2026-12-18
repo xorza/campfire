@@ -23,8 +23,9 @@ pub struct PlayerKeys {
 impl TestKey {
     /// The byte the key of the tests' servers repeats.
     const SERVER: u8 = 41;
-    /// The players `player` gives keys to.
-    pub const PLAYERS: u32 = 8;
+    /// The players `player` gives keys to: as many as a game of the most sides plays, fifteen past
+    /// its neutral one, and one more.
+    pub const PLAYERS: u32 = 16;
     /// The Unix time, in seconds, every test signs at and its clocks start from.
     pub const NOW: u64 = 1_700_000_000;
 
@@ -108,7 +109,8 @@ mod tests {
 
     #[test]
     fn players_sort_by_player_slot_and_no_two_identities_share_a_key() {
-        // The odd bytes 1 to 15 sort by their keys as 15, 1, 13, 3, 11, 9, 5, 7.
+        // The odd bytes 1 to 31 sort by their keys as 15, 1, 19, 13, 17, 31, 3, 11, 9, 23, 5, 29,
+        // 27, 7, 21, 25.
         let players = TestKey::players();
         assert_eq!(players[3].main, TestKey::player(3).main);
         let mains: Vec<[u8; 32]> = players
@@ -118,7 +120,9 @@ mod tests {
         assert!(mains.is_sorted());
         assert_eq!(players[0].main, TestKey::of(15));
         assert_eq!(players[0].session, TestKey::of(16));
-        assert_eq!(players[7].main, TestKey::of(7));
+        assert_eq!(players[7].main, TestKey::of(11));
+        assert_eq!(players[15].main, TestKey::of(25));
+        assert_eq!(players[15].session, TestKey::of(26));
         let spectators = [TestKey::spectator(0), TestKey::spectator(1)];
         assert_eq!(spectators[1].main, TestKey::of(102));
         assert_eq!(spectators[1].session, TestKey::of(103));
@@ -130,6 +134,6 @@ mod tests {
             .collect();
         keys.sort_by_key(Keypair::to_secret_bytes);
         keys.dedup();
-        assert_eq!(keys.len(), 2 * 8 + 2 * 2 + 1);
+        assert_eq!(keys.len(), 2 * 16 + 2 * 2 + 1);
     }
 }

@@ -649,6 +649,12 @@ impl<'r> GameWrite<'r> {
                     area,
                 });
             }
+            for [side, other] in imported.split_relations {
+                losses.drop(ImportLoss::Relation {
+                    map: name.clone(),
+                    sides: format!("{side} and {other}"),
+                });
+            }
             for label in imported.dropped_labels {
                 losses.drop(ImportLoss::Label {
                     map: name.clone(),

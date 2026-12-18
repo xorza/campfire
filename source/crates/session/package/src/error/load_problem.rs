@@ -1,6 +1,7 @@
 use campfire_capabilities::CapabilityError;
 use campfire_common::{DeclaredName, MapName};
 use campfire_declarations::Problem;
+use campfire_mode::HostPickError;
 use campfire_package_format::ContentError;
 use campfire_script::ApiVersion;
 use campfire_sim::Capability;
@@ -44,6 +45,9 @@ pub enum LoadProblem {
     /// A rules package the mode depends on runs at tick rates the mode's range passes.
     #[error("the rules package {0} runs at tick rates the mode's range passes")]
     RulesRate(PackageName),
+    /// A player the map declares picks a value of a choice, or a team, the mode does not offer.
+    #[error("the map's players")]
+    MapPlayers(#[source] HostPickError),
     /// The mode holds no map of the name the session gives.
     #[error("the mode has no map {0}")]
     NoMap(MapName),

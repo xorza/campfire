@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use campfire_geometry::{Bounds, PolygonError};
 use campfire_math::{Distance, Num};
 use campfire_navigation::{
@@ -6,10 +8,11 @@ use campfire_navigation::{
     Walker, WalkerKinds, WallData, WallNames,
 };
 use campfire_units::{BodyShape, Layer, MapBook, MapPointError, Surface, Surfaces, WallBook};
-use campfire_values::NameId;
+use campfire_values::{NameId, Relation};
 
 use super::*;
 use crate::map_data::{MarkerData, PlacedUnitData};
+use crate::map_player_data::{MapPlayerData, MapPlays};
 
 /// The second layer, as an RTS's air.
 const AIR: Layer = Layer::new(1);
@@ -608,5 +611,80 @@ fn a_team_table_refuses_a_name_twice_and_a_most_below_the_player_slots() {
     assert_eq!(
         names(&[team("a", 1, None), team("a", 1, None)]),
         Err(ModeError::RepeatedTeam(DeclaredName::new("a").unwrap()))
+    );
+}
+
+#[test]
+fn a_map_declares_its_players_owns_its_units_by_them_and_sets_its_teams_relations_again() {
+    // Teams west, east and wild. The mode makes west and east friends, sharing vision, and wild
+    // neutral to west; the map makes west and east hostile, which wins, and declares two players,
+    // the first of west, the second of east. A tower of west owned by the first player resolves
+    // to player slot 0; one of west owned by the second, of east, and one owned by a third, past
+    // the players, are refused, as a player of a team the mode lacks is.
+    let teams = ["west", "east", "wild"].map(|name| TeamManifest {
+        name: DeclaredName::new(name).unwrap(),
+        player_slots: 0,
+        most: None,
+    });
+    let pair = |a: &str, b: &str, relation, vision| RelationData {
+        teams: [DeclaredName::new(a).unwrap(), DeclaredName::new(b).unwrap()],
+        relation,
+        vision,
+    };
+    let mode = [
+        pair("west", "east", Relation::Friendly, true),
+        pair("west", "wild", Relation::Neutral, true),
+    ];
+    let player = |team: &str| MapPlayerData {
+        name: format!("Player of {team}"),
+        team: DeclaredName::new(team).unwrap(),
+        plays: MapPlays::Nobody,
+        picks: BTreeMap::new(),
+    };
+    let resolve = |owner: u32, players: Vec<MapPlayerData>| {
+        let bounds = Bounds::new([Num::int(0), Num::int(0)], [Num::int(10), Num::int(4)]).unwrap();
+        let mut map = MapData::planar(bounds);
+        map.players = players;
+        map.relations = vec![pair("east", "west", Relation::Hostile, false)];
+        map.units = vec![PlacedUnitData {
+            owner: Some(owner),
+            ..PlacedUnitData::new("tower", "west", MapPoint::ground(5, 2))
+        }];
+        let input = MapInput {
+            map: &map,
+            relations: &mode,
+            teams: Arc::new(ModeMap::team_names(&teams).unwrap()),
+            paths: None,
+            variations: None,
+        };
+        ModeMap::of(input, |_| Some(UnitType::new(0)))
+    };
+    let resolved = resolve(0, vec![player("west"), player("east")]).unwrap();
+    let [west, east, wild] = [0, 1, 2].map(Team::new);
+    assert_eq!(
+        resolved.players,
+        [
+            MapPlayer {
+                name: "Player of west".into(),
+                team: west,
+            },
+            MapPlayer {
+                name: "Player of east".into(),
+                team: east,
+            },
+        ]
+    );
+    assert_eq!(resolved.placed[0].owner, Some(PlayerSlot::new(0)));
+    assert_eq!(resolved.relations.between(west, east), Relation::Hostile);
+    assert!(!resolved.relations.see_as_one(west, east));
+    assert_eq!(resolved.relations.between(wild, west), Relation::Neutral);
+    assert_eq!(resolved.relations.between(wild, east), Relation::Hostile);
+    let tower = || ModeError::Owner(DeclaredName::new("tower").unwrap());
+    let players = || vec![player("west"), player("east")];
+    assert_eq!(resolve(1, players()).unwrap_err(), tower());
+    assert_eq!(resolve(2, players()).unwrap_err(), tower());
+    assert_eq!(
+        resolve(0, vec![player("west"), player("north")]).unwrap_err(),
+        ModeError::UnknownTeam(DeclaredName::new("north").unwrap())
     );
 }

@@ -10,7 +10,8 @@ use crate::zero_hour::format::map::chunk_reader::{ChunkReader, RawChunk};
 use crate::zero_hour::format::map::error::{Chunk, MapReadError, Packing};
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
 use crate::zero_hour::format::map::map_object::MapObject;
-use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::format::map::map_side::{MapSide, MapSides};
+use crate::zero_hour::format::map::map_team::MapTeam;
 use crate::zero_hour::format::map::terrain::{
     BlendShape, BlendTile, CliffUv, Terrain, TerrainCell, TerrainFields, TextureClass,
 };
@@ -51,6 +52,8 @@ pub(crate) struct ZeroHourMap {
     pub(crate) name: Option<String>,
     /// Its sides with their scripts, in the file's order (`SidesList`); none for a map of none.
     pub(crate) sides: Vec<MapSide>,
+    /// Its teams, in the file's order (`SidesList`); none for a map of none.
+    pub(crate) teams: Vec<MapTeam>,
 }
 
 /// The polygon triggers of a map: its water areas and the areas its scripts name.
@@ -193,7 +196,7 @@ impl ZeroHourMap {
             .unwrap_or_default();
         let links = links.map(Self::links).transpose()?.unwrap_or_default();
         let sides = sides.map(|sides| MapSide::read_all(sides, &names));
-        let sides = sides.transpose()?.unwrap_or_default();
+        let MapSides { sides, teams } = sides.transpose()?.unwrap_or_default();
         Ok(Self {
             heights,
             terrain,
@@ -210,6 +213,7 @@ impl ZeroHourMap {
             },
             name: world.name,
             sides,
+            teams,
         })
     }
 

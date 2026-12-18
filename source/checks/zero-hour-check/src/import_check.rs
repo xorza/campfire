@@ -1914,6 +1914,13 @@ impl ImportCheck<'_> {
                     .extend(Differs::of(end.clone(), expected).map(CheckFailure::SkirmishAiBases));
                 self.measured.skirmish_ai_bases = Some(end);
             }
+            PlayOutcome::Sides(sides) => {
+                info!(units = ?sides.units, regards = ?sides.regards, "the sides started");
+                let expected = self.pinned(|golden| golden.sides.clone(), sides.clone());
+                self.failures
+                    .extend(Differs::of(sides.clone(), expected).map(CheckFailure::Sides));
+                self.measured.sides = Some(sides);
+            }
             PlayOutcome::TunnelGuard(steps) => {
                 info!(?steps, "the tunnel guard played");
                 let expected = self.pinned(|golden| golden.tunnel_guard, steps);

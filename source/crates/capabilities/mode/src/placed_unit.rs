@@ -1,11 +1,13 @@
+use campfire_common::PlayerSlot;
 use campfire_math::{Num, Vec3};
 use campfire_navigation::PathEnd;
 use campfire_units::Variation;
 use campfire_values::{PathId, Team, UnitType};
 
 /// A unit of the map, names resolved: on its path, if it names one, turned by its angle in
-/// degrees if it has a box body, of its variation, if it names one, and of the name its map's
-/// scripts call it by, if it has one.
+/// degrees if it has a box body, of its variation, if it names one, of the name its map's
+/// scripts call it by, if it has one, and of its owner, the map's player of its player slot, if
+/// it has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlacedUnit {
     pub(crate) unit_type: UnitType,
@@ -15,6 +17,7 @@ pub struct PlacedUnit {
     pub(crate) angle: Num,
     pub(crate) variation: Option<Variation>,
     pub(crate) name: Option<Box<str>>,
+    pub owner: Option<PlayerSlot>,
 }
 
 /// The path a placed unit is on, and the end it walks it from, if it walks it.

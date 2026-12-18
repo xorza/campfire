@@ -413,6 +413,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         from: None,
         variation: None,
         name: None,
+        owner: None,
     };
     assert_eq!(
         map.units,

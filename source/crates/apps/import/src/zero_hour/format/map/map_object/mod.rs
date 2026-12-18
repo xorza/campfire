@@ -22,6 +22,8 @@ pub(crate) struct MapObject {
     pub(crate) template: String,
     pub(crate) name: Option<String>,
     pub(crate) waypoint: Option<Waypoint>,
+    /// The name of the team or the side it is placed on (`originalOwner`), empty for none.
+    pub(crate) owner: String,
 }
 
 /// A waypoint's id, its name, empty when its properties give none, the labels of the paths it is
@@ -98,6 +100,7 @@ impl MapObject {
         let mut id = None;
         let mut name = None;
         let mut object_name = None;
+        let mut owner = None;
         let mut labels = [None; 3];
         let mut both_ways = false;
         map_dict::read(body, names, |key, value| match (key, value) {
@@ -107,6 +110,7 @@ impl MapObject {
             (b"waypointName", _) => name = None,
             (b"objectName", DictValue::Text(value)) => object_name = Some(value),
             (b"objectName", _) => object_name = None,
+            (b"originalOwner", value) => owner = value.text(),
             (b"waypointPathLabel1", value) => labels[0] = value.text(),
             (b"waypointPathLabel2", value) => labels[1] = value.text(),
             (b"waypointPathLabel3", value) => labels[2] = value.text(),
@@ -121,6 +125,7 @@ impl MapObject {
             flags,
             template,
             name: (object_name.filter(|name| !name.is_empty())).map(latin_1::text),
+            owner: owner.map_or_else(String::new, latin_1::text),
             waypoint: id.map(|id| Waypoint {
                 id,
                 name: name.unwrap_or_default().to_vec(),

@@ -71,6 +71,8 @@ mod input_data;
 mod loadout;
 mod loadout_setup;
 mod map_data;
+mod map_player;
+mod map_player_data;
 mod map_unit;
 mod marker;
 mod marker_spec;
@@ -159,6 +161,8 @@ pub use crate::input_book::InputBook;
 pub use crate::input_data::InputData;
 pub use crate::loadout_setup::LoadoutSetup;
 pub use crate::map_data::{MapData, MapPatch, MapSeed, MarkerData, PlacedUnitData};
+pub use crate::map_player::MapPlayer;
+pub use crate::map_player_data::{MapPlayerData, MapPlays};
 pub use crate::marker::{Marker, MarkerInfo};
 pub use crate::marker_spec::MarkerSpec;
 pub use crate::marker_tag::MarkerTag;
@@ -437,6 +441,7 @@ impl Mode {
             relations,
             placed,
             markers,
+            players,
         } = map;
         // The map's units take their ids at the load, before any unit spawns, so a script reads
         // each one's id as the start spawns it.
@@ -455,6 +460,7 @@ impl Mode {
             tags,
             placed: &placed,
             first,
+            players: &players,
             bounds,
             data: setup.map_data.cloned(),
         };
@@ -466,6 +472,7 @@ impl Mode {
             placed,
             first,
             relations,
+            players,
         };
         let load = SpecLoad {
             start,
@@ -584,7 +591,7 @@ impl Mode {
                     unit_type: placed.unit_type,
                     side: Allegiance {
                         team: placed.team,
-                        owner: None,
+                        owner: placed.owner,
                     },
                     position: placed.position,
                     angle: placed.angle,

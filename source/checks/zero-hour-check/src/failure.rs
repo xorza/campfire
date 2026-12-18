@@ -20,8 +20,8 @@ use crate::pins::{
     LineSteps, LookCounts, MapCounts, MapScriptCounts, MinesSteps, MissileTicks, OrdersSteps,
     PanelCounts, PathSteps, PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps,
     RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps,
-    SetsSteps, ShellCounts, ShieldSteps, SkirmishAiBases, SkirmishAiCounts, SoundCounts,
-    SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps, SuperweaponSteps,
+    SetsSteps, ShellCounts, ShieldSteps, SidesSteps, SkirmishAiBases, SkirmishAiCounts,
+    SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps, SuperweaponSteps,
     SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelGuardSteps,
     TunnelSteps, UpgradeSteps, UpgradedCounts, WallSteps, WorkerSteps,
 };
@@ -472,6 +472,9 @@ pub(crate) enum CheckFailure {
     /// The skirmish AI play's bots stood otherwise than the pinned after its time.
     #[display("the skirmish AI's bots stood as {_0}")]
     SkirmishAiBases(Box<Differs<SkirmishAiBases>>),
+    /// The sides play's sides started otherwise than the pinned.
+    #[display("the sides started as {_0}")]
+    Sides(Box<Differs<SidesSteps>>),
     /// The tunnel guard play's guard played otherwise than the pinned.
     #[display("the tunnel guard played as {_0}")]
     TunnelGuard(Box<Differs<TunnelGuardSteps>>),

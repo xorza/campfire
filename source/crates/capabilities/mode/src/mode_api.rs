@@ -625,6 +625,16 @@ impl ModeApi {
                 ),
                 |map: &mut GameMap| map.units(),
             )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "players",
+                    "the names of the players the map declares, in their player slots' order, as \
+                     its own format names them; empty for a map whose session's host gives its \
+                     players",
+                ),
+                |map: &mut GameMap| map.players(),
+            )
             .method(
                 MemberDecl::method(
                     ApiHolder::of::<GameMap>(),

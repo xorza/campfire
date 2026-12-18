@@ -19,6 +19,7 @@ use campfire_orders::OrderDropCause;
 use campfire_production::ProductionDropCause;
 use campfire_progression::ProgressionDropCause;
 use campfire_runner::BotInputDrop;
+use campfire_values::Relation;
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +42,9 @@ pub(crate) const LIGHTNING_MAP: &str = "eastern_everglades";
 
 /// The dock play's map, whose scripts set its supply docks' values.
 pub(crate) const DOCK_MAP: &str = "tournament_desert";
+
+/// The sides play's map, the USA's first mission, of fourteen named sides.
+pub(crate) const SIDES_MAP: &str = "md_usa01";
 
 /// The ticks a second the plays run at.
 pub(crate) const HZ: u64 = 30;
@@ -1298,6 +1302,18 @@ pub(crate) struct SkirmishAiBases {
 #[serde(deny_unknown_fields)]
 pub(crate) struct FirstWave {
     pub(crate) ms: Option<u64>,
+}
+
+/// What the sides play measured as its match started: how many units each side's player owns, by
+/// its side's name, of the sides that own any, how many the neutral side holds, and how the
+/// person's side regards each other side, by its name (campaign.md, A side is a player of its own
+/// team).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SidesSteps {
+    pub(crate) units: BTreeMap<String, usize>,
+    pub(crate) neutral: usize,
+    pub(crate) regards: BTreeMap<String, Relation>,
 }
 
 /// How GLA's tunnel guard played: how many rode its tunnels as America's army set out, the ms

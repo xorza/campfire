@@ -157,6 +157,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `max` | read | core | since 1.0 | the corner of its bounds of the most `x` and `z`, on the ground, as no unit stands past |
 | `min` | read | core | since 1.0 | the corner of its bounds of the least `x` and `z`, on the ground, as no unit stands past |
 | `paths` | read, gives a list of path names | navigation | since 1.0 | the paths' names |
+| `players` | read | core | since 1.0 | the names of the players the map declares, in their player slots' order, as its own format names them; empty for a map whose session's host gives its players |
 | `unit` | `(index: int)` | core | since 1.0 | the unit the map places at `index` of `units`, from 0, as a script finds one it named by its place; `()` past them |
 | `units` | read | core | since 1.0 | the units the map places at the start, in the map's order, as its file holds them for every client, whether they live or not |
 

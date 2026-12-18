@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, ById, Fact};
 use campfire_navigation::{MarkerPoint, NavigationBook, Paths, PlacedBody};
 use campfire_units::{BodyForm, MapPoint, Variation, Variations};
@@ -8,6 +8,7 @@ use campfire_values::{Names, NamesError, Relations, Team, TypeScope, UnitType, V
 
 use crate::error::ModeError;
 use crate::map_data::MapData;
+use crate::map_player::MapPlayer;
 use crate::marker_spec::MarkerSpec;
 use crate::mode_data::ModeData;
 use crate::mode_teams::ModeTeams;
@@ -28,7 +29,8 @@ pub struct MapInput<'a> {
 }
 
 /// The mode's map and the relations of its teams, every name resolved once: the teams' names, the
-/// relations the match starts with, the units it places and its markers.
+/// relations the match starts with, the mode's and then the map's, the units it places, its
+/// markers and the players it declares.
 #[derive(Debug)]
 pub struct ModeMap {
     /// The mode's teams' names, by team: the declared table.
@@ -36,6 +38,7 @@ pub struct ModeMap {
     pub relations: Relations,
     pub placed: Vec<PlacedUnit>,
     pub markers: Vec<MarkerSpec>,
+    pub players: Vec<MapPlayer>,
 }
 
 impl Fact for ModeMap {}
@@ -87,11 +90,12 @@ impl ModeMap {
 
     /// The map of `input`, its placed units' types resolved by `unit_type`, which knows the mode's
     /// types that stand. An error for what it names that the mode does not have: a relation of a
-    /// team to itself, of a team the mode lacks, or of a pair named before; a placed unit of a
-    /// type, team, path or variation it lacks, or that walks from an end of no path; a marker of
-    /// another's
-    /// name, a team it lacks, or with a point and a region or a region outside the bounds; and
-    /// any point that does not fit its metric or its bounds.
+    /// team to itself, of a team the mode lacks, or of a pair its list named before, the mode's
+    /// and the map's each a list of its own; a player of a team it lacks; a placed unit of a type,
+    /// team, path or variation it lacks, that walks from an end of no path, or of an owner past
+    /// the map's players or of another team; a marker of another's name, a team it lacks, or with
+    /// a point and a region or a region outside the bounds; and any point that does not fit its
+    /// metric or its bounds.
     pub fn of(
         input: MapInput<'_>,
         unit_type: impl Fn(&str) -> Option<UnitType>,
@@ -108,22 +112,31 @@ impl ModeMap {
             team.ok_or_else(|| ModeError::UnknownTeam(name.clone()))
         };
         let mut resolved = Relations::default();
-        for (at, relation) in relations.iter().enumerate() {
-            let [a, b] = &relation.teams;
-            let pair = [team(a)?, team(b)?];
-            let named = |data: &RelationData| {
-                let [x, y] = &data.teams;
-                (x == a && y == b) || (x == b && y == a)
-            };
-            if a == b || relations[..at].iter().any(named) {
-                return Err(ModeError::RepeatedRelation(a.clone(), b.clone()));
+        for relations in [relations, &map.relations] {
+            for (at, relation) in relations.iter().enumerate() {
+                let [a, b] = &relation.teams;
+                let pair = [team(a)?, team(b)?];
+                let named = |data: &RelationData| {
+                    let [x, y] = &data.teams;
+                    (x == a && y == b) || (x == b && y == a)
+                };
+                if a == b || relations[..at].iter().any(named) {
+                    return Err(ModeError::RepeatedRelation(a.clone(), b.clone()));
+                }
+                let vision = if relation.vision {
+                    VisionShare::Shared
+                } else {
+                    VisionShare::Apart
+                };
+                resolved.set(pair[0], pair[1], relation.relation, vision);
             }
-            let vision = if relation.vision {
-                VisionShare::Shared
-            } else {
-                VisionShare::Apart
-            };
-            resolved.set(pair[0], pair[1], relation.relation, vision);
+        }
+        let mut players = Vec::with_capacity(map.players.len());
+        for player in &map.players {
+            players.push(MapPlayer {
+                name: player.name.as_str().into(),
+                team: team(&player.team)?,
+            });
         }
         let mut placed = Vec::with_capacity(map.units.len());
         for unit in &map.units {
@@ -151,9 +164,21 @@ impl ModeMap {
                 }
                 None => None,
             };
+            let unit_team = team(&unit.team)?;
+            let owner = match unit.owner {
+                None => None,
+                Some(owner) => {
+                    let player = usize::try_from(owner).ok().and_then(|at| players.get(at));
+                    if player.is_none_or(|player: &MapPlayer| player.team != unit_team) {
+                        return Err(ModeError::Owner(unit.unit_type.clone()));
+                    }
+                    Some(PlayerSlot::new(owner))
+                }
+            };
             placed.push(PlacedUnit {
                 unit_type: of_type,
-                team: team(&unit.team)?,
+                team: unit_team,
+                owner,
                 path,
                 position: map.placed_at(&unit.position, unit.height)?,
                 angle: unit.angle,
@@ -167,6 +192,7 @@ impl ModeMap {
             relations: resolved,
             placed,
             markers,
+            players,
         })
     }
 

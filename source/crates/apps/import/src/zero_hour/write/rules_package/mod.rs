@@ -52,7 +52,7 @@ use crate::zero_hour::stages::upgrade_import::UpgradeImport;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::crush_import::CrushImport;
-use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
+use crate::zero_hour::types::import_team::ImportTeam;
 use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
@@ -151,7 +151,8 @@ fn bots() -> BotList {
 
 /// The imported package's manifest: a mode of eight players, each on a team of its own unless its
 /// host puts up to all eight on one, as a lobby's team makes allies (09-zero-hour.md, Eight teams,
-/// one player each by default), beside the `neutral` team every placed object stands on, whose
+/// one player each by default), beside a team for each further side a map no skirmish plays holds
+/// (campaign.md, A side is a player of its own team) and the `neutral` team, whose
 /// units drive, are made and fight with shells and missiles: of `stats`, `orders`, `navigation`,
 /// `abilities`, `production`, `combat` and `projectiles`, no unit faster than `max_move_speed`, at
 /// the game's 30 logic frames a second, depending on the rules package beside it
@@ -160,8 +161,8 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
     let teams = ImportTeam::all()
         .map(|team| TeamManifest {
             name: team.name(),
-            player_slots: u32::from(team != ImportTeam::Neutral),
-            most: (team != ImportTeam::Neutral).then_some(u32::from(SLOTS)),
+            player_slots: team.player_slots(),
+            most: (team != ImportTeam::Neutral).then_some(team.most()),
         })
         .collect();
     let package = |name| PackageName::new(name).expect("a package's name");

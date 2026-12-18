@@ -17,6 +17,7 @@ fn object(template: &str, [x, y]: [f32; 2], flags: u32) -> MapObject {
         template: template.to_owned(),
         name: None,
         waypoint: None,
+        owner: String::new(),
     }
 }
 

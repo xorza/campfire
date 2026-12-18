@@ -427,6 +427,9 @@ pub enum MapError {
     /// convert.
     #[error("its script {0} holds a parameter the import does not convert")]
     ScriptParam(String),
+    /// It names more sides than a game's players, past the neutral one.
+    #[error("it names {0} sides, more than a game's players")]
+    Sides(usize),
     /// A light it draws its objects in goes no way.
     #[error("a light it draws its objects in goes no way")]
     LightDirection,

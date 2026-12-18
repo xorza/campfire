@@ -84,6 +84,16 @@ fn an_object_keeps_each_keys_last_value_and_its_height_unless_past_the_games_bou
     assert_eq!(named(&[accented]), Some("Café 1".to_owned()));
     assert_eq!(named(&[garrison.clone(), as_int]), None);
     assert_eq!(named(&[garrison, empty]), None);
+    // Its owner names its team as the file writes it, and none of another type, as the game's
+    // `Dict` gives an empty text for one.
+    let owner = writer.entry("originalOwner", 3, &ChunkWriter::text(b"teamThe_Player"));
+    let as_bool = writer.entry("originalOwner", 0, &[1]);
+    assert_eq!(
+        read(&writer, std::slice::from_ref(&owner)).owner,
+        "teamThe_Player"
+    );
+    assert_eq!(read(&writer, &[owner, as_bool]).owner, "");
+    assert_eq!(waypoint.owner, "");
     assert_eq!(
         waypoint.waypoint,
         Some(Waypoint {
@@ -126,6 +136,7 @@ fn a_position_reads_exactly_in_the_game_s_frame() {
         template: "Rock".to_owned(),
         name: None,
         waypoint: None,
+        owner: String::new(),
     };
     let placement = object.placement().unwrap();
     assert_eq!(placement.ground, [Num::int(30), Num::int(20)]);

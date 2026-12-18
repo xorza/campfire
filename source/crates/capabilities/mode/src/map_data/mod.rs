@@ -13,17 +13,26 @@ use serde::de::{DeserializeSeed, Error};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::ModeError;
+use crate::map_player_data::MapPlayerData;
 use crate::mode_data::ModeParam;
 use crate::region_data::RegionData;
+use crate::relation_data::RelationData;
 
 /// One of the mode's maps, `map/<name>/map.toml`: the units placed on it from the start and its
-/// markers, the mode's own, and the sections of the modules that read the rest: its metric, its
-/// bounds, which every map gives, how the sim reads its ground, its grids and its paths.
+/// markers, the players it declares and the relations of their teams, the mode's own, and the
+/// sections of the modules that read the rest: its metric, its bounds, which every map gives, how
+/// the sim reads its ground, its grids and its paths.
 #[derive(Debug)]
 pub struct MapData {
     /// The units that stand on the map from the start.
     pub units: Vec<PlacedUnitData>,
     pub markers: Vec<MarkerData>,
+    /// The players a session on the map plays, in their player slots' order; none for a map whose
+    /// session's host gives its players (campaign.md, A map declares its players).
+    pub players: Vec<MapPlayerData>,
+    /// How pairs of the mode's teams regard each other on the map, in place of the mode's
+    /// relation of a pair it names.
+    pub relations: Vec<RelationData>,
     /// Its bounds among them, which its read checks.
     sections: Sections,
 }
@@ -55,6 +64,10 @@ pub struct MapPatch {
     pub units: Option<Vec<PlacedUnitData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub markers: Option<Vec<MarkerData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub players: Option<Vec<MapPlayerData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relations: Option<Vec<RelationData>>,
 }
 
 impl Patched for MapData {
@@ -64,6 +77,8 @@ impl Patched for MapData {
         Ok(Self {
             units: patch.units.unwrap_or_default(),
             markers: patch.markers.unwrap_or_default(),
+            players: patch.players.unwrap_or_default(),
+            relations: patch.relations.unwrap_or_default(),
             sections: Sections::default(),
         })
     }
@@ -99,6 +114,9 @@ pub struct PlacedUnitData {
     /// The name its map's scripts call it by, as an outside format names it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The place of its owner among the map's players, of its team; none for a unit of no owner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<u32>,
 }
 
 /// A named place of the map, which scripts read by its tags: a point, or the polygon of `region`,
@@ -240,6 +258,7 @@ pub(crate) mod internals {
                 from: None,
                 variation: None,
                 name: None,
+                owner: None,
             }
         }
     }
@@ -250,6 +269,8 @@ pub(crate) mod internals {
             Self {
                 units: Vec::new(),
                 markers: Vec::new(),
+                players: Vec::new(),
+                relations: Vec::new(),
                 sections: Sections::default().with(BoundsData(bounds)),
             }
         }

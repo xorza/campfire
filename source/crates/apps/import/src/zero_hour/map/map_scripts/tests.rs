@@ -63,6 +63,7 @@ fn side(name: &str, faction: &str, scripts: Vec<MapScript>, groups: Vec<ScriptGr
         name: name.to_owned(),
         faction: faction.to_owned(),
         scripts: MapScriptList { scripts, groups },
+        ..MapSide::default()
     }
 }
 
@@ -77,6 +78,7 @@ fn unit(name: Option<&str>) -> PlacedUnitData {
         from: None,
         variation: None,
         name: name.map(str::to_owned),
+        owner: None,
     }
 }
 

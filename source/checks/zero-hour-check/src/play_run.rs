@@ -53,8 +53,9 @@ use crate::pins::{
     FrenzySteps, GarrisonSteps, GunshipSteps, HelicopterSteps, HijackSteps, HoleSteps, JetTicks,
     LightningSteps, LineSteps, MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps,
     PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps,
-    ShieldSteps, SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps,
-    SupplySteps, ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, WallSteps, WorkerSteps,
+    ShieldSteps, SidesSteps, SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps,
+    SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps,
+    WallSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -67,6 +68,7 @@ use crate::science_play::SciencePlay;
 use crate::scrambler_play::ScramblerPlay;
 use crate::sets_play::SetsPlay;
 use crate::shield_play::ShieldPlay;
+use crate::sides_play::SidesPlay;
 use crate::skirmish_ai_play::SkirmishAiPlay;
 use crate::skirmish_play::{SkirmishPlay, SkirmishSteps};
 use crate::spawn_play::SpawnPlay;
@@ -175,6 +177,7 @@ pub(crate) enum PlayOutcome {
     Alliance(AllianceEnd),
     SkirmishAi(SkirmishAiBases),
     TunnelGuard(TunnelGuardSteps),
+    Sides(SidesSteps),
     Drive(StartDrive),
 }
 
@@ -399,6 +402,7 @@ impl PlayRunner<'_> {
             Play::SkirmishAi => {
                 PlayOutcome::SkirmishAi(SkirmishAiPlay::run(packages, rate, tools, failures)?)
             }
+            Play::Sides => PlayOutcome::Sides(SidesPlay::run(packages, rate, tools, failures)?),
             Play::TunnelGuard => {
                 PlayOutcome::TunnelGuard(TunnelGuardPlay::run(packages, rate, tools, failures)?)
             }

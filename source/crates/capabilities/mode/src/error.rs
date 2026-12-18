@@ -228,6 +228,9 @@ pub enum ModeError {
     /// A point of the map is outside its bounds.
     #[error("a map point is outside the map's bounds")]
     OutOfBounds,
+    /// A placed unit of the type names an owner past the map's players, or one of another team.
+    #[error("a placed \"{0}\" names an owner past the map's players or of another team")]
+    Owner(DeclaredName),
 }
 
 /// Why the mode's kill bounty does not load: a fault of its data.

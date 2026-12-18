@@ -60,6 +60,10 @@ pub enum ImportLoss {
     /// A map's path label that reads as a number, which the import drops from each waypoint, as a
     /// marker's text is no number.
     Label { map: MapName, label: String },
+    /// Two of a map's sides that regard each other apart, one of them an enemy or an ally the
+    /// other is not, which play as the relation of either, an enemy's first (campaign.md, A pair's
+    /// relation is either side's, an enemy's first).
+    Relation { map: MapName, sides: String },
     /// A map's road segments of a type the import does not draw (09-zero-hour.md, A road's type is
     /// `Roads.ini`'s).
     Road { map: MapName, dropped: DroppedRoads },
@@ -223,6 +227,11 @@ impl Display for ImportLoss {
             Self::Label { map, label } => write!(
                 f,
                 "a map's path label of a number is dropped: {map}, {label}"
+            ),
+            Self::Relation { map, sides } => write!(
+                f,
+                "two of a map's sides that regard each other apart play as one relation: {map}, \
+                 {sides}"
             ),
             Self::Road { map, dropped } => {
                 write!(f, "a map's road segments are not drawn: {map}, {dropped}")

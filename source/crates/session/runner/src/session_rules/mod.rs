@@ -4,7 +4,8 @@ use std::num::NonZeroU32;
 use campfire_capabilities::Release;
 use campfire_common::{DeclaredName, Version};
 use campfire_mode::{
-    ChoiceData, HostPickError, HostPicks, OptionData, OptionPicks, PlayerSlotPicks, SlotTeams,
+    ChoiceData, HostPickError, HostPicks, MapPlays, OptionData, OptionPicks, PlayerSlotPicks,
+    SlotTeams,
 };
 use campfire_package::ModePackages;
 use campfire_protocol::{InputRules, PlayerSlotPlan, SeedCommitment, SessionTerms};
@@ -39,6 +40,14 @@ pub struct CheckedTerms {
     pub picks: HostPicks,
 }
 
+/// How a session on a map of players opens its player slots, and what it picks for each, as the
+/// map's players fix them.
+#[derive(Debug, Clone)]
+pub struct MapPlayerSlots {
+    pub plans: Vec<PlayerSlotPlan>,
+    pub picks: HostPicks,
+}
+
 /// Terms a host offers, and what their check gives.
 #[derive(Debug, Clone)]
 pub struct OfferedTerms {
@@ -70,6 +79,26 @@ impl<'p> SessionRules<'p> {
     /// The mode's choices, of whose listed values a host picks a player slot's.
     pub fn choices(&self) -> &'p BTreeMap<DeclaredName, ChoiceData> {
         &self.packages.data().choices
+    }
+
+    /// The plan and the picks of the player slots of a session on the map, when the map declares
+    /// its players: a person's player slot as `person` plans it, every other a bot's, and each
+    /// player's picks and team as the map fixes them (campaign.md, A map declares its players).
+    pub fn map_players(&self, person: PlayerSlotPlan) -> Option<MapPlayerSlots> {
+        let players = &self.packages.map().players;
+        if players.is_empty() {
+            return None;
+        }
+        let plans = players.iter().map(|player| match player.plays {
+            MapPlays::Person => person,
+            MapPlays::Nobody => PlayerSlotPlan::Bot,
+        });
+        let packages = self.packages;
+        let picks = HostPicks::of_map(packages.data(), &packages.manifest().teams, players);
+        Some(MapPlayerSlots {
+            plans: plans.collect(),
+            picks: picks.expect("the load checked the map's players' picks"),
+        })
     }
 
     /// The mode's visibility, which a session's host may set again where the mode leaves it.
@@ -166,6 +195,19 @@ impl<'p> SessionRules<'p> {
             player_slots,
             teams,
         };
+        if let Some(map) = self.map_players(PlayerSlotPlan::Player) {
+            let person = |plan: &PlayerSlotPlan| match plan {
+                PlayerSlotPlan::Open => PlayerSlotPlan::Player,
+                plan => *plan,
+            };
+            let plans = terms.player_slots.iter().map(person);
+            let held = plans.eq(map.plans.iter().copied());
+            let fixed =
+                picks.player_slots == map.picks.player_slots && picks.teams == map.picks.teams;
+            if !(held && fixed) {
+                return Err(TermsError::OtherPlayers);
+            }
+        }
         Ok(CheckedTerms { visibility, picks })
     }
 

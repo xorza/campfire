@@ -40,6 +40,7 @@ use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::bridge_towers::{BridgeTowers, PlacedBridge, TowerSources};
 use crate::zero_hour::map::ground_walls::GroundWalls;
 use crate::zero_hour::map::map_bridges::{BridgeSources, LaidBridges, MapBridges};
+use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::map_scripts::{MapScripts, ScriptNames};
 use crate::zero_hour::map::road_buffer::RoadBuffer;
@@ -81,6 +82,9 @@ pub(crate) struct MapImport {
     pub(crate) starts: Option<MapStarts>,
     /// The scripts a multiplayer match of it runs; none for a map no skirmish plays.
     pub(crate) scripts: MapScripts,
+    /// The names of each pair of its sides that regard each other apart, which play as one
+    /// relation (campaign.md, A pair's relation is either side's, an enemy's first).
+    pub(crate) split_relations: Vec<[String; 2]>,
 }
 
 /// A skirmish map's play area, its width and its depth in its heights' cells, and each of its
@@ -226,8 +230,9 @@ impl MapImport {
     /// (09-zero-hour.md, Cliffs are walls; 09-zero-hour.md, Water is a surface); its
     /// first `lights` object lights, as the game draws `NumberGlobalLights` of each, and its first
     /// `lights` terrain lights as the terrain's, each set's ambient color its first light's, as
-    /// the game takes it; its roads as the terrain's decals, after its overlays; and its water as
-    /// the terrain's surfaces, lit by its terrain lights.
+    /// the game takes it; its roads as the terrain's decals, after its overlays; its water as
+    /// the terrain's surfaces, lit by its terrain lights; and, of a map no skirmish plays, its
+    /// named sides as its players, each unit of a side's team its player's.
     pub(crate) fn new(file: &ZeroHourMap, sources: MapSources<'_, '_>) -> Result<Self, MapError> {
         let MapSources {
             rules,
@@ -311,6 +316,9 @@ impl MapImport {
         let neutral = ImportTeam::Neutral.name();
         let mut bridges = Vec::new();
         let mut units = Vec::new();
+        // The team or side each of `bridges` and of `units` is placed on, in their order.
+        let mut bridge_owners = Vec::new();
+        let mut unit_owners = Vec::new();
         let mut client = ClientObjects::default();
         let mut waypoints = Vec::new();
         let mut ids = BTreeSet::new();
@@ -444,9 +452,11 @@ impl MapImport {
                     variation: variation.map(|placed| placed.place),
                     name: (object.name.clone())
                         .filter(|name| holders.get(name.as_str()) == Some(&at)),
+                    owner: None,
                 };
                 if placed == PlacedAs::Bridge {
                     bridges.push(unit);
+                    bridge_owners.push(object.owner.as_str());
                     let bridge = PlacedBridge {
                         template,
                         place,
@@ -464,10 +474,12 @@ impl MapImport {
                     client.objects.extend(stood);
                 } else {
                     units.push(unit);
+                    unit_owners.push(object.owner.as_str());
                 }
             }
         }
         bridges.append(&mut units);
+        bridge_owners.append(&mut unit_owners);
         let bounds = Bounds::new(low, high).ok_or(MapError::Bounds)?;
         // A waypoint past the heights and the placed bodies marks no place of the map, as a
         // camera's point far off does: it is dropped, and reported.
@@ -482,6 +494,25 @@ impl MapImport {
                 .any(|waypoint| waypoint.skirmish() == start)
         });
         let places = starts.last().filter(|&places| places >= 2).unwrap_or(0);
+        // A map no skirmish plays plays its sides, each a player, which owns the units of its
+        // teams (campaign.md, A side is a player of its own team).
+        let players = if places == 0 {
+            MapPlayers::of(&file.sides, &file.teams, &rules.templates)?
+        } else {
+            MapPlayers::default()
+        };
+        for (unit, owner) in bridges.iter_mut().zip(bridge_owners) {
+            if let Some(side) = players.owner_of(owner) {
+                unit.team = side.team.clone();
+                unit.owner = Some(side.owner);
+            }
+        }
+        let MapPlayers {
+            players,
+            relations,
+            split: split_relations,
+            ..
+        } = players;
         let mut starts = vec![None; usize::from(places)];
         let mut markers = Vec::new();
         let mut dropped_waypoints = Vec::new();
@@ -615,6 +646,8 @@ impl MapImport {
             .own::<MapData>(&MapPatch {
                 units: (!bridges.is_empty()).then_some(bridges),
                 markers: (!markers.is_empty()).then_some(markers),
+                players: (!players.is_empty()).then_some(players),
+                relations: (!relations.is_empty()).then_some(relations),
             });
         Ok(Self {
             map: Toml::write(&map.into_table()),
@@ -641,6 +674,7 @@ impl MapImport {
             },
             starts,
             scripts,
+            split_relations,
         })
     }
 

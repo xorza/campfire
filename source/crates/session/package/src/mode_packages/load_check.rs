@@ -6,6 +6,7 @@ use campfire_common::DeclaredName;
 use campfire_declarations::{
     BookAt, BookError, BookPlace, ScriptParams, SectionReaders, SectionTable, TypePlace,
 };
+use campfire_mode::HostPicks;
 use campfire_names::Filter;
 use campfire_script::{
     ApiHolder, ApiVersion, CtxMisuse, DataTable, EnumRecord, EnumString, Hook, MemberKind,
@@ -84,6 +85,11 @@ impl<'a> LoadCheck<'a> {
             CheckedBooksError::Book(error) => book_error(base, error),
             CheckedBooksError::Check(error) => error,
         })?;
+        let players = &parts.map.players;
+        if !players.is_empty() {
+            HostPicks::of_map(&base.data, &manifest.teams, players)
+                .map_err(|error| fail(LoadProblem::MapPlayers(error)))?;
+        }
         // A name is the client's alone, so it is checked last: a train or a build whose other
         // problems the checks above find shows those.
         shown_named(base.content.actions()).map_err(fail)?;

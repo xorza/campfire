@@ -12,6 +12,7 @@ use campfire_script::{
 use campfire_sim::StableId;
 use campfire_values::{NameId, Names, PathId};
 
+use crate::map_player::MapPlayer;
 use crate::map_unit::MapUnit;
 use crate::marker::{Marker, MarkerInfo};
 use crate::marker_spec::MarkerSpec;
@@ -19,7 +20,8 @@ use crate::marker_tag::MarkerTag;
 use crate::placed_unit::PlacedUnit;
 
 /// `ctx.map`: the map's paths, by name, its markers, in the map's order, with the tags they hold,
-/// the units it places, its bounds, and its data file. A clone shares them, as each `ctx.map` read gives one.
+/// the units it places, the players it declares, its bounds, and its data file. A clone shares
+/// them, as each `ctx.map` read gives one.
 #[derive(Debug, Clone)]
 pub(crate) struct GameMap(Rc<MapFields>);
 
@@ -30,6 +32,8 @@ struct MapFields {
     markers: Box<[Marker]>,
     /// The units the map places, in the map's order.
     units: ScriptList,
+    /// The names of the players it declares, in their player slots' order.
+    players: ScriptList,
     /// The places in `markers` of the markers of each tag, a run for each tag in the order of
     /// the tags, each run in the map's order.
     by_tag: Box<[u32]>,
@@ -40,8 +44,8 @@ struct MapFields {
 }
 
 /// What a `GameMap` is made of: its markers, their params as scripts read them, whose tags are
-/// among `tags`, as `GameMap::tag_names` makes them, the units it places, its bounds and its data
-/// file.
+/// among `tags`, as `GameMap::tag_names` makes them, the units it places, the players it
+/// declares, its bounds and its data file.
 #[derive(Debug, Clone)]
 pub(crate) struct GameMapParts<'a> {
     pub(crate) markers: &'a [MarkerSpec],
@@ -49,6 +53,7 @@ pub(crate) struct GameMapParts<'a> {
     pub(crate) placed: &'a [PlacedUnit],
     /// The first of the placed units' ids, which run in the map's order.
     pub(crate) first: StableId,
+    pub(crate) players: &'a [MapPlayer],
     pub(crate) bounds: Bounds,
     /// The map's data file, when it has one.
     pub(crate) data: Option<Arc<DataTree>>,
@@ -72,6 +77,7 @@ impl GameMap {
             tags,
             placed,
             first,
+            players,
             bounds,
             data,
         } = parts;
@@ -109,6 +115,9 @@ impl GameMap {
             units: ((0..).zip(placed))
                 .map(|(at, placed)| ScriptValue::of(MapUnit::of(first, at, placed)))
                 .collect(),
+            players: (players.iter())
+                .map(|player| ScriptValue::of(ScriptText::from(&*player.name)))
+                .collect(),
             by_tag: held.into_iter().map(|(_, at)| at).collect(),
             starts: starts.into_boxed_slice(),
             bounds,
@@ -144,6 +153,11 @@ impl GameMap {
     /// The units the map places, in the map's order.
     pub(crate) fn units(&self) -> ScriptList {
         self.0.units.clone()
+    }
+
+    /// The names of the players it declares, in their player slots' order.
+    pub(crate) fn players(&self) -> ScriptList {
+        self.0.players.clone()
     }
 
     /// The unit it places at `index` of its units; `()` past them, and for a negative index.
@@ -240,6 +254,7 @@ mod tests {
             tags: &tags,
             placed: &[],
             first: IdAllocator::default().allocate(),
+            players: &[],
             bounds: Bounds::new([Num::int(-2), Num::ZERO], [Num::int(4), Num::int(6)]).unwrap(),
             data: None,
         };

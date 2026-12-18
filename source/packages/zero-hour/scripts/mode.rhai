@@ -14,7 +14,7 @@
 // within 40 cells of the original's pathfind cell, 10, a cell clear of each body, and `base_count`
 // of each of its base units at the room nearest its rally within 40, each left out with no room. A
 // slot no player or bot held as the match started, and a player the map has no place left for,
-// start with no unit. Every player starts with the skirmish's money, `start_money`, as the game gives
+// start with no unit; on a map that declares its players, a player of no faction is drawn none. Every player starts with the skirmish's money, `start_money`, as the game gives
 // each its starting cash. Each held player with no pick of a color last draws one no other player
 // holds, which then counts as its pick, as the original's `populateRandomSideAndColor` draws a
 // slot's Random color among those not taken; drawn last, it moves no other draw.
@@ -29,6 +29,9 @@ fn on_match_start(ctx) {
             continue;
         }
         let picked = ctx.chosen(player, "faction");
+        if picked.is_empty() && !ctx.map.players.is_empty() {
+            continue;
+        }
         let faction = if picked.is_empty() {
             let drawn = ctx.pick(factions);
             ctx.choose(player, "faction", drawn);

@@ -17,9 +17,9 @@ use crate::pins::{
     EndCounts, EntryTicks, Fingerprints, FoughtCounts, GarrisonTicks, HealCounts, HelicopterTicks,
     JetTicks, LookCounts, MapCounts, MapScriptCounts, MissileTicks, OrdersTicks, PanelCounts,
     PlanSteps, PowerSteps, ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps,
-    ShellCounts, ShieldSteps, SkirmishAiBases, SkirmishAiCounts, SkirmishTicks, SoundCounts,
-    StealthCounts, SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks,
-    TunnelGuardSteps, UpgradedCounts,
+    ShellCounts, ShieldSteps, SidesSteps, SkirmishAiBases, SkirmishAiCounts, SkirmishTicks,
+    SoundCounts, StealthCounts, SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts,
+    TransportTicks, TunnelGuardSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -98,6 +98,7 @@ pub(crate) struct Golden {
     pub(crate) alliance: AllianceEnd,
     pub(crate) skirmish_ai_bases: SkirmishAiBases,
     pub(crate) tunnel_guard: TunnelGuardSteps,
+    pub(crate) sides: SidesSteps,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -160,6 +161,7 @@ pub(crate) struct Measured {
     pub(crate) alliance: Option<AllianceEnd>,
     pub(crate) skirmish_ai_bases: Option<SkirmishAiBases>,
     pub(crate) tunnel_guard: Option<TunnelGuardSteps>,
+    pub(crate) sides: Option<SidesSteps>,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -263,6 +265,7 @@ impl Measured {
             alliance: self.alliance?,
             skirmish_ai_bases: self.skirmish_ai_bases?,
             tunnel_guard: self.tunnel_guard?,
+            sides: self.sides?,
             work: self.work,
         })
     }
