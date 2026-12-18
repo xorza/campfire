@@ -15,7 +15,7 @@ use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
-use crate::zero_hour::format::map::skirmish_scripts::team_template::TeamTemplate;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::loss_log::LossLog;

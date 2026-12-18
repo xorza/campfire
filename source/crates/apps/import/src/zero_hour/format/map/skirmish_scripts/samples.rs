@@ -148,6 +148,10 @@ pub(crate) fn skirmish_scripts_of(sides: &[&[u8]]) -> Vec<u8> {
         text(&mut writer, "teamUnitType2", b"AmericaTankCrusader"),
         writer.entry("teamUnitMinCount3", 1, &9_i32.to_le_bytes()),
         writer.entry("teamUnitMaxCount3", 1, &9_i32.to_le_bytes()),
+        text(&mut writer, "teamUnitType4", b"<none>"),
+        writer.entry("teamUnitMaxCount4", 1, &3_i32.to_le_bytes()),
+        text(&mut writer, "teamUnitType5", b""),
+        writer.entry("teamUnitMaxCount5", 1, &2_i32.to_le_bytes()),
         text(&mut writer, "teamUnitType7", b"AmericaVehicleHumvee"),
         writer.entry("teamUnitMaxCount7", 1, &1_i32.to_le_bytes()),
         writer.entry("teamProductionPriority", 1, &100_i32.to_le_bytes()),
@@ -172,6 +176,10 @@ pub(crate) fn skirmish_scripts_of(sides: &[&[u8]]) -> Vec<u8> {
         writer.entry("teamAttackCommonTarget", 0, &[1]),
         writer.entry("teamAutoReinforce", 0, &[1]),
         writer.entry("teamIsSingleton", 0, &[1]),
+        text(&mut writer, "teamTransport", b"AmericaVehicleChinook"),
+        text(&mut writer, "teamReinforcementOrigin", b"Landing"),
+        writer.entry("teamStartsFull", 0, &[1]),
+        writer.entry("teamTransportsExit", 0, &[1]),
         writer.entry("teamDescription", 4, &[1, 0, b'x', 0]),
     ];
     let team = [

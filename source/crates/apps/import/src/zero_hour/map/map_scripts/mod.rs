@@ -17,6 +17,7 @@ use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::map::map_players::MapPlayers;
 
 /// The scripts a match of a map runs, as its data file holds them, in the order a frame runs
@@ -44,7 +45,9 @@ pub(crate) struct MapScriptsFile<S> {
 /// flags, whether it runs at each level of difficulty, easy, normal and hard, by the level's
 /// place, as `executeScript` tests `getGlobalDifficulty`, the frames between two of its
 /// evaluations, 0 for every frame, its conditions as a list of lists, any one of which holds when
-/// all of its own hold, its actions, and its actions when its conditions do not hold.
+/// all of its own hold, its actions, its actions when its conditions do not hold, and the place of
+/// the team its conditions name whose every instance it runs for, as `ScriptEngine` picks a
+/// script's condition team: one of several instances, else a singleton's.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct ScriptEntry {
     pub(crate) name: String,
@@ -58,6 +61,8 @@ pub(crate) struct ScriptEntry {
     pub(crate) conditions: Vec<Vec<CallEntry>>,
     pub(crate) actions: Vec<CallEntry>,
     pub(crate) actions_false: Vec<CallEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) team: Option<i64>,
 }
 
 /// A group of scripts: its name, whether it is active and a subroutine, and the places of its
@@ -142,10 +147,13 @@ pub(crate) struct TypeName {
     pub(crate) unit_type: DeclaredName,
 }
 
-/// A team of the map's, as `TeamFactory::initFromSides` makes one of each prototype: its name,
-/// the team of the mode its units spawn on, the place of the player that owns it among the map's
-/// players, none for the neutral side's, and the places among the map's units of those placed on
-/// it (campaign.md, A team is one group of its prototype).
+/// A team prototype of the map's, as `TeamFactory::initFromSides` makes one: its name, the team
+/// of the mode its units spawn on, the place of the player that owns it among the map's players,
+/// none for the neutral side's, the places among the map's units of those placed on it, whether
+/// it is a singleton, whose one instance a name finds only while active, whether an instance of it
+/// stays once empty, as a player's own team does, the places of the subroutine each new instance
+/// of it runs as the frame it is set active in ends, and what a reinforcement of it brings (campaign.md, A team is
+/// its prototype's newest instance).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamEntry {
     pub(crate) name: String,
@@ -153,6 +161,39 @@ pub(crate) struct TeamEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) player: Option<i64>,
     pub(crate) units: Vec<i64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) singleton: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) kept: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) on_create: Option<ScriptPlaces>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) reinforcement: Option<TeamReinforcement>,
+}
+
+/// What `CREATE_REINFORCEMENT_TEAM` makes of a team, as `doCreateReinforcements` reads its
+/// template: its units, each type with its most, the place among the map's waypoints of the one it
+/// starts at, none to start at its destination, the unit type of its transport, none for none,
+/// whether its units start inside its own transports, and whether its transports leave the map
+/// once they let them out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TeamReinforcement {
+    pub(crate) members: Vec<TeamMember>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) origin: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) transport: Option<DeclaredName>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) starts_full: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) transports_exit: bool,
+}
+
+/// A unit type of a reinforcement, and how many of it it brings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TeamMember {
+    pub(crate) unit_type: DeclaredName,
+    pub(crate) count: i64,
 }
 
 /// A player's place among the map's players.
@@ -212,13 +253,15 @@ pub(crate) struct RunKind {
 /// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a
 /// unit by, the names the original's objects hold, units or not, the money of a supply box, the
 /// map's teams, the names of its waypoints, in the order of their markers, and the unit type the
-/// package made of each template the scripts create, by its name, none of one it made none of.
+/// package made of each template the scripts create or a team brings, by its name, none of one
+/// it made none of, and the template of each of the map's teams.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScriptNames<'a> {
     pub(crate) units: &'a [PlacedUnitData],
     pub(crate) objects: &'a BTreeSet<String>,
     pub(crate) box_value: NonZeroU32,
     pub(crate) teams: &'a [TeamEntry],
+    pub(crate) templates: &'a [TeamTemplate],
     pub(crate) waypoints: &'a [String],
     pub(crate) types: &'a BTreeMap<String, Option<DeclaredName>>,
 }
@@ -251,6 +294,7 @@ struct Resolve<'a> {
     objects: &'a BTreeSet<String>,
     box_value: NonZeroU32,
     team_entries: BTreeMap<&'a str, &'a TeamEntry>,
+    templates: BTreeMap<&'a str, &'a TeamTemplate>,
     teams: BTreeMap<&'a str, usize>,
     waypoints: BTreeMap<&'a str, usize>,
     types: &'a BTreeMap<String, Option<DeclaredName>>,
@@ -267,7 +311,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 72] = {
+    pub(crate) const RUN: [RunKind; 73] = {
         use ParamType::{
             Boolean, Comparison, Counter, Flag, Int, ObjectType, Real, Relation, Script,
             ScriptSubroutine, Side, Sound, Team, Unit, Waypoint, WaypointPath,
@@ -321,6 +365,7 @@ impl MapScripts {
                 "create_unnamed_on_team_at_waypoint",
                 &[ObjectType, Team, Waypoint],
             ),
+            kind("create_reinforcement_team", &[Team, Waypoint]),
             kind("team_delete", &[Team]),
             kind("team_merge_into_team", &[Team, Team]),
             kind("move_team_to", &[Team, Waypoint]),
@@ -386,10 +431,11 @@ impl MapScripts {
     /// client: the frames run, and, by place, whether each script and each group is active, the
     /// frame each script is next evaluated at, each counter's value and whether it counts down, a
     /// timer, each flag's value, and how each player regards each, a row of the players' count a
-    /// player; the units the scripts keep, on a team or of a name, the id, the team and the name of
-    /// each of them, by place, -1 for none, as a unit gone leaves the list of units alone; and the
-    /// names the scripts made a unit of (09-zero-hour.md, The scripts' memory is the mode's
-    /// state).
+    /// player; the units the scripts keep, on a team or of a name: the id of each, each instance's
+    /// first among them, each team's first instance, newest first, each instance's state, and
+    /// whether one was set created, and the unit each name holds, -1 for none, as a unit gone leaves the list of units
+    /// alone (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
+    /// prototype's newest instance).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
         let field = |kind| StateFieldDecl {
             decl: StateDecl::new(kind, None).expect("a type's zero is its default"),
@@ -406,6 +452,9 @@ impl MapScripts {
             ("map_regards", StateType::IntList),
             ("map_unit_ids", StateType::IntList),
             ("map_team_starts", StateType::IntList),
+            ("map_team_slots", StateType::IntList),
+            ("map_team_states", StateType::IntList),
+            ("map_teams_created", StateType::Bool),
             ("map_name_holders", StateType::IntList),
         ]
         .into_iter()
@@ -559,6 +608,9 @@ impl MapScripts {
             objects: names.objects,
             box_value: names.box_value,
             team_entries: BTreeMap::new(),
+            templates: (names.templates.iter())
+                .map(|template| (template.name.as_str(), template))
+                .collect(),
             teams: BTreeMap::new(),
             waypoints: BTreeMap::new(),
             types: names.types,
@@ -599,7 +651,7 @@ impl MapScripts {
         file.names = resolve.names.len();
         let mut teams = vec![None; resolve.teams.len()];
         for (name, place) in &resolve.teams {
-            teams[*place] = Some(resolve.team_entries[name].clone());
+            teams[*place] = Some(converted.team(resolve.team_entries[name], &resolve));
         }
         file.teams = teams.into_iter().flatten().collect();
         let mut sounds = vec![String::new(); resolve.sounds.len()];
@@ -674,6 +726,8 @@ impl MapScripts {
         let conditions = (script.conditions.iter())
             .map(|all| calls(all))
             .collect::<Result<_, _>>()?;
+        let actions = calls(&script.actions)?;
+        let actions_false = calls(&script.actions_false)?;
         Ok(ScriptEntry {
             name: script.name.clone(),
             group,
@@ -683,9 +737,100 @@ impl MapScripts {
             levels: [script.easy, script.normal, script.hard],
             delay_frames: i64::from(script.delay_s) * Self::FRAMES_PER_SECOND,
             conditions,
-            actions: calls(&script.actions)?,
-            actions_false: calls(&script.actions_false)?,
+            actions,
+            actions_false,
+            team: Self::condition_team(script, resolve),
         })
+    }
+
+    /// The place of the team whose instances `script` runs for: the first team its conditions
+    /// name of several instances, else the last of one, as `ScriptEngine::setConditionTeam`
+    /// picks it, a template of fewer than 2 instances counting as one; none for no team.
+    fn condition_team<'a>(script: &'a MapScript, resolve: &mut Resolve<'a>) -> Option<i64> {
+        let named = (script.conditions.iter().flatten())
+            .flat_map(|call| &call.params)
+            .filter_map(|param| match param {
+                ScriptParam::Value {
+                    kind: ParamType::Team,
+                    text,
+                    ..
+                } => Some(text.as_str()),
+                _ => None,
+            })
+            .filter_map(|name| Some((name, *resolve.templates.get(name)?)));
+        let mut single = None;
+        let mut several = None;
+        for (name, template) in named {
+            if template.singleton || template.most_instances < 2 {
+                single = Some(name);
+            } else if several.is_none() {
+                several = Some(name);
+            }
+        }
+        let name = several.or(single)?;
+        resolve.team_entries.contains_key(name).then(|| {
+            let next = resolve.teams.len();
+            let at = *resolve.teams.entry(name).or_insert(next);
+            i64::try_from(at).expect("a place fits i64")
+        })
+    }
+
+    /// The entry of the team `base`, of the template of its name: a singleton's, kept as the
+    /// player's own team `team<player>` is, its creation's subroutine, as `runScript` finds it in
+    /// the lists' order, and its reinforcement, of the unit types the package made, each other
+    /// written down.
+    fn team(&mut self, base: &TeamEntry, resolve: &Resolve<'_>) -> TeamEntry {
+        let place = |at: usize| i64::try_from(at).expect("a place fits i64");
+        let Some(template) = resolve.templates.get(base.name.as_str()) else {
+            return base.clone();
+        };
+        let first = |places: &BTreeMap<ListName<'_>, usize>, name: &str| {
+            let at = (places.get(&(false, name))).or_else(|| places.get(&(true, name)));
+            at.copied().map(place)
+        };
+        let on_create = &template.scripts.on_create;
+        let on_create = ScriptPlaces {
+            script: first(&resolve.scripts, on_create),
+            group: first(&resolve.groups, on_create),
+        };
+        let mut unit_type = |name: &str| match resolve.types.get(name) {
+            Some(Some(unit_type)) => Some(unit_type.clone()),
+            Some(None) => {
+                self.no_type.insert(name.to_owned());
+                None
+            }
+            None => None,
+        };
+        let members: Vec<TeamMember> = (template.units.iter())
+            .filter_map(|units| {
+                Some(TeamMember {
+                    unit_type: unit_type(&units.kind)?,
+                    count: i64::from(units.most),
+                })
+            })
+            .collect();
+        let transport = (!template.transport.is_empty())
+            .then(|| unit_type(&template.transport))
+            .flatten();
+        let reinforcement = (!members.is_empty()).then(|| TeamReinforcement {
+            members,
+            origin: resolve
+                .waypoints
+                .get(template.origin.as_str())
+                .copied()
+                .map(place),
+            transport,
+            starts_full: template.starts_full,
+            transports_exit: template.transports_exit,
+        });
+        TeamEntry {
+            singleton: template.singleton,
+            kept: template.name == format!("team{}", template.owner),
+            on_create: (on_create.script.is_some() || on_create.group.is_some())
+                .then_some(on_create),
+            reinforcement,
+            ..base.clone()
+        }
     }
 
     /// The call of `call`, of the script `script`: a kind the mode does not run with no

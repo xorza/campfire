@@ -11,7 +11,7 @@ use crate::zero_hour::format::ini::special_power_ini::Superweapon;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
-use crate::zero_hour::format::map::skirmish_scripts::team_template::TeamTemplate;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::skirmish_drop_cause::SkirmishDropCause;
 use crate::zero_hour::rules::import_name::ImportName;

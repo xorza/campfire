@@ -14,7 +14,6 @@ use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
-use crate::zero_hour::format::map::map_team::MapTeam;
 use crate::zero_hour::format::map::terrain::{BlendShape, BlendTile};
 use crate::zero_hour::format::map::trigger_area::TriggerArea;
 use crate::zero_hour::map::map_scripts::{LostName, MapParam, TeamPlace, TypeName, WaypointPlace};
@@ -835,9 +834,10 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         },
         ..MapSide::default()
     }];
-    let team = |name: &str, owner: &str| MapTeam {
+    let team = |name: &str, owner: &str| TeamTemplate {
         name: name.to_owned(),
         owner: owner.to_owned(),
+        ..TeamTemplate::default()
     };
     file.teams = vec![
         team("teamThe_Player", "The_Player"),
@@ -860,6 +860,10 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         team: declared(team),
         player,
         units,
+        singleton: false,
+        kept: false,
+        on_create: None,
+        reinforcement: None,
     };
     assert_eq!(
         file.teams,

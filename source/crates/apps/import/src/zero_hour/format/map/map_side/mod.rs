@@ -6,7 +6,7 @@ use crate::zero_hour::format::map::chunk_reader::{ChunkReader, RawChunk};
 use crate::zero_hour::format::map::error::{Chunk, MapReadError};
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
-use crate::zero_hour::format::map::map_team::MapTeam;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
 
 /// A side of a map's `SidesList`, as `SidesList::ParseSidesDataChunk` reads one: its player's
 /// name, empty for the neutral side, its faction's, its player template's name, whether a person
@@ -27,7 +27,7 @@ pub(crate) struct MapSide {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct MapSides {
     pub(crate) sides: Vec<MapSide>,
-    pub(crate) teams: Vec<MapTeam>,
+    pub(crate) teams: Vec<TeamTemplate>,
 }
 
 impl MapSide {
@@ -70,16 +70,7 @@ impl MapSide {
         let mut teams = Vec::new();
         if chunk.version >= 2 {
             for _ in 0..body.count()? {
-                let mut team = MapTeam::default();
-                map_dict::read(&mut body, names, |key, value| {
-                    let text = || value.text().map_or_else(String::new, latin_1::text);
-                    match key {
-                        b"teamName" => team.name = text(),
-                        b"teamOwner" => team.owner = text(),
-                        _ => {}
-                    }
-                })?;
-                teams.push(team);
+                teams.push(TeamTemplate::read(&mut body, names)?);
             }
         }
         while !body.is_empty() {

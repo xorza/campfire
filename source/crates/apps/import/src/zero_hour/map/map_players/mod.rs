@@ -7,7 +7,7 @@ use campfire_values::Relation;
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::ini::player_template_ini::PlayerTemplateIni;
 use crate::zero_hour::format::map::map_side::MapSide;
-use crate::zero_hour::format::map::map_team::MapTeam;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::types::import_team::{ImportTeam, SIDES};
 
@@ -38,7 +38,7 @@ impl MapPlayers {
     /// lists it as one a player plays; an error for more named sides than a game's players.
     pub(crate) fn of(
         sides: &[MapSide],
-        teams: &[MapTeam],
+        teams: &[TeamTemplate],
         templates: &PlayerTemplateIni,
     ) -> Result<Self, MapError> {
         let named: Vec<&MapSide> = sides.iter().filter(|side| !side.name.is_empty()).collect();

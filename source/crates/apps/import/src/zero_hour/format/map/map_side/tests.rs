@@ -75,9 +75,10 @@ fn a_sides_list_reads_each_side_s_human_flag_and_relations_and_each_team_s_owner
             },
         ]
     );
-    let team = |(name, owner): (&str, &str)| MapTeam {
+    let team = |(name, owner): (&str, &str)| TeamTemplate {
         name: name.to_owned(),
         owner: owner.to_owned(),
+        ..TeamTemplate::default()
     };
     assert_eq!(read.teams, teams.map(team));
 }

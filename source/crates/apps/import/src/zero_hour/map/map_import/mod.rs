@@ -31,6 +31,7 @@ use crate::zero_hour::format::map::PATHFIND_CELL;
 use crate::zero_hour::format::map::map_file::{MapHeights, ZeroHourMap};
 use crate::zero_hour::format::map::map_object::ObjectPlace;
 use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::axes::cell_frame::CellFrame;
 use crate::zero_hour::looks::model_import::laid_model::LaidMesh;
@@ -522,6 +523,10 @@ impl MapImport {
                     team: side.map_or_else(|| neutral.clone(), |side| side.team.clone()),
                     player: side.map(|side| i64::from(side.owner)),
                     units,
+                    singleton: false,
+                    kept: false,
+                    on_create: None,
+                    reinforcement: None,
                 }
             })
             .collect();
@@ -636,12 +641,13 @@ impl MapImport {
         let deck_count = decks.len();
         let starts = MapStarts::of(&file.heights, starts);
         let objects = holders.keys().map(|&name| name.to_owned()).collect();
-        let types = Self::script_types(&file.sides, ini, names, rules);
+        let types = Self::script_types(&file.sides, &file.teams, ini, names, rules);
         let names = ScriptNames {
             units: &bridges,
             objects: &objects,
             box_value: rules.game_data.box_value,
             teams: &teams,
+            templates: &file.teams,
             waypoints: &waypoint_names,
             types: &types,
         };
@@ -734,16 +740,24 @@ impl MapImport {
         Ok(text)
     }
 
-    /// The unit type `names` gives each template the scripts of `sides` create, of a variation its
-    /// parent's, as a placed one's (09-zero-hour.md, A chassis converts to the parent of its
-    /// file); none of a template `ini` does not define, or of one the package makes no type of.
+    /// The unit type `names` gives each template the scripts of `sides` create and each of `teams`
+    /// brings, a unit of it or its transport, of a variation its parent's, as a placed one's
+    /// (09-zero-hour.md, A chassis converts to the parent of its file); none of a template `ini`
+    /// does not define, or of one the package makes no type of.
     fn script_types<'r>(
         sides: &[MapSide],
+        teams: &[TeamTemplate],
         ini: &'r ObjectIni,
         names: &mut ImportNames<'r>,
         rules: &'r ZeroHourRules,
     ) -> BTreeMap<String, Option<DeclaredName>> {
-        (MapScripts::object_types(sides).into_iter())
+        let brought = teams.iter().flat_map(|team| {
+            let members = team.units.iter().map(|units| units.kind.as_str());
+            members.chain((!team.transport.is_empty()).then_some(team.transport.as_str()))
+        });
+        let mut templates = MapScripts::object_types(sides);
+        templates.extend(brought);
+        (templates.into_iter())
             .map(|template_name| {
                 let unit_type = ini.named(template_name).and_then(|template| {
                     let variation = rules.variations.placed(template);

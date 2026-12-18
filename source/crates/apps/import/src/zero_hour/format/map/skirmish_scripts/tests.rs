@@ -5,7 +5,7 @@ use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, Sc
 use crate::zero_hour::format::map::skirmish_scripts::samples::{
     skirmish_scripts, skirmish_scripts_of,
 };
-use crate::zero_hour::format::map::skirmish_scripts::team_template::{TeamScripts, TeamUnits};
+use crate::zero_hour::format::map::team_template::{TeamScripts, TeamUnits};
 
 #[test]
 fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
@@ -111,8 +111,8 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
             },
         ]
     );
-    // A unit type of no count is no unit, nor a count of no type; a value of no entry is the
-    // game's default.
+    // A unit type of no count is no unit, nor a count of no type, nor one of a name of no
+    // template, `<none>` or empty; a value of no entry is the game's default.
     assert_eq!(
         read.teams,
         [TeamTemplate {
@@ -148,6 +148,10 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
             attack_common_target: true,
             auto_reinforce: true,
             singleton: true,
+            transport: "AmericaVehicleChinook".to_owned(),
+            origin: "Landing".to_owned(),
+            starts_full: true,
+            transports_exit: true,
         }]
     );
 }

@@ -11,7 +11,7 @@ use crate::zero_hour::format::map::error::{Chunk, MapReadError, Packing};
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
 use crate::zero_hour::format::map::map_object::MapObject;
 use crate::zero_hour::format::map::map_side::{MapSide, MapSides};
-use crate::zero_hour::format::map::map_team::MapTeam;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::format::map::terrain::{
     BlendShape, BlendTile, CliffUv, Terrain, TerrainCell, TerrainFields, TextureClass,
 };
@@ -53,7 +53,7 @@ pub(crate) struct ZeroHourMap {
     /// Its sides with their scripts, in the file's order (`SidesList`); none for a map of none.
     pub(crate) sides: Vec<MapSide>,
     /// Its teams, in the file's order (`SidesList`); none for a map of none.
-    pub(crate) teams: Vec<MapTeam>,
+    pub(crate) teams: Vec<TeamTemplate>,
 }
 
 /// The polygon triggers of a map: its water areas and the areas its scripts name.

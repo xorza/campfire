@@ -4,6 +4,7 @@ use super::*;
 use crate::zero_hour::format::map::error::Chunk;
 use crate::zero_hour::format::map::map_script_list::ScriptGroup;
 use crate::zero_hour::format::map::map_script_list::map_script::UnnamedCall;
+use crate::zero_hour::format::map::team_template::{TeamScripts, TeamUnits};
 
 /// A supply box's money, `ValuePerSupplyBox` of `GameData.ini`.
 const BOX: NonZeroU32 = NonZeroU32::new(75).unwrap();
@@ -152,6 +153,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         objects: &objects,
         box_value: BOX,
         teams: &[],
+        templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
     };
@@ -230,6 +232,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         objects: &objects,
         box_value: BOX,
         teams: &[],
+        templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
     };
@@ -279,6 +282,7 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         objects: &objects,
         box_value: BOX,
         teams: &[],
+        templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
     };
@@ -396,6 +400,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         objects: &objects,
         box_value: BOX,
         teams: &[],
+        templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
     };
@@ -511,6 +516,7 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         objects: &objects,
         box_value: BOX,
         teams: &[],
+        templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
     };
@@ -584,6 +590,7 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         objects: &objects,
         box_value: BOX,
         teams: &[],
+        templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
     };
@@ -713,6 +720,7 @@ fn flags_subroutines_and_regards_take_their_places() {
         objects: &objects,
         box_value: BOX,
         teams: &[],
+        templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
     };
@@ -778,6 +786,10 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         team: DeclaredName::new("player_1").unwrap(),
         player,
         units: vec![0],
+        singleton: false,
+        kept: false,
+        on_create: None,
+        reinforcement: None,
     };
     let teams = [
         team("Raiders", Some(0)),
@@ -846,6 +858,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         objects: &objects,
         box_value: BOX,
         teams: &teams,
+        templates: &[],
         waypoints: &waypoints,
         types: &types,
     };
@@ -897,4 +910,168 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
             &[lead(), at(0)],
         ]
     );
+}
+
+#[test]
+fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_instances() {
+    // `Wave`, of 3 at most, brings 2 Humvees and a `Ghost`, a template the package made none of,
+    // written down and left out, from `Start`, in a Humvee that leaves, and runs `Arrived` as it
+    // is made; `Guard`, a singleton, brings 1 Humvee from its destination, `Nowhere` naming no
+    // waypoint; `teamThe_Player`, the player's own, stays once empty, and `Lone`, of 1 at most,
+    // counts as a singleton. `Watch`'s conditions name `Lone` then `Wave` then `Guard`: of them it
+    // runs for `Wave`'s instances, the one of several; `Hold`'s name `Lone` and `Guard`, so it
+    // runs for `Guard`'s, the last of one; `Make` names none. No run kind names `Lone`, as the
+    // mode does not run `TEAM_DESTROYED`, so the file holds no `Lone`.
+    let humvee = DeclaredName::new("usa_humvee").unwrap();
+    let base = |name: &str| TeamEntry {
+        name: name.to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        player: Some(0),
+        units: Vec::new(),
+        singleton: false,
+        kept: false,
+        on_create: None,
+        reinforcement: None,
+    };
+    let names = ["Wave", "Guard", "teamThe_Player", "Lone"];
+    let teams = names.map(base);
+    let units = |kind: &str, most| TeamUnits {
+        kind: kind.to_owned(),
+        least: 0,
+        most,
+    };
+    let templates = [
+        TeamTemplate {
+            name: "Wave".to_owned(),
+            owner: "The_Player".to_owned(),
+            units: vec![units("Humvee", 2), units("Ghost", 1)],
+            most_instances: 3,
+            scripts: TeamScripts {
+                on_create: "Arrived".to_owned(),
+                ..TeamScripts::default()
+            },
+            transport: "Humvee".to_owned(),
+            origin: "Start".to_owned(),
+            transports_exit: true,
+            ..TeamTemplate::default()
+        },
+        TeamTemplate {
+            name: "Guard".to_owned(),
+            owner: "The_Player".to_owned(),
+            units: vec![units("Humvee", 1)],
+            most_instances: 5,
+            singleton: true,
+            origin: "Nowhere".to_owned(),
+            ..TeamTemplate::default()
+        },
+        TeamTemplate {
+            name: "teamThe_Player".to_owned(),
+            owner: "The_Player".to_owned(),
+            most_instances: 5,
+            ..TeamTemplate::default()
+        },
+        TeamTemplate {
+            name: "Lone".to_owned(),
+            owner: "The_Player".to_owned(),
+            most_instances: 1,
+            ..TeamTemplate::default()
+        },
+    ];
+    let waypoints = ["Gate".to_owned(), "Start".to_owned()];
+    let types = BTreeMap::from([
+        ("Humvee".to_owned(), Some(humvee.clone())),
+        ("Ghost".to_owned(), None),
+    ]);
+    let team_named = |name: &str| param(ParamType::Team, 0, name);
+    let named = |names: &[&str]| {
+        vec![
+            (names.iter())
+                .map(|name| call("TEAM_DESTROYED", vec![team_named(name)]))
+                .collect(),
+        ]
+    };
+    let make = vec![
+        call(
+            "CREATE_REINFORCEMENT_TEAM",
+            vec![team_named("Wave"), param(ParamType::Waypoint, 0, "Gate")],
+        ),
+        call("TEAM_STOP", vec![team_named("Guard")]),
+        call("TEAM_STOP", vec![team_named("teamThe_Player")]),
+    ];
+    let mut arrived = script("Arrived", Vec::new(), vec![call("NO_OP", Vec::new())]);
+    arrived.subroutine = true;
+    let scripts = vec![
+        script("Make", Vec::new(), make),
+        script("Watch", named(&["Lone", "Wave", "Guard"]), Vec::new()),
+        script("Hold", named(&["Lone", "Guard"]), Vec::new()),
+        arrived,
+    ];
+    let players = [MapPlayerData {
+        name: "The_Player".to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays: MapPlays::Person,
+        picks: BTreeMap::new(),
+    }];
+    let sides = [side("The_Player", "FactionAmerica", scripts, Vec::new())];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        teams: &teams,
+        templates: &templates,
+        waypoints: &waypoints,
+        types: &types,
+    };
+    let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
+    assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
+    let file = converted.file.unwrap();
+    let in_order: Vec<&str> = file.teams.iter().map(|team| team.name.as_str()).collect();
+    assert_eq!(in_order, ["Wave", "Guard", "teamThe_Player"]);
+    assert_eq!(
+        file.teams[0],
+        TeamEntry {
+            on_create: Some(ScriptPlaces {
+                script: Some(3),
+                group: None,
+            }),
+            reinforcement: Some(TeamReinforcement {
+                members: vec![TeamMember {
+                    unit_type: humvee.clone(),
+                    count: 2,
+                }],
+                origin: Some(1),
+                transport: Some(humvee.clone()),
+                starts_full: false,
+                transports_exit: true,
+            }),
+            ..base("Wave")
+        }
+    );
+    assert_eq!(
+        file.teams[1],
+        TeamEntry {
+            singleton: true,
+            reinforcement: Some(TeamReinforcement {
+                members: vec![TeamMember {
+                    unit_type: humvee,
+                    count: 1,
+                }],
+                origin: None,
+                transport: None,
+                starts_full: false,
+                transports_exit: false,
+            }),
+            ..base("Guard")
+        }
+    );
+    assert_eq!(
+        file.teams[2],
+        TeamEntry {
+            kept: true,
+            ..base("teamThe_Player")
+        }
+    );
+    let condition_teams: Vec<Option<i64>> = file.scripts.iter().map(|script| script.team).collect();
+    assert_eq!(condition_teams, [None, Some(0), Some(1), None]);
 }

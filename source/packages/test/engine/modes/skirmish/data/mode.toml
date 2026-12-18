@@ -179,5 +179,14 @@ type = "int_list"
 [state.map_team_starts]
 type = "int_list"
 
+[state.map_team_slots]
+type = "int_list"
+
+[state.map_team_states]
+type = "int_list"
+
+[state.map_teams_created]
+type = "bool"
+
 [state.map_name_holders]
 type = "int_list"

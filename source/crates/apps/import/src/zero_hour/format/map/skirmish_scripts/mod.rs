@@ -9,9 +9,7 @@ use crate::zero_hour::format::map::chunk_reader::RawChunk;
 use crate::zero_hour::format::map::error::{Chunk, MapReadError};
 use crate::zero_hour::format::map::map_dict;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
-use crate::zero_hour::format::map::skirmish_scripts::team_template::TeamTemplate;
-
-pub(crate) mod team_template;
+use crate::zero_hour::format::map::team_template::TeamTemplate;
 
 /// The skirmish scripts: each side's scripts, by the side's name, as `SkirmishAmerica`, in the
 /// file's order, and the teams of every side, each naming its owner.

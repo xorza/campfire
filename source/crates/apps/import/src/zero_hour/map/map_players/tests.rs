@@ -33,9 +33,10 @@ fn each_named_side_is_a_player_of_its_own_team_and_each_pair_takes_either_side_s
         side("GLA", "FactionGLA", &["Civ"], &["The_Player", "Ally"]),
         side("Ally", "FactionAmerica", &["The_Player", "GLA"], &[]),
     ];
-    let team = |name: &str, owner: &str| MapTeam {
+    let team = |name: &str, owner: &str| TeamTemplate {
         name: name.to_owned(),
         owner: owner.to_owned(),
+        ..TeamTemplate::default()
     };
     let teams = [
         team("team", ""),

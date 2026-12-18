@@ -138,14 +138,23 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
         panic!("the kept units are a list of ids");
     };
     let id = |id: i64| StableId::from(StableNumber::new(u64::try_from(id).unwrap()));
-    // Raiders' Tank joined Convoy after Lead: Convoy holds the two, Raiders none.
+    // Raiders' Tank joined Convoy after Lead: Convoy's one instance, made by Lead's create,
+    // holds the two, active, and Raiders' instance, left empty and active, went at the frame's end.
     let [lead, tank] = ids[..] else {
         panic!("Tank and Lead are kept: {ids:?}");
     };
     let (lead, tank) = (id(lead), id(tank));
     assert_eq!(
         field(world, "map_team_starts"),
-        StateValue::IntList(vec![0, 0, 2])
+        StateValue::IntList(vec![0, 2])
+    );
+    assert_eq!(
+        field(world, "map_team_slots"),
+        StateValue::IntList(vec![0, 0, 1])
+    );
+    assert_eq!(
+        field(world, "map_team_states"),
+        StateValue::IntList(vec![1])
     );
     assert_eq!(
         field(world, "map_name_holders"),
@@ -188,10 +197,165 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
         StateValue::IntList(Vec::new())
     );
     assert_eq!(
+        field(world, "map_team_slots"),
+        StateValue::IntList(vec![0, 0, 0])
+    );
+    assert_eq!(
         field(world, "map_counters"),
         StateValue::IntList(vec![-1, -1, 9, -1])
     );
 }
+
+#[test]
+fn a_maps_scripts_reinforce_their_teams_and_run_for_each_instance() {
+    // Call brings Wave twice, two instances of 2 of Enemy's dozers each, from Road_1 to Road_2,
+    // the newer first, and Guard, a singleton, whose one instance, inactive since the load, takes
+    // its dozer at Road_2, its destination. Each, of Wave's instances, counts each in counter 1.
+    // As the next frame starts, each new instance of Wave runs Arrived as the calling team, which
+    // counts it in counter 0 and stops it, so the older stands from the frame after; then Cut
+    // deletes Wave, its newest instance's units: that instance stays to the frame's end, so Each
+    // counts it, then goes, and the older one is left.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(ROAD));
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.stats.move_speed", "{ base = 1 }"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(REINFORCE),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let field = |world: &World, name: &str| {
+        let names = packages.data().state.keys();
+        let at = names.into_iter().position(|field| field.as_str() == name);
+        world.mode_state()[at.unwrap()].clone()
+    };
+    let ints = |values: &[i64]| StateValue::IntList(values.to_vec());
+    let world = fixed.game();
+    assert_eq!(field(world, "map_team_slots"), ints(&[0, 0, 1]));
+    assert_eq!(field(world, "map_team_states"), ints(&[0]));
+    fixed.step();
+    let world = fixed.game();
+    let StateValue::IntList(ids) = field(world, "map_unit_ids") else {
+        panic!("the kept units are a list of ids");
+    };
+    let [newer_1, newer_2, older_1, older_2, guard] = ids[..] else {
+        panic!("two instances of 2 and Guard's 1 are kept: {ids:?}");
+    };
+    assert!(older_2 < newer_1);
+    assert_eq!(field(world, "map_team_starts"), ints(&[0, 2, 4, 5]));
+    assert_eq!(field(world, "map_team_slots"), ints(&[0, 2, 3]));
+    assert_eq!(field(world, "map_team_states"), ints(&[3, 3, 3]));
+    assert_eq!(field(world, "map_counters"), ints(&[0, 2, 1]));
+    fixed.step();
+    let world = fixed.game();
+    let id = |id: i64| StableId::from(StableNumber::new(u64::try_from(id).unwrap()));
+    assert_eq!(
+        field(world, "map_unit_ids"),
+        ints(&[older_1, older_2, guard])
+    );
+    assert_eq!(field(world, "map_team_starts"), ints(&[0, 2, 3]));
+    assert_eq!(field(world, "map_team_slots"), ints(&[0, 1, 2]));
+    assert_eq!(field(world, "map_team_states"), ints(&[1, 1]));
+    assert_eq!(field(world, "map_counters"), ints(&[2, 4, 0]));
+    let goal = |unit| {
+        let entity = world.entity_of(id(unit)).unwrap();
+        world
+            .get::<Destination>(entity)
+            .unwrap()
+            .get()
+            .map(|at| [at.x, at.z])
+    };
+    // Wave's older instance walks to Road_2 as one group, from one point, as a dozer of the test
+    // mode has no body; Guard stands at its destination.
+    let road_2 = Some([Num::ZERO, Num::int(15)]);
+    assert_eq!(goal(older_1), road_2);
+    assert_eq!(goal(older_2), road_2);
+    assert_eq!(goal(guard), None);
+    fixed.step();
+    let world = fixed.game();
+    assert_eq!(world.entity_of(id(newer_1)), None);
+    assert_eq!(world.entity_of(id(newer_2)), None);
+    assert_eq!(field(world, "map_counters"), ints(&[2, 5, -1]));
+    let stopped = |unit| {
+        let entity = world.entity_of(id(unit)).unwrap();
+        world.get::<Destination>(entity).unwrap().get()
+    };
+    assert_eq!(stopped(older_1), None);
+    assert_eq!(stopped(older_2), None);
+}
+
+/// The field's scripts of `a_maps_scripts_reinforce_their_teams_and_run_for_each_instance`: Wave,
+/// of 2 dozers from Road_1, which runs Arrived as it is made, and Guard, a singleton of 1.
+const REINFORCE: &str = r#"
+counters = 3
+flags = 0
+names = 0
+sounds = []
+groups = []
+teams = [
+    { name = "Wave", team = "player_2", player = 1, units = [], on_create = { script = 3 }, reinforcement = { members = [{ unit_type = "dozer", count = 2 }], origin = 0 } },
+    { name = "Guard", team = "player_2", player = 1, units = [], singleton = true, reinforcement = { members = [{ unit_type = "dozer", count = 1 }] } },
+]
+
+[[scripts]]
+name = "Call"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "create_reinforcement_team", params = [{ team = 0 }, { waypoint = 1 }] },
+    { kind = "create_reinforcement_team", params = [{ team = 0 }, { waypoint = 1 }] },
+    { kind = "create_reinforcement_team", params = [{ team = 1 }, { waypoint = 1 }] },
+    { kind = "set_timer", params = [2, 1] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Cut"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [2] }]]
+actions = [{ kind = "team_delete", params = [{ team = 0 }] }]
+actions_false = []
+
+[[scripts]]
+name = "Each"
+active = true
+one_shot = false
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [{ kind = "increment_counter", params = [1, 1] }]
+actions_false = []
+team = 0
+
+[[scripts]]
+name = "Arrived"
+active = true
+one_shot = false
+subroutine = true
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "increment_counter", params = [1, 0] },
+    { kind = "team_stop", params = [{ team = 0 }] },
+]
+actions_false = []
+"#;
 
 /// Two waypoints of the road, Road_1 to Road_2, 30 m apart.
 const ROAD: &str = r#"
