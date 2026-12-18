@@ -36,8 +36,8 @@ pub struct ModeData {
     pub inputs: BTreeMap<DeclaredName, InputType>,
     /// The names its script's timers take, in order.
     pub timers: BTreeSet<DeclaredName>,
-    /// The sounds its scripts play, each a sound of its effects by name, in order (map-scripts.md,
-    /// A mode's sounds are its declared ones).
+    /// The sounds its scripts play, each a sound of its effects by name, in order
+    /// (03-game-scripting.md, A mode's sounds are its declared ones).
     pub sounds: BTreeSet<DeclaredName>,
     /// The params of its maps' markers its scripts read, which a map of the mode may lack, as a
     /// script serves every map of its mode.

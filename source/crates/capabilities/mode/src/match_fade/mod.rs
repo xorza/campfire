@@ -11,11 +11,11 @@ use campfire_values::{EngineEnum, ScriptEnum};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// The match's one fade over every player's view, on the match's entity, which a fade the mode
-/// sets replaces (map-scripts.md, A fade is the match's): a gray of a level drawn over the world by
-/// its blend, which rises from `from` to `to` over `rise` ticks, holds `to` for `hold`, and falls
-/// back over `fall`, from the tick it began in. It comes with the mode's first fade, so a match of
-/// none holds none.
+/// The match's one fade over every player's view, on the match's entity, which a fade the mode sets
+/// replaces (03-game-scripting.md, A fade is the match's): a gray of a level drawn over the world
+/// by its blend, which rises from `from` to `to` over `rise` ticks, holds `to` for `hold`, and
+/// falls back over `fall`, from the tick it began in. It comes with the mode's first fade, so a
+/// match of none holds none.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchFade {
     pub blend: FadeBlend,

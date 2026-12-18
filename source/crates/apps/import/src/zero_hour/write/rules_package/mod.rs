@@ -247,7 +247,7 @@ impl ModeImport<'_> {
     /// the armors, the weapons and the stats of their damage bonuses of `combat` (09-zero-hour.md),
     /// the trains, builds and researches of `production` (04-capabilities/production.md), the
     /// modifiers the stages gave, `modifiers`, each under its name, and the sounds the maps'
-    /// scripts play, `sounds` (map-scripts.md, A mode's sounds are its declared ones).
+    /// scripts play, `sounds` (03-game-scripting.md, A mode's sounds are its declared ones).
     pub(crate) fn data(self) -> String {
         let Self {
             start,

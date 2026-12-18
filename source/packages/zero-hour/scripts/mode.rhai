@@ -220,7 +220,7 @@ fn place_points(ctx, tag) {
 }
 
 // The map's own scripts, as its data file holds them, run as the original's `ScriptEngine` runs
-// them once a frame, each tick a frame (map-scripts.md, A map's scripts run as its mode's): what
+// them once a frame, each tick a frame (09-zero-hour.md, A map's scripts run as its mode's): what
 // they change is the mode's state, each script's and group's active flag, each script's next
 // frame of evaluation, and each counter's value and whether it counts down, a timer, by place. A
 // map of no script sets no timer.
@@ -419,7 +419,7 @@ fn run_map_actions(ctx, map, actions) {
                 this.set_map_timer(params.at(0), map_draw(ctx, params.at(1), params.at(2)));
             }
             // Whole seconds, as `GameLogicRandomValue` takes integers, each 30 frames
-            // (map-scripts.md, A draw is the script's stream).
+            // (09-zero-hour.md, A draw is the script's stream).
             "set_random_msec_timer" => {
                 let seconds = map_draw(ctx, params.at(1), params.at(2));
                 this.set_map_timer(params.at(0), seconds * 30);

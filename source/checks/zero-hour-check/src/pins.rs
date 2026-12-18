@@ -761,7 +761,7 @@ pub(crate) struct FenceSteps {
     pub(crate) crossed: bool,
 }
 
-/// The wall play's steps (map-scripts.md, A map's scripts run as its mode's; map-scripts.md,
+/// The wall play's steps (09-zero-hour.md, A map's scripts run as its mode's; 09-zero-hour.md,
 /// The civilians' scripts run twice): the ticks from the wall's fall to the arch's that the
 /// scripts kill, none when it stands, and the life left of the wall they damage, none once it is
 /// gone.
@@ -771,7 +771,7 @@ pub(crate) struct WallSteps {
     pub(crate) neighbour_life: Option<i64>,
 }
 
-/// The lightning play's steps (map-scripts.md, A map's scripts run as its mode's): the mode's
+/// The lightning play's steps (09-zero-hour.md, A map's scripts run as its mode's): the mode's
 /// volume of each of its sounds after the match's first tick, by the sounds' place, none of one it
 /// left; the ticks from the start to the first flash; its fade; and the flashes of its bout.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -782,7 +782,7 @@ pub(crate) struct LightningSteps {
     pub(crate) flashes: u64,
 }
 
-/// The dock play's steps (map-scripts.md, A map's scripts run as its mode's): what each of the
+/// The dock play's steps (09-zero-hour.md, A map's scripts run as its mode's): what each of the
 /// docks the map's scripts set holds, in the play's order, none of a dock that is no node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DockSteps {
@@ -1550,9 +1550,9 @@ pub(crate) struct DrivenCounts {
 
 /// How many docks become nodes, supply centers drop-offs, how many nodes and drop-offs drive their
 /// gatherers through (09-zero-hour.md, The import gives a dock's drive), how many gatherers become
-/// gathers and hackers hacks, and how many supply modules, or parts of one, the import drops for each cause, in the order of
-/// `SupplyDropCause::ALL` (09-zero-hour.md, A box is money; 09-zero-hour.md, A hack is a channel
-/// with no end).
+/// gathers and hackers hacks, and how many supply modules, or parts of one, the import drops for
+/// each cause, in the order of `SupplyDropCause::ALL` (09-zero-hour.md, A box is money;
+/// 09-zero-hour.md, A hack is a channel with no end).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{nodes} nodes, {drop_offs} drop-offs, driven {:?}, {gathers} gathers, {hacks} hacks, dropped \
@@ -1795,7 +1795,7 @@ pub(crate) struct SkirmishAiCounts {
 
 /// How many maps the import writes a file of scripts for, how many scripts they hold, of them in
 /// groups, how many groups, conditions and actions, and how many parts of the original's it drops
-/// for each cause, in the order of `MapScriptDropCause::ALL` (map-scripts.md, A map's scripts run
+/// for each cause, in the order of `MapScriptDropCause::ALL` (09-zero-hour.md, A map's scripts run
 /// as its mode's).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
@@ -2047,7 +2047,7 @@ impl FenceSteps {
 
 impl WallSteps {
     /// The play's measures: the arch falls in the wall's tick, as the scripts run after the
-    /// tick's deaths (map-scripts.md, A map's scripts see a death in its tick), and the wall
+    /// tick's deaths (09-zero-hour.md, A map's scripts see a death in its tick), and the wall
     /// past, of a fortress wall's 2000, took 600 of each of the two runs of the civilian list:
     /// 2000 - 2 * 600 = 800.
     pub(crate) const fn expected() -> Self {
@@ -2061,7 +2061,7 @@ impl WallSteps {
 impl LightningSteps {
     /// The play's measures: each sound at 200 % of its own volume, as the rain's first script
     /// sets them in the first tick; the first flash in tick 396, as the script's stream draws 13
-    /// s for the first lightning, 390 frames, which expire in tick 391 (map-scripts.md, A timer
+    /// s for the first lightning, 390 frames, which expire in tick 391 (09-zero-hour.md, A timer
     /// is a counter that counts down), and 5 frames to the bout's first flash; its fade, the
     /// original's `f32` of 0.6, 10066330 / 2²⁴, falling to 0 over a rise of 1 frame, a hold of 2
     /// and a fall of 2; and the 2 flashes the stream draws for the bout.

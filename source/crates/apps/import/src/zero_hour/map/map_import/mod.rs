@@ -647,7 +647,7 @@ impl MapImport {
     /// The place among `file`'s objects of the one that holds each name, of those the game makes
     /// an object of, of a template `ini` defines: the last of a name, as the script engine's cache
     /// lists the objects newest first and finds a name's first (`ScriptEngine::createNamedCache`)
-    /// (map-scripts.md, A name is its last object's).
+    /// (09-zero-hour.md, A name is its last object's).
     fn name_holders<'f>(file: &'f ZeroHourMap, ini: &ObjectIni) -> BTreeMap<&'f str, usize> {
         let objects = file.objects.iter().enumerate().filter(|(_, object)| {
             object.waypoint.is_none()

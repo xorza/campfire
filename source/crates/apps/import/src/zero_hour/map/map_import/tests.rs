@@ -218,7 +218,7 @@ fn a_name_stays_on_the_last_object_of_it_the_game_makes() {
     // The tank and the first rock are named `Twin`, the rock after the tank; the wall `Gate`, and
     // so is the object of a template no object names after it, which the game makes no object of.
     // The rock and the wall keep their names, as the game's cache finds a name's newest object
-    // first (map-scripts.md, A name is its last object's).
+    // first (09-zero-hour.md, A name is its last object's).
     let fixture = MapFixture::new();
     let mut file = ZeroHourMap::read(&map(8)).unwrap();
     let name = |file: &mut ZeroHourMap, template: &str, name: &str| {

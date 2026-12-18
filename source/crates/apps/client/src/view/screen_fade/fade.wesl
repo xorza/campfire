@@ -1,5 +1,5 @@
 // The match's fade: a gray of its level over the world's view, its blend the pipeline's
-// (map-scripts.md, A fade is the match's).
+// (03-game-scripting.md, A fade is the match's).
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
 
 struct FadeMaterial {

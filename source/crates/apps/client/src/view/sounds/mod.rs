@@ -98,8 +98,8 @@ pub(crate) struct SoundsPlugin;
 /// turn and the first file each play of it drew last, the mode's sound file, each type's voices and
 /// sounds, the sound of a unit's rise, the playlist of the player's pick, once known, and its next
 /// track, the plays started, which order them by age, the dice of the draws, and the mode's sounds
-/// (map-scripts.md, A mode's sounds are its declared ones): each one's sound, by its id, none for
-/// one the effects lack, the count of its plays the client heard, none before it held them, the
+/// (03-game-scripting.md, A mode's sounds are its declared ones): each one's sound, by its id, none
+/// for one the effects lack, the count of its plays the client heard, none before it held them, the
 /// volume of each sound in place of its event's, by the sound's id, and its plays the frame asks.
 #[derive(Resource, Debug)]
 struct MatchSounds {
@@ -676,10 +676,10 @@ impl SoundsPlugin {
         announcer.hear(frame, &mut sounds.dice);
     }
 
-    /// Takes the match's sounds as they change (map-scripts.md, A mode's sounds are its declared
-    /// ones): asks each play past those the client heard, none at the first it holds, which plays
-    /// it missed; and takes their volumes, each flat play of a sound whose volume changed set
-    /// again.
+    /// Takes the match's sounds as they change (03-game-scripting.md, A mode's sounds are its
+    /// declared ones): asks each play past those the client heard, none at the first it holds,
+    /// which plays it missed; and takes their volumes, each flat play of a sound whose volume
+    /// changed set again.
     fn mode_plays(
         (book, match_sounds): (
             Res<'_, EffectBook>,
@@ -1136,8 +1136,8 @@ fn hears(
 /// draw times its class's of `volumes`, the flat sounds' or the speech's, at most 1, as OpenAL
 /// clamps a source's gain to its `AL_MAX_GAIN` of 1, which only a change of its sound's volume
 /// changes while it plays; one at the place `at` none, until the mix hears it from the listener
-/// (02-engine-core.md, The speech is a class of its own; map-scripts.md, A mode's sounds are its
-/// declared ones).
+/// (02-engine-core.md, The speech is a class of its own; 03-game-scripting.md, A mode's sounds are
+/// its declared ones).
 fn start_volume(volume: f32, at: Option<Vec3>, class: SoundClass, volumes: SoundVolumes) -> Volume {
     let share = match class {
         SoundClass::Effect => volumes.flat,

@@ -145,7 +145,7 @@ pub enum ImportLoss {
     /// keeps its parts and its parameters by type).
     Skirmish(Dropped<SkirmishDropCause>),
     /// A part of a map's scripts the mode does not run, by the map's name and the part's
-    /// (map-scripts.md, A map's scripts run as its mode's).
+    /// (09-zero-hour.md, A map's scripts run as its mode's).
     MapScript(Dropped<MapScriptDropCause>),
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).

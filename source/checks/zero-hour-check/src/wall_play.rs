@@ -24,8 +24,8 @@ const NEIGHBOUR: &str = "Wall 03";
 /// The most ticks the play runs past the wall's fall, past the tick the scripts' kill lands in.
 const AFTER_FALL: u64 = 3;
 
-/// The wall play on Fallen Empire (map-scripts.md, A map's scripts run as its mode's;
-/// map-scripts.md, The civilians' scripts run twice): player 1, America, and player 2, GLA, each
+/// The wall play on Fallen Empire (09-zero-hour.md, A map's scripts run as its mode's;
+/// 09-zero-hour.md, The civilians' scripts run twice): player 1, America, and player 2, GLA, each
 /// from its base start. America's Crusader fires at `FELLED` until it falls; the map's scripts
 /// then kill `ARCH` and damage `NEIGHBOUR` by 600, once of each of the civilian list's two runs.
 #[derive(Debug)]

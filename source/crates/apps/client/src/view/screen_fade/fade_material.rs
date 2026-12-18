@@ -9,7 +9,7 @@ use bevy::ui_render::ui_material::{UiMaterial, UiMaterialKey};
 use campfire_mode::FadeBlend;
 
 /// The material of a pass of the match's fade: the gray of its level, as the original's 8-bit
-/// gray of it, which its blend mixes with the world under it (map-scripts.md, A fade is the
+/// gray of it, which its blend mixes with the world under it (03-game-scripting.md, A fade is the
 /// match's).
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone, PartialEq)]
 #[bind_group_data(FadeKey)]

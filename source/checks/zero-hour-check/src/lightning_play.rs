@@ -12,7 +12,7 @@ use crate::pins::LightningSteps;
 /// most 6 frames, and far short of the next bout's 15 s.
 const FLASH_GAP: u64 = 7;
 
-/// The lightning play on Eastern Everglades (map-scripts.md, A map's scripts run as its mode's):
+/// The lightning play on Eastern Everglades (09-zero-hour.md, A map's scripts run as its mode's):
 /// player 1, America, and player 2, GLA, each from its base start. The map's rain scripts set
 /// their sounds' volumes as the match starts, then flash and thunder in bouts, each a draw of
 /// the script's stream apart.

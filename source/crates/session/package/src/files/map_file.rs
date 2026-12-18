@@ -18,7 +18,7 @@ impl MapFile {
     }
 
     /// Where a mode's package holds the data file of the map `map`, which its scripts read as
-    /// `ctx.map.data`, when it has one (map-scripts.md, A map's scripts read its data file).
+    /// `ctx.map.data`, when it has one (03-game-scripting.md, A map's scripts read its data file).
     pub fn data_path(map: &MapName) -> PackagePath {
         PackagePath::parse(&format!("{}/{map}/data.toml", PackageFiles::MAPS))
             .expect("a map's name is a package path's name")

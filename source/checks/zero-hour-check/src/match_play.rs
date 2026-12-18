@@ -1005,7 +1005,7 @@ impl<'p> MatchPlay<'p> {
         self.game().entity(entity).get::<Life>().copied()
     }
 
-    /// The unit the map places of the name `name`, its scripts' (map-scripts.md, A name is its
+    /// The unit the map places of the name `name`, its scripts' (09-zero-hour.md, A name is its
     /// last object's); a failure for a name the map holds none of.
     pub(crate) fn map_unit(&self, name: &'static str) -> Result<StableId, CheckFailure> {
         (self.game().map_unit_named(name)).ok_or(CheckFailure::NoStep(name))

@@ -3,7 +3,7 @@ use campfire_values::{Article, NameId, NameKind, NameScope, Named};
 use serde::{Deserialize, Serialize};
 
 /// A sound the mode declares, by its place among the mode's sounds, in the order of their names
-/// (map-scripts.md, A mode's sounds are its declared ones).
+/// (03-game-scripting.md, A mode's sounds are its declared ones).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ModeSoundId(u16);

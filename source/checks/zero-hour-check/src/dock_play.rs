@@ -20,7 +20,7 @@ const DOCKS: [&str; 4] = [
 /// The ticks the play runs: the scripts' first, and the one their sets land in.
 const TICKS: u32 = 2;
 
-/// The dock play on Tournament Desert (map-scripts.md, A map's scripts run as its mode's): player
+/// The dock play on Tournament Desert (09-zero-hour.md, A map's scripts run as its mode's): player
 /// 1, America, and player 2, GLA, each from its base start; the map's scripts set its docks'
 /// values as the match starts, and the play reads what each holds.
 #[derive(Debug)]

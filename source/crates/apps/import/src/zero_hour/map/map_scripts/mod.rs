@@ -1,5 +1,5 @@
 //! A multiplayer map's own scripts, which the import converts to the map's data file and the
-//! rules package's mode runs (map-scripts.md, A map's scripts run as its mode's).
+//! rules package's mode runs (09-zero-hour.md, A map's scripts run as its mode's).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -96,7 +96,7 @@ pub(crate) struct LostName {
 }
 
 /// The places of the first script and the first group of a name, as `ScriptEngine::findScript`
-/// and `findGroup` find them (map-scripts.md, A script is enabled by its places).
+/// and `findGroup` find them (09-zero-hour.md, A script is enabled by its places).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct ScriptPlaces {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -224,7 +224,7 @@ impl MapScripts {
     /// The fields of the mode's state that hold what the map's scripts change, none sent to a
     /// client: the frames run, and, by place, whether each script and each group is active, the
     /// frame each script is next evaluated at, and each counter's value and whether it counts
-    /// down, a timer (map-scripts.md, The scripts' memory is the mode's state).
+    /// down, a timer (09-zero-hour.md, The scripts' memory is the mode's state).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
         let field = |kind| StateFieldDecl {
             decl: StateDecl::new(kind, None).expect("a type's zero is its default"),
@@ -470,10 +470,10 @@ impl MapScripts {
     /// Turns `params`, of a call of `kind` whose parameters the file gives as `raw`, into what
     /// the mode takes, none for a value it does not take: a dock's value into the money of its
     /// boxes, `ceil(value / box_value)` of them, none below 0, as
-    /// `SupplyWarehouseDockUpdate::setCashValue` stores boxes (map-scripts.md, A dock's value is
+    /// `SupplyWarehouseDockUpdate::setCashValue` stores boxes (09-zero-hour.md, A dock's value is
     /// its boxes' money); a timer's seconds into its frames, `ceil(s × 1000 × 0.03)` in `f32`, as
     /// `setTimer` counts them; a random timer's seconds into whole seconds, cut toward 0, as
-    /// `GameLogicRandomValue` takes integers, of 0 to `RANDOM_SECONDS_MAX` (map-scripts.md, A draw
+    /// `GameLogicRandomValue` takes integers, of 0 to `RANDOM_SECONDS_MAX` (09-zero-hour.md, A draw
     /// is the script's stream); a fade's levels, of 0 to 1, as they are, and its frames, 0 or
     /// more, into milliseconds, `floor(f × 1000 / 30)`, which the mode's ticks of 30 a second
     /// round up to the frames again; and a volume's percent into a share, 0 or more, as

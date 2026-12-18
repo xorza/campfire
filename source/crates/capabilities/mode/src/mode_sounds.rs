@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 use crate::mode_sound_id::ModeSoundId;
 
 /// The plays of the mode's sounds and their volumes, on the match's entity, which every client
-/// receives as they change and plays each new play of flat (map-scripts.md, A mode's sounds are
-/// its declared ones): how many plays the match made, its last plays, and each sound's volume in
-/// place of its event's. It comes with the spawn of the match of a mode of sounds, so a client
+/// receives as they change and plays each new play of flat (03-game-scripting.md, A mode's sounds
+/// are its declared ones): how many plays the match made, its last plays, and each sound's volume
+/// in place of its event's. It comes with the spawn of the match of a mode of sounds, so a client
 /// that joins late plays none it missed.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModeSounds {

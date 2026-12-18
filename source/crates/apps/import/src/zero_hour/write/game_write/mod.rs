@@ -334,7 +334,7 @@ impl<'r> GameWrite<'r> {
         };
         let mut effects = self.write_effects(sources, &mut looks, &mut stores)?;
         // Each map's scripts, the sounds they play as the package names them, and the mode's
-        // sounds, those of every map (map-scripts.md, A mode's sounds are its declared ones).
+        // sounds, those of every map (03-game-scripting.md, A mode's sounds are its declared ones).
         let mut mode_sounds = BTreeSet::new();
         for (map, file) in maps.scripts {
             let file = file.named(&effects.map_sounds);
@@ -1324,7 +1324,7 @@ impl<'r> GameWrite<'r> {
             superweapons,
         };
         let announcer = sounds.announcer(&announcer, losses)?;
-        // Each sound the maps' scripts play (map-scripts.md, A mode's sounds are its declared
+        // Each sound the maps' scripts play (03-game-scripting.md, A mode's sounds are its declared
         // ones).
         let mut map_sounds = BTreeMap::new();
         for name in maps.values().flat_map(|file| &file.sounds) {

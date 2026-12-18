@@ -2,7 +2,7 @@ use campfire_common::EnumAll;
 use serde::{Deserialize, Serialize};
 
 /// Why a map's scripts keep a part of the original's that the mode does not run, by the map's
-/// name and the part's (map-scripts.md, A map's scripts run as its mode's).
+/// name and the part's (09-zero-hour.md, A map's scripts run as its mode's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumAll, Serialize, Deserialize)]
 pub enum MapScriptDropCause {
     /// A condition or an action of a kind the rules package's mode does not run, kept with no

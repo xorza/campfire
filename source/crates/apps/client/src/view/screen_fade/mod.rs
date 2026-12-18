@@ -1,4 +1,4 @@
-//! The match's fade over the world's view (map-scripts.md, A fade is the match's).
+//! The match's fade over the world's view (03-game-scripting.md, A fade is the match's).
 
 use bevy::app::{App, Plugin, Startup, Update};
 use bevy::asset::{Assets, embedded_asset};
