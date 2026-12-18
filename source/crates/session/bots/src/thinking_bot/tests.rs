@@ -1,5 +1,6 @@
 use campfire_capabilities::Order;
 use campfire_harness::{FixedMatch, FixedSession};
+use campfire_mode::InputType;
 use campfire_package::{LoadProblem, ModePackages, ScriptProblem};
 use campfire_script::{ApiError, FailureKind, MemoryRefusal};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
@@ -7,6 +8,7 @@ use campfire_visibility::DataKind;
 
 use super::*;
 use crate::bot_script::BotScript;
+use crate::bot_script::error::BotScriptError;
 use crate::bot_script::tests::Heard;
 use crate::order_script::OrderScript;
 
@@ -168,6 +170,50 @@ fn a_bots_think_fails_on_what_is_no_unit_no_directive_not_its_own_or_past_its_bu
     );
     let held = think(&packages, &mut fixed, 100_000).unwrap();
     assert_eq!(held.sent.len(), 1);
+}
+
+#[test]
+fn a_bots_think_sends_the_modes_inputs_as_an_order_script_does_or_fails() {
+    // The proving mode declares `fund`, an integer, and `pick`, a text: a think's two inputs give
+    // the payloads an order script's two give, in the order sent.
+    let inputs = "\n[inputs]\nfund = \"int\"\npick = \"string\"\n";
+    let with = |body: &str| {
+        let mut tree = proving(&format!("fn on_bot_think(ctx) {{ {body} }}"));
+        tree.edit("modes/proving/data/mode.toml", Edit::Append(inputs));
+        let (packages, fixed) = (
+            tree.packages(),
+            FixedSession::new(tree.packages(), 2).start(),
+        );
+        (packages, fixed)
+    };
+    let (packages, mut fixed) = with("ctx.input(\"fund\", 4000); ctx.input(\"pick\", \"oak\");");
+    let thought = think(&packages, &mut fixed, 100_000).unwrap();
+    let script = "[[input]]\ntick = 0\nname = \"fund\"\nvalue = 4000\n\
+                  [[input]]\ntick = 0\nname = \"pick\"\nvalue = \"oak\"\n";
+    let expected = scripted(&packages, &mut fixed, script);
+    assert_eq!(thought.inputs.len(), 2);
+    assert_eq!(thought.inputs, expected.inputs);
+    assert_eq!(thought.sent, []);
+    // A name the mode does not declare, and a value of another type, fail as an order script's
+    // do; a value of no input's type fails the call.
+    let name = |text| DeclaredName::new(text).unwrap();
+    let (packages, mut fixed) = with("ctx.input(\"gift\", 1);");
+    let undeclared = think(&packages, &mut fixed, 100_000).unwrap_err();
+    assert!(
+        matches!(&undeclared, ThinkError::Names(BotScriptError::NoInput(of)) if *of == name("gift")),
+        "{undeclared}"
+    );
+    let (packages, mut fixed) = with("ctx.input(\"fund\", \"4000\");");
+    let typed = think(&packages, &mut fixed, 100_000).unwrap_err();
+    assert!(
+        matches!(&typed, ThinkError::Names(BotScriptError::InputType { name: of, declared: InputType::Int }) if *of == name("fund")),
+        "{typed}"
+    );
+    let (packages, mut fixed) = with("ctx.input(\"fund\", #{ a: 1 });");
+    let ThinkError::Call(failed) = think(&packages, &mut fixed, 100_000).unwrap_err() else {
+        panic!("a table is no input's value");
+    };
+    assert_eq!(failed.kind(), FailureKind::Api(ApiError::NotAnInput));
 }
 
 #[test]

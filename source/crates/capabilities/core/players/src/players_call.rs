@@ -3,7 +3,8 @@ use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
 use campfire_script::{CallError, CallExtension, CallStart, Commit};
 
-use crate::held_at_start::{HeldAtStart, PlayerSlotHolder};
+use crate::bot_plays::BotPlays;
+use crate::held_at_start::HeldAtStart;
 use crate::out_of_play::OutOfPlay;
 use crate::player::Player;
 use crate::player_resources::PlayerResources;
@@ -12,16 +13,18 @@ use crate::players_world::PlayersWorld;
 /// The players' part of a call: their resources as the call sees them, by player slot, none in a
 /// match with no mode, and whether the call changed them, which commit before its effects apply, so
 /// an effect that pays from them pays from what the call left; whether each player slot was held as
-/// the match started; and whether each player is out of play. It reads the resources as each call
-/// begins, and the holders and the outs, which no call changes, as each batch begins, through one
-/// query of the players, each in the place it held at the last read, so a call allocates none.
+/// the match started, whether a bot plays it, and whether each player is out of play. It reads the
+/// resources as each call begins, and the holders, the bots and the outs, which no call changes, as
+/// each batch begins, through one query of the players, each in the place it held at the last
+/// read, so a call allocates none.
 #[derive(Debug, Default)]
 pub struct PlayersCall {
     /// The players, their resources, whether each player slot was held and whether each is out of
     /// play, made at the first call.
     players: Option<QueryState<PlayerParts>>,
     resources: Vec<PlayerResources>,
-    holders: Vec<PlayerSlotHolder>,
+    held: Vec<bool>,
+    bots: Vec<bool>,
     outs: Vec<bool>,
     written: bool,
 }
@@ -31,6 +34,7 @@ type PlayerParts = (
     &'static Player,
     &'static PlayerResources,
     Has<HeldAtStart>,
+    Has<BotPlays>,
     Has<OutOfPlay>,
 );
 
@@ -50,8 +54,14 @@ impl PlayersCall {
 
     /// Whether a player or a bot held `player_slot` as the match started; `None` for a player the
     /// session lacks, or in a match with no mode.
-    pub fn holder(&self, player_slot: PlayerSlot) -> Option<PlayerSlotHolder> {
-        self.holders.get(player_slot.index()).copied()
+    pub fn is_held(&self, player_slot: PlayerSlot) -> Option<bool> {
+        self.held.get(player_slot.index()).copied()
+    }
+
+    /// Whether a bot plays `player_slot`, as `BotPlays` marks it; `None` for a player the session
+    /// lacks, or in a match with no mode.
+    pub fn is_bot(&self, player_slot: PlayerSlot) -> Option<bool> {
+        self.bots.get(player_slot.index()).copied()
     }
 
     /// Whether player `player_slot` is out of play, as the last tick's end derived it; `None` for a
@@ -75,28 +85,27 @@ impl PlayersCall {
 impl CallExtension for PlayersCall {
     const COMMITS: Commit = Commit::BeforeEffects;
 
-    /// Reads the holders and the outs, which no call of the batch changes.
+    /// Reads the holders, the bots and the outs, which no call of the batch changes.
     fn begin_batch(&mut self, world: &World) {
-        let (mut holders, mut outs) = (
-            std::mem::take(&mut self.holders),
-            std::mem::take(&mut self.outs),
-        );
-        holders.clear();
+        let mut held = std::mem::take(&mut self.held);
+        let mut bots = std::mem::take(&mut self.bots);
+        let mut outs = std::mem::take(&mut self.outs);
+        held.clear();
+        bots.clear();
         outs.clear();
-        for (player, _, held, out) in self.players(world).iter_manual(world) {
+        for (player, _, is_held, is_bot, out) in self.players(world).iter_manual(world) {
             let at = player.player_slot().index();
-            if at >= holders.len() {
-                holders.resize(at + 1, PlayerSlotHolder::Open);
+            if at >= held.len() {
+                held.resize(at + 1, false);
+                bots.resize(at + 1, false);
                 outs.resize(at + 1, false);
             }
-            holders[at] = if held {
-                PlayerSlotHolder::Held
-            } else {
-                PlayerSlotHolder::Open
-            };
+            held[at] = is_held;
+            bots[at] = is_bot;
             outs[at] = out;
         }
-        self.holders = holders;
+        self.held = held;
+        self.bots = bots;
         self.outs = outs;
     }
 

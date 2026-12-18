@@ -1,4 +1,4 @@
-use campfire_capabilities::{Order, OrderPayloads, ThinkOrder};
+use campfire_capabilities::{Order, OrderPayloads, ThinkInput, ThinkOrder};
 use campfire_sim::StableId;
 
 /// The buffers of a bot's step, kept so that no input allocates: a mode input's payload and the
@@ -15,6 +15,8 @@ pub struct BotBuffers {
     pub(crate) owned: Vec<StableId>,
     /// The orders a think gave.
     pub(crate) given: Vec<ThinkOrder>,
+    /// The mode inputs a think sent.
+    pub(crate) sent: Vec<ThinkInput>,
 }
 
 /// The buffers of the orders a due one gives: its units, each with the place of its slot, and

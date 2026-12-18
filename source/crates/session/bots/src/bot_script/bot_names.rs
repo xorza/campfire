@@ -8,7 +8,7 @@ use campfire_common::DeclaredName;
 use campfire_geometry::{Bounds, GridReach, GridReachError};
 use campfire_items::ItemBook;
 use campfire_math::{Num, Vec3};
-use campfire_mode::{InputBook, InputType, MarkerSpec};
+use campfire_mode::{InputBook, MarkerSpec};
 use campfire_names::Filter;
 use campfire_progression::PerkBook;
 use campfire_units::{GroundPoint, MapBook, RefMap, UnitTypeBook};
@@ -19,7 +19,7 @@ use campfire_values::{
 
 use crate::bot_script::error::BotScriptError;
 use crate::loaded::{ActionName, Loaded, LoadedPlace};
-use crate::order_script::{ScriptedInput, ScriptedValue};
+use crate::order_script::ScriptedInput;
 
 /// The kind of a map marker's name, which a bot's script names a location by.
 const MARKERS: NameKind = NameKind::new("marker", Article::A, NameScope::Match);
@@ -68,12 +68,7 @@ impl<'b> BotNames<'b> {
             .inputs
             .input_type(name)
             .ok_or_else(|| BotScriptError::NoInput(name.clone()))?;
-        let of_type = matches!(
-            (&input.value, declared),
-            (ScriptedValue::Text(_), InputType::String)
-                | (ScriptedValue::List(_), InputType::StringList)
-        );
-        if of_type {
+        if input.value.input_type() == declared {
             Ok(())
         } else {
             Err(BotScriptError::InputType {

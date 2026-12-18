@@ -4,7 +4,8 @@ use campfire_sim::{Addressee, Capability, Command};
 use crate::mode_data::InputType;
 
 /// A player's mode input, the body of a `mode` command: its name, then its value in the format of
-/// the type the mode declares for that name, in postcard: a string, or a list of strings.
+/// the type the mode declares for that name, in postcard: an integer, a string, or a list of
+/// strings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModeInput<'a> {
     pub name: &'a str,
@@ -13,6 +14,7 @@ pub struct ModeInput<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputValue<'a> {
+    Int(i64),
     String(&'a str),
     StringList(Vec<&'a str>),
 }
@@ -25,6 +27,7 @@ impl<'a> ModeInput<'a> {
     pub fn encode_into(&self, out: &mut Vec<u8>) {
         Binary::encode_into(self.name, out);
         match &self.value {
+            InputValue::Int(int) => Binary::encode_into(int, out),
             InputValue::String(text) => Binary::encode_into(text, out),
             InputValue::StringList(texts) => Binary::encode_into(texts, out),
         }
@@ -35,6 +38,13 @@ impl<'a> ModeInput<'a> {
     pub fn decode(body: &'a [u8], types: impl Fn(&str) -> Option<InputType>) -> Option<Self> {
         let Decoded { value: name, rest } = Binary::take::<&str>(body).ok()?;
         let Decoded { value, rest } = match types(name)? {
+            InputType::Int => {
+                let int = Binary::take::<i64>(rest).ok()?;
+                Decoded {
+                    value: InputValue::Int(int.value),
+                    rest: int.rest,
+                }
+            }
             InputType::String => {
                 let text = Binary::take::<&str>(rest).ok()?;
                 Decoded {

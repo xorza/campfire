@@ -43,6 +43,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `grant` | `(unit: Unit, kind: text, ids: array)`, `kind` a slot kind | mode | abilities | since 1.0 | puts the actions `ids`, loadout entries the mode depends on, in the slot kind `kind` of `unit`, after its slots of that kind, at the kind's first rank |
 | `grant_perk` | `(player: Player, id: text)`, `id` a perk | mode | progression | since 1.0 | gives `player` the perk `id`, with no point and no requirement, and its modifier |
 | `heal` | `(unit: Unit, amount: Num)` | every role of the sim | combat | since 1.0 | heals `unit`'s life pool, times one plus its `heal_scale` stat |
+| `input` | `(name: text, value: any)` | bot | orders | since 1.0 | sends the mode input `name` of `value`, an integer, a text or a list of texts, as a player sends one, once the think returns; the mode declares its name and its value's type |
 | `is_idle` | `(unit: Unit)` | bot | orders | since 1.0 | whether `unit`, the bot's own, stood idle as the think began: no action under way, no target, nowhere to walk, no gather, no build and no guard |
 | `kill` | `(unit: Unit)` | mode | combat | since 1.0 | takes `unit`'s life whole: it dies as the next tick's deaths find it, with no killer; nothing for a unit that does not live |
 | `knock_back` | `(unit: Unit, from: Vector, distance: Num, ms: ms)` | every role of the sim | navigation | since 1.0 | moves `unit` `distance` straight away from `from` over `ms` |
@@ -145,6 +146,15 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | --- | --- | --- | --- | --- |
 | `markers` | `(tag: text)`, `tag` a marker with tag | core | since 1.0 | the markers with `tag`, in the map's order |
 | `paths` | read, gives a list of path names | navigation | since 1.0 | the paths' names |
+| `units` | read | core | since 1.0 | the units the map places at the start, in the map's order, as its file holds them for every client, whether they live or not |
+
+## Map unit, of `ctx.map.units`
+
+| Name | Form | Capability | Status | What it is |
+| --- | --- | --- | --- | --- |
+| `position` | read | core | since 1.0 | its point as the map places it |
+| `team` | read, gives a team | core | since 1.0 | its team's name |
+| `unit_type` | read, gives a unit type | core | since 1.0 | its unit type's name |
 
 ## Marker, of `ctx.map.markers(tag)`
 
@@ -180,6 +190,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `!=` | operator | core | since 1.0 | whether the two are two players |
 | `==` | operator | core | since 1.0 | whether the two are one player |
 | `has_perk` | `(id: text)`, `id` a perk | progression | since 1.0 | whether it has the perk `id` |
+| `is_bot` | read | core | since 1.0 | whether a bot plays its slot: one held it as the match started, and no player took it since |
 | `is_held` | read | core | since 1.0 | whether a player or a bot held its slot as the match started |
 | `is_out` | read | core | since 1.0 | whether it is out of play, as the last tick's end derived it |
 | `perk_points` | read | progression | since 1.0 | its unspent points to learn perks, which a player of a track of points has |

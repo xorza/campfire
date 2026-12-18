@@ -1,7 +1,7 @@
 use campfire_capabilities::{Directive, NamedRefs, Release};
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, Tick};
-use campfire_mode::{InputValue, ModeInput};
+use campfire_mode::{InputData, ModeInput};
 use serde::Deserialize;
 
 use crate::order_script::error::OrderScriptError;
@@ -30,15 +30,7 @@ pub struct OrderScript {
 pub struct ScriptedInput {
     pub tick: Tick,
     pub name: DeclaredName,
-    pub value: ScriptedValue,
-}
-
-/// A scripted mode input's value, of the input's declared type.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(untagged)]
-pub enum ScriptedValue {
-    Text(String),
-    List(Vec<String>),
+    pub value: InputData,
 }
 
 /// One order of a script: the sim tick it is sent in, the units it commands, and what they do,
@@ -63,15 +55,9 @@ impl ScriptedInput {
     /// Appends the payload of this mode input alone to `out`, its body written in `body`; a list
     /// of texts allocates the list of their slices.
     pub fn write_payload(&self, body: &mut Vec<u8>, out: &mut Vec<u8>) {
-        let value = match &self.value {
-            ScriptedValue::Text(text) => InputValue::String(text),
-            ScriptedValue::List(texts) => {
-                InputValue::StringList(texts.iter().map(String::as_str).collect())
-            }
-        };
         let input = ModeInput {
             name: self.name.as_str(),
-            value,
+            value: self.value.value(),
         };
         input.write_payload(body, out);
     }
@@ -102,7 +88,7 @@ impl OrderScript {
         struct InputEntry {
             tick: Tick,
             name: DeclaredName,
-            value: ScriptedValue,
+            value: InputData,
         }
         #[derive(Debug, Deserialize)]
         #[serde(deny_unknown_fields)]

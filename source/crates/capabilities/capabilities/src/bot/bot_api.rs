@@ -2,7 +2,8 @@ use std::num::NonZeroU128;
 use std::sync::Arc;
 
 use campfire_codec::TomlValue;
-use campfire_common::PlayerSlot;
+use campfire_common::{DeclaredName, PlayerSlot};
+use campfire_mode::InputData;
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, Checked, Ctx, HookDecl, MemberDecl, PlayerHandle, RoleSet,
     ScriptList, ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
@@ -10,7 +11,7 @@ use campfire_script::{
 use campfire_sim::Capability;
 use campfire_values::{ResourceId, UnitType};
 
-use crate::bot::bot_call::{BotCall, ThinkOrder};
+use crate::bot::bot_call::{BotCall, ThinkInput, ThinkOrder};
 use crate::bot::data_tree::DataNode;
 use crate::order::directive::Directive;
 use crate::order::named_refs::NamedRefs;
@@ -164,6 +165,18 @@ impl BotApi {
             |ctx: &mut Ctx, units: ScriptList, directive: ScriptMap| -> Checked<()> {
                 Self::order(ctx, &units, directive)
             },
+        )
+        .call(
+            bot(MemberDecl::call(
+                "input",
+                &[&["name", "value"]],
+                "sends the mode input `name` of `value`, an integer, a text or a list of texts, \
+                     as a player sends one, once the think returns; the mode declares its name \
+                     and its value's type",
+            )),
+            |ctx: &mut Ctx, name: ScriptText, value: ScriptValue| -> Checked<()> {
+                Self::input(ctx, &name, &value)
+            },
         );
     }
 
@@ -235,6 +248,20 @@ impl BotApi {
             .extension_mut::<BotCall>()
             .expect("a bot's think runs in a frame of its call");
         call.give(ThinkOrder { units, directive });
+        Ok(())
+    }
+
+    fn input(ctx: &Ctx, name: &ScriptText, value: &ScriptValue) -> Checked<()> {
+        let name = DeclaredName::new(name.as_str()).ok_or_else(|| ApiError::NotAnInput.fail())?;
+        let value = TomlValue::try_of(value)
+            .ok()
+            .and_then(|value| value.read::<InputData>().ok())
+            .ok_or_else(|| ApiError::NotAnInput.fail())?;
+        let mut frame = ctx.frame();
+        let call = frame
+            .extension_mut::<BotCall>()
+            .expect("a bot's think runs in a frame of its call");
+        call.send(ThinkInput { name, value });
         Ok(())
     }
 }

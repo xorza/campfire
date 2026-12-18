@@ -290,7 +290,7 @@ fn skirmish(ctx, me, faction, home, ai) {
     this.seen = #{
         ai: ai, me: me, home: home, foe: (), own: #{}, own_n: #{}, foe_n: (), base: [],
         units: #{}, fresh: [], team_of: #{}, money: me.resource("money"), busy: [], areas: #{},
-        ways: (),
+        ways: (), data: ctx.data, eye: (),
     };
     let known = #{};
     for unit in me.units {
@@ -310,8 +310,12 @@ fn skirmish(ctx, me, faction, home, ai) {
         }
     }
     this.known = known;
+    let held = me.units;
+    if !held.is_empty() {
+        this.seen.eye = held[0];
+    }
     this.acquire_enemy(ctx, me, home);
-    this.match_base(ctx, home, ai.get("build_list"));
+    this.match_base(ctx, home);
     this.refresh_teams(ctx);
     this.run_scripts(ctx, ai.get("scripts"), 0);
     let groups = ai.get("groups");
@@ -335,7 +339,7 @@ fn skirmish(ctx, me, faction, home, ai) {
     }
     this.teams = kept;
     gather(ctx, faction, ai.get("gatherers").at(this.level));
-    this.build_base(ctx, me, faction, home, ai.get("build_list"));
+    this.build_base(ctx, me, faction, home);
     this.seen = ();
 }
 
@@ -343,11 +347,16 @@ fn skirmish(ctx, me, faction, home, ai) {
 // whether it is active, whether it runs, 1 in the loop, 2 as a subroutine, 0 not at the level, the
 // frame it may run again, and its group, -1 for none; each group's name, whether it is active and
 // a subroutine, and its first script; the flags, counters, timers and object lists the scripts
-// set; each build list entry's state; its enemy; its random draws' seed; its subroutines' depth;
+// set; its build list, each entry's unit type, offset from its start, angle, whether it is built
+// automatically, and its state, an entry the scripts add first, as `addToPriorityBuildList` adds
+// one; its enemy; its random draws' seed; its subroutines' depth;
 // each team's name, its priority as the scripts change it and the frame its production condition
 // may next run; the instances of its teams, the next one's id, and the calling and the condition
 // team's, -1 for none; when it may next pick a team to build and check its teams; whether an
-// action of a sequential script gave an order; and the ids of the units it held. The scripts lie
+// action of a sequential script gave an order; the ids of the units it held; the supply sources
+// the map places, each with its place in the map's list, the amount last seen of each, by it, and
+// the one it last built by, as `m_curWarehouseID`; and its defenses' counts and their six angles
+// in degrees, the front's left and right, the flank's and the back door's. The scripts lie
 // flat, the top ones first, as `findScript` and `findGroup` find the first of a name.
 fn begin(ctx, ai) {
     let level = ctx.params.level;
@@ -398,10 +407,29 @@ fn begin(ctx, ai) {
     let base = [];
     let list = ai.get("build_list");
     for at in 0..list.len() {
-        let builds = list.at(at).get("builds");
+        let entry = list.at(at);
+        let offset = entry.get("offset");
         base.push(#{
-            held: false, lost: -1, ordered: -1, priority: false, builds: builds, progress: -1,
+            kind: entry.get("kind"), offset: [offset.at(0), offset.at(1)],
+            degrees: entry.get("degrees"), automatic: entry.get("automatic"), held: false,
+            lost: -1, ordered: -1, priority: false, builds: entry.get("builds"), builder: -1,
         });
+    }
+    let angles = [];
+    for side in 0..6 {
+        angles.push(num(0));
+    }
+    let kinds = #{};
+    let listed = ctx.data.get("supply_sources");
+    for at in 0..listed.len() {
+        kinds[listed.at(at)] = true;
+    }
+    let sources = [];
+    let placed = ctx.map.units;
+    for at in 0..placed.len() {
+        if placed[at].unit_type in kinds {
+            sources.push(#{ at: at, unit: placed[at] });
+        }
     }
     this += #{
         level: level, names: names, active: active, runs: runs, next: next, owner: owner,
@@ -410,7 +438,8 @@ fn begin(ctx, ai) {
         enemy: (), enemy_at: 0, seed: (ctx.player.player_slot + 1) * 2654435761 % 4294967296,
         depth: 0, frame: 0, build_at: 0, seen: (), team_names: team_names, priority: priority,
         pc_next: pc_next, teams: [], team_id: 0, calling: -1, cond: -1, team_ready: false,
-        team_at: 90, team_check: 0, known: #{}, given: false,
+        team_at: 90, team_check: 0, known: #{}, given: false, sources: sources, supplies: #{},
+        warehouse: (), defense: #{ front: 0, flank: 0, angles: angles }, costs: #{},
     };
 }
 
@@ -597,6 +626,27 @@ fn holds(ctx, condition) {
             player == this.seen.me && perk != () && player.has_perk(perk)
         }
         "team_has_units" => this.team_has_units(p.at(0)),
+        "supply_source_safe" => {
+            let source = if this.side(p.at(0)) == this.seen.me {
+                this.supply_source(ctx, p.at(1))
+            };
+            source == () || this.is_safe(ctx, source.position, source.unit_type)
+        }
+        "skirmish_value_in_area" => {
+            let player = this.side(p.at(0));
+            let area = this.area(ctx, p.at(3));
+            if player == () || area == () {
+                false
+            } else {
+                let total = 0;
+                for unit in player.units {
+                    if area.has_point(unit.position) {
+                        total += this.cost_of(ctx, unit.unit_type);
+                    }
+                }
+                compare(total, p.at(1), p.at(2))
+            }
+        }
         "team_destroyed" => {
             let id = this.team_named(p.at(0));
             id >= 0 && this.units_of(id).is_empty()
@@ -735,6 +785,29 @@ fn act_one(ctx, action) {
         }
         "call_subroutine" => this.call_subroutine(ctx, p.at(0)),
         "skirmish_build_building" => this.prioritize(p.text_at(0)),
+        "ai_player_build_supply_center" => {
+            if this.side(p.at(0)) == this.seen.me && p.text_at(1) != () {
+                this.build_by_supplies(ctx, p.text_at(1), p.at(2));
+            }
+        }
+        "skirmish_build_structure_front" => this.build_defense(ctx, p.text_at(0), false),
+        "skirmish_build_structure_flank" => this.build_defense(ctx, p.text_at(0), true),
+        "skirmish_build_base_defense_front" => {
+            this.build_defense(ctx, this.seen.ai.get("base_defense"), false);
+        }
+        "skirmish_build_base_defense_flank" => {
+            this.build_defense(ctx, this.seen.ai.get("base_defense"), true);
+        }
+        "ai_player_build_type_nearest_team" => {
+            if this.side(p.at(0)) == this.seen.me {
+                this.build_near_team(p.text_at(1), this.team_named(p.at(2)));
+            }
+        }
+        "player_give_money" => {
+            if this.side(p.at(0)) == this.seen.me && p.at(1) > 0 {
+                ctx.input("give", p.at(1));
+            }
+        }
         "ai_player_build_upgrade" => this.build_upgrade(ctx, p.at(0), p.text_at(1)),
         "build_team" => {
             let t = this.team_names.index_of(p.at(0));
@@ -914,10 +987,9 @@ fn call_subroutine(ctx, name) {
 // Marks the first entry of the unit type `kind` the build list holds no building of, and does not
 // mark already, to build first, as `AISkirmishPlayer::buildSpecificAIBuilding`.
 fn prioritize(kind) {
-    let list = this.seen.ai.get("build_list");
-    for at in 0..list.len() {
+    for at in 0..this.base.len() {
         let state = this.base[at];
-        if list.at(at).get("kind") == kind && !state.held && state.ordered < 0 && !state.priority {
+        if state.kind == kind && !state.held && state.ordered < 0 && !state.priority {
             this.base[at].priority = true;
             return;
         }
@@ -940,19 +1012,19 @@ fn build_upgrade(ctx, side, upgrade) {
     }
 }
 
-// The building of each entry of the build list `list`, as the think began: each takes the nearest
+// The building of each entry of the build list, as the think began: each takes the nearest
 // building of its unit type no entry before it took, within the place search's reach of its spot,
 // as a build's place is the nearest round it. An entry whose building fell is lost at the frame,
 // as `processBaseBuilding` stamps one.
-fn match_base(ctx, home, list) {
+fn match_base(ctx, home) {
     let reach = ctx.params.place_gap * ctx.params.place_steps;
     let taken = [];
-    for at in 0..list.len() {
-        let entry = list.at(at);
+    for at in 0..this.base.len() {
+        let entry = this.base[at];
         let spot = spot_of(home, entry);
         let best = ();
         let distance = 0;
-        for unit in this.seen.own[entry.get("kind")] ?? [] {
+        for unit in this.seen.own[entry.kind] ?? [] {
             let to = unit.position.distance_to(spot);
             if to <= reach && !taken.contains(unit) && (best == () || to < distance) {
                 best = unit;
@@ -973,18 +1045,227 @@ fn match_base(ctx, home, list) {
 
 // The spot of the build list's `entry` at the start `home`.
 fn spot_of(home, entry) {
-    let offset = entry.get("offset");
-    vector(home.x + offset.at(0), home.y, home.z + offset.at(1))
+    vector(home.x + entry.offset[0], home.y, home.z + entry.offset[1])
 }
 
-// Orders a builder to build an entry of the build list `list` each 2 s, as `processBaseBuilding`
-// picks one: the first marked to build first; else, while the player is short of power and no
-// power plant of the list is under way, its first power plant; else its first entry built
-// automatically that a builder may start and that has builds left. An entry built, ordered within
-// 30 s, or lost within the rebuild delay is passed over; the order takes one of its builds. Before
-// all, a site that made no progress since the last pass gets a builder, as the original gives a
-// site whose dozer is gone another.
-fn build_base(ctx, me, faction, home, list) {
+// Adds an entry of the unit type `kind` at `spot` to build first, once, as
+// `addToPriorityBuildList` adds one before the list's others.
+fn build_first(kind, spot) {
+    let home = this.seen.home;
+    let degrees = this.structure(kind).degrees;
+    this.base.insert(0, #{
+        kind: kind, offset: [spot.x - home.x, spot.z - home.z], degrees: degrees,
+        automatic: false, held: false, lost: -1, ordered: -1, priority: true, builds: 1,
+        builder: -1,
+    });
+    this.seen.base.insert(0, ());
+}
+
+// The radius, the angle and whether it is a cash generator of the unit type `kind`, as the bot's
+// data gives them; 0, 0 and no for a type it lacks.
+fn structure(kind) {
+    let structure = this.seen.data.get("structures").get(kind);
+    if structure == () {
+        return #{ radius: 0, degrees: 0, cash_generator: false };
+    }
+    #{
+        radius: structure.get("radius"), degrees: structure.get("degrees"),
+        cash_generator: structure.get("cash_generator"),
+    }
+}
+
+// The middle of the build list's base, as `computeCenterAndRadiusOfBase` takes it at the start.
+fn base_center() {
+    let center = this.seen.ai.get("base").get("center");
+    let home = this.seen.home;
+    vector(home.x + center.at(0), home.y, home.z + center.at(1))
+}
+
+// Whether `spot` is safe to build `kind` at, as `isLocationSafe`: no hostile the bot sees, but a
+// harvester or a dozer, within `SupplyCenterSafeRadius` of it and the structure's radius.
+fn is_safe(ctx, spot, kind) {
+    let eye = this.seen.eye;
+    if eye == () {
+        return true;
+    }
+    let values = this.seen.data.get("values");
+    let radius = values.get("supply_safe_radius") + this.structure(kind).radius;
+    ctx.find_visible(eye, spot, radius, "hostiles:!harvester:!dozer").is_empty()
+}
+
+// The supply source the bot expands to, as `findSupplyCenter`, of the units the map places: the
+// nearest to its base of those its enemy does not hold, that hold `least` at the amount it last
+// saw of each, or that it never saw, with no cash generator of its own within 200 of their edge,
+// and no closer to its enemy's start than 2/3 of the squared distance to its base; with none,
+// `least` halved while it stays above 100. `()` with none.
+fn supply_source(ctx, least) {
+    let foe = this.seen.foe;
+    let foe_at = if foe != () { start_point(ctx, foe) };
+    let foe_team = if foe != () { foe.team };
+    let center = this.base_center();
+    let cash = [];
+    for unit in this.seen.me.units {
+        if unit.has_tag("cash_generator") {
+            cash.push(unit.position);
+        }
+    }
+    loop {
+        let best = ();
+        let distance = 0;
+        for placed in this.sources {
+            let source = placed.unit;
+            let kind = source.unit_type;
+            if foe_team != () && source.team == foe_team {
+                continue;
+            }
+            let held = this.supply_held(ctx, placed.at, source);
+            if held != () && held < least {
+                continue;
+            }
+            let reach = 200 + this.structure(kind).radius;
+            let near = false;
+            for point in cash {
+                if point.is_within(source.position, reach) {
+                    near = true;
+                }
+            }
+            if near {
+                continue;
+            }
+            let to = source.position.distance_to(center);
+            let squared = to * to;
+            if foe_at != () {
+                let foe_to = source.position.distance_to(foe_at);
+                if squared * 2 > foe_to * foe_to * 3 {
+                    continue;
+                }
+            }
+            if best == () || squared < distance {
+                best = source;
+                distance = squared;
+            }
+        }
+        if best != () || least / 2 <= 100 {
+            return best;
+        }
+        least /= 2;
+    }
+}
+
+// The amount the supply source the map places `at` in its list, `source`, held when the bot last
+// saw it, which it reads as it sees it; `()` before it saw it.
+fn supply_held(ctx, at, source) {
+    let key = `${at}`;
+    let eye = this.seen.eye;
+    if eye != () {
+        for unit in ctx.find_visible(eye, source.position, 1, "all") {
+            if unit.unit_type == source.unit_type {
+                this.supplies[key] = unit.node_amount;
+            }
+        }
+    }
+    this.supplies[key]
+}
+
+// Builds `kind` by a supply source, as `buildBySupplies`: a cash generator 30 short of the source
+// that holds `least`, towards the base; another structure by the source it last built by, else
+// by that one, its source's radius towards its enemy's start.
+fn build_by_supplies(ctx, kind, least) {
+    let cash = this.structure(kind).cash_generator;
+    let source = this.supply_source(ctx, least);
+    if !cash && this.warehouse != () {
+        source = this.warehouse;
+    }
+    if source == () {
+        return;
+    }
+    let at = source.position;
+    let from = if cash { this.base_center() } else if this.seen.foe != () {
+        start_point(ctx, this.seen.foe)
+    };
+    let away = if from != () { from.direction_to(at) };
+    if away != () {
+        let short = if cash { 30 } else { this.structure(source.unit_type).radius };
+        at = at - away * short;
+    }
+    this.build_first(kind, at);
+    this.warehouse = source;
+}
+
+// Builds `kind` on the ring of the base's defenses, as `buildAIBaseDefenseStructure`: towards the
+// waypoint of its start's path `Center<n>` nearest the base's center, or with none its enemy's
+// start; on the flank alternately towards that of `Flank<n>` and of `Backdoor<n>`, nothing with
+// none. Each takes the next angle of its side, left and right in turn, apart by four of its radii,
+// and nothing past 60° either way, as the original builds none past 60° to the left.
+fn build_defense(ctx, kind, flank) {
+    let place = start_place(ctx, this.seen.me);
+    if kind == () || place == () {
+        return;
+    }
+    let count = if flank { this.defense.flank } else { this.defense.front };
+    let label = if !flank { "center" } else if count % 2 == 1 { "flank" } else { "backdoor" };
+    let center = this.base_center();
+    let goal = this.way_on(ctx, `${label}${place + 1}`, center);
+    let to = if goal != () { goal.position } else if !flank && this.seen.foe != () {
+        start_point(ctx, this.seen.foe)
+    };
+    let toward = if to != () { center.direction_to(to) };
+    if toward == () {
+        return;
+    }
+    let base = this.seen.ai.get("base");
+    let ring = base.get("radius") + this.seen.data.get("values").get("defense_distance");
+    let step = this.structure(kind).radius * base.get("defense_degrees");
+    let side = if flank { if count % 2 == 1 { 2 } else { 4 } } else { 0 };
+    let selector = if flank { count / 2 } else { count };
+    let angle = 0;
+    if selector % 2 == 1 {
+        this.defense.angles[side + 1] -= step;
+        angle = this.defense.angles[side + 1];
+    } else {
+        angle = this.defense.angles[side];
+        this.defense.angles[side] += step;
+    }
+    if angle > 60 || angle < -60 {
+        return;
+    }
+    if flank {
+        this.defense.flank += 1;
+    } else {
+        this.defense.front += 1;
+    }
+    this.build_first(kind, center + (toward * ring).rotated(angle));
+}
+
+// Builds `kind` at the instance `id`'s middle, as `buildSpecificBuildingNearestTeam` builds at
+// its estimated place.
+fn build_near_team(kind, id) {
+    let units = this.units_of(id);
+    if kind != () && !units.is_empty() {
+        this.build_first(kind, team_center(units));
+    }
+}
+
+// The cost in money of the unit type `kind`, its train's or its build's, as its template's build
+// cost, kept; 0 for a type of neither.
+fn cost_of(ctx, kind) {
+    let cost = this.costs[kind];
+    if cost == () {
+        cost = ctx.cost(`train_${kind}`, "money") ?? ctx.cost(`build_${kind}`, "money") ?? 0;
+        this.costs[kind] = cost;
+    }
+    cost
+}
+
+// Orders a builder to build an entry of the build list each 2 s, as `processBaseBuilding` picks
+// one, of those whose place is safe: the first marked to build first; else, while the player is
+// short of power and no power plant of the list is under way, its first power plant; else its
+// first entry built automatically that a builder may start and that has builds left. An entry
+// built, ordered within 30 s, or lost within the rebuild delay is passed over; the order takes one
+// of its builds. Each site under way keeps its builder at work, as the original resumes a site's
+// dozer, or with its builder gone gets another; a builder at a site, or ordered to one within 30
+// s, builds no other.
+fn build_base(ctx, me, faction, home) {
     let plants = ctx.params[`power_plants_${faction}`];
     let short = me.power_given < me.power_used;
     let builders = [];
@@ -997,25 +1278,42 @@ fn build_base(ctx, me, faction, home, list) {
     }
     this.build_at = this.frame + 60;
     let delay = ctx.data.get("values").get("rebuild_delay_s") * 30;
+    let busy = #{};
+    for at in 0..this.base.len() {
+        let state = this.base[at];
+        let unit = this.seen.base[at];
+        let site = unit != () && unit.site_progress != ();
+        let waiting = unit == () && state.ordered >= 0 && this.frame < state.ordered + 900;
+        if site || waiting {
+            busy[`${state.builder}`] = true;
+        }
+    }
     let pick = -1;
     let priority = false;
     let power = -1;
     let power_site = false;
-    let stalled = -1;
-    for at in 0..list.len() {
-        let entry = list.at(at);
-        let kind = entry.get("kind");
+    for at in 0..this.base.len() {
         let state = this.base[at];
+        let kind = state.kind;
         let unit = this.seen.base[at];
         if unit != () {
-            let progress = unit.site_progress;
-            if progress != () {
+            if unit.site_progress != () {
                 power_site = power_site || plants.contains(kind);
-                if stalled < 0 && progress == state.progress {
-                    stalled = at;
+                let at_work = this.seen.units[`${state.builder}`];
+                let action = `build_${kind}`;
+                let worker = if at_work != () {
+                    if ctx.is_idle(at_work) { at_work }
+                } else {
+                    builder(ctx, builders, gatherers, action, unit.position, busy)
+                };
+                if worker != () {
+                    // The site the order takes is the builder's nearest of its build's kind.
+                    let target = #{ site: "allies" };
+                    ctx.order([worker], #{ orders: #{ build: #{ slot: action, target: target } } });
+                    this.base[at].builder = worker.id;
+                    busy[`${worker.id}`] = true;
                 }
             }
-            this.base[at].progress = progress ?? -1;
             continue;
         }
         if state.ordered >= 0 && this.frame < state.ordered + 900 {
@@ -1024,60 +1322,57 @@ fn build_base(ctx, me, faction, home, list) {
         if state.lost >= 0 && this.frame < state.lost + delay {
             continue;
         }
+        if !this.is_safe(ctx, spot_of(home, state), kind) {
+            continue;
+        }
         if state.priority && !priority {
             pick = at;
             priority = true;
         }
-        if power < 0 && plants.contains(kind) && (short || entry.get("automatic")) {
+        if power < 0 && plants.contains(kind) && (short || state.automatic) {
             power = at;
         }
-        if !entry.get("automatic") || pick >= 0 || state.builds != () && state.builds <= 0 {
+        if !state.automatic || pick >= 0 || state.builds != () && state.builds <= 0 {
             continue;
         }
         let action = `build_${kind}`;
-        if builder(ctx, builders, gatherers, action, spot_of(home, entry)) != () {
+        if builder(ctx, builders, gatherers, action, spot_of(home, state), busy) != () {
             pick = at;
         }
     }
-    if stalled >= 0 {
-        let site = this.seen.base[stalled];
-        let action = `build_${list.at(stalled).get("kind")}`;
-        let unit = builder(ctx, builders, gatherers, action, site.position);
-        if unit != () {
-            // The site the order takes is the builder's nearest of its build's kind.
-            ctx.order([unit], #{ orders: #{ build: #{ slot: action, target: #{ site: "allies" } } } });
-        }
-        return;
-    }
-    if power >= 0 && !power_site && (pick < 0 || list.at(power).get("kind") != list.at(pick).get("kind")) {
+    if power >= 0 && !power_site && (pick < 0 || this.base[power].kind != this.base[pick].kind) {
         pick = power;
     }
     if pick < 0 {
         return;
     }
-    let entry = list.at(pick);
-    let action = `build_${entry.get("kind")}`;
+    let entry = this.base[pick];
+    let action = `build_${entry.kind}`;
     let spot = spot_of(home, entry);
-    let unit = builder(ctx, builders, gatherers, action, spot);
+    let unit = builder(ctx, builders, gatherers, action, spot, busy);
     if unit == () {
         return;
     }
     let near = #{ near: [spot.x, spot.z], gap: ctx.params.place_gap, steps: ctx.params.place_steps };
-    let target = #{ point: #{ at: near, angle: entry.get("degrees") } };
+    let target = #{ point: #{ at: near, angle: entry.degrees } };
     ctx.order([unit], #{ orders: #{ build: #{ slot: action, target: target } } });
     this.base[pick].ordered = this.frame;
+    this.base[pick].builder = unit.id;
     if this.base[pick].builds != () {
         this.base[pick].builds -= 1;
     }
 }
 
-// The builder of `builders` to start `action` at `spot`, as `AIPlayer::findDozer` takes one: the
-// nearest idle one that may start it, else one that gathers and may, as a GLA worker; `()` with
-// none.
-fn builder(ctx, builders, gatherers, action, spot) {
+// The builder of `builders` to start `action` at `spot`, as `AIPlayer::findDozer` takes one, of
+// those not `busy` at a build: the nearest idle one that may start it, else one that gathers and
+// may, as a GLA worker; `()` with none.
+fn builder(ctx, builders, gatherers, action, spot, busy) {
     let best = ();
     let distance = 0;
     for unit in builders {
+        if `${unit.id}` in busy {
+            continue;
+        }
         if ctx.is_idle(unit) && ctx.can_start(unit, action) {
             let to = unit.position.distance_to(spot);
             if best == () || to < distance {
@@ -1090,7 +1385,8 @@ fn builder(ctx, builders, gatherers, action, spot) {
         return best;
     }
     for unit in builders {
-        if gatherers.contains(unit.unit_type) && ctx.can_start(unit, action) {
+        let free = !(`${unit.id}` in busy);
+        if free && gatherers.contains(unit.unit_type) && ctx.can_start(unit, action) {
             return unit;
         }
     }
@@ -1464,8 +1760,12 @@ fn approach(ctx, id, label) {
     if units.is_empty() || place == () {
         return ();
     }
-    let center = team_center(units);
-    let path = `${label}${place + 1}`;
+    this.way_on(ctx, `${label}${place + 1}`, team_center(units))
+}
+
+// The waypoint of the path label `path` nearest `from`, as `getClosestWaypointOnPath`; `()` with
+// none.
+fn way_on(ctx, path, from) {
     let best = ();
     let distance = 0;
     for marker in ctx.map.markers("waypoint") {
@@ -1476,7 +1776,7 @@ fn approach(ctx, id, label) {
             }
         }
         if on {
-            let to = marker.position.distance_to(center);
+            let to = marker.position.distance_to(from);
             if best == () || to < distance {
                 best = marker;
                 distance = to;

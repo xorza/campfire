@@ -5,6 +5,7 @@
 // in none (07-determinism-core.md, One step: an `i128`, rounded once).
 #![warn(clippy::float_arithmetic)]
 
+mod bot_plays;
 mod capability_directive;
 mod commanded_units;
 mod dropped_orders;

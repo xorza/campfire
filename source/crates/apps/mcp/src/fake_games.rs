@@ -40,8 +40,8 @@ pub(crate) enum FakeGame {
     /// Answers a run of a count of ticks as run to the tick of that number, and takes no other
     /// request.
     RunsItsCount,
-    /// Holds a run without an answer; its status names, as its tick, the id of the request the
-    /// last cancel named, or none before a cancel.
+    /// Holds each run without an answer; its status counts, as its tick, the cancels that named a
+    /// run it holds, or none before one, so the count holds whatever request reached it first.
     HoldsARun,
 }
 
@@ -112,11 +112,16 @@ impl FakeGame {
             }
             Self::HoldsARun => {
                 open();
+                let mut held = Vec::new();
                 let mut cancelled = None;
                 for request in requests() {
                     match &request.ask {
-                        ConsoleAsk::Run(_) => {}
-                        ConsoleAsk::Cancel(id) => cancelled = Some(id.0),
+                        ConsoleAsk::Run(_) => held.push(request.id),
+                        ConsoleAsk::Cancel(id) => {
+                            if held.contains(id) {
+                                cancelled = Some(cancelled.unwrap_or(0) + 1);
+                            }
+                        }
                         _ => {
                             let status = SessionStatus {
                                 phase: SessionPhase::Lobby,

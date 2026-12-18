@@ -109,6 +109,10 @@ pub enum ApiError {
     /// A bot's order whose table reads as no directive, as an order script's `directive` reads.
     #[error("table is no directive")]
     NotADirective,
+    /// A bot's mode input whose name is no name or whose value is no integer, text or list of
+    /// texts.
+    #[error("no mode input")]
+    NotAnInput,
     /// A capability's own refusal, which its own enum of refusals gives.
     #[error("{0}")]
     Refused(Refusal),

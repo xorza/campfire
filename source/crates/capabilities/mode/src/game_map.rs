@@ -7,12 +7,14 @@ use campfire_script::{
 };
 use campfire_values::{NameId, Names, PathId};
 
+use crate::map_unit::MapUnit;
 use crate::marker::{Marker, MarkerInfo};
 use crate::marker_spec::MarkerSpec;
 use crate::marker_tag::MarkerTag;
+use crate::placed_unit::PlacedUnit;
 
-/// `ctx.map`: the map's paths, by name, and its markers, in the map's order, with the tags they
-/// hold. A clone shares them, as each `ctx.map` read gives one.
+/// `ctx.map`: the map's paths, by name, its markers, in the map's order, with the tags they hold,
+/// and the units it places. A clone shares them, as each `ctx.map` read gives one.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct GameMap(Rc<MapFields>);
 
@@ -21,6 +23,8 @@ pub(crate) struct GameMap(Rc<MapFields>);
 struct MapFields {
     paths: ScriptList,
     markers: Box<[Marker]>,
+    /// The units the map places, in the map's order.
+    units: ScriptList,
     /// The places in `markers` of the markers of each tag, a run for each tag in the order of
     /// the tags, each run in the map's order.
     by_tag: Box<[u32]>,
@@ -39,12 +43,13 @@ impl GameMap {
         Names::all_of(names).expect("each tag once, below the limit")
     }
 
-    /// The map of `paths`, by name, and `markers`, their params as scripts read them, whose
-    /// tags are among `tags`, as `tag_names` makes them.
+    /// The map of `paths`, by name, `markers`, their params as scripts read them, whose tags are
+    /// among `tags`, as `tag_names` makes them, and the units of `placed`.
     pub(crate) fn new(
         paths: impl Iterator<Item = ScriptText>,
         markers: &[MarkerSpec],
         tags: &Names<MarkerTag>,
+        placed: &[PlacedUnit],
     ) -> Self {
         let mut held: Vec<(MarkerTag, u32)> = Vec::new();
         for (at, marker) in markers.iter().enumerate() {
@@ -77,6 +82,9 @@ impl GameMap {
         Self(Rc::new(MapFields {
             paths: paths.map(ScriptValue::of).collect(),
             markers: markers.collect(),
+            units: (placed.iter())
+                .map(|placed| ScriptValue::of(MapUnit::from(placed)))
+                .collect(),
             by_tag: held.into_iter().map(|(_, at)| at).collect(),
             starts: starts.into_boxed_slice(),
         }))
@@ -85,6 +93,11 @@ impl GameMap {
     /// The paths' names, by path.
     pub(crate) fn paths(&self) -> IdNames<PathId> {
         IdNames::of_list(self.0.paths.clone())
+    }
+
+    /// The units the map places, in the map's order.
+    pub(crate) fn units(&self) -> ScriptList {
+        self.0.units.clone()
     }
 
     /// The markers with tag `tag`, in the map's order.
@@ -165,7 +178,7 @@ mod tests {
         let spawn_tags = ["spawn", "start"].map(|tag| DeclaredName::new(tag).unwrap());
         let marked = markers.iter().flat_map(|marker| &marker.tags);
         let tags = GameMap::tag_names(marked.chain(&spawn_tags));
-        let map = GameMap::new(std::iter::empty::<ScriptText>(), &markers, &tags);
+        let map = GameMap::new(std::iter::empty::<ScriptText>(), &markers, &tags, &[]);
         assert_eq!(
             tags.texts().collect::<Vec<_>>(),
             ["camp", "exit", "spawn", "start"]

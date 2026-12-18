@@ -79,6 +79,15 @@ fn on_match_start(ctx) {
     draw_colors(ctx);
 }
 
+// A skirmish AI's money, which its script gives its own player as `doPlayerGiveMoney` adds it:
+// granted to a bot alone, a player's own input of it ignored (03-game-scripting.md, A bot's money
+// is the mode's to give).
+fn on_input(ctx, player, name, value) {
+    if name == "give" && player.is_bot && value > 0 {
+        ctx.add_resource(player, "money", value);
+    }
+}
+
 // Gives each held player with no color one no other player holds, each as likely.
 fn draw_colors(ctx) {
     let colors = ctx.offers("color");

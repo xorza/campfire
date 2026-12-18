@@ -3,7 +3,7 @@ use campfire_common::PlayerSlot;
 use campfire_geometry::{GridReach, GridSearch, Placed, RingSearch, Rings};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{NavigationColumn, PathEnd, RoomAsk, RoomSearch, SpawningBody};
-use campfire_players::{PlayerResources, PlayerSlotHolder, PlayersCall, ResourceAmount};
+use campfire_players::{PlayerResources, PlayersCall, ResourceAmount};
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, ArgCtx, CapabilityRefusal, Checked, Ctx,
     DataTable, Frame, IdName, IdNames, ListPlace, Listing, MaybeName, MemberDecl,
@@ -23,6 +23,7 @@ use crate::choice_data::ChoiceData;
 use crate::choice_id::ChoiceId;
 use crate::error::ModeRefusal;
 use crate::game_map::GameMap;
+use crate::map_unit::MapUnit;
 use crate::marker::Marker;
 use crate::marker_tag::MarkerTag;
 use crate::match_end::MatchResult;
@@ -539,7 +540,7 @@ impl ModeApi {
         );
     }
 
-    /// `ctx.map`, its paths and its markers.
+    /// `ctx.map`, its paths, its markers and the units it places.
     fn register_map(api: &mut ApiBuilder<'_>) {
         let field =
             |name, description| MemberDecl::field(ApiHolder::of::<Marker>(), name, description);
@@ -557,6 +558,30 @@ impl ModeApi {
                     "the markers with `tag`, in the map's order",
                 ),
                 |map: GameMap, tag: MarkerTag| Ok(map.markers(tag)),
+            )
+            .bind(
+                MemberDecl::field(
+                    ApiHolder::of::<GameMap>(),
+                    "units",
+                    "the units the map places at the start, in the map's order, as its file holds \
+                     them for every client, whether they live or not",
+                ),
+                |map: &mut GameMap| map.units(),
+            );
+        let placed =
+            |name, description| MemberDecl::field(ApiHolder::of::<MapUnit>(), name, description);
+        api.ty::<MapUnit>()
+            .bind(
+                placed("unit_type", "its unit type's name"),
+                |ctx: &Ctx, unit: &mut MapUnit| ctx.view().names().name(unit.unit_type),
+            )
+            .bind(
+                placed("team", "its team's name"),
+                |ctx: &Ctx, unit: &mut MapUnit| ctx.view().names().name(unit.team),
+            )
+            .bind(
+                placed("position", "its point as the map places it"),
+                |unit: &mut MapUnit| unit.position,
             );
         api.ty::<Marker>()
             .bind(field("name", "its name"), |marker: &mut Marker| {
@@ -1007,7 +1032,16 @@ impl ModeApi {
         let players = frame
             .extension::<PlayersCall>()
             .expect("every call holds the players'");
-        players.holder(player_slot) == Some(PlayerSlotHolder::Held)
+        players.is_held(player_slot) == Some(true)
+    }
+
+    /// Whether a bot plays `player_slot`: one held it as the match started, and no player took it.
+    fn is_bot(ctx: &Ctx, player_slot: PlayerSlot) -> bool {
+        let frame = ctx.frame();
+        let players = frame
+            .extension::<PlayersCall>()
+            .expect("every call holds the players'");
+        players.is_bot(player_slot) == Some(true)
     }
 
     /// The living units of player `player_slot` that the view's viewer sees, by stable id.
@@ -1063,6 +1097,14 @@ impl ModeApi {
                 "whether a player or a bot held its slot as the match started",
             ),
             |ctx: &Ctx, player: &mut PlayerHandle| Self::is_held(ctx, player.player_slot()),
+        )
+        .bind(
+            field(
+                "is_bot",
+                "whether a bot plays its slot: one held it as the match started, and no player \
+                 took it since",
+            ),
+            |ctx: &Ctx, player: &mut PlayerHandle| Self::is_bot(ctx, player.player_slot()),
         )
         .bind(
             field(

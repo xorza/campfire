@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "15dd25325ed885264b27c5e657a9061ae2c86acf51929d60ecfc405662343182"
-rules = "53bbc32124a37f4006af10743121568e6285d660247831a9d08ec9e4afb4c747"
+game = "760124b41d78e7f151981a4d4116c221589282ff759c33c05320f9cecaf89603"
+rules = "f715c4c3f2b712fcd6eb6af43b4c70683f24ca658cb3024e2dccc2a7be3b51d4"
 
 [map]
 heights = [270, 340]
@@ -181,7 +181,7 @@ scripts = 0
 grouped = 3873
 groups = 371
 teams = 1326
-dropped = [19, 0, 0, 0, 36]
+dropped = [19, 0, 0, 0, 27]
 
 [fought]
 weapons = 304
@@ -637,30 +637,50 @@ counts = [0, 1, 0, 0, 1, 0, 0]
 score = 0
 
 [skirmish_ai_bases]
-think_ops = 98201
+think_ops = 106603
 
 [[skirmish_ai_bases.held]]
-americabarracks = 1
+americaairfield = 1
+americabarracks = 2
 americacommandcenter = 1
-americapowerplant = 1
-americavehicledozer = 2
+americajetraptor = 3
+americapatriotbattery = 4
+americapowerplant = 6
+americasupplycenter = 1
+americatankcrusader = 5
+americatankpaladin = 3
+americavehiclechinook = 10
+americavehiclecomanche = 1
+americavehicledozer = 4
+americavehiclehumvee = 2
+americawarfactory = 3
 
 [[skirmish_ai_bases.held]]
-chinabarracks = 1
+chinaairfield = 1
 chinacommandcenter = 1
-chinainfantryredguard = 4
+chinagattlingcannon = 2
+chinainfantryredguard = 7
+chinajetmig = 2
 chinapowerplant = 1
-chinavehicledozer = 4
+chinasupplycenter = 1
+chinatankgattling = 2
+chinavehicledozer = 2
+chinavehiclesupplytruck = 10
+chinawarfactory = 1
 
 [[skirmish_ai_bases.held]]
+glaarmsdealer = 1
 glabarracks = 1
 glacommandcenter = 1
 glainfantryrebel = 4
-glainfantryworker = 1
+glainfantrystingersoldier = 3
+glainfantryworker = 9
+glastingersite = 1
+glasupplystash = 1
 
 [[skirmish_ai_bases.drops]]
 unread = 0
-untaken = 6
+untaken = 8
 
 [skirmish_ai_bases.drops.unsent]
 no_avatar = 0
@@ -685,7 +705,7 @@ no_build = 0
 unusable = 0
 path_full = 0
 no_rule = 0
-no_scan = 0
+no_scan = 4
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
@@ -707,7 +727,7 @@ perk_refused = 6
 
 [[skirmish_ai_bases.drops]]
 unread = 0
-untaken = 6
+untaken = 9
 
 [skirmish_ai_bases.drops.unsent]
 no_avatar = 0
@@ -732,7 +752,7 @@ no_build = 0
 unusable = 0
 path_full = 0
 no_rule = 0
-no_scan = 0
+no_scan = 4
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
@@ -1700,19 +1720,19 @@ searches = 9166
 cells = 567297
 
 [work.skirmish-ai]
-pairs = 53127
+pairs = 92389
 
 [work.skirmish-ai.scripts]
 action = 0
 modifier = 0
-mode = 1563
+mode = 1683
 ai = 0
-bot = 25793939
+bot = 31904959
 
 [work.skirmish-ai.routes]
-work = 1452078
-searches = 734
-cells = 9435
+work = 364148794
+searches = 77943
+cells = 6546238
 
 [work.drive]
 pairs = 27

@@ -27,7 +27,7 @@ pub use crate::books::book_input::BookInput;
 pub use crate::books::load_names::LoadNames;
 pub use crate::books::package_content::{ContentSeed, PackageContent};
 pub use crate::bot::bot_api::OnBotThink;
-pub use crate::bot::bot_call::{BotCall, BotFacts, ThinkOrder};
+pub use crate::bot::bot_call::{BotCall, BotFacts, ThinkInput, ThinkOrder};
 pub use crate::bot::data_tree::DataTree;
 pub use crate::match_probe::error::{ProbeRefusal, ProbeSpecError};
 pub use crate::match_probe::probe_counts::ProbeCounts;

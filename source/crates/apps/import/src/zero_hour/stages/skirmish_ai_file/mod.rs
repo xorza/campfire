@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use campfire_common::DeclaredName;
-use campfire_math::Num;
+use campfire_math::{Num, Rounding};
 use campfire_values::PackagePath;
 use serde::Serialize;
 
@@ -27,11 +27,26 @@ use crate::zero_hour::types::unit_types::ImportedTypes;
 
 pub(crate) mod ai_script;
 
-/// The skirmish AI's data: the values of its timing, and each faction's, by the faction's name.
+/// The skirmish AI's data: the values of its timing, each faction's, by the faction's name, each
+/// structure its data names and each supply source, by unit type, and the supply sources, the
+/// structures a supply dock module gives, which the AI expands to (`AIPlayer::findSupplyCenter`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkirmishAiFile {
     pub(crate) values: AiValues,
     pub(crate) factions: BTreeMap<DeclaredName, FactionAi>,
+    pub(crate) structures: BTreeMap<DeclaredName, AiStructure>,
+    pub(crate) supply_sources: Vec<DeclaredName>,
+}
+
+/// A structure, as the AI places it: the radius of its bounding circle, which its base's circle,
+/// its defenses' spacing and its safety measure by, the angle it is built at in degrees, its
+/// `PlacementViewAngle`, and whether it is a cash generator, which `buildBySupplies` builds by its
+/// supply source towards the base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct AiStructure {
+    pub(crate) radius: Num,
+    pub(crate) degrees: Num,
+    pub(crate) cash_generator: bool,
 }
 
 /// The values of a skirmish AI's timing, as `AIData.ini` gives them, its times in seconds.
@@ -53,10 +68,10 @@ pub(crate) struct AiValues {
 }
 
 /// A faction's skirmish AI, of its side's: the side, as a script's faction names it, its resource
-/// gatherers at the easy, the normal and the hard level, its base defense, its build list, its
-/// scripts and its groups, its teams, and the priority of its default team, which holds each of
-/// its units no other team does, as `Player::getDefaultTeam`, and which a team recruits from only
-/// above it (`Team::tryToRecruit`).
+/// gatherers at the easy, the normal and the hard level, its base defense, its build list and the
+/// circle of its base, its scripts and its groups, its teams, and the priority of its default
+/// team, which holds each of its units no other team does, as `Player::getDefaultTeam`, and which
+/// a team recruits from only above it (`Team::tryToRecruit`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct FactionAi {
     pub(crate) side: String,
@@ -64,6 +79,7 @@ pub(crate) struct FactionAi {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) base_defense: Option<DeclaredName>,
     pub(crate) build_list: Vec<BuildSpot>,
+    pub(crate) base: BaseCircle,
     pub(crate) scripts: Vec<AiScript>,
     pub(crate) groups: Vec<AiGroup>,
     pub(crate) teams: Vec<AiTeam>,
@@ -83,6 +99,19 @@ pub(crate) struct BuildSpot {
     pub(crate) builds: Option<i64>,
     pub(crate) initially_built: bool,
     pub(crate) automatic: bool,
+}
+
+/// The circle of a build list's base, as `AIPlayer::computeCenterAndRadiusOfBase` computes it: its
+/// center, the middle of its spots, as an offset from the list's command center on the engine's
+/// ground plane; its radius, the farthest spot's distance from the center, each axis apart grown
+/// by 0.4 of its structure's radius, in the game's `f32`; and the degrees its ring of defenses,
+/// `SkirmishBaseDefenseExtraDistance` beyond it, turns for each unit of a defense's radius, as
+/// `buildAIBaseDefenseStructure` spaces two by four of its radii along the ring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct BaseCircle {
+    pub(crate) center: [Num; 2],
+    pub(crate) radius: Num,
+    pub(crate) defense_degrees: Num,
 }
 
 /// A team a faction's scripts build: its name, its units, each a unit type with its least and its
@@ -140,6 +169,8 @@ pub(crate) struct SkirmishAiSources<'a> {
 pub(crate) struct AiNames<'a> {
     sources: SkirmishAiSources<'a>,
     losses: &'a mut LossLog,
+    /// Each structure a name resolved to, as the file's `structures`.
+    structures: BTreeMap<DeclaredName, AiStructure>,
 }
 
 impl SkirmishAiFile {
@@ -158,7 +189,11 @@ impl SkirmishAiFile {
         losses: &mut LossLog,
     ) -> Result<Self, ZeroHourError> {
         let values = AiValues::of(&sources.rules.ai.skirmish)?;
-        let mut names = AiNames { sources, losses };
+        let mut names = AiNames {
+            sources,
+            losses,
+            structures: BTreeMap::new(),
+        };
         let mut factions = BTreeMap::new();
         for faction in &sources.start.factions {
             let Some(side) = &faction.side else {
@@ -187,13 +222,17 @@ impl SkirmishAiFile {
                 }
             }
             let base_defense = info.and_then(|info| info.base_defense.as_deref());
+            let base_defense = base_defense.and_then(|object| names.listed(object));
+            let build_list = BuildSpot::convert(build_list, &mut names)?;
+            let base = BaseCircle::of(&build_list, &names.structures, values.defense_distance)?;
             factions.insert(
                 faction.name.clone(),
                 FactionAi {
                     side: side.clone(),
                     gatherers: info.map_or([0; 3], |info| info.gatherers.map(i64::from)),
-                    base_defense: base_defense.and_then(|object| names.listed(object)),
-                    build_list: BuildSpot::convert(build_list, &mut names)?,
+                    base_defense,
+                    build_list,
+                    base,
                     scripts: scripts.scripts,
                     groups: scripts.groups,
                     teams,
@@ -201,7 +240,72 @@ impl SkirmishAiFile {
                 },
             );
         }
-        Ok(Self { values, factions })
+        let mut supply_sources = Vec::new();
+        for object in sources.rules.objects.objects() {
+            let structure = object.kinds().holds(ObjectKind::Structure);
+            if structure
+                && object.supply().dock.is_some()
+                && let Ok(kind) = names.unit_type(&object.name)
+            {
+                supply_sources.push(kind);
+            }
+        }
+        supply_sources.sort();
+        Ok(Self {
+            values,
+            factions,
+            structures: names.structures,
+            supply_sources,
+        })
+    }
+}
+
+impl BaseCircle {
+    /// The circle of `spots`, each structure's radius of `structures`, with its ring
+    /// `extra` beyond it; an error for a spot or a radius past the map's extent.
+    fn of(
+        spots: &[BuildSpot],
+        structures: &BTreeMap<DeclaredName, AiStructure>,
+        extra: Num,
+    ) -> Result<Self, ZeroHourError> {
+        let failed = || ZeroHourError::SkirmishValue("Location");
+        let Ok(count) = i64::try_from(spots.len()) else {
+            return Err(failed());
+        };
+        if count == 0 {
+            return Ok(Self {
+                center: [Num::ZERO; 2],
+                radius: Num::ZERO,
+                defense_degrees: Num::ZERO,
+            });
+        }
+        let mut sum = [Num::ZERO; 2];
+        for spot in spots {
+            for axis in 0..2 {
+                sum[axis] = sum[axis]
+                    .checked_add(spot.offset[axis])
+                    .ok_or_else(failed)?;
+            }
+        }
+        let center = sum.map(|sum| sum.checked_div_int(count, Rounding::NearestEven));
+        let center = [center[0].ok_or_else(failed)?, center[1].ok_or_else(failed)?];
+        let mut farthest = 0.0_f32;
+        for spot in spots {
+            let grown = structures
+                .get(&spot.kind)
+                .map_or(0.0, |structure| game_float::of_num(structure.radius) * 0.4);
+            let [dx, dy] = [0, 1]
+                .map(|axis| game_float::of_num(spot.offset[axis] - center[axis]).abs() + grown);
+            farthest = farthest.max(dx * dx + dy * dy);
+        }
+        let radius = farthest.sqrt();
+        let ring = radius + game_float::of_num(extra);
+        let defense_degrees = (4.0 / ring).to_degrees();
+        Ok(Self {
+            center,
+            radius: game_float::to_num(radius).map_err(|_| failed())?,
+            defense_degrees: game_float::to_num(defense_degrees).map_err(|_| failed())?,
+        })
     }
 }
 
@@ -373,17 +477,27 @@ impl AiNames<'_> {
         }
     }
 
-    /// The unit type of the object `object`; the cause when the install defines no such object,
-    /// or the import made no unit type of it.
-    fn unit_type(&self, object: &str) -> Result<DeclaredName, SkirmishDropCause> {
+    /// The unit type of the object `object`, a structure's place kept in `structures`; the cause
+    /// when the install defines no such object, or the import made no unit type of it.
+    fn unit_type(&mut self, object: &str) -> Result<DeclaredName, SkirmishDropCause> {
         let object =
             (self.sources.rules.objects.named(object)).ok_or(SkirmishDropCause::NoObject)?;
         let name = TypeName::of(object).map_err(|_| SkirmishDropCause::NoType)?;
-        if self.sources.types.holds(name.declared()) {
-            Ok(name.declared().clone())
-        } else {
-            Err(SkirmishDropCause::NoType)
+        if !self.sources.types.holds(name.declared()) {
+            return Err(SkirmishDropCause::NoType);
         }
+        let kind = name.declared().clone();
+        if object.kinds().holds(ObjectKind::Structure) && !self.structures.contains_key(&kind) {
+            let radius = object.geometry().bounding_circle();
+            let degrees = object.build().placement_angle.unwrap_or(Num::ZERO);
+            let structure = AiStructure {
+                radius: game_float::to_num(radius).map_err(|_| SkirmishDropCause::NoType)?,
+                degrees,
+                cash_generator: object.kinds().holds(ObjectKind::CashGenerator),
+            };
+            self.structures.insert(kind.clone(), structure);
+        }
+        Ok(kind)
     }
 
     /// The text `text` of the original's, as its own name: an error for one that reads as a

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bevy_ecs::world::World;
 use campfire_actions::ActionBook;
 use campfire_common::DeclaredName;
-use campfire_mode::ModeParam;
+use campfire_mode::{InputData, ModeParam};
 use campfire_script::{
     CallError, CallExtension, CallParams, CallStart, Commit, ParamScope, ScriptRole, ScriptValue,
 };
@@ -35,6 +35,7 @@ pub struct BotCall {
     /// The bot's units that stand idle, rising.
     idle: Vec<StableId>,
     orders: Vec<ThinkOrder>,
+    inputs: Vec<ThinkInput>,
 }
 
 /// What a bot's think reads of its units that only the world's systems tell, which its driver
@@ -45,6 +46,15 @@ pub struct BotCall {
 pub struct BotFacts<'a> {
     pub startable: &'a mut Vec<(StableId, ActionId)>,
     pub idle: &'a mut Vec<StableId>,
+}
+
+/// A mode input a bot's think sends, as a player sends one: the input's name, as the mode declares
+/// it, and its value, which the driver checks against the mode's declaration as it checks an order
+/// script's input (03-game-scripting.md, Bots send inputs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThinkInput {
+    pub name: DeclaredName,
+    pub value: InputData,
 }
 
 /// An order a bot's think gives: the units it names, by stable id, and the directive, in the
@@ -124,6 +134,16 @@ impl BotCall {
     pub(crate) fn give(&mut self, order: ThinkOrder) {
         self.orders.push(order);
     }
+
+    /// Moves the mode inputs the last think sent into `out`, in the order it sent them.
+    pub fn take_inputs(&mut self, out: &mut Vec<ThinkInput>) {
+        out.append(&mut self.inputs);
+    }
+
+    /// Queues `input`, which the driver takes once the think returns.
+    pub(crate) fn send(&mut self, input: ThinkInput) {
+        self.inputs.push(input);
+    }
 }
 
 impl CallExtension for BotCall {
@@ -132,10 +152,11 @@ impl CallExtension for BotCall {
 
     fn begin_batch(&mut self, _: &World) {}
 
-    /// A bot's think starts with no order given.
+    /// A bot's think starts with no order given and no input sent.
     fn begin(&mut self, _: &World, start: &CallStart) -> Result<(), CallError> {
         if start.role == ScriptRole::Bot {
             self.orders.clear();
+            self.inputs.clear();
         }
         Ok(())
     }

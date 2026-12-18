@@ -178,10 +178,9 @@ fn a_cancelled_call_gives_up_its_reply_and_asks_the_game_to_end_its_run() {
         matches!(cancelled, Err(GameFailure::Cancelled)),
         "{cancelled:?}"
     );
-    // The run was the game's first request, so its id is 1, which the cancel named.
+    // The cancel named the run the game holds, the first cancel it counts.
     assert_eq!(game.ask(ConsoleAsk::Status).unwrap().tick, Some(1));
-    // A cancel that fires as the call waits ends it too: the run is the fourth request, after
-    // the first, its cancel and the status.
+    // A cancel that fires as the call waits ends it too, and names its run, the second.
     let cancel = Arc::new(CallCancel::default());
     let held = Worker::start(ThreadName::fixture("run"), {
         let (game, cancel) = (game.clone(), Arc::clone(&cancel));
@@ -197,6 +196,6 @@ fn a_cancelled_call_gives_up_its_reply_and_asks_the_game_to_end_its_run() {
     cancel.fire();
     drop(held);
     let status = game.ask(ConsoleAsk::Status).unwrap();
-    assert_eq!(status.tick, Some(4));
+    assert_eq!(status.tick, Some(2));
     assert_eq!(game.stop().status, ProcessExit::Code(0));
 }

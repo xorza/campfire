@@ -1,4 +1,4 @@
-data_version 197
+data_version 198
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -85,6 +85,7 @@ orders.next_think fd16837f474306ba
 orders.resetting 38f27f78ec03c9db
 orders.wanders 38f27f78ec03c9db
 orders.waypoints aaeb5e3cec901301
+players.bot_plays 38f27f78ec03c9db
 players.commanded_units 78cbe067c7f2f6bb
 players.held_at_start 38f27f78ec03c9db
 players.held_out 38f27f78ec03c9db

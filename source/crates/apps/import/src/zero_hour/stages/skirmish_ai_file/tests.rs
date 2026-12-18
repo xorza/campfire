@@ -10,12 +10,19 @@ use crate::zero_hour::stages::skirmish_ai_file::ai_script::{AiCall, AiParam, Los
 use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::types::imported_type::ImportedType;
 
-/// The objects of the conversion: America's command center, its power plant, a ranger, a Humvee
-/// of no unit type, and no Patriot.
-const OBJECTS: &str = "Object AmericaCommandCenter\n  KindOf = STRUCTURE COMMANDCENTER\nEnd\n\
-    Object AmericaPowerPlant\n  KindOf = STRUCTURE\nEnd\n\
+/// The objects of the conversion: America's command center, a box of radii 30 and 40 that
+/// generates cash, its power
+/// plant, a cylinder of 20 built at −45°, a ranger, a Humvee of no unit type, no Patriot, a supply
+/// dock, a structure of a dock module, and a pile of one that is no structure.
+const OBJECTS: &str = "Object AmericaCommandCenter\n  KindOf = STRUCTURE COMMANDCENTER CASH_GENERATOR\n\
+    Geometry = BOX\n  GeometryMajorRadius = 30\n  GeometryMinorRadius = 40\nEnd\n\
+    Object AmericaPowerPlant\n  KindOf = STRUCTURE\n  Geometry = CYLINDER\n\
+    GeometryMajorRadius = 20\n  PlacementViewAngle = -45\nEnd\n\
     Object AmericaInfantryRanger\nEnd\n\
-    Object AmericaVehicleHumvee\nEnd\n";
+    Object AmericaVehicleHumvee\nEnd\n\
+    Object SupplyDock\n  KindOf = STRUCTURE\n  Geometry = CYLINDER\n  GeometryMajorRadius = 25\n\
+    Behavior = SupplyWarehouseDockUpdate M1\n    StartingBoxes = 400\n  End\nEnd\n\
+    Object SupplyPile\n  Behavior = SupplyWarehouseDockUpdate M1\n  End\nEnd\n";
 
 fn name(text: &str) -> DeclaredName {
     DeclaredName::new(text).unwrap()
@@ -86,6 +93,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         "AmericaCommandCenter",
         "AmericaPowerPlant",
         "AmericaInfantryRanger",
+        "SupplyDock",
+        "SupplyPile",
     ];
     let types = ImportedTypes::new(
         typed
@@ -181,6 +190,35 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             },
         ]
     );
+    // The base's center is the middle of the two spots, −2,673,687,452 and −520,501,550.5 bits,
+    // the tie to the even; the command center is the farther, √((159.37… + 0.4·50)² + (31.02… +
+    // 20)²) = 186.48…, rounded once to the game's f32; its ring 150 beyond turns 4 / 336.48…
+    // radians, 0.6811…°, for each unit of a defense's radius.
+    assert_eq!(
+        america.base,
+        BaseCircle {
+            center: [Num::from_bits(-2_673_687_452), Num::from_bits(-520_501_550)],
+            radius: Num::from_bits(3_128_624_384),
+            defense_degrees: Num::from_bits(11_427_273),
+        }
+    );
+    assert_eq!(china.base.radius, Num::ZERO);
+    // The structures its names resolved to, of their radii and angles, the dock among them, the
+    // only supply source: the pile is no structure.
+    let structure = |radius: i64, degrees: i64, cash_generator| AiStructure {
+        radius: Num::int(radius),
+        degrees: Num::int(degrees),
+        cash_generator,
+    };
+    assert_eq!(
+        file.structures,
+        BTreeMap::from([
+            (name("americacommandcenter"), structure(50, 0, true)),
+            (name("americapowerplant"), structure(20, -45, false)),
+            (name("supplydock"), structure(25, 0, false)),
+        ])
+    );
+    assert_eq!(file.supply_sources, [name("supplydock")]);
     // Each parameter by its type: the counter's name, the comparison's operator, the integer,
     // the object type's unit type, the point, the perk, the science of no perk lost, the
     // upgrade's modifier, the upgrade of no research lost, the flag, the real, and the paths in
@@ -296,6 +334,7 @@ fn a_text_that_reads_as_a_number_is_refused() {
     let names = AiNames {
         sources,
         losses: &mut losses,
+        structures: BTreeMap::new(),
     };
     assert_eq!(names.text("Top").unwrap(), "Top");
     assert!(matches!(

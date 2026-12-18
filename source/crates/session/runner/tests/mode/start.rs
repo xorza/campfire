@@ -113,6 +113,20 @@ fn the_start_spawns_the_map_then_runs_on_match_start_and_timers_never_fire_early
 }
 
 #[test]
+fn a_script_reads_the_units_the_map_places() {
+    // The arena places one unit, a tower of team a at (−8, 0), which the map's units give as its
+    // file holds it, beside the units the start spawned.
+    let script = "fn on_match_start(ctx) { let placed = ctx.map.units; let tower = placed[0]; \
+                  ctx.state.phase = `${placed.len()} ${tower.unit_type} ${tower.team} \
+                  ${tower.position.x} ${tower.position.z}`; }";
+    let game = mode_match(script, ScriptLimits::ROOMY);
+    assert_eq!(
+        Mode::field(&game, "phase"),
+        StateValue::Text("1 tower a -8 0".into())
+    );
+}
+
+#[test]
 fn a_mode_whose_start_fails_starts_no_match() {
     // A type the mode does not declare, and `bolt`, a projectile's, which the view knows and a
     // spawn does not; each named by a param, so only the call checks it.

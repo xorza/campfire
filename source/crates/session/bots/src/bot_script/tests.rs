@@ -72,6 +72,13 @@ fn a_bot_takes_its_inputs_and_its_orders_apart_each_once() {
             declared: InputType::String,
         }
     );
+    assert_eq!(
+        refused("name = \"pick\"\nvalue = 3"),
+        BotScriptError::InputType {
+            name: name("pick"),
+            declared: InputType::String,
+        }
+    );
 }
 
 #[test]
@@ -238,11 +245,13 @@ fn a_due_order_of_a_slot_goes_to_its_units_by_the_place_each_holds_the_action_at
     assert_eq!(slotted, []);
 }
 
-/// What a bot's step gave: the orders of each payload sent, as typed values, so a failure names
-/// them, and why each unsent order went unsent.
+/// What a bot's step gave: the orders of each payload of orders sent, as typed values, so a
+/// failure names them, each payload of a mode input as its bytes, and why each unsent order went
+/// unsent.
 #[derive(Debug, Default)]
 pub(crate) struct Heard {
     pub(crate) sent: Vec<Order>,
+    pub(crate) inputs: Vec<Vec<u8>>,
     pub(crate) unsent: Vec<OrderUnsent>,
 }
 
@@ -253,8 +262,10 @@ impl BotSink for Heard {
     }
 
     fn send(&mut self, _: PlayerSlot, payload: &[u8]) {
-        let orders = Order::of_payload(payload).expect("a bot sends orders");
-        self.sent.extend(orders);
+        match Order::of_payload(payload) {
+            Some(orders) => self.sent.extend(orders),
+            None => self.inputs.push(payload.to_vec()),
+        }
     }
 
     fn unsent(&mut self, _: PlayerSlot, _: &Directive<NamedRefs>, cause: OrderUnsent) {

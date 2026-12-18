@@ -184,7 +184,7 @@ impl AiCall {
 
     /// The kinds of the conditions, then of the actions, that the rules package's bot runs,
     /// `packages/zero-hour/scripts/bot.rhai`, whose test finds each there.
-    pub(crate) const RUN: [&str; 51] = [
+    pub(crate) const RUN: [&str; 60] = [
         "condition_true",
         "flag",
         "counter",
@@ -202,6 +202,8 @@ impl AiCall {
         "team_destroyed",
         "team_inside_area_partially",
         "player_has_comparison_unit_type_in_trigger_area",
+        "supply_source_safe",
+        "skirmish_value_in_area",
         "objectlist_addobjecttype",
         "enable_script",
         "disable_script",
@@ -215,6 +217,13 @@ impl AiCall {
         "call_subroutine",
         "skirmish_build_building",
         "ai_player_build_upgrade",
+        "ai_player_build_supply_center",
+        "skirmish_build_structure_front",
+        "skirmish_build_structure_flank",
+        "skirmish_build_base_defense_front",
+        "skirmish_build_base_defense_flank",
+        "ai_player_build_type_nearest_team",
+        "player_give_money",
         "no_op",
         "music_set_track",
         "player_enable_base_construction",

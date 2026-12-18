@@ -121,6 +121,7 @@ impl ModeHooks {
                     continue;
                 };
                 let value = match decoded.value {
+                    InputValue::Int(int) => ScriptValue::of(int),
                     InputValue::String(text) => ScriptValue::of(ScriptText::from(text)),
                     InputValue::StringList(texts) => ScriptValue::of::<ScriptList>(
                         texts

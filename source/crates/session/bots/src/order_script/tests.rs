@@ -105,7 +105,8 @@ fn a_script_reads_its_orders_in_tick_order_or_its_flaw() {
 fn a_script_reads_its_mode_inputs_in_tick_order_or_its_flaw() {
     let script = OrderScript::parse(
         "end = 20\n[[input]]\ntick = 0\nname = \"hero\"\nvalue = \"hero-x\"\n\
-         [[input]]\ntick = 0\nname = \"spells\"\nvalue = [\"haste\", \"mend\"]\n",
+         [[input]]\ntick = 0\nname = \"spells\"\nvalue = [\"haste\", \"mend\"]\n\
+         [[input]]\ntick = 1\nname = \"money\"\nvalue = 4000\n",
     )
     .unwrap();
     assert_eq!(
@@ -114,12 +115,17 @@ fn a_script_reads_its_mode_inputs_in_tick_order_or_its_flaw() {
             ScriptedInput {
                 tick: Tick::new(0),
                 name: DeclaredName::new("hero").unwrap(),
-                value: ScriptedValue::Text("hero-x".to_owned()),
+                value: InputData::Text("hero-x".to_owned()),
             },
             ScriptedInput {
                 tick: Tick::new(0),
                 name: DeclaredName::new("spells").unwrap(),
-                value: ScriptedValue::List(vec!["haste".to_owned(), "mend".to_owned()]),
+                value: InputData::List(vec!["haste".to_owned(), "mend".to_owned()]),
+            },
+            ScriptedInput {
+                tick: Tick::new(1),
+                name: DeclaredName::new("money").unwrap(),
+                value: InputData::Int(4000),
             },
         ]
     );
@@ -155,7 +161,7 @@ fn a_script_reads_its_mode_inputs_in_tick_order_or_its_flaw() {
     );
     // A value of another shape, and a field the entry does not know.
     for flawed in [
-        "[[input]]\ntick = 4\nname = \"a\"\nvalue = 3\n",
+        "[[input]]\ntick = 4\nname = \"a\"\nvalue = 3.5\n",
         "[[input]]\ntick = 4\nname = \"a\"\nvalue = \"x\"\ndirective.orders = \"stop\"\n",
         "[[input]]\ntick = 4\nvalue = \"x\"\n",
     ] {

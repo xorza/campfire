@@ -11,6 +11,10 @@ marker_params = ["name", "place", "labels", "links"]
 # The tags of the markers of a waypoint and of an area, which its bot reads and a map may hold none
 # of.
 marker_tags = ["area", "waypoint"]
+# The money a skirmish AI's script gives its own player, as `doPlayerGiveMoney` adds it, which the
+# mode grants a bot alone (03-game-scripting.md, A bot's money is the mode's to give).
+[inputs]
+give = "int"
 
 # The stats its units drive by, their acceleration a mover's (04-capabilities/navigation.md, A type
 # moves by its movement model), the life they live by, the rate of fire a stage of continuous fire

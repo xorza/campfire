@@ -210,8 +210,9 @@ fn a_cancelled_call_ends_its_run_and_answers_nothing() {
     client.send(&format!(
         r#"{{"jsonrpc":"2.0","method":"notifications/cancelled","params":{{"requestId":{run},"reason":"t"}}}}"#
     ));
-    // The cancel reaches the game, whose status names the id of the run it ended, its first
-    // request, once the run's thread sent it.
+    // The cancel reaches the game, whose status counts one cancel of the run it holds, once the
+    // run's thread sent it: whether a status's call or the run reached it first, the run's thread
+    // sends the cancel after the run.
     let client = RefCell::new(client);
     Spin::until("the cancel reaches the game", || {
         let (status, failed) = client.borrow_mut().call("sim_status", "{}");

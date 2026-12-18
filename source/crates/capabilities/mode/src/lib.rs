@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionSlots, ActionsSystems};
-use campfire_combat::{Weigh, Weighers};
+use campfire_combat::{CombatSystems, Weigh, Weighers};
 use campfire_common::{EnumAll, PlayerSlot};
 use campfire_declarations::{
     BookAt, BookCx, BookError, BookPlace, ById, Declarations, InstallCx, Module, ModuleSystems,
@@ -66,9 +66,11 @@ mod host_picks;
 mod income_clock;
 mod income_data;
 mod input_book;
+mod input_data;
 mod loadout;
 mod loadout_setup;
 mod map_data;
+mod map_unit;
 mod marker;
 mod marker_spec;
 mod marker_tag;
@@ -150,6 +152,7 @@ pub use crate::host_picks::HostPicks;
 pub use crate::income_clock::{CaptureBonus, IncomeClock};
 pub use crate::income_data::{IncomeData, IncomePays};
 pub use crate::input_book::InputBook;
+pub use crate::input_data::InputData;
 pub use crate::loadout_setup::LoadoutSetup;
 pub use crate::map_data::{MapData, MapPatch, MapSeed, MarkerData, PlacedUnitData};
 pub use crate::marker::{Marker, MarkerInfo};
@@ -210,7 +213,8 @@ pub struct Mode;
 /// The mode's steps.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
 pub enum ModeSystems {
-    /// The tick's mode inputs run its script, once the tick started and before any order.
+    /// The tick's mode inputs run its script, once the tick started and before any order or upkeep
+    /// of a unit.
     Inputs,
     /// Once the trains spawned: the tick's deaths end players and the match, then pay their
     /// bounties.
@@ -232,7 +236,9 @@ impl ModuleSystems for ModeSystems {
 
     fn place(self) -> SetPlace {
         match self {
+            // Before the units' upkeep at the inputs, as before any order.
             Self::Inputs => (SetPlace::stage(SimSystems::Inputs).after(UnitsSystems::Begin))
+                .before(CombatSystems::StreakAtInputs)
                 .before(ActionsSystems::Toggle),
             Self::Deaths => SetPlace::stage(SimSystems::Mode)
                 .after(ProductionSystems::Finish)
@@ -427,7 +433,7 @@ impl Mode {
             .get_resource::<NavigationBook>()
             .map(|book| &book.paths);
         let path_names = paths.into_iter().flat_map(|paths| paths.names().texts());
-        let map = GameMap::new(path_names.map(ScriptText::from), &markers, tags);
+        let map = GameMap::new(path_names.map(ScriptText::from), &markers, tags, &placed);
         let script = ModeScript::new(setup.data, &setup.picks.options, map);
         let (data, player_slot_picks) = (setup.data, &setup.picks.player_slots);
         let start = MapStart {
@@ -666,7 +672,7 @@ pub mod internals {
         pub fn start_held(world: &mut World) -> Result<(), CallError> {
             Self::start(
                 world,
-                &vec![PlayerSlotHolder::Held; Self::player_slots(world)],
+                &vec![PlayerSlotHolder::Player; Self::player_slots(world)],
             )
         }
 
