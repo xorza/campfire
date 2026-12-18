@@ -337,12 +337,12 @@ pub(crate) struct RulesNames {
     pub(crate) place: DeclaredName,
     /// The tag of a marker made from a waypoint, which the mode's scripts find the waypoints by,
     /// and its params, the labels of the paths it is a point of and the markers of the waypoints
-    /// it links to, which a bot walks a path by (skirmish-ai.md, A waypoint's links and labels are
+    /// it links to, which a bot walks a path by (09-zero-hour.md, A waypoint's links and labels are
     /// its marker's params).
     pub(crate) waypoint: DeclaredName,
     pub(crate) labels: DeclaredName,
     pub(crate) links: DeclaredName,
-    /// The tag of a marker made from an area a map's scripts name (skirmish-ai.md, An area is a
+    /// The tag of a marker made from an area a map's scripts name (09-zero-hour.md, An area is a
     /// marker of a region).
     pub(crate) area: DeclaredName,
     /// The param of a waypoint's or an area's marker that keeps its name in the map.

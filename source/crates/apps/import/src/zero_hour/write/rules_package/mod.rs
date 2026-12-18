@@ -90,7 +90,7 @@ pub(crate) const RULES_FILES: [(&str, &[u8]); 4] = [
 /// The mode's bots, all of the rules package's bot script, each searching its builds' places on a
 /// grid of the pathfind cell, 10, within 64 cells, as the mode's script finds a start's room: the
 /// skirmish AI at each level, `easy`, `medium` and `hard`, which runs the skirmish data's scripts
-/// and thinks each second, as its scripts' delays and timers count seconds (skirmish-ai.md, Three
+/// and thinks each second, as its scripts' delays and timers count seconds (09-zero-hour.md, Three
 /// levels), and whose hunting team looks for the nearest enemy within 9,999.9, as `AIHuntState`
 /// does; and two the Zero Hour check plays, each thinking every 10 s, as a move each second
 /// restarts the army's paths before it gets far, and each keeping 3 gatherers for each drop-off:

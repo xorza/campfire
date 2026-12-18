@@ -1236,14 +1236,17 @@ pub(crate) struct AllianceEnd {
     pub(crate) scores: Vec<FinalScore>,
 }
 
-/// How the skirmish AI play's bots stood after its time: how many units of each type each held,
+/// How the skirmish AI play's bots stood after its time: the ms each bot's first wave reached an
+/// enemy, by player slot, none for a bot whose wave did not in the time; how many units of each
+/// type each held,
 /// each whole and alive, by the type's name; the most operations one think ran; what each bot's
-/// orders dropped (skirmish-ai.md, Three levels); and the time from GLA's barracks' death until
+/// orders dropped (09-zero-hour.md, Three levels); and the time from GLA's barracks' death until
 /// it held one whole again, its hole's first site killed, and how many GLA held of each type a
-/// minute later (skirmish-ai.md, A hole holds its entry).
+/// minute later (09-zero-hour.md, A hole holds its entry).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SkirmishAiBases {
+    pub(crate) first_waves: Vec<FirstWave>,
     pub(crate) held: Vec<BTreeMap<String, usize>>,
     pub(crate) think_ops: u64,
     pub(crate) drops: Vec<BotDrops>,
@@ -1251,9 +1254,17 @@ pub(crate) struct SkirmishAiBases {
     pub(crate) rebuilt: BTreeMap<String, usize>,
 }
 
+/// When a bot's first wave reached an enemy: its ms, none for a wave that did not in the play's
+/// time, a table of its own as a TOML array holds no none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FirstWave {
+    pub(crate) ms: Option<u64>,
+}
+
 /// How GLA's tunnel guard played: how many rode its tunnels as America's army set out, the ms
 /// until the first left, if one did, the fewest that rode while the army was about, how many
-/// rode at the play's end, and what GLA's orders dropped (skirmish-ai.md, A tunnel guard waits
+/// rode at the play's end, and what GLA's orders dropped (09-zero-hour.md, A tunnel guard waits
 /// inside).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1726,7 +1737,7 @@ pub(crate) struct SoundCounts {
 /// How many factions the import gives a skirmish AI, how many structures their build lists hold,
 /// how many scripts, of them in groups, and teams they hold, and how many names of the original's
 /// it drops or keeps unconverted for each cause, in the order of `SkirmishDropCause::ALL`
-/// (skirmish-ai.md, A script keeps its parts and its parameters by type).
+/// (09-zero-hour.md, A script keeps its parts and its parameters by type).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{factions} factions, {structures} structures, {scripts} scripts, {grouped} grouped, \

@@ -3,8 +3,8 @@ use rhai::{Dynamic, Map};
 use crate::script_host::ScriptHost;
 
 /// A table a script keeps from one call to the next, which the call reads and writes as `this`, as
-/// a bot keeps its memory between thinks: of at most `MOST_VALUES` values, its own and those of
-/// its lists and tables below it, at most `MOST_DEPTH` deep (skirmish-ai.md, A bot keeps a memory
+/// a bot keeps its memory between thinks: of at most `MOST_VALUES` values, its own and those of its
+/// lists and tables below it, at most `MOST_DEPTH` deep (03-game-scripting.md, A bot keeps a memory
 /// between thinks).
 #[derive(Debug, Clone)]
 pub struct ScriptMemory(Dynamic);

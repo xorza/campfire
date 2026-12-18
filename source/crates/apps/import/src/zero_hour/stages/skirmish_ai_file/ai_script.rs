@@ -38,7 +38,7 @@ pub(crate) struct AiGroup {
 /// A script: its name, its flags, the levels it runs at, easy, normal and hard, the seconds
 /// between two of its evaluations, the team its conditions name, for each instance of which it
 /// runs, empty for none, its conditions as a list of lists, any one of which holds when all of its
-/// own hold, its actions, and its actions when its conditions do not hold (skirmish-ai.md, A
+/// own hold, its actions, and its actions when its conditions do not hold (09-zero-hour.md, A
 /// script keeps its parts and its parameters by type).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct AiScript {
@@ -77,7 +77,7 @@ pub(crate) enum AiParam {
 
 /// A name of a unit type, a perk or a research that the import made none of, as the original
 /// names it, a table `{ lost = "<name>" }`, so the bot never takes it for a name of the match,
-/// which a call would refuse (skirmish-ai.md, A script keeps its parts and its parameters by
+/// which a call would refuse (09-zero-hour.md, A script keeps its parts and its parameters by
 /// type).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct LostName {
@@ -329,7 +329,7 @@ impl AiCall {
                 ParamType::CommandButton
                 | ParamType::CommandButtonAbility
                 | ParamType::CommandButtonAllAbilities => names.button(text),
-                // (skirmish-ai.md, A path's label is lower case)
+                // (09-zero-hour.md, A path's label is lower case)
                 ParamType::WaypointPath | ParamType::SkirmishWaypointPath => AiParam::Text(
                     names
                         .text(text)
@@ -344,7 +344,7 @@ impl AiCall {
         if !Self::RUN.contains(&kind.as_str()) {
             (names.losses).drop(Dropped::of(&kind, SkirmishDropCause::NotRun));
         }
-        // (skirmish-ai.md, A power completes as its object dies)
+        // (09-zero-hour.md, A power completes as its object dies)
         if kind == Self::COMPLETED {
             for param in &call.params {
                 if let ScriptParam::Value {

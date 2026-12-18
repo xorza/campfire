@@ -1,5 +1,5 @@
 //! The data of the skirmish AI's bots, which the import converts from the skirmish scripts and
-//! `AIData.ini` (skirmish-ai.md, The skirmish AI runs the original's scripts).
+//! `AIData.ini` (09-zero-hour.md, The skirmish AI runs the original's scripts).
 
 use std::collections::BTreeMap;
 
@@ -42,7 +42,7 @@ pub(crate) mod ai_script;
 /// scripts name, by the game's name of it, as a script's parameter names it, and each command
 /// button its scripts name, by its name, the action it made of each unit type whose command set
 /// holds it, as `doTeamUseCommandButtonAbility` has each member that holds it do it
-/// (skirmish-ai.md, A command button is its type's action).
+/// (09-zero-hour.md, A command button is its type's action).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkirmishAiFile {
     pub(crate) values: AiValues,
@@ -58,7 +58,7 @@ pub struct SkirmishAiFile {
 
 /// A special power, as the AI fires it: the actions each producer's button of it made, in order,
 /// the radius of the cursor that aims it, and how the AI picks its point
-/// (skirmish-ai.md, A power fires at what the bot sees).
+/// (09-zero-hour.md, A power fires at what the bot sees).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct AiPower {
     pub(crate) actions: Vec<DeclaredName>,
@@ -82,7 +82,7 @@ pub(crate) enum PowerAim {
 /// `PlacementViewAngle`, whether it is a cash generator, which `buildBySupplies` builds by its
 /// supply source towards the base, and the unit type of the hole it leaves as it dies, which its
 /// build list's entry holds until the hole rebuilds it, as `processBaseBuilding` takes a GLA hole
-/// (skirmish-ai.md, A hole holds its entry).
+/// (09-zero-hour.md, A hole holds its entry).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct AiStructure {
     pub(crate) radius: Num,

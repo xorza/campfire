@@ -31,7 +31,7 @@ const GLA: u32 = 2;
 const AMERICA: u32 = 0;
 
 /// GLA's tunnel guard at the hard level, on Tournament Tundra against America's hard bot and
-/// China's medium one (skirmish-ai.md, A tunnel guard waits inside): at `ATTACK_TICK` America's
+/// China's medium one (09-zero-hour.md, A tunnel guard waits inside): at `ATTACK_TICK` America's
 /// bot sends its army to GLA's first tunnel, and the play pins how many ride GLA's tunnels then,
 /// the ms until the first leaves, the fewest that ride while the army is about, how many ride
 /// `FIGHT_TICKS` after the order, and what GLA's orders dropped.

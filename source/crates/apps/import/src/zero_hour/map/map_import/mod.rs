@@ -353,7 +353,7 @@ impl MapImport {
                 if !ids.insert(id) {
                     return Err(MapError::WaypointTwice(waypoint.id));
                 }
-                // (skirmish-ai.md, A path's label is lower case)
+                // (09-zero-hour.md, A path's label is lower case)
                 let mut labels = Vec::new();
                 for label in &waypoint.labels {
                     match Self::marker_text(label) {

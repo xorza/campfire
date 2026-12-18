@@ -120,7 +120,7 @@ impl ScriptBatch<'_> {
     /// Calls the hook `H` of `script` with `args` in the running call, which reads, from
     /// `budget`, a caller's own, as a bot's think draws from its driver's, with `memory` bound as
     /// `this`: the memory as it found it when the call fails, or leaves it no table or past its
-    /// bounds (skirmish-ai.md, A bot keeps a memory between thinks).
+    /// bounds (03-game-scripting.md, A bot keeps a memory between thinks).
     pub fn call_on<H: HookDecl>(
         &mut self,
         budget: &mut Budget,

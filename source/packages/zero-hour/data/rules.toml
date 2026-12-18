@@ -6,7 +6,7 @@ resources = ["money"]
 # The params of a waypoint's or an area's marker: its name, the player slot of a start or a rally,
 # from 0, which its scripts find a slot's start and rally by, and a waypoint's path labels and the
 # markers of the waypoints it links to, which a bot walks a path by; a map of no waypoint or area
-# has them on no marker (skirmish-ai.md, A waypoint's links and labels are its marker's params).
+# has them on no marker (09-zero-hour.md, A waypoint's links and labels are its marker's params).
 marker_params = ["name", "place", "labels", "links"]
 # The tags of the markers of a waypoint and of an area, which its bot reads and a map may hold none
 # of.

@@ -54,7 +54,7 @@ pub enum ImportLoss {
     /// A waypoint of a map past its bounds, by its name, which the import drops.
     Waypoint { map: MapName, waypoint: String },
     /// An area of a map's scripts of a point past its bounds or of edges that cross, by its name,
-    /// which the import drops (skirmish-ai.md, An area is a marker of a region).
+    /// which the import drops (09-zero-hour.md, An area is a marker of a region).
     Area { map: MapName, area: String },
     /// A map's path label that reads as a number, which the import drops from each waypoint, as a
     /// marker's text is no number.
@@ -140,7 +140,7 @@ pub enum ImportLoss {
     /// An audio event, by its name, or a part of how the game plays it, the import does not
     /// convert (09-zero-hour.md, Sound).
     Sound(Dropped<SoundDropCause>),
-    /// A name of the skirmish AI's data the import does not convert (skirmish-ai.md, A script
+    /// A name of the skirmish AI's data the import does not convert (09-zero-hour.md, A script
     /// keeps its parts and its parameters by type).
     Skirmish(Dropped<SkirmishDropCause>),
     /// An object's contain module, or a part of one, by the object's name, the import does not

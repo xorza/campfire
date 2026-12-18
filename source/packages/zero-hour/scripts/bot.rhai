@@ -275,9 +275,9 @@ fn start_point(ctx, player) {
     ()
 }
 
-// One think of the skirmish AI `ai`, whose state its memory keeps (skirmish-ai.md, A bot keeps a
-// memory between thinks): what it holds as the think began, its enemy, its teams' members, its
-// scripts as `ScriptEngine::update` runs a player's each frame, its teams' lives, sequential
+// One think of the skirmish AI `ai`, whose state its memory keeps (03-game-scripting.md, A bot
+// keeps a memory between thinks): what it holds as the think began, its enemy, its teams' members,
+// its scripts as `ScriptEngine::update` runs a player's each frame, its teams' lives, sequential
 // scripts and hooks, its ready, queued and new teams as `AIPlayer::update` takes them, its
 // gatherers, and then its build list as `AISkirmishPlayer::processBaseBuilding` builds it, whose
 // order of a gatherer comes last and so holds. Times count the original's logic frames, 30 a
@@ -719,7 +719,7 @@ fn holds(ctx, condition) {
             }
         }
         // A power completes only as an object of its completion dies, which the bot does not
-        // see; the import writes down a test of a power one completes (skirmish-ai.md, A power
+        // see; the import writes down a test of a power one completes (09-zero-hour.md, A power
         // completes as its object dies).
         "player_completed_special_power" => false,
         "skirmish_special_power_ready" => {
@@ -890,10 +890,10 @@ fn act(ctx, actions) {
 // Runs `action`, as `ScriptActions` runs its kind; nothing of a kind the bot does not run. The
 // music, and the base's and the units' construction, which a skirmish player holds from its start,
 // do nothing. A team guards an area at its center, attacks one by an attack-move to its center,
-// and hunts, with or without its command button, as `hunt_with` (skirmish-ai.md, A team's orders
+// and hunts, with or without its command button, as `hunt_with` (09-zero-hour.md, A team's orders
 // are the engine's); it enters, garrisons, loads, crews and leaves as the engine's entries do
-// (skirmish-ai.md, A team enters by the engine's entries); and it uses a command button by the
-// action its type made of it (skirmish-ai.md, A command button is its type's action).
+// (09-zero-hour.md, A team enters by the engine's entries); and it uses a command button by the
+// action its type made of it (09-zero-hour.md, A command button is its type's action).
 fn act_one(ctx, action) {
     let p = action.get("params");
     switch action.get("kind") {
@@ -1187,7 +1187,7 @@ fn build_upgrade(ctx, side, upgrade) {
 // The building of each entry of the build list, as the think began: each takes the nearest
 // building of its unit type no entry before it took, within the place search's reach of its spot,
 // as a build's place is the nearest round it, or with none the nearest hole its building leaves,
-// as `processBaseBuilding` takes a GLA hole for its entry's building (skirmish-ai.md, A hole holds
+// as `processBaseBuilding` takes a GLA hole for its entry's building (09-zero-hour.md, A hole holds
 // its entry). A site at a hole's place is the hole's to rebuild, which no entry takes. An entry
 // whose building fell is lost at the frame, as `processBaseBuilding` stamps one.
 fn match_base(ctx, home) {
@@ -1431,7 +1431,7 @@ fn build_defense(ctx, kind, flank) {
 // The first of the bot's units, in their order, that may start an action of the power `name`, as
 // `ctx.can_start` finds it, with the action, its slot's, and the power; `()` with none, or for a
 // power the import made no action of. As `evaluateSkirmishSpecialPowerIsReady` takes a power its
-// unit's science, its construction, its disabling and its timer allow (skirmish-ai.md, A power
+// unit's science, its construction, its disabling and its timer allow (09-zero-hour.md, A power
 // fires at what the bot sees).
 fn power_ready(ctx, name) {
     let power = if name != () { this.seen.data.get("powers").get(name) };
@@ -1454,7 +1454,7 @@ fn power_ready(ctx, name) {
 // cluster mines at its own base's entrance, a sneak attack's tunnel by its build's place at the
 // point of the enemy's most value that its defenses and its army leave, and any other at the
 // point of the enemy's most value, each of a radius of 50 at least; nothing with no enemy, or with
-// no point of any value (skirmish-ai.md, A power fires at what the bot sees).
+// no point of any value (09-zero-hour.md, A power fires at what the bot sees).
 fn fire_power(ctx, name) {
     let ready = this.power_ready(ctx, name);
     let foe = this.seen.foe;
@@ -2227,7 +2227,7 @@ fn members_named(name) {
 }
 
 // The action of the button `button` that the unit type `kind` made, as the data's `buttons`
-// keeps each; `()` with none (skirmish-ai.md, A command button is its type's action).
+// keeps each; `()` with none (09-zero-hour.md, A command button is its type's action).
 fn button_action(button, kind) {
     let made = if button != () { this.seen.data.get("buttons").get(button) };
     if made != () { made.get(kind) }
@@ -2260,7 +2260,7 @@ fn use_button(ctx, units, button, percent) {
 // `what` nearest their center that the first of them whose type made an action of it sees, of an
 // enemy or a neutral player, as `doTeamUseCommandButtonOnNearestObjectType`: each member whose type
 // made its action, which aims at that unit, or at its point; nothing of none. The order's own test
-// takes the target, as the original's filter takes a valid one (skirmish-ai.md, A command button
+// takes the target, as the original's filter takes a valid one (09-zero-hour.md, A command button
 // is its type's action).
 fn use_button_at(ctx, units, button, what) {
     let source = ();
@@ -2317,7 +2317,7 @@ fn button_ready(ctx, units, button) {
 
 // Notes each power whose trigger the scripts test that a unit of the bot began, once as it
 // begins, as `SpecialPowerModule::aboutToDoSpecialPower` tells the script engine, each test of a
-// trigger taking one; the 64 latest are kept (skirmish-ai.md, A power triggers as its action
+// trigger taking one; the 64 latest are kept (09-zero-hour.md, A power triggers as its action
 // begins).
 fn note_triggers(ctx) {
     if this.trigger_of.is_empty() {
@@ -2448,7 +2448,7 @@ fn hunt(ctx) {
 // TECH_BUILDING`, center to center: each the map places, by the owner the bot sees it of, else by
 // the team the map places it of. `PolygonTrigger::updateBounds` adds the area's least and most
 // `y` where it means their difference, so its radius takes the center's distance north of the
-// map's origin, `z` here, in place of half its height (skirmish-ai.md, A tech building near the
+// map's origin, `z` here, in place of half its height (09-zero-hour.md, A tech building near the
 // base is the map's).
 fn tech_near(ctx, player, area, distance) {
     let center = area.center;
@@ -2536,7 +2536,7 @@ fn move_towards(ctx, id, what, name) {
 // riders leave by the tunnel nearest it and its members attack it, for at most twice the time a
 // guard chases, its inner and its outer attack's; else each member outside a tunnel enters its
 // nearest one. The foe is the one its members chase, else the one its player's tunnels share
-// (skirmish-ai.md, A tunnel guard waits inside).
+// (09-zero-hour.md, A tunnel guard waits inside).
 fn guard_tunnels(ctx) {
     let now = ctx.time_ms;
     let tunnels = [];

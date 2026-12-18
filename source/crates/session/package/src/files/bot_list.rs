@@ -15,7 +15,7 @@ pub struct BotList(BTreeMap<DeclaredName, BotData>);
 
 /// A bot: its script, the period of its think, its params, which lie over the mode's, and the
 /// path of its data file in the mode's package, which `ctx.data` reads, none for a bot of none
-/// (skirmish-ai.md, A bot reads a data file of its package).
+/// (03-game-scripting.md, A bot reads a data file of its package).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BotData {

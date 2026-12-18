@@ -4,7 +4,7 @@ drive_ticks = 1600
 
 [fingerprints]
 game = "7f96cc6064a8b326e669736bff673efc50e98bbe08cfff329ac2ef0c46de37ad"
-rules = "3158dead2657bc29175fc273c4ed3fa8673f89e2bcc8167a5a9d26c6ddfd5626"
+rules = "d35a3b76c0cb018a67a919832dfd9f3bca2c5fbdb84c340881585c8b5343b797"
 
 [map]
 heights = [270, 340]
@@ -639,6 +639,14 @@ score = 0
 [skirmish_ai_bases]
 think_ops = 142313
 rebuild_ms = 60033
+
+[[skirmish_ai_bases.first_waves]]
+ms = 126200
+
+[[skirmish_ai_bases.first_waves]]
+ms = 194700
+
+[[skirmish_ai_bases.first_waves]]
 
 [[skirmish_ai_bases.held]]
 americaairfield = 1

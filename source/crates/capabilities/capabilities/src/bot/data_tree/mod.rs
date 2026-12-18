@@ -6,8 +6,8 @@ use campfire_script::{ScriptHandle, ScriptList, ScriptText, ScriptValue, plain_s
 use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 
-/// A data file of a bot's package, as `ctx.data` reads it: a tree of tables, lists and values,
-/// held flat and read in place, so no think copies a node it does not read (skirmish-ai.md, A bot
+/// A data file of a bot's package, as `ctx.data` reads it: a tree of tables, lists and values, held
+/// flat and read in place, so no think copies a node it does not read (03-game-scripting.md, A bot
 /// reads a data file of its package). Its first node is the file's table.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DataTree {

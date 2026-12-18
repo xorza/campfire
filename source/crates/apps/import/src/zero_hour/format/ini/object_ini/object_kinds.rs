@@ -57,8 +57,8 @@ pub(crate) struct ObjectKinds(u128);
 /// An object of no collision walks of no body); and an object a helipad makes, whose jet's
 /// ambient sound plays while it lives, as no jet's engines' does (09-zero-hour.md, A jet's
 /// engines run while it moves or burns); and a tech building's base defense, which a sneak attack
-/// of the skirmish AI avoids as it avoids a faction's (skirmish-ai.md, A power fires at what the
-/// bot sees); and a tech building, which the skirmish AI lists (skirmish-ai.md, A tech building
+/// of the skirmish AI avoids as it avoids a faction's (09-zero-hour.md, A power fires at what the
+/// bot sees); and a tech building, which the skirmish AI lists (09-zero-hour.md, A tech building
 /// near the base is the map's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
