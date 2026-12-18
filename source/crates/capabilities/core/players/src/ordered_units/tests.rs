@@ -4,6 +4,7 @@ use campfire_common::PlayerSlot;
 use campfire_sim::IdAllocator;
 
 use super::*;
+use crate::command_source::CommandSource;
 
 #[test]
 fn an_order_to_a_leader_and_a_spawn_of_its_reaches_each_spawn_once() {
@@ -26,6 +27,7 @@ fn an_order_to_a_leader_and_a_spawn_of_its_reaches_each_spawn_once() {
                 player_slot: PlayerSlot::new(slot),
                 number: 0,
                 directive: (),
+                source: CommandSource::Player,
                 units: named,
             };
             let read: Vec<StableId> = units.controlled(&order).map(|unit| unit.0).collect();

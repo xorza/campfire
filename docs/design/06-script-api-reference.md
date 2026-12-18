@@ -98,6 +98,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `teams` | read, gives a list of team names | every role | core | since 1.0 | the playing teams' names, the teams with slots |
 | `teleport` | `(unit: Unit, position: Vector)` | every role of the sim | navigation | since 1.0 | puts `unit` at `position` at once, or at the nearest place it may stand |
 | `time_ms` | read | bot | orders | since 1.0 | the match's time as the think began, in ms from its first tick, rounded down |
+| `unit` | `(id: int)` | every role of the sim | core | since 1.0 | the unit of the stable id `id`, as `unit.id` gives it, living or dead; `()` for a unit gone, or an id of no unit, as a script keeps its units by their ids from one call to the next |
 | `units_tagged` | `(tag: text)`, `tag` a tag | every role of the sim | core | since 1.0 | the living units of a tag, by stable id |
 | `win` | `(team: text)`, `team` a team | mode's own script | core | since 1.0 | ends the match, which `team` wins; a call once it ended does nothing |
 

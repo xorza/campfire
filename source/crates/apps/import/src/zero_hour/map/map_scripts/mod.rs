@@ -267,7 +267,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 46] = {
+    pub(crate) const RUN: [RunKind; 65] = {
         use ParamType::{
             Boolean, Comparison, Counter, Flag, Int, ObjectType, Real, Relation, Script,
             ScriptSubroutine, Side, Sound, Team, Unit, Waypoint, WaypointPath,
@@ -332,6 +332,25 @@ impl MapScripts {
             ),
             kind("named_follow_waypoints", &[Unit, WaypointPath]),
             kind("named_follow_waypoints_exact", &[Unit, WaypointPath]),
+            kind("team_stop", &[Team]),
+            kind("named_stop", &[Unit]),
+            kind("team_stop_and_disband", &[Team]),
+            kind("idle_all_units", &[]),
+            kind("team_guard", &[Team]),
+            kind("named_guard", &[Unit]),
+            kind("team_guard_position", &[Team, Waypoint]),
+            kind("team_guard_object", &[Team, Unit]),
+            kind("team_attack_team", &[Team, Team]),
+            kind("team_attack_named", &[Team, Unit]),
+            kind("named_attack_named", &[Unit, Unit]),
+            kind("named_attack_team", &[Unit, Team]),
+            kind("team_enter_named", &[Team, Unit]),
+            kind("named_enter_named", &[Unit, Unit]),
+            kind("team_garrison_specific_building", &[Team, Unit]),
+            kind("named_garrison_specific_building", &[Unit, Unit]),
+            kind("named_exit_all", &[Unit]),
+            kind("team_exit_all", &[Team]),
+            kind("exit_specific_building", &[Unit]),
         ]
     };
 
@@ -378,11 +397,9 @@ impl MapScripts {
             ("map_timers", StateType::BoolList),
             ("map_flags", StateType::BoolList),
             ("map_regards", StateType::IntList),
-            ("map_units", StateType::UnitList),
             ("map_unit_ids", StateType::IntList),
-            ("map_unit_teams", StateType::IntList),
-            ("map_unit_names", StateType::IntList),
-            ("map_names_made", StateType::IntList),
+            ("map_team_starts", StateType::IntList),
+            ("map_name_holders", StateType::IntList),
         ]
         .into_iter()
         .map(|(name, kind)| {

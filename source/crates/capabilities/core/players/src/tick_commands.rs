@@ -8,6 +8,7 @@ use campfire_units::Owner;
 use campfire_visibility::OutView;
 
 use crate::capability_directive::CapabilityDirective;
+use crate::command_source::CommandSource;
 use crate::commanded_units::CommandedUnits;
 use crate::out_of_play::OutOfPlay;
 use crate::player_rows::PlayerRows;
@@ -37,14 +38,15 @@ pub struct TickCommands<'w, 's, A: CapabilityDirective> {
 }
 
 /// An order of the tick: the player that sent it, its place among that player's orders of its
-/// capability in the tick, which a client that predicts its own orders numbers alike, its directive
-/// and the units its player commands at it, rising, which a system reaches through `OrderedUnits`
-/// alone, so none forgets whose they are.
+/// capability in the tick, which a client that predicts its own orders numbers alike, its directive,
+/// who gave it, and the units its player commands at it, rising, which a system reaches through
+/// `OrderedUnits` alone, so none forgets whose they are.
 #[derive(Debug, Clone, Copy)]
 pub struct TickCommand<'a, A> {
     pub player_slot: PlayerSlot,
     pub number: u32,
     pub directive: A,
+    pub source: CommandSource,
     pub(crate) units: &'a [StableId],
 }
 
@@ -77,6 +79,7 @@ impl<A: CapabilityDirective> TickCommands<'_, '_, A> {
                 player_slot,
                 number: number(&mut self.sent, player_slot),
                 directive,
+                source: CommandSource::Player,
                 units,
             });
         }
@@ -93,6 +96,7 @@ impl<A: CapabilityDirective> TickCommands<'_, '_, A> {
                 player_slot,
                 number: number(&mut self.sent, player_slot),
                 directive,
+                source: CommandSource::Mode,
                 units,
             });
         }

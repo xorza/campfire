@@ -7,6 +7,7 @@
 
 mod bot_plays;
 mod capability_directive;
+mod command_source;
 mod commanded_units;
 mod dropped_orders;
 mod gain_kind;
@@ -33,6 +34,7 @@ mod tick_commands;
 mod tick_selects;
 
 pub use crate::capability_directive::CapabilityDirective;
+pub use crate::command_source::CommandSource;
 pub use crate::commanded_units::CommandedUnits;
 pub use crate::dropped_orders::{DroppedOrder, DroppedOrders};
 pub use crate::gain_kind::GainKind;

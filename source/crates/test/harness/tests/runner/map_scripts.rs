@@ -2,6 +2,7 @@
 //! (09-zero-hour.md, A map's scripts run as its mode's).
 
 use bevy_ecs::world::World;
+use campfire_common::StableNumber;
 use campfire_harness::FixedSession;
 use campfire_math::Num;
 use campfire_mode::internals::ModeWorldInternals;
@@ -104,8 +105,9 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
     // A frame on, Go moves Convoy to Road_2, as one group, then sets Tank on the road from its
     // waypoint nearest it, Road_1, 5 m off: Tank walks to Road_1, and Lead, at Road_1, keeps its
     // offset from the pair's middle at (0, −12.5), so walks to 2.5 m short of Road_2
-    // (04-capabilities/navigation.md, Formation only away from the group). Two frames on, Gone
-    // deletes Convoy, Tank and Lead, and Dead then sees Lead, made by a script, destroyed.
+    // (04-capabilities/navigation.md, Formation only away from the group). Two frames on, Halt
+    // stops Convoy, which stands from the next frame on; two frames later Gone deletes Convoy, Tank
+    // and Lead, and Dead then sees Lead, made by a script, destroyed.
     let mut tree = PackageTree::of(TestMode::Skirmish);
     let map = "test/engine/modes/skirmish/map/field/map.toml";
     tree.edit(map, Edit::Set("victory", "\"scripts\""));
@@ -131,31 +133,28 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
     fixed.step();
     fixed.step();
     let world = fixed.game();
-    let StateValue::UnitList(units) = field(world, "map_units") else {
-        panic!("the kept units are a list of units");
+    let StateValue::IntList(ids) = field(world, "map_unit_ids") else {
+        panic!("the kept units are a list of ids");
     };
-    let [tank, lead] = units[..] else {
-        panic!("Tank and Lead are kept: {units:?}");
+    let id = |id: i64| StableId::from(StableNumber::new(u64::try_from(id).unwrap()));
+    // Raiders' Tank joined Convoy after Lead: Convoy holds the two, Raiders none.
+    let [lead, tank] = ids[..] else {
+        panic!("Tank and Lead are kept: {ids:?}");
     };
-    let id = |unit: StableId| u64::from(unit).cast_signed();
+    let (lead, tank) = (id(lead), id(tank));
     assert_eq!(
-        field(world, "map_unit_ids"),
-        StateValue::IntList(vec![id(tank), id(lead)])
+        field(world, "map_team_starts"),
+        StateValue::IntList(vec![0, 0, 2])
     );
     assert_eq!(
-        field(world, "map_unit_teams"),
-        StateValue::IntList(vec![1, 1])
+        field(world, "map_name_holders"),
+        StateValue::IntList(vec![-1, u64::from(lead).cast_signed()])
     );
-    assert_eq!(
-        field(world, "map_unit_names"),
-        StateValue::IntList(vec![-1, 1])
-    );
-    assert_eq!(field(world, "map_names_made"), StateValue::IntList(vec![1]));
     let enemy = |unit| world.allegiance_of(unit).unwrap().owner;
     assert_eq!(enemy(lead), enemy(tank));
     fixed.step();
     let world = fixed.game();
-    let goal = |unit| {
+    let goal = |world: &World, unit| {
         let entity = world.entity_of(unit).unwrap();
         world
             .get::<Destination>(entity)
@@ -163,13 +162,21 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
             .get()
             .map(|at| [at.x, at.z])
     };
-    assert_eq!(goal(tank), Some([Num::ZERO, Num::int(-15)]));
-    assert_eq!(goal(lead), Some([Num::ZERO, Num::int(12) + Num::HALF]));
+    assert_eq!(goal(world, tank), Some([Num::ZERO, Num::int(-15)]));
+    assert_eq!(
+        goal(world, lead),
+        Some([Num::ZERO, Num::int(12) + Num::HALF])
+    );
     assert_eq!(
         field(world, "map_counters"),
-        StateValue::IntList(vec![-1, 1, 0])
+        StateValue::IntList(vec![-1, 1, 0, 0])
     );
     fixed.step();
+    fixed.step();
+    fixed.step();
+    let world = fixed.game();
+    assert_eq!(goal(world, tank), None);
+    assert_eq!(goal(world, lead), None);
     fixed.step();
     fixed.step();
     let world = fixed.game();
@@ -181,7 +188,7 @@ fn a_maps_scripts_make_merge_move_and_delete_their_teams_units() {
     );
     assert_eq!(
         field(world, "map_counters"),
-        StateValue::IntList(vec![-1, -1, 9])
+        StateValue::IntList(vec![-1, -1, 9, -1])
     );
 }
 
@@ -203,7 +210,7 @@ params = { name = "Road_2", labels = ["road"] }
 /// The field's scripts of `a_maps_scripts_make_merge_move_and_delete_their_teams_units`: Raiders
 /// of Tank and Convoy of none, both Enemy's; the names Tank, 0, and Lead, 1.
 const TEAMS: &str = r#"
-counters = 3
+counters = 4
 flags = 0
 names = 2
 sounds = []
@@ -246,13 +253,27 @@ actions = [
 actions_false = []
 
 [[scripts]]
-name = "Gone"
+name = "Halt"
 active = true
 one_shot = true
 subroutine = false
 levels = [true, true, true]
 delay_frames = 0
 conditions = [[{ kind = "timer_expired", params = [1] }]]
+actions = [
+    { kind = "team_stop", params = [{ team = 1 }] },
+    { kind = "set_timer", params = [3, 2] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Gone"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [3] }]]
 actions = [{ kind = "team_delete", params = [{ team = 1 }] }]
 actions_false = []
 

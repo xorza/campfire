@@ -1,6 +1,8 @@
+use campfire_common::StableNumber;
 use campfire_geometry::{Placed, Shape};
 use campfire_math::Distance;
 use campfire_names::Filter;
+use campfire_sim::StableId;
 use campfire_values::{Named, Param, Tag, Team, UnitType};
 use campfire_visibility::DataKind;
 
@@ -158,8 +160,21 @@ impl ViewApi {
         );
     }
 
-    /// `ctx.find`, `ctx.find_visible` and `ctx.nearest_visible`.
+    /// `ctx.unit`, `ctx.find`, `ctx.find_visible` and `ctx.nearest_visible`.
     pub fn register_queries(api: &mut ApiBuilder<'_>) {
+        let unit = MemberDecl::call(
+            "unit",
+            &[&["id"]],
+            "the unit of the stable id `id`, as `unit.id` gives it, living or dead; `()` for a \
+             unit gone, or an id of no unit, as a script keeps its units by their ids from one \
+             call to the next",
+        );
+        api.call(unit, |ctx: &mut Ctx, id: i64| {
+            let id = u64::try_from(id)
+                .ok()
+                .map(|bits| StableId::from(StableNumber::new(bits)));
+            Ok(ctx.view().unit_value(id))
+        });
         let find = MemberDecl::call(
             "find",
             &[&["of", "position", "radius", "filter"]],

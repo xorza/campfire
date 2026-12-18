@@ -12,7 +12,7 @@ use campfire_common::Ticks;
 use campfire_declarations::{ById, Role, Scratch};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{Altitude, PartyKey, Route};
-use campfire_players::{DroppedOrders, OrderedUnits, TickCommands};
+use campfire_players::{CommandSource, DroppedOrders, OrderedUnits, TickCommands};
 use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues};
 use campfire_units::{
     AimOnly, Body, BuildTarget, Dead, Destination, FiringRider, FiringRiders, GroundPoint, MapBook,
@@ -82,8 +82,8 @@ impl UnitOrders {
     /// any unit but a living one other than itself, or at a point, that none of its weapons selects
     /// (04-capabilities/combat.md, A forced attack regards its target as an enemy), a slot's action
     /// of a kind other than a cast, a train or a gather, a gather at no unit, a build of a slot
-    /// that holds none, and an order whose unit target its player's vision group does not see: a
-    /// client can send anything. A move of a driver that walks not, or of a unit that aims only, is
+    /// that holds none, and a player's order whose unit target its player's vision group does not
+    /// see: a client can send anything. A move of a driver that walks not, or of a unit that aims only, is
     /// an aim, alone. A use goes on to `interaction`, which drops one by a unit with no use slot or
     /// that the object's users do not select. A move, an attack-move, a waypoint, a scatter or a
     /// formation goes to the units that walk as a group, as `OrderGroup` orders it, a scatter of a
@@ -254,7 +254,12 @@ impl UnitOrders {
                     dropped.refuse(Some(id), OrderDropCause::AimOnly);
                     continue;
                 }
-                let sees = |target| team.is_some_and(|&team| visible.sees(team, target));
+                // The mode's order needs no sight of its target (04-capabilities/control.md, A
+                // mode's order sees what the server holds).
+                let sees = |target| {
+                    order.source == CommandSource::Mode
+                        || team.is_some_and(|&team| visible.sees(team, target))
+                };
                 let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
                 if order.directive == OrdersDirective::RemoveBeacon {
                     match beacons.as_deref_mut() {

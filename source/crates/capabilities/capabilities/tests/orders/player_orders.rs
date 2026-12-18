@@ -113,6 +113,22 @@ fn a_slot_order_starts_a_cast_or_a_train_and_no_other_kind() {
     game.step_with(&[(PlayerSlot::new(0), &at_unit(other))]);
     assert_eq!(ordered(&game), Some(train_order));
     assert_eq!(dropped(&game), [(Some(hero), OrderDropCause::Hidden)]);
+    // The same order from the mode's scripts takes its target (04-capabilities/control.md, A mode's
+    // order sees what the server holds); a player's train order then puts the hero back.
+    let mut body = Vec::new();
+    let directive: OrdersDirective = OrdersDirective::Slot {
+        slot: 1,
+        target: ActionTarget::Unit(other),
+    };
+    Binary::encode_into(&directive, &mut body);
+    (game.resource_mut::<ScriptedCommands>())
+        .push(PlayerSlot::new(0), Capability::Orders, &[hero], &body)
+        .unwrap();
+    game.step_with(&[]);
+    assert_eq!(ordered(&game), Some(aimed(other)));
+    assert_eq!(dropped(&game), []);
+    game.step_with(&[(PlayerSlot::new(0), &slot(1))]);
+    assert_eq!(ordered(&game), Some(train_order));
     // A player's entity of the hero's team holds a team and no `SeenBy`, and is no unit: an order
     // at it changes nothing either.
     let own = PlayerSlot::new(0);
