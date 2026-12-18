@@ -54,9 +54,9 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R30. The skirmish AI**, as [the roadmap](ROADMAP.md) ends it, by [its proposal](../docs/design/skirmish-ai.md).
-  - [ ] **Batch 7, repairs, rebuilds and bridges.** Touches the rules package.
   - [ ] **Batch 8, tech buildings and tunnels.** `SKIRMISH_TECH_BUILDING_WITHIN_DISTANCE`, `TEAM_MOVE_TOWARDS_NEAREST_OBJECT_TYPE` and `TEAM_GUARD_IN_TUNNEL_NETWORK`, which need the import's tag of `KindOf = TECH_BUILDING` and a guard inside a tunnel network. Touches the import, the rules package and the bot.
   - [ ] **Batch 9, command buttons.** `TEAM_USE_COMMANDBUTTON_ABILITY`, `TEAM_PARTIAL_USE_COMMANDBUTTON`, `TEAM_ALL_USE_COMMANDBUTTON_ON_NEAREST_OBJECTTYPE`, `SKIRMISH_WAIT_FOR_COMMANDBUTTON_AVAILABLE_ALL`, `PLAYER_TRIGGERED_SPECIAL_POWER` and `PLAYER_COMPLETED_SPECIAL_POWER`, which name a command button, a team's action by its command set. Touches the import and the bot.
+  - [ ] **Batch 10, broken bridges.** A landmark bridge falls to rubble and stands, its deck closed, a dozer of the AI's repairs it by its scaffolds, and a team whose approach path a broken bridge cuts sends one, as `AISkirmishPlayer::checkBridges` queues it. Touches navigation, production, the import and the bot.
   - [ ] **The end.** A scripted match plays a level's base and its first wave, the Zero Hour check's plays hold each level, and the proposal's decisions fold into the system documents.
 - [ ] **R31. Map scripts**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it.
@@ -108,6 +108,7 @@ What the plan's steps decided on the way; each is written with its refused optio
 - **R30 Batch 6, a tech base defense is a tag.** `KindOf = TECH_BASE_DEFENSE`, of `TechArtilleryPlatform` alone, is the rules package's `tech_base_defense`, which a sneak attack's value counts against it as the original does.
 - **R30 Batch 6, the sciences are the bot's learn.** The skirmish AI's sciences stay bought by the bot's `learn` of its skill set, as [Zero Hour](../docs/design/09-zero-hour.md#decisions)'s decision A bot buys its skill set holds, as `AIPlayer::doUpgradesAndSkills` buys them, apart from the scripts; refused: a purchase by the scripts, which name none.
 - **R30 Batch 6, the command buttons later.** The four command-button kinds and the triggered and completed powers' conditions go to Batch 9: they need a team's button by its command set's slot, which no other kind of this batch reads.
+- **R30 Batch 7, a hole holds its entry.** The skirmish AI's entry whose building fell holds the hole it leaves, of the import's `hole` of each structure, and passes over the hole's site and its rebuilder, as `processBaseBuilding` takes a GLA hole ([Rebuilds](../docs/research/zero-hour-skirmish-ai.md#rebuilds)); the skirmish AI play pins one barracks after its hole's site is killed, where an entry lost while the hole stood built a second. Refused: the hole's kind by its name's suffix in the bot, a string the import already resolves.
 - **R30 Batch 1, a folded map's keys.** The load check takes the keys of a map of constants, which Rhai's parse folds into one constant, as the keys of the script's own maps, so `this += #{ count: 0 }` declares `count`.
 - **A setup is data of the shell file.** The shell binds a game's own setup windows to the mode's choices, options and teams, as `client/shell.toml` says, not a screen of its own or of code for one game ([The shell](../docs/design/02-engine-core.md#the-shell)).
 - **A start is a pick the mode's script draws.** A player slot's start is a pick of the unique choice `start_place`, drawn by the script for a slot of none, as `populateRandomStartPosition` draws it, so every way into a match draws alike ([Zero Hour](../docs/design/09-zero-hour.md#decisions), [Zero Hour's shell](../docs/research/zero-hour-shell.md#the-skirmish-setup)).
@@ -195,6 +196,8 @@ What the plan's steps decided on the way; each is written with its refused optio
 - **R25b Batch 3, the locked general.** The Boss general stays a value of the mode's choice, as the Challenge plays it, and the setup and the random draw pass it over, read from `ChallengeMode.ini`'s `StartsEnabled` ([Zero Hour](../docs/design/09-zero-hour.md#decisions)).
 
 ## Changed
+
+- **R30 Batch 7, the bridges apart.** Batch 7 took the rebuilds, and the broken bridges' repair moved to Batch 10: the skirmish AI repairs nothing but a bridge its path needs, which needs a landmark bridge that stands as rubble, where a deck now closes with its unit's death, and scaffolds, an engine change no rebuild shares.
 
 - **R30 Batch 5, three kinds later.** The tech buildings' condition, a move towards the nearest of a type and the tunnels' guard go to Batch 8: they need the import's tag of `KindOf = TECH_BUILDING`, which its tag `tech_building` of `FS_TECHNOLOGY` is not, and a guard inside a tunnel network the engine lacks.
 

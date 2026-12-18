@@ -753,6 +753,13 @@ impl<'p> MatchPlay<'p> {
         let _ = self.fixed.send(player_slot, next, &Order::payload(orders));
     }
 
+    /// Sends `orders` as the bot that drives player `player_slot` would, in the tick it runs next,
+    /// beside its own, as a server serves its bot's inputs.
+    pub(crate) fn order_by_bot(&mut self, player_slot: u32, orders: &[Order]) {
+        let payload = Order::payload(orders);
+        (self.due.payloads).push((PlayerSlot::new(player_slot), payload));
+    }
+
     /// Has player `player_slot` learn the perk `science` in the tick it runs next, and runs that
     /// tick; a failure when the mode has no such perk or the player does not hold it then.
     pub(crate) fn learn(

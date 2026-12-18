@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "673e3b0c2af440b92fa2e0f54ff4fbc7f2f725135f3535d9c8a8de0c63bf7e80"
-rules = "55682fa210fd8dbb6a2ac5c0a1dba4c3cffd60d80a4a2336f127a3b710c16d0f"
+game = "d023049eee2709eea6c6a1ce090112762f5166b4a5a85ef4478efb8cd5a49d56"
+rules = "53bbabd0e414d19878282a95c173e598d3aa9518de82a53dd6b3ffa9db11214f"
 
 [map]
 heights = [270, 340]
@@ -637,7 +637,8 @@ counts = [0, 1, 0, 0, 1, 0, 0]
 score = 0
 
 [skirmish_ai_bases]
-think_ops = 111109
+think_ops = 115461
+rebuild_ms = 60033
 
 [[skirmish_ai_bases.held]]
 americaairfield = 1
@@ -653,7 +654,6 @@ americavehiclecomanche = 2
 americavehicledozer = 2
 americavehiclehumvee = 2
 americawarfactory = 3
-humveemissile = 1
 
 [[skirmish_ai_bases.held]]
 chinaairfield = 1
@@ -818,6 +818,17 @@ no_unit = 0
 not_learnable = 0
 no_perk = 0
 perk_refused = 6
+
+[skirmish_ai_bases.rebuilt]
+glaarmsdealer = 1
+glabarracks = 1
+glacommandcenter = 1
+glainfantryrebel = 4
+glainfantrystingersoldier = 2
+glainfantryworker = 8
+glastingersite = 1
+glasupplystash = 1
+glatankscorpion = 2
 
 [work.skirmish]
 pairs = 118201
@@ -1720,19 +1731,19 @@ searches = 9166
 cells = 567297
 
 [work.skirmish-ai]
-pairs = 93950
+pairs = 138126
 
 [work.skirmish-ai.scripts]
 action = 0
 modifier = 0
-mode = 1683
+mode = 1783
 ai = 0
-bot = 34935042
+bot = 58483959
 
 [work.skirmish-ai.routes]
-work = 364136210
-searches = 77967
-cells = 6355148
+work = 477564166
+searches = 107237
+cells = 8078972
 
 [work.drive]
 pairs = 27

@@ -1,12 +1,16 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
+use campfire_capabilities::Order;
 use campfire_harness::{FixedSession, MatchUnits};
 use campfire_mode::{OptionPicks, OptionValue, PlayerSlotPick};
 use campfire_names::MatchNames;
+use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
 use campfire_production::Site;
+use campfire_projectiles::Projectile;
 use campfire_protocol::PlayerSlotPlan;
+use campfire_sim::StableId;
 use campfire_units::Life;
 use campfire_values::UnitType;
 
@@ -18,10 +22,22 @@ use crate::pins::{HZ, SkirmishAiBases};
 /// of each faction's build list.
 const SKIRMISH_AI_TICKS: u64 = HZ * 60 * 5;
 
+/// The ticks the play runs past GLA's barracks rebuilt: a minute, past a second barracks' build.
+const REBUILT_TICKS: u64 = HZ * 60;
+
+/// GLA's barracks, and the units of its own that shoot it and its hole's site.
+const BARRACKS: &str = "glabarracks";
+const SHOOTERS: [&str; 2] = ["glainfantryrebel", "glainfantrystingersoldier"];
+
 /// The skirmish AI at each level, each of another faction, on Tournament Tundra of `START_MONEY`,
 /// each player its own team: America at `hard`, China at `medium` and GLA at `easy`, each from
 /// its standard start (skirmish-ai.md, Three levels). The play pins what each holds after
-/// `SKIRMISH_AI_TICKS`, the most operations one think ran and what each bot's orders dropped.
+/// `SKIRMISH_AI_TICKS`, the most operations one think ran and what each bot's orders dropped;
+/// then GLA's own infantry force-attacks its barracks until it dies and then the site its hole
+/// places, which holds the hole past the bot's rebuild delay of 30 s, and the play pins the time
+/// from the barracks' death until GLA holds one whole again and what GLA holds `REBUILT_TICKS`
+/// later: its hole's, which its rebuilder builds alone, and no second of its bot's
+/// (skirmish-ai.md, A hole holds its entry).
 #[derive(Debug)]
 pub(crate) struct SkirmishAiPlay;
 
@@ -78,15 +94,52 @@ impl SkirmishAiPlay {
             play.step();
         }
         let slots = 0..u32::try_from(Self::BOTS.len()).expect("three bots");
+        let held = slots.clone().map(|slot| Self::held(play, slot)).collect();
+        let think_ops = play.think_ops();
+        let drops = slots.map(|slot| play.drops(slot)).collect();
+        let gla = 2;
+        let barracks = play.first_owned(BARRACKS, gla)?;
+        let mut shooters = Vec::new();
+        for name in SHOOTERS {
+            shooters.extend(play.owned(name, gla)?);
+        }
+        Self::force_attack(play, &shooters, barracks);
+        play.step_until("the barracks' death", |play| play.dead(barracks))?;
+        let died = play.tick().get();
+        play.step_until("the hole's site", |play| {
+            (play.owned(BARRACKS, gla)).is_ok_and(|sites| !sites.is_empty())
+        })?;
+        let site = play.first_owned(BARRACKS, gla)?;
+        Self::force_attack(play, &shooters, site);
+        play.step_until("the site's death", |play| play.dead(site))?;
+        play.step_until("the barracks rebuilt", |play| {
+            Self::held(play, gla).contains_key(BARRACKS)
+        })?;
+        let rebuild_ms = (play.tick().get() - died) * 1000 / HZ;
+        let rebuilt = play.tick().get();
+        while play.tick().get() < rebuilt + REBUILT_TICKS {
+            play.step();
+        }
         Ok(SkirmishAiBases {
-            held: slots.clone().map(|slot| Self::held(play, slot)).collect(),
-            think_ops: play.think_ops(),
-            drops: slots.map(|slot| play.drops(slot)).collect(),
+            held,
+            think_ops,
+            drops,
+            rebuild_ms,
+            rebuilt: Self::held(play, gla),
         })
     }
 
+    /// Has GLA's bot order `shooters` to force-attack `target`, in the tick the play runs next.
+    fn force_attack(play: &mut MatchPlay<'_>, shooters: &[StableId], target: StableId) {
+        let attack = OrdersDirective::ForceAttack { target };
+        let orders: Vec<Order> = (shooters.iter())
+            .map(|&shooter| Order::one(shooter, attack))
+            .collect();
+        play.order_by_bot(2, &orders);
+    }
+
     /// How many units of each type player `player_slot` holds, each whole and alive, by the
-    /// type's name.
+    /// type's name; a projectile in flight is no holding.
     fn held(play: &MatchPlay<'_>, player_slot: u32) -> BTreeMap<String, usize> {
         let world = play.game();
         let names = world.resource::<MatchNames>();
@@ -95,6 +148,7 @@ impl SkirmishAiPlay {
         let owned = MatchUnits::of(world).all().filter(|(_, unit)| {
             MatchUnits::owned_by(unit, player_slot)
                 && !unit.contains::<Site>()
+                && !unit.contains::<Projectile>()
                 && unit.get::<Life>().is_none_or(|life| !life.is_empty())
         });
         for (_, unit) in owned {

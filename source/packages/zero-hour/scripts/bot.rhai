@@ -96,9 +96,9 @@ fn gather(ctx, faction, gatherers) {
 }
 
 // Orders a builder to build a power plant while its player takes more power than it gives, as
-// `AISkirmishPlayer::processBaseBuilding` builds one first while short, else the first base building
-// the bot lacks, each one it may start, unless a site of its base is under way, which its builder
-// builds on.
+// `AISkirmishPlayer::processBaseBuilding` builds one first while short, else the first base
+// building the bot lacks, each one it may start, unless a site of its base is under way, which its
+// builder builds on.
 fn build(ctx, me, faction, home) {
     let buildings = ctx.params[`base_buildings_${faction}`];
     for building in buildings {
@@ -361,9 +361,9 @@ fn skirmish(ctx, me, faction, home, ai) {
 // the one it last built by, as `m_curWarehouseID`; its defenses' counts and their six angles
 // in degrees, the front's left and right, the flank's and the back door's; the unit types of a
 // garrison; the units the map places under a name, the first of each name, as `getUnitNamed`
-// finds one; and the length of the map's diagonal, a search of which reaches the whole map, as
-// `REALLY_FAR` does. The scripts lie flat, the top ones first, as `findScript` and `findGroup`
-// find the first of a name.
+// finds one; the length of the map's diagonal, a search of which reaches the whole map, as
+// `REALLY_FAR` does; and the unit types of the holes its structures leave. The scripts lie flat,
+// the top ones first, as `findScript` and `findGroup` find the first of a name.
 fn begin(ctx, ai) {
     let level = ctx.params.level;
     let names = [];
@@ -435,6 +435,14 @@ fn begin(ctx, ai) {
     for at in 0..listed.len() {
         garrisons[listed.at(at)] = true;
     }
+    let holes = [];
+    let structures = ctx.data.get("structures");
+    for kind in structures.keys() {
+        let hole = structures.get(kind).get("hole");
+        if hole != () && !holes.contains(hole) {
+            holes.push(hole);
+        }
+    }
     let sources = [];
     let named = #{};
     let placed = ctx.map.units;
@@ -458,6 +466,7 @@ fn begin(ctx, ai) {
         team_at: 90, team_check: 0, known: #{}, given: false, sources: sources, supplies: #{},
         warehouse: (), defense: #{ front: 0, flank: 0, angles: angles }, costs: #{},
         garrisons: garrisons, named: named, far: ctx.map.min.distance_to(ctx.map.max),
+        hole_kinds: holes,
     };
 }
 
@@ -742,8 +751,8 @@ fn side(name) {
     }
 }
 
-// The value of the counter `name`: a timer's frames left, which stop at -1 as `ScriptEngine::update`
-// counts one down, else the counter's, 0 before a script sets it.
+// The value of the counter `name`: a timer's frames left, which stop at -1 as
+// `ScriptEngine::update` counts one down, else the counter's, 0 before a script sets it.
 fn counter(name) {
     let end = this.timers[name];
     if end == () {
@@ -1068,10 +1077,18 @@ fn build_upgrade(ctx, side, upgrade) {
 
 // The building of each entry of the build list, as the think began: each takes the nearest
 // building of its unit type no entry before it took, within the place search's reach of its spot,
-// as a build's place is the nearest round it. An entry whose building fell is lost at the frame,
-// as `processBaseBuilding` stamps one.
+// as a build's place is the nearest round it, or with none the nearest hole its building leaves,
+// as `processBaseBuilding` takes a GLA hole for its entry's building (skirmish-ai.md, A hole holds
+// its entry). A site at a hole's place is the hole's to rebuild, which no entry takes. An entry
+// whose building fell is lost at the frame, as `processBaseBuilding` stamps one.
 fn match_base(ctx, home) {
     let reach = ctx.params.place_gap * ctx.params.place_steps;
+    let pits = [];
+    for kind in this.hole_kinds {
+        for hole in this.seen.own[kind] ?? [] {
+            pits.push(hole.position);
+        }
+    }
     let taken = [];
     for at in 0..this.base.len() {
         let entry = this.base[at];
@@ -1080,9 +1097,20 @@ fn match_base(ctx, home) {
         let distance = 0;
         for unit in this.seen.own[entry.kind] ?? [] {
             let to = unit.position.distance_to(spot);
-            if to <= reach && !taken.contains(unit) && (best == () || to < distance) {
+            let rebuilt = unit.site_progress != () && pits.contains(unit.position);
+            if to <= reach && !rebuilt && !taken.contains(unit) && (best == () || to < distance) {
                 best = unit;
                 distance = to;
+            }
+        }
+        let hole = this.structure(entry.kind).hole;
+        if best == () && hole != () {
+            for unit in this.seen.own[hole] ?? [] {
+                let to = unit.position.distance_to(spot);
+                if to <= reach && !taken.contains(unit) && (best == () || to < distance) {
+                    best = unit;
+                    distance = to;
+                }
             }
         }
         this.seen.base.push(best);
@@ -1115,16 +1143,16 @@ fn build_first(kind, spot) {
     this.seen.base.insert(0, ());
 }
 
-// The radius, the angle and whether it is a cash generator of the unit type `kind`, as the bot's
-// data gives them; 0, 0 and no for a type it lacks.
+// The radius, the angle, whether it is a cash generator and the hole it leaves of the unit type
+// `kind`, as the bot's data gives them; 0, 0, no and none for a type it lacks.
 fn structure(kind) {
     let structure = this.seen.data.get("structures").get(kind);
     if structure == () {
-        return #{ radius: 0, degrees: 0, cash_generator: false };
+        return #{ radius: 0, degrees: 0, cash_generator: false, hole: () };
     }
     #{
         radius: structure.get("radius"), degrees: structure.get("degrees"),
-        cash_generator: structure.get("cash_generator"),
+        cash_generator: structure.get("cash_generator"), hole: structure.get("hole"),
     }
 }
 
@@ -1292,10 +1320,10 @@ fn build_defense(ctx, kind, flank) {
 }
 
 // The first of the bot's units, in their order, that may start an action of the power `name`, as
-// `ctx.can_start` finds it, with the action, its slot's, and the power; `()` with none, or for a power the
-// import made no action of. As `evaluateSkirmishSpecialPowerIsReady` takes a power its unit's
-// science, its construction, its disabling and its timer allow (skirmish-ai.md, A power fires at
-// what the bot sees).
+// `ctx.can_start` finds it, with the action, its slot's, and the power; `()` with none, or for a
+// power the import made no action of. As `evaluateSkirmishSpecialPowerIsReady` takes a power its
+// unit's science, its construction, its disabling and its timer allow (skirmish-ai.md, A power
+// fires at what the bot sees).
 fn power_ready(ctx, name) {
     let power = if name != () { this.seen.data.get("powers").get(name) };
     if power == () {
@@ -1650,13 +1678,14 @@ fn build_base(ctx, me, faction, home) {
 }
 
 // The builder of `builders` to start `action` at `spot`, as `AIPlayer::findDozer` takes one, of
-// those not `busy` at a build: the nearest idle one that may start it, else one that gathers and
-// may, as a GLA worker; `()` with none.
+// those not `busy` at a build nor a hole's rebuilder, which builds its hole's building alone: the
+// nearest idle one that may start it, else one that gathers and may, as a GLA worker; `()` with
+// none.
 fn builder(ctx, builders, gatherers, action, spot, busy) {
     let best = ();
     let distance = 0;
     for unit in builders {
-        if `${unit.id}` in busy {
+        if `${unit.id}` in busy || unit.has_tag("rebuilder") {
             continue;
         }
         if ctx.is_idle(unit) && ctx.can_start(unit, action) {
@@ -1671,7 +1700,7 @@ fn builder(ctx, builders, gatherers, action, spot, busy) {
         return best;
     }
     for unit in builders {
-        let free = !(`${unit.id}` in busy);
+        let free = !(`${unit.id}` in busy) && !unit.has_tag("rebuilder");
         if free && gatherers.contains(unit.unit_type) && ctx.can_start(unit, action) {
             return unit;
         }
@@ -2819,8 +2848,8 @@ fn recruit_team(ctx, t, radius) {
 
 // A unit of the type `kind` for a team `t` to take, as `Team::tryToRecruit`, from the bot's start:
 // of an active team of a lower priority that its team, or the instance itself, lets recruit, the
-// default team always; the first of the default team whatever its distance, and else the nearest
-// within `reach`; `()` for none.
+// default team always, and never a hole's rebuilder, which no order moves; the first of the
+// default team whatever its distance, and else the nearest within `reach`; `()` for none.
 fn recruit(t, kind, reach) {
     let home = this.seen.home;
     let mine = this.priority[t];
@@ -2828,6 +2857,9 @@ fn recruit(t, kind, reach) {
     let found = ();
     let distance = reach;
     for unit in this.seen.own[kind] ?? [] {
+        if unit.has_tag("rebuilder") {
+            continue;
+        }
         let id = this.seen.team_of[`${unit.id}`] ?? -1;
         let at = this.slot(id);
         let free = at < 0;

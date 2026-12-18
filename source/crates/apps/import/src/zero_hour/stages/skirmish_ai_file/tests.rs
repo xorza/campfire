@@ -11,17 +11,21 @@ use crate::zero_hour::stages::skirmish_start::FactionStart;
 use crate::zero_hour::types::imported_type::ImportedType;
 
 /// The objects of the conversion: America's command center, a box of radii 30 and 40 that
-/// generates cash, its power
-/// plant, a cylinder of 20 built at −45°, a ranger, a Humvee of no unit type, no Patriot, a supply
-/// dock, a structure of a dock module, and a pile of one that is no structure.
+/// generates cash, its power plant, a cylinder of 20 built at −45° that leaves a hole of the
+/// object `Pit` as it dies, a ranger, a Humvee of no unit type, no Patriot, a supply dock, a
+/// structure of a dock module that leaves a hole of no object, and a pile of one that is no
+/// structure.
 const OBJECTS: &str = "Object AmericaCommandCenter\n  KindOf = STRUCTURE COMMANDCENTER CASH_GENERATOR\n\
     Geometry = BOX\n  GeometryMajorRadius = 30\n  GeometryMinorRadius = 40\nEnd\n\
     Object AmericaPowerPlant\n  KindOf = STRUCTURE\n  Geometry = CYLINDER\n\
-    GeometryMajorRadius = 20\n  PlacementViewAngle = -45\nEnd\n\
+    GeometryMajorRadius = 20\n  PlacementViewAngle = -45\n\
+    Behavior = RebuildHoleExposeDie D\n    HoleName = Pit\n    HoleMaxHealth = 50\n  End\nEnd\n\
+    Object Pit\n  KindOf = STRUCTURE\nEnd\n\
     Object AmericaInfantryRanger\nEnd\n\
     Object AmericaVehicleHumvee\nEnd\n\
     Object SupplyDock\n  KindOf = STRUCTURE\n  Geometry = CYLINDER\n  GeometryMajorRadius = 25\n\
-    Behavior = SupplyWarehouseDockUpdate M1\n    StartingBoxes = 400\n  End\nEnd\n\
+    Behavior = SupplyWarehouseDockUpdate M1\n    StartingBoxes = 400\n  End\n\
+    Behavior = RebuildHoleExposeDie D\n    HoleName = Gone\n    HoleMaxHealth = 50\n  End\nEnd\n\
     Object SupplyPile\n  Behavior = SupplyWarehouseDockUpdate M1\n  End\nEnd\n\
     Object House\n  KindOf = STRUCTURE\n  Behavior = GarrisonContain M1\n  End\nEnd\n\
     Object Shed\n  KindOf = STRUCTURE\n  Behavior = GarrisonContain M1\n  End\nEnd\n\
@@ -95,6 +99,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     let typed = [
         "AmericaCommandCenter",
         "AmericaPowerPlant",
+        "AmericaPowerPlant_Hole",
         "AmericaInfantryRanger",
         "SupplyDock",
         "SupplyPile",
@@ -226,17 +231,22 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     assert_eq!(china.base.radius, Num::ZERO);
     // The structures its names resolved to, of their radii and angles, the dock among them, the
     // only supply source: the pile is no structure.
-    let structure = |radius: i64, degrees: i64, cash_generator| AiStructure {
+    let structure = |radius: i64, degrees: i64, cash_generator, hole: Option<&str>| AiStructure {
         radius: Num::int(radius),
         degrees: Num::int(degrees),
         cash_generator,
+        hole: hole.map(name),
     };
+    // The plant's hole is its type of the import's name; the dock's names no object, so none.
     assert_eq!(
         file.structures,
         BTreeMap::from([
-            (name("americacommandcenter"), structure(50, 0, true)),
-            (name("americapowerplant"), structure(20, -45, false)),
-            (name("supplydock"), structure(25, 0, false)),
+            (name("americacommandcenter"), structure(50, 0, true, None)),
+            (
+                name("americapowerplant"),
+                structure(20, -45, false, Some("americapowerplant_hole"))
+            ),
+            (name("supplydock"), structure(25, 0, false, None)),
         ])
     );
     assert_eq!(file.supply_sources, [name("supplydock")]);

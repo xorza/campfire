@@ -1237,14 +1237,18 @@ pub(crate) struct AllianceEnd {
 }
 
 /// How the skirmish AI play's bots stood after its time: how many units of each type each held,
-/// each whole and alive, by the type's name; the most operations one think ran; and what each
-/// bot's orders dropped (skirmish-ai.md, Three levels).
+/// each whole and alive, by the type's name; the most operations one think ran; what each bot's
+/// orders dropped (skirmish-ai.md, Three levels); and the time from GLA's barracks' death until
+/// it held one whole again, its hole's first site killed, and how many GLA held of each type a
+/// minute later (skirmish-ai.md, A hole holds its entry).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SkirmishAiBases {
     pub(crate) held: Vec<BTreeMap<String, usize>>,
     pub(crate) think_ops: u64,
     pub(crate) drops: Vec<BotDrops>,
+    pub(crate) rebuild_ms: u64,
+    pub(crate) rebuilt: BTreeMap<String, usize>,
 }
 
 /// A player's row of the score screen as its match ends: its units built, lost and destroyed, its

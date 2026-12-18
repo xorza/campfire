@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::{BuildEntry, SkirmishAi};
+use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::map::skirmish_scripts::team_template::TeamTemplate;
@@ -67,13 +68,17 @@ pub(crate) enum PowerAim {
 
 /// A structure, as the AI places it: the radius of its bounding circle, which its base's circle,
 /// its defenses' spacing and its safety measure by, the angle it is built at in degrees, its
-/// `PlacementViewAngle`, and whether it is a cash generator, which `buildBySupplies` builds by its
-/// supply source towards the base.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// `PlacementViewAngle`, whether it is a cash generator, which `buildBySupplies` builds by its
+/// supply source towards the base, and the unit type of the hole it leaves as it dies, which its
+/// build list's entry holds until the hole rebuilds it, as `processBaseBuilding` takes a GLA hole
+/// (skirmish-ai.md, A hole holds its entry).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct AiStructure {
     pub(crate) radius: Num,
     pub(crate) degrees: Num,
     pub(crate) cash_generator: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) hole: Option<DeclaredName>,
 }
 
 /// The values of a skirmish AI's timing, as `AIData.ini` gives them, its times in seconds.
@@ -526,10 +531,16 @@ impl AiNames<'_> {
         if object.kinds().holds(ObjectKind::Structure) && !self.structures.contains_key(&kind) {
             let radius = object.geometry().bounding_circle();
             let degrees = object.build().placement_angle.unwrap_or(Num::ZERO);
+            let hole = (object.hole_expose())
+                .and_then(|_| {
+                    (self.sources.rules.objects).named(&IniHoleExpose::hole_of(&object.name))
+                })
+                .and_then(|hole| self.declared(hole).ok());
             let structure = AiStructure {
                 radius: game_float::to_num(radius).map_err(|_| SkirmishDropCause::NoType)?,
                 degrees,
                 cash_generator: object.kinds().holds(ObjectKind::CashGenerator),
+                hole,
             };
             self.structures.insert(kind.clone(), structure);
         }

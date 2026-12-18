@@ -96,3 +96,12 @@ Read on 18 December 2026 from GeneralsX (`ScriptActions.cpp`, `ScriptConditions.
 - **The grid.** `AIPlayer::computeSuperweaponTarget` takes the bounds of the enemy's structures, the map's extent when they are degenerate, narrows x alone by the radius, walks a grid of `ceil(width / r) + 1` points per axis, at most 10, from a corner drawn of four, and keeps the first point of strictly more value, at twice the radius; then 11 points `best + (x - 5) * r / 10` on both axes alike, the original's slip, a diagonal, at the radius, a tie the mean of its points.
 - **The value.** `getPlayerSuperweaponValue`, of a radius of at least 4 cells (40), sums each object's build cost by `1 - dist / (2r)`; a command center's or a superweapon's a tenth, five times for a sneak attack; for a sneak attack a base defense (`FS_BASE_DEFENSE`, `TECH_BASE_DEFENSE`) and a vehicle or infantry not a dozer nor a harvester count five times against it; else an aircraft well above the ground counts nothing.
 - **The data.** One object is a `TECH_BASE_DEFENSE`, `TechArtilleryPlatform`; `SuperweaponClusterMines` is `SPECIAL_CLUSTER_MINES` of `RadiusCursorRadius = 125`.
+
+## Rebuilds
+
+Read on 18 December 2026 from GeneralsX (`AISkirmishPlayer.cpp`, `AIPlayer.cpp`, `RebuildHoleBehavior.cpp`, `ScriptActions.cpp`) and the install's `SkirmishScripts.scb`.
+
+- **A hole holds its entry.** `processBaseBuilding`, as an entry's object is gone, stamps the entry with the frame and scans every object of `KINDOF_REBUILD_HOLE` whose spawner was that object, and takes the hole as the entry's object; the entry stands built while the hole lives.
+- **The rebuild's worker is busy.** `RebuildHoleBehavior` spawns its worker unselectable, which builds the reconstruction; `findDozer` passes over a dozer with a build pending, so the AI never sends another to the hole's site.
+- **A captured building is lost.** An entry whose object another player controls loses it at the frame, as one destroyed.
+- **The AI repairs only what it queues.** `AIPlayer::repairStructure` queues a structure not pristine, at most `MAX_STRUCTURES_TO_REPAIR`, and `updateBridgeRepair` sends one dozer to each in turn once a second; only `PLAYER_REPAIR_NAMED_STRUCTURE`, of no call in the skirmish scripts, and `AISkirmishPlayer::checkBridges` queue one, the second a broken bridge a team's approach path cannot cross. The AI repairs no damaged building of its base.
