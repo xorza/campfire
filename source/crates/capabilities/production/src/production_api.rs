@@ -18,6 +18,7 @@ use crate::mode_supply_data::ModeSupplyData;
 use crate::node_data::NodeData;
 use crate::production_column::ProductionColumn;
 use crate::production_data::ProductionData;
+use crate::production_effect::ProductionEffect;
 use crate::requires_data::RequiresData;
 use crate::supply_data::SupplyData;
 use crate::train_data::TrainData;
@@ -141,7 +142,26 @@ impl ProductionApi {
                 |ctx: &Ctx, player: &mut PlayerHandle| {
                     Self::power(ctx, player.player_slot(), PowerCount::Used)
                 },
+            )
+            .call(
+                MemberDecl::mode_call(
+                    "set_node_amount",
+                    &[&["unit", "amount"]],
+                    "sets what the node `unit` holds to `amount`, a whole number from 0, as the \
+                     call ends; nothing for a unit that is no node",
+                ),
+                |ctx: &mut Ctx, unit: Unit, amount: i64| Self::set_node_amount(ctx, &unit, amount),
             );
+    }
+
+    /// Sets what the node `unit` holds to `amount`; an amount below 0 or past a node's most fails
+    /// the call.
+    fn set_node_amount(ctx: &Ctx, unit: &Unit, amount: i64) -> Checked<()> {
+        let amount = u32::try_from(amount).map_err(|_| ProductionRefusal::NotAnAmount.fail())?;
+        ctx.queue(ProductionEffect::NodeAmount {
+            unit: unit.id,
+            amount,
+        })
     }
 
     /// `player`'s supply as the view read the match: the count `count` names.

@@ -23,6 +23,7 @@ use crate::defense_play::DefensePlay;
 use crate::demolitions_play::DemolitionsPlay;
 use crate::deploy_play::DeployPlay;
 use crate::disable_play::DisablePlay;
+use crate::dock_play::DockPlay;
 use crate::drone_play::DronePlay;
 use crate::drop_zone_play::DropZonePlay;
 use crate::entry_play::EntryPlay;
@@ -47,9 +48,9 @@ use crate::pilot_play::PilotPlay;
 use crate::pins::{
     AircraftTicks, AllianceEnd, AvengerSteps, BikeSteps, BotMatchEnd, BountySteps, CaptureSteps,
     CombatSteps, ConstructSteps, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps,
-    DisableSteps, DroneSteps, DropZoneSteps, EntrySteps, FenceSteps, FireWallSteps, FrenzySteps,
-    GarrisonSteps, GunshipSteps, HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps,
-    MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps, PlanSteps, PowerSteps,
+    DisableSteps, DockSteps, DroneSteps, DropZoneSteps, EntrySteps, FenceSteps, FireWallSteps,
+    FrenzySteps, GarrisonSteps, GunshipSteps, HelicopterSteps, HijackSteps, HoleSteps, JetTicks,
+    LineSteps, MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps, PlanSteps, PowerSteps,
     RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps,
     SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps,
     ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, WallSteps, WorkerSteps,
@@ -152,6 +153,7 @@ pub(crate) enum PlayOutcome {
     Crush(CrushSteps),
     Fence(FenceSteps),
     Wall(WallSteps),
+    Docks(DockSteps),
     FireWall(FireWallSteps),
     Toxin(ToxinSteps),
     Cannon(SuperweaponSteps),
@@ -345,6 +347,7 @@ impl PlayRunner<'_> {
             Play::Crush => PlayOutcome::Crush(CrushPlay::run(packages, rate, tools, failures)?),
             Play::Fence => PlayOutcome::Fence(FencePlay::run(packages, rate, tools, failures)?),
             Play::Wall => PlayOutcome::Wall(WallPlay::run(packages, rate, tools, failures)?),
+            Play::Docks => PlayOutcome::Docks(DockPlay::run(packages, rate, tools, failures)?),
             Play::FireWall => {
                 PlayOutcome::FireWall(FireWallPlay::run(packages, rate, tools, failures)?)
             }

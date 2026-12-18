@@ -519,6 +519,10 @@ fn take_input(ctx, player, name, value) {
         for unit in first.units {
             ctx.kill(unit);
         }
+    } else if value == "remove" {
+        for unit in ctx.players[1].units {
+            ctx.remove_unit(unit);
+        }
     } else if value == "spend" {
         ctx.add_resource(player, "gold", 10);
         ctx.take_resource(player, "gold", 4);
@@ -583,6 +587,13 @@ fn take_input(ctx, player, name, value) {
     // A unit no longer living is killed by nothing: a second kill of the dead changes nothing.
     Mode::tick_inputs(&mut game, &[(0, input("probe", "count"))]);
     assert_eq!(Mode::field(&game, "seen"), StateValue::Int(0));
+    // A removal takes the other player's grunt out as the tick ends, with no death.
+    assert!(game.try_part::<UnitType>(others).is_some());
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "remove"))]);
+    assert_eq!(Mode::failures(&mut game), []);
+    assert_eq!(game.try_part::<UnitType>(others), None);
+    let died = game.resource::<Deaths>().iter().count();
+    assert_eq!(died, 0);
     // 10 gold added and 4 taken reads 6 within the call. A take of 7 of the 6, and an amount
     // below 0 to add or to take, fail, and the gold stays 6.
     Mode::tick_inputs(&mut game, &[(0, input("probe", "spend"))]);

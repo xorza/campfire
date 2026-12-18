@@ -13,7 +13,7 @@ use crate::decal_ground::DecalGround;
 use crate::pins::{
     AircraftTicks, AllianceEnd, AvengerSteps, BikeSteps, BotBase, BotMatchEnd, BountySteps,
     BridgeCounts, CaptureSteps, CombatSteps, ConstructSteps, ContainedCounts, CrateCounts,
-    CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DrivenCounts,
+    CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DockSteps, DrivenCounts,
     DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FenceSteps,
     FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
     GunshipSteps, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps,
@@ -298,6 +298,9 @@ pub(crate) enum CheckFailure {
     /// The fence play's fall or crossing differ from the expected.
     #[display("it played the fence as {_0}")]
     FencePlay(Box<Differs<FenceSteps>>),
+    /// The dock play's docks hold otherwise than the expected.
+    #[display("it played the docks as {_0}")]
+    DockPlay(Box<Differs<DockSteps>>),
     /// The wall play's scripts' kill or damage differ from the expected.
     #[display("it played the wall as {_0}")]
     WallPlay(Box<Differs<WallSteps>>),

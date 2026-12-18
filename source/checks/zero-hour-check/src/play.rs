@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use crate::pins::{ALLIANCE_MAP, FENCE_MAP, MAP, WALL_MAP};
+use crate::pins::{ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, MAP, WALL_MAP};
 
 /// A play of the check, by the name its command line gives it.
 /// The golden file keys a play's work by the same name.
@@ -170,6 +170,8 @@ pub(crate) enum Play {
     /// America's Crusader fells a fortress wall of Fallen Empire, whose map's scripts then kill
     /// the arch beside it and damage the wall past it.
     Wall,
+    /// Tournament Desert's scripts set its supply docks' values as the match starts.
+    Docks,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
@@ -182,6 +184,7 @@ impl Play {
             Self::Alliance | Self::SkirmishAi | Self::TunnelGuard => ALLIANCE_MAP,
             Self::Fence => FENCE_MAP,
             Self::Wall => WALL_MAP,
+            Self::Docks => DOCK_MAP,
             _ => MAP,
         }
     }

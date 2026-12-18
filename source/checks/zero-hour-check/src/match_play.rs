@@ -11,7 +11,7 @@ use campfire_declarations::MatchFacts;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits, ProbeFile, ReplayRecord};
 use campfire_interaction::{Riders, Riding};
 use campfire_math::{Num, Vec3};
-use campfire_mode::internals::MarkerOf;
+use campfire_mode::internals::{MarkerOf, ModeWorldInternals};
 use campfire_mode::{MatchEnd, Mode, OptionPicks, OptionValue, PlayerSlotPick};
 use campfire_navigation::StalledWalkers;
 use campfire_orders::{OrderDropCause, OrdersDirective};
@@ -1003,6 +1003,12 @@ impl<'p> MatchPlay<'p> {
     pub(crate) fn life_of(&self, unit: StableId) -> Option<Life> {
         let entity = self.game().entity_of(unit)?;
         self.game().entity(entity).get::<Life>().copied()
+    }
+
+    /// The unit the map places of the name `name`, its scripts' (map-scripts.md, A name is its
+    /// last object's); a failure for a name the map holds none of.
+    pub(crate) fn map_unit(&self, name: &'static str) -> Result<StableId, CheckFailure> {
+        (self.game().map_unit_named(name)).ok_or(CheckFailure::NoStep(name))
     }
 
     /// Player 1's amount of `money`.

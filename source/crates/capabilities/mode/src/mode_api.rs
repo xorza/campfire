@@ -492,6 +492,15 @@ impl ModeApi {
         )
         .call(
             MemberDecl::mode_call(
+                "remove_unit",
+                &[&["unit"]],
+                "takes `unit` out of the match as the tick ends, with no death, as a timed life \
+                 ends; nothing for a dead unit",
+            ),
+            |ctx: &mut Ctx, unit: Unit| ctx.queue(ModeEffect::Remove { unit: unit.id }),
+        )
+        .call(
+            MemberDecl::mode_call(
                 "set_out",
                 &[&["player", "out"]],
                 "holds `player` out of play while `out`, as when every avatar it holds is dead",

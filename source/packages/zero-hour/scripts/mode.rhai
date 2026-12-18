@@ -354,6 +354,20 @@ fn run_map_actions(ctx, map, actions) {
                     ctx.damage(unit, "unresistable", params.at(1));
                 }
             }
+            // Gone with no death (`doNamedDelete`).
+            "named_delete" => {
+                let unit = map_living(map, params.at(0));
+                if unit != () {
+                    ctx.remove_unit(unit);
+                }
+            }
+            // The money of its boxes, as the import counts them (`doSetWarehouseValue`).
+            "warehouse_set_value" => {
+                let unit = map_living(map, params.at(0));
+                if unit != () {
+                    ctx.set_node_amount(unit, params.at(1));
+                }
+            }
         }
     }
 }

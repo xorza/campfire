@@ -1,13 +1,9 @@
 use std::num::NonZeroU32;
 
 use campfire_capabilities::Order;
-use campfire_harness::MatchUnits;
 use campfire_math::Num;
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
-use campfire_sim::StableId;
-use campfire_units::Units;
-use campfire_values::UnitType;
 
 use crate::failure::CheckFailure;
 use crate::match_play::{BaseStarts, MatchPlay, PlayTools};
@@ -49,12 +45,12 @@ impl WallPlay {
     }
 
     /// The play's steps in `play`, from its start's tick.
-    fn steps(play: &mut MatchPlay<'_>, packages: &ModePackages) -> Result<WallSteps, CheckFailure> {
+    fn steps(play: &mut MatchPlay<'_>, _: &ModePackages) -> Result<WallSteps, CheckFailure> {
         play.step();
         let crusader = play.first_owned(CRUSADER, AMERICA)?;
-        let felled = Self::named(play, packages, FELLED)?;
-        let arch = Self::named(play, packages, ARCH)?;
-        let neighbour = Self::named(play, packages, NEIGHBOUR)?;
+        let felled = play.map_unit(FELLED)?;
+        let arch = play.map_unit(ARCH)?;
+        let neighbour = play.map_unit(NEIGHBOUR)?;
         let fire = OrdersDirective::ForceAttack { target: felled };
         play.order_as(AMERICA, &[Order::one(crusader, fire)]);
         play.step_until("the wall's fall", |play| play.dead(felled))?;
@@ -70,27 +66,5 @@ impl WallPlay {
             arch_ticks,
             neighbour_life: play.life(neighbour).map(Num::floor),
         })
-    }
-
-    /// The unit the map places of the name `name`, its holder: the living unit of its type
-    /// nearest where the map places it; a failure for a name the map holds none of.
-    fn named(
-        play: &MatchPlay<'_>,
-        packages: &ModePackages,
-        name: &'static str,
-    ) -> Result<StableId, CheckFailure> {
-        let placed = (packages.map().units.iter())
-            .find(|unit| unit.name.as_deref() == Some(name))
-            .ok_or(CheckFailure::NoStep(name))?;
-        let world = play.game();
-        let kind = placed.unit_type.as_str();
-        let unit_type: UnitType =
-            Units::type_named(world, kind).ok_or(CheckFailure::NoStep(name))?;
-        let at = (placed.position.position()).ok_or(CheckFailure::NoStep(name))?;
-        let units = MatchUnits::of(world);
-        let of_type = (units.all()).filter(|(_, unit)| unit.get::<UnitType>() == Some(&unit_type));
-        let off = |&(id, _): &(StableId, _)| (units.position(id) - at).ground().length();
-        let (unit, _) = of_type.min_by_key(off).ok_or(CheckFailure::NoStep(name))?;
-        Ok(unit)
     }
 }

@@ -2,6 +2,7 @@
 //! rules package's mode runs (map-scripts.md, A map's scripts run as its mode's).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::{NonZeroU32, NonZeroU64};
 
 use campfire_common::DeclaredName;
 use campfire_mode::PlacedUnitData;
@@ -95,23 +96,37 @@ pub(crate) struct MapScripts {
     pub(crate) unnamed: BTreeSet<String>,
 }
 
-/// The names a map's scripts may call a unit by: each named unit's place among the map's units,
-/// and the names the original's objects hold, units or not.
+/// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a
+/// unit by, the names the original's objects hold, units or not, and the money of a supply box.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScriptNames<'a> {
     pub(crate) units: &'a [PlacedUnitData],
     pub(crate) objects: &'a BTreeSet<String>,
+    pub(crate) box_value: NonZeroU32,
+}
+
+/// `ScriptNames` as the conversion reads them: each named unit's place by its name.
+#[derive(Debug)]
+struct Resolve<'a> {
+    by_name: BTreeMap<&'a str, usize>,
+    objects: &'a BTreeSet<String>,
+    box_value: NonZeroU32,
 }
 
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [&str; 4] = [
+    pub(crate) const RUN: [&str; 6] = [
         "condition_true",
         "named_destroyed",
         "named_kill",
         "named_damage",
+        "named_delete",
+        Self::WAREHOUSE,
     ];
+
+    /// The action that sets a supply dock's value.
+    const WAREHOUSE: &str = "warehouse_set_value";
 
     /// The mode's timer that runs the map's scripts each tick.
     pub(crate) const TIMER: &str = "map_scripts";
@@ -164,16 +179,20 @@ impl MapScripts {
             }
         }
         let copied = sides.iter().find(|side| side.faction == Self::CIVILIAN);
-        let by_name: BTreeMap<&str, usize> = (names.units.iter().enumerate())
-            .filter_map(|(at, unit)| Some((unit.name.as_deref()?, at)))
-            .collect();
+        let resolve = Resolve {
+            by_name: (names.units.iter().enumerate())
+                .filter_map(|(at, unit)| Some((unit.name.as_deref()?, at)))
+                .collect(),
+            objects: names.objects,
+            box_value: names.box_value,
+        };
         let mut converted = Self::default();
         let mut file = MapScriptsFile {
             scripts: Vec::new(),
             groups: Vec::new(),
         };
         for list in kept.iter().chain(copied.iter()).map(|side| &side.scripts) {
-            converted.list(list, &by_name, names.objects, &mut file)?;
+            converted.list(list, &resolve, &mut file)?;
         }
         if !file.scripts.is_empty() {
             converted.file = Some(file);
@@ -189,13 +208,12 @@ impl MapScripts {
     fn list(
         &mut self,
         list: &MapScriptList,
-        by_name: &BTreeMap<&str, usize>,
-        objects: &BTreeSet<String>,
+        resolve: &Resolve<'_>,
         file: &mut MapScriptsFile,
     ) -> Result<(), MapError> {
         for script in &list.scripts {
             if self.named(script) {
-                let entry = self.script(script, None, by_name, objects)?;
+                let entry = self.script(script, None, resolve)?;
                 file.scripts.push(entry);
             }
         }
@@ -208,7 +226,7 @@ impl MapScripts {
             });
             for script in &group.scripts {
                 if self.named(script) {
-                    let entry = self.script(script, Some(place), by_name, objects)?;
+                    let entry = self.script(script, Some(place), resolve)?;
                     file.scripts.push(entry);
                 }
             }
@@ -229,13 +247,12 @@ impl MapScripts {
         &mut self,
         script: &MapScript,
         group: Option<usize>,
-        by_name: &BTreeMap<&str, usize>,
-        objects: &BTreeSet<String>,
+        resolve: &Resolve<'_>,
     ) -> Result<ScriptEntry, MapError> {
         let mut calls = |calls: &[MapScriptCall]| {
             calls
                 .iter()
-                .map(|call| self.call(call, &script.name, by_name, objects))
+                .map(|call| self.call(call, &script.name, resolve))
                 .collect::<Result<Vec<_>, _>>()
         };
         let conditions = (script.conditions.iter())
@@ -258,13 +275,14 @@ impl MapScripts {
     /// The call of `call`, of the script `script`: a kind the mode does not run with no
     /// parameter, written down; a kind it runs with each parameter, a whole number of an integer
     /// and a unit's place of a unit's name, or a lost name, written down when an object of the
-    /// original holds it; an error for a parameter of another type.
+    /// original holds it; an error for a parameter of another type. A dock's value is the money
+    /// of its boxes, `ceil(value / box value)` of them, none below 0, as
+    /// `SupplyWarehouseDockUpdate::setCashValue` stores boxes.
     fn call(
         &mut self,
         call: &MapScriptCall,
         script: &str,
-        by_name: &BTreeMap<&str, usize>,
-        objects: &BTreeSet<String>,
+        resolve: &Resolve<'_>,
     ) -> Result<CallEntry, MapError> {
         let kind = call.kind.to_ascii_lowercase();
         if !Self::RUN.contains(&kind.as_str()) {
@@ -285,11 +303,11 @@ impl MapScripts {
             match kind {
                 ParamType::Int => Ok(MapParam::Int(i64::from(*int))),
                 ParamType::Unit => {
-                    if let Some(&at) = by_name.get(text.as_str()) {
+                    if let Some(&at) = resolve.by_name.get(text.as_str()) {
                         let unit = i64::try_from(at).expect("a place fits i64");
                         return Ok(MapParam::Unit(UnitPlace { unit }));
                     }
-                    if objects.contains(text) {
+                    if resolve.objects.contains(text) {
                         self.no_unit.insert(text.clone());
                     }
                     Ok(MapParam::Lost(LostUnit { lost: text.clone() }))
@@ -297,7 +315,15 @@ impl MapScripts {
                 _ => Err(refused()),
             }
         });
-        let params = params.collect::<Result<_, _>>()?;
+        let mut params: Vec<MapParam> = params.collect::<Result<_, _>>()?;
+        if kind == Self::WAREHOUSE
+            && let Some(MapParam::Int(value)) = params.get_mut(1)
+        {
+            let box_value = NonZeroU64::from(resolve.box_value);
+            let boxes = u64::try_from(*value).unwrap_or(0).div_ceil(box_value.get());
+            let money = boxes * box_value.get();
+            *value = i64::try_from(money).expect("whole boxes of an `i32` value fit i64");
+        }
         Ok(CallEntry { kind, params })
     }
 }

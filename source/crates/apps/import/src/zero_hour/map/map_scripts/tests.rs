@@ -6,6 +6,9 @@ use crate::zero_hour::format::map::error::Chunk;
 use crate::zero_hour::format::map::map_script_list::ScriptGroup;
 use crate::zero_hour::format::map::map_script_list::map_script::UnnamedCall;
 
+/// A supply box's money, `ValuePerSupplyBox` of `GameData.ini`.
+const BOX: NonZeroU32 = NonZeroU32::new(75).unwrap();
+
 fn param(kind: ParamType, int: i32, text: &str) -> ScriptParam {
     ScriptParam::Value {
         kind,
@@ -128,6 +131,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
     let names = ScriptNames {
         units: &units,
         objects: &objects,
+        box_value: BOX,
     };
     let converted = MapScripts::convert(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -192,6 +196,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
     let names = ScriptNames {
         units: &[],
         objects: &objects,
+        box_value: BOX,
     };
     // Of no civilian side, the last side left is kept, and no copy is made.
     let one = [
@@ -229,11 +234,54 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
 }
 
 #[test]
+fn a_docks_value_is_the_money_of_its_boxes() {
+    // The value 20,000 is 266.67 boxes of 75, so 267, 20,025; 150 is 2 whole, 150; 1 a box, 75;
+    // and 0 and below none, 0. The dock is the map's first unit, 0.
+    let objects = BTreeSet::new();
+    let units = [unit(Some("Dock"))];
+    let names = ScriptNames {
+        units: &units,
+        objects: &objects,
+        box_value: BOX,
+    };
+    let values = [20_000, 150, 1, 0, -5];
+    let sets = values.map(|value| {
+        let dock = param(ParamType::Unit, 0, "Dock");
+        call(
+            "WAREHOUSE_SET_VALUE",
+            vec![dock, param(ParamType::Int, value, "")],
+        )
+    });
+    let sides = [side(
+        "PlyrCivilian",
+        "FactionCivilian",
+        vec![script("Values", Vec::new(), sets.to_vec())],
+        Vec::new(),
+    )];
+    let converted = MapScripts::convert(&sides, names).unwrap();
+    let file = converted.file.unwrap();
+    let set: Vec<&[MapParam]> = (file.scripts[0].actions.iter())
+        .map(|call| call.params.as_slice())
+        .collect();
+    let dock = MapParam::Unit(UnitPlace { unit: 0 });
+    let amounts = [20_025, 150, 75, 0, 0].map(|amount| [dock.clone(), MapParam::Int(amount)]);
+    assert_eq!(
+        set,
+        amounts
+            .iter()
+            .map(<[MapParam; 2]>::as_slice)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(converted.not_run, BTreeSet::new());
+}
+
+#[test]
 fn a_run_kinds_parameter_of_another_type_is_refused() {
     let objects = BTreeSet::new();
     let names = ScriptNames {
         units: &[],
         objects: &objects,
+        box_value: BOX,
     };
     let damage = call(
         "NAMED_DAMAGE",

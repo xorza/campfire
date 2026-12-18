@@ -62,6 +62,10 @@ pub(crate) enum ModeEffect {
     },
     /// A save, at the end of the tick.
     Save,
+    /// `unit` taken out of the match as the tick ends, with no death.
+    Remove {
+        unit: StableId,
+    },
 }
 
 /// Actions a grant puts in one slot kind of a unit, after the slots of that kind it has.
@@ -165,6 +169,11 @@ impl Effect for ModeEffect {
             Self::Save => {
                 let at = world.resource::<SimTick>().end();
                 world.insert_resource(SaveAsked::new(at));
+            }
+            Self::Remove { unit } => {
+                if let Some(entity) = world.entity_of(unit) {
+                    world.end_life(entity, now);
+                }
             }
         }
     }

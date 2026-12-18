@@ -45,6 +45,10 @@ impl Node {
         self.amount
     }
 
+    pub(crate) const fn set_amount(&mut self, amount: u32) {
+        self.amount = amount;
+    }
+
     pub const fn holder(self) -> Option<StableId> {
         self.holder
     }

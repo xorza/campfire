@@ -36,6 +36,9 @@ pub(crate) const FENCE_MAP: &str = "tournament_urban";
 /// The map the wall play plays, of fortress walls its scripts fell together.
 pub(crate) const WALL_MAP: &str = "fallen_empire";
 
+/// The dock play's map, whose scripts set its supply docks' values.
+pub(crate) const DOCK_MAP: &str = "tournament_desert";
+
 /// The ticks a second the plays run at.
 pub(crate) const HZ: u64 = 30;
 
@@ -763,6 +766,13 @@ pub(crate) struct FenceSteps {
 pub(crate) struct WallSteps {
     pub(crate) arch_ticks: Option<u64>,
     pub(crate) neighbour_life: Option<i64>,
+}
+
+/// The dock play's steps (map-scripts.md, A map's scripts run as its mode's): what each of the
+/// docks the map's scripts set holds, in the play's order, none of a dock that is no node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DockSteps {
+    pub(crate) amounts: [Option<u32>; 4],
 }
 
 /// The toxin play's steps (09-zero-hour.md, A poison is its hit's modifier;
@@ -2030,6 +2040,16 @@ impl WallSteps {
         Self {
             arch_ticks: Some(0),
             neighbour_life: Some(800),
+        }
+    }
+}
+
+impl DockSteps {
+    /// The play's measures: each set value as the money of whole boxes of 75, 20,000 as
+    /// `ceil(20,000 / 75)` = 267 boxes, 20,025, and 40,000 as 534, 40,050.
+    pub(crate) const fn expected() -> Self {
+        Self {
+            amounts: [Some(20_025), Some(20_025), Some(40_050), Some(40_050)],
         }
     }
 }

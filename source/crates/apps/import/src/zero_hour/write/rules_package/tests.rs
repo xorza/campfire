@@ -439,5 +439,5 @@ fn the_bot_and_the_mode_run_each_kind_the_import_counts_as_run() {
     }
     // A kind neither names is none of them.
     assert!(!bot.contains("\"move_to\""));
-    assert!(!mode.contains("\"named_delete\""));
+    assert!(!mode.contains("\"set_cave_index\""));
 }

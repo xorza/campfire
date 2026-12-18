@@ -46,9 +46,9 @@ use crate::golden::{Golden, Measured};
 use crate::map_scripts_counted::MapScriptsCounted;
 use crate::pins::{
     AvengerSteps, BikeSteps, BountySteps, BridgeCounts, CaptureSteps, CombatSteps, ConstructSteps,
-    ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DrivenCounts,
-    DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FenceSteps,
-    FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
+    ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DockSteps,
+    DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps,
+    FenceSteps, FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
     GunshipSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, LineSteps, LookCounts,
     MapCounts, MapScriptCounts, MinesSteps, OrdersSteps, PanelCounts, PathSteps, PilotSteps,
     ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
@@ -1727,6 +1727,11 @@ impl ImportCheck<'_> {
                     crossed = fence.crossed,
                     "player 1's Crusader drove across a chain-link fence, felling it to its side"
                 );
+            }
+            PlayOutcome::Docks(docks) => {
+                self.failures
+                    .extend(Differs::of(docks, DockSteps::expected()).map(CheckFailure::DockPlay));
+                info!(?docks, "the map's scripts set its docks' values");
             }
             PlayOutcome::Wall(wall) => {
                 self.failures

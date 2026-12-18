@@ -589,6 +589,7 @@ impl MapImport {
             let names = ScriptNames {
                 units: &bridges,
                 objects: &objects,
+                box_value: rules.game_data.box_value,
             };
             MapScripts::convert(&file.sides, names)?
         } else {
