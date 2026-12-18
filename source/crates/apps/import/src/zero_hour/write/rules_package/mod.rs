@@ -232,6 +232,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) crush: &'a CrushImport,
     pub(crate) upgrades: &'a UpgradeImport,
     pub(crate) drones: &'a DroneImport,
+    pub(crate) sounds: &'a BTreeSet<DeclaredName>,
 }
 
 impl ModeImport<'_> {
@@ -244,8 +245,9 @@ impl ModeImport<'_> {
     /// start; 09-zero-hour.md, A base start), and the option of the money it starts with, of
     /// `start_money`'s values (09-zero-hour.md, The import writes Zero Hour's money as an option);
     /// the armors, the weapons and the stats of their damage bonuses of `combat` (09-zero-hour.md),
-    /// the trains, builds and researches of `production` (04-capabilities/production.md), and the
-    /// modifiers the stages gave, `modifiers`, each under its name.
+    /// the trains, builds and researches of `production` (04-capabilities/production.md), the
+    /// modifiers the stages gave, `modifiers`, each under its name, and the sounds the maps'
+    /// scripts play, `sounds` (map-scripts.md, A mode's sounds are its declared ones).
     pub(crate) fn data(self) -> String {
         let Self {
             start,
@@ -268,6 +270,7 @@ impl ModeImport<'_> {
             crush,
             upgrades,
             drones,
+            sounds,
         } = self;
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
         let text = |id: &str| TextId::new(id).expect("a message id the import gives");
@@ -431,6 +434,7 @@ impl ModeImport<'_> {
             options: Some(options),
             timers: Some(BTreeSet::from([declared(MapScripts::TIMER)])),
             state: Some(MapScripts::state()),
+            sounds: Some(sounds.clone()),
             choices: Some(BTreeMap::from([
                 (FactionStart::choice(), faction),
                 (declared("start"), start_choice),

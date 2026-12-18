@@ -76,6 +76,7 @@ mod marker;
 mod marker_spec;
 mod marker_tag;
 mod match_end;
+mod match_fade;
 mod match_mode;
 mod match_picks;
 mod match_tallies;
@@ -94,6 +95,8 @@ mod mode_queue;
 mod mode_schema;
 mod mode_script;
 mod mode_setup;
+mod mode_sound_id;
+mod mode_sounds;
 mod mode_spec;
 mod mode_state;
 mod mode_teams;
@@ -160,6 +163,7 @@ pub use crate::marker::{Marker, MarkerInfo};
 pub use crate::marker_spec::MarkerSpec;
 pub use crate::marker_tag::MarkerTag;
 pub use crate::match_end::{MatchEnd, MatchResult};
+pub use crate::match_fade::{FadeBlend, MatchFade};
 pub use crate::match_mode::MatchMode;
 pub use crate::match_picks::MatchPicks;
 pub use crate::match_tallies::MatchTallies;
@@ -171,6 +175,8 @@ pub use crate::mode_load::ModeLoad;
 pub use crate::mode_map::{MapInput, ModeMap};
 pub use crate::mode_queue::{ModeQueue, ModeQueues};
 pub use crate::mode_setup::ModeSetup;
+pub use crate::mode_sound_id::ModeSoundId;
+pub use crate::mode_sounds::ModeSounds;
 pub use crate::mode_spec::{MapStart, ModeSpec, SpecLoad};
 pub use crate::mode_state::{ModeAudience, ModeState};
 pub use crate::mode_teams::ModeTeams;
@@ -275,6 +281,8 @@ impl Module for Mode {
         d.component::<ModeState<AudienceNone>>();
         d.component::<ModeState<AudienceAll>>();
         d.component::<MatchPicks>();
+        d.component::<ModeSounds>();
+        d.component::<MatchFade>();
         d.component::<PlayerState<AudienceNone>>();
         d.component::<PlayerState<AudienceOwner>>();
         d.component::<PlayerState<AudienceTeam>>();
@@ -300,6 +308,9 @@ impl Module for Mode {
         });
         d.part::<MatchEntity, ModeState<AudienceNone>>(ModeState::spawned);
         d.part::<MatchEntity, ModeState<AudienceAll>>(ModeState::spawned);
+        d.part::<MatchEntity, ModeSounds>(|at| {
+            ModeSounds::spawned(at.world().resource::<MatchNames>().count::<ModeSoundId>())
+        });
         d.part::<MatchEntity, MatchPicks>(|at| {
             let book = at.world().resource::<MatchMode>();
             let choices = at.world().resource::<Choices>();

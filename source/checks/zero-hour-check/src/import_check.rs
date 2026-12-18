@@ -49,13 +49,14 @@ use crate::pins::{
     ContainedCounts, CrateCounts, CrushSteps, DemolitionsSteps, DisableSteps, DockSteps,
     DrivenCounts, DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps,
     FenceSteps, FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
-    GunshipSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, LineSteps, LookCounts,
-    MapCounts, MapScriptCounts, MinesSteps, OrdersSteps, PanelCounts, PathSteps, PilotSteps,
-    ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps,
-    ScramblerSteps, SetsSteps, ShellCounts, SkirmishAiCounts, SkirmishTicks, SoundCounts,
-    SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps, SuperweaponMeasures,
-    SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainCounts, TerrainDrawn, ToxinSteps,
-    TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WallSteps, WorkerSteps,
+    GunshipSteps, HZ, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, LightningSteps,
+    LineSteps, LookCounts, MapCounts, MapScriptCounts, MinesSteps, OrdersSteps, PanelCounts,
+    PathSteps, PilotSteps, ProducedCounts, ProductionSteps, RangerLook, RepairSteps, RoadCounts,
+    SaleSteps, SalvageSteps, ScramblerSteps, SetsSteps, ShellCounts, SkirmishAiCounts,
+    SkirmishTicks, SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps,
+    SuperweaponMeasures, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainCounts,
+    TerrainDrawn, ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WallSteps,
+    WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_run::{PlayOutcome, PlayRun, PlayRunner};
@@ -1732,6 +1733,12 @@ impl ImportCheck<'_> {
                 self.failures
                     .extend(Differs::of(docks, DockSteps::expected()).map(CheckFailure::DockPlay));
                 info!(?docks, "the map's scripts set its docks' values");
+            }
+            PlayOutcome::Lightning(lightning) => {
+                let differs = Differs::of(lightning.clone(), LightningSteps::expected());
+                self.failures
+                    .extend(differs.map(CheckFailure::LightningPlay));
+                info!(?lightning, "the map's scripts flashed and thundered");
             }
             PlayOutcome::Wall(wall) => {
                 self.failures

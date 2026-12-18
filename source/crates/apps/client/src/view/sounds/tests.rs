@@ -6,11 +6,9 @@ use std::time::Duration;
 use bevy::asset::AssetApp;
 use bevy::audio::{Decodable, SampleRate};
 use bevy::ecs::world::World;
-use campfire_client_files::{
-    ClientFile, EffectsFile, LifeShare, SoundEvent, SoundPick, SoundWhen, UnitSound,
-};
+use campfire_client_files::{ClientFile, EffectsFile, LifeShare, SoundPick, SoundWhen, UnitSound};
 use campfire_math::Num;
-use campfire_mode::{Offers, PlayerSlotPicks};
+use campfire_mode::{ModeSoundId, Offers, PlayerSlotPicks};
 use campfire_names::TagNames;
 use campfire_sim::IdAllocator;
 use campfire_units::WalkGoal;
@@ -106,6 +104,10 @@ fn sounds_app(effects: &str) -> App {
         track: 0,
         started: 0,
         dice: ViewDice::new(1),
+        mode: Vec::new(),
+        heard: None,
+        volumes: vec![None; book.sounds().len()],
+        asked: Vec::new(),
     });
     app.insert_resource(ParticleRun::new(1));
     app.insert_resource(Hearing {
@@ -1091,4 +1093,73 @@ fn the_music_plays_the_playlist_of_the_value_its_player_holds() {
     assert_eq!(played(0), Some(&*usa));
     assert_eq!(played(1), Some(&[][..]));
     assert_eq!(played(2), None);
+}
+
+#[test]
+fn the_modes_plays_sound_flat_each_once_past_those_the_client_heard_at_its_volume() {
+    // The mode's sounds are `once` and `shot`, of volume 0.5 each, the flat class's three
+    // quarters; `shot` has a range, which a play of the mode's does not take.
+    let effects = r#"
+        step = 0.03125
+        cap = 100
+
+        [lists.all]
+        sounds = ["once", "newest", "shot"]
+
+        [sounds.once]
+        files = ["client/sounds/once.wav"]
+        volume = 0.5
+        heard_by = "everyone"
+
+        [sounds.newest]
+        files = ["client/sounds/newest.wav"]
+        volume = 1.0
+        heard_by = "everyone"
+
+        [sounds.shot]
+        files = ["client/sounds/shot.wav"]
+        volume = 0.5
+        range = { full = 10.0, silent = 20.0 }
+        heard_by = "everyone"
+    "#;
+    let mut app = sounds_app(effects);
+    let [once, shot] = ["once", "shot"].map(|name| id(&app, name));
+    app.world_mut().resource_mut::<MatchSounds>().mode = vec![Some(once), Some(shot)];
+    let [first, second] = [0, 1].map(ModeSoundId::at);
+    // The client first holds the sounds with a play it missed, which it does not play.
+    let mut sounds = ModeSounds::of_mode(2);
+    sounds.hold_play(first);
+    let entity = app.world_mut().spawn(sounds).id();
+    let mode_played = |app: &mut App, change: &dyn Fn(&mut ModeSounds)| {
+        let world = app.world_mut();
+        change(&mut world.get_mut::<ModeSounds>(entity).unwrap());
+        world.run_system_cached(SoundsPlugin::mode_plays).unwrap();
+        played(app, &[])
+    };
+    assert_eq!(mode_played(&mut app, &|_| {}), []);
+    // Two plays past it play flat, each once, `shot` too, at 0.5 times 0.75.
+    let both = |sounds: &mut ModeSounds| {
+        sounds.hold_play(second);
+        sounds.hold_play(first);
+    };
+    let flat = Volume::Linear(0.375);
+    let started = [("shot", 1, false, flat), ("once", 2, false, flat)];
+    assert_eq!(mode_played(&mut app, &both), started);
+    assert_eq!(mode_played(&mut app, &|_| {}), started);
+    // `once` at a volume of 2 in place of its 0.5 plays at 2 times 0.75, at most 1; `shot` at
+    // 0.25 plays at 0.25 times 0.75.
+    let louder = |sounds: &mut ModeSounds| {
+        sounds.hold_volume(first, Num::int(2));
+        sounds.hold_volume(second, Num::from_bits(Num::ONE.to_bits() / 4));
+        sounds.hold_play(first);
+        sounds.hold_play(second);
+    };
+    let alive = mode_played(&mut app, &louder);
+    assert_eq!(
+        alive[2..],
+        [
+            ("once", 3, false, Volume::Linear(1.0)),
+            ("shot", 4, false, Volume::Linear(0.1875))
+        ]
+    );
 }

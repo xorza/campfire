@@ -38,6 +38,7 @@ use crate::helicopter_play::HelicopterPlay;
 use crate::hijack_play::HijackPlay;
 use crate::hole_play::HolePlay;
 use crate::jet_play::JetPlay;
+use crate::lightning_play::LightningPlay;
 use crate::line_play::LinePlay;
 use crate::match_play::PlayTools;
 use crate::mines_play::MinesPlay;
@@ -50,10 +51,10 @@ use crate::pins::{
     CombatSteps, ConstructSteps, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps,
     DisableSteps, DockSteps, DroneSteps, DropZoneSteps, EntrySteps, FenceSteps, FireWallSteps,
     FrenzySteps, GarrisonSteps, GunshipSteps, HelicopterSteps, HijackSteps, HoleSteps, JetTicks,
-    LineSteps, MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps, PlanSteps, PowerSteps,
-    RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps,
-    SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps,
-    ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, WallSteps, WorkerSteps,
+    LightningSteps, LineSteps, MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps,
+    PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps,
+    ShieldSteps, SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps,
+    SupplySteps, ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, WallSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -154,6 +155,7 @@ pub(crate) enum PlayOutcome {
     Fence(FenceSteps),
     Wall(WallSteps),
     Docks(DockSteps),
+    Lightning(LightningSteps),
     FireWall(FireWallSteps),
     Toxin(ToxinSteps),
     Cannon(SuperweaponSteps),
@@ -348,6 +350,9 @@ impl PlayRunner<'_> {
             Play::Fence => PlayOutcome::Fence(FencePlay::run(packages, rate, tools, failures)?),
             Play::Wall => PlayOutcome::Wall(WallPlay::run(packages, rate, tools, failures)?),
             Play::Docks => PlayOutcome::Docks(DockPlay::run(packages, rate, tools, failures)?),
+            Play::Lightning => {
+                PlayOutcome::Lightning(LightningPlay::run(packages, rate, tools, failures)?)
+            }
             Play::FireWall => {
                 PlayOutcome::FireWall(FireWallPlay::run(packages, rate, tools, failures)?)
             }

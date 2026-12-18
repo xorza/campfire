@@ -221,8 +221,9 @@ fn place_points(ctx, tag) {
 
 // The map's own scripts, as its data file holds them, run as the original's `ScriptEngine` runs
 // them once a frame, each tick a frame (map-scripts.md, A map's scripts run as its mode's): what
-// they change is the mode's state, each script's and group's active flag and each script's next
-// frame of evaluation, by place. A map of no script sets no timer.
+// they change is the mode's state, each script's and group's active flag, each script's next
+// frame of evaluation, and each counter's value and whether it counts down, a timer, by place. A
+// map of no script sets no timer.
 fn start_map_scripts(ctx) {
     let data = ctx.map.data;
     if data == () {
@@ -240,9 +241,17 @@ fn start_map_scripts(ctx) {
     for at in 0..groups.len() {
         on.push(groups.at(at).get("active"));
     }
+    let counters = [];
+    let timers = [];
+    for at in 0..data.get("counters") {
+        counters.push(0);
+        timers.push(false);
+    }
     ctx.state.map_active = active;
     ctx.state.map_next = next;
     ctx.state.map_groups = on;
+    ctx.state.map_counters = counters;
+    ctx.state.map_timers = timers;
     ctx.every("map_scripts", 1);
 }
 
@@ -252,48 +261,61 @@ fn on_timer(ctx, name, data) {
     }
 }
 
-// A frame of the map's scripts, as `ScriptEngine::executeScript` runs each in order: one active,
-// of an active group that is no subroutine, of the normal level, whose frame of evaluation came,
-// sets its next one its delay on, then runs its actions when its conditions hold, and is done
-// then if it runs once, else its actions for false.
+// A frame of the map's scripts, as `ScriptEngine::update` runs it: each timer counts down to -1,
+// then each script in order, as `executeScript` runs one: one active, of an active group that is
+// no subroutine, of the normal level, whose frame of evaluation came, sets its next one its delay
+// on, then runs its actions when its conditions hold, and is done then if it runs once, else its
+// actions for false. What a script changes, the next sees.
 fn run_map_scripts(ctx) {
-    let frame = ctx.state.map_frame;
-    let active = ctx.state.map_active;
-    let next = ctx.state.map_next;
-    let on = ctx.state.map_groups;
     let map = ctx.map;
     let data = map.data;
+    let run = #{
+        frame: ctx.state.map_frame,
+        active: ctx.state.map_active,
+        next: ctx.state.map_next,
+        groups: ctx.state.map_groups,
+        counters: ctx.state.map_counters,
+        timers: ctx.state.map_timers,
+    };
+    for at in 0..run.counters.len() {
+        if run.timers[at] && run.counters[at] >= 0 {
+            run.counters[at] -= 1;
+        }
+    }
     let scripts = data.get("scripts");
     let groups = data.get("groups");
     for at in 0..scripts.len() {
         let script = scripts.at(at);
-        if !active[at] || script.get("subroutine") || !script.get("normal") || frame < next[at] {
+        if !run.active[at] || script.get("subroutine") || !script.get("normal") || run.frame < run.next[at] {
             continue;
         }
         let group = script.get("group");
-        if group != () && (!on[group] || groups.at(group).get("subroutine")) {
+        if group != () && (!run.groups[group] || groups.at(group).get("subroutine")) {
             continue;
         }
         let delay = script.get("delay_frames");
         if delay > 0 {
-            next[at] = frame + delay;
+            run.next[at] = run.frame + delay;
         }
-        if map_conditions_hold(map, script.get("conditions")) {
-            run_map_actions(ctx, map, script.get("actions"));
+        if run.map_conditions_hold(map, script.get("conditions")) {
+            run.run_map_actions(ctx, map, script.get("actions"));
             if script.get("one_shot") {
-                active[at] = false;
+                run.active[at] = false;
             }
         } else {
-            run_map_actions(ctx, map, script.get("actions_false"));
+            run.run_map_actions(ctx, map, script.get("actions_false"));
         }
     }
-    ctx.state.map_frame = frame + 1;
-    ctx.state.map_active = active;
-    ctx.state.map_next = next;
+    ctx.state.map_frame = run.frame + 1;
+    ctx.state.map_active = run.active;
+    ctx.state.map_next = run.next;
+    ctx.state.map_groups = run.groups;
+    ctx.state.map_counters = run.counters;
+    ctx.state.map_timers = run.timers;
 }
 
-// Whether any of `conditions`' lists holds whole, as `evaluateConditions` reads them: an empty
-// list holds none.
+// Whether any of `conditions`' lists holds whole, as `evaluateConditions` reads them, of the
+// frame's run `this`: an empty list holds none.
 fn map_conditions_hold(map, conditions) {
     for any in 0..conditions.len() {
         let all = conditions.at(any);
@@ -302,7 +324,7 @@ fn map_conditions_hold(map, conditions) {
         }
         let holds = true;
         for at in 0..all.len() {
-            if !map_condition(map, all.at(at)) {
+            if !this.map_condition(map, all.at(at)) {
                 holds = false;
                 break;
             }
@@ -314,7 +336,7 @@ fn map_conditions_hold(map, conditions) {
     false
 }
 
-// Whether `condition` holds; a kind the mode does not run never holds.
+// Whether `condition` holds, of the frame's run `this`; a kind the mode does not run never holds.
 fn map_condition(map, condition) {
     let params = condition.get("params");
     switch condition.get("kind") {
@@ -330,12 +352,33 @@ fn map_condition(map, condition) {
                 unit == () || !unit.is_alive
             }
         }
+        // A timer that counts down and is below 1; one stopped or never set has not expired
+        // (`evaluateTimer`).
+        "timer_expired" => {
+            let counter = params.at(0);
+            this.timers[counter] && this.counters[counter] < 1
+        }
+        // (`evaluateCounter`)
+        "counter" => {
+            let value = this.counters[params.at(0)];
+            let than = params.at(2);
+            switch params.at(1) {
+                "<" => value < than,
+                "<=" => value <= than,
+                "==" => value == than,
+                ">=" => value >= than,
+                ">" => value > than,
+                _ => value != than,
+            }
+        }
         _ => false,
     }
 }
 
-// Runs each of `actions` in order; a kind the mode does not run does nothing.
+// Runs each of `actions` in order, of the frame's run `this`; a kind the mode does not run does
+// nothing.
 fn run_map_actions(ctx, map, actions) {
+    let sounds = map.data.get("sounds");
     for at in 0..actions.len() {
         let action = actions.at(at);
         let params = action.get("params");
@@ -368,8 +411,115 @@ fn run_map_actions(ctx, map, actions) {
                     ctx.set_node_amount(unit, params.at(1));
                 }
             }
+            // A timer of frames, or of seconds as the import counts their frames (`setTimer`).
+            "set_timer" | "set_millisecond_timer" => {
+                this.set_map_timer(params.at(0), params.at(1));
+            }
+            "set_random_timer" => {
+                this.set_map_timer(params.at(0), map_draw(ctx, params.at(1), params.at(2)));
+            }
+            // Whole seconds, as `GameLogicRandomValue` takes integers, each 30 frames
+            // (map-scripts.md, A draw is the script's stream).
+            "set_random_msec_timer" => {
+                let seconds = map_draw(ctx, params.at(1), params.at(2));
+                this.set_map_timer(params.at(0), seconds * 30);
+            }
+            // (`pauseTimer`)
+            "stop_timer" => {
+                this.timers[params.at(0)] = false;
+            }
+            // A timer of time left counts down again (`restartTimer`).
+            "restart_timer" => {
+                let counter = params.at(0);
+                if this.counters[counter] > 0 {
+                    this.timers[counter] = true;
+                }
+            }
+            // (`setCounter`)
+            "set_counter" => {
+                this.counters[params.at(0)] = params.at(1);
+            }
+            // (`addCounter`, `subCounter`)
+            "increment_counter" => {
+                this.counters[params.at(1)] += params.at(0);
+            }
+            "decrement_counter" => {
+                this.counters[params.at(1)] -= params.at(0);
+            }
+            // The script and the group of its name (`enableScript`, `disableScript`).
+            "enable_script" => {
+                this.enable_map_script(params.at(0), true);
+            }
+            "disable_script" => {
+                this.enable_map_script(params.at(0), false);
+            }
+            // (`setFade`)
+            "camera_fade_add" => {
+                map_fade(ctx, FadeBlend::Add, params);
+            }
+            "camera_fade_subtract" => {
+                map_fade(ctx, FadeBlend::Subtract, params);
+            }
+            "camera_fade_multiply" => {
+                map_fade(ctx, FadeBlend::Multiply, params);
+            }
+            "camera_fade_saturate" => {
+                map_fade(ctx, FadeBlend::Saturate, params);
+            }
+            // A sound the package made, heard by everyone as the original plays it to each
+            // local player (`doPlaySoundEffect`).
+            "play_sound_effect" => {
+                let sound = sounds.at(params.at(0)).get("sound");
+                if sound != () {
+                    ctx.play_sound(sound);
+                }
+            }
+            // Its volume in place of its own, of each play to come and those playing
+            // (`doSoundOverrideVolume`).
+            "audio_override_volume_type" => {
+                let sound = sounds.at(params.at(0)).get("sound");
+                if sound != () {
+                    ctx.set_sound_volume(sound, params.at(1));
+                }
+            }
         }
     }
+}
+
+// Sets the counter `counter` of the frame's run `this` to `frames`, counting down.
+fn set_map_timer(counter, frames) {
+    this.counters[counter] = frames;
+    this.timers[counter] = true;
+}
+
+// Sets the script and the group `places` names, of the frame's run `this`, active or not.
+fn enable_map_script(places, active) {
+    let script = places.get("script");
+    if script != () {
+        this.active[script] = active;
+    }
+    let group = places.get("group");
+    if group != () {
+        this.groups[group] = active;
+    }
+}
+
+// A whole number from `least` to `most`, as `GameLogicRandomValue` draws one; `most` of none
+// past `least`, drawing none.
+fn map_draw(ctx, least, most) {
+    if least < most { ctx.random_int(least, most) } else { most }
+}
+
+// The fade of `blend` that `params` give: its levels, then its rise, its hold and its fall in
+// milliseconds.
+fn map_fade(ctx, blend, params) {
+    ctx.fade(blend, #{
+        from: params.at(0),
+        to: params.at(1),
+        rise_ms: params.at(2),
+        hold_ms: params.at(3),
+        fall_ms: params.at(4),
+    });
 }
 
 // The living unit `map` placed at the place `named` holds; `()` for one dead or gone, or a name of

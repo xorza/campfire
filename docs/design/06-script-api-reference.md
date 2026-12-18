@@ -38,6 +38,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `drop` | `(unit, slot)` | every role of the sim | items | planned | drops the item in `unit`'s inventory slot `slot` at its feet |
 | `enemies` | `(team: text)`, `team` a team, gives a list of team names | every role | core | since 1.0 | the playing teams' names that `team` may attack, hostile or neutral, in order |
 | `every` | `(name: text, ms: ms)` or `(name: text, ms: ms, data: any)`, `name` a timer | mode | core | since 1.0 | calls `on_timer` as `after` does, and again each `ms` after, until its cancel |
+| `fade` | `(blend: FadeBlend, fade: map)`, `blend` a `FadeBlend` | mode | core | since 1.0 | sets the match's one fade over every player's view by `blend`, in place of any: `fade` is a table of `from` and `to`, levels from 0 to 1, and `rise_ms`, `hold_ms` and `fall_ms`, each rounded up to whole ticks, 0 for 0; it rises from `from` to `to`, holds `to`, then falls back |
 | `find` | `(of: Unit, position: Vector, radius: Num, filter: text)`, `filter` a filter | every role of the sim | core | since 1.0 | the living targets whose bodies come within `radius` of `position`, as an area's, that `filter` selects for `of`, seen or not, by stable id |
 | `find_visible` | `(of: Unit, position: Vector, radius: Num, filter: text)`, `filter` a filter | every role | core | since 1.0 | as `find`, of the units `of`'s team sees, every unit in a match with no vision; a bot's `of` is of its team's vision group |
 | `generate` | `(region)` | mode | core | planned | builds the map's region `region` through `on_generate` |
@@ -65,11 +66,13 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `own_units` | `(type: text)`, `type` a unit type | bot | orders | since 1.0 | the bot's own living units of `type`, by stable id, its sites among them |
 | `params` | read | every role | core | since 1.0 | the params: an ability's at its rank, a modifier's then its ability's, the mode's, or a bot's then the mode's |
 | `pick` | `(list: array)` | every role of the sim | core | since 1.0 | an entry of `list`, each as likely, from the secret stream |
+| `play_sound` | `(sound: text)`, `sound` a sound | mode | core | since 1.0 | plays `sound`, one the mode declares, flat for every player |
 | `player` | read | bot | orders | since 1.0 | the bot's own player |
 | `players` | read | every role | core | since 1.0 | the session's players, by slot, whatever controls each |
 | `purge` | `(unit, tag)` | every role of the sim | stats | planned | ends every modifier on `unit` that grants `tag` |
 | `quest` | `(player, id)` | every role of the sim | quests | planned | the stage of `player`'s quest `id`, `()` before it starts |
 | `quest_stage` | `(player, id, stage)` | every role of the sim | quests | planned | sets the stage of `player`'s quest `id` |
+| `random_int` | `(min: int, max: int)` | every role of the sim | core | since 1.0 | a whole number from `min` to `max`, both possible, each as likely, from the secret stream |
 | `range` | read | action | abilities | since 1.0 | the ability's range at its rank in meters, `()` for a global one |
 | `relation` | `(a: text, b: text)`, `a` a team, `b` a team | every role of the sim | core | since 1.0 | how team `a` regards team `b`, as the match began the call |
 | `remove_modifier` | `(m: Modifier)` | every role of the sim | stats | since 1.0 | ends the modifier of `m` at once |
@@ -87,6 +90,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `set_node_amount` | `(unit: Unit, amount: int)` | mode | production | since 1.0 | sets what the node `unit` holds to `amount`, a whole number from 0, as the call ends; nothing for a unit that is no node |
 | `set_out` | `(player: Player, out: bool)` | mode | core | since 1.0 | holds `player` out of play while `out`, as when every avatar it holds is dead |
 | `set_relation` | `(a: text, b: text, relation: Relation)`, `a` a team, `b` a team, `relation` a `Relation` | every role of the sim | core | since 1.0 | sets how teams `a` and `b` regard each other, their vision as it was |
+| `set_sound_volume` | `(sound: text, volume: Num)`, `sound` a sound | mode | core | since 1.0 | sets the volume of each play of `sound`, one the mode declares, those playing and those to come, to `volume`, 0 or more, in place of its event's |
 | `spawn_group` | `(team: text, path: text, from: PathEnd, types: array)`, `team` a team, `path` a path, `from` a `PathEnd` | mode | core | since 1.0 | spawns `types` of `team` in order at the end `from` of `path`, walking it from there |
 | `spawn_unit` | `(type: text, team: text, position: Vector)` or `(type: text, team: text, position: Vector, player: Player)` or `(type: text, team: text, position: Vector, player: Player, angle: Num)`, `type` a unit type, `team` a team | mode | core | since 1.0 | spawns a unit of `type` on `team` at `position`, within the map's bounds, owned by `player` if given, who plays on `team`, facing `angle` degrees from +x as a facing turns, 0 if not given, when the call ends, refused where its body would overlap a wall, a body that stands or one the call spawns; the new unit, for `grant` and its `.state` |
 | `state` | read | mode's own script | core | since 1.0 | the mode's state fields, by name, to read and write |
@@ -285,6 +289,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- |
 | `Relation` | `Hostile`, `Neutral`, `Friendly` |
 | `PathEnd` | `Start`, `End` |
+| `FadeBlend` | `Add`, `Subtract`, `Multiply`, `Saturate` |
 
 ## Hooks
 
@@ -432,6 +437,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `choices` | core | since 1.0 |
 | `inputs` | core | since 1.0 |
 | `timers` | core | since 1.0 |
+| `sounds` | core | since 1.0 |
 | `marker_params` | core | since 1.0 |
 | `marker_tags` | core | since 1.0 |
 | `state_version` | core | planned |

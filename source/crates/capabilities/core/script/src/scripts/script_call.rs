@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 
 use bevy_ecs::world::World;
 use campfire_math::{Num, Rng, RngStream};
@@ -72,6 +72,11 @@ impl ScriptCall {
     /// An index into `len` entries, each as likely.
     pub fn pick(&mut self, len: NonZeroUsize) -> usize {
         self.sequence().pick(len)
+    }
+
+    /// A whole number below `bound`, each as likely.
+    pub fn below(&mut self, bound: NonZeroU64) -> u64 {
+        self.sequence().below(bound)
     }
 
     /// The running call's drawer's sequence, opened at its first draw in the tick.

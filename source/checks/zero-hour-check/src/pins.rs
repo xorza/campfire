@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use campfire_bots::OrderUnsent;
 use campfire_client_files::{ClientUnits, StateAnimation};
-use campfire_common::{DeclaredName, PackageFingerprint};
+use campfire_common::{DeclaredName, PackageFingerprint, Tick};
 use campfire_import::{
     AnimationDropCause, BridgeDropCause, ButtonDropCause, ContainDropCause, CrateDropCause,
     DecoyDropCause, EffectDropCause, HealDropCause, HoleDropCause, MapScriptDropCause,
@@ -14,7 +14,7 @@ use campfire_import::{
     WindowDropCause,
 };
 use campfire_math::Num;
-use campfire_mode::MatchResult;
+use campfire_mode::{FadeBlend, MatchFade, MatchResult};
 use campfire_orders::OrderDropCause;
 use campfire_production::ProductionDropCause;
 use campfire_progression::ProgressionDropCause;
@@ -35,6 +35,9 @@ pub(crate) const FENCE_MAP: &str = "tournament_urban";
 
 /// The map the wall play plays, of fortress walls its scripts fell together.
 pub(crate) const WALL_MAP: &str = "fallen_empire";
+
+/// The lightning play's map, whose scripts flash and thunder in its rain.
+pub(crate) const LIGHTNING_MAP: &str = "eastern_everglades";
 
 /// The dock play's map, whose scripts set its supply docks' values.
 pub(crate) const DOCK_MAP: &str = "tournament_desert";
@@ -766,6 +769,17 @@ pub(crate) struct FenceSteps {
 pub(crate) struct WallSteps {
     pub(crate) arch_ticks: Option<u64>,
     pub(crate) neighbour_life: Option<i64>,
+}
+
+/// The lightning play's steps (map-scripts.md, A map's scripts run as its mode's): the mode's
+/// volume of each of its sounds after the match's first tick, by the sounds' place, none of one it
+/// left; the ticks from the start to the first flash; its fade; and the flashes of its bout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LightningSteps {
+    pub(crate) volumes: Vec<Option<Num>>,
+    pub(crate) first_flash: u64,
+    pub(crate) fade: Option<MatchFade>,
+    pub(crate) flashes: u64,
 }
 
 /// The dock play's steps (map-scripts.md, A map's scripts run as its mode's): what each of the
@@ -2040,6 +2054,32 @@ impl WallSteps {
         Self {
             arch_ticks: Some(0),
             neighbour_life: Some(800),
+        }
+    }
+}
+
+impl LightningSteps {
+    /// The play's measures: each sound at 200 % of its own volume, as the rain's first script
+    /// sets them in the first tick; the first flash in tick 396, as the script's stream draws 13
+    /// s for the first lightning, 390 frames, which expire in tick 391 (map-scripts.md, A timer
+    /// is a counter that counts down), and 5 frames to the bout's first flash; its fade, the
+    /// original's `f32` of 0.6, 10066330 / 2²⁴, falling to 0 over a rise of 1 frame, a hold of 2
+    /// and a fall of 2; and the 2 flashes the stream draws for the bout.
+    pub(crate) fn expected() -> Self {
+        let doubled = Some(Num::int(2));
+        Self {
+            volumes: vec![doubled; 3],
+            first_flash: 396,
+            fade: Some(MatchFade {
+                blend: FadeBlend::Add,
+                from: Num::from_bits(10_066_330),
+                to: Num::ZERO,
+                rise: 1,
+                hold: 2,
+                fall: 2,
+                start: Tick::new(396),
+            }),
+            flashes: 2,
         }
     }
 }

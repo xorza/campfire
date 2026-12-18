@@ -36,6 +36,9 @@ pub struct ModeData {
     pub inputs: BTreeMap<DeclaredName, InputType>,
     /// The names its script's timers take, in order.
     pub timers: BTreeSet<DeclaredName>,
+    /// The sounds its scripts play, each a sound of its effects by name, in order (map-scripts.md,
+    /// A mode's sounds are its declared ones).
+    pub sounds: BTreeSet<DeclaredName>,
     /// The params of its maps' markers its scripts read, which a map of the mode may lack, as a
     /// script serves every map of its mode.
     pub marker_params: BTreeSet<DeclaredName>,
@@ -78,6 +81,8 @@ pub struct ModePatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timers: Option<BTreeSet<DeclaredName>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub sounds: Option<BTreeSet<DeclaredName>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub marker_params: Option<BTreeSet<DeclaredName>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub marker_tags: Option<BTreeSet<DeclaredName>>,
@@ -112,6 +117,7 @@ impl Patched for ModeData {
             choices: patch.choices.unwrap_or_default(),
             inputs: patch.inputs.unwrap_or_default(),
             timers: patch.timers.unwrap_or_default(),
+            sounds: patch.sounds.unwrap_or_default(),
             marker_params: patch.marker_params.unwrap_or_default(),
             marker_tags: patch.marker_tags.unwrap_or_default(),
             state_version: patch.state_version,
@@ -274,6 +280,7 @@ pub(crate) mod internals {
                 choices: BTreeMap::new(),
                 inputs: BTreeMap::new(),
                 timers: BTreeSet::new(),
+                sounds: BTreeSet::new(),
                 marker_params: BTreeSet::new(),
                 marker_tags: BTreeSet::new(),
                 state_version: None,

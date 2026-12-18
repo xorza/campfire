@@ -64,6 +64,7 @@ use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
+use crate::zero_hour::map::map_scripts::{MapScriptsFile, NamedSound};
 use crate::zero_hour::map::road_pieces::RoadPieces;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -171,11 +172,13 @@ struct Looked<'r> {
 }
 
 /// The maps the import wrote, by name, the road pieces each draws, the bridges each lays, the
-/// files of the textures its bridges and its previews draw, and the text of each skirmish map's
-/// name, by its id.
+/// files of the textures its bridges and its previews draw, the text of each skirmish map's
+/// name, by its id, and the scripts of each map that runs some, whose data file waits for the
+/// sounds they play.
 #[derive(Debug)]
 struct WrittenMaps {
     maps: Vec<MapName>,
+    scripts: BTreeMap<MapName, MapScriptsFile<String>>,
     roads: BTreeMap<MapName, RoadPieces>,
     bridges: BTreeMap<MapName, MapBridgeCounts>,
     textures: BTreeSet<ArchivePath>,
@@ -183,21 +186,25 @@ struct WrittenMaps {
 }
 
 /// What the effects and the sounds read beside the looks: the weapons combat converted, the powers
-/// production converted, the closed unit types, and the skirmish's factions.
+/// production converted, the closed unit types, the skirmish's factions, and the maps' scripts,
+/// whose sounds they convert.
 #[derive(Debug, Clone, Copy)]
 struct LookSources<'a> {
     combat: &'a CombatImport,
     production: &'a ProductionImport,
     types: &'a ImportedTypes,
     start: &'a SkirmishStart,
+    maps: &'a BTreeMap<MapName, MapScriptsFile<String>>,
 }
 
-/// What the import's effects give past their file, which it wrote: the textures they draw, and
-/// the looks of the actions.
+/// What the import's effects give past their file, which it wrote: the textures they draw, the
+/// looks of the actions, and what the package made of each sound a map's scripts play, by the
+/// game's name, none of one it dropped.
 #[derive(Debug)]
 struct WrittenEffects {
     textures: BTreeSet<ArchivePath>,
     actions: BTreeMap<DeclaredName, ActionLook>,
+    map_sounds: BTreeMap<String, Option<DeclaredName>>,
 }
 
 impl<'r> GameWrite<'r> {
@@ -323,8 +330,21 @@ impl<'r> GameWrite<'r> {
             production: &production,
             types: &types,
             start: &start,
+            maps: &maps.scripts,
         };
         let mut effects = self.write_effects(sources, &mut looks, &mut stores)?;
+        // Each map's scripts, the sounds they play as the package names them, and the mode's
+        // sounds, those of every map (map-scripts.md, A mode's sounds are its declared ones).
+        let mut mode_sounds = BTreeSet::new();
+        for (map, file) in maps.scripts {
+            let file = file.named(&effects.map_sounds);
+            mode_sounds.extend(file.sounds.iter().filter_map(|sound| match sound {
+                NamedSound::Sound { sound } => Some(sound.clone()),
+                NamedSound::Lost(_) => None,
+            }));
+            self.writer
+                .write(MapFile::data_path(&map), Toml::write(&file).as_bytes())?;
+        }
         for (action, button) in panel.actions {
             if button == ButtonLook::default() {
                 continue;
@@ -379,6 +399,7 @@ impl<'r> GameWrite<'r> {
             crush: &types.crush(),
             upgrades: &upgrades,
             drones: &drones,
+            sounds: &mode_sounds,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(
@@ -483,6 +504,7 @@ impl<'r> GameWrite<'r> {
         let game = self.game;
         let mut written = WrittenMaps {
             maps: Vec::new(),
+            scripts: BTreeMap::new(),
             roads: BTreeMap::new(),
             bridges: BTreeMap::new(),
             textures: BTreeSet::new(),
@@ -580,10 +602,9 @@ impl<'r> GameWrite<'r> {
             }
             self.writer
                 .write(ClientObjects::path(&name), &imported.objects)?;
-            let scripts = &imported.scripts;
-            if let Some(file) = &scripts.file {
-                self.writer
-                    .write(MapFile::data_path(&name), Toml::write(file).as_bytes())?;
+            let scripts = imported.scripts;
+            if let Some(file) = scripts.file {
+                written.scripts.insert(name.clone(), file);
             }
             let parts = [
                 (&scripts.not_run, MapScriptDropCause::NotRun),
@@ -1157,6 +1178,7 @@ impl<'r> GameWrite<'r> {
             production,
             types,
             start,
+            maps,
         } = sources;
         let Stores {
             additions, losses, ..
@@ -1302,6 +1324,14 @@ impl<'r> GameWrite<'r> {
             superweapons,
         };
         let announcer = sounds.announcer(&announcer, losses)?;
+        // Each sound the maps' scripts play (map-scripts.md, A mode's sounds are its declared
+        // ones).
+        let mut map_sounds = BTreeMap::new();
+        for name in maps.values().flat_map(|file| &file.sounds) {
+            if !map_sounds.contains_key(name) {
+                map_sounds.insert(name.clone(), sounds.event(name, losses)?);
+            }
+        }
         let sound_file = sounds.sound_file(Some(music), announcer, losses)?;
         let textures = std::mem::take(&mut effects.textures);
         let file = EffectsFile::new(EffectsFields {
@@ -1312,7 +1342,11 @@ impl<'r> GameWrite<'r> {
         })?;
         self.writer.write(EffectsFile::path(), &file.encode())?;
         self.writer.write(SoundFile::path(), &sound_file.encode())?;
-        Ok(WrittenEffects { textures, actions })
+        Ok(WrittenEffects {
+            textures,
+            actions,
+            map_sounds,
+        })
     }
 
     /// The ground the wrecks fall to, by the game's gravity (02-engine-core.md, Wrecks move by the

@@ -16,14 +16,14 @@ use crate::pins::{
     CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps, DisableSteps, DockSteps, DrivenCounts,
     DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FenceSteps,
     FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
-    GunshipSteps, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LineSteps,
-    LookCounts, MapCounts, MapScriptCounts, MinesSteps, MissileTicks, OrdersSteps, PanelCounts,
-    PathSteps, PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps, RangerLook,
-    RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps,
-    ShellCounts, ShieldSteps, SkirmishAiBases, SkirmishAiCounts, SoundCounts, SpawnSteps, SpySteps,
-    StealSteps, StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps,
-    TerrainDrawn, ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, UpgradeSteps,
-    UpgradedCounts, WallSteps, WorkerSteps,
+    GunshipSteps, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LightningSteps,
+    LineSteps, LookCounts, MapCounts, MapScriptCounts, MinesSteps, MissileTicks, OrdersSteps,
+    PanelCounts, PathSteps, PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps,
+    RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps,
+    SetsSteps, ShellCounts, ShieldSteps, SkirmishAiBases, SkirmishAiCounts, SoundCounts,
+    SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps, SuperweaponSteps,
+    SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelGuardSteps,
+    TunnelSteps, UpgradeSteps, UpgradedCounts, WallSteps, WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -301,6 +301,9 @@ pub(crate) enum CheckFailure {
     /// The dock play's docks hold otherwise than the expected.
     #[display("it played the docks as {_0}")]
     DockPlay(Box<Differs<DockSteps>>),
+    /// The lightning play's volumes, flashes or fade differ from the expected.
+    #[display("it played the lightning as {_0}")]
+    LightningPlay(Box<Differs<LightningSteps>>),
     /// The wall play's scripts' kill or damage differ from the expected.
     #[display("it played the wall as {_0}")]
     WallPlay(Box<Differs<WallSteps>>),

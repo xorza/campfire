@@ -30,6 +30,7 @@ use crate::match_tallies::MatchTallies;
 use crate::mode_data::ModeData;
 use crate::mode_map::ModeMap;
 use crate::mode_queue::ModeQueues;
+use crate::mode_sound_id::ModeSoundId;
 use crate::mode_units::ModeUnits;
 use crate::player_control::PlayerControl;
 use crate::player_slot_picks::PlayerSlotPicks;
@@ -58,6 +59,7 @@ impl Module for ModeCore {
         d.names::<MarkerTag>(Self::marker_tags);
         d.names::<ChoiceId>(Self::choice_names);
         d.names::<TimerId>(Self::timer_names);
+        d.names::<ModeSoundId>(Self::sound_names);
         d.names::<TallyId>(TallyBook::names);
         d.own::<ModeQueues>();
         d.fact::<LoadoutRanks>(Self::loadout_ranks);
@@ -128,6 +130,19 @@ impl ModeCore {
             .given::<ModeData>()
             .expect("the load gives the mode's data");
         let names = data.timers.iter().map(DeclaredName::as_str);
+        Ok(Arc::new(Names::unique(names)))
+    }
+
+    /// The names of the mode's sounds, in their order.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a table's builder takes the build's signature"
+    )]
+    fn sound_names(cx: &BookCx<'_>) -> Result<Arc<Names<ModeSoundId>>, BookError> {
+        let data = cx
+            .given::<ModeData>()
+            .expect("the load gives the mode's data");
+        let names = data.sounds.iter().map(DeclaredName::as_str);
         Ok(Arc::new(Names::unique(names)))
     }
 

@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use crate::pins::{ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, MAP, WALL_MAP};
+use crate::pins::{ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, LIGHTNING_MAP, MAP, WALL_MAP};
 
 /// A play of the check, by the name its command line gives it.
 /// The golden file keys a play's work by the same name.
@@ -172,6 +172,8 @@ pub(crate) enum Play {
     Wall,
     /// Tournament Desert's scripts set its supply docks' values as the match starts.
     Docks,
+    /// Eastern Everglades' rain scripts set their sounds' volumes, then flash and thunder.
+    Lightning,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
@@ -185,6 +187,7 @@ impl Play {
             Self::Fence => FENCE_MAP,
             Self::Wall => WALL_MAP,
             Self::Docks => DOCK_MAP,
+            Self::Lightning => LIGHTNING_MAP,
             _ => MAP,
         }
     }

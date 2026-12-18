@@ -183,9 +183,6 @@ impl AiScript {
 }
 
 impl AiCall {
-    /// The comparisons, in the order of their numbers (`Parameter::LESS_THAN` to `NOT_EQUAL`).
-    const COMPARISONS: [&str; 6] = ["<", "<=", "==", ">=", ">", "!="];
-
     /// The kind of the test that a special power completed.
     const COMPLETED: &str = "player_completed_special_power";
 
@@ -318,7 +315,7 @@ impl AiCall {
                 }
                 ParamType::Comparison => {
                     let at = usize::try_from(int).map_err(|_| refused())?;
-                    let operator = Self::COMPARISONS.get(at).ok_or_else(refused)?;
+                    let operator = ParamType::COMPARISONS.get(at).ok_or_else(refused)?;
                     AiParam::Text((*operator).to_owned())
                 }
                 ParamType::Boolean => AiParam::Flag(int != 0),

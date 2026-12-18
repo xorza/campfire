@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 
 use campfire_math::Num;
 use campfire_values::{Block, TagProperty};
@@ -48,6 +48,15 @@ impl CoreApi {
                     "an entry of `list`, each as likely, from the secret stream",
                 ),
                 |ctx: &mut Ctx, list: ScriptList| Self::pick(ctx, &list),
+            )
+            .call(
+                MemberDecl::call(
+                    "random_int",
+                    &[&["min", "max"]],
+                    "a whole number from `min` to `max`, both possible, each as likely, from the \
+                     secret stream",
+                ),
+                |ctx: &mut Ctx, min: i64, max: i64| Self::random_int(ctx, min, max),
             );
         api.tag_property(
             TagProperty::Blocks(Block::Move),
@@ -135,6 +144,19 @@ impl CoreApi {
         let mut frame = ctx.drawing()?;
         let at = Self::draws(&mut frame).pick(len);
         Ok(list[at].clone())
+    }
+
+    /// Draws a whole number from `min` to `max`, each as likely, on the running call's sequence.
+    fn random_int(ctx: &Ctx, min: i64, max: i64) -> Checked<i64> {
+        let span = max
+            .checked_sub(min)
+            .and_then(|span| u64::try_from(span).ok())
+            .and_then(|span| span.checked_add(1))
+            .and_then(NonZeroU64::new)
+            .ok_or_else(|| ApiError::NotARange.fail())?;
+        let mut frame = ctx.drawing()?;
+        let offset = Self::draws(&mut frame).below(span);
+        Ok(min.wrapping_add_unsigned(offset))
     }
 
     fn draws(frame: &mut Frame) -> &mut ScriptCall {

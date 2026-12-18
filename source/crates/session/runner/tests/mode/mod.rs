@@ -437,6 +437,7 @@ mod progression;
 mod restore;
 mod roles;
 mod rules_scripts;
+mod sounds;
 mod start;
 mod tallies;
 mod timers;

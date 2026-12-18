@@ -155,3 +155,9 @@ type = "int_list"
 
 [state.map_groups]
 type = "bool_list"
+
+[state.map_counters]
+type = "int_list"
+
+[state.map_timers]
+type = "bool_list"

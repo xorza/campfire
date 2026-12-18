@@ -67,6 +67,7 @@ mod hole_play;
 mod import_check;
 mod import_stamp;
 mod jet_play;
+mod lightning_play;
 mod line_play;
 mod map_scripts_counted;
 mod match_play;

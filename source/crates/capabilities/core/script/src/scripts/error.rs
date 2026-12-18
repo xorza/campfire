@@ -97,6 +97,10 @@ pub enum ApiError {
     /// A pick from an empty list.
     #[error("pick from an empty list")]
     EmptyPick,
+    /// A draw between two whole numbers whose first is past its second, or whose span no
+    /// draw counts.
+    #[error("a draw's `min` past its `max`, or a span past every count")]
+    NotARange,
     /// A call that acts as its unit with no acting unit, as the mode's, or one that is gone.
     #[error("the call has no acting unit")]
     NoActingUnit,

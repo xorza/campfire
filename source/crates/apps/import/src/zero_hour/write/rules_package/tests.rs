@@ -55,6 +55,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             crush: &CrushImport::default(),
             upgrades: &UpgradeImport::default(),
             drones: &DroneImport::default(),
+            sounds: &BTreeSet::new(),
         }
         .data()
     };
@@ -163,6 +164,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         crush: &CrushImport::default(),
         upgrades: &UpgradeImport::default(),
         drones: &DroneImport::default(),
+        sounds: &BTreeSet::new(),
     }
     .data();
     assert!(
@@ -434,7 +436,7 @@ fn the_bot_and_the_mode_run_each_kind_the_import_counts_as_run() {
     for kind in AiCall::RUN {
         assert!(bot.contains(&format!("\"{kind}\"")), "{kind}");
     }
-    for kind in MapScripts::RUN {
+    for kind in MapScripts::RUN.map(|kind| kind.name) {
         assert!(mode.contains(&format!("\"{kind}\"")), "{kind}");
     }
     // A kind neither names is none of them.
