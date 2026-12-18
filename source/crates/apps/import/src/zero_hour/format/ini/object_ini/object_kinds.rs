@@ -56,7 +56,9 @@ pub(crate) struct ObjectKinds(u128);
 /// is ridden); and an object that collides with nothing, whose walker has no body (09-zero-hour.md,
 /// An object of no collision walks of no body); and an object a helipad makes, whose jet's
 /// ambient sound plays while it lives, as no jet's engines' does (09-zero-hour.md, A jet's
-/// engines run while it moves or burns).
+/// engines run while it moves or burns); and a tech building's base defense, which a sneak attack
+/// of the skirmish AI avoids as it avoids a faction's (skirmish-ai.md, A power fires at what the
+/// bot sees).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, NamedEnum)]
 pub(crate) enum ObjectKind {
     OptimizedTree,
@@ -134,6 +136,7 @@ pub(crate) enum ObjectKind {
     LowOverlappable,
     NoCollide,
     ProducedAtHelipad,
+    TechBaseDefense,
 }
 
 /// A mask of `KindOf` as a container's `AllowInsideKindOf` and `ForbidInsideKindOf` read it, and

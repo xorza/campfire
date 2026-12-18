@@ -295,6 +295,7 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         &names.structure,
         &names.wall,
         &names.base_defense,
+        &names.tech_base_defense,
         &names.infantry,
         &names.vehicle,
         &names.aircraft,

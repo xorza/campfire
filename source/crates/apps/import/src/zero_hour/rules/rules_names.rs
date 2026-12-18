@@ -76,11 +76,12 @@ pub(crate) struct RulesNames {
     /// The tag of a type that counts for a multiplayer victory (09-zero-hour.md, Defeat by the
     /// last building that counts).
     pub(crate) counts_for_victory: DeclaredName,
-    /// The tags of a structure, a wall, a base defense, infantry, a vehicle and an aircraft, of the
-    /// objects' `KindOf` and `FenceWidth`.
+    /// The tags of a structure, a wall, a base defense, a tech building's base defense, infantry, a
+    /// vehicle and an aircraft, of the objects' `KindOf` and `FenceWidth`.
     pub(crate) structure: DeclaredName,
     pub(crate) wall: DeclaredName,
     pub(crate) base_defense: DeclaredName,
+    pub(crate) tech_base_defense: DeclaredName,
     pub(crate) infantry: DeclaredName,
     pub(crate) vehicle: DeclaredName,
     pub(crate) aircraft: DeclaredName,
@@ -434,10 +435,11 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 52] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 53] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
+            (ObjectKind::TechBaseDefense, &self.tech_base_defense),
             (ObjectKind::Infantry, &self.infantry),
             (ObjectKind::Vehicle, &self.vehicle),
             (ObjectKind::Aircraft, &self.aircraft),
@@ -616,6 +618,7 @@ impl Default for RulesNames {
             enter: name("enter"),
             counts_for_victory: name("counts_for_victory"),
             base_defense: name("base_defense"),
+            tech_base_defense: name("tech_base_defense"),
             radar: name("radar"),
             camouflaged: AnyOf::new(vec![
                 tagged(&name("can_stealth"), false),

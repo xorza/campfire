@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::ini::special_power_ini::Superweapon;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
@@ -13,7 +14,7 @@ use crate::zero_hour::loss::skirmish_drop_cause::SkirmishDropCause;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::stages::production_import::ImportedAction;
 use crate::zero_hour::stages::science_import::ScienceImport;
-use crate::zero_hour::stages::skirmish_ai_file::AiNames;
+use crate::zero_hour::stages::skirmish_ai_file::{AiNames, AiPower, PowerAim};
 
 /// A side's scripts, as its data keeps them: those outside a group, then its groups.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -184,7 +185,7 @@ impl AiCall {
 
     /// The kinds of the conditions, then of the actions, that the rules package's bot runs,
     /// `packages/zero-hour/scripts/bot.rhai`, whose test finds each there.
-    pub(crate) const RUN: [&str; 66] = [
+    pub(crate) const RUN: [&str; 68] = [
         "condition_true",
         "flag",
         "counter",
@@ -197,6 +198,8 @@ impl AiCall {
         "player_power_compare_percent",
         "start_position_is",
         "skirmish_player_faction",
+        "skirmish_special_power_ready",
+        "skirmish_fire_special_power_at_most_cost",
         "player_acquired_science",
         "team_has_units",
         "named_not_destroyed",
@@ -256,8 +259,9 @@ impl AiCall {
     /// The call of `call`, of the script `script`, its kind written down when the bot does not run
     /// it: a whole number of a type whose value is one, a
     /// decimal of a real's, an angle's in radians or a percent's, a comparison's operator, a
-    /// boolean's flag, a point's three decimals, an object type's unit type, a science's perk and
-    /// an upgrade's modifier, each a lost name, written down, when the import made none of it, a
+    /// boolean's flag, a point's three decimals, an object type's unit type, a science's perk, an
+    /// upgrade's modifier and a special power's own name, whose actions `powers` keeps, each a lost
+    /// name, written down, when the import made none of it, a
     /// path's label in lower case, and every other type's text, which names the original's
     /// script, team, counter, flag, side, area or waypoint, or a list of object types the scripts
     /// build; an error for a real that holds no
@@ -305,6 +309,7 @@ impl AiCall {
                 ParamType::Boolean => AiParam::Flag(int != 0),
                 ParamType::ObjectType => names.object_type(text).map_err(|_| refused())?,
                 ParamType::Science => names.science(text),
+                ParamType::SpecialPower => names.power(text)?,
                 ParamType::Upgrade => names.upgrade(text),
                 // (skirmish-ai.md, A path's label is lower case)
                 ParamType::WaypointPath | ParamType::SkirmishWaypointPath => AiParam::Text(
@@ -344,6 +349,38 @@ impl AiNames<'_> {
             Some(perk) => AiParam::Text(perk.as_str().to_owned()),
             None => self.lost(science, SkirmishDropCause::NoPerk),
         }
+    }
+
+    /// The power `power`, as the game names it, of the actions its producers' buttons made, which
+    /// `powers` keeps with its cursor's radius and its aim; a lost name, written down, for one of
+    /// no action; an error for a radius past a `Num`.
+    fn power(&mut self, power: &str) -> Result<AiParam, ZeroHourError> {
+        let mut actions = (self.sources.production.power_actions())
+            .filter(|&(name, _)| name == power)
+            .map(|(_, action)| action.clone())
+            .collect::<Vec<_>>();
+        actions.sort();
+        actions.dedup();
+        let template = self.sources.rules.powers.named(power);
+        let Some(template) = template.filter(|_| !actions.is_empty()) else {
+            return Ok(self.lost(power, SkirmishDropCause::NoPower));
+        };
+        let radius = game_float::to_num(template.cursor_radius)
+            .map_err(|_| ZeroHourError::SkirmishParam(power.to_owned()))?;
+        let aim = if template.mines {
+            PowerAim::Mines
+        } else if template.superweapon == Some(Superweapon::SneakAttack) {
+            PowerAim::Sneak
+        } else {
+            PowerAim::Value
+        };
+        let held = AiPower {
+            actions,
+            radius,
+            aim,
+        };
+        self.powers.insert(power.to_owned(), held);
+        Ok(AiParam::Text(power.to_owned()))
     }
 
     /// The modifier of the upgrade `upgrade`, which its research gives and whose action is

@@ -1183,6 +1183,19 @@ pub(crate) mod samples {
             made.powered.insert((producer, power.to_owned()), action);
             made
         }
+
+        /// It with the action `action` made of the power `power` of `producer`, a toggle, as a
+        /// reader of the powers' actions alone sees it.
+        pub(crate) fn with_power(mut self, producer: &str, power: &str, action: &str) -> Self {
+            let action = DeclaredName::new(action).unwrap();
+            let made = ImportedAction {
+                keys: ActionKeys::new(Targeting::None),
+                made: MadeSection::Toggle,
+            };
+            self.actions.insert(action.clone(), made);
+            (self.powered).insert((TypeName::named(producer), power.to_owned()), action);
+            self
+        }
     }
 }
 

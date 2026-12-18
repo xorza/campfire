@@ -140,9 +140,10 @@ impl BotApi {
             bot(MemberDecl::call(
                 "can_start",
                 &[&["unit", "action"]],
-                "whether `unit`, the bot's own, may start the train or the build of its slot \
-                     that holds the action `action`, of any package, as the think began, as the \
-                     order's own checks find it; a build's place its order finds",
+                "whether `unit`, the bot's own, may start the train, the build or the cast of \
+                     its slot that holds the action `action`, of any package, as the think \
+                     began, as the order's own checks find it; a build's place and a cast's \
+                     point its order finds, and a cast at a unit is never listed",
             )),
             |ctx: &mut Ctx, unit: Unit, action: ScriptText| Self::can_start(ctx, &unit, &action),
         )

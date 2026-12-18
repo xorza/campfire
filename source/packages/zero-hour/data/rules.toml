@@ -156,6 +156,9 @@ damage_scale = { stat = "damage_taken", spares = [
 
 [tags.base_defense]
 
+# A tech building's base defense, of `KindOf = TECH_BASE_DEFENSE`, which a sneak attack avoids.
+[tags.tech_base_defense]
+
 [tags.infantry]
 
 # A vehicle, of `KindOf = VEHICLE`, whose powers' bursts heal it.

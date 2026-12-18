@@ -66,6 +66,8 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
                 },
                 value(ParamType::SkirmishWaypointPath, 0, "Center"),
                 value(ParamType::WaypointPath, 0, "Tank3 Path"),
+                value(ParamType::SpecialPower, 0, "SuperweaponClusterMines"),
+                value(ParamType::SpecialPower, 0, "SuperweaponGone"),
             ],
         }],
     };

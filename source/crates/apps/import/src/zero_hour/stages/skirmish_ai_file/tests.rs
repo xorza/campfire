@@ -122,7 +122,23 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         perks: BTreeMap::from([(name("science_paradrop1"), perk)]),
         ..ScienceImport::default()
     };
-    let production = ProductionImport::researching("Upgrade_AmericaTOWMissile");
+    // The cluster mines, of a cursor of 125, made twice, of China's command center and of its
+    // general's, a third time of the first's again; the gone power, of a template but no action.
+    rules
+        .powers
+        .read(
+            b"SpecialPower SuperweaponClusterMines\n  Enum = SPECIAL_CLUSTER_MINES\n\
+        RadiusCursorRadius = 125\nEnd\nSpecialPower SuperweaponGone\nEnd\n",
+        )
+        .unwrap();
+    let mines = "SuperweaponClusterMines";
+    let production = ProductionImport::researching("Upgrade_AmericaTOWMissile")
+        .with_power(
+            "nuke_chinacommandcenter",
+            mines,
+            "power_superweaponclustermines_2",
+        )
+        .with_power("chinacommandcenter", mines, "power_superweaponclustermines");
     let sources = SkirmishAiSources {
         rules: &rules,
         start: &start,
@@ -229,8 +245,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     assert_eq!(file.garrisons, [name("house")]);
     // Each parameter by its type: the counter's name, the comparison's operator, the integer,
     // the object type's unit type, the point, the perk, the science of no perk lost, the
-    // upgrade's modifier, the upgrade of no research lost, the flag, the real, and the paths in
-    // lower case.
+    // upgrade's modifier, the upgrade of no research lost, the flag, the real, the paths in
+    // lower case, the power by its own name and the power of no action lost.
     let text = |text: &str| AiParam::Text(text.to_owned());
     let lost = |lost: &str| {
         AiParam::Lost(LostName {
@@ -271,7 +287,24 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             AiParam::Decimal(decimal("2.5")),
             text("center"),
             text("tank3 path"),
+            text("SuperweaponClusterMines"),
+            lost("SuperweaponGone"),
         ]
+    );
+    // The mines keep their actions in order, each once, their cursor's radius and their aim.
+    assert_eq!(
+        file.powers,
+        BTreeMap::from([(
+            mines.to_owned(),
+            AiPower {
+                actions: vec![
+                    name("power_superweaponclustermines"),
+                    name("power_superweaponclustermines_2"),
+                ],
+                radius: Num::int(125),
+                aim: PowerAim::Mines,
+            }
+        )])
     );
     let group = &america.groups[0];
     assert_eq!(
@@ -303,6 +336,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         [
             dropped("SCIENCE_Gone", SkirmishDropCause::NoPerk),
             dropped("Upgrade_Gone", SkirmishDropCause::NoResearch),
+            dropped("SuperweaponGone", SkirmishDropCause::NoPower),
             dropped("move_to", SkirmishDropCause::NotRun),
             dropped("AmericaVehicleHumvee", SkirmishDropCause::NoType),
             dropped("AmericaPatriotBattery", SkirmishDropCause::NoObject),
@@ -343,6 +377,7 @@ fn a_text_that_reads_as_a_number_is_refused() {
         sources,
         losses: &mut losses,
         structures: BTreeMap::new(),
+        powers: BTreeMap::new(),
     };
     assert_eq!(names.text("Top").unwrap(), "Top");
     assert!(matches!(

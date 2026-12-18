@@ -645,6 +645,9 @@ fn holds(ctx, condition) {
         }
         "team_has_units" => this.team_has_units(p.at(0)),
         "named_not_destroyed" => this.named_unit(ctx, p.at(0)) != (),
+        "skirmish_special_power_ready" => {
+            this.side(p.at(0)) == this.seen.me && this.power_ready(ctx, p.text_at(1)) != ()
+        }
         "skirmish_unowned_faction_unit_exists" => {
             let eye = this.seen.eye;
             let count = 0;
@@ -939,6 +942,11 @@ fn act_one(ctx, action) {
             this.capture_nearest(ctx, this.team_named(p.at(0)));
         }
         "team_exit_all" => this.exit_all(ctx, this.team_named(p.at(0))),
+        "skirmish_fire_special_power_at_most_cost" => {
+            if this.side(p.at(0)) == this.seen.me {
+                this.fire_power(ctx, p.text_at(1));
+            }
+        }
         "no_op" | "music_set_track" | "player_enable_base_construction"
             | "player_enable_unit_construction" => (),
         _ => (),
@@ -1281,6 +1289,238 @@ fn build_defense(ctx, kind, flank) {
         this.defense.front += 1;
     }
     this.build_first(kind, center + (toward * ring).rotated(angle));
+}
+
+// The first of the bot's units, in their order, that may start an action of the power `name`, as
+// `ctx.can_start` finds it, with the action, its slot's, and the power; `()` with none, or for a power the
+// import made no action of. As `evaluateSkirmishSpecialPowerIsReady` takes a power its unit's
+// science, its construction, its disabling and its timer allow (skirmish-ai.md, A power fires at
+// what the bot sees).
+fn power_ready(ctx, name) {
+    let power = if name != () { this.seen.data.get("powers").get(name) };
+    if power == () {
+        return ();
+    }
+    let actions = power.get("actions");
+    for unit in this.seen.me.units {
+        for at in 0..actions.len() {
+            if ctx.can_start(unit, actions.at(at)) {
+                return #{ unit: unit, slot: actions.at(at), power: power };
+            }
+        }
+    }
+    ()
+}
+
+// Fires the power `name` of the first unit that may, as `doSkirmishFireSpecialPowerAtMostCost`
+// fires the first of each team, whose buildings, the powers' holders, are all in its default team:
+// cluster mines at its own base's entrance, a sneak attack's tunnel by its build's place at the
+// point of the enemy's most value that its defenses and its army leave, and any other at the
+// point of the enemy's most value, each of a radius of 50 at least; nothing with no enemy, or with
+// no point of any value (skirmish-ai.md, A power fires at what the bot sees).
+fn fire_power(ctx, name) {
+    let ready = this.power_ready(ctx, name);
+    let foe = this.seen.foe;
+    if ready == () || foe == () {
+        return;
+    }
+    let power = ready.power;
+    let radius = power.get("radius");
+    if radius < 50 {
+        radius = 50;
+    }
+    let aim = power.get("aim");
+    let at = if aim == "mines" {
+        this.mines_point(ctx, foe)
+    } else {
+        this.value_point(ctx, foe, radius, aim != "sneak")
+    };
+    if at == () {
+        return;
+    }
+    if aim == "sneak" {
+        let near = #{ near: [at.x, at.z], gap: ctx.params.place_gap, steps: ctx.params.place_steps };
+        let target = #{ point: #{ at: near, angle: 0 } };
+        ctx.order([ready.unit], #{ orders: #{ build: #{ slot: ready.slot, target: target } } });
+    } else {
+        let target = #{ point: [at.x, at.z] };
+        ctx.order([ready.unit], #{ orders: #{ slot: #{ slot: ready.slot, target: target } } });
+    }
+}
+
+// Where cluster mines land, as `AISkirmishPlayer::computeSuperweaponTarget` lays them: from the
+// base's center, its radius towards the waypoint nearest it of its start's path `Center<n>`,
+// `Flank<n>` or `Backdoor<n>`, drawn, or with none towards the middle of `foe`'s structures the
+// bot sees, else `foe`'s start.
+fn mines_point(ctx, foe) {
+    let center = this.base_center();
+    let mode = this.random(0, 2);
+    let label = if mode == 1 { "flank" } else if mode == 2 { "backdoor" } else { "center" };
+    let place = start_place(ctx, this.seen.me);
+    let way = if place != () { this.way_on(ctx, `${label}${place + 1}`, center) };
+    let goal = if way != () { way.position } else {
+        let bounds = structure_bounds(foe);
+        if bounds != () {
+            vector((bounds.lo.x + bounds.hi.x) / 2, 0, (bounds.lo.z + bounds.hi.z) / 2)
+        } else {
+            start_point(ctx, foe)
+        }
+    };
+    let toward = if goal != () { center.direction_to(vector(goal.x, center.y, goal.z)) };
+    if toward == () {
+        return center;
+    }
+    center + toward * this.seen.ai.get("base").get("radius")
+}
+
+// The corners of the box of `player`'s structures the bot sees on the ground plane, `lo` and
+// `hi`; `()` with none.
+fn structure_bounds(player) {
+    let lo = ();
+    let hi = ();
+    for unit in player.units {
+        if !unit.has_tag("structure") {
+            continue;
+        }
+        let at = unit.position;
+        if lo == () {
+            lo = #{ x: at.x, z: at.z };
+            hi = #{ x: at.x, z: at.z };
+        } else {
+            if at.x < lo.x { lo.x = at.x; }
+            if at.z < lo.z { lo.z = at.z; }
+            if at.x > hi.x { hi.x = at.x; }
+            if at.z > hi.z { hi.z = at.z; }
+        }
+    }
+    if lo == () { () } else { #{ lo: lo, hi: hi } }
+}
+
+// The point of `foe`'s most value a power of `radius` lands on, as `AIPlayer::
+// computeSuperweaponTarget` finds it, of the units of `foe` the bot sees: over the box of their
+// structures, or with none the whole map, a grid of at most 10 by 10, walked from a corner drawn,
+// takes the point of the most value within twice the radius; then 11 points along its diagonal,
+// a tenth of the radius apart, take the most within the radius, a tie the middle of its points,
+// as the original's second search steps both axes by its first. With `military`, every unit counts
+// its cost, but an aircraft in the air; without, as a sneak attack aims, a defense and an army
+// count against it. `foe`'s start when the bot sees none of its units; `()` when no point holds
+// any value.
+fn value_point(ctx, foe, radius, military) {
+    let units = foe.units;
+    if units.is_empty() {
+        return start_point(ctx, foe);
+    }
+    let bounds = structure_bounds(foe);
+    if bounds == () {
+        let min = ctx.map.min;
+        let max = ctx.map.max;
+        bounds = #{ lo: #{ x: min.x, z: min.z }, hi: #{ x: max.x, z: max.z } };
+    }
+    let lo = bounds.lo;
+    let hi = bounds.hi;
+    // The original narrows the box by the radius across x alone.
+    lo.x += radius;
+    hi.x -= radius;
+    if hi.x < lo.x {
+        lo.x = (lo.x + hi.x) / 2;
+        hi.x = lo.x;
+    }
+    if hi.z < lo.z {
+        lo.z = (lo.z + hi.z) / 2;
+        hi.z = lo.z;
+    }
+    let width = hi.x - lo.x;
+    let height = hi.z - lo.z;
+    let x_count = (width / radius).ceil() + 1;
+    let z_count = (height / radius).ceil() + 1;
+    if x_count > 10 { x_count = 10; }
+    if z_count > 10 { z_count = 10; }
+    let corner = this.random(1, 4);
+    let x_delta = if corner == 1 || corner == 3 { 1 } else { -1 };
+    let z_delta = if corner <= 2 { 1 } else { -1 };
+    let x_start = if x_delta == 1 { 0 } else { x_count };
+    let z_start = if z_delta == 1 { 0 } else { z_count };
+    let best = ();
+    let cash = -1;
+    let x_index = x_start;
+    for x in 0..x_count {
+        let z_index = z_start;
+        for z in 0..z_count {
+            let at = vector(lo.x + width * x_index / x_count, 0, lo.z + height * z_index / z_count);
+            let value = this.value_at(ctx, units, at, radius * 2, military);
+            if value > cash {
+                cash = value;
+                best = at;
+            }
+            z_index += z_delta;
+        }
+        x_index += x_delta;
+    }
+    if best == () {
+        return ();
+    }
+    cash = -1;
+    let sum = ();
+    let count = 0;
+    for step in 0..11 {
+        let offset = (step - 5) * radius / 10;
+        let at = vector(best.x + offset, 0, best.z + offset);
+        let value = this.value_at(ctx, units, at, radius, military);
+        if value > cash {
+            cash = value;
+            sum = at;
+            count = 1;
+        } else if value == cash {
+            sum = sum + at;
+            count += 1;
+        }
+    }
+    if sum == () { () } else { sum * (num(1) / count) }
+}
+
+// The value of `units` within `radius` of `at`, as `AIPlayer::getPlayerSuperweaponValue` counts
+// it, of a radius of 40 at least, four of the pathfinder's cells, one on its edge among them: each
+// unit's cost at the bot's own prices, by 1 at its middle to 0.5 at the edge; a command center's
+// and a superweapon's a tenth for each of the two it is, as no power kills them, or without
+// `military` five times, as a sneak attack seeks them; and without `military` a defense's and an
+// army's five times against it, an army's of neither dozers nor gatherers; with `military`,
+// nothing of an aircraft in the air. Rounded toward 0, as the original returns its sum as a whole
+// number.
+fn value_at(ctx, units, at, radius, military) {
+    if radius < 40 {
+        radius = 40;
+    }
+    let cash = num(0);
+    for unit in units {
+        let against = false;
+        if !military {
+            if unit.has_tag("base_defense") || unit.has_tag("tech_base_defense") {
+                against = true;
+            } else if (unit.has_tag("vehicle") || unit.has_tag("infantry"))
+                && !unit.has_tag("dozer") && !unit.has_tag("harvester") {
+                against = true;
+            }
+        } else if unit.has_tag("aircraft") && unit.has_tag("air_target") {
+            continue;
+        }
+        let position = vector(unit.position.x, 0, unit.position.z);
+        if !at.is_within(position, radius) {
+            continue;
+        }
+        let factor = num(1) - at.distance_to(position) / (radius * 2);
+        let value = num(this.cost_of(ctx, unit.unit_type));
+        for prime in ["command_center", "superweapon"] {
+            if unit.has_tag(prime) {
+                value = if military { value / 10 } else { value * 5 };
+            }
+        }
+        if against {
+            cash -= factor * value * 5;
+        } else {
+            cash += factor * value;
+        }
+    }
+    whole(cash)
 }
 
 // Builds `kind` at the instance `id`'s middle, as `buildSpecificBuildingNearestTeam` builds at

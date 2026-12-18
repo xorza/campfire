@@ -31,8 +31,9 @@ pub(crate) mod ai_script;
 /// The skirmish AI's data: the values of its timing, each faction's, by the faction's name, each
 /// structure its data names and each supply source, by unit type, the supply sources, the
 /// structures a supply dock module gives, which the AI expands to (`AIPlayer::findSupplyCenter`),
-/// and the garrisons, the structures of a `GarrisonContain`, which a team garrisons
-/// (`ActionManager::canPlayerGarrison`).
+/// the garrisons, the structures of a `GarrisonContain`, which a team garrisons
+/// (`ActionManager::canPlayerGarrison`), and each special power its scripts name, by the game's
+/// name of it, as a script's parameter names it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkirmishAiFile {
     pub(crate) values: AiValues,
@@ -40,6 +41,28 @@ pub struct SkirmishAiFile {
     pub(crate) structures: BTreeMap<DeclaredName, AiStructure>,
     pub(crate) supply_sources: Vec<DeclaredName>,
     pub(crate) garrisons: Vec<DeclaredName>,
+    pub(crate) powers: BTreeMap<String, AiPower>,
+}
+
+/// A special power, as the AI fires it: the actions each producer's button of it made, in order,
+/// the radius of the cursor that aims it, and how the AI picks its point
+/// (skirmish-ai.md, A power fires at what the bot sees).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct AiPower {
+    pub(crate) actions: Vec<DeclaredName>,
+    pub(crate) radius: Num,
+    pub(crate) aim: PowerAim,
+}
+
+/// How the AI picks a power's point, as `computeSuperweaponTarget` does: at the point of its
+/// enemy's most value, at its own base's entrance, as it lays cluster mines, or, for a sneak
+/// attack, at the point of its enemy's most value its defenses and its army leave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PowerAim {
+    Value,
+    Mines,
+    Sneak,
 }
 
 /// A structure, as the AI places it: the radius of its bounding circle, which its base's circle,
@@ -175,6 +198,8 @@ pub(crate) struct AiNames<'a> {
     losses: &'a mut LossLog,
     /// Each structure a name resolved to, as the file's `structures`.
     structures: BTreeMap<DeclaredName, AiStructure>,
+    /// Each power a name resolved to, as the file's `powers`.
+    powers: BTreeMap<String, AiPower>,
 }
 
 impl SkirmishAiFile {
@@ -197,6 +222,7 @@ impl SkirmishAiFile {
             sources,
             losses,
             structures: BTreeMap::new(),
+            powers: BTreeMap::new(),
         };
         let mut factions = BTreeMap::new();
         for faction in &sources.start.factions {
@@ -269,6 +295,7 @@ impl SkirmishAiFile {
             structures: names.structures,
             supply_sources,
             garrisons,
+            powers: names.powers,
         })
     }
 }
