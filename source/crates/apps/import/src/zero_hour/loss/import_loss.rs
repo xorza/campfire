@@ -64,6 +64,13 @@ pub enum ImportLoss {
     /// other is not, which play as the relation of either, an enemy's first (campaign.md, A pair's
     /// relation is either side's, an enemy's first).
     Relation { map: MapName, sides: String },
+    /// A campaign of no mission, or of a mission whose map the import does not write, by its name
+    /// and the map's path, which no button plays (campaign.md, A campaign is the shell's list of
+    /// missions).
+    Campaign {
+        campaign: String,
+        map: Option<String>,
+    },
     /// A map's road segments of a type the import does not draw (09-zero-hour.md, A road's type is
     /// `Roads.ini`'s).
     Road { map: MapName, dropped: DroppedRoads },
@@ -232,6 +239,12 @@ impl Display for ImportLoss {
                 f,
                 "two of a map's sides that regard each other apart play as one relation: {map}, \
                  {sides}"
+            ),
+            Self::Campaign { campaign, map } => write!(
+                f,
+                "a campaign of no mission, or of a map not imported, is not played: {campaign}, \
+                 {}",
+                map.as_deref().unwrap_or("no mission")
             ),
             Self::Road { map, dropped } => {
                 write!(f, "a map's road segments are not drawn: {map}, {dropped}")

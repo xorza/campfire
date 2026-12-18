@@ -305,6 +305,18 @@ pub enum ShellFileError {
     /// A button opens the lobby, and the file holds none.
     #[error("the button {0} opens a lobby the shell lacks")]
     NoLobby(DeclaredName),
+    /// A button picks this campaign, which the file lacks.
+    #[error("a button picks the campaign {0}, which the shell lacks")]
+    NoCampaign(DeclaredName),
+    /// A button plays the picked campaign, and the file holds none.
+    #[error("the button {0} plays a campaign of a shell of none")]
+    NoCampaigns(DeclaredName),
+    /// The file names this campaign twice.
+    #[error("the shell names the campaign {0} twice")]
+    CampaignTwice(DeclaredName),
+    /// This campaign holds no mission.
+    #[error("the campaign {0} holds no mission")]
+    NoMission(DeclaredName),
 }
 
 /// Why a shell file's lobby is refused.

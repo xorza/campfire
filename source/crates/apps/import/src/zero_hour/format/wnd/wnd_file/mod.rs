@@ -804,10 +804,22 @@ pub(crate) mod samples {
                     "ButtonExit",
                 ],
             ),
-            menu("MapBorder", &["ButtonSkirmish", "ButtonSingleBack"]),
+            menu(
+                "MapBorder",
+                &[
+                    "ButtonSkirmish",
+                    "ButtonSingleBack",
+                    "ButtonUSA",
+                    "ButtonGLA",
+                    "ButtonChina",
+                ],
+            ),
             menu("MapBorder1", &["ButtonNetwork", "ButtonMultiBack"]),
             menu("MapBorder3", &["ButtonLoadReplayBack"]),
-            menu("MapBorder4", &["ButtonDiffBack"]),
+            menu(
+                "MapBorder4",
+                &["ButtonDiffBack", "ButtonEasy", "ButtonMedium", "ButtonHard"],
+            ),
         ];
         let root = window(
             "USER",

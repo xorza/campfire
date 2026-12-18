@@ -33,10 +33,11 @@ pub use crate::window_vitals::load_vitals::LoadSection;
 pub use crate::window_vitals::pass_clocks::PassSection;
 
 use crate::client_module::ClientEnd;
-use crate::command_line::{Args, ClientJob, CommandLine, ConsoleArg};
+use crate::command_line::{Args, ClientJob, CommandLine, ConsoleArg, OutcomeArg};
 use crate::connection::Connection;
 use crate::error::ClientLaunchError;
 use crate::link_watch::LinkWatchPlugin;
+use crate::outcome_out::OutcomeOutPlugin;
 use crate::shell::ShellPlugin;
 
 mod action_names;
@@ -67,6 +68,7 @@ mod link_watch;
 mod local_keys;
 mod name_texts;
 mod orders;
+mod outcome_out;
 mod own_player;
 mod own_result;
 mod perk_panel;
@@ -142,6 +144,7 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
     let stdio = args
         .console
         .map(|ConsoleArg::Stdio| ConsoleStdio::open(GameRole::Client, tap));
+    let outcome = args.outcome;
     let packages = Arc::new(ModePackages::at(
         &PackageDir::new(&args.mode),
         args.map.as_ref(),
@@ -199,6 +202,9 @@ fn launch(tap: &LogTap, process: Option<ProcessVitals>) -> Result<ExitCode, Clie
     if let Some(stdio) = stdio {
         app.insert_resource(stdio);
         app.init_resource::<ClientConsole>();
+    }
+    if outcome == Some(OutcomeArg::Stdout) {
+        app.add_plugins(OutcomeOutPlugin);
     }
     let client = SimClientPlugin::spawn(app.world_mut());
     connection.link(&mut app, client)?;

@@ -40,6 +40,7 @@ use crate::shell::setup_binding::SetupBinding;
 use crate::shell::setup_screen::SetupScreenPlugin;
 use crate::shell::setup_state::{SetupPlay, SetupState};
 use crate::shell::shell_binding::{BoundAction, ShellBinding};
+use crate::shell::shell_campaigns::ShellCampaigns;
 use crate::shell::shell_maps::ShellMaps;
 use crate::shell::shell_screen::ShellScreen;
 use crate::shell::shell_settings::ShellSettings;
@@ -49,6 +50,7 @@ use crate::window_layouts::WindowLayoutsPlugin;
 use crate::window_layouts::drawn_layout::DrawnLayout;
 use crate::window_layouts::layout_sources::LayoutSources;
 
+mod campaign_run;
 mod layout_places;
 pub(crate) mod lobby_binding;
 pub(crate) mod lobby_lines;
@@ -63,6 +65,7 @@ pub(crate) mod setup_binding;
 pub(crate) mod setup_screen;
 pub(crate) mod setup_state;
 pub(crate) mod shell_binding;
+mod shell_campaigns;
 mod shell_file;
 pub(crate) mod shell_maps;
 pub(crate) mod shell_screen;
@@ -97,6 +100,15 @@ struct ShowsMenu {
     at: usize,
     menus: Arc<[Entity]>,
 }
+
+/// A button of the main menu that picks the campaign at its place among the shell's.
+#[derive(Component, Debug)]
+struct PicksCampaign(usize);
+
+/// A button of the main menu that plays the picked campaign at the option's value at its place
+/// among the binding's `plays`.
+#[derive(Component, Debug)]
+struct PlaysCampaign(usize);
 
 impl ShellMode {
     /// The sources a layout of the mode reads, its images loaded by `assets`.
@@ -140,7 +152,8 @@ impl ShellPlugin {
         let file: ShellFile = shell_file::read(files, &ShellFile::path())?;
         let menu = file.main_menu();
         let layout = shell_file::read(files, &LayoutFile::path(menu.layout()))?;
-        let menus = ShellBinding::bind(menu, &layout).map_err(ShellLoadError::Bind)?;
+        let menus =
+            ShellBinding::bind(menu, file.campaigns(), &layout).map_err(ShellLoadError::Bind)?;
         let mut app = App::new();
         let settings = player_settings::read(&ClientLayout::at(args.data.clone()));
         if let Some(setup) = file.setup() {
@@ -176,8 +189,18 @@ impl ShellPlugin {
             }));
             app.insert_resource(binding);
         }
-        if file.setup().is_some() || file.lobby().is_some() {
-            app.insert_resource(ShellMaps::of(&mode, &texts)?);
+        let sets_up = file.setup().is_some() || file.lobby().is_some();
+        if sets_up || !file.campaigns().is_empty() {
+            let maps = mode
+                .maps()
+                .map_err(|error| ShellLoadError::Maps(Box::new(error)))?;
+            if !file.campaigns().is_empty() {
+                let (campaigns, plays) = (file.campaigns(), &menus.plays);
+                app.insert_resource(ShellCampaigns::of(campaigns, plays, &maps, mode.data())?);
+            }
+            if sets_up {
+                app.insert_resource(ShellMaps::of(&mode, &texts, maps)?);
+            }
             app.insert_resource(MatchProgram::own().map_err(ShellLoadError::Program)?);
             app.insert_resource(args.clone());
         }
@@ -259,6 +282,20 @@ impl ShellPlugin {
                     BoundAction::Lobby => {
                         entity.observe(Self::open_lobby);
                     }
+                    BoundAction::Campaign { campaign, show } => {
+                        entity.insert((
+                            ShowsMenu {
+                                at: show,
+                                menus: Arc::clone(&shown),
+                            },
+                            PicksCampaign(campaign),
+                        ));
+                        entity.observe(Self::show).observe(Self::pick_campaign);
+                    }
+                    BoundAction::PlayCampaign(at) => {
+                        entity.insert(PlaysCampaign(at));
+                        entity.observe(Self::play_campaign);
+                    }
                     BoundAction::Leave => {
                         entity.observe(Self::leave);
                     }
@@ -313,6 +350,43 @@ impl ShellPlugin {
     fn open_lobby(click: On<'_, '_, PointerClick>, mut screen: ResMut<'_, ShellScreen>) {
         if click.button == PointerButton::Primary {
             *screen = ShellScreen::Lobby;
+        }
+    }
+
+    /// Picks the campaign a clicked button picks, whose drop-down it shows.
+    fn pick_campaign(
+        click: On<'_, '_, PointerClick>,
+        buttons: Query<'_, '_, &PicksCampaign>,
+        mut campaigns: ResMut<'_, ShellCampaigns>,
+    ) {
+        if click.button == PointerButton::Primary {
+            let button = buttons
+                .get(click.entity)
+                .expect("a campaign's button picks one");
+            campaigns.pick(button.0);
+        }
+    }
+
+    /// Plays the picked campaign from its first mission at the clicked button's value of its
+    /// option; nothing before a pick.
+    fn play_campaign(
+        click: On<'_, '_, PointerClick>,
+        buttons: Query<'_, '_, &PlaysCampaign>,
+        (menus, campaigns): (Res<'_, ShellMenus>, Res<'_, ShellCampaigns>),
+        (program, args): (Res<'_, MatchProgram>, Res<'_, ShellArgs>),
+        mut commands: Commands<'_, '_>,
+    ) {
+        if click.button != PointerButton::Primary {
+            return;
+        }
+        let button = buttons
+            .get(click.entity)
+            .expect("a play's button plays a campaign");
+        let Some(run) = campaigns.run(menus.0.plays[button.0].clone()) else {
+            return;
+        };
+        if let Some(played) = program.play_campaign(run, &args) {
+            commands.insert_resource(played);
         }
     }
 

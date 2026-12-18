@@ -1,28 +1,34 @@
 use std::env;
 use std::ffi::OsString;
-use std::io;
+use std::io::{self, Read as _};
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use bevy::ecs::entity::Entity;
 use bevy::ecs::query::With;
 use bevy::ecs::resource::Resource;
-use bevy::ecs::system::{Commands, Query, ResMut};
+use bevy::ecs::system::{Commands, Query, Res, ResMut};
 use bevy::window::{PrimaryWindow, Window};
 use bevy::winit::{UpdateMode, WinitSettings};
 use campfire_common::ErrorReport;
 use tracing::{error, info};
 
+use crate::command_line::ShellArgs;
+use crate::own_result::OwnResult;
+use crate::shell::campaign_run::CampaignRun;
+
 /// The client's own program, which plays the shell's matches.
 #[derive(Resource, Debug)]
 pub(crate) struct MatchProgram(pub(crate) PathBuf);
 
-/// The match the shell plays, a process of its own, while which the shell has no window
-/// (02-engine-core.md, A match is the shell's child process).
+/// The match the shell plays, a process of its own, while which the shell has no window, and the
+/// campaign it is a mission of, whose victory plays the next (02-engine-core.md, A match is the
+/// shell's child process; campaign.md, A mission's end reaches the shell).
 #[derive(Resource, Debug)]
 pub(crate) struct MatchProcess {
     child: Child,
+    campaign: Option<CampaignRun>,
 }
 
 /// How often the shell looks whether its match ended: often enough that its window follows the
@@ -41,8 +47,28 @@ impl MatchProgram {
 
     /// Starts the match of the command line `line`; none, logged, when it does not start.
     pub(crate) fn play(&self, line: Vec<OsString>) -> Option<MatchProcess> {
+        let child = self.spawn(line)?;
+        Some(MatchProcess {
+            child,
+            campaign: None,
+        })
+    }
+
+    /// Starts the mission `run` plays, of the shell's `args`; none, logged, when it does not
+    /// start.
+    pub(crate) fn play_campaign(&self, run: CampaignRun, args: &ShellArgs) -> Option<MatchProcess> {
+        let child = self.spawn(run.line(args))?;
+        Some(MatchProcess {
+            child,
+            campaign: Some(run),
+        })
+    }
+
+    /// The process of the command line `line`, its standard output piped to the shell, which
+    /// reads the match's outcome there once it ended; none, logged, when it does not start.
+    fn spawn(&self, line: Vec<OsString>) -> Option<Child> {
         let mut command = Command::new(&self.0);
-        command.args(line);
+        command.args(line).stdout(Stdio::piped());
         if let Some(mut log) = env::var_os(LOG) {
             log.push(".match");
             command.env(LOG, log);
@@ -50,7 +76,7 @@ impl MatchProgram {
         match command.spawn() {
             Ok(child) => {
                 info!(process = child.id(), "the shell's match started");
-                Some(MatchProcess { child })
+                Some(child)
             }
             Err(failure) => {
                 error!(error = %ErrorReport::of(&failure), "the shell's match does not start");
@@ -78,23 +104,48 @@ impl MatchProcess {
         };
     }
 
-    /// Gives the shell its window back once its match ended, its failure logged.
+    /// Once its match ended, plays its campaign's next mission on its victory, or gives the
+    /// shell its window back, its failure logged.
     pub(crate) fn await_end(
         mut played: ResMut<'_, Self>,
+        (program, args): (Res<'_, MatchProgram>, Res<'_, ShellArgs>),
         mut settings: ResMut<'_, WinitSettings>,
         mut commands: Commands<'_, '_>,
     ) {
-        match played.child.try_wait() {
+        let outcome = match played.child.try_wait() {
             Ok(None) => return,
-            Ok(Some(status)) if status.success() => info!("the shell's match ended"),
-            Ok(Some(status)) => error!(%status, "the shell's match failed"),
+            Ok(Some(status)) if status.success() => {
+                info!("the shell's match ended");
+                played.outcome()
+            }
+            Ok(Some(status)) => {
+                error!(%status, "the shell's match failed");
+                None
+            }
             Err(failure) => {
                 error!(error = %ErrorReport::of(&failure), "the shell does not see its match end");
+                None
             }
+        };
+        let next = (played.campaign.take()).and_then(|run| run.after(outcome));
+        if let Some(next) = next.and_then(|run| program.play_campaign(run, &args)) {
+            *played = next;
+            return;
         }
         commands.remove_resource::<Self>();
         commands.spawn((Self::window(), PrimaryWindow));
         *settings = WinitSettings::default();
+    }
+
+    /// The outcome its ended match wrote, of the first `OUTPUT_LEN_MAX` bytes of its output; none
+    /// of one it wrote none of, or whose output does not read.
+    fn outcome(&mut self) -> Option<OwnResult> {
+        let mut output = Vec::new();
+        let read = self.child.stdout.take()?;
+        read.take(OwnResult::OUTPUT_LEN_MAX)
+            .read_to_end(&mut output)
+            .ok()?;
+        OwnResult::of_output(&output)
     }
 
     /// The shell's window.

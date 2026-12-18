@@ -52,7 +52,12 @@ fn lobby_of(clock: &UnixClock, dir: &TestDir, relays: Vec<RelayUrl>, player: u8)
     let texts = Texts::new(&mode, &[]).unwrap();
     app.insert_resource(ShellMode { mode, texts });
     let menu = shell_binding::samples::menu();
-    let menus = ShellBinding::bind(&menu, &shell_binding::samples::layout()).unwrap();
+    let menus = ShellBinding::bind(
+        &menu,
+        &shell_binding::samples::campaigns(),
+        &shell_binding::samples::layout(),
+    )
+    .unwrap();
     app.insert_resource(ShellMenus(menus));
     let binding = LobbyBinding::bind(
         &samples::menu(),

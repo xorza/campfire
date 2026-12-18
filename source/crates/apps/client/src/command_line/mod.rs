@@ -32,6 +32,7 @@ pub(crate) struct Args {
     pub(crate) map: Option<MapName>,
     pub(crate) server: PlayedServer,
     pub(crate) console: Option<ConsoleArg>,
+    pub(crate) outcome: Option<OutcomeArg>,
     pub(crate) passes: PassTimes,
 }
 
@@ -55,6 +56,13 @@ pub(crate) struct ShellArgs {
 pub(crate) enum ConsoleArg {
     /// Its standard input and output, a JSON line each, its log staying on standard error.
     Stdio,
+}
+
+/// Where a game writes its match's outcome for the program that started it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum OutcomeArg {
+    /// Its standard output, a JSON line, as its end reaches it.
+    Stdout,
 }
 
 /// Whether the player plays or watches, with the names of the teams a spectator watches, which
@@ -169,6 +177,10 @@ struct Player {
     /// client
     #[arg(long, value_name = "STREAMS")]
     console: Option<ConsoleArg>,
+    /// Writes the match's outcome for the program that started the client, as a shell asks of a
+    /// campaign's mission
+    #[arg(long, value_name = "STREAM", conflicts_with = "console")]
+    outcome: Option<OutcomeArg>,
     /// Times each render pass on the GPU, which the vitals' panel shows, at the cost of a query
     /// in each pass (02-engine-core.md, The GPU's pass times on request)
     #[arg(long, conflicts_with = "bot")]
@@ -384,6 +396,7 @@ impl Player {
             map: self.map,
             server,
             console: self.console,
+            outcome: self.outcome,
             passes: PassTimes::of(self.gpu_times),
         }
     }
@@ -417,6 +430,7 @@ impl Args {
                 data,
             },
             console: None,
+            outcome: None,
             passes,
         })
     }

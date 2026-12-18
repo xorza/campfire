@@ -288,11 +288,19 @@ impl<'r> GameWrite<'r> {
         (production.plans).members(&names, &game.names, &mut stores.additions);
         let energy = EnergyImport::of(game, &names, &mut stores)?;
         let limits = LimitImport::of(&names, &mut stores)?;
-        let sources = SetupSources {
-            start: &start,
-            colors: &colors,
-            money: &money,
-            limits: &limits,
+        let sources = ShellSources {
+            setup: SetupSources {
+                start: &start,
+                colors: &colors,
+                money: &money,
+                limits: &limits,
+            },
+            options: OptionsSources {
+                audio: &game.audio.settings,
+                game_data: &game.game_data,
+            },
+            campaigns: &game.campaigns,
+            maps: &maps.maps,
         };
         let layout_texts = self.write_layouts(sources, &mut panels, &mut stores.losses)?;
         let Panels { panel, .. } = panels;
@@ -923,13 +931,13 @@ impl<'r> GameWrite<'r> {
 
     /// Writes the layouts of a match's end, of the shell, of the control bar with its shortcut
     /// bars, of the chat and of the diplomacy screen, and their files, their images among
-    /// `panels`' panel's, the shell's setup picking of `sources`, and `panels`' HUD with its
-    /// control bar, its chat and its diplomacy screen, its sides `sources`' factions, and gives
+    /// `panels`' panel's, the shell of `sources`, and `panels`' HUD with its control bar, its chat
+    /// and its diplomacy screen, its sides `sources`' factions, and gives
     /// the text of each label they show, by its id; of a test's rules, which read no layout, it
     /// writes the HUD alone.
     fn write_layouts(
         &mut self,
-        sources: SetupSources<'_>,
+        sources: ShellSources<'_>,
         panels: &mut Panels,
         losses: &mut LossLog,
     ) -> Result<BTreeMap<String, TextPattern>, ZeroHourError> {
@@ -939,7 +947,7 @@ impl<'r> GameWrite<'r> {
             shortcuts,
         } = panels;
         let (game, art) = (self.game, self.art);
-        let start = sources.start;
+        let start = sources.setup.start;
         let mut import = LayoutImport {
             images: &game.images,
             texture: |name: &str| art.texture(name),
@@ -957,13 +965,6 @@ impl<'r> GameWrite<'r> {
             self.writer.write(EndFile::path(), &end.file.encode())?;
         }
         if let Some(layouts) = &game.shell_layouts {
-            let sources = ShellSources {
-                setup: sources,
-                options: OptionsSources {
-                    audio: &game.audio.settings,
-                    game_data: &game.game_data,
-                },
-            };
             let shell = ShellImport::convert(layouts, sources, &mut import)?;
             for (name, layout) in &shell.layouts {
                 self.writer

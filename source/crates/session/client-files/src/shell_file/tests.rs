@@ -1,4 +1,5 @@
 use campfire_codec::Toml;
+use campfire_common::MapName;
 
 use super::*;
 use crate::lobby_menu::LobbyMenuFields;
@@ -24,7 +25,7 @@ fn a_main_menu_shows_its_own_drop_downs_and_reads_as_it_writes() {
         button("button_exit", MenuAction::Leave),
     ];
     let menu = MainMenu::new(name("main_menu"), menus.clone(), buttons).unwrap();
-    let file = ShellFile::new(menu, ShellScreens::default()).unwrap();
+    let file = ShellFile::new(menu, ShellScreens::default(), Vec::new()).unwrap();
     let text = Toml::write(&file);
     assert_eq!(
         text,
@@ -58,13 +59,13 @@ fn a_main_menu_shows_its_own_drop_downs_and_reads_as_it_writes() {
     let setup = vec![button("button_skirmish", MenuAction::Setup)];
     let menu = MainMenu::new(name("main_menu"), menus.clone(), setup).unwrap();
     assert_eq!(
-        ShellFile::new(menu, ShellScreens::default()).unwrap_err(),
+        ShellFile::new(menu, ShellScreens::default(), Vec::new()).unwrap_err(),
         ShellFileError::NoSetup(name("button_skirmish"))
     );
     let options = vec![button("button_options", MenuAction::Options)];
     let menu = MainMenu::new(name("main_menu"), menus, options).unwrap();
     assert_eq!(
-        ShellFile::new(menu.clone(), ShellScreens::default()).unwrap_err(),
+        ShellFile::new(menu.clone(), ShellScreens::default(), Vec::new()).unwrap_err(),
         ShellFileError::NoOptions(name("button_options"))
     );
     let options = OptionsMenu::new(OptionsMenuFields {
@@ -79,7 +80,7 @@ fn a_main_menu_shows_its_own_drop_downs_and_reads_as_it_writes() {
         options: Some(options.clone()),
         ..ShellScreens::default()
     };
-    let file = ShellFile::new(menu, screens).unwrap();
+    let file = ShellFile::new(menu, screens, Vec::new()).unwrap();
     assert_eq!(file.options(), Some(&options));
     let text = Toml::write(&file);
     assert!(text.contains("action = \"options\""));
@@ -88,7 +89,7 @@ fn a_main_menu_shows_its_own_drop_downs_and_reads_as_it_writes() {
     let lobby = vec![button("button_network", MenuAction::Lobby)];
     let menu = MainMenu::new(name("main_menu"), vec![name("main")], lobby).unwrap();
     assert_eq!(
-        ShellFile::new(menu.clone(), ShellScreens::default()).unwrap_err(),
+        ShellFile::new(menu.clone(), ShellScreens::default(), Vec::new()).unwrap_err(),
         ShellFileError::NoLobby(name("button_network"))
     );
     let lobby = LobbyMenu::new(LobbyMenuFields {
@@ -107,7 +108,7 @@ fn a_main_menu_shows_its_own_drop_downs_and_reads_as_it_writes() {
         lobby: Some(lobby.clone()),
         ..ShellScreens::default()
     };
-    let file = ShellFile::new(menu.clone(), screens).unwrap();
+    let file = ShellFile::new(menu.clone(), screens, Vec::new()).unwrap();
     assert_eq!(file.lobby(), Some(&lobby));
     // A lobby that hosts opens the setup, which a shell of none lacks.
     let mut hosting = lobby.fields().clone();
@@ -117,7 +118,7 @@ fn a_main_menu_shows_its_own_drop_downs_and_reads_as_it_writes() {
         ..ShellScreens::default()
     };
     assert_eq!(
-        ShellFile::new(menu, screens).unwrap_err(),
+        ShellFile::new(menu, screens, Vec::new()).unwrap_err(),
         ShellFileError::NoSetup(name("host"))
     );
     let text = Toml::write(&file);
@@ -127,4 +128,72 @@ fn a_main_menu_shows_its_own_drop_downs_and_reads_as_it_writes() {
                    window = \"b\"\naction = { show = \"nowhere\" }\n";
     assert!(Toml::parse::<ShellFile>(refused).is_err());
     assert_eq!(ShellFile::path().as_str(), "client/shell.toml");
+}
+
+#[test]
+fn a_campaign_button_picks_one_of_the_shells_campaigns_and_reads_as_it_writes() {
+    // `button_usa` picks `usa` and shows `levels`, whose `button_easy` plays it at the option
+    // `difficulty`'s 0.
+    let menus = vec![name("main"), name("levels")];
+    let pick = |campaign: &str, show: &str| MenuAction::Campaign {
+        campaign: name(campaign),
+        show: name(show),
+    };
+    let play = MenuAction::PlayCampaign {
+        option: name("difficulty"),
+        value: Scalar::Int(0),
+    };
+    let buttons = vec![
+        button("button_usa", pick("usa", "levels")),
+        button("button_easy", play.clone()),
+    ];
+    let menu = MainMenu::new(name("main_menu"), menus.clone(), buttons).unwrap();
+    let map = |text: &str| MapName::parse(text).unwrap();
+    let campaign = |text: &str, missions: &[&str]| ShellCampaign {
+        name: name(text),
+        missions: missions.iter().map(|mission| map(mission)).collect(),
+    };
+    let usa = campaign("usa", &["md_usa01", "md_usa02"]);
+    let file = ShellFile::new(menu.clone(), ShellScreens::default(), vec![usa.clone()]).unwrap();
+    assert_eq!(file.campaigns(), std::slice::from_ref(&usa));
+    let text = Toml::write(&file);
+    assert!(
+        text.contains(
+            "[main_menu.buttons.action.campaign]\ncampaign = \"usa\"\nshow = \"levels\"\n"
+        )
+    );
+    assert!(text.contains(
+        "[main_menu.buttons.action.play_campaign]\noption = \"difficulty\"\nvalue = 0\n"
+    ));
+    assert!(
+        text.contains("[[campaigns]]\nname = \"usa\"\nmissions = [\"md_usa01\", \"md_usa02\"]\n")
+    );
+    assert_eq!(Toml::parse::<ShellFile>(&text).unwrap(), file);
+    // A campaign the shell lacks, one named twice or of no mission, a play of a shell of none,
+    // and a pick that shows a drop-down the menu lacks.
+    let refused = |campaigns: Vec<ShellCampaign>| {
+        ShellFile::new(menu.clone(), ShellScreens::default(), campaigns).unwrap_err()
+    };
+    assert_eq!(
+        refused(vec![campaign("gla", &["md_gla01"])]),
+        ShellFileError::NoCampaign(name("usa"))
+    );
+    assert_eq!(
+        refused(vec![usa, campaign("usa", &["md_usa03"])]),
+        ShellFileError::CampaignTwice(name("usa"))
+    );
+    assert_eq!(
+        refused(vec![campaign("usa", &[])]),
+        ShellFileError::NoMission(name("usa"))
+    );
+    let playing = MainMenu::new(name("main_menu"), menus.clone(), vec![button("b", play)]);
+    assert_eq!(
+        ShellFile::new(playing.unwrap(), ShellScreens::default(), Vec::new()).unwrap_err(),
+        ShellFileError::NoCampaigns(name("b"))
+    );
+    let nowhere = vec![button("button_usa", pick("usa", "nowhere"))];
+    assert_eq!(
+        MainMenu::new(name("main_menu"), menus, nowhere).unwrap_err(),
+        ShellFileError::NoMenu(name("nowhere"))
+    );
 }
