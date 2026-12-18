@@ -47,7 +47,7 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
         edit: Edit::Remove("markers.2.position"),
         also: &[(
             MAP,
-            Edit::Set("markers.2.region", "{ min = [-20, -14], max = [-16, -70] }"),
+            Edit::Set("markers.2.region", "[[-20, -14], [-16, -14], [-16, -70]]"),
         )],
         package: MODE,
         refused: |problem| {
@@ -59,7 +59,7 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
     },
     Flaw::of(
         MAP,
-        Edit::Set("markers.2.region", "{ min = [-20, -14], max = [-16, -10] }"),
+        Edit::Set("markers.2.region", "[[-20, -14], [-16, -14], [-16, -10]]"),
         MODE,
         |problem| {
             rule(

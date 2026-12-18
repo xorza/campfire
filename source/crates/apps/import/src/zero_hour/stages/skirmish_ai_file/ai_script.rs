@@ -7,6 +7,7 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
+use crate::zero_hour::format::map::skirmish_scripts::team_template::TeamTemplate;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::skirmish_drop_cause::SkirmishDropCause;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -31,9 +32,10 @@ pub(crate) struct AiGroup {
 }
 
 /// A script: its name, its flags, the levels it runs at, easy, normal and hard, the seconds
-/// between two of its evaluations, its conditions as a list of lists, any one of which holds when
-/// all of its own hold, its actions, and its actions when its conditions do not hold
-/// (skirmish-ai.md, A script keeps its parts and its parameters by type).
+/// between two of its evaluations, the team its conditions name, for each instance of which it
+/// runs, empty for none, its conditions as a list of lists, any one of which holds when all of its
+/// own hold, its actions, and its actions when its conditions do not hold (skirmish-ai.md, A
+/// script keeps its parts and its parameters by type).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct AiScript {
     pub(crate) name: String,
@@ -42,6 +44,7 @@ pub(crate) struct AiScript {
     pub(crate) levels: [bool; 3],
     pub(crate) subroutine: bool,
     pub(crate) delay_s: i64,
+    pub(crate) team: String,
     pub(crate) conditions: Vec<Vec<AiCall>>,
     pub(crate) actions: Vec<AiCall>,
     pub(crate) actions_false: Vec<AiCall>,
@@ -78,13 +81,14 @@ pub(crate) struct LostName {
 }
 
 impl AiScripts {
-    /// The scripts of `list`, their names converted by `names`.
+    /// The scripts of `list`, of the side `owner`, their names converted by `names`.
     pub(super) fn convert(
         list: &MapScriptList,
+        owner: &str,
         names: &mut AiNames<'_>,
     ) -> Result<Self, ZeroHourError> {
         let scripts = (list.scripts.iter())
-            .map(|script| AiScript::convert(script, names))
+            .map(|script| AiScript::convert(script, owner, names))
             .collect::<Result<_, _>>()?;
         let groups = (list.groups.iter())
             .map(|group| {
@@ -93,7 +97,7 @@ impl AiScripts {
                     active: group.active,
                     subroutine: group.subroutine,
                     scripts: (group.scripts.iter())
-                        .map(|script| AiScript::convert(script, names))
+                        .map(|script| AiScript::convert(script, owner, names))
                         .collect::<Result<_, ZeroHourError>>()?,
                 })
             })
@@ -103,8 +107,15 @@ impl AiScripts {
 }
 
 impl AiScript {
-    /// The script of `script`; an error for a parameter the import does not convert.
-    fn convert(script: &MapScript, names: &mut AiNames<'_>) -> Result<Self, ZeroHourError> {
+    /// The script of `script`, of the side `owner`; an error for a parameter the import does not
+    /// convert.
+    fn convert(
+        script: &MapScript,
+        owner: &str,
+        names: &mut AiNames<'_>,
+    ) -> Result<Self, ZeroHourError> {
+        let teams = &names.sources.rules.skirmish.teams;
+        let team = names.text(Self::condition_team(script, owner, teams))?;
         let mut calls = |calls: &[MapScriptCall]| {
             calls
                 .iter()
@@ -123,10 +134,47 @@ impl AiScript {
             levels: [script.easy, script.normal, script.hard],
             subroutine: script.subroutine,
             delay_s: i64::from(script.delay_s),
+            team,
             conditions,
             actions,
             actions_false,
         })
+    }
+}
+
+impl AiScript {
+    /// The team of `teams` of the side `owner` the conditions of `script` name by a team's
+    /// parameter, as `ScriptEngine::checkConditionsForTeamNames` finds it: the first of more than
+    /// one instance, else the last of one, or a singleton; empty for none, as a name of no team of
+    /// the side is none, `<This Team>` among them.
+    fn condition_team<'a>(script: &'a MapScript, owner: &str, teams: &[TeamTemplate]) -> &'a str {
+        let mut many = None;
+        let mut one = None;
+        for param in script
+            .conditions
+            .iter()
+            .flatten()
+            .flat_map(|call| &call.params)
+        {
+            let ScriptParam::Value {
+                kind: ParamType::Team,
+                text,
+                ..
+            } = param
+            else {
+                continue;
+            };
+            let Some(team) = (teams.iter()).find(|team| team.owner == owner && team.name == *text)
+            else {
+                continue;
+            };
+            if team.singleton || team.most_instances < 2 {
+                one = Some(text.as_str());
+            } else if many.is_none() {
+                many = Some(text.as_str());
+            }
+        }
+        many.or(one).unwrap_or_default()
     }
 }
 
@@ -136,7 +184,7 @@ impl AiCall {
 
     /// The kinds of the conditions, then of the actions, that the rules package's bot runs,
     /// `packages/zero-hour/scripts/bot.rhai`, whose test finds each there.
-    pub(crate) const RUN: [&str; 30] = [
+    pub(crate) const RUN: [&str; 51] = [
         "condition_true",
         "flag",
         "counter",
@@ -150,6 +198,10 @@ impl AiCall {
         "start_position_is",
         "skirmish_player_faction",
         "player_acquired_science",
+        "team_has_units",
+        "team_destroyed",
+        "team_inside_area_partially",
+        "player_has_comparison_unit_type_in_trigger_area",
         "objectlist_addobjecttype",
         "enable_script",
         "disable_script",
@@ -167,15 +219,33 @@ impl AiCall {
         "music_set_track",
         "player_enable_base_construction",
         "player_enable_unit_construction",
+        "build_team",
+        "recruit_team",
+        "team_guard_area",
+        "team_attack_area",
+        "team_hunt",
+        "team_hunt_with_command_button",
+        "team_stop",
+        "team_stop_and_disband",
+        "team_merge_into_team",
+        "team_available_for_recruitment",
+        "team_increase_priority",
+        "team_decrease_priority",
+        "team_execute_sequential_script",
+        "team_stop_sequential_script",
+        "skirmish_move_to_approach_path",
+        "skirmish_follow_approach_path",
+        "team_exit_all",
     ];
 
     /// The call of `call`, of the script `script`, its kind written down when the bot does not run
     /// it: a whole number of a type whose value is one, a
     /// decimal of a real's, an angle's in radians or a percent's, a comparison's operator, a
     /// boolean's flag, a point's three decimals, an object type's unit type, a science's perk and
-    /// an upgrade's modifier, each a lost name, written down, when the import made none of it, and
-    /// every other type's text, which names the original's script, team, counter, flag, side or
-    /// waypoint, or a list of object types the scripts build; an error for a real that holds no
+    /// an upgrade's modifier, each a lost name, written down, when the import made none of it, a
+    /// path's label in lower case, and every other type's text, which names the original's
+    /// script, team, counter, flag, side, area or waypoint, or a list of object types the scripts
+    /// build; an error for a real that holds no
     /// number, a comparison of no operator and a text that reads as a decimal.
     fn convert(
         call: &MapScriptCall,
@@ -221,6 +291,13 @@ impl AiCall {
                 ParamType::ObjectType => names.object_type(text).map_err(|_| refused())?,
                 ParamType::Science => names.science(text),
                 ParamType::Upgrade => names.upgrade(text),
+                // (skirmish-ai.md, A path's label is lower case)
+                ParamType::WaypointPath | ParamType::SkirmishWaypointPath => AiParam::Text(
+                    names
+                        .text(text)
+                        .map_err(|_| refused())?
+                        .to_ascii_lowercase(),
+                ),
                 _ => AiParam::Text(names.text(text).map_err(|_| refused())?),
             })
         });
@@ -273,5 +350,74 @@ impl AiNames<'_> {
         AiParam::Lost(LostName {
             lost: name.to_owned(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scripts_condition_team_is_the_first_of_many_instances_else_the_last_of_one() {
+        // Of `Side`: `Many` and `Also` of 3 instances, `One` of 1 and `Single` a singleton of 5;
+        // `Theirs` of 3 another side's.
+        let team = |name: &str, owner: &str, most_instances: i32, singleton: bool| TeamTemplate {
+            name: name.to_owned(),
+            owner: owner.to_owned(),
+            most_instances,
+            singleton,
+            ..TeamTemplate::default()
+        };
+        let teams = [
+            team("Many", "Side", 3, false),
+            team("Also", "Side", 3, false),
+            team("One", "Side", 1, false),
+            team("Single", "Side", 5, true),
+            team("Theirs", "Other", 3, false),
+        ];
+        let param = |kind: ParamType, text: &str| ScriptParam::Value {
+            kind,
+            int: 0,
+            real: 0.0,
+            text: text.to_owned(),
+        };
+        let script = |names: &[&[ScriptParam]]| MapScript {
+            name: "Script".to_owned(),
+            active: true,
+            one_shot: false,
+            easy: true,
+            normal: true,
+            hard: true,
+            subroutine: false,
+            delay_s: 0,
+            conditions: names
+                .iter()
+                .map(|params| {
+                    vec![MapScriptCall {
+                        kind: "TEAM_HAS_UNITS".to_owned(),
+                        params: params.to_vec(),
+                    }]
+                })
+                .collect(),
+            actions: Vec::new(),
+            actions_false: Vec::new(),
+        };
+        let found = |names: &[&[ScriptParam]]| {
+            AiScript::condition_team(&script(names), "Side", &teams).to_owned()
+        };
+        let named = |name: &str| param(ParamType::Team, name);
+        // Of one instance and a singleton, the last; of many and one, the many, in any order and
+        // across the OR's terms; of two of many, the first.
+        assert_eq!(found(&[&[named("One"), named("Single")]]), "Single");
+        assert_eq!(found(&[&[named("Single")], &[named("One")]]), "One");
+        assert_eq!(found(&[&[named("One")], &[named("Many")]]), "Many");
+        assert_eq!(found(&[&[named("Many"), named("One")]]), "Many");
+        assert_eq!(found(&[&[named("Also"), named("Many")]]), "Also");
+        // None of the calling team, another side's, an unknown name or a name of no team's
+        // parameter.
+        assert_eq!(found(&[&[named("<This Team>"), named("Theirs")]]), "");
+        assert_eq!(found(&[&[named("Gone")]]), "");
+        assert_eq!(found(&[&[param(ParamType::Counter, "Many")]]), "");
+        assert_eq!(found(&[]), "");
     }
 }

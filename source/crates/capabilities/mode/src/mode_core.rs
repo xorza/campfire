@@ -85,7 +85,8 @@ impl Module for ModeCore {
 }
 
 impl ModeCore {
-    /// The tags of the markers the mode's units spawn at and of the map's markers.
+    /// The tags of the markers the mode's units spawn at, of the map's markers and of those its
+    /// scripts read.
     #[expect(
         clippy::unnecessary_wraps,
         reason = "a table's builder takes the build's signature"
@@ -97,7 +98,11 @@ impl ModeCore {
             .given::<MapData>()
             .expect("the load gives the mode's map");
         let marked = map.markers.iter().flat_map(|marker| &marker.tags);
-        Ok(Arc::new(GameMap::tag_names(marked.chain(spawns))))
+        let read = cx.given::<ModeData>().into_iter();
+        let read = read.flat_map(|data| &data.marker_tags);
+        Ok(Arc::new(GameMap::tag_names(
+            marked.chain(spawns).chain(read),
+        )))
     }
 
     /// The names of the mode's choices, in their order.

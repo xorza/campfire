@@ -572,6 +572,23 @@ impl ModeApi {
                 },
             )
             .bind(
+                field(
+                    "center",
+                    "the middle of its region's bounds on the ground plane, `()` for a point",
+                ),
+                |marker: &mut Marker| marker.center().map_or(ScriptValue::UNIT, ScriptValue::of),
+            )
+            .method(
+                MemberDecl::method(
+                    ApiHolder::of::<Marker>(),
+                    "has_point",
+                    &[&["position"]],
+                    "whether `position` lies in its region, inside or on its edge, on the ground \
+                     plane; false for a point",
+                ),
+                |marker: Marker, position: Vec3| Ok(marker.contains(position)),
+            )
+            .bind(
                 field("team", "its team's name, `()` with none"),
                 |ctx: &Ctx, marker: &mut Marker| {
                     let names = ctx.view().names();

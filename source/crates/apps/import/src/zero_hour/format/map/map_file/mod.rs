@@ -14,6 +14,7 @@ use crate::zero_hour::format::map::terrain::{
     BlendShape, BlendTile, CliffUv, Terrain, TerrainCell, TerrainFields, TextureClass,
 };
 use crate::zero_hour::format::map::time_of_day::TimeOfDay;
+use crate::zero_hour::format::map::trigger_area::TriggerArea;
 use crate::zero_hour::format::map::water_area::{WaterArea, WaterKind};
 use crate::zero_hour::format::ref_pack;
 
@@ -36,12 +37,24 @@ pub(crate) struct ZeroHourMap {
     pub(crate) time: TimeOfDay,
     /// Its water areas, in the file's order (`PolygonTriggers`); none for a map of none.
     pub(crate) water: Vec<WaterArea>,
+    /// The areas its scripts name, the other polygon triggers, in the file's order.
+    pub(crate) areas: Vec<TriggerArea>,
+    /// The links of its waypoints, each from the waypoint of the first id to that of the second,
+    /// in the file's order (`WaypointsList`); none for a map of none.
+    pub(crate) links: Vec<[i32; 2]>,
     /// The conditions its models follow: night at a time of day of night, snow when its world
     /// dictionary's `weather` is snowy.
     pub(crate) conditions: LookConditions,
     /// The label of its name in the string table, its world dictionary's `mapName`; none for a map
     /// of none.
     pub(crate) name: Option<String>,
+}
+
+/// The polygon triggers of a map: its water areas and the areas its scripts name.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Polygons {
+    water: Vec<WaterArea>,
+    areas: Vec<TriggerArea>,
 }
 
 /// What the import reads of a map's `WorldInfo`: whether its weather is snowy, and its name's
@@ -124,7 +137,7 @@ impl ZeroHourMap {
             names,
             chunks: mut reader,
         } = ChunkFile::read(&bytes)?;
-        let mut chunks: [Option<RawChunk<'_>>; 6] = [const { None }; 6];
+        let mut chunks: [Option<RawChunk<'_>>; 7] = [const { None }; 7];
         let kinds = [
             Chunk::HeightMapData,
             Chunk::BlendTileData,
@@ -132,6 +145,7 @@ impl ZeroHourMap {
             Chunk::GlobalLighting,
             Chunk::WorldInfo,
             Chunk::PolygonTriggers,
+            Chunk::WaypointsList,
         ];
         while !reader.is_empty() {
             let chunk = reader.chunk()?;
@@ -143,7 +157,7 @@ impl ZeroHourMap {
                 return Err(MapReadError::Twice(kinds[at]));
             }
         }
-        let [heights, terrain, objects, lighting, world, polygons] = chunks;
+        let [heights, terrain, objects, lighting, world, polygons, links] = chunks;
         let heights = Self::heights(heights.ok_or(MapReadError::Missing(Chunk::HeightMapData))?)?;
         let terrain = Self::terrain(
             terrain.ok_or(MapReadError::Missing(Chunk::BlendTileData))?,
@@ -160,7 +174,11 @@ impl ZeroHourMap {
             Some(world) => Self::world(world, &names)?,
             None => WorldInfo::default(),
         };
-        let water = polygons.map(Self::water).transpose()?.unwrap_or_default();
+        let Polygons { water, areas } = polygons
+            .map(Self::polygons)
+            .transpose()?
+            .unwrap_or_default();
+        let links = links.map(Self::links).transpose()?.unwrap_or_default();
         Ok(Self {
             heights,
             terrain,
@@ -169,6 +187,8 @@ impl ZeroHourMap {
             terrain_lights: lighting.lit.terrain,
             time: lighting.time,
             water,
+            areas,
+            links,
             conditions: LookConditions {
                 night: lighting.time == TimeOfDay::Night,
                 snow: world.snowy,
@@ -459,20 +479,19 @@ impl ZeroHourMap {
         })
     }
 
-    /// The water areas of `PolygonTriggers` versions 2 to 4
+    /// The water areas and the scripts' areas of `PolygonTriggers` versions 2 to 4
     /// (`PolygonTrigger::ParsePolygonTriggersDataChunk`): of each polygon, its name, from version
     /// 4 its layer's, its id, whether it is water, from version 3 whether it is a river and its
     /// start, then its points, each three `i32`s; a polygon of fewer than two points is dropped,
-    /// as the game deletes it, and one not of water is a script's, which the import does not
-    /// read. Version 1, of no water areas, which the game gives one over the whole map of
-    /// `GameData.ini`'s extent, no shipped map has.
-    fn water(chunk: RawChunk<'_>) -> Result<Vec<WaterArea>, MapReadError> {
+    /// as the game deletes it. Version 1, of no water areas, which the game gives one over the
+    /// whole map of `GameData.ini`'s extent, no shipped map has.
+    fn polygons(chunk: RawChunk<'_>) -> Result<Polygons, MapReadError> {
         chunk.check_version(Chunk::PolygonTriggers, 2..=4)?;
         let version = chunk.version;
         let mut body = chunk.body;
-        let mut areas = Vec::new();
+        let mut polygons = Polygons::default();
         for _ in 0..body.count()? {
-            body.text()?;
+            let name = body.text()?;
             if version >= 4 {
                 body.text()?;
             }
@@ -494,11 +513,16 @@ impl ZeroHourMap {
                 if at == 0 {
                     height = z;
                 }
-                if water {
-                    points.push(point);
-                }
+                points.push(point);
             }
-            if !water || count < 2 {
+            if count < 2 {
+                continue;
+            }
+            if !water {
+                polygons.areas.push(TriggerArea {
+                    name: name.to_vec(),
+                    points,
+                });
                 continue;
             }
             let kind = match river {
@@ -507,10 +531,23 @@ impl ZeroHourMap {
                 },
                 None => WaterKind::Standing,
             };
-            areas.push(WaterArea::new(height, points, kind));
+            polygons.water.push(WaterArea::new(height, points, kind));
         }
         body.ended(Chunk::PolygonTriggers)?;
-        Ok(areas)
+        Ok(polygons)
+    }
+
+    /// The links of `WaypointsList`'s one version (`TerrainLogic::parseWaypointData`): a count,
+    /// then each link's two ids, each an `i32`.
+    fn links(chunk: RawChunk<'_>) -> Result<Vec<[i32; 2]>, MapReadError> {
+        chunk.check_version(Chunk::WaypointsList, 1..=1)?;
+        let mut body = chunk.body;
+        let mut links = Vec::new();
+        for _ in 0..body.count()? {
+            links.push([body.cursor.i32()?, body.cursor.i32()?]);
+        }
+        body.ended(Chunk::WaypointsList)?;
+        Ok(links)
     }
 
     /// The map's `WorldInfo` dictionary, its keys named by `names`: snowy as

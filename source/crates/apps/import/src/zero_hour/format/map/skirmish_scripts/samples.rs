@@ -1,8 +1,9 @@
 use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
 
 /// The fixture install's skirmish scripts: America's list of a script `Top` of version 2, every 5
-/// seconds, which holds when its counter `Count` is at least 3 or always, then marks a power plant
-/// and else moves to a point with two sciences, two upgrades, a boolean and a real, and of a group `Group`, active and a subroutine, of a script
+/// seconds, which holds when its counter `Count` is at least 3 or always and its team `USA Team`
+/// has units, then marks a power plant and else moves to a point with two sciences, two upgrades,
+/// a boolean, a real and two paths, and of a group `Group`, active and a subroutine, of a script
 /// `Inner` of version 1, inactive and on hard alone; China's list, empty; their sides, America's
 /// with a dictionary; and America's team `USA Team`, of two to four rangers, a tank of no count,
 /// a third's count of no type and one Humvee at most, whose idle script is `Inner`.
@@ -43,8 +44,15 @@ pub(crate) fn skirmish_scripts_of(sides: &[&[u8]]) -> Vec<u8> {
         &[typed(4, 0, b"Count"), typed(6, 3, b""), typed(0, 3, b"")],
     );
     let always = call(&mut writer, "Condition", 4, "CONDITION_TRUE", &[]);
+    let units = call(
+        &mut writer,
+        "Condition",
+        4,
+        "TEAM_HAS_UNITS",
+        &[typed(3, 0, b"USA Team")],
+    );
     let first = writer.chunk("OrCondition", 1, &counter);
-    let second = writer.chunk("OrCondition", 1, &always);
+    let second = writer.chunk("OrCondition", 1, &[always, units].concat());
     let build = call(
         &mut writer,
         "ScriptAction",
@@ -79,6 +87,8 @@ pub(crate) fn skirmish_scripts_of(sides: &[&[u8]]) -> Vec<u8> {
             typed(32, 0, b"Upgrade_Gone"),
             typed(8, 1, b""),
             real,
+            typed(42, 0, b"Center"),
+            typed(24, 0, b"Tank3 Path"),
         ],
     );
     let script = |name: &[u8], flags: [u8; 6], delay: Option<i32>| {
@@ -156,6 +166,8 @@ pub(crate) fn skirmish_scripts_of(sides: &[&[u8]]) -> Vec<u8> {
         writer.entry("teamInitialIdleFrames", 1, &60_i32.to_le_bytes()),
         writer.entry("teamDestroyedThreshold", 2, &0.5_f32.to_le_bytes()),
         writer.entry("teamAttackCommonTarget", 0, &[1]),
+        writer.entry("teamAutoReinforce", 0, &[1]),
+        writer.entry("teamIsSingleton", 0, &[1]),
         writer.entry("teamDescription", 4, &[1, 0, b'x', 0]),
     ];
     let team = [

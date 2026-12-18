@@ -34,10 +34,16 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
                     value(ParamType::Int, 3, ""),
                 ],
             }],
-            vec![MapScriptCall {
-                kind: "CONDITION_TRUE".to_owned(),
-                params: Vec::new(),
-            }],
+            vec![
+                MapScriptCall {
+                    kind: "CONDITION_TRUE".to_owned(),
+                    params: Vec::new(),
+                },
+                MapScriptCall {
+                    kind: "TEAM_HAS_UNITS".to_owned(),
+                    params: vec![value(ParamType::Team, 0, "USA Team")],
+                },
+            ],
         ],
         actions: vec![MapScriptCall {
             kind: "SKIRMISH_BUILD_BUILDING".to_owned(),
@@ -58,6 +64,8 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
                     real: 2.5,
                     text: String::new(),
                 },
+                value(ParamType::SkirmishWaypointPath, 0, "Center"),
+                value(ParamType::WaypointPath, 0, "Tank3 Path"),
             ],
         }],
     };
@@ -132,6 +140,8 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
             initial_idle_frames: 60,
             destroyed_threshold: 0.5,
             attack_common_target: true,
+            auto_reinforce: true,
+            singleton: true,
         }]
     );
 }

@@ -57,6 +57,7 @@ The engine has no genres. It has **capabilities**, each one mechanism; a package
 - **Layers.** Collision and pathing work within a layer the mode declares, so air passes over ground.
 - **Bounds.** No unit is ever outside the map's bounds: orders clamp to them, and a spawn outside fails.
 - **Markers.** A map's named points and regions, with tags, a team and params, which scripts read by tag.
+- **A marker's region is a polygon.** A region is a simple polygon of points within the map's bounds on the ground plane, which a script tests a point against and takes the middle of, as a trigger area of Zero Hour and a volume of Unreal are polygons. Refused: a box, which holds no trigger area that is not one.
 - **Generated maps.** The mode's `on_generate` builds a map or a region from the secret stream, so the seed decides it, as Diablo builds a dungeon level; the map checks run on what it built.
 - **A spatial map has no sim ground.** A map's space is a planar ground or spatial, and the load refuses `[ground]` on a spatial one. Refused: a load rule alone, which leaves a struct that holds a ground no code reads.
 

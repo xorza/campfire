@@ -181,8 +181,8 @@ impl ModeMap {
     }
 
     /// The markers of `map`, each with its team as `team` resolves it; an error for two of one
-    /// name, a team the mode lacks, or a region that is no box within the bounds or beside a
-    /// point.
+    /// name, a team the mode lacks, or a region that is no simple polygon within the bounds or
+    /// beside a point.
     fn markers(
         map: &MapData,
         team: impl Fn(&DeclaredName) -> Result<Team, ModeError>,
@@ -197,7 +197,7 @@ impl ModeMap {
                 return Err(ModeError::RepeatedMarker(marker.name.clone()));
             }
             let marker_team = marker.team.as_ref().map(&team).transpose()?;
-            let region = marker.region.map(|region| {
+            let region = marker.region.as_ref().map(|region| {
                 region
                     .region(map.metric(), map.bounds())
                     .filter(|_| marker.position.is_none())

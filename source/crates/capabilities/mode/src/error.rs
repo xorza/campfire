@@ -216,9 +216,11 @@ pub enum ModeError {
     /// A point of the map has the shape of the other metric's points.
     #[error("a point of the map does not fit its metric")]
     PointShape,
-    /// The marker's region is not a box within the map's bounds of its metric, or the marker has
-    /// a point too.
-    #[error("marker \"{0}\": the region is no box within the bounds, or has a point too")]
+    /// The marker's region is not a simple polygon within the map's bounds of its metric, or the
+    /// marker has a point too.
+    #[error(
+        "marker \"{0}\": the region is no simple polygon within the bounds, or has a point too"
+    )]
     Region(DeclaredName),
     /// A placed unit of a spatial map gives a height, which its point holds.
     #[error("a placed unit of a spatial map gives a height")]

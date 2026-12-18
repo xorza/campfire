@@ -73,7 +73,8 @@ pub(crate) fn polygons() -> Vec<u8> {
 /// angle past π, and a waypoint, which the import keeps; a road's start and end; a tree past the
 /// heights, a prop 1 above the ground, its reskin, fluff, a wall a unit walks on, a prop of no
 /// model, a template no object names and one of another case; and an object too high for the
-/// game to keep, which it does not; and the water areas of `polygons`.
+/// game to keep, which it does not; the water areas of `polygons`; and two waypoint links, the
+/// waypoint's to waypoint 7 and to itself.
 pub(crate) fn map(version: u16) -> Vec<u8> {
     let mut writer = ChunkWriter::default();
     let heights = [
@@ -176,6 +177,11 @@ pub(crate) fn map(version: u16) -> Vec<u8> {
         writer.chunk("ObjectsList", 3, &objects.concat()),
         writer.chunk("GlobalLighting", 3, &lighting()),
         writer.chunk("PolygonTriggers", 4, &polygons()),
+        writer.chunk(
+            "WaypointsList",
+            1,
+            &[2, 3, 7, 3, 3].map(i32::to_le_bytes).concat(),
+        ),
     ];
     writer.file(&chunks)
 }

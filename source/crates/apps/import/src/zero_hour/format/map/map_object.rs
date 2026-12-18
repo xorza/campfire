@@ -22,11 +22,15 @@ pub(crate) struct MapObject {
     pub(crate) waypoint: Option<Waypoint>,
 }
 
-/// A waypoint's id, and its name, empty when its properties give none.
+/// A waypoint's id, its name, empty when its properties give none, the labels of the paths it is
+/// a point of, `waypointPathLabel1` to `waypointPathLabel3` in order, each that is not empty, and
+/// whether a link from it links back (`TerrainLogic::addWaypoint`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Waypoint {
     pub(crate) id: i32,
     pub(crate) name: Vec<u8>,
+    pub(crate) labels: Vec<Vec<u8>>,
+    pub(crate) both_ways: bool,
 }
 
 /// An object placed on the game's ground: its `[x, y]`, its height above the ground, and its angle
@@ -91,11 +95,19 @@ impl MapObject {
         // a waypoint when its `waypointID` is an integer.
         let mut id = None;
         let mut name = None;
+        let mut labels = [None; 3];
+        let mut both_ways = false;
         map_dict::read(body, names, |key, value| match (key, value) {
             (b"waypointID", DictValue::Int(value)) => id = Some(value),
             (b"waypointID", _) => id = None,
             (b"waypointName", DictValue::Text(value)) => name = Some(value),
             (b"waypointName", _) => name = None,
+            (b"waypointPathLabel1", value) => labels[0] = value.text(),
+            (b"waypointPathLabel2", value) => labels[1] = value.text(),
+            (b"waypointPathLabel3", value) => labels[2] = value.text(),
+            (b"waypointPathBiDirectional", value) => {
+                both_ways = matches!(value, DictValue::Bool(true));
+            }
             _ => {}
         })?;
         Ok(Self {
@@ -106,6 +118,11 @@ impl MapObject {
             waypoint: id.map(|id| Waypoint {
                 id,
                 name: name.unwrap_or_default().to_vec(),
+                labels: (labels.into_iter().flatten())
+                    .filter(|label| !label.is_empty())
+                    .map(<[u8]>::to_vec)
+                    .collect(),
+                both_ways,
             }),
         })
     }
@@ -345,12 +362,28 @@ mod tests {
         let id = writer.entry("waypointID", 1, &7_i32.to_le_bytes());
         let name = writer.entry("waypointName", 3, &ChunkWriter::text(b"Start"));
         let as_real = writer.entry("waypointID", 2, &1.0_f32.to_le_bytes());
-        let waypoint = read(&writer, &[id.clone(), name.clone()]);
+        let mut label = |at: u8, text: &[u8]| {
+            let key = format!("waypointPathLabel{at}");
+            writer.entry(&key, 3, &ChunkWriter::text(text))
+        };
+        // The labels keep their order, past an empty one, and a third set twice keeps its last.
+        let labels = [
+            label(3, b"Lost"),
+            label(1, b"Center1"),
+            label(2, b""),
+            label(3, b"Flank1"),
+        ];
+        let both_ways = writer.entry("waypointPathBiDirectional", 0, &[1]);
+        let mut entries = vec![id.clone(), name.clone(), both_ways];
+        entries.extend(labels);
+        let waypoint = read(&writer, &entries);
         assert_eq!(
             waypoint.waypoint,
             Some(Waypoint {
                 id: 7,
-                name: b"Start".to_vec()
+                name: b"Start".to_vec(),
+                labels: vec![b"Center1".to_vec(), b"Flank1".to_vec()],
+                both_ways: true,
             })
         );
         // An id set again as a real makes no waypoint, as the game's `Dict` keeps the last type.

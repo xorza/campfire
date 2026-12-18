@@ -3,9 +3,14 @@
 
 # What its players earn and spend.
 resources = ["money"]
-# The params of a waypoint's marker: its name, and the player slot of a start or a rally, from 0,
-# which its scripts find a slot's start and rally by; a map of no waypoint has them on no marker.
-marker_params = ["name", "place"]
+# The params of a waypoint's or an area's marker: its name, the player slot of a start or a rally,
+# from 0, which its scripts find a slot's start and rally by, and a waypoint's path labels and the
+# markers of the waypoints it links to, which a bot walks a path by; a map of no waypoint or area
+# has them on no marker (skirmish-ai.md, A waypoint's links and labels are its marker's params).
+marker_params = ["name", "place", "labels", "links"]
+# The tags of the markers of a waypoint and of an area, which its bot reads and a map may hold none
+# of.
+marker_tags = ["area", "waypoint"]
 
 # The stats its units drive by, their acceleration a mover's (04-capabilities/navigation.md, A type
 # moves by its movement model), the life they live by, the rate of fire a stage of continuous fire

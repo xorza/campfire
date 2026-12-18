@@ -54,7 +54,9 @@ pub(crate) struct AiValues {
 
 /// A faction's skirmish AI, of its side's: the side, as a script's faction names it, its resource
 /// gatherers at the easy, the normal and the hard level, its base defense, its build list, its
-/// scripts and its groups, and its teams.
+/// scripts and its groups, its teams, and the priority of its default team, which holds each of
+/// its units no other team does, as `Player::getDefaultTeam`, and which a team recruits from only
+/// above it (`Team::tryToRecruit`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct FactionAi {
     pub(crate) side: String,
@@ -65,6 +67,7 @@ pub(crate) struct FactionAi {
     pub(crate) scripts: Vec<AiScript>,
     pub(crate) groups: Vec<AiGroup>,
     pub(crate) teams: Vec<AiTeam>,
+    pub(crate) default_priority: i64,
 }
 
 /// A structure of a build list: its unit type, its offset from the list's command center, turned
@@ -86,7 +89,8 @@ pub(crate) struct BuildSpot {
 /// most, its production's priority, rise and fall, its most instances, the script whose
 /// conditions it is built by, the scripts of its life, whether that script's actions run as it is
 /// made, whether the AI may recruit its units, its attitude, the frames its units idle as made,
-/// the share of its units whose loss destroys it, and whether it attacks a common target.
+/// the share of its units whose loss destroys it, whether it attacks a common target, and whether
+/// the AI trains a unit it lost again (`AIPlayer::selectTeamToReinforce`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct AiTeam {
     pub(crate) name: String,
@@ -109,6 +113,7 @@ pub(crate) struct AiTeam {
     pub(crate) initial_idle_frames: i64,
     pub(crate) destroyed_threshold: Num,
     pub(crate) attack_common_target: bool,
+    pub(crate) auto_reinforce: bool,
 }
 
 /// A unit type of a team, with the least and the most of it.
@@ -165,13 +170,22 @@ impl SkirmishAiFile {
             let scripted = format!("Skirmish{side}");
             let scripts = (sources.rules.skirmish.sides.iter())
                 .find(|held| held.name == scripted)
-                .map(|held| AiScripts::convert(&held.scripts, &mut names))
+                .map(|held| AiScripts::convert(&held.scripts, &scripted, &mut names))
                 .transpose()?
                 .unwrap_or_default();
-            let teams = (sources.rules.skirmish.teams.iter())
-                .filter(|team| team.owner == scripted)
-                .map(|team| AiTeam::convert(team, &mut names))
-                .collect::<Result<_, _>>()?;
+            // The default team is `team<player>`, of the template's values when the scripts
+            // give it none, as the original makes one for each player.
+            let default_team = format!("team{scripted}");
+            let mut default_priority = 0;
+            let mut teams = Vec::new();
+            for team in (sources.rules.skirmish.teams.iter()).filter(|team| team.owner == scripted)
+            {
+                if team.name == default_team {
+                    default_priority = i64::from(team.priority);
+                } else {
+                    teams.push(AiTeam::convert(team, &mut names)?);
+                }
+            }
             let base_defense = info.and_then(|info| info.base_defense.as_deref());
             factions.insert(
                 faction.name.clone(),
@@ -183,6 +197,7 @@ impl SkirmishAiFile {
                     scripts: scripts.scripts,
                     groups: scripts.groups,
                     teams,
+                    default_priority,
                 },
             );
         }
@@ -340,6 +355,7 @@ impl AiTeam {
             destroyed_threshold: game_float::to_num(team.destroyed_threshold)
                 .map_err(|_| ZeroHourError::SkirmishParam(team.name.clone()))?,
             attack_common_target: team.attack_common_target,
+            auto_reinforce: team.auto_reinforce,
         })
     }
 }

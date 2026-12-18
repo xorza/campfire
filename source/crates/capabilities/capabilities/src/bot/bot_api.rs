@@ -8,7 +8,7 @@ use campfire_script::{
     ScriptList, ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
 };
 use campfire_sim::Capability;
-use campfire_values::UnitType;
+use campfire_values::{ResourceId, UnitType};
 
 use crate::bot::bot_call::{BotCall, ThinkOrder};
 use crate::bot::data_tree::DataNode;
@@ -120,6 +120,23 @@ impl BotApi {
         )
         .call(
             bot(MemberDecl::call(
+                "cost",
+                &[&["action", "resource"]],
+                "what the action `action`, of any package, the first of its name, costs of the \
+                     player resource `resource` at its first rank, 0 when it costs none of it; \
+                     `()` for a name no package gives an action",
+            )),
+            |ctx: &mut Ctx, action: ScriptText, resource: ResourceId| -> Checked<ScriptValue> {
+                let frame = ctx.frame();
+                let call = frame
+                    .extension::<BotCall>()
+                    .expect("a bot's think runs in a frame of its call");
+                let cost = call.cost(action.as_str(), resource);
+                Ok(cost.map_or(ScriptValue::UNIT, ScriptValue::of))
+            },
+        )
+        .call(
+            bot(MemberDecl::call(
                 "can_start",
                 &[&["unit", "action"]],
                 "whether `unit`, the bot's own, may start the train or the build of its slot \
@@ -133,7 +150,7 @@ impl BotApi {
                 "is_idle",
                 &[&["unit"]],
                 "whether `unit`, the bot's own, stood idle as the think began: no action \
-                     under way, no target, nowhere to walk, no gather and no build",
+                     under way, no target, nowhere to walk, no gather, no build and no guard",
             )),
             |ctx: &mut Ctx, unit: Unit| Self::is_idle(ctx, &unit),
         )

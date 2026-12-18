@@ -5,7 +5,7 @@ use bevy_ecs::lifecycle::{Insert, Remove};
 use bevy_ecs::observer::On;
 use bevy_ecs::query::{Allow, With};
 use bevy_ecs::resource::Resource;
-use bevy_ecs::system::{Query, Res, ResMut, SystemChangeTick, SystemParam};
+use bevy_ecs::system::{Query, Res, ResMut, SystemChangeTick, SystemParam, SystemState};
 use bevy_ecs::world::World;
 use campfire_common::PlayerSlot;
 use campfire_declarations::Cache;
@@ -128,6 +128,20 @@ pub(crate) struct OwnedUnits<'w, 's> {
 }
 
 impl Holdings {
+    /// Counts the units the match starts with, so a check before the first tick, as a bot's
+    /// first think, finds them as a check in a tick does; nothing in a match with no production
+    /// (04-capabilities/production.md, The holdings count from the start).
+    pub(crate) fn start(world: &mut World) {
+        if !world.contains_resource::<Self>() {
+            return;
+        }
+        let mut state = SystemState::<(ResMut<'_, Self>, OwnedUnits<'_, '_>)>::new(world);
+        let (mut holdings, owned) = state
+            .get_mut(world)
+            .expect("a match of production holds the books its units count by");
+        holdings.follow(&owned);
+    }
+
     /// Follows `owned`: counts again each unit marked, or whose queue changed since the last
     /// follow, or whose stats did in a mode that counts power; or every unit at the first, and
     /// after a supply or power book changed.

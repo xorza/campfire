@@ -273,8 +273,8 @@ fn a_bot_script_may_use_only_what_a_bots_think_may() {
 #[test]
 fn a_bots_think_reads_what_its_units_may_start() {
     // The bot stops its barracks when they may train a guard, for its player's 100 gold, and its
-    // hero may not start its first ability, `fan`, as a think lists trains and builds alone.
-    // Before the first tick no holdings count the units, so nothing may start; after it, the
+    // hero may not start its first ability, `fan`, as a think lists trains and builds alone. The
+    // holdings count the units the match starts with, so before the first tick as after it, the
     // stop goes to both barracks in one order.
     let script = r#"
 fn on_bot_think(ctx) {
@@ -290,7 +290,7 @@ fn on_bot_think(ctx) {
         tree.packages(),
         FixedSession::new(tree.packages(), 2).start(),
     );
-    assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 0);
+    assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 1);
     fixed.step();
     assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 1);
 }

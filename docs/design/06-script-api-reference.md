@@ -27,6 +27,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `charged` | read | action | abilities | since 1.0 | the share of its most a charged action charged, from 0 to 1 |
 | `choose` | `(player: Player, choice: text, values: array or text)`, `choice` a choice | mode's own script | core | since 1.0 | records `values`, as many as `choice` takes, each a value it offers, none twice and, in a unique choice, none another player chose, as what `player` chose of it; one value may be given alone |
 | `chosen` | `(player: Player, choice: text)`, `choice` a choice | mode, bot | core | since 1.0 | the values `player` chose of `choice`, in order; empty before the player chose |
+| `cost` | `(action: text, resource: text)`, `resource` a player resource | bot | orders | since 1.0 | what the action `action`, of any package, the first of its name, costs of the player resource `resource` at its first rank, 0 when it costs none of it; `()` for a name no package gives an action |
 | `cut_cooldown` | `(unit: Unit, action: text, ms: ms)`, `action` an action | every role of the sim | abilities | since 1.0 | takes `ms` off the cooldown of `unit`'s action `action`, of the script's package |
 | `damage` | `(unit: Unit, kind: text, amount: Num)` or `(unit: Unit, kind: text, amount: Num, source: Unit)`, `kind` a damage kind | every role of the sim | combat | since 1.0 | deals `amount` of `kind`, one of the mode's `[combat] damage_kinds`, to `unit`, from `source`, else from the acting unit |
 | `dash` | `(unit: Unit, to: Vector or Unit, speed: Num)` | every role of the sim | navigation | since 1.0 | moves `unit` on the ground plane at `speed` meters a second to `to`: a point, or a unit it follows until their bodies touch |
@@ -42,7 +43,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `grant` | `(unit: Unit, kind: text, ids: array)`, `kind` a slot kind | mode | abilities | since 1.0 | puts the actions `ids`, loadout entries the mode depends on, in the slot kind `kind` of `unit`, after its slots of that kind, at the kind's first rank |
 | `grant_perk` | `(player: Player, id: text)`, `id` a perk | mode | progression | since 1.0 | gives `player` the perk `id`, with no point and no requirement, and its modifier |
 | `heal` | `(unit: Unit, amount: Num)` | every role of the sim | combat | since 1.0 | heals `unit`'s life pool, times one plus its `heal_scale` stat |
-| `is_idle` | `(unit: Unit)` | bot | orders | since 1.0 | whether `unit`, the bot's own, stood idle as the think began: no action under way, no target, nowhere to walk, no gather and no build |
+| `is_idle` | `(unit: Unit)` | bot | orders | since 1.0 | whether `unit`, the bot's own, stood idle as the think began: no action under way, no target, nowhere to walk, no gather, no build and no guard |
 | `kill` | `(unit: Unit)` | mode | combat | since 1.0 | takes `unit`'s life whole: it dies as the next tick's deaths find it, with no killer; nothing for a unit that does not live |
 | `knock_back` | `(unit: Unit, from: Vector, distance: Num, ms: ms)` | every role of the sim | navigation | since 1.0 | moves `unit` `distance` straight away from `from` over `ms` |
 | `land` | `(position: Vector)` | action | areas | since 1.0 | lands one more of the action's areas at `position`, its own cast; the new area, which spawns later in the tick |
@@ -149,6 +150,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 
 | Name | Form | Capability | Status | What it is |
 | --- | --- | --- | --- | --- |
+| `center` | read | core | since 1.0 | the middle of its region's bounds on the ground plane, `()` for a point |
+| `has_point` | `(position: Vector)` | core | since 1.0 | whether `position` lies in its region, inside or on its edge, on the ground plane; false for a point |
 | `name` | read | core | since 1.0 | its name |
 | `params` | read | core | since 1.0 | its params, by name |
 | `position` | read | core | since 1.0 | its point, `()` for a region |
@@ -202,6 +205,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `can_see` | `(unit: Unit)` | vision | since 1.0 | whether its team sees the other unit |
 | `has_modifier` | `(id: text)`, `id` a modifier | stats | since 1.0 | whether it carries the modifier of the script's package |
 | `has_tag` | `(tag: text)`, `tag` a tag | core | since 1.0 | whether it has the tag, of its type or a modifier |
+| `id` | read | core | since 1.0 | its stable id, which names it from one call to the next, as a bot's memory keeps its units |
 | `inside` | read | interaction | planned | the host it rides or garrisons in, `()` with none |
 | `is_alive` | read | core | since 1.0 | whether it lives |
 | `is_avatar` | read | core | since 1.0 | whether it is an avatar |
@@ -403,6 +407,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `inputs` | core | since 1.0 |
 | `timers` | core | since 1.0 |
 | `marker_params` | core | since 1.0 |
+| `marker_tags` | core | since 1.0 |
 | `state_version` | core | planned |
 | `state` | core | since 1.0 |
 | `player_state` | core | since 1.0 |

@@ -361,7 +361,17 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
     let marker_params = rules.take::<Vec<DeclaredName>>("marker_params");
     assert_eq!(
         marker_params.unwrap().unwrap(),
-        [names.waypoint_name.clone(), names.place.clone()]
+        [
+            names.marker_name.clone(),
+            names.place.clone(),
+            names.labels.clone(),
+            names.links.clone(),
+        ]
+    );
+    let marker_tags = rules.take::<Vec<DeclaredName>>("marker_tags");
+    assert_eq!(
+        marker_tags.unwrap().unwrap(),
+        [names.area.clone(), names.waypoint.clone()]
     );
     let slots = rules.take::<Vec<SlotKindData>>("slots").unwrap().unwrap();
     let slots: Vec<&DeclaredName> = slots.iter().map(|slot| &slot.name).collect();

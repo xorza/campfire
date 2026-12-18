@@ -362,7 +362,11 @@ impl ImportCheck<'_> {
         let mut untyped = 0;
         for loss in &self.imported.losses {
             match loss {
-                ImportLoss::Waypoint { .. } => info!("{loss}"),
+                ImportLoss::Waypoint { .. }
+                | ImportLoss::Area { .. }
+                | ImportLoss::Label { .. } => {
+                    info!("{loss}");
+                }
                 ImportLoss::Road { dropped, .. } if dropped.cause == RoadDropCause::NoType => {
                     info!("{loss}");
                     untyped += dropped.count;

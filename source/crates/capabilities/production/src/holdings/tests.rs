@@ -1,6 +1,5 @@
 use std::num::NonZeroU32;
 
-use bevy_ecs::system::SystemState;
 use campfire_declarations::{ById, ByIdBuilder};
 
 use super::*;

@@ -9,9 +9,11 @@ use campfire_client_files::{
 use campfire_codec::{Binary, Toml};
 use campfire_common::DeclaredName;
 use campfire_declarations::SectionWriter;
-use campfire_geometry::Bounds;
+use campfire_geometry::{Bounds, Polygon};
 use campfire_math::{Num, Rounding, SinCos};
-use campfire_mode::{MapData, MapPatch, MarkerData, ModeParam, PlacedUnitData};
+use campfire_mode::{
+    ListEntry, MapData, MapPatch, MarkerData, ModeParam, PlacedUnitData, RegionData,
+};
 use campfire_navigation::MapNavigationData;
 use campfire_units::{
     BoundsData, CellSplit, CoarseSpan, Ground, GroundData, HeightGrid, MapPoint, PlayData,
@@ -54,7 +56,9 @@ use crate::zero_hour::types::imported_type::ImportedType;
 /// `client/maps/<name>/terrain.bin`, `client/maps/<name>/lights.toml` and
 /// `client/maps/<name>/objects.toml` and `client/maps/<name>/conditions.toml`; how many cells its
 /// terrain draws a tile of with no texture; the road pieces it draws, and those it does not draw
-/// as the game does; and the names of the waypoints it dropped, past its bounds.
+/// as the game does; and the names of the waypoints it dropped, past its bounds, of the areas it
+/// dropped, past its bounds or of crossed edges, and the path labels it dropped, which read as
+/// numbers, each once.
 #[derive(Debug)]
 pub(crate) struct MapImport {
     pub(crate) map: String,
@@ -67,6 +71,8 @@ pub(crate) struct MapImport {
     pub(crate) objects: Vec<u8>,
     pub(crate) conditions: Vec<u8>,
     pub(crate) dropped_waypoints: Vec<String>,
+    pub(crate) dropped_areas: Vec<String>,
+    pub(crate) dropped_labels: BTreeSet<String>,
     pub(crate) bridges: ImportedBridges,
     /// Its play area and its starts on it; none for a map no skirmish plays, and for one whose
     /// start its bounds drop.
@@ -97,11 +103,14 @@ pub(crate) struct ImportedBridges {
     pub(crate) towers: usize,
 }
 
-/// A waypoint of a map's objects: its id, its name and its ground point.
+/// A waypoint of a map's objects: its id, its name, its path labels, whether its links link back,
+/// and its ground point.
 #[derive(Debug)]
 struct Waypoint {
     id: u32,
     name: String,
+    labels: Vec<String>,
+    both_ways: bool,
     position: [Num; 2],
 }
 
@@ -330,6 +339,7 @@ impl MapImport {
             mesh
         });
         let mut towers = 0;
+        let mut dropped_labels = BTreeSet::new();
         for (at, object) in file.objects.iter().enumerate() {
             if object.is_road_or_bridge() {
                 continue;
@@ -343,15 +353,26 @@ impl MapImport {
                 if !ids.insert(id) {
                     return Err(MapError::WaypointTwice(waypoint.id));
                 }
-                let name = String::from_utf8(waypoint.name.clone())
-                    .ok()
-                    .filter(|name| name.is_ascii())
-                    .ok_or(MapError::NotAscii)?;
-                // A marker's param that reads as a decimal is taken for a number.
-                if name.parse::<Num>().is_ok() {
-                    return Err(MapError::WaypointName(name));
+                // (skirmish-ai.md, A path's label is lower case)
+                let mut labels = Vec::new();
+                for label in &waypoint.labels {
+                    match Self::marker_text(label) {
+                        Ok(text) => labels.push(text.to_ascii_lowercase()),
+                        // A label of a number, which a marker's text may not be, no skirmish
+                        // path, and so no script the import reads, names: it is dropped.
+                        Err(MapError::NumberText(text)) => {
+                            dropped_labels.insert(text);
+                        }
+                        Err(error) => return Err(error),
+                    }
                 }
-                waypoints.push(Waypoint { id, name, position });
+                waypoints.push(Waypoint {
+                    id,
+                    name: Self::marker_text(&waypoint.name)?,
+                    labels,
+                    both_ways: waypoint.both_ways,
+                    position,
+                });
             } else {
                 let Some(template) = ini.named(&object.template) else {
                     continue;
@@ -458,16 +479,40 @@ impl MapImport {
         let mut markers = Vec::new();
         let mut dropped_waypoints = Vec::new();
         let rule_names = &rules.names;
+        let kept_ids: BTreeSet<u32> = (waypoints.iter())
+            .filter(|waypoint| bounds.clamp_ground(waypoint.position) == waypoint.position)
+            .map(|waypoint| waypoint.id)
+            .collect();
+        let links = Self::links(&waypoints, &file.links);
         for waypoint in waypoints {
             let point = waypoint.skirmish().filter(|point| point.place() <= places);
-            let Waypoint { id, name, position } = waypoint;
+            let Waypoint {
+                id,
+                name,
+                labels,
+                position,
+                ..
+            } = waypoint;
             if bounds.clamp_ground(position) != position {
                 dropped_waypoints.push(name);
                 continue;
             }
             let mut tags = vec![rule_names.waypoint.clone()];
             let mut params =
-                BTreeMap::from([(rule_names.waypoint_name.clone(), ModeParam::Text(name))]);
+                BTreeMap::from([(rule_names.marker_name.clone(), ModeParam::Text(name))]);
+            if !labels.is_empty() {
+                let labels = labels.into_iter().map(ListEntry::Text).collect();
+                params.insert(rule_names.labels.clone(), ModeParam::List(labels));
+            }
+            // A link to a waypoint the bounds dropped leads to no marker, and is dropped with it.
+            let kept = |to: &&u32| kept_ids.contains(to);
+            let linked: Vec<ListEntry> = (links.get(&id).into_iter().flatten())
+                .filter(kept)
+                .map(|&to| ListEntry::Name(Self::waypoint_marker(to)))
+                .collect();
+            if !linked.is_empty() {
+                params.insert(rule_names.links.clone(), ModeParam::List(linked));
+            }
             if let Some(point) = point {
                 tags.push(match point {
                     SkirmishPoint::Start(_) => rule_names.start.clone(),
@@ -481,12 +526,37 @@ impl MapImport {
                 params.insert(rule_names.place.clone(), ModeParam::Value(place));
             }
             markers.push(MarkerData {
-                name: DeclaredName::new(&format!("w{id}")).expect("a `w` and digits are a name"),
+                name: Self::waypoint_marker(id),
                 tags,
                 position: Some(MapPoint::Ground(position)),
                 region: None,
                 team: None,
                 params,
+            });
+        }
+        let mut dropped_areas = Vec::new();
+        for (at, area) in file.areas.iter().enumerate() {
+            let name = Self::marker_text(&area.name)?;
+            let points = area.points.iter().map(|&[x, y]| {
+                axes::ground([Num::int(i64::from(x)), Num::int(i64::from(y))])
+                    .filter(|&point| bounds.clamp_ground(point) == point)
+            });
+            let points: Option<Vec<[Num; 2]>> = points.collect();
+            // An area of a point past the bounds, or one whose edges cross, the engine's region
+            // does not hold: it is dropped, and reported.
+            let Some(points) = points.filter(|points| Polygon::new(points.clone()).is_ok()) else {
+                dropped_areas.push(name);
+                continue;
+            };
+            markers.push(MarkerData {
+                name: DeclaredName::new(&format!("a{at}")).expect("an `a` and digits are a name"),
+                tags: vec![rule_names.area.clone()],
+                position: None,
+                region: Some(RegionData(
+                    points.into_iter().map(MapPoint::Ground).collect(),
+                )),
+                team: None,
+                params: BTreeMap::from([(rule_names.marker_name.clone(), ModeParam::Text(name))]),
             });
         }
         let cliffs: Vec<bool> = file
@@ -541,6 +611,8 @@ impl MapImport {
             }
             .encode(),
             dropped_waypoints,
+            dropped_areas,
+            dropped_labels,
             bridges: ImportedBridges {
                 laid,
                 drawn: drawn_bridges,
@@ -550,6 +622,59 @@ impl MapImport {
             },
             starts: MapStarts::of(&file.heights, starts),
         })
+    }
+
+    /// The text of a waypoint's name or path label, or an area's name, as a marker's param keeps
+    /// it: an error for one not ASCII, or one that reads as a decimal, which a param takes for a
+    /// number.
+    fn marker_text(bytes: &[u8]) -> Result<String, MapError> {
+        let text = String::from_utf8(bytes.to_vec())
+            .ok()
+            .filter(|text| text.is_ascii())
+            .ok_or(MapError::NotAscii)?;
+        if text.parse::<Num>().is_ok() {
+            return Err(MapError::NumberText(text));
+        }
+        Ok(text)
+    }
+
+    /// The name of the marker of the waypoint `id`.
+    fn waypoint_marker(id: u32) -> DeclaredName {
+        DeclaredName::new(&format!("w{id}")).expect("a `w` and digits are a name")
+    }
+
+    /// The waypoints each of `waypoints` links to, by id, as `TerrainLogic::addWaypointLink` adds
+    /// `links` in order: a link between two waypoints the map holds, from one to another, each
+    /// once, and back as well from a waypoint that links both ways unless the link was there; at
+    /// most `MAX_LINKS` from a waypoint, as `Waypoint::addLink` passes over more.
+    fn links(waypoints: &[Waypoint], links: &[[i32; 2]]) -> BTreeMap<u32, Vec<u32>> {
+        const MAX_LINKS: usize = 8;
+        let both_ways: BTreeMap<u32, bool> = (waypoints.iter())
+            .map(|waypoint| (waypoint.id, waypoint.both_ways))
+            .collect();
+        let mut linked: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        let add = |linked: &mut BTreeMap<u32, Vec<u32>>, from: u32, to: u32| {
+            let out = linked.entry(from).or_default();
+            if out.len() < MAX_LINKS {
+                out.push(to);
+            }
+        };
+        for &[from, to] in links {
+            let (Ok(from), Ok(to)) = (u32::try_from(from), u32::try_from(to)) else {
+                continue;
+            };
+            let (Some(&back), true) = (both_ways.get(&from), both_ways.contains_key(&to)) else {
+                continue;
+            };
+            if from == to || linked.get(&from).is_some_and(|out| out.contains(&to)) {
+                continue;
+            }
+            add(&mut linked, from, to);
+            if back && !linked.get(&to).is_some_and(|out| out.contains(&from)) {
+                add(&mut linked, to, from);
+            }
+        }
+        linked
     }
 
     /// The ground as the original's logic reads it (04-capabilities/00-overview.md, The sim's

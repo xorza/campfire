@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "8179acc57031599cc8b579c563870ec321efa6e840ed5f8278ccc36f695b7fc1"
-rules = "9cf839e369b8519751cd1922a14e9552cf6ae5230c1b4a14c35fa5865eda662e"
+game = "15dd25325ed885264b27c5e657a9061ae2c86acf51929d60ecfc405662343182"
+rules = "53bbc32124a37f4006af10743121568e6285d660247831a9d08ec9e4afb4c747"
 
 [map]
 heights = [270, 340]
@@ -12,7 +12,7 @@ units = 142
 unit_types = 41
 client_objects = 438
 object_looks = 22
-markers = 28
+markers = 33
 walls = 418
 grid = [68, 85]
 seers = 668
@@ -180,8 +180,8 @@ structures = 214
 scripts = 0
 grouped = 3873
 groups = 371
-teams = 1338
-dropped = [19, 0, 0, 0, 57]
+teams = 1326
+dropped = [19, 0, 0, 0, 36]
 
 [fought]
 weapons = 304
@@ -392,12 +392,12 @@ built = [1, 2, 1, 1, 1, 1, 2, 1, 2, 1]
 farthest_m = 641
 
 [base]
-ended = 14124
-standing = [18, 0]
-ranks = [4, 4]
-perks = [5, 5]
-think_ops = 19411
-stalls = 465
+ended = 12620
+standing = [44, 0]
+ranks = [4, 3]
+perks = [5, 4]
+think_ops = 19511
+stalls = 538
 
 [base.result]
 Won = 0
@@ -451,13 +451,13 @@ perk_refused = 18
 
 [[base.drops]]
 unread = 0
-untaken = 31
+untaken = 40
 
 [base.drops.unsent]
 no_avatar = 0
 no_unit = 0
 no_slot = 0
-no_target = 9
+no_target = 7
 no_place = 0
 no_stack = 0
 
@@ -494,10 +494,10 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 31
+perk_refused = 40
 
 [base.sight]
-seen = [2514, 1014]
+seen = [1962, 1013]
 explored = [0, 0]
 words = 91
 
@@ -521,7 +521,7 @@ no_avatar = 0
 no_unit = 0
 no_slot = 0
 no_target = 0
-no_place = 0
+no_place = 1
 no_stack = 0
 
 [attack.drops.refused]
@@ -637,22 +637,25 @@ counts = [0, 1, 0, 0, 1, 0, 0]
 score = 0
 
 [skirmish_ai_bases]
-think_ops = 82711
+think_ops = 98201
 
 [[skirmish_ai_bases.held]]
 americabarracks = 1
 americacommandcenter = 1
-americavehicledozer = 1
+americapowerplant = 1
+americavehicledozer = 2
 
 [[skirmish_ai_bases.held]]
 chinabarracks = 1
 chinacommandcenter = 1
+chinainfantryredguard = 4
 chinapowerplant = 1
-chinavehicledozer = 1
+chinavehicledozer = 4
 
 [[skirmish_ai_bases.held]]
 glabarracks = 1
 glacommandcenter = 1
+glainfantryrebel = 4
 glainfantryworker = 1
 
 [[skirmish_ai_bases.drops]]
@@ -664,7 +667,7 @@ no_avatar = 0
 no_unit = 0
 no_slot = 0
 no_target = 0
-no_place = 0
+no_place = 1
 no_stack = 0
 
 [skirmish_ai_bases.drops.refused]
@@ -1652,19 +1655,19 @@ searches = 83
 cells = 0
 
 [work.base]
-pairs = 626478
+pairs = 526576
 
 [work.base.scripts]
 action = 0
 modifier = 0
 mode = 3988
 ai = 0
-bot = 1540584
+bot = 1317927
 
 [work.base.routes]
-work = 76182446
-searches = 63709
-cells = 5387554
+work = 69071665
+searches = 52797
+cells = 4651316
 
 [work.attack]
 pairs = 338097
@@ -1674,7 +1677,7 @@ action = 0
 modifier = 0
 mode = 1063
 ai = 0
-bot = 363718
+bot = 362026
 
 [work.attack.routes]
 work = 17100508
@@ -1689,7 +1692,7 @@ action = 0
 modifier = 0
 mode = 2007
 ai = 0
-bot = 510412
+bot = 509300
 
 [work.alliance.routes]
 work = 17166516
@@ -1697,19 +1700,19 @@ searches = 9166
 cells = 567297
 
 [work.skirmish-ai]
-pairs = 109
+pairs = 53127
 
 [work.skirmish-ai.scripts]
 action = 0
 modifier = 0
 mode = 1563
 ai = 0
-bot = 14944901
+bot = 25793939
 
 [work.skirmish-ai.routes]
-work = 1104166
-searches = 287
-cells = 3459
+work = 1452078
+searches = 734
+cells = 9435
 
 [work.drive]
 pairs = 27

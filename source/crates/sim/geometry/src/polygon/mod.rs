@@ -93,7 +93,7 @@ impl Polygon {
     }
 
     /// Whether `at`, `[x, z]`, lies inside the polygon or on its edge.
-    pub(crate) fn holds_point(&self, at: [Num; 2]) -> bool {
+    pub fn holds_point(&self, at: [Num; 2]) -> bool {
         self.holds(Flat::from_array(at.map(halves::of)))
     }
 

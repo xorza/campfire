@@ -55,6 +55,13 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
     rules.ai.read(AI_DATA.as_bytes()).unwrap();
     rules.skirmish = SkirmishScripts::read(&skirmish_scripts()).unwrap();
+    // America's default team gives its priority and is no team of the AI's.
+    rules.skirmish.teams.push(TeamTemplate {
+        name: "teamSkirmishAmerica".to_owned(),
+        owner: "SkirmishAmerica".to_owned(),
+        priority: 7,
+        ..TeamTemplate::default()
+    });
     let faction = |faction: &str, side: Option<&str>| FactionStart {
         name: name(faction),
         building: name("americacommandcenter"),
@@ -140,6 +147,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     assert!(china.build_list.is_empty());
     assert!(china.scripts.is_empty());
     assert!(china.teams.is_empty());
+    assert_eq!(china.default_priority, 0);
     let america = &file.factions[&name("america")];
     assert_eq!(america.side, "America");
     assert_eq!(america.gatherers, [2, 3, 4]);
@@ -175,7 +183,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     );
     // Each parameter by its type: the counter's name, the comparison's operator, the integer,
     // the object type's unit type, the point, the perk, the science of no perk lost, the
-    // upgrade's modifier, the upgrade of no research lost, the flag and the real.
+    // upgrade's modifier, the upgrade of no research lost, the flag, the real, and the paths in
+    // lower case.
     let text = |text: &str| AiParam::Text(text.to_owned());
     let lost = |lost: &str| {
         AiParam::Lost(LostName {
@@ -193,6 +202,10 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         }]
     );
     assert_eq!(top.conditions[1][0].kind, "condition_true");
+    // Its team's condition names its condition team, the sample's singleton; `Inner` names none.
+    assert_eq!(top.conditions[1][1].params, [text("USA Team")]);
+    assert_eq!(top.team, "USA Team");
+    assert_eq!(america.groups[0].scripts[0].team, "");
     assert_eq!(
         top.actions,
         [AiCall {
@@ -210,6 +223,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             lost("Upgrade_Gone"),
             AiParam::Flag(true),
             AiParam::Decimal(decimal("2.5")),
+            text("center"),
+            text("tank3 path"),
         ]
     );
     let group = &america.groups[0];
@@ -222,6 +237,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     let [team] = &*america.teams else {
         panic!("one team");
     };
+    assert_eq!(america.default_priority, 7);
     assert_eq!(
         team.units,
         [AiTeamUnits {

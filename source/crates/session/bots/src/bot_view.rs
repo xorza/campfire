@@ -11,6 +11,7 @@ use campfire_common::{PlayerSlot, Tick};
 use campfire_interaction::Using;
 use campfire_items::{Inventory, Shopping};
 use campfire_names::Filter;
+use campfire_orders::Guard;
 use campfire_players::OnMatch;
 use campfire_production::{
     Activity, ActivityParts, BuildPlaces, Builder, Docker, Docking, GatherView, Gatherer,
@@ -81,7 +82,7 @@ pub type ClientBotView<'w, 's> = BotView<'w, 's, ByHolding>;
 pub type ServerBotView<'w, 's> = BotView<'w, 's, ByVision>;
 
 /// What a `BotView` reads of a unit's orders: the action under way and its target, where it walks
-/// to, its gather loop, its build order, its repair and its dock order.
+/// to, its gather loop, its build order, its repair and its dock order, and its guard.
 type UnitOrders = (
     Option<&'static ActionProgress>,
     Option<&'static Destination>,
@@ -90,6 +91,7 @@ type UnitOrders = (
     Option<&'static Builder>,
     Option<&'static Repairer>,
     Option<&'static Docker>,
+    Option<&'static Guard>,
 );
 
 /// What a `BotView` reads of each unit.
@@ -182,11 +184,16 @@ impl<S: TeamSight> BotView<'_, '_, S> {
         let Some(entity) = self.index.get(id) else {
             return false;
         };
-        let Ok((progress, destination, at_work, gatherer, builder, repairer, docker)) =
+        let Ok((progress, destination, at_work, gatherer, builder, repairer, docker, guard)) =
             self.orders.get(entity)
         else {
             return false;
         };
+        // A guard is a standing order, as the original's guard state is no idle one
+        // (04-capabilities/control.md, A guard is a standing order at a point).
+        if guard.is_some_and(|guard| guard.post().is_some()) {
+            return false;
+        }
         let parts = ActivityParts {
             progress,
             destination,

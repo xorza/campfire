@@ -24,7 +24,7 @@ use crate::bot_view::HeldBotView;
 /// The books of the lane mode, its map with a marker of a region, `camp`, beside its spawns.
 fn lane_books() -> Arc<Books> {
     let camp = "[[markers]]\nname = \"camp\"\ntags = [\"camp\"]\n\
-                region = { min = [-4, -4], max = [-2, -2] }\n";
+                region = [[-4, -4], [-2, -4], [-2, -2], [-4, -2]]\n";
     let packages = PackageTree::of(TestMode::Lane)
         .edit("modes/lane/map/lane/map.toml", Edit::Append(camp))
         .packages();

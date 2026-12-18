@@ -69,6 +69,7 @@ impl GameMap {
             Marker::new(MarkerInfo {
                 name: marker.name.as_str().into(),
                 position: marker.position,
+                region: marker.region.clone(),
                 team: marker.team,
                 params: params.collect(),
             })

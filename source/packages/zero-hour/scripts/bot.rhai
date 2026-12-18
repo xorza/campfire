@@ -276,17 +276,23 @@ fn start_point(ctx, player) {
 }
 
 // One think of the skirmish AI `ai`, whose state its memory keeps (skirmish-ai.md, A bot keeps a
-// memory between thinks): what it holds as the think began, its enemy, its scripts as
-// `ScriptEngine::update` runs a player's each frame, its gatherers, and then its build list as
-// `AISkirmishPlayer::processBaseBuilding` builds it, whose order of a gatherer comes last and so
-// holds. Times count the original's logic frames, 30 a second, so its frames and seconds read as
-// its own.
+// memory between thinks): what it holds as the think began, its enemy, its teams' members, its
+// scripts as `ScriptEngine::update` runs a player's each frame, its teams' lives, sequential
+// scripts and hooks, its ready, queued and new teams as `AIPlayer::update` takes them, its
+// gatherers, and then its build list as `AISkirmishPlayer::processBaseBuilding` builds it, whose
+// order of a gatherer comes last and so holds. Times count the original's logic frames, 30 a
+// second, so its frames and seconds read as its own.
 fn skirmish(ctx, me, faction, home, ai) {
     if !("level" in this) {
         this.begin(ctx, ai);
     }
     this.frame = ctx.time_ms * 3 / 100;
-    this.seen = #{ ai: ai, me: me, foe: (), own: #{}, own_n: #{}, foe_n: (), base: [] };
+    this.seen = #{
+        ai: ai, me: me, home: home, foe: (), own: #{}, own_n: #{}, foe_n: (), base: [],
+        units: #{}, fresh: [], team_of: #{}, money: me.resource("money"), busy: [], areas: #{},
+        ways: (),
+    };
+    let known = #{};
     for unit in me.units {
         let kind = unit.unit_type;
         if kind in this.seen.own {
@@ -296,9 +302,17 @@ fn skirmish(ctx, me, faction, home, ai) {
             this.seen.own[kind] = [unit];
             this.seen.own_n[kind] = 1;
         }
+        let key = `${unit.id}`;
+        this.seen.units[key] = unit;
+        known[key] = true;
+        if !(key in this.known) {
+            this.seen.fresh.push(unit);
+        }
     }
+    this.known = known;
     this.acquire_enemy(ctx, me, home);
     this.match_base(ctx, home, ai.get("build_list"));
+    this.refresh_teams(ctx);
     this.run_scripts(ctx, ai.get("scripts"), 0);
     let groups = ai.get("groups");
     for g in 0..groups.len() {
@@ -306,6 +320,20 @@ fn skirmish(ctx, me, faction, home, ai) {
             this.run_scripts(ctx, groups.at(g).get("scripts"), this.first[g]);
         }
     }
+    this.team_lives(ctx);
+    this.sequential(ctx);
+    this.hooks(ctx);
+    this.check_ready(ctx);
+    this.check_queued(ctx);
+    this.team_building(ctx);
+    this.hunt(ctx);
+    let kept = [];
+    for at in 0..this.teams.len() {
+        if !this.teams[at].dead {
+            kept.push(this.teams[at]);
+        }
+    }
+    this.teams = kept;
     gather(ctx, faction, ai.get("gatherers").at(this.level));
     this.build_base(ctx, me, faction, home, ai.get("build_list"));
     this.seen = ();
@@ -313,11 +341,14 @@ fn skirmish(ctx, me, faction, home, ai) {
 
 // The memory of the AI `ai` at the level `level`, from 0, easy, to 2, hard: each script's name,
 // whether it is active, whether it runs, 1 in the loop, 2 as a subroutine, 0 not at the level, the
-// frame it may run again, and its group, -1 for none; each group's name, whether it is active and a
-// subroutine, and its first script; the flags, counters, timers and object lists the scripts set;
-// each build list entry's state; its enemy; its random draws' seed; and its subroutines' depth.
-// The scripts lie flat, the top ones first, as `findScript` and `findGroup` find the first of a
-// name.
+// frame it may run again, and its group, -1 for none; each group's name, whether it is active and
+// a subroutine, and its first script; the flags, counters, timers and object lists the scripts
+// set; each build list entry's state; its enemy; its random draws' seed; its subroutines' depth;
+// each team's name, its priority as the scripts change it and the frame its production condition
+// may next run; the instances of its teams, the next one's id, and the calling and the condition
+// team's, -1 for none; when it may next pick a team to build and check its teams; whether an
+// action of a sequential script gave an order; and the ids of the units it held. The scripts lie
+// flat, the top ones first, as `findScript` and `findGroup` find the first of a name.
 fn begin(ctx, ai) {
     let level = ctx.params.level;
     let names = [];
@@ -329,6 +360,15 @@ fn begin(ctx, ai) {
     let groups = [];
     let group_sub = [];
     let first = [];
+    let team_names = [];
+    let priority = [];
+    let pc_next = [];
+    let teams = ai.get("teams");
+    for t in 0..teams.len() {
+        team_names.push(teams.at(t).get("name"));
+        priority.push(teams.at(t).get("priority"));
+        pc_next.push(0);
+    }
     let top = ai.get("scripts");
     for at in 0..top.len() {
         let script = top.at(at);
@@ -368,9 +408,12 @@ fn begin(ctx, ai) {
         group_names: group_names, groups: groups, group_sub: group_sub, first: first,
         flags: #{}, counters: #{}, timers: #{}, lists: #{}, base: base,
         enemy: (), enemy_at: 0, seed: (ctx.player.player_slot + 1) * 2654435761 % 4294967296,
-        depth: 0, frame: 0, build_at: 0, seen: (),
+        depth: 0, frame: 0, build_at: 0, seen: (), team_names: team_names, priority: priority,
+        pc_next: pc_next, teams: [], team_id: 0, calling: -1, cond: -1, team_ready: false,
+        team_at: 90, team_check: 0, known: #{}, given: false,
     };
 }
+
 
 // How `script` runs at `level`: 1 in the scripts' loop, 2 only as a subroutine, 0 not at all, as
 // `executeScript` passes over a script of another level and `executeScripts` over a subroutine.
@@ -430,13 +473,30 @@ fn run_scripts(ctx, scripts, first) {
 }
 
 // Runs `script`, the memory's script `i`, as `executeScript` does past its checks: a script of a
-// delay waits it before it runs again; when its conditions hold, its actions run and a one-shot
-// script ends, and else its false actions run, and a one-shot script of any ends.
+// delay waits it before it runs again; then it runs once for each instance of the team its
+// conditions name, as its condition team, or once for none when that team has none.
 fn execute(ctx, script, i) {
     let delay = script.get("delay_s");
     if delay > 0 {
         this.next[i] = this.frame + delay * 30;
     }
+    let held = this.instances_of(this.team_names.index_of(script.get("team")));
+    let cond = this.cond;
+    if held.is_empty() {
+        this.cond = -1;
+        this.execute_once(ctx, script, i);
+    } else {
+        for id in held {
+            this.cond = id;
+            this.execute_once(ctx, script, i);
+        }
+    }
+    this.cond = cond;
+}
+
+// Runs `script`, the memory's script `i`, once: when its conditions hold, its actions run and a
+// one-shot script ends, and else its false actions run, and a one-shot script of any ends.
+fn execute_once(ctx, script, i) {
     if this.holds_any(ctx, script.get("conditions")) {
         this.act(ctx, script.get("actions"));
         if script.get("one_shot") {
@@ -479,7 +539,8 @@ fn holds_any(ctx, conditions) {
 // the bot does not run, and for a player's state it does not see: the money, the power and the
 // sciences of another player. A name of the match reads as `()` where the import made none of
 // it. A side is `<This Player>` or its enemy, a comparison's left side the
-// first number the condition names, as `PLAYER_HAS_CREDITS` puts the credits first.
+// first number the condition names, as `PLAYER_HAS_CREDITS` puts the credits first. A team is
+// one `team_named` names, and an area one `area` does; a team's surfaces count every member.
 fn holds(ctx, condition) {
     let p = condition.get("params");
     switch condition.get("kind") {
@@ -534,6 +595,42 @@ fn holds(ctx, condition) {
             let player = this.side(p.at(0));
             let perk = p.text_at(1);
             player == this.seen.me && perk != () && player.has_perk(perk)
+        }
+        "team_has_units" => this.team_has_units(p.at(0)),
+        "team_destroyed" => {
+            let id = this.team_named(p.at(0));
+            id >= 0 && this.units_of(id).is_empty()
+        }
+        "team_inside_area_partially" => {
+            let id = this.team_named(p.at(0));
+            let area = this.area(ctx, p.at(1));
+            let inside = false;
+            if id >= 0 && area != () {
+                for unit in this.units_of(id) {
+                    if area.has_point(unit.position) {
+                        inside = true;
+                        break;
+                    }
+                }
+            }
+            inside
+        }
+        "player_has_comparison_unit_type_in_trigger_area" => {
+            let player = this.side(p.at(0));
+            let area = this.area(ctx, p.at(4));
+            let what = p.text_at(3);
+            if player == () || area == () || what == () {
+                false
+            } else {
+                let kinds = this.lists[what] ?? [what];
+                let count = 0;
+                for unit in player.units {
+                    if kinds.contains(unit.unit_type) && area.has_point(unit.position) {
+                        count += 1;
+                    }
+                }
+                compare(count, p.at(1), p.at(2))
+            }
         }
         _ => false,
     }
@@ -606,36 +703,126 @@ fn count_of(side, what) {
     count
 }
 
-// Runs each of `actions`, as `ScriptActions` runs its kind; nothing of a kind the bot does not
-// run. The music, and the base's and the units' construction, which a skirmish player holds from
-// its start, do nothing.
+// Runs each of `actions`.
 fn act(ctx, actions) {
     for at in 0..actions.len() {
-        let action = actions.at(at);
-        let p = action.get("params");
-        switch action.get("kind") {
-            "objectlist_addobjecttype" => this.add_to_list(p.at(0), p.text_at(1)),
-            "enable_script" => this.enable(p.at(0), true),
-            "disable_script" => this.enable(p.at(0), false),
-            "set_flag" => {
-                this.flags[p.at(0)] = p.at(1);
-            }
-            "set_counter" => this.set_counter(p.at(0), p.at(1)),
-            "increment_counter" => this.set_counter(p.at(1), this.counter(p.at(1)) + p.at(0)),
-            "set_timer" => this.set_timer(p.at(0), p.at(1)),
-            "set_millisecond_timer" => this.set_timer(p.at(0), (p.at(1) * 30).ceil()),
-            "set_random_timer" => this.set_timer(p.at(0), this.random(p.at(1), p.at(2))),
-            "set_random_msec_timer" => {
-                let seconds = this.random(whole(p.at(1)), whole(p.at(2)));
-                this.set_timer(p.at(0), seconds * 30);
-            }
-            "call_subroutine" => this.call_subroutine(ctx, p.at(0)),
-            "skirmish_build_building" => this.prioritize(p.text_at(0)),
-            "ai_player_build_upgrade" => this.build_upgrade(ctx, p.at(0), p.text_at(1)),
-            "no_op" | "music_set_track" | "player_enable_base_construction"
-                | "player_enable_unit_construction" => (),
-            _ => (),
+        this.act_one(ctx, actions.at(at));
+    }
+}
+
+// Runs `action`, as `ScriptActions` runs its kind; nothing of a kind the bot does not run. The
+// music, and the base's and the units' construction, which a skirmish player holds from its start,
+// do nothing, as does a team's exit from what it rides, which the bot's teams never enter. A team
+// guards an area at its center, attacks one by an attack-move to its center, and hunts, with or
+// without its command button, as `hunt_with` (skirmish-ai.md, A team's orders are the engine's).
+fn act_one(ctx, action) {
+    let p = action.get("params");
+    switch action.get("kind") {
+        "objectlist_addobjecttype" => this.add_to_list(p.at(0), p.text_at(1)),
+        "enable_script" => this.enable(p.at(0), true),
+        "disable_script" => this.enable(p.at(0), false),
+        "set_flag" => {
+            this.flags[p.at(0)] = p.at(1);
         }
+        "set_counter" => this.set_counter(p.at(0), p.at(1)),
+        "increment_counter" => this.set_counter(p.at(1), this.counter(p.at(1)) + p.at(0)),
+        "set_timer" => this.set_timer(p.at(0), p.at(1)),
+        "set_millisecond_timer" => this.set_timer(p.at(0), (p.at(1) * 30).ceil()),
+        "set_random_timer" => this.set_timer(p.at(0), this.random(p.at(1), p.at(2))),
+        "set_random_msec_timer" => {
+            let seconds = this.random(whole(p.at(1)), whole(p.at(2)));
+            this.set_timer(p.at(0), seconds * 30);
+        }
+        "call_subroutine" => this.call_subroutine(ctx, p.at(0)),
+        "skirmish_build_building" => this.prioritize(p.text_at(0)),
+        "ai_player_build_upgrade" => this.build_upgrade(ctx, p.at(0), p.text_at(1)),
+        "build_team" => {
+            let t = this.team_names.index_of(p.at(0));
+            if t >= 0 {
+                this.build_team(ctx, t, true);
+            }
+        }
+        "recruit_team" => {
+            let t = this.team_names.index_of(p.at(0));
+            if t >= 0 {
+                this.recruit_team(ctx, t, p.at(1));
+            }
+        }
+        "team_guard_area" => this.guard_area(ctx, this.team_named(p.at(0)), p.at(1)),
+        "team_attack_area" => {
+            let id = this.team_named(p.at(0));
+            let area = this.area(ctx, p.at(1));
+            let units = this.units_of(id);
+            if area != () && !units.is_empty() {
+                this.team_order(ctx, id, "");
+                let to = [area.center.x, area.center.z];
+                ctx.order(units, #{ orders: #{ attack_move: #{ to: to } } });
+                this.given = true;
+            }
+        }
+        "team_hunt" | "team_hunt_with_command_button" => {
+            let id = this.team_named(p.at(0));
+            if id >= 0 {
+                this.team_order(ctx, id, "hunt");
+                this.hunt_with(ctx, this.units_of(id));
+            }
+        }
+        "team_stop" => this.stop_team(ctx, this.team_named(p.at(0)), false),
+        "team_stop_and_disband" => this.stop_team(ctx, this.team_named(p.at(0)), true),
+        "team_merge_into_team" => this.merge(ctx, p.at(0), p.at(1)),
+        "team_available_for_recruitment" => {
+            let at = this.slot(this.team_named(p.at(0)));
+            if at >= 0 {
+                this.teams[at].recruitable = p.at(1);
+            }
+        }
+        "team_increase_priority" | "team_decrease_priority" => {
+            let at = this.slot(this.team_named(p.at(0)));
+            if at >= 0 {
+                let t = this.teams[at].t;
+                let team = this.seen.ai.get("teams").at(t);
+                if action.get("kind") == "team_increase_priority" {
+                    this.priority[t] += team.get("priority_rise");
+                } else {
+                    this.priority[t] -= team.get("priority_fall");
+                }
+            }
+        }
+        "team_execute_sequential_script" => {
+            let at = this.slot(this.team_named(p.at(0)));
+            let i = this.names.index_of(p.at(1));
+            if at >= 0 && i >= 0 && this.teams[at].seq.len() < 16 {
+                this.team_order(ctx, this.teams[at].id, "");
+                this.idle_team(ctx, this.teams[at].id);
+                this.teams[at].seq.push(#{ s: i, at: -1 });
+            }
+        }
+        "team_stop_sequential_script" => {
+            let at = this.slot(this.team_named(p.at(0)));
+            if at >= 0 {
+                this.teams[at].seq = [];
+            }
+        }
+        "skirmish_move_to_approach_path" => {
+            let id = this.team_named(p.at(0));
+            let way = this.approach(ctx, id, p.at(1));
+            if way != () {
+                this.team_order(ctx, id, "");
+                let to = [way.position.x, way.position.z];
+                this.order_team(ctx, id, #{ orders: #{ move: #{ to: to } } });
+            }
+        }
+        "skirmish_follow_approach_path" => {
+            let id = this.team_named(p.at(0));
+            let way = this.approach(ctx, id, p.at(1));
+            if way != () {
+                this.team_order(ctx, id, "");
+                this.follow(ctx, id, way);
+            }
+        }
+        "no_op" | "music_set_track" | "player_enable_base_construction"
+            | "player_enable_unit_construction" | "team_exit_all" => (),
+        _ => (),
     }
 }
 
@@ -908,4 +1095,1137 @@ fn builder(ctx, builders, gatherers, action, spot) {
         }
     }
     ()
+}
+
+// The place in the memory's teams of the instance `id`; -1 for an id of none, or of one deleted.
+fn slot(id) {
+    if id < 0 {
+        return -1;
+    }
+    for at in 0..this.teams.len() {
+        if this.teams[at].id == id {
+            return if this.teams[at].dead { -1 } else { at };
+        }
+    }
+    -1
+}
+
+// The ids of the instances of the team `t`, in their order; none for `t` below 0.
+fn instances_of(t) {
+    let ids = [];
+    if t < 0 {
+        return ids;
+    }
+    for at in 0..this.teams.len() {
+        if !this.teams[at].dead && this.teams[at].t == t {
+            ids.push(this.teams[at].id);
+        }
+    }
+    ids
+}
+
+// The instance the name `name` names, as `ScriptEngine::getTeamNamed`: `<This Team>` the calling
+// team, else the condition team; a team's name the calling or the condition team of that name,
+// else its first instance; -1 for none.
+fn team_named(name) {
+    if name == "<This Team>" {
+        return if this.calling >= 0 { this.calling } else { this.cond };
+    }
+    let t = this.team_names.index_of(name);
+    if t < 0 {
+        return -1;
+    }
+    for id in [this.calling, this.cond] {
+        let at = this.slot(id);
+        if at >= 0 && this.teams[at].t == t {
+            return id;
+        }
+    }
+    let held = this.instances_of(t);
+    if held.is_empty() { -1 } else { held[0] }
+}
+
+// Whether the team the name `name` names has a living member, as `evaluateHasUnits`: `<This Team>`
+// and a name of the calling team's that team, else any instance of the name.
+fn team_has_units(name) {
+    let at = this.slot(this.team_named("<This Team>"));
+    if name == "<This Team>" || at >= 0 && this.team_names[this.teams[at].t] == name {
+        return at >= 0 && !this.units_of(this.teams[at].id).is_empty();
+    }
+    for id in this.instances_of(this.team_names.index_of(name)) {
+        if !this.units_of(id).is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
+// The living members of the instance `id`, as the think began; none for -1.
+fn units_of(id) {
+    let units = [];
+    let at = this.slot(id);
+    if at < 0 {
+        return units;
+    }
+    for member in this.teams[at].members {
+        let unit = this.seen.units[`${member}`];
+        if unit != () {
+            units.push(unit);
+        }
+    }
+    units
+}
+
+// A new instance of the team `t` in the state `state`: 0 queued to build, 1 ready, 2 active, 3
+// made by a merge's search and inactive, as `TeamFactory::findTeam` makes one; of `orders`, its
+// work orders, each its unit type, the count it needs and has, the factory that trains its next
+// one, -1 for none, and whether it is of the team's least, and made now. It holds no members, the
+// hooks it still runs, the count of members its destruction counts from, its threshold, whether
+// it idled at its last check, its own recruitability, `()` for its team's, its sequential
+// scripts, its standing order and whether its build came first.
+fn new_team(t, state, orders, first) {
+    let hooks = [];
+    for h in 0..this.seen.ai.get("teams").at(t).get("hooks").len() {
+        hooks.push(true);
+    }
+    this.team_id += 1;
+    #{
+        id: this.team_id, t: t, state: state, orders: orders, made: this.frame, members: [],
+        created: false, cur: 0, threshold: -1, was_idle: false, hooks: hooks, recruitable: (),
+        seq: [], standing: "", first: first, reinforce: -1, dead: false,
+    }
+}
+
+// Each instance's members as the think began, the dead among them gone; each unit made since the
+// last think joins the queued team whose work order its factory trained it for, the nearest
+// factory training its type, as `AIPlayer::onUnitProduced` matches the order; then each work
+// order whose factory is gone, or whose queue no longer holds its type, trains again, as
+// `WorkOrder::validateFactory`, the bot's order having been refused.
+fn refresh_teams(ctx) {
+    for at in 0..this.teams.len() {
+        let kept = [];
+        for member in this.teams[at].members {
+            if `${member}` in this.seen.units {
+                kept.push(member);
+                this.seen.team_of[`${member}`] = this.teams[at].id;
+            }
+        }
+        this.teams[at].members = kept;
+    }
+    for unit in this.seen.fresh {
+        let kind = unit.unit_type;
+        let best = -1;
+        let best_order = -1;
+        let distance = 0;
+        for at in 0..this.teams.len() {
+            if this.teams[at].state != 0 {
+                continue;
+            }
+            for o in 0..this.teams[at].orders.len() {
+                let order = this.teams[at].orders[o];
+                if order.kind != kind || order.factory < 0 || order.done >= order.need {
+                    continue;
+                }
+                let factory = this.seen.units[`${order.factory}`];
+                if factory == () {
+                    continue;
+                }
+                let to = factory.position.distance_to(unit.position);
+                if best < 0 || to < distance {
+                    best = at;
+                    best_order = o;
+                    distance = to;
+                }
+            }
+        }
+        if best >= 0 {
+            this.teams[best].orders[best_order].done += 1;
+            this.teams[best].orders[best_order].factory = -1;
+            this.join(unit, this.teams[best].id);
+        }
+    }
+    let queued = #{};
+    for at in 0..this.teams.len() {
+        if this.teams[at].state != 0 {
+            continue;
+        }
+        for o in 0..this.teams[at].orders.len() {
+            let order = this.teams[at].orders[o];
+            if order.factory < 0 {
+                continue;
+            }
+            let factory = this.seen.units[`${order.factory}`];
+            let key = `${order.factory}:${order.kind}`;
+            let held = 0;
+            if factory != () {
+                for kind in factory.queue {
+                    if kind == order.kind {
+                        held += 1;
+                    }
+                }
+            }
+            let used = (queued[key] ?? 0) + 1;
+            queued[key] = used;
+            if used > held {
+                this.teams[at].orders[o].factory = -1;
+            }
+        }
+    }
+}
+
+// Moves `unit` into the instance `id`, from the instance that held it or the default team.
+fn join(unit, id) {
+    let key = `${unit.id}`;
+    let from = this.slot(this.seen.team_of[key] ?? -1);
+    if from >= 0 {
+        let kept = [];
+        for member in this.teams[from].members {
+            if member != unit.id {
+                kept.push(member);
+            }
+        }
+        this.teams[from].members = kept;
+    }
+    let at = this.slot(id);
+    if at >= 0 {
+        this.teams[at].members.push(unit.id);
+        this.seen.team_of[key] = id;
+    } else {
+        this.seen.team_of.remove(key);
+    }
+}
+
+// Orders each living member of the instance `id` `directive`; nothing of none.
+fn order_team(ctx, id, directive) {
+    let units = this.units_of(id);
+    if !units.is_empty() {
+        ctx.order(units, directive);
+        this.given = true;
+    }
+}
+
+// Sets the standing order of the instance `id`, as a new order of the group replaces the last:
+// "hunt", which its idle members take again each think, or "" for none.
+fn team_order(ctx, id, standing) {
+    let at = this.slot(id);
+    if at >= 0 {
+        this.teams[at].standing = standing;
+    }
+}
+
+// Stops the instance `id`'s members, as `AIGroup::groupIdle`.
+fn idle_team(ctx, id) {
+    this.order_team(ctx, id, #{ orders: "stop" });
+}
+
+// The marker of the area the script's name `name` names, as
+// `ScriptEngine::getQualifiedTriggerAreaByName`: `[Skirmish]MyInnerPerimeter` and its outer one
+// the bot's start's, of its place from 1, `[Skirmish]EnemyInnerPerimeter` and its outer one its
+// enemy's, and any other the area of that name; `()` for none.
+fn area(ctx, name) {
+    if name in this.seen.areas {
+        return this.seen.areas[name];
+    }
+    let start = switch name {
+        "[Skirmish]MyInnerPerimeter" => ["InnerPerimeter", this.seen.me],
+        "[Skirmish]MyOuterPerimeter" => ["OuterPerimeter", this.seen.me],
+        "[Skirmish]EnemyInnerPerimeter" => ["InnerPerimeter", this.seen.foe],
+        "[Skirmish]EnemyOuterPerimeter" => ["OuterPerimeter", this.seen.foe],
+        _ => (),
+    };
+    let qualified = name;
+    if start != () {
+        let place = if start[1] != () { start_place(ctx, start[1]) };
+        qualified = if place == () { "" } else { `${start[0]}${place + 1}` };
+    }
+    let found = ();
+    for marker in ctx.map.markers("area") {
+        if marker.params.name == qualified {
+            found = marker;
+            break;
+        }
+    }
+    this.seen.areas[name] = found;
+    found
+}
+
+// Orders the instance `id` to guard the area `name`: each member keeps the area's center, as
+// `groupGuardArea` guards its polygon.
+fn guard_area(ctx, id, name) {
+    let area = this.area(ctx, name);
+    if id < 0 || area == () {
+        return;
+    }
+    this.team_order(ctx, id, "");
+    let at = [area.center.x, area.center.z];
+    this.order_team(ctx, id, #{ orders: #{ guard: #{ at: at, targets: "all" } } });
+}
+
+// Sends `units` hunting, as `groupHunt`: by an attack-move at the nearest hostile the first sees
+// within `hunt`, else at its enemy's start.
+fn hunt_with(ctx, units) {
+    if units.is_empty() {
+        return;
+    }
+    let seen = ctx.nearest_visible(units[0], ctx.params.hunt, "hostiles");
+    let target = if seen != () { seen.position } else if this.seen.foe != () {
+        start_point(ctx, this.seen.foe)
+    };
+    if target != () {
+        ctx.order(units, #{ orders: #{ attack_move: #{ to: [target.x, target.z] } } });
+        this.given = true;
+    }
+}
+
+// Sends each active team's idle members of a standing hunt hunting again, as the original's hunt
+// goes on past each kill.
+fn hunt(ctx) {
+    for at in 0..this.teams.len() {
+        if this.teams[at].dead || this.teams[at].standing != "hunt" {
+            continue;
+        }
+        let idle = [];
+        for unit in this.units_of(this.teams[at].id) {
+            if ctx.is_idle(unit) {
+                idle.push(unit);
+            }
+        }
+        this.hunt_with(ctx, idle);
+    }
+}
+
+// Stops the instance `id`, and, to `disband`, gives its members to the default team, as
+// `doTeamStop`, whose merge deletes the instance.
+fn stop_team(ctx, id, disband) {
+    let at = this.slot(id);
+    if at < 0 {
+        return;
+    }
+    this.team_order(ctx, id, "");
+    this.idle_team(ctx, id);
+    if disband {
+        this.delete_team(id);
+    }
+}
+
+// Deletes the instance `id`, its members to the default team and its sequential scripts gone.
+fn delete_team(id) {
+    let at = this.slot(id);
+    if at < 0 {
+        return;
+    }
+    for member in this.teams[at].members {
+        this.seen.team_of.remove(`${member}`);
+    }
+    this.teams[at].members = [];
+    this.teams[at].seq = [];
+    this.teams[at].dead = true;
+}
+
+// Merges the team `from` names into the team `into` names, as `doMergeTeamIntoTeam`: `into` a
+// named team's first instance, made inactive when it has none; the members of `from` join it,
+// `from` is deleted, and `into` becomes active.
+fn merge(ctx, from, into) {
+    let source = this.team_named(from);
+    let target = this.team_named(into);
+    if target < 0 {
+        let t = this.team_names.index_of(into);
+        if t >= 0 {
+            this.teams.push(this.new_team(t, 3, [], false));
+            target = this.teams[this.teams.len() - 1].id;
+        }
+    }
+    if source < 0 || target < 0 || source == target {
+        return;
+    }
+    for unit in this.units_of(source) {
+        this.join(unit, target);
+    }
+    this.delete_team(source);
+    this.activate(target);
+}
+
+// Makes the instance `id` active, its creation's scripts to run, as `Team::setActive`.
+fn activate(id) {
+    let at = this.slot(id);
+    if at >= 0 && this.teams[at].state != 2 {
+        this.teams[at].state = 2;
+        this.teams[at].created = true;
+    }
+}
+
+// The waypoint nearest the instance `id`'s center on the approach path `label`, of its enemy's
+// start's place from 1, as `getClosestWaypointOnPath` finds it, the import having written every
+// label in lower case; `()` for none.
+fn approach(ctx, id, label) {
+    let units = this.units_of(id);
+    let foe = this.seen.foe;
+    let place = if foe != () { start_place(ctx, foe) };
+    if units.is_empty() || place == () {
+        return ();
+    }
+    let center = team_center(units);
+    let path = `${label}${place + 1}`;
+    let best = ();
+    let distance = 0;
+    for marker in ctx.map.markers("waypoint") {
+        let on = false;
+        for held in marker.params["labels"] ?? [] {
+            if held == path {
+                on = true;
+            }
+        }
+        if on {
+            let to = marker.position.distance_to(center);
+            if best == () || to < distance {
+                best = marker;
+                distance = to;
+            }
+        }
+    }
+    best
+}
+
+// The middle of `units`' positions on the ground plane.
+fn team_center(units) {
+    let x = num(0);
+    let z = num(0);
+    for unit in units {
+        x += unit.position.x;
+        z += unit.position.z;
+    }
+    vector(x / units.len(), 0, z / units.len())
+}
+
+// Orders the instance `id` along the waypoint path from `way`: to it, then on to a link of each
+// waypoint, drawn among those that lead back to none it came from, as
+// `AIFollowWaypointPathState` takes one, until a waypoint of no other link; at most 64 waypoints.
+fn follow(ctx, id, way) {
+    if this.seen.ways == () {
+        this.seen.ways = #{};
+        for marker in ctx.map.markers("waypoint") {
+            this.seen.ways[marker.name] = marker;
+        }
+    }
+    let to = [way.position.x, way.position.z];
+    this.order_team(ctx, id, #{ orders: #{ move: #{ to: to } } });
+    let prior = "";
+    let at = way;
+    for step in 1..64 {
+        let links = [];
+        for link in at.params["links"] ?? [] {
+            if link != prior && link in this.seen.ways {
+                links.push(link);
+            }
+        }
+        if links.is_empty() {
+            return;
+        }
+        prior = at.name;
+        at = this.seen.ways[links[this.random(0, links.len() - 1)]];
+        let to = [at.position.x, at.position.z];
+        this.order_team(ctx, id, #{ orders: #{ waypoint: #{ to: to } } });
+    }
+}
+
+// Runs the script or the subroutine group `name` for the instance `id`, as `runScript`: its
+// calling team, of no condition team.
+fn run_for(ctx, name, id) {
+    if name == "" {
+        return;
+    }
+    let calling = this.calling;
+    let cond = this.cond;
+    this.calling = id;
+    this.cond = -1;
+    this.call_subroutine(ctx, name);
+    this.calling = calling;
+    this.cond = cond;
+}
+
+// Runs the actions of `script` for the instance `id`, as `friend_executeAction`.
+fn act_for(ctx, script, id) {
+    let calling = this.calling;
+    this.calling = id;
+    this.act(ctx, script.get("actions"));
+    this.calling = calling;
+}
+
+// The data of the memory's script `i`.
+fn script_at(i) {
+    let ai = this.seen.ai;
+    let g = this.owner[i];
+    if g < 0 {
+        ai.get("scripts").at(i)
+    } else {
+        ai.get("groups").at(g).get("scripts").at(i - this.first[g])
+    }
+}
+
+// Each active team's life, as `Team::updateState`: its creation's script once, which also counts
+// the members its destruction counts from, `cur - cur × threshold` within 0 and `cur - 1`; its
+// destruction's once its living members fall to that threshold; and its idle script once it idles
+// on two checks in a row.
+fn team_lives(ctx) {
+    let teams = this.seen.ai.get("teams");
+    for id in this.instances_of_all() {
+        let at = this.slot(id);
+        if at < 0 || this.teams[at].state != 2 {
+            continue;
+        }
+        let team = teams.at(this.teams[at].t);
+        if this.teams[at].created {
+            this.teams[at].created = false;
+            this.run_for(ctx, team.get("on_create"), id);
+            at = this.slot(id);
+            if at < 0 {
+                continue;
+            }
+            if team.get("on_destroyed") != "" {
+                let cur = this.units_of(id).len();
+                let threshold = (cur - cur * team.get("destroyed_threshold")).floor();
+                if threshold > cur - 1 {
+                    threshold = cur - 1;
+                }
+                if threshold < 0 {
+                    threshold = 0;
+                }
+                this.teams[at].cur = cur;
+                this.teams[at].threshold = threshold;
+            }
+        }
+        let units = this.units_of(id);
+        if team.get("on_destroyed") != "" {
+            let prev = this.teams[at].cur;
+            this.teams[at].cur = units.len();
+            if units.len() != prev && units.len() <= this.teams[at].threshold {
+                this.teams[at].threshold = -1;
+                this.run_for(ctx, team.get("on_destroyed"), id);
+                at = this.slot(id);
+                if at < 0 {
+                    continue;
+                }
+            }
+        }
+        if team.get("on_idle") != "" {
+            let idle = true;
+            for unit in units {
+                if !ctx.is_idle(unit) {
+                    idle = false;
+                }
+            }
+            let was = this.teams[at].was_idle;
+            this.teams[at].was_idle = idle;
+            if !units.is_empty() && idle && was {
+                this.run_for(ctx, team.get("on_idle"), id);
+            }
+        }
+    }
+}
+
+// The ids of every instance, in their order.
+fn instances_of_all() {
+    let ids = [];
+    for at in 0..this.teams.len() {
+        if !this.teams[at].dead {
+            ids.push(this.teams[at].id);
+        }
+    }
+    ids
+}
+
+// Whether each living member of the instance `id` stood idle as the think began, as
+// `AIGroup::isIdle`; true of none.
+fn team_idle(ctx, id) {
+    for unit in this.units_of(id) {
+        if !ctx.is_idle(unit) {
+            return false;
+        }
+    }
+    true
+}
+
+// Each team's sequential scripts, as `evaluateAndProgressAllSequentialScripts`: while the team
+// idles, the next action of its first script runs, and the next after it while the team still
+// idles, which a team the action ordered does only at the next think; a script past its last
+// action ends, and the next queued begins. A team with no living member loses its scripts.
+fn sequential(ctx) {
+    for id in this.instances_of_all() {
+        let at = this.slot(id);
+        if at < 0 || this.teams[at].seq.is_empty() {
+            continue;
+        }
+        if this.units_of(id).is_empty() {
+            this.teams[at].seq = [];
+            continue;
+        }
+        if !this.team_idle(ctx, id) {
+            continue;
+        }
+        for spin in 0..16 {
+            at = this.slot(id);
+            if at < 0 || this.teams[at].seq.is_empty() {
+                break;
+            }
+            let run = this.teams[at].seq[0];
+            let actions = this.script_at(run.s).get("actions");
+            let next = run.at + 1;
+            if next >= actions.len() {
+                this.teams[at].seq.remove(0);
+                continue;
+            }
+            this.teams[at].seq[0].at = next;
+            let calling = this.calling;
+            let cond = this.cond;
+            this.calling = -1;
+            this.cond = id;
+            this.given = false;
+            this.act_one(ctx, actions.at(next));
+            this.calling = calling;
+            this.cond = cond;
+            if this.given {
+                break;
+            }
+        }
+    }
+}
+
+// Each instance's hooks, as `Team::updateGenericScripts`: each whose conditions hold for the team
+// runs its actions for it, and a one-shot hook then ends for it; conditions read as the original's
+// do, of no level, activity or delay.
+fn hooks(ctx) {
+    let teams = this.seen.ai.get("teams");
+    for id in this.instances_of_all() {
+        let at = this.slot(id);
+        if at < 0 {
+            continue;
+        }
+        let names = teams.at(this.teams[at].t).get("hooks");
+        for h in 0..names.len() {
+            at = this.slot(id);
+            if at < 0 || !this.teams[at].hooks[h] {
+                continue;
+            }
+            let i = this.names.index_of(names.at(h));
+            if i < 0 {
+                this.teams[at].hooks[h] = false;
+                continue;
+            }
+            let script = this.script_at(i);
+            let calling = this.calling;
+            this.calling = id;
+            let holds = this.holds_any(ctx, script.get("conditions"));
+            this.calling = calling;
+            if holds {
+                if script.get("one_shot") {
+                    this.teams[at].hooks[h] = false;
+                }
+                this.act_for(ctx, script, id);
+            }
+        }
+    }
+}
+
+// The ready teams, as `AIPlayer::checkReadyTeams`: each starts once its members idle, any of them
+// idling for a team whose production condition acts, or 60 s after its build began; a
+// reinforcement gives its members to the team it reinforces, and another becomes active.
+fn check_ready(ctx) {
+    let teams = this.seen.ai.get("teams");
+    for id in this.instances_of_all() {
+        let at = this.slot(id);
+        if at < 0 || this.teams[at].state != 1 {
+            continue;
+        }
+        let units = this.units_of(id);
+        let all_idle = true;
+        let any_idle = false;
+        for unit in units {
+            if ctx.is_idle(unit) {
+                any_idle = true;
+            } else {
+                all_idle = false;
+            }
+        }
+        if any_idle && teams.at(this.teams[at].t).get("executes_actions_on_create") {
+            all_idle = true;
+        }
+        if this.teams[at].made + 1800 < this.frame {
+            all_idle = true;
+        }
+        if !all_idle {
+            continue;
+        }
+        let target = this.teams[at].reinforce;
+        if target >= 0 {
+            for unit in units {
+                this.join(unit, target);
+            }
+            this.delete_team(id);
+        } else {
+            this.activate(id);
+            this.clear_team_flags();
+        }
+    }
+}
+
+// The queued teams, as `AIPlayer::checkQueuedTeams`: one past its build's time is ready when its
+// least is built and none trains, and else gives its members to the default team; one all built is
+// ready; and, while any member idles, a team whose production condition acts runs its actions.
+fn check_queued(ctx) {
+    let teams = this.seen.ai.get("teams");
+    for id in this.instances_of_all() {
+        let at = this.slot(id);
+        if at < 0 || this.teams[at].state != 0 {
+            continue;
+        }
+        let team = teams.at(this.teams[at].t);
+        let idle_frames = team.get("initial_idle_frames");
+        let least = true;
+        let training = false;
+        let all = true;
+        for order in this.teams[at].orders {
+            let count = order.done + if order.factory >= 0 { 1 } else { 0 };
+            if order.required && order.need > count {
+                least = false;
+            }
+            if order.factory >= 0 {
+                training = true;
+            }
+            if order.need > order.done {
+                all = false;
+            }
+        }
+        if idle_frames >= 1 && this.frame > this.teams[at].made + idle_frames {
+            if !least {
+                this.delete_team(id);
+                this.clear_team_flags();
+                continue;
+            }
+            if !training {
+                this.teams[at].state = 1;
+                continue;
+            }
+        }
+        if all {
+            this.teams[at].state = 1;
+            continue;
+        }
+        if team.get("executes_actions_on_create") {
+            let any_idle = false;
+            for unit in this.units_of(id) {
+                if ctx.is_idle(unit) {
+                    any_idle = true;
+                }
+            }
+            let i = this.names.index_of(team.get("production_condition"));
+            if any_idle && i >= 0 {
+                this.act_for(ctx, this.script_at(i), id);
+            }
+        }
+    }
+}
+
+// Clears the flags the original's scripts raise while a team builds, as
+// `ScriptEngine::clearTeamFlags` does by their names once a team starts or disbands.
+fn clear_team_flags() {
+    for flag in [
+        "USA Team is Building", "USA Air Team Is Building", "USA Inf Team Is Building",
+        "China Team is Building", "China Air Team Is Building", "China Inf Team Is Building",
+        "GLA Team is Building", "GLA Inf Team is Building",
+    ] {
+        this.flags[flag] = false;
+    }
+}
+
+// The pick of a team to build, as `AISkirmishPlayer::doTeamBuilding`: each 2 s, the queued teams'
+// units are recruited or trained, and, once the bot is ready to build a team, one is picked; a
+// pick readies the next after the team's seconds, shorter while poor and longer while wealthy, at
+// most 3 s, as the skirmish AI cuts its timer to.
+fn team_building(ctx) {
+    if !this.team_ready && this.frame >= this.team_at {
+        this.team_ready = true;
+    }
+    if this.frame < this.team_check {
+        return;
+    }
+    this.team_check = this.frame + 60;
+    this.queue_units(ctx);
+    if !this.team_ready || !this.select_team(ctx) {
+        return;
+    }
+    this.queue_units(ctx);
+}
+
+// Picks a team to build, as `AIPlayer::selectTeamToBuild`: of the teams it is a good idea to
+// build, a team of auto-reinforcement above the highest priority among them is reinforced first;
+// else one of those of the highest priority, drawn, is built; whether one was.
+fn select_team(ctx) {
+    let candidates = [];
+    let high = ();
+    for t in 0..this.team_names.len() {
+        if this.good_idea(ctx, t) {
+            candidates.push(t);
+            if high == () || this.priority[t] > high {
+                high = this.priority[t];
+            }
+        }
+    }
+    if this.reinforce(ctx, high ?? -99999) {
+        return true;
+    }
+    if candidates.is_empty() {
+        return false;
+    }
+    let best = [];
+    for t in candidates {
+        if this.priority[t] == high {
+            best.push(t);
+        }
+    }
+    this.build_team(ctx, best[this.random(0, best.len() - 1)], false);
+    this.team_ready = false;
+    let values = ctx.data.get("values");
+    let frames = values.get("team_s") * 30;
+    let money = this.seen.me.resource("money");
+    if money < values.get("poor") {
+        frames = frames / values.get("teams_poor_rate");
+    } else if money > values.get("wealthy") {
+        frames = frames / values.get("teams_wealthy_rate");
+    }
+    this.team_at = this.frame + frames.min(90).floor();
+    true
+}
+
+// Whether to build the team `t` is a good idea, as `AISkirmishPlayer::isAGoodIdeaToBuildTeam`: its
+// production condition holds, it has fewer instances than its most, none is queued, and it may be
+// built with an idle factory.
+fn good_idea(ctx, t) {
+    if !this.production(ctx, t) {
+        return false;
+    }
+    let team = this.seen.ai.get("teams").at(t);
+    let held = this.instances_of(t);
+    if held.len() >= team.get("most_instances") {
+        return false;
+    }
+    for id in held {
+        if this.teams[this.slot(id)].state == 0 {
+            return false;
+        }
+    }
+    this.possible(ctx, t, true) == "yes"
+}
+
+// Whether the production condition of the team `t` holds, as
+// `TeamPrototype::evaluateProductionCondition`: false of no script or of one of another level; a
+// script of a delay is evaluated once a delay, apart from its own runs, of no calling team.
+fn production(ctx, t) {
+    let i = this.names.index_of(this.seen.ai.get("teams").at(t).get("production_condition"));
+    if i < 0 || this.runs[i] == 0 || this.frame < this.pc_next[t] {
+        return false;
+    }
+    let script = this.script_at(i);
+    let delay = script.get("delay_s");
+    if delay > 0 {
+        this.pc_next[t] = this.frame + delay * 30;
+    }
+    let calling = this.calling;
+    let cond = this.cond;
+    this.calling = -1;
+    this.cond = -1;
+    let holds = this.holds_any(ctx, script.get("conditions"));
+    this.calling = calling;
+    this.cond = cond;
+    holds
+}
+
+// Whether the team `t` may be built, as `AIPlayer::isPossibleToBuildTeam`: "yes"; "money" when the
+// bot holds less than the share `team_resources_to_start` of the cost of its units, each type at
+// the middle of its least and most; "no" when a type has no factory, or, to want `idle`, no
+// factory of them idles. A factory is a building of the build list that may start the type's
+// train, which the bot reads only with its cost paid.
+fn possible(ctx, t, idle) {
+    let any_idle = false;
+    let cost = 0;
+    let units = this.seen.ai.get("teams").at(t).get("units");
+    for u in 0..units.len() {
+        let kind = units.at(u).get("kind");
+        let action = `train_${kind}`;
+        let found = false;
+        for factory in this.seen.base {
+            if factory != () && ctx.can_start(factory, action) {
+                found = true;
+                if factory.queue.is_empty() && !this.seen.busy.contains(factory.id) {
+                    any_idle = true;
+                }
+            }
+        }
+        if !found {
+            return "no";
+        }
+        let both = units.at(u).get("least") + units.at(u).get("most");
+        cost += (ctx.cost(action, "money") ?? 0) * both / 2;
+    }
+    let share = ctx.data.get("values").get("team_resources_to_start");
+    if this.seen.money < (share * cost).floor() {
+        return "money";
+    }
+    if any_idle || !idle { "yes" } else { "no" }
+}
+
+// Queues an instance of the team `t` to build, as `AIPlayer::buildSpecificAITeam`, `first` for a
+// script's build, which goes before the queue and may train at a busy factory: nothing when a
+// type has no factory; its work orders, the types' least required first; and, for a team whose
+// production condition acts, its actions run for the new team.
+fn build_team(ctx, t, first) {
+    if this.possible(ctx, t, false) == "no" {
+        return;
+    }
+    let units = this.seen.ai.get("teams").at(t).get("units");
+    let orders = [];
+    for u in 0..units.len() {
+        let entry = units.at(u);
+        orders.push(#{
+            kind: entry.get("kind"), need: entry.get("least"), done: 0, factory: -1,
+            required: true,
+        });
+    }
+    for u in 0..units.len() {
+        let entry = units.at(u);
+        let count = entry.get("most") - entry.get("least");
+        if count > 0 {
+            orders.push(#{
+                kind: entry.get("kind"), need: count, done: 0, factory: -1, required: false,
+            });
+        }
+    }
+    let team = this.new_team(t, 0, orders, first);
+    if first {
+        this.teams.insert(0, team);
+    } else {
+        this.teams.push(team);
+    }
+    let i = this.names.index_of(this.seen.ai.get("teams").at(t).get("production_condition"));
+    if this.seen.ai.get("teams").at(t).get("executes_actions_on_create") && i >= 0 {
+        this.act_for(ctx, this.script_at(i), team.id);
+    }
+}
+
+// Recruits an instance of the team `t` within `radius` of the base, below 1 the whole map, as
+// `AISkirmishPlayer::recruitSpecificAITeam`: up to its most of each type, ready at once; nothing
+// with none recruited. The original gathers them at the team's home, which a skirmish team lacks,
+// so the map's origin; the bot gathers them at its start, as `queueUnits` does a team of no home.
+fn recruit_team(ctx, t, radius) {
+    let reach = if radius < 1 { 99999 } else { radius };
+    let team = this.new_team(t, 1, [], false);
+    this.teams.push(team);
+    let units = this.seen.ai.get("teams").at(t).get("units");
+    let recruited = 0;
+    for u in 0..units.len() {
+        for n in 0..units.at(u).get("most") {
+            let unit = this.recruit(t, units.at(u).get("kind"), reach);
+            if unit == () {
+                break;
+            }
+            this.join(unit, team.id);
+            let home = this.seen.home;
+            ctx.order([unit], #{ orders: #{ move: #{ to: [home.x, home.z] } } });
+            recruited += 1;
+        }
+    }
+    if recruited == 0 {
+        this.delete_team(team.id);
+    }
+}
+
+// A unit of the type `kind` for a team `t` to take, as `Team::tryToRecruit`, from the bot's start:
+// of an active team of a lower priority that its team, or the instance itself, lets recruit, the
+// default team always; the first of the default team whatever its distance, and else the nearest
+// within `reach`; `()` for none.
+fn recruit(t, kind, reach) {
+    let home = this.seen.home;
+    let mine = this.priority[t];
+    let teams = this.seen.ai.get("teams");
+    let found = ();
+    let distance = reach;
+    for unit in this.seen.own[kind] ?? [] {
+        let id = this.seen.team_of[`${unit.id}`] ?? -1;
+        let at = this.slot(id);
+        let free = at < 0;
+        let recruitable = free;
+        if !free {
+            let held = this.teams[at];
+            if held.state != 2 || this.priority[held.t] >= mine {
+                continue;
+            }
+            recruitable = held.recruitable ?? teams.at(held.t).get("recruitable");
+        } else if this.seen.ai.get("default_priority") >= mine {
+            continue;
+        }
+        if !recruitable {
+            continue;
+        }
+        let to = unit.position.distance_to(home);
+        if free && found == () {
+            found = unit;
+            distance = to;
+        }
+        if to > distance {
+            continue;
+        }
+        distance = to;
+        found = unit;
+    }
+    found
+}
+
+// Recruits or trains the units of each queued team's work orders, as `AIPlayer::queueUnits`: each
+// order recruits while it waits, a recruit going to the bot's start, and else trains its next
+// unit at a factory.
+fn queue_units(ctx) {
+    for id in this.instances_of_all() {
+        let at = this.slot(id);
+        if at < 0 || this.teams[at].state != 0 {
+            continue;
+        }
+        let t = this.teams[at].t;
+        for o in 0..this.teams[at].orders.len() {
+            loop {
+                let order = this.teams[at].orders[o];
+                if order.factory >= 0 || order.done >= order.need {
+                    break;
+                }
+                let reach = ctx.data.get("values").get("recruit_radius");
+                let unit = this.recruit(t, order.kind, reach);
+                if unit == () {
+                    break;
+                }
+                this.teams[at].orders[o].done += 1;
+                this.join(unit, id);
+                let home = this.seen.home;
+                ctx.order([unit], #{ orders: #{ move: #{ to: [home.x, home.z] } } });
+            }
+            let order = this.teams[at].orders[o];
+            if order.factory < 0 && order.done < order.need {
+                let factory = this.train(ctx, order.kind, this.teams[at].first);
+                if factory != () {
+                    this.teams[at].orders[o].factory = factory.id;
+                }
+            }
+        }
+    }
+}
+
+// Trains a unit of `kind` at a factory of the build list that may start it, as
+// `AIPlayer::startTraining`: an idle one, else, `busy` allowed, a busy one; the factory, or `()`
+// for none. The bot's money as the think began, less each train it ordered, pays it.
+fn train(ctx, kind, busy) {
+    let action = `train_${kind}`;
+    let cost = ctx.cost(action, "money") ?? 0;
+    if cost > this.seen.money {
+        return ();
+    }
+    let pick = ();
+    let busy_pick = ();
+    for factory in this.seen.base {
+        if factory == () || !ctx.can_start(factory, action) {
+            continue;
+        }
+        if factory.queue.is_empty() && !this.seen.busy.contains(factory.id) {
+            pick = factory;
+            break;
+        }
+        if busy {
+            busy_pick = factory;
+        }
+    }
+    pick = pick ?? busy_pick;
+    if pick != () {
+        ctx.order([pick], #{ orders: #{ slot: #{ slot: action, target: "none" } } });
+        this.seen.money -= cost;
+        this.seen.busy.push(pick.id);
+    }
+    pick
+}
+
+// Reinforces a team, as `AIPlayer::selectTeamToReinforce`: of the teams that reinforce
+// themselves, of a priority above `least` and none queued, the last instance with a living member
+// that holds fewer of a type than its most, of a type an idle factory may train, is reinforced by
+// one unit, recruited or trained; whether one was.
+fn reinforce(ctx, least) {
+    let teams = this.seen.ai.get("teams");
+    let pick = -1;
+    let kind = ();
+    let high = least;
+    for t in 0..this.team_names.len() {
+        let team = teams.at(t);
+        if !team.get("auto_reinforce") || this.priority[t] <= high {
+            continue;
+        }
+        let held = this.instances_of(t);
+        let busy = false;
+        for id in held {
+            if this.teams[this.slot(id)].state == 0 {
+                busy = true;
+            }
+        }
+        if busy {
+            continue;
+        }
+        for id in held {
+            let units = this.units_of(id);
+            if units.is_empty() {
+                continue;
+            }
+            let types = team.get("units");
+            for u in 0..types.len() {
+                let entry = types.at(u);
+                if entry.get("most") < 1 {
+                    continue;
+                }
+                let count = 0;
+                for unit in units {
+                    if unit.unit_type == entry.get("kind") {
+                        count += 1;
+                    }
+                }
+                if count < entry.get("most") && this.idle_factory(ctx, entry.get("kind")) {
+                    pick = id;
+                    kind = entry.get("kind");
+                    high = this.priority[t];
+                }
+            }
+        }
+    }
+    if pick < 0 {
+        return false;
+    }
+    let t = this.teams[this.slot(pick)].t;
+    let order = #{ kind: kind, need: 1, done: 0, factory: -1, required: true };
+    let queued = this.new_team(t, 0, [order], false);
+    queued.reinforce = pick;
+    this.teams.insert(0, queued);
+    let unit = this.recruit(t, kind, ctx.data.get("values").get("recruit_radius"));
+    if unit != () {
+        this.join(unit, queued.id);
+        this.teams[0].orders[0].done = 1;
+        ctx.order([unit], #{ orders: "stop" });
+    } else {
+        let factory = this.train(ctx, kind, false);
+        if factory != () {
+            this.teams[0].orders[0].factory = factory.id;
+        }
+    }
+    true
+}
+
+// Whether a factory of the build list that idles may start the train of `kind`.
+fn idle_factory(ctx, kind) {
+    for factory in this.seen.base {
+        if factory != () && factory.queue.is_empty() && !this.seen.busy.contains(factory.id)
+            && ctx.can_start(factory, `train_${kind}`) {
+            return true;
+        }
+    }
+    false
 }

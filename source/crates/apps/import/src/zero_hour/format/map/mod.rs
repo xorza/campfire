@@ -10,6 +10,7 @@ pub(crate) mod map_script_list;
 pub(crate) mod skirmish_scripts;
 pub(crate) mod terrain;
 pub(crate) mod time_of_day;
+pub(crate) mod trigger_area;
 pub(crate) mod water_area;
 
 /// A cell of the pathfinder, 10 units wide (`PATHFIND_CELL_SIZE`), which the navigation's cells

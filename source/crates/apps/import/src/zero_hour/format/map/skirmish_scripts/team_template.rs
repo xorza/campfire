@@ -10,8 +10,9 @@ use crate::zero_hour::format::map::map_dict::{self, DictValue};
 /// units, its production's priority, its rise on success and its fall on failure, the most
 /// instances of it, its production's condition, the scripts its life runs, whether its condition's
 /// actions run as it is made, whether the AI may recruit its units, its attitude, the frames its
-/// units idle as they are made, the share of its units whose loss destroys it, and whether its
-/// units attack a common target; each value of no entry the game's default.
+/// units idle as they are made, the share of its units whose loss destroys it, whether its units
+/// attack a common target, whether the AI trains a unit it lost again, and whether it is a
+/// singleton, of one instance; each value of no entry the game's default.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TeamTemplate {
     pub(crate) name: String,
@@ -29,6 +30,8 @@ pub(crate) struct TeamTemplate {
     pub(crate) initial_idle_frames: i32,
     pub(crate) destroyed_threshold: f32,
     pub(crate) attack_common_target: bool,
+    pub(crate) auto_reinforce: bool,
+    pub(crate) singleton: bool,
 }
 
 /// A unit type of a team, with the least and the most of it the team is built with.
@@ -113,6 +116,8 @@ impl TeamTemplate {
                     }
                 }
                 b"teamAttackCommonTarget" => team.attack_common_target = flag(&value),
+                b"teamAutoReinforce" => team.auto_reinforce = flag(&value),
+                b"teamIsSingleton" => team.singleton = flag(&value),
                 _ => {
                     let unit = 1..=Self::UNIT_TYPES;
                     if let Some(at) = numbered(b"teamGenericScriptHook", 0..=Self::HOOKS - 1) {

@@ -335,9 +335,17 @@ pub(crate) struct RulesNames {
     pub(crate) rally: DeclaredName,
     pub(crate) place: DeclaredName,
     /// The tag of a marker made from a waypoint, which the mode's scripts find the waypoints by,
-    /// and its param, the waypoint's name.
+    /// and its params, the labels of the paths it is a point of and the markers of the waypoints
+    /// it links to, which a bot walks a path by (skirmish-ai.md, A waypoint's links and labels are
+    /// its marker's params).
     pub(crate) waypoint: DeclaredName,
-    pub(crate) waypoint_name: DeclaredName,
+    pub(crate) labels: DeclaredName,
+    pub(crate) links: DeclaredName,
+    /// The tag of a marker made from an area a map's scripts name (skirmish-ai.md, An area is a
+    /// marker of a region).
+    pub(crate) area: DeclaredName,
+    /// The param of a waypoint's or an area's marker that keeps its name in the map.
+    pub(crate) marker_name: DeclaredName,
     /// The surfaces a walker moves on, the ground and the water, of a locomotor's `Surfaces`
     /// (09-zero-hour.md, Water is a surface).
     pub(crate) ground: DeclaredName,
@@ -751,7 +759,10 @@ impl Default for RulesNames {
             rally: name("rally"),
             place: name("place"),
             waypoint: name("waypoint"),
-            waypoint_name: name("name"),
+            labels: name("labels"),
+            links: name("links"),
+            area: name("area"),
+            marker_name: name("name"),
             ground: name("ground"),
             water: name("water"),
             air: name("air"),

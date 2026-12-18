@@ -606,6 +606,18 @@ impl<'r> GameWrite<'r> {
                     waypoint,
                 });
             }
+            for area in imported.dropped_areas {
+                losses.drop(ImportLoss::Area {
+                    map: name.clone(),
+                    area,
+                });
+            }
+            for label in imported.dropped_labels {
+                losses.drop(ImportLoss::Label {
+                    map: name.clone(),
+                    label,
+                });
+            }
             for dropped in imported.dropped_roads {
                 losses.drop(ImportLoss::Road {
                     map: name.clone(),

@@ -53,6 +53,12 @@ pub enum ImportLoss {
     UnnamedLooks { looks: usize },
     /// A waypoint of a map past its bounds, by its name, which the import drops.
     Waypoint { map: MapName, waypoint: String },
+    /// An area of a map's scripts of a point past its bounds or of edges that cross, by its name,
+    /// which the import drops (skirmish-ai.md, An area is a marker of a region).
+    Area { map: MapName, area: String },
+    /// A map's path label that reads as a number, which the import drops from each waypoint, as a
+    /// marker's text is no number.
+    Label { map: MapName, label: String },
     /// A map's road segments of a type the import does not draw (09-zero-hour.md, A road's type is
     /// `Roads.ini`'s).
     Road { map: MapName, dropped: DroppedRoads },
@@ -205,6 +211,14 @@ impl Display for ImportLoss {
             Self::Waypoint { map, waypoint } => write!(
                 f,
                 "a map's waypoint past its bounds is dropped: {map}, {waypoint}"
+            ),
+            Self::Area { map, area } => write!(
+                f,
+                "a map's area past its bounds or of crossed edges is dropped: {map}, {area}"
+            ),
+            Self::Label { map, label } => write!(
+                f,
+                "a map's path label of a number is dropped: {map}, {label}"
             ),
             Self::Road { map, dropped } => {
                 write!(f, "a map's road segments are not drawn: {map}, {dropped}")

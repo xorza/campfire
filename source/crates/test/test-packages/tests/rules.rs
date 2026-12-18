@@ -1,7 +1,7 @@
 //! A mode that runs a rules package's script as its own.
 
 use campfire_common::DeclaredName;
-use campfire_mode::ModeParam;
+use campfire_mode::{MarkerTag, ModeParam};
 use campfire_package::{
     DataOverride, LoadError, LoadProblem, ModePackages, PackageRef, Place, ScriptProblem,
 };
@@ -364,10 +364,10 @@ fn a_rules_package_s_data_lies_under_the_mode_s_and_its_needs_refuse_a_mode_that
 }
 
 #[test]
-fn a_marker_param_the_rules_declare_loads_on_a_map_whose_markers_lack_it() {
-    // Zero Hour's script reads each start marker's `place`, which its rules data declares:
-    // the skirmish loads on a map whose markers hold no param, and fails with the declaration
-    // gone.
+fn a_marker_param_or_tag_the_rules_declare_loads_on_a_map_whose_markers_lack_it() {
+    // Zero Hour's script reads each start marker's `place` and the markers of the tag `area`,
+    // which its rules data declares: the skirmish loads on a map whose markers hold no param and
+    // no area, and fails with either declaration gone.
     const MAP: &str = "test/engine/modes/skirmish/map/field/map.toml";
     let params: Vec<String> = (1..=3)
         .map(|n| {
@@ -382,9 +382,19 @@ fn a_marker_param_the_rules_declare_loads_on_a_map_whose_markers_lack_it() {
         tree.edit(MAP, Edit::Replace(param, ""));
     }
     assert!(tree.clone().load().is_ok());
+    let mut untagged = tree.clone();
+    untagged.edit(
+        "zero-hour/data/rules.toml",
+        Edit::Replace("marker_tags = [\"area\", ", "marker_tags = ["),
+    );
+    let refused = *untagged.load().unwrap_err().problem;
+    assert!(
+        matches!(&refused, LoadProblem::Unknown { of: MarkerTag::NAMES, name, .. } if name == "area"),
+        "{refused:?}"
+    );
     tree.edit(
         "zero-hour/data/rules.toml",
-        Edit::Replace(", \"place\"]", "]"),
+        Edit::Replace("\"place\", ", ""),
     );
     let refused = *tree.load().unwrap_err().problem;
     assert!(

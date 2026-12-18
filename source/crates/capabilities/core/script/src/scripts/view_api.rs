@@ -42,6 +42,15 @@ impl ViewApi {
             })
             .bind(
                 field(
+                    "id",
+                    "its stable id, which names it from one call to the next, as a bot's memory \
+                     keeps its units",
+                ),
+                // The id's bits as an int, which keeps each id apart.
+                |unit: &mut Unit| u64::from(unit.id).cast_signed(),
+            )
+            .bind(
+                field(
                     "radius",
                     "its body's radius, 0 with no body, `()` for a box",
                 ),

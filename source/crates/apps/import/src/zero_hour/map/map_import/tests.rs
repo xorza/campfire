@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::format::map::terrain::{BlendShape, BlendTile};
+use crate::zero_hour::format::map::trigger_area::TriggerArea;
 use crate::zero_hour::samples::declared;
 
 /// The map of `text`, read as the engine reads the sections the import writes.
@@ -398,20 +399,37 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
             ),
         ]
     );
+    // The waypoint, whose links lead to no waypoint and to itself, links to none; the script's
+    // area is a region of its points, `y` negated as `z`.
+    let point = |x: i64, z: i64| MapPoint::Ground([Num::int(x), Num::int(z)]);
     assert_eq!(
         map.markers,
-        [MarkerData {
-            name: DeclaredName::new("w3").unwrap(),
-            tags: vec![DeclaredName::new("waypoint").unwrap()],
-            position: Some(ground("12.5", "-7.5")),
-            region: None,
-            team: None,
-            params: [(
-                DeclaredName::new("name").unwrap(),
-                ModeParam::Text("Fixture_Center".to_owned()),
-            )]
-            .into(),
-        }]
+        [
+            MarkerData {
+                name: DeclaredName::new("w3").unwrap(),
+                tags: vec![DeclaredName::new("waypoint").unwrap()],
+                position: Some(ground("12.5", "-7.5")),
+                region: None,
+                team: None,
+                params: [(
+                    DeclaredName::new("name").unwrap(),
+                    ModeParam::Text("Fixture_Center".to_owned()),
+                )]
+                .into(),
+            },
+            MarkerData {
+                name: DeclaredName::new("a0").unwrap(),
+                tags: vec![DeclaredName::new("area").unwrap()],
+                position: None,
+                region: Some(RegionData(vec![point(0, 0), point(10, 0), point(0, -10)])),
+                team: None,
+                params: [(
+                    DeclaredName::new("name").unwrap(),
+                    ModeParam::Text("Script".to_owned()),
+                )]
+                .into(),
+            },
+        ]
     );
     // The bounds hold the heights, the rock's line, its half edges (0.0872607, 4.9992385) and
     // (−0.9998477, 0.0174521), so reaching 1.0871084 and 5.0166906 from its place, to x
@@ -559,7 +577,11 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         let moved = fixture.import(&file, &mut names, 3).unwrap();
         let map = read_map(&moved.map);
         assert_eq!(map.bounds(), bounds);
-        assert_eq!(map.markers.len(), usize::from(kept));
+        let waypoints = map
+            .markers
+            .iter()
+            .filter(|marker| marker.position.is_some());
+        assert_eq!(waypoints.count(), usize::from(kept));
         let dropped: &[&str] = if kept { &[] } else { &["Fixture_Center"] };
         assert_eq!(moved.dropped_waypoints, dropped);
     }
@@ -572,6 +594,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     let base = file.objects[waypoint].clone();
     let tags = |names: &[&str]| {
         let mut placed = file.clone();
+        placed.areas.clear();
         placed.objects.retain(|object| object.waypoint.is_none());
         for (id, name) in (10..).zip(names) {
             let mut object = base.clone();
@@ -638,6 +661,86 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
 }
 
 #[test]
+fn a_maps_waypoints_keep_their_labels_and_links_and_its_areas_their_polygons() {
+    let fixture = MapFixture::new();
+    let mut file = ZeroHourMap::read(&map(8)).unwrap();
+    let base = file.objects[2].clone();
+    file.objects.retain(|object| object.waypoint.is_none());
+    // Waypoints 10 to 13 of no labels, 11 of two, the second of capitals, and 10 and 13 of `1`, a
+    // number, dropped once; 13 links both ways; 20 to 29 a row.
+    for id in (10..=13).chain(20..=29) {
+        let mut object = base.clone();
+        let point = object.waypoint.as_mut().unwrap();
+        point.id = id;
+        point.name = format!("P{id}").into_bytes();
+        point.labels = match id {
+            11 => vec![b"Center1".to_vec(), b"Tank3 Path".to_vec()],
+            10 | 13 => vec![b"1".to_vec()],
+            _ => Vec::new(),
+        };
+        point.both_ways = id == 13;
+        object.position[0] = if id == 12 { 99.0 } else { 12.5 };
+        file.objects.push(object);
+    }
+    // 10 → 11 once though given twice, 11 → 12 to a waypoint past the bounds, which is dropped,
+    // 13 → 10 and back, 12 → 10 from the dropped one, none to an unknown waypoint or to itself,
+    // and 20 → 21 to 29, nine links, of which the first eight are kept.
+    file.links = vec![
+        [10, 11],
+        [10, 11],
+        [11, 12],
+        [13, 10],
+        [12, 10],
+        [10, 99],
+        [10, 10],
+    ];
+    file.links.extend((21..=29).map(|to| [20, to]));
+    // Areas: one past the bounds and one of crossed edges are dropped by their names.
+    file.areas.push(TriggerArea {
+        name: b"Far".to_vec(),
+        points: vec![[0, 0], [100, 0], [0, 10]],
+    });
+    file.areas.push(TriggerArea {
+        name: b"Crossed".to_vec(),
+        points: vec![[0, 0], [10, 10], [10, 0], [0, 10]],
+    });
+    let imported = fixture
+        .import(&file, &mut ImportNames::default(), 3)
+        .unwrap();
+    assert_eq!(imported.dropped_waypoints, ["P12"]);
+    assert_eq!(imported.dropped_areas, ["Far", "Crossed"]);
+    assert_eq!(imported.dropped_labels, BTreeSet::from(["1".to_owned()]));
+    let map = read_map(&imported.map);
+    let param = |marker: &str, param: &str| {
+        let marker = map.markers.iter().find(|held| held.name.as_str() == marker);
+        let param = marker.unwrap().params.get(&declared(param)).cloned();
+        let entries = |param: ModeParam| match param {
+            ModeParam::List(entries) => entries,
+            other => panic!("a list param: {other:?}"),
+        };
+        let texts = param.map_or_else(Vec::new, entries).into_iter();
+        let text = |entry| match entry {
+            ListEntry::Name(name) => name.as_str().to_owned(),
+            ListEntry::Text(text) => text,
+            ListEntry::Value(value) => panic!("a text: {value:?}"),
+        };
+        texts.map(text).collect::<Vec<String>>()
+    };
+    assert_eq!(param("w10", "links"), ["w11", "w13"]);
+    assert_eq!(param("w11", "links"), Vec::<String>::new());
+    assert_eq!(param("w13", "links"), ["w10"]);
+    let row: Vec<String> = (21..=28).map(|to| format!("w{to}")).collect();
+    assert_eq!(param("w20", "links"), row);
+    assert_eq!(param("w11", "labels"), ["center1", "tank3 path"]);
+    assert_eq!(param("w10", "labels"), Vec::<String>::new());
+    let areas: Vec<&str> = (map.markers.iter())
+        .filter(|marker| marker.region.is_some())
+        .map(|marker| marker.name.as_str())
+        .collect();
+    assert_eq!(areas, ["a0"]);
+}
+
+#[test]
 fn a_map_whose_waypoints_or_objects_the_engine_cannot_hold_is_refused() {
     let fixture = MapFixture::new();
     let mut file = ZeroHourMap::read(&map(8)).unwrap();
@@ -654,7 +757,7 @@ fn a_map_whose_waypoints_or_objects_the_engine_cannot_hold_is_refused() {
     numbered.objects[waypoint].waypoint.as_mut().unwrap().name = b"12.5".to_vec();
     assert_eq!(
         import(&numbered),
-        Err(MapError::WaypointName("12.5".to_owned()))
+        Err(MapError::NumberText("12.5".to_owned()))
     );
     let mut negative = file.clone();
     negative.objects[waypoint].waypoint.as_mut().unwrap().id = -1;

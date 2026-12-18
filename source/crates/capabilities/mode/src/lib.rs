@@ -21,7 +21,9 @@ use campfire_navigation::{NavigationBook, OnPath, Walker, WalkerOnPath};
 use campfire_players::{
     MatchEntity, Player, PlayerSlotHolder, Players, PlayersWorld, StartingPlayerSlot,
 };
-use campfire_production::{LimitBook, LimitData, ModeLimitsData, ProductionSystems, TypeLimits};
+use campfire_production::{
+    LimitBook, LimitData, ModeLimitsData, Production, ProductionSystems, TypeLimits,
+};
 use campfire_script::{
     ApiVersion, CallError, Ctx, Hook, HookSet, ModeEvents, PlannedCapability, ScriptRole,
     ScriptText, Status,
@@ -577,6 +579,7 @@ impl Mode {
                 world.insert_resource(SaveAsked::new(now));
             }
         }
+        Production::start(world);
         Victory::start(world);
         Ok(())
     }
