@@ -1,13 +1,16 @@
-use campfire_script::{ApiBuilder, ApiHolder, MemberDecl, Unit};
+use campfire_common::StableNumber;
+use campfire_script::{ApiBuilder, ApiHolder, Ctx, MemberDecl, ScriptValue, Unit};
+use campfire_sim::StableId;
 
 use crate::interaction_column::InteractionColumn;
 use crate::use_data::UseData;
 use crate::uses_data::UsesData;
 
 /// The data of `interaction`: a unit type's `use` and `uses`, and a container's riders and room
-/// as the view holds them (04-capabilities/interaction.md, A script reads a container's riders).
-/// It gives scripts no name it runs: the `use` and `enter` orders start a use and an entry, whose
-/// actions run their hooks; a rider's `inside` waits for the script view to hold riders.
+/// as the view holds them, and the container a rider rides in, which the view holds as its
+/// container's rider, as a rider is out of the world (04-capabilities/interaction.md, A script
+/// reads a container's riders). It gives scripts no name it runs: the `use` and `enter` orders
+/// start a use and an entry, whose actions run their hooks.
 #[derive(Debug)]
 pub struct InteractionApi;
 
@@ -15,10 +18,30 @@ impl InteractionApi {
     pub(crate) fn register(api: &mut ApiBuilder<'_>) {
         let field =
             |name, description| MemberDecl::field(ApiHolder::of::<Unit>(), name, description);
-        api.plan(field(
-            "inside",
-            "the host it rides or garrisons in, `()` with none",
-        ))
+        let container_of = MemberDecl::call(
+            "container_of",
+            &[&["id"]],
+            "the container the unit of the stable id `id` rides or garrisons in, as `unit.id` \
+             gives it, a unit out of the world that `ctx.unit` does not give; `()` for a unit \
+             that rides nothing, an id of no unit, or a container whose riders the caller does \
+             not receive",
+        );
+        api.call(container_of, |ctx: &mut Ctx, id: i64| {
+            let id = u64::try_from(id)
+                .ok()
+                .map(|bits| StableId::from(StableNumber::new(bits)));
+            Ok(id.map_or(ScriptValue::UNIT, |id| {
+                InteractionColumn::container_of(ctx.view(), id)
+            }))
+        });
+        api.bind(
+            field(
+                "is_garrison",
+                "whether its entry gives it its riders' side, as a garrison does; false for no \
+                     container",
+            ),
+            |unit: &mut Unit| InteractionColumn::is_garrison(unit),
+        )
         .bind(
             field(
                 "passengers",

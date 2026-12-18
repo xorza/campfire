@@ -2,8 +2,9 @@
 //! (09-zero-hour.md, A map's scripts run as its mode's).
 
 use bevy_ecs::world::World;
-use campfire_common::StableNumber;
+use campfire_common::{StableNumber, Tick};
 use campfire_harness::FixedSession;
+use campfire_interaction::Riders;
 use campfire_math::Num;
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_mode::{MatchEnd, MatchResult, ModeWorld};
@@ -464,4 +465,255 @@ delay_frames = 0
 conditions = [[{ kind = "player_all_destroyed", params = [{ player = 0 }] }]]
 actions = [{ kind = "defeat" }]
 actions_false = []
+"#;
+
+#[test]
+fn a_maps_scripts_garrison_their_team_in_the_nearest_buildings_and_let_it_out() {
+    // Squad, Enemy's troopers A, B and C at x = 2, takes the neutral buildings that capture, near
+    // to far from A: Near of 2 at x = 5 takes A and B, Far at x = 8 takes C. The shed at x = 3
+    // does not capture, and Hero's bunker at (2, 3) is an enemy's: neither takes one. Inside, the
+    // three stay Squad's. Out lets A out of Near, then All lets B and C out, and Flee sends the
+    // three along the flight's path (campaign.md, A rider stays its team's; campaign.md, A
+    // garrison takes a building its entry captures).
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(SQUAD));
+    tree.edit(map, Edit::Append(FLIGHT));
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Append(GARRISONS),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/manifest.toml",
+        Edit::Replace("\"interaction\"]", "\"interaction\", \"abilities\"]"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append(ENTRY),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(GARRISON),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let field = |world: &World, name: &str| {
+        let names = packages.data().state.keys();
+        let at = names.into_iter().position(|field| field.as_str() == name);
+        world.mode_state()[at.unwrap()].clone()
+    };
+    let unit = |world: &World, name| world.map_unit_named(name).unwrap();
+    let riders = |world: &World, name| {
+        let entity = world.entity_of(unit(world, name)).unwrap();
+        let riders = world.get::<Riders>(entity).unwrap();
+        let names = ["A", "B", "C"].map(|rider| (unit(world, rider), rider));
+        let named = |id| names.iter().find(|(of, _)| *of == id).unwrap().1;
+        riders
+            .iter()
+            .map(|rider| named(rider.id))
+            .collect::<Vec<_>>()
+    };
+    // Each step is a tick, and the scripts run from tick 0: the trooper walks 1 m a second, 1/30
+    // m a tick, from x = 2 to its building's reach, and enters as it reaches it.
+    let mut until = |tick: u64| {
+        while fixed.next_tick() <= Tick::new(tick) {
+            fixed.step();
+        }
+        let world = fixed.game();
+        let kept = field(world, "map_unit_ids");
+        (riders(world, "Near"), riders(world, "Far"), kept)
+    };
+    let all = || StateValue::IntList(vec![0, 1, 2]);
+    assert_eq!(until(60), (vec![], vec![], all()));
+    assert_eq!(until(61), (vec!["A"], vec![], all()));
+    assert_eq!(until(66), (vec!["A", "B"], vec![], all()));
+    assert_eq!(until(154), (vec!["A", "B"], vec!["C"], all()));
+    // Out, at tick 240, lets A out, and stops Squad, whose B and C, inside, stay its.
+    assert_eq!(until(241), (vec!["B"], vec!["C"], all()));
+    // All, 60 ticks on, lets the two out.
+    assert_eq!(until(301), (vec![], vec![], all()));
+    // Flee, 60 ticks on, sends each along the path from its waypoint nearest it, Flee_1.
+    until(361);
+    let world = fixed.game();
+    let goal = |name| {
+        let entity = world.entity_of(unit(world, name)).unwrap();
+        world
+            .get::<Destination>(entity)
+            .unwrap()
+            .get()
+            .map(|at| [at.x, at.z])
+    };
+    let flee = Some([Num::int(10), Num::int(5)]);
+    assert_eq!(["A", "B", "C"].map(goal), [flee; 3]);
+}
+
+/// Enemy's troopers A, B and C, the map's units 0 to 2; the neutral shed, Near and Far, 3 to 5;
+/// Hero's bunker, 6.
+const SQUAD: &str = r#"
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "A"
+position = [2, 0]
+
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "B"
+position = [2, 1]
+
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "C"
+position = [2, -1]
+
+[[units]]
+unit_type = "shed"
+team = "neutral"
+position = [3, 0]
+
+[[units]]
+unit_type = "bunker"
+team = "neutral"
+name = "Near"
+position = [5, 0]
+
+[[units]]
+unit_type = "bunker"
+team = "neutral"
+name = "Far"
+position = [8, 0]
+
+[[units]]
+unit_type = "bunker"
+team = "player_1"
+owner = 0
+position = [2, 3]
+"#;
+
+/// The action of an entry, and Enemy's team neutral to the neutral side's, as Zero Hour's mode
+/// gives each player's team.
+const ENTRY: &str = r#"
+[actions.enter]
+kind = "enter"
+range = "1"
+targeting = "all"
+
+[[relations]]
+relation = "neutral"
+teams = ["player_2", "neutral"]
+vision = false
+"#;
+
+/// A trooper, which walks 1 m a second, and the buildings of 2 riders: a bunker, which takes its
+/// riders' side, and a shed, which does not.
+const GARRISONS: &str = r#"
+[units.trooper]
+tags = ["infantry"]
+pools = ["life"]
+stats = { life = { base = 5 }, move_speed = { base = 1 } }
+combat = { on_death = "despawn" }
+rides = { size = 1 }
+uses = { kind = "use" }
+
+[units.bunker]
+tags = ["structure"]
+pools = ["life"]
+stats = { life = { base = 10 } }
+combat = { on_death = "despawn" }
+enter = { action = "enter", capacity = 2, counts = "one", capture = true, riders = ["all:infantry"] }
+
+[units.shed]
+tags = ["structure"]
+pools = ["life"]
+stats = { life = { base = 10 } }
+combat = { on_death = "despawn" }
+enter = { action = "enter", capacity = 2, counts = "one", riders = ["all:infantry"] }
+"#;
+
+/// The field's scripts of `a_maps_scripts_garrison_their_team_in_the_nearest_buildings_and_let_
+/// it_out`: Squad, Enemy's, of A, B and C; the name A, 0; Garrison, then Out, All and Flee, each
+/// on the timer the one before it sets.
+const GARRISON: &str = r#"
+counters = 3
+flags = 0
+names = 1
+sounds = []
+groups = []
+teams = [{ name = "Squad", team = "player_2", player = 1, units = [0, 1, 2] }]
+
+[[scripts]]
+name = "Garrison"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "team_garrison_nearest_building", params = [{ team = 0 }] },
+    { kind = "set_timer", params = [0, 240] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Out"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [0] }]]
+actions = [
+    { kind = "named_exit_building", params = [{ name = 0, unit = 0 }] },
+    { kind = "team_stop", params = [{ team = 0 }] },
+    { kind = "set_timer", params = [1, 60] },
+]
+actions_false = []
+
+[[scripts]]
+name = "All"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [1] }]]
+actions = [
+    { kind = "team_exit_all_buildings", params = [{ team = 0 }] },
+    { kind = "set_timer", params = [2, 60] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Flee"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [2] }]]
+actions = [{ kind = "team_panic", params = [{ team = 0 }, { path = "flee" }] }]
+actions_false = []
+"#;
+
+/// The flight's path, Flee_1 to Flee_2.
+const FLIGHT: &str = r#"
+[[markers]]
+name = "w4"
+tags = ["waypoint"]
+position = [10, 5]
+params = { name = "Flee_1", labels = ["flee"], links = ["w5"] }
+
+[[markers]]
+name = "w5"
+tags = ["waypoint"]
+position = [15, 15]
+params = { name = "Flee_2", labels = ["flee"] }
 "#;

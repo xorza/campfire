@@ -1785,28 +1785,33 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
 
 #[test]
 fn a_script_reads_a_containers_riders_and_the_room_it_has_left() {
-    // A cast's script reads its target's passengers, its room left and the room its caster, of
-    // size 2, would take, and fails when they are not as expected. Player 0's humvee of 3 by
-    // sizes holds a walking caster, of size 1: 3 - 1 = 2 left, of which the caster takes 2.
-    // Player 0's two tunnels of 3, one each, share the room their network has left, 3 - 1 = 2,
-    // the second holding no rider itself, and the caster takes 1. A caster is no container: none
-    // inside, and no room. A second probe expects of the second tunnel what the humvee reads, and
-    // fails, as the script's check does.
+    // A cast's script reads its target's passengers, its room left, the room its caster, of size
+    // 2, would take and whether it is a garrison, and the container each rider rides, and fails
+    // when they are not as expected. Player 0's humvee of 3 by sizes holds a walking caster, of
+    // size 1: 3 - 1 = 2 left, of which the caster takes 2. Player 0's two tunnels of 3, one each,
+    // share the room their network has left, 3 - 1 = 2, the second holding no rider itself, and
+    // the caster takes 1. A caster is no container: none inside, and no room. The bunker of 2,
+    // which captures, is the one garrison, and takes the caster as one rider. The walking caster
+    // rides the humvee, the other the tunnel, and the bare caster nothing. A second probe expects
+    // of the second tunnel what the humvee reads, and fails, as the script's check does.
     let (mut game, rides) = Rides::load();
     let humvee = container(&mut game, rides.humvee, 0, 0, Some(0));
     let tunnel = container(&mut game, rides.tunnel, 2, 0, Some(0));
     let other = container(&mut game, rides.tunnel, 4, 0, Some(0));
+    let bunker = container(&mut game, rides.bunker, 8, 0, Some(0));
     let walker = rider(&mut game, "walking caster", 1, 0, 0);
     let tunneler = rider(&mut game, "walking caster", 3, 0, 0);
     let bare = Spawn::named(&game, "caster", (6, 0, 0))
         .team(Team::new(0))
         .place(&mut game);
     let id = |unit: StableId| u64::from(unit);
+    let rides_in = format!("{} {} none", id(humvee), id(tunnel));
     let expected = [
-        (humvee, format!("[{}] 2 2", id(walker))),
-        (tunnel, format!("[{}] 2 1", id(tunneler))),
-        (other, "[] 2 1".to_owned()),
-        (bare, "[]  ".to_owned()),
+        (humvee, format!("[{}] 2 2 false {rides_in}", id(walker))),
+        (tunnel, format!("[{}] 2 1 false {rides_in}", id(tunneler))),
+        (other, format!("[] 2 1 false {rides_in}")),
+        (bunker, format!("[] 2 1 true {rides_in}")),
+        (bare, format!("[]   false {rides_in}")),
     ];
     let entry = |unit: StableId, read: &str| format!("\"{}\": \"{read}\"", id(unit));
     let table: Vec<String> = (expected.iter())
@@ -1814,11 +1819,17 @@ fn a_script_reads_a_containers_riders_and_the_room_it_has_left() {
         .collect();
     let script = format!(
         "fn on_resolve(ctx, caster, target) {{ let expected = #{{ {} }}; \
-         let read = `${{target.passengers}} ${{target.room}} ${{target.room_of(caster)}}`; \
+         let rides = []; for id in [{}, {}, {}] {{ let c = ctx.container_of(id); \
+         rides.push(if c == () {{ \"none\" }} else {{ `${{c.id}}` }}); }} \
+         let read = `${{target.passengers}} ${{target.room}} ${{target.room_of(caster)}} \
+         ${{target.is_garrison}} ${{rides[0]}} ${{rides[1]}} ${{rides[2]}}`; \
          if read != expected[`${{target.id}}`] {{ throw read; }} }}",
-        table.join(", ")
+        table.join(", "),
+        id(walker),
+        id(tunneler),
+        id(bare),
     );
-    let wrong = script.replace(&entry(other, "[] 2 1"), &entry(other, &expected[0].1));
+    let wrong = script.replace(&entry(other, &expected[2].1), &entry(other, &expected[0].1));
     let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
     let data = ActionData {
         keys: ActionKeys {

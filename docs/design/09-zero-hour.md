@@ -467,6 +467,7 @@ What the import does not hold against the original:
 - **Braking behind a member.** A member of a formation brakes as any walker does, not harder behind a member of its own formation (`calculateMaxBlockedSpeed`).
 - **The force-attack cursor.** The cursor does not change over a unit or the ground while the modifier is held; R26 takes the cursors.
 - **A figure's lean at the ground.** An infantry figure leans toward a unit it attacks, not toward the ground it fires at, and a weapon of no projectile plays no hit there, as the original plays its hit by the victim's armor.
+- **A panic.** `TEAM_PANIC` follows its path at its units' normal speed, as the engine holds no panic locomotor, where the original's units take their `LOCOMOTORSET_PANIC`.
 - **A hunt.** A hunter takes its team's common target of a prototype that names one, and attack priorities, neither of which the engine holds; it picks up no crate and keeps hunting out of ammunition; and a computer player's hunter takes only what a human player's scan takes, as every scan of the engine does (Every player's units take the human player's rule).
 - **A jet's guard.** A parked jet does not take off to guard, and a guard does not resume after a reload; R23 takes the jets.
 - **A heal's pulse.** A unit heals each tick, where the original heals each `HealingDelay`, each 3 frames for a building, so a unit that leaves an ambulance's radius has its heal to the tick.

@@ -166,8 +166,8 @@ impl ViewApi {
             "unit",
             &[&["id"]],
             "the unit of the stable id `id`, as `unit.id` gives it, living or dead; `()` for a \
-             unit gone, or an id of no unit, as a script keeps its units by their ids from one \
-             call to the next",
+             unit gone, one out of the world inside a container, or an id of no unit, as a \
+             script keeps its units by their ids from one call to the next",
         );
         api.call(unit, |ctx: &mut Ctx, id: i64| {
             let id = u64::try_from(id)

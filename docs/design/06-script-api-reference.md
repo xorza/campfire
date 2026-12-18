@@ -29,6 +29,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `charged` | read | action | abilities | since 1.0 | the share of its most a charged action charged, from 0 to 1 |
 | `choose` | `(player: Player, choice: text, values: array or text)`, `choice` a choice | mode's own script | core | since 1.0 | records `values`, as many as `choice` takes, each a value it offers, none twice and, in a unique choice, none another player chose, as what `player` chose of it; one value may be given alone |
 | `chosen` | `(player: Player, choice: text)`, `choice` a choice | mode, bot | core | since 1.0 | the values `player` chose of `choice`, in order; empty before the player chose |
+| `container_of` | `(id: int)` | every role of the sim | interaction | since 1.0 | the container the unit of the stable id `id` rides or garrisons in, as `unit.id` gives it, a unit out of the world that `ctx.unit` does not give; `()` for a unit that rides nothing, an id of no unit, or a container whose riders the caller does not receive |
 | `cost` | `(action: text, resource: text)`, `resource` a player resource | bot | orders | since 1.0 | what the action `action`, of any package, the first of its name, costs of the player resource `resource` at its first rank, 0 when it costs none of it; `()` for a name no package gives an action |
 | `cut_cooldown` | `(unit: Unit, action: text, ms: ms)`, `action` an action | every role of the sim | abilities | since 1.0 | takes `ms` off the cooldown of `unit`'s action `action`, of the script's package |
 | `damage` | `(unit: Unit, kind: text, amount: Num)` or `(unit: Unit, kind: text, amount: Num, source: Unit)`, `kind` a damage kind | every role of the sim | combat | since 1.0 | deals `amount` of `kind`, one of the mode's `[combat] damage_kinds`, to `unit`, from `source`, else from the acting unit |
@@ -98,7 +99,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `teams` | read, gives a list of team names | every role | core | since 1.0 | the playing teams' names, the teams with slots |
 | `teleport` | `(unit: Unit, position: Vector)` | every role of the sim | navigation | since 1.0 | puts `unit` at `position` at once, or at the nearest place it may stand |
 | `time_ms` | read | bot | orders | since 1.0 | the match's time as the think began, in ms from its first tick, rounded down |
-| `unit` | `(id: int)` | every role of the sim | core | since 1.0 | the unit of the stable id `id`, as `unit.id` gives it, living or dead; `()` for a unit gone, or an id of no unit, as a script keeps its units by their ids from one call to the next |
+| `unit` | `(id: int)` | every role of the sim | core | since 1.0 | the unit of the stable id `id`, as `unit.id` gives it, living or dead; `()` for a unit gone, one out of the world inside a container, or an id of no unit, as a script keeps its units by their ids from one call to the next |
 | `units_tagged` | `(tag: text)`, `tag` a tag | every role of the sim | core | since 1.0 | the living units of a tag, by stable id |
 | `win` | `(team: text)`, `team` a team | mode's own script | core | since 1.0 | ends the match, which `team` wins; a call once it ended does nothing |
 
@@ -236,10 +237,10 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `has_modifier` | `(id: text)`, `id` a modifier | stats | since 1.0 | whether it carries the modifier of the script's package |
 | `has_tag` | `(tag: text)`, `tag` a tag | core | since 1.0 | whether it has the tag, of its type or a modifier |
 | `id` | read | core | since 1.0 | its stable id, which names it from one call to the next, as a bot's memory keeps its units |
-| `inside` | read | interaction | planned | the host it rides or garrisons in, `()` with none |
 | `is_alive` | read | core | since 1.0 | whether it lives |
 | `is_avatar` | read | core | since 1.0 | whether it is an avatar |
 | `is_enemy_of` | `(unit: Unit)` | core | since 1.0 | whether its team may attack the other's, hostile or neutral |
+| `is_garrison` | read | interaction | since 1.0 | whether its entry gives it its riders' side, as a garrison does; false for no container |
 | `last_damaged_by` | read | combat | since 1.0 | the player whose side dealt the last damage it took, `()` before any or when that damage was of no player's side |
 | `level` | read | stats | since 1.0 | its level |
 | `load` | read | production | since 1.0 | the amount it carries, 0 with none |

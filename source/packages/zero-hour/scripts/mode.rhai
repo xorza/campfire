@@ -590,6 +590,33 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                     map_order(ctx, units, #{ enter: #{ target: #{ id: into.id } } });
                 }
             }
+            // The unit out of the building it holds (`doUnitExitBuilding`).
+            "named_exit_building" => {
+                let id = this.map_holder_id(ctx, map, params.at(0));
+                let container = if id == () { () } else { ctx.container_of(id) };
+                if container != () {
+                    map_order(ctx, [container], #{ exit: #{ rider: #{ id: id } } });
+                }
+            }
+            // Each of its units out of what it rides (`doTeamExitAllBuildings`).
+            "team_exit_all_buildings" => {
+                for rider in this.map_team_riders(ctx, params.at(0)) {
+                    map_order(ctx, [rider.container], #{ exit: #{ rider: #{ id: rider.id } } });
+                }
+            }
+            // The nearest buildings its player may garrison, filled in turn
+            // (`doTeamGarrisonNearestBuilding`, `doUnitGarrisonNearestBuilding`).
+            "team_garrison_nearest_building" | "named_garrison_nearest_building" => {
+                garrison_nearest(ctx, this.map_units_of(ctx, map, params.at(0)));
+            }
+            // Each along the path from its waypoint nearest it, as a panic runs it (`doTeamPanic`).
+            "team_panic" => {
+                let path = params.at(1).get("path");
+                for unit in this.map_team_units(ctx, params.at(0)) {
+                    let way = this.map_path_start(ctx, path, unit.position);
+                    this.follow_map_path(ctx, [unit], way);
+                }
+            }
             // Every rider out (`aiEvacuate`, `groupEvacuate`).
             "named_exit_all" | "team_exit_all" | "exit_specific_building" => {
                 map_order(ctx, this.map_units_of(ctx, map, params.at(0)), "evacuate");
@@ -876,13 +903,20 @@ fn map_unit(ctx, id) {
 // `getUnitNamed` finds it: the newest a script made of the name, else the one `map` placed of it;
 // `()` for a name of no unit, or a unit gone (campaign.md, A name is its newest unit's).
 fn map_holder(ctx, map, named) {
+    let id = this.map_holder_id(ctx, map, named);
+    if id == () { () } else { this.map_unit(ctx, id) }
+}
+
+// The id of the unit that holds the name `named` gives, of the frame's run `this`, as
+// `map_holder` finds it, out of the world or not; `()` for a name of no unit.
+fn map_holder_id(ctx, map, named) {
     this.map_kept(ctx);
     let made = this.holders[named.get("name")];
     if made >= 0 {
-        return this.map_unit(ctx, made);
+        return made;
     }
     let place = named.get("unit");
-    if place == () { () } else { map.unit(place).unit }
+    if place == () { () } else { map.unit(place).id }
 }
 
 // Whether a script made a unit of the name `named` gives, of the frame's run `this`.
@@ -911,7 +945,8 @@ fn map_shift_starts(team, by) {
 }
 
 // The living units of the team `named` names, of the frame's run `this`, but those made this
-// frame; none for a name of no team. Its units gone it drops, as they are no team's.
+// frame and those inside a container, out of the world, which stay its; none for a name of no
+// team. Its units gone it drops, as they are no team's.
 fn map_team_units(ctx, named) {
     this.map_kept(ctx);
     let team = named.get("team");
@@ -928,9 +963,13 @@ fn map_team_units(ctx, named) {
         }
         let unit = ctx.unit(id);
         if unit == () {
-            this.ids.remove(at);
-            this.map_shift_starts(team, -1);
-            this.kept_changed = true;
+            if ctx.container_of(id) == () {
+                this.ids.remove(at);
+                this.map_shift_starts(team, -1);
+                this.kept_changed = true;
+            } else {
+                at += 1;
+            }
             continue;
         }
         if unit.is_alive {
@@ -939,6 +978,27 @@ fn map_team_units(ctx, named) {
         at += 1;
     }
     units
+}
+
+// Each unit of the team `named` names that rides inside a container, of the frame's run `this`,
+// with the container: `#{ id, container }`; none for a name of no team.
+fn map_team_riders(ctx, named) {
+    this.map_kept(ctx);
+    let team = named.get("team");
+    if team == () {
+        return [];
+    }
+    let riders = [];
+    for at in this.starts[team]..this.starts[team + 1] {
+        let id = this.ids[at];
+        if !this.map_fresh(id) && ctx.unit(id) == () {
+            let container = ctx.container_of(id);
+            if container != () {
+                riders.push(#{ id: id, container: container });
+            }
+        }
+    }
+    riders
 }
 
 // Takes the units of the team `team` off it, of the frame's run `this`, but those `kept`, as they
@@ -1069,6 +1129,64 @@ fn map_units_of(ctx, map, named) {
     }
     let unit = this.map_living(ctx, map, named);
     if unit == () { [] } else { [unit] }
+}
+
+// Orders `units` into the buildings their first's player may garrison, nearest to it first, as
+// `canPlayerGarrison` lets a player into a structure whose entry gives it its riders' side, its
+// own or a neutral one that holds none: each building the infantry in turn while its room left
+// holds the next, a unit it cannot take passed over, as `doTeamGarrisonNearestBuilding` passes
+// over one not of `INFANTRY` or of `NO_GARRISON`; a leader of `MONEY_HACKER` takes its player's
+// internet centers in their place.
+fn garrison_nearest(ctx, units) {
+    if units.is_empty() {
+        return;
+    }
+    let leader = units[0];
+    let far = ctx.map.min.distance_to(ctx.map.max);
+    let found = [];
+    if leader.has_tag("money_hacker") {
+        for building in ctx.find(leader, leader.position, far, "allies:internet_center") {
+            if building.owner == leader.owner {
+                found.push(building);
+            }
+        }
+    } else {
+        for building in ctx.find(leader, leader.position, far, "allies:structure") {
+            if building.owner == leader.owner && building.is_garrison {
+                found.push(building);
+            }
+        }
+        for building in ctx.find(leader, leader.position, far, "neutrals:structure") {
+            if building.is_garrison && building.passengers.is_empty() {
+                found.push(building);
+            }
+        }
+    }
+    let near = [];
+    for building in found {
+        near.push(#{ unit: building, to: leader.position.distance_to(building.position) });
+    }
+    near.sort(|a, b| if a.to < b.to { -1 } else if a.to > b.to { 1 } else { 0 });
+    let next = 0;
+    for building in near {
+        let left = building.unit.room;
+        while left != () && left > 0 {
+            if next >= units.len() {
+                return;
+            }
+            let unit = units[next];
+            next += 1;
+            let takes = building.unit.room_of(unit);
+            if unit.has_tag("infantry") && !unit.has_tag("no_garrison") && takes != () {
+                if takes > left {
+                    next -= 1;
+                    break;
+                }
+                map_order(ctx, [unit], #{ enter: #{ target: #{ id: building.unit.id } } });
+                left -= takes;
+            }
+        }
+    }
 }
 
 // Orders `units` the orders `orders`; nothing for no unit.

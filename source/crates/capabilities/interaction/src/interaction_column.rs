@@ -4,7 +4,8 @@ use bevy_ecs::query::{QueryState, ROQueryItem, With, Without};
 use bevy_ecs::world::{World, WorldId};
 use campfire_declarations::ById;
 use campfire_script::{
-    AnyKeptRows, Checked, ColumnRows, KeptRows, RowFill, ScriptList, ScriptValue, Unit, ViewColumn,
+    AnyKeptRows, Checked, ColumnRows, KeptRows, RowFill, ScriptList, ScriptValue, Unit, View,
+    ViewColumn,
 };
 use campfire_sim::StableId;
 use campfire_states::Replication;
@@ -73,6 +74,14 @@ impl InteractionRows {
     fn riders(&self, row: usize) -> &[StableId] {
         let Range { start, end } = self.rows[row].riders;
         &self.riders[start as usize..end as usize]
+    }
+
+    /// The row whose riders hold `rider`, none for a rider of no row: the rows' runs follow one
+    /// another, so the run past the rider's place is the first whose end lies past it.
+    fn row_of(&self, rider: StableId) -> Option<usize> {
+        let at = u32::try_from(self.riders.iter().position(|&held| held == rider)?)
+            .expect("a read's riders count in u32");
+        Some(self.rows.partition_point(|row| row.riders.end <= at))
     }
 }
 
@@ -152,6 +161,28 @@ impl InteractionColumn {
                 .collect()
         });
         Ok(riders.unwrap_or_default())
+    }
+
+    /// `ctx.container_of(id)`: the container the unit `id` rides in, as its row's riders hold it;
+    /// `()` for a unit that rides nothing, in a view with no interaction, or a container whose
+    /// riders the viewer does not receive.
+    pub(crate) fn container_of(view: &View, rider: StableId) -> ScriptValue {
+        let row = view
+            .column(|column: &Self| column.rows.now().row_of(rider))
+            .flatten();
+        let admitted = row.filter(|&row| view.admit_row(row, Riders::KIND).is_ok());
+        let container = admitted.map(|row| view.read_row(row, |row| row.id));
+        view.unit_value(container)
+    }
+
+    /// `unit.is_garrison`: whether `unit`'s entry gives it its riders' side; false for no container,
+    /// or in a view with no interaction.
+    pub(crate) fn is_garrison(unit: &Unit) -> Checked<bool> {
+        let unit_type = unit.read(|row| row.unit_type)?;
+        let garrison = unit
+            .view()
+            .column(|column: &Self| column.specs.get(unit_type).is_some_and(|spec| spec.capture));
+        Ok(garrison.unwrap_or(false))
     }
 
     /// `unit.room`: the room `unit`'s container has left, `()` for no container, or in a view
@@ -285,6 +316,12 @@ mod tests {
         let runs: Vec<Range<u32>> = read.rows.iter().map(|row| row.riders.clone()).collect();
         assert_eq!(runs, [0..2, 2..2, 2..2, 2..3]);
         assert_eq!(read.riders(0), ids(&[4, 9]));
+        // Rider 9 rides the first row's container, 1 the fourth's, and 5 none.
+        let [nine, one, five] = [9, 1, 5].map(|id| StableId::from(StableNumber::new(id)));
+        assert_eq!(
+            [nine, one, five].map(|rider| read.row_of(rider)),
+            [Some(0), Some(3), None]
+        );
         // Kept whole, the next read holds the same; kept from its third row on, its riders' run
         // is 0..1.
         let mut next = InteractionRows::default();
