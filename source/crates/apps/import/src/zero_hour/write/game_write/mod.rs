@@ -619,6 +619,7 @@ impl<'r> GameWrite<'r> {
                 (&scripts.no_unit, MapScriptDropCause::NoUnit),
                 (&scripts.no_type, MapScriptDropCause::NoType),
                 (&scripts.unnamed, MapScriptDropCause::Unnamed),
+                (&scripts.delivers, MapScriptDropCause::Delivers),
             ];
             for (parts, cause) in parts {
                 for part in parts {

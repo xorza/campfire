@@ -156,6 +156,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -235,6 +236,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
     };
     // Of no civilian side, the last side left is kept, and no copy is made.
     let one = [
@@ -285,6 +287,7 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
     };
     let values = [20_000, 150, 1, 0, -5];
     let sets = values.map(|value| {
@@ -403,6 +406,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -519,6 +523,7 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
     };
     for action in refused {
         let sides = [side(
@@ -593,6 +598,7 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -723,6 +729,7 @@ fn flags_subroutines_and_regards_take_their_places() {
         templates: &[],
         waypoints: &[],
         types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
     };
     let converted = MapScripts::of_sides(&sides(0), &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -861,6 +868,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         templates: &[],
         waypoints: &waypoints,
         types: &types,
+        delivers: &BTreeSet::new(),
     };
     assert_eq!(
         MapScripts::object_types(&sides),
@@ -917,8 +925,9 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
     // `Wave`, of 3 at most, brings 2 Humvees and a `Ghost`, a template the package made none of,
     // written down and left out, from `Start`, in a Humvee that leaves, and runs `Arrived` as it
     // is made; `Guard`, a singleton, brings 1 Humvee from its destination, `Nowhere` naming no
-    // waypoint; `teamThe_Player`, the player's own, stays once empty, and `Lone`, of 1 at most,
-    // counts as a singleton. `Watch`'s conditions name `Lone` then `Wave` then `Guard`: of them it
+    // waypoint; `teamThe_Player`, the player's own, stays once empty; `Drop` brings 1 Humvee from
+    // `Start` in a `Plane` that delivers its payload from the air, written down, which brings it
+    // at its destination with no transport; and `Lone`, of 1 at most, counts as a singleton. `Watch`'s conditions name `Lone` then `Wave` then `Guard`: of them it
     // runs for `Wave`'s instances, the one of several; `Hold`'s name `Lone` and `Guard`, so it
     // runs for `Guard`'s, the last of one; `Make` names none. No run kind names `Lone`, as the
     // mode does not run `TEAM_DESTROYED`, so the file holds no `Lone`.
@@ -933,7 +942,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         on_create: None,
         reinforcement: None,
     };
-    let names = ["Wave", "Guard", "teamThe_Player", "Lone"];
+    let names = ["Wave", "Guard", "teamThe_Player", "Drop", "Lone"];
     let teams = names.map(base);
     let units = |kind: &str, most| TeamUnits {
         kind: kind.to_owned(),
@@ -971,6 +980,15 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
             ..TeamTemplate::default()
         },
         TeamTemplate {
+            name: "Drop".to_owned(),
+            owner: "The_Player".to_owned(),
+            units: vec![units("Humvee", 1)],
+            most_instances: 5,
+            transport: "Plane".to_owned(),
+            origin: "Start".to_owned(),
+            ..TeamTemplate::default()
+        },
+        TeamTemplate {
             name: "Lone".to_owned(),
             owner: "The_Player".to_owned(),
             most_instances: 1,
@@ -997,6 +1015,10 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         ),
         call("TEAM_STOP", vec![team_named("Guard")]),
         call("TEAM_STOP", vec![team_named("teamThe_Player")]),
+        call(
+            "CREATE_REINFORCEMENT_TEAM",
+            vec![team_named("Drop"), param(ParamType::Waypoint, 0, "Gate")],
+        ),
     ];
     let mut arrived = script("Arrived", Vec::new(), vec![call("NO_OP", Vec::new())]);
     arrived.subroutine = true;
@@ -1022,12 +1044,14 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         templates: &templates,
         waypoints: &waypoints,
         types: &types,
+        delivers: &BTreeSet::from(["Plane".to_owned()]),
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
+    assert_eq!(converted.delivers, BTreeSet::from(["Plane".to_owned()]));
     let file = converted.file.unwrap();
     let in_order: Vec<&str> = file.teams.iter().map(|team| team.name.as_str()).collect();
-    assert_eq!(in_order, ["Wave", "Guard", "teamThe_Player"]);
+    assert_eq!(in_order, ["Wave", "Guard", "teamThe_Player", "Drop"]);
     assert_eq!(
         file.teams[0],
         TeamEntry {
@@ -1070,6 +1094,22 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         TeamEntry {
             kept: true,
             ..base("teamThe_Player")
+        }
+    );
+    assert_eq!(
+        file.teams[3],
+        TeamEntry {
+            reinforcement: Some(TeamReinforcement {
+                members: vec![TeamMember {
+                    unit_type: DeclaredName::new("usa_humvee").unwrap(),
+                    count: 1,
+                }],
+                origin: None,
+                transport: None,
+                starts_full: false,
+                transports_exit: false,
+            }),
+            ..base("Drop")
         }
     );
     let condition_teams: Vec<Option<i64>> = file.scripts.iter().map(|script| script.team).collect();

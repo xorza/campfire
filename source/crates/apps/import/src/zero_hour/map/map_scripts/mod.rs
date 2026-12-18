@@ -152,8 +152,8 @@ pub(crate) struct TypeName {
 /// none for the neutral side's, the places among the map's units of those placed on it, whether
 /// it is a singleton, whose one instance a name finds only while active, whether an instance of it
 /// stays once empty, as a player's own team does, the places of the subroutine each new instance
-/// of it runs as the frame it is set active in ends, and what a reinforcement of it brings (campaign.md, A team is
-/// its prototype's newest instance).
+/// of it runs as the frame it is set active in ends, and what a reinforcement of it brings
+/// (campaign.md, A team is its prototype's newest instance).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamEntry {
     pub(crate) name: String,
@@ -173,9 +173,9 @@ pub(crate) struct TeamEntry {
 
 /// What `CREATE_REINFORCEMENT_TEAM` makes of a team, as `doCreateReinforcements` reads its
 /// template: its units, each type with its most, the place among the map's waypoints of the one it
-/// starts at, none to start at its destination, the unit type of its transport, none for none,
-/// whether its units start inside its own transports, and whether its transports leave the map
-/// once they let them out.
+/// starts at, none to start at its destination, the unit type of its transport, none for none or
+/// one that delivers its payload from the air, whether its units start inside its own transports,
+/// and whether its transports leave the map once they let them out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamReinforcement {
     pub(crate) members: Vec<TeamMember>,
@@ -231,8 +231,9 @@ pub(crate) enum NamedSound {
 /// What the import made of a map's scripts: its data file, none for a map whose match runs no
 /// script, the kinds it keeps that the mode does not run, the names of the original's objects its
 /// scripts name that the map's import made no unit of, the templates its scripts create that the
-/// package made no unit type of, and the names of the scripts it drops for a call that names no
-/// kind.
+/// package made no unit type of, the names of the scripts it drops for a call that names no kind,
+/// and the templates of the transports its teams' reinforcements name that deliver their payload
+/// from the air, whose units come at their destination with none.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct MapScripts {
     pub(crate) file: Option<MapScriptsFile<String>>,
@@ -240,6 +241,7 @@ pub(crate) struct MapScripts {
     pub(crate) no_unit: BTreeSet<String>,
     pub(crate) no_type: BTreeSet<String>,
     pub(crate) unnamed: BTreeSet<String>,
+    pub(crate) delivers: BTreeSet<String>,
 }
 
 /// A kind of condition or action the rules package's mode runs: its name, the original's in lower
@@ -254,7 +256,8 @@ pub(crate) struct RunKind {
 /// unit by, the names the original's objects hold, units or not, the money of a supply box, the
 /// map's teams, the names of its waypoints, in the order of their markers, and the unit type the
 /// package made of each template the scripts create or a team brings, by its name, none of one
-/// it made none of, and the template of each of the map's teams.
+/// it made none of, those of them that deliver their payload from the air, and the template of
+/// each of the map's teams.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScriptNames<'a> {
     pub(crate) units: &'a [PlacedUnitData],
@@ -264,6 +267,7 @@ pub(crate) struct ScriptNames<'a> {
     pub(crate) templates: &'a [TeamTemplate],
     pub(crate) waypoints: &'a [String],
     pub(crate) types: &'a BTreeMap<String, Option<DeclaredName>>,
+    pub(crate) delivers: &'a BTreeSet<String>,
 }
 
 /// A name of a script, a group, a counter or a sound of one list: whether its list is the first
@@ -298,6 +302,7 @@ struct Resolve<'a> {
     teams: BTreeMap<&'a str, usize>,
     waypoints: BTreeMap<&'a str, usize>,
     types: &'a BTreeMap<String, Option<DeclaredName>>,
+    delivers: &'a BTreeSet<String>,
     names: BTreeMap<&'a str, usize>,
     scripts: BTreeMap<ListName<'a>, usize>,
     groups: BTreeMap<ListName<'a>, usize>,
@@ -455,6 +460,7 @@ impl MapScripts {
             ("map_team_slots", StateType::IntList),
             ("map_team_states", StateType::IntList),
             ("map_teams_created", StateType::Bool),
+            ("map_deliveries", StateType::IntList),
             ("map_name_holders", StateType::IntList),
         ]
         .into_iter()
@@ -614,6 +620,7 @@ impl MapScripts {
             teams: BTreeMap::new(),
             waypoints: BTreeMap::new(),
             types: names.types,
+            delivers: names.delivers,
             names: BTreeMap::new(),
             scripts: BTreeMap::new(),
             groups: BTreeMap::new(),
@@ -778,7 +785,9 @@ impl MapScripts {
     /// The entry of the team `base`, of the template of its name: a singleton's, kept as the
     /// player's own team `team<player>` is, its creation's subroutine, as `runScript` finds it in
     /// the lists' order, and its reinforcement, of the unit types the package made, each other
-    /// written down.
+    /// written down, and of no transport and no origin for a transport that delivers its payload
+    /// from the air, written down, as no script flies its delivery (09-zero-hour.md, A
+    /// reinforcement's delivery from the air).
     fn team(&mut self, base: &TeamEntry, resolve: &Resolve<'_>) -> TeamEntry {
         let place = |at: usize| i64::try_from(at).expect("a place fits i64");
         let Some(template) = resolve.templates.get(base.name.as_str()) else {
@@ -809,16 +818,20 @@ impl MapScripts {
                 })
             })
             .collect();
-        let transport = (!template.transport.is_empty())
+        let delivers = resolve.delivers.contains(&template.transport);
+        let transport = (!template.transport.is_empty() && !delivers)
             .then(|| unit_type(&template.transport))
             .flatten();
-        let reinforcement = (!members.is_empty()).then(|| TeamReinforcement {
+        let origin = (resolve.waypoints.get(template.origin.as_str()))
+            .filter(|_| !delivers)
+            .copied()
+            .map(place);
+        if delivers && !members.is_empty() {
+            self.delivers.insert(template.transport.clone());
+        }
+        let reinforcement = (!members.is_empty()).then_some(TeamReinforcement {
             members,
-            origin: resolve
-                .waypoints
-                .get(template.origin.as_str())
-                .copied()
-                .map(place),
+            origin,
             transport,
             starts_full: template.starts_full,
             transports_exit: template.transports_exit,

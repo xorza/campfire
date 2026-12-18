@@ -350,6 +350,9 @@ fn run_map_scripts(ctx) {
     if ctx.state.map_teams_created {
         run.create_map_teams(ctx, map, scripts);
     }
+    if ctx.state.map_deliveries.len() > 0 {
+        run.deliver_map_teams(ctx);
+    }
     for at in 0..run.counters.len() {
         if run.timers[at] && run.counters[at] >= 0 {
             run.counters[at] -= 1;
@@ -1358,9 +1361,14 @@ fn make_map_unit(ctx, map, named, of_type, team_named, way) {
 
 // A new instance of the team `named` names, of the frame's run `this`, as
 // `doCreateReinforcements` makes one: the most of each unit type its reinforcement brings, at its
-// starting waypoint, else at the waypoint `way` names, then set active and moved there as one
-// group; a singleton's one instance takes them. None for a team of no reinforcement, of a
-// transport, a waypoint the map has none of, or past the 16,384 units the run keeps.
+// starting waypoint, else at the waypoint `way` names; a singleton's one instance takes them. Of a
+// team that starts full, each starts inside the first of its own transports that takes it, those
+// made first (`PartitionSolver`); of a transport, each other the transport takes starts inside
+// it, in another made as it fills, and the transports deliver them to the waypoint, which sets the
+// instance active as they let them out (`AIMoveAndEvacuateState`), while the rest walk there;
+// with none, the instance is set active and walks there as one group. None for a team of no
+// reinforcement, a waypoint the map has none of, or past the 16,384 units the run keeps
+// (campaign.md, A reinforcement's transport delivers it).
 fn reinforce_map_team(ctx, map, named, way) {
     this.map_kept(ctx);
     let team = named.get("team");
@@ -1370,7 +1378,7 @@ fn reinforce_map_team(ctx, map, named, way) {
     }
     let entry = map.data.get("teams").at(team);
     let brings = entry.get("reinforcement");
-    if brings == () || brings.get("transport") != () {
+    if brings == () {
         return;
     }
     let origin = brings.get("origin");
@@ -1381,30 +1389,166 @@ fn reinforce_map_team(ctx, map, named, way) {
     } else {
         this.map_new_instance(team)
     };
+    let carrier = brings.get("transport");
+    let transports = [];
+    if carrier != () {
+        let transport = map_spawn(ctx, map, team, carrier, from);
+        if transport != () {
+            this.map_join(instance, transport, ());
+            transports.push(transport);
+        }
+    }
     let members = brings.get("members");
+    let full = brings.get("starts_full") == true;
+    // Of a team that starts full, a member type that carries another comes first, its transports
+    // made before the units they hold.
+    let order = [];
     for each in 0..members.len() {
+        let carries = false;
+        let holder = members.at(each).get("unit_type");
+        for other in 0..members.len() {
+            if full && ctx.can_ride(members.at(other).get("unit_type"), holder) {
+                carries = true;
+                break;
+            }
+        }
+        if carries {
+            order.insert(0, each);
+        } else {
+            order.push(each);
+        }
+    }
+    let holders = [];
+    let walkers = [];
+    for each in order {
         let member = members.at(each);
+        let unit_type = member.get("unit_type");
+        let carried = carrier != () && unit_type != carrier && ctx.can_ride(unit_type, carrier);
         for count in 0..member.get("count") {
             if this.ids.len() >= 16384 {
                 break;
             }
-            let unit = map_spawn(ctx, map, team, member.get("unit_type"), from);
+            let unit = ();
+            if full {
+                for holder in holders {
+                    unit = ctx.spawn_rider(holder, unit_type);
+                    if unit != () {
+                        break;
+                    }
+                }
+            }
+            if unit == () && carried && transports.len() > 0 {
+                unit = ctx.spawn_rider(transports[-1], unit_type);
+                if unit == () && this.ids.len() < 16383 {
+                    let transport = map_spawn(ctx, map, team, carrier, from);
+                    if transport != () {
+                        this.map_join(instance, transport, ());
+                        transports.push(transport);
+                        unit = ctx.spawn_rider(transport, unit_type);
+                    }
+                }
+            }
+            if unit == () {
+                unit = map_spawn(ctx, map, team, unit_type, from);
+                if unit != () {
+                    walkers.push(unit);
+                }
+            }
             if unit != () {
                 this.map_join(instance, unit, ());
+                if full {
+                    holders.push(unit);
+                }
             }
         }
     }
-    this.map_activate(instance);
-    if from != to {
-        let made = [];
-        for at in this.starts[instance]..this.starts[instance + 1] {
-            let unit = this.fresh[`${this.ids[at]}`];
-            if unit != () {
-                made.push(unit);
-            }
+    if transports.is_empty() {
+        this.map_activate(instance);
+        if from != to {
+            map_move(ctx, walkers, to);
         }
-        map_move(ctx, made, to);
+        return;
     }
+    map_move(ctx, walkers, to);
+    map_move(ctx, transports, to);
+    let back = if brings.get("transports_exit") != true {
+        -1
+    } else if origin == () {
+        way.get("waypoint")
+    } else {
+        origin
+    };
+    // A transport past the 16,384 values the mode's state holds stays where it was made.
+    let deliveries = ctx.state.map_deliveries;
+    for transport in transports {
+        if deliveries.len() + 3 > 16384 {
+            break;
+        }
+        deliveries += [transport.id, back, 0];
+    }
+    ctx.state.map_deliveries = deliveries;
+}
+
+// The transports a reinforcement made, of the frame's run `this`, each as `AIMoveAndEvacuateState`
+// takes it on: once at its destination, or as far as it got, it lets its riders out, and once
+// empty sets its instance active, then, of a team whose transports leave, flies back to its
+// starting waypoint and is gone there (`AIMoveAndDeleteState`). A delivery is its transport's id,
+// the waypoint it leaves for, -1 for none, and its stage: 0 on its way, 1 letting out, 2 leaving.
+// The way out, as its way in, shows from the frame after its order (campaign.md, A
+// reinforcement's transport delivers it).
+fn deliver_map_teams(ctx) {
+    let deliveries = ctx.state.map_deliveries;
+    let kept = [];
+    let at = 0;
+    while at < deliveries.len() {
+        let id = deliveries[at];
+        let back = deliveries[at + 1];
+        let stage = deliveries[at + 2];
+        at += 3;
+        let transport = ctx.unit(id);
+        if transport == () {
+            continue;
+        }
+        if stage == 0 {
+            if !transport.has_destination {
+                map_order(ctx, [transport], "evacuate");
+                stage = 1;
+            }
+        } else if stage == 1 {
+            if transport.passengers.len() == 0 {
+                this.map_kept(ctx);
+                let instance = this.map_instance_of(id);
+                if instance != () {
+                    this.map_activate(instance);
+                }
+                if back < 0 {
+                    continue;
+                }
+                map_move(ctx, [transport], this.map_waypoint(ctx, #{ waypoint: back }));
+                stage = 2;
+            }
+        } else if !transport.has_destination {
+            ctx.remove_unit(transport);
+            continue;
+        }
+        kept += [id, back, stage];
+    }
+    if kept != deliveries {
+        ctx.state.map_deliveries = kept;
+    }
+}
+
+// The instance whose units hold the id `id`, of the frame's run `this`; `()` for an id of none.
+fn map_instance_of(id) {
+    let at = this.ids.index_of(id);
+    if at < 0 {
+        return ();
+    }
+    let instance = 0;
+    while this.starts[instance + 1] <= at {
+        instance += 1;
+    }
+    instance
 }
 
 // Its living units gone, with no death, of the team `named` names, of the frame's run `this`, and

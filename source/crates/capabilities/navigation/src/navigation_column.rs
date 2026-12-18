@@ -7,7 +7,7 @@ use campfire_geometry::{BodyGrid, GridOrder, GridSearch, Indexed, Placed, Shape}
 use campfire_math::{Distance, Num, Vec3};
 use campfire_script::{AnyKeptRows, Checked, KeptRows, MaybeName, RowFill, Unit, View, ViewColumn};
 use campfire_sim::StableId;
-use campfire_units::{Body, Layer, MoveStep, Surfaces, WallBook};
+use campfire_units::{Body, Destination, Layer, MoveStep, Surfaces, WallBook};
 use campfire_values::{PathId, Team};
 use campfire_visibility::DataKind;
 
@@ -19,16 +19,18 @@ use crate::walker::Walker;
 use crate::walled_cells::WalledCells;
 use crate::way_flood::WayFlood;
 
-/// The parts of a unit navigation reads into its row: the path it is on, whether it walks, and
-/// its body, for its layer.
+/// The parts of a unit navigation reads into its row: the path it is on, whether it walks, its
+/// body, for its layer, and where it walks to.
 pub(crate) type RowReads = (
     Option<&'static OnPath>,
     Has<MoveStep>,
     Option<&'static Body>,
+    Option<&'static Destination>,
 );
 
 /// What navigation adds to the script view, a row each: the path each unit walks or stands on,
-/// whether it walks, as a unit with a step does, and the layer it moves on; the map's walls,
+/// whether it walks, as a unit with a step does, the layer it moves on, and whether it has
+/// somewhere to walk to; the map's walls,
 /// which a body tests its room against; and the pathing grid's walled cells, which a search for
 /// room keeps a way through, none in a match with no pathing grid.
 #[derive(Debug, Default)]
@@ -102,6 +104,7 @@ struct NavigationRow {
     path: Option<PathId>,
     walks: bool,
     layer: Layer,
+    goes: bool,
 }
 
 impl ViewColumn for NavigationColumn {
@@ -165,13 +168,6 @@ impl StandingBodies {
 }
 
 impl NavigationColumn {
-    /// Adds the row of a unit on `path`, which walks when `walks`, on `layer`.
-    fn push(&mut self, path: Option<PathId>, walks: bool, layer: Layer) {
-        self.rows
-            .now_mut()
-            .push(NavigationRow { path, walks, layer });
-    }
-
     /// Whether `ask`'s shape has room at its position, as `view` read the match: within the
     /// bounds, and grown by its gap, clear of the walls of its layer but those of the surfaces its
     /// walker moves on, of the living units of its layer that stand, and of `spawning`, the bodies
@@ -395,6 +391,17 @@ impl NavigationColumn {
         ))
     }
 
+    /// `unit.has_destination`: whether `unit` has somewhere to walk to, which it drops as it
+    /// arrives or gives up, as Zero Hour's move state ends; false in a view with no navigation
+    /// (04-capabilities/navigation.md, A script reads whether a unit walks somewhere).
+    pub(crate) fn has_destination(unit: &Unit) -> Checked<bool> {
+        let row = unit.admit(DataKind::Prediction)?;
+        let goes = unit
+            .view()
+            .column(|column: &Self| column.rows.now()[row].goes);
+        Ok(goes.unwrap_or(false))
+    }
+
     /// Whether unit `id`, which `view` read, walks; none does in a view with no navigation.
     pub(crate) fn walks(view: &View, id: StableId) -> bool {
         let Some(row) = view.row_index(id) else {
@@ -405,12 +412,16 @@ impl NavigationColumn {
     }
 
     /// Fills a row of the script view with the path the unit walks or stands on, whether it walks,
-    /// and its layer.
+    /// its layer, and whether it has somewhere to walk to.
     pub(super) fn fill_row(
-        (path, walks, body): ROQueryItem<'_, '_, RowReads>,
+        (path, walks, body, destination): ROQueryItem<'_, '_, RowReads>,
         fill: &mut RowFill<'_, Self>,
     ) {
-        let path = path.map(|path| path.get());
-        fill.column.push(path, walks, Body::layer_of(body));
+        fill.column.rows.now_mut().push(NavigationRow {
+            path: path.map(|path| path.get()),
+            walks,
+            layer: Body::layer_of(body),
+            goes: destination.is_some_and(|destination| destination.goal().is_some()),
+        });
     }
 }

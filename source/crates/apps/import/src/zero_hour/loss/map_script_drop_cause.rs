@@ -17,4 +17,8 @@ pub enum MapScriptDropCause {
     /// A script of a call of a version that names no kind, which the game reads by its number in
     /// its own list of kinds: the script is dropped, never run.
     Unnamed,
+    /// A transport of a team's reinforcement that delivers its payload from the air, as a cargo
+    /// plane drops paratroopers: the team's units come at its destination, of no transport and
+    /// no flight (09-zero-hour.md, A reinforcement's delivery from the air).
+    Delivers,
 }

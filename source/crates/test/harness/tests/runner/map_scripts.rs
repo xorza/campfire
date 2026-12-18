@@ -3,13 +3,13 @@
 
 use bevy_ecs::world::World;
 use campfire_common::{StableNumber, Tick};
-use campfire_harness::FixedSession;
+use campfire_harness::{FixedMatch, FixedSession};
 use campfire_interaction::Riders;
 use campfire_math::Num;
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_mode::{MatchEnd, MatchResult, ModeWorld};
 use campfire_script::StateValue;
-use campfire_sim::{SimWorld, StableId};
+use campfire_sim::{Position, SimWorld, StableId};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Destination, UnitsWorld};
 use campfire_values::{Relation, Relations, Team};
@@ -289,6 +289,190 @@ fn a_maps_scripts_reinforce_their_teams_and_run_for_each_instance() {
     assert_eq!(stopped(older_1), None);
     assert_eq!(stopped(older_2), None);
 }
+
+#[test]
+fn a_maps_reinforcements_ride_their_transports_and_start_inside_their_own() {
+    // Call brings Drop, 3 of Enemy's troopers in trucks of 2 from Road_1, and Full, 2 troopers
+    // and a jeep of 2 that starts full. Drop's first truck takes 2, a second its third; the
+    // trucks drive to Road_2 while the instance stays inactive, let them out there, which sets it
+    // active, then drive back to Road_1 and are gone there. Full's jeep, made first, takes its 2,
+    // and the instance, set active at once, drives to Road_2 (campaign.md, A reinforcement's
+    // transport delivers it).
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(ROAD));
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Append(TRANSPORTS),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/manifest.toml",
+        Edit::Replace("\"interaction\"]", "\"interaction\", \"abilities\"]"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/manifest.toml",
+        Edit::Replace("max_move_speed = \"1.0\"", "max_move_speed = \"10.0\""),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append(ENTRY),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(DELIVER),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let field = |world: &World, name: &str| {
+        let names = packages.data().state.keys();
+        let at = names.into_iter().position(|field| field.as_str() == name);
+        world.mode_state()[at.unwrap()].clone()
+    };
+    let ints = |values: &[i64]| StateValue::IntList(values.to_vec());
+    let id = |id: i64| StableId::from(StableNumber::new(u64::try_from(id).unwrap()));
+    fixed.step();
+    let world = fixed.game();
+    let StateValue::IntList(ids) = field(world, "map_unit_ids") else {
+        panic!("the kept units are a list of ids");
+    };
+    let [truck_1, a, b, truck_2, c, jeep, d, e] = ids[..] else {
+        panic!("Drop's trucks and troopers and Full's jeep and troopers are kept: {ids:?}");
+    };
+    assert_eq!(field(world, "map_team_starts"), ints(&[0, 5, 8]));
+    assert_eq!(field(world, "map_team_states"), ints(&[0, 3]));
+    let riders = |world: &World, unit| {
+        let entity = world.entity_of(id(unit));
+        let riders = entity.and_then(|entity| world.get::<Riders>(entity));
+        let riders = riders.into_iter().flat_map(Riders::iter);
+        riders
+            .map(|rider| u64::from(rider.id).cast_signed())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(riders(world, truck_1), [a, b]);
+    assert_eq!(riders(world, truck_2), [c]);
+    assert_eq!(riders(world, jeep), [d, e]);
+    assert_eq!(
+        field(world, "map_deliveries"),
+        ints(&[truck_1, 0, 0, truck_2, 0, 0])
+    );
+    // The trucks drive 1/3 m a tick from the order's Inputs at tick 1, so cover the 30 m to
+    // Road_2 by tick 90's end: tick 91's frame finds them there and orders them out, which
+    // tick 92's Inputs carries out at once, so its frame finds them empty, sets Drop active and
+    // sends them back, the 90 ticks from tick 93 to tick 182; tick 183's frame finds them there
+    // and removes them, gone the tick after.
+    let until = |fixed: &mut FixedMatch, tick: u64| {
+        while fixed.next_tick() <= Tick::new(tick) {
+            fixed.step();
+        }
+    };
+    until(&mut fixed, 90);
+    let world = fixed.game();
+    assert_eq!(
+        field(world, "map_deliveries"),
+        ints(&[truck_1, 0, 0, truck_2, 0, 0])
+    );
+    until(&mut fixed, 91);
+    let world = fixed.game();
+    assert_eq!(
+        field(world, "map_deliveries"),
+        ints(&[truck_1, 0, 1, truck_2, 0, 1])
+    );
+    assert_eq!(field(world, "map_team_states"), ints(&[0, 1]));
+    assert_eq!(riders(world, truck_1), [a, b]);
+    until(&mut fixed, 92);
+    let world = fixed.game();
+    assert_eq!(
+        field(world, "map_deliveries"),
+        ints(&[truck_1, 0, 2, truck_2, 0, 2])
+    );
+    assert_eq!(field(world, "map_team_states"), ints(&[3, 1]));
+    assert!(riders(world, truck_1).is_empty());
+    assert!(riders(world, truck_2).is_empty());
+    let road_2 = Num::int(15);
+    let at = |world: &World, unit| {
+        let entity = world.entity_of(id(unit)).unwrap();
+        world.get::<Position>(entity).unwrap().get().z
+    };
+    // Out at the center of a free cell by its truck, which stands on the line z = 15 between
+    // two (04-capabilities/interaction.md, A rider leaves at a free cell by the container).
+    let out = road_2 - Num::HALF;
+    assert_eq!([a, b, c].map(|unit| at(world, unit)), [out; 3]);
+    until(&mut fixed, 93);
+    assert_eq!(field(fixed.game(), "map_team_states"), ints(&[1, 1]));
+    until(&mut fixed, 182);
+    assert_eq!(
+        field(fixed.game(), "map_deliveries"),
+        ints(&[truck_1, 0, 2, truck_2, 0, 2])
+    );
+    until(&mut fixed, 183);
+    let world = fixed.game();
+    assert_eq!(field(world, "map_deliveries"), ints(&[]));
+    assert!(world.entity_of(id(truck_1)).is_some());
+    until(&mut fixed, 184);
+    let world = fixed.game();
+    assert_eq!(world.entity_of(id(truck_1)), None);
+    assert_eq!(world.entity_of(id(truck_2)), None);
+    // Full's jeep stands at Road_2 with its two inside, as a team that starts full drives in.
+    assert_eq!(riders(world, jeep), [d, e]);
+    assert_eq!(at(world, jeep), road_2);
+}
+
+/// A trooper, which walks 1 m a second, and the trucks and the jeep of 2 riders, which drive
+/// 10 m a second.
+const TRANSPORTS: &str = r#"
+[units.trooper]
+tags = ["infantry"]
+pools = ["life"]
+stats = { life = { base = 5 }, move_speed = { base = 1 } }
+combat = { on_death = "despawn" }
+rides = { size = 1 }
+uses = { kind = "use" }
+
+[units.truck]
+tags = ["vehicle"]
+pools = ["life"]
+stats = { life = { base = 10 }, move_speed = { base = 10 } }
+combat = { on_death = "despawn" }
+enter = { action = "enter", capacity = 2, riders = ["all:infantry"] }
+
+[units.jeep]
+tags = ["vehicle"]
+pools = ["life"]
+stats = { life = { base = 10 }, move_speed = { base = 10 } }
+combat = { on_death = "despawn" }
+enter = { action = "enter", capacity = 2, riders = ["all:infantry"] }
+"#;
+
+/// The field's scripts of `a_maps_reinforcements_ride_their_transports_and_start_inside_their_
+/// own`: Drop, of 3 troopers in trucks from Road_1, which leave, and Full, of 2 troopers and a
+/// jeep that starts full, from Road_1.
+const DELIVER: &str = r#"
+counters = 0
+flags = 0
+names = 0
+sounds = []
+groups = []
+teams = [
+    { name = "Drop", team = "player_2", player = 1, units = [], reinforcement = { members = [{ unit_type = "trooper", count = 3 }], origin = 0, transport = "truck", transports_exit = true } },
+    { name = "Full", team = "player_2", player = 1, units = [], reinforcement = { members = [{ unit_type = "trooper", count = 2 }, { unit_type = "jeep", count = 1 }], origin = 0, starts_full = true } },
+]
+
+[[scripts]]
+name = "Call"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "create_reinforcement_team", params = [{ team = 0 }, { waypoint = 1 }] },
+    { kind = "create_reinforcement_team", params = [{ team = 1 }, { waypoint = 1 }] },
+]
+actions_false = []
+"#;
 
 /// The field's scripts of `a_maps_scripts_reinforce_their_teams_and_run_for_each_instance`: Wave,
 /// of 2 dozers from Road_1, which runs Arrived as it is made, and Guard, a singleton of 1.

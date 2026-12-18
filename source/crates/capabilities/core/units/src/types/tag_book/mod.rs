@@ -1,4 +1,5 @@
 use std::iter;
+use std::sync::Arc;
 
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::resource::Resource;
@@ -23,7 +24,7 @@ pub struct TagBook {
     /// suppressed, so no order of modifiers changes what is.
     granting: TagSet,
     /// Each unit type's own tags, by type.
-    type_tags: Vec<TagSet>,
+    type_tags: Arc<[TagSet]>,
     /// How many of the first tags are the engine's.
     engine_count: usize,
 }
@@ -74,19 +75,27 @@ impl TagBook {
             book.properties.push(properties);
             book.immune.push(immune);
         }
+        let mut type_tags = Vec::new();
         for (unit_type, tags) in types {
             let at = unit_type.index();
-            if book.type_tags.len() <= at {
-                book.type_tags.resize(at + 1, TagSet::NONE);
+            if type_tags.len() <= at {
+                type_tags.resize(at + 1, TagSet::NONE);
             }
-            book.type_tags[at] = tags;
+            type_tags[at] = tags;
         }
+        book.type_tags = type_tags.into();
         book
     }
 
     /// How many of the first tags are the engine's.
     pub(crate) const fn engine_count(&self) -> usize {
         self.engine_count
+    }
+
+    /// The own tags of each unit type, by type, as `own` gives one, shared with the book, so a
+    /// reader keeps the book's, not a copy.
+    pub fn type_tags(&self) -> Arc<[TagSet]> {
+        Arc::clone(&self.type_tags)
     }
 
     /// The own tags of `unit_type`, those of its data and of its sections; none for a type the

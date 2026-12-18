@@ -1,18 +1,20 @@
 use std::ops::Range;
+use std::sync::Arc;
 
 use bevy_ecs::query::{QueryState, ROQueryItem, With, Without};
 use bevy_ecs::world::{World, WorldId};
 use campfire_declarations::ById;
 use campfire_script::{
-    AnyKeptRows, Checked, ColumnRows, KeptRows, RowFill, ScriptList, ScriptValue, Unit, View,
-    ViewColumn,
+    AnyKeptRows, Checked, ColumnRows, Ctx, KeptRows, RowFill, ScriptList, ScriptValue, Unit,
+    UnitAt, View, ViewColumn,
 };
 use campfire_sim::StableId;
 use campfire_states::Replication;
-use campfire_units::{Dead, Owner};
-use campfire_values::{Team, UnitType};
+use campfire_units::{Dead, Owner, TagBook};
+use campfire_values::{NameId, Relation, TagSet, Team, UnitType};
 
 use crate::enter_spec::EnterSpec;
+use crate::interaction_effect::InteractionEffect;
 use crate::rider_size::RiderSize;
 use crate::riders::Riders;
 
@@ -25,14 +27,15 @@ pub(crate) type RowReads = (
 
 /// What interaction adds to the script view: each container's riders and the room it has left,
 /// which its owner receives as it receives the riders (04-capabilities/interaction.md, A script
-/// reads a container's riders); the entries and the riders' sizes, by which a container counts
-/// the room a rider takes; and the room each player's network holds, which each of its
-/// containers shares.
+/// reads a container's riders); the entries, the riders' sizes, by which a container counts
+/// the room a rider takes, and each unit type's own tags, by which an entry takes a rider; and
+/// the room each player's network holds, which each of its containers shares.
 #[derive(Debug, Default)]
 pub struct InteractionColumn {
     rows: KeptRows<InteractionRows>,
     specs: ById<UnitType, EnterSpec>,
     sizes: ById<UnitType, RiderSize>,
+    type_tags: Arc<[TagSet]>,
     /// The room the riders of each player's network take together, by player slot.
     networks: Vec<u64>,
     /// `networks` as the last read took them, which a read compares its own with.
@@ -117,9 +120,11 @@ impl ViewColumn for InteractionColumn {
     fn begin(&mut self, world: &World) -> bool {
         self.specs = world.resource::<ById<UnitType, EnterSpec>>().clone();
         self.sizes = world.resource::<ById<UnitType, RiderSize>>().clone();
+        self.type_tags = world
+            .get_resource::<TagBook>()
+            .map_or_else(Arc::default, TagBook::type_tags);
         std::mem::swap(&mut self.networks, &mut self.networks_before);
-        let networks = &mut self.networks;
-        networks.clear();
+        self.networks.clear();
         if self
             .containers
             .as_ref()
@@ -127,6 +132,7 @@ impl ViewColumn for InteractionColumn {
         {
             self.containers = world.try_query_filtered().map(|query| (world.id(), query));
         }
+        let networks = &mut self.networks;
         if let Some((_, containers)) = &mut self.containers {
             for (owner, &unit_type, riders) in containers.iter(world) {
                 if !self.specs.get(unit_type).is_some_and(|spec| spec.network) {
@@ -212,6 +218,108 @@ impl InteractionColumn {
             .map_or(ScriptValue::UNIT, |room| ScriptValue::of(i64::from(room))))
     }
 
+    /// `ctx.can_ride(rider, container)`: whether a unit of `rider` rides an empty container of
+    /// `container` of its own team; false in a view with no interaction.
+    pub(crate) fn can_ride(view: &View, rider: UnitType, container: UnitType) -> bool {
+        let takes = view.column(|column: &Self| column.takes(container, rider));
+        takes.flatten().is_some()
+    }
+
+    /// `ctx.spawn_rider(container, rider)`: a new unit of `rider` inside `container`, of its team
+    /// and its player, which spawns as the call applies; `()` when the container's entry does
+    /// not take it, or takes it past the room the container has left, less the riders the call
+    /// spawned in it already, as `doCreateReinforcements` asks of a transport
+    /// (04-capabilities/interaction.md, A script spawns a rider inside).
+    pub(crate) fn spawn_rider(
+        ctx: &Ctx,
+        container: &Unit,
+        rider: UnitType,
+    ) -> Checked<ScriptValue> {
+        let (container_type, left) = match container.at() {
+            UnitAt::Created(unit_type) => (unit_type, None),
+            UnitAt::Row(_) => {
+                let row = container.admit(Riders::KIND)?;
+                let room = container
+                    .view()
+                    .column(|column: &Self| column.rows.now().rows[row].room);
+                (container.read(|row| row.unit_type)?, Some(room.flatten()))
+            }
+        };
+        let fits = {
+            let frame = ctx.frame();
+            ctx.view().column(|column: &Self| {
+                let left = match left {
+                    Some(left) => left?,
+                    None => column.empty_room(container_type)?,
+                };
+                let taken: u32 = (frame.queued::<InteractionEffect>())
+                    .filter_map(|effect| match *effect {
+                        InteractionEffect::SpawnRider {
+                            container: into,
+                            unit_type,
+                            ..
+                        } if into == container.id => column.takes(container_type, unit_type),
+                        _ => None,
+                    })
+                    .sum();
+                let room = column.takes(container_type, rider)?;
+                (taken + room <= left).then_some(())
+            })
+        };
+        if fits.flatten().is_none() {
+            return Ok(ScriptValue::UNIT);
+        }
+        let id = ctx.write()?.take_id();
+        ctx.queue(InteractionEffect::SpawnRider {
+            container: container.id,
+            rider: id,
+            unit_type: rider,
+        })?;
+        Ok(ScriptValue::of(Unit::created(
+            id,
+            rider,
+            ctx.view().clone(),
+        )))
+    }
+
+    /// The room a rider of `rider` takes of a container of `container` of its own team, when the
+    /// container's entry takes one at all, full or not, as Zero Hour's `isValidContainerFor`
+    /// asks of a transport: its filters select it, it changes the container if the container
+    /// changes, the container heals none, as a new rider is whole, nor is a network's, whose room
+    /// its player's network holds, which a spawn does not count, and its room is within the
+    /// capacity.
+    fn takes(&self, container: UnitType, rider: UnitType) -> Option<u32> {
+        let spec = self.specs.get(container)?;
+        let size = self.sizes.get(rider)?;
+        let tags = self
+            .type_tags
+            .get(rider.index())
+            .copied()
+            .unwrap_or_default();
+        let changes =
+            spec.changes.is_empty() || spec.changes.iter().any(|change| change.unit_type == rider);
+        let room = spec.counts.room_of(size.get());
+        let takes = spec.admits(Relation::Friendly, tags)
+            && changes
+            && !spec.heals
+            && !spec.network
+            && room <= spec.capacity;
+        takes.then_some(room)
+    }
+
+    /// The room a container of `container` has left as it spawns: its capacity less its
+    /// payload's; none for a type of no entry.
+    fn empty_room(&self, container: UnitType) -> Option<u32> {
+        let spec = self.specs.get(container)?;
+        let payload: u32 = (spec.payload.iter())
+            .map(|each| {
+                let size = self.sizes.get(each.unit_type).map_or(1, |size| size.get());
+                spec.counts.room_of(size) * each.count
+            })
+            .sum();
+        Some(spec.capacity.saturating_sub(payload))
+    }
+
     /// Fills a row of the script view with the unit's riders and the room its container has
     /// left, its network's for a network's container.
     pub(super) fn fill_row(
@@ -242,11 +350,14 @@ impl InteractionColumn {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
+
     use campfire_common::{PlayerSlot, StableNumber};
     use campfire_declarations::ByIdBuilder;
+    use campfire_names::{Filter, Filters, TagNames};
     use campfire_values::{ActionId, ModifierId};
 
-    use crate::enter_spec::RiderChange;
+    use crate::enter_spec::{RiderChange, RiderPayload};
     use crate::riders::Rider;
 
     use super::*;
@@ -293,6 +404,56 @@ mod tests {
         assert_eq!(column.left(&one, bike, Some(&player(0))), Some(1));
         // A type of no entry has no room.
         assert_eq!(column.left(&none, soldier, None), None);
+    }
+
+    #[test]
+    fn a_new_rider_takes_what_its_entry_takes_and_a_new_container_its_room_less_its_payload() {
+        // A truck of 4 of infantry, holding a payload of one soldier of size 2; a medic tent of 4
+        // that heals; a bike of 2 whose change is the soldier; a tunnel of 10, a network's; and a
+        // soldier of size 2 and a tank of size 3, of infantry and none.
+        let [truck, tent, bike, tunnel, soldier, tank] = [0, 1, 2, 3, 4, 5].map(UnitType::new);
+        let mut names = TagNames::default();
+        let infantry = names.names_mut().add("infantry");
+        let riders = Filters::from(Filter::parse("all:infantry", &names).unwrap());
+        let spec = |capacity| EnterSpec::builder(ActionId::new(0), capacity).riders(riders.clone());
+        let payload = RiderPayload {
+            unit_type: soldier,
+            count: 1,
+        };
+        let change = RiderChange {
+            unit_type: soldier,
+            modifier: ModifierId::new(0),
+        };
+        let mut specs = ByIdBuilder::default();
+        specs.set(truck, spec(4).payload(Box::new([payload])).build());
+        specs.set(tent, spec(4).heals(true).build());
+        specs.set(bike, spec(2).changes(Box::new([change])).build());
+        specs.set(tunnel, spec(10).network(true).build());
+        let mut sizes = ByIdBuilder::default();
+        sizes.set(soldier, RiderSize::new(NonZeroU32::new(2).unwrap()));
+        sizes.set(tank, RiderSize::new(NonZeroU32::new(3).unwrap()));
+        let mut type_tags = vec![TagSet::NONE; 6];
+        type_tags[4] = TagSet::NONE.with(infantry);
+        let column = InteractionColumn {
+            specs: specs.build(),
+            sizes: sizes.build(),
+            type_tags: type_tags.into(),
+            ..InteractionColumn::default()
+        };
+        // The soldier takes its size of the truck and the bike it changes; the tent takes none,
+        // as a new rider is whole, nor the tunnel, whose room its network holds; the tank, of no
+        // infantry, rides none of them.
+        let takes =
+            |rider| [truck, tent, bike, tunnel].map(|container| column.takes(container, rider));
+        assert_eq!(takes(soldier), [Some(2), None, Some(2), None]);
+        assert_eq!(takes(tank), [None; 4]);
+        // A type of no size, as the truck itself, rides nothing.
+        assert_eq!(column.takes(truck, truck), None);
+        // As it spawns, the truck has 4 - 2 = 2 left, its payload's soldier inside, the bike its
+        // whole 2; a type of no entry none.
+        assert_eq!(column.empty_room(truck), Some(2));
+        assert_eq!(column.empty_room(bike), Some(2));
+        assert_eq!(column.empty_room(soldier), None);
     }
 
     #[test]

@@ -642,6 +642,7 @@ impl MapImport {
         let starts = MapStarts::of(&file.heights, starts);
         let objects = holders.keys().map(|&name| name.to_owned()).collect();
         let types = Self::script_types(&file.sides, &file.teams, ini, names, rules);
+        let delivers = Self::delivering(&file.teams, ini);
         let names = ScriptNames {
             units: &bridges,
             objects: &objects,
@@ -650,6 +651,7 @@ impl MapImport {
             templates: &file.teams,
             waypoints: &waypoint_names,
             types: &types,
+            delivers: &delivers,
         };
         let scripts = if starts.is_some() {
             MapScripts::of_skirmish(&file.sides, names)?
@@ -768,6 +770,19 @@ impl MapImport {
                 });
                 (template_name.to_owned(), unit_type)
             })
+            .collect()
+    }
+
+    /// The templates of the transports `teams` name that deliver their payload from the air, of a
+    /// `DeliverPayloadAIUpdate`, as `doCreateReinforcements` asks of its transport.
+    fn delivering(teams: &[TeamTemplate], ini: &ObjectIni) -> BTreeSet<String> {
+        (teams.iter())
+            .map(|team| team.transport.as_str())
+            .filter(|&name| {
+                ini.named(name)
+                    .is_some_and(|object| object.fight().delivery.is_some())
+            })
+            .map(str::to_owned)
             .collect()
     }
 

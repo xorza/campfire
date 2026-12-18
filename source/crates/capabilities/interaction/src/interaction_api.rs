@@ -1,6 +1,7 @@
 use campfire_common::StableNumber;
 use campfire_script::{ApiBuilder, ApiHolder, Ctx, MemberDecl, ScriptValue, Unit};
 use campfire_sim::StableId;
+use campfire_values::UnitType;
 
 use crate::interaction_column::InteractionColumn;
 use crate::use_data::UseData;
@@ -34,6 +35,32 @@ impl InteractionApi {
                 InteractionColumn::container_of(ctx.view(), id)
             }))
         });
+        let can_ride = MemberDecl::call(
+            "can_ride",
+            &[&["rider", "container"]],
+            "whether a unit of the type `rider` rides an empty container of the type `container` \
+             of its own team, by the container's entry alone",
+        );
+        api.call(
+            can_ride,
+            |ctx: &mut Ctx, rider: UnitType, container: UnitType| {
+                Ok(InteractionColumn::can_ride(ctx.view(), rider, container))
+            },
+        );
+        let spawn_rider = MemberDecl::mode_call(
+            "spawn_rider",
+            &[&["container", "type"]],
+            "a new unit of `type` inside `container`, a unit the call spawned or one standing, of \
+             its team and its player, which spawns as the call applies; `()` when the container's \
+             entry does not take it, or has no room left for it, less the riders the call put in \
+             it already",
+        );
+        api.call(
+            spawn_rider,
+            |ctx: &mut Ctx, container: Unit, unit_type: UnitType| {
+                InteractionColumn::spawn_rider(ctx, &container, unit_type)
+            },
+        );
         api.bind(
             field(
                 "is_garrison",
