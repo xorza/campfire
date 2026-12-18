@@ -71,6 +71,9 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     PlaceBeacon { at: R::Ground },
     /// Remove each of its units that is its player's beacon.
     RemoveBeacon,
+    /// Seek the nearest enemy anywhere and attack it, again after each, until another order
+    /// (04-capabilities/control.md, A hunt seeks the nearest enemy anywhere).
+    Hunt,
 }
 
 impl Copy for OrdersDirective {}
@@ -136,6 +139,7 @@ impl<R: OrderRefs> OrdersDirective<R> {
             },
             Self::Scatter => OrdersDirective::Scatter,
             Self::Formation => OrdersDirective::Formation,
+            Self::Hunt => OrdersDirective::Hunt,
             Self::Guard { at, targets } => OrdersDirective::Guard {
                 at: refs.ground(at)?,
                 targets,

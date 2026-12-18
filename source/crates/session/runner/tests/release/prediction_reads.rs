@@ -210,6 +210,7 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_items::trade_orders::TradeOrders::trade_items",
         "campfire_orders::acquiring::Acquiring::scan",
         "campfire_orders::guarding::Guarding::watch",
+        "campfire_orders::hunting::Hunting::seek",
         // The bot's mark of a slot a player joins, which no client reads.
         "campfire_players::bot_plays::BotPlays::take_joined",
         // The empty of the mode's orders, which a client never holds.
@@ -238,8 +239,9 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_projectiles::flying::Flying::fly",
         "campfire_projectiles::launching::Launching::launch",
         "campfire_projectiles::launching::Launching::take_shots",
-        // The refresh of the unit grid before the area trigger, the hits, the flight, the scan
-        // and the repairs' search.
+        // The refresh of the unit grid before the area trigger, the hits, the flight, the guard's
+        // watch, the hunt, the scan and the repairs' search.
+        "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",
         "campfire_units::index::unit_grid::UnitGrid::refresh",

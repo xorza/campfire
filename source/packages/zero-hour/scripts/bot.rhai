@@ -334,7 +334,6 @@ fn skirmish(ctx, me, faction, home, ai) {
     this.check_ready(ctx);
     this.check_queued(ctx);
     this.team_building(ctx);
-    this.hunt(ctx);
     this.guard_tunnels(ctx);
     let kept = [];
     for at in 0..this.teams.len() {
@@ -890,8 +889,8 @@ fn act(ctx, actions) {
 // Runs `action`, as `ScriptActions` runs its kind; nothing of a kind the bot does not run. The
 // music, and the base's and the units' construction, which a skirmish player holds from its start,
 // do nothing. A team guards an area at its center, attacks one by an attack-move to its center,
-// and hunts, with or without its command button, as `hunt_with` (09-zero-hour.md, A team's orders
-// are the engine's); it enters, garrisons, loads, crews and leaves as the engine's entries do
+// and hunts, with or without its command button, by the engine's hunt (09-zero-hour.md, A team's
+// orders are the engine's); it enters, garrisons, loads, crews and leaves as the engine's entries do
 // (09-zero-hour.md, A team enters by the engine's entries); and it uses a command button by the
 // action its type made of it (09-zero-hour.md, A command button is its type's action).
 fn act_one(ctx, action) {
@@ -965,8 +964,8 @@ fn act_one(ctx, action) {
         "team_hunt" | "team_hunt_with_command_button" => {
             let id = this.team_named(p.at(0));
             if id >= 0 {
-                this.team_order(ctx, id, "hunt");
-                this.hunt_with(ctx, this.units_of(id));
+                this.team_order(ctx, id, "");
+                this.order_team(ctx, id, #{ orders: "hunt" });
             }
         }
         "team_stop" => this.stop_team(ctx, this.team_named(p.at(0)), false),
@@ -2036,8 +2035,7 @@ fn order_team(ctx, id, directive) {
 }
 
 // Sets the standing order of the instance `id`, as a new order of the group replaces the last:
-// "hunt", which its idle members take again each think, "tunnel", a guard of its player's tunnels,
-// or "" for none.
+// "tunnel", a guard of its player's tunnels, or "" for none.
 fn team_order(ctx, id, standing) {
     let at = this.slot(id);
     if at >= 0 {
@@ -2407,39 +2405,6 @@ fn guard_area(ctx, id, name) {
     this.team_order(ctx, id, "");
     let at = [area.center.x, area.center.z];
     this.order_team(ctx, id, #{ orders: #{ guard: #{ at: at, targets: "all" } } });
-}
-
-// Sends `units` hunting, as `groupHunt`: by an attack-move at the nearest hostile the first sees
-// within `hunt`, else at its enemy's start.
-fn hunt_with(ctx, units) {
-    if units.is_empty() {
-        return;
-    }
-    let seen = ctx.nearest_visible(units[0], ctx.params.hunt, "hostiles");
-    let target = if seen != () { seen.position } else if this.seen.foe != () {
-        start_point(ctx, this.seen.foe)
-    };
-    if target != () {
-        ctx.order(units, #{ orders: #{ attack_move: #{ to: [target.x, target.z] } } });
-        this.given = true;
-    }
-}
-
-// Sends each active team's idle members of a standing hunt hunting again, as the original's hunt
-// goes on past each kill.
-fn hunt(ctx) {
-    for at in 0..this.teams.len() {
-        if this.teams[at].dead || this.teams[at].standing != "hunt" {
-            continue;
-        }
-        let idle = [];
-        for unit in this.units_of(this.teams[at].id) {
-            if ctx.is_idle(unit) {
-                idle.push(unit);
-            }
-        }
-        this.hunt_with(ctx, idle);
-    }
 }
 
 // Whether a tech building of neither `player` nor its allies stands within `distance` past the

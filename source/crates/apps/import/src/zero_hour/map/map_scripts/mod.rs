@@ -267,7 +267,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 65] = {
+    pub(crate) const RUN: [RunKind; 67] = {
         use ParamType::{
             Boolean, Comparison, Counter, Flag, Int, ObjectType, Real, Relation, Script,
             ScriptSubroutine, Side, Sound, Team, Unit, Waypoint, WaypointPath,
@@ -334,6 +334,8 @@ impl MapScripts {
             kind("named_follow_waypoints_exact", &[Unit, WaypointPath]),
             kind("team_stop", &[Team]),
             kind("named_stop", &[Unit]),
+            kind("team_hunt", &[Team]),
+            kind("named_hunt", &[Unit]),
             kind("team_stop_and_disband", &[Team]),
             kind("idle_all_units", &[]),
             kind("team_guard", &[Team]),

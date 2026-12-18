@@ -92,8 +92,7 @@ pub(crate) const RULES_FILES: [(&str, &[u8]); 4] = [
 /// grid of the pathfind cell, 10, within 64 cells, as the mode's script finds a start's room: the
 /// skirmish AI at each level, `easy`, `medium` and `hard`, which runs the skirmish data's scripts
 /// and thinks each second, as its scripts' delays and timers count seconds (09-zero-hour.md, Three
-/// levels), and whose hunting team looks for the nearest enemy within 9,999.9, as `AIHuntState`
-/// does; and two the Zero Hour check plays, each thinking every 10 s, as a move each second
+/// levels); and two the Zero Hour check plays, each thinking every 10 s, as a move each second
 /// restarts the army's paths before it gets far, and each keeping 3 gatherers for each drop-off:
 /// the `builder`, which builds its base and trains no army, and the `attacker`, which also sends
 /// an army of 30 at the enemy, as 12 die against a base's defenses, guarding 400 round its start
@@ -116,13 +115,9 @@ fn bots() -> BotList {
         data,
     };
     let skirmish = SkirmishAiFile::path();
-    let hunt = game_float::to_num(9999.9).expect("the hunt's reach is a number");
     let levels = (rules_names::LEVELS.iter().zip(0..)).map(|(&name, level)| {
         let params = [("level", level), ("place_gap", 10), ("place_steps", 64)];
-        let mut bot = bot(1000, &params, Some(skirmish.clone()));
-        let hunt = ModeParam::Value(Scalar::Decimal(hunt));
-        bot.params.insert(declared("hunt"), hunt);
-        (declared(name), bot)
+        (declared(name), bot(1000, &params, Some(skirmish.clone())))
     });
     let builder = [
         ("army", 0),

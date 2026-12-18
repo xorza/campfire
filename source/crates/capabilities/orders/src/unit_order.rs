@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use crate::attack_move::AttackMove;
 use crate::formation::{Formation, FormationPlace};
 use crate::guard::{Guard, GuardSweep, GuardTargets};
+use crate::hunt::Hunt;
 use crate::resetting::Resetting;
 use crate::waypoints::Waypoints;
 
@@ -97,6 +98,10 @@ pub enum UnitOrder {
         targets: GuardTargets,
         sweep: Option<GuardSweep>,
     },
+    /// End what is under way, drop the target and the destination, stand off any path, and seek
+    /// the nearest enemy anywhere until another order (04-capabilities/control.md, A hunt seeks
+    /// the nearest enemy anywhere).
+    Hunt,
 }
 
 /// The parts of a unit that an order reads and changes: where it stands and where it spawned, its
@@ -132,7 +137,7 @@ pub(crate) struct OrderDues<'a> {
 }
 
 /// An order a unit took now, which whoever gave it announces: the one place that marks a reset,
-/// keeps the guard the order leaves and triggers `UnitOrdered`, so an order given once its
+/// keeps the guard and the hunt the order leaves and triggers `UnitOrdered`, so an order given once its
 /// wind-down ended is announced as one given at once (04-capabilities/control.md, A given order
 /// is an event).
 #[derive(Debug, Clone, Copy)]
@@ -143,6 +148,8 @@ pub(crate) struct GivenOrder {
     kind: OrderKind,
     /// The guard the order leaves the unit, none for one that keeps its own.
     guard: Option<Guard>,
+    /// The hunt the order leaves the unit, none for one that keeps its own.
+    hunt: Option<Hunt>,
 }
 
 impl GivenOrder {
@@ -155,9 +162,13 @@ impl GivenOrder {
             order,
             kind,
             guard,
+            hunt,
         } = self;
         if let Some(guard) = guard {
             Guard::keep(world, id, entity, guard);
+        }
+        if let Some(hunt) = hunt {
+            Hunt::keep(world, id, entity, hunt);
         }
         if order == UnitOrder::Reset {
             world.entity_mut(entity).insert(Resetting);
@@ -240,6 +251,7 @@ impl UnitOrder {
                 order: self,
                 kind: self.kind(bounds, at.get()),
                 guard: None,
+                hunt: None,
             });
         }
         if let Some(mut held) = held {
@@ -273,12 +285,18 @@ impl UnitOrder {
             Self::Exit { .. } | Self::Evacuate => None,
             _ => Some(Guard::NONE),
         };
+        let hunt = match self {
+            Self::Hunt => Some(Hunt::at(now)),
+            Self::Exit { .. } | Self::Evacuate => None,
+            _ => Some(Hunt::NONE),
+        };
         let given = GivenOrder {
             entity,
             id,
             order: self,
             kind: self.kind(bounds, at.get()),
             guard,
+            hunt,
         };
         if let Some(waypoints) = &mut waypoints {
             match self {
@@ -345,7 +363,7 @@ impl UnitOrder {
             | Self::Waypoint { x, z }
             | Self::Guard { x, z, .. } => Some(ground(x, z)),
             Self::Reset => Some(spawn.expect("a unit holds its spawn point").get()),
-            Self::Stop => {
+            Self::Stop | Self::Hunt => {
                 if let Some(underway) = &mut underway {
                     underway.end(dues);
                 }
@@ -443,6 +461,7 @@ impl UnitOrder {
             Self::Waypoint { .. }
             | Self::Formation { .. }
             | Self::Guard { .. }
+            | Self::Hunt
             | Self::Slot { .. }
             | Self::FollowPath
             | Self::Reset

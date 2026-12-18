@@ -22,11 +22,11 @@ pub enum OrderDropCause {
     /// A waypoint past the most points a path holds (04-capabilities/control.md, A path holds 64
     /// points).
     PathFull,
-    /// An order the mode gives no rule for, as a scatter in a mode of no `[scatter]` or a guard in
-    /// one of no `[guard]`.
+    /// An order the mode gives no rule for, as a scatter in a mode of no `[scatter]`, a guard in
+    /// one of no `[guard]` or a hunt in one of no `[hunt]`.
     NoRule,
-    /// A guard of a unit with no idle scan or no sight (04-capabilities/control.md, The mode's
-    /// `[guard]` gives its numbers).
+    /// A guard of a unit with no idle scan or no sight, or a hunt of one with no idle scan
+    /// (04-capabilities/control.md, The mode's `[guard]` gives its numbers).
     NoScan,
     /// An order other than a move to a unit its player commands only by aims
     /// (04-capabilities/airfields.md, A unit may aim only).

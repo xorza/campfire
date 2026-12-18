@@ -27,6 +27,7 @@ use crate::beacon_book::BeaconBook;
 use crate::beacons::{BeaconQueue, Beacons};
 use crate::formation::{Formation, FormationKey};
 use crate::guard_book::GuardBook;
+use crate::hunt_book::HuntBook;
 use crate::order_drop_cause::OrderDropCause;
 use crate::order_group::{GroupOrder, GroupWalk, Mover, OrderGroup};
 use crate::orders_directive::OrdersDirective;
@@ -96,11 +97,11 @@ impl UnitOrders {
     /// `[beacons]` drops both, and a match that computes no state places and removes none
     /// (04-capabilities/control.md, Beacons). Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, map, scatter, guard, beacon): (
+        (tick, map, scatter, (guard, hunt), beacon): (
             Res<'_, SimTick>,
             Res<'_, MapBook>,
             Res<'_, ScatterBook>,
-            Res<'_, GuardBook>,
+            (Res<'_, GuardBook>, Res<'_, HuntBook>),
             Res<'_, BeaconBook>,
         ),
         mut orders: TickCommands<'_, '_, OrdersDirective>,
@@ -242,6 +243,10 @@ impl UnitOrders {
                 dropped.refuse(None, OrderDropCause::NoRule);
                 return;
             }
+            if order.directive == OrdersDirective::Hunt && hunt.0.is_none() {
+                dropped.refuse(None, OrderDropCause::NoRule);
+                return;
+            }
             // A guard's ranges scale its type's sight, which every role's books hold.
             let sighted = |unit_type| {
                 sights
@@ -370,6 +375,11 @@ impl UnitOrders {
                             targets,
                             sweep: None,
                         }),
+                    },
+                    OrdersDirective::Hunt => match (walks, scans.get(unit_type).is_some()) {
+                        (false, _) => Err(OrderDropCause::NoWalker),
+                        (true, false) => Err(OrderDropCause::NoScan),
+                        (true, true) => Ok(UnitOrder::Hunt),
                     },
                     OrdersDirective::Use { target } => sees(target)
                         .then_some(UnitOrder::Use { target })

@@ -1,0 +1,183 @@
+//! The hunt of `orders` (04-capabilities/control.md, A hunt seeks the nearest enemy anywhere).
+
+use campfire_units::StatusTags;
+use campfire_vision::Sight;
+
+use super::*;
+
+/// The capabilities of a hunt's match: an orders match's, and vision, whose sight shows a hiding
+/// unit.
+const HUNTED: [Capability; 5] = [
+    Capability::Stats,
+    Capability::Combat,
+    Capability::Navigation,
+    Capability::Vision,
+    Capability::Orders,
+];
+
+/// A hunt's match, on a vision grid of 100 m: with `[hunt]` of a seek each 200 ms, 6 ticks at the tests' 30 a second, a
+/// hunter of team 0 at the origin, walking a meter a tick, of sight 2 m and a weapon of 1 m that
+/// deals nothing, so its target lives, scanning each 100 ms for enemies, a dummy of team 0 that
+/// does not scan, and enemy dummies of team 1 at `enemies`.
+#[derive(Debug)]
+struct Hunters {
+    game: Match,
+    hunter: StableId,
+    dummy: StableId,
+    enemies: Vec<StableId>,
+}
+
+impl Hunters {
+    fn place(hunts: bool, enemies: &[(i32, i32, i32)]) -> Self {
+        let Books {
+            mut game,
+            hunter,
+            dummy,
+        } = Books::load(hunts);
+        let hunter = Spawn::of(hunter, (0, 0, 0))
+            .team(Team::new(0))
+            .owner(PlayerSlot::new(0))
+            .place(&mut game);
+        let dummy_type = dummy;
+        let dummy = Spawn::of(dummy, (0, 0, 4))
+            .team(Team::new(0))
+            .owner(PlayerSlot::new(0))
+            .place(&mut game);
+        let enemies = enemies
+            .iter()
+            .map(|&at| {
+                Spawn::of(dummy_type, at)
+                    .team(Team::new(1))
+                    .place(&mut game)
+            })
+            .collect();
+        Self {
+            game,
+            hunter,
+            dummy,
+            enemies,
+        }
+    }
+
+    /// Orders `units` to hunt in the next tick.
+    fn hunt(&mut self, units: &[StableId]) {
+        self.game
+            .step_with(&[(PlayerSlot::new(0), &order_to(units, OrdersDirective::Hunt))]);
+    }
+
+    fn target(&self) -> Option<StableId> {
+        self.game
+            .part::<ActionProgress>(self.hunter)
+            .attack_target()
+            .and_then(AttackAim::unit)
+    }
+
+    fn next_seek(&self) -> Option<Tick> {
+        self.game.part::<Hunt>(self.hunter).next_seek()
+    }
+}
+
+/// A hunt's match's books and types, before a unit stands.
+#[derive(Debug)]
+struct Books {
+    game: Match,
+    hunter: UnitType,
+    dummy: UnitType,
+}
+
+impl Books {
+    fn load(hunts: bool) -> Self {
+        let mut game = Match::builder(&HUNTED).players(2).build();
+        Combat::load_weapon_stats(&mut game);
+        let bounds = Bounds::new([Num::int(-50); 2], [Num::int(50); 2]).unwrap();
+        Vision::load_grid(&mut game, Grid::new(Num::ONE, bounds).unwrap(), &[], 2);
+        if hunts {
+            Orders::load_hunt(&mut game, 200);
+        }
+        let hunter = armed(&mut game, combatant(100, 1, 1, 5, 0), Some(meter()));
+        Units::give_type(&mut game, hunter, Sight::new(Num::int(2)).unwrap());
+        Orders::load_acquire(&mut game, hunter, 100, &["enemies"]);
+        let dummy = armed(&mut game, still_target(100), Some(meter()));
+        Self {
+            game,
+            hunter,
+            dummy,
+        }
+    }
+}
+
+#[test]
+fn a_hunt_takes_the_nearest_enemy_anywhere_at_each_seek_but_one_hiding_unseen() {
+    // Ordered in tick 0, the hunter seeks at once: the enemy at 3 m hides, unseen past the
+    // hunter's sight of 2 m, so it takes the one at 30 m, unseen too, and seeks next in tick 6.
+    // The enemy at 3 m stops hiding in tick 2, and the hunter, a meter a tick towards the far one
+    // from tick 1, stands at -5 m in tick 6, where the near one, 8 m off, is nearer than the far
+    // one, 25 m off, and the seek takes it. Set at 40 m in tick 8, it is the farther in the seek of
+    // tick 12, which takes the far one back.
+    let mut hunters = Hunters::place(true, &[(3, 0, 0), (-30, 0, 0)]);
+    let [near, far] = [hunters.enemies[0], hunters.enemies[1]];
+    *hunters.game.part_mut::<StatusTags>(near) = StatusTags::from([Vision::HIDING]);
+    hunters.hunt(&[hunters.hunter]);
+    let mut trace = vec![(0, hunters.target(), hunters.next_seek())];
+    while hunters.game.now().get() <= 12 {
+        let tick = hunters.game.now().get();
+        match tick {
+            2 => *hunters.game.part_mut::<StatusTags>(near) = StatusTags::default(),
+            8 => *hunters.game.part_mut::<Position>(near) = Position::from((40, 0, 0)),
+            _ => {}
+        }
+        hunters.game.steps(1);
+        let line = (tick, hunters.target(), hunters.next_seek());
+        if trace
+            .last()
+            .is_none_or(|last| (last.1, last.2) != (line.1, line.2))
+        {
+            trace.push(line);
+        }
+    }
+    let seek = |tick| Some(Tick::new(tick));
+    assert_eq!(
+        trace,
+        [
+            (0, Some(far), seek(6)),
+            (6, Some(near), seek(12)),
+            (12, Some(far), seek(18)),
+        ]
+    );
+    // A restore holds the hunt, which seeks again in tick 18 as before.
+    let mut restored = Books::load(true).game;
+    Release::restore_into(&hunters.game, &mut restored);
+    assert_eq!(
+        restored.part::<Hunt>(hunters.hunter),
+        hunters.game.part::<Hunt>(hunters.hunter)
+    );
+    // A stop ends the hunt.
+    hunters.game.step_with(&[(
+        PlayerSlot::new(0),
+        &order_to(&[hunters.hunter], OrdersDirective::Stop),
+    )]);
+    assert_eq!(hunters.next_seek(), None);
+    assert_eq!(hunters.target(), None);
+}
+
+#[test]
+fn a_hunt_is_dropped_in_a_mode_of_no_hunt_and_by_a_unit_of_no_scan() {
+    // With no `[hunt]`, the order drops for the mode as a whole; with it, the dummy, which walks
+    // but does not scan, drops it, and the hunter takes it.
+    let mut hunters = Hunters::place(false, &[(3, 0, 0)]);
+    hunters.hunt(&[hunters.hunter]);
+    assert_eq!(dropped(&hunters.game), [(None, OrderDropCause::NoRule)]);
+    assert_eq!(hunters.next_seek(), None);
+    let mut hunters = Hunters::place(true, &[(3, 0, 0)]);
+    hunters.hunt(&[hunters.hunter, hunters.dummy]);
+    let drops = hunters.game.resource::<DroppedOrders<OrderDropCause>>();
+    let drops: Vec<_> = drops
+        .iter()
+        .map(|drop| (drop.unit, drop.cause, drop.untaken))
+        .collect();
+    assert_eq!(
+        drops,
+        [(Some(hunters.dummy), OrderDropCause::NoScan, false)]
+    );
+    assert_eq!(hunters.next_seek(), Some(Tick::new(6)));
+}

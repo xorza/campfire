@@ -529,6 +529,10 @@ fn run_map_script(ctx, map, scripts, at, depth) {
             "team_stop" | "named_stop" => {
                 map_order(ctx, this.map_units_of(ctx, map, params.at(0)), "stop");
             }
+            // Each seeks the nearest enemy anywhere until another order (`aiHunt`).
+            "team_hunt" | "named_hunt" => {
+                map_order(ctx, this.map_units_of(ctx, map, params.at(0)), "hunt");
+            }
             // Its units stop, then leave it (`doTeamStop`).
             "team_stop_and_disband" => {
                 map_order(ctx, this.map_team_units(ctx, params.at(0)), "stop");

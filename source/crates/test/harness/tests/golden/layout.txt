@@ -1,4 +1,4 @@
-data_version 201
+data_version 202
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -81,7 +81,8 @@ navigation.zero_hour_drive 88e14c04fa04f7cd
 orders.attack_move 5027e088e5113fa8
 orders.formation 3332d4f053c2195e
 orders.guard bfbd60c05921b4a3
-orders.held_order fa5d5655c77f37c0
+orders.held_order 6b0e3fe8c82cece8
+orders.hunt 249f596943ead553
 orders.next_scan a53661197d67a547
 orders.next_think fd16837f474306ba
 orders.resetting 38f27f78ec03c9db

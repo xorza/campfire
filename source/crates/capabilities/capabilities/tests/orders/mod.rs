@@ -52,6 +52,7 @@ mod acquire;
 mod beacons;
 mod groups;
 mod guard;
+mod hunt;
 mod player_orders;
 mod retaliation;
 mod think;
