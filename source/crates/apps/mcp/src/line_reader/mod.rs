@@ -1,20 +1,25 @@
-use std::future;
-use std::io;
+use std::io::{self, BufRead, BufReader, ErrorKind, Read};
 
+use campfire_threads::{Job, Worker};
 use thiserror::Error;
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 
 /// The lines of a pipe as bytes, of a bounded length, so a line that is no UTF-8 reads as any
-/// other (02-engine-core.md, A game's output is read as bytes). `next` is cancel safe: the part
-/// of a line it read stays in `line`.
+/// other (02-engine-core.md, A game's output is read as bytes). A read blocks until a line is
+/// whole, so a pipe is read on a thread of its own.
 #[derive(Debug)]
 pub(crate) struct LineReader<R> {
     reader: BufReader<R>,
     line: Vec<u8>,
     line_len: usize,
-    /// `line` holds the line `next` gave last, which its next call clears.
-    given: bool,
     ended: bool,
+}
+
+/// What a pipe's thread gives its sink: a line, the pipe's end, or why it gives no more.
+#[derive(Debug)]
+pub(crate) enum PipeLine<'a> {
+    Line(&'a [u8]),
+    Ended,
+    Failed(LineError),
 }
 
 /// Why a pipe gives no more lines.
@@ -26,42 +31,26 @@ pub(crate) enum LineError {
     TooLong { limit: usize },
 }
 
-impl<R: AsyncRead + Unpin> LineReader<R> {
+impl<R: Read> LineReader<R> {
     /// The lines of `pipe`, each of `line_len` bytes at most.
     pub(crate) fn new(pipe: R, line_len: usize) -> Self {
         Self {
             reader: BufReader::new(pipe),
             line: Vec::new(),
             line_len,
-            given: false,
             ended: false,
         }
     }
 
-    /// Whether the pipe ended or failed, after which `next` gives no line.
-    pub(crate) const fn ended(&self) -> bool {
-        self.ended
-    }
-
-    /// The next line, as `next` gives it, and no answer from a reader that ended: the form a
-    /// wait on several pipes takes, which goes on with the others.
-    pub(crate) async fn next_or_never(&mut self) -> Result<Option<&[u8]>, LineError> {
-        if self.ended {
-            return future::pending().await;
-        }
-        self.next().await
-    }
-
     /// The next line without its end, and none at the pipe's end, where a last line needs no
-    /// end; a line past the bound or a read that fails ends the reader.
-    pub(crate) async fn next(&mut self) -> Result<Option<&[u8]>, LineError> {
-        if self.given {
-            self.line.clear();
-            self.given = false;
-        }
+    /// end; a line past the bound or a read that fails ends the reader, after which it gives no
+    /// line.
+    pub(crate) fn next(&mut self) -> Result<Option<&[u8]>, LineError> {
+        self.line.clear();
         while !self.ended {
-            let read = match self.reader.fill_buf().await {
+            let read = match self.reader.fill_buf() {
                 Ok(read) => read,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(error) => {
                     self.ended = true;
                     return Err(error.into());
@@ -79,18 +68,47 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
             let pipe_ended = read.is_empty();
             self.reader.consume(part + usize::from(end.is_some()));
             if end.is_some() {
-                self.given = true;
                 return Ok(Some(&self.line));
             }
             if pipe_ended {
                 self.ended = true;
                 if !self.line.is_empty() {
-                    self.given = true;
                     return Ok(Some(&self.line));
                 }
             }
         }
         Ok(None)
+    }
+}
+
+impl<R: Read + Send + 'static> LineReader<R> {
+    /// Reads the pipe on a thread of its own, each line into `sink` until it gives false, then its
+    /// end or its failure; the thread is left to the process's exit, as a pipe a process the
+    /// child started holds open gives no end (02-engine-core.md, A reader of the standard input
+    /// is left to the exit).
+    pub(crate) fn read_on_thread(
+        mut self,
+        mut sink: impl FnMut(PipeLine<'_>) -> bool + Send + 'static,
+    ) -> Worker {
+        Worker::start_left(Job::ChildPipe, move || {
+            loop {
+                match self.next() {
+                    Ok(Some(line)) => {
+                        if !sink(PipeLine::Line(line)) {
+                            return;
+                        }
+                    }
+                    Ok(None) => {
+                        sink(PipeLine::Ended);
+                        return;
+                    }
+                    Err(error) => {
+                        sink(PipeLine::Failed(error));
+                        return;
+                    }
+                }
+            }
+        })
     }
 }
 

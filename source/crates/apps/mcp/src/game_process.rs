@@ -1,50 +1,52 @@
-use std::collections::{BTreeMap, VecDeque};
-use std::future;
+use std::collections::BTreeMap;
 use std::io::{self, Write as _};
 use std::mem;
+use std::process::Child;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use campfire_codec::Json;
 use campfire_common::ErrorReport;
 use campfire_console::{
     ConsoleAsk, ConsoleEvent, ConsoleOpening, EventLevel, Output, Reply, Request, RequestId,
 };
-use tokio::io::AsyncWriteExt;
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
-use tokio::sync::{mpsc, oneshot};
-use tokio::time::{self, Instant};
+use campfire_threads::Worker;
 use tracing::{info, warn};
 
+use crate::child_input::{ChildInput, InputRefusal};
 use crate::error::GameFailure;
 use crate::event_ring::EventRing;
 use crate::game_command::{Asked, GameCommand};
 use crate::game_end::GameEnd;
+use crate::game_event::GameEvent;
 use crate::game_limits::GameLimits;
-use crate::line_reader::{LineError, LineReader};
+use crate::line_reader::{LineError, LineReader, PipeLine};
 use crate::line_tail::LineTail;
 use crate::process_exit::ProcessExit;
 
-/// A game's process and all of its state, owned by the one task that runs it: its pipes, the
+/// A game's process and all of its state, owned by the one thread that runs it: its input, the
 /// calls it has not answered, the latest events of its log, and its stop (02-engine-core.md, A
-/// game is one task). `run` alone touches the process, and waits on no pipe alone, so a game
-/// that reads or writes nothing delays neither its stop nor its other pipes.
+/// game is one thread). Its pipes are each read or written on a thread of their own, which send it
+/// what they read, so a game that reads or writes nothing delays neither its stop nor its other
+/// pipes.
 #[derive(Debug)]
 pub(crate) struct GameProcess {
     child: Child,
-    /// None once a stop closed it, or the game did.
-    input: Option<ChildStdin>,
-    /// The requests the game has not read, of `limits.input_len` bytes at most.
-    outbox: VecDeque<u8>,
-    output: LineReader<ChildStdout>,
-    errors: LineReader<ChildStderr>,
-    commands: mpsc::Receiver<GameCommand>,
+    input: ChildInput,
+    /// The threads that read its output and its standard error, left to the process's exit.
+    _readers: [Worker; 2],
+    events: Receiver<GameEvent>,
+    /// The output pipes that give lines still.
+    pipes_open: u8,
     limits: GameLimits,
     next: u64,
-    /// A request's line, written here before it joins the outbox.
+    /// A request's line, written here before it joins the input.
     request: String,
-    opened: Option<oneshot::Sender<ConsoleOpening>>,
+    opened: Option<SyncSender<ConsoleOpening>>,
     /// At most `limits.pending`.
-    pending: BTreeMap<RequestId, oneshot::Sender<Result<Reply, GameFailure>>>,
-    events: EventRing,
+    pending: BTreeMap<RequestId, SyncSender<Result<Reply, GameFailure>>>,
+    events_ring: EventRing,
     stderr_tail: LineTail,
     stop: Option<PendingStop>,
 }
@@ -55,126 +57,137 @@ pub(crate) struct GameProcess {
 struct PendingStop {
     kill_at: Instant,
     killed: bool,
-    ends: Vec<oneshot::Sender<GameEnd>>,
+    ends: Vec<SyncSender<GameEnd>>,
 }
 
 impl GameProcess {
     /// The lines of a game's standard error a failure names when its log sent no error.
     const STDERR_TAIL: usize = 20;
 
-    /// The process `child`, of piped standard streams, which takes `commands` and sends its
-    /// opening line to `opened`.
+    /// How long a game's exit may go unnoticed: no OS wakes a thread portably at a child's exit
+    /// but its own wait, which would leave no thread to end the game, so the thread asks.
+    const EXIT_POLL: Duration = Duration::from_millis(20);
+
+    /// The process `child`, of piped standard streams, whose pipes' threads send `sender` what
+    /// they read, which takes its callers' commands from `events` and sends its opening line to
+    /// `opened`.
     pub(crate) fn new(
         mut child: Child,
-        commands: mpsc::Receiver<GameCommand>,
-        opened: oneshot::Sender<ConsoleOpening>,
+        sender: &SyncSender<GameEvent>,
+        events: Receiver<GameEvent>,
+        opened: SyncSender<ConsoleOpening>,
         limits: GameLimits,
     ) -> Self {
-        let input = child.stdin.take().expect("a piped input");
+        let input = ChildInput::new(child.stdin.take().expect("a piped input"));
         let output = child.stdout.take().expect("a piped output");
         let errors = child.stderr.take().expect("a piped standard error");
+        let output = LineReader::new(output, limits.line_len).read_on_thread({
+            let sender = sender.clone();
+            move |line| Self::hear_output(&sender, line)
+        });
+        let errors = LineReader::new(errors, limits.line_len).read_on_thread({
+            let sender = sender.clone();
+            move |line| Self::hear_errors(&sender, line)
+        });
         Self {
             child,
-            input: Some(input),
-            outbox: VecDeque::new(),
-            output: LineReader::new(output, limits.line_len),
-            errors: LineReader::new(errors, limits.line_len),
-            commands,
+            input,
+            _readers: [output, errors],
+            events,
+            pipes_open: 2,
             limits,
             next: 1,
             request: String::new(),
             opened: Some(opened),
             pending: BTreeMap::new(),
-            events: EventRing::default(),
+            events_ring: EventRing::default(),
             stderr_tail: LineTail::new(Self::STDERR_TAIL),
             stop: None,
         }
     }
 
+    /// A line of the game's output: a console's line to the game's thread, a stray line, as a
+    /// dependency's print, to the log (02-engine-core.md, A line that is no reply is logged);
+    /// whether the pipe's thread reads on.
+    fn hear_output(sender: &SyncSender<GameEvent>, line: PipeLine<'_>) -> bool {
+        let event = match line {
+            PipeLine::Line(line) => {
+                let line = String::from_utf8_lossy(line);
+                let Ok(output) = Json::parse::<Output>(&line) else {
+                    info!(%line, "the game wrote a line that is no console's");
+                    return true;
+                };
+                GameEvent::Heard(output)
+            }
+            PipeLine::Ended => GameEvent::PipeEnded,
+            PipeLine::Failed(error) => GameEvent::PipeFailed(error),
+        };
+        sender.send(event).is_ok()
+    }
+
+    /// A line of the game's standard error, copied to this process's and kept for its end.
+    fn hear_errors(sender: &SyncSender<GameEvent>, line: PipeLine<'_>) -> bool {
+        let event = match line {
+            PipeLine::Line(line) => {
+                let mut stderr = io::stderr().lock();
+                stderr.write_all(line).ok();
+                stderr.write_all(b"\n").ok();
+                GameEvent::ErrorLine(String::from_utf8_lossy(line).into_owned())
+            }
+            PipeLine::Ended => GameEvent::PipeEnded,
+            PipeLine::Failed(error) => GameEvent::PipeFailed(error),
+        };
+        sender.send(event).is_ok()
+    }
+
     /// Runs the game to its end, then answers its callers until the last of them is gone. While
-    /// it runs: the opening, each reply to its request and each event into the ring, a stray
-    /// line, as a dependency's print, to the log (02-engine-core.md, A line that is no reply is
-    /// logged); its standard error copied to this process's. A game with no caller left is
-    /// stopped. At its end, its exit fails each request it did not answer (02-engine-core.md, A
-    /// game's end answers its calls).
-    pub(crate) async fn run(mut self) {
+    /// it runs: the opening, each reply to its request and each event into the ring. A game with
+    /// no caller left is stopped. At its end, its exit fails each request it did not answer
+    /// (02-engine-core.md, A game's end answers its calls).
+    pub(crate) fn run(mut self) {
         let mut callers = true;
         let mut exited: Option<ProcessExit> = None;
         let mut drained_at = None;
         loop {
-            if exited.is_some() && self.output.ended() && self.errors.ended() {
-                break;
-            }
-            let wake = match &self.stop {
-                _ if exited.is_some() => drained_at,
-                Some(stop) if !stop.killed => Some(stop.kill_at),
-                _ => None,
-            };
-            tokio::select! {
-                status = self.child.wait(), if exited.is_none() => {
-                    exited = Some(match status {
-                        Ok(status) => status.into(),
-                        Err(error) => {
-                            warn!(
-                                error = %ErrorReport::of(&error),
-                                "the game's exit status does not read"
-                            );
-                            ProcessExit::Unread
-                        }
-                    });
+            if exited.is_none() {
+                exited = self.exit();
+                if exited.is_some() {
                     // What the game wrote before it exited is still in its pipes.
                     drained_at = Some(Instant::now() + self.limits.patience);
                 }
-                line = self.output.next_or_never() => match line {
-                    Ok(Some(line)) => {
-                        let line = String::from_utf8_lossy(line);
-                        if let Ok(output) = Json::parse::<Output>(&line) {
-                            self.hear(output);
-                        } else {
-                            info!(%line, "the game wrote a line that is no console's");
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(error) => self.pipe_failed(&error),
-                },
-                line = self.errors.next_or_never() => match line {
-                    Ok(Some(line)) => {
-                        let mut stderr = io::stderr().lock();
-                        stderr.write_all(line).ok();
-                        stderr.write_all(b"\n").ok();
-                        self.stderr_tail.push(&String::from_utf8_lossy(line));
-                    }
-                    Ok(None) => {}
-                    Err(error) => self.pipe_failed(&error),
-                },
-                command = self.commands.recv(), if callers => {
-                    if let Some(command) = command {
-                        self.take(command);
-                    } else {
-                        callers = false;
-                        self.stop(None);
-                    }
+            }
+            if exited.is_some() && self.pipes_open == 0 {
+                break;
+            }
+            let now = Instant::now();
+            let wake = if let Some(drained_at) = drained_at {
+                // A process the game started holds its pipes open: what it writes is not the
+                // game's.
+                if now >= drained_at {
+                    break;
                 }
-                written = write_some(&mut self.input, self.outbox.as_slices().0) => {
-                    match written {
-                        Ok(count) if count > 0 => {
-                            self.outbox.drain(..count);
-                        }
-                        // The game closed its input: it reads no more requests, and those it
-                        // read it may still answer.
-                        Ok(_) | Err(_) => self.close_input(),
-                    }
-                }
-                () = sleep_until(wake) => match &mut self.stop {
-                    // A process the game started holds its pipes open: what it writes is not
-                    // the game's.
-                    _ if exited.is_some() => break,
-                    Some(stop) => {
+                drained_at
+            } else {
+                let poll = now + Self::EXIT_POLL;
+                match &mut self.stop {
+                    Some(stop) if !stop.killed && now >= stop.kill_at => {
                         stop.killed = true;
-                        self.child.start_kill().ok();
+                        self.child.kill().ok();
+                        poll
                     }
-                    None => unreachable!("only an exit or a stop sets a time to wake at"),
-                },
+                    Some(stop) if !stop.killed => stop.kill_at.min(poll),
+                    _ => poll,
+                }
+            };
+            match self.events.recv_timeout(wake - now) {
+                Ok(GameEvent::Released) => {
+                    callers = false;
+                    self.stop(None);
+                }
+                Ok(event) => self.take(event),
+                Err(RecvTimeoutError::Timeout) => {}
+                // Every sender is gone, its clients' and its pipes': only its exit is left.
+                Err(RecvTimeoutError::Disconnected) => thread::sleep(wake - now),
             }
         }
         let end = GameEnd {
@@ -188,19 +201,57 @@ impl GameProcess {
         for waiting in self.stop.take().into_iter().flat_map(|stop| stop.ends) {
             waiting.send(end.clone()).ok();
         }
-        while let Some(command) = self.commands.recv().await {
-            match command {
-                GameCommand::Ask { asked, .. } => {
+        if !callers {
+            return;
+        }
+        while let Ok(event) = self.events.recv() {
+            match event {
+                GameEvent::Command(GameCommand::Ask { asked, .. }) => {
                     asked.send(Err(end.clone().into())).ok();
                 }
-                GameCommand::Cancel(_) => {}
-                GameCommand::Events { filter, events } => {
-                    events.send(self.events.latest(&filter)).ok();
+                GameEvent::Command(GameCommand::Cancel(_)) => {}
+                GameEvent::Command(GameCommand::Events { filter, events }) => {
+                    events.send(self.events_ring.latest(&filter)).ok();
                 }
-                GameCommand::Stop { end: waiting } => {
-                    waiting.send(end.clone()).ok();
+                GameEvent::Command(GameCommand::Stop { end: waiting }) => {
+                    if let Some(waiting) = waiting {
+                        waiting.send(end.clone()).ok();
+                    }
                 }
+                GameEvent::Released => return,
+                GameEvent::Heard(_)
+                | GameEvent::ErrorLine(_)
+                | GameEvent::PipeEnded
+                | GameEvent::PipeFailed(_) => {}
             }
+        }
+    }
+
+    /// The game's exit status once it exited.
+    fn exit(&mut self) -> Option<ProcessExit> {
+        match self.child.try_wait() {
+            Ok(status) => status.map(ProcessExit::from),
+            Err(error) => {
+                warn!(
+                    error = %ErrorReport::of(&error),
+                    "the game's exit status does not read"
+                );
+                Some(ProcessExit::Unread)
+            }
+        }
+    }
+
+    fn take(&mut self, event: GameEvent) {
+        match event {
+            GameEvent::Command(command) => self.command(command),
+            GameEvent::Heard(output) => self.hear(output),
+            GameEvent::ErrorLine(line) => self.stderr_tail.push(&line),
+            GameEvent::PipeEnded => self.pipes_open -= 1,
+            GameEvent::PipeFailed(error) => {
+                self.pipes_open -= 1;
+                self.pipe_failed(&error);
+            }
+            GameEvent::Released => unreachable!("the loop takes its release"),
         }
     }
 
@@ -217,32 +268,34 @@ impl GameProcess {
                     answered.send(Ok(reply)).ok();
                 }
             }
-            Output::Event(event) => self.events.push(event),
+            Output::Event(event) => self.events_ring.push(event),
         }
     }
 
     /// Ends a game one of whose pipes gives no more lines, as it would block on the pipe once it
     /// filled; the failure joins its log's errors, which its end names.
     fn pipe_failed(&mut self, error: &LineError) {
-        self.events.push(ConsoleEvent {
+        self.events_ring.push(ConsoleEvent {
             level: EventLevel::Error,
             target: env!("CARGO_CRATE_NAME").to_owned(),
             tick: None,
             message: Some(ErrorReport::of(error).to_string()),
             fields: BTreeMap::new(),
         });
-        self.child.start_kill().ok();
+        self.child.kill().ok();
     }
 
-    fn take(&mut self, command: GameCommand) {
+    fn command(&mut self, command: GameCommand) {
         match command {
             GameCommand::Ask { ask, asked } => {
                 asked.send(self.ask(ask)).ok();
             }
             GameCommand::Cancel(id) => {
-                if self.pending.remove(&id).is_some()
-                    && let Err(failure) = self.send(ConsoleAsk::Cancel(id))
-                {
+                let Some(answered) = self.pending.remove(&id) else {
+                    return;
+                };
+                answered.send(Err(GameFailure::Cancelled)).ok();
+                if let Err(failure) = self.send(ConsoleAsk::Cancel(id)) {
                     warn!(
                         error = %ErrorReport::of(&failure),
                         "a cancel does not reach the game, whose run plays on"
@@ -250,9 +303,9 @@ impl GameProcess {
                 }
             }
             GameCommand::Events { filter, events } => {
-                events.send(self.events.latest(&filter)).ok();
+                events.send(self.events_ring.latest(&filter)).ok();
             }
-            GameCommand::Stop { end } => self.stop(Some(end)),
+            GameCommand::Stop { end } => self.stop(end),
         }
     }
 
@@ -262,26 +315,28 @@ impl GameProcess {
             return Err(self.busy());
         }
         let id = self.send(ask)?;
-        let (answered, reply) = oneshot::channel();
+        let (answered, reply) = mpsc::sync_channel(1);
         self.pending.insert(id, answered);
         Ok(Asked { id, reply })
     }
 
     /// Queues a request of `ask` for the game's input, and gives its id.
     fn send(&mut self, ask: ConsoleAsk) -> Result<RequestId, GameFailure> {
-        if self.input.is_none() {
-            return Err(GameFailure::NoInput);
-        }
         let id = RequestId(self.next);
         self.request.clear();
         Json::write_into(&Request { id, ask }, &mut self.request).expect("a string takes text");
         self.request.push('\n');
-        if self.outbox.len() + self.request.len() > self.limits.input_len {
-            return Err(self.busy());
+        match self
+            .input
+            .push(self.request.as_bytes(), self.limits.input_len)
+        {
+            Ok(()) => {
+                self.next += 1;
+                Ok(id)
+            }
+            Err(InputRefusal::Closed) => Err(GameFailure::NoInput),
+            Err(InputRefusal::Full) => Err(self.busy()),
         }
-        self.next += 1;
-        self.outbox.extend(self.request.bytes());
-        Ok(id)
     }
 
     fn busy(&self) -> GameFailure {
@@ -293,7 +348,7 @@ impl GameProcess {
     /// Starts the game's stop, as MCP's stdio stops a server: its input closed, then, after
     /// `limits.patience`, the OS's end (02-engine-core.md, A game stops as its console's input
     /// ends); `end` hears how it ended.
-    fn stop(&mut self, end: Option<oneshot::Sender<GameEnd>>) {
+    fn stop(&mut self, end: Option<SyncSender<GameEnd>>) {
         let kill_at = Instant::now() + self.limits.patience;
         let stop = self.stop.get_or_insert_with(|| PendingStop {
             kill_at,
@@ -301,38 +356,16 @@ impl GameProcess {
             ends: Vec::new(),
         });
         stop.ends.extend(end);
-        self.close_input();
-    }
-
-    fn close_input(&mut self) {
-        self.input = None;
-        self.outbox.clear();
+        self.input.close();
     }
 
     /// The last errors of the game's log, or with none the last lines of its standard error.
     fn last_errors(&self) -> String {
-        let errors = self.events.last_errors();
+        let errors = self.events_ring.last_errors();
         if errors.is_empty() {
             self.stderr_tail.text()
         } else {
             errors
         }
-    }
-}
-
-/// Writes what it can of `bytes` to `input` and gives its count, cancel safe as one write is; no
-/// answer with no input or nothing to write.
-async fn write_some(input: &mut Option<ChildStdin>, bytes: &[u8]) -> io::Result<usize> {
-    match input {
-        Some(input) if !bytes.is_empty() => input.write(bytes).await,
-        _ => future::pending().await,
-    }
-}
-
-/// Waits until `wake`, and without end for none.
-async fn sleep_until(wake: Option<Instant>) {
-    match wake {
-        Some(wake) => time::sleep_until(wake).await,
-        None => future::pending().await,
     }
 }

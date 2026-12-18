@@ -32,6 +32,17 @@ The revision of 2026-07-28 ([changelog](https://modelcontextprotocol.io/specific
 - **Handles.** A handle should be opaque, its lifetime stated in the description of the tool that makes it, and a call on an unknown one should fail as a result that says so ([tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)).
 - **The official Rust SDK.** `rmcp` serves stdio and Streamable HTTP, derives a tool's input schema through `schemars`, and supports the tasks extension ([rmcp](https://docs.rs/rmcp)).
 
+### MCP's revisions
+
+Read on 18 December 2026: the revision of 2026-07-28's versioning, `server/discover`, stdio and tools pages and its changelog, and the lifecycle and ping pages of 2025-11-25 ([versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/lifecycle), [discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover), [lifecycle of 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)).
+
+- **The handshake of 2025-11-25.** The client "MUST send a protocol version it supports" in `initialize`; "If the server supports the requested protocol version, it MUST respond with the same version. Otherwise, the server MUST respond with another protocol version it supports. This SHOULD be the latest version supported by the server." The result holds `protocolVersion`, `capabilities`, `serverInfo` and optional `instructions`, and the client then sends `notifications/initialized`.
+- **No handshake in 2026-07-28.** Every request's `_meta` carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`, `{}` for none; "A request missing any required field is malformed; the server MUST reject it with JSON-RPC error code -32602", and a version the server does not speak gets `-32022` with `data` of `supported` and `requested`. A server "MUST NOT rely on prior requests over the same connection".
+- **Discovery.** "Servers MUST implement `server/discover`", whose params hold `_meta` alone and whose result holds `resultType`, `supportedVersions`, `capabilities`, `ttlMs` and `cacheScope`, optional `instructions`, and the server's `name` and `version` under `_meta`'s `io.modelcontextprotocol/serverInfo`; a client that speaks both eras over stdio "SHOULD send `server/discover` first". A server may speak both eras: it "MAY implement both behaviors".
+- **The shape of a result.** In 2026-07-28 every result carries `resultType`, `"complete"` or `"input_required"`, and `server/discover` and `tools/list` carry `ttlMs`, `0` for immediately stale, and `cacheScope`, `"public"` or `"private"`; a call's result does not. The revision removes `ping`, which 2025-11-25 answers with an empty object.
+- **The errors.** JSON-RPC's `-32700`, `-32600` to `-32603`, and MCP's own from `-32020` to `-32099`, of which `-32022` is a version not spoken; a response of an error holds the request's id, or none for a message whose id does not read.
+- **The schema of a tool's input.** "MUST be a valid JSON Schema object", whose dialect is 2020-12 unless it names one with `$schema`, of a root of type `object`.
+
 ## Claude Code
 
 From its MCP documentation ([MCP](https://code.claude.com/docs/en/mcp)).

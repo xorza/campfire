@@ -5,25 +5,50 @@ use crate::relay_url::error::RelayUrlError;
 
 #[test]
 fn a_relay_s_address_reads_its_scheme_host_and_port_and_keeps_its_text() {
-    // Each: the text, then whether it runs in TLS, its host and its port.
+    // Each: the text, then whether it runs in TLS, its host and its port, its authority as
+    // written and its path.
     let read = [
-        ("wss://relay.example.com", true, "relay.example.com", 443),
+        (
+            "wss://relay.example.com",
+            true,
+            "relay.example.com",
+            443,
+            "relay.example.com",
+            "/",
+        ),
         (
             "wss://Relay.Example.com/nostr",
             true,
             "relay.example.com",
             443,
+            "Relay.Example.com",
+            "/nostr",
         ),
-        ("ws://127.0.0.1:7777", false, "127.0.0.1", 7777),
-        ("ws://localhost/", false, "localhost", 80),
-        ("wss://[::1]:8443/a/b", true, "::1", 8443),
+        (
+            "ws://127.0.0.1:7777",
+            false,
+            "127.0.0.1",
+            7777,
+            "127.0.0.1:7777",
+            "/",
+        ),
+        ("ws://localhost/", false, "localhost", 80, "localhost", "/"),
+        (
+            "wss://[::1]:8443/a/b",
+            true,
+            "::1",
+            8443,
+            "[::1]:8443",
+            "/a/b",
+        ),
     ];
-    for (text, secure, host, port) in read {
+    for (text, secure, host, port, authority, path) in read {
         let url: RelayUrl = text.parse().unwrap();
         assert_eq!(
             (url.as_str(), url.secure(), url.host(), url.port()),
             (text, secure, host, port)
         );
+        assert_eq!((url.authority(), url.path()), (authority, path));
         assert_eq!(url.to_string(), text);
         assert_eq!(Json::write(&url), format!("\"{text}\""));
         assert_eq!(

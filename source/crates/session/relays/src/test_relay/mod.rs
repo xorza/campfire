@@ -10,9 +10,11 @@ use campfire_codec::{Json, JsonValue};
 use campfire_protocol::NostrEvent;
 use campfire_threads::{ThreadName, Worker, WorkerLock};
 use serde::Serialize;
-use tungstenite::{Message, WebSocket};
 
 use campfire_protocol::RelayUrl;
+
+use crate::relay_link::RelayLink;
+use crate::web_socket::WebSocket;
 
 /// A relay of the tests' own on the loopback, on a worker of its own: NIP-01's events, each
 /// checked by its id and signature, an addressable one replacing an older one of its author, kind
@@ -113,8 +115,9 @@ impl TestRelay {
     /// The WebSocket of `tcp`, a client's.
     fn accept(tcp: TcpStream) -> Connection {
         tcp.set_nonblocking(false).expect("a stream turns blocking");
-        let socket = tungstenite::accept(tcp).expect("a test's client opens a WebSocket");
-        (socket.get_ref().set_read_timeout(Some(POLL))).expect("a stream takes a timeout");
+        let socket = WebSocket::accept(tcp, RelayLink::MAX_MESSAGE)
+            .expect("a test's client opens a WebSocket");
+        (socket.stream().set_read_timeout(Some(POLL))).expect("a stream takes a timeout");
         Connection {
             socket,
             subscriptions: BTreeMap::new(),
@@ -128,17 +131,11 @@ impl TestRelay {
         shared: &WorkerLock<RelayState>,
         published: &mut Vec<NostrEvent>,
     ) -> bool {
-        let text = match connection.socket.read() {
-            Ok(Message::Text(text)) => text,
-            Ok(_) => return true,
-            Err(tungstenite::Error::Io(error))
-                if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-            {
-                return true;
-            }
+        let message: Vec<JsonValue> = match connection.socket.next_text() {
+            Ok(Some(text)) => Json::parse(text).expect("a client's array"),
+            Ok(None) => return true,
             Err(_) => return false,
         };
-        let message: Vec<JsonValue> = Json::parse(text.as_str()).expect("a client's array");
         let kind: String = message[0].read().expect("a message's type");
         match kind.as_str() {
             "EVENT" => {
@@ -216,10 +213,7 @@ impl TestRelay {
 
     fn send(connection: &mut Connection, message: &impl Serialize) {
         // A client that went keeps no answer.
-        connection
-            .socket
-            .send(Message::text(Json::write(message)))
-            .ok();
+        connection.socket.send_text(&Json::write(message)).ok();
     }
 
     /// What the filter `value` takes.

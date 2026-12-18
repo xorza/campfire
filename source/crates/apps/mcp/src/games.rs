@@ -2,23 +2,23 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use campfire_console::{ConsoleOpening, Output};
 use campfire_store::InputFile;
-use tokio::process::Command;
-use tokio::task::JoinSet;
-use tokio::time;
 use tracing::info;
 
+use crate::build_event::BuildEvent;
+use crate::call_cancel::{CallCancel, CancelHold};
 use crate::error::GameFailure;
 use crate::game_client::{GameClient, StartedGame};
 use crate::game_handle::GameHandle;
 use crate::game_kind::{BuildProfile, GameKind};
 use crate::game_limits::GameLimits;
-use crate::line_reader::LineReader;
+use crate::line_reader::{LineReader, PipeLine};
 use crate::line_tail::LineTail;
 use crate::process_exit::ProcessExit;
 
@@ -32,16 +32,16 @@ pub(crate) struct Games {
     /// This server's own binary, and its time of change as it started, which a newer build moves.
     own: Option<OwnBinary>,
     limits: GameLimits,
-    /// Held across no await, so the standard mutex serves, as tokio's documentation of its own
-    /// advises.
     table: Mutex<GameTable>,
 }
 
-/// The games that run, `limits.games` at most, and the handle of the next.
+/// The games that run, `limits.games` at most, and the handle of the next; closed as the server
+/// stops, after which it takes no game.
 #[derive(Debug)]
 struct GameTable {
     next: GameHandle,
     games: BTreeMap<GameHandle, GameClient>,
+    closed: bool,
 }
 
 /// This server's binary, and its time of change as the server started.
@@ -67,6 +67,9 @@ impl Games {
     /// How long a build of both games may take, from nothing built.
     const BUILD_WAIT: Duration = Duration::from_mins(30);
 
+    /// The build's events its wait has not taken, past which its pipes' threads wait.
+    const BUILD_EVENTS: usize = 64;
+
     /// Games of the workspace whose target directory is `target`, in its parent, of this
     /// server's binary at `own`, when it knows it, each under `limits`.
     pub(crate) fn new(target: PathBuf, own: Option<PathBuf>, limits: GameLimits) -> Self {
@@ -86,36 +89,40 @@ impl Games {
             table: Mutex::new(GameTable {
                 next: GameHandle::FIRST,
                 games: BTreeMap::new(),
+                closed: false,
             }),
         }
     }
 
     /// Builds the games in `profile` through cargo, its output into the log, then starts
     /// `kind` with `args` and its console; refuses a game of another console's fingerprint, and
-    /// one more game than `limits.games`, before it builds.
-    pub(crate) async fn start(
+    /// one more game than `limits.games`, before it builds; `cancel` ends the build or the wait
+    /// for the game's opening.
+    pub(crate) fn start(
         &self,
         kind: GameKind,
         args: &[OsString],
         profile: BuildProfile,
+        cancel: &CallCancel,
     ) -> Result<Launched, GameFailure> {
         self.table().room(self.limits.games)?;
-        self.build(profile).await?;
-        self.launch(&kind.binary(&self.target, profile), args).await
+        self.build(profile, cancel)?;
+        self.launch(&kind.binary(&self.target, profile), args, cancel)
     }
 
     /// Starts the game `binary` with `args` and its console, as `start` does once it built.
-    pub(crate) async fn launch(
+    pub(crate) fn launch(
         &self,
         binary: &Path,
         args: &[OsString],
+        cancel: &CallCancel,
     ) -> Result<Launched, GameFailure> {
         self.table().room(self.limits.games)?;
         let StartedGame { game, opening } =
-            GameClient::start(binary, args, &self.source, self.limits).await?;
+            GameClient::start(binary, args, &self.source, self.limits, cancel)?;
         let own = Output::fingerprint();
         if opening.fingerprint != own {
-            game.stop().await;
+            game.stop();
             return Err(GameFailure::Fingerprint {
                 game: opening.fingerprint,
                 server: own,
@@ -126,7 +133,7 @@ impl Games {
         let handle = match placed {
             Ok(handle) => handle,
             Err(full) => {
-                game.stop().await;
+                game.stop();
                 return Err(full);
             }
         };
@@ -150,32 +157,28 @@ impl Games {
 
     /// Stops the game of `handle`, or the only one, and gives its handle and exit status; the game
     /// leaves the table under the lock that found it, so a second stop of it finds none.
-    pub(crate) async fn stop(
-        &self,
-        handle: Option<GameHandle>,
-    ) -> Result<GameStopped, GameFailure> {
+    pub(crate) fn stop(&self, handle: Option<GameHandle>) -> Result<GameStopped, GameFailure> {
         let (handle, game) = {
             let mut table = self.table();
             let handle = chosen(&table.games, handle)?;
             let game = table.games.remove(&handle).expect("the game it chose");
             (handle, game)
         };
-        let status = game.stop().await.status;
+        let status = game.stop().status;
         Ok(GameStopped { handle, status })
     }
 
-    /// Stops every game at once, as this server stops (02-engine-core.md, A game stops as its
-    /// console's input ends), so the stop of all takes the patience of one.
-    pub(crate) async fn stop_all(&self) {
-        let games = mem::take(&mut self.table().games);
-        let mut stops = JoinSet::new();
-        for game in games.into_values() {
-            stops.spawn(async move {
-                game.stop().await;
-            });
-        }
-        while let Some(stopped) = stops.join_next().await {
-            stopped.expect("no stop panics");
+    /// Stops every game at once and takes no more, as this server stops (02-engine-core.md, A
+    /// game stops as its console's input ends), so the stop of all takes the patience of one.
+    pub(crate) fn stop_all(&self) {
+        let games = {
+            let mut table = self.table();
+            table.closed = true;
+            mem::take(&mut table.games)
+        };
+        let stopping: Vec<_> = games.values().map(GameClient::stopping).collect();
+        for ended in stopping {
+            ended.recv().expect("a game's thread answers each command");
         }
     }
 
@@ -185,43 +188,69 @@ impl Games {
 
     /// Builds both games in `profile` through its cargo alias, each line of its output into the
     /// log as it comes; a build that fails fails with its last lines, and one past
-    /// [`Self::BUILD_WAIT`] is ended.
-    async fn build(&self, profile: BuildProfile) -> Result<(), GameFailure> {
+    /// [`Self::BUILD_WAIT`], or whose call `cancel` fires, is ended.
+    fn build(&self, profile: BuildProfile, cancel: &CallCancel) -> Result<(), GameFailure> {
         let mut cargo = Command::new("cargo")
             .arg(profile.command())
             .current_dir(&self.source)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
             .spawn()
             .map_err(GameFailure::Cargo)?;
-        let line_len = self.limits.line_len;
-        let mut output = LineReader::new(cargo.stdout.take().expect("a piped output"), line_len);
-        let mut errors = LineReader::new(
-            cargo.stderr.take().expect("a piped standard error"),
-            line_len,
-        );
+        let (events, built) = mpsc::sync_channel(Self::BUILD_EVENTS);
+        let pipes = [
+            LineReader::new(
+                cargo.stdout.take().expect("a piped output"),
+                self.limits.line_len,
+            )
+            .read_on_thread({
+                let events = events.clone();
+                move |line| Self::hear_build(&events, line)
+            }),
+            LineReader::new(
+                cargo.stderr.take().expect("a piped standard error"),
+                self.limits.line_len,
+            )
+            .read_on_thread({
+                let events = events.clone();
+                move |line| Self::hear_build(&events, line)
+            }),
+        ];
+        cancel.hold(CancelHold::Build(events));
+        let deadline = Instant::now() + Self::BUILD_WAIT;
         let mut tail = LineTail::new(Self::BUILD_TAIL);
-        let built = async {
-            while !(output.ended() && errors.ended()) {
-                let line = tokio::select! {
-                    line = output.next_or_never() => line,
-                    line = errors.next_or_never() => line,
-                };
-                if let Some(line) = line.map_err(GameFailure::BuildOutput)? {
-                    let line = String::from_utf8_lossy(line);
+        let mut open = pipes.len();
+        let read = loop {
+            if open == 0 {
+                break Ok(());
+            }
+            let wait = deadline.saturating_duration_since(Instant::now());
+            match built.recv_timeout(wait) {
+                Ok(BuildEvent::Line(line)) => {
                     info!(%line, "the build of the games");
                     tail.push(&line);
                 }
+                Ok(BuildEvent::PipeEnded) => open -= 1,
+                Ok(BuildEvent::PipeFailed(error)) => break Err(GameFailure::BuildOutput(error)),
+                Ok(BuildEvent::Cancelled) => break Err(GameFailure::Cancelled),
+                Err(RecvTimeoutError::Timeout) => {
+                    break Err(GameFailure::BuildTime {
+                        waited: Self::BUILD_WAIT,
+                    });
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    unreachable!("the cancel's hold keeps a sender")
+                }
             }
-            cargo.wait().await.map_err(GameFailure::Cargo)
         };
-        let status = time::timeout(Self::BUILD_WAIT, built).await.map_err(|_| {
-            GameFailure::BuildTime {
-                waited: Self::BUILD_WAIT,
-            }
-        })??;
+        cancel.release();
+        if let Err(failure) = read {
+            cargo.kill().ok();
+            cargo.wait().ok();
+            return Err(failure);
+        }
+        let status = cargo.wait().map_err(GameFailure::Cargo)?;
         if status.success() {
             return Ok(());
         }
@@ -230,11 +259,24 @@ impl Games {
             tail: tail.text(),
         })
     }
+
+    /// A line of the build's output, to its wait; whether the pipe's thread reads on.
+    fn hear_build(events: &SyncSender<BuildEvent>, line: PipeLine<'_>) -> bool {
+        let event = match line {
+            PipeLine::Line(line) => BuildEvent::Line(String::from_utf8_lossy(line).into_owned()),
+            PipeLine::Ended => BuildEvent::PipeEnded,
+            PipeLine::Failed(error) => BuildEvent::PipeFailed(error),
+        };
+        events.send(event).is_ok()
+    }
 }
 
 impl GameTable {
-    /// Fails when `most` games run.
+    /// Fails when `most` games run, or the table closed.
     fn room(&self, most: usize) -> Result<(), GameFailure> {
+        if self.closed {
+            return Err(GameFailure::Closed);
+        }
         if self.games.len() < most {
             return Ok(());
         }

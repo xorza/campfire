@@ -39,6 +39,15 @@ pub enum Job {
     /// Reads the events of a subscription from one relay.
     #[name = "relay-reader"]
     RelayReader,
+    /// Runs one tool call of the MCP server.
+    #[name = "mcp-call"]
+    McpCall,
+    /// Runs a game the MCP server started: its process, the calls it holds and its log.
+    #[name = "mcp-game"]
+    McpGame,
+    /// Reads or writes a pipe of a process the MCP server started.
+    #[name = "child-pipe"]
+    ChildPipe,
 }
 
 impl Job {
@@ -56,7 +65,7 @@ mod tests {
     #[test]
     fn each_job_has_its_own_name_whole() {
         let names: Vec<&str> = Job::ALL.iter().map(|job| job.name()).collect();
-        assert_eq!(names.len(), 14);
+        assert_eq!(names.len(), 17);
         let long: Vec<&str> = (names.iter().copied())
             .filter(|name| name.len() > Job::MAX_NAME)
             .collect();

@@ -57,6 +57,10 @@ pub(crate) enum GameFailure {
     Refused(ConsoleRefusal),
     #[error("the call's arguments do not read")]
     Arguments(#[source] JsonError),
-    #[error("the call was cancelled, and the game's run ended where it stood")]
+    #[error("the call was cancelled")]
     Cancelled,
+    #[error("this server stops, and starts no game")]
+    Closed,
+    #[error("{calls} calls run, as many as this server holds; wait for one to end")]
+    TooManyCalls { calls: usize },
 }

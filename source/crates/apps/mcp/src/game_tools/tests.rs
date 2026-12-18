@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use campfire_console::Output;
@@ -5,36 +6,16 @@ use campfire_platform::ExecutableName;
 use campfire_store::InputFile;
 use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
-use rmcp::model::{ClientConfig, ProtocolVersion};
-use rmcp::service::RunningService;
-use rmcp::{ClientHandler, ClientLifecycleMode, ClientServiceExt, RoleClient, ServiceExt};
-use tokio::io;
 
 use crate::fake_games::{self, FakeGame};
 use crate::game_kind::BuildProfile;
 use crate::game_limits::GameLimits;
 use crate::games::Launched;
 use crate::process_exit::ProcessExit;
+use crate::test_client::{ClientOpening, TestClient};
+use crate::tool::Tool;
 
 use super::*;
-
-/// A client of the tests, of a revision of MCP's that keeps the `initialize` handshake.
-#[derive(Debug, Clone)]
-struct Initializing(ProtocolVersion);
-
-impl ClientHandler for Initializing {
-    fn get_info(&self) -> ClientConfig {
-        ClientConfig::default().with_protocol_version(self.0.clone())
-    }
-}
-
-/// How a test's client opens: by the `initialize` handshake of 2025-11-25, or the stateless
-/// discovery of 2026-07-28.
-#[derive(Debug, Clone, Copy)]
-enum Revision {
-    Initialize,
-    Stateless,
-}
 
 /// The workspace's target directory, where the build of the tests put the binaries, as no build of
 /// the workspace names another; the tests' own binaries may lie in a build directory apart.
@@ -42,47 +23,41 @@ fn target() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../target")
 }
 
-/// A client of a server of `games`, over a pipe in the process, opened by `revision`.
-async fn client(games: Arc<Games>, revision: Revision) -> RunningService<RoleClient, Initializing> {
-    let (server, client) = io::duplex(1 << 20);
-    tokio::spawn(async move {
-        let running = GameTools::new(games).serve(server).await.unwrap();
-        running.waiting().await.ok();
-    });
-    let handler = Initializing(ProtocolVersion::V_2025_11_25);
-    match revision {
-        Revision::Initialize => handler.serve(client).await.unwrap(),
-        Revision::Stateless => handler
-            .serve_with_lifecycle(
-                client,
-                ClientLifecycleMode::Discover {
-                    preferred_versions: vec![ProtocolVersion::V_2026_07_28],
-                },
-            )
-            .await
-            .unwrap(),
-    }
+/// A tool as the tests read it from `tools/list`.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedTool {
+    name: String,
+    title: String,
+    input_schema: JsonValue,
+    annotations: ListedHints,
+    #[serde(rename = "_meta")]
+    meta: ListedMeta,
 }
 
-/// The text of the call `name` of `arguments`, and whether it failed.
-async fn call(
-    client: &RunningService<RoleClient, Initializing>,
-    name: &'static str,
-    arguments: &str,
-) -> (String, bool) {
-    let arguments: JsonObject = Json::parse(arguments).unwrap();
-    let result = client
-        .call_tool(CallToolRequestParams::new(name).with_arguments(arguments))
-        .await
-        .unwrap();
-    let [ContentBlock::Text(text)] = result.content.as_slice() else {
-        panic!("{result:?}");
-    };
-    (text.text.clone(), result.is_error == Some(true))
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedHints {
+    title: String,
+    read_only_hint: bool,
+    destructive_hint: bool,
+    idempotent_hint: bool,
+    open_world_hint: bool,
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn the_tools_list_in_one_order_with_their_hints_under_both_revisions() {
+#[derive(Debug, serde::Deserialize)]
+struct ListedMeta {
+    #[serde(rename = "anthropic/maxResultSizeChars")]
+    max_result_size_chars: u32,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct Listed {
+    tools: Vec<ListedTool>,
+}
+
+#[test]
+fn the_tools_list_in_one_order_with_their_hints_under_both_openings() {
     let names = [
         "game_start",
         "game_stop",
@@ -112,40 +87,36 @@ async fn the_tools_list_in_one_order_with_their_hints_under_both_revisions() {
         "view_screenshot",
         "view_camera",
     ];
-    for revision in [Revision::Initialize, Revision::Stateless] {
+    for opening in [ClientOpening::Handshake, ClientOpening::Stateless] {
         let games = Arc::new(Games::new(target(), None, GameLimits::DEFAULT));
-        let client = client(games, revision).await;
-        let listed = client.list_all_tools().await.unwrap();
-        let listed_names: Vec<&str> = listed.iter().map(|tool| tool.name.as_ref()).collect();
-        assert_eq!(listed_names, names, "{revision:?}");
-        for tool in &listed {
-            let hints = tool.annotations.as_ref().unwrap();
-            let name = tool.name.as_ref();
-            assert!(tool.title.is_some(), "{name}");
-            assert_eq!(hints.read_only_hint, Some(reads.contains(&name)), "{name}");
+        let mut client = TestClient::open(games, opening);
+        let listed = client.request("tools/list", "{}");
+        let listed: Listed = listed.result.unwrap().read().unwrap();
+        let listed_names: Vec<&str> = listed.tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(listed_names, names, "{opening:?}");
+        for tool in &listed.tools {
+            let name = tool.name.as_str();
+            let hints = &tool.annotations;
+            assert_eq!(hints.title, tool.title, "{name}");
+            assert_eq!(hints.read_only_hint, reads.contains(&name), "{name}");
+            assert_eq!(hints.idempotent_hint, repeats.contains(&name), "{name}");
+            assert!(!hints.destructive_hint, "{name}");
+            assert!(!hints.open_world_hint, "{name}");
+            assert_eq!(tool.meta.max_result_size_chars, Tool::RESULT_CHARS);
+            // The schema is JSON Schema 2020-12's, of an object, with no title of its type's.
+            let schema = &tool.input_schema;
+            assert_eq!(schema.text("type"), Some("object"), "{name}");
             assert_eq!(
-                hints.idempotent_hint,
-                Some(repeats.contains(&name)),
+                schema.text("$schema"),
+                Some("https://json-schema.org/draft/2020-12/schema"),
                 "{name}"
             );
-            assert_eq!(hints.destructive_hint, Some(false), "{name}");
-            let meta = tool.meta.as_ref().unwrap();
-            let size: u32 = Json::convert(&meta.0["anthropic/maxResultSizeChars"]).unwrap();
-            assert_eq!(size, RESULT_CHARS);
-            assert_eq!(
-                tool.input_schema.get("type").and_then(|kind| kind.as_str()),
-                Some("object")
-            );
+            assert_eq!(schema.text("title"), None, "{name}");
         }
         // The schemas derive from the console's types: a run's end and a table's units.
         let schema = |name: &str| {
-            Json::write(
-                &listed
-                    .iter()
-                    .find(|tool| tool.name == name)
-                    .unwrap()
-                    .input_schema,
-            )
+            let tool = listed.tools.iter().find(|tool| tool.name == name).unwrap();
+            tool.input_schema.to_string()
         };
         assert!(
             schema("sim_run").contains("script_failure"),
@@ -159,28 +130,37 @@ async fn the_tools_list_in_one_order_with_their_hints_under_both_revisions() {
         );
         // No game runs, and a call of one says so; an unknown tool names the nearest.
         assert_eq!(
-            call(&client, "sim_status", "{}").await,
+            client.call("sim_status", "{}"),
             ("no game runs; start one with game_start".to_owned(), true)
         );
-        let unknown = client
-            .call_tool(CallToolRequestParams::new("sim_statu"))
-            .await
-            .unwrap_err()
-            .to_string();
-        assert!(unknown.contains("sim_status"), "{unknown}");
-        client.cancel().await.unwrap();
+        let unknown = client.request("tools/call", r#"{"name":"sim_statu"}"#);
+        let unknown = unknown.error.unwrap();
+        assert_eq!(unknown.code, -32602);
+        assert!(
+            unknown
+                .message
+                .starts_with("no tool sim_statu; the nearest are [\"sim_status\""),
+            "{}",
+            unknown.message
+        );
+        // Arguments that do not read fail the call, which says why.
+        let (wrong, failed) = client.call("sim_units", r#"{"first":"one"}"#);
+        assert!(
+            failed && wrong.starts_with("the call's arguments do not read: invalid type"),
+            "{wrong}"
+        );
     }
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn a_status_of_a_server_under_its_console_and_its_exit_fail_their_calls() {
+#[test]
+fn a_status_of_a_server_under_its_console_and_its_exit_fail_their_calls() {
     let test_dir = TestDir::new();
     let target = target();
     let server = target
         .join("debug")
         .join(ExecutableName::of("campfire-server"));
     let games = Arc::new(Games::new(target, None, GameLimits::DEFAULT));
-    let client = client(Arc::clone(&games), Revision::Stateless).await;
+    let mut client = TestClient::open(Arc::clone(&games), ClientOpening::Stateless);
     let lane = TestMode::Lane.dir();
     let args: Vec<OsString> = vec![
         "--data".into(),
@@ -189,29 +169,31 @@ async fn a_status_of_a_server_under_its_console_and_its_exit_fail_their_calls() 
         lane.into(),
         "127.0.0.1:0".into(),
     ];
-    let launched = games.launch(&server, &args).await.unwrap();
+    let launched = games
+        .launch(&server, &args, &CallCancel::default())
+        .unwrap();
     assert_eq!(launched.opening.role, GameRole::Server);
     assert_eq!(launched.opening.fingerprint, Output::fingerprint());
     // The only game needs no handle; its lobby has no tick.
-    let (status, failed) = call(&client, "sim_status", "{}").await;
+    let (status, failed) = client.call("sim_status", "{}");
     assert!(
         !failed && status.starts_with("before tick 0, lobby"),
         "{status}"
     );
     let named = format!(r#"{{"handle":{}}}"#, launched.handle);
-    assert_eq!(call(&client, "sim_status", &named).await.0, status);
-    let (unknown, failed) = call(&client, "sim_status", r#"{"handle":99}"#).await;
+    assert_eq!(client.call("sim_status", &named).0, status);
+    let (unknown, failed) = client.call("sim_status", r#"{"handle":99}"#);
     assert!(
         failed && unknown.contains("no game has the handle 99"),
         "{unknown}"
     );
     // A run is a local match's: the dedicated server refuses it.
-    let (refused, failed) = call(&client, "sim_run", r#"{"to":{"tick":5}}"#).await;
+    let (refused, failed) = client.call("sim_run", r#"{"to":{"tick":5}}"#);
     assert!(failed && refused.contains("NotLocal"), "{refused}");
     // Its stop closes its input, and it exits as a stop's signal makes it.
-    let (stopped, failed) = call(&client, "game_stop", "{}").await;
+    let (stopped, failed) = client.call("game_stop", "{}");
     assert!(!failed && stopped.ends_with("exit code 130"), "{stopped}");
-    assert!(call(&client, "sim_status", "{}").await.1);
+    assert!(client.call("sim_status", "{}").1);
 
     // A server that fails its load exits after its opening: a call fails with its status.
     let broken: Vec<OsString> = vec![
@@ -221,35 +203,36 @@ async fn a_status_of_a_server_under_its_console_and_its_exit_fail_their_calls() 
         test_dir.path("no-mode").into(),
         "127.0.0.1:0".into(),
     ];
-    games.launch(&server, &broken).await.unwrap();
-    let (exited, failed) = call(&client, "sim_status", "{}").await;
+    games
+        .launch(&server, &broken, &CallCancel::default())
+        .unwrap();
+    let (exited, failed) = client.call("sim_status", "{}");
     assert!(
         failed && exited.starts_with("the game exited, exit code 1"),
         "{exited}"
     );
-    client.cancel().await.unwrap();
 }
 
 /// The game `fake`, launched by `games`.
-async fn launch(games: &Games, fake: FakeGame) -> Result<Launched, GameFailure> {
-    games.launch(&fake_games::binary(), &fake.args()).await
+fn launch(games: &Games, fake: FakeGame) -> Result<Launched, GameFailure> {
+    games.launch(&fake_games::binary(), &fake.args(), &CallCancel::default())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn a_game_of_other_types_is_refused_and_a_line_that_is_no_reply_is_read_past() {
+#[test]
+fn a_game_of_other_types_is_refused_and_a_line_that_is_no_reply_is_read_past() {
     let games = Arc::new(Games::new(target(), None, GameLimits::DEFAULT));
-    let refused = launch(&games, FakeGame::OfOtherTypes).await;
+    let refused = launch(&games, FakeGame::OfOtherTypes);
     let Err(GameFailure::Fingerprint { server, .. }) = refused else {
         panic!("{refused:?}");
     };
     assert_eq!(server, Output::fingerprint());
 
     // A dependency's print and a line of no UTF-8 are read past alike.
-    let client = client(Arc::clone(&games), Revision::Initialize).await;
+    let mut client = TestClient::open(Arc::clone(&games), ClientOpening::Handshake);
     for fake in [FakeGame::Strays, FakeGame::WritesOtherBytes] {
-        launch(&games, fake).await.unwrap();
+        launch(&games, fake).unwrap();
         assert_eq!(
-            call(&client, "sim_status", "{}").await,
+            client.call("sim_status", "{}"),
             (
                 "after tick 41, running, 30 ticks a second\nplayer slot 0: gold 7\nscript \
                  failures: 1, the latest at tick 3, on_think: no"
@@ -258,42 +241,34 @@ async fn a_game_of_other_types_is_refused_and_a_line_that_is_no_reply_is_read_pa
             ),
             "{fake:?}"
         );
-        let (stopped, failed) = call(&client, "game_stop", "{}").await;
+        let (stopped, failed) = client.call("game_stop", "{}");
         assert!(!failed && stopped.ends_with("exit code 0"), "{stopped}");
     }
-    client.cancel().await.unwrap();
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn a_run_sends_its_count_of_ticks_as_it_reads() {
+#[test]
+fn a_run_sends_its_count_of_ticks_as_it_reads() {
     let games = Arc::new(Games::new(target(), None, GameLimits::DEFAULT));
-    let client = client(Arc::clone(&games), Revision::Stateless).await;
-    launch(&games, FakeGame::RunsItsCount).await.unwrap();
+    let mut client = TestClient::open(Arc::clone(&games), ClientOpening::Stateless);
+    launch(&games, FakeGame::RunsItsCount).unwrap();
     // The game counts from the tick its run starts at: a sum here would pass a `u64`.
     assert_eq!(
-        call(
-            &client,
-            "sim_run",
-            r#"{"to":{"ticks":18446744073709551615}}"#
-        )
-        .await,
+        client.call("sim_run", r#"{"to":{"ticks":18446744073709551615}}"#),
         (
             "paused after tick 18446744073709551615: it ran its tick".to_owned(),
             false
         )
     );
-    client.cancel().await.unwrap();
-    games.stop_all().await;
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn a_game_that_fails_its_start_names_its_standard_error_and_a_full_table_takes_none() {
+#[test]
+fn a_game_that_fails_its_start_names_its_standard_error_and_a_full_table_takes_none() {
     let one = GameLimits {
         games: 1,
         ..GameLimits::DEFAULT
     };
     let games = Games::new(target(), None, one);
-    let failed = launch(&games, FakeGame::FailsItsStart).await;
+    let failed = launch(&games, FakeGame::FailsItsStart);
     let Err(GameFailure::Exited { status, errors }) = failed else {
         panic!("{failed:?}");
     };
@@ -308,8 +283,8 @@ async fn a_game_that_fails_its_start_names_its_standard_error_and_a_full_table_t
     );
 
     // A game that failed took no room; a game that runs takes the one there is.
-    let first = launch(&games, FakeGame::IsSilent).await.unwrap();
-    let full = launch(&games, FakeGame::IsSilent).await.unwrap_err();
+    let first = launch(&games, FakeGame::IsSilent).unwrap();
+    let full = launch(&games, FakeGame::IsSilent).unwrap_err();
     assert_eq!(
         full.to_string(),
         format!(
@@ -317,10 +292,15 @@ async fn a_game_that_fails_its_start_names_its_standard_error_and_a_full_table_t
             first.handle
         )
     );
-    games.stop(None).await.unwrap();
-    launch(&games, FakeGame::IsSilent).await.unwrap();
-    games.stop_all().await;
+    games.stop(None).unwrap();
+    launch(&games, FakeGame::IsSilent).unwrap();
+    // Stopped as the server stops, the table takes no more games.
+    games.stop_all();
     assert!(matches!(games.get(None), Err(GameFailure::NoGame)));
+    assert!(matches!(
+        launch(&games, FakeGame::IsSilent),
+        Err(GameFailure::Closed)
+    ));
 }
 
 #[test]

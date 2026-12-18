@@ -1,7 +1,7 @@
-//! Links to Nostr relays: NIP-01's messages on a WebSocket of tungstenite over TCP and, for
+//! Links to Nostr relays: NIP-01's messages on a WebSocket of the crate's own over TCP and, for
 //! `wss`, rustls, a writer that publishes the newest of its events to each of its relays and a
 //! reader that holds a subscription's events from each of its relays, each on workers of its own
-//! (02-engine-core.md, The relays' link is tungstenite over rustls).
+//! (02-engine-core.md, The relays' link is our WebSocket over rustls).
 
 mod error;
 mod nostr_filter;
@@ -12,8 +12,9 @@ mod relay_reader;
 mod relay_writer;
 #[cfg(feature = "internals")]
 mod test_relay;
+mod web_socket;
 
-pub use crate::error::{LinkError, PublishCause, RelayFailure, RelayPublishError};
+pub use crate::error::{LinkError, PublishCause, RelayFailure, RelayPublishError, SocketError};
 pub use crate::nostr_filter::{NostrFilter, TagFilter};
 pub use crate::relay_reader::RelayReader;
 pub use crate::relay_writer::RelayWriter;

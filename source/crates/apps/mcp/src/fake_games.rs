@@ -41,7 +41,7 @@ pub(crate) enum FakeGame {
     /// request.
     RunsItsCount,
     /// Holds a run without an answer; its status names, as its tick, the id of the request the
-    /// last cancel named.
+    /// last cancel named, or none before a cancel.
     HoldsARun,
 }
 
@@ -117,7 +117,20 @@ impl FakeGame {
                     match &request.ask {
                         ConsoleAsk::Run(_) => {}
                         ConsoleAsk::Cancel(id) => cancelled = Some(id.0),
-                        _ => reply(&request, cancelled, ConsoleAnswer::Cancelled),
+                        _ => {
+                            let status = SessionStatus {
+                                phase: SessionPhase::Lobby,
+                                rate: None,
+                                state_hash: None,
+                                pace: None,
+                                players: Vec::new(),
+                                script_failures: ScriptFailureCount {
+                                    count: 0,
+                                    latest: None,
+                                },
+                            };
+                            reply(&request, cancelled, ConsoleAnswer::Status(status));
+                        }
                     }
                 }
             }

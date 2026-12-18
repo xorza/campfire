@@ -19,13 +19,54 @@ pub enum LinkError {
     TlsName,
     /// The WebSocket's handshake fails, its TLS's among it.
     #[error("the relay's WebSocket does not open")]
-    Handshake(#[source] Box<tungstenite::Error>),
+    Handshake(#[source] SocketError),
     /// The WebSocket fails, or its relay closes it.
     #[error("the relay's WebSocket ends")]
-    Socket(#[source] Box<tungstenite::Error>),
+    Socket(#[source] SocketError),
     /// The relay closes the link's subscription.
     #[error("the relay closes the subscription")]
     Closed,
+}
+
+/// Why a WebSocket does not open, or ends: its stream's failure, an answer to its handshake that
+/// opens no WebSocket, a frame RFC 6455 refuses, or its peer's close.
+#[derive(Debug, Error)]
+pub enum SocketError {
+    #[error("the stream fails")]
+    Io(#[from] io::Error),
+    #[error("the stream ends")]
+    Ended,
+    #[error("the handshake passes {limit} bytes")]
+    HandshakeTooLong { limit: usize },
+    #[error("the handshake is no HTTP/1.1 upgrade")]
+    NoHttp,
+    #[error("the server answers {0}, not 101")]
+    Status(u16),
+    #[error("the answer upgrades to no WebSocket")]
+    NoUpgrade,
+    #[error("the answer's Sec-WebSocket-Accept is not the key's")]
+    Accept,
+    #[error("the answer names an extension or a subprotocol the request did not ask for")]
+    Unasked,
+    #[error("the request names no Sec-WebSocket-Key")]
+    NoKey,
+    #[error("a frame's mask is not its sender's")]
+    Mask,
+    #[error("a frame sets a reserved bit")]
+    Reserved,
+    #[error("a frame's opcode {0} is none of RFC 6455's")]
+    Opcode(u8),
+    #[error("a control frame is fragmented, or longer than 125 bytes")]
+    Control,
+    #[error("a frame breaks the order of a fragmented message")]
+    Fragment,
+    #[error("a message passes {limit} bytes")]
+    TooLong { limit: usize },
+    #[error("a text message is no UTF-8")]
+    NoText,
+    /// The peer closes the WebSocket, of the code its close names, if any.
+    #[error("the peer closes the WebSocket")]
+    Closed { code: Option<u16> },
 }
 
 /// Why a relay does not take an event the writer published to it.

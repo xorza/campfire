@@ -45,9 +45,32 @@ impl RelayUrl {
         self.port
     }
 
+    /// The host and port as the text writes them, which a WebSocket's request names as its
+    /// `Host`.
+    pub fn authority(&self) -> &str {
+        let rest = self.after_scheme();
+        &rest[..rest.find('/').unwrap_or(rest.len())]
+    }
+
+    /// The path, `/` where the text names none, which a WebSocket's request asks for.
+    pub fn path(&self) -> &str {
+        let rest = self.after_scheme();
+        rest.find('/').map_or("/", |start| &rest[start..])
+    }
+
+    /// The text after its scheme.
+    fn after_scheme(&self) -> &str {
+        let scheme = SCHEMES
+            .iter()
+            .find(|&&(_, secure, _)| secure == self.secure)
+            .expect("a scheme of each kind")
+            .0;
+        &self.text[scheme.len()..]
+    }
+
     /// The host and port of `authority`, the text between the scheme and the path; `default` the
     /// port where it names none.
-    fn authority(authority: &str, default: u16) -> Option<(String, u16)> {
+    fn read_authority(authority: &str, default: u16) -> Option<(String, u16)> {
         let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
             let (host, rest) = bracketed.split_once(']')?;
             host.parse::<Ipv6Addr>().ok()?;
@@ -91,7 +114,7 @@ impl FromStr for RelayUrl {
             return Err(bad());
         }
         let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
-        let (host, port) = Self::authority(authority, default).ok_or_else(bad)?;
+        let (host, port) = Self::read_authority(authority, default).ok_or_else(bad)?;
         Ok(Self {
             text: text.to_owned(),
             secure,

@@ -10,20 +10,18 @@ use rustls::crypto::aws_lc_rs;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use tracing::debug;
-use tungstenite::handshake::HandshakeError;
-use tungstenite::protocol::WebSocketConfig;
-use tungstenite::{Error as SocketError, Message, WebSocket, client};
 
-use crate::error::LinkError;
+use crate::error::{LinkError, SocketError};
 use crate::relay_command::RelayCommand;
 use crate::relay_link::relay_stream::RelayStream;
 use crate::relay_message::{MaybeRelayMessage, RelayMessage};
+use crate::web_socket::WebSocket;
 
 pub(crate) mod relay_stream;
 
 /// A WebSocket to one relay, which sends NIP-01's messages and reads the relay's, each read
-/// waiting at most as long as its caller asks (02-engine-core.md, The relays' link is tungstenite over
-/// rustls).
+/// waiting at most as long as its caller asks (02-engine-core.md, The relays' link is our WebSocket
+/// over rustls).
 #[derive(Debug)]
 pub(crate) struct RelayLink {
     socket: WebSocket<RelayStream>,
@@ -69,27 +67,15 @@ impl RelayLink {
         } else {
             RelayStream::Plain(tcp)
         };
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(Self::MAX_MESSAGE))
-            .max_frame_size(Some(Self::MAX_MESSAGE));
-        let (socket, _) =
-            client::client_with_config(url.as_str(), stream, Some(config)).map_err(|error| {
-                match error {
-                    HandshakeError::Failure(error) => LinkError::Handshake(Box::new(error)),
-                    HandshakeError::Interrupted(_) => {
-                        LinkError::Handshake(Box::new(SocketError::Io(ErrorKind::TimedOut.into())))
-                    }
-                }
-            })?;
+        let socket =
+            WebSocket::open(stream, url, Self::MAX_MESSAGE).map_err(LinkError::Handshake)?;
         Ok(Self { socket })
     }
 
     /// Sends `message`.
     pub(crate) fn send(&mut self, message: RelayCommand<'_>) -> Result<(), LinkError> {
         let text = Json::write(&message);
-        self.socket
-            .send(Message::text(text))
-            .map_err(|error| LinkError::Socket(Box::new(error)))
+        self.socket.send_text(&text).map_err(LinkError::Socket)
     }
 
     /// The relay's next message, waiting at most `wait`: none when none came, or when one came of
@@ -99,24 +85,18 @@ impl RelayLink {
             !wait.is_zero(),
             "a read waits some time, as a socket's timeout is never 0"
         );
-        (self.socket.get_ref().wait_reads(wait))
-            .map_err(|error| LinkError::Socket(Box::new(SocketError::Io(error))))?;
-        match self.socket.read() {
-            Ok(Message::Text(text)) => match Json::parse::<MaybeRelayMessage>(text.as_str()) {
-                Ok(MaybeRelayMessage(message)) => Ok(message),
-                Err(failure) => {
-                    let report = ErrorReport::of(&failure);
-                    debug!(error = %report, "a relay's message does not read; skipped");
-                    Ok(None)
-                }
-            },
-            Ok(_) => Ok(None),
-            Err(SocketError::Io(error))
-                if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-            {
+        (self.socket.stream().wait_reads(wait))
+            .map_err(|error| LinkError::Socket(SocketError::Io(error)))?;
+        let Some(text) = self.socket.next_text().map_err(LinkError::Socket)? else {
+            return Ok(None);
+        };
+        match Json::parse::<MaybeRelayMessage>(text) {
+            Ok(MaybeRelayMessage(message)) => Ok(message),
+            Err(failure) => {
+                let report = ErrorReport::of(&failure);
+                debug!(error = %report, "a relay's message does not read; skipped");
                 Ok(None)
             }
-            Err(error) => Err(LinkError::Socket(Box::new(error))),
         }
     }
 

@@ -21,12 +21,12 @@ campfire-common.workspace = true
 campfire-protocol.workspace = true
 campfire-threads.workspace = true
 
+aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 getrandom.workspace = true
 rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["std"] }
-tungstenite = { workspace = true, features = ["handshake"] }
 webpki-roots.workspace = true
 
 [dev-dependencies]
