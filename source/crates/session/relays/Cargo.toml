@@ -23,6 +23,7 @@ campfire-threads.workspace = true
 
 aws-lc-rs = { workspace = true, features = ["aws-lc-sys", "prebuilt-nasm"] }
 getrandom.workspace = true
+httparse.workspace = true
 rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }

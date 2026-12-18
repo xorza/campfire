@@ -4,6 +4,7 @@ use std::mem;
 use aws_lc_rs::digest::{self, SHA1_FOR_LEGACY_USE_ONLY};
 use campfire_codec::Base64;
 use campfire_protocol::RelayUrl;
+use httparse::{EMPTY_HEADER, Header, Response, Status};
 
 use crate::error::SocketError;
 
@@ -41,6 +42,9 @@ pub(crate) struct WebSocket<S> {
 struct PeerClose {
     code: Option<u16>,
 }
+
+/// The most headers of a handshake's request or answer.
+const HEADERS: usize = 32;
 
 /// Which end of the WebSocket it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,10 +141,18 @@ impl<S: Read + Write> WebSocket<S> {
         );
         socket.stream.write_all(request.as_bytes())?;
         socket.stream.flush()?;
-        let head_len = socket.read_head()?;
-        let head = str::from_utf8(&socket.input[..head_len]).map_err(|_| SocketError::NoHttp)?;
-        Self::check_answer(head, &key)?;
-        socket.taken = head_len;
+        socket.taken = loop {
+            let mut headers = [EMPTY_HEADER; HEADERS];
+            let mut answer = Response::new(&mut headers);
+            match answer.parse(&socket.input) {
+                Ok(Status::Complete(len)) => {
+                    Self::check_answer(&answer, &key)?;
+                    break len;
+                }
+                Ok(Status::Partial) => socket.read_handshake()?,
+                Err(_) => return Err(SocketError::NoHttp),
+            }
+        };
         Ok(socket)
     }
 
@@ -337,61 +349,59 @@ impl<S: Read + Write> WebSocket<S> {
         Ok(read?)
     }
 
-    /// Reads to the end of a handshake's head, its blank line, and gives its length.
-    fn read_head(&mut self) -> Result<usize, SocketError> {
-        loop {
-            if let Some(end) = self.input.windows(4).position(|end| end == b"\r\n\r\n") {
-                return Ok(end + 4);
-            }
-            if self.input.len() >= Self::HANDSHAKE_LEN {
-                return Err(SocketError::HandshakeTooLong {
-                    limit: Self::HANDSHAKE_LEN,
-                });
-            }
-            if self.fill()? == 0 {
-                return Err(SocketError::Ended);
-            }
+    /// Reads more of a handshake's head, which `httparse` found partial, within its bound.
+    fn read_handshake(&mut self) -> Result<(), SocketError> {
+        if self.input.len() >= Self::HANDSHAKE_LEN {
+            return Err(SocketError::HandshakeTooLong {
+                limit: Self::HANDSHAKE_LEN,
+            });
         }
+        if self.fill()? == 0 {
+            return Err(SocketError::Ended);
+        }
+        Ok(())
     }
 
-    /// Checks a server's answer `head` to the client's `key`.
-    fn check_answer(head: &str, key: &str) -> Result<(), SocketError> {
-        let mut lines = head.split("\r\n");
-        let status = lines.next().ok_or(SocketError::NoHttp)?;
-        let mut words = status.splitn(3, ' ');
-        if words.next() != Some("HTTP/1.1") {
+    /// Checks a server's `answer` to the client's `key`.
+    fn check_answer(answer: &Response<'_, '_>, key: &str) -> Result<(), SocketError> {
+        if answer.version != Some(1) {
             return Err(SocketError::NoHttp);
         }
-        let code = (words.next())
-            .and_then(|code| code.parse::<u16>().ok())
-            .ok_or(SocketError::NoHttp)?;
+        let code = answer.code.ok_or(SocketError::NoHttp)?;
         if code != 101 {
             return Err(SocketError::Status(code));
         }
-        let (mut upgrade, mut connection, mut accept) = (false, false, None);
-        for line in lines.take_while(|line| !line.is_empty()) {
-            let (name, value) = line.split_once(':').ok_or(SocketError::NoHttp)?;
-            let value = value.trim();
-            if name.eq_ignore_ascii_case("upgrade") {
-                upgrade = value.eq_ignore_ascii_case("websocket");
-            } else if name.eq_ignore_ascii_case("connection") {
-                connection =
-                    (value.split(',')).any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
-            } else if name.eq_ignore_ascii_case("sec-websocket-accept") {
-                accept = Some(value);
-            } else if name.eq_ignore_ascii_case("sec-websocket-extensions")
-                || name.eq_ignore_ascii_case("sec-websocket-protocol")
-            {
-                return Err(SocketError::Unasked);
-            }
+        let headers = &*answer.headers;
+        let unasked = ["sec-websocket-extensions", "sec-websocket-protocol"];
+        if unasked
+            .iter()
+            .any(|name| Self::values(headers, name).next().is_some())
+        {
+            return Err(SocketError::Unasked);
         }
+        let upgrade =
+            Self::values(headers, "upgrade").any(|value| value.eq_ignore_ascii_case(b"websocket"));
+        let connection = Self::values(headers, "connection").any(|value| {
+            (value.split(|&byte| byte == b','))
+                .any(|token| token.trim_ascii().eq_ignore_ascii_case(b"upgrade"))
+        });
         if !(upgrade && connection) {
             return Err(SocketError::NoUpgrade);
         }
-        if accept != Some(Self::accept_key(key).as_str()) {
+        let mut accepts = Self::values(headers, "sec-websocket-accept");
+        let accepted =
+            accepts.next() == Some(Self::accept_key(key).as_bytes()) && accepts.next().is_none();
+        if !accepted {
             return Err(SocketError::Accept);
         }
         Ok(())
+    }
+
+    /// The values of the headers of `headers` named `name`, trimmed, its case ignored.
+    fn values<'h>(headers: &'h [Header<'_>], name: &str) -> impl Iterator<Item = &'h [u8]> {
+        (headers.iter())
+            .filter(move |header| header.name.eq_ignore_ascii_case(name))
+            .map(|header| header.value.trim_ascii())
     }
 
     /// The accept a server answers `key` with: the base64 of the SHA-1 of the key and RFC 6455's
@@ -452,25 +462,32 @@ impl<S: Read + Write> WebSocket<S> {
     /// Opens a WebSocket over `stream`, a server's, by the client's handshake it reads, as the
     /// relay of the tests does.
     pub(crate) fn accept(stream: S, max_message: usize) -> Result<Self, SocketError> {
+        use httparse::Request;
+
         let mut socket = Self::new(stream, SocketEnd::Server, max_message);
-        let head_len = socket.read_head()?;
-        let head = str::from_utf8(&socket.input[..head_len]).map_err(|_| SocketError::NoHttp)?;
-        let mut lines = head.split("\r\n");
-        let request = lines.next().ok_or(SocketError::NoHttp)?;
-        if !(request.starts_with("GET ") && request.ends_with(" HTTP/1.1")) {
-            return Err(SocketError::NoHttp);
-        }
-        let key = lines
-            .filter_map(|line| line.split_once(':'))
-            .find(|(name, _)| name.eq_ignore_ascii_case("sec-websocket-key"))
-            .map(|(_, key)| key.trim())
-            .ok_or(SocketError::NoKey)?;
+        let (len, accept) = loop {
+            let mut headers = [EMPTY_HEADER; HEADERS];
+            let mut request = Request::new(&mut headers);
+            match request.parse(&socket.input) {
+                Ok(Status::Complete(len)) => {
+                    if !(request.method == Some("GET") && request.version == Some(1)) {
+                        return Err(SocketError::NoHttp);
+                    }
+                    let key = Self::values(request.headers, "sec-websocket-key")
+                        .next()
+                        .and_then(|key| str::from_utf8(key).ok())
+                        .ok_or(SocketError::NoKey)?;
+                    break (len, Self::accept_key(key));
+                }
+                Ok(Status::Partial) => socket.read_handshake()?,
+                Err(_) => return Err(SocketError::NoHttp),
+            }
+        };
         let answer = format!(
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-             Sec-WebSocket-Accept: {}\r\n\r\n",
-            Self::accept_key(key)
+             Sec-WebSocket-Accept: {accept}\r\n\r\n"
         );
-        socket.taken = head_len;
+        socket.taken = len;
         socket.stream.write_all(answer.as_bytes())?;
         socket.stream.flush()?;
         Ok(socket)

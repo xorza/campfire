@@ -344,8 +344,17 @@ fn an_answer_that_opens_no_web_socket_fails_the_open() {
         "the answer names an extension or a subprotocol the request did not ask for"
     );
     assert_eq!(
-        open(|_| vec![b'a'; 20 << 10]),
+        open(|_| {
+            let mut long = b"HTTP/1.1 101 Switching Protocols\r\nX-Long: ".to_vec();
+            long.resize(20 << 10, b'a');
+            long
+        }),
         "the handshake passes 16384 bytes"
+    );
+    // A second accept, even the key's, is no answer of one.
+    assert_eq!(
+        open(|written| answer(written, "Sec-WebSocket-Accept: x\r\n", None)),
+        "the answer's Sec-WebSocket-Accept is not the key's"
     );
 }
 

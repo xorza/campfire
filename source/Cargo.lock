@@ -3586,6 +3586,7 @@ dependencies = [
  "campfire-relays",
  "campfire-threads",
  "getrandom 0.4.4",
+ "httparse",
  "rustls",
  "serde",
  "thiserror 2.0.21",
