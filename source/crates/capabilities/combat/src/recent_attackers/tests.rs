@@ -61,10 +61,30 @@ fn attackers_decode_in_order_each_once() {
         source,
         tick: Tick::new(4),
     });
+    // A struct encodes as the tuple of its fields.
     let decode = |attacks: &[RecentAttack]| {
-        let bytes = Binary::encode(attacks);
+        let bytes = Binary::encode(&(attacks, None::<PlayerSlot>));
         Binary::decode::<RecentAttackers>(&bytes).is_ok()
     };
     assert!(decode(&[]) && decode(&[first, second]));
     assert!(!decode(&[second, first]) && !decode(&[first, first]));
+}
+
+#[test]
+fn the_last_damages_player_is_the_last_one_and_comes_back_with_none() {
+    let mut attackers = RecentAttackers::default();
+    assert_eq!(attackers.last(), None);
+    attackers.take_damage(Some(PlayerSlot::new(2)));
+    assert_eq!(attackers.last(), Some(PlayerSlot::new(2)));
+    let bytes = Binary::encode(&attackers);
+    assert_eq!(
+        Binary::decode::<RecentAttackers>(&bytes).unwrap(),
+        attackers
+    );
+    // A damage of no player's side is the last one too.
+    attackers.take_damage(None);
+    assert_eq!(attackers.last(), None);
+    attackers.take_damage(Some(PlayerSlot::new(3)));
+    attackers.clear();
+    assert_eq!(attackers, RecentAttackers::default());
 }

@@ -226,8 +226,9 @@ fn place_points(ctx, tag) {
 // The map's own scripts, as its data file holds them, run as the original's `ScriptEngine` runs
 // them once a frame, each tick a frame (09-zero-hour.md, A map's scripts run as its mode's): what
 // they change is the mode's state, each script's and group's active flag, each script's next
-// frame of evaluation, and each counter's value and whether it counts down, a timer, by place. A
-// map of no script sets no timer.
+// frame of evaluation, each counter's value and whether it counts down, a timer, and each flag's
+// value, by place, and how each player regards each, a row of the players' count a player, as the
+// map's sides set it (campaign.md, A side's regard is its own). A map of no script sets no timer.
 fn start_map_scripts(ctx) {
     let data = ctx.map.data;
     if data == () {
@@ -254,8 +255,23 @@ fn start_map_scripts(ctx) {
     ctx.state.map_active = active;
     ctx.state.map_next = next;
     ctx.state.map_groups = on;
+    let flags = [];
+    for at in 0..data.get("flags") {
+        flags.push(false);
+    }
+    let regards = [];
+    let rows = data.get("regards");
+    if rows != () {
+        for row in 0..rows.len() {
+            for at in 0..rows.len() {
+                regards.push(rows.at(row).at(at));
+            }
+        }
+    }
     ctx.state.map_counters = counters;
     ctx.state.map_timers = timers;
+    ctx.state.map_flags = flags;
+    ctx.state.map_regards = regards;
     ctx.every("map_scripts", 1);
 }
 
@@ -266,15 +282,11 @@ fn on_timer(ctx, name, data) {
 }
 
 // A frame of the map's scripts, as `ScriptEngine::update` runs it: each timer counts down to -1,
-// then each script in order, as `executeScript` runs one: one active, of an active group that is
-// no subroutine, of the level of `difficulty`, the option's place among easy, normal and hard,
-// whose frame of evaluation came, sets its next one its delay on, then runs its actions when its
-// conditions hold, and is done then if it runs once, else its actions for false. What a script
-// changes, the next sees.
+// then each script in order that is no subroutine, of an active group that is no subroutine, as
+// `run_map_script` runs it. What a script changes, the next sees.
 fn run_map_scripts(ctx) {
     let map = ctx.map;
     let data = map.data;
-    let level = ctx.params.difficulty;
     let run = #{
         frame: ctx.state.map_frame,
         active: ctx.state.map_active,
@@ -282,6 +294,8 @@ fn run_map_scripts(ctx) {
         groups: ctx.state.map_groups,
         counters: ctx.state.map_counters,
         timers: ctx.state.map_timers,
+        flags: ctx.state.map_flags,
+        regards: ctx.state.map_regards,
     };
     for at in 0..run.counters.len() {
         if run.timers[at] && run.counters[at] >= 0 {
@@ -291,27 +305,19 @@ fn run_map_scripts(ctx) {
     let scripts = data.get("scripts");
     let groups = data.get("groups");
     for at in 0..scripts.len() {
-        let script = scripts.at(at);
-        let leveled = script.get("levels").at(level);
-        if !run.active[at] || script.get("subroutine") || !leveled || run.frame < run.next[at] {
+        // Of the checks `run_map_script` makes, the one that ends most scripts, ahead of its call.
+        if !run.active[at] {
             continue;
         }
+        let script = scripts.at(at);
         let group = script.get("group");
+        if script.get("subroutine") {
+            continue;
+        }
         if group != () && (!run.groups[group] || groups.at(group).get("subroutine")) {
             continue;
         }
-        let delay = script.get("delay_frames");
-        if delay > 0 {
-            run.next[at] = run.frame + delay;
-        }
-        if run.map_conditions_hold(ctx, map, script.get("conditions")) {
-            run.run_map_actions(ctx, map, script.get("actions"));
-            if script.get("one_shot") {
-                run.active[at] = false;
-            }
-        } else {
-            run.run_map_actions(ctx, map, script.get("actions_false"));
-        }
+        run.run_map_script(ctx, map, scripts, at, 0);
     }
     ctx.state.map_frame = run.frame + 1;
     ctx.state.map_active = run.active;
@@ -319,81 +325,32 @@ fn run_map_scripts(ctx) {
     ctx.state.map_groups = run.groups;
     ctx.state.map_counters = run.counters;
     ctx.state.map_timers = run.timers;
+    ctx.state.map_flags = run.flags;
+    ctx.state.map_regards = run.regards;
 }
 
-// Whether any of `conditions`' lists holds whole, as `evaluateConditions` reads them, of the
-// frame's run `this`: an empty list holds none.
-fn map_conditions_hold(ctx, map, conditions) {
-    for any in 0..conditions.len() {
-        let all = conditions.at(any);
-        if all.len() == 0 {
-            continue;
-        }
-        let holds = true;
-        for at in 0..all.len() {
-            if !this.map_condition(ctx, map, all.at(at)) {
-                holds = false;
-                break;
-            }
-        }
-        if holds {
-            return true;
-        }
+// Runs the script of place `at` of `scripts`, `depth` subroutine calls deep, of the frame's run
+// `this`, as
+// `executeScript` runs one: one active, of the level of `difficulty`, the option's place among
+// easy, normal and hard, whose frame of evaluation came, sets its next one its delay on, then runs
+// its actions in order when its conditions hold, and is done then if it runs once, else its
+// actions for false; an action of a kind the mode does not run does nothing. A subroutine's call
+// runs in the action, so the actions live here, each level of calls one of Rhai's.
+fn run_map_script(ctx, map, scripts, at, depth) {
+    let script = scripts.at(at);
+    let leveled = script.get("levels").at(ctx.params.difficulty);
+    if !this.active[at] || !leveled || this.frame < this.next[at] {
+        return;
     }
-    false
-}
-
-// Whether `condition` holds, of the frame's run `this`; a kind the mode does not run never holds.
-fn map_condition(ctx, map, condition) {
-    let params = condition.get("params");
-    switch condition.get("kind") {
-        "condition_true" => true,
-        // A unit is destroyed once it dies, or is gone once the map placed it; a name of no unit
-        // names none that existed (`evaluateNamedUnitDestroyed`).
-        "named_destroyed" => {
-            let place = params.at(0).get("unit");
-            if place == () {
-                false
-            } else {
-                let unit = map.unit(place).unit;
-                unit == () || !unit.is_alive
-            }
-        }
-        // A timer that counts down and is below 1; one stopped or never set has not expired
-        // (`evaluateTimer`).
-        "timer_expired" => {
-            let counter = params.at(0);
-            this.timers[counter] && this.counters[counter] < 1
-        }
-        // (`evaluateCounter`)
-        "counter" => {
-            let value = this.counters[params.at(0)];
-            let than = params.at(2);
-            switch params.at(1) {
-                "<" => value < than,
-                "<=" => value <= than,
-                "==" => value == than,
-                ">=" => value >= than,
-                ">" => value > than,
-                _ => value != than,
-            }
-        }
-        // A player holds no object but projectiles, mines and inert ones; a name of no player
-        // names one destroyed (`evaluateAllDestroyed`, `Team::hasAnyObjects`).
-        "player_all_destroyed" => {
-            let at = params.at(0).get("player");
-            at == () || !holds_objects(ctx.players[at])
-        }
-        _ => false,
+    let delay = script.get("delay_frames");
+    if delay > 0 {
+        this.next[at] = this.frame + delay;
     }
-}
-
-// Runs each of `actions` in order, of the frame's run `this`; a kind the mode does not run does
-// nothing.
-fn run_map_actions(ctx, map, actions) {
+    let holds = this.map_conditions_hold(ctx, map, script.get("conditions"));
+    let actions = if holds { script.get("actions") } else { script.get("actions_false") };
     let sounds = map.data.get("sounds");
-    for at in 0..actions.len() {
-        let action = actions.at(at);
+    for step in 0..actions.len() {
+        let action = actions.at(step);
         let params = action.get("params");
         switch action.get("kind") {
             // (`doNamedKill`)
@@ -459,12 +416,51 @@ fn run_map_actions(ctx, map, actions) {
             "decrement_counter" => {
                 this.counters[params.at(1)] -= params.at(0);
             }
+            // (`setFlag`)
+            "set_flag" => {
+                this.flags[params.at(0)] = params.at(1);
+            }
             // The script and the group of its name (`enableScript`, `disableScript`).
             "enable_script" => {
                 this.enable_map_script(params.at(0), true);
             }
             "disable_script" => {
                 this.enable_map_script(params.at(0), false);
+            }
+            // The group of its name, a subroutine and active, runs its scripts that are none,
+            // else the script of its name, a subroutine, runs; a call past sixteen deep does
+            // nothing (`callSubroutine`) (campaign.md, A subroutine runs as the frame does, to a
+            // depth).
+            "call_subroutine" => {
+                if depth < 16 {
+                    let places = params.at(0);
+                    let group = places.get("group");
+                    let called = places.get("script");
+                    if group != () {
+                        let entry = map.data.get("groups").at(group);
+                        if entry.get("subroutine") && this.groups[group] {
+                            for sub in entry.get("start")..entry.get("end") {
+                                if !scripts.at(sub).get("subroutine") {
+                                    this.run_map_script(ctx, map, scripts, sub, depth + 1);
+                                }
+                            }
+                        }
+                    } else if called != () && scripts.at(called).get("subroutine") {
+                        this.run_map_script(ctx, map, scripts, called, depth + 1);
+                    }
+                }
+            }
+            // (`NO_OP`)
+            "no_op" => {}
+            // How the first player regards the second, then the two teams' relation of both
+            // regards, of two players of the map (`updatePlayerRelationTowardPlayer`) (campaign.md,
+            // A side's regard is its own).
+            "player_relates_player" => {
+                let a = params.at(0).get("player");
+                let b = params.at(1).get("player");
+                if a != () && b != () && a != b {
+                    this.relate_map_players(ctx, a, b, params.at(2));
+                }
             }
             // (`setFade`)
             "camera_fade_add" => {
@@ -513,6 +509,124 @@ fn run_map_actions(ctx, map, actions) {
                 }
             }
         }
+    }
+    if holds && script.get("one_shot") {
+        this.active[at] = false;
+    }
+}
+
+// Whether any of `conditions`' lists holds whole, as `evaluateConditions` reads them, of the
+// frame's run `this`: an empty list holds none.
+fn map_conditions_hold(ctx, map, conditions) {
+    for any in 0..conditions.len() {
+        let all = conditions.at(any);
+        if all.len() == 0 {
+            continue;
+        }
+        let holds = true;
+        for at in 0..all.len() {
+            if !this.map_condition(ctx, map, all.at(at)) {
+                holds = false;
+                break;
+            }
+        }
+        if holds {
+            return true;
+        }
+    }
+    false
+}
+
+// Whether `condition` holds, of the frame's run `this`; a kind the mode does not run never holds.
+fn map_condition(ctx, map, condition) {
+    let params = condition.get("params");
+    switch condition.get("kind") {
+        "condition_true" => true,
+        // A unit is destroyed once it dies, or is gone once the map placed it; a name of no unit
+        // names none that existed (`evaluateNamedUnitDestroyed`).
+        "named_destroyed" => {
+            let place = params.at(0).get("unit");
+            if place == () {
+                false
+            } else {
+                let unit = map.unit(place).unit;
+                unit == () || !unit.is_alive
+            }
+        }
+        // A timer that counts down and is below 1; one stopped or never set has not expired
+        // (`evaluateTimer`).
+        "timer_expired" => {
+            let counter = params.at(0);
+            this.timers[counter] && this.counters[counter] < 1
+        }
+        // (`evaluateCounter`)
+        "counter" => {
+            let value = this.counters[params.at(0)];
+            let than = params.at(2);
+            switch params.at(1) {
+                "<" => value < than,
+                "<=" => value <= than,
+                "==" => value == than,
+                ">=" => value >= than,
+                ">" => value > than,
+                _ => value != than,
+            }
+        }
+        // A player holds no object but projectiles, mines and inert ones; a name of no player
+        // names one destroyed (`evaluateAllDestroyed`, `Team::hasAnyObjects`).
+        "player_all_destroyed" => {
+            let at = params.at(0).get("player");
+            at == () || !holds_objects(ctx.players[at])
+        }
+        // (`evaluateFlag`)
+        "flag" => this.flags[params.at(0)] == params.at(1),
+        // A unit that lives (`evaluateNamedUnitExists`).
+        "named_not_destroyed" => map_living(map, params.at(0)) != (),
+        // A living unit of the player's (`evaluateNamedOwnedByPlayer`).
+        "named_owned_by_player" => {
+            let unit = map_living(map, params.at(0));
+            let at = params.at(1).get("player");
+            if unit == () || at == () {
+                false
+            } else {
+                let owner = unit.owner;
+                owner != () && owner == ctx.players[at]
+            }
+        }
+        // A living unit whose last damage the player's side dealt (`evaluateNamedAttackedByPlayer`)
+        // (04-capabilities/combat.md, A unit keeps whose damage was last).
+        "named_attacked_by_player" => {
+            let unit = map_living(map, params.at(0));
+            let at = params.at(1).get("player");
+            if unit == () || at == () {
+                false
+            } else {
+                let by = unit.last_damaged_by;
+                by != () && by == ctx.players[at]
+            }
+        }
+        _ => false,
+    }
+}
+
+// Sets how the player of place `a` regards the player of place `b`, `regard` the original's
+// `Relationship` number, of the frame's run `this`, then the relation of their teams: hostile when
+// either regards the other an enemy, friendly when either an ally and neither an enemy, and
+// neutral else (campaign.md, A pair's relation is either side's, an enemy's first).
+fn relate_map_players(ctx, a, b, regard) {
+    let count = ctx.map.players.len();
+    this.regards[a * count + b] = regard;
+    let other = this.regards[b * count + a];
+    let relation = if regard == 0 || other == 0 {
+        Relation::Hostile
+    } else if regard == 2 || other == 2 {
+        Relation::Friendly
+    } else {
+        Relation::Neutral
+    };
+    let teams = [ctx.players[a].team, ctx.players[b].team];
+    if teams[0] != teams[1] {
+        ctx.set_relation(teams[0], teams[1], relation);
     }
 }
 

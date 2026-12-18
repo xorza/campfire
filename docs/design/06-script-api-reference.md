@@ -239,6 +239,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `is_alive` | read | core | since 1.0 | whether it lives |
 | `is_avatar` | read | core | since 1.0 | whether it is an avatar |
 | `is_enemy_of` | `(unit: Unit)` | core | since 1.0 | whether its team may attack the other's, hostile or neutral |
+| `last_damaged_by` | read | combat | since 1.0 | the player whose side dealt the last damage it took, `()` before any or when that damage was of no player's side |
 | `level` | read | stats | since 1.0 | its level |
 | `load` | read | production | since 1.0 | the amount it carries, 0 with none |
 | `modifier` | `(id: text)` or `(id: text, source: Unit)`, `id` a modifier | stats | since 1.0 | its instance of the modifier `id` of the script's package, to read or remove: the one from `source`, or the first, from no source before any, then by source; `()` with none |

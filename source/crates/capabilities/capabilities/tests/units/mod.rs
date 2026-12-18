@@ -536,6 +536,7 @@ fn a_handle_reads_its_units_fields_as_the_view_read_them() {
             None,
         );
     }
+    attackers.take_damage(Some(PlayerSlot::new(3)));
     *game.get_mut::<RecentAttackers>(entity).unwrap() = attackers;
 
     let read = |game: &mut Match, expression: &str| Units::read(game, expression, of);
@@ -597,6 +598,21 @@ fn a_handle_reads_its_units_fields_as_the_view_read_them() {
     );
     let attackers = value(&mut game, "of.recent_attackers(2000)");
     assert_eq!(Unit::ids(attackers), [recent]);
+    // Its last damage was player 3's; a unit of no damage has none.
+    assert_eq!(
+        value(&mut game, "of.last_damaged_by.player_slot").as_int(),
+        Some(3)
+    );
+    assert!(
+        Units::probe(
+            &mut game,
+            "fn probe(ctx, of) { of.last_damaged_by == () }",
+            near
+        )
+        .unwrap()
+        .as_bool()
+        .unwrap()
+    );
     // 2034 ms is 61.02 ticks, up to 62: tick 39 is in.
     let attackers = value(&mut game, "of.recent_attackers(2034)");
     assert_eq!(Unit::ids(attackers), [near, recent]);

@@ -596,3 +596,143 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         "player_all_destroyed"
     );
 }
+
+#[test]
+fn flags_subroutines_and_regards_take_their_places() {
+    // The_Player names GLA an enemy, and GLA names The_Player nothing, so The_Player regards GLA
+    // as an enemy, 0, and GLA it as neutral, 1; each regards itself an ally, 2. `Done` is the
+    // first flag, 0, `Seen` the second, 1; `Sub` the subroutine script of place 0, and `Folder`
+    // the group of place 0, whose two scripts are the places 2 and 3, past `Init`, 1.
+    let flag = |name: &str| param(ParamType::Flag, 0, name);
+    let truth = |value| param(ParamType::Boolean, value, "");
+    let tank = || param(ParamType::Unit, 0, "Tank");
+    let side_of = |name: &str| param(ParamType::Side, 0, name);
+    let mut sub = script("Sub", Vec::new(), vec![call("NO_OP", Vec::new())]);
+    sub.subroutine = true;
+    let init = script(
+        "Init",
+        vec![vec![
+            call("FLAG", vec![flag("Done"), truth(0)]),
+            call("NAMED_NOT_DESTROYED", vec![tank()]),
+            call("NAMED_OWNED_BY_PLAYER", vec![tank(), side_of("GLA")]),
+            call(
+                "NAMED_ATTACKED_BY_PLAYER",
+                vec![tank(), side_of("<Local Player>")],
+            ),
+        ]],
+        vec![
+            call("SET_FLAG", vec![flag("Done"), truth(1)]),
+            call("SET_FLAG", vec![flag("Seen"), truth(7)]),
+            call(
+                "CALL_SUBROUTINE",
+                vec![param(ParamType::ScriptSubroutine, 0, "Sub")],
+            ),
+            call(
+                "CALL_SUBROUTINE",
+                vec![param(ParamType::ScriptSubroutine, 0, "Folder")],
+            ),
+            call(
+                "PLAYER_RELATES_PLAYER",
+                vec![
+                    side_of("<This Player>"),
+                    side_of("GLA"),
+                    param(ParamType::Relation, 2, ""),
+                ],
+            ),
+        ],
+    );
+    let folder = ScriptGroup {
+        name: "Folder".to_owned(),
+        active: true,
+        subroutine: true,
+        scripts: vec![
+            script("First", Vec::new(), Vec::new()),
+            script("Second", Vec::new(), Vec::new()),
+        ],
+    };
+    let player_side = MapSide {
+        enemies: vec!["GLA".to_owned()],
+        ..side(
+            "The_Player",
+            "FactionAmerica",
+            vec![sub, init],
+            vec![folder],
+        )
+    };
+    let sides = |relates: i32| {
+        let mut gla = side("GLA", "FactionGLA", Vec::new(), Vec::new());
+        gla.scripts.scripts.push(script(
+            "Relates",
+            Vec::new(),
+            vec![call(
+                "PLAYER_RELATES_PLAYER",
+                vec![
+                    side_of("GLA"),
+                    side_of("The_Player"),
+                    param(ParamType::Relation, relates, ""),
+                ],
+            )],
+        ));
+        [player_side.clone(), gla]
+    };
+    let player = |name: &str, plays| MapPlayerData {
+        name: name.to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays,
+        picks: BTreeMap::new(),
+    };
+    let players = [
+        player("The_Player", MapPlays::Person),
+        player("GLA", MapPlays::Nobody),
+    ];
+    let units = [unit(Some("Tank"))];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &units,
+        objects: &objects,
+        box_value: BOX,
+    };
+    let converted = MapScripts::of_sides(&sides(0), &players, names).unwrap();
+    assert_eq!(converted.not_run, BTreeSet::new());
+    let file = converted.file.unwrap();
+    assert_eq!(file.flags, 2);
+    assert_eq!(file.regards, [[2, 0], [1, 2]]);
+    let groups: Vec<[usize; 2]> = (file.groups.iter())
+        .map(|group| [group.start, group.end])
+        .collect();
+    assert_eq!(groups, [[2, 4]]);
+    let entry = |kind: &str, params: Vec<MapParam>| CallEntry {
+        kind: kind.to_owned(),
+        params,
+    };
+    let int = MapParam::Int;
+    let the_tank = || MapParam::Unit(UnitPlace { unit: 0 });
+    let of = |player| MapParam::Player(PlayerPlace { player });
+    let places = |script, group| MapParam::Script(ScriptPlaces { script, group });
+    assert_eq!(
+        file.scripts[1].conditions,
+        [[
+            entry("flag", vec![int(0), MapParam::Bool(false)]),
+            entry("named_not_destroyed", vec![the_tank()]),
+            entry("named_owned_by_player", vec![the_tank(), of(1)]),
+            entry("named_attacked_by_player", vec![the_tank(), of(0)]),
+        ]]
+    );
+    assert_eq!(
+        file.scripts[1].actions,
+        [
+            entry("set_flag", vec![int(0), MapParam::Bool(true)]),
+            entry("set_flag", vec![int(1), MapParam::Bool(true)]),
+            entry("call_subroutine", vec![places(Some(0), None)]),
+            entry("call_subroutine", vec![places(None, Some(0))]),
+            entry("player_relates_player", vec![of(0), of(1), int(2)]),
+        ]
+    );
+    assert_eq!(file.scripts[0].actions, [entry("no_op", Vec::new())]);
+    // A relation of no `Relationship`, past `ALLIES`, is refused.
+    let converted = MapScripts::of_sides(&sides(3), &players, names);
+    assert!(
+        matches!(&converted, Err(MapError::ScriptParam(script)) if script == "Relates"),
+        "{converted:?}"
+    );
+}

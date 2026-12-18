@@ -166,3 +166,9 @@ type = "int_list"
 
 [state.map_timers]
 type = "bool_list"
+
+[state.map_flags]
+type = "bool_list"
+
+[state.map_regards]
+type = "int_list"

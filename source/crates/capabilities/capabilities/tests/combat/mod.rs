@@ -168,8 +168,9 @@ fn an_attack_winds_up_and_strikes_each_period() {
     assert_eq!(recent.iter().collect::<Vec<_>>(), [attack(fighter, 6)]);
     // One that despawned stays while known attackers strike again, and goes when a new one
     // comes: the list never outgrows the units of the match.
+    // A struct encodes as the tuple of its fields: the attacks, then the last damage's player.
     let held = |attacks: &[RecentAttack]| {
-        let bytes = Binary::encode(attacks);
+        let bytes = Binary::encode(&(attacks, None::<PlayerSlot>));
         Binary::decode::<RecentAttackers>(&bytes).unwrap()
     };
     let mut recent = held(&[attack(fighter, 4), attack(dummy, 3)]);

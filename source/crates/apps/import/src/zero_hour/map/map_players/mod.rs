@@ -119,7 +119,7 @@ impl MapPlayers {
 
     /// How `side` regards `other`, as `PlayerList::newGame` sets its relation: an enemy when its
     /// enemies name it, after its allies, an ally when its allies do, and neutral else.
-    fn regard(side: &MapSide, other: &MapSide) -> Relation {
+    pub(crate) fn regard(side: &MapSide, other: &MapSide) -> Relation {
         let names = |names: &[String]| names.contains(&other.name);
         if names(&side.enemies) {
             Relation::Hostile

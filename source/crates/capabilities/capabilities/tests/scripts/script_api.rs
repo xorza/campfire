@@ -655,7 +655,7 @@ fn the_data_fields_are_the_schemas() {
 /// The names the registry binds that no package's script uses yet, in the registry's order: each
 /// is a capability's rule an engine test's script proves, which a mode of the genre it serves
 /// calls, as a mode's end, a player's resources and supply, or a unit's pools and level.
-const UNUSED: [&str; 25] = [
+const UNUSED: [&str; 24] = [
     "Ctx.cancel_timer",
     "Ctx.capture",
     "Ctx.land",
@@ -664,7 +664,6 @@ const UNUSED: [&str; 25] = [
     "Ctx.remove_player_modifier",
     "Ctx.set_bounty_share",
     "Ctx.set_out",
-    "Ctx.set_relation",
     "Ctx.take_resource",
     "Damage.action",
     "Damage.hit",

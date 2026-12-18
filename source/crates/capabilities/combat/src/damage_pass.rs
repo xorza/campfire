@@ -371,7 +371,9 @@ impl DamagePass {
 
     /// Deals `damage`, its amount weighed, in this tick, a negative amount as 0: more than 0 cuts a
     /// channel that damage interrupts, then shields absorb it, and the life pool takes the rest.
-    /// The source is recorded as the target's attacker; when the damage took the target to zero,
+    /// The source is recorded as the target's attacker, and the player of the side it was dealt for
+    /// as its last damage's (04-capabilities/combat.md, A unit keeps whose damage was last); when
+    /// the damage took the target to zero,
     /// the source is its killer if it still exists, and the others that damaged it within the
     /// assist window assisted. A target the damage took life of and left living holds the mode's
     /// struck modifier anew, and its type's responses hear the damage (04-capabilities/combat.md,
@@ -446,6 +448,8 @@ impl DamagePass {
             world.entity_mut(entity).insert(InSecondLife);
         }
         let killed = !living(world);
+        // The side it was dealt for, or its living source's, as an upkeep's.
+        let side = (damage.cause.side()).or_else(|| world.allegiance_of(source?));
         // From no source, so that every damage renews one instance (04-capabilities/combat.md, A
         // struck unit holds a modifier for a time; 04-capabilities/combat.md, A type may hold its
         // own struck modifier).
@@ -463,7 +467,6 @@ impl DamagePass {
             }
             // From its source, gone or not, for the side it was dealt for; an upkeep for its
             // living source's.
-            let side = (damage.cause.side()).or_else(|| world.allegiance_of(source?));
             let heard = HeardDamage {
                 kind: damage.kind,
                 taken,
@@ -475,6 +478,9 @@ impl DamagePass {
             && let Some(mut ticks) = world.get_mut::<BreakTicks>(entity)
         {
             ticks.strike(now);
+        }
+        if let Some(mut attackers) = world.get_mut::<RecentAttackers>(entity) {
+            attackers.take_damage(side.and_then(|side| side.owner));
         }
         if let Some(source) = source {
             let target = damage.target;

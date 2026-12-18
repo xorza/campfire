@@ -8,6 +8,7 @@ use campfire_common::DeclaredName;
 use campfire_math::Num;
 use campfire_mode::{MapPlayerData, MapPlays, PlacedUnitData};
 use campfire_script::{Audience, StateDecl, StateFieldDecl, StateType};
+use campfire_values::Relation;
 use serde::Serialize;
 
 use crate::zero_hour::error::MapError;
@@ -16,17 +17,23 @@ use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::map_side::MapSide;
+use crate::zero_hour::map::map_players::MapPlayers;
 
-/// The scripts a multiplayer match of a map runs, as its data file holds them, in the order a
-/// frame runs them, their groups, how many counters and timers they name, and the sounds they
+/// The scripts a match of a map runs, as its data file holds them, in the order a frame runs
+/// them, their groups, how many counters and timers they name, how many flags, the sounds they
 /// play, each by its place, as `S`: the game's name of each as the import reads them, then what
-/// the package made of it.
+/// the package made of it; and how each of the map's players regards each, by their places, as
+/// the original's `Relationship` numbers it, none on a map of no players (campaign.md, A side's
+/// regard is its own).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct MapScriptsFile<S> {
     pub(crate) scripts: Vec<ScriptEntry>,
     pub(crate) groups: Vec<GroupEntry>,
     pub(crate) counters: usize,
+    pub(crate) flags: usize,
     pub(crate) sounds: Vec<S>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) regards: Vec<Vec<i64>>,
 }
 
 /// A script: its name, its group's place among the file's groups, none outside a group, its
@@ -49,12 +56,15 @@ pub(crate) struct ScriptEntry {
     pub(crate) actions_false: Vec<CallEntry>,
 }
 
-/// A group of scripts: its name, and whether it is active and a subroutine.
+/// A group of scripts: its name, whether it is active and a subroutine, and the places of its
+/// scripts, from `start` up to `end`, as the file holds a group's scripts together.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct GroupEntry {
     pub(crate) name: String,
     pub(crate) active: bool,
     pub(crate) subroutine: bool,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
 /// A condition or an action: its kind, the original's internal name in lower case, and, for a
@@ -67,8 +77,8 @@ pub(crate) struct CallEntry {
     pub(crate) params: Vec<MapParam>,
 }
 
-/// A parameter as the mode reads it: a whole number, which a counter's and a sound's place are
-/// too; a decimal; a comparison's operator; a named unit, by its place among the map's units, a
+/// A parameter as the mode reads it: a whole number, which a counter's, a flag's and a sound's
+/// place and a relation's number are too; a truth; a decimal; a comparison's operator; a named unit, by its place among the map's units, a
 /// table `{ unit = <place> }`; a player, by its place among the map's players, a table
 /// `{ player = <place> }`; a name of no unit or player of the map, as the original names it, a
 /// table `{ lost = "<name>" }`, which names no place; or the places of the script and the group a
@@ -77,6 +87,7 @@ pub(crate) struct CallEntry {
 #[serde(untagged)]
 pub(crate) enum MapParam {
     Int(i64),
+    Bool(bool),
     Decimal(Num),
     Operator(&'static str),
     Unit(UnitPlace),
@@ -168,8 +179,9 @@ struct RunList<'a> {
 
 /// `ScriptNames` as the conversion reads them: each named unit's place by its name; each player's
 /// place by its name, and the person's; the places of the first script and the first group of
-/// each name; each counter's and each sound's place, by its first use, as `allocateCounter` makes
-/// a counter; and whether the list converting is the copy, and whose it is.
+/// each name; each counter's, each flag's and each sound's place, by its first use, as
+/// `allocateCounter` and `allocateFlag` make one; and whether the list converting is the copy, and
+/// whose it is.
 #[derive(Debug)]
 struct Resolve<'a> {
     by_name: BTreeMap<&'a str, usize>,
@@ -180,6 +192,7 @@ struct Resolve<'a> {
     scripts: BTreeMap<ListName<'a>, usize>,
     groups: BTreeMap<ListName<'a>, usize>,
     counters: BTreeMap<ListName<'a>, usize>,
+    flags: BTreeMap<ListName<'a>, usize>,
     sounds: BTreeMap<&'a str, usize>,
     copy: bool,
     this: Option<usize>,
@@ -188,8 +201,11 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 28] = {
-        use ParamType::{Comparison, Counter, Int, Real, Script, Side, Sound, Unit};
+    pub(crate) const RUN: [RunKind; 36] = {
+        use ParamType::{
+            Boolean, Comparison, Counter, Flag, Int, Real, Relation, Script, ScriptSubroutine,
+            Side, Sound, Unit,
+        };
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
         const fn kind(name: &'static str, params: &'static [ParamType]) -> RunKind {
             RunKind { name, params }
@@ -200,6 +216,10 @@ impl MapScripts {
             kind("timer_expired", &[Counter]),
             kind("counter", &[Counter, Comparison, Int]),
             kind("player_all_destroyed", &[Side]),
+            kind("flag", &[Flag, Boolean]),
+            kind("named_not_destroyed", &[Unit]),
+            kind("named_owned_by_player", &[Unit, Side]),
+            kind("named_attacked_by_player", &[Unit, Side]),
             kind("named_kill", &[Unit]),
             kind("named_damage", &[Unit, Int]),
             kind("named_delete", &[Unit]),
@@ -223,8 +243,15 @@ impl MapScripts {
             kind(Self::VOLUME, &[Sound, Real]),
             kind("victory", &[]),
             kind("defeat", &[]),
+            kind("set_flag", &[Flag, Boolean]),
+            kind("call_subroutine", &[ScriptSubroutine]),
+            kind("no_op", &[]),
+            kind(Self::RELATES, &[Side, Side, Relation]),
         ]
     };
+
+    /// The action that sets how a player regards another.
+    const RELATES: &str = "player_relates_player";
 
     /// The action that sets a supply dock's value.
     const WAREHOUSE: &str = "warehouse_set_value";
@@ -246,8 +273,9 @@ impl MapScripts {
 
     /// The fields of the mode's state that hold what the map's scripts change, none sent to a
     /// client: the frames run, and, by place, whether each script and each group is active, the
-    /// frame each script is next evaluated at, and each counter's value and whether it counts
-    /// down, a timer (09-zero-hour.md, The scripts' memory is the mode's state).
+    /// frame each script is next evaluated at, each counter's value and whether it counts down, a
+    /// timer, each flag's value, and how each player regards each, a row of the players' count a
+    /// player (09-zero-hour.md, The scripts' memory is the mode's state).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
         let field = |kind| StateFieldDecl {
             decl: StateDecl::new(kind, None).expect("a type's zero is its default"),
@@ -260,6 +288,8 @@ impl MapScripts {
             ("map_groups", StateType::BoolList),
             ("map_counters", StateType::IntList),
             ("map_timers", StateType::BoolList),
+            ("map_flags", StateType::BoolList),
+            ("map_regards", StateType::IntList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -315,8 +345,9 @@ impl MapScripts {
     /// The scripts a match of the map of `sides` and its `players` runs, as `ScriptEngine::update`
     /// runs every side's list in the sides' order, none copied, each as its side's player's,
     /// `<This Player>` of its scripts, and the neutral side's of none (campaign.md, Every side's
-    /// list runs). A unit's name resolves by `names`, and a side's to its player, `<Local
-    /// Player>` to the person's; an error as `of_skirmish` gives one.
+    /// list runs), and how each player's side regards each other's, as `PlayerList::newGame` sets
+    /// it, and itself as an ally. A unit's name resolves by `names`, and a side's to its player,
+    /// `<Local Player>` to the person's; an error as `of_skirmish` gives one.
     pub(crate) fn of_sides(
         sides: &[MapSide],
         players: &[MapPlayerData],
@@ -329,7 +360,38 @@ impl MapScripts {
                 list: &side.scripts,
             })
             .collect();
-        Self::convert(&lists, players, names)
+        let mut converted = Self::convert(&lists, players, names)?;
+        if let Some(file) = &mut converted.file {
+            let side = |player: &MapPlayerData| {
+                let named = sides.iter().find(|side| side.name == player.name);
+                named.expect("a map's player is of its side")
+            };
+            file.regards = (players.iter())
+                .map(|player| {
+                    (players.iter())
+                        .map(|other| {
+                            let relation = if player.name == other.name {
+                                Relation::Friendly
+                            } else {
+                                MapPlayers::regard(side(player), side(other))
+                            };
+                            Self::relation_number(relation)
+                        })
+                        .collect()
+                })
+                .collect();
+        }
+        Ok(converted)
+    }
+
+    /// `relation`'s number, as the original's `Relationship` numbers `ENEMIES`, `NEUTRAL` and
+    /// `ALLIES`.
+    const fn relation_number(relation: Relation) -> i64 {
+        match relation {
+            Relation::Hostile => 0,
+            Relation::Neutral => 1,
+            Relation::Friendly => 2,
+        }
     }
 
     /// The scripts of `lists`, in their order, of a map of `players`.
@@ -351,6 +413,7 @@ impl MapScripts {
             scripts: BTreeMap::new(),
             groups: BTreeMap::new(),
             counters: BTreeMap::new(),
+            flags: BTreeMap::new(),
             sounds: BTreeMap::new(),
             copy: false,
             this: None,
@@ -361,7 +424,9 @@ impl MapScripts {
             scripts: Vec::new(),
             groups: Vec::new(),
             counters: 0,
+            flags: 0,
             sounds: Vec::new(),
+            regards: Vec::new(),
         };
         for run in lists {
             resolve.copy = run.copy;
@@ -369,6 +434,7 @@ impl MapScripts {
             converted.list(run.list, &mut resolve, &mut file)?;
         }
         file.counters = resolve.counters.len();
+        file.flags = resolve.flags.len();
         let mut sounds = vec![String::new(); resolve.sounds.len()];
         for (name, place) in resolve.sounds {
             name.clone_into(&mut sounds[place]);
@@ -399,17 +465,20 @@ impl MapScripts {
         }
         for group in &list.groups {
             let place = file.groups.len();
-            file.groups.push(GroupEntry {
-                name: group.name.clone(),
-                active: group.active,
-                subroutine: group.subroutine,
-            });
+            let start = file.scripts.len();
             for script in &group.scripts {
                 if self.named(script) {
                     let entry = self.script(script, Some(place), resolve)?;
                     file.scripts.push(entry);
                 }
             }
+            file.groups.push(GroupEntry {
+                name: group.name.clone(),
+                active: group.active,
+                subroutine: group.subroutine,
+                start,
+                end: file.scripts.len(),
+            });
         }
         Ok(())
     }
@@ -505,11 +574,18 @@ impl MapScripts {
                     let counter = resolve.counters.entry((resolve.copy, text)).or_insert(next);
                     MapParam::Int(place(*counter))
                 }
+                ParamType::Flag => {
+                    let next = resolve.flags.len();
+                    let flag = resolve.flags.entry((resolve.copy, text)).or_insert(next);
+                    MapParam::Int(place(*flag))
+                }
+                ParamType::Boolean => MapParam::Bool(*int != 0),
+                ParamType::Relation => MapParam::Int(i64::from(*int)),
                 ParamType::Sound => {
                     let next = resolve.sounds.len();
                     MapParam::Int(place(*resolve.sounds.entry(text).or_insert(next)))
                 }
-                ParamType::Script => {
+                ParamType::Script | ParamType::ScriptSubroutine => {
                     let named = (resolve.copy, text.as_str());
                     MapParam::Script(ScriptPlaces {
                         script: resolve.scripts.get(&named).copied().map(place),
@@ -546,8 +622,9 @@ impl MapScripts {
     /// `GameLogicRandomValue` takes integers, of 0 to `RANDOM_SECONDS_MAX` (09-zero-hour.md, A draw
     /// is the script's stream); a fade's levels, of 0 to 1, as they are, and its frames, 0 or
     /// more, into milliseconds, `floor(f × 1000 / 30)`, which the mode's ticks of 30 a second
-    /// round up to the frames again; and a volume's percent into a share, 0 or more, as
-    /// `doSoundOverrideVolume` divides it by 100.
+    /// round up to the frames again; a volume's percent into a share, 0 or more, as
+    /// `doSoundOverrideVolume` divides it by 100; and a relation's number as it is, one of
+    /// `Relationship`'s three.
     fn adjust(
         kind: &str,
         raw: &[ScriptParam],
@@ -582,6 +659,11 @@ impl MapScripts {
                         return None;
                     }
                     *params.get_mut(at)? = MapParam::Int(seconds);
+                }
+            }
+            Self::RELATES => {
+                if !matches!(params.get(2)?, MapParam::Int(0..=2)) {
+                    return None;
                 }
             }
             Self::VOLUME => {
@@ -674,7 +756,9 @@ impl MapScriptsFile<String> {
             scripts: self.scripts,
             groups: self.groups,
             counters: self.counters,
+            flags: self.flags,
             sounds: self.sounds.into_iter().map(named).collect(),
+            regards: self.regards,
         }
     }
 }
