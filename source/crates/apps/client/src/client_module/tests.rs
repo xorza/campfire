@@ -28,6 +28,7 @@ fn every_module_s_systems_take_no_conflicting_access() {
         packages: &packages,
         mode_dir: &TestMode::Lane.dir(),
         keeps: &local(),
+        settings: &SettingsFile::default(),
         camera: None,
         passes: PassTimes::Timed,
     };

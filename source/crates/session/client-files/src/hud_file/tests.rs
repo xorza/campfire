@@ -9,7 +9,7 @@ use campfire_values::TextId;
 use super::*;
 use crate::hud_file::attack_mark::AttackMark;
 use crate::hud_file::beacon_pulse::BeaconPulse;
-use crate::hud_file::control_bar::{BarWindows, ShortcutBar, ShortcutButton};
+use crate::hud_file::control_bar::{BarTexts, BarWindows, ShortcutBar, ShortcutButton};
 use crate::hud_file::diplomacy_screen::{DiplomacyRow, PickTexts, StateText};
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
 use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
@@ -81,6 +81,9 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         perks = "button_general"
         beacon = "button_place_beacon"
         diplomacy = "popup_communicator"
+        [control_bar.texts]
+        funds = "control-bar-funds"
+        site = "control-bar-site"
         [control_bar.shortcuts.america]
         layout = "shortcuts_us"
         root = "shortcuts"
@@ -109,6 +112,10 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
             perks: name("button_general"),
             beacon: name("button_place_beacon"),
             diplomacy: name("popup_communicator"),
+        },
+        texts: BarTexts {
+            funds: TextId::new("control-bar-funds").unwrap(),
+            site: TextId::new("control-bar-site").unwrap(),
         },
         shortcuts: BTreeMap::from([(
             name("america"),

@@ -189,7 +189,7 @@ enum Effect<'a> {
         duration_ms: Option<u64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         duration_ms_max: Option<u64>,
-        #[serde(skip_serializing_if = "is_false")]
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
         dies: bool,
         stick: Stick,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -207,15 +207,6 @@ enum Effect<'a> {
         reach: Num,
         scan_ms: u64,
     },
-}
-
-/// Whether `on` is false, as a flag of no default is left out.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's `skip_serializing_if` passes the field by reference"
-)]
-const fn is_false(on: &bool) -> bool {
-    !*on
 }
 
 /// A case of a `first`, as its table writes it.

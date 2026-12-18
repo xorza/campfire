@@ -167,9 +167,15 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     );
     let smoke = &file.systems()[&declared("smoketrail")];
     // `WEAPON_TRAIL`, the tenth priority from the lowest.
-    assert_eq!((smoke.rank, smoke.blend), (Some(9), Blend::Alpha));
     assert_eq!(
-        smoke.texture.as_str(),
+        (smoke.rank, smoke.draw.blend()),
+        (Some(9), Some(Blend::Alpha))
+    );
+    let ParticleDraw::Painted { texture, .. } = &smoke.draw else {
+        panic!("a smoke is painted")
+    };
+    assert_eq!(
+        texture.as_str(),
         "client/textures/art/textures/exsmoke.ktx2"
     );
     // The game's drift up, its `z`, is the engine's `y`.
@@ -214,7 +220,7 @@ fn a_list_s_systems_convert_on_the_engine_s_axes_and_what_the_slice_leaves_is_co
     );
     assert_eq!((&smoke.slave, &smoke.attached), (&None, &None));
     let spark = &file.systems()[&declared("spark")];
-    assert_eq!((spark.rank, spark.blend), (None, Blend::Add));
+    assert_eq!((spark.rank, spark.draw.blend()), (None, Some(Blend::Add)));
     // The slave's particles stand off by the smoke's own offset, the game's (4, 5, 6), on the
     // engine's axes (4, 6, −5), where the spark's own (1, 2, 3) offsets no slave of its own.
     assert_eq!(
@@ -432,8 +438,8 @@ End
 
 #[test]
 fn a_system_nothing_plays_goes_and_a_name_of_no_system_or_a_system_drawn_otherwise_drops() {
-    // A streak, a volume on the ground, a drawable and a smudge, and winds to and fro, one that
-    // may end before it starts.
+    // A streak, a volume on the ground, a drawable, a smudge and a particle of a smudge's texture,
+    // and winds to and fro, one that may end before it starts.
     let systems = "ParticleSystem Shown
   Shader = ALPHA
   Type = PARTICLE
@@ -469,9 +475,24 @@ ParticleSystem Shards
   ParticleName = GlassShard01
 End
 ParticleSystem Smudged
-  Shader = ADDITIVE
+  Shader = ALPHA
   Type = SMUDGE
-  ParticleName = Smudge.tga
+  ParticleName = Haze.tga
+  Alpha1 = 0.5 0.5 0
+  Alpha2 = 0.0 0.0 10
+End
+ParticleSystem Microwave
+  Shader = ADDITIVE
+  Type = PARTICLE
+  ParticleName = smudge.tga
+  AngleZ = -0.5 0.5
+  AngularRateZ = 0.1 0.2
+  IsParticleUpTowardsEmitter = Yes
+  Alpha1 = 1.0 1.0 0
+  Alpha2 = 0.5 0.5 10
+  Color1 = R:0 G:0 B:0 0
+  Color2 = R:255 G:255 B:255 3
+  ColorScale = 1 2
 End
 ParticleSystem Gusty
   Shader = ALPHA
@@ -526,12 +547,16 @@ End
   ParticleSystem
     Name = Gusty
   End
+  ParticleSystem
+    Name = Microwave
+  End
   TerrainScorch
   End
 End
 ";
     let mut losses = LossLog::default();
     let effects = effects(systems, lists, &mut losses);
+    let effects_textures = effects.textures.clone();
     // Each system drops by its cause as the systems read, then each list's nugget, then each
     // system kept by its wind and its names; the system nothing plays goes and is no loss, and
     // so does the drawable, which the game draws nothing of.
@@ -540,7 +565,6 @@ End
         [
             dropped("Faded", EffectDropCause::Texture),
             dropped("Plain", EffectDropCause::Shader),
-            dropped("Smudged", EffectDropCause::Kind),
             dropped("FX_Mixed", EffectDropCause::NoSystem),
             dropped("FX_Mixed", EffectDropCause::TerrainScorch),
             dropped("Gusty", EffectDropCause::Wind),
@@ -548,34 +572,77 @@ End
         ]
     );
     let file = &EffectsFile::new(effects.finish(BTreeMap::new())).unwrap();
-    let kept = ["glow", "gusty", "shown", "streaky"].map(declared);
+    let kept = ["glow", "gusty", "microwave", "shown", "smudged", "streaky"].map(declared);
     assert_eq!(file.systems().keys().collect::<Vec<_>>(), kept.each_ref());
-    // The shown system's entry, of count 0 none, the glow's and the gusty's; the shown's slave of
-    // no system goes, and its particles carry the streak.
+    // The shown system's entry, of count 0 none, the glow's, the smudge's, the gusty's and the
+    // microwave's; the shown's slave of no system goes, and its particles carry the streak.
     let mixed = &file.lists()[&declared("fx_mixed")].systems;
     let entries = mixed.iter().map(|entry| &entry.system).collect::<Vec<_>>();
-    assert_eq!(entries, [&kept[2], &kept[0], &kept[1]]);
+    assert_eq!(entries, [&kept[3], &kept[0], &kept[4], &kept[1], &kept[2]]);
     let shown = &file.systems()[&declared("shown")];
     assert_eq!(
         (&shown.slave, &shown.attached),
-        (&None, &Some(kept[3].clone()))
+        (&None, &Some(kept[5].clone()))
     );
-    // A particle draws a square facing the camera, a volume one in the game's 6 layers, on the
-    // ground for one aligned to it, and a streak its strip.
-    let draws = kept.each_ref().map(|name| file.systems()[name].draw);
-    let square = |facing, layers| ParticleDraw::Square {
-        facing,
-        layers: NonZeroU8::new(layers).unwrap(),
+    // A particle draws a square facing the camera in its shader's blend, a volume one in the
+    // game's 6 layers, on the ground for one aligned to it, and a streak its strip; a smudge and
+    // a particle of a texture named `SMUDGE.`, case ignored, a smudge moved by 6 % of its side,
+    // of no texture.
+    let draws = kept
+        .each_ref()
+        .map(|name| match &file.systems()[name].draw {
+            ParticleDraw::Painted { blend, shape, .. } => (Some(*blend), Some(*shape), None),
+            ParticleDraw::Smudge { jitter } => (None, None, Some(*jitter)),
+        });
+    let square = |blend, facing, layers| {
+        let layers = NonZeroU8::new(layers).unwrap();
+        let shape = ParticleShape::Square { facing, layers };
+        (Some(blend), Some(shape), None)
+    };
+    let smudge = (None, None, Some(0.06));
+    let streak = ParticleShape::Streak {
+        facing: ParticleFacing::Camera,
     };
     let expected = [
-        square(ParticleFacing::Ground, 6),
-        square(ParticleFacing::Camera, 1),
-        square(ParticleFacing::Camera, 1),
-        ParticleDraw::Streak {
-            facing: ParticleFacing::Camera,
-        },
+        square(Blend::Add, ParticleFacing::Ground, 6),
+        square(Blend::Alpha, ParticleFacing::Camera, 1),
+        smudge,
+        square(Blend::Alpha, ParticleFacing::Camera, 1),
+        smudge,
+        (Some(Blend::Alpha), Some(streak), None),
     ];
     assert_eq!(draws, expected);
+    let smudged =
+        |path: &ArchivePath| path.as_str().contains("smudge") || path.as_str().contains("Haze");
+    assert!(!effects_textures.iter().any(smudged));
+    // A smudge draws square to the view, tinted by the game's smudge color, 255, 238 and 221 of
+    // 255, whatever its colors; an additive one of its first alpha, which the game never moves,
+    // and one mixed by its alpha of its keys.
+    let microwave = &file.systems()[&kept[2]];
+    let still = Spread {
+        low: 0.0,
+        high: 0.0,
+    };
+    assert_eq!(
+        (
+            microwave.angle,
+            microwave.angular_rate,
+            microwave.color_scale
+        ),
+        (still, still, still)
+    );
+    assert!(!microwave.up_towards_emitter);
+    let tint = [ColorKey {
+        color: [1.0, 238.0 / 255.0, 221.0 / 255.0],
+        at: 0,
+    }];
+    assert_eq!(microwave.color, tint);
+    let alphas = |name: &DeclaredName| {
+        let keys = file.systems()[name].alpha.iter();
+        keys.map(|key| (key.alpha.low, key.at)).collect::<Vec<_>>()
+    };
+    assert_eq!(alphas(&kept[2]), [(1.0, 0)]);
+    assert_eq!(alphas(&kept[4]), [(0.5, 0), (0.0, 10)]);
     // The shown's wind turns to and fro from 0.15 a step, by 0.15 to 0.45 at each end, at least
     // 0.005, from 0 to π/4 and to 2π − π/4 to 2π, pushing 2 × 0.7 to 1.3 within 75 and none from
     // 200; the gusty's, whose start may pass its end, goes, as does any of the others'.
@@ -593,7 +660,7 @@ End
         reach: 200.0,
     };
     let winds = kept.each_ref().map(|name| file.systems()[name].wind);
-    assert_eq!(winds, [None, None, Some(wind), None]);
+    assert_eq!(winds, [None, None, None, Some(wind), None, None]);
     // The game turns the entry's frame 90° about its y, then 90° about its z: about the engine's
     // −z, then its y. A point on the game's x turns about its z to its y, the engine's −z, which
     // the turn about its y keeps.

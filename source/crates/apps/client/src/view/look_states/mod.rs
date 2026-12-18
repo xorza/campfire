@@ -40,6 +40,7 @@ use crate::view::match_colors::Paint;
 use crate::view::model_scenes::ModelScenes;
 use crate::view::producer_doors::ProducerDoors;
 use crate::view::tag_marks::TagMarks;
+use crate::view::unit_looks::condition_bits::ConditionBits;
 use crate::view::unit_looks::look_model::{ModelSpawn, NodeStock};
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::state_barrels::BarrelAt;
@@ -78,7 +79,7 @@ pub(crate) struct LookStatesPlugin;
 pub(crate) struct LookStates {
     unit_type: UnitType,
     variation: Option<Variation>,
-    held: Option<u64>,
+    held: Option<ConditionBits>,
     lacks: Vec<u16>,
     stock: Option<NodeStock>,
     moved: Duration,
@@ -533,14 +534,16 @@ impl LookStatesPlugin {
                 steer,
             };
             let held = tests.held(facts);
-            if held & tests.timed() != 0 {
+            if !(held & tests.timed()).is_empty() {
                 timed.push(root);
             }
             let picked = states.held != Some(held);
             if !picked && lacked == Change::Same && restocked == Change::Same {
                 continue;
             }
-            let changed = states.held.map_or(0, |before| before ^ held);
+            let changed = states
+                .held
+                .map_or(ConditionBits::NONE, |before| before ^ held);
             states.held = Some(held);
             let LookStates {
                 dice,
@@ -698,7 +701,7 @@ impl LookStatesPlugin {
                 continue;
             };
             let speed = glide.speed(clock);
-            let held = states.held.unwrap_or(0);
+            let held = states.held.unwrap_or(ConditionBits::NONE);
             let LookStates {
                 dice,
                 draws: shows,

@@ -74,7 +74,7 @@ impl ClientLayout {
         self.root.join("reports")
     }
 
-    /// The data directory of the client's local server.
+    /// The data directory of the server the client runs: its local one's, or the one it hosts.
     pub fn local_server_dir(&self) -> PathBuf {
         self.root.join("server")
     }

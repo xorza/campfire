@@ -2,7 +2,7 @@ use bevy_ecs::entity::Entity;
 use campfire_geometry::{Placed, Shape};
 use campfire_math::{Direction, Distance, Num, Vec3};
 use campfire_sim::StableId;
-use campfire_units::Layer;
+use campfire_units::{Layer, Surfaces};
 use campfire_values::Team;
 
 use crate::blocking::Bearing;
@@ -16,19 +16,20 @@ pub(crate) mod contact;
 /// A living walker's body as collision sees it, a circle: where it stands, its radius, and its
 /// room's reach, which a body that stands keeps from it (04-capabilities/navigation.md, A walker's
 /// body and its room are apart), its layer and whether it tramples, as a trampler passes through
-/// each trampled static body (04-capabilities/navigation.md, A type's static body may be
-/// trampled), whether it walks now, to a destination, and whether it
-/// passes through another that passes, as a worker in its gather loop or a body of a passing layer
-/// does; its weight against another walker it parts from, and, for a unit that drives, the way it
-/// faces, the one way it may be pushed; its team; whether it leaves its producer, passing through
-/// its team's units (04-capabilities/navigation.md, A new unit leaves its exit); the unit it passes
-/// through, either way, if any: the one its walk goes into (04-capabilities/navigation.md, A walker
-/// passes through the unit it walks into), else the container that let it out while their bodies
-/// overlap (04-capabilities/navigation.md, A container stands still for the riders it lets out);
-/// the way it faces as it walks this tick, none for one that stands; its facing where it steps, as
-/// two walkers that step another way pass through each other; and whether a static body parted it
-/// this tick, which pins it against the other walkers. A unit that cannot walk, such as a tower or
-/// a building, is no collider: it is never pushed, and a walker meets it as `Other::Fixed`.
+/// each trampled static body (04-capabilities/navigation.md, A type's static body may be trampled),
+/// the surfaces it moves on, which make its kind of walker, whether it walks now, to a destination,
+/// and whether it passes through another that passes, as a worker in its gather loop or a body of a
+/// passing layer does; its weight against another walker it parts from, and, for a unit that
+/// drives, the way it faces, the one way it may be pushed; its team; whether it leaves its
+/// producer, passing through its team's units (04-capabilities/navigation.md, A new unit leaves its
+/// exit); the unit it passes through, either way, if any: the one its walk goes into
+/// (04-capabilities/navigation.md, A walker passes through the unit it walks into), else the
+/// container that let it out while their bodies overlap (04-capabilities/navigation.md, A container
+/// stands still for the riders it lets out); the way it faces as it walks this tick, none for one
+/// that stands; its facing where it steps, as two walkers that step another way pass through each
+/// other; and whether a static body parted it this tick, which pins it against the other walkers. A
+/// unit that cannot walk, such as a tower or a building, is no collider: it is never pushed, and a
+/// walker meets it as `Other::Fixed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Collider {
     pub id: StableId,
@@ -38,6 +39,7 @@ pub(crate) struct Collider {
     pub(crate) room: Num,
     pub(crate) layer: Layer,
     pub(crate) tramples: bool,
+    pub(crate) surfaces: Surfaces,
     pub(crate) walking: bool,
     pub(crate) passing: bool,
     pub(crate) weight: Num,
@@ -128,6 +130,7 @@ impl Collider {
             layer: self.layer,
             radius: Distance::new(self.radius).expect("a collider's radius is a body's"),
             tramples: self.tramples,
+            surfaces: self.surfaces,
         }
     }
 

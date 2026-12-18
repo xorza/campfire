@@ -30,20 +30,6 @@ pub enum JoinError {
     NoSpectatorPlace,
 }
 
-/// Why a line of chat is refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum ChatTextError {
-    /// It holds nothing but whitespace.
-    #[error("a line of chat holds no text")]
-    Empty,
-    /// It holds more than `ChatText::MOST_CHARS` characters.
-    #[error("a line of chat holds too many characters")]
-    TooLong,
-    /// It holds a control character.
-    #[error("a line of chat holds a control character")]
-    Control,
-}
-
 /// Why a client refused a receipt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error, Serialize, Deserialize)]
 pub enum ReceiptRefusal {

@@ -43,11 +43,11 @@ pub struct LayoutWindow {
     pub draws: ByState<WindowDraw>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<WindowText>,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub passes: bool,
 }
 
@@ -202,15 +202,6 @@ impl<T: Default + PartialEq> ByState<T> {
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
-}
-
-/// Whether `value` is false, which a field of a flag leaves out.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's `skip_serializing_if` passes the field by reference"
-)]
-const fn is_false(value: &bool) -> bool {
-    !*value
 }
 
 /// A package's file is untrusted, so a layout `new` refuses fails to read.

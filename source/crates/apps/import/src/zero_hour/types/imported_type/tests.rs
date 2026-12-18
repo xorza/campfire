@@ -78,6 +78,18 @@ End
 Object Plummet
   Locomotor = SET_NORMAL FreeFall
 End
+Object Boat
+  Locomotor = SET_NORMAL BoatHull
+  Geometry = CYLINDER
+  GeometryMajorRadius = 6.5
+  GeometryHeight = 20.0
+End
+Object Amphibian
+  Locomotor = SET_NORMAL AmphibiousTreads
+  Geometry = CYLINDER
+  GeometryMajorRadius = 6.5
+  GeometryHeight = 20.0
+End
 Object Hover
   Locomotor = SET_NORMAL JetWings TankTreads
   Geometry = CYLINDER
@@ -329,6 +341,20 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
     assert_eq!(
         of("Hover").unwrap(),
         drives(half(61), int(90), half(13), int(20), Gait::Step)
+    );
+    // The boat moves by its hull on the surface water alone, and the amphibian by its treads on
+    // the ground and the water, each a cylinder of 6.5 by 20 (09-zero-hour.md, Water is a
+    // surface).
+    let on = |speed, turn_rate, surfaces: &[&str]| {
+        let mut unit = drives(speed, turn_rate, half(13), int(20), Gait::Step).into_unit();
+        let surfaces = surfaces.iter().map(|&name| declared(name)).collect();
+        unit.navigation = unit.navigation.and_then(|data| data.on(surfaces));
+        self::unit(unit)
+    };
+    assert_eq!(of("Boat").unwrap(), on(int(20), int(60), &["water"]));
+    assert_eq!(
+        of("Amphibian").unwrap(),
+        on(half(61), int(90), &["ground", "water"])
     );
     // Under the game's default gravity of 900 a second squared, the helicopter's lift of 120
     // lifts it not, so its flight is none the engine holds; under the shipped 64, it hovers at

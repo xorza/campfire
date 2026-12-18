@@ -24,6 +24,7 @@ use crate::view::effects::effect_steps::EffectSteps;
 use crate::view::effects::particle_quads::{GroupQuads, ParticleQuads, ParticleView, ViewAxes};
 use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::scorch_run::ScorchRun;
+use crate::view::effects::smudge_material::SmudgeMaterial;
 use crate::view::effects::stream_run::{StreamRun, StreamView};
 use crate::view::effects::tracer_run::{TracerRun, TracerView};
 use crate::view::effects::track_run::TrackRun;
@@ -65,9 +66,18 @@ pub(super) struct BeamMeshes {
 /// A draw group: its material, what it draws, by its place among the groups, and its mesh.
 #[derive(Debug)]
 pub(crate) struct GroupMesh {
-    material: Handle<FileMaterial>,
+    material: GroupMaterial,
     kind: GroupKind,
     drawn: GroupDrawn,
+}
+
+/// What a group draws with: a file material, or the smudges' material, whose mesh carries each
+/// vertex's jitter as its second texture coordinates (02-engine-core.md, A smudge bends what lies
+/// behind it).
+#[derive(Debug)]
+enum GroupMaterial {
+    File(Handle<FileMaterial>),
+    Smudges(Handle<SmudgeMaterial>),
 }
 
 /// What a group draws: particles, which no shadow falls on, and which the blended meshes are
@@ -267,8 +277,18 @@ impl GroupMesh {
     /// A group of `kind` drawn with `material`, of no mesh until it first holds a quad.
     pub(crate) const fn new(material: Handle<FileMaterial>, kind: GroupKind) -> Self {
         Self {
-            material,
+            material: GroupMaterial::File(material),
             kind,
+            drawn: GroupDrawn::Unmade,
+        }
+    }
+
+    /// The group of the smudges, drawn with `material`, which particles draw in, of no mesh
+    /// until it first holds a quad.
+    pub(crate) const fn smudges(material: Handle<SmudgeMaterial>) -> Self {
+        Self {
+            material: GroupMaterial::Smudges(material),
+            kind: GroupKind::Particles,
             drawn: GroupDrawn::Unmade,
         }
     }
@@ -322,7 +342,7 @@ impl GroupMesh {
         commands: &mut Commands<'_, '_>,
     ) -> DrawnGroup {
         let bounds = Self::bounds(quads);
-        let mesh = Mesh::new(
+        let mut mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::default(),
         )
@@ -333,15 +353,21 @@ impl GroupMesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, std::mem::take(&mut quads.uvs))
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, std::mem::take(&mut quads.colors))
         .with_inserted_indices(Indices::U32(std::mem::take(&mut quads.indices)));
+        if let GroupMaterial::Smudges(_) = self.material {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, std::mem::take(&mut quads.jitters));
+        }
         let mesh = meshes.add(mesh);
         let mut entity = commands.spawn((
             Mesh3d(mesh.clone()),
-            MeshMaterial3d(self.material.clone()),
             Transform::IDENTITY,
             Visibility::Inherited,
             NotShadowCaster,
             Pickable::IGNORE,
         ));
+        match &self.material {
+            GroupMaterial::File(material) => entity.insert(MeshMaterial3d(material.clone())),
+            GroupMaterial::Smudges(material) => entity.insert(MeshMaterial3d(material.clone())),
+        };
         match self.kind {
             GroupKind::Particles => entity.insert((NotShadowReceiver, bounds, NoAutoAabb)),
             GroupKind::Marks => entity.insert(NoFrustumCulling),
@@ -381,6 +407,11 @@ impl GroupMesh {
             mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)
         {
             std::mem::swap(colors, &mut quads.colors);
+        }
+        if let Some(VertexAttributeValues::Float32x2(jitters)) =
+            mesh.attribute_mut(Mesh::ATTRIBUTE_UV_1)
+        {
+            std::mem::swap(jitters, &mut quads.jitters);
         }
         if let Some(Indices::U32(indices)) = mesh.indices_mut() {
             std::mem::swap(indices, &mut quads.indices);

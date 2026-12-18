@@ -2,7 +2,7 @@
 // own shader draws it, and not drawn where its alpha is below its cutoff, as an alpha test is; its
 // blend and depth write are its pipeline's; and darkened by the match's fog. Its mesh's tag names
 // two places in the match's colors, each from 1, 0 for none: its wearer's, a player's or a team's,
-// in its low 16 bits, which its team paint colors it by, and its tint's, in the 15 above, which adds to its light as Zero
+// in its low 16 bits, which its wearer's paint colors it by, and its tint's, in the 15 above, which adds to its light as Zero
 // Hour's drawable tint does; its top bit draws every other pixel of it alone, in a checkerboard,
 // as a hiding unit draws at half opacity with no order among blended meshes and none of its own
 // parts showing through the others (02-engine-core.md, A hiding unit draws translucent).
@@ -17,7 +17,7 @@ import bevy_pbr::render::{
 
 struct FileBlend {
     cutoff: f32,
-    team: u32,
+    wearer: u32,
     fogged: u32,
 }
 
@@ -31,7 +31,7 @@ struct FileBlend {
 const TINT: u32 = 1u;
 const HALF: u32 = 0x80000000u;
 const HUE_MASK: u32 = 2u;
-// Below this, half a step of 8 bits under one, a texel's alpha marks its team's hue.
+// Below this, half a step of 8 bits under one, a texel's alpha marks its wearer's hue.
 const MASKED: f32 = 1.0 - 0.5 / 255.0;
 
 // sRGB's transfer, both ways, as the game's texels are recolored in sRGB.
@@ -72,11 +72,11 @@ fn to_rgb(hsv: vec3<f32>) -> vec3<f32> {
     return hsv.z * mix(vec3(1.0), p, hsv.y);
 }
 
-// `color` of the team's hue, and of its saturation times the team's, as Zero Hour shifts a texel's
+// `color` of the worn color's hue, and of its saturation times the worn color's, as Zero Hour shifts a texel's
 // hue in sRGB.
-fn hue_shift(color: vec3<f32>, team: vec3<f32>) -> vec3<f32> {
+fn hue_shift(color: vec3<f32>, worn: vec3<f32>) -> vec3<f32> {
     let own = to_hsv(to_srgb(color));
-    let theirs = to_hsv(to_srgb(team));
+    let theirs = to_hsv(to_srgb(worn));
     return to_linear(to_rgb(vec3(theirs.x, own.y * theirs.y, own.z)));
 }
 
@@ -88,21 +88,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         discard;
     }
     var pbr_input = pbr_input_from_standard_material(in, is_front);
-    let team_place = tag & 0xffffu;
+    let worn_place = tag & 0xffffu;
     var base = pbr_input.material.base_color;
-    // A hue mask's texture alpha is its team's mask, under the material's opacity, which is its
+    // A hue mask's texture alpha is its wearer's mask, under the material's opacity, which is its
     // alpha alone, as the game makes the texture opaque.
     let opacity = material.base_color.a;
-    if team_place != 0u {
-        let team = colors[team_place - 1u].rgb;
-        if (file_blend.team & TINT) != 0u {
-            base = vec4(base.rgb * team, base.a);
+    if worn_place != 0u {
+        let worn = colors[worn_place - 1u].rgb;
+        if (file_blend.wearer & TINT) != 0u {
+            base = vec4(base.rgb * worn, base.a);
         }
-        if (file_blend.team & HUE_MASK) != 0u && base.a < MASKED * opacity {
-            base = vec4(hue_shift(base.rgb, team), base.a);
+        if (file_blend.wearer & HUE_MASK) != 0u && base.a < MASKED * opacity {
+            base = vec4(hue_shift(base.rgb, worn), base.a);
         }
     }
-    if (file_blend.team & HUE_MASK) != 0u {
+    if (file_blend.wearer & HUE_MASK) != 0u {
         base.a = opacity;
     }
     pbr_input.material.base_color = alpha_discard(

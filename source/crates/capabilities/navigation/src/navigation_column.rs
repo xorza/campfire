@@ -7,7 +7,7 @@ use campfire_geometry::{BodyGrid, GridOrder, GridSearch, Indexed, Placed, Shape}
 use campfire_math::{Distance, Num, Vec3};
 use campfire_script::{AnyKeptRows, Checked, KeptRows, MaybeName, RowFill, Unit, View, ViewColumn};
 use campfire_sim::StableId;
-use campfire_units::{Body, Layer, MoveStep, WallBook};
+use campfire_units::{Body, Layer, MoveStep, Surfaces, WallBook};
 use campfire_values::{PathId, Team};
 use campfire_visibility::DataKind;
 
@@ -65,14 +65,15 @@ struct StandingBodies {
     gathered: Vec<Indexed<usize, StableId>>,
 }
 
-/// A body of `shape` on `layer` that would stand at `position`, and how far clear of each other
-/// body and wall.
+/// A body of `shape` on `layer` that would stand at `position`, how far clear of each other body
+/// and wall, and, for a unit that walks, its kind of walker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoomAsk {
     pub position: Vec3,
     pub shape: Shape,
     pub layer: Layer,
     pub gap: Num,
+    pub walker: Option<Walker>,
 }
 
 /// A search for room for a body of `shape` on `layer` on the points of `grid`, each a gap of the
@@ -172,17 +173,21 @@ impl NavigationColumn {
     }
 
     /// Whether `ask`'s shape has room at its position, as `view` read the match: within the
-    /// bounds, and grown by its gap, clear of the walls of its layer, of the living units of its
-    /// layer that stand, and of `spawning`, the bodies the call already spawns; with no
-    /// navigation, of the bounds and `spawning` alone (04-capabilities/navigation.md, Every body
-    /// is tested for room). A body of a deck's base over the deck asks on the deck's layer
-    /// (04-capabilities/navigation.md, A goal over a deck is on it).
+    /// bounds, and grown by its gap, clear of the walls of its layer but those of the surfaces its
+    /// walker moves on, of the living units of its layer that stand, and of `spawning`, the bodies
+    /// the call already spawns; a walker that does not move on the first surface stands, too,
+    /// only where its kind's walls leave its cell open, as those of no wall lie on the ground; with
+    /// no navigation, of the bounds and `spawning` alone (04-capabilities/navigation.md, Every body
+    /// is tested for room; 04-capabilities/navigation.md, A walker moves on its surfaces). A body
+    /// of a deck's base over the deck asks on the deck's layer (04-capabilities/navigation.md, A
+    /// goal over a deck is on it).
     pub fn room_for(view: &View, ask: RoomAsk, spawning: &[SpawningBody]) -> bool {
         let RoomAsk {
             position,
             shape,
             layer,
             gap,
+            walker,
         } = ask;
         let layer = view
             .column(|column: &Self| {
@@ -205,7 +210,14 @@ impl NavigationColumn {
             return false;
         }
         let room = view.column(|column: &Self| {
-            if column.walls.overlaps(placed, layer) {
+            let surfaces = walker.map_or(Surfaces::NONE, |walker| walker.surfaces);
+            if column.walls.overlaps(placed, layer, surfaces) {
+                return false;
+            }
+            let off_ground = walker.filter(|walker| !walker.grounded());
+            let kind = off_ground.zip(column.cells.as_ref());
+            let kind = kind.and_then(|(walker, cells)| cells.room_of(walker));
+            if kind.is_some_and(|walls| walls.walled_at(position)) {
                 return false;
             }
             let rows = column.rows.now();
@@ -251,6 +263,7 @@ impl NavigationColumn {
                 shape,
                 layer,
                 gap: grid.reach.gap(),
+                walker: search.walker,
             };
             Self::room_for(view, ask, spawning)
         };
@@ -313,7 +326,7 @@ impl NavigationColumn {
                 let walker = Walker {
                     layer: search.layer,
                     radius: Distance::from(radius),
-                    tramples: walker.tramples,
+                    ..walker
                 };
                 let Some(own) = cells.room_of(walker) else {
                     return WayTest::None;

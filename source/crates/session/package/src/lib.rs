@@ -46,4 +46,4 @@ pub use crate::mode_packages::{ModeBot, ModePackages};
 pub use crate::package::{Package, Script};
 pub use crate::package_text::PackageText;
 pub use crate::package_view::{PackageView, ViewKind};
-pub use crate::texts::Texts;
+pub use crate::texts::{ShownText, Texts};

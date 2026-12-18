@@ -10,6 +10,7 @@ use campfire_players::OrderUnits;
 use campfire_sim::{EntityIndex, Position};
 use campfire_units::{
     Deaths, ForcedMove, GroundPoint, Leaving, LivingSpawns, MapBook, RidersCalledOut, SeenBy,
+    Surfaces,
 };
 use campfire_values::TeamSet;
 use campfire_vision::Vision;
@@ -131,6 +132,7 @@ fn a_trained_unit_spawns_on_its_rally_points_side_of_its_producer_and_goes_there
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     MapBook::amend(&mut game, |_, map| map.bounds = bounds);
     Navigation::load_pathing(&mut game, Grid::new(Num::ONE, bounds).unwrap(), [walker]);
@@ -338,6 +340,7 @@ fn a_trained_unit_leaves_through_its_team_at_once_and_reaches_its_crowded_rally_
             layer: Layer::FIRST,
             radius: Distance::new(Num::HALF).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         };
         MapBook::amend(&mut game, |_, map| map.bounds = bounds);
         Navigation::load_pathing(&mut game, Grid::new(Num::ONE, bounds).unwrap(), [walker]);

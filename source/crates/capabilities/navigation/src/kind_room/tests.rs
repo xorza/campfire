@@ -1,6 +1,6 @@
 use campfire_geometry::{BodyBox, Bounds, Radius, Shape};
 use campfire_math::{SplitMix64, Vec3};
-use campfire_units::Layer;
+use campfire_units::{Layer, Surfaces};
 
 use super::*;
 
@@ -21,6 +21,7 @@ fn room(rule: &RoomRule, radius: Num) -> KindRoom {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     KindRoom::new(grid(), rule, walker)
 }

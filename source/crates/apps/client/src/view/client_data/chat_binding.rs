@@ -1,6 +1,6 @@
 use campfire_client_files::{ChatEntry, LayoutFile, WindowKind};
 use campfire_common::DeclaredName;
-use campfire_host::ChatText;
+use campfire_protocol::ChatText;
 use campfire_values::TextId;
 
 use crate::layout_bind_error::LayoutBindError;

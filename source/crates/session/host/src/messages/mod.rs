@@ -2,7 +2,6 @@
 
 pub(crate) mod chat_heard;
 pub(crate) mod chat_say;
-pub(crate) mod chat_text;
 pub(crate) mod dismissed;
 pub(crate) mod input_ack;
 pub(crate) mod input_message;

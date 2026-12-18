@@ -1,3 +1,4 @@
+use campfire_common::DeclaredName;
 use campfire_declarations::{
     BookCx, BookError, ById, ByIdBuilder, PatchError, Patched, PerId, Section, SectionTable,
 };
@@ -9,25 +10,46 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::gait::Gait;
 
-/// A unit type's `navigation` section: how it moves through a crowd, and its weight against
-/// another unit as the two part (04-capabilities/navigation.md, A unit moves by its kind of motion;
-/// 04-capabilities/navigation.md, A unit has a weight).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// A unit type's `navigation` section: how it moves through a crowd, its weight against another
+/// unit as the two part, and the surfaces it walks on, the mode's first alone when it names none
+/// (04-capabilities/navigation.md, A unit moves by its kind of motion;
+/// 04-capabilities/navigation.md, A unit has a weight; 04-capabilities/navigation.md, A walker
+/// moves on its surfaces).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UnitNavigationData {
     pub(crate) gait: Gait,
     pub(crate) weight: Num,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) surfaces: Option<Vec<DeclaredName>>,
 }
 
 impl UnitNavigationData {
-    /// A unit type's with no `navigation` section: one that steps, of weight 1.
+    /// A unit type's with no `navigation` section: one that steps, of weight 1, on the mode's
+    /// first surface.
     pub const DEFAULT: Self = Self {
         gait: Gait::Step,
         weight: Num::ONE,
+        surfaces: None,
     };
 
-    /// A unit of `gait` and `weight`; `None` for a weight that is not positive.
+    /// A unit of `gait` and `weight`, on the mode's first surface; `None` for a weight that is not
+    /// positive.
     pub fn new(gait: Gait, weight: Num) -> Option<Self> {
-        (weight > Num::ZERO).then_some(Self { gait, weight })
+        (weight > Num::ZERO).then_some(Self {
+            gait,
+            weight,
+            surfaces: None,
+        })
+    }
+
+    /// The same unit, on the surfaces `surfaces` names; `None` for none, as a walker moves on one
+    /// at least.
+    #[must_use]
+    pub fn on(self, surfaces: Vec<DeclaredName>) -> Option<Self> {
+        (!surfaces.is_empty()).then_some(Self {
+            surfaces: Some(surfaces),
+            ..self
+        })
     }
 
     /// The navigation of each unit type that stands with a `navigation` section.
@@ -38,21 +60,22 @@ impl UnitNavigationData {
     pub(crate) fn book(cx: &BookCx<'_>) -> Result<ById<UnitType, Self>, BookError> {
         let mut book = ByIdBuilder::default();
         for unit in cx.standing() {
-            book.set_some(unit.unit_type, unit.data.section::<Self>().copied());
+            book.set_some(unit.unit_type, unit.data.section::<Self>().cloned());
         }
         Ok(book.build())
     }
 
     /// The navigation of `unit_type` in `book`, `DEFAULT` for a type of none.
-    pub(crate) fn of(book: &ById<UnitType, Self>, unit_type: UnitType) -> Self {
-        book.get(unit_type).copied().unwrap_or(Self::DEFAULT)
+    pub(crate) fn of(book: &ById<UnitType, Self>, unit_type: UnitType) -> &Self {
+        static DEFAULT: UnitNavigationData = UnitNavigationData::DEFAULT;
+        book.get(unit_type).unwrap_or(&DEFAULT)
     }
 
     /// The gait of a unit of `unit_type` in `book`, `DEFAULT`'s for a unit of no type.
     pub(crate) fn gait_of(book: &ById<UnitType, Self>, unit_type: Option<&UnitType>) -> Gait {
-        unit_type
-            .map_or(Self::DEFAULT, |&unit_type| Self::of(book, unit_type))
-            .gait
+        unit_type.map_or(Self::DEFAULT.gait, |&unit_type| {
+            Self::of(book, unit_type).gait
+        })
     }
 }
 
@@ -68,17 +91,26 @@ pub struct UnitNavigationPatch {
     pub gait: Option<Gait>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weight: Option<Num>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surfaces: Option<Vec<DeclaredName>>,
 }
 
-/// Data is untrusted, so a weight that is not positive fails to read; a field the patch leaves out
-/// is `DEFAULT`'s.
+/// Data is untrusted, so a weight that is not positive, or a list of no surface, fails to read; a
+/// field the patch leaves out is `DEFAULT`'s.
 impl Patched for UnitNavigationData {
     type Patch = UnitNavigationPatch;
 
     fn from_patch(patch: UnitNavigationPatch) -> Result<Self, PatchError> {
         let gait = patch.gait.unwrap_or(Self::DEFAULT.gait);
         let weight = patch.weight.unwrap_or(Self::DEFAULT.weight);
-        Self::new(gait, weight).ok_or(PatchError::Refused("a unit's weight is positive"))
+        let data =
+            Self::new(gait, weight).ok_or(PatchError::Refused("a unit's weight is positive"))?;
+        match patch.surfaces {
+            None => Ok(data),
+            Some(surfaces) => data
+                .on(surfaces)
+                .ok_or(PatchError::Refused("a walker moves on a surface at least")),
+        }
     }
 }
 
@@ -104,8 +136,13 @@ mod tests {
 
     #[test]
     fn a_unit_steps_at_weight_1_unless_its_section_says_and_its_weight_is_positive() {
-        let read =
-            |gait, weight| UnitNavigationData::from_patch(UnitNavigationPatch { gait, weight });
+        let read = |gait, weight| {
+            UnitNavigationData::from_patch(UnitNavigationPatch {
+                gait,
+                weight,
+                surfaces: None,
+            })
+        };
         assert_eq!(read(None, None), Ok(UnitNavigationData::DEFAULT));
         assert_eq!(
             UnitNavigationData::DEFAULT,
@@ -116,5 +153,29 @@ mod tests {
         let refused = Err(PatchError::Refused("a unit's weight is positive"));
         assert_eq!(read(None, Some(Num::ZERO)), refused);
         assert_eq!(read(None, Some(-Num::ONE)), refused);
+        // Its surfaces as it names them, none refused.
+        let on = |surfaces: &[&str]| {
+            UnitNavigationData::from_patch(UnitNavigationPatch {
+                surfaces: Some(
+                    surfaces
+                        .iter()
+                        .map(|name| DeclaredName::new(name).unwrap())
+                        .collect(),
+                ),
+                ..UnitNavigationPatch::default()
+            })
+        };
+        let water = DeclaredName::new("water").unwrap();
+        assert_eq!(
+            on(&["water"]),
+            Ok(UnitNavigationData {
+                surfaces: Some(vec![water]),
+                ..UnitNavigationData::DEFAULT
+            })
+        );
+        assert_eq!(
+            on(&[]),
+            Err(PatchError::Refused("a walker moves on a surface at least"))
+        );
     }
 }

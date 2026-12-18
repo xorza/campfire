@@ -17,6 +17,9 @@ pub enum Job {
     /// Runs a singleplayer client's local server.
     #[name = "local-server"]
     LocalServer,
+    /// Runs the server a client hosts, which players join over the network.
+    #[name = "hosted-server"]
+    HostedServer,
     /// Waits on a UDP endpoint's socket and runs its packet sessions' timers.
     #[name = "net-endpoint"]
     Endpoint,
@@ -53,7 +56,7 @@ mod tests {
     #[test]
     fn each_job_has_its_own_name_whole() {
         let names: Vec<&str> = Job::ALL.iter().map(|job| job.name()).collect();
-        assert_eq!(names.len(), 13);
+        assert_eq!(names.len(), 14);
         let long: Vec<&str> = (names.iter().copied())
             .filter(|name| name.len() > Job::MAX_NAME)
             .collect();

@@ -22,7 +22,7 @@ use crate::command_line::ShellArgs;
 use crate::shell::ShellMode;
 use crate::shell::match_process::MatchProgram;
 use crate::shell::setup_binding::{BoundLayout, MapWindows, SetupBinding, SetupControl};
-use crate::shell::setup_state::SetupState;
+use crate::shell::setup_state::{SetupPlay, SetupState};
 use crate::shell::shell_maps::{ShellMap, ShellMaps};
 use crate::shell::shell_screen::ShellScreen;
 use crate::window_layouts::drawn_layout::DrawnLayout;
@@ -319,7 +319,12 @@ impl SetupScreenPlugin {
             (SetupControl::CancelMap, PointerButton::Primary) => {
                 *screen = ShellScreen::Setup { listed: None };
             }
-            (SetupControl::Back, PointerButton::Primary) => *screen = ShellScreen::MainMenu,
+            (SetupControl::Back, PointerButton::Primary) => {
+                *screen = match state.play() {
+                    SetupPlay::Skirmish => ShellScreen::MainMenu,
+                    SetupPlay::Host => ShellScreen::Lobby,
+                };
+            }
             (SetupControl::Begin, PointerButton::Primary) => {
                 let map = &maps.at(state.map).name;
                 let line = state.command_line(&binding.fields, map, &start.args);

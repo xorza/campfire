@@ -13,6 +13,7 @@ use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::format::map::terrain::{BlendShape, BlendTile};
+use crate::zero_hour::samples::declared;
 
 /// The map of `text`, read as the engine reads the sections the import writes.
 fn read_map(text: &str) -> MapData {
@@ -491,12 +492,14 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         );
     }
     // Its navigation's cells are the pathfinder's, of 10 m. Its cliffs, the game's cells
-    // [0, 0] and [3, 2] of 4 × 3, grow over [0, 0] to [1, 1] and [2, 1] to [3, 2]: the runs 0
-    // to 1 of row 0, 0 to 3 of row 1 and 2 to 3 of row 2. The game's row `y` of its 3 rows of
-    // samples spans z from −10 + 20 − 10 (y + 1) = −10 y to 10 − 10 y, as the heights' north
-    // west is (−10, −10), and column `x` x from −10 + 10 x. In the bounds, the walls are x
-    // −10 to 10 by z 0 to 10, x −10 to 30 by z −10 to 0, and x 10 to 30 by z −20 to −10 cut
-    // at the bounds' z −15.0174521.
+    // [0, 0] and [3, 2] of 4 × 3, grow over [0, 0] to [1, 1] and [2, 1] to [3, 2] but the
+    // cells [0, 0] and [1, 0], a corner of each under the standing water, which stay water:
+    // the cliffs' runs 0 to 3 of row 1 and 2 to 3 of row 2, and the water's 0 to 1 of row 0.
+    // The game's row `y` of its 3 rows of samples spans z from −10 + 20 − 10 (y + 1) = −10 y to
+    // 10 − 10 y, as the heights' north west is (−10, −10), and column `x` x from −10 + 10 x. In
+    // the bounds, the cliffs' walls are x −10 to 30 by z −10 to 0 and x 10 to 30 by z −20 to
+    // −10 cut at the bounds' z −15.0174521, and the water's, of the surface water, x −10 to 10
+    // by z 0 to 10 (09-zero-hour.md, Water is a surface).
     let navigation = map.section::<MapNavigationData>().unwrap();
     assert_eq!(navigation.cell, Num::int(10));
     // Its grid's cells are the partition's, of 40 m, with no brush, shrouded.
@@ -511,23 +514,26 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
             .to_vec()
     };
     let walls: Vec<_> = (navigation.walls.iter().cloned())
-        .map(|wall| wall.points)
+        .map(|wall| (wall.surface, wall.points))
         .collect();
     assert_eq!(
         walls,
         [
-            square([-10, 0, 10, 10]),
-            square([-10, -10, 30, 0]),
-            [[10, -15], [30, -15], [30, -10], [10, -10]]
-                .map(|[x, z]| {
-                    let z = if z == -15 {
-                        "-15.0174521".parse().unwrap()
-                    } else {
-                        Num::int(z)
-                    };
-                    MapPoint::Ground([Num::int(x), z])
-                })
-                .to_vec(),
+            (None, square([-10, -10, 30, 0])),
+            (
+                None,
+                [[10, -15], [30, -15], [30, -10], [10, -10]]
+                    .map(|[x, z]| {
+                        let z = if z == -15 {
+                            "-15.0174521".parse().unwrap()
+                        } else {
+                            Num::int(z)
+                        };
+                        MapPoint::Ground([Num::int(x), z])
+                    })
+                    .to_vec(),
+            ),
+            (Some(declared("water")), square([-10, 0, 10, 10])),
         ]
     );
     // The tank, a vehicle, drives on its treads, 30.5 m and 90° a second, a circle of √(4² + 3²) =

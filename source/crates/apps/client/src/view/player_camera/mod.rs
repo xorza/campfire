@@ -12,6 +12,7 @@ use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::{MouseButton, MouseScrollUnit, MouseWheel};
 use bevy::math::{Vec2, Vec3};
+use bevy::pbr::ScreenSpaceTransmission;
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
@@ -115,11 +116,14 @@ impl PlayerCameraPlugin {
             rig.put(start);
         }
         // No tonemapping: the default one needs lookup tables the client does not build with. With
-        // none, Bevy dithers nothing, so the dither its camera requires goes too.
+        // none, Bevy dithers nothing, so the dither its camera requires goes too. Its view copies
+        // what the opaque pass drew for the smudges, a frame of none copying nothing
+        // (02-engine-core.md, A smudge bends what lies behind it).
         commands.spawn((
             Camera3d::default(),
             Tonemapping::None,
             DebandDither::Disabled,
+            ScreenSpaceTransmission::default(),
             EXPOSURE,
             rig.transform(0.0),
         ));

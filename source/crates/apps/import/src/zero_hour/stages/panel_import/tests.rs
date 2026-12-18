@@ -161,7 +161,7 @@ fn a_set_places_its_converted_buttons_and_commands_with_their_images_and_keys() 
         panel.texts,
         BTreeMap::from([(
             "tip-action-train-americavehicledozer".to_owned(),
-            "Builds\nRepairs".to_owned()
+            TextPattern::from("Builds\nRepairs")
         )])
     );
     let sold = &panel.grid.commands[&PanelCommand::Sell];

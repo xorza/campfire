@@ -8,7 +8,7 @@ use campfire_geometry::{BodyBox, Bounds, Grid, Shape};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{Kind, Scale};
 use campfire_sim::IdAllocator;
-use campfire_units::{Layer, MapBook, Wall};
+use campfire_units::{Layer, MapBook, Surfaces, Wall};
 use campfire_values::Team;
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, Throughput};
@@ -114,6 +114,7 @@ fn pathing_grid(c: &mut Criterion) {
             layer: Layer::FIRST,
             radius: Distance::new(KernelScene::centimeters(cm)).expect("a bench's radius"),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         })
         .collect();
     let mut grid = PathingGrid::new(scene_cells(span), walkers, &WallGrid::default());
@@ -179,6 +180,7 @@ impl WalledScene {
             .into_iter()
             .map(|area| Wall {
                 layer: Layer::FIRST,
+                surface: None,
                 area,
             })
             .collect();
@@ -186,6 +188,7 @@ impl WalledScene {
             layer: Layer::FIRST,
             radius: Distance::new(KernelScene::centimeters(HERO_RADIUS)).expect("a bench's radius"),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         };
         let walkers = WalkerKinds::from([walker]);
         let mut grid = PathingGrid::new(

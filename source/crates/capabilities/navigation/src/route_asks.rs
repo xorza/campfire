@@ -11,6 +11,7 @@ use campfire_values::Team;
 
 use crate::body_index::BodyIndex;
 use crate::crowd_costs::{CrowdCosts, CrowdWalls};
+use crate::footing::Footing;
 use crate::group_box::GroupBox;
 use crate::party::Party;
 use crate::pathing_grid::PathingGrid;
@@ -29,7 +30,11 @@ pub(crate) type Asking = (
     &'static StableId,
     &'static Position,
     RouteMut,
-    (Option<&'static Body>, Has<Trampler>),
+    (
+        Option<&'static Body>,
+        Has<Trampler>,
+        Option<&'static Footing>,
+    ),
     Option<&'static Team>,
     &'static Progress,
     Option<&'static Leaving>,

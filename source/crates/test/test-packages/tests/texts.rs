@@ -2,7 +2,7 @@
 //! package, else the package's own.
 
 use campfire_package::{
-    Language, LoadError, LoadProblem, LocalePackage, LocaleProblem, PackageRef, Texts,
+    Language, LoadError, LoadProblem, LocalePackage, LocaleProblem, PackageRef, ShownText, Texts,
 };
 use campfire_test_packages::{Edit, PackageTree};
 use campfire_values::{PackageName, TextId};
@@ -32,8 +32,13 @@ fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
     let packages = load(&edited(&base, [])).unwrap();
     let name = TextId::new("hero-name").unwrap();
     let texts = Texts::new(&packages.read(), &[german(&base, []).unwrap()]).unwrap();
-    let text =
-        |package, language_text| texts.text(&named(package), &name, &language(language_text));
+    let text = |package, language_text| {
+        texts.text(ShownText {
+            package: &named(package),
+            id: &name,
+            language: &language(language_text),
+        })
+    };
     // German from the locale package; English, the hero's own; French, which no package gives,
     // in the hero's own.
     assert_eq!(text("hero-husk", "de").as_deref(), Some("Hülse"));
@@ -43,7 +48,11 @@ fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
     // No message of that id, and no package of that name, give none.
     let title = TextId::new("hero-title").unwrap();
     assert_eq!(
-        texts.text(&named("hero-husk"), &title, &language("en")),
+        texts.text(ShownText {
+            package: &named("hero-husk"),
+            id: &title,
+            language: &language("en")
+        }),
         None
     );
     assert_eq!(text("hero-nobody", "en"), None);
@@ -52,7 +61,11 @@ fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
     let texts = Texts::new(&packages.read(), &[]).unwrap();
     assert_eq!(
         texts
-            .text(&named("hero-husk"), &name, &language("de"))
+            .text(ShownText {
+                package: &named("hero-husk"),
+                id: &name,
+                language: &language("de")
+            })
             .as_deref(),
         Some("Husk")
     );
@@ -66,13 +79,21 @@ fn a_heros_name_reads_in_the_players_language_or_else_in_the_heros_own() {
     let texts = Texts::new(&packages.read(), &[german(&base, []).unwrap()]).unwrap();
     assert_eq!(
         texts
-            .text(&named("hero-husk"), &name, &language("de"))
+            .text(ShownText {
+                package: &named("hero-husk"),
+                id: &name,
+                language: &language("de")
+            })
             .as_deref(),
         Some("Hüllenwesen")
     );
     assert_eq!(
         texts
-            .text(&named("hero-gale"), &name, &language("de"))
+            .text(ShownText {
+                package: &named("hero-gale"),
+                id: &name,
+                language: &language("de")
+            })
             .as_deref(),
         Some("Bö")
     );
@@ -128,4 +149,43 @@ fn a_locale_package_translates_only_the_messages_of_the_packages_it_depends_on()
     // A mode is no locale package.
     let mode = LocalePackage::read(&edited(&base, []).files().unwrap()).unwrap_err();
     assert!(matches!(*mode.problem, LoadProblem::WrongKind), "{mode}");
+}
+
+#[test]
+fn a_text_takes_its_arguments_by_name_as_numbers() {
+    let base = moba::tree();
+    let coins = (
+        "moba/heroes/husk/locale/en.ftl",
+        Edit::Append(
+            "hero-coins = { $coins ->\n    [one] One coin\n   *[other] { $coins } coins\n}\n",
+        ),
+    );
+    let packages = load(&edited(&base, [coins])).unwrap();
+    let texts = Texts::new(&packages.read(), &[]).unwrap();
+    let (package, id, language) = (
+        named("hero-husk"),
+        TextId::new("hero-coins").unwrap(),
+        language("en"),
+    );
+    let shown = ShownText {
+        package: &package,
+        id: &id,
+        language: &language,
+    };
+    let write = |args: &[(&str, i64)]| {
+        let mut out = String::from("> ");
+        let wrote = texts.write(shown, args, &mut out);
+        (wrote, out)
+    };
+    // A number selects its plural's variant, and shows with no isolation marks around it.
+    assert_eq!(write(&[("coins", 1)]), (true, "> One coin".to_owned()));
+    assert_eq!(write(&[("coins", 3)]), (true, "> 3 coins".to_owned()));
+    // An argument the text does not name changes nothing; one it names and is not given leaves
+    // the text as it was, as does the text of no argument.
+    assert_eq!(
+        write(&[("gems", 2), ("coins", 3)]),
+        (true, "> 3 coins".to_owned())
+    );
+    assert_eq!(write(&[]), (false, "> ".to_owned()));
+    assert_eq!(texts.text(shown), None);
 }

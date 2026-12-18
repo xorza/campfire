@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 
 use campfire_client_files::{
-    BarWindows, ByState, ControlBar, LayoutFile, LayoutWindow, PixelRect, ShortcutBar,
+    BarTexts, BarWindows, ByState, ControlBar, LayoutFile, LayoutWindow, PixelRect, ShortcutBar,
     ShortcutButton, TextAlign, WindowKind, WindowText,
 };
 use campfire_common::DeclaredName;
+use campfire_values::TextId;
 
 use crate::layout_bind_error::LayoutBindError;
 use crate::view::client_data::bar_binding::{
@@ -80,6 +81,10 @@ fn bar() -> ControlBar {
             perks: name("perks"),
             beacon: name("beacon"),
             diplomacy: name("diplomacy"),
+        },
+        texts: BarTexts {
+            funds: TextId::new("control-bar-funds").unwrap(),
+            site: TextId::new("control-bar-site").unwrap(),
         },
         shortcuts: BTreeMap::from([(
             name("america"),

@@ -73,8 +73,9 @@ pub struct SliderBoxes {
 /// A list box: the look of its selected row in each of the list's states, its columns' widths,
 /// each a percent of its rows' width, its rows' start `rows_top` below its top and the pixels
 /// between each row's text and the next, `row_gap`, and its scroll bar, none for a list of none,
-/// whose column then spans the scroll bar's place; its own looks draw under its rows, its text's
-/// size, margin and shadow its rows' (02-engine-core.md, A list's rows are its screen's).
+/// whose column then spans the scroll bar's place; whether its view follows its last row as rows
+/// come while it shows it, as a chat's; its own looks draw under its rows, its text's size, margin
+/// and shadow its rows' (02-engine-core.md, A list's rows are its screen's).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListBox {
@@ -84,6 +85,8 @@ pub struct ListBox {
     pub row_gap: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scroll_bar: Option<ScrollBar>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follows_end: bool,
 }
 
 /// A list's scroll bar down its right edge, `width` wide and `inset` in from its right, top and

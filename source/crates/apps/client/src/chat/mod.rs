@@ -27,8 +27,9 @@ use bevy::ui::widget::{Text, TextShadow};
 use bevy::ui::{FlexDirection, Node, PositionType, Val};
 use campfire_client_files::MessageLines;
 use campfire_common::ErrorReport;
-use campfire_host::{ChatHeard, ChatSay, ChatText, ChatTextError, ChatTo, JoinState};
+use campfire_host::{ChatHeard, ChatSay, ChatTo, JoinState};
 use campfire_net::ClientChat;
+use campfire_protocol::{ChatText, TrimmedTextError};
 use tracing::warn;
 
 use crate::client_packages::ClientPackages;
@@ -258,7 +259,7 @@ impl ChatPlugin {
         entry.clear();
         match ChatText::new(&line) {
             Ok(text) => chat.say(ChatSay { to, text }),
-            Err(ChatTextError::Empty) => {}
+            Err(TrimmedTextError::Empty) => {}
             Err(problem) => {
                 warn!(error = %ErrorReport::of(&problem), "a line of chat is not sent");
             }

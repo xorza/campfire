@@ -20,6 +20,7 @@ use crate::altitude::Altitude;
 use crate::arrived_at::ArrivedAt;
 use crate::body_index::BodyIndex;
 use crate::flight_data::{FlightData, FlightRise};
+use crate::footing::Footing;
 use crate::landing_book::LandingBook;
 use crate::pathing_grid::PathingGrid;
 use crate::route_budget::RouteBudget;
@@ -165,7 +166,7 @@ impl Fliers {
                 &mut FlightGoal,
                 Option<&ArrivedAt>,
                 Walk,
-                Has<Trampler>,
+                (Has<Trampler>, Option<&Footing>),
             ),
             Without<Dead>,
         >,
@@ -175,7 +176,9 @@ impl Fliers {
             return;
         };
         let LandingBook(landing) = *landing;
-        for (entity, position, body, mut goal, arrived, mut walk, tramples) in &mut fliers {
+        for (entity, position, body, mut goal, arrived, mut walk, (tramples, footing)) in
+            &mut fliers
+        {
             let at = position.get();
             let found = match *goal {
                 FlightGoal::Land => None,
@@ -192,10 +195,12 @@ impl Fliers {
             }
             let point = 'found: {
                 let radius = body.map_or(Some(Num::ZERO), |body| body.radius());
+                let surfaces = Footing::surfaces(footing);
                 let walker = radius.map(|radius| Walker {
                     layer: Layer::FIRST,
                     radius: Distance::new(radius).expect("a body's radius is from 0"),
                     tramples,
+                    surfaces,
                 });
                 let Some((radius, clearance)) =
                     radius.zip(walker.and_then(|walker| grid.serving(walker)))
@@ -229,6 +234,7 @@ impl Fliers {
                     layer: Layer::FIRST,
                     radius: Distance::new(probe).expect("a probe's radius or a body's is from 0"),
                     tramples,
+                    surfaces,
                 };
                 let circle = Radius::new(probe).map_or(Shape::POINT, Shape::Circle);
                 let probe_clears = |point: Vec3| {

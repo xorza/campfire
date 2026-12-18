@@ -675,6 +675,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `layers` | navigation | since 1.0 |
+| `surfaces` | navigation | since 1.0 |
 | `spawn_tags` | navigation | since 1.0 |
 | `moves` | navigation | since 1.0 |
 | `crossing` | navigation | since 1.0 |

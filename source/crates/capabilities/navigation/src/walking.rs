@@ -21,6 +21,7 @@ use crate::body_index::BodyIndex;
 use crate::braked_step::{Braked, BrakedStep};
 use crate::crowd_book::CrowdBook;
 use crate::crush_spec::CrushSpec;
+use crate::footing::Footing;
 use crate::hemmed::Hemmed;
 use crate::movement_model::MovementModel;
 use crate::pathing_grid::PathingGrid;
@@ -115,7 +116,7 @@ impl Walking {
                     &UnitType,
                     Option<&Body>,
                     Option<(&mut ZeroHourDrive, &mut Turning)>,
-                    Has<Trampler>,
+                    (Has<Trampler>, Option<&Footing>),
                 ),
                 (Option<&UnitTags>, Option<&Team>, &Leaving),
                 &mut BrakedStep,
@@ -186,7 +187,7 @@ impl Walking {
             mut route,
             (mut progress, mut arrived, mut depth, mut hemmed),
             (step, turn, accel, pace),
-            (unit_type, body, drive, tramples),
+            (unit_type, body, drive, (tramples, footing)),
             (tags, ..),
             mut last,
             forced,
@@ -235,7 +236,7 @@ impl Walking {
                 Going { way, .. },
             )) = brake
             {
-                let walker = Walker::walking(body, tramples);
+                let walker = Walker::walking(body, tramples, footing);
                 let free = |to: Vec3| {
                     grid.as_deref().is_none_or(|grid| {
                         let walkable = Walkable::of(grid.clearance(walker), &statics);
@@ -270,7 +271,7 @@ impl Walking {
                         drive.expect("a walker of a Zero Hour locomotor carries its drive");
                     let clearance = grid
                         .as_deref()
-                        .map(|grid| grid.clearance(Walker::walking(body, tramples)));
+                        .map(|grid| grid.clearance(Walker::walking(body, tramples, footing)));
                     let mover = mover.by(DriveSet::of(status));
                     let mut driver = ZeroHourDriver {
                         mover: &mover,

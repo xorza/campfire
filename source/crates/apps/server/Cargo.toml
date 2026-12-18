@@ -9,7 +9,6 @@ kind = "app"
 
 [dependencies]
 bevy_app.workspace = true
-bevy_ecs.workspace = true
 campfire-bots.workspace = true
 campfire-common.workspace = true
 campfire-console.workspace = true
@@ -17,7 +16,7 @@ campfire-host.workspace = true
 campfire-log.workspace = true
 campfire-logging.workspace = true
 campfire-mode.workspace = true
-campfire-net = { workspace = true, features = ["udp"] }
+campfire-net = { workspace = true, features = ["hosting"] }
 campfire-net-core.workspace = true
 campfire-net-endpoint.workspace = true
 campfire-net-port-map.workspace = true
@@ -26,7 +25,6 @@ campfire-package.workspace = true
 campfire-package-disk.workspace = true
 campfire-platform.workspace = true
 campfire-protocol.workspace = true
-campfire-relays.workspace = true
 campfire-runner.workspace = true
 campfire-store.workspace = true
 campfire-visibility.workspace = true
@@ -49,7 +47,6 @@ campfire-host = { workspace = true, features = ["internals"] }
 campfire-net = { workspace = true, features = ["internals"] }
 campfire-net-payload = { workspace = true, features = ["internals"] }
 campfire-protocol = { workspace = true, features = ["internals"] }
-campfire-relays = { workspace = true, features = ["internals"] }
 campfire-store = { workspace = true, features = ["internals"] }
 campfire-test-packages.workspace = true
 

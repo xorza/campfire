@@ -4,7 +4,7 @@ use campfire_bots::BotScriptError;
 use campfire_client_files::ClientFileError;
 use campfire_common::{DeclaredName, ExitStatus};
 use campfire_host::{KeyFileError, OrderFileError};
-use campfire_net::LocalServerError;
+use campfire_net::{HostedServerError, LocalServerError};
 use campfire_net_socket::BindError;
 use campfire_package::LoadError;
 use campfire_package_format::ContentError;
@@ -39,6 +39,14 @@ pub(crate) enum ClientLaunchError {
     DataDir(#[from] DataDirError),
     #[error("the local server does not start")]
     LocalServer(#[from] LocalServerError),
+    #[error("the hosted server does not start")]
+    HostedServer(#[from] HostedServerError),
+    /// The OS's routes, which give the host's address on its LAN, do not read.
+    #[error("the host's address on its LAN does not read")]
+    HostAddress(#[source] io::Error),
+    /// The OS holds no default route, so the host has no address on a LAN to list.
+    #[error("the host has no route out, so no address on a LAN to list")]
+    NoHostAddress,
     #[error("the mode does not run at the listing's rate")]
     Rate(#[from] TermsError),
     #[error("the client's socket does not open")]
@@ -113,6 +121,9 @@ impl ClientLaunchError {
             | Self::Key(_)
             | Self::DataDir(_)
             | Self::LocalServer(_)
+            | Self::HostedServer(_)
+            | Self::HostAddress(_)
+            | Self::NoHostAddress
             | Self::Socket(_)
             | Self::Shell(_) => ExitStatus::Failure,
         }
@@ -146,6 +157,7 @@ mod tests {
             ),
             (ClientLaunchError::Team(team), ExitStatus::Usage),
             (ClientLaunchError::DataDir(locked), ExitStatus::Failure),
+            (ClientLaunchError::NoHostAddress, ExitStatus::Failure),
         ] {
             assert_eq!(error.status(), status, "{error}");
         }

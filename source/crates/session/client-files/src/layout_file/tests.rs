@@ -152,6 +152,7 @@ fn a_layout_reads_as_it_writes_and_finds_its_windows_by_name() {
             down: images(120),
             thumb: images(128),
         }),
+        follows_end: true,
     };
     let list_box = LayoutWindow {
         kind: WindowKind::ListBox(Box::new(list.clone())),
@@ -167,6 +168,7 @@ fn a_layout_reads_as_it_writes_and_finds_its_windows_by_name() {
             list: ListBox {
                 scroll_bar: None,
                 columns: vec![100],
+                follows_end: false,
                 ..list
             },
             list_draws: only(WindowDraw::Image(icon(136))),
@@ -286,6 +288,7 @@ fn a_layout_refuses_no_window_a_parent_after_its_child_and_a_name_twice() {
             down: ByState::default(),
             thumb: ByState::default(),
         }),
+        follows_end: false,
     };
     let text = WindowText {
         id: None,

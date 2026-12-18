@@ -28,12 +28,15 @@ pub struct PlayerSlotBot {
     pub play: BotPlay,
 }
 
-/// What plays a server's bot: an order script, its names resolved, or a bot of the mode, which
-/// thinks (08-sessions.md, A mode names its bots).
+/// What plays a server's bot: an order script, its names resolved, or the mode's bot `name`,
+/// which thinks (08-sessions.md, A mode names its bots).
 #[derive(Debug, Clone)]
 pub enum BotPlay {
     Orders(BotScript),
-    Thinks(ThinkingBot),
+    Thinks {
+        name: DeclaredName,
+        bot: ThinkingBot,
+    },
 }
 
 /// A player slot the plan gives a bot, and what plays it as the command line names it, its names
@@ -69,8 +72,11 @@ impl ServerBots {
                 let play = match plan {
                     BotPlan::Orders(script) => BotPlay::Orders(BotScript::new(&script, &names)?),
                     BotPlan::Mode(name) => {
-                        let bot = packages.bot(&name).ok_or(ServerBotsError::NoBot(name))?;
-                        BotPlay::Thinks(ThinkingBot::new(bot))
+                        let Some(bot) = packages.bot(&name) else {
+                            return Err(ServerBotsError::NoBot(name));
+                        };
+                        let bot = ThinkingBot::new(bot);
+                        BotPlay::Thinks { name, bot }
                     }
                 };
                 Ok(PlayerSlotBot { player_slot, play })
@@ -84,6 +90,21 @@ impl ServerBots {
             takeover,
             books: Arc::clone(books),
         })
+    }
+}
+
+impl ServerBots {
+    /// The name of the mode's bot that plays `player_slot` from the start; none of a player slot
+    /// an order script plays, or that the plan gives no bot.
+    pub fn name_of(&self, player_slot: PlayerSlot) -> Option<&DeclaredName> {
+        let bot = self
+            .player_slots
+            .iter()
+            .find(|bot| bot.player_slot == player_slot)?;
+        match &bot.play {
+            BotPlay::Thinks { name, .. } => Some(name),
+            BotPlay::Orders(_) => None,
+        }
     }
 }
 
@@ -145,5 +166,14 @@ mod tests {
         assert_eq!(mode("walk"), Ok(1));
         let run = DeclaredName::new("run").unwrap();
         assert_eq!(mode("run"), Err(ServerBotsError::NoBot(run)));
+        // A slot of the mode's bot is named by it; one of an order script, or of no bot, by none.
+        let walk = DeclaredName::new("walk").unwrap();
+        let planned = [
+            PlannedBot::orders(0, script("creep")),
+            PlannedBot::mode(1, walk.clone()),
+        ];
+        let named = ServerBots::new(planned, None, &packages).unwrap();
+        let names = [0, 1, 2].map(|slot| named.name_of(PlayerSlot::new(slot)).cloned());
+        assert_eq!(names, [None, Some(walk), None]);
     }
 }

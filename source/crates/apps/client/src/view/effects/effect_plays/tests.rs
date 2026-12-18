@@ -29,9 +29,7 @@ fn a_type_plays_the_death_end_trail_and_stream_its_look_names_of_those_the_book_
         step = 0.033333335
         cap = 10
         [systems.smoke]
-        blend = { mode = "alpha" }
-        texture = "client/textures/smoke.ktx2"
-        draw = { kind = "square", facing = "camera", layers = 1 }
+        draw = { kind = "painted", texture = "client/textures/smoke.ktx2", blend = { mode = "alpha" }, shape = { kind = "square", facing = "camera", layers = 1 } }
         up_towards_emitter = false
         above_ground_only = false
         angle = [0.0, 0.0]

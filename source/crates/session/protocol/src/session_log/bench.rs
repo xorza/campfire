@@ -88,6 +88,7 @@ impl TickPackets {
                     session_id,
                     seed_contribution: SeedContribution::new([4; 32]),
                     expiration: TestKey::NOW + 86_400,
+                    name: None,
                 };
                 Delegation::sign(
                     &TestKey::signer(key(player_slot, 0)),

@@ -11,6 +11,7 @@ use campfire_sim::{
 use campfire_units::{Body, DashTo, Dead, Destination, ForcedMove, Goal, MapBook};
 
 use crate::body_index::BodyIndex;
+use crate::footing::Footing;
 use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
 use crate::route::{Route, RouteMut};
@@ -60,7 +61,7 @@ impl ForcedMoves {
                         &mut ForcedMove,
                         Option<&Body>,
                         Option<&mut DashDelivering>,
-                        Has<Trampler>,
+                        (Has<Trampler>, Option<&Footing>),
                         Option<&mut ZeroHourDrive>,
                     ),
                     Without<Dead>,
@@ -77,13 +78,13 @@ impl ForcedMoves {
             order.sort(moving.iter().map(|(entity, &id, ..)| Keyed { id, entity }))
         };
         for &Keyed { entity, .. } in ordered {
-            let (at, mut forced, body, tramples) = {
+            let (at, mut forced, walker) = {
                 let moving = units.p1();
-                let (_, _, &at, &forced, body, _, tramples, _) =
+                let (_, _, &at, &forced, body, _, (tramples, footing), _) =
                     moving.get(entity).expect("a unit in the order");
-                (at, forced, body.copied(), tramples)
+                let walker = Walker::walking(body, tramples, footing);
+                (at, forced, walker)
             };
-            let walker = Walker::walking(body.as_ref(), tramples);
             let ground = |point: Vec3| Vec3::new(point.x, at.y, point.z);
             let goal = match forced {
                 ForcedMove::Dash {

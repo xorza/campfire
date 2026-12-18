@@ -2,7 +2,9 @@ use std::hint::black_box;
 use std::num::NonZeroU8;
 
 use bevy::math::{Affine3A, Vec3};
-use campfire_client_files::{ParticleDraw, ParticleFacing, ParticleSystem, Spread};
+use campfire_client_files::{
+    Blend, ParticleDraw, ParticleFacing, ParticleShape, ParticleSystem, Spread,
+};
 use campfire_measure::{Kind, Scale};
 use campfire_values::PackagePath;
 use criterion::Criterion;
@@ -30,16 +32,20 @@ pub(crate) fn build(c: &mut Criterion) {
     let burst = Spread::of((PARTICLES / GROUPS) as f32);
     let systems = names.iter().enumerate().map(|(at, &text)| {
         let texture = format!("client/textures/{text}.ktx2");
+        let shape = ParticleShape::Square {
+            facing: if at % 2 == 0 {
+                ParticleFacing::Ground
+            } else {
+                ParticleFacing::Camera
+            },
+            layers: NonZeroU8::MIN,
+        };
         let drawn = ParticleSystem {
             rank: None,
-            texture: PackagePath::parse(&texture).expect("a texture's path"),
-            draw: ParticleDraw::Square {
-                facing: if at % 2 == 0 {
-                    ParticleFacing::Ground
-                } else {
-                    ParticleFacing::Camera
-                },
-                layers: NonZeroU8::MIN,
+            draw: ParticleDraw::Painted {
+                texture: PackagePath::parse(&texture).expect("a texture's path"),
+                blend: Blend::Alpha,
+                shape,
             },
             burst_count: burst,
             system_lifetime: 1,

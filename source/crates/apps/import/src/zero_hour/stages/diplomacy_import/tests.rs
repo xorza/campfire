@@ -34,7 +34,9 @@ fn convert(missing: &str) -> Result<(DiplomacyImport, Vec<(String, String)>), Ze
     let (mut panel, mut losses) = (PanelImport::default(), LossLog::default());
     let mut import = sources.import(&mut panel, &mut losses);
     let screen = DiplomacyImport::convert(&layout, &start, &mut import)?;
-    let texts = import.texts.into_iter().collect();
+    let texts = (import.texts.into_iter())
+        .map(|(id, text)| (id, text.text().unwrap().to_owned()))
+        .collect();
     Ok((screen, texts))
 }
 

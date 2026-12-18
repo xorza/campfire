@@ -2,8 +2,9 @@ use std::ffi::OsString;
 use std::mem;
 
 use bevy::ecs::resource::Resource;
-use campfire_client_files::{OptionValues, SetupMenuFields};
+use campfire_client_files::{OptionValues, SetupMenuFields, SetupSeat};
 use campfire_common::{DeclaredName, MapName};
+use campfire_host::ClientLayout;
 use campfire_mode::OptionData;
 use campfire_values::Scalar;
 
@@ -11,13 +12,25 @@ use crate::command_line::ShellArgs;
 use crate::shell::pick_holders::PickHolders;
 
 /// What the player set up of a match, by the rows of the mode's setup: the place of its map among
-/// the setup's, each player slot, the first the player's own, and the row of each option, or
-/// whether its check box is checked, 0 or 1.
+/// the setup's, each player slot, the first the player's own, the row of each option, or whether
+/// its check box is checked, 0 or 1, and, of a session to host, the skirmish's setup it keeps.
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SetupState {
     pub(crate) map: usize,
     pub(crate) slots: Vec<SlotState>,
     pub(crate) options: Vec<usize>,
+    /// The skirmish's setup as the player left it, while the setup hosts, which a skirmish's
+    /// setup opens to again, as Zero Hour keeps its skirmish's and its network game's apart.
+    skirmish: Option<Box<Self>>,
+}
+
+/// What the setup's start plays: a skirmish on a local server, whose open and closed slots alike
+/// stay empty; or a session the player hosts, which waits for a player in each open slot
+/// (02-engine-core.md, A host's Open waits for a player).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SetupPlay {
+    Skirmish,
+    Host,
 }
 
 /// What a player slot takes: its player's row; the value of each of its picks, by its place among
@@ -32,9 +45,9 @@ pub(crate) struct SlotState {
 }
 
 impl SetupState {
-    /// The setup as the shell opens it: the first map, the first bot against the player, every
-    /// other slot empty, and each option at its default of `defaults`, its first row when no row
-    /// gives that.
+    /// The setup as the shell opens it: a skirmish on the first map, the first bot against the
+    /// player, every other slot empty, and each option at its default of `defaults`, its first row
+    /// when no row gives that.
     pub(crate) fn new(setup: &SetupMenuFields, defaults: &[Scalar]) -> Self {
         let slot = SlotState {
             player: 0,
@@ -43,7 +56,7 @@ impl SetupState {
             start: None,
         };
         let mut slots = vec![slot; setup.slots.len()];
-        let bot = setup.players.iter().position(|player| player.bot.is_some());
+        let bot = (setup.players.iter()).position(|player| player.seat.bot().is_some());
         if let (Some(slot), Some(bot)) = (slots.get_mut(1), bot) {
             slot.player = bot;
         }
@@ -59,6 +72,35 @@ impl SetupState {
             map: 0,
             slots,
             options,
+            skirmish: None,
+        }
+    }
+
+    /// What the setup's start plays.
+    pub(crate) const fn play(&self) -> SetupPlay {
+        match self.skirmish {
+            Some(_) => SetupPlay::Host,
+            None => SetupPlay::Skirmish,
+        }
+    }
+
+    /// Opens the setup to play `play`: a skirmish as it was last set up; or a session to host, of
+    /// the skirmish's map and options, every slot but the player's own open where the setup
+    /// offers an open row, as Zero Hour's host opens its game's options anew.
+    pub(crate) fn open_to(&mut self, setup: &SetupMenuFields, play: SetupPlay) {
+        let skirmish = self
+            .skirmish
+            .take()
+            .map_or_else(|| self.clone(), |skirmish| *skirmish);
+        *self = skirmish.clone();
+        if play == SetupPlay::Host {
+            self.skirmish = Some(Box::new(skirmish));
+            let open = (setup.players.iter()).position(|player| player.seat == SetupSeat::Open);
+            if let Some(open) = open {
+                for slot in 1..self.slots.len() {
+                    self.set_player(setup, slot, open);
+                }
+            }
         }
     }
 
@@ -67,13 +109,24 @@ impl SetupState {
         (option.value(option.default_place())).expect("an option's default is one of its values")
     }
 
-    /// Whether a player holds the slot at `slot`: the player's own, or one of a bot.
+    /// Whether a player holds the slot at `slot`: the player's own, one of a bot, or, of a hosted
+    /// session, one it waits for.
     pub(crate) fn holds(&self, setup: &SetupMenuFields, slot: usize) -> bool {
-        slot == 0 || self.bot(setup, slot).is_some()
+        slot == 0 || self.bot(setup, slot).is_some() || self.waits(setup, slot)
+    }
+
+    fn seat<'a>(&self, setup: &'a SetupMenuFields, slot: usize) -> &'a SetupSeat {
+        &setup.players[self.slots[slot].player].seat
     }
 
     fn bot<'a>(&self, setup: &'a SetupMenuFields, slot: usize) -> Option<&'a DeclaredName> {
-        setup.players[self.slots[slot].player].bot.as_ref()
+        self.seat(setup, slot).bot()
+    }
+
+    /// Whether the hosted session waits for a player in the slot at `slot`, one of an open row
+    /// past the player's own.
+    fn waits(&self, setup: &SetupMenuFields, slot: usize) -> bool {
+        self.skirmish.is_some() && slot > 0 && *self.seat(setup, slot) == SetupSeat::Open
     }
 
     /// How many players the match starts with.
@@ -151,16 +204,26 @@ impl SetupState {
     }
 
     /// The arguments of the command line that plays this setup on the map `map`, of the mode and
-    /// in the data directory of `shell`: the slots no player holds stay open, and what the setup
-    /// leaves unpicked is not named (02-engine-core.md, A session starts by its command line).
+    /// in the data directory of `shell`, locally or hosted: the slots no player holds stay open,
+    /// a hosted session waits for a player in each of its open rows and plays by the player's key
+    /// of the data directory, which the lobby knows them by, and what the setup leaves unpicked is
+    /// not named (02-engine-core.md, A session starts by its command line).
     pub(crate) fn command_line(
         &self,
         setup: &SetupMenuFields,
         map: &MapName,
         shell: &ShellArgs,
     ) -> Vec<OsString> {
-        let mut line: Vec<OsString> = vec!["local".into(), "--data".into()];
+        let play = match self.play() {
+            SetupPlay::Skirmish => "local",
+            SetupPlay::Host => "host",
+        };
+        let mut line: Vec<OsString> = vec![play.into(), "--data".into()];
         line.push(shell.data.clone().into());
+        if self.play() == SetupPlay::Host {
+            let key = ClientLayout::at(shell.data.clone()).key_file();
+            line.extend(["--key".into(), key.into()]);
+        }
         let mut arg = |name: &str, value: String| line.extend([name.into(), value.into()]);
         arg("--map", map.to_string());
         for (at, slot) in self.slots.iter().enumerate() {
@@ -168,6 +231,9 @@ impl SetupState {
                 && at > 0
             {
                 arg("--server-bot", format!("{at}={bot}"));
+            }
+            if self.waits(setup, at) {
+                arg("--wait", at.to_string());
             }
             if !self.holds(setup, at) {
                 continue;

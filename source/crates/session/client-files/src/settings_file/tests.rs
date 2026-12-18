@@ -53,6 +53,21 @@ fn a_settings_file_gives_its_shares_and_reads_as_it_writes() {
         relays(&format!("relays = [{}]", many[..16].join(", "))).len(),
         16
     );
+    // A name, which a file of none lacks, writes after the relays and reads back; one untrimmed
+    // reads trimmed, and one of a control character fails the file.
+    assert_eq!(settings.name(), None);
+    settings.set_name(Some(PlayerName::new("Kassad").unwrap()));
+    let text = Toml::write(&settings);
+    assert_eq!(
+        text,
+        "sounds = 1.25\nspeech = 0.5\nmusic = 0.5\nscroll = 2.5\n\
+         relays = [\"wss://relay.damus.io\", \"wss://nos.lol\", \"wss://relay.primal.net\"]\n\
+         name = \"Kassad\"\n"
+    );
+    assert_eq!(Toml::parse::<SettingsFile>(&text).unwrap(), settings);
+    let read = Toml::parse::<SettingsFile>("name = \" Kassad \"").unwrap();
+    assert_eq!(read.name().map(PlayerName::as_str), Some("Kassad"));
+    assert!(Toml::parse::<SettingsFile>("name = \"a\\tb\"").is_err());
 }
 
 #[test]

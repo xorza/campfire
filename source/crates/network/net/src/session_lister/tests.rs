@@ -6,14 +6,23 @@ use campfire_common::{PackageFingerprint, Version};
 use campfire_host::{Os, SessionTimes};
 use campfire_net_core::TlsKey;
 use campfire_protocol::internals::TestKey;
-use campfire_protocol::{Entropy, SessionId};
+use campfire_protocol::{Entropy, ListedSlot, MainKey, SessionId, SlotHolder};
 use campfire_relays::internals::TestRelay;
 
 use super::*;
 
-/// The relay's listings, each its phase, its open player slots and when it was signed, once it
-/// holds one signed at `created_at`, waiting at most a second.
-fn listed(relay: &TestRelay, created_at: u64) -> Vec<(ListingPhase, u16, u64)> {
+/// What a listing on the relay says: its phase, its open player slots, how many it names the
+/// holder of, and when it was signed.
+#[derive(Debug, PartialEq, Eq)]
+struct Listed {
+    phase: ListingPhase,
+    open: u16,
+    held: usize,
+    at: u64,
+}
+
+/// The relay's listings, once it holds one signed at `created_at`, waiting at most a second.
+fn listed(relay: &TestRelay, created_at: u64) -> Vec<Listed> {
     let until = Instant::now() + Duration::from_secs(1);
     loop {
         let listings: Vec<ServerListing> = (relay.events().into_iter())
@@ -27,7 +36,12 @@ fn listed(relay: &TestRelay, created_at: u64) -> Vec<(ListingPhase, u16, u64)> {
             return (listings.iter())
                 .map(|listing| {
                     let fields = listing.fields();
-                    (fields.phase, fields.open, listing.event().created_at())
+                    Listed {
+                        phase: fields.phase,
+                        open: fields.open,
+                        held: fields.roster.len(),
+                        at: listing.event().created_at(),
+                    }
                 })
                 .collect();
         }
@@ -62,11 +76,13 @@ fn a_lister_signs_at_the_open_at_each_change_of_its_standing_and_before_its_list
         player_slots: 2,
         open: 0,
         phase: ListingPhase::Waiting,
+        roster: Vec::new(),
     };
     let mut app = App::new();
     app.insert_resource(SessionStanding {
         phase: ListingPhase::Waiting,
         open: 2,
+        roster: Vec::new(),
     });
     app.insert_resource(SessionLister::new(
         vec![relay.url().clone()],
@@ -74,38 +90,59 @@ fn a_lister_signs_at_the_open_at_each_change_of_its_standing_and_before_its_list
         &server,
     ));
     app.add_systems(Update, SessionLister::list);
-    let waiting = |open, at| (ListingPhase::Waiting, open, at);
+    let waiting = |open, held, at| Listed {
+        phase: ListingPhase::Waiting,
+        open,
+        held,
+        at,
+    };
     app.update();
-    assert_eq!(listed(&relay, now), [waiting(2, now)]);
+    assert_eq!(listed(&relay, now), [waiting(2, 0, now)]);
     // A frame that changes nothing signs nothing; a player who joins in the same second is
-    // listed in the next, which the relay keeps in the last one's place.
+    // listed in the next, with their slot, which the relay keeps in the last one's place.
     app.update();
-    app.world_mut().resource_mut::<SessionStanding>().open = 1;
+    let joined = ListedSlot {
+        player_slot: 0,
+        holder: SlotHolder::Player {
+            main: MainKey::new([4; 32]),
+            name: None,
+        },
+    };
+    let mut standing = app.world_mut().resource_mut::<SessionStanding>();
+    standing.open = 1;
+    standing.roster = vec![joined];
     app.update();
     clock.set(now + 1);
     app.update();
-    assert_eq!(listed(&relay, now + 1), [waiting(1, now + 1)]);
+    assert_eq!(listed(&relay, now + 1), [waiting(1, 1, now + 1)]);
     // Half the listing's lifetime later, the lister signs it again, unchanged.
     clock.set(now + 1 + 299);
     app.update();
     clock.set(now + 1 + 300);
     app.update();
-    assert_eq!(listed(&relay, now + 301), [waiting(1, now + 301)]);
+    assert_eq!(listed(&relay, now + 301), [waiting(1, 1, now + 301)]);
     // The match's start, then its end in the same second, which takes the next at once.
     app.world_mut().resource_mut::<SessionStanding>().phase = ListingPhase::Playing;
     clock.set(now + 302);
     app.update();
-    assert_eq!(
-        listed(&relay, now + 302),
-        [(ListingPhase::Playing, 1, now + 302)]
-    );
+    let playing = Listed {
+        phase: ListingPhase::Playing,
+        open: 1,
+        held: 1,
+        at: now + 302,
+    };
+    assert_eq!(listed(&relay, now + 302), [playing]);
     *app.world_mut().resource_mut::<SessionStanding>() = SessionStanding {
         phase: ListingPhase::Ended,
         open: 0,
+        roster: Vec::new(),
     };
     app.update();
-    assert_eq!(
-        listed(&relay, now + 303),
-        [(ListingPhase::Ended, 0, now + 303)]
-    );
+    let ended = Listed {
+        phase: ListingPhase::Ended,
+        open: 0,
+        held: 0,
+        at: now + 303,
+    };
+    assert_eq!(listed(&relay, now + 303), [ended]);
 }

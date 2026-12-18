@@ -44,14 +44,35 @@ pub struct SetupSlot {
     pub team: DeclaredName,
 }
 
-/// What another player slot's player may be, a row of its combo box: the mode's bot `bot`, or
-/// none.
+/// What another player slot's player may be, a row of its combo box: its text, and who takes the
+/// slot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetupPlayer {
     pub text: TextId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bot: Option<DeclaredName>,
+    pub seat: SetupSeat,
+}
+
+/// Who takes a player slot of a row: a player who joins, whom a hosted session waits for; no one,
+/// though a late join may take it as the mode admits; or the mode's bot of its name. A skirmish
+/// leaves an open slot and a closed one alike empty (02-engine-core.md, A host's Open waits for a
+/// player).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupSeat {
+    Open,
+    Closed,
+    Bot(DeclaredName),
+}
+
+impl SetupSeat {
+    /// The bot of a bot's row; none of an open or a closed one.
+    pub const fn bot(&self) -> Option<&DeclaredName> {
+        match self {
+            Self::Bot(bot) => Some(bot),
+            Self::Open | Self::Closed => None,
+        }
+    }
 }
 
 /// The rows of a player slot's pick of the mode's choice `choice`: the row of no pick, then one
@@ -161,7 +182,7 @@ impl SetupMenu {
             });
         }
         let first = fields.players.first();
-        if first.is_none_or(|player| player.bot.is_some()) {
+        if first.is_none_or(|player| player.seat.bot().is_some()) {
             return Err(SetupMenuError::NoEmptyPlayer);
         }
         let [starts, values, listed] = [
@@ -228,7 +249,7 @@ pub(crate) mod samples {
 
     use crate::setup_menu::{
         NamedRow, OptionValues, SetupMap, SetupMapList, SetupMenu, SetupMenuFields, SetupOption,
-        SetupPick, SetupPlayer, SetupSlot, SetupTeams, ValueRow,
+        SetupPick, SetupPlayer, SetupSeat, SetupSlot, SetupTeams, ValueRow,
     };
 
     impl SetupMenu {
@@ -262,11 +283,15 @@ pub(crate) mod samples {
                 players: vec![
                     SetupPlayer {
                         text: text("open"),
-                        bot: None,
+                        seat: SetupSeat::Open,
                     },
                     SetupPlayer {
                         text: text("builder"),
-                        bot: Some(name("builder")),
+                        seat: SetupSeat::Bot(name("builder")),
+                    },
+                    SetupPlayer {
+                        text: text("closed"),
+                        seat: SetupSeat::Closed,
                     },
                 ],
                 picks: vec![
@@ -371,6 +396,14 @@ mod tests {
             refused(|fields| fields.players.swap(0, 1)),
             SetupMenuError::NoEmptyPlayer
         );
+        // A closed row is as empty as an open one, so it may come first.
+        let mut closed_first = SetupMenu::sample_fields();
+        closed_first.players.swap(0, 2);
+        assert!(SetupMenu::new(closed_first).is_ok());
+        // Each row writes its seat by its name, a bot's by its bot's.
+        let seats = "seat = \"open\"\n\n[[players]]\ntext = \"builder\"\n\n[players.seat]\n\
+                     bot = \"builder\"\n\n[[players]]\ntext = \"closed\"\nseat = \"closed\"\n";
+        assert!(text.contains(seats), "{text}");
         assert_eq!(
             refused(|fields| drop(fields.map.values.pop())),
             SetupMenuError::Starts {

@@ -10,8 +10,10 @@ use crate::delegation::seed_contribution::SeedContribution;
 use crate::input_hash::InputHash;
 use crate::main_key::MainKey;
 use crate::nostr_event::NostrEvent;
+use crate::nostr_event::error::TagError;
 use crate::session_id::SessionId;
 use crate::signer::Signer;
+use crate::trimmed_text::PlayerName;
 
 pub(crate) mod delegation_id;
 pub(crate) mod delegation_tag;
@@ -22,8 +24,9 @@ pub(crate) mod seed_contribution;
 const KIND: u16 = 22_710;
 
 /// What a delegation grants: its session key signs for its main key in one session on one server,
-/// until it expires. It also carries the player's seed contribution, so the main key signs it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// until it expires. It also carries the player's seed contribution, so the main key signs it,
+/// and the player's name, when they set one (05-protocol-spec.md, A join carries its name).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DelegationTerms {
     pub session_key: XOnlyPublicKey,
     pub server_key: XOnlyPublicKey,
@@ -31,6 +34,7 @@ pub struct DelegationTerms {
     pub seed_contribution: SeedContribution,
     /// Unix seconds.
     pub expiration: u64,
+    pub name: Option<PlayerName>,
 }
 
 /// A session-key delegation: a Nostr event of the delegation kind, signed by the player's main key,
@@ -67,7 +71,9 @@ impl Delegation {
             ),
             custom(DelegationTag::Expiration, terms.expiration.to_string()),
         ];
-        let event = NostrEvent::sign(main, created_at, KIND, tags.into(), String::new());
+        let name = (terms.name.as_ref()).map(|name| custom(DelegationTag::Name, name.to_string()));
+        let tags = tags.into_iter().chain(name).collect();
+        let event = NostrEvent::sign(main, created_at, KIND, tags, String::new());
         Self::parse(&event.json()).expect("a signed delegation parses")
     }
 
@@ -115,8 +121,24 @@ impl Delegation {
                 seed_contribution: parsed(&event, DelegationTag::SeedContribution)?,
                 expiration: (event.decimal(DelegationTag::Expiration.name()))
                     .map_err(|error| DelegationError::of_tag(error, DelegationTag::Expiration))?,
+                name: Self::name(&event)?,
             },
         })
+    }
+
+    /// The name of its `name` tag, none of no tag; an error for one the player's name does not
+    /// spell, untrimmed, too long or of a control character.
+    fn name(event: &NostrEvent) -> Result<Option<PlayerName>, DelegationError> {
+        let text = match event.tag(DelegationTag::Name.name()) {
+            Ok(text) => text,
+            Err(TagError::Missing) => return Ok(None),
+            Err(error) => return Err(DelegationError::of_tag(error, DelegationTag::Name)),
+        };
+        let name = PlayerName::new(text)
+            .ok()
+            .filter(|name| name.as_str() == text);
+        name.map(Some)
+            .ok_or(DelegationError::MalformedTag(DelegationTag::Name))
     }
 
     /// The event's JSON, as the player signed it.

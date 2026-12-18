@@ -17,6 +17,7 @@ use crate::view::model_scenes::ModelScenes;
 use crate::view::node_mask::NodeMask;
 use crate::view::package_source::PackageAssets;
 use crate::view::unit_looks::Known;
+use crate::view::unit_looks::condition_bits::ConditionBits;
 use crate::view::unit_looks::look_scenes::{LookScenes, NodePlace, SceneId};
 use crate::view::wheel_pose::WheelPose;
 
@@ -186,7 +187,7 @@ impl LookModel {
     /// changed for a unit of no stock (02-engine-core.md, A model shows its node's stock).
     pub(crate) fn held_nodes(
         &self,
-        held: u64,
+        held: ConditionBits,
         lacks: &[u16],
         stock: Option<NodeStock>,
     ) -> LookNodes {
@@ -248,15 +249,15 @@ impl LookModel {
     }
 
     /// The bits of the tested conditions its upgrades show and hide its nodes by.
-    pub(crate) fn upgraded(&self) -> u64 {
+    pub(crate) fn upgraded(&self) -> ConditionBits {
         let tested = self
             .upgrades
             .iter()
             .filter_map(|upgrade| match upgrade.when {
-                Known::Tested(bit) => Some(1 << bit),
+                Known::Tested(bit) => Some(ConditionBits::bit(bit)),
                 Known::Held | Known::Lacked => None,
             });
-        tested.fold(0, |bits, bit| bits | bit)
+        tested.fold(ConditionBits::NONE, |bits, bit| bits | bit)
     }
 
     /// Whether `other` is the same spawned model, drawn as it is but for its hidden nodes: its

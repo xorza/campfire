@@ -38,6 +38,7 @@ internals = [
     "campfire-package-disk/internals",
     "campfire-package-format/internals",
     "campfire-package/internals",
+    "campfire-platform/internals",
     "campfire-players/internals",
     "campfire-production/internals",
     "campfire-progression/internals",
@@ -76,10 +77,11 @@ campfire-logging.workspace = true
 campfire-math.workspace = true
 campfire-mode.workspace = true
 campfire-navigation.workspace = true
-campfire-net = { workspace = true, features = ["udp"] }
+campfire-net = { workspace = true, features = ["hosting"] }
 campfire-net-connection.workspace = true
 campfire-net-core.workspace = true
 campfire-net-endpoint.workspace = true
+campfire-net-port-map.workspace = true
 campfire-net-prediction.workspace = true
 campfire-net-socket.workspace = true
 campfire-net-sync.workspace = true
@@ -87,6 +89,7 @@ campfire-orders.workspace = true
 campfire-package.workspace = true
 campfire-package-disk.workspace = true
 campfire-package-format.workspace = true
+campfire-platform.workspace = true
 campfire-players.workspace = true
 campfire-protocol.workspace = true
 campfire-relays.workspace = true

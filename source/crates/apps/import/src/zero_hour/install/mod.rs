@@ -435,8 +435,8 @@ pub(crate) mod samples {
     use crate::zero_hour::format::map::skirmish_scripts::samples::skirmish_scripts;
     use crate::zero_hour::format::ref_pack::samples::literal;
     use crate::zero_hour::format::wnd::wnd_file::samples::{
-        IMAGES, banner, control_bar, diplomacy, in_game_chat, lan_lobby, main_menu, options_menu,
-        power_shortcuts, score_screen, skirmish_setup,
+        IMAGES, banner, control_bar, diplomacy, game_info, in_game_chat, lan_lobby, main_menu,
+        options_menu, power_shortcuts, score_screen, skirmish_setup,
     };
     use crate::zero_hour::install::Install;
     use crate::zero_hour::looks::animation_import::samples::animation_files;
@@ -489,6 +489,7 @@ pub(crate) mod samples {
         let [setup, map_list] = skirmish_setup(&[]);
         let options = options_menu(&[]);
         let lobby = lan_lobby(&[]);
+        let game_info = game_info();
         let bar = control_bar();
         let chat = in_game_chat();
         let diplomacy = diplomacy();
@@ -553,6 +554,7 @@ pub(crate) mod samples {
                 ),
                 ("Window\\Menus\\OptionsMenu.wnd", options.as_bytes()),
                 ("Window\\Menus\\LanLobbyMenu.wnd", lobby.as_bytes()),
+                ("Window\\Menus\\GameInfoWindow.wnd", game_info.as_bytes()),
                 ("Window\\ControlBar.wnd", bar.as_bytes()),
                 ("Window\\InGameChat.wnd", chat.as_bytes()),
                 ("Window\\Diplomacy.wnd", diplomacy.as_bytes()),

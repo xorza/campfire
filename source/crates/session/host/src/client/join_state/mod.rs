@@ -7,7 +7,7 @@ use campfire_common::{ChannelBinding, FullJitter, PlayerSlot, Tick};
 use campfire_net_core::NetTick;
 use campfire_package::ModePackages;
 use campfire_protocol::{
-    ConnectAnswer, Delegation, DelegationId, DelegationTerms, InputChain, InputRules,
+    ConnectAnswer, Delegation, DelegationId, DelegationTerms, InputChain, InputRules, PlayerName,
     SeedContribution, SessionId, SessionTerms, SignedReceipt, Signer, Verifier,
 };
 use campfire_runner::SessionRules;
@@ -90,11 +90,13 @@ pub enum Loss {
     StartUnfit,
 }
 
-/// What answers the server's offer: the player's identity, which signs the delegation, the server
-/// they mean to reach, whether they play or watch, and the packages of the mode the client holds.
+/// What answers the server's offer: the player's identity, which signs the delegation, and their
+/// name, the server they mean to reach, whether they play or watch, and the packages of the mode
+/// the client holds.
 #[derive(Debug)]
 pub struct Joining {
     pub main: Arc<Signer>,
+    pub name: Option<PlayerName>,
     pub server: ServerPin,
     pub role: JoinRole,
     pub packages: Arc<ModePackages>,
@@ -706,6 +708,7 @@ impl Joining {
             session_id: terms.session_id(),
             seed_contribution: SeedContribution::new(signer.entropy().random()),
             expiration: now + DELEGATION_LIFETIME,
+            name: self.name.clone(),
         };
         Delegation::sign(&self.main, &granted, now)
     }
@@ -748,6 +751,7 @@ pub(crate) mod internals {
             };
             Self::new(Joining {
                 main: Arc::new(Signer::new(TestKey::of(1), Entropy::Fixed(6))),
+                name: None,
                 server,
                 role: JoinRole::Play,
                 packages,

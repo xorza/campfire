@@ -23,6 +23,7 @@ use crate::braked_step::BrakedStep;
 use crate::crowd_book::CrowdBook;
 use crate::crowd_costs::{CrowdCosts, Stamp, Standing};
 use crate::crush_spec::CrushSpec;
+use crate::footing::Footing;
 use crate::hemmed::Hemmed;
 use crate::movement_model::MovementModel;
 use crate::pathing_grid::PathingGrid;
@@ -89,7 +90,7 @@ type Steerers<'w, 's> = Query<
             &'static BrakedStep,
             Option<&'static Facing>,
         ),
-        (&'static Body, Has<Trampler>),
+        (&'static Body, Has<Trampler>, Option<&'static Footing>),
         RouteMut,
         (
             &'static mut Progress,
@@ -242,7 +243,7 @@ impl Steerings {
                     (&id, _, (team, _), ..),
                     destination,
                     (_, _, braked, _),
-                    (body, tramples),
+                    (body, tramples, footing),
                     _,
                     (.., depth, _),
                     ..,
@@ -251,7 +252,8 @@ impl Steerings {
                         .get()
                         .filter(|_| depth.steps_aside() && braked.get().is_none())?;
                     // A place keeps the layer its route ends on, across the decks or not.
-                    let layer = grid.layer_at(Walker::walking(Some(body), tramples), place);
+                    let layer =
+                        grid.layer_at(Walker::walking(Some(body), tramples, footing), place);
                     Some(AsidePlace {
                         body: IndexedBody {
                             layer,
@@ -285,7 +287,7 @@ impl Steerings {
                 (&id, &at, (team, unit_type), flies, _),
                 mut destination,
                 (step, drive, last, facing),
-                (body, tramples),
+                (body, tramples, footing),
                 mut route,
                 progress,
                 tags,
@@ -330,7 +332,7 @@ impl Steerings {
                 gait: UnitNavigationData::gait_of(&navigation, unit_type),
                 through: route.read().is_through(),
                 step: step.get(),
-                walker: Walker::walking(Some(body), tramples),
+                walker: Walker::walking(Some(body), tramples, footing),
                 stuck: stuck_for >= stuck_ticks,
                 passing: crowd.passes(body.layer(), tags),
                 goal,
@@ -440,7 +442,7 @@ impl Steerings {
                 (&id, position, (team, unit_type), ..),
                 mut destination,
                 _,
-                (body, tramples),
+                (body, tramples, footing),
                 mut route,
                 (mut progress, .., mut walk, mut hemmed),
                 ..,
@@ -457,7 +459,7 @@ impl Steerings {
             if passage.clears(friend) {
                 continue;
             }
-            let walker = Walker::walking(Some(body), tramples);
+            let walker = Walker::walking(Some(body), tramples, footing);
             let clearance = grid.clearance(walker);
             let twin = grid.twin(walker);
             let cells = clearance.grid();

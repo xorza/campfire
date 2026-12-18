@@ -1,4 +1,4 @@
-use campfire_client_files::{Blend, MaterialExtras, TeamPaint};
+use campfire_client_files::{Blend, MaterialExtras, WearerPaint};
 use campfire_codec::Json;
 use campfire_values::PackagePath;
 use gltf_json::Material;
@@ -22,16 +22,16 @@ use crate::zero_hour::format::w3d::w3d_mesh::shader::{
 };
 use crate::zero_hour::install::game_path;
 
-/// What makes one material of a model: its surface, what colors it, its two-sidedness, its
-/// depth bias, its layer's order over the pass it covers, and how its unit's team colors it, so
+/// What makes one material of a model: its texture, what colors it, its two-sidedness, its depth
+/// bias, its layer's order over the pass it covers, and how the color its unit wears paints it, so
 /// equal ones share a material.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct MaterialKey {
-    pub(super) surface: Surface,
+    pub(super) material_texture: MaterialTexture,
     pub(super) source: Source,
     pub(super) two_sided: bool,
     pub(super) depth_bias: i32,
-    pub(super) team: TeamPaint,
+    pub(super) wearer: WearerPaint,
 }
 
 /// What colors a material: a pass's shader and vertex material, or a detail stage's function,
@@ -50,7 +50,7 @@ pub(super) enum Source {
 /// What a material's triangles are drawn with: no texture; a texture's path and wraps; or a
 /// texture no archive holds, which the game draws as `MissingTexture`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Surface {
+pub(super) enum MaterialTexture {
     Untextured,
     Texture { path: ArchivePath, flags: u16 },
     Missing,
@@ -113,7 +113,7 @@ impl MaterialKey {
             }
             Source::Detail { blend } => (blend, false, None),
         };
-        let blend = if self.team.hue_mask {
+        let blend = if self.wearer.hue_mask {
             hue_mask_blend(blend)
         } else {
             blend
@@ -122,9 +122,9 @@ impl MaterialKey {
         let (lit_color, lit_emissive) = match colors {
             None => ([1.0; 4], [0.0; 3]),
             Some(material) => {
-                // A tinted material's diffuse is its team's color, as the game sets it, which it
+                // A tinted material's diffuse is its wearer's color, as the game sets it, which it
                 // takes as white before.
-                let [r, g, b] = if self.team.tint {
+                let [r, g, b] = if self.wearer.tint {
                     [1.0; 3]
                 } else {
                     material.diffuse.map(linear)
@@ -140,19 +140,20 @@ impl MaterialKey {
             Source::Detail { .. } => NullTexture::Clear,
         };
         let [r, g, b, _] = lit_color;
-        let (base_color, emissive) = match (&self.surface, null) {
-            (Surface::Missing, _) => (
+        let (base_color, emissive) = match (&self.material_texture, null) {
+            (MaterialTexture::Missing, _) => (
                 [0, 1, 2, 3].map(|at| lit_color[at] * MISSING[at]),
                 lit_emissive,
             ),
-            (Surface::Untextured, NullTexture::Clear) => ([0.0; 4], [0.0; 3]),
-            (Surface::Untextured, NullTexture::ClearLight) => ([r, g, b, 0.0], lit_emissive),
-            (Surface::Untextured, NullTexture::Light) | (Surface::Texture { .. }, _) => {
-                (lit_color, lit_emissive)
+            (MaterialTexture::Untextured, NullTexture::Clear) => ([0.0; 4], [0.0; 3]),
+            (MaterialTexture::Untextured, NullTexture::ClearLight) => {
+                ([r, g, b, 0.0], lit_emissive)
             }
+            (MaterialTexture::Untextured, NullTexture::Light)
+            | (MaterialTexture::Texture { .. }, _) => (lit_color, lit_emissive),
         };
-        let texture = match &self.surface {
-            Surface::Texture { path, flags } => {
+        let texture = match &self.material_texture {
+            MaterialTexture::Texture { path, flags } => {
                 let held = |flag: u16| flags & flag != 0;
                 let wrap = |flag| {
                     if held(flag) {
@@ -167,7 +168,7 @@ impl MaterialKey {
                     wrap_t: wrap(CLAMP_V),
                 })
             }
-            Surface::Untextured | Surface::Missing => None,
+            MaterialTexture::Untextured | MaterialTexture::Missing => None,
         };
         let (alpha_mode, alpha_cutoff, gltf_depth_write) = match blend {
             Blend::Opaque => (AlphaMode::Opaque, None, true),
@@ -177,12 +178,12 @@ impl MaterialKey {
         let says_all = matches!(blend, Blend::Opaque | Blend::Mask { .. } | Blend::Alpha)
             && gltf_depth_write == depth_write
             && self.depth_bias == 0
-            && self.team.is_none();
+            && self.wearer.is_none();
         let extras = (!says_all).then_some(MaterialExtras {
             blend,
             depth_write,
             depth_bias: self.depth_bias,
-            team: self.team,
+            wearer: self.wearer,
         });
         let others = extras
             .map(|extras| {
@@ -218,18 +219,18 @@ impl MaterialKey {
     }
 }
 
-/// How a team colors a material of the mesh `mesh` of a texture of the name `texture`, as
-/// `W3DAssetManager::Recolor_Mesh` recolors it: a pass's vertex materials take the team's color
-/// when the mesh's name, past its container's and its `.`, starts with `HOUSECOLOR`, of either
-/// case, and a texture whose name starts with `ZHCA` is the team's hue where its alpha is below
-/// one. The game's palette textures, of `ZHCD`, no shipped model uses.
-pub(super) fn team_paint(mesh: &str, pass: bool, texture: Option<&str>) -> TeamPaint {
+/// How the color its unit wears paints a material of the mesh `mesh` of a texture of the name
+/// `texture`, as `W3DAssetManager::Recolor_Mesh` recolors it: a pass's vertex materials take the
+/// worn color when the mesh's name, past its container's and its `.`, starts with `HOUSECOLOR`, of
+/// either case, and a texture whose name starts with `ZHCA` is the worn color's hue where its alpha
+/// is below one. The game's palette textures, of `ZHCD`, no shipped model uses.
+pub(super) fn wearer_paint(mesh: &str, pass: bool, texture: Option<&str>) -> WearerPaint {
     let own = mesh.split_once('.').map_or(mesh, |(_, own)| own);
     let starts = |name: &str, prefix: &str| {
         name.get(..prefix.len())
             .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
     };
-    TeamPaint {
+    WearerPaint {
         tint: pass && starts(own, "HOUSECOLOR"),
         hue_mask: texture.is_some_and(|texture| starts(texture, "ZHCA")),
     }
@@ -265,7 +266,7 @@ pub(super) const fn triangle_order(shader: Shader) -> TriangleOrder {
     }
 }
 
-/// The blend of a material of a hue-mask texture, whose alpha is its team's mask and no
+/// The blend of a material of a hue-mask texture, whose alpha is its wearer's mask and no
 /// transparency, as the game's recolor makes the texture opaque (`W3DAssetManager`'s
 /// `remapAlphaTexture32Bit`): a mask's tests nothing, and an alpha mask's blends by the material's
 /// opacity alone (09-zero-hour.md, A hue mask's alpha is no transparency).

@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "45fbb8a0926978420ae2a813a244d24627e5f8ccde347e6e310062642edb68c1"
-rules = "5de270b204fcb5ae1671d776610432146f8fc5ef418bcdeea6f38b9c21c37a78"
+game = "8179acc57031599cc8b579c563870ec321efa6e840ed5f8278ccc36f695b7fc1"
+rules = "9cf839e369b8519751cd1922a14e9552cf6ae5230c1b4a14c35fa5865eda662e"
 
 [map]
 heights = [270, 340]
@@ -13,7 +13,7 @@ unit_types = 41
 client_objects = 438
 object_looks = 22
 markers = 28
-walls = 286
+walls = 418
 grid = [68, 85]
 seers = 668
 trainable = 237
@@ -77,7 +77,7 @@ holes_dropped = [0, 0, 57, 0, 1]
 
 [upgraded]
 researches = 72
-entries = 1816
+entries = 1818
 dropped = [0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]
 
 [supplied]
@@ -120,10 +120,10 @@ pointed = 9
 dropped = [0, 0, 0, 0, 0, 0, 1]
 
 [effects]
-systems = 827
-lists = 409
+systems = 829
+lists = 410
 textures = 68
-fires = 191
+fires = 192
 hits = 3
 trails = 51
 ends = 82
@@ -131,7 +131,7 @@ deaths = 1094
 bones = 2366
 staged = 633
 spreading = 380
-dropped = [0, 0, 8, 0, 13, 0, 0, 0, 26, 5, 0, 5, 0, 0, 0, 0, 0, 6, 49, 9, 0, 23, 77, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0]
+dropped = [0, 0, 6, 0, 12, 0, 0, 0, 26, 5, 0, 5, 0, 0, 0, 0, 0, 6, 49, 9, 0, 23, 77, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0]
 
 [panel]
 icons = 734
@@ -140,7 +140,7 @@ cursors = 42
 panels = 559
 places = 3001
 commands = 8
-dropped = [1, 3, 2, 0, 0, 4, 2, 0, 0, 0, 0, 0, 0, 1, 0]
+dropped = [1, 3, 2, 0, 0, 4, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0]
 
 [end]
 layouts = 3
@@ -148,12 +148,12 @@ windows = 117
 labels = 14
 rows = 8
 icons = 13
-dropped = [1, 0, 1, 0, 1, 0, 8, 0, 7, 0, 0]
+dropped = [1, 0, 2, 0, 1, 0, 8, 0, 9, 0, 0]
 
 [shell]
-layouts = 4
-windows = 244
-labels = 113
+layouts = 5
+windows = 270
+labels = 126
 menus = 5
 buttons = 11
 factions = 12
@@ -162,6 +162,7 @@ money = 4
 maps = 64
 pictures = 64
 sliders = 4
+lobby = 14
 
 [sounds]
 sounds = 738
@@ -192,7 +193,7 @@ wounded = 0
 second_lives = 4
 preferring = 18
 unpreferred = 14
-retaliating = 311
+retaliating = 312
 pulsing = 30
 exclusive = 4
 flammable = 748
@@ -203,8 +204,8 @@ decoying = 27
 undecoyed = [0, 0, 0, 0]
 
 [driven]
-movers = [65, 146, 158, 9, 29, 37]
-hurt = 359
+movers = [65, 146, 158, 9, 31, 37]
+hurt = 361
 modifiers = 38
 unturning = 0
 uncorrected = 76

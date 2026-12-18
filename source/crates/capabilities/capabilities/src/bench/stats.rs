@@ -13,7 +13,7 @@ use campfire_stats::{
     AuraData, CarriedMut, ModifierData, Pools, StatChange, StatOp, StatValue, Stats,
 };
 use campfire_units::internals::Spawn;
-use campfire_units::{Layer, PoolId, Units};
+use campfire_units::{Layer, PoolId, Surfaces, Units};
 use campfire_values::{EngineStat, FilterData, Number, PackageIndex, Scalar, Stat, Team};
 use criterion::Criterion;
 
@@ -50,6 +50,7 @@ fn auras() -> Match {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     Navigation::load_open_pathing(&mut world, Num::HALF, [-80, -80], [80, 80], [walker]);
     let speed = StatValue {

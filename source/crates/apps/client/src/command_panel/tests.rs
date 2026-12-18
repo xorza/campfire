@@ -25,12 +25,15 @@ use campfire_production::{
 use campfire_sim::{Capability, IdAllocator, UnitDues};
 use campfire_stats::{TypeUpgrade, TypeUpgrades, UpgradeLasts, UpgradeTest};
 use campfire_units::{BodyForm, BodyShape, GroundPoint, Layer, TypeOrigin};
-use campfire_values::{ModifierId, Names, PackageIndex, PackagePath, Rank, Share, TextId};
+use campfire_values::{ModifierId, NameId, PackageIndex, PackagePath, Rank, Share};
+
+use campfire_test_packages::TestMode;
 
 use super::*;
 use crate::command_panel::button::Pressed;
 use crate::command_panel::panel_looks::{CellFace, FaceIcon, LookPlace, PlacedButton};
 use crate::orders::cast_takes::CastTakes;
+use crate::test_app;
 
 /// A cell of the grid.
 const fn cell(column: u8, row: u8) -> GridCell {
@@ -642,7 +645,7 @@ fn a_key_presses_the_first_shown_button_of_it_and_each_press_does_its_button_s_w
 }
 
 #[test]
-fn progress_shows_in_whole_percent_rounded_down_and_its_clock_darkens_what_remains() {
+fn progress_shows_in_whole_percent_a_site_s_to_the_nearest_and_its_clock_darkens_what_remains() {
     // A head of 150 ticks from tick 0, done at 150: at 60, 60 / 150 = 40 %; at 149, 99.3 %
     // shows 99; at 150 and past, 100.
     let head = |start, time| HeadTimes::from(Tick::new(start), Ticks::new(time));
@@ -677,14 +680,26 @@ fn progress_shows_in_whole_percent_rounded_down_and_its_clock_darkens_what_remai
     assert_eq!(colors(Some(99))[2], dark);
     assert_eq!(colors(Some(100)), [Color::NONE; 4]);
     assert_eq!(colors(None), [Color::NONE; 4]);
-    // A site 0.7 of the way to 300 ticks: 210 / 300 = 70 % exactly; one 2⁻³² below it, 69.
+    // A site 0.7 of the way to 300 ticks: 210 / 300 = 70 % exactly; one 2⁻³² below it, still 70.
     let time = Num::int(300);
     let progress = Num::int(210);
     assert_eq!(button::site_percent(progress, time), 70);
     assert_eq!(
         button::site_percent(Num::from_bits(progress.to_bits() - 1), time),
-        69
+        70
     );
+    // Of 200 ticks a tick is 0.5 %: 139 ticks are 69.5 %, a tie to the even 70; 141 are 70.5 %,
+    // a tie to the even 70 too; 141 and a 2⁻³² past the tie, 71; 140.5 ticks are 70.25 %, 70.
+    let time = Num::int(200);
+    assert_eq!(button::site_percent(Num::int(139), time), 70);
+    assert_eq!(button::site_percent(Num::int(141), time), 70);
+    assert_eq!(
+        button::site_percent(Num::from_bits(Num::int(141).to_bits() + 1), time),
+        71
+    );
+    assert_eq!(button::site_percent(Num::int(281) / Num::int(2), time), 70);
+    // 199.5 of 200 ticks are 99.75 %, 100 before the site is done, as `%.0f` shows it.
+    assert_eq!(button::site_percent(Num::int(399) / Num::int(2), time), 100);
     assert_eq!(button::site_percent(Num::ZERO, time), 0);
     assert_eq!(button::site_percent(time, time), 100);
     assert_eq!(button::site_percent(Num::ZERO, Num::ZERO), 100);
@@ -961,4 +976,43 @@ fn a_train_of_a_modifier_its_player_lacks_is_dimmed() {
         ..button(train)
     };
     assert!(stop.meets(&requirements, lacks));
+}
+
+#[test]
+fn the_line_of_amounts_shows_them_in_its_form_and_is_written_again_only_as_they_change() {
+    let mut app = test_app::view();
+    app.insert_resource(ClientPackages::of(&Arc::new(TestMode::Lane.packages())));
+    let resource = |at, name: &str| ShownResource {
+        id: ResourceId::at(at),
+        name: name.to_owned(),
+    };
+    let resources = vec![resource(0, "gold"), resource(1, "gems")];
+    app.insert_resource(PanelSetup { resources });
+    let line = app.world_mut().spawn(Text::default()).id();
+    let home = |text| PanelHome {
+        funds: FundsLine {
+            entity: line,
+            text,
+            shown: None,
+        },
+        cells: CellHome::Corner {
+            root: Entity::PLACEHOLDER,
+            rows: Entity::PLACEHOLDER,
+        },
+    };
+    app.insert_resource(home(LineText::Mode(TextId::new("funds").unwrap())));
+    app.add_systems(Update, CommandPanelPlugin::show_funds);
+    let shown = |app: &App| app.world().get::<Text>(line).unwrap().0.clone();
+    // The lane's text `funds`, `Gold { $gold }`, takes the gold's amount by its name, 0 of a
+    // client that plays no player yet.
+    app.update();
+    assert_eq!(shown(&app), "Gold 0");
+    // Amounts as they were write the line no more.
+    app.world_mut().get_mut::<Text>(line).unwrap().0 = "kept".to_owned();
+    app.update();
+    assert_eq!(shown(&app), "kept");
+    // The corner's own form: each amount, apart by two spaces.
+    app.insert_resource(home(LineText::Own));
+    app.update();
+    assert_eq!(shown(&app), "0  0");
 }

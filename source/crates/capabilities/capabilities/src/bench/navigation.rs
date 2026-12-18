@@ -6,7 +6,7 @@ use campfire_math::{Distance, Num, Vec3};
 use campfire_measure::{Kind, Scale};
 use campfire_navigation::{Gait, Navigation, UnitNavigationData, Walker};
 use campfire_sim::Capability;
-use campfire_units::{BodyForm, BodyShape, Layer};
+use campfire_units::{BodyForm, BodyShape, Layer, Surfaces};
 use campfire_values::Team;
 use criterion::Criterion;
 
@@ -75,6 +75,7 @@ impl Scene {
             layer: Layer::FIRST,
             radius: Distance::new(RADIUS).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         };
         Navigation::load_open_pathing(&mut game, Num::HALF, [-80, -80], [80, 80], [walker]);
         let unit_type = Navigation::walker_type(&mut game);

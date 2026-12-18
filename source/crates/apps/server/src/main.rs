@@ -27,7 +27,9 @@ use campfire_host::{
 };
 use campfire_log::LogEvent;
 use campfire_logging::{LogTap, Logging};
-use campfire_net::{LobbyOpenError, ServerAppSetup, ServerRun, SessionOpening, UdpLinks};
+use campfire_net::{
+    LobbyOpenError, ServerAppSetup, ServerRun, SessionLister, SessionOpening, UdpLinks,
+};
 use campfire_net_core::TlsKey;
 use campfire_net_endpoint::Endpoint;
 use campfire_net_port_map::PortMap;
@@ -43,12 +45,10 @@ use crate::command_line::{Args, CommandLine, ConsoleArg, ListingArgs};
 use crate::error::LaunchError;
 use crate::opening::error::OpeningError;
 use crate::opening::{Opening, OpeningSetup, RestoreWindow};
-use crate::session_lister::SessionLister;
 
 mod command_line;
 mod error;
 mod opening;
-mod session_lister;
 
 /// The process's allocator, which its vitals read: a static, as Rust takes the global allocator
 /// only as one (02-engine-core.md, A counting allocator ships).
@@ -237,6 +237,7 @@ fn lister(
             .expect("a session's player slots fit 16 bits"),
         open: 0,
         phase: ListingPhase::Waiting,
+        roster: Vec::new(),
     };
     Ok(SessionLister::new(listing.relays, fields, opening.server()))
 }

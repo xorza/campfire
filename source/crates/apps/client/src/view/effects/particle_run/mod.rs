@@ -6,13 +6,13 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::resource::Resource;
 use bevy::math::{Affine3A, Vec2, Vec3};
 use campfire_client_files::{
-    AlphaKey, Blend, ColorKey, EmissionVelocity, EmissionVolume, ParticleDraw, ParticleSystem,
-    ParticleWind, Spread, WindTurn,
+    AlphaKey, Blend, ColorKey, EmissionVelocity, EmissionVolume, ParticleDraw, ParticleShape,
+    ParticleSystem, ParticleWind, Spread, WindTurn,
 };
 use campfire_common::PlayerSlot;
 use campfire_values::Team;
 
-use crate::view::effects::effect_book::{EffectBook, GroupId, ListId, SoundId};
+use crate::view::effects::effect_book::{EffectBook, GroupId, ListId, ParticleForm, SoundId};
 use crate::view::system_id::SystemId;
 use crate::view::view_dice::ViewDice;
 
@@ -216,7 +216,11 @@ pub(crate) struct Particle {
     push: f32,
     emitter: Vec3,
     up_towards_emitter: bool,
-    pub(crate) draw: ParticleDraw,
+    pub(crate) form: ParticleForm,
+    /// Where a smudge's middle shows what lies behind, as shares of its side along each of its
+    /// sides from its middle, drawn anew each step (02-engine-core.md, A smudge bends what lies
+    /// behind it); none for a particle of a texture.
+    pub(crate) jitter: Vec2,
     pub(crate) group: GroupId,
 }
 
@@ -457,8 +461,8 @@ impl ParticleRun {
             .map(|&slot| self.system(slot))
             .filter(|system| {
                 matches!(
-                    book.system(system.id).spec.draw,
-                    ParticleDraw::Streak { .. }
+                    book.system(system.id).form,
+                    ParticleForm::Painted(ParticleShape::Streak { .. })
                 )
             })
             .map(|system| {
@@ -746,7 +750,8 @@ impl ParticleRun {
             push,
             emitter: start.emitter,
             up_towards_emitter: spec.up_towards_emitter,
-            draw: spec.draw,
+            form: book_system.form,
+            jitter: Vec2::ZERO,
             group: book_system.group,
         };
         self.alive += 1;
@@ -780,8 +785,9 @@ impl ParticleRun {
     /// Steps the particle of `index` (`Particle::update`, then `Particle::draw` at a time scale of
     /// 1): its life counts down, its velocity takes its system's gravity and its damping; past the
     /// step it was made in, its rates are damped and its keys move on; then it moves, and on its
-    /// system's wind, turns, grows, fades and tints. It goes at the end of its life, or past its
-    /// last key once it draws nothing.
+    /// system's wind, turns, grows, fades and tints, and a smudge's middle moves anew, as
+    /// `ParticleSystemManager::update` draws each smudge's offset. It goes at the end of its life,
+    /// or past its last key once it draws nothing.
     fn update_particle(&mut self, book: &EffectBook, index: u32) {
         let now = self.now;
         let particle = &mut self.particles[Self::index(index)];
@@ -808,7 +814,7 @@ impl ParticleRun {
         if age > 0 {
             particle.angular_rate *= particle.angular_damping;
             particle.size_rate *= particle.size_rate_damping;
-            if spec.blend != Blend::Add {
+            if spec.draw.blend() != Some(Blend::Add) {
                 self.move_alpha(spec, index, age);
             }
             let particle = &mut self.particles[Self::index(index)];
@@ -852,11 +858,16 @@ impl ParticleRun {
             particle.angle = Self::angle_from_up(away) + PI;
         }
         particle.size += particle.size_rate;
-        if spec.blend != Blend::Add {
+        if spec.draw.blend() != Some(Blend::Add) {
             particle.alpha = (particle.alpha + particle.alpha_rate).clamp(0.0, 1.0);
         }
         particle.color = (particle.color + particle.color_rate + Vec3::splat(particle.color_scale))
             .clamp(Vec3::ZERO, Vec3::ONE);
+        if let ParticleDraw::Smudge { jitter } = spec.draw {
+            let along = self.rng.between(-jitter, jitter);
+            let down = self.rng.between(-jitter, jitter);
+            self.particles[Self::index(index)].jitter = Vec2::new(along, down);
+        }
     }
 
     /// What a particle of `push` moves on `wind` at `distance` from its system's place
@@ -936,16 +947,20 @@ impl ParticleRun {
     }
 
     /// Whether `particle` draws nothing past its last key in its system's blend: added, of a
-    /// color near black; mixed by its alpha, of an alpha near 0; multiplied, of a color near
-    /// white (`Particle::isInvisible`).
+    /// color near black; mixed by its alpha, as a smudge is, of an alpha near 0; multiplied, of a
+    /// color near white (`Particle::isInvisible`).
     fn unseen(particle: &Particle, spec: &ParticleSystem) -> bool {
         let colors_done = particle.color_target >= spec.color.len();
         let alpha_done = particle.alpha_target >= spec.alpha.len();
-        match spec.blend {
-            Blend::Add | Blend::Screen => colors_done && particle.color.max_element() < UNSEEN,
-            Blend::Alpha | Blend::AlphaMask { .. } => alpha_done && particle.alpha < UNSEEN,
-            Blend::Multiply => colors_done && particle.color.min_element() > 1.0 - UNSEEN,
-            Blend::Opaque | Blend::Mask { .. } => false,
+        match spec.draw.blend() {
+            Some(Blend::Add | Blend::Screen) => {
+                colors_done && particle.color.max_element() < UNSEEN
+            }
+            Some(Blend::Alpha | Blend::AlphaMask { .. }) | None => {
+                alpha_done && particle.alpha < UNSEEN
+            }
+            Some(Blend::Multiply) => colors_done && particle.color.min_element() > 1.0 - UNSEEN,
+            Some(Blend::Opaque | Blend::Mask { .. }) => false,
         }
     }
 
@@ -1321,21 +1336,29 @@ pub(crate) mod internals {
     use bevy::math::Vec3;
     use campfire_client_files::{
         AlphaKey, Blend, ColorKey, EffectsFields, EffectsFile, EmissionVelocity, EmissionVolume,
-        ParticleDraw, ParticleSystem, Spread,
+        ParticleDraw, ParticleShape, ParticleSystem, Spread,
     };
     use campfire_common::DeclaredName;
     use campfire_values::PackagePath;
 
     use crate::view::effects::effect_book::EffectBook;
 
+    /// The draw of a spark's texture in `blend`, in `shape`.
+    pub(crate) fn painted(blend: Blend, shape: ParticleShape) -> ParticleDraw {
+        ParticleDraw::Painted {
+            texture: PackagePath::parse("client/textures/spark.ktx2").unwrap(),
+            blend,
+            shape,
+        }
+    }
+
     /// A system of one particle a burst, every step, each living 100 steps at rest, of size 1,
-    /// opaque white, of no drift, damping or gravity.
+    /// opaque white, of no drift, damping or gravity, drawn of a spark's texture facing the camera
+    /// and mixed by its alpha.
     pub(crate) fn system() -> ParticleSystem {
         ParticleSystem {
             rank: Some(0),
-            blend: Blend::Alpha,
-            texture: PackagePath::parse("client/textures/spark.ktx2").unwrap(),
-            draw: ParticleDraw::FACING,
+            draw: painted(Blend::Alpha, ParticleShape::FACING),
             up_towards_emitter: false,
             above_ground_only: false,
             angle: Spread::ZERO,

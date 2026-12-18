@@ -6,31 +6,45 @@ use crate::spin::Spin;
 /// How long a test waits for a writer's worker before it fails.
 const SETTLE: Duration = Duration::from_secs(10);
 
-/// A close that waits `wait`, and keeps 1,000 more than the milliseconds it waited of a value
-/// left unwritten.
-const fn closing(wait: Duration) -> CloseWait<u32> {
-    CloseWait {
-        wait,
-        unwritten: |waited| 1000 + waited.as_millis() as u32,
+/// A writer's keeping of `most` values, whose close waits `wait` and keeps 1,000 more than the
+/// milliseconds it waited of a value left unwritten.
+const fn keeps(most: usize, wait: Duration) -> WriterKeeps<u32> {
+    WriterKeeps {
+        most: NonZeroUsize::new(most).unwrap(),
+        close: CloseWait {
+            wait,
+            unwritten: |waited| 1000 + waited.as_millis() as u32,
+        },
     }
 }
 
-#[test]
-fn the_newest_value_replaces_one_not_written_and_the_newest_failure_is_taken_once() {
-    // The worker writes into `written`, after the test's word for each write; odd values fail.
+/// A worker's write into `written`, after the test's word for each write from the sender it
+/// gives back; odd values fail.
+fn gated(
+    written: &Arc<Mutex<Vec<u32>>>,
+) -> (
+    mpsc::Sender<()>,
+    impl FnMut(&u32) -> Result<(), u32> + Send + 'static,
+) {
     let (go, gate) = mpsc::channel::<()>();
-    let written = Arc::new(Mutex::new(Vec::new()));
-    let into = Arc::clone(&written);
+    let into = Arc::clone(written);
     let write = move |value: &u32| {
         gate.recv().unwrap();
         into.lock().unwrap().push(*value);
         if value % 2 == 1 { Err(*value) } else { Ok(()) }
     };
-    let writer = LatestWriter::start(ThreadName::fixture("latest"), write, closing(SETTLE));
+    (go, write)
+}
+
+#[test]
+fn the_newest_value_replaces_one_not_written_and_the_newest_failure_is_taken_once() {
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let (go, write) = gated(&written);
+    let writer = LatestWriter::start(ThreadName::fixture("latest"), write, keeps(1, SETTLE));
     // 1 is taken at once and waits for its word; 2 and 3 come while it waits, so 3 replaces 2.
     writer.give(1);
     Spin::until("the worker takes 1", || {
-        writer.shared.latest.lock().newest.is_none()
+        writer.shared.latest.lock().pending.is_empty()
     });
     writer.give(2);
     writer.give(3);
@@ -51,12 +65,41 @@ fn the_newest_value_replaces_one_not_written_and_the_newest_failure_is_taken_onc
     writer.give(4);
     go.send(()).unwrap();
     Spin::until("the worker takes 4", || {
-        writer.shared.latest.lock().newest.is_none()
+        writer.shared.latest.lock().pending.is_empty()
     });
     writer.give(5);
     go.send(()).unwrap();
     assert_eq!(writer.close(), Some(5));
     assert_eq!(*written.lock().unwrap(), [1, 3, 4, 5]);
+}
+
+#[test]
+fn a_writer_of_several_values_writes_them_in_order_and_drops_the_oldest_past_its_most() {
+    // Of a writer that keeps 2: 1 is taken at once and waits for its word; 2, 4 and 6 come while
+    // it waits, so 6 drops 2, and 4 and 6 follow 1, in their order.
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let (go, write) = gated(&written);
+    let writer = LatestWriter::start(ThreadName::fixture("latest"), write, keeps(2, SETTLE));
+    writer.give(1);
+    Spin::until("the worker takes 1", || {
+        writer.shared.latest.lock().pending.is_empty()
+    });
+    for value in [2, 4, 6] {
+        writer.give(value);
+    }
+    assert_eq!(writer.skipped(), 1);
+    for _ in 0..3 {
+        go.send(()).unwrap();
+    }
+    assert!(writer.wait_settled(Duration::from_secs(5)));
+    assert_eq!(*written.lock().unwrap(), [1, 4, 6]);
+    // Its close writes each it holds: 8 and 10 both.
+    writer.give(8);
+    writer.give(10);
+    go.send(()).unwrap();
+    go.send(()).unwrap();
+    assert_eq!(writer.close(), Some(1));
+    assert_eq!(*written.lock().unwrap(), [1, 4, 6, 8, 10]);
 }
 
 #[test]
@@ -73,7 +116,7 @@ fn a_close_leaves_a_write_that_does_not_end_within_its_wait() {
         Ok(())
     };
     let wait = Duration::from_millis(10);
-    let writer = LatestWriter::start(ThreadName::fixture("latest"), write, closing(wait));
+    let writer = LatestWriter::start(ThreadName::fixture("latest"), write, keeps(1, wait));
     let shared = Arc::clone(&writer.shared);
     writer.give(1);
     Spin::until("the worker takes 1", || shared.latest.lock().writing);
@@ -81,7 +124,7 @@ fn a_close_leaves_a_write_that_does_not_end_within_its_wait() {
     assert_eq!(writer.close(), Some(1010));
     // The value it held is dropped; the write that ends late writes its own, and its worker
     // ends with it.
-    assert_eq!(shared.latest.lock().newest, None);
+    assert!(shared.latest.lock().pending.is_empty());
     go.send(()).unwrap();
     Spin::until("the late write ends", || !shared.latest.lock().writing);
     assert_eq!(*written.lock().unwrap(), [1]);

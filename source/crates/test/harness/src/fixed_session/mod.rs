@@ -260,6 +260,7 @@ impl FixedSession {
             session_id: terms.session_id(),
             seed_contribution: SeedContribution::new([u8::try_from(player_slot).unwrap(); 32]),
             expiration: TestKey::NOW + LIFETIME,
+            name: None,
         };
         TestKey::delegation(keys.main, &delegated)
     }

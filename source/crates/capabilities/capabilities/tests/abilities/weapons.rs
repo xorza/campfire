@@ -26,7 +26,7 @@ use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Capability, Position, SimWorld, StableId};
 use campfire_stats::{ModifierData, StatBook, StatRule, StatValue, Stats, StatsData};
 use campfire_units::internals::Spawn;
-use campfire_units::{Body, Layer, Life, UnitTypeCore, Units, UnitsWorld, Wall};
+use campfire_units::{Body, Layer, Life, Surfaces, UnitTypeCore, Units, UnitsWorld, Wall};
 use campfire_values::{
     Block, DamageKind, FilterData, Number, PackageIndex, Rank, Ranked, Speed, Stat, Team,
     TypeScope, UnitType,
@@ -513,9 +513,11 @@ fn a_spawn_on_open_ground_moves_off_a_wall_within_its_reach() {
             layer: Layer::FIRST,
             radius: Distance::new(Num::from_bits(Num::ONE.to_bits() / 4)).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         };
         let wall = Wall {
             layer: Layer::FIRST,
+            surface: None,
             area: Polygon::new([[-2, -10], [2, -10], [2, 10], [-2, 10]].map(|at| at.map(Num::int)))
                 .unwrap(),
         };

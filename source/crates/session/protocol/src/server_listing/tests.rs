@@ -1,16 +1,19 @@
 use std::num::NonZeroU32;
 
-use campfire_common::{PackageFingerprint, Version};
+use campfire_common::{DeclaredName, PackageFingerprint, Version};
 use campfire_net_core::TlsKey;
 
 use crate::harness::test_key::TestKey;
+use crate::main_key::MainKey;
 use crate::nostr_event::NostrEvent;
 use crate::nostr_event::error::{EventError, TagError};
 use crate::server_listing::error::ListingError;
+use crate::server_listing::listed_slot::{ListedSlot, SlotHolder};
 use crate::server_listing::listing_phase::ListingPhase;
 use crate::server_listing::listing_tag::ListingTag;
 use crate::server_listing::{ListingFields, ServerListing};
 use crate::session_id::SessionId;
+use crate::trimmed_text::PlayerName;
 
 fn fields() -> ListingFields {
     ListingFields {
@@ -22,8 +25,30 @@ fn fields() -> ListingFields {
         mode: PackageFingerprint::new([3; 32]),
         map: "tournament_desert".parse().unwrap(),
         player_slots: 4,
-        open: 2,
+        open: 1,
         phase: ListingPhase::Waiting,
+        roster: vec![
+            ListedSlot {
+                player_slot: 0,
+                holder: SlotHolder::Player {
+                    main: MainKey::new([5; 32]),
+                    name: Some(PlayerName::new("Kassad").unwrap()),
+                },
+            },
+            ListedSlot {
+                player_slot: 1,
+                holder: SlotHolder::Bot {
+                    name: Some(DeclaredName::new("hard").unwrap()),
+                },
+            },
+            ListedSlot {
+                player_slot: 3,
+                holder: SlotHolder::Player {
+                    main: MainKey::new([6; 32]),
+                    name: None,
+                },
+            },
+        ],
     }
 }
 
@@ -40,6 +65,7 @@ fn a_listing_writes_each_field_in_its_tag_and_reads_back_from_its_json() {
     let listing = ServerListing::sign(&server, &fields(), 1_700_000_000);
     let hex = |byte: &str| byte.repeat(32);
     let (session, mode, tls) = (hex("07"), hex("03"), hex("09"));
+    let (first, second) = (hex("05"), hex("06"));
     // A listing of a session still waiting expires 600 s after it is signed.
     assert_eq!(
         tags(listing.event()),
@@ -53,8 +79,11 @@ fn a_listing_writes_each_field_in_its_tag_and_reads_back_from_its_json() {
             vec!["release", "0.1.0"],
             vec!["map", "tournament_desert"],
             vec!["player_slots", "4"],
-            vec!["open", "2"],
+            vec!["open", "1"],
             vec!["phase", "waiting"],
+            vec!["player", "0", first.as_str(), "Kassad"],
+            vec!["bot", "1", "hard"],
+            vec!["player", "3", second.as_str()],
         ]
     );
     assert_eq!(listing.event().kind(), 32_710);
@@ -139,15 +168,88 @@ fn an_event_that_is_no_listing_is_refused_by_what_it_breaks() {
     }
     assert_eq!(
         refused(signed(with("open", Some("5")), ServerListing::KIND)),
-        ListingError::OpenPastSlots {
+        ListingError::PastSlots {
+            held: 3,
             open: 5,
             player_slots: 4
         }
     );
+
+    // A holder of a slot of no number, of a key in uppercase or short, of a name untrimmed or
+    // past 32 characters, of a bot's name of no declared name, or of a value too many, is
+    // malformed; one past the session's slots, or not after the last one named, is refused.
+    let key = "ab".repeat(32);
+    let roster = |holders: &[&[&str]]| {
+        let mut tags = with("player", None);
+        tags.retain(|tag| tag[0] != "bot");
+        tags.extend(
+            holders
+                .iter()
+                .map(|holder| holder.iter().map(|&value| value.to_owned()).collect()),
+        );
+        signed(tags, ServerListing::KIND)
+    };
+    let upper = key.to_uppercase();
+    let long = "a".repeat(33);
+    let malformed: [&[&str]; 8] = [
+        &["player", "x", &key],
+        &["player", "01", &key],
+        &["player", "0", &upper],
+        &["player", "0", &key[2..]],
+        &["player", "0", &key, " Kassad"],
+        &["player", "0", &key, &long],
+        &["bot", "0", "Hard AI"],
+        &["bot", "0", "hard", "easy"],
+    ];
+    for holder in malformed {
+        let kind = if holder[0] == "player" {
+            ListingTag::Player
+        } else {
+            ListingTag::Bot
+        };
+        assert_eq!(
+            refused(roster(&[holder])),
+            tag(kind, TagError::Malformed),
+            "{holder:?}"
+        );
+    }
+    assert_eq!(
+        refused(roster(&[&["bot", "4"]])),
+        ListingError::HolderPastSlots {
+            player_slot: 4,
+            player_slots: 4
+        }
+    );
+    assert_eq!(
+        refused(roster(&[&["bot", "2"], &["player", "2", &key]])),
+        ListingError::HolderOutOfOrder { player_slot: 2 }
+    );
+    assert_eq!(
+        refused(roster(&[&["bot", "2"], &["player", "1", &key]])),
+        ListingError::HolderOutOfOrder { player_slot: 1 }
+    );
+    // Four held and the listing's one open, of four, are refused.
+    let crowded = roster(&[
+        &["player", "0", &key],
+        &["bot", "1"],
+        &["bot", "2"],
+        &["player", "3", &key],
+    ]);
+    assert_eq!(
+        refused(crowded),
+        ListingError::PastSlots {
+            held: 4,
+            open: 1,
+            player_slots: 4
+        }
+    );
+    // A listing of no holder lists none.
+    let empty = ServerListing::from_event(roster(&[])).unwrap();
+    assert_eq!(empty.fields().roster, []);
     // A field changed after the signature moves the id off the hash; an id signed by another
     // key holds no signature.
     let mut changed = listing.event().clone();
-    changed.tags[9][1] = "1".to_owned();
+    changed.tags[9][1] = "2".to_owned();
     assert_eq!(refused(changed), ListingError::WrongId);
     let other = NostrEvent::sign(
         &TestKey::signer(TestKey::of(11)),

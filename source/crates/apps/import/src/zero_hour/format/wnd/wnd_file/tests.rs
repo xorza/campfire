@@ -85,7 +85,7 @@ WINDOW
                CREATIONRESOLUTION: 800 600;
   NAME = "ScoreScreen.wnd:List";
   STATUS = ENABLED;
-  LISTBOXDATA = LENGTH: 300, AUTOSCROLL: 0, SCROLLIFATEND: 0, AUTOPURGE: 0, SCROLLBAR: 1,
+  LISTBOXDATA = LENGTH: 300, AUTOSCROLL: 0, SCROLLIFATEND: 1, AUTOPURGE: 0, SCROLLBAR: 1,
                 MULTISELECT: 0, COLUMNS: 2, COLUMNSWIDTH: 5, COLUMNSWIDTH: 95, FORCESELECT: 1;
   LISTBOXENABLEDUPBUTTONDRAWDATA = IMAGE: Up, COLOR: 0 0 0 0, BORDERCOLOR: 0 0 0 0;
   LISTBOXHILITEDOWNBUTTONDRAWDATA = IMAGE: DownLit, COLOR: 0 0 0 0, BORDERCOLOR: 0 0 0 0;
@@ -159,6 +159,7 @@ fn a_layout_reads_its_windows_after_their_parents_with_their_fields() {
             Some(WndData::List(WndList {
                 scroll_bar: true,
                 multi_select: false,
+                scroll_if_at_end: true,
                 column_percents: vec![5, 95],
             })),
             Some(WndData::Combo(WndCombo {

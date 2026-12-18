@@ -1,9 +1,10 @@
 use campfire_client_files::SetupMenu;
+use campfire_common::PlayerSlot;
 use campfire_host::BotArg;
 use clap::Parser;
 
 use super::*;
-use crate::command_line::{ClientJob, CommandLine, PlayedServer};
+use crate::command_line::{ClientJob, CommandLine, OwnServerArgs, PlayedServer};
 
 /// The setup of the sample, whose money starts at its second row, 5,000, and whose limit is
 /// checked.
@@ -107,13 +108,13 @@ fn a_setup_plays_as_the_command_line_that_names_what_it_picked() {
     };
     assert_eq!(args.map, Some(map));
     assert_eq!(args.mode, shell.mode);
-    let PlayedServer::Local {
+    let PlayedServer::Local(OwnServerArgs {
         bots,
         options,
         player_slot_picks,
         teams,
         data,
-    } = args.server
+    }) = args.server
     else {
         panic!("the session is local");
     };
@@ -148,4 +149,81 @@ fn a_setup_plays_as_the_command_line_that_names_what_it_picked() {
         .map(|pick| (pick.player_slot.get(), pick.team.as_str()))
         .collect();
     assert_eq!(teams, [(0, "player_1"), (1, "player_2")]);
+}
+
+#[test]
+fn a_hosted_setup_waits_for_a_player_in_each_open_slot_and_a_skirmish_in_none() {
+    let (setup, mut state) = opened();
+    // Hosting opens every slot but the player's own, each of which the session waits for.
+    state.open_to(&setup, SetupPlay::Host);
+    let players: Vec<usize> = state.slots.iter().map(|slot| slot.player).collect();
+    assert_eq!(players, [0, 0, 0]);
+    let held = [0, 1, 2].map(|slot| state.holds(&setup, slot));
+    assert_eq!(held, [true, true, true]);
+    // A closed slot it waits for no one in, and a late join may take.
+    state.set_player(&setup, 2, 2);
+    assert_eq!(state.players(&setup), 2);
+    state.slots[1].team = Some(1);
+    let shell = ShellArgs {
+        mode: "modes/game".into(),
+        data: "my data".into(),
+    };
+    let map = MapName::parse("arena").unwrap();
+    let played = |state: &SetupState| {
+        let line = state.command_line(&setup, &map, &shell);
+        let line = CommandLine::try_parse_from([OsString::from("client")].into_iter().chain(line));
+        let Ok(ClientJob::Session(args)) = ClientJob::try_from(line.unwrap()) else {
+            panic!("the line starts a session");
+        };
+        *args
+    };
+    // The host plays by the player's key of the data directory, which the lobby knows them by.
+    let args = played(&state);
+    assert_eq!(
+        args.key,
+        Some(ClientLayout::at(shell.data.clone()).key_file())
+    );
+    let PlayedServer::Hosted {
+        server,
+        waits,
+        port,
+    } = args.server
+    else {
+        panic!("the session is hosted");
+    };
+    assert_eq!(waits, [PlayerSlot::new(1)]);
+    assert_eq!(port, 0);
+    assert_eq!(server.data, shell.data);
+    assert!(server.bots.is_empty());
+    let teams: Vec<(u32, &str)> = (server.teams.iter())
+        .map(|pick| (pick.player_slot.get(), pick.team.as_str()))
+        .collect();
+    assert_eq!(teams, [(1, "player_2")]);
+    // The skirmish's setup comes back as the player left it, the bot `new` gave slot 1 its own,
+    // and the host's map its own too; a skirmish leaves its open slot empty as its closed one.
+    state.map = 1;
+    state.open_to(&setup, SetupPlay::Skirmish);
+    assert_eq!(state.play(), SetupPlay::Skirmish);
+    assert_eq!(state.map, 0);
+    let players: Vec<usize> = state.slots.iter().map(|slot| slot.player).collect();
+    assert_eq!(players, [0, 1, 0]);
+    let PlayedServer::Local(server) = played(&state).server else {
+        panic!("the session is local");
+    };
+    let bots: Vec<(u32, BotArg)> = (server.bots.into_iter())
+        .map(|bot| (bot.player_slot.get(), bot.bot))
+        .collect();
+    assert_eq!(
+        bots,
+        [(1, BotArg::Mode(DeclaredName::new("builder").unwrap()))]
+    );
+    assert!(server.teams.is_empty());
+    state.set_player(&setup, 1, 0);
+    let held = [0, 1, 2].map(|slot| state.holds(&setup, slot));
+    assert_eq!(held, [true, false, false]);
+    // Hosting again opens anew, of the skirmish's map and options as they are now.
+    state.open_to(&setup, SetupPlay::Host);
+    let teams: Vec<Option<usize>> = state.slots.iter().map(|slot| slot.team).collect();
+    assert_eq!(teams, [None, None, None]);
+    assert_eq!(state.map, 0);
 }

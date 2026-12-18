@@ -16,6 +16,7 @@ pub(crate) enum BoundKind {
     Button,
     CheckBox,
     ComboBox,
+    EntryField,
     ListBox,
     RadioButton,
     Slider,
@@ -63,10 +64,11 @@ impl BoundKind {
             WindowKind::Button => Some(Self::Button),
             WindowKind::CheckBox(_) => Some(Self::CheckBox),
             WindowKind::ComboBox(_) => Some(Self::ComboBox),
+            WindowKind::EntryField(_) => Some(Self::EntryField),
             WindowKind::ListBox(_) => Some(Self::ListBox),
             WindowKind::RadioButton(_) => Some(Self::RadioButton),
             WindowKind::Slider(_) => Some(Self::Slider),
-            WindowKind::Plain | WindowKind::EntryField(_) => None,
+            WindowKind::Plain => None,
         }
     }
 
@@ -75,6 +77,7 @@ impl BoundKind {
             Self::Button => "button",
             Self::CheckBox => "check box",
             Self::ComboBox => "combo box",
+            Self::EntryField => "entry field",
             Self::ListBox => "list box",
             Self::RadioButton => "radio button",
             Self::Slider => "slider",

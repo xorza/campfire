@@ -116,6 +116,7 @@ fn a_match_passes_when_every_order_lands_in_its_stamp_tick_or_as_it_came_late() 
             player_slots: 2,
             open: 0,
             phase,
+            roster: Vec::new(),
         };
         ServerListing::sign(&TestKey::server_signer(), &fields, TestKey::NOW)
     };

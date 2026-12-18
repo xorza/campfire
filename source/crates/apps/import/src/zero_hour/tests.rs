@@ -761,8 +761,10 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     // The names, of the string table's labels, their hotkeys' markers dropped and `&&` an
     // `&`, braces escaped as Fluent reads them; the power plant's, the ranger's and the
     // pathfinder's labels the table lacks, so their objects' names; the dozer's description, its
-    // second line indented; then the chat's labels, the labels the end's windows show, and the
-    // texts of the setup's rows, none of them in the table.
+    // second line indented; then the chat's labels, the control bar's lines, the money's of its
+    // format string and the site's, whose label the table lacks, of its percent alone, the
+    // labels the end's windows show, and the texts of the setup's rows, none of them in the
+    // table.
     assert_eq!(
         test_dir.read_text("one/game/locale/en.ftl"),
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
@@ -779,6 +781,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          action-train-americavehicledozer = Dozer\n\
          tip-action-train-americavehicledozer = Builds structures\n    Repairs them\n\
          chat-allies = Allies\nchat-everyone = Everyone\n\
+         control-bar-funds = $ { $money }\ncontrol-bar-site = { $percent }\n\
          diplomacy-alive = PlayerAlive\ndiplomacy-dead = PlayerDead\n\
          label-gui-mainmenu = Main Menu\n\
          label-gui-unitsbuilt = Units Built\n\

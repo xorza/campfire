@@ -16,8 +16,9 @@ use campfire_protocol::RelayUrl;
 
 /// A relay of the tests' own on the loopback, on a worker of its own: NIP-01's events, each
 /// checked by its id and signature, an addressable one replacing an older one of its author, kind
-/// and `d`, or one of its second of a higher id, and one NIP-40 says expired refused; and NIP-01's subscriptions, each answered with
-/// the events it holds that its filter takes, then each new one. Its drop closes it.
+/// and `d`, or one of its second of a higher id, an ephemeral one passed on and not held, and one
+/// NIP-40 says expired refused; and NIP-01's subscriptions, each answered with the events it holds
+/// that its filter takes, then each new one. Its drop closes it.
 #[derive(Debug)]
 pub struct TestRelay {
     url: RelayUrl,
@@ -196,7 +197,9 @@ impl TestRelay {
             }
             state.events.retain(|held| !same(held));
         }
-        state.events.push(event.clone());
+        if !(20_000..30_000).contains(&event.kind()) {
+            state.events.push(event.clone());
+        }
         Ok(())
     }
 

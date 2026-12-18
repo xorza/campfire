@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use campfire_geometry::internals::{Density, KernelScene};
 use campfire_math::Distance;
 use campfire_measure::{INPUTS, Kind, Scale};
-use campfire_units::Layer;
+use campfire_units::{Layer, Surfaces};
 use criterion::Criterion;
 
 use crate::broadphase::internals::{scene, static_bodies, statics};
@@ -28,6 +28,7 @@ pub(crate) fn body_index(c: &mut Criterion) {
         layer: Layer::FIRST,
         radius: Distance::new(KernelScene::centimeters(50)).expect("a bench's radius"),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let mut points = KernelScene::new(22);
     let steps: Vec<Segment> = (0..INPUTS)

@@ -1,10 +1,11 @@
 use bevy::ecs::entity::Entity;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::SystemSet;
+use campfire_client_files::BarTexts;
 
 /// The windows of the laid bar the HUD's parts move into, the texts' the entities of their lines,
-/// and the power bar's size in its layout's pixels; inserted once, in `BarSystems`, so a part moves
-/// in as it is added.
+/// the power bar's size in its layout's pixels, and the mode's texts of its lines; inserted once,
+/// in `BarSystems`, so a part moves in as it is added.
 #[derive(Resource, Debug)]
 pub(crate) struct BarHomes {
     pub(crate) panel: Entity,
@@ -21,6 +22,7 @@ pub(crate) struct BarHomes {
     pub(crate) perks: Entity,
     pub(crate) beacon: Entity,
     pub(crate) diplomacy: Entity,
+    pub(crate) texts: BarTexts,
 }
 
 /// The systems that lay the bar and insert its homes, which the parts that move into it run after.

@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cmp::Ordering;
 
 use campfire_codec::Json;
 use campfire_common::Bytes32;
@@ -127,6 +128,20 @@ impl NostrEvent {
         &self.tags
     }
 
+    pub fn content(&self) -> &str {
+        &self.content
+    }
+
+    /// Whether it takes the place of `held`, an event of its author's of the same address, as a
+    /// relay keeps the newer of two, and of one second the lower id (NIP-01).
+    pub fn replaces(&self, held: &Self) -> bool {
+        match self.created_at.cmp(&held.created_at) {
+            Ordering::Greater => true,
+            Ordering::Less => false,
+            Ordering::Equal => self.id < held.id,
+        }
+    }
+
     /// Whether its id is the hash of its fields.
     pub fn id_holds(&self) -> bool {
         let id = Self::id_of(
@@ -171,7 +186,11 @@ impl NostrEvent {
     /// The one value of its tag `name`, in the one decimal spelling `to_string` writes: no sign
     /// and no leading zero, so each value has one event and one id.
     pub(crate) fn decimal(&self, name: &str) -> Result<u64, TagError> {
-        let text = self.tag(name)?;
+        Self::decimal_of(self.tag(name)?)
+    }
+
+    /// The decimal `text` writes in its one spelling, of no sign and no leading zero.
+    pub(crate) fn decimal_of(text: &str) -> Result<u64, TagError> {
         let canonical = text == "0"
             || (text.starts_with(|first: char| first.is_ascii_digit() && first != '0')
                 && text.bytes().all(|byte| byte.is_ascii_digit()));

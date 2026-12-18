@@ -10,6 +10,7 @@ use campfire_store::internals::TestDir;
 use campfire_test_packages::TestMode;
 
 use super::*;
+use crate::player_settings;
 use crate::shell::options_binding::samples;
 use crate::shell::shell_binding::{self, ShellBinding};
 use crate::shell::{MainMenuRoot, ShellMenus, ShellPlugin};

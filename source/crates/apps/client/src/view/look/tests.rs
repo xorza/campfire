@@ -14,7 +14,7 @@ fn a_unit_is_drawn_at_its_bodys_radius_and_height_else_its_models_or_kinds_and_l
     let avatar = UnitShape {
         radius: 0.75,
         height: 3.0,
-        footing: Footing::Circle(0.75),
+        footprint: Footprint::Circle(0.75),
     };
     assert_eq!(UnitShape::of(ShapeKind::Avatar, Some(&body), None), avatar);
     assert_eq!(UnitShape::of(ShapeKind::Walker, None, None), WALKER);
@@ -28,11 +28,11 @@ fn a_unit_is_drawn_at_its_bodys_radius_and_height_else_its_models_or_kinds_and_l
     );
     let turned = form.at(Num::int(90));
     let boxed = UnitShape::of(ShapeKind::Structure, Some(&turned), None);
-    let expected = Footing::Box {
+    let expected = Footprint::Box {
         half: [2.0, 1.0],
         yaw: FRAC_PI_2,
     };
-    assert_eq!(boxed.footing, expected);
+    assert_eq!(boxed.footprint, expected);
     assert_eq!(
         (boxed.radius, boxed.height),
         (1.0, STRUCTURE.height / STRUCTURE.radius)
@@ -90,7 +90,7 @@ fn a_ray_enters_the_cylinder_round_a_shape_s_axis_at_its_side_or_its_top() {
     let post = UnitShape {
         radius: 0.5,
         height: 2.0,
-        footing: Footing::Circle(0.5),
+        footprint: Footprint::Circle(0.5),
     };
     let at = Vec3::ZERO;
     let level = ray(Vec3::new(0.0, 1.0, 10.0), Vec3::NEG_Z);

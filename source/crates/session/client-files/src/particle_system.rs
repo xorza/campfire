@@ -1,9 +1,7 @@
 use bevy_math::Vec3;
 use campfire_common::DeclaredName;
-use campfire_values::PackagePath;
 use serde::{Deserialize, Serialize};
 
-use crate::material_extras::Blend;
 use crate::particle_draw::ParticleDraw;
 use crate::particle_wind::ParticleWind;
 use crate::spread::Spread;
@@ -21,9 +19,8 @@ use crate::spread::Spread;
 /// `start_size_rate` and is damped by `size_rate_damping`; it turns from `angle` by its
 /// `angular_rate`, damped by `angular_damping`, or keeps its top towards the system when
 /// `up_towards_emitter`; its alpha and its color run between their keys, and its color moves by
-/// `color_scale` each step, and it moves on its `wind`. It draws as its `draw` says, of its
-/// texture, in its `blend`. Each particle carries a system of `attached`, and the system starts
-/// its `slave` beside it.
+/// `color_scale` each step, and it moves on its `wind`. It draws as its `draw` says. Each
+/// particle carries a system of `attached`, and the system starts its `slave` beside it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParticleSystem {
@@ -31,8 +28,6 @@ pub struct ParticleSystem {
     /// that passes the cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rank: Option<u8>,
-    pub blend: Blend,
-    pub texture: PackagePath,
     pub draw: ParticleDraw,
     pub up_towards_emitter: bool,
     pub above_ground_only: bool,

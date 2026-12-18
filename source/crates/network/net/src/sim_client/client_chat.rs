@@ -86,7 +86,7 @@ mod tests {
     use bevy_ecs::system::RunSystemOnce;
     use bevy_ecs::world::World;
     use campfire_common::PlayerSlot;
-    use campfire_host::ChatText;
+    use campfire_protocol::ChatText;
 
     use super::*;
     use crate::net_protocol::MatchChannel;

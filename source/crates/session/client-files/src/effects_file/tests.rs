@@ -6,7 +6,9 @@ use super::*;
 use crate::light_pulse::LightPulse;
 use crate::list_scorch::ListScorch;
 use crate::list_tracer::ListTracer;
-use crate::particle_draw::{ParticleDraw, ParticleFacing};
+use crate::material_extras::Blend;
+use crate::particle_draw::ParticleDraw;
+use crate::particle_shape::{ParticleFacing, ParticleShape};
 use crate::particle_wind::WindTurn;
 use crate::scorch_marks::ScorchCell;
 use crate::sound_event::{
@@ -22,9 +24,7 @@ const SMOKE: &str = r#"
 
     [systems.smoke]
     rank = 3
-    blend = { mode = "alpha" }
-    texture = "client/textures/art/textures/exsmoke.ktx2"
-    draw = { kind = "square", facing = "camera", layers = 1 }
+    draw = { kind = "painted", texture = "client/textures/art/textures/exsmoke.ktx2", blend = { mode = "alpha" }, shape = { kind = "square", facing = "camera", layers = 1 } }
     up_towards_emitter = false
     above_ground_only = false
     angle = [0.0, 6.2831855]
@@ -52,9 +52,7 @@ const SMOKE: &str = r#"
     slave = { system = "spark", offset = [0.0, 1.0, 0.0] }
 
     [systems.spark]
-    blend = { mode = "add" }
-    texture = "client/textures/art/textures/exspark.ktx2"
-    draw = { kind = "streak", facing = "camera" }
+    draw = { kind = "painted", texture = "client/textures/art/textures/exspark.ktx2", blend = { mode = "add" }, shape = { kind = "streak", facing = "camera" } }
     up_towards_emitter = false
     above_ground_only = false
     angle = [0.0, 0.0]
@@ -130,10 +128,13 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     );
     let spark = &file.systems()[&name("spark")];
     assert_eq!(spark.rank, None);
-    let streak = ParticleDraw::Streak {
+    let streak = ParticleShape::Streak {
         facing: ParticleFacing::Camera,
     };
-    assert_eq!((spark.draw, spark.wind), (streak, None));
+    let ParticleDraw::Painted { blend, shape, .. } = spark.draw else {
+        panic!("the spark is painted")
+    };
+    assert_eq!((blend, shape, spark.wind), (Blend::Add, streak, None));
     let entry = &file.lists()[&name("tank_hit")].systems[0];
     assert_eq!(
         (entry.count, entry.delay.map(|delay| delay.high)),
@@ -159,14 +160,27 @@ fn effects_write_and_read_back_and_a_name_of_no_system_is_refused() {
     assert!(refused("gravity = -0.01", "gravity = nan").contains("`smoke`"));
     assert!(refused("radius = [0.0, 3.0]", "radius = [0.0, inf]").contains("`tank_hit`"));
     assert!(refused("step = 0.033333335", "step = 0.0").contains("step"));
-    // A square of more layers than 16, and a wind to and fro that may end before it starts, are
-    // refused; of 16, and round, they hold.
+    // A square of more layers than 16, a smudge whose middle moves past its side's end or by
+    // a jitter below 0, and a wind to and fro that may end before it starts, are refused; of 16,
+    // a smudge moved to its side's end and round, they hold.
     let layers = |count: u8| {
-        format!("draw = {{ kind = \"square\", facing = \"camera\", layers = {count} }}")
+        format!("shape = {{ kind = \"square\", facing = \"camera\", layers = {count} }}")
     };
     let square = layers(1);
     assert!(refused(&square, &layers(17)).contains("`smoke`"));
     assert!(EffectsFile::decode(SMOKE.replacen(&square, &layers(16), 1).as_bytes()).is_ok());
+    let painted = SMOKE.lines().find(|line| line.contains("exsmoke")).unwrap();
+    let smudge = |jitter: f32| format!("    draw = {{ kind = \"smudge\", jitter = {jitter:?} }}");
+    assert!(refused(painted, &smudge(0.51)).contains("`smoke`"));
+    assert!(refused(painted, &smudge(-0.01)).contains("`smoke`"));
+    let smudged = EffectsFile::decode(SMOKE.replacen(painted, &smudge(0.5), 1).as_bytes());
+    let smudged = smudged.unwrap();
+    let draw = &smudged.systems()[&name("smoke")].draw;
+    assert_eq!(
+        (draw, draw.blend()),
+        (&ParticleDraw::Smudge { jitter: 0.5 }, None)
+    );
+    assert_eq!(EffectsFile::decode(&smudged.encode()).unwrap(), smudged);
     assert!(refused("end = [5.5, 6.0]", "end = [0.5, 6.0]").contains("`smoke`"));
     let round =
         "turn = { kind = \"circular\", change = 0.15 }, start = [0.0, 0.5], end = [0.5, 6.0]";

@@ -33,7 +33,7 @@ fn the_chat_names_its_entry_and_label_blanks_the_label_and_hides_the_clear_butto
     assert_eq!(chat.name, entry.layout);
     // The labels' strings the fixture lacks read as the labels past their colons.
     let texts: Vec<(&str, &str)> = (import.texts.iter())
-        .map(|(id, text)| (id.as_str(), text.as_str()))
+        .map(|(id, text)| (id.as_str(), text.text().unwrap()))
         .collect();
     assert_eq!(
         texts,

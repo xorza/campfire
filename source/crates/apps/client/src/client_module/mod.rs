@@ -34,7 +34,6 @@ use crate::learn_keys::LearnKeysPlugin;
 use crate::local_keys::LocalKeysPlugin;
 use crate::orders::OrdersPlugin;
 use crate::perk_panel::PerkPanelPlugin;
-use crate::player_settings;
 use crate::pointer::unit_picking::UnitPickingPlugin;
 use crate::power_bar::PowerBarPlugin;
 use crate::public_timers::PublicTimersPlugin;
@@ -137,14 +136,15 @@ pub(crate) enum ClientModule {
 }
 
 /// The client's own end: a bot's, whose script the sim client plays, with no window, or a
-/// window's, which draws the match, with what it keeps of the match, the directory of the mode
-/// it plays, a replayed report's camera, where the window's starts, and whether it times its
-/// render passes.
+/// window's, which draws the match, with what it keeps of the match, the player's settings, the
+/// directory of the mode it plays, a replayed report's camera, where the window's starts, and
+/// whether it times its render passes.
 #[derive(Debug)]
 pub(crate) enum ClientEnd {
     Bot,
     Window {
         keeps: WindowKeeps,
+        settings: SettingsFile,
         mode_dir: PathBuf,
         camera: Option<ReportCamera>,
         passes: PassTimes,
@@ -152,13 +152,14 @@ pub(crate) enum ClientEnd {
 }
 
 /// What the modules of a window's end read as they add their plugins: the mode's packages and
-/// directory, what the window keeps of its match, a replayed report's camera, and whether the
-/// window times its render passes.
+/// directory, what the window keeps of its match, the player's settings, a replayed report's
+/// camera, and whether the window times its render passes.
 #[derive(Debug)]
 struct WindowCx<'a> {
     packages: &'a Arc<ModePackages>,
     mode_dir: &'a Path,
     keeps: &'a WindowKeeps,
+    settings: &'a SettingsFile,
     camera: Option<&'a ReportCamera>,
     passes: PassTimes,
 }
@@ -318,7 +319,7 @@ impl ClientEnd {
     /// window's end in the mode of `packages`, in the list's order, as Bevy builds its asset
     /// sources as its asset plugin is added, so the window's source goes first.
     pub(crate) fn add(self, app: &mut App, packages: &Arc<ModePackages>) {
-        let (keeps, mode_dir, camera, passes) = match self {
+        let (keeps, settings, mode_dir, camera, passes) = match self {
             Self::Bot => {
                 app.add_plugins((
                     OneThreadPlugins,
@@ -330,15 +331,17 @@ impl ClientEnd {
             }
             Self::Window {
                 keeps,
+                settings,
                 mode_dir,
                 camera,
                 passes,
-            } => (keeps, mode_dir, camera, passes),
+            } => (keeps, settings, mode_dir, camera, passes),
         };
         let cx = WindowCx {
             packages,
             mode_dir: &mode_dir,
             keeps: &keeps,
+            settings: &settings,
             camera: camera.as_ref(),
             passes,
         };
@@ -399,10 +402,9 @@ impl ClientModule {
                 app.add_plugins(VitalsOverlayPlugin);
             }
             Self::ClientFiles => {
-                let settings = cx.keeps.data();
                 app.add_plugins(ClientFilesPlugin {
                     packages: Arc::clone(packages),
-                    settings: settings.map_or_else(SettingsFile::default, player_settings::read),
+                    settings: cx.settings.clone(),
                 });
             }
             Self::View => {

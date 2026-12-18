@@ -18,7 +18,7 @@ use campfire_sim::{EntityIndex, Position, SnapshotError};
 use campfire_units::{
     BuildTarget, CellSplit, Deaths, Ground, GroundPoint, HeightGrid, Leader, Life, Lifespan,
     LivingSpawns, LoweredSample, LoweredSamples, MapBook, MapSpace, MatchGround, SeenBy, SpawnOf,
-    StatId, UnitsWorld, Wall,
+    StatId, Surfaces, UnitsWorld, Wall,
 };
 use campfire_values::{DeathKind, RelationSet, Share, TagProperties, TeamSet};
 use campfire_vision::{ByVision, Sight, Vision};
@@ -123,6 +123,7 @@ impl Yard {
             layer: Layer::FIRST,
             radius: Distance::new(Num::HALF).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         };
         let grid = Grid::new(Num::ONE, bounds).unwrap();
         Navigation::load_walls(game, &rules.walls);
@@ -409,6 +410,7 @@ fn a_completed_site_frees_its_units_out_of_its_exit_in_their_order() {
             layer: Layer::FIRST,
             radius: Distance::new(Num::HALF).unwrap(),
             tramples: false,
+            surfaces: Surfaces::FIRST,
         };
         Shop::give(&mut game, shop.grunt, walker);
         let builder = yard.builder(&mut game, halves(-20, 0), Team::new(0), 0);
@@ -747,7 +749,7 @@ fn a_leader_stands_at_its_spawns_centre_passes_them_its_orders_and_dies_with_the
     Shop::give(
         &mut game,
         brute,
-        Walker::of_form(Some(form), false).unwrap(),
+        Walker::of_form(Some(form), false, Surfaces::FIRST).unwrap(),
     );
     for unit_type in [shop.grunt, brute] {
         Shop::give(&mut game, unit_type, Life::full(Num::int(10)));
@@ -1277,6 +1279,7 @@ fn a_placement_refuses_walls_static_bodies_seen_enemies_the_bounds_and_its_rules
     // places nothing. Its control, the same yard without what refuses it, places its site.
     let wall = Wall {
         layer: Layer::FIRST,
+        surface: None,
         area: Polygon::new([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(|point| point.map(Num::int)))
             .unwrap(),
     };
@@ -1448,6 +1451,7 @@ fn a_place_search_takes_the_nearest_point_of_its_grid_where_its_build_passes() {
     // fails and (0, −2) passes; the turned one at |x| = 2, so (2, 0) passes; within 1 step, none.
     let wall = Wall {
         layer: Layer::FIRST,
+        surface: None,
         area: Polygon::new([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(|point| point.map(Num::int)))
             .unwrap(),
     };
@@ -1515,6 +1519,7 @@ fn a_round_building_places_by_its_circle_and_its_builder_walks_to_its_edge() {
     let wall = |from: Num| Rules {
         walls: vec![Wall {
             layer: Layer::FIRST,
+            surface: None,
             area: Polygon::new([
                 [from, -Num::ONE],
                 [Num::int(4), -Num::ONE],
@@ -1643,6 +1648,7 @@ fn walkers_in_the_box_move_out_to_the_nearest_open_cell_and_a_hidden_enemy_does_
     // √1.0625 m off, its center 0.5 m from the wall's edge and √0.5 m from the box's corner.
     let wall = Wall {
         layer: Layer::FIRST,
+        surface: None,
         area: Polygon::new(
             [[-4, 5], [4, 5], [4, 12], [-4, 12]]
                 .map(|point| point.map(|quarter| Num::QUARTER * quarter))

@@ -17,6 +17,7 @@ fn terms() -> DelegationTerms {
         session_id: SessionId::new([31; 32]),
         seed_contribution: SeedContribution::new([51; 32]),
         expiration: TestKey::NOW + 86_400,
+        name: None,
     }
 }
 
@@ -50,6 +51,11 @@ fn tags(change: impl FnOnce(&mut Vec<Vec<String>>)) -> Vec<Vec<String>> {
     ];
     change(&mut tags);
     tags
+}
+
+/// A `name` tag of `text`.
+fn name(text: &str) -> Vec<String> {
+    vec![DelegationTag::Name.name().to_owned(), text.to_owned()]
 }
 
 #[test]
@@ -228,6 +234,28 @@ fn a_flawed_delegation_is_refused() {
             event(KIND, tags(|tags| tags.push(tags[3].clone()))),
             DelegationError::RepeatedTag(DelegationTag::SeedContribution),
         ),
+        // A name its player could not have set: untrimmed, past 32 characters, of a control
+        // character, of no value, or twice.
+        (
+            event(KIND, tags(|tags| tags.push(name(" Kassad")))),
+            DelegationError::MalformedTag(DelegationTag::Name),
+        ),
+        (
+            event(KIND, tags(|tags| tags.push(name(&"a".repeat(33))))),
+            DelegationError::MalformedTag(DelegationTag::Name),
+        ),
+        (
+            event(KIND, tags(|tags| tags.push(name("a\tb")))),
+            DelegationError::MalformedTag(DelegationTag::Name),
+        ),
+        (
+            event(KIND, tags(|tags| tags.push(vec!["name".to_owned()]))),
+            DelegationError::MalformedTag(DelegationTag::Name),
+        ),
+        (
+            event(KIND, tags(|tags| tags.extend([name("a"), name("b")]))),
+            DelegationError::RepeatedTag(DelegationTag::Name),
+        ),
     ];
     for (json, error) in cases {
         assert_eq!(Delegation::parse(&json), Err(error), "{json}");
@@ -239,6 +267,18 @@ fn a_flawed_delegation_is_refused() {
         tags(|tags| tags.push(vec!["t".to_owned(), "x".to_owned()])),
     );
     assert_eq!(Delegation::parse(&extra).unwrap().terms(), &terms());
+    // A name reads back as its player signed it, the tag after the terms'; of 32 characters too.
+    for text in ["Kassad", &"é".repeat(32)] {
+        let named = DelegationTerms {
+            name: Some(PlayerName::new(text).unwrap()),
+            ..terms()
+        };
+        let delegation = TestKey::delegation(main_key(), &named);
+        assert_eq!(delegation.terms(), &named);
+        let event = NostrEvent::parse(delegation.json()).unwrap();
+        assert_eq!(event.tags().last(), Some(&name(text)));
+        assert_eq!(event.tags().len(), 6);
+    }
 }
 
 #[test]

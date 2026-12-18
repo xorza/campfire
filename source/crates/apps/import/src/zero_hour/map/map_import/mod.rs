@@ -210,7 +210,7 @@ impl MapImport {
     /// the type `names` gives it, the bridge-like ones first, in the map's order; bounds that hold
     /// its heights and each unit's body whole; its waypoints within them as markers, and the names
     /// of those past them, which it drops; the walls of its cliffs and its water within them
-    /// (09-zero-hour.md, Cliffs are walls; 09-zero-hour.md, Water walls the ground layer); its
+    /// (09-zero-hour.md, Cliffs are walls; 09-zero-hour.md, Water is a surface); its
     /// first `lights` object lights, as the game draws `NumberGlobalLights` of each, and its first
     /// `lights` terrain lights as the terrain's, each set's ambient color its first light's, as
     /// the game takes it; its roads as the terrain's decals, after its overlays; and its water as
@@ -498,7 +498,8 @@ impl MapImport {
             .collect();
         let frame = Self::frame(&file.heights);
         let water = WaterAreas::new(&file.water).cells(&file.heights);
-        let walls = GroundWalls::of(&cliffs, &water, file.heights.width).walls(frame, bounds);
+        let walls = GroundWalls::of(&cliffs, &water, file.heights.width);
+        let walls = walls.walls(frame, bounds, &rules.names.water);
         // A planar map of its bounds, its ground, its navigation and its grid of the partition's
         // cells from the world's origin, which the shroud is drawn at and sight looks by,
         // shrouded as `UseShroud` says a skirmish starts (09-zero-hour.md, Zero Hour sees by the

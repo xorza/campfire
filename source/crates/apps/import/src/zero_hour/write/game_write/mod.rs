@@ -104,6 +104,7 @@ use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::import_team::SLOTS;
 use crate::zero_hour::types::stores::Stores;
+use crate::zero_hour::types::text_pattern::TextPattern;
 use crate::zero_hour::types::unit_types::{ImportedTypes, WrittenUnits};
 use crate::zero_hour::write::game_write::texture_write::TextureWrite;
 use crate::zero_hour::write::rules_package;
@@ -177,7 +178,7 @@ struct WrittenMaps {
     roads: BTreeMap<MapName, RoadPieces>,
     bridges: BTreeMap<MapName, MapBridgeCounts>,
     textures: BTreeSet<ArchivePath>,
-    texts: BTreeMap<String, String>,
+    texts: BTreeMap<String, TextPattern>,
 }
 
 /// What the effects and the sounds read beside the looks: the weapons combat converted, the powers
@@ -582,7 +583,7 @@ impl<'r> GameWrite<'r> {
                 let id = format!("map-{name}");
                 let shown = (file.name.as_deref()).and_then(|label| game.strings.get(label));
                 let text = shown.unwrap_or(&map.dir).to_owned();
-                written.texts.insert(id.clone(), text);
+                written.texts.insert(id.clone(), text.into());
                 let picture = map.picture();
                 let picture = self.install.contains(&picture).then_some(picture);
                 let drawn = (picture.as_ref()).map(game_path::texture).transpose()?;
@@ -876,7 +877,7 @@ impl<'r> GameWrite<'r> {
         sources: SetupSources<'_>,
         panels: &mut Panels,
         losses: &mut LossLog,
-    ) -> Result<BTreeMap<String, String>, ZeroHourError> {
+    ) -> Result<BTreeMap<String, TextPattern>, ZeroHourError> {
         let Panels {
             panel,
             hud,
@@ -921,6 +922,7 @@ impl<'r> GameWrite<'r> {
                 schemes: &game.schemes,
                 factions: &start.factions,
                 shortcuts,
+                money: &game.names.money,
             };
             let bar = ControlBarImport::convert(sources, &mut import)?;
             if let Some(bar) = bar {
@@ -1377,7 +1379,7 @@ impl<'r> GameWrite<'r> {
         &mut self,
         mode: ModeImport<'_>,
         units: &WrittenUnits,
-        texts: &[&BTreeMap<String, String>],
+        texts: &[&BTreeMap<String, TextPattern>],
     ) -> Result<(), ZeroHourError> {
         self.writer
             .write(ModeFile::path(), mode.data().as_bytes())?;

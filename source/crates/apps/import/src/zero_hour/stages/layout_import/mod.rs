@@ -19,9 +19,11 @@ use crate::zero_hour::format::wnd::wnd_file::{
 };
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::loss_log::LossLog;
+use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
 use crate::zero_hour::rules::archive_layout::ArchiveLayout;
 use crate::zero_hour::stages::panel_import::PanelImport;
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The conversion of the game's window layouts to the client's (09-zero-hour.md, A layout
 /// converts what the client draws; 09-zero-hour.md, A label is a text of the package): their
@@ -35,7 +37,7 @@ pub(crate) struct LayoutImport<'a, F> {
     pub(crate) strings: &'a StringTable,
     pub(crate) panel: &'a mut PanelImport,
     pub(crate) losses: &'a mut LossLog,
-    pub(crate) texts: BTreeMap<String, String>,
+    pub(crate) texts: BTreeMap<String, TextPattern>,
 }
 
 /// The left margin of a static text not centered, `TextData::leftMargin`'s 7 pixels.
@@ -309,6 +311,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
             rows_top: ROWS_TOP,
             row_gap: ROW_GAP,
             scroll_bar,
+            follows_end: false,
         };
         let kind = match (window.kind, &window.data) {
             (WndKind::ScrollListBox, Some(WndData::List(list)))
@@ -325,6 +328,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
                 };
                 WindowKind::ListBox(Box::new(ListBox {
                     selected: self.selected(window, &window.draws)?,
+                    follows_end: list.scroll_if_at_end,
                     ..rows(columns, scroll_bar)
                 }))
             }
@@ -650,7 +654,7 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
             self.drop(window, WindowDropCause::Label);
             return None;
         };
-        self.texts.insert(id.to_string(), text.to_owned());
+        self.texts.insert(id.to_string(), text.into());
         Some(id)
     }
 
@@ -659,7 +663,27 @@ impl<F: Fn(&str) -> Option<ArchivePath>> LayoutImport<'_, F> {
     pub(crate) fn row_text(&mut self, id: TextId, label: &str) -> TextId {
         let own = || label.split_once(':').map_or(label, |(_, own)| own);
         let text = self.strings.get(label).unwrap_or_else(own);
-        self.texts.insert(id.to_string(), text.to_owned());
+        self.texts.insert(id.to_string(), text.into());
+        id
+    }
+
+    /// `id`, its text among the layouts' the string of `label`, a format string whose
+    /// conversions are `arguments` (09-zero-hour.md, A format string is a text's arguments); of
+    /// a label the table lacks, or a string of other conversions, `arguments` alone, written to
+    /// the losses.
+    pub(crate) fn printf_text(
+        &mut self,
+        id: TextId,
+        label: &str,
+        arguments: &[DeclaredName],
+    ) -> TextId {
+        let pattern = (self.strings.get(label))
+            .and_then(|text| TextPattern::printf(text, arguments))
+            .unwrap_or_else(|| {
+                (self.losses).drop(Dropped::of(label, PanelDropCause::LineText));
+                TextPattern::arguments(arguments)
+            });
+        self.texts.insert(id.to_string(), pattern);
         id
     }
 

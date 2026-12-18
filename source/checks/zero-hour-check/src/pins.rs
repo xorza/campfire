@@ -1664,7 +1664,7 @@ pub(crate) struct EndCounts {
 #[display(
     "{layouts} layouts, {windows} windows, {labels} labels, {menus} menus, {buttons} buttons, \
      {factions} factions, {colors} colors, {money} starting moneys, {maps} maps, \
-     {pictures} pictures, {sliders} sliders"
+     {pictures} pictures, {sliders} sliders, {lobby} lobby windows"
 )]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ShellCounts {
@@ -1679,6 +1679,8 @@ pub(crate) struct ShellCounts {
     pub(crate) maps: usize,
     pub(crate) pictures: usize,
     pub(crate) sliders: usize,
+    /// The windows the lobby binds, those of the chosen session's among them.
+    pub(crate) lobby: usize,
 }
 
 /// How many sounds the import converts, how many effect lists, actions' fires and looks name

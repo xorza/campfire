@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use campfire_client_files::{
     LayoutFile, NamedRow, OptionValues, SetupMap, SetupMapList, SetupMenu, SetupMenuFields,
-    SetupOption, SetupPick, SetupPlayer, SetupSlot, SetupTeams, ValueRow,
+    SetupOption, SetupPick, SetupPlayer, SetupSeat, SetupSlot, SetupTeams, ValueRow,
 };
 use campfire_common::DeclaredName;
 use campfire_values::{Scalar, TextId};
@@ -165,21 +165,26 @@ impl SetupImport {
         })
     }
 
-    /// What another slot's player may be: none, of a slot left open or closed, or the skirmish AI
-    /// at each of its levels (skirmish-ai.md, Three levels).
+    /// What another slot's player may be: a player who joins, of a slot left open, none, of one
+    /// closed, or the skirmish AI at each of its levels (skirmish-ai.md, Three levels;
+    /// 02-engine-core.md, A host's Open waits for a player).
     fn players<F: Fn(&str) -> Option<ArchivePath>>(
         import: &mut LayoutImport<'_, F>,
     ) -> Vec<SetupPlayer> {
+        let bot = |at: usize| {
+            let name = DeclaredName::new(rules_names::LEVELS[at]).expect("a bot the import names");
+            SetupSeat::Bot(name)
+        };
         [
-            ("open", "GUI:Open", None),
-            ("closed", "GUI:Closed", None),
-            ("easy", "GUI:EasyAI", Some(rules_names::LEVELS[0])),
-            ("medium", "GUI:MediumAI", Some(rules_names::LEVELS[1])),
-            ("hard", "GUI:HardAI", Some(rules_names::LEVELS[2])),
+            ("open", "GUI:Open", SetupSeat::Open),
+            ("closed", "GUI:Closed", SetupSeat::Closed),
+            ("easy", "GUI:EasyAI", bot(0)),
+            ("medium", "GUI:MediumAI", bot(1)),
+            ("hard", "GUI:HardAI", bot(2)),
         ]
-        .map(|(id, label, bot)| SetupPlayer {
+        .map(|(id, label, seat)| SetupPlayer {
             text: import.row_text(Self::text_id(&format!("player-{id}")), label),
-            bot: bot.map(|bot| DeclaredName::new(bot).expect("a bot the import names")),
+            seat,
         })
         .into()
     }
@@ -242,7 +247,7 @@ impl SetupImport {
             .map(|value| {
                 let id = Self::text_id(&format!("money-{value}"));
                 let text = format.replace("%u", &value.to_string());
-                import.texts.insert(id.to_string(), text);
+                import.texts.insert(id.to_string(), text.into());
                 ValueRow {
                     value: Scalar::Int(i64::from(*value)),
                     text: id,

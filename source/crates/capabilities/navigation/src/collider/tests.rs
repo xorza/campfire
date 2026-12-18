@@ -69,6 +69,7 @@ fn row(at: &[(Num, Num, bool)]) -> Vec<Staged> {
                 stepping: Stepping::NONE,
                 pinned: false,
                 tramples: false,
+                surfaces: Surfaces::FIRST,
             },
             fixed: !movable,
         })

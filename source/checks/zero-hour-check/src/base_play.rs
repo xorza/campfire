@@ -5,11 +5,12 @@ use campfire_common::DeclaredName;
 use campfire_geometry::Placed;
 use campfire_harness::{FixedSession, MatchUnits};
 use campfire_mode::{ListEntry, ModeParam, OptionPicks, OptionValue, PlayerSlotPick};
+use campfire_navigation::Footing;
 use campfire_package::ModePackages;
 use campfire_production::Site;
 use campfire_protocol::PlayerSlotPlan;
 use campfire_sim::Position;
-use campfire_units::{Body, Life, MoveStep, Units, WallBook};
+use campfire_units::{Body, Life, MoveStep, Surfaces, Units, WallBook};
 use campfire_values::{Scalar, UnitType};
 
 use crate::failure::CheckFailure;
@@ -230,10 +231,17 @@ fn overlaps(world: &Match) -> usize {
             let position = unit.get::<Position>()?.get();
             let owned = (0..2).any(|player_slot| MatchUnits::owned_by(&unit, player_slot));
             let stands = !unit.contains::<MoveStep>();
+            // A walker may stand on the walls of the surfaces it moves on.
+            let surfaces = if stands {
+                Surfaces::NONE
+            } else {
+                Footing::surfaces(unit.get::<Footing>())
+            };
             Some((
                 Placed::new(position, body.shape()),
                 body.layer(),
                 owned,
+                surfaces,
                 stands,
             ))
         })
@@ -241,14 +249,16 @@ fn overlaps(world: &Match) -> usize {
     let walls = world.resource::<WallBook>();
     let on_walls = bodies
         .iter()
-        .filter(|&&(placed, layer, owned, _)| owned && walls.overlaps(placed, layer))
+        .filter(|&&(placed, layer, owned, surfaces, _)| {
+            owned && walls.overlaps(placed, layer, surfaces)
+        })
         .count();
-    let standing: Vec<_> = bodies.iter().filter(|body| body.3).collect();
+    let standing: Vec<_> = bodies.iter().filter(|body| body.4).collect();
     let mut pairs = 0;
-    for (at, &&(placed, layer, owned, _)) in standing.iter().enumerate() {
+    for (at, &&(placed, layer, owned, ..)) in standing.iter().enumerate() {
         pairs += standing[at + 1..]
             .iter()
-            .filter(|&&&(other, other_layer, other_owned, _)| {
+            .filter(|&&&(other, other_layer, other_owned, ..)| {
                 (owned || other_owned) && layer == other_layer && placed.overlaps(other)
             })
             .count();

@@ -6,16 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bevy_app::AppExit;
 use campfire_common::{PlayerSlot, Tick};
 use campfire_host::JoinRole;
-use campfire_host::KeyFile;
 use campfire_host::LogSeen;
 use campfire_host::Os;
 use campfire_host::Pace;
 use campfire_host::ServerDir;
 use campfire_host::ServerPin;
 use campfire_host::ServerSetup;
-use campfire_host::SessionTimes;
 use campfire_host::{ClientLayout, PlannedBot, ServerBots};
-use campfire_host::{Publisher, SessionDir};
 use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
 use campfire_package::ModePackages;
 use campfire_protocol::SessionLog;
@@ -26,6 +23,7 @@ use tracing::error;
 
 use crate::local::local_link::LocalLink;
 use crate::local::local_server::error::LocalServerError;
+use crate::local::local_server::opened_server::OpenedServer;
 use crate::sim_server::lobby::{Lobby, LobbyOpening, LobbyStart};
 use crate::sim_server::pending_replay::PendingReplay;
 use crate::sim_server::server_app_setup::{ServerAppSetup, ServerRun};
@@ -33,6 +31,7 @@ use crate::sim_server::sim_server_world::SessionOpening;
 use crate::udp_links::{LocalPair, UdpLinks};
 
 pub(crate) mod error;
+pub(crate) mod opened_server;
 
 /// A session's server on a thread of a singleplayer client's process, linked to the client by a
 /// sealed link over the emulator: the client's player in player slot 0, in each other player slot
@@ -73,7 +72,7 @@ pub enum LocalSession {
     Replay(Box<LocalReplay>),
 }
 
-/// A new session's lobby on a local server.
+/// A new session's lobby on a server of a client's: its only player's or its host's.
 #[derive(Debug)]
 pub struct LocalLobby {
     /// The bots it plays; one in player slot 0 while its client plays leaves no player slot to it,
@@ -113,27 +112,13 @@ impl LocalServer {
             reports,
             console,
         } = setup;
-        let dir = ServerDir::open(&data).map_err(LocalServerError::Data)?;
-        let signer = KeyFile::read_or_create(&dir.layout().key_file(), os.entropy)
-            .map_err(LocalServerError::Key)?;
-        let signer = Arc::new(signer);
-        let key = signer.public_key();
-        let tls_key = UdpLinks::server(&signer)
-            .tls_key()
-            .expect("a raw key's identity");
-        Self::end_earlier(Publisher {
-            data: &dir,
-            packages: &packages,
-            signer: &signer,
-        })?;
-        let server = ServerSetup {
-            signer,
-            times: SessionTimes::DEFAULT,
-            os,
-        };
+        let opened = OpenedServer::open(&data, &packages, os)?;
+        let tls_key = opened.tls_key();
+        let OpenedServer { dir, server } = opened;
+        let key = server.signer.public_key();
         let opening = match session {
             LocalSession::New(lobby) => {
-                SessionOpening::New(Box::new(Self::lobby(lobby, &packages, &server, &dir)?))
+                SessionOpening::New(Box::new(lobby.open(&[], &packages, &server, &dir)?))
             }
             LocalSession::Replay(replay) => {
                 SessionOpening::Replayed(Box::new(Self::replay(replay, &packages, &server, &pace)?))
@@ -173,59 +158,6 @@ impl LocalServer {
             link: Some(LocalLink::new(client)),
             _worker: worker,
         })
-    }
-
-    /// The lobby of a new session of `packages` on `server`, its files in `dir`: the client's
-    /// player in player slot 0, or watching, the bots in their player slots, every other open; an
-    /// error when a bot or the session does not open.
-    fn lobby(
-        lobby: LocalLobby,
-        packages: &Arc<ModePackages>,
-        server: &ServerSetup,
-        dir: &ServerDir,
-    ) -> Result<Lobby, LocalServerError> {
-        let LocalLobby {
-            bots,
-            role,
-            options,
-            player_slot_picks,
-            teams,
-        } = lobby;
-        let bots = ServerBots::new(bots, None, packages).map_err(LocalServerError::Bots)?;
-        let player_slots =
-            u32::try_from(packages.manifest().player_slots()).expect("player slots fit u32");
-        // A client that watches holds no player slot, so player slot 0 is a bot's or open; and the
-        // local server admits it as its one spectator, who sees every unit.
-        let (first_open, host, start) = match role {
-            JoinRole::Play => (1, HostVisibility::default(), LobbyStart::Players),
-            JoinRole::Watch { .. } => {
-                let host = HostVisibility {
-                    settings: vec![SettingValue::Spectators(SpectatorFog::All)],
-                    max_spectators: Some(1),
-                };
-                (0, host, LobbyStart::Watched)
-            }
-        };
-        let open = (first_open..player_slots)
-            .map(PlayerSlot::new)
-            .filter(|&player_slot| {
-                bots.player_slots
-                    .iter()
-                    .all(|bot| bot.player_slot != player_slot)
-            })
-            .collect();
-        let opening = LobbyOpening {
-            packages: Arc::clone(packages),
-            bots,
-            open,
-            host,
-            options,
-            player_slot_picks,
-            teams,
-            server: server.clone(),
-            start,
-        };
-        Lobby::open(opening, dir).map_err(LocalServerError::Open)
     }
 
     /// The replay of `replay`'s log of `packages` on `server`, which holds `pace` paused from the
@@ -272,16 +204,71 @@ impl LocalServer {
     pub const fn take_link(&mut self) -> LocalLink {
         self.link.take().expect("the client takes the link once")
     }
+}
 
-    /// Ends aborted a session an earlier start left under the publisher's data directory, and
-    /// publishes its log by `publisher`; removes one whose match never started.
-    fn end_earlier(publisher: Publisher<'_>) -> Result<(), LocalServerError> {
-        if let Some(session) =
-            SessionDir::waiting(publisher.data).map_err(LocalServerError::Waiting)?
-        {
-            session.abort(publisher).map_err(LocalServerError::Abort)?;
+impl LocalLobby {
+    /// The lobby of a new session of `packages` on `server`, its files in `dir`: the client's
+    /// player in player slot 0, or watching, the bots in their player slots, the player slots
+    /// `waits` names the players' whom its match waits for, of a hosted session, every other open,
+    /// for a late join (02-engine-core.md, A host's Open waits for a player); an error when a wait
+    /// names a player slot the mode does not have or a bot's, or when a bot or the session does
+    /// not open.
+    pub(crate) fn open(
+        self,
+        waits: &[PlayerSlot],
+        packages: &Arc<ModePackages>,
+        server: &ServerSetup,
+        dir: &ServerDir,
+    ) -> Result<Lobby, LocalServerError> {
+        let Self {
+            bots,
+            role,
+            options,
+            player_slot_picks,
+            teams,
+        } = self;
+        let bots = ServerBots::new(bots, None, packages).map_err(LocalServerError::Bots)?;
+        let player_slots =
+            u32::try_from(packages.manifest().player_slots()).expect("player slots fit u32");
+        let is_bots = |player_slot: PlayerSlot| {
+            (bots.player_slots.iter()).any(|bot| bot.player_slot == player_slot)
+        };
+        for &wait in waits {
+            if wait.get() >= player_slots {
+                return Err(LocalServerError::WaitPastSlots(wait));
+            }
+            if is_bots(wait) {
+                return Err(LocalServerError::WaitForBot(wait));
+            }
         }
-        Ok(())
+        // A client that watches holds no player slot, so player slot 0 is a bot's or open; and the
+        // local server admits it as its one spectator, who sees every unit.
+        let (first_open, host, start) = match role {
+            JoinRole::Play => (1, HostVisibility::default(), LobbyStart::Players),
+            JoinRole::Watch { .. } => {
+                let host = HostVisibility {
+                    settings: vec![SettingValue::Spectators(SpectatorFog::All)],
+                    max_spectators: Some(1),
+                };
+                (0, host, LobbyStart::Watched)
+            }
+        };
+        let open = (first_open..player_slots)
+            .map(PlayerSlot::new)
+            .filter(|&player_slot| !is_bots(player_slot) && !waits.contains(&player_slot))
+            .collect();
+        let opening = LobbyOpening {
+            packages: Arc::clone(packages),
+            bots,
+            open,
+            host,
+            options,
+            player_slot_picks,
+            teams,
+            server: server.clone(),
+            start,
+        };
+        Lobby::open(opening, dir).map_err(LocalServerError::Open)
     }
 }
 

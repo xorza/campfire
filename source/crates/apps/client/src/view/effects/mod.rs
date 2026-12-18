@@ -22,7 +22,7 @@ use crate::view::effects::chassis_run::ChassisRun;
 use crate::view::effects::damage_run::DamageRun;
 use crate::view::effects::death_plays::DeathsUnderWay;
 use crate::view::effects::drawing_follows::DrawingFollows;
-use crate::view::effects::effect_book::EffectBook;
+use crate::view::effects::effect_book::{DrawGroup, EffectBook};
 use crate::view::effects::effect_plays::{EffectPlays, PlaySources};
 use crate::view::effects::effect_steps::EffectSteps;
 use crate::view::effects::fall_run::FallRun;
@@ -35,6 +35,7 @@ use crate::view::effects::particle_run::ParticleRun;
 use crate::view::effects::pulse_run::{PulseDraw, PulseLight, PulseRun};
 use crate::view::effects::scorch_run::ScorchRun;
 use crate::view::effects::seen_deaths::SeenDeaths;
+use crate::view::effects::smudge_material::{SmudgeMaterial, SmudgeMaterialPlugin};
 use crate::view::effects::state_run::StateRun;
 use crate::view::effects::stream_run::StreamRun;
 use crate::view::effects::tracer_run::TracerRun;
@@ -71,6 +72,7 @@ pub(crate) mod particle_run;
 mod pulse_run;
 mod scorch_run;
 pub(crate) mod seen_deaths;
+mod smudge_material;
 mod state_run;
 pub(crate) mod step_clock;
 pub(crate) mod stream_run;
@@ -115,6 +117,7 @@ const SEED: u64 = 0x5EED_5EED_5EED_5EED;
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
         FileMaterialPlugin::require(app);
+        app.add_plugins(SmudgeMaterialPlugin);
         app.init_resource::<MuzzleFlashes>();
         app.init_resource::<SeenShots>();
         app.init_resource::<SeenDeaths>();
@@ -169,8 +172,9 @@ impl Plugin for EffectsPlugin {
 }
 
 impl EffectsPlugin {
-    /// Reads the mode's effects, gives each draw group its material, of its texture, and inserts
-    /// the book, the plays and each run; none of them for a mode of no effects.
+    /// Reads the mode's effects, gives each draw group its material, of its texture or the
+    /// smudges', and inserts the book, the plays and each run; none of them for a mode of no
+    /// effects.
     fn load(
         (load, origins, names): (
             Res<'_, ClientLoad>,
@@ -178,7 +182,10 @@ impl EffectsPlugin {
             Res<'_, MatchNames>,
         ),
         assets: Res<'_, AssetServer>,
-        mut materials: ResMut<'_, Assets<FileMaterial>>,
+        (mut materials, mut smudges): (
+            ResMut<'_, Assets<FileMaterial>>,
+            ResMut<'_, Assets<SmudgeMaterial>>,
+        ),
         mut commands: Commands<'_, '_>,
     ) {
         let Some(file) = &load.effects else {
@@ -197,11 +204,14 @@ impl EffectsPlugin {
         let meshes: Vec<GroupMesh> = book
             .groups()
             .iter()
-            .map(|group| {
-                let texture =
-                    PackageAssets::mode_texture(&assets, &group.texture, ImageSampler::Default);
-                let material = materials.add(FileBlend::particles(texture, group.blend));
-                GroupMesh::new(material, GroupKind::Particles)
+            .map(|group| match group {
+                DrawGroup::Painted { texture, blend } => {
+                    let texture =
+                        PackageAssets::mode_texture(&assets, texture, ImageSampler::Default);
+                    let material = materials.add(FileBlend::particles(texture, *blend));
+                    GroupMesh::new(material, GroupKind::Particles)
+                }
+                DrawGroup::Smudges => GroupMesh::smudges(smudges.add(SmudgeMaterial::default())),
             })
             .collect();
         // A track and a scorch draw as the ground they lie on, each of its own texture

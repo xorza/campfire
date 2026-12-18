@@ -28,7 +28,17 @@ pub enum ListingError {
         #[source]
         error: TagError,
     },
-    /// More player slots open than the session plays.
-    #[error("the listing opens {open} of {player_slots} player slots")]
-    OpenPastSlots { open: u16, player_slots: u16 },
+    /// More player slots open or held than the session plays.
+    #[error("the listing holds {held} and opens {open} of {player_slots} player slots")]
+    PastSlots {
+        held: u16,
+        open: u16,
+        player_slots: u16,
+    },
+    /// A player or a bot holds a player slot the session does not play.
+    #[error("the listing names the holder of player slot {player_slot} of {player_slots}")]
+    HolderPastSlots { player_slot: u16, player_slots: u16 },
+    /// A player slot's holder is not named after the last one's, each slot once in order.
+    #[error("the listing names the holder of player slot {player_slot} out of order")]
+    HolderOutOfOrder { player_slot: u16 },
 }

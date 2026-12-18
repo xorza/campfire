@@ -10,6 +10,7 @@ use campfire_sim::{Keyed, Position, SimTick, StableId};
 use campfire_units::{Body, Dead, MoveStep};
 
 use crate::body_index::BodyIndex;
+use crate::footing::Footing;
 use crate::navigation_effect::NavigationEffect;
 use crate::pathing_grid::PathingGrid;
 use crate::route_budget::RouteBudget;
@@ -53,7 +54,13 @@ impl RoomMaking {
         InRef(entities): InRef<'_, [Entity]>,
         world: &mut World,
         walkers: &mut QueryState<
-            (Entity, &StableId, &Position, &Body, Has<Trampler>),
+            (
+                Entity,
+                &StableId,
+                &Position,
+                &Body,
+                (Has<Trampler>, Option<&Footing>),
+            ),
             (With<MoveStep>, Without<Dead>),
         >,
         mut scratch: Local<'_, RoomScratch>,
@@ -100,8 +107,8 @@ impl RoomMaking {
         inside.extend(
             walkers
                 .iter(world)
-                .filter(|&(_, _, at, body, tramples)| {
-                    let walker = Walker::walking(Some(body), tramples);
+                .filter(|&(_, _, at, body, (tramples, footing))| {
+                    let walker = Walker::walking(Some(body), tramples, footing);
                     overlapping(index, standing, at.get(), walker, body).is_some()
                 })
                 .map(|(entity, &id, ..)| Keyed { id, entity }),
@@ -114,7 +121,7 @@ impl RoomMaking {
             let unit = world.entity(walker);
             let walker_pos = *unit.get::<Position>().expect("a walker has a place");
             let body = unit.get::<Body>();
-            let kind = Walker::walking(body, unit.contains::<Trampler>());
+            let kind = Walker::walking(body, unit.contains::<Trampler>(), unit.get::<Footing>());
             let grid = world.get_resource::<PathingGrid>();
             let planner = world.get_resource::<RoutePlanner>();
             let index = world.resource::<BodyIndex>();

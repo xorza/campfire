@@ -11,6 +11,7 @@ use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::layout_import::samples::{Sources, sign};
 use crate::zero_hour::stages::panel_import::PanelImport;
 use crate::zero_hour::stages::shortcut_import::FactionShortcuts;
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The bar's layout and America's shortcut bar's.
 fn layouts() -> BarLayouts {
@@ -26,6 +27,9 @@ fn layouts() -> BarLayouts {
         )]),
     }
 }
+
+/// The label of a site's line, which the fixture's string table lacks.
+const SITE: &str = "CONTROLBAR:UnderConstructionDesc";
 
 /// America's shortcut bar's layout, as its template names it.
 const US: &str = "GenPowersShortcutBarUS.wnd";
@@ -71,6 +75,7 @@ fn faction(name: &str, side: &str) -> FactionStart {
 struct Converted {
     bar: Result<Option<ControlBarImport>, ZeroHourError>,
     losses: Vec<(String, PanelDropCause)>,
+    texts: BTreeMap<String, TextPattern>,
 }
 
 /// The bar of `schemes` for `factions`, of the shortcut bars `shortcuts`.
@@ -82,6 +87,7 @@ fn convert(
     let sources = Sources::new();
     let (mut panel, mut losses) = (PanelImport::default(), LossLog::default());
     let layouts = layouts();
+    let texts;
     let bar = {
         let mut import = sources.import(&mut panel, &mut losses);
         let sources = BarSources {
@@ -89,8 +95,11 @@ fn convert(
             schemes,
             factions,
             shortcuts,
+            money: &declared("money"),
         };
-        ControlBarImport::convert(sources, &mut import)
+        let bar = ControlBarImport::convert(sources, &mut import);
+        texts = import.texts;
+        bar
     };
     let losses = (losses.finish().into_iter())
         .filter_map(|loss| match loss {
@@ -98,7 +107,7 @@ fn convert(
             _ => None,
         })
         .collect();
-    Converted { bar, losses }
+    Converted { bar, losses, texts }
 }
 
 /// The window of `layout` named `name`.
@@ -110,10 +119,36 @@ fn window<'a>(layout: &'a LayoutFile, name: &str) -> &'a LayoutWindow {
 fn each_side_takes_its_scheme_s_layout_and_one_of_none_the_observer_s() {
     let factions = [faction("america", "America"), faction("china", "China")];
     let shortcuts = shortcuts(&["america"], 2);
-    let Converted { bar, losses } = convert(&schemes(CONTROL_BAR_SCHEMES), &factions, &shortcuts);
+    let Converted { bar, losses, texts } =
+        convert(&schemes(CONTROL_BAR_SCHEMES), &factions, &shortcuts);
     let ControlBarImport { layouts, bar } = bar.unwrap().unwrap();
-    // China's side takes no scheme, nor `Default`, so its players see the observer's bar.
-    assert_eq!(losses, [("China".to_owned(), PanelDropCause::NoScheme)]);
+    // China's side takes no scheme, nor `Default`, so its players see the observer's bar; the
+    // site's line's label is none of the string table's, so it shows its percent alone.
+    assert_eq!(
+        losses,
+        [
+            ("China".to_owned(), PanelDropCause::NoScheme),
+            (SITE.to_owned(), PanelDropCause::LineText),
+        ]
+    );
+    // The money's line is its format string, its `%d` the money's amount.
+    assert_eq!(
+        bar.texts,
+        BarTexts {
+            funds: TextId::new("control-bar-funds").unwrap(),
+            site: TextId::new("control-bar-site").unwrap(),
+        }
+    );
+    assert_eq!(
+        texts
+            .iter()
+            .map(|(id, text)| (id.as_str(), text.fluent()))
+            .collect::<Vec<_>>(),
+        [
+            ("control-bar-funds", "$ { $money }".to_owned()),
+            ("control-bar-site", "{ $percent }".to_owned()),
+        ]
+    );
     let (america, observer) = (
         declared("control_bar_america8x6"),
         declared("control_bar_observer8x6"),
@@ -259,15 +294,15 @@ fn a_scheme_s_corners_scale_to_the_layout_and_no_observer_s_scheme_leaves_no_bar
     let big = "ControlBarScheme Big\n Side Observer\n ScreenCreationRes X:1600 Y:1200\n \
                OptionsUL X:200 Y:400\n OptionsLR X:240 Y:440\nEnd\n";
     let none = ShortcutImport::default();
-    let Converted { bar, losses } = convert(&schemes(big), &[], &none);
+    let Converted { bar, losses, .. } = convert(&schemes(big), &[], &none);
     let ControlBarImport { layouts, bar } = bar.unwrap().unwrap();
-    assert!(losses.is_empty());
+    assert_eq!(losses, [(SITE.to_owned(), PanelDropCause::LineText)]);
     assert!(bar.layouts.is_empty());
     let options = window(&layouts[&bar.unpicked], "button_options");
     assert_eq!(options.rect, PixelRect::new(100, 200, 120, 220).unwrap());
     // Of no observer's scheme nor `Default`, no bar.
     let america = [faction("america", "America")];
-    let Converted { bar, losses } = convert(&schemes(""), &america, &none);
+    let Converted { bar, losses, .. } = convert(&schemes(""), &america, &none);
     assert!(bar.unwrap().is_none());
     assert_eq!(losses, [("Observer".to_owned(), PanelDropCause::NoScheme)]);
     // Two schemes whose names give one layout's name refuse.

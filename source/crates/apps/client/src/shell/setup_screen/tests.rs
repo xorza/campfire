@@ -166,6 +166,17 @@ fn the_setup_shows_what_it_opens_with_and_takes_each_choice() {
     click(&mut app, SetupControl::Back);
     assert!(!shown(&app, setup));
     assert_eq!(state(&app).options, [1, 1]);
+    assert_eq!(
+        *app.world().resource::<ShellScreen>(),
+        ShellScreen::MainMenu
+    );
+    // A hosted setup's back goes back to the lobby, which opened it.
+    let fields = app.world().resource::<SetupBinding>().fields.clone();
+    (app.world_mut().resource_mut::<SetupState>()).open_to(&fields, SetupPlay::Host);
+    *app.world_mut().resource_mut::<ShellScreen>() = ShellScreen::Setup { listed: None };
+    app.update();
+    click(&mut app, SetupControl::Back);
+    assert_eq!(*app.world().resource::<ShellScreen>(), ShellScreen::Lobby);
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::f32::consts::TAU;
 use std::fmt::Write as _;
 
@@ -446,8 +447,9 @@ pub(super) fn clock_stops(percent: Option<u64>, color: Color) -> [AngularColorSt
         .map(|(color, angle)| AngularColorStop::new(color, angle))
 }
 
-/// The share of `time` that `progress` is, in whole percent rounded down, from 0 to 100; 100 for
-/// a build of no time. A site's progress is at most its time, as the sim's check of it holds.
+/// The share of `time` that `progress` is, in whole percent rounded to the nearest, a tie to the
+/// even, as Zero Hour's `%.0f` of a site's percent rounds it, from 0 to 100; 100 for a build of no
+/// time. A site's progress is at most its time, as the sim's check of it holds.
 pub(super) fn site_percent(progress: Num, time: Num) -> i64 {
     debug_assert!(
         Num::ZERO <= progress && progress <= time.max(Num::ZERO),
@@ -457,5 +459,11 @@ pub(super) fn site_percent(progress: Num, time: Num) -> i64 {
     if time <= 0 {
         return 100;
     }
-    i64::try_from(progress * 100 / time).expect("a share from 0 to 100 fits")
+    let (whole, left) = (progress * 100 / time, progress * 100 % time);
+    let up = match (2 * left).cmp(&time) {
+        Ordering::Greater => 1,
+        Ordering::Equal => whole % 2,
+        Ordering::Less => 0,
+    };
+    i64::try_from(whole + up).expect("a share from 0 to 100 fits")
 }

@@ -96,14 +96,30 @@ fn a_main_menu_shows_its_own_drop_downs_and_reads_as_it_writes() {
         sessions: name("games"),
         join: name("join"),
         back: name("back"),
+        host: None,
+        name: None,
+        players: None,
+        chat: None,
+        session: None,
     })
     .unwrap();
     let screens = ShellScreens {
         lobby: Some(lobby.clone()),
         ..ShellScreens::default()
     };
-    let file = ShellFile::new(menu, screens).unwrap();
+    let file = ShellFile::new(menu.clone(), screens).unwrap();
     assert_eq!(file.lobby(), Some(&lobby));
+    // A lobby that hosts opens the setup, which a shell of none lacks.
+    let mut hosting = lobby.fields().clone();
+    hosting.host = Some(name("host"));
+    let screens = ShellScreens {
+        lobby: Some(LobbyMenu::new(hosting).unwrap()),
+        ..ShellScreens::default()
+    };
+    assert_eq!(
+        ShellFile::new(menu, screens).unwrap_err(),
+        ShellFileError::NoSetup(name("host"))
+    );
     let text = Toml::write(&file);
     assert!(text.contains("action = \"lobby\"\n\n[lobby]\nlayout = \"lan_lobby\""));
     assert_eq!(Toml::parse::<ShellFile>(&text).unwrap(), file);

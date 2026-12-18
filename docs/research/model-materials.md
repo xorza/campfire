@@ -9,7 +9,7 @@ Counted on 20 October 2026 in the package the Zero Hour check imports from the S
 | Material | Count |
 | --- | --- |
 | No extras: glTF's own opaque, mask or blend says all | 5,493 |
-| Extras of an opaque blend: a depth bias, a team paint, or both | 492 |
+| Extras of an opaque blend: a depth bias, a wearer's paint, or both | 492 |
 | Extras of a mask | 1 |
 | Extras of an alpha blend | 306 |
 | An alpha blend with an alpha test (`alpha_mask`) | 36 |
@@ -21,7 +21,7 @@ Counted on 20 October 2026 in the package the Zero Hour check imports from the S
 | A depth bias | 701 |
 | A team tint (`HOUSECOLOR`) | 449 |
 
-- **Models a team paints.** 417 models hold a material of team paint.
+- **Models a wearer paints.** 417 models hold a material of a wearer's paint.
 - **Textures a team's hue recolors.** 37 textures of hue masks (`ZHCA`), each `VK_FORMAT_R8G8B8A8_SRGB` with its full chain of levels, 873,801 bytes for one copy of all 37.
 
 ## Bevy 0.20

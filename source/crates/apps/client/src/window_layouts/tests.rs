@@ -233,6 +233,7 @@ fn lists() -> LayoutFile {
             down: images(16),
             thumb: images(24),
         }),
+        follows_end: true,
     };
     let text = WindowText {
         id: None,
@@ -246,6 +247,10 @@ fn lists() -> LayoutFile {
     list_box.text = Some(text.clone());
     let disabled = LayoutWindow {
         disabled: true,
+        kind: WindowKind::ListBox(Box::new(ListBox {
+            follows_end: false,
+            ..list.clone()
+        })),
         ..list_box.clone()
     };
     let mut combo_box = plain(Some(0), rect(500, 200, 700, 220));
@@ -258,6 +263,7 @@ fn lists() -> LayoutFile {
         button_width: 20,
         list: ListBox {
             columns: vec![100],
+            follows_end: false,
             ..list
         },
         list_draws: ByState {
@@ -749,6 +755,16 @@ fn a_lists_rows_scroll_and_select_and_a_combo_box_opens_its_list_below() {
     });
     app.update();
     assert_eq!(scrolled(&mut app), 37.5);
+    // It follows its last row: rows that come while it shows another leave it where it is, and
+    // those that come while it shows its last show theirs, of 9 rows each 13 of its view's 96,
+    // its view 50 high: 50 * 9 * 13 / 96 - 50 = 10.9375.
+    app.world_mut().entity_mut(list).insert(rows(4));
+    app.update();
+    assert_eq!(scrolled(&mut app), 37.5);
+    (app.world_mut().entity_mut(view)).insert(ScrollPosition(Vec2::new(0.0, 50.0)));
+    app.world_mut().entity_mut(list).insert(rows(9));
+    app.update();
+    assert_eq!(scrolled(&mut app), 10.9375);
     // The combo box: its edit box, its button, then its drop-down, hidden, below it.
     let [edit, button, popup, edit_text] = children(&mut app, combo)[..] else {
         panic!("its edit box, its button, its drop-down and its text");
@@ -813,4 +829,9 @@ fn a_lists_rows_scroll_and_select_and_a_combo_box_opens_its_list_below() {
     app.update();
     test_app::click(&mut app, down, PointerButton::Primary);
     assert_eq!(scrolled(&app), 19.5);
+    // A list that does not follow its last row stays at it as rows come.
+    (app.world_mut().entity_mut(view)).insert((computed, ScrollPosition(Vec2::new(0.0, 50.0))));
+    app.world_mut().entity_mut(disabled).insert(rows(9));
+    app.update();
+    assert_eq!(scrolled(&app), 50.0);
 }

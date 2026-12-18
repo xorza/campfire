@@ -338,6 +338,10 @@ pub(crate) struct RulesNames {
     /// and its param, the waypoint's name.
     pub(crate) waypoint: DeclaredName,
     pub(crate) waypoint_name: DeclaredName,
+    /// The surfaces a walker moves on, the ground and the water, of a locomotor's `Surfaces`
+    /// (09-zero-hour.md, Water is a surface).
+    pub(crate) ground: DeclaredName,
+    pub(crate) water: DeclaredName,
     /// The layer a flier's body moves on (04-capabilities/navigation.md, Fliers share a layer).
     pub(crate) air: DeclaredName,
     /// The slot kinds of a type's weapons and of its trains, builds and gather.
@@ -748,6 +752,8 @@ impl Default for RulesNames {
             place: name("place"),
             waypoint: name("waypoint"),
             waypoint_name: name("name"),
+            ground: name("ground"),
+            water: name("water"),
             air: name("air"),
             weapon_slot: name("weapon"),
             command_slot: name("command"),

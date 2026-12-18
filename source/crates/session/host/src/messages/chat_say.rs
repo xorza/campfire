@@ -1,6 +1,5 @@
+use campfire_protocol::ChatText;
 use serde::{Deserialize, Serialize};
-
-use crate::messages::chat_text::ChatText;
 
 /// A player's line of chat to its server, which passes it to those it is `to`
 /// (08-sessions.md, Chat).

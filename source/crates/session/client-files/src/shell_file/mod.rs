@@ -86,6 +86,14 @@ impl ShellFile {
                 _ => {}
             }
         }
+        let host = lobby
+            .as_ref()
+            .and_then(|lobby| lobby.fields().host.as_ref());
+        if let Some(host) = host
+            && setup.is_none()
+        {
+            return Err(ShellFileError::NoSetup(host.clone()));
+        }
         Ok(Self {
             main_menu,
             setup,

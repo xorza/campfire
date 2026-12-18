@@ -3,8 +3,8 @@ use std::ops::Range;
 
 use bevy::ecs::resource::Resource;
 use campfire_client_files::{
-    Blend, EffectsFile, LightPulse, ListScorch, ListTracer, ListedSystem, ParticleSystem,
-    SoundEvent,
+    Blend, EffectsFile, LightPulse, ListScorch, ListTracer, ListedSystem, ParticleDraw,
+    ParticleShape, ParticleSystem, SoundEvent,
 };
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
@@ -58,21 +58,30 @@ struct ListFelt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct ListId(u32);
 
-/// A system of the book: its file's, its slave's id and its particles' system's, and the group
-/// its particles draw in.
+/// A system of the book: its file's, its slave's id and its particles' system's, the group its
+/// particles draw in and the form they draw in.
 #[derive(Debug)]
 pub(crate) struct BookSystem {
     pub(crate) spec: ParticleSystem,
     pub(crate) slave: Option<SystemId>,
     pub(crate) attached: Option<SystemId>,
     pub(crate) group: GroupId,
+    pub(crate) form: ParticleForm,
 }
 
-/// The particles of one texture drawn in one blend, which draw as one mesh.
+/// The particles that draw as one mesh: those of one texture drawn in one blend, or the smudges
+/// (02-engine-core.md, A smudge bends what lies behind it).
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct DrawGroup {
-    pub(crate) texture: PackagePath,
-    pub(crate) blend: Blend,
+pub(crate) enum DrawGroup {
+    Painted { texture: PackagePath, blend: Blend },
+    Smudges,
+}
+
+/// The form a system's particles draw in: the shape of its texture, or a smudge's square.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParticleForm {
+    Painted(ParticleShape),
+    Smudge,
 }
 
 /// A sound's place among a book's.
@@ -93,9 +102,20 @@ impl EffectBook {
             .systems()
             .values()
             .map(|spec| {
-                let group = DrawGroup {
-                    texture: spec.texture.clone(),
-                    blend: spec.blend,
+                let (group, form) = match &spec.draw {
+                    ParticleDraw::Painted {
+                        texture,
+                        blend,
+                        shape,
+                    } => {
+                        let texture = texture.clone();
+                        let group = DrawGroup::Painted {
+                            texture,
+                            blend: *blend,
+                        };
+                        (group, ParticleForm::Painted(*shape))
+                    }
+                    ParticleDraw::Smudge { .. } => (DrawGroup::Smudges, ParticleForm::Smudge),
                 };
                 let at = groups.iter().position(|known| *known == group);
                 let at = at.unwrap_or_else(|| {
@@ -106,6 +126,7 @@ impl EffectBook {
                     slave: spec.slave.as_ref().map(|slave| id(&slave.system)),
                     attached: spec.attached.as_ref().map(id),
                     group: GroupId(u32::try_from(at).expect("a book's groups fit u32")),
+                    form,
                     spec: spec.clone(),
                 }
             })

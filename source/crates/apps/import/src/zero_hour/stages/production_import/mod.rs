@@ -64,6 +64,7 @@ use crate::zero_hour::stages::supply_import::{
 use crate::zero_hour::types::additions::{Additions, TypeAdditions};
 use crate::zero_hour::types::import_names::NamedObject;
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
+use crate::zero_hour::types::text_pattern::TextPattern;
 use crate::zero_hour::types::upgrade_tag;
 
 /// Zero Hour's trains, builds and researches (09-zero-hour.md, Every command set's trains and
@@ -77,7 +78,7 @@ use crate::zero_hour::types::upgrade_tag;
 #[derive(Debug, Default)]
 pub(crate) struct ProductionImport {
     pub(crate) actions: BTreeMap<DeclaredName, ImportedAction>,
-    pub(crate) texts: BTreeMap<String, String>,
+    pub(crate) texts: BTreeMap<String, TextPattern>,
     /// The docks, supply centers, gatherers and free units of the types it visits.
     pub(crate) supply: SupplyImport,
     /// The places of each producer's buttons on its panel, and their faces.
@@ -765,7 +766,7 @@ impl ProductionImport {
         let message = action_message(&id);
         self.texts
             .entry(message.clone())
-            .or_insert_with(|| Self::text(&rules.strings, button, &object.name));
+            .or_insert_with(|| Self::text(&rules.strings, button, &object.name).into());
         self.sciences
             .extend(sciences.into_iter().map(str::to_owned));
         let requires = (!units.is_empty() || !modifiers.is_empty())
@@ -900,7 +901,7 @@ impl ProductionImport {
                 self.doors.insert(producer.name.clone(), door);
             }
         }
-        self.texts.entry(message).or_insert(text);
+        self.texts.entry(message).or_insert_with(|| text.into());
         if let Some(action) = action {
             self.actions.insert(id.clone(), action);
         }
@@ -1009,7 +1010,7 @@ impl ProductionImport {
         let message = action_message(&id);
         self.texts
             .entry(message.clone())
-            .or_insert_with(|| Self::text(&rules.strings, button, name));
+            .or_insert_with(|| Self::text(&rules.strings, button, name).into());
         let money = rules.names.money.clone();
         let cost = (upgrade.cost > 0).then(|| (money, Self::number(i64::from(upgrade.cost))));
         let windup_ms = i64::try_from(windup_ms).expect("a windup of an `Int` of frames fits");

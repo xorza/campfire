@@ -1,8 +1,12 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::slice;
 
-use campfire_client_files::{BarWindows, ControlBar, LayoutFile, ShortcutBar, ShortcutButton};
+use campfire_client_files::{
+    BarTexts, BarWindows, ControlBar, LayoutFile, ShortcutBar, ShortcutButton,
+};
 use campfire_common::DeclaredName;
+use campfire_values::TextId;
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, ZeroHourError};
@@ -35,6 +39,8 @@ pub(crate) struct BarSources<'a> {
     pub(crate) schemes: &'a ControlBarSchemeIni,
     pub(crate) factions: &'a [FactionStart],
     pub(crate) shortcuts: &'a ShortcutImport,
+    /// The name of the resource the money line shows.
+    pub(crate) money: &'a DeclaredName,
 }
 
 /// The side of a player of no faction, whose scheme `setControlBarSchemeByPlayer` takes.
@@ -69,6 +75,7 @@ impl ControlBarImport {
             schemes,
             factions,
             shortcuts,
+            money,
         } = sources;
         let layout = &layouts.bar;
         let Some(observer) = schemes.of_side(OBSERVER) else {
@@ -114,6 +121,20 @@ impl ControlBarImport {
             beacon: name("ButtonPlaceBeacon")?,
             diplomacy: name("PopupCommunicator")?,
         };
+        let id = |id: &str| TextId::new(id).expect("a bar's text id is of letters and `-`");
+        let percent = DeclaredName::new(BarTexts::PERCENT).expect("`percent` is a name");
+        let texts = BarTexts {
+            funds: import.printf_text(
+                id("control-bar-funds"),
+                "GUI:ControlBarMoneyDisplay",
+                slice::from_ref(money),
+            ),
+            site: import.printf_text(
+                id("control-bar-site"),
+                "CONTROLBAR:UnderConstructionDesc",
+                &[percent],
+            ),
+        };
         let mut drawn = laid.layouts;
         let shortcuts = Self::shortcuts(layouts, shortcuts, &mut drawn, import)?;
         let bar = ControlBar {
@@ -121,6 +142,7 @@ impl ControlBarImport {
             layouts: picks,
             unpicked,
             windows,
+            texts,
             shortcuts,
         };
         Ok(Some(Self {

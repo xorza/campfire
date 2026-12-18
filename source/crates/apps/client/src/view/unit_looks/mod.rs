@@ -20,12 +20,14 @@ use crate::view::client_data::ClientLoad;
 use crate::view::float_num::FloatNum;
 use crate::view::package_source::PackageAssets;
 use crate::view::system_id::SystemId;
+use crate::view::unit_looks::condition_bits::ConditionBits;
 use crate::view::unit_looks::look_door::LookDoor;
 use crate::view::unit_looks::look_model::{LookModel, ModelSource, TurretNames};
 use crate::view::unit_looks::look_scenes::LookScenes;
 use crate::view::unit_looks::state_barrels::StateBarrels;
 use crate::view::unit_looks::system_at::SystemAt;
 
+pub(crate) mod condition_bits;
 pub(crate) mod look_door;
 pub(crate) mod look_model;
 pub(crate) mod look_scenes;
@@ -157,7 +159,7 @@ pub(crate) struct ClipFile {
 /// ignores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SetMask {
-    tested: u64,
+    tested: ConditionBits,
     held: u32,
     lacked: u32,
 }
@@ -203,7 +205,7 @@ struct PackageTests {
 /// or one none holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Known {
-    Tested(u32),
+    Tested(usize),
     Held,
     Lacked,
 }
@@ -232,9 +234,6 @@ pub(crate) struct UnitFacts {
 }
 
 impl UnitLooks {
-    /// The most tests a package's conditions hold, one for each bit a unit's conditions hold.
-    const MOST_TESTS: usize = 64;
-
     /// The looks of every type of `types`: the draws of the type's key in its package's units,
     /// and of each of its look's variations, each state's sets against its package's tests and
     /// the map's conditions, each state's systems by their ids in the mode's own effects; a look
@@ -543,7 +542,7 @@ impl DrawStates {
                 },
             })
             .collect();
-        let rest = Self::best_of(&states, 0);
+        let rest = Self::best_of(&states, ConditionBits::NONE);
         Self {
             states,
             rest,
@@ -595,15 +594,15 @@ impl DrawStates {
 
     /// The state a unit that holds the tested conditions `held` draws, as `SetMatch::best` finds
     /// it.
-    pub(crate) fn best(&self, held: u64) -> usize {
+    pub(crate) fn best(&self, held: ConditionBits) -> usize {
         Self::best_of(&self.states, held)
     }
 
-    fn best_of(states: &[StateModels], held: u64) -> usize {
+    fn best_of(states: &[StateModels], held: ConditionBits) -> usize {
         SetMatch::best(states.iter().map(|state| {
             state.sets.iter().map(|set| SetMatch {
-                common: (set.tested & held).count_ones() + set.held,
-                lacked: (set.tested & !held).count_ones() + set.lacked,
+                common: (set.tested & held).count() + set.held,
+                lacked: (set.tested & !held).count() + set.lacked,
             })
         }))
     }
@@ -641,7 +640,7 @@ impl SetMask {
         ignored: impl Fn(&DeclaredName) -> bool,
     ) -> Self {
         let mut mask = Self {
-            tested: 0,
+            tested: ConditionBits::NONE,
             held: 0,
             lacked: set.untested(),
         };
@@ -651,7 +650,7 @@ impl SetMask {
                 .expect("a read units file names no condition of no test");
             match known {
                 _ if ignored(name) => mask.lacked += 1,
-                Known::Tested(bit) => mask.tested |= 1 << bit,
+                Known::Tested(bit) => mask.tested |= ConditionBits::bit(bit),
                 Known::Held => mask.held += 1,
                 Known::Lacked => mask.lacked += 1,
             }
@@ -663,8 +662,8 @@ impl SetMask {
 impl UnitTests {
     /// The tests of `conditions`, a package's, on a map of `map`, and what each condition is to a
     /// look: a map's condition held or lacked for the whole match, and each other tested, by its
-    /// bit. A tag the match does not name, and a test past the
-    /// `MOST_TESTS`, are logged, and lacked.
+    /// bit. A tag the match does not name, and a test past `ConditionBits::MOST`, are logged, and
+    /// lacked.
     fn of(
         conditions: &BTreeMap<DeclaredName, ConditionTest>,
         map: &[DeclaredName],
@@ -724,7 +723,7 @@ impl UnitTests {
                 }
             };
             let bit = tested.and_then(|test| {
-                if tests.tests.len() >= UnitLooks::MOST_TESTS {
+                if tests.tests.len() >= ConditionBits::MOST {
                     error!(
                         condition = name.as_str(),
                         "a package's looks test too many conditions"
@@ -732,7 +731,7 @@ impl UnitTests {
                     return None;
                 }
                 tests.tests.push(test);
-                Some(u32::try_from(tests.tests.len() - 1).expect("64 tests fit u32"))
+                Some(tests.tests.len() - 1)
             });
             known.insert(name.clone(), bit.map_or(Known::Lacked, Known::Tested));
         }
@@ -740,8 +739,8 @@ impl UnitTests {
     }
 
     /// The tested conditions a unit of `facts` holds, by their bits.
-    pub(crate) fn held(&self, facts: UnitFacts) -> u64 {
-        let mut held = 0;
+    pub(crate) fn held(&self, facts: UnitFacts) -> ConditionBits {
+        let mut held = ConditionBits::NONE;
         for (bit, test) in self.tests.iter().enumerate() {
             let holds = match *test {
                 UnitTest::Tag(tag) => facts.tags.contains(tag),
@@ -759,7 +758,7 @@ impl UnitTests {
                 UnitTest::Steer(stage) => facts.steer == Some(stage),
             };
             if holds {
-                held |= 1 << bit;
+                held |= ConditionBits::bit(bit);
             }
         }
         held
@@ -767,11 +766,11 @@ impl UnitTests {
 
     /// The bits of its tests that time ends while nothing else of the unit changes: a walk's, as
     /// it stands still, and an attack's, as each phase ends; a door's stage is timed by its pick.
-    pub(crate) fn timed(&self) -> u64 {
-        let mut timed = 0;
+    pub(crate) fn timed(&self) -> ConditionBits {
+        let mut timed = ConditionBits::NONE;
         for (bit, test) in self.tests.iter().enumerate() {
             if matches!(test, UnitTest::Moving(_) | UnitTest::Attack(_)) {
-                timed |= 1 << bit;
+                timed |= ConditionBits::bit(bit);
             }
         }
         timed
@@ -780,9 +779,9 @@ impl UnitTests {
 
 impl Known {
     /// Whether a unit that holds the tested conditions `held` holds it.
-    const fn holds(self, held: u64) -> bool {
+    const fn holds(self, held: ConditionBits) -> bool {
         match self {
-            Self::Tested(bit) => (held >> bit) & 1 == 1,
+            Self::Tested(bit) => held.holds(bit),
             Self::Held => true,
             Self::Lacked => false,
         }

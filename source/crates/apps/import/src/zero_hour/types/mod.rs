@@ -19,6 +19,7 @@ pub(crate) mod set_choice;
 pub(crate) mod slot_lock;
 pub(crate) mod spy_filters;
 pub(crate) mod stores;
+pub(crate) mod text_pattern;
 pub(crate) mod unit_types;
 pub(crate) mod upgrade_tag;
 pub(crate) mod weapon_switch;

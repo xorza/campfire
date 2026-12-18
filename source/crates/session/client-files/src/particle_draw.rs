@@ -1,47 +1,45 @@
-use std::num::NonZeroU8;
-
+use campfire_values::PackagePath;
 use serde::{Deserialize, Serialize};
 
-/// How a system's particles draw: each a square of its texture about its place, facing the
-/// camera or lying on the ground, drawn `layers` times, each layer of one facing the camera moved
-/// toward it by a tenth of the particle's size over `layers` more than the one before; or all the
-/// system's particles alive, the oldest first, one strip facing the camera through their places,
-/// each as wide as twice its size, which a lone particle draws as a square facing `facing`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+use crate::material_extras::Blend;
+use crate::particle_shape::ParticleShape;
+
+/// What a system's particles draw (02-engine-core.md, A smudge bends what lies behind it): their
+/// texture, in `blend`, in `shape`; or a smudge, each particle a square facing the camera, as
+/// large as the particle and turned by its angle, that draws what lies behind it, tinted by the
+/// particle's color, the middle of the square showing what lies behind a point of the square up
+/// to `jitter` of its side from its middle along each of its sides, drawn anew each step, and
+/// mixed in by the particle's alpha at its middle and by none at its edges.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ParticleDraw {
-    Square {
-        facing: ParticleFacing,
-        layers: NonZeroU8,
+    Painted {
+        texture: PackagePath,
+        blend: Blend,
+        shape: ParticleShape,
     },
-    Streak {
-        facing: ParticleFacing,
+    Smudge {
+        jitter: f32,
     },
-}
-
-/// What a particle's square faces: the camera, or the sky, lying on the ground.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ParticleFacing {
-    Camera,
-    Ground,
 }
 
 impl ParticleDraw {
-    /// The most layers a square draws in (`MAX_VOLUME_PARTICLE_DEPTH`).
-    pub const MOST_LAYERS: u8 = 16;
+    /// The most of its side a smudge's middle moves along each side, to the side's end.
+    pub const MOST_JITTER: f32 = 0.5;
 
-    /// A square facing the camera, drawn once.
-    pub const FACING: Self = Self::Square {
-        facing: ParticleFacing::Camera,
-        layers: NonZeroU8::MIN,
-    };
-
-    /// Whether it draws in at most `MOST_LAYERS` layers.
-    pub(crate) const fn holds(self) -> bool {
+    /// The blend its particles draw in, none for a smudge, which mixes by its alpha.
+    pub const fn blend(&self) -> Option<Blend> {
         match self {
-            Self::Square { layers, .. } => layers.get() <= Self::MOST_LAYERS,
-            Self::Streak { .. } => true,
+            Self::Painted { blend, .. } => Some(*blend),
+            Self::Smudge { .. } => None,
+        }
+    }
+
+    /// Whether its shape holds, and a smudge's jitter is of 0 to `MOST_JITTER`.
+    pub(crate) fn holds(&self) -> bool {
+        match self {
+            Self::Painted { shape, .. } => shape.holds(),
+            Self::Smudge { jitter } => (0.0..=Self::MOST_JITTER).contains(jitter),
         }
     }
 }

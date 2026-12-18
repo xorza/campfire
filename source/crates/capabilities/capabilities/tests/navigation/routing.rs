@@ -3,6 +3,9 @@
 
 use campfire_sim::{SimComponent, SnapshotError};
 
+use campfire_units::{Surface, UnitTypeCore};
+use campfire_values::TypeScope;
+
 use super::*;
 
 #[test]
@@ -121,6 +124,7 @@ fn a_walker_goes_round_a_wall_smoothed_past_its_corners_and_never_through_it() {
     };
     let barrier = Wall {
         layer: Layer::FIRST,
+        surface: None,
         area: box_of([4, 0], [6, 4]),
     };
     Navigation::load_walled(
@@ -156,6 +160,69 @@ fn a_walker_goes_round_a_wall_smoothed_past_its_corners_and_never_through_it() {
     }
     assert_eq!(steps, 11);
     assert_eq!(game.part::<Position>(walker).get(), Vec3::from((8, 0, 1)));
+}
+
+#[test]
+fn a_walker_goes_round_water_an_amphibian_crosses_and_a_boat_keeps_to() {
+    // The wall of the test before, from (4, 0) to (6, 4), of the surface water: a ground walker
+    // goes round it as round a wall of no surface; an amphibian, of the ground and the water,
+    // walks straight across from (2, 1) to (8, 1); a boat, of the water alone, walks inside it
+    // from (4.5, 0.5) to (5.5, 3.5), and toward the ground at (8, 1) ends short on the last cell
+    // of water before it (04-capabilities/navigation.md, A walker moves on its surfaces).
+    let water = Surface::new(1);
+    let amphibious = Surfaces::FIRST.with(water);
+    let sails = Surfaces::NONE.with(water);
+    let point = |x: i64, z: i64| Vec3::new(Num::HALF * x, Num::ZERO, Num::HALF * z);
+    let run = |surfaces: Surfaces, from: Vec3, to: Vec3| {
+        let mut game = walk_match();
+        let area = [[4, 0], [6, 0], [6, 4], [4, 4]].map(|point| point.map(Num::int));
+        let lake = Wall {
+            layer: Layer::FIRST,
+            surface: Some(water),
+            area: Polygon::new(area).unwrap(),
+        };
+        let kinds = [Surfaces::FIRST, amphibious, sails].map(|surfaces| Walker {
+            surfaces,
+            ..ground(Num::ZERO)
+        });
+        Navigation::load_walled(&mut game, Num::ONE, [0, 0], [10, 6], kinds, &[lake]);
+        let unit_type = Units::load_type(
+            &mut game,
+            TypeScope::Mode,
+            "footed",
+            &UnitTypeCore::default(),
+        );
+        if surfaces != Surfaces::FIRST {
+            Navigation::load_footing(&mut game, unit_type, Footing(surfaces));
+        }
+        let walker = Navigation::walker_of(unit_type, from)
+            .walks(Num::ONE, Some(to))
+            .place(&mut game);
+        game.step();
+        let ahead = Navigation::ahead(&game, walker).to_vec();
+        let mut path = vec![game.part::<Position>(walker).get()];
+        while game.part::<Destination>(walker).get().is_some() && path.len() < 30 {
+            game.step();
+            path.push(game.part::<Position>(walker).get());
+        }
+        (ahead, path, *game.part::<ArrivedShort>(walker))
+    };
+    let (ahead, path, _) = run(Surfaces::FIRST, point(4, 2), point(16, 2));
+    assert_eq!(ahead, [point(7, 9), point(13, 9), point(16, 2)]);
+    assert_eq!(path.len(), 11);
+    let (ahead, path, short) = run(amphibious, point(4, 2), point(16, 2));
+    assert_eq!(ahead, [point(16, 2)]);
+    assert_eq!((path.len(), short), (6, ArrivedShort::of(None)));
+    // Inside the water, √10 ≈ 3.16 m straight, a meter a tick: there in the fourth.
+    let (ahead, path, short) = run(sails, point(9, 1), point(11, 7));
+    assert_eq!(ahead, [point(11, 7)]);
+    assert_eq!((path.len(), short), (4, ArrivedShort::of(None)));
+    // The cell of water nearest (8, 1) is the last of row 0, centered at (5.5, 0.5), a meter on:
+    // there in the first tick, short of its goal.
+    let (ahead, path, short) = run(sails, point(9, 1), point(16, 2));
+    assert_eq!(ahead, []);
+    assert_eq!(path, [point(11, 1)]);
+    assert_eq!(short, ArrivedShort::of(Some(point(16, 2))));
 }
 
 #[test]

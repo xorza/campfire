@@ -49,8 +49,8 @@ use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, BreakTicks, Dead, Destination, Facing, FiringRider, FiringRiders,
     GroundPoint, Layer, Leaving, Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut,
-    SeeingRider, SeenBy, StatId, StatusTags, StealthRider, TimedDeath, UnitTypeCore, Units,
-    UnitsWorld, WorkingRider,
+    SeeingRider, SeenBy, StatId, StatusTags, StealthRider, Surfaces, TimedDeath, UnitTypeCore,
+    Units, UnitsWorld, WorkingRider,
 };
 use campfire_values::{
     ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
@@ -688,6 +688,7 @@ fn grid(game: &mut Match, rides: Rides) {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     MapBook::amend(game, |_, map| map.bounds = bounds);
     Navigation::load_pathing(game, Grid::new(Num::ONE, bounds).unwrap(), [walker]);
@@ -2354,6 +2355,7 @@ fn a_flier_over_a_static_body_lands_where_zero_hours_transport_lands() {
                 layer,
                 radius: Distance::new(Num::HALF).unwrap(),
                 tramples: false,
+                surfaces: Surfaces::FIRST,
             },
         );
     }
@@ -2363,6 +2365,7 @@ fn a_flier_over_a_static_body_lands_where_zero_hours_transport_lands() {
         layer,
         radius: Distance::new(Num::HALF).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     });
     Navigation::load_pathing(&mut game, Grid::new(Num::ONE, bounds).unwrap(), kinds);
     Spawn::of(rides.bunker, (0, 0, 0))

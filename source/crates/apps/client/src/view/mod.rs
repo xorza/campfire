@@ -31,7 +31,7 @@ pub(crate) mod file_material;
 pub(crate) mod fire_seen;
 pub(crate) mod float_num;
 pub(crate) mod fog;
-pub(crate) mod footing;
+pub(crate) mod footprint;
 pub(crate) mod ghost;
 pub(crate) mod glide;
 pub(crate) mod ground_decals;

@@ -23,24 +23,26 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::window::{ExitCondition, WindowCloseRequested, WindowPlugin};
 use campfire_client_files::{LayoutFile, ShellFile};
-use campfire_host::{ClientLayout, UnixClock, exit_code};
-use campfire_package::{ModeRead, PackageHeader, Texts};
+use campfire_host::{ClientLayout, KeyFile, Os, UnixClock, exit_code};
+use campfire_package::{ModeRead, PackageHeader, ShownText, Texts};
 use campfire_package_disk::PackageDir;
+use campfire_store::SecretFile;
 
 use crate::command_line::ShellArgs;
 use crate::error::{ClientLaunchError, ShellLoadError};
 use crate::player_settings;
-use crate::shell::lobby_binding::LobbyBinding;
-use crate::shell::lobby_screen::{LobbyScreenPlugin, LobbyState};
+use crate::shell::lobby_binding::{LobbyBinding, ShownBot};
+use crate::shell::lobby_screen::{LobbyScreenPlugin, LobbyState, ShellLobbySetup};
 use crate::shell::match_process::{MatchProcess, MatchProgram};
 use crate::shell::options_binding::OptionsBinding;
-use crate::shell::options_screen::{OptionsScreenPlugin, ShellSettings};
+use crate::shell::options_screen::OptionsScreenPlugin;
 use crate::shell::setup_binding::SetupBinding;
 use crate::shell::setup_screen::SetupScreenPlugin;
-use crate::shell::setup_state::SetupState;
+use crate::shell::setup_state::{SetupPlay, SetupState};
 use crate::shell::shell_binding::{BoundAction, ShellBinding};
 use crate::shell::shell_maps::ShellMaps;
 use crate::shell::shell_screen::ShellScreen;
+use crate::shell::shell_settings::ShellSettings;
 use crate::view::package_source::PackageAssets;
 use crate::view::package_source::package_loads::PackageLoads;
 use crate::window_layouts::WindowLayoutsPlugin;
@@ -49,7 +51,9 @@ use crate::window_layouts::layout_sources::LayoutSources;
 
 mod layout_places;
 pub(crate) mod lobby_binding;
+pub(crate) mod lobby_lines;
 pub(crate) mod lobby_listings;
+pub(crate) mod lobby_people;
 pub(crate) mod lobby_screen;
 pub(crate) mod match_process;
 pub(crate) mod options_binding;
@@ -62,6 +66,7 @@ pub(crate) mod shell_binding;
 mod shell_file;
 pub(crate) mod shell_maps;
 pub(crate) mod shell_screen;
+pub(crate) mod shell_settings;
 
 /// The shell of a mode, which the client opens with no session: its main menu, a drop-down shown
 /// at a time, each button's action of the mode's shell file, the setup of a match, the options
@@ -148,10 +153,27 @@ impl ShellPlugin {
         }
         if let Some(lobby) = file.lobby() {
             let layout = shell_file::read(files, &LayoutFile::path(&lobby.fields().layout))?;
-            let binding = LobbyBinding::bind(lobby, &layout).map_err(ShellLoadError::Bind)?;
-            let relays = settings.relays().to_vec();
-            let fingerprint = mode.mode().package.fingerprint();
-            app.insert_resource(LobbyState::new(relays, fingerprint, UnixClock::System));
+            let rows = file
+                .setup()
+                .map_or(&[][..], |setup| &setup.fields().players);
+            let header = &mode.mode().package.header;
+            let bots = (rows.iter())
+                .filter_map(|row| {
+                    let name = row.seat.bot()?.clone();
+                    let shown = texts.text(ShownText::own(header, &row.text));
+                    let shown = shown.unwrap_or_else(|| name.to_string());
+                    Some(ShownBot { name, shown })
+                })
+                .collect();
+            let binding = LobbyBinding::bind(lobby, &layout, bots).map_err(ShellLoadError::Bind)?;
+            let key = SecretFile::at(ClientLayout::at(args.data.clone()).key_file());
+            let main = Arc::new(KeyFile::read_or_create(&key, Os::SYSTEM.entropy)?);
+            app.insert_resource(LobbyState::new(ShellLobbySetup {
+                relays: settings.relays().to_vec(),
+                mode: mode.mode().package.fingerprint(),
+                clock: UnixClock::System,
+                main,
+            }));
             app.insert_resource(binding);
         }
         if file.setup().is_some() || file.lobby().is_some() {
@@ -163,11 +185,11 @@ impl ShellPlugin {
             let name = &options.fields().layout;
             let layout = shell_file::read(files, &LayoutFile::path(name))?;
             app.insert_resource(OptionsBinding::bind(options, &layout)?);
-            app.insert_resource(ShellSettings {
-                file: settings,
-                data: args.data.clone(),
-            });
         }
+        app.insert_resource(ShellSettings {
+            file: settings,
+            data: args.data.clone(),
+        });
         let loads = Arc::new(PackageLoads::default());
         let source = PackageAssets::of(&mode, loads).into_builder();
         app.register_asset_source(PackageAssets::NAME, source);
@@ -267,9 +289,15 @@ impl ShellPlugin {
         }
     }
 
-    /// Opens the setup of a match in the menu's place as its button is clicked.
-    fn set_up(click: On<'_, '_, PointerClick>, mut screen: ResMut<'_, ShellScreen>) {
+    /// Opens the setup of a skirmish in the menu's place as its button is clicked.
+    fn set_up(
+        click: On<'_, '_, PointerClick>,
+        binding: Res<'_, SetupBinding>,
+        mut state: ResMut<'_, SetupState>,
+        mut screen: ResMut<'_, ShellScreen>,
+    ) {
         if click.button == PointerButton::Primary {
+            state.open_to(&binding.fields, SetupPlay::Skirmish);
             *screen = ShellScreen::Setup { listed: None };
         }
     }

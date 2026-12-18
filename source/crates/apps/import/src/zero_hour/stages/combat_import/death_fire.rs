@@ -40,17 +40,8 @@ pub(crate) struct Detonation<'a> {
 #[derive(Debug, Serialize)]
 struct Detonate<'a> {
     weapon: &'a DeclaredName,
-    #[serde(skip_serializing_if = "is_false")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     past_host: bool,
-}
-
-/// Whether `on` is false, as a flag of no default is left out.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's `skip_serializing_if` passes the field by reference"
-)]
-const fn is_false(on: &bool) -> bool {
-    !*on
 }
 
 impl<'a> Detonation<'a> {

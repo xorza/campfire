@@ -243,6 +243,11 @@ impl Lobby {
         self.players
     }
 
+    /// The bots the server plays.
+    pub(crate) const fn bots(&self) -> &ServerBots {
+        &self.bots
+    }
+
     /// The session's terms as the mode's rules made them.
     pub const fn checked(&self) -> &CheckedTerms {
         &self.checked

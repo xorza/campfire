@@ -118,3 +118,24 @@ fn what_is_no_event_is_malformed_and_a_field_out_of_its_format_invalid() {
         assert_eq!(NostrEvent::parse(&json), Err(EventError::Invalid), "{json}");
     }
 }
+
+#[test]
+fn an_event_replaces_an_older_one_and_of_one_second_the_one_of_a_higher_id() {
+    let signer = TestKey::client_signer(TestKey::of(1));
+    let at = |created_at: u64, content: &str| {
+        NostrEvent::sign(&signer, created_at, 1, Vec::new(), content.to_owned())
+    };
+    let (old, new) = (at(10, "a"), at(11, "a"));
+    assert!(new.replaces(&old));
+    assert!(!old.replaces(&new));
+    // Of one second, the lower id replaces the higher, and an event never replaces itself.
+    let pair = [at(10, "a"), at(10, "b")];
+    let (lower, higher) = if pair[0].id() < pair[1].id() {
+        (&pair[0], &pair[1])
+    } else {
+        (&pair[1], &pair[0])
+    };
+    assert!(lower.replaces(higher));
+    assert!(!higher.replaces(lower));
+    assert!(!lower.replaces(lower));
+}

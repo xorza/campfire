@@ -1,6 +1,3 @@
-use fluent_syntax::ast::{Entry, Expression, InlineExpression, PatternElement};
-use fluent_syntax::parser;
-
 use campfire_actions::ActionKind;
 use campfire_actions::SlotKindData;
 use campfire_math::Num;
@@ -326,6 +323,10 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         navigation.spawn_tags,
         [names.start.clone(), names.rally.clone()]
     );
+    assert_eq!(
+        navigation.surfaces,
+        [names.ground.clone(), names.water.clone()]
+    );
     // A walker's room is as wide as the original's `getRadiusAndCenter` makes its diameter, of
     // 10 m cells, in 32-bit arithmetic: a diameter between 10 and 20 counts 20; ⌊d / 10 + 0.3⌋,
     // at least 1, cells, the half of it at most 2 cells round a center one. Each width's least
@@ -378,63 +379,11 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
     assert_eq!(tallies, names.tallies);
 }
 
-/// The text the Fluent message `value` gives, as `fluent-syntax` parses it.
-fn read_back(value: &str) -> String {
-    let source = format!("key = {value}\n");
-    let resource = parser::parse(source.as_str()).expect("a message parses");
-    let [Entry::Message(message)] = resource.body.as_slice() else {
-        panic!("one message: {source:?}");
-    };
-    let pattern = message.value.as_ref().expect("a message with a value");
-    pattern
-        .elements
-        .iter()
-        .map(|element| match element {
-            PatternElement::TextElement { value } => *value,
-            PatternElement::Placeable {
-                expression: Expression::Inline(InlineExpression::StringLiteral { value }),
-            } => *value,
-            PatternElement::Placeable { .. } => panic!("a literal: {source:?}"),
-        })
-        .collect()
-}
-
 #[test]
-fn a_name_is_a_fluent_value_that_gives_it_back() {
-    // Plain text is itself; braces are string literals; a later line is indented, its
-    // leading `[`, `*` or `.` a literal too, where the first line's is plain; and the empty
-    // text an empty literal.
-    assert_eq!(fluent_value("Dozer"), "Dozer");
-    assert_eq!(fluent_value("a {b}"), r#"a {"{"}b{"}"}"#);
-    assert_eq!(
-        fluent_value("[x]\n[y]\n*z\n.w"),
-        "[x]\n    {\"[\"}y]\n    {\"*\"}z\n    {\".\"}w"
-    );
-    assert_eq!(fluent_value(""), r#"{""}"#);
-    // Fluent's own parser reads each back as it was, the spaces that start or end a line and
-    // the empty lines among them.
-    for text in [
-        "Dozer",
-        "",
-        "a {b}",
-        "[x]\n[y]\n*z\n.w",
-        "  lead",
-        "trail  ",
-        "a\n  b",
-        "a\n\nb",
-        "a\n",
-        "\nb",
-        "tab\tx",
-        "}{",
-        "   ",
-        " a \n b \n",
-        "a\n .b",
-    ] {
-        assert_eq!(read_back(&fluent_value(text)), text, "{text:?}");
-    }
+fn a_mode_s_text_holds_its_names_then_each_text() {
     // A mode's text holds its names, each of its eight players' teams among them, then
     // each action's.
-    let texts = [("action-train-a".to_owned(), "A & {B}".to_owned())].into();
+    let texts = [("action-train-a".to_owned(), TextPattern::from("A & {B}"))].into();
     let mut teams = String::new();
     for player in 1..=8 {
         writeln!(teams, "team-player-{player} = Player {player}").unwrap();

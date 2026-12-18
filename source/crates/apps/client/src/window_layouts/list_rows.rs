@@ -38,12 +38,12 @@ impl ListRows {
     }
 
     /// Its rows, from the first.
-    pub(super) fn iter(&self) -> std::slice::Iter<'_, ListRow> {
+    pub(crate) fn iter(&self) -> std::slice::Iter<'_, ListRow> {
         self.rows.iter()
     }
 
     /// How many rows it holds.
-    pub(super) const fn len(&self) -> usize {
+    pub(crate) const fn len(&self) -> usize {
         self.rows.len()
     }
 
@@ -55,7 +55,7 @@ impl ListRows {
 
 impl ListRow {
     /// Its cells, from the first column's.
-    pub(super) fn iter(&self) -> std::slice::Iter<'_, ListCell> {
+    pub(crate) fn iter(&self) -> std::slice::Iter<'_, ListCell> {
         self.0.iter()
     }
 }

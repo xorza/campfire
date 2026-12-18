@@ -16,7 +16,7 @@ use crate::pointer::Pointed;
 use crate::pointer::unit_picking::UnitPicking;
 use crate::pointer::unit_picking::pick_scene::{Part, PartAssets, PartSetup, PickScene, Target};
 use crate::view::file_material::FileMaterial;
-use crate::view::footing::Footing;
+use crate::view::footprint::Footprint;
 use crate::view::look::UnitShape;
 use crate::view::pixel_scale::PixelScale;
 use crate::view::view_dice::ViewDice;
@@ -51,7 +51,7 @@ fn scene(seed: u64, scale: &PixelScale) -> (PickScene, Assets<Mesh>) {
             let shape = UnitShape {
                 radius: half[0].min(half[1]),
                 height: 6.0,
-                footing: Footing::Box { half, yaw },
+                footprint: Footprint::Box { half, yaw },
             };
             (shape, place, cube)
         } else {
@@ -61,7 +61,7 @@ fn scene(seed: u64, scale: &PixelScale) -> (PickScene, Assets<Mesh>) {
             let shape = UnitShape {
                 radius,
                 height: 2.0 * radius,
-                footing: Footing::Circle(radius),
+                footprint: Footprint::Circle(radius),
             };
             (shape, place, ball)
         };

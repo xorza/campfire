@@ -15,6 +15,10 @@ pub enum ListingTag {
     PlayerSlots,
     Open,
     Phase,
+    /// A player slot a player holds; one of each.
+    Player,
+    /// A player slot a bot holds; one of each.
+    Bot,
 }
 
 impl ListingTag {
@@ -32,6 +36,8 @@ impl ListingTag {
             Self::PlayerSlots => "player_slots",
             Self::Open => "open",
             Self::Phase => "phase",
+            Self::Player => "player",
+            Self::Bot => "bot",
         }
     }
 }

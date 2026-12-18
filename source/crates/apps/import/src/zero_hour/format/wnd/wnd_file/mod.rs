@@ -74,13 +74,15 @@ pub(crate) enum WndData {
     Combo(WndCombo),
 }
 
-/// A list box's data: whether it has a scroll bar, `SCROLLBAR`, and takes several rows,
-/// `MULTISELECT`, and its columns' widths in percent of its rows' width, `COLUMNSWIDTH`, one of
-/// each of its `COLUMNS`, none for a list of one column.
+/// A list box's data: whether it has a scroll bar, `SCROLLBAR`, takes several rows,
+/// `MULTISELECT`, and follows its last row as one comes while it shows it, `SCROLLIFATEND`, which
+/// a file may leave out for no, and its columns' widths in percent of its rows' width,
+/// `COLUMNSWIDTH`, one of each of its `COLUMNS`, none for a list of one column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WndList {
     pub(crate) scroll_bar: bool,
     pub(crate) multi_select: bool,
+    pub(crate) scroll_if_at_end: bool,
     pub(crate) column_percents: Vec<i32>,
 }
 
@@ -236,13 +238,14 @@ impl WndFile {
     }
 
     /// Adds `children`, in order, under the window at `parent`, after its own children, so they
-    /// draw over them, each made at the file's resolution; the windows after them move by their
-    /// count.
+    /// draw over them, each made at the file's resolution: a child of no parent under `parent`,
+    /// another under the one of its place among `children`, which comes before it; the windows
+    /// after them move by their count. The place of the first.
     pub(crate) fn add_children(
         &mut self,
         parent: usize,
         children: impl IntoIterator<Item = WndWindow>,
-    ) {
+    ) -> usize {
         let under = |mut at: usize, windows: &[WndWindow]| {
             while let Some(up) = windows[at].parent {
                 if up == parent {
@@ -257,11 +260,17 @@ impl WndFile {
             end += 1;
         }
         let size = self.size;
-        let added: Vec<WndWindow> = (children.into_iter())
-            .map(|child| WndWindow {
-                parent: Some(parent),
-                creation: size,
-                ..child
+        let added: Vec<WndWindow> = (children.into_iter().enumerate())
+            .map(|(at, child)| {
+                let up = child.parent.map_or(parent, |up| {
+                    assert!(up < at, "an added window's parent comes before it");
+                    end + up
+                });
+                WndWindow {
+                    parent: Some(up),
+                    creation: size,
+                    ..child
+                }
             })
             .collect();
         for window in &mut self.windows[end..] {
@@ -272,6 +281,7 @@ impl WndFile {
             }
         }
         self.windows.splice(end..end, added);
+        end
     }
 
     /// What the line `trimmed` is: a keyword, or else a field's key, the word before its `=`.
@@ -440,6 +450,7 @@ impl WndWindow {
                 };
                 let scroll_bar = flag("SCROLLBAR")?;
                 let multi_select = flag("MULTISELECT")?;
+                let scroll_if_at_end = flag("SCROLLIFATEND").unwrap_or(false);
                 let columns = (pairs.iter())
                     .find(|(label, _)| *label == "COLUMNS")
                     .ok_or_else(bad)?
@@ -456,6 +467,7 @@ impl WndWindow {
                 self.data = Some(WndData::List(WndList {
                     scroll_bar,
                     multi_select,
+                    scroll_if_at_end,
                     column_percents,
                 }));
             }
@@ -957,8 +969,9 @@ pub(crate) mod samples {
 
     /// `Window\Menus\LanLobbyMenu.wnd` of the fixture install, but the windows `missing` names:
     /// its lists of games, of players and of the chat, each of two columns, 70 and 30 wide; its
-    /// chat's and the player's name's entries, of an image; the game's information; and its
-    /// buttons host, join, direct connect and back.
+    /// chat's and the player's name's entries, of an image; the game's information, at its
+    /// rectangle in the game's; and its buttons host, join, direct connect, back, clear and
+    /// emote.
     pub(crate) fn lan_lobby(missing: &[&str]) -> String {
         let named = |own: &str| format!("LanLobbyMenu.wnd:{own}");
         let rect = [10, 10, 190, 130];
@@ -994,7 +1007,14 @@ pub(crate) mod samples {
             ("TextEntryPlayerName", entry("TextEntryPlayerName")),
             (
                 "StaticTextGameInfo",
-                plain("STATICTEXT", "StaticTextGameInfo"),
+                window(
+                    "STATICTEXT",
+                    &named("StaticTextGameInfo"),
+                    [521, 130, 753, 310],
+                    "ENABLED+NOINPUT",
+                    "",
+                    &[],
+                ),
             ),
             ("ButtonHost", plain("PUSHBUTTON", "ButtonHost")),
             ("ButtonJoin", plain("PUSHBUTTON", "ButtonJoin")),
@@ -1003,6 +1023,8 @@ pub(crate) mod samples {
                 plain("PUSHBUTTON", "ButtonDirectConnect"),
             ),
             ("ButtonBack", plain("PUSHBUTTON", "ButtonBack")),
+            ("ButtonClear", plain("PUSHBUTTON", "ButtonClear")),
+            ("ButtonEmote", plain("PUSHBUTTON", "ButtonEmote")),
         ];
         let children: Vec<String> = (children.into_iter())
             .filter(|(own, _)| !missing.contains(own))
@@ -1012,6 +1034,44 @@ pub(crate) mod samples {
             "USER",
             &named("LanLobbyMenuParent"),
             [0, 0, 800, 600],
+            "ENABLED",
+            "",
+            &children,
+        );
+        format!(
+            "FILE_VERSION = 2;\nSTARTLAYOUTBLOCK\n  LAYOUTINIT = [None];\nENDLAYOUTBLOCK\n{root}"
+        )
+    }
+
+    /// `Window\Menus\GameInfoWindow.wnd` of the fixture install, at the game's rectangles: its
+    /// parent; the list of its players, of two columns, 15 and 85 wide; its host's name and its
+    /// map's, each of a text no label of the game's spells; and the label of its map, of no own
+    /// name.
+    pub(crate) fn game_info() -> String {
+        let named = |own: &str| format!("GameInfoWindow.wnd:{own}");
+        let text = |own: &str, rect, label: &str| {
+            let fields = format!("  TEXT = \"{label}\";\n");
+            window("STATICTEXT", &named(own), rect, "ENABLED", &fields, &[])
+        };
+        let list = "  LISTBOXDATA = SCROLLBAR: 0, MULTISELECT: 0, COLUMNS: 2, \
+                    COLUMNSWIDTH: 15, COLUMNSWIDTH: 85, FORCESELECT: 0;\n";
+        let children = [
+            window(
+                "SCROLLLISTBOX",
+                &named("ListBoxPlayers"),
+                [292, 196, 516, 304],
+                "ENABLED",
+                list,
+                &[],
+            ),
+            text("", [292, 152, 360, 180], "GUI:MapName:"),
+            text("StaticTextMapName", [360, 152, 516, 180], "<MapName>"),
+            text("StaticTextGameName", [360, 132, 516, 152], "<GameName>"),
+        ];
+        let root = window(
+            "USER",
+            &named("ParentGameInfo"),
+            [288, 128, 520, 308],
             "ENABLED",
             "",
             &children,

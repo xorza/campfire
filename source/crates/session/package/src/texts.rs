@@ -5,11 +5,12 @@ use std::sync::Arc;
 use campfire_values::PackageName;
 use campfire_values::TextId;
 use fluent_bundle::concurrent::FluentBundle;
-use fluent_bundle::{FluentError, FluentResource};
+use fluent_bundle::{FluentArgs, FluentError, FluentResource};
 
 use crate::error::LoadError;
 use crate::error::load_problem::LoadProblem;
 use crate::error::locale_problem::LocaleProblem;
+use crate::files::package_header::PackageHeader;
 use crate::language::Language;
 use crate::locale_package::LocalePackage;
 use crate::mode_packages::mode_read::ModeRead;
@@ -77,17 +78,64 @@ impl Texts {
         Ok(texts)
     }
 
-    /// The text of message `id` of package `package` in `language`, or else in the package's
-    /// own language; `None` when neither gives the message a value that formats.
-    pub fn text(&self, package: &PackageName, id: &TextId, language: &Language) -> Option<String> {
-        let package = self.packages.get(package)?;
-        [language, &package.own].into_iter().find_map(|language| {
-            let bundle = package.bundles.get(language)?;
-            let pattern = bundle.get_message(id.as_str())?.value()?;
+    /// The text `shown`, of no argument; `None` when neither its language nor its package's own
+    /// gives its message a value that formats.
+    pub fn text(&self, shown: ShownText<'_>) -> Option<String> {
+        let mut text = String::new();
+        self.write(shown, &[], &mut text).then_some(text)
+    }
+
+    /// Appends to `out` the text `shown`, each of its variables the number `args` gives it
+    /// by its name (03-game-scripting.md, A text takes its arguments by name); whether its
+    /// language or else its package's own gave the message a value that formats, `out` as it was
+    /// when neither did.
+    pub fn write(&self, shown: ShownText<'_>, args: &[(&str, i64)], out: &mut String) -> bool {
+        let Some(package) = self.packages.get(shown.package) else {
+            return false;
+        };
+        let mut fluent = FluentArgs::with_capacity(args.len());
+        for &(name, value) in args {
+            fluent.set(name, value);
+        }
+        let given = (!args.is_empty()).then_some(&fluent);
+        let start = out.len();
+        [shown.language, &package.own].into_iter().any(|language| {
+            let Some(bundle) = package.bundles.get(language) else {
+                return false;
+            };
+            let Some(pattern) =
+                (bundle.get_message(shown.id.as_str())).and_then(|message| message.value())
+            else {
+                return false;
+            };
             let mut errors = Vec::new();
-            let text = bundle.format_pattern(pattern, None, &mut errors);
-            errors.is_empty().then(|| text.into_owned())
+            bundle
+                .write_pattern(out, pattern, given, &mut errors)
+                .expect("a String takes any text");
+            if !errors.is_empty() {
+                out.truncate(start);
+            }
+            errors.is_empty()
         })
+    }
+}
+
+/// A text a client shows: its package's message `id`, in `language` or else in the package's own.
+#[derive(Debug, Clone, Copy)]
+pub struct ShownText<'a> {
+    pub package: &'a PackageName,
+    pub id: &'a TextId,
+    pub language: &'a Language,
+}
+
+impl<'a> ShownText<'a> {
+    /// The message `id` of the package of `header`, in its own language.
+    pub const fn own(header: &'a PackageHeader, id: &'a TextId) -> Self {
+        Self {
+            package: &header.name,
+            id,
+            language: &header.language,
+        }
     }
 }
 
@@ -95,6 +143,7 @@ impl Texts {
 /// package's own file comes before the translations.
 fn bundle(language: &Language, resources: impl IntoIterator<Item = Arc<FluentResource>>) -> Bundle {
     let mut bundle = Bundle::new_concurrent(vec![language.identifier().clone()]);
+    bundle.set_use_isolating(false);
     for resource in resources {
         if let Err(errors) = bundle.add_resource(resource) {
             debug_assert!(

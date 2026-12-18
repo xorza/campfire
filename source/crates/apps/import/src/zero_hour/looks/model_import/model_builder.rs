@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_math::Vec3;
-use campfire_client_files::{Blend, TeamPaint};
+use campfire_client_files::{Blend, WearerPaint};
 use campfire_values::PackagePath;
 
 use gltf_json::mesh::{Mode, Primitive};
@@ -23,7 +23,7 @@ use crate::zero_hour::format::w3d::w3d_mesh::{VertexMaterial, W3dMesh};
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::model_import::model_textures::ModelTextures;
 use crate::zero_hour::looks::model_import::w3d_material::{
-    self, KeyMaterial, MaterialKey, Source, Surface,
+    self, KeyMaterial, MaterialKey, MaterialTexture, Source,
 };
 use crate::zero_hour::looks::model_nodes::{LookSubObject, ModelNodes, PivotName};
 use crate::zero_hour::looks::pivot_nodes::PivotNodes;
@@ -274,10 +274,10 @@ impl ModelBuilder {
                 let Some(drawn) = geometry.primitive(&triangles, attributes, order) else {
                     continue;
                 };
-                let surface = self.surface(mesh, texture, textures);
+                let material_texture = self.material_texture(mesh, texture, textures);
                 let key = MaterialKey {
-                    team: Self::team_paint(mesh, true, texture, &surface),
-                    surface,
+                    wearer: Self::wearer_paint(mesh, true, texture, &material_texture),
+                    material_texture,
                     source: Source::Pass {
                         shader,
                         material: *mesh.material(material),
@@ -322,10 +322,10 @@ impl ModelBuilder {
                 let Some(drawn) = geometry.primitive(&triangles, attributes, order) else {
                     continue;
                 };
-                let surface = self.surface(mesh, texture, textures);
+                let material_texture = self.material_texture(mesh, texture, textures);
                 let key = MaterialKey {
-                    team: Self::team_paint(mesh, false, texture, &surface),
-                    surface,
+                    wearer: Self::wearer_paint(mesh, false, texture, &material_texture),
+                    material_texture,
                     source: Source::Detail { blend },
                     two_sided: mesh.is_two_sided(),
                     depth_bias,
@@ -375,37 +375,47 @@ impl ModelBuilder {
         lit(|material| material.diffuse) && !lit(|material| material.emissive)
     }
 
-    /// How a team colors a material of `mesh`, of a pass's vertex materials if `pass`, of the
-    /// texture `id` that draws as `surface`: a texture no archive holds draws as the game's
-    /// `MissingTexture`, which no team recolors.
-    fn team_paint(mesh: &W3dMesh, pass: bool, id: Option<u32>, surface: &Surface) -> TeamPaint {
+    /// How the color its unit wears paints a material of `mesh`, of a pass's vertex materials if
+    /// `pass`, of the texture `id` that draws as `material_texture`: a texture no archive holds
+    /// draws as the game's `MissingTexture`, which no wearer recolors.
+    fn wearer_paint(
+        mesh: &W3dMesh,
+        pass: bool,
+        id: Option<u32>,
+        material_texture: &MaterialTexture,
+    ) -> WearerPaint {
         let texture = id
-            .filter(|_| matches!(surface, Surface::Texture { .. }))
+            .filter(|_| matches!(material_texture, MaterialTexture::Texture { .. }))
             .map(|id| {
                 mesh.textures[usize::try_from(id).expect("a u32 fits usize")]
                     .name
                     .as_str()
             });
-        w3d_material::team_paint(&mesh.name, pass, texture)
+        w3d_material::wearer_paint(&mesh.name, pass, texture)
     }
 
     /// What a triangle of the texture `id` of `mesh` is drawn with: nothing for none, the
     /// archives' file of its name, or `MissingTexture` for a name no archive holds, which the
     /// report names.
-    fn surface(&mut self, mesh: &W3dMesh, id: Option<u32>, textures: &ModelTextures) -> Surface {
+    fn material_texture(
+        &mut self,
+        mesh: &W3dMesh,
+        id: Option<u32>,
+        textures: &ModelTextures,
+    ) -> MaterialTexture {
         let Some(id) = id else {
-            return Surface::Untextured;
+            return MaterialTexture::Untextured;
         };
         let texture = &mesh.textures[usize::try_from(id).expect("a u32 fits usize")];
         if let Some(path) = textures.get(&texture.name) {
             self.textures.insert(path.clone());
-            Surface::Texture {
+            MaterialTexture::Texture {
                 path: path.clone(),
                 flags: texture.flags,
             }
         } else {
             self.missing_textures.insert(texture.name.clone());
-            Surface::Missing
+            MaterialTexture::Missing
         }
     }
 

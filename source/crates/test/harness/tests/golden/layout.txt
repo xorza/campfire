@@ -1,4 +1,4 @@
-data_version 196
+data_version 197
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -62,6 +62,7 @@ navigation.aside_depth 33bdf2198e533a4f
 navigation.braked_step d473b70c17087a56
 navigation.decked 38f27f78ec03c9db
 navigation.driven_over e457554b4fc0f3ee
+navigation.footing 77e008126bc3c8e5
 navigation.held_place 79c5cb1de4352fb0
 navigation.hemmed 9145db63be51cb42
 navigation.on_path daf5e41f0755038d

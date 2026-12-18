@@ -158,6 +158,7 @@ impl ControlBarPlugin {
             perks: window(*perks),
             beacon: window(*beacon),
             diplomacy: window(*diplomacy),
+            texts: binding.texts.clone(),
         });
         if let Some(laid) = &laid.shortcuts {
             let bound = &binding.shortcuts[&laid.value];

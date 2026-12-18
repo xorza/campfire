@@ -3,7 +3,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use bevy::math::Affine3A;
 use campfire_client_files::{
-    AlphaKey, ColorKey, EffectsFields, EffectsFile, EmissionVelocity, EmissionVolume,
+    AlphaKey, ColorKey, EffectsFields, EffectsFile, EmissionVelocity, EmissionVolume, ParticleDraw,
     ParticleSystem, Spread,
 };
 use campfire_common::DeclaredName;
@@ -15,19 +15,20 @@ fn name(text: &str) -> DeclaredName {
     DeclaredName::new(text).unwrap()
 }
 
-/// A system of one particle at rest, of `size`, turned `angle`, red at an alpha of half, of the
-/// texture `texture`, drawn in `blend` as `draw` says.
-fn system(
-    texture: &str,
-    blend: Blend,
-    size: f32,
-    angle: f32,
-    draw: ParticleDraw,
-) -> ParticleSystem {
+/// The draw of the texture `texture` in `blend`, in `shape`.
+fn painted(texture: &str, blend: Blend, shape: ParticleShape) -> ParticleDraw {
+    ParticleDraw::Painted {
+        texture: PackagePath::parse(texture).unwrap(),
+        blend,
+        shape,
+    }
+}
+
+/// A system of one particle at rest, of `size`, turned `angle`, red at an alpha of half, drawn
+/// as `draw` says.
+fn system(draw: ParticleDraw, size: f32, angle: f32) -> ParticleSystem {
     ParticleSystem {
         rank: None,
-        blend,
-        texture: PackagePath::parse(texture).unwrap(),
         draw,
         up_towards_emitter: false,
         above_ground_only: false,
@@ -75,8 +76,8 @@ const VIEW: ParticleView = ParticleView {
 };
 
 /// A square facing the camera in `count` layers.
-fn layers(count: u8) -> ParticleDraw {
-    ParticleDraw::Square {
+fn layers(count: u8) -> ParticleShape {
+    ParticleShape::Square {
         facing: ParticleFacing::Camera,
         layers: NonZeroU8::new(count).unwrap(),
     }
@@ -90,24 +91,24 @@ fn each_group_s_quads_face_the_view_or_lie_on_the_ground_turned_and_tinted() {
         (
             name("smoke"),
             system(
-                "client/textures/smoke.ktx2",
-                Blend::Alpha,
+                painted("client/textures/smoke.ktx2", Blend::Alpha, layers(3)),
                 1.0,
                 0.0,
-                layers(3),
             ),
         ),
         (
             name("scorch"),
             system(
-                "client/textures/scorch.ktx2",
-                Blend::Mask { cutoff: 0.5 },
+                painted(
+                    "client/textures/scorch.ktx2",
+                    Blend::Mask { cutoff: 0.5 },
+                    ParticleShape::Square {
+                        facing: ParticleFacing::Ground,
+                        layers: NonZeroU8::new(2).unwrap(),
+                    },
+                ),
                 2.0,
                 FRAC_PI_2,
-                ParticleDraw::Square {
-                    facing: ParticleFacing::Ground,
-                    layers: NonZeroU8::new(2).unwrap(),
-                },
             ),
         ),
     ]);
@@ -181,13 +182,15 @@ fn a_streak_s_particles_draw_one_strip_from_the_oldest_and_a_lone_one_a_square()
         size_rate: Spread::of(1.0),
         system_lifetime: 0,
         ..system(
-            "client/textures/streak.ktx2",
-            Blend::Add,
+            painted(
+                "client/textures/streak.ktx2",
+                Blend::Add,
+                ParticleShape::Streak {
+                    facing: ParticleFacing::Ground,
+                },
+            ),
             1.0,
             0.0,
-            ParticleDraw::Streak {
-                facing: ParticleFacing::Ground,
-            },
         )
     };
     let fields = EffectsFields {
@@ -238,11 +241,13 @@ fn a_particle_is_drawn_between_its_place_before_its_last_step_and_its_place() {
     let drifting = ParticleSystem {
         drift: Vec3::new(4.0, 0.0, 0.0),
         ..system(
-            "client/textures/smoke.ktx2",
-            Blend::Alpha,
+            painted(
+                "client/textures/smoke.ktx2",
+                Blend::Alpha,
+                ParticleShape::FACING,
+            ),
             1.0,
             0.0,
-            ParticleDraw::FACING,
         )
     };
     let fields = EffectsFields {
@@ -269,4 +274,63 @@ fn a_particle_is_drawn_between_its_place_before_its_last_step_and_its_place() {
     assert_eq!(drawn_at(&run, 0.0), Vec3::new(4.0, 0.0, 0.0));
     assert_eq!(drawn_at(&run, 0.25), Vec3::new(5.0, 0.0, 0.0));
     assert_eq!(drawn_at(&run, 1.0), Vec3::new(8.0, 0.0, 0.0));
+}
+
+#[test]
+fn a_smudge_draws_a_square_facing_the_view_each_vertex_of_its_jitter_drawn_anew_each_step() {
+    // A smudge of size 2 turned a right angle at the origin, red at half its alpha, its middle
+    // moved by up to a quarter of its side; and a smoke beside it, of a texture.
+    let systems = BTreeMap::from([
+        (
+            name("smoke"),
+            system(
+                painted("client/textures/smoke.ktx2", Blend::Alpha, layers(1)),
+                1.0,
+                0.0,
+            ),
+        ),
+        (
+            name("smudge"),
+            system(ParticleDraw::Smudge { jitter: 0.25 }, 2.0, FRAC_PI_2),
+        ),
+    ]);
+    let fields = EffectsFields {
+        systems,
+        ..EffectsFields::new(1.0 / 30.0, 10)
+    };
+    let book = EffectBook::new(&EffectsFile::new(fields).unwrap());
+    let mut run = ParticleRun::new(1);
+    for text in ["smoke", "smudge"] {
+        let id = book.id(&name(text)).unwrap();
+        run.start(&book, id, Affine3A::IDENTITY);
+    }
+    let mut quads = ParticleQuads::default();
+    let mut jitters = Vec::new();
+    for _ in 0..2 {
+        run.step(&book, |_, _| 0.0);
+        quads.build(&book, &run, VIEW);
+        let smudge = quads.group_mut(GroupId::of(1)).clone();
+        // Its corners a unit about it in the view's plane, turned a right angle: its top left,
+        // (−1, 1), turns to (−1, −1); tinted by its color, its sRGB the same in linear.
+        let expected = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+        for (corner, [x, y]) in smudge.positions.iter().zip(expected) {
+            let corner = Vec3::from(*corner);
+            assert!(corner.abs_diff_eq(Vec3::new(x, y, 0.0), 1e-6), "{corner}");
+        }
+        assert_eq!(smudge.uvs, [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]);
+        assert_eq!(smudge.colors, [[1.0, 0.0, 0.0, 0.5]; 4]);
+        assert_eq!(smudge.indices, [0, 1, 2, 0, 2, 3]);
+        // Each vertex carries its particle's jitter, within a quarter of its side along each.
+        let particle = run
+            .particles()
+            .find(|particle| particle.form == ParticleForm::Smudge);
+        let jitter = particle.unwrap().jitter.to_array();
+        assert_eq!(smudge.jitters, [jitter; 4]);
+        assert!(jitter.iter().all(|share| share.abs() <= 0.25), "{jitter:?}");
+        jitters.push(jitter);
+        // The smoke's quads hold none.
+        assert!(quads.group_mut(GroupId::of(0)).jitters.is_empty());
+    }
+    // Its second step draws it anew.
+    assert_ne!(jitters[0], jitters[1]);
 }

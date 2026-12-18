@@ -1,6 +1,7 @@
 use bevy::app::{App, Plugin, Startup};
 use bevy::ecs::system::{Commands, Res};
 use campfire_actions::ActionBook;
+use campfire_package::ShownText;
 use campfire_values::{ActionId, NameId};
 
 use crate::client_packages::ClientPackages;
@@ -37,7 +38,7 @@ impl ActionNamesPlugin {
                     continue;
                 };
                 names[at.index()] = texts
-                    .text(&header.name, name, &header.language)
+                    .text(ShownText::own(header, name))
                     .expect("the load checked each action's name");
             }
         }

@@ -3,7 +3,7 @@ use bevy::image::Image;
 use bevy::math::Rect;
 use bevy::ui::widget::{ImageNode, NodeImageMode};
 use campfire_client_files::PanelIcon;
-use campfire_package::{PackageHeader, Texts};
+use campfire_package::{PackageHeader, ShownText, Texts};
 use campfire_values::{PackageIndex, PackagePath, TextId};
 use tracing::error;
 
@@ -51,10 +51,17 @@ impl<'a> LayoutSources<'a> {
 
     /// The mode's own text `id`; none, logged, for one the package lacks.
     pub(crate) fn text(self, id: &TextId) -> String {
-        let text = self.texts.text(&self.mode.name, id, &self.mode.language);
-        text.unwrap_or_else(|| {
+        let mut text = String::new();
+        self.write(id, &[], &mut text);
+        text
+    }
+
+    /// Appends to `out` the mode's own text `id`, each of its variables the number `args` gives
+    /// it by its name; nothing, logged, for one the package lacks or whose variables `args` do
+    /// not give.
+    pub(crate) fn write(self, id: &TextId, args: &[(&str, i64)], out: &mut String) {
+        if !self.texts.write(ShownText::own(self.mode, id), args, out) {
             error!(id = %id, "a window's text is none of the mode's");
-            String::new()
-        })
+        }
     }
 }

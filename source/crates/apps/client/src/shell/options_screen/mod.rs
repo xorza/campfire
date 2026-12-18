@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use bevy::app::{App, Plugin, Startup, Update};
 use bevy::asset::AssetServer;
 use bevy::camera::visibility::Visibility;
@@ -7,7 +5,6 @@ use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::ecs::component::Component;
 use bevy::ecs::observer::On;
 use bevy::ecs::query::{Added, Has, With};
-use bevy::ecs::resource::Resource;
 use bevy::ecs::schedule::IntoScheduleConfigs;
 use bevy::ecs::schedule::common_conditions::resource_changed;
 use bevy::ecs::system::{Commands, Query, Res, ResMut, Single, SystemParam};
@@ -16,13 +13,11 @@ use bevy::picking::pointer::PointerButton;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{SliderRange, SliderValue};
 use campfire_client_files::SettingsFile;
-use campfire_common::ErrorReport;
-use tracing::error;
 
-use crate::player_settings;
 use crate::shell::ShellMode;
 use crate::shell::options_binding::{OptionsBinding, OptionsButton};
 use crate::shell::shell_screen::ShellScreen;
+use crate::shell::shell_settings::ShellSettings;
 use crate::window_layouts::drawn_layout::DrawnLayout;
 
 /// The shell's options menu, of a mode whose shell file gives one: a slider of each of the
@@ -31,14 +26,6 @@ use crate::window_layouts::drawn_layout::DrawnLayout;
 /// player's settings; 02-engine-core.md, The player's settings are a file).
 #[derive(Debug)]
 pub(crate) struct OptionsScreenPlugin;
-
-/// The player's settings as the shell holds them, read as it opens, and the data directory it
-/// writes them into.
-#[derive(Resource, Debug)]
-pub(crate) struct ShellSettings {
-    pub(crate) file: SettingsFile,
-    pub(crate) data: PathBuf,
-}
 
 /// The options menu's root.
 #[derive(Component, Debug)]
@@ -134,10 +121,7 @@ impl OptionsScreenPlugin {
         match button {
             OptionsButton::Accept => {
                 sliders.take(&mut settings.file);
-                if let Err(failure) = player_settings::write(&settings.data, &settings.file) {
-                    let report = ErrorReport::of(&failure);
-                    error!(error = %report, "the options menu does not write the player's settings");
-                }
+                settings.write("the options menu");
                 *screen = ShellScreen::MainMenu;
             }
             OptionsButton::Back => *screen = ShellScreen::MainMenu,

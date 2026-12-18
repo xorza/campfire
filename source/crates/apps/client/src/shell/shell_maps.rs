@@ -1,7 +1,7 @@
 use bevy::ecs::resource::Resource;
 use campfire_client_files::MapPreview;
 use campfire_common::MapName;
-use campfire_package::{ModeRead, Texts};
+use campfire_package::{ModeRead, ShownText, Texts};
 
 use crate::error::ShellLoadError;
 use crate::shell::shell_file;
@@ -34,7 +34,7 @@ impl ShellMaps {
                 continue;
             }
             let preview: MapPreview = shell_file::read(&package.files, &path)?;
-            let text = texts.text(&header.name, preview.name(), &header.language);
+            let text = texts.text(ShownText::own(header, preview.name()));
             let text = text.unwrap_or_else(|| name.to_string());
             let shown = format!("{text} ({})", preview.starts().len());
             maps.push(ShellMap {

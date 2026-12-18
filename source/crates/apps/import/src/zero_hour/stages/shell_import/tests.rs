@@ -1,4 +1,4 @@
-use campfire_client_files::{LayoutWindow, PlayerSetting, SetupSlot};
+use campfire_client_files::{LayoutWindow, PlayerSetting, SetupSeat, SetupSlot};
 
 use super::*;
 use crate::zero_hour::format::ini::audio_ini::AudioSettings;
@@ -11,7 +11,7 @@ use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_O
 use crate::zero_hour::format::ini::player_template_ini::samples::PLAYER_TEMPLATES;
 use crate::zero_hour::format::wnd::wnd_file::WndFile;
 use crate::zero_hour::format::wnd::wnd_file::samples::{
-    lan_lobby, main_menu, options_menu, skirmish_setup,
+    game_info, lan_lobby, main_menu, options_menu, skirmish_setup,
 };
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::window_drop_cause::WindowDropCause;
@@ -36,6 +36,7 @@ fn layouts(missing: &[&str]) -> ShellLayouts {
         map_list: layout("skirmishmapselectmenu.wnd", &map_list),
         options: layout("optionsmenu.wnd", &options_menu(missing)),
         lobby: layout("lanlobbymenu.wnd", &lan_lobby(missing)),
+        game_info: layout("gameinfowindow.wnd", &game_info()),
     }
 }
 
@@ -167,9 +168,10 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
         ]
     );
     // The fixture's string file lacks each of the 15 buttons' labels, the main menu's 11 and the
-    // options' 4, so each drops its label; the lobby's buttons are of none.
+    // options' 4, and the game info's 3 texts' labels, so each drops its label; the lobby's
+    // buttons are of none.
     let causes = causes(losses);
-    assert_eq!(causes.len(), 15);
+    assert_eq!(causes.len(), 18);
     assert!(
         (causes.iter()).all(|(_, cause)| *cause == WindowDropCause::Label),
         "{causes:?}"
@@ -177,7 +179,7 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
     // The rows' texts are the string table's, here none, so each is its label's own name, a
     // color of no label its name; the money's is the format's, `$%u` with none.
     let texts: Vec<(&str, &str)> = (texts.iter())
-        .map(|(id, text)| (id.as_str(), text.as_str()))
+        .map(|(id, text)| (id.as_str(), text.text().unwrap()))
         .collect();
     assert_eq!(
         texts,
@@ -212,12 +214,17 @@ fn the_main_menu_shows_its_first_drop_down_and_binds_the_buttons_the_engine_hold
             team: name("combo_box_team7"),
         }
     );
-    let bots: Vec<Option<&str>> = (setup.players.iter())
-        .map(|player| player.bot.as_ref().map(DeclaredName::as_str))
-        .collect();
+    let seats: Vec<&SetupSeat> = setup.players.iter().map(|player| &player.seat).collect();
+    let bot = |level: &str| SetupSeat::Bot(name(level));
     assert_eq!(
-        bots,
-        [None, None, Some("easy"), Some("medium"), Some("hard")]
+        seats,
+        [
+            &SetupSeat::Open,
+            &SetupSeat::Closed,
+            &bot("easy"),
+            &bot("medium"),
+            &bot("hard")
+        ]
     );
     let teams: Vec<&str> = (setup.teams.teams.iter())
         .map(|team| team.name.as_str())
@@ -334,7 +341,7 @@ fn the_options_bind_the_sliders_of_the_settings_the_engine_holds_and_disable_the
 }
 
 #[test]
-fn the_lobby_binds_the_games_join_and_back_and_disables_the_other_widgets() {
+fn the_lobby_binds_the_games_join_back_host_name_players_chat_and_the_chosen_session_s_info() {
     let sources = Sources::new();
     let (mut panel, mut losses) = (PanelImport::default(), LossLog::default());
     let mut import = sources.import(&mut panel, &mut losses);
@@ -343,30 +350,110 @@ fn the_lobby_binds_the_games_join_and_back_and_disables_the_other_widgets() {
     let name = |text: &str| DeclaredName::new(text).unwrap();
     let lobby = shell.file.lobby().unwrap().fields();
     assert_eq!(
-        [&lobby.layout, &lobby.sessions, &lobby.join, &lobby.back],
+        [
+            &lobby.layout,
+            &lobby.sessions,
+            &lobby.join,
+            &lobby.back,
+            lobby.host.as_ref().unwrap()
+        ],
         [
             &name("lan_lobby"),
             &name("listbox_games"),
             &name("button_join"),
-            &name("button_back")
+            &name("button_back"),
+            &name("button_host")
         ]
     );
-    // The lists of players and of the chat and the entries draw disabled; the buttons the client
-    // disables by its binding, and the game's information stays a text.
+    let named = lobby.name.as_ref().unwrap();
+    assert_eq!(
+        [&named.entry, named.clear.as_ref().unwrap()],
+        [&name("text_entry_player_name"), &name("button_clear")]
+    );
+    let chat = lobby.chat.as_ref().unwrap();
+    assert_eq!(
+        [
+            lobby.players.as_ref().unwrap(),
+            &chat.lines,
+            &chat.entry,
+            chat.send.as_ref().unwrap()
+        ],
+        [
+            &name("listbox_players"),
+            &name("listbox_chat_window_lan_lobby"),
+            &name("text_entry_chat"),
+            &name("button_emote")
+        ]
+    );
+    let session = lobby.session.as_ref().unwrap();
+    assert_eq!(
+        [
+            &session.window,
+            &session.host,
+            &session.map,
+            &session.players
+        ],
+        [
+            &name("parent_game_info"),
+            &name("static_text_game_name"),
+            &name("static_text_map_name"),
+            &name("list_box_players")
+        ]
+    );
+    // The game info's windows follow the lobby's own, under its information's window, which
+    // passes the pointer: its parent over that window, hidden, and the others moved with it by
+    // (521 - 288, 130 - 128) = (233, 2), the list from (292, 196, 516, 304) to (525, 198, 749,
+    // 306); its map's label of no name, and its names' texts of no text the game's table holds.
     let layout = &shell.layouts[&lobby.layout];
+    let windows = layout.windows();
+    let at = |own: &str| layout.place_of(own).unwrap();
+    let (info, parent) = (at("static_text_game_info"), at("parent_game_info"));
+    assert!(windows[info].passes);
+    let placed = &windows[parent..parent + 5];
+    let names: Vec<Option<&str>> = (placed.iter())
+        .map(|window| window.name.as_ref().map(DeclaredName::as_str))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            Some("parent_game_info"),
+            Some("list_box_players"),
+            None,
+            Some("static_text_map_name"),
+            Some("static_text_game_name"),
+        ]
+    );
+    let (info, parent) = (u16::try_from(info).ok(), u16::try_from(parent).ok());
+    let parents: Vec<Option<u16>> = placed.iter().map(|window| window.parent).collect();
+    assert_eq!(parents, [info, parent, parent, parent, parent]);
+    let rects: Vec<[u16; 4]> = placed.iter().map(|window| window.rect.edges()).collect();
+    assert_eq!(
+        rects,
+        [
+            [521, 130, 753, 310],
+            [525, 198, 749, 306],
+            [525, 154, 593, 182],
+            [593, 154, 749, 182],
+            [593, 134, 749, 154],
+        ]
+    );
+    let hidden: Vec<bool> = placed.iter().map(|window| window.hidden).collect();
+    assert_eq!(hidden, [true, false, false, false, false]);
+    assert_eq!(
+        windows[at("static_text_map_name")]
+            .text
+            .as_ref()
+            .unwrap()
+            .id,
+        None
+    );
+    // Every widget is bound, so none draws disabled; the buttons the client binds to nothing it
+    // disables, and the game's information stays a text.
     let disabled: Vec<&str> = (layout.windows().iter())
         .filter(|window| window.disabled)
         .filter_map(|window| window.name.as_ref().map(DeclaredName::as_str))
         .collect();
-    assert_eq!(
-        disabled,
-        [
-            "listbox_players",
-            "listbox_chat_window_lan_lobby",
-            "text_entry_chat",
-            "text_entry_player_name"
-        ]
-    );
+    assert_eq!(disabled, Vec::<&str>::new());
     // A lobby that lacks its join is refused.
     let refused = ShellImport::convert(&layouts(&["ButtonJoin"]), offered.sources(), &mut import);
     assert!(

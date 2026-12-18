@@ -58,9 +58,7 @@ use crate::view::unit_models::dressed::Dressed;
 fn system(texture: &str, lifetime: u32, system_lifetime: u32) -> String {
     format!(
         r#"
-        blend = {{ mode = "alpha" }}
-        texture = "client/textures/{texture}.ktx2"
-        draw = {{ kind = "square", facing = "camera", layers = 1 }}
+        draw = {{ kind = "painted", texture = "client/textures/{texture}.ktx2", blend = {{ mode = "alpha" }}, shape = {{ kind = "square", facing = "camera", layers = 1 }} }}
         up_towards_emitter = false
         above_ground_only = false
         angle = [0.0, 0.0]

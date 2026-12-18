@@ -13,6 +13,7 @@ use campfire_values::Team;
 use crate::aside_depth::AsideDepth;
 use crate::body_index::BodyIndex;
 use crate::crowd_costs::{CrowdCosts, CrowdWalls};
+use crate::footing::Footing;
 use crate::hemmed::Hemmed;
 use crate::path_walker::PathWalker;
 use crate::pathing_grid::PathingGrid;
@@ -60,7 +61,12 @@ impl Routing {
                 Ref<'_, Destination>,
                 RouteMut,
                 (&mut Progress, &mut AsideDepth, &mut Hemmed),
-                (Option<&Body>, Option<&Team>, Has<Trampler>),
+                (
+                    Option<&Body>,
+                    Option<&Team>,
+                    Has<Trampler>,
+                    Option<&Footing>,
+                ),
                 Option<&PathWalker>,
             ),
             (With<MoveStep>, Without<Dead>),
@@ -78,7 +84,7 @@ impl Routing {
             destination,
             mut route,
             (mut progress, mut depth, mut hemmed),
-            (body, team, tramples),
+            (body, team, tramples, footing),
             path,
         ) in &mut units
         {
@@ -86,7 +92,7 @@ impl Routing {
             if !(changed || returned.binary_search(&entity).is_ok()) {
                 continue;
             }
-            let walker = Walker::walking(body, tramples);
+            let walker = Walker::walking(body, tramples, footing);
             match destination.goal() {
                 None if route.read().is_arrived_short() => {}
                 None => {
@@ -194,7 +200,7 @@ impl Routing {
             asking
         });
         asks.read(held.iter().map(|&DueUnit { id, entity }| {
-            let (_, _, &at, route, (body, tramples), team, progress, leaving) =
+            let (_, _, &at, route, (body, tramples, footing), team, progress, leaving) =
                 units.get(entity).expect("a walker that asks");
             // A stuck walker's route walls the friends hemmed in and the units of other teams, as
             // one of them may be what holds it (04-capabilities/navigation.md, A friend that
@@ -213,7 +219,7 @@ impl Routing {
                     id,
                     entity,
                     position: at.get(),
-                    walker: Walker::walking(body, tramples),
+                    walker: Walker::walking(body, tramples, footing),
                     team: team.copied(),
                     walls,
                     goal: route.goal().expect("a unit that asked a route has a goal"),

@@ -52,6 +52,7 @@ use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::additions::Additions;
 use crate::zero_hour::types::crush_import::CrushImport;
 use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
 /// of the Zero Hour check's bots runs, rounded up, as a longer match's bases grow
@@ -601,7 +602,7 @@ pub(crate) fn guard(ai: HumanAi) -> Result<ModeGuardPatch, ZeroHourError> {
 
 /// The imported package's text in its own language: the names its mode data gives, and each text
 /// of each map of `texts`, an action's name or a window's label by its message.
-pub(crate) fn mode_text(texts: &[&BTreeMap<String, String>]) -> String {
+pub(crate) fn mode_text(texts: &[&BTreeMap<String, TextPattern>]) -> String {
     let mut text = String::from(
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\n\
          choice-start-place = Start place\nchoice-color = Color\n",
@@ -610,49 +611,9 @@ pub(crate) fn mode_text(texts: &[&BTreeMap<String, String>]) -> String {
         writeln!(text, "{} = {}", team.text_id(), team.text()).expect("text writes into a string");
     }
     for (id, value) in texts.iter().copied().flatten() {
-        writeln!(text, "{id} = {}", fluent_value(value)).expect("text writes into a string");
+        writeln!(text, "{id} = {}", value.fluent()).expect("text writes into a string");
     }
     text
-}
-
-/// `text` as a Fluent message's value that gives it back: each line past the first indented, and
-/// as a string literal each of what Fluent reads as syntax or drops: a brace, a later line's
-/// leading `[`, `*` or `.`, the spaces that start or end a line, and an empty line.
-fn fluent_value(text: &str) -> String {
-    let mut value = String::with_capacity(text.len());
-    for (at, line) in text.split('\n').enumerate() {
-        if at > 0 {
-            value.push_str("\n    ");
-        }
-        let core = line.trim_matches(' ');
-        if core.is_empty() {
-            push_literal(&mut value, line);
-            continue;
-        }
-        let lead = &line[..line.len() - line.trim_start_matches(' ').len()];
-        let trail = &line[line.trim_end_matches(' ').len()..];
-        if !lead.is_empty() {
-            push_literal(&mut value, lead);
-        }
-        for (place, char) in core.char_indices() {
-            match char {
-                '{' | '}' => push_literal(&mut value, &core[place..=place]),
-                '[' | '*' | '.' if place == 0 && at > 0 && lead.is_empty() => {
-                    push_literal(&mut value, &core[place..=place]);
-                }
-                _ => value.push(char),
-            }
-        }
-        if !trail.is_empty() {
-            push_literal(&mut value, trail);
-        }
-    }
-    value
-}
-
-/// Pushes `text`, of no quote or backslash, as a Fluent string literal.
-fn push_literal(value: &mut String, text: &str) {
-    write!(value, r#"{{"{text}"}}"#).expect("text writes into a string");
 }
 
 #[cfg(test)]

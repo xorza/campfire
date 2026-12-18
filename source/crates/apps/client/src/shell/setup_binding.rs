@@ -194,7 +194,7 @@ impl SetupBinding {
     /// Whether `mode` offers each bot, each choice's value and each team `fields` picks of; the
     /// first it does not is the error.
     fn offered(fields: &SetupMenuFields, mode: &ModeRead) -> Result<(), SetupBindError> {
-        let mut bots = fields.players.iter().filter_map(|row| row.bot.as_ref());
+        let mut bots = fields.players.iter().filter_map(|row| row.seat.bot());
         if let Some(bot) = bots.find(|bot| !mode.has_bot(bot)) {
             return Err(SetupBindError::Bot(bot.clone()));
         }
@@ -330,6 +330,7 @@ pub(crate) mod samples {
             rows_top: 0,
             row_gap: 0,
             scroll_bar: None,
+            follows_end: false,
         }
     }
 
@@ -460,6 +461,8 @@ pub(crate) mod samples {
 
 #[cfg(test)]
 mod tests {
+    use campfire_client_files::SetupSeat;
+
     use super::*;
     use crate::shell::setup_binding::samples::{layouts, mode};
 
@@ -523,7 +526,7 @@ mod tests {
             })
         );
         assert_eq!(
-            refused(|fields| fields.players[1].bot = Some(name("lost"))),
+            refused(|fields| fields.players[1].seat = SetupSeat::Bot(name("lost"))),
             Ok(SetupBindError::Bot(name("lost")))
         );
         assert_eq!(

@@ -1,17 +1,19 @@
+use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
 use campfire_protocol::{NostrEvent, RelayUrl};
-use campfire_threads::{CloseWait, Job, LatestWriter};
+use campfire_threads::{CloseWait, Job, LatestWriter, WriterKeeps};
 
 use crate::error::{PublishCause, RelayFailure, RelayPublishError};
 use crate::relay_command::RelayCommand;
 use crate::relay_link::RelayLink;
 use crate::relay_message::RelayMessage;
 
-/// Publishes the newest event it is given to each of its relays, on a worker of its own, so no
-/// frame waits on a relay: an event it has not sent yet is replaced by a newer one, a relay's
-/// link is opened again for each event while it fails, and its close sends the event it holds
-/// within a wait, as a server's last listing (05-protocol-spec.md, A listing expires).
+/// Publishes the newest events it is given to each of its relays, in order, on a worker of its
+/// own, so no frame waits on a relay: of the events it has not sent yet it keeps the newest, as
+/// many as it was started to keep, one for a listing that replaces the last, a relay's link is
+/// opened again for each event while it fails, and its close sends the events it holds within a
+/// wait, as a server's last listing (05-protocol-spec.md, A listing expires).
 #[derive(Debug)]
 pub struct RelayWriter {
     writer: LatestWriter<NostrEvent, RelayPublishError>,
@@ -34,23 +36,27 @@ impl RelayWriter {
     /// How long its close waits for its last event to reach the relays.
     pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
-    /// A writer to each of `relays`.
-    pub fn start(relays: Vec<RelayUrl>) -> Self {
+    /// A writer to each of `relays`, which keeps at most `most` events it has not sent.
+    pub fn start(relays: Vec<RelayUrl>, most: NonZeroUsize) -> Self {
         let mut relays: Vec<WrittenRelay> = (relays.into_iter())
             .map(|url| WrittenRelay { url, link: None })
             .collect();
         let writer = LatestWriter::start(
             Job::RelayWriter,
             move |event: &NostrEvent| Self::publish(&mut relays, event),
-            CloseWait {
-                wait: Self::CLOSE_WAIT,
-                unwritten: |waited| RelayPublishError::Unwritten { waited },
+            WriterKeeps {
+                most,
+                close: CloseWait {
+                    wait: Self::CLOSE_WAIT,
+                    unwritten: |waited| RelayPublishError::Unwritten { waited },
+                },
             },
         );
         Self { writer }
     }
 
-    /// Hands `event` to the worker, in place of one it has not sent yet.
+    /// Hands `event` to the worker, after those it has not sent yet; past the most it keeps, in
+    /// place of the oldest.
     pub fn give(&self, event: NostrEvent) {
         self.writer.give(event);
     }

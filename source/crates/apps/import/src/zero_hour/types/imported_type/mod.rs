@@ -282,7 +282,8 @@ impl ImportedType {
             let flown =
                 fight.jet.is_some() || fight.delivery.is_some() || object.gunship().is_some();
             let flies = locomotor.wings() && flown;
-            if drive.is_none() && (locomotor.drives() || locomotor.hovers() || flies) {
+            let moves = locomotor.drives() || locomotor.sails() || locomotor.hovers() || flies;
+            if drive.is_none() && moves {
                 drive = Some(locomotor);
             }
         }
@@ -304,7 +305,19 @@ impl ImportedType {
                 } else {
                     Gait::Step
                 };
-                UnitNavigationData::new(gait, radius * radius).ok_or(TypeError::Body)
+                let data = UnitNavigationData::new(gait, radius * radius);
+                // A walker whose locomotor moves on water moves on it, and on the ground when it
+                // drives (09-zero-hour.md, Water is a surface).
+                let sails = drive.filter(|locomotor| locomotor.sails());
+                let surfaces = sails.map(|locomotor| {
+                    let ground = locomotor.drives().then(|| names.ground.clone());
+                    ground.into_iter().chain([names.water.clone()]).collect()
+                });
+                let data = match surfaces {
+                    Some(surfaces) => data.and_then(|data| data.on(surfaces)),
+                    None => data,
+                };
+                data.ok_or(TypeError::Body)
             })
             .transpose()?;
         let fence = object.fence();
@@ -571,6 +584,7 @@ impl ImportedType {
         });
         let income = Self::income(object, names)?;
         let crush = navigation
+            .as_ref()
             .map(|_| CrushImport::crush(object.crush(), names))
             .transpose()?
             .flatten();
@@ -586,6 +600,7 @@ impl ImportedType {
                 })
             })
             .transpose()?;
+        let retaliate = Self::retaliating(object, rules.ai.human, navigation.is_some())?;
         Ok(Self::Unit(Box::new(ImportedUnit {
             life,
             pools: life.map(|_| TypePoolsData(vec![names.life.clone()])),
@@ -609,7 +624,7 @@ impl ImportedType {
             flight,
             sortie,
             acquire,
-            retaliate: Self::retaliating(object, rules.ai.human, navigation.is_some())?,
+            retaliate,
             vision: Self::vision(object, names)?,
             wander: (object.wanders() && drive.is_some()).then(Self::wander),
         })))

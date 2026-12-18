@@ -1,21 +1,25 @@
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use bevy_app::AppExit;
 use bevy_ecs::change_detection::DetectChanges;
+use bevy_ecs::message::MessageReader;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Res, ResMut};
 use campfire_common::ErrorReport;
 use campfire_host::{ServerSetup, UnixClock};
-use campfire_net::SessionStanding;
 use campfire_protocol::{ListingFields, ListingPhase, RelayUrl, ServerListing, Signer};
 use campfire_relays::RelayWriter;
 use tracing::warn;
 
+use crate::sim_server::session_standing::SessionStanding;
+
 /// Lists the server's session on its relays: signs its listing as the session opens, each time
 /// its standing changes, and again before the last one expires, and hands each to a writer of its
-/// own, which publishes the newest (08-sessions.md, A session is listed by its server; 05-protocol-spec.md, A
-/// listing expires).
+/// own, which publishes the newest (08-sessions.md, A session is listed by its server;
+/// 05-protocol-spec.md, A listing expires).
 #[derive(Resource, Debug)]
-pub(crate) struct SessionLister {
+pub struct SessionLister {
     writer: RelayWriter,
     signer: Arc<Signer>,
     clock: UnixClock,
@@ -34,9 +38,9 @@ impl SessionLister {
 
     /// A lister of the session `fields` names, the standing in them the one it opens with, on
     /// `relays`, signed by the key of `server` at its clock.
-    pub(crate) fn new(relays: Vec<RelayUrl>, fields: ListingFields, server: &ServerSetup) -> Self {
+    pub fn new(relays: Vec<RelayUrl>, fields: ListingFields, server: &ServerSetup) -> Self {
         Self {
-            writer: RelayWriter::start(relays),
+            writer: RelayWriter::start(relays, NonZeroUsize::MIN),
             signer: Arc::clone(&server.signer),
             clock: server.os.clock.clone(),
             fields,
@@ -51,7 +55,7 @@ impl SessionLister {
     /// of two listings of one second the one of the lower id, not the newer, and a listing signed
     /// ahead of the clock would outlive a restart's, which a relay then refuses as older; but the
     /// end, after which the server lists nothing, as it exits, takes the next second at once.
-    pub(crate) fn list(mut lister: ResMut<'_, Self>, standing: Res<'_, SessionStanding>) {
+    pub fn list(mut lister: ResMut<'_, Self>, standing: Res<'_, SessionStanding>) {
         if let Some(failure) = lister.writer.take_failure() {
             let report = ErrorReport::of(&failure);
             warn!(error = %report, "the session's listing is not on every relay");
@@ -63,16 +67,39 @@ impl SessionLister {
             .signed_at
             .is_none_or(|at| (lister.changed && (now > at || ended)) || now >= at + Self::RENEW_S);
         if due {
-            lister.sign(*standing, now);
+            lister.sign(&standing, now);
         }
     }
 
     /// Signs the listing of `standing` at `now`, or a second after the last listing, when that is
     /// later.
-    fn sign(&mut self, standing: SessionStanding, now: u64) {
-        let created_at = self.signed_at.map_or(now, |at| now.max(at + 1));
+    fn sign(&mut self, standing: &SessionStanding, now: u64) {
         self.fields.phase = standing.phase;
         self.fields.open = standing.open;
+        self.fields.roster.clone_from(&standing.roster);
+        self.publish(now);
+    }
+
+    /// Lists the session's end, of the players its last listing named, in the frame its server
+    /// exits before the session ended, as a hosted session's host leaves, unless it listed
+    /// nothing or already its end; its writer then sends it within its close's wait as the app
+    /// drops (08-sessions.md, The host's server runs in the client).
+    pub(crate) fn close(mut lister: ResMut<'_, Self>, mut exits: MessageReader<'_, '_, AppExit>) {
+        if exits.read().next().is_none() {
+            return;
+        }
+        if lister.signed_at.is_some() && lister.fields.phase != ListingPhase::Ended {
+            lister.fields.phase = ListingPhase::Ended;
+            lister.fields.open = 0;
+            let now = lister.clock.unix_now();
+            lister.publish(now);
+        }
+    }
+
+    /// Signs the listing of its fields at `now`, or a second after the last listing, when that
+    /// is later, and hands it to its writer.
+    fn publish(&mut self, now: u64) {
+        let created_at = self.signed_at.map_or(now, |at| now.max(at + 1));
         let listing = ServerListing::sign(&self.signer, &self.fields, created_at);
         self.writer.give(listing.event().clone());
         self.signed_at = Some(created_at);

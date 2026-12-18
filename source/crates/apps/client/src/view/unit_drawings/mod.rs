@@ -30,7 +30,7 @@ use crate::view::dying::{DyingDrawing, DyingPose};
 use crate::view::effects::chassis_run::Tilts;
 use crate::view::fire_seen::FireSeen;
 use crate::view::float_num::FloatNum;
-use crate::view::footing::Footing;
+use crate::view::footprint::Footprint;
 use crate::view::ghost::LeavesGhost;
 use crate::view::glide::state_track::StateStop;
 use crate::view::glide::{Follows, FrameClocks, Glide, Spot};
@@ -223,13 +223,13 @@ impl UnitDrawings {
                 None => {}
             }
             let shape = UnitShape::of(ShapeKind::of(avatar, walks), body, None);
-            let mesh = match shape.footing {
-                Footing::Circle(_) => capsules
+            let mesh = match shape.footprint {
+                Footprint::Circle(_) => capsules
                     .entry([shape.radius.to_bits(), shape.length().to_bits()])
                     .or_insert_with(|| {
                         meshes.add(Capsule3d::new(shape.radius, shape.length()).mesh())
                     }),
-                Footing::Box { half, .. } => {
+                Footprint::Box { half, .. } => {
                     let size = [2.0 * half[0], shape.height, 2.0 * half[1]];
                     cuboids.entry(size.map(f32::to_bits)).or_insert_with(|| {
                         meshes.add(Cuboid::new(size[0], size[1], size[2]).mesh())
@@ -321,7 +321,7 @@ impl UnitDrawings {
                 .and_then(|target| roots.get(target.root()).ok())
                 .map(|(transform, _, _)| transform.translation);
             let lean = aim.map_or(Quat::IDENTITY, |to| lean_toward(root.translation, to));
-            let rotation = lean * shape.footing.upright();
+            let rotation = lean * shape.footprint.upright();
             if figure.rotation != rotation {
                 figure.rotation = rotation;
             }

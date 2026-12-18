@@ -31,6 +31,7 @@ use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::type_name::TypeName;
+use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The buttons of the install's command sets as its producers' panels place them
 /// (02-engine-core.md, A look places its buttons): each producer's places, the places of each
@@ -79,7 +80,7 @@ pub(crate) struct PowerCursor {
 #[derive(Debug, Default)]
 pub(crate) struct PanelImport {
     pub(crate) actions: BTreeMap<DeclaredName, ButtonLook>,
-    pub(crate) texts: BTreeMap<String, String>,
+    pub(crate) texts: BTreeMap<String, TextPattern>,
     pub(crate) cursors: BTreeMap<DeclaredName, SizedDecal>,
     pub(crate) grid: PanelGrid,
     pub(crate) textures: BTreeSet<ArchivePath>,
@@ -340,7 +341,7 @@ impl PanelImport {
             let icon = panel.icon(found(face.image.as_deref()), &face.button, losses)?;
             let description = face.description.as_ref().map(|text| {
                 let id = TextId::new(&message).expect("a description's message is a text id");
-                texts.insert(message, text.clone());
+                texts.insert(message, text.as_str().into());
                 id
             });
             Ok(ButtonLook {

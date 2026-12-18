@@ -11,7 +11,11 @@ kind = "glue"
 # The stack's endpoints on the OS's UDP sockets, which an app that links over a network turns on;
 # without it, `net` links in the process alone
 udp = ["campfire-net-stack/udp"]
+# A player's hosted server on the OS's UDP sockets, listed on Nostr relays, which an app that
+# hosts a session turns on
+hosting = ["udp", "dep:campfire-net-socket", "dep:campfire-relays"]
 internals = [
+    "hosting",
     "campfire-bots/internals",
     "campfire-capabilities/internals",
     "campfire-declarations/internals",
@@ -28,6 +32,7 @@ internals = [
     "campfire-net-payload/internals",
     "campfire-net-prediction/internals",
     "campfire-net-replication/internals",
+    "campfire-net-socket/internals",
     "campfire-net-stack/internals",
     "campfire-net-sync/internals",
     "campfire-net-timeline/internals",
@@ -37,6 +42,7 @@ internals = [
     "campfire-platform/internals",
     "campfire-players/internals",
     "campfire-protocol/internals",
+    "campfire-relays/internals",
     "campfire-runner/internals",
     "campfire-schedule/internals",
     "campfire-sim/internals",
@@ -61,6 +67,7 @@ campfire-package.workspace = true
 campfire-platform.workspace = true
 campfire-players.workspace = true
 campfire-protocol.workspace = true
+campfire-relays = { workspace = true, optional = true }
 campfire-math.workspace = true
 campfire-net-channels.workspace = true
 campfire-net-connection.workspace = true
@@ -74,6 +81,7 @@ campfire-net-packets.workspace = true
 campfire-net-payload.workspace = true
 campfire-net-prediction.workspace = true
 campfire-net-replication.workspace = true
+campfire-net-socket = { workspace = true, optional = true }
 # Its emulated wires carry the singleplayer link
 campfire-net-stack = { workspace = true, features = ["emulator"] }
 campfire-net-sync.workspace = true

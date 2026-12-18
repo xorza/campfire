@@ -55,6 +55,7 @@ mod orbit_look;
 mod panel_icon;
 mod panel_place;
 mod particle_draw;
+mod particle_shape;
 mod particle_system;
 mod particle_wind;
 mod perks_file;
@@ -135,7 +136,9 @@ pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::attack_mark::AttackMark;
 pub use crate::hud_file::beacon_pulse::BeaconPulse;
 pub use crate::hud_file::chat_entry::ChatEntry;
-pub use crate::hud_file::control_bar::{BarWindows, ControlBar, ShortcutBar, ShortcutButton};
+pub use crate::hud_file::control_bar::{
+    BarTexts, BarWindows, ControlBar, ShortcutBar, ShortcutButton,
+};
 pub use crate::hud_file::diplomacy_screen::{DiplomacyRow, DiplomacyScreen, PickTexts, StateText};
 pub use crate::hud_file::message_lines::MessageLines;
 pub use crate::hud_file::minimap::Minimap;
@@ -158,19 +161,20 @@ pub use crate::layout_file::{
 pub use crate::light_pulse::LightPulse;
 pub use crate::list_scorch::ListScorch;
 pub use crate::list_tracer::ListTracer;
-pub use crate::lobby_menu::{LobbyMenu, LobbyMenuFields};
+pub use crate::lobby_menu::{LobbyChat, LobbyMenu, LobbyMenuFields, LobbyName, LobbySession};
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
 pub use crate::map_preview::MapPreview;
 pub use crate::map_weather::{MapWeather, MapWeatherFields};
-pub use crate::material_extras::{Blend, MaterialExtras, TeamPaint};
+pub use crate::material_extras::{Blend, MaterialExtras, WearerPaint};
 pub use crate::model_sink::ModelSink;
 pub use crate::object_look::{LookVariant, ObjectLook};
 pub use crate::options_menu::{OptionsMenu, OptionsMenuFields, SettingSlider};
 pub use crate::orbit_look::OrbitLook;
 pub use crate::panel_icon::PanelIcon;
 pub use crate::panel_place::{PanelButton, PanelCommand, PanelPlace, PanelPlaces, PanelUpgrade};
-pub use crate::particle_draw::{ParticleDraw, ParticleFacing};
+pub use crate::particle_draw::ParticleDraw;
+pub use crate::particle_shape::{ParticleFacing, ParticleShape};
 pub use crate::particle_system::{
     AlphaKey, ColorKey, EmissionVelocity, EmissionVolume, ParticleSystem, SlaveSystem,
 };
@@ -187,7 +191,7 @@ pub use crate::set_match::SetMatch;
 pub use crate::settings_file::SettingsFile;
 pub use crate::setup_menu::{
     NamedRow, OptionValues, SetupMap, SetupMapList, SetupMenu, SetupMenuFields, SetupOption,
-    SetupPick, SetupPlayer, SetupSlot, SetupTeams, ValueRow,
+    SetupPick, SetupPlayer, SetupSeat, SetupSlot, SetupTeams, ValueRow,
 };
 pub use crate::shake_carry::ShakeCarry;
 pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellScreens};

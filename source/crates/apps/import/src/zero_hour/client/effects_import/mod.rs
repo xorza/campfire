@@ -7,8 +7,9 @@ use campfire_client_files::{
     ActionLook, AlphaKey, BeamLayer, BeamLook, BeamStrips, BeamTiles, Blend, ClientUnit, ColorKey,
     DamageLook, EffectList, EffectsFields, EmissionVelocity, EmissionVolume, FireSound, LightPulse,
     ListScorch, ListTracer, ListedSystem, LookDraw, NodeSpread, OrbitLook, ParticleDraw,
-    ParticleFacing, ParticleSystem, ParticleWind, ScorchCell, ScorchMarks, ShakeCarry, SlaveSystem,
-    SoundEvent, Spread, StagePlay, StreamLook, TrackLook, TreadLook, WayLook, WindTurn,
+    ParticleFacing, ParticleShape, ParticleSystem, ParticleWind, ScorchCell, ScorchMarks,
+    ShakeCarry, SlaveSystem, SoundEvent, Spread, StagePlay, StreamLook, TrackLook, TreadLook,
+    WayLook, WindTurn,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -94,6 +95,14 @@ pub(crate) struct EffectSources<'a, F> {
     pub(crate) texture: F,
 }
 
+/// What a system the import keeps draws: its texture, which the archives hold at its path, or a
+/// smudge, of none.
+#[derive(Debug)]
+enum SystemDraw {
+    Texture(ArchivePath),
+    Smudge,
+}
+
 impl EffectsImport {
     /// The width of a track whose model names no tread bones, 1.4 cells of 10
     /// (`W3DTerrainTracks.cpp`, `DEFAULT_TRACK_SPACING`).
@@ -115,6 +124,17 @@ impl EffectsImport {
     /// The layers a volume particle draws in, which retail sets for all
     /// (`OPTIMUM_VOLUME_PARTICLE_DEPTH`).
     const VOLUME_LAYERS: NonZeroU8 = NonZeroU8::new(6).unwrap();
+
+    /// The head of a texture's name that makes its system a smudge, case ignored.
+    const SMUDGE_NAME: &str = "SMUDGE.";
+
+    /// The most of its side a smudge's middle moves along each side, drawn anew each step
+    /// (`ParticleSystemManager::update`'s smudge offset).
+    const SMUDGE_JITTER: f32 = 0.06;
+
+    /// The color a smudge tints what lies behind it by (`W3DSmudgeManager::render`'s
+    /// `THE_COLOR`).
+    const SMUDGE_TINT: [f32; 3] = [1.0, 238.0 / 255.0, 221.0 / 255.0];
 
     /// A wind's change a step as it starts, which no field sets
     /// (`ParticleSystemInfo::m_windAngleChange`), the least a wind to and fro changes
@@ -161,6 +181,16 @@ impl EffectsImport {
         let scorched = (sources.texture)(Self::SCORCH_TEXTURE);
         let mut drawn = BTreeMap::new();
         for (name, system) in sources.systems.systems() {
+            // A system of a smudge's texture draws a smudge, whatever its kind, as TheSuperHackers'
+            // `PRESERVE_RETAIL_PARTICLES` takes retail's (09-zero-hour.md, A smudge is a texture's
+            // name).
+            let smudge = system.kind == ParticleKind::Smudge
+                || (system.texture.get(..Self::SMUDGE_NAME.len()))
+                    .is_some_and(|head| head.eq_ignore_ascii_case(Self::SMUDGE_NAME));
+            if smudge {
+                drawn.insert(name.as_str(), SystemDraw::Smudge);
+                continue;
+            }
             // A drawable's particles draw nothing, as the game's draw passes over their system
             // (02-engine-core.md, Streaks and volumes are particles drawn otherwise).
             if system.kind == ParticleKind::Drawable {
@@ -184,7 +214,7 @@ impl EffectsImport {
                 (Some(cause), _) => losses.drop(Dropped::of(name, cause)),
                 (None, None) => losses.drop(Dropped::of(name, EffectDropCause::Texture)),
                 (None, Some(texture)) => {
-                    drawn.insert(name.as_str(), texture);
+                    drawn.insert(name.as_str(), SystemDraw::Texture(texture));
                 }
             }
         }
@@ -295,7 +325,6 @@ impl EffectsImport {
         let mut textures = BTreeSet::new();
         for name in kept {
             let system = &sources.systems.systems()[name];
-            let texture = drawn[name].clone();
             // A slave's particles stand off by the slave's own `SlavePosOffset`, as
             // `mergeRelatedParticleSystems` reads the slave's.
             let slave_offset = sources
@@ -303,9 +332,8 @@ impl EffectsImport {
                 .systems()
                 .get(&system.slave)
                 .map_or([0.0; 3], |slave| slave.slave_offset);
-            let texture_path = game_path::texture(&texture)?;
             let wind = Self::wind(system, name, losses);
-            let converted = Self::system(system, &texture_path, slave_offset, |named| {
+            let named = |named: &str| {
                 if named.is_empty() {
                     return None;
                 }
@@ -316,8 +344,20 @@ impl EffectsImport {
                     return None;
                 }
                 Some(names[named].clone())
-            });
-            textures.insert(texture);
+            };
+            let converted = match &drawn[name] {
+                SystemDraw::Texture(texture) => {
+                    let draw = Self::painted(system, game_path::texture(texture)?);
+                    textures.insert(texture.clone());
+                    Self::system(system, draw, slave_offset, named)
+                }
+                SystemDraw::Smudge => {
+                    let draw = ParticleDraw::Smudge {
+                        jitter: Self::SMUDGE_JITTER,
+                    };
+                    Self::smudge(system, Self::system(system, draw, slave_offset, named))
+                }
+            };
             systems.insert(names[name].clone(), ParticleSystem { wind, ..converted });
         }
         let any_scorch = lists.values().any(|list| !list.scorches.is_empty());
@@ -1077,12 +1117,12 @@ impl EffectsImport {
         })
     }
 
-    /// The engine's system of `system`, of the texture `texture`, its slave's particles
+    /// The engine's system of `system`, drawn as `draw` says, its slave's particles
     /// `slave_offset` off its own, each system it names by its name `named` gives, none for one
     /// it drops.
     fn system(
         system: &IniParticleSystem,
-        texture: &PackagePath,
+        draw: ParticleDraw,
         slave_offset: [f32; 3],
         mut named: impl FnMut(&str) -> Option<DeclaredName>,
     ) -> ParticleSystem {
@@ -1136,36 +1176,8 @@ impl EffectsImport {
             system: slave,
             offset: vector(slave_offset),
         });
-        let facing = if system.ground_aligned {
-            ParticleFacing::Ground
-        } else {
-            ParticleFacing::Camera
-        };
-        let draw = match system.kind {
-            ParticleKind::Particle => ParticleDraw::Square {
-                facing,
-                layers: NonZeroU8::MIN,
-            },
-            ParticleKind::VolumeParticle => ParticleDraw::Square {
-                facing,
-                layers: Self::VOLUME_LAYERS,
-            },
-            ParticleKind::Streak => ParticleDraw::Streak { facing },
-            ParticleKind::None | ParticleKind::Drawable | ParticleKind::Smudge => {
-                unreachable!("a system of no drawn kind is dropped")
-            }
-        };
-
         ParticleSystem {
             rank: Self::rank(system.priority),
-            blend: match system.shader {
-                ParticleShader::Additive => Blend::Add,
-                ParticleShader::Alpha => Blend::Alpha,
-                ParticleShader::AlphaTest => Blend::Mask { cutoff: CUTOFF },
-                ParticleShader::Multiply => Blend::Multiply,
-                ParticleShader::None => unreachable!("a system of no shader is dropped"),
-            },
-            texture: texture.clone(),
             draw,
             up_towards_emitter: system.up_towards_emitter,
             above_ground_only: system.above_ground_only,
@@ -1203,6 +1215,69 @@ impl EffectsImport {
             wind: None,
             slave,
             attached: named(&system.attached),
+        }
+    }
+
+    /// What `system` draws of its texture at `texture`: in its shader's blend, as squares of its
+    /// facing, of its volume's layers, or as a streak.
+    fn painted(system: &IniParticleSystem, texture: PackagePath) -> ParticleDraw {
+        let facing = if system.ground_aligned {
+            ParticleFacing::Ground
+        } else {
+            ParticleFacing::Camera
+        };
+        let shape = match system.kind {
+            ParticleKind::Particle => ParticleShape::Square {
+                facing,
+                layers: NonZeroU8::MIN,
+            },
+            ParticleKind::VolumeParticle => ParticleShape::Square {
+                facing,
+                layers: Self::VOLUME_LAYERS,
+            },
+            ParticleKind::Streak => ParticleShape::Streak { facing },
+            ParticleKind::None | ParticleKind::Drawable | ParticleKind::Smudge => {
+                unreachable!("a system of no drawn kind is dropped")
+            }
+        };
+        let blend = match system.shader {
+            ParticleShader::Additive => Blend::Add,
+            ParticleShader::Alpha => Blend::Alpha,
+            ParticleShader::AlphaTest => Blend::Mask { cutoff: CUTOFF },
+            ParticleShader::Multiply => Blend::Multiply,
+            ParticleShader::None => unreachable!("a system of no shader is dropped"),
+        };
+        ParticleDraw::Painted {
+            texture,
+            blend,
+            shape,
+        }
+    }
+
+    /// `converted`, the engine's system of the smudge `system`, as the game draws its smudges
+    /// (`W3DSmudgeManager::render`): tinted by `SMUDGE_TINT` alone, whatever its colors, and
+    /// square to the view, whatever its angles; of its first alpha alone when it adds, as
+    /// `Particle::update` moves no alpha of an additive system.
+    fn smudge(system: &IniParticleSystem, converted: ParticleSystem) -> ParticleSystem {
+        let still = Spread {
+            low: 0.0,
+            high: 0.0,
+        };
+        let mut alpha = converted.alpha;
+        if system.shader == ParticleShader::Additive {
+            alpha.truncate(1);
+        }
+        ParticleSystem {
+            alpha,
+            color: vec![ColorKey {
+                color: Self::SMUDGE_TINT,
+                at: 0,
+            }],
+            color_scale: still,
+            angle: still,
+            angular_rate: still,
+            up_towards_emitter: false,
+            ..converted
         }
     }
 

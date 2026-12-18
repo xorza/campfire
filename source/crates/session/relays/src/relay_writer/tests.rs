@@ -20,16 +20,19 @@ fn a_relay_takes_an_event_it_holds_one_in_the_place_of_and_refuses_one_that_expi
     let relay = TestRelay::start();
     let mut relays = [written(relay.url())];
     let server = TestKey::server_signer();
-    let newer = listing(&server, 1, 1, 1, now() + 1);
+    // One reading of the clock dates both listings, so the newer is a second newer whatever
+    // second the test runs across.
+    let at = now();
+    let newer = listing(&server, 1, 1, 1, at + 1);
     assert!(RelayWriter::publish(&mut relays, &newer).is_ok());
     assert!(relays[0].link.is_some());
     // An older listing of the session: the relay holds the newer in its place, and says
     // `duplicate:`, which the writer counts as taken.
-    let older = listing(&server, 1, 1, 2, now());
+    let older = listing(&server, 1, 1, 2, at);
     assert!(RelayWriter::publish(&mut relays, &older).is_ok());
     // An event that expired: refused with the relay's reason, its link closed for the next.
-    let tags = vec![vec!["expiration".to_owned(), (now() - 10).to_string()]];
-    let expired = NostrEvent::sign(&server, now() - 20, 1, tags, String::new());
+    let tags = vec![vec!["expiration".to_owned(), (at - 10).to_string()]];
+    let expired = NostrEvent::sign(&server, at - 20, 1, tags, String::new());
     let Err(RelayPublishError::Relays { failures }) = RelayWriter::publish(&mut relays, &expired)
     else {
         panic!("an expired event is refused");
@@ -54,7 +57,7 @@ fn a_writer_to_a_relay_that_opens_no_link_fails_on_it_alone() {
     let closed: RelayUrl = format!("ws://{}", closing.local_addr().unwrap())
         .parse()
         .unwrap();
-    let writer = RelayWriter::start(vec![closed.clone(), relay.url().clone()]);
+    let writer = RelayWriter::start(vec![closed.clone(), relay.url().clone()], NonZeroUsize::MIN);
     let event = listing(&TestKey::server_signer(), 1, 1, 2, now());
     writer.give(event.clone());
     drop(closing.accept().unwrap());

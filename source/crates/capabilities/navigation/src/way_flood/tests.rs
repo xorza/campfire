@@ -1,6 +1,6 @@
 use campfire_geometry::{Bounds, Grid, Radius, Shape};
 use campfire_math::Distance;
-use campfire_units::Layer;
+use campfire_units::{Layer, Surfaces};
 
 use super::*;
 use crate::room_rule::RoomRule;
@@ -54,6 +54,7 @@ fn flood(radius: Num, walls: &[u64]) -> WayFlood {
         layer: Layer::FIRST,
         radius: Distance::new(radius).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let room = KindRoom::new(grid(), &RoomRule::Radius, walker);
     let walker = WalkerWalls {
@@ -107,6 +108,7 @@ fn a_window_round_a_point_is_clamped_to_the_grid_and_walks_from_its_own_edge() {
         layer: Layer::FIRST,
         radius: Distance::new(Num::HALF).unwrap(),
         tramples: false,
+        surfaces: Surfaces::FIRST,
     };
     let walker = WalkerWalls {
         room: KindRoom::new(grid(), &RoomRule::Radius, walker),

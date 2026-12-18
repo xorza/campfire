@@ -1,4 +1,4 @@
-use campfire_protocol::RelayUrl;
+use campfire_protocol::{PlayerName, RelayUrl};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -6,11 +6,12 @@ use crate::client_file::{ClientFile, ClientFormat};
 use crate::error::SettingsFileError;
 use crate::player_setting::PlayerSetting;
 
-/// The player's settings, the data directory's `settings.toml`, which the options menu writes
-/// and the shell and each match read: each setting a share of what the mode's own files give, 1
-/// for theirs, and the Nostr relays the lobby reads (02-engine-core.md, The player's settings are
-/// a file; 02-engine-core.md, A setting is a share of the mode's own; 02-engine-core.md, The relays are the
-/// player's settings).
+/// The player's settings, the data directory's `settings.toml`, which the options menu writes and
+/// the shell and each match read: each setting a share of what the mode's own files give, 1 for
+/// theirs, the Nostr relays the lobby reads, and the player's name, when they set one
+/// (02-engine-core.md, The player's settings are a file; 02-engine-core.md, A setting is a share of
+/// the mode's own; 02-engine-core.md, The relays are the player's settings; 02-engine-core.md, The
+/// name is a setting).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SettingsFile {
     sounds: f32,
@@ -18,6 +19,8 @@ pub struct SettingsFile {
     music: f32,
     scroll: f32,
     relays: Vec<RelayUrl>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<PlayerName>,
 }
 
 impl SettingsFile {
@@ -38,6 +41,16 @@ impl SettingsFile {
     /// The relays the lobby reads, none of a player who reads none.
     pub fn relays(&self) -> &[RelayUrl] {
         &self.relays
+    }
+
+    /// The player's name, none of a player who set none.
+    pub const fn name(&self) -> Option<&PlayerName> {
+        self.name.as_ref()
+    }
+
+    /// Sets the player's name, none taking it back.
+    pub fn set_name(&mut self, name: Option<PlayerName>) {
+        self.name = name;
     }
 
     /// `relays`, once they are no more than the most a player names, each named once.
@@ -90,13 +103,14 @@ impl Default for SettingsFile {
             relays: (Self::DEFAULT_RELAYS.iter())
                 .map(|relay| relay.parse().expect("a default relay is a relay's address"))
                 .collect(),
+            name: None,
         }
     }
 }
 
 /// A player's file is edited by hand, so a share `set` refuses fails to read, as do relays of no
-/// relay's address, past the most, or named twice; a setting it lacks is the mode's own, and
-/// relays it lacks the default.
+/// relay's address, past the most, or named twice, and a name of no player's name; a setting it
+/// lacks is the mode's own, and relays it lacks the default.
 impl<'de> Deserialize<'de> for SettingsFile {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Debug, Deserialize)]
@@ -107,6 +121,7 @@ impl<'de> Deserialize<'de> for SettingsFile {
             music: Option<f32>,
             scroll: Option<f32>,
             relays: Option<Vec<RelayUrl>>,
+            name: Option<PlayerName>,
         }
         let Fields {
             sounds,
@@ -114,8 +129,12 @@ impl<'de> Deserialize<'de> for SettingsFile {
             music,
             scroll,
             relays,
+            name,
         } = Fields::deserialize(deserializer)?;
-        let mut settings = Self::default();
+        let mut settings = Self {
+            name,
+            ..Self::default()
+        };
         if let Some(relays) = relays {
             settings.relays = Self::checked_relays(relays).map_err(D::Error::custom)?;
         }

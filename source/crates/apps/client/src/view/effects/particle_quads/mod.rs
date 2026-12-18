@@ -2,9 +2,9 @@ use std::num::NonZeroU8;
 
 use bevy::color::{ColorToComponents, LinearRgba, Srgba};
 use bevy::math::Vec3;
-use campfire_client_files::{Blend, ParticleDraw, ParticleFacing};
+use campfire_client_files::{Blend, ParticleFacing, ParticleShape};
 
-use crate::view::effects::effect_book::{EffectBook, GroupId};
+use crate::view::effects::effect_book::{DrawGroup, EffectBook, GroupId, ParticleForm};
 use crate::view::effects::particle_run::{Particle, ParticleRun};
 
 /// The quads the particles alive draw as, one list for each of a book's draw groups
@@ -12,7 +12,9 @@ use crate::view::effects::particle_run::{Particle, ParticleRun};
 /// particle a square of its size about its place, turned by its angle, facing the camera or lying
 /// on the ground, its texture whole across it, tinted by its color and its alpha, in its layers;
 /// a streak's particles one strip (02-engine-core.md, Streaks and volumes are particles drawn
-/// otherwise). Its lists are the scratch of each frame in turn.
+/// otherwise); a smudge a square facing the camera, turned by its angle, its jitter at each of its
+/// vertices (02-engine-core.md, A smudge bends what lies behind it). Its lists are the scratch of
+/// each frame in turn.
 #[derive(Debug, Default)]
 pub(crate) struct ParticleQuads {
     groups: Vec<GroupQuads>,
@@ -20,12 +22,14 @@ pub(crate) struct ParticleQuads {
 }
 
 /// A draw group's quads: four vertices each, of their points, their texture coordinates and
-/// their colors, linear, and two triangles each, counter-clockwise seen from their front.
+/// their colors, linear, a smudge's of its jitter too, none for the quads of a texture, and two
+/// triangles each, counter-clockwise seen from their front.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct GroupQuads {
     pub(crate) positions: Vec<[f32; 3]>,
     pub(crate) uvs: Vec<[f32; 2]>,
     pub(crate) colors: Vec<[f32; 4]>,
+    pub(crate) jitters: Vec<[f32; 2]>,
     pub(crate) indices: Vec<u32>,
 }
 
@@ -91,8 +95,12 @@ impl ParticleQuads {
             group.clear();
         }
         for particle in run.particles() {
-            if let ParticleDraw::Square { facing, layers } = particle.draw {
-                self.square(book, particle, view, facing, layers);
+            match particle.form {
+                ParticleForm::Painted(ParticleShape::Square { facing, layers }) => {
+                    self.square(book, particle, view, facing, layers);
+                }
+                ParticleForm::Painted(ParticleShape::Streak { .. }) => {}
+                ParticleForm::Smudge => self.smudge(book, particle, view),
             }
         }
         for streak in run.streaks(book) {
@@ -113,7 +121,6 @@ impl ParticleQuads {
             ParticleFacing::Camera => view.axes,
             ParticleFacing::Ground => GROUND,
         };
-        let [sin, cos] = [particle.angle.sin(), particle.angle.cos()];
         let color = Self::color(book, particle);
         let place = particle.before.lerp(particle.position, view.fraction);
         // Each layer of a square facing the camera moves toward it; one lying on the ground stays,
@@ -123,14 +130,32 @@ impl ParticleQuads {
             _ => Vec3::ZERO,
         };
         let shift = particle.size * LAYER_SHIFT / f32::from(layers.get());
-        // Its axes turned by its angle, each as long as its side.
-        let span = ViewAxes {
-            right: (axes.right * cos + axes.up * sin) * particle.size,
-            up: (axes.up * cos - axes.right * sin) * particle.size,
-        };
+        let span = Self::span(axes, particle);
         let quads = &mut self.groups[particle.group.index()];
         for layer in 0..layers.get() {
             quads.square(place + toward * (shift * f32::from(layer)), span, color);
+        }
+    }
+
+    /// Writes `particle`'s smudge: a square facing the camera, as `build` draws one, each of its
+    /// vertices of its jitter.
+    fn smudge(&mut self, book: &EffectBook, particle: &Particle, view: ParticleView) {
+        let color = Self::color(book, particle);
+        let place = particle.before.lerp(particle.position, view.fraction);
+        let span = Self::span(view.axes, particle);
+        let quads = &mut self.groups[particle.group.index()];
+        quads.square(place, span, color);
+        quads
+            .jitters
+            .extend([particle.jitter.to_array(); CORNERS.len()]);
+    }
+
+    /// The axes `axes` turned by `particle`'s angle, each as long as its side.
+    fn span(axes: ViewAxes, particle: &Particle) -> ViewAxes {
+        let [sin, cos] = [particle.angle.sin(), particle.angle.cos()];
+        ViewAxes {
+            right: (axes.right * cos + axes.up * sin) * particle.size,
+            up: (axes.up * cos - axes.right * sin) * particle.size,
         }
     }
 
@@ -163,7 +188,7 @@ impl ParticleQuads {
         }
         match (points.len(), newest) {
             (1, Some(particle)) => {
-                if let ParticleDraw::Streak { facing } = particle.draw {
+                if let ParticleForm::Painted(ParticleShape::Streak { facing }) = particle.form {
                     self.square(book, particle, view, facing, NonZeroU8::MIN);
                 }
             }
@@ -192,7 +217,11 @@ impl ParticleQuads {
 
     /// The color `particle` draws in, linear, and its alpha; white and opaque in an alpha test.
     fn color(book: &EffectBook, particle: &Particle) -> [f32; 4] {
-        if let Blend::Mask { .. } = book.groups()[particle.group.index()].blend {
+        if let DrawGroup::Painted {
+            blend: Blend::Mask { .. },
+            ..
+        } = book.groups()[particle.group.index()]
+        {
             [1.0; 4]
         } else {
             let [red, green, blue] = particle.color.to_array();
@@ -212,6 +241,7 @@ impl GroupQuads {
         self.positions.clear();
         self.uvs.clear();
         self.colors.clear();
+        self.jitters.clear();
         self.indices.clear();
     }
 

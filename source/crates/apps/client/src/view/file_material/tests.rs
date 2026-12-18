@@ -1,19 +1,15 @@
 use std::f32::consts::FRAC_PI_2;
 
-use bevy::asset::{AssetId, Assets, uuid::Uuid};
 use bevy::color::{Color, LinearRgba};
 use bevy::core_pipeline::core_3d::TransparentSortingInfo3d;
 use bevy::math::{Affine3A, Quat, Vec3};
 use bevy::pbr::Material;
 use bevy::render::render_phase::ViewRangefinder3d;
 use bevy::render::render_resource::Face;
-use bevy::shader::{Shader, ShaderCache, ShaderCacheError, ShaderCacheSource, ShaderDefVal};
-use naga::Module;
-use naga::front::wgsl;
-use naga::valid::{Capabilities, ValidationFlags, Validator};
+use bevy::shader::{ShaderCacheError, ShaderDefVal};
 
 use super::*;
-use crate::test_app;
+use crate::test_shaders::Shaders;
 
 #[test]
 fn extras_give_their_phase_blend_depth_write_test_and_bias_over_the_gltf_material() {
@@ -32,7 +28,7 @@ fn extras_give_their_phase_blend_depth_write_test_and_bias_over_the_gltf_materia
         blend,
         depth_write,
         depth_bias,
-        team: TeamPaint::NONE,
+        wearer: WearerPaint::NONE,
     };
     let cutoff = 96.0 / 255.0;
     let cases = [
@@ -75,7 +71,7 @@ fn extras_give_their_phase_blend_depth_write_test_and_bias_over_the_gltf_materia
             material.extension,
             FileBlend {
                 cutoff: test,
-                team: 0,
+                wearer: 0,
                 // The fog darkens each but a multiplying material, which multiplies what it
                 // darkened.
                 fogged: u32::from(factors != Factors::Multiply),
@@ -102,13 +98,13 @@ fn extras_give_their_phase_blend_depth_write_test_and_bias_over_the_gltf_materia
             (0.25, 0.5, 0.3, true)
         );
     }
-    // A team's paint is its bits: a tint 1, a hue mask 2, both 3.
+    // A wearer's paint is its bits: a tint 1, a hue mask 2, both 3.
     let painted = |tint, hue_mask| {
         let extras = MaterialExtras {
-            team: TeamPaint { tint, hue_mask },
+            wearer: WearerPaint { tint, hue_mask },
             ..extras(Blend::Opaque, true, 0)
         };
-        FileBlend::material(&gltf, extras).extension.team
+        FileBlend::material(&gltf, extras).extension.wearer
     };
     assert_eq!(
         [
@@ -167,69 +163,6 @@ fn extras_give_their_phase_blend_depth_write_test_and_bias_over_the_gltf_materia
     assert_eq!((layer(0), layer(1), layer(2)), (0.0, 1.0, 2.0));
 }
 
-/// An app of the default plugins with no render backend, whose plugins load Bevy's shader
-/// modules on its IO pool, and a cache of the modules loaded, as the renderer's holds them,
-/// whose WGSL `naga` validates, as wgpu does.
-struct Shaders {
-    app: App,
-    cache: ShaderCache<Module, ()>,
-}
-
-impl Shaders {
-    /// The most frames the app runs for Bevy's shader modules to load.
-    const LOAD_FRAMES: usize = 1000;
-
-    fn new() -> Self {
-        let mut app = test_app::headless();
-        app.finish();
-        app.cleanup();
-        let cache = ShaderCache::new((), |(), source, _| {
-            let ShaderCacheSource::Wgsl(text) = source else {
-                return Err(ShaderCacheError::CreateShaderModule("no WGSL".to_owned()));
-            };
-            let failed = ShaderCacheError::CreateShaderModule;
-            let module =
-                wgsl::parse_str(&text).map_err(|error| failed(error.emit_to_string(&text)))?;
-            Validator::new(ValidationFlags::all(), Capabilities::all())
-                .validate(&module)
-                .map_err(|error| failed(error.emit_to_string(&text)))?;
-            Ok(module)
-        });
-        Self { app, cache }
-    }
-
-    /// Composes `source` as the material's shader, of the id `at`, with `defs`: while one of
-    /// its imports has not loaded, the app runs a frame more and the cache takes the
-    /// modules loaded since.
-    fn compose(
-        &mut self,
-        at: u128,
-        source: &str,
-        defs: &[ShaderDefVal],
-    ) -> Result<(), ShaderCacheError> {
-        let id = AssetId::Uuid {
-            uuid: Uuid::from_u128(at),
-        };
-        self.cache
-            .set_shader(id, Shader::from_wesl(source.to_owned(), SHADER));
-        for _ in 0..Self::LOAD_FRAMES {
-            match self.cache.get(0, id, defs) {
-                Err(ShaderCacheError::ShaderImportNotYetAvailable) => {
-                    self.app.update();
-                    for (loaded, shader) in self.app.world().resource::<Assets<Shader>>().iter() {
-                        self.cache.set_shader(loaded, shader.clone());
-                    }
-                }
-                composed => return composed.map(drop),
-            }
-        }
-        panic!(
-            "Bevy's shader modules load within {} frames",
-            Self::LOAD_FRAMES
-        );
-    }
-}
-
 /// Bevy composes the material's shader in its main pass alone: its prepass and its shadows draw
 /// by the standard material's prepass shader, as the material names none of its own.
 #[test]
@@ -253,13 +186,13 @@ fn the_shader_composes_and_validates_opaque_and_where_it_may_discard() {
     let mut shaders = Shaders::new();
     let shader = include_str!("file_material.wesl");
     for (at, defs) in [(1, &opaque), (2, &discards)] {
-        let composed = shaders.compose(at, shader, defs);
+        let composed = shaders.compose(at, shader, SHADER, defs);
         assert!(composed.is_ok(), "{defs:?}: {composed:?}");
     }
     // A field the material's uniform lacks fails it, as wgpu's validation does.
     let misspelled = shader.replace("file_blend.cutoff", "file_blend.cut");
     assert!(matches!(
-        shaders.compose(3, &misspelled, &opaque),
+        shaders.compose(3, &misspelled, SHADER, &opaque),
         Err(ShaderCacheError::CreateShaderModule(_))
     ));
 }

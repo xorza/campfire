@@ -5,6 +5,7 @@
 - **Routes, paths, forced movement and collision on layers.** Navigation moves units on the layers of the core's space ([Space and map](00-overview.md#space-and-map)).
 - **Backends behind one interface.** Queries take world positions, a route is a list of waypoints and obstacles are shapes, so every movement backend works with every pathfinding backend: grid A* and local steering now, a navmesh and flow fields later, and an imported game's own pathfinder and locomotors as backends for its parity.
 - **Each layer is its own world.** Each layer has its own pathing grid, static bodies and collision, and a unit's layer is a tag, so a filter selects air or ground.
+- **A walker moves on its surfaces.** The mode's `[navigation] surfaces` names the surfaces of its ground, the first the ground of every cell that no wall of a surface covers; a wall may be of a surface, which blocks only the walkers that do not move on it, and a unit type's `navigation` names the surfaces its walkers move on, the first alone when it names none, so each set of surfaces is a kind of walker with its own clearance, as Zero Hour's locomotor surfaces enter its cell types, 0 A.D.'s passability classes and OpenRA's locomotors' terrain types. A walker off the first surface has no deck and widens no walk check, and a body that stands takes no wall of any surface. Refused: a layer of water, which an amphibious walker could not cross to from the ground, as no walker changes layer but at a deck's entry ([Zero Hour's world drawn](../../research/zero-hour-world-drawn.md#water)).
 
 ## Movement
 

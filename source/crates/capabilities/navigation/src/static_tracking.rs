@@ -10,6 +10,7 @@ use campfire_units::{Body, Dead, Destination, Layer, MatchGround, Tracking, Walk
 use crate::body_index::{BodyIndex, IndexedBody};
 use crate::deck::Deck;
 use crate::decked::Decked;
+use crate::footing::Footing;
 use crate::path_walker::PathWalker;
 use crate::pathing_grid::PathingGrid;
 use crate::progress::Progress;
@@ -58,7 +59,11 @@ type RoutedWalkers<'w, 's> = Query<
         &'static mut Destination,
         RouteMut,
         &'static mut Progress,
-        (Option<&'static Body>, Has<Trampler>),
+        (
+            Option<&'static Body>,
+            Has<Trampler>,
+            Option<&'static Footing>,
+        ),
         Option<&'static PathWalker>,
     ),
     Without<Dead>,
@@ -148,8 +153,14 @@ impl StaticTracking {
         } = follow;
         let opened = !statics.removed().is_empty() || decks.opened;
         let added = !statics.added().is_empty();
-        for ((entity, &id), mut destination, mut route, mut progress, (body, tramples), path) in
-            walkers.iter_mut()
+        for (
+            (entity, &id),
+            mut destination,
+            mut route,
+            mut progress,
+            (body, tramples, footing),
+            path,
+        ) in walkers.iter_mut()
         {
             let dues = &mut UnitDues::new(asks, id, entity);
             let ask = |goal: WalkGoal| RouteAsk {
@@ -164,7 +175,7 @@ impl StaticTracking {
                     route.ask(ask(WalkGoal::Point(goal)), &mut progress, dues);
                 }
                 Some(goal) if route.walk_goal() == Some(goal) && route.asked().is_none() => {
-                    let walker = grid.clearance(Walker::walking(body, tramples));
+                    let walker = grid.clearance(Walker::walking(body, tramples, footing));
                     let walker = walker.statics_walker();
                     let fell = decks.closed
                         && deck_layer.is_some_and(|layer| route.read().walks_layer(layer));

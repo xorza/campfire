@@ -4,8 +4,9 @@ use std::num::NonZeroU32;
 use campfire_actions::ActionKind;
 use campfire_client_files::{
     ActionLook, Chassis, ChassisRide, ClientFile, ClientObjects, ClientUnit, ClientUnits,
-    EffectsFile, EndFile, HudFile, LayoutFile, LayoutWindow, LookDraw, MapConditions, MapPreview,
-    OptionValues, OptionsMenu, Ridden, SetupMenu, ShellFile, SoundFile, TerrainFile,
+    EffectsFile, EndFile, HudFile, LayoutFile, LayoutWindow, LobbyMenu, LookDraw, MapConditions,
+    MapPreview, OptionValues, OptionsMenu, ParticleDraw, Ridden, SetupMenu, ShellFile, SoundFile,
+    TerrainFile,
 };
 use campfire_combat::{AttackData, CombatData, ModeCombatData, SecondLifeData};
 use campfire_common::{DeclaredName, MapName};
@@ -746,6 +747,7 @@ impl ImportCheck<'_> {
         let menu = file.main_menu();
         let setup = file.setup().map(SetupMenu::fields);
         let options = file.options().map(OptionsMenu::fields);
+        let lobby = file.lobby().map(LobbyMenu::fields);
         let layouts = [menu.layout()]
             .into_iter()
             .chain(
@@ -753,7 +755,8 @@ impl ImportCheck<'_> {
                     .iter()
                     .flat_map(|setup| [&setup.layout, &setup.map_list.layout]),
             )
-            .chain(options.map(|options| &options.layout));
+            .chain(options.map(|options| &options.layout))
+            .chain(lobby.map(|lobby| &lobby.layout));
         let layouts = layouts
             .map(|name| client_file::<LayoutFile>(files, &LayoutFile::path(name)))
             .collect::<Result<Vec<_>, _>>()?;
@@ -792,6 +795,7 @@ impl ImportCheck<'_> {
                 .filter(|preview| preview.picture().is_some())
                 .count(),
             sliders: options.map_or(0, |options| options.sliders.len()),
+            lobby: lobby.map_or(0, |lobby| lobby.windows().count()),
         };
         let expected = self.pinned(|golden| golden.shell, shell);
         self.failures
@@ -869,10 +873,11 @@ impl ImportCheck<'_> {
     pub(crate) fn effects(&mut self) -> Result<(), CheckError> {
         let files = &self.packages.mode().package.files;
         let file: EffectsFile = client_file(files, &EffectsFile::path())?;
-        let textures: BTreeSet<_> = file
-            .systems()
-            .values()
-            .map(|system| &system.texture)
+        let textures: BTreeSet<_> = (file.systems().values())
+            .filter_map(|system| match &system.draw {
+                ParticleDraw::Painted { texture, .. } => Some(texture),
+                ParticleDraw::Smudge { .. } => None,
+            })
             .collect();
         let units: ClientUnits = client_file(files, &ClientUnits::path())?;
         let actions = units.actions().values();

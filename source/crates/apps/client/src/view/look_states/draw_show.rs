@@ -14,6 +14,7 @@ use crate::view::clip_clock::{ClipClock, ClipStart};
 use crate::view::drawing::Drawn;
 use crate::view::look_clips::{ClipTiming, LookClip, LookClips};
 use crate::view::match_colors::Paint;
+use crate::view::unit_looks::condition_bits::ConditionBits;
 use crate::view::unit_looks::look_model::{LookModel, ModelSpawn, NodeStock};
 use crate::view::unit_looks::{DrawStates, Showing};
 use crate::view::unit_models::Replaces;
@@ -85,7 +86,7 @@ pub(crate) struct ClipPose<'a> {
 pub(crate) struct ShowCx<'a, 'w, 's> {
     pub(crate) root: Entity,
     pub(crate) paint: Paint,
-    pub(crate) held: u64,
+    pub(crate) held: ConditionBits,
     pub(crate) lacks: &'a [u16],
     pub(crate) stock: Option<NodeStock>,
     pub(crate) dice: &'a mut ViewDice,
@@ -133,7 +134,7 @@ pub(crate) enum Change {
 /// to hold or no longer holds, what its clips lack, and what its node holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Renode {
-    pub(crate) held: u64,
+    pub(crate) held: ConditionBits,
     pub(crate) lacks: Change,
     pub(crate) stock: Change,
 }
@@ -200,7 +201,7 @@ impl DrawShow {
         for (model, &entity) in draw.shown(showing).models.iter().zip(&self.models) {
             let rounds = renode.lacks == Change::Changed && model.shows_rounds();
             let stock = renode.stock == Change::Changed && model.shows_stock();
-            if model.upgraded() & renode.held != 0 || rounds || stock {
+            if !(model.upgraded() & renode.held).is_empty() || rounds || stock {
                 cx.commands
                     .entity(entity)
                     .insert(model.held_nodes(cx.held, cx.lacks, cx.stock));
@@ -511,7 +512,8 @@ impl ShowCx<'_, '_, '_> {
             if let (Some(bone), Some(&host)) = (model.bone, next.first()) {
                 spawned.insert(AtBone::new(host, bone, model.scale));
             }
-            if model.upgraded() & cx.held != 0 || model.shows_rounds() || model.shows_stock() {
+            let upgraded = !(model.upgraded() & cx.held).is_empty();
+            if upgraded || model.shows_rounds() || model.shows_stock() {
                 spawned.insert(model.held_nodes(cx.held, cx.lacks, cx.stock));
             }
             if let Some(shown) = replaced {

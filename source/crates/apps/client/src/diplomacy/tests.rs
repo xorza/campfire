@@ -4,9 +4,10 @@ use bevy::asset::AssetApp;
 use bevy::image::Image;
 use bevy::text::TextColor;
 use bevy::ui::widget::Text;
-use campfire_client_files::{Chord, Key as ChordKey, KeysFile};
+use campfire_client_files::{BarTexts, Chord, Key as ChordKey, KeysFile};
 use campfire_mode::PlayerSlotPicks;
 use campfire_test_packages::TestMode;
+use campfire_values::TextId;
 
 use super::*;
 use crate::test_app;
@@ -144,6 +145,10 @@ fn the_chord_and_the_bar_show_a_row_of_each_player_in_its_colors_and_the_close_h
         perks: Entity::PLACEHOLDER,
         beacon: Entity::PLACEHOLDER,
         diplomacy: button,
+        texts: BarTexts {
+            funds: TextId::new("control-bar-funds").unwrap(),
+            site: TextId::new("control-bar-site").unwrap(),
+        },
     };
     app.insert_resource(homes);
     app.update();

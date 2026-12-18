@@ -43,4 +43,7 @@ pub enum PanelDropCause {
     /// A powers' shortcut bar's button whose power no building's button of the import makes, or
     /// that no button file gives.
     NoShortcutPower,
+    /// A line of the control bar whose label the string table lacks, or whose string's
+    /// conversions are not the line's arguments, which shows its arguments alone.
+    LineText,
 }

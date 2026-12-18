@@ -9,6 +9,8 @@ pub enum DelegationTag {
     SeedContribution,
     /// NIP-40's tag, in Unix seconds.
     Expiration,
+    /// The player's name, which a delegation may hold.
+    Name,
 }
 
 impl DelegationTag {
@@ -20,6 +22,7 @@ impl DelegationTag {
             Self::SessionId => "session_id",
             Self::SeedContribution => "seed_contribution",
             Self::Expiration => "expiration",
+            Self::Name => "name",
         }
     }
 }

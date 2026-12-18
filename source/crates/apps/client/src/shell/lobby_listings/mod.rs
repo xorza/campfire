@@ -1,15 +1,13 @@
-use std::cmp::Ordering;
-
 use campfire_common::{PackageFingerprint, Version};
-use campfire_protocol::{ListingFields, ListingPhase, NostrEvent, ServerListing, SessionId};
+use campfire_protocol::{ListingFields, ListingPhase, ServerListing, SessionId};
 use secp256k1::XOnlyPublicKey;
 
 use crate::shell::shell_maps::ShellMaps;
 
 /// The listings the lobby holds: of each server's session the newest that the lobby takes, as a
 /// relay keeps the newest of an addressable event, an ended one too, which takes the last one's
-/// place until it expires; at most `MOST` sessions (05-protocol-spec.md, A listing is an addressable event;
-/// 05-protocol-spec.md, A relay is trusted for nothing).
+/// place until it expires; at most `MOST` sessions (05-protocol-spec.md, A listing is an
+/// addressable event; 05-protocol-spec.md, A relay is trusted for nothing).
 #[derive(Debug, Default)]
 pub(crate) struct LobbyListings {
     held: Vec<ServerListing>,
@@ -35,42 +33,25 @@ impl LobbyListings {
     /// that sends many costs the lobby no more.
     pub(crate) const MOST: usize = 256;
 
-    /// The most events a take checks: a signature's check takes tens of microseconds, so a frame
-    /// checks no more than a millisecond's.
-    pub(crate) const MOST_CHECKED: usize = 16;
-
-    /// Checks the last `MOST_CHECKED` of `events`, removed, and takes each that is a listing
-    /// `offer` takes, live at `now`, in Unix seconds, and newer than the one it holds of its
-    /// session, in any order, as which of two is newer is not their order; whether it took one.
+    /// Takes `listing` if `offer` takes it, it is live at `now`, in Unix seconds, and it is newer
+    /// than the one it holds of its session, in any order, as which of two is newer is not their
+    /// order; whether it took it.
     pub(crate) fn take(
         &mut self,
-        events: &mut Vec<NostrEvent>,
+        listing: ServerListing,
         offer: ListingOffer<'_>,
         now: u64,
     ) -> bool {
-        let mut took = false;
-        let first = events.len().saturating_sub(Self::MOST_CHECKED);
-        for event in events.drain(first..) {
-            let Ok(listing) = ServerListing::from_event(event) else {
-                continue;
-            };
-            if !listing.live(now) || !offer.takes(listing.fields()) {
-                continue;
-            }
-            let key = ListingKey::of(&listing);
-            match self
-                .held
-                .iter()
-                .position(|held| ListingKey::of(held) == key)
-            {
-                Some(at) if Self::newer(&listing, &self.held[at]) => self.held[at] = listing,
-                Some(_) => continue,
-                None if self.held.len() < Self::MOST => self.held.push(listing),
-                None => continue,
-            }
-            took = true;
+        if !listing.live(now) || !offer.takes(listing.fields()) {
+            return false;
         }
-        took
+        let key = ListingKey::of(&listing);
+        match (self.held.iter()).position(|held| ListingKey::of(held) == key) {
+            Some(at) if listing.event().replaces(self.held[at].event()) => self.held[at] = listing,
+            None if self.held.len() < Self::MOST => self.held.push(listing),
+            Some(_) | None => return false,
+        }
+        true
     }
 
     /// Drops each listing that expired at `now`, in Unix seconds; whether one did.
@@ -88,17 +69,6 @@ impl LobbyListings {
     /// The listing of the session `key`, none of one it does not list.
     pub(crate) fn get(&self, key: ListingKey) -> Option<&ServerListing> {
         self.listed().find(|listing| ListingKey::of(listing) == key)
-    }
-
-    /// Whether `listing` takes the place of `held`, of its session, as a relay keeps the newer
-    /// of two, and of one second the lower id (NIP-01).
-    fn newer(listing: &ServerListing, held: &ServerListing) -> bool {
-        let (event, held) = (listing.event(), held.event());
-        match event.created_at().cmp(&held.created_at()) {
-            Ordering::Greater => true,
-            Ordering::Less => false,
-            Ordering::Equal => event.id() < held.id(),
-        }
     }
 }
 
@@ -153,15 +123,18 @@ pub(crate) mod samples {
             player_slots: 4,
             open,
             phase: ListingPhase::Waiting,
+            roster: Vec::new(),
         }
+    }
+
+    /// The listing of `fields` signed by the test key of `server` at `created_at`.
+    pub(crate) fn listing(server: u8, fields: &ListingFields, created_at: u64) -> ServerListing {
+        ServerListing::sign(&TestKey::signer(TestKey::of(server)), fields, created_at)
     }
 
     /// The event of `fields` signed by the test key of `server` at `created_at`.
     pub(crate) fn event(server: u8, fields: &ListingFields, created_at: u64) -> NostrEvent {
-        let signer = TestKey::signer(TestKey::of(server));
-        ServerListing::sign(&signer, fields, created_at)
-            .event()
-            .clone()
+        listing(server, fields, created_at).event().clone()
     }
 }
 #[cfg(test)]

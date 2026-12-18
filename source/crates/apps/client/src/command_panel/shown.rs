@@ -26,7 +26,7 @@ use crate::command_panel::button_clock::ButtonClock;
 use crate::command_panel::panel_looks::{CellFace, PanelLooks, PlacedButton, ProgressLook};
 use crate::command_panel::{
     BAR, BAR_HEIGHT, BarCells, ButtonCell, CELL, CELL_BACK, CELL_FONT, CellHome,
-    CommandPanelPlugin, GAP, QueueCell, SiteRow,
+    CommandPanelPlugin, GAP, LineText, QueueCell, SiteRow,
 };
 use crate::name_texts::NameTexts;
 use crate::orders::cast_takes::CastTakes;
@@ -393,7 +393,9 @@ impl Shown {
             commands
                 .entity(lines.row)
                 .insert(SiteRow {
-                    progress: lines.value,
+                    line: lines.value,
+                    text: LineText::Own,
+                    percent: None,
                 })
                 .observe(CommandPanelPlugin::cancel_build);
         }

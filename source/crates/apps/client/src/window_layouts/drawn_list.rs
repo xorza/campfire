@@ -6,7 +6,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
 use bevy::ecs::lifecycle::{Insert, Remove};
 use bevy::ecs::observer::On;
-use bevy::ecs::query::{Changed, Has, Or};
+use bevy::ecs::query::{Changed, Has, Or, With};
 use bevy::ecs::system::{Commands, Query};
 use bevy::math::Vec2;
 use bevy::picking::Pickable;
@@ -37,8 +37,8 @@ use crate::window_layouts::window_skins::{LooksWhen, SkinsOf};
 /// the look of its selected row; its columns' widths in percent of its rows'; its rows' text; its
 /// rows' top and pitch, its width and its height, in the layout's pixels; its layout's scale as
 /// it last fitted the list, 1 until its first fit, which sizes the rows spawned before it; its
-/// scroll bar; a combo box's drop-down; and the entities of its rows and of their cells' texts
-/// (02-engine-core.md, A list's rows are its screen's).
+/// scroll bar; a combo box's drop-down; whether its view follows its last row; and the entities of
+/// its rows and of their cells' texts (02-engine-core.md, A list's rows are its screen's).
 #[derive(Component, Debug)]
 pub(crate) struct DrawnList {
     view: Entity,
@@ -52,6 +52,7 @@ pub(crate) struct DrawnList {
     scale: f32,
     scroll: Option<DrawnScroll>,
     drop_down: Option<DropDown>,
+    follows_end: bool,
     rows: Vec<Entity>,
     texts: Vec<Entity>,
 }
@@ -288,6 +289,7 @@ impl DrawnList {
             scale: 1.0,
             scroll,
             drop_down,
+            follows_end: list.follows_end,
             rows: Vec::new(),
             texts: Vec::new(),
         }
@@ -296,10 +298,12 @@ impl DrawnList {
     /// Lays out each list's rows as its screen gives them, and once as it spawns: a combo box's
     /// drop-down as high as the rows it shows and its rows' top, its scroll bar shown when it
     /// holds more; its view, its rows, each a row's pitch high, the one its screen chose selected,
-    /// and its scroll bar's parts in its height, their text at its layout's scale.
+    /// and its scroll bar's parts in its height, their text at its layout's scale; and a list that
+    /// follows its last row and showed it scrolled to the new last.
     pub(super) fn fill(
         mut lists: Query<'_, '_, FilledList<'_>, Changed<ListRows>>,
         mut nodes: Query<'_, '_, &mut Node>,
+        mut views: Query<'_, '_, (&mut ScrollPosition, &ComputedNode), With<ListView>>,
         mut shown: Query<'_, '_, &mut Visibility>,
         mut commands: Commands<'_, '_>,
     ) {
@@ -334,6 +338,17 @@ impl DrawnList {
             view.top = percent(list.rows_top, list.height);
             view.width = percent(rows_width, list.width);
             view.height = percent(view_height, list.height);
+            if list.follows_end && view_height > 0.0 {
+                let (mut position, computed) =
+                    views.get_mut(list.view).expect("a list's view scrolls");
+                let size = computed.size().y * computed.inverse_scale_factor;
+                let row = size * list.pitch / view_height;
+                // The layout rounds its content to whole pixels, so a view at its last row
+                // stands within half a row of the most it scrolls.
+                if ScrollShare::of(&position, computed).most - position.y <= row / 2.0 {
+                    position.y = (size * list.pitch * count as f32 / view_height - size).max(0.0);
+                }
+            }
             let mut highlight = nodes
                 .get_mut(list.highlight)
                 .expect("a list's selected row's look is a node");

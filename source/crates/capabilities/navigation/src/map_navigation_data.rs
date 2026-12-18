@@ -19,13 +19,15 @@ pub struct MapNavigationData {
     pub decks: Vec<DeckData>,
 }
 
-/// A wall, `[[navigation.walls]]`: on `layer`, the mode's first when it names none, the polygon of
-/// `points`.
+/// A wall, `[[navigation.walls]]`: on `layer`, the mode's first when it names none, of `surface`,
+/// none blocking every walker, the polygon of `points`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WallData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layer: Option<DeclaredName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<DeclaredName>,
     pub points: Vec<MapPoint>,
 }
 

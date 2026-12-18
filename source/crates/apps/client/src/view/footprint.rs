@@ -4,12 +4,12 @@ use bevy::math::{Quat, Vec2};
 /// of half sides `half` along its turned axes, turned `yaw` radians about the vertical, as Bevy
 /// turns a transform.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Footing {
+pub(crate) enum Footprint {
     Circle(f32),
     Box { half: [f32; 2], yaw: f32 },
 }
 
-impl Footing {
+impl Footprint {
     /// The radius of the least circle round its center that holds it.
     pub(crate) fn bound(self) -> f32 {
         match self {

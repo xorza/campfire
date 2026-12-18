@@ -15,15 +15,15 @@ use bevy::render::render_resource::{
 };
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
-use campfire_client_files::{Blend, MaterialExtras, TeamPaint};
+use campfire_client_files::{Blend, MaterialExtras, WearerPaint};
 
 use crate::view::fog::MatchFog;
 use crate::view::match_colors::MatchColors;
 
 /// The material of a model's glTF material: its standard material, as Bevy draws the glTF
 /// material, drawn with its extras' blend, depth write, alpha test and depth bias, which the
-/// standard material alone cannot all say, and painted by its mesh's tag, its unit's team's
-/// color and its tint (02-engine-core.md, Match colors in the one material).
+/// standard material alone cannot all say, and painted by its mesh's tag, the color its unit
+/// wears, and its tint (02-engine-core.md, Match colors in the one material).
 pub(crate) type FileMaterial = ExtendedMaterial<StandardMaterial, FileBlend>;
 
 /// What a material's extras say past the standard material: how its color meets what is behind it,
@@ -36,9 +36,9 @@ pub(crate) type FileMaterial = ExtendedMaterial<StandardMaterial, FileBlend>;
 pub(crate) struct FileBlend {
     #[uniform(100)]
     pub(crate) cutoff: f32,
-    /// `TINT` and `HUE_MASK`, as its extras' team paint says.
+    /// `TINT` and `HUE_MASK`, as its extras' wearer's paint says.
     #[uniform(100)]
-    pub(crate) team: u32,
+    pub(crate) wearer: u32,
     /// 1 where the fog darkens it, 0 for a material that multiplies what is behind it, which the
     /// fog darkened already.
     #[uniform(100)]
@@ -93,7 +93,7 @@ pub(crate) struct FileBlendKey {
 /// module's directory.
 const SHADER: &str = "embedded://campfire_client/view/file_material/file_material.wesl";
 
-/// The bits of a file material's team paint, as its shader reads them.
+/// The bits of a file material's wearer's paint, as its shader reads them.
 const TINT: u32 = 1;
 const HUE_MASK: u32 = 2;
 
@@ -127,7 +127,7 @@ impl FileBlend {
     }
 
     /// The extras a glTF material of none draws by, as Bevy draws its alpha mode: opaque or
-    /// masked, writing depth, or mixed by its alpha, writing none, and painted by no team.
+    /// masked, writing depth, or mixed by its alpha, writing none, and painted by no wearer.
     pub(crate) const fn plain(gltf: &GltfMaterial) -> MaterialExtras {
         let (blend, depth_write) = match gltf.alpha_mode {
             AlphaMode::Opaque => (Blend::Opaque, true),
@@ -138,13 +138,13 @@ impl FileBlend {
             blend,
             depth_write,
             depth_bias: 0,
-            team: TeamPaint::NONE,
+            wearer: WearerPaint::NONE,
         }
     }
 
     /// The material of the glTF material `gltf` with `extras`: the standard material Bevy draws
     /// `gltf` with, its depth bias the extras', in the render phase their blend draws in; and the
-    /// extras' blend and team paint, over the match's colors.
+    /// extras' blend and wearer's paint, over the match's colors.
     pub(crate) fn material(gltf: &GltfMaterial, extras: MaterialExtras) -> FileMaterial {
         let (alpha_mode, factors, cutoff) = Self::blend(extras.blend);
         ExtendedMaterial {
@@ -155,8 +155,8 @@ impl FileBlend {
             },
             extension: Self {
                 cutoff,
-                team: (u32::from(extras.team.tint) * TINT)
-                    | (u32::from(extras.team.hue_mask) * HUE_MASK),
+                wearer: (u32::from(extras.wearer.tint) * TINT)
+                    | (u32::from(extras.wearer.hue_mask) * HUE_MASK),
                 fogged: factors.fogged(),
                 colors: MatchColors::BUFFER,
                 fog: MatchFog::IMAGE,
@@ -168,7 +168,7 @@ impl FileBlend {
         }
     }
 
-    /// The material the ground draws in, of `base`, opaque and painted by no team, so the fog
+    /// The material the ground draws in, of `base`, opaque and painted by no wearer, so the fog
     /// darkens it as it darkens every model.
     pub(crate) fn opaque(base: StandardMaterial) -> FileMaterial {
         ExtendedMaterial {
@@ -178,7 +178,7 @@ impl FileBlend {
             },
             extension: Self {
                 cutoff: 0.0,
-                team: 0,
+                wearer: 0,
                 fogged: Factors::Replace.fogged(),
                 colors: MatchColors::BUFFER,
                 fog: MatchFog::IMAGE,
@@ -203,7 +203,7 @@ impl FileBlend {
             },
             extension: Self {
                 cutoff: 0.0,
-                team: 0,
+                wearer: 0,
                 fogged: Factors::Alpha.fogged(),
                 colors: MatchColors::BUFFER,
                 fog: MatchFog::IMAGE,
@@ -256,7 +256,7 @@ impl FileBlend {
 
     /// The material particles of `texture` draw in, in `blend` (02-engine-core.md, Particles run on
     /// the CPU and draw as billboards of the one material): the texture tinted by each vertex's
-    /// color, unlit, of both faces, writing no depth, and painted by no team.
+    /// color, unlit, of both faces, writing no depth, and painted by no wearer.
     pub(crate) fn particles(texture: Handle<Image>, blend: Blend) -> FileMaterial {
         let (alpha_mode, factors, cutoff) = Self::blend(blend);
         ExtendedMaterial {
@@ -270,7 +270,7 @@ impl FileBlend {
             },
             extension: Self {
                 cutoff,
-                team: 0,
+                wearer: 0,
                 fogged: factors.fogged(),
                 colors: MatchColors::BUFFER,
                 fog: MatchFog::IMAGE,

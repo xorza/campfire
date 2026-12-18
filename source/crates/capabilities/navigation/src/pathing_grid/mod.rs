@@ -87,7 +87,7 @@ impl PathingGrid {
                     cells[cell / 64] &= !(1 << (cell % 64));
                 });
             } else {
-                room.walls(terrain.blocked(walker.layer), cells);
+                room.walls(terrain.blocked(&grid, *walker).as_deref(), cells);
             }
             walls[at] = cells.iter().any(|&word| word != 0);
         }

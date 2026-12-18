@@ -222,7 +222,7 @@ pub(crate) mod internals {
     use campfire_geometry::internals::KernelScene;
     use campfire_math::{Num, Vec3};
     use campfire_sim::{IdAllocator, StableId};
-    use campfire_units::Layer;
+    use campfire_units::{Layer, Surfaces};
 
     use crate::body_index::{BodyIndex, IndexedBody};
     use crate::collider::Collider;
@@ -256,6 +256,7 @@ pub(crate) mod internals {
                 room: radius.get(),
                 layer: self.layer,
                 tramples: false,
+                surfaces: Surfaces::FIRST,
                 walking: self.walking,
                 passing: false,
                 weight: Num::ONE,

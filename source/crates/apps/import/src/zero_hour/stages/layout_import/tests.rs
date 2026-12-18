@@ -116,8 +116,14 @@ fn a_layout_converts_its_windows_images_and_texts_and_drops_what_the_client_does
     assert_eq!(
         texts,
         BTreeMap::from([
-            ("label-gui-mainmenu".to_owned(), "Main Menu".to_owned()),
-            ("label-gui-unitsbuilt".to_owned(), "Units Built".to_owned()),
+            (
+                "label-gui-mainmenu".to_owned(),
+                TextPattern::from("Main Menu")
+            ),
+            (
+                "label-gui-unitsbuilt".to_owned(),
+                TextPattern::from("Units Built")
+            ),
         ])
     );
     // The sign's texture is among the panel's.
@@ -460,7 +466,7 @@ fn a_layouts_lists_convert_their_parts_looks_and_drop_what_the_client_does_not_h
     );
     let list = |data: &str, extra: &str| {
         format!(
-            "  LISTBOXDATA = LENGTH: 300, AUTOSCROLL: 0, SCROLLIFATEND: 0, AUTOPURGE: 0, \
+            "  LISTBOXDATA = LENGTH: 300, AUTOSCROLL: 0, SCROLLIFATEND: 1, AUTOPURGE: 0, \
              SCROLLBAR: 1, {data}, FORCESELECT: 1;\n{}{}{scroll}{extra}",
             samples::draws("ENABLED", &selected),
             samples::draws("HILITE", &selected[..3]),
@@ -582,6 +588,7 @@ fn a_layouts_lists_convert_their_parts_looks_and_drop_what_the_client_does_not_h
         rows_top: 4,
         row_gap: 1,
         scroll_bar: Some(scroll_bar.clone()),
+        follows_end: true,
     };
     let list_maps = named("list_maps");
     assert_eq!(
@@ -606,7 +613,10 @@ fn a_layouts_lists_convert_their_parts_looks_and_drop_what_the_client_does_not_h
                 ..ByState::default()
             },
             button_width: 21,
-            list: rows(vec![100]),
+            list: ListBox {
+                follows_end: false,
+                ..rows(vec![100])
+            },
             list_draws: ByState {
                 enabled: WindowDraw::Image(sign(0, 2, 4, 4)),
                 ..ByState::default()

@@ -753,6 +753,7 @@ impl ModeApi {
                 shape: body.shape(),
                 layer: body.layer(),
                 gap: Num::ZERO,
+                walker: book.walker(unit_type),
             };
             let room = {
                 let frame = ctx.frame();
@@ -833,6 +834,7 @@ impl ModeApi {
         let unit_type = Self::spawnable(&book, unit_type)?;
         let body = book.body(unit_type).map(|form| form.at(Num::ZERO));
         let (shape, layer) = (Body::shape_of(body.as_ref()), Body::layer_of(body.as_ref()));
+        let walker = book.walker(unit_type);
         let start = {
             let mut frame = ctx.write()?;
             let draws = frame
@@ -856,6 +858,7 @@ impl ModeApi {
                 shape,
                 layer,
                 gap: Num::ZERO,
+                walker,
             };
             NavigationColumn::room_for(ctx.view(), ask, bodies)
         });

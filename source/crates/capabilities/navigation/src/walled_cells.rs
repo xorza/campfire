@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use campfire_geometry::Grid;
+use campfire_math::Vec3;
 use campfire_units::Layer;
 
 use crate::kind_room::KindRoom;
@@ -25,6 +26,17 @@ pub(crate) struct WalledCells {
 pub(crate) struct WalkerWalls<'a> {
     pub(crate) room: KindRoom,
     pub(crate) walled: &'a [u64],
+}
+
+impl WalkerWalls<'_> {
+    /// Whether the walls block the kind from the point of its lattice nearest `point`, or `point`
+    /// lies off the grid.
+    pub(crate) fn walled_at(&self, point: Vec3) -> bool {
+        let Some(cell) = self.room.lattice().cell_of(point) else {
+            return true;
+        };
+        self.walled[cell / 64] & (1 << (cell % 64)) != 0
+    }
 }
 
 impl WalledCells {

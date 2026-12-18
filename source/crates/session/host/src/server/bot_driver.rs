@@ -57,6 +57,11 @@ impl BotDriver {
         }
     }
 
+    /// The server's bots it drives.
+    pub const fn bots(&self) -> &ServerBots {
+        &self.plan
+    }
+
     /// Plans the driver of `world` again from its server's bots, as the session went back to a
     /// save in place: from tick `next`, the save's, as a restore's driver starts.
     pub fn load(world: &mut World, next: Tick) {
@@ -92,7 +97,7 @@ impl BotDriver {
             .map(|PlayerSlotBot { player_slot, play }| {
                 let play = match play {
                     BotPlay::Orders(script) => PlayerSlotPlay::orders(script, Tick::new(0), next),
-                    BotPlay::Thinks(bot) => PlayerSlotPlay::Thinks(PacedBot::new(bot, rate)),
+                    BotPlay::Thinks { bot, .. } => PlayerSlotPlay::Thinks(PacedBot::new(bot, rate)),
                 };
                 TickBot { player_slot, play }
             })
