@@ -44,7 +44,7 @@ What the original does with a bridge: where its maps hold one, how it lays its d
 ## Repair
 
 - **No player repairs a bridge.** `ActionManager::canRepairObject` refuses a target of `KINDOF_BRIDGE` or `KINDOF_BRIDGE_TOWER` ("repairing bridges cut 12/12/02"), and `WeaponSet` no longer lets a player attack a tower for the same reason.
-- **The skirmish AI and the scripts do.** `AISkirmishPlayer::checkBridges` finds a broken bridge on a path no route crosses (`Pathfinder::findBrokenBridge`) and queues it in `AIPlayer::repairStructure`, as the script action of a repair does; a dozer's `DOZER_TASK_REPAIR` of a tower raises the bridge's scaffolds (`DozerAIUpdate::createBridgeScaffolding`, `BridgeScaffoldBehavior`) and heals only once they stand.
+- **No order repairs one either.** `AISkirmishPlayer::checkBridges` finds a broken bridge on a path no route crosses (`Pathfinder::findBrokenBridge`) and queues it in `AIPlayer::repairStructure`, as the scripts' repair action does, and `AIPlayer::updateBridgeRepair` orders a dozer, or queues one when it holds none, to `aiRepair` the bridge once a second while it is not whole; but `DozerAIUpdate::privateRepair` and `WorkerAIUpdate::privateRepair` ask `canRepairObject` of every command's source, the AI's and the scripts' too, which refuses a bridge, a tower and every dead object, so the dozer takes no task and the bridge stays broken. The repair state that would raise the scaffolds (`DozerAIUpdate::createBridgeScaffolding`, `BridgeScaffoldBehavior`) and heal only once they stand runs for no bridge, and would end at once on a tower, whose `ImmortalBody` is always whole (2026-12-18).
 
 ## Water
 

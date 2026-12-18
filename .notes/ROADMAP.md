@@ -144,11 +144,11 @@ The commands and mechanics a player meets within the first minutes of any skirmi
     - build from the original's build lists;
     - expand to new supplies;
     - garrison;
-    - repair and rebuild, a broken bridge by its scaffolds among them;
+    - repair and rebuild;
     - research;
     - fire their powers;
     - attack in waves of teams.
-  - *Takes:* *Bots that end a match of equals* and a bot that fires its powers, both planned in [Zero Hour](../docs/design/09-zero-hour.md); `AIData.ini`, the skirmish scripts' behaviors; `BridgeScaffoldBehavior` and the repair of a bridge, which only the AI and the scripts order ([Repair](../docs/research/zero-hour-bridges.md#repair)); a computer player's gatherer's doubled scan, `getWarehouseScanDistance`, planned in [Zero Hour](../docs/design/09-zero-hour.md). It needs R16 to R18.
+  - *Takes:* *Bots that end a match of equals* and a bot that fires its powers, both planned in [Zero Hour](../docs/design/09-zero-hour.md); `AIData.ini`, the skirmish scripts' behaviors; a computer player's gatherer's doubled scan, `getWarehouseScanDistance`, planned in [Zero Hour](../docs/design/09-zero-hour.md). It needs R16 to R18.
 
 ## Phase 8: beyond the skirmish
 

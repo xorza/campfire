@@ -54,7 +54,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R30. The skirmish AI**, as [the roadmap](ROADMAP.md) ends it, by [its proposal](../docs/design/skirmish-ai.md).
-  - [ ] **Batch 10, broken bridges.** A landmark bridge falls to rubble and stands, its deck closed, a dozer of the AI's repairs it by its scaffolds, and a team whose approach path a broken bridge cuts sends one, as `AISkirmishPlayer::checkBridges` queues it. Touches navigation, production, the import and the bot.
   - [ ] **The end.** A scripted match plays a level's base and its first wave, the Zero Hour check's plays hold each level, and the proposal's decisions fold into the system documents.
 - [ ] **R31. Map scripts**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it.
@@ -232,3 +231,7 @@ What the plan's steps decided on the way; each is written with its refused optio
 - **R21, the dock's drive.** A docker's drive from `DockStart` through its dock's body to `DockEnd`, which the roadmap gave R21, waits on the issue log: it is the gather loop's path, which the decision A dock has its point refused, not the pathfinder's, whose walk into a building's cells R21 built for it.
 - **R20 Batch 6d, the dock's path.** A warehouse's waiting workers stand at its `DockWaiting` places, but no docker drives through a dock's body from `DockStart` to `DockEnd`, which needs a path through a structure's footprint, moved to R21's pathfinder, and no supply center queues, as a drop-off takes every load at once.
 - **R21 Batch 1, Zero Hour's rooms.** The engine's rooms of whole cells and the pass-through landed, but Zero Hour's `room` and its uncapped circles wait for Batch 3's start, as the plays' dense base start traps infantry two cells wide.
+
+## Declined
+
+- **R30 Batch 10, broken bridges.** Zero Hour repairs no bridge: `canRepairObject` refuses a bridge, its towers and every dead object to the AI's dozer and the scripts' as to a player's, so `checkBridges` orders no repair and no scaffold rises; the scaffolds would add what no player of the original sees ([Repair](../docs/research/zero-hour-bridges.md#repair)).
