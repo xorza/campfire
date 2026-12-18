@@ -55,7 +55,21 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Steps
 
-- [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it.
+- [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it, by [its proposal](../docs/design/campaign.md).
+  - [ ] **Batch 1, a map's players.** A map lists its players, each of a team it declares, its picks and who plays it, with its teams' relations, and a placed unit names its owner; a session on a map of players plays them as its player slots; the import writes each named side of a campaign map as a player of its own team, the human's played by a person, its objects' owners by their team's side, and the relations of its sides; the Zero Hour check plays `MD_USA01` with no script and pins each side's units and the relations of `The_Player`. Touches mode, values, the package, the host, the protocol's terms, the import and the check.
+  - [ ] **Batch 2, the campaign's start.** The import writes `Campaign.ini`'s campaigns into the mode's data and the mode's option `difficulty`; the shell's single player menu starts a campaign's first mission on the picked difficulty, and a victory the next; a campaign map's scripts run every side's list at the picked level, the human's with no copy; `VICTORY`, `DEFEAT` and `PLAYER_ALL_DESTROYED`. Touches the shell, the client, the import and the rules package.
+  - [ ] **Batch 3, flags and subroutines.** `SET_FLAG`, `FLAG`, `CALL_SUBROUTINE`, `NO_OP`, `DISABLE_SCRIPT`'s groups, and the named units' conditions `NAMED_NOT_DESTROYED`, `NAMED_OWNED_BY_PLAYER`, `NAMED_ATTACKED_BY_PLAYER`, `UNIT_HAS_OBJECT_STATUS`, `PLAYER_RELATES_PLAYER`. Touches the import and the rules package.
+  - [ ] **Batch 4, units the scripts make and move.** The map's teams as groups of units the scripts name, `CREATE_NAMED_ON_TEAM_AT_WAYPOINT`, `CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT`, `CREATE_REINFORCEMENT_TEAM`, `UNIT_SPAWN_NAMED_LOCATION_ORIENTATION`, `TEAM_DELETE`, `TEAM_MERGE_INTO_TEAM`, and their moves and fights: the waypoint follows, `MOVE_TEAM_TO`, `MOVE_NAMED_UNIT_TO`, the hunts, the guards, the garrisons, entries and exits, `NAMED_SET_HELD`, `IDLE_ALL_UNITS`, `TEAM_PANIC`. Touches mode, orders, the import and the rules package.
+  - [ ] **Batch 5, areas.** The trigger areas' conditions of players, teams and named units, and the attacks' and discoveries' conditions of teams. Touches mode, the import and the rules package.
+  - [ ] **Batch 6, speech, music and captions.** `SPEECH_PLAY`, `HAS_FINISHED_SPEECH`, `MUSIC_SET_TRACK`, `MUSIC_TRACK_HAS_COMPLETED`, `SHOW_MILITARY_CAPTION`, `OBJECT_CREATE_RADAR_EVENT`, `EVA_SET_ENABLED_DISABLED`, `PLAY_SOUND_EFFECT_AT` and the sounds' enabling and volumes. Touches mode, the client's sound and HUD, the import and the rules package.
+  - [ ] **Batch 7, the scenes' camera.** The camera's moves, turns, zooms and pitches, the letterbox, the input's disabling, `SCREEN_SHAKE`, `NAMED_FLASH_WHITE`, the black and white mode and the frozen time. Touches mode, the client's camera and view, the import and the rules package.
+  - [ ] **Batch 8, the panel and the shroud.** The command bar's buttons, the sciences' availability, a unit's panel flags, the map's reveals and shroud, its borders, and the score screen's players and scoring. Touches mode, vision, the client's panel and score screen, the import and the rules package.
+  - [ ] **Batch 9, the first mission's end.** The Zero Hour check plays `MD_USA01` scripted to its victory, and its kinds left are written down.
+  - [ ] **Batch 10, the campaign's AI.** A computer side builds by its build list and the teams its scripts build and recruit, as `AIPlayer` does. Touches the bots and the rules package.
+  - [ ] **Batches 11 to 13, the USA's, GLA's and China's missions.** The kinds each campaign's other missions hold, mission by mission, each mission's play pinned to its victory.
+  - [ ] **Batch 14, the campaign's objects.** Dams, railroads, prisons, the Baikonur launch, the carrier's deck and the battleships' fire, as the roadmap names their modules.
+  - [ ] **Batch 15, the movies.** The missions' intro movies in their load screen.
+  - [ ] **The end.** Each campaign plays to its last victory, and the proposal's decisions fold into the system documents.
 - [ ] **R33. Generals' Challenge**, as [the roadmap](ROADMAP.md) ends it.
 - [ ] **R34. Saves and replays**, as [the roadmap](ROADMAP.md) ends it.
 
