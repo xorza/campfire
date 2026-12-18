@@ -180,6 +180,8 @@ pub(super) enum ReadBlock {
     Slaved,
     /// An `UpgradeDie`, whose object frees an upgrade of its producer as it dies.
     UpgradeDie,
+    /// A `SpecialPowerCompletionDie`, whose object completes its special power as it dies.
+    CompletionDie,
     /// A `CreateObjectDie`, whose object makes a creation list as it dies.
     CreateDie,
     /// An `InstantDeathBehavior`, whose object plays its lists as it dies.
@@ -464,6 +466,7 @@ impl OpenObject {
                 self.object.upgrade_dies.push(IniUpgradeDie::default());
                 ReadBlock::UpgradeDie
             }
+            ModuleClass::CompletionDie => ReadBlock::CompletionDie,
             ModuleClass::CreateDie => {
                 self.object.create_dies.push(IniCreateDie::default());
                 ReadBlock::CreateDie
@@ -681,6 +684,7 @@ impl Reading {
             | ReadBlock::BeaconPulse
             | ReadBlock::Slaved
             | ReadBlock::UpgradeDie
+            | ReadBlock::CompletionDie
             | ReadBlock::CreateDie
             | ReadBlock::InstantDeath
             | ReadBlock::Overcharge
@@ -1041,6 +1045,14 @@ impl Reading {
                 let slaved = open.object.slaved.as_mut();
                 let slaved = slaved.expect("a slave's block opened its module");
                 if !slaved.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::CompletionDie => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                if word == "specialpowertemplate" {
+                    (open.object.completes).push(at.value()?.to_owned());
+                } else if ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

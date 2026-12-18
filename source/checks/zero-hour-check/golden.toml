@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "4e90217bd56195f4ae5ff23d32282d0fc0b490bc4145941defb9f3f248ec590c"
-rules = "ede93c2d84dd31ebb98cc5994097a7a22ca10b9ec2ca1ef451115e4b6bc1fd36"
+game = "7f96cc6064a8b326e669736bff673efc50e98bbe08cfff329ac2ef0c46de37ad"
+rules = "3158dead2657bc29175fc273c4ed3fa8673f89e2bcc8167a5a9d26c6ddfd5626"
 
 [map]
 heights = [270, 340]
@@ -134,13 +134,13 @@ spreading = 380
 dropped = [0, 0, 6, 0, 12, 0, 0, 0, 26, 5, 0, 5, 0, 0, 0, 0, 0, 6, 49, 9, 0, 23, 77, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0]
 
 [panel]
-icons = 734
-keys = 734
+icons = 739
+keys = 739
 cursors = 42
 panels = 559
-places = 3001
+places = 3006
 commands = 8
-dropped = [1, 3, 2, 0, 0, 4, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0]
+dropped = [1, 2, 2, 0, 0, 4, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0]
 
 [end]
 layouts = 3
@@ -181,7 +181,7 @@ scripts = 0
 grouped = 3873
 groups = 371
 teams = 1326
-dropped = [19, 0, 0, 0, 0, 16]
+dropped = [19, 0, 0, 0, 0, 0, 10, 0]
 
 [fought]
 weapons = 304
@@ -637,52 +637,53 @@ counts = [0, 1, 0, 0, 1, 0, 0]
 score = 0
 
 [skirmish_ai_bases]
-think_ops = 117638
-rebuild_ms = 61666
+think_ops = 142313
+rebuild_ms = 60033
 
 [[skirmish_ai_bases.held]]
 americaairfield = 1
 americabarracks = 2
 americacommandcenter = 1
-americajetraptor = 3
+americajetraptor = 2
 americapatriotbattery = 4
 americapowerplant = 6
 americasupplycenter = 1
 americatankcrusader = 5
 americatankpaladin = 3
 americavehiclechinook = 10
-americavehiclecomanche = 1
+americavehiclecomanche = 2
 americavehicledozer = 4
-americavehiclehumvee = 2
+americavehiclehumvee = 5
 americawarfactory = 3
 
 [[skirmish_ai_bases.held]]
 chinaairfield = 1
 chinabarracks = 1
 chinacommandcenter = 1
-chinagattlingcannon = 2
-chinainfantryredguard = 12
+chinainfantryredguard = 4
+chinainfantrytankhunter = 4
 chinajetmig = 2
 chinapowerplant = 1
 chinasupplycenter = 1
-chinatankgattling = 3
-chinavehicledozer = 4
+chinatankbattlemaster = 1
+chinatankgattling = 1
+chinavehicledozer = 3
 chinavehiclesupplytruck = 10
-chinavehicletroopcrawler = 1
 chinawarfactory = 1
 
 [[skirmish_ai_bases.held]]
 glaarmsdealer = 1
 glabarracks = 1
 glacommandcenter = 1
+glainfantryrebel = 4
 glainfantrystingersoldier = 3
-glainfantryworker = 6
+glainfantryworker = 10
 glastingersite = 1
 glasupplystash = 1
 
 [[skirmish_ai_bases.drops]]
 unread = 0
-untaken = 8
+untaken = 13
 
 [skirmish_ai_bases.drops.unsent]
 no_avatar = 0
@@ -725,7 +726,7 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 6
+perk_refused = 11
 
 [[skirmish_ai_bases.drops]]
 unread = 0
@@ -825,22 +826,22 @@ perk_refused = 6
 glaarmsdealer = 1
 glabarracks = 1
 glacommandcenter = 1
-glainfantryrebel = 2
+glainfantryrebel = 4
 glainfantrystingersoldier = 3
-glainfantryworker = 16
+glainfantryworker = 7
 glastingersite = 1
 glasupplystash = 1
 glatankscorpion = 2
 
 [tunnel_guard]
 inside = 10
-first_out_ms = 92100
+first_out_ms = 10100
 least = 0
 back = 10
 
 [tunnel_guard.drops]
 unread = 0
-untaken = 30
+untaken = 48
 
 [tunnel_guard.drops.unsent]
 no_avatar = 0
@@ -883,7 +884,7 @@ no_sale = 0
 no_unit = 0
 not_learnable = 0
 no_perk = 0
-perk_refused = 30
+perk_refused = 48
 
 [work.skirmish]
 pairs = 118201
@@ -1786,34 +1787,34 @@ searches = 9166
 cells = 567297
 
 [work.skirmish-ai]
-pairs = 116206
+pairs = 175607
 
 [work.skirmish-ai.scripts]
 action = 0
 modifier = 0
-mode = 1863
+mode = 1803
 ai = 0
-bot = 66679640
+bot = 63547884
 
 [work.skirmish-ai.routes]
-work = 537939631
-searches = 119091
-cells = 10027069
+work = 501808972
+searches = 115540
+cells = 9849074
 
 [work.tunnel-guard]
-pairs = 203053
+pairs = 254188
 
 [work.tunnel-guard.scripts]
 action = 0
 modifier = 0
-mode = 1943
+mode = 1983
 ai = 0
-bot = 77222529
+bot = 79528591
 
 [work.tunnel-guard.routes]
-work = 120348472
-searches = 43300
-cells = 3797651
+work = 138932707
+searches = 56377
+cells = 4742030
 
 [work.drive]
 pairs = 27

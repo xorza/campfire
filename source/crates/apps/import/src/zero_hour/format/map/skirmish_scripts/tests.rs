@@ -68,6 +68,8 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
                 value(ParamType::WaypointPath, 0, "Tank3 Path"),
                 value(ParamType::SpecialPower, 0, "SuperweaponClusterMines"),
                 value(ParamType::SpecialPower, 0, "SuperweaponGone"),
+                value(ParamType::CommandButton, 0, "Command_UpgradeControlRods"),
+                value(ParamType::CommandButtonAbility, 0, "Command_Gone"),
             ],
         }],
     };

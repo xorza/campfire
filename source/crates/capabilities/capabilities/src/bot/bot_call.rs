@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bevy_ecs::world::World;
-use campfire_actions::ActionBook;
+use campfire_actions::{ActionBook, Aim};
 use campfire_common::DeclaredName;
 use campfire_mode::{InputData, ModeParam};
 use campfire_script::{
@@ -34,18 +34,23 @@ pub struct BotCall {
     startable: Vec<(StableId, ActionId)>,
     /// The bot's units that stand idle, rising.
     idle: Vec<StableId>,
+    /// Each unit of the bot whose action has begun, by stable id, with the action, the units
+    /// rising.
+    begun: Vec<(StableId, ActionId)>,
     orders: Vec<ThinkOrder>,
     inputs: Vec<ThinkInput>,
 }
 
 /// What a bot's think reads of its units that only the world's systems tell, which its driver
 /// writes before the think: each unit, by stable id, with each action of its slots it may start,
-/// the units rising, and the units that stand idle, rising (03-game-scripting.md, A bot reads what
-/// its units may start; 04-capabilities/control.md, A bot gathers).
+/// the units rising, the units that stand idle, rising, and each unit whose action has begun, with
+/// the action, the units rising (03-game-scripting.md, A bot reads what its units may start;
+/// 04-capabilities/control.md, A bot gathers).
 #[derive(Debug)]
 pub struct BotFacts<'a> {
     pub startable: &'a mut Vec<(StableId, ActionId)>,
     pub idle: &'a mut Vec<StableId>,
+    pub begun: &'a mut Vec<(StableId, ActionId)>,
 }
 
 /// A mode input a bot's think sends, as a player sends one: the input's name, as the mode declares
@@ -93,6 +98,7 @@ impl BotCall {
         BotFacts {
             startable: &mut self.startable,
             idle: &mut self.idle,
+            begun: &mut self.begun,
         }
     }
 
@@ -112,9 +118,29 @@ impl BotCall {
         Some(cost.map_or(0, |cost| cost.amount))
     }
 
+    /// What the first action named `action`, of any package, aims at: `None` when no package names
+    /// such an action.
+    pub(crate) fn aim(&self, action: &str) -> Option<&Aim> {
+        let &id = self.actions.actions_named(action).first()?;
+        Some(
+            &(self.actions.get(id))
+                .expect("a named action is in the book")
+                .aim,
+        )
+    }
+
     /// Whether the unit `id` stood idle as the think began.
     pub(crate) fn idle(&self, id: StableId) -> bool {
         self.idle.binary_search(&id).is_ok()
+    }
+
+    /// The action the unit `id` had begun as the think began, none for none.
+    pub(crate) fn begun(&self, id: StableId) -> Option<ActionId> {
+        let at = self
+            .begun
+            .binary_search_by_key(&id, |&(unit, _)| unit)
+            .ok()?;
+        Some(self.begun[at].1)
     }
 
     /// The actions the unit `id` may start, as its think began.

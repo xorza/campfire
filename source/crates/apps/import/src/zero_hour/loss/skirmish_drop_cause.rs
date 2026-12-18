@@ -16,6 +16,11 @@ pub enum SkirmishDropCause {
     NoResearch,
     /// A special power a script names of no action of the import.
     NoPower,
+    /// A command button a script names of which no unit type's command set made an action.
+    NoButton,
     /// A condition or an action of a kind the rules package's bot does not run, kept.
     NotRun,
+    /// A test that a special power completed, of a power an object's completion die completes as
+    /// it dies, which the bot does not see, kept.
+    Completes,
 }

@@ -165,6 +165,17 @@ impl PanelButtons {
         cursors
     }
 
+    /// Each producer whose buttons made an action of the button `name`, with the action, by the
+    /// producer's name.
+    pub(crate) fn made_by<'s>(
+        &'s self,
+        name: &'s str,
+    ) -> impl Iterator<Item = (&'s TypeName, &'s DeclaredName)> + 's {
+        (self.made.iter())
+            .filter(move |((_, button), _)| button == name)
+            .map(|((producer, _), action)| (producer, action))
+    }
+
     /// The action `producer`'s buttons made of the button `name`, when they made one.
     pub(crate) fn made_of(&self, producer: &TypeName, name: &str) -> Option<DeclaredName> {
         self.made.get(&(producer.clone(), name.to_owned())).cloned()
@@ -245,6 +256,7 @@ impl PanelButtons {
             | ButtonCommand::HijackVehicle
             | ButtonCommand::ConvertToCarBomb
             | ButtonCommand::FireWeapon
+            | ButtonCommand::HackInternet
             | ButtonCommand::Other => None,
         };
         let placed = match (action, command) {
@@ -551,6 +563,22 @@ impl PanelImport {
 pub(crate) struct FoundImage {
     pub(crate) path: ArchivePath,
     pub(crate) rect: PixelRect,
+}
+
+#[cfg(test)]
+pub(crate) mod samples {
+    use campfire_common::DeclaredName;
+
+    use crate::zero_hour::rules::type_name::TypeName;
+    use crate::zero_hour::stages::panel_import::PanelButtons;
+
+    impl PanelButtons {
+        /// Records that `producer`'s button `button` made `action`, placed nowhere.
+        pub(crate) fn made_sample(&mut self, producer: TypeName, button: &str, action: &str) {
+            let action = DeclaredName::new(action).unwrap();
+            self.made.insert((producer, button.to_owned()), action);
+        }
+    }
 }
 
 #[cfg(test)]

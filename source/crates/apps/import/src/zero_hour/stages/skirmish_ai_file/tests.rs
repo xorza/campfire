@@ -152,7 +152,17 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             mines,
             "power_superweaponclustermines_2",
         )
-        .with_power("chinacommandcenter", mines, "power_superweaponclustermines");
+        .with_power("chinacommandcenter", mines, "power_superweaponclustermines")
+        .with_button(
+            "americapowerplant",
+            "Command_UpgradeControlRods",
+            "research_upgrade_americaadvancedcontrolrods",
+        )
+        .with_button(
+            "americapowerplant_hole",
+            "Command_UpgradeControlRods",
+            "research_upgrade_americaadvancedcontrolrods_2",
+        );
     let sources = SkirmishAiSources {
         rules: &rules,
         start: &start,
@@ -270,7 +280,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     // Each parameter by its type: the counter's name, the comparison's operator, the integer,
     // the object type's unit type, the point, the perk, the science of no perk lost, the
     // upgrade's modifier, the upgrade of no research lost, the flag, the real, the paths in
-    // lower case, the power by its own name and the power of no action lost.
+    // lower case, the power by its own name, the power of no action lost, the button by its own
+    // name and the button of no action lost.
     let text = |text: &str| AiParam::Text(text.to_owned());
     let lost = |lost: &str| {
         AiParam::Lost(LostName {
@@ -313,6 +324,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             text("tank3 path"),
             text("SuperweaponClusterMines"),
             lost("SuperweaponGone"),
+            text("Command_UpgradeControlRods"),
+            lost("Command_Gone"),
         ]
     );
     // The mines keep their actions in order, each once, their cursor's radius and their aim.
@@ -328,6 +341,23 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
                 radius: Num::int(125),
                 aim: PowerAim::Mines,
             }
+        )])
+    );
+    // The control rods' button, of the action each type whose command set holds it made.
+    assert_eq!(
+        file.buttons,
+        BTreeMap::from([(
+            "Command_UpgradeControlRods".to_owned(),
+            BTreeMap::from([
+                (
+                    name("americapowerplant"),
+                    name("research_upgrade_americaadvancedcontrolrods")
+                ),
+                (
+                    name("americapowerplant_hole"),
+                    name("research_upgrade_americaadvancedcontrolrods_2")
+                ),
+            ])
         )])
     );
     let group = &america.groups[0];
@@ -361,6 +391,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             dropped("SCIENCE_Gone", SkirmishDropCause::NoPerk),
             dropped("Upgrade_Gone", SkirmishDropCause::NoResearch),
             dropped("SuperweaponGone", SkirmishDropCause::NoPower),
+            dropped("Command_Gone", SkirmishDropCause::NoButton),
             dropped("move_to", SkirmishDropCause::NotRun),
             dropped("AmericaVehicleHumvee", SkirmishDropCause::NoType),
             dropped("AmericaPatriotBattery", SkirmishDropCause::NoObject),
@@ -402,6 +433,7 @@ fn a_text_that_reads_as_a_number_is_refused() {
         losses: &mut losses,
         structures: BTreeMap::new(),
         powers: BTreeMap::new(),
+        buttons: BTreeMap::new(),
     };
     assert_eq!(names.text("Top").unwrap(), "Top");
     assert!(matches!(

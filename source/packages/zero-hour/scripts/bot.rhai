@@ -320,6 +320,7 @@ fn skirmish(ctx, me, faction, home, ai) {
     this.acquire_enemy(ctx, me, home);
     this.match_base(ctx, home);
     this.refresh_teams(ctx);
+    this.note_triggers(ctx);
     this.run_scripts(ctx, ai.get("scripts"), 0);
     let groups = ai.get("groups");
     for g in 0..groups.len() {
@@ -365,8 +366,10 @@ fn skirmish(ctx, me, faction, home, ai) {
 // finds one; the length of the map's diagonal, a search of which reaches the whole map, as
 // `REALLY_FAR` does; the unit types of the holes its structures leave; the tech buildings the map
 // places, the unit types of a tunnel, each test of a tech building near by its script and params,
-// as the condition keeps its first answer, the script that runs, and the foe its tunnels share, as
-// `TunnelTracker` keeps its nemesis. The scripts lie flat,
+// as the condition keeps its first answer, the script that runs, the foe its tunnels share, as
+// `TunnelTracker` keeps its nemesis, the power of each action whose trigger its scripts test, the
+// powers its units triggered and the actions they began, and whether a wait holds. The scripts
+// lie flat,
 // the top ones first, as `findScript` and `findGroup` find the first of a name.
 fn begin(ctx, ai) {
     let level = ctx.params.level;
@@ -388,9 +391,11 @@ fn begin(ctx, ai) {
         priority.push(teams.at(t).get("priority"));
         pc_next.push(0);
     }
+    let triggers = [];
     let top = ai.get("scripts");
     for at in 0..top.len() {
         let script = top.at(at);
+        triggers += triggered_powers(script);
         names.push(script.get("name"));
         active.push(script.get("active"));
         runs.push(script_runs(script, level));
@@ -407,11 +412,22 @@ fn begin(ctx, ai) {
         let scripts = group.get("scripts");
         for at in 0..scripts.len() {
             let script = scripts.at(at);
+            triggers += triggered_powers(script);
             names.push(script.get("name"));
             active.push(script.get("active"));
             runs.push(script_runs(script, level));
             next.push(0);
             owner.push(g);
+        }
+    }
+    let trigger_of = #{};
+    for power in triggers {
+        let held = ctx.data.get("powers").get(power);
+        let actions = if held != () { held.get("actions") };
+        if actions != () {
+            for at in 0..actions.len() {
+                trigger_of[actions.at(at)] = power;
+            }
         }
     }
     let base = [];
@@ -485,8 +501,26 @@ fn begin(ctx, ai) {
         warehouse: (), defense: #{ front: 0, flank: 0, angles: angles }, costs: #{},
         garrisons: garrisons, named: named, far: ctx.map.min.distance_to(ctx.map.max),
         hole_kinds: holes, tech_sites: tech_sites, tunnel_kinds: tunnels, cached: #{},
-        script_i: -1, tunnel_foe: (),
+        script_i: -1, tunnel_foe: (), trigger_of: trigger_of, triggered: [], begun: #{},
+        waits: false,
     };
+}
+
+// The powers whose trigger the conditions of `script` test, by name.
+fn triggered_powers(script) {
+    let powers = [];
+    let lists = script.get("conditions");
+    for at in 0..lists.len() {
+        let list = lists.at(at);
+        for c in 0..list.len() {
+            let condition = list.at(c);
+            let power = condition.get("params").text_at(1);
+            if condition.get("kind") == "player_triggered_special_power" && power != () {
+                powers.push(power);
+            }
+        }
+    }
+    powers
 }
 
 
@@ -675,6 +709,19 @@ fn holds(ctx, condition) {
         }
         "team_has_units" => this.team_has_units(p.at(0)),
         "named_not_destroyed" => this.named_unit(ctx, p.at(0)) != (),
+        "player_triggered_special_power" => {
+            let at = this.triggered.index_of(p.text_at(1));
+            if this.side(p.at(0)) == this.seen.me && at >= 0 {
+                this.triggered.remove(at);
+                true
+            } else {
+                false
+            }
+        }
+        // A power completes only as an object of its completion dies, which the bot does not
+        // see; the import writes down a test of a power one completes (skirmish-ai.md, A power
+        // completes as its object dies).
+        "player_completed_special_power" => false,
         "skirmish_special_power_ready" => {
             this.side(p.at(0)) == this.seen.me && this.power_ready(ctx, p.text_at(1)) != ()
         }
@@ -845,7 +892,8 @@ fn act(ctx, actions) {
 // do nothing. A team guards an area at its center, attacks one by an attack-move to its center,
 // and hunts, with or without its command button, as `hunt_with` (skirmish-ai.md, A team's orders
 // are the engine's); it enters, garrisons, loads, crews and leaves as the engine's entries do
-// (skirmish-ai.md, A team enters by the engine's entries).
+// (skirmish-ai.md, A team enters by the engine's entries); and it uses a command button by the
+// action its type made of it (skirmish-ai.md, A command button is its type's action).
 fn act_one(ctx, action) {
     let p = action.get("params");
     switch action.get("kind") {
@@ -998,6 +1046,19 @@ fn act_one(ctx, action) {
             if at >= 0 {
                 this.teams[at].nemesis = ();
             }
+        }
+        "team_use_commandbutton_ability" => {
+            this.use_button(ctx, this.members_named(p.at(0)), p.text_at(1), num(100));
+        }
+        "team_partial_use_commandbutton" => {
+            this.use_button(ctx, this.members_named(p.at(1)), p.text_at(2), p.at(0));
+        }
+        "team_all_use_commandbutton_on_nearest_objecttype" => {
+            this.use_button_at(ctx, this.members_named(p.at(0)), p.text_at(1), p.text_at(2));
+        }
+        // Waits, as a sequential script's action, while a member is not ready.
+        "skirmish_wait_for_commandbutton_available_all" => {
+            this.waits = !this.button_ready(ctx, this.members_named(p.at(1)), p.text_at(2));
         }
         "skirmish_fire_special_power_at_most_cost" => {
             if this.side(p.at(0)) == this.seen.me {
@@ -2149,6 +2210,136 @@ fn exit_all(ctx, id) {
     }
 }
 
+// The living members of the team the name `name` names: its player's default team,
+// `teamSkirmish<side>`, each of its units no instance holds, as `getTeamNamed` finds the default
+// team that keeps every object no other team took; else the instance `team_named` names.
+fn members_named(name) {
+    if name != `teamSkirmish${this.seen.ai.get("side")}` {
+        return this.units_of(this.team_named(name));
+    }
+    let units = [];
+    for unit in this.seen.me.units {
+        if !(`${unit.id}` in this.seen.team_of) {
+            units.push(unit);
+        }
+    }
+    units
+}
+
+// The action of the button `button` that the unit type `kind` made, as the data's `buttons`
+// keeps each; `()` with none (skirmish-ai.md, A command button is its type's action).
+fn button_action(button, kind) {
+    let made = if button != () { this.seen.data.get("buttons").get(button) };
+    if made != () { made.get(kind) }
+}
+
+// Has the first `percent` of `units` whose type made a no-target action of the button `button`
+// that each may start do it, as `doTeamPartialUseCommandButton` takes the members it is valid to
+// use on, its count rounded down as `(Int)(percentage / 100 * count)`, and as
+// `groupDoCommandButton`, of every member, refuses a member whose `doCommandButton` cannot.
+fn use_button(ctx, units, button, percent) {
+    let valid = [];
+    for unit in units {
+        let action = this.button_action(button, unit.unit_type);
+        if action != () && ctx.aim(action) == "none" && ctx.can_start(unit, action) {
+            valid.push(#{ unit: unit, made: action });
+        }
+    }
+    let count = (percent * valid.len() / 100).floor();
+    for at in 0..valid.len() {
+        if at >= count {
+            break;
+        }
+        let slot = #{ slot: valid[at].made, target: "none" };
+        ctx.order([valid[at].unit], #{ orders: #{ slot: slot } });
+        this.given = true;
+    }
+}
+
+// Has `units` do the button `button` at the unit of the type, or of a type of the object list,
+// `what` nearest their center that the first of them whose type made an action of it sees, of an
+// enemy or a neutral player, as `doTeamUseCommandButtonOnNearestObjectType`: each member whose type
+// made its action, which aims at that unit, or at its point; nothing of none. The order's own test
+// takes the target, as the original's filter takes a valid one (skirmish-ai.md, A command button
+// is its type's action).
+fn use_button_at(ctx, units, button, what) {
+    let source = ();
+    for unit in units {
+        if this.button_action(button, unit.unit_type) != () {
+            source = unit;
+            break;
+        }
+    }
+    if source == () || what == () {
+        return;
+    }
+    let kinds = this.lists[what] ?? [what];
+    let center = this.team_center(units);
+    let best = ();
+    let distance = 0;
+    for unit in ctx.find_visible(source, center, this.far, "enemies") {
+        let to = center.distance_to(unit.position);
+        if kinds.contains(unit.unit_type) && (best == () || to < distance) {
+            best = unit;
+            distance = to;
+        }
+    }
+    if best == () {
+        return;
+    }
+    for unit in units {
+        let action = this.button_action(button, unit.unit_type);
+        let aim = if action != () { ctx.aim(action) };
+        let target = if aim == "unit" {
+            #{ id: best.id }
+        } else if aim == "point" {
+            #{ point: [best.position.x, best.position.z] }
+        };
+        if target != () {
+            ctx.order([unit], #{ orders: #{ slot: #{ slot: action, target: target } } });
+            this.given = true;
+        }
+    }
+}
+
+// Whether each of `units` whose type made an action of the button `button` may start it, as
+// `evaluateSkirmishCommandButtonIsReady` asks each member of its power whether the power is
+// ready; a cast at a unit is ready but for its target.
+fn button_ready(ctx, units, button) {
+    for unit in units {
+        let action = this.button_action(button, unit.unit_type);
+        if action != () && !ctx.can_start(unit, action) {
+            return false;
+        }
+    }
+    true
+}
+
+// Notes each power whose trigger the scripts test that a unit of the bot began, once as it
+// begins, as `SpecialPowerModule::aboutToDoSpecialPower` tells the script engine, each test of a
+// trigger taking one; the 64 latest are kept (skirmish-ai.md, A power triggers as its action
+// begins).
+fn note_triggers(ctx) {
+    if this.trigger_of.is_empty() {
+        return;
+    }
+    let begun = #{};
+    for unit in this.seen.me.units {
+        let action = ctx.begun(unit);
+        if action != () && action in this.trigger_of {
+            let key = `${unit.id}`;
+            begun[key] = action;
+            if this.begun[key] != action {
+                this.triggered.push(this.trigger_of[action]);
+            }
+        }
+    }
+    this.begun = begun;
+    while this.triggered.len() > 64 {
+        this.triggered.remove(0);
+    }
+}
+
 // The tables of `list` by their `key`, from the least, a tie in their order, as a stable sort.
 fn by_least(list, key) {
     let sorted = [];
@@ -2765,7 +2956,8 @@ fn team_idle(ctx, id) {
 
 // Each team's sequential scripts, as `evaluateAndProgressAllSequentialScripts`: while the team
 // idles, the next action of its first script runs, and the next after it while the team still
-// idles, which a team the action ordered does only at the next think; a script past its last
+// idles, which a team the action ordered does only at the next think; a wait that holds runs
+// again at the next think, as `m_dontAdvanceInstruction` keeps it; a script past its last
 // action ends, and the next queued begins. A team with no living member loses its scripts.
 fn sequential(ctx) {
     for id in this.instances_of_all() {
@@ -2798,9 +2990,18 @@ fn sequential(ctx) {
             this.calling = -1;
             this.cond = id;
             this.given = false;
+            this.waits = false;
             this.act_one(ctx, actions.at(next));
             this.calling = calling;
             this.cond = cond;
+            if this.waits {
+                this.waits = false;
+                at = this.slot(id);
+                if at >= 0 && !this.teams[at].seq.is_empty() {
+                    this.teams[at].seq[0].at = next - 1;
+                }
+                break;
+            }
             if this.given {
                 break;
             }

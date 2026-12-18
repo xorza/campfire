@@ -104,8 +104,8 @@ impl SupplyImport {
     }
 
     /// The hack of `object`, a unit type of `cx`'s names, when it is a hacker that walks: its
-    /// action's name, which goes in its command slots; its parts the engine does not hold are
-    /// dropped (04-capabilities/actions.md, A channel with no end).
+    /// action's name, which goes in its command slots and its hack button makes; its parts the
+    /// engine does not hold are dropped (04-capabilities/actions.md, A channel with no end).
     pub(crate) fn hack<'r>(
         &mut self,
         cx: &mut ProductionCx<'r, '_>,

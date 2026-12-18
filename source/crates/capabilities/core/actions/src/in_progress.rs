@@ -107,6 +107,25 @@ impl InProgress {
         }
     }
 
+    /// Whether its action has begun: an attack, a started order, a charge or a channel; not an
+    /// order still checked or walking in range, nor a wind-down, whose channel has ended.
+    pub const fn begun(self) -> bool {
+        match self {
+            Self::Attack { .. }
+            | Self::Order {
+                phase: OrderPhase::Started(_),
+                ..
+            }
+            | Self::Charge { .. }
+            | Self::Channel { .. } => true,
+            Self::Order {
+                phase: OrderPhase::Ordered | OrderPhase::Approaching,
+                ..
+            }
+            | Self::WindDown { .. } => false,
+        }
+    }
+
     /// The call of a channel, at its action and rank; none of anything else.
     pub const fn channel_call(self) -> Option<ChannelCall> {
         match self {

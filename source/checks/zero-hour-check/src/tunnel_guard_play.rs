@@ -11,15 +11,20 @@ use crate::match_play::{MatchPlay, PlayTools};
 use crate::pins::{HZ, TunnelGuardSteps};
 use crate::skirmish_ai_play::SkirmishAiPlay;
 
-/// The tick America's tanks set out: past GLA's tunnel guard filled its first tunnel.
+/// The tick America's army sets out: past GLA's tunnel guard filled its first tunnel.
 const ATTACK_TICK: u64 = HZ * 330;
 
-/// The ticks the play runs past `ATTACK_TICK`: past the tanks' end and the guard's return.
+/// The ticks the play runs past `ATTACK_TICK`: past the army's end and the guard's return.
 const FIGHT_TICKS: u64 = HZ * 110;
 
-/// GLA's tunnel, and America's tanks that attack-move to the first.
+/// GLA's tunnel, and America's ground army that attack-moves to the first: its tanks and its
+/// Humvees, as what its bot trains of each depends on the upgrades its scripts research.
 const TUNNEL: &str = "glatunnelnetwork";
-const TANKS: [&str; 2] = ["americatankcrusader", "americatankpaladin"];
+const ARMY: [&str; 3] = [
+    "americatankcrusader",
+    "americatankpaladin",
+    "americavehiclehumvee",
+];
 
 /// GLA's player slot in the play's match, and America's.
 const GLA: u32 = 2;
@@ -27,8 +32,8 @@ const AMERICA: u32 = 0;
 
 /// GLA's tunnel guard at the hard level, on Tournament Tundra against America's hard bot and
 /// China's medium one (skirmish-ai.md, A tunnel guard waits inside): at `ATTACK_TICK` America's
-/// bot sends its tanks to GLA's first tunnel, and the play pins how many ride GLA's tunnels then,
-/// the ms until the first leaves, the fewest that ride while the tanks are about, how many ride
+/// bot sends its army to GLA's first tunnel, and the play pins how many ride GLA's tunnels then,
+/// the ms until the first leaves, the fewest that ride while the army is about, how many ride
 /// `FIGHT_TICKS` after the order, and what GLA's orders dropped.
 #[derive(Debug)]
 pub(crate) struct TunnelGuardPlay;
@@ -67,9 +72,9 @@ impl TunnelGuardPlay {
             to: GroundPoint { x: at.x, z: at.z },
         };
         let mut orders = Vec::new();
-        for name in TANKS {
-            let tanks = play.owned(name, AMERICA)?;
-            orders.extend(tanks.into_iter().map(|tank| Order::one(tank, attack)));
+        for name in ARMY {
+            let units = play.owned(name, AMERICA)?;
+            orders.extend(units.into_iter().map(|unit| Order::one(unit, attack)));
         }
         play.order_by_bot(AMERICA, &orders);
         let (mut least, mut first_out) = (inside, None);

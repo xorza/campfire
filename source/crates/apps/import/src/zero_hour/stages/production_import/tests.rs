@@ -388,7 +388,8 @@ const SUPPLY: &str = "Object Center\n\
      Behavior = SpawnBehavior M2\n  SpawnNumber = 0\n  SpawnTemplateName = Guard\n End\n\
     End\n\
     Object Helix\n Locomotor = SET_NORMAL JetWings\n Behavior = ChinookAIUpdate M1\n End\nEnd\n\
-    Object Hacker\n Locomotor = SET_NORMAL TankTreads\n Behavior = HackInternetAIUpdate M1\n\
+    Object Hacker\n Locomotor = SET_NORMAL TankTreads\n CommandSet = HackerSet\n\
+     Behavior = HackInternetAIUpdate M1\n\
       UnpackTime = 7900\n  PackTime = 2100\n  PackUnpackVariationFactor = 0.5\n\
       CashUpdateDelay = 2000\n  CashUpdateDelayFast = 1800\n  RegularCashAmount = 5\n\
       VeteranCashAmount = 6\n  EliteCashAmount = 8\n  HeroicCashAmount = 10\n\
@@ -399,13 +400,15 @@ const SUPPLY: &str = "Object Center\n\
 
 const SETS: &str = "CommandSet CenterSet\n 1 = Command_Truck\n 2 = Command_Jeep\n\
                       3 = Command_Kite\n 4 = Command_Mob\nEnd\n\
-                    CommandSet HelipadSet\n 1 = Command_Heli\nEnd\n";
+                    CommandSet HelipadSet\n 1 = Command_Heli\nEnd\n\
+                    CommandSet HackerSet\n 1 = Command_Internet\nEnd\n";
 
 const BUTTONS: &str = "CommandButton Command_Truck\n Command = UNIT_BUILD\n Object = Truck\nEnd\n\
                        CommandButton Command_Jeep\n Command = UNIT_BUILD\n Object = Jeep\nEnd\n\
                        CommandButton Command_Kite\n Command = UNIT_BUILD\n Object = Kite\nEnd\n\
                        CommandButton Command_Heli\n Command = UNIT_BUILD\n Object = Heli\nEnd\n\
-                       CommandButton Command_Mob\n Command = UNIT_BUILD\n Object = Mob\nEnd\n";
+                       CommandButton Command_Mob\n Command = UNIT_BUILD\n Object = Mob\nEnd\n\
+                       CommandButton Command_Internet\n Command = HACK_INTERNET\nEnd\n";
 
 #[test]
 fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of_money() {
@@ -555,10 +558,14 @@ fn docks_centers_gatherers_and_free_units_take_the_originals_numbers_in_boxes_of
     // by half each way, then a channel of no end that pays its regular 5 of money each 2,000 ms,
     // 60 frames, and makes an order wait its pack, 2,100 ms, 63 frames. The lamer, of no unpack,
     // no pack and no cash, pays 1, as the original falls through its levels to it, and spreads
-    // nothing, as its windup is none.
+    // nothing, as its windup is none. Its hack button makes the hack, which it holds once.
     assert_eq!(
         additions.commands(&name("Hacker")),
         [declared("hack_hacker")]
+    );
+    assert_eq!(
+        import.panel.made_of(&name("Hacker"), "Command_Internet"),
+        Some(declared("hack_hacker"))
     );
     let hack = |windup_ms: Option<i64>, tick_ms: i64, wind_down_ms: Option<i64>, cash| {
         let ms = |ms: Option<i64>| ms.map(|ms| Ranked::One(Number::from(ms)));

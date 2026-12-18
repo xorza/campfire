@@ -403,6 +403,42 @@ fn a_paced_bot_thinks_in_its_phase_and_waits_out_a_spent_budget() {
 }
 
 #[test]
+fn a_bots_think_reads_what_an_action_aims_at_and_what_its_units_began() {
+    // The lancer's fan aims in a direction, its quake at a point, its snare at none and its attack
+    // at a unit; no package names `gone`. Once the hero learned its abilities, the first think
+    // finds no action begun and orders the fan, of a windup of 4 ticks; the next finds the fan
+    // begun, as its cooldown keeps it from starting again, and stops the hero.
+    let script = r#"
+fn on_bot_think(ctx) {
+    let aims = [ctx.aim("fan"), ctx.aim("quake"), ctx.aim("snare"), ctx.aim("attack")];
+    if aims != ["direction", "point", "none", "unit"] || ctx.aim("gone") != () {
+        return;
+    }
+    let hero = ctx.own_units(ctx.params.hero);
+    let begun = ctx.begun(hero[0]);
+    if begun == "fan" {
+        ctx.order(hero, #{ orders: "stop" });
+    } else if begun == () && ctx.can_start(hero[0], "fan") {
+        ctx.order(hero, #{ orders: #{ slot: #{ slot: "fan", target: #{ point: [5, 0] } } } });
+    }
+}
+"#;
+    let tree = proving(script);
+    let (packages, mut fixed) = (
+        tree.packages(),
+        FixedSession::new(tree.packages(), 2).start(),
+    );
+    fixed.step();
+    let first = think(&packages, &mut fixed, 100_000).unwrap();
+    assert_eq!(first.sent.len(), 1);
+    let _ = fixed.send(0, Tick::new(1), &Order::payload(&first.sent));
+    fixed.step();
+    let second = think(&packages, &mut fixed, 100_000).unwrap();
+    assert_eq!(second.sent.len(), 1);
+    assert_ne!(second.sent, first.sent);
+}
+
+#[test]
 fn a_bots_think_reads_which_of_its_units_stand_idle() {
     // The bot walks its hero to (5, 5) while it stands idle. The first think finds it idle and
     // orders the walk; once the walk applies, the hero has a destination, and the next think

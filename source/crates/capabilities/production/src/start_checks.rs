@@ -2,7 +2,7 @@ use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::query::{Allow, Has, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionKind, ActionSlots, ActionTarget, Caster, CheckRank,
+    ActionBook, ActionCheck, ActionKind, ActionSlots, ActionTarget, Aim, Caster, CheckRank,
     PlayerCooldowns, Purse, SlotAim, SlotTimes, StartChecked, UseGroup,
 };
 use campfire_common::Tick;
@@ -61,10 +61,10 @@ impl StartChecks<'_, '_> {
     /// use group keep it from it; a train or a research also finds room in its unit's queue, a
     /// train with supply room under its player's cap and, at a place, a free place, a research its
     /// modifier neither held nor queued, and a train, a research or a build its player meeting its
-    /// `requires`. A build's place and a cast's point are their orders', which this tests not.
-    /// False for any other action, a cast that aims at a unit, a unit that is gone, and a train, a
-    /// research or a build in a match with no production or before its first tick, whose holdings
-    /// count no unit yet.
+    /// `requires`. A build's place, a cast's point and a cast's unit are their orders', which this
+    /// tests not, so a cast at a unit may start when it is ready but for its target. False for any
+    /// other action, a unit that is gone, and a train, a research or a build in a match with no
+    /// production or before its first tick, whose holdings count no unit yet.
     pub fn may_start(&self, id: StableId, slot: u8, now: Tick) -> bool {
         let Some(entity) = self.index.get(id) else {
             return false;
@@ -80,8 +80,7 @@ impl StartChecks<'_, '_> {
         };
         let target = match action.kind {
             ActionKind::Train | ActionKind::Research => ActionTarget::None,
-            // A cast of no target takes none whatever its order names; one at a unit refuses a
-            // point.
+            // A cast of no target takes none whatever its order names.
             ActionKind::Build | ActionKind::Cast => ActionTarget::Point(at.get()),
             _ => return false,
         };
@@ -98,12 +97,15 @@ impl StartChecks<'_, '_> {
             relation: |_| Relation::Friendly,
             living: |_| None,
         };
+        if action.kind == ActionKind::Cast {
+            return match action.aim {
+                Aim::Unit { .. } => times.ready_for(&check),
+                _ => times.start(check, None).is_some(),
+            };
+        }
         let Some(StartChecked { checked, .. }) = times.start(check, None) else {
             return false;
         };
-        if action.kind == ActionKind::Cast {
-            return true;
-        }
         let holdings = self
             .holdings
             .as_deref()

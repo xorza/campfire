@@ -137,9 +137,9 @@ impl<S: TeamSight> BotView<'_, '_, S> {
 
     /// Puts in `facts` what the units of the player of `player_slot` are in tick `now`: each train
     /// and build each may start, as the order's own checks find them, by unit, rising, then by
-    /// slot; and each that stands idle, with no action under way, no target, no destination, no
+    /// slot; each that stands idle, with no action under way, no target, no destination, no
     /// gather loop, no build order, no repair and no dock order (04-capabilities/control.md, A
-    /// bot gathers).
+    /// bot gathers); and each whose action has begun, with the action, by unit, rising.
     pub(crate) fn facts(
         &self,
         player_slot: PlayerSlot,
@@ -150,19 +150,28 @@ impl<S: TeamSight> BotView<'_, '_, S> {
         let BotFacts {
             startable: starts,
             idle,
+            begun,
         } = facts;
         self.players.owned(player_slot, owned);
         starts.clear();
         idle.clear();
+        begun.clear();
         idle.extend(owned.iter().copied().filter(|&id| self.idle(id)));
         for &id in &*owned {
-            let Some((.., Some(slots), _, _)) = self
-                .index
-                .get(id)
-                .and_then(|entity| self.units.get(entity).ok())
-            else {
+            let Some(entity) = self.index.get(id) else {
                 continue;
             };
+            let Ok((.., Some(slots), _, _)) = self.units.get(entity) else {
+                continue;
+            };
+            let progress =
+                (self.orders.get(entity).ok()).and_then(|(progress, ..)| progress?.in_progress());
+            if let Some(action) = progress
+                .filter(|underway| underway.begun())
+                .and_then(|underway| slots.slot(underway.slot())?.action)
+            {
+                begun.push((id, action));
+            }
             let held = slots
                 .indexed()
                 .filter_map(|(at, slot)| Some((at, slot.action?)));
@@ -173,7 +182,12 @@ impl<S: TeamSight> BotView<'_, '_, S> {
             }
         }
         debug_assert!(
-            starts.is_sorted_by_key(|&(id, _)| id) && idle.is_sorted(),
+            starts.is_sorted_by_key(|&(id, _)| id),
+            "the units of a bot's facts rise"
+        );
+        debug_assert!(idle.is_sorted(), "the units of a bot's facts rise");
+        debug_assert!(
+            begun.is_sorted_by_key(|&(id, _)| id),
             "the units of a bot's facts rise"
         );
     }

@@ -1388,7 +1388,7 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
     };
     assert_eq!(held(&game).ready_at(power), Tick::new(30));
     // In tick 1 the second may start neither Power nor Twin, which its player keeps under Power,
-    // and player 1's may; Flare starts, and Bolt, at a unit, is not listed.
+    // and player 1's may; Flare starts, and Bolt, at a unit, is ready but for its target.
     let may_start = |game: &mut Match, unit, slots: &[u8]| {
         let now = game.resource::<SimTick>().end();
         let mut checks = SystemState::<StartChecks<'_, '_>>::new(game);
@@ -1400,7 +1400,7 @@ fn a_cooldown_its_player_keeps_is_shared_by_its_units_through_a_restore_a_cut_an
     };
     assert_eq!(
         may_start(&mut game, second, &[0, 3, 4, 5]),
-        [false, false, true, false]
+        [false, false, true, true]
     );
     assert_eq!(may_start(&mut game, other, &[0, 3]), [true, true]);
     Abilities::casts(

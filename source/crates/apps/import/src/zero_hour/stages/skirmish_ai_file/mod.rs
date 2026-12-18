@@ -38,8 +38,11 @@ pub(crate) mod ai_script;
 /// does not see, the tech buildings, the structures of `KindOf =
 /// TECH_BUILDING`, which a script's test of them near its base finds
 /// (`evaluateSkirmishPlayerTechBuildingWithinDistancePerimeter`), the tunnels, the structures of a
-/// `TunnelContain`, which a team guards from (`AITNGuardMachine`), and each special power its
-/// scripts name, by the game's name of it, as a script's parameter names it.
+/// `TunnelContain`, which a team guards from (`AITNGuardMachine`), each special power its
+/// scripts name, by the game's name of it, as a script's parameter names it, and each command
+/// button its scripts name, by its name, the action it made of each unit type whose command set
+/// holds it, as `doTeamUseCommandButtonAbility` has each member that holds it do it
+/// (skirmish-ai.md, A command button is its type's action).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkirmishAiFile {
     pub(crate) values: AiValues,
@@ -50,6 +53,7 @@ pub struct SkirmishAiFile {
     pub(crate) tech_buildings: Vec<DeclaredName>,
     pub(crate) tunnels: Vec<DeclaredName>,
     pub(crate) powers: BTreeMap<String, AiPower>,
+    pub(crate) buttons: BTreeMap<String, BTreeMap<DeclaredName, DeclaredName>>,
 }
 
 /// A special power, as the AI fires it: the actions each producer's button of it made, in order,
@@ -214,6 +218,8 @@ pub(crate) struct AiNames<'a> {
     structures: BTreeMap<DeclaredName, AiStructure>,
     /// Each power a name resolved to, as the file's `powers`.
     powers: BTreeMap<String, AiPower>,
+    /// Each command button a name resolved to, as the file's `buttons`.
+    buttons: BTreeMap<String, BTreeMap<DeclaredName, DeclaredName>>,
 }
 
 impl SkirmishAiFile {
@@ -237,6 +243,7 @@ impl SkirmishAiFile {
             losses,
             structures: BTreeMap::new(),
             powers: BTreeMap::new(),
+            buttons: BTreeMap::new(),
         };
         let mut factions = BTreeMap::new();
         for faction in &sources.start.factions {
@@ -331,6 +338,7 @@ impl SkirmishAiFile {
             tech_buildings,
             tunnels,
             powers: names.powers,
+            buttons: names.buttons,
         })
     }
 }

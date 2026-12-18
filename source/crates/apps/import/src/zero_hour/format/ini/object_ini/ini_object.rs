@@ -146,6 +146,9 @@ pub(crate) struct IniObject {
     pub(super) radius_decal: bool,
     /// Its `UpgradeDie`s, in the order it gives them.
     pub(super) upgrade_dies: Vec<IniUpgradeDie>,
+    /// The special power each of its `SpecialPowerCompletionDie`s completes as it dies, in the
+    /// order it gives them (`SpecialPowerCompletionDie::onDie`).
+    pub(super) completes: Vec<String>,
     /// Its `CreateObjectDie`s, in the order it gives them.
     pub(super) create_dies: Vec<IniCreateDie>,
     /// Its `InstantDeathBehavior`s, in the order it gives them.
@@ -346,6 +349,7 @@ impl IniObject {
             wanders: false,
             radius_decal: false,
             upgrade_dies: Vec::new(),
+            completes: Vec::new(),
             create_dies: Vec::new(),
             instant_deaths: Vec::new(),
             overcharge: None,
@@ -1007,6 +1011,11 @@ impl IniObject {
     /// Its `UpgradeDie`s, in the order it gives them.
     pub(crate) fn upgrade_dies(&self) -> &[IniUpgradeDie] {
         &self.upgrade_dies
+    }
+
+    /// The special power each of its `SpecialPowerCompletionDie`s completes as it dies.
+    pub(crate) fn completes(&self) -> &[String] {
+        &self.completes
     }
 
     /// Its `CreateObjectDie`s, in the order it gives them.

@@ -16,6 +16,7 @@ use campfire_values::{ActionId, Rank, Relation, Team, UnitTags};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::action::Action;
 use crate::action_book::ActionBook;
 use crate::action_cooldown::{ActionCooldown, PlayerCooling};
 use crate::action_slots::caster::Caster;
@@ -26,7 +27,7 @@ use crate::player_cooldowns::PlayerCooldowns;
 use crate::purse::Purse;
 use crate::range_fit::RangeFit;
 use crate::rank_toggle::RankToggle;
-use crate::rank_values::ChargeRule;
+use crate::rank_values::{ChargeRule, RankValues};
 use crate::slot_aim::SlotAim;
 use crate::targets::Targets;
 
@@ -73,6 +74,16 @@ pub struct ActionCheck<'b, 'a, R, L, P> {
     pub rank: CheckRank,
     pub relation: R,
     pub living: L,
+}
+
+/// An action a check found ready but for its target: its id, its action, the rank it read and
+/// that rank's values.
+#[derive(Debug)]
+struct ReadyAction<'b> {
+    id: ActionId,
+    action: &'b Action,
+    rank: Rank,
+    values: RankValues,
 }
 
 /// The rank a check reads an action's values at: its slot's, as a start checks, or the rank a
@@ -204,11 +215,25 @@ impl SlotTimes {
         Some(StartChecked { checked, reach })
     }
 
+    /// Whether `check`'s slot may start, as `start` finds it, but for its target, which it tests
+    /// not: so a bot asks whether a cast at a unit is ready, as Dota 2's `IsFullyCastable` and Zero
+    /// Hour's `CommandButton::isReady` ask it of no target.
+    pub fn ready_for(
+        &self,
+        check: &ActionCheck<
+            '_,
+            '_,
+            impl Fn(Team) -> Relation,
+            impl Fn(StableId) -> Option<LivingUnit>,
+            impl PoolPurse,
+        >,
+    ) -> bool {
+        self.ready_action(check).is_some()
+    }
+
     /// The action that `check`'s aim names, of a unit with `check`'s slots and these times, when it
-    /// may go on: its caster is not blocked from it, its slot holds a learned action that is ready
-    /// and, with charges, holds one, the purse affords its cost in each pool and player resource,
-    /// and its target is a living unit the action's filter selects, or the action takes none, which
-    /// drops any target the order named.
+    /// may go on: it is `ready_action`'s, and its target is a living unit the action's filter
+    /// selects, or the action takes none, which drops any target the order named.
     fn checked_action<'b>(
         &self,
         check: ActionCheck<
@@ -219,33 +244,57 @@ impl SlotTimes {
             impl PoolPurse,
         >,
     ) -> Option<CheckedAction<'b>> {
-        let ActionCheck {
-            book,
-            now,
-            caster,
-            slots,
-            player,
-            purse,
-            aim,
+        let ReadyAction {
+            id,
+            action,
             rank,
-            relation,
-            living,
-        } = check;
-        let (slot, time) = (slots.slot(aim.slot)?, self.slot(aim.slot)?);
-        if caster.blocked(Some(slot), book) {
+            values,
+        } = self.ready_action(&check)?;
+        let living = &check.living;
+        let target = action.start_target(check.aim.target, |target| {
+            living(target).map(|unit| ((check.relation)(unit.team), unit.tags))
+        })?;
+        Some(CheckedAction {
+            id,
+            target,
+            action,
+            rank,
+            values,
+        })
+    }
+
+    /// The action that `check`'s aim names, when all but its target lets it go on: its caster is
+    /// not blocked from it, its slot holds a learned action that is ready and, with charges, holds
+    /// one, and the purse affords its cost in each pool and player resource.
+    fn ready_action<'b>(
+        &self,
+        check: &ActionCheck<
+            'b,
+            '_,
+            impl Fn(Team) -> Relation,
+            impl Fn(StableId) -> Option<LivingUnit>,
+            impl PoolPurse,
+        >,
+    ) -> Option<ReadyAction<'b>> {
+        let (book, now) = (check.book, check.now);
+        let (slot, time) = (
+            check.slots.slot(check.aim.slot)?,
+            self.slot(check.aim.slot)?,
+        );
+        if check.caster.blocked(Some(slot), book) {
             return None;
         }
         let id = slot.action?;
-        let rank = match rank {
+        let rank = match check.rank {
             CheckRank::Slots => slot.rank?,
             CheckRank::Started(rank) => rank,
         };
         let action = book.get(id)?;
         let values = *action.values_at(rank)?;
-        let affords = purse.affords(&values.cost, action.resource_cost(rank));
+        let affords = (check.purse).affords(&values.cost, action.resource_cost(rank));
         let charged =
             values.charges.is_none() || time.charges.is_some_and(|charges| charges.count > 0);
-        let cooled = match (action.cooldown, player) {
+        let cooled = match (action.cooldown, check.player) {
             (ActionCooldown::Player(PlayerCooling { kept, .. }), Some(player)) => {
                 now >= player.ready_at(kept)
             }
@@ -254,12 +303,8 @@ impl SlotTimes {
         if now < time.ready_by(now) || !cooled || !affords || !charged {
             return None;
         }
-        let target = action.start_target(aim.target, |target| {
-            living(target).map(|unit| (relation(unit.team), unit.tags))
-        })?;
-        Some(CheckedAction {
+        Some(ReadyAction {
             id,
-            target,
             action,
             rank,
             values,

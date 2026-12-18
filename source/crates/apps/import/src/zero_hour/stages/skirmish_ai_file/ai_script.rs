@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use campfire_actions::ActionKind;
+use campfire_common::DeclaredName;
 use campfire_math::Num;
 use serde::Serialize;
 
@@ -183,9 +186,12 @@ impl AiCall {
     /// The comparisons, in the order of their numbers (`Parameter::LESS_THAN` to `NOT_EQUAL`).
     const COMPARISONS: [&str; 6] = ["<", "<=", "==", ">=", ">", "!="];
 
+    /// The kind of the test that a special power completed.
+    const COMPLETED: &str = "player_completed_special_power";
+
     /// The kinds of the conditions, then of the actions, that the rules package's bot runs,
     /// `packages/zero-hour/scripts/bot.rhai`, whose test finds each there.
-    pub(crate) const RUN: [&str; 71] = [
+    pub(crate) const RUN: [&str; 77] = [
         "condition_true",
         "flag",
         "counter",
@@ -210,6 +216,8 @@ impl AiCall {
         "supply_source_safe",
         "skirmish_value_in_area",
         "skirmish_tech_building_within_distance",
+        "player_triggered_special_power",
+        "player_completed_special_power",
         "objectlist_addobjecttype",
         "enable_script",
         "disable_script",
@@ -257,6 +265,10 @@ impl AiCall {
         "team_capture_nearest_unowned_faction_unit",
         "team_move_towards_nearest_object_type",
         "team_guard_in_tunnel_network",
+        "team_use_commandbutton_ability",
+        "team_partial_use_commandbutton",
+        "team_all_use_commandbutton_on_nearest_objecttype",
+        "skirmish_wait_for_commandbutton_available_all",
     ];
 
     /// The call of `call`, of the script `script`, its kind written down when the bot does not run
@@ -314,6 +326,9 @@ impl AiCall {
                 ParamType::Science => names.science(text),
                 ParamType::SpecialPower => names.power(text)?,
                 ParamType::Upgrade => names.upgrade(text),
+                ParamType::CommandButton
+                | ParamType::CommandButtonAbility
+                | ParamType::CommandButtonAllAbilities => names.button(text),
                 // (skirmish-ai.md, A path's label is lower case)
                 ParamType::WaypointPath | ParamType::SkirmishWaypointPath => AiParam::Text(
                     names
@@ -328,6 +343,20 @@ impl AiCall {
         let kind = call.kind.to_ascii_lowercase();
         if !Self::RUN.contains(&kind.as_str()) {
             (names.losses).drop(Dropped::of(&kind, SkirmishDropCause::NotRun));
+        }
+        // (skirmish-ai.md, A power completes as its object dies)
+        if kind == Self::COMPLETED {
+            for param in &call.params {
+                if let ScriptParam::Value {
+                    kind: ParamType::SpecialPower,
+                    text,
+                    ..
+                } = param
+                    && names.completes(text)
+                {
+                    (names.losses).drop(Dropped::of(text, SkirmishDropCause::Completes));
+                }
+            }
         }
         Ok(Self { kind, params })
     }
@@ -386,6 +415,35 @@ impl AiNames<'_> {
         Ok(AiParam::Text(power.to_owned()))
     }
 
+    /// Whether an object's `SpecialPowerCompletionDie` completes the power `power`, as the only
+    /// call of `notifyOfCompletedSpecialPower` is that module's.
+    fn completes(&self, power: &str) -> bool {
+        (self.sources.rules.objects.objects()).any(|object| {
+            object
+                .completes()
+                .iter()
+                .any(|completed| completed == power)
+        })
+    }
+
+    /// The command button `button`, as the game names it, of the action it made of each unit type
+    /// whose command set holds it, which `buttons` keeps; a lost name, written down, for one that
+    /// made none.
+    fn button(&mut self, button: &str) -> AiParam {
+        if self.buttons.contains_key(button) {
+            return AiParam::Text(button.to_owned());
+        }
+        let made: BTreeMap<DeclaredName, DeclaredName> = (self.sources.production.panel)
+            .made_by(button)
+            .map(|(producer, action)| (producer.declared().clone(), action.clone()))
+            .collect();
+        if made.is_empty() {
+            return self.lost(button, SkirmishDropCause::NoButton);
+        }
+        self.buttons.insert(button.to_owned(), made);
+        AiParam::Text(button.to_owned())
+    }
+
     /// The modifier of the upgrade `upgrade`, which its research gives and whose action is
     /// `research_<modifier>`; a lost name, written down, for one of no research.
     fn upgrade(&mut self, upgrade: &str) -> AiParam {
@@ -411,6 +469,74 @@ impl AiNames<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zero_hour::format::ini::object_ini::ObjectIni;
+    use crate::zero_hour::loss::import_loss::ImportLoss;
+    use crate::zero_hour::loss::loss_log::LossLog;
+    use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+    use crate::zero_hour::stages::production_import::ProductionImport;
+    use crate::zero_hour::stages::skirmish_ai_file::SkirmishAiSources;
+    use crate::zero_hour::stages::skirmish_start::SkirmishStart;
+    use crate::zero_hour::types::unit_types::ImportedTypes;
+
+    #[test]
+    fn a_completion_test_of_a_power_an_object_completes_is_written_down() {
+        // The marker's completion die completes `Strike`, of the case it writes; no object
+        // completes `Capture`, nor `strike` of another case, so their tests are kept alone.
+        let rules = ZeroHourRules::of_objects(ObjectIni::of(&["Object Marker\n  \
+            Behavior = SpecialPowerCompletionDie ModuleTag_01\n    \
+            SpecialPowerTemplate = Strike\n  End\nEnd\n"]));
+        let start = SkirmishStart {
+            factions: Vec::new(),
+        };
+        let types = ImportedTypes::new(BTreeMap::new());
+        let (sciences, production) = (ScienceImport::default(), ProductionImport::default());
+        let mut losses = LossLog::default();
+        let mut names = AiNames {
+            sources: SkirmishAiSources {
+                rules: &rules,
+                start: &start,
+                types: &types,
+                sciences: &sciences,
+                production: &production,
+            },
+            losses: &mut losses,
+            structures: BTreeMap::new(),
+            powers: BTreeMap::new(),
+            buttons: BTreeMap::new(),
+        };
+        let completed = |power: &str| MapScriptCall {
+            kind: "PLAYER_COMPLETED_SPECIAL_POWER".to_owned(),
+            params: vec![
+                ScriptParam::Value {
+                    kind: ParamType::Side,
+                    int: 0,
+                    real: 0.0,
+                    text: "<This Player>".to_owned(),
+                },
+                ScriptParam::Value {
+                    kind: ParamType::SpecialPower,
+                    int: 0,
+                    real: 0.0,
+                    text: power.to_owned(),
+                },
+            ],
+        };
+        for power in ["Strike", "Capture", "strike"] {
+            let call = AiCall::convert(&completed(power), "Script", &mut names).unwrap();
+            assert_eq!(call.kind, "player_completed_special_power");
+        }
+        // Each power is of no action, so lost as well.
+        let dropped = |name: &str, cause| ImportLoss::Skirmish(Dropped::of(name, cause));
+        assert_eq!(
+            losses.losses(),
+            [
+                dropped("Strike", SkirmishDropCause::NoPower),
+                dropped("Strike", SkirmishDropCause::Completes),
+                dropped("Capture", SkirmishDropCause::NoPower),
+                dropped("strike", SkirmishDropCause::NoPower),
+            ]
+        );
+    }
 
     #[test]
     fn a_scripts_condition_team_is_the_first_of_many_instances_else_the_last_of_one() {

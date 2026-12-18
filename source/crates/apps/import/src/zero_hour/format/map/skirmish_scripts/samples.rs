@@ -91,6 +91,8 @@ pub(crate) fn skirmish_scripts_of(sides: &[&[u8]]) -> Vec<u8> {
             typed(24, 0, b"Tank3 Path"),
             typed(30, 0, b"SuperweaponClusterMines"),
             typed(30, 0, b"SuperweaponGone"),
+            typed(38, 0, b"Command_UpgradeControlRods"),
+            typed(33, 0, b"Command_Gone"),
         ],
     );
     let script = |name: &[u8], flags: [u8; 6], delay: Option<i32>| {

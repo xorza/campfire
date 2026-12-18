@@ -1,6 +1,7 @@
 use std::num::NonZeroU128;
 use std::sync::Arc;
 
+use campfire_actions::Aim;
 use campfire_codec::TomlValue;
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_mode::InputData;
@@ -121,6 +122,30 @@ impl BotApi {
         )
         .call(
             bot(MemberDecl::call(
+                "aim",
+                &[&["action"]],
+                "what the action `action`, of any package, the first of its name, aims at: \
+                     \"none\", \"point\", \"direction\" or \"unit\"; `()` for a name no \
+                     package gives an action",
+            )),
+            |ctx: &mut Ctx, action: ScriptText| -> Checked<ScriptValue> {
+                let frame = ctx.frame();
+                let call = frame
+                    .extension::<BotCall>()
+                    .expect("a bot's think runs in a frame of its call");
+                let word = call.aim(action.as_str()).map(|aim| match aim {
+                    Aim::None => "none",
+                    Aim::Point { .. } => "point",
+                    Aim::Direction => "direction",
+                    Aim::Unit { .. } => "unit",
+                });
+                Ok(word.map_or(ScriptValue::UNIT, |word| {
+                    ScriptValue::of(ScriptText::from(word))
+                }))
+            },
+        )
+        .call(
+            bot(MemberDecl::call(
                 "cost",
                 &[&["action", "resource"]],
                 "what the action `action`, of any package, the first of its name, costs of the \
@@ -143,7 +168,8 @@ impl BotApi {
                 "whether `unit`, the bot's own, may start the train, the build or the cast of \
                      its slot that holds the action `action`, of any package, as the think \
                      began, as the order's own checks find it; a build's place and a cast's \
-                     point its order finds, and a cast at a unit is never listed",
+                     point or unit its order finds, so a cast at a unit is ready but for its \
+                     target",
             )),
             |ctx: &mut Ctx, unit: Unit, action: ScriptText| Self::can_start(ctx, &unit, &action),
         )
@@ -155,6 +181,16 @@ impl BotApi {
                      under way, no target, nowhere to walk, no gather, no build and no guard",
             )),
             |ctx: &mut Ctx, unit: Unit| Self::is_idle(ctx, &unit),
+        )
+        .call(
+            bot(MemberDecl::call(
+                "begun",
+                &[&["unit"]],
+                "the name of the action `unit`, the bot's own, had begun as the think began: \
+                     an attack, or a cast, a charge or a channel past its walk in range; `()` \
+                     with none",
+            )),
+            |ctx: &mut Ctx, unit: Unit| Self::begun(ctx, &unit),
         )
         .call(
             bot(MemberDecl::call(
@@ -209,6 +245,20 @@ impl BotApi {
             .extension::<BotCall>()
             .expect("a bot's think runs in a frame of its call");
         Ok(call.idle(unit.id))
+    }
+
+    /// The name of the action the bot's own `unit` had begun, `()` with none; one not its own
+    /// fails.
+    fn begun(ctx: &Ctx, unit: &Unit) -> Checked<ScriptValue> {
+        Self::own(ctx, unit)?;
+        let names = ctx.view().names();
+        let frame = ctx.frame();
+        let call = frame
+            .extension::<BotCall>()
+            .expect("a bot's think runs in a frame of its call");
+        Ok(call.begun(unit.id).map_or(ScriptValue::UNIT, |action| {
+            ScriptValue::of(ScriptText::from(names.name(action)))
+        }))
     }
 
     /// Fails unless `unit` is the bot's own.
