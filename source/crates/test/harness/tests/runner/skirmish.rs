@@ -9,7 +9,8 @@ use campfire_declarations::ById;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_math::{Num, Vec3};
 use campfire_mode::{
-    Choices, MatchEnd, MatchPicks, ModeWorld, Offer, PlayerSlotPick, PlayerSlotPicks, TeamPick,
+    Choices, MatchEnd, MatchPicks, MatchResult, ModeWorld, Offer, PlayerSlotPick, PlayerSlotPicks,
+    TeamPick,
 };
 use campfire_players::{HeldOut, PlayersWorld};
 use campfire_production::Production;
@@ -419,8 +420,8 @@ fn every_player_starts_with_the_money_the_host_picked_and_a_replay_plays_with_it
     ];
     let fixed = skirmish(plan);
     assert_eq!([0, 1, 2].map(|slot| money(fixed.game(), slot)), [100; 3]);
-    let picked = session(plan).picked(&[0, 1]);
-    assert_eq!(picked.terms().options, [0, 1]);
+    let picked = session(plan).picked(&[1, 0, 1]);
+    assert_eq!(picked.terms().options, [1, 0, 1]);
     let mut fixed = picked.start();
     assert_eq!([0, 1, 2].map(|slot| money(fixed.game(), slot)), [5000; 3]);
     // The published log replays to the same money, its session of the terms' pick.
@@ -706,3 +707,97 @@ fn a_projectile_type_takes_its_life_armor_and_death_from_its_data() {
         Some(Num::int(5))
     );
 }
+
+#[test]
+fn a_map_of_players_runs_its_scripts_at_the_picked_level_and_ends_by_them() {
+    // The field declares Hero, a person's, of the faction base, and Enemy, no one's, of no
+    // faction, so it holds no unit and its player is destroyed; the scripts alone end the match.
+    // Of the normal level, the default, its defeat runs: Enemy's team, the first hostile to Hero's,
+    // wins. Of the hard level, its victory runs: Hero's team wins. A destroyed check of Hero, who
+    // holds its center, holds at no level, and one of a name of no player holds at each.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(MAP_SCRIPTS),
+    );
+    let packages = tree.packages();
+    let ended = |places: &[u8]| {
+        let session = FixedSession::of_map(tree.packages()).picked(places);
+        let mut fixed = session.start();
+        fixed.step();
+        fixed.game().match_end().map(MatchEnd::result)
+    };
+    let teams = |name: &str| {
+        let teams = &packages.manifest().teams;
+        let at = teams
+            .iter()
+            .position(|team| team.name.as_str() == name)
+            .unwrap();
+        Team::new(u8::try_from(at).unwrap())
+    };
+    assert_eq!(ended(&[1, 0, 0]), Some(MatchResult::Won(teams("player_2"))));
+    assert_eq!(ended(&[2, 0, 0]), Some(MatchResult::Won(teams("player_1"))));
+    // Of the easy level, no script of the hard or the normal runs, and the match goes on.
+    assert_eq!(ended(&[0, 0, 0]), None);
+}
+
+/// The players a test of a map of players gives the field.
+const MAP_PLAYERS: &str = r#"
+[[players]]
+name = "Hero"
+team = "player_1"
+plays = "person"
+picks = { faction = "base" }
+
+[[players]]
+name = "Enemy"
+team = "player_2"
+"#;
+
+/// The field's scripts: a defeat of the normal level once Enemy holds nothing, a victory of the
+/// hard once it holds nothing and a name of no player names one destroyed, and a defeat of every
+/// level once Hero holds nothing.
+const MAP_SCRIPTS: &str = r#"
+counters = 0
+sounds = []
+groups = []
+
+[[scripts]]
+name = "Lost"
+active = true
+one_shot = true
+subroutine = false
+levels = [false, true, false]
+delay_frames = 0
+conditions = [[{ kind = "player_all_destroyed", params = [{ player = 1 }] }]]
+actions = [{ kind = "defeat" }]
+actions_false = []
+
+[[scripts]]
+name = "Won"
+active = true
+one_shot = true
+subroutine = false
+levels = [false, false, true]
+delay_frames = 0
+conditions = [[
+    { kind = "player_all_destroyed", params = [{ player = 1 }] },
+    { kind = "player_all_destroyed", params = [{ lost = "Nobody" }] },
+]]
+actions = [{ kind = "victory" }]
+actions_false = []
+
+[[scripts]]
+name = "Hero"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "player_all_destroyed", params = [{ player = 0 }] }]]
+actions = [{ kind = "defeat" }]
+actions_false = []
+"#;

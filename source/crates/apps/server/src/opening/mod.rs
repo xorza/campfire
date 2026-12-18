@@ -321,17 +321,18 @@ mod tests {
         let asked = |values: &[&str]| -> Vec<OptionValue> {
             values.iter().map(|value| value.parse().unwrap()).collect()
         };
-        // A session of the skirmish's 5,000, its second value after its limit's first, waits: no
+        // A session of the skirmish's 5,000, its second value after its difficulty's second and its
+        // limit's first, waits: no
         // pick asked, and its own, restore it; the default asked, a value of none, and a value it
         // lacks, are refused.
-        assert!(Opening::picks(rules, &[0, 1], &[]).is_ok());
-        assert!(Opening::picks(rules, &[0, 1], &asked(&["start_money=5000"])).is_ok());
+        assert!(Opening::picks(rules, &[1, 0, 1], &[]).is_ok());
+        assert!(Opening::picks(rules, &[1, 0, 1], &asked(&["start_money=5000"])).is_ok());
         assert!(matches!(
-            Opening::picks(rules, &[0, 1], &asked(&["start_money=100"])),
+            Opening::picks(rules, &[1, 0, 1], &asked(&["start_money=100"])),
             Err(OpeningError::OtherPicks)
         ));
         assert!(matches!(
-            Opening::picks(rules, &[0, 1], &asked(&["start_money=7"])),
+            Opening::picks(rules, &[1, 0, 1], &asked(&["start_money=7"])),
             Err(OpeningError::Options(_))
         ));
     }

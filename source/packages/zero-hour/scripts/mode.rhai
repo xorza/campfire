@@ -14,8 +14,9 @@
 // within 40 cells of the original's pathfind cell, 10, a cell clear of each body, and `base_count`
 // of each of its base units at the room nearest its rally within 40, each left out with no room. A
 // slot no player or bot held as the match started, and a player the map has no place left for,
-// start with no unit; on a map that declares its players, a player of no faction is drawn none. Every player starts with the skirmish's money, `start_money`, as the game gives
-// each its starting cash. Each held player with no pick of a color last draws one no other player
+// start with no unit; on a map that declares its players, a player of no faction is drawn none.
+// Every player starts with the skirmish's money, `start_money`, as the game gives each its
+// starting cash. Each held player with no pick of a color last draws one no other player
 // holds, which then counts as its pick, as the original's `populateRandomSideAndColor` draws a
 // slot's Random color among those not taken; drawn last, it moves no other draw.
 fn on_match_start(ctx) {
@@ -266,12 +267,14 @@ fn on_timer(ctx, name, data) {
 
 // A frame of the map's scripts, as `ScriptEngine::update` runs it: each timer counts down to -1,
 // then each script in order, as `executeScript` runs one: one active, of an active group that is
-// no subroutine, of the normal level, whose frame of evaluation came, sets its next one its delay
-// on, then runs its actions when its conditions hold, and is done then if it runs once, else its
-// actions for false. What a script changes, the next sees.
+// no subroutine, of the level of `difficulty`, the option's place among easy, normal and hard,
+// whose frame of evaluation came, sets its next one its delay on, then runs its actions when its
+// conditions hold, and is done then if it runs once, else its actions for false. What a script
+// changes, the next sees.
 fn run_map_scripts(ctx) {
     let map = ctx.map;
     let data = map.data;
+    let level = ctx.params.difficulty;
     let run = #{
         frame: ctx.state.map_frame,
         active: ctx.state.map_active,
@@ -289,7 +292,8 @@ fn run_map_scripts(ctx) {
     let groups = data.get("groups");
     for at in 0..scripts.len() {
         let script = scripts.at(at);
-        if !run.active[at] || script.get("subroutine") || !script.get("normal") || run.frame < run.next[at] {
+        let leveled = script.get("levels").at(level);
+        if !run.active[at] || script.get("subroutine") || !leveled || run.frame < run.next[at] {
             continue;
         }
         let group = script.get("group");
@@ -300,7 +304,7 @@ fn run_map_scripts(ctx) {
         if delay > 0 {
             run.next[at] = run.frame + delay;
         }
-        if run.map_conditions_hold(map, script.get("conditions")) {
+        if run.map_conditions_hold(ctx, map, script.get("conditions")) {
             run.run_map_actions(ctx, map, script.get("actions"));
             if script.get("one_shot") {
                 run.active[at] = false;
@@ -319,7 +323,7 @@ fn run_map_scripts(ctx) {
 
 // Whether any of `conditions`' lists holds whole, as `evaluateConditions` reads them, of the
 // frame's run `this`: an empty list holds none.
-fn map_conditions_hold(map, conditions) {
+fn map_conditions_hold(ctx, map, conditions) {
     for any in 0..conditions.len() {
         let all = conditions.at(any);
         if all.len() == 0 {
@@ -327,7 +331,7 @@ fn map_conditions_hold(map, conditions) {
         }
         let holds = true;
         for at in 0..all.len() {
-            if !this.map_condition(map, all.at(at)) {
+            if !this.map_condition(ctx, map, all.at(at)) {
                 holds = false;
                 break;
             }
@@ -340,7 +344,7 @@ fn map_conditions_hold(map, conditions) {
 }
 
 // Whether `condition` holds, of the frame's run `this`; a kind the mode does not run never holds.
-fn map_condition(map, condition) {
+fn map_condition(ctx, map, condition) {
     let params = condition.get("params");
     switch condition.get("kind") {
         "condition_true" => true,
@@ -373,6 +377,12 @@ fn map_condition(map, condition) {
                 ">" => value > than,
                 _ => value != than,
             }
+        }
+        // A player holds no object but projectiles, mines and inert ones; a name of no player
+        // names one destroyed (`evaluateAllDestroyed`, `Team::hasAnyObjects`).
+        "player_all_destroyed" => {
+            let at = params.at(0).get("player");
+            at == () || !holds_objects(ctx.players[at])
         }
         _ => false,
     }
@@ -485,6 +495,23 @@ fn run_map_actions(ctx, map, actions) {
                     ctx.set_sound_volume(sound, params.at(1));
                 }
             }
+            // The person's team wins, as the local player's victory ends the original's mission
+            // (`doVictory`); on a map of no person, nothing.
+            "victory" => {
+                let person = map_person(ctx);
+                if person != () {
+                    ctx.win(person.team);
+                }
+            }
+            // The person's team loses: the first team that regards it as an enemy wins, of none a
+            // draw, as the local player's defeat ends the original's mission (`doDefeat`)
+            // (campaign.md, A mission's defeat is its enemy's win).
+            "defeat" => {
+                let person = map_person(ctx);
+                if person != () {
+                    map_lose(ctx, person.team);
+                }
+            }
         }
     }
 }
@@ -505,6 +532,43 @@ fn enable_map_script(places, active) {
     if group != () {
         this.groups[group] = active;
     }
+}
+
+// The player a person plays on a map that declares its players: the first of no bot, as the map's
+// person's player slot is the session's one player's; `()` on a map whose host gives its players.
+fn map_person(ctx) {
+    if ctx.map.players.is_empty() {
+        return ();
+    }
+    for player in ctx.players {
+        if player.is_held && !player.is_bot {
+            return player;
+        }
+    }
+    ()
+}
+
+// Ends the match in the defeat of `team`: the first other team that regards it as hostile wins,
+// and of none it is a draw.
+fn map_lose(ctx, team) {
+    for player in ctx.players {
+        if player.team != team && ctx.relation(player.team, team) == Relation::Hostile {
+            ctx.win(player.team);
+            return;
+        }
+    }
+    ctx.draw();
+}
+
+// Whether `player` holds an object that counts for it: a living unit but a projectile, a mine or
+// an inert one (`Team::hasAnyObjects`).
+fn holds_objects(player) {
+    for unit in player.units {
+        if !unit.has_tag("projectile") && !unit.has_tag("mine") && !unit.has_tag("inert") {
+            return true;
+        }
+    }
+    false
 }
 
 // A whole number from `least` to `most`, as `GameLogicRandomValue` draws one; `most` of none

@@ -403,7 +403,16 @@ impl ModeImport<'_> {
             .map(|&value| Scalar::Int(i64::from(value)));
         let money = OptionData::new(money.collect(), Scalar::Int(i64::from(start_money.default)))
             .expect("the multiplayer settings' read checks that their choices make an option");
-        let mut options = BTreeMap::from([(declared(rules_names::START_MONEY), money)]);
+        // The level of difficulty a map's scripts run at, easy, normal or hard by its place, of
+        // normal by default, as `ScriptEngine` starts at `DIFFICULTY_NORMAL` and a campaign's menu
+        // sets it (campaign.md, The difficulty is the mode's option).
+        let levels = (0..3).map(Scalar::Int).collect();
+        let difficulty = OptionData::new(levels, Scalar::Int(1));
+        let difficulty = difficulty.expect("three levels make an option of the second");
+        let mut options = BTreeMap::from([
+            (declared(rules_names::START_MONEY), money),
+            (declared(rules_names::DIFFICULTY), difficulty),
+        ]);
         // The skirmish's restriction of no limit, or of one (04-capabilities/production.md, A type
         // may be limited).
         if limits.optioned() {

@@ -14,14 +14,15 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::ModeError;
 use crate::map_player_data::MapPlayerData;
+use crate::map_victory::MapVictory;
 use crate::mode_data::ModeParam;
 use crate::region_data::RegionData;
 use crate::relation_data::RelationData;
 
 /// One of the mode's maps, `map/<name>/map.toml`: the units placed on it from the start and its
-/// markers, the players it declares and the relations of their teams, the mode's own, and the
-/// sections of the modules that read the rest: its metric, its bounds, which every map gives, how
-/// the sim reads its ground, its grids and its paths.
+/// markers, the players it declares and the relations of their teams, how its match ends, the
+/// mode's own, and the sections of the modules that read the rest: its metric, its bounds, which
+/// every map gives, how the sim reads its ground, its grids and its paths.
 #[derive(Debug)]
 pub struct MapData {
     /// The units that stand on the map from the start.
@@ -33,6 +34,7 @@ pub struct MapData {
     /// How pairs of the mode's teams regard each other on the map, in place of the mode's
     /// relation of a pair it names.
     pub relations: Vec<RelationData>,
+    pub victory: MapVictory,
     /// Its bounds among them, which its read checks.
     sections: Sections,
 }
@@ -68,6 +70,8 @@ pub struct MapPatch {
     pub players: Option<Vec<MapPlayerData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relations: Option<Vec<RelationData>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub victory: Option<MapVictory>,
 }
 
 impl Patched for MapData {
@@ -79,6 +83,7 @@ impl Patched for MapData {
             markers: patch.markers.unwrap_or_default(),
             players: patch.players.unwrap_or_default(),
             relations: patch.relations.unwrap_or_default(),
+            victory: patch.victory.unwrap_or_default(),
             sections: Sections::default(),
         })
     }
@@ -226,6 +231,7 @@ pub(crate) mod internals {
     use campfire_units::{BoundsData, MapPoint};
 
     use crate::map_data::{MapData, MarkerData, PlacedUnitData};
+    use crate::map_victory::MapVictory;
 
     fn name(text: &str) -> DeclaredName {
         DeclaredName::new(text).unwrap()
@@ -271,6 +277,7 @@ pub(crate) mod internals {
                 markers: Vec::new(),
                 players: Vec::new(),
                 relations: Vec::new(),
+                victory: MapVictory::Mode,
                 sections: Sections::default().with(BoundsData(bounds)),
             }
         }

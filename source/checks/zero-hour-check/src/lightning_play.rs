@@ -32,12 +32,17 @@ impl LightningPlay {
         played.map_err(|failure| failures.push(failure)).ok()
     }
 
-    /// The play's steps in `play`, from its start's tick: the volumes after the first, then the
+    /// The play's steps in `play`, from its start's tick: the volumes set after the first, then the
     /// first flash, its fade, and the flashes of its bout, each within `FLASH_GAP` of the last.
     fn steps(play: &mut MatchPlay<'_>, _: &ModePackages) -> Result<LightningSteps, CheckFailure> {
         let start = play.tick().get();
         play.step();
-        let volumes = Self::sounds(play).volumes().to_vec();
+        let volumes = Self::sounds(play)
+            .volumes()
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
         play.step_until("the first flash", |play| Self::sounds(play).played() > 0)?;
         let first_flash = play.tick().get() - start;
         let fade = Self::fade(play);

@@ -17,6 +17,9 @@ pub(crate) const BUILDER: &str = "builder";
 pub(crate) const ATTACKER: &str = "attacker";
 pub(crate) const START_MONEY: &str = "start_money";
 
+/// The mode's option of the level of difficulty a map's scripts run at.
+pub(crate) const DIFFICULTY: &str = "difficulty";
+
 /// The names the import's stages write that the rules package beside the mode declares,
 /// `source/packages/zero-hour/data/rules.toml`, each checked once as the import's rules are
 /// read, and the filters the stages write, made of them: a stage takes a name, never its text.
@@ -234,6 +237,9 @@ pub(crate) struct RulesNames {
     /// weapon reaches and a mine detector detects alone.
     pub(crate) mine: DeclaredName,
     pub(crate) demo_trap: DeclaredName,
+    /// The tag of an inert object, of `KindOf = INERT`, as a radiation field, which counts for no
+    /// player's objects, as `Team::hasAnyObjects` skips it.
+    pub(crate) inert: DeclaredName,
     /// The tag of a cliff jumper, of `KindOf = CLIFF_JUMPER`, which a disguise passes over.
     pub(crate) cliff_jumper: DeclaredName,
     /// The tag of a money hacker, of `KindOf = MONEY_HACKER`, which an Internet Center takes.
@@ -435,7 +441,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 53] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 54] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -479,6 +485,7 @@ impl RulesNames {
             (ObjectKind::BallisticMissile, &self.ballistic_missile),
             (ObjectKind::Mine, &self.mine),
             (ObjectKind::Demotrap, &self.demo_trap),
+            (ObjectKind::Inert, &self.inert),
             (ObjectKind::CliffJumper, &self.cliff_jumper),
             (ObjectKind::MoneyHacker, &self.money_hacker),
             (ObjectKind::Parachutable, &self.parachutable),
@@ -723,6 +730,7 @@ impl Default for RulesNames {
             ballistic_missile: name("ballistic_missile"),
             mine: name("mine"),
             demo_trap: name("demo_trap"),
+            inert: name("inert"),
             cliff_jumper: name("cliff_jumper"),
             money_hacker: name("money_hacker"),
             parachutable: name("parachutable"),

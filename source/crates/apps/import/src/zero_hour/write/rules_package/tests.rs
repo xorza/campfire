@@ -319,6 +319,8 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         &names.score,
         &names.score_create,
         &names.score_destroy,
+        &names.mine,
+        &names.inert,
     ] {
         assert!(tags.holds(tag.as_str()), "{tag}");
     }

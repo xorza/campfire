@@ -427,10 +427,16 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
     let money = [5000, 10000, 20000].map(Scalar::Int).into();
     assert_eq!(
         data.options,
-        BTreeMap::from([(
-            declared("start_money"),
-            OptionData::new(money, Scalar::Int(10000)).unwrap()
-        )])
+        BTreeMap::from([
+            (
+                declared("start_money"),
+                OptionData::new(money, Scalar::Int(10000)).unwrap()
+            ),
+            (
+                declared("difficulty"),
+                OptionData::new([0, 1, 2].map(Scalar::Int).into(), Scalar::Int(1)).unwrap()
+            ),
+        ])
     );
     // Each of the fifteen players regards the neutral team as neutral, as the original's players
     // regard its neutral player.

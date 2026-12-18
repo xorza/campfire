@@ -435,6 +435,12 @@ blocks = ["move"]
 
 [tags.score_destroy]
 
+# The tags of objects that count for no player's, as `Team::hasAnyObjects` skips them beside a
+# projectile: a mine, of `KindOf = MINE`, and an inert object, of `INERT`, as a radiation field.
+[tags.mine]
+
+[tags.inert]
+
 # The tags of the markers its players start at and their starting units rally at; its layers, the
 # ground, the air its helicopters fly in (04-capabilities/navigation.md, Fliers share a layer) and
 # the bridges its ground units cross, which wall the ground under a deck less than 10 above it, as

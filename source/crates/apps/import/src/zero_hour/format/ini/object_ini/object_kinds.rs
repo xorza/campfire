@@ -47,7 +47,8 @@ pub(crate) struct ObjectKinds(u128);
 /// (04-capabilities/interaction.md, A rider may work inside); and a parachute, which takes no
 /// crate; and an object an EMP spares in the air, and one whose spawns are its weapons, which an
 /// EMP disables though it is no vehicle (09-zero-hour.md, A leaflet's and a pulse's ends disable);
-/// and a hazard, which a cleanup scans for (09-zero-hour.md, An ambulance cleans what its scan
+/// and an inert object, as a radiation field, which counts for no player's objects
+/// (campaign.md, A player of no object is destroyed); and a hazard, which a cleanup scans for (09-zero-hour.md, An ambulance cleans what its scan
 /// finds); and a bridge's tower, which a map draws as a prop (09-zero-hour.md, A landmark bridge
 /// holds a deck and stands on its towers); and a dock whose model's dock bones go unread
 /// (04-capabilities/production.md, A node's workers wait at its places); and a defensive wall,
@@ -122,6 +123,7 @@ pub(crate) enum ObjectKind {
     Unattackable,
     Mine,
     Demotrap,
+    Inert,
     CliffJumper,
     CanAttack,
     MoneyHacker,

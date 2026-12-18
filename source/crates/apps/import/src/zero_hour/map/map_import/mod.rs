@@ -12,7 +12,7 @@ use campfire_declarations::SectionWriter;
 use campfire_geometry::{Bounds, Polygon};
 use campfire_math::{Num, Rounding, SinCos};
 use campfire_mode::{
-    ListEntry, MapData, MapPatch, MarkerData, ModeParam, PlacedUnitData, RegionData,
+    ListEntry, MapData, MapPatch, MapVictory, MarkerData, ModeParam, PlacedUnitData, RegionData,
 };
 use campfire_navigation::MapNavigationData;
 use campfire_units::{
@@ -80,7 +80,8 @@ pub(crate) struct MapImport {
     /// Its play area and its starts on it; none for a map no skirmish plays, and for one whose
     /// start its bounds drop.
     pub(crate) starts: Option<MapStarts>,
-    /// The scripts a multiplayer match of it runs; none for a map no skirmish plays.
+    /// The scripts a match of it runs: a skirmish's, or every side's of a map of players; none of a
+    /// map of neither.
     pub(crate) scripts: MapScripts,
     /// The names of each pair of its sides that regard each other apart, which play as one
     /// relation (campaign.md, A pair's relation is either side's, an enemy's first).
@@ -615,14 +616,16 @@ impl MapImport {
         // then the units and markers of the mode's own.
         let deck_count = decks.len();
         let starts = MapStarts::of(&file.heights, starts);
+        let objects = holders.keys().map(|&name| name.to_owned()).collect();
+        let names = ScriptNames {
+            units: &bridges,
+            objects: &objects,
+            box_value: rules.game_data.box_value,
+        };
         let scripts = if starts.is_some() {
-            let objects = holders.keys().map(|&name| name.to_owned()).collect();
-            let names = ScriptNames {
-                units: &bridges,
-                objects: &objects,
-                box_value: rules.game_data.box_value,
-            };
-            MapScripts::convert(&file.sides, names)?
+            MapScripts::of_skirmish(&file.sides, names)?
+        } else if !players.is_empty() {
+            MapScripts::of_sides(&file.sides, &players, names)?
         } else {
             MapScripts::default()
         };
@@ -646,6 +649,7 @@ impl MapImport {
             .own::<MapData>(&MapPatch {
                 units: (!bridges.is_empty()).then_some(bridges),
                 markers: (!markers.is_empty()).then_some(markers),
+                victory: (!players.is_empty()).then_some(MapVictory::Scripts),
                 players: (!players.is_empty()).then_some(players),
                 relations: (!relations.is_empty()).then_some(relations),
             });

@@ -775,12 +775,12 @@ pub(crate) struct WallSteps {
     pub(crate) neighbour_life: Option<i64>,
 }
 
-/// The lightning play's steps (09-zero-hour.md, A map's scripts run as its mode's): the mode's
-/// volume of each of its sounds after the match's first tick, by the sounds' place, none of one it
-/// left; the ticks from the start to the first flash; its fade; and the flashes of its bout.
+/// The lightning play's steps (09-zero-hour.md, A map's scripts run as its mode's): each volume
+/// the mode set after the match's first tick, by the sounds' place, of the mode's sounds of every
+/// map; the ticks from the start to the first flash; its fade; and the flashes of its bout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LightningSteps {
-    pub(crate) volumes: Vec<Option<Num>>,
+    pub(crate) volumes: Vec<Num>,
     pub(crate) first_flash: u64,
     pub(crate) fade: Option<MatchFade>,
     pub(crate) flashes: u64,
@@ -2082,9 +2082,8 @@ impl LightningSteps {
     /// original's `f32` of 0.6, 10066330 / 2²⁴, falling to 0 over a rise of 1 frame, a hold of 2
     /// and a fall of 2; and the 2 flashes the stream draws for the bout.
     pub(crate) fn expected() -> Self {
-        let doubled = Some(Num::int(2));
         Self {
-            volumes: vec![doubled; 3],
+            volumes: vec![Num::int(2); 3],
             first_flash: 396,
             fade: Some(MatchFade {
                 blend: FadeBlend::Add,

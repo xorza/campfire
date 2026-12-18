@@ -14,9 +14,10 @@ use crate::failure::CheckFailure;
 use crate::match_play::{MatchPlay, PlayTools};
 use crate::pins::SidesSteps;
 
-/// The sides play on the USA's first mission, its scripts not run: each named side a player of
-/// its own team, the human side's a person's and every other's a bot's that does nothing
-/// (campaign.md, A side is a player of its own team). The play pins how many units each side
+/// The sides play on the USA's first mission: each named side a player of its own team, the human
+/// side's a person's and every other's a bot's that does nothing (campaign.md, A side is a player
+/// of its own team), its scripts run for a tick at the normal level (campaign.md, Every side's
+/// list runs). The play pins how many units each side
 /// and the neutral side hold as the match starts, and how the person's side regards each other
 /// (campaign.md, A pair's relation is either side's, an enemy's first).
 #[derive(Debug)]

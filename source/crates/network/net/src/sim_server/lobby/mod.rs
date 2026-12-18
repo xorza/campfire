@@ -19,7 +19,7 @@ use campfire_protocol::{
     Delegation, InputRules, PlayerSlotPlan, PlayerSlotStart, SeedChain, SegmentCount, ServerSeeds,
     SessionHeader, SessionLog, SessionPrivate, SessionTerms,
 };
-use campfire_runner::{CheckedTerms, HostChoices, OfferedTerms, SessionRules};
+use campfire_runner::{CheckedTerms, HostChoices, OfferedTerms, SessionRules, TermsError};
 use campfire_values::TeamSet;
 use campfire_visibility::HostVisibility;
 use tracing::info;
@@ -133,12 +133,14 @@ impl Lobby {
         Ok(lobby)
     }
 
-    /// A session of the mode `packages` holds, by the setup's rules; an error when the mode does
-    /// not run at the setup's tick rate or has not as many player slots, when a bot or an open
-    /// player_slot names a player slot the session does not have or one already named, when no
-    /// player slot is left to a player, when the host sets a visibility the mode does not leave it,
-    /// when it picks a value of no option of the mode's, when it picks a player slot's value no
-    /// choice of the mode's lists, and when it picks a team the mode lacks or one past its most.
+    /// A session of the mode `packages` holds, by the setup's rules, on a map of players of the
+    /// map's player slots, teams and picks; an error when the mode does not run at the setup's
+    /// tick rate or has not as many player slots, when a bot or an open player_slot names a player
+    /// slot the session does not have or one already named, when no player slot is left to a
+    /// player, when the host sets a visibility the mode does not leave it, when it picks a value of
+    /// no option of the mode's, when it picks a player slot's value no choice of the mode's lists,
+    /// when it picks a team the mode lacks or one past its most, and on a map of players when it
+    /// picks a player slot's value or a team, or plans a player slot other than the map does.
     pub fn new(setup: LobbySetup) -> Result<Self, LobbyError> {
         let LobbySetup {
             opening:
@@ -158,6 +160,12 @@ impl Lobby {
             inputs,
             player_slots,
         } = setup;
+        let session_rules = SessionRules::of(&packages);
+        // A map of players fixes the session's player slots: its person's a player's, which the
+        // host may leave open, and every other a bot's, which the host may give a bot to play
+        // (campaign.md, A map declares its players).
+        let map = session_rules.map_players(PlayerSlotPlan::Player);
+        let player_slots = map.as_ref().map_or(player_slots, |map| map.plans.len());
         let mut plan = vec![PlayerSlotPlan::Player; player_slots];
         let named = (bots
             .player_slots
@@ -176,6 +184,13 @@ impl Lobby {
             }
             *at = kind;
         }
+        if let Some(map) = &map {
+            for (at, &fixed) in plan.iter_mut().zip(&map.plans) {
+                if fixed == PlayerSlotPlan::Bot && *at == PlayerSlotPlan::Player {
+                    *at = PlayerSlotPlan::Bot;
+                }
+            }
+        }
         let players = plan
             .iter()
             .filter(|&&plan| plan == PlayerSlotPlan::Player)
@@ -183,22 +198,32 @@ impl Lobby {
         if players == 0 && start == LobbyStart::Players {
             return Err(LobbyError::NoPlayer);
         }
-        let session_rules = SessionRules::of(&packages);
         let visibility = session_rules
             .visibility()
             .session(&host)
             .map_err(LobbyError::Visibility)?;
         let options =
             OptionPicks::named(session_rules.options(), &options).map_err(LobbyError::Options)?;
-        let choices = &packages.data().choices;
-        let player_slot_picks = PlayerSlotPicks::named(choices, player_slots, &player_slot_picks)
-            .map_err(LobbyError::PlayerSlotPicks)?;
-        let teams = SlotTeams::named(&packages.manifest().teams, player_slots, &teams)
-            .map_err(LobbyError::Teams)?;
-        let picks = HostPicks {
-            options,
-            player_slots: player_slot_picks,
-            teams,
+        let picks = if let Some(map) = map {
+            if !player_slot_picks.is_empty() || !teams.is_empty() {
+                return Err(LobbyError::Terms(TermsError::OtherPlayers));
+            }
+            HostPicks {
+                options,
+                ..map.picks
+            }
+        } else {
+            let choices = &packages.data().choices;
+            let player_slot_picks =
+                PlayerSlotPicks::named(choices, player_slots, &player_slot_picks)
+                    .map_err(LobbyError::PlayerSlotPicks)?;
+            let teams = SlotTeams::named(&packages.manifest().teams, player_slots, &teams)
+                .map_err(LobbyError::Teams)?;
+            HostPicks {
+                options,
+                player_slots: player_slot_picks,
+                teams,
+            }
         };
         let OfferedTerms { terms, checked } = session_rules
             .terms(HostChoices {

@@ -94,9 +94,9 @@ fn destroyed(name: &str) -> MapScriptCall {
 fn a_match_runs_the_civilian_sides_and_the_first_again() {
     // The neutral side and America's are dropped; the civilians' and the rain's run in the sides'
     // order, then the civilians' again, as the first human's copy, but for a script of a call that
-    // names no kind. Of the units, the wall is the
-    // second, 1; the arch is no unit, though an object, a prop, holds its name, and the tower no
-    // object at all.
+    // names no kind. Of the units, the wall is the second, 1; the arch is no unit, though an
+    // object, a prop, holds its name, and the tower no object at all. A kind of a side's parameter
+    // is not run, as a skirmish's sides name no player.
     let walls = ScriptGroup {
         name: "Walls".to_owned(),
         active: true,
@@ -112,9 +112,18 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         chunk: Chunk::Condition,
         version: 3,
     });
-    let mut slow = script("Slow", Vec::new(), vec![call("MOVE_CAMERA_TO", Vec::new())]);
+    let destroyed_side = call(
+        "PLAYER_ALL_DESTROYED",
+        vec![param(ParamType::Side, 0, "<Local Player>")],
+    );
+    let mut slow = script(
+        "Slow",
+        vec![vec![destroyed_side]],
+        vec![call("MOVE_CAMERA_TO", Vec::new())],
+    );
     slow.delay_s = 2;
     slow.normal = false;
+    slow.hard = false;
     let sides = [
         side(
             "",
@@ -143,7 +152,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         objects: &objects,
         box_value: BOX,
     };
-    let converted = MapScripts::convert(&sides, names).unwrap();
+    let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
     let named: Vec<(&str, Option<usize>)> = (file.scripts.iter())
         .map(|entry| (entry.name.as_str(), entry.group))
@@ -160,10 +169,10 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
     );
     assert_eq!(file.groups.len(), 2);
     assert_eq!(file.groups[1].name, "Walls");
-    // 2 s of 30 frames each; a script of no normal level is kept, marked.
+    // 2 s of 30 frames each; a script of the easy level alone is kept, marked.
     assert_eq!(file.scripts[0].delay_frames, 60);
-    assert!(!file.scripts[0].normal);
-    assert!(file.scripts[1].normal);
+    assert_eq!(file.scripts[0].levels, [true, false, false]);
+    assert_eq!(file.scripts[1].levels, [true; 3]);
     // A kind the mode does not run keeps no parameter, and is written down.
     assert_eq!(
         file.scripts[0].actions,
@@ -193,8 +202,18 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         [&lost("Arch"), &lost("Tower")]
     );
     assert_eq!(
+        file.scripts[0].conditions,
+        [[CallEntry {
+            kind: "player_all_destroyed".to_owned(),
+            params: Vec::new(),
+        }]]
+    );
+    assert_eq!(
         converted.not_run,
-        BTreeSet::from(["move_camera_to".to_owned()])
+        BTreeSet::from([
+            "move_camera_to".to_owned(),
+            "player_all_destroyed".to_owned()
+        ])
     );
     assert_eq!(converted.no_unit, BTreeSet::from(["Arch".to_owned()]));
     assert_eq!(converted.unnamed, BTreeSet::from(["Old".to_owned()]));
@@ -223,7 +242,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
             Vec::new(),
         ),
     ];
-    let file = MapScripts::convert(&one, names).unwrap().file.unwrap();
+    let file = MapScripts::of_skirmish(&one, names).unwrap().file.unwrap();
     let named: Vec<&str> = file
         .scripts
         .iter()
@@ -238,7 +257,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         Vec::new(),
     )];
     assert_eq!(
-        MapScripts::convert(&none, names).unwrap(),
+        MapScripts::of_skirmish(&none, names).unwrap(),
         MapScripts::default()
     );
 }
@@ -268,7 +287,7 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         vec![script("Values", Vec::new(), sets.to_vec())],
         Vec::new(),
     )];
-    let converted = MapScripts::convert(&sides, names).unwrap();
+    let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
     let set: Vec<&[MapParam]> = (file.scripts[0].actions.iter())
         .map(|call| call.params.as_slice())
@@ -365,7 +384,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         objects: &objects,
         box_value: BOX,
     };
-    let converted = MapScripts::convert(&sides, names).unwrap();
+    let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
     // Two counters and the lightning's timer of each list.
     assert_eq!(file.counters, 6);
@@ -484,7 +503,7 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
             vec![script("Bad", Vec::new(), vec![action.clone()])],
             Vec::new(),
         )];
-        let converted = MapScripts::convert(&sides, names);
+        let converted = MapScripts::of_skirmish(&sides, names);
         assert!(
             matches!(&converted, Err(MapError::ScriptParam(script)) if script == "Bad"),
             "{action:?}: {converted:?}"
@@ -497,5 +516,83 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         vec![script("Good", Vec::new(), vec![fade(1.0, 0)])],
         Vec::new(),
     )];
-    assert!(MapScripts::convert(&sides, names).is_ok());
+    assert!(MapScripts::of_skirmish(&sides, names).is_ok());
+}
+
+#[test]
+fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
+    // The neutral side's list, then The_Player's, then GLA's, none copied: `<Local Player>` is the
+    // person, The_Player, 0, `<This Player>` the list's own player, none of the neutral side's,
+    // and a name of no player is lost.
+    let destroyed = |side: &str| {
+        call(
+            "PLAYER_ALL_DESTROYED",
+            vec![param(ParamType::Side, 0, side)],
+        )
+    };
+    let won = script(
+        "Won",
+        vec![vec![destroyed("GLA"), destroyed("<This Player>")]],
+        vec![call("VICTORY", Vec::new())],
+    );
+    let lost = script(
+        "Lost",
+        vec![vec![destroyed("<Local Player>")]],
+        vec![call("DEFEAT", Vec::new())],
+    );
+    let gla = script(
+        "Gla",
+        vec![vec![destroyed("<This Player>"), destroyed("Nobody")]],
+        Vec::new(),
+    );
+    let sides = [
+        side("", "", vec![won], Vec::new()),
+        side("The_Player", "FactionAmerica", vec![lost], Vec::new()),
+        side("GLA", "FactionGLA", vec![gla], Vec::new()),
+    ];
+    let player = |name: &str, plays| MapPlayerData {
+        name: name.to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays,
+        picks: BTreeMap::new(),
+    };
+    let players = [
+        player("The_Player", MapPlays::Person),
+        player("GLA", MapPlays::Nobody),
+    ];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+    };
+    let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
+    assert_eq!(converted.not_run, BTreeSet::new());
+    let file = converted.file.unwrap();
+    let named: Vec<&str> = file
+        .scripts
+        .iter()
+        .map(|entry| entry.name.as_str())
+        .collect();
+    assert_eq!(named, ["Won", "Lost", "Gla"]);
+    let of = |player| MapParam::Player(PlayerPlace { player });
+    let lost = |name: &str| {
+        MapParam::Lost(LostName {
+            lost: name.to_owned(),
+        })
+    };
+    let params = |at: usize| -> Vec<&MapParam> {
+        (file.scripts[at].conditions[0].iter())
+            .map(|call| &call.params[0])
+            .collect()
+    };
+    assert_eq!(params(0), [&of(1), &lost("<This Player>")]);
+    assert_eq!(params(1), [&of(0)]);
+    assert_eq!(params(2), [&of(1), &lost("Nobody")]);
+    assert_eq!(file.scripts[0].actions[0].kind, "victory");
+    assert_eq!(file.scripts[1].actions[0].kind, "defeat");
+    assert_eq!(
+        file.scripts[0].conditions[0][0].kind,
+        "player_all_destroyed"
+    );
 }

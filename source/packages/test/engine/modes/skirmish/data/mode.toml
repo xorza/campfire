@@ -104,6 +104,11 @@ levels = [100]
 values = [100, 5000]
 default = 100
 
+# The level of difficulty a map's scripts run at, easy, normal or hard, as the import writes it.
+[options.difficulty]
+values = [0, 1, 2]
+default = 1
+
 # A limit no script of the mode reads, which a shell's setup picks by a check box.
 [options.limit]
 values = [0, 1]
