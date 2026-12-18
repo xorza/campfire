@@ -13,6 +13,9 @@ use crate::map::ground_point::GroundPoint;
 /// them (04-capabilities/control.md, A directive is generic over its references).
 pub trait OrderRefs: Debug + Clone + Copy + PartialEq + Eq {
     type Unit: Debug + Clone + PartialEq + Eq;
+    /// A rider an exit lets out, which is out of the world while it rides, so no search finds it
+    /// and no sight takes it (04-capabilities/control.md, A rider is named by its id).
+    type Rider: Debug + Clone + PartialEq + Eq;
     type Slot: Debug + Clone + PartialEq + Eq;
     /// A point of the ground plane.
     type Ground: Debug + Clone + PartialEq + Eq;
@@ -33,6 +36,7 @@ pub trait OrderRefs: Debug + Clone + Copy + PartialEq + Eq {
 pub trait SerdeRefs:
     OrderRefs<
         Unit: Serialize + DeserializeOwned,
+        Rider: Serialize + DeserializeOwned,
         Slot: Serialize + DeserializeOwned,
         Ground: Serialize + DeserializeOwned,
         Place: Serialize + DeserializeOwned,
@@ -47,6 +51,7 @@ pub trait SerdeRefs:
 impl<R> SerdeRefs for R where
     R: OrderRefs<
             Unit: Serialize + DeserializeOwned,
+            Rider: Serialize + DeserializeOwned,
             Slot: Serialize + DeserializeOwned,
             Ground: Serialize + DeserializeOwned,
             Place: Serialize + DeserializeOwned,
@@ -66,6 +71,7 @@ pub struct Ids;
 
 impl OrderRefs for Ids {
     type Unit = StableId;
+    type Rider = StableId;
     type Slot = u8;
     type Ground = GroundPoint;
     type Place = GroundPoint;
@@ -99,6 +105,9 @@ pub trait RefMap<From: OrderRefs, To: OrderRefs> {
 
     /// The container an entry enters.
     fn entered(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;
+
+    /// The rider an exit lets out.
+    fn rider(&mut self, rider: From::Rider) -> Result<To::Rider, Self::Error>;
 
     /// The unit a repair repairs.
     fn repaired(&mut self, unit: From::Unit) -> Result<To::Unit, Self::Error>;

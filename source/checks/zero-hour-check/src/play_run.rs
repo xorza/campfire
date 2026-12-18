@@ -52,7 +52,7 @@ use crate::pins::{
     MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps, PlanSteps, PowerSteps,
     RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShieldSteps,
     SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps, SuperweaponSteps, SupplySteps,
-    ToxinSteps, TransportSteps, TunnelSteps, WorkerSteps,
+    ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -76,6 +76,7 @@ use crate::superweapon_play::SuperweaponPlay;
 use crate::supply_play::SupplyPlay;
 use crate::toxin_play::ToxinPlay;
 use crate::transport_play::TransportPlay;
+use crate::tunnel_guard_play::TunnelGuardPlay;
 use crate::tunnel_play::TunnelPlay;
 use crate::worker_play::WorkerPlay;
 
@@ -167,6 +168,7 @@ pub(crate) enum PlayOutcome {
     Attack(BotMatchEnd),
     Alliance(AllianceEnd),
     SkirmishAi(SkirmishAiBases),
+    TunnelGuard(TunnelGuardSteps),
     Drive(StartDrive),
 }
 
@@ -385,6 +387,9 @@ impl PlayRunner<'_> {
             }
             Play::SkirmishAi => {
                 PlayOutcome::SkirmishAi(SkirmishAiPlay::run(packages, rate, tools, failures)?)
+            }
+            Play::TunnelGuard => {
+                PlayOutcome::TunnelGuard(TunnelGuardPlay::run(packages, rate, tools, failures)?)
             }
             Play::Drive => PlayOutcome::Drive(StartDrive::run(packages, rate, tools, failures)?),
         })

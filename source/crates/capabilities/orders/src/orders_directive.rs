@@ -33,7 +33,7 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     Enter { target: R::Unit },
     /// Let `rider` out of the container the order's unit is, after the riders before it
     /// (04-capabilities/interaction.md, A rider leaves at a free cell by the container).
-    Exit { rider: R::Unit },
+    Exit { rider: R::Rider },
     /// Let every rider out of the container the order's unit is, in their order.
     Evacuate,
     /// Walk to a point on the ground plane as a move does, attacking each enemy the scan finds on
@@ -128,7 +128,7 @@ impl<R: OrderRefs> OrdersDirective<R> {
                 target: refs.entered(target)?,
             },
             Self::Exit { rider } => OrdersDirective::Exit {
-                rider: refs.unit(rider)?,
+                rider: refs.rider(rider)?,
             },
             Self::Evacuate => OrdersDirective::Evacuate,
             Self::Waypoint { to } => OrdersDirective::Waypoint {

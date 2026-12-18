@@ -22,7 +22,8 @@ use crate::pins::{
     RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps, ShellCounts,
     ShieldSteps, SkirmishAiBases, SkirmishAiCounts, SoundCounts, SpawnSteps, SpySteps, StealSteps,
     StealthCounts, StealthSteps, SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn,
-    ToxinSteps, TransportSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WorkerSteps,
+    ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps, UpgradeSteps, UpgradedCounts,
+    WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -458,6 +459,9 @@ pub(crate) enum CheckFailure {
     /// The skirmish AI play's bots stood otherwise than the pinned after its time.
     #[display("the skirmish AI's bots stood as {_0}")]
     SkirmishAiBases(Box<Differs<SkirmishAiBases>>),
+    /// The tunnel guard play's guard played otherwise than the pinned.
+    #[display("the tunnel guard played as {_0}")]
+    TunnelGuard(Box<Differs<TunnelGuardSteps>>),
     /// A play's probe that its match refuses.
     #[display("{_0}")]
     Probe(ProbeRefusal),

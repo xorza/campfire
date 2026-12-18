@@ -1,5 +1,7 @@
 use campfire_actions::ActionTarget;
-use campfire_capabilities::{GroundLocation, Location, MarkerLocation, NearLocation, UnitRef};
+use campfire_capabilities::{
+    GroundLocation, Location, MarkerLocation, NearLocation, RiderRef, UnitRef,
+};
 use campfire_common::StableNumber;
 use campfire_items::ItemsDirective;
 use campfire_math::Num;
@@ -188,7 +190,8 @@ fn an_order_names_its_units_by_type_its_slot_and_item_by_name_its_target_by_a_fi
          [[order]]\ntick = 7\nunits = \"dozer\"\ndirective.orders.build = { slot = \"barracks\", target.point = \
          { at = { near = { marker = \"west_spawn\" }, gap = \"2.5\", steps = 8 }, angle = 0 } }\n\
          [[order]]\ntick = 8\ndirective.orders.attack_move.to = [10, \"-2.5\"]\n\
-         [[order]]\ntick = 9\ndirective.orders.enter.target.id = 7\n",
+         [[order]]\ntick = 9\ndirective.orders.enter.target.id = 7\n\
+         [[order]]\ntick = 10\ndirective.orders.exit.rider.id = 7\n",
     )
     .unwrap();
     let num = |value| Num::from_int(value).unwrap();
@@ -271,6 +274,14 @@ fn an_order_names_its_units_by_type_its_slot_and_item_by_name_its_target_by_a_fi
             9,
             Directive::Orders(OrdersDirective::Enter {
                 target: UnitRef::Id {
+                    id: StableId::from(StableNumber::new(7)),
+                },
+            }),
+        ),
+        order(
+            10,
+            Directive::Orders(OrdersDirective::Exit {
+                rider: RiderRef {
                     id: StableId::from(StableNumber::new(7)),
                 },
             }),

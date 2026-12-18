@@ -637,6 +637,22 @@ impl ModeApi {
                 ),
                 |marker: &mut Marker| marker.center().map_or(ScriptValue::UNIT, ScriptValue::of),
             )
+            .bind(
+                field(
+                    "min",
+                    "the corner of its region's bounds of the least `x` and `z`, on the ground, \
+                     `()` for a point",
+                ),
+                |marker: &mut Marker| marker.min().map_or(ScriptValue::UNIT, ScriptValue::of),
+            )
+            .bind(
+                field(
+                    "max",
+                    "the corner of its region's bounds of the most `x` and `z`, on the ground, \
+                     `()` for a point",
+                ),
+                |marker: &mut Marker| marker.max().map_or(ScriptValue::UNIT, ScriptValue::of),
+            )
             .method(
                 MemberDecl::method(
                     ApiHolder::of::<Marker>(),

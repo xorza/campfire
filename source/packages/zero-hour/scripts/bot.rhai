@@ -290,7 +290,7 @@ fn skirmish(ctx, me, faction, home, ai) {
     this.seen = #{
         ai: ai, me: me, home: home, foe: (), own: #{}, own_n: #{}, foe_n: (), base: [],
         units: #{}, fresh: [], team_of: #{}, money: me.resource("money"), busy: [], areas: #{},
-        ways: (), data: ctx.data, eye: (), inside: #{},
+        ways: (), data: ctx.data, eye: (), inside: #{}, foes: (),
     };
     let known = #{};
     for unit in me.units {
@@ -334,6 +334,7 @@ fn skirmish(ctx, me, faction, home, ai) {
     this.check_queued(ctx);
     this.team_building(ctx);
     this.hunt(ctx);
+    this.guard_tunnels(ctx);
     let kept = [];
     for at in 0..this.teams.len() {
         if !this.teams[at].dead {
@@ -359,10 +360,13 @@ fn skirmish(ctx, me, faction, home, ai) {
 // action of a sequential script gave an order; the ids of the units it held; the supply sources
 // the map places, each with its place in the map's list, the amount last seen of each, by it, and
 // the one it last built by, as `m_curWarehouseID`; its defenses' counts and their six angles
-// in degrees, the front's left and right, the flank's and the back door's; the unit types of a
-// garrison; the units the map places under a name, the first of each name, as `getUnitNamed`
+// in degrees, the front's left and right, the flank's and the back door's; each garrison's room,
+// by its unit type; the units the map places under a name, the first of each name, as `getUnitNamed`
 // finds one; the length of the map's diagonal, a search of which reaches the whole map, as
-// `REALLY_FAR` does; and the unit types of the holes its structures leave. The scripts lie flat,
+// `REALLY_FAR` does; the unit types of the holes its structures leave; the tech buildings the map
+// places, the unit types of a tunnel, each test of a tech building near by its script and params,
+// as the condition keeps its first answer, the script that runs, and the foe its tunnels share, as
+// `TunnelTracker` keeps its nemesis. The scripts lie flat,
 // the top ones first, as `findScript` and `findGroup` find the first of a name.
 fn begin(ctx, ai) {
     let level = ctx.params.level;
@@ -432,8 +436,18 @@ fn begin(ctx, ai) {
     }
     let garrisons = #{};
     let listed = ctx.data.get("garrisons");
+    for kind in listed.keys() {
+        garrisons[kind] = listed.get(kind);
+    }
+    let techs = #{};
+    let listed = ctx.data.get("tech_buildings");
     for at in 0..listed.len() {
-        garrisons[listed.at(at)] = true;
+        techs[listed.at(at)] = true;
+    }
+    let tunnels = #{};
+    let listed = ctx.data.get("tunnels");
+    for at in 0..listed.len() {
+        tunnels[listed.at(at)] = true;
     }
     let holes = [];
     let structures = ctx.data.get("structures");
@@ -444,12 +458,16 @@ fn begin(ctx, ai) {
         }
     }
     let sources = [];
+    let tech_sites = [];
     let named = #{};
     let placed = ctx.map.units;
     for at in 0..placed.len() {
         let unit = placed[at];
         if unit.unit_type in kinds {
             sources.push(#{ at: at, unit: unit });
+        }
+        if unit.unit_type in techs {
+            tech_sites.push(unit);
         }
         let name = unit.name;
         if name != () && !(name in named) {
@@ -466,7 +484,8 @@ fn begin(ctx, ai) {
         team_at: 90, team_check: 0, known: #{}, given: false, sources: sources, supplies: #{},
         warehouse: (), defense: #{ front: 0, flank: 0, angles: angles }, costs: #{},
         garrisons: garrisons, named: named, far: ctx.map.min.distance_to(ctx.map.max),
-        hole_kinds: holes,
+        hole_kinds: holes, tech_sites: tech_sites, tunnel_kinds: tunnels, cached: #{},
+        script_i: -1, tunnel_foe: (),
     };
 }
 
@@ -553,7 +572,7 @@ fn execute(ctx, script, i) {
 // Runs `script`, the memory's script `i`, once: when its conditions hold, its actions run and a
 // one-shot script ends, and else its false actions run, and a one-shot script of any ends.
 fn execute_once(ctx, script, i) {
-    if this.holds_any(ctx, script.get("conditions")) {
+    if this.holds_script(ctx, script, i) {
         this.act(ctx, script.get("actions"));
         if script.get("one_shot") {
             this.active[i] = false;
@@ -569,9 +588,11 @@ fn execute_once(ctx, script, i) {
     }
 }
 
-// Whether `conditions` hold: any of its lists of which each condition holds, an empty list none, as
-// `evaluateConditions` passes over an empty one.
-fn holds_any(ctx, conditions) {
+// Whether the conditions of `script`, the memory's script `i`, hold: any of its lists of which each
+// condition holds, an empty list none, as `evaluateConditions` passes over an empty one.
+fn holds_script(ctx, script, i) {
+    this.script_i = i;
+    let conditions = script.get("conditions");
     for o in 0..conditions.len() {
         let all = conditions.at(o);
         if all.len() == 0 {
@@ -707,6 +728,22 @@ fn holds(ctx, condition) {
                 }
             }
             inside
+        }
+        "skirmish_tech_building_within_distance" => {
+            let player = this.side(p.at(0));
+            let key = `${this.script_i}|${p.at(1)}|${p.at(2)}`;
+            let area = this.area(ctx, p.at(2));
+            if player == () {
+                false
+            } else if key in this.cached {
+                this.cached[key]
+            } else if area == () {
+                false
+            } else {
+                let found = this.tech_near(ctx, player, area, p.at(1));
+                this.cached[key] = found;
+                found
+            }
         }
         "player_has_comparison_unit_type_in_trigger_area" => {
             let player = this.side(p.at(0));
@@ -951,6 +988,17 @@ fn act_one(ctx, action) {
             this.capture_nearest(ctx, this.team_named(p.at(0)));
         }
         "team_exit_all" => this.exit_all(ctx, this.team_named(p.at(0))),
+        "team_move_towards_nearest_object_type" => {
+            this.move_towards(ctx, this.team_named(p.at(0)), p.text_at(1), p.at(2));
+        }
+        "team_guard_in_tunnel_network" => {
+            let id = this.team_named(p.at(0));
+            this.team_order(ctx, id, "tunnel");
+            let at = this.slot(id);
+            if at >= 0 {
+                this.teams[at].nemesis = ();
+            }
+        }
         "skirmish_fire_special_power_at_most_cost" => {
             if this.side(p.at(0)) == this.seen.me {
                 this.fire_power(ctx, p.text_at(1));
@@ -1800,7 +1848,8 @@ fn alive_of(id) {
 // one, -1 for none, and whether it is of the team's least, and made now. It holds no members, the
 // hooks it still runs, the count of members its destruction counts from, its threshold, whether
 // it idled at its last check, its own recruitability, `()` for its team's, its sequential
-// scripts, its standing order and whether its build came first.
+// scripts, its standing order, whether its build came first, and its tunnel guard's foe and when
+// it gives the foe up.
 fn new_team(t, state, orders, first) {
     let hooks = [];
     for h in 0..this.seen.ai.get("teams").at(t).get("hooks").len() {
@@ -1810,7 +1859,7 @@ fn new_team(t, state, orders, first) {
     #{
         id: this.team_id, t: t, state: state, orders: orders, made: this.frame, members: [],
         created: false, cur: 0, threshold: -1, was_idle: false, hooks: hooks, recruitable: (),
-        seq: [], standing: "", first: first, reinforce: -1, dead: false,
+        seq: [], standing: "", first: first, reinforce: -1, dead: false, nemesis: (), give_up: 0,
     }
 }
 
@@ -1926,7 +1975,8 @@ fn order_team(ctx, id, directive) {
 }
 
 // Sets the standing order of the instance `id`, as a new order of the group replaces the last:
-// "hunt", which its idle members take again each think, or "" for none.
+// "hunt", which its idle members take again each think, "tunnel", a guard of its player's tunnels,
+// or "" for none.
 fn team_order(ctx, id, standing) {
     let at = this.slot(id);
     if at >= 0 {
@@ -1959,8 +2009,8 @@ fn named_unit(ctx, name) {
 // sees, the nearest to its leader first, each to the room it has left, as
 // `doTeamGarrisonNearestBuilding` fills each from the members in their order, passing over a member
 // of no infantry or of `no_garrison`: a building of a garrison its player holds, or one of a
-// neutral team with none inside, as `canPlayerGarrison`; for a hacker leader, its player's internet
-// centers.
+// neutral team, which holds none inside, as `canPlayerGarrison`; for a hacker leader, its player's
+// internet centers.
 fn garrison_nearest(ctx, id) {
     let units = this.units_of(id);
     if units.is_empty() {
@@ -1972,29 +2022,33 @@ fn garrison_nearest(ctx, id) {
     if leader.has_tag("money_hacker") {
         for building in ctx.find_visible(leader, leader.position, this.far, "allies:internet_center") {
             if building.owner == me {
-                found.push(building);
+                found.push(#{ unit: building, room: building.room });
             }
         }
     } else {
         for building in ctx.find_visible(leader, leader.position, this.far, "allies:structure") {
             if building.owner == me && building.unit_type in this.garrisons {
-                found.push(building);
+                found.push(#{ unit: building, room: building.room });
             }
         }
+        // A neutral building holds no rider, as a garrison takes its riders' side, so its room is
+        // its whole, which the bot reads off its type, as it sees no other player's riders.
         for building in ctx.find_visible(leader, leader.position, this.far, "neutrals:structure") {
-            if building.unit_type in this.garrisons && building.passengers.is_empty() {
-                found.push(building);
+            let room = this.garrisons[building.unit_type];
+            if room != () {
+                found.push(#{ unit: building, room: room });
             }
         }
     }
     let near = [];
     for building in found {
-        near.push(#{ unit: building, to: leader.position.distance_to(building.position) });
+        let to = leader.position.distance_to(building.unit.position);
+        near.push(#{ unit: building.unit, room: building.room, to: to });
     }
     this.team_order(ctx, id, "");
     let next = 0;
     for building in by_least(near, "to") {
-        let room = building.unit.room;
+        let room = building.room;
         let filled = 0;
         while room != () && filled < room {
             if next >= units.len() {
@@ -2195,6 +2249,262 @@ fn hunt(ctx) {
         }
         this.hunt_with(ctx, idle);
     }
+}
+
+// Whether a tech building of neither `player` nor its allies stands within `distance` past the
+// radius of the area `area` round its center, as
+// `evaluateSkirmishPlayerTechBuildingWithinDistancePerimeter` finds one of `KindOf =
+// TECH_BUILDING`, center to center: each the map places, by the owner the bot sees it of, else by
+// the team the map places it of. `PolygonTrigger::updateBounds` adds the area's least and most
+// `y` where it means their difference, so its radius takes the center's distance north of the
+// map's origin, `z` here, in place of half its height (skirmish-ai.md, A tech building near the
+// base is the map's).
+fn tech_near(ctx, player, area, distance) {
+    let center = area.center;
+    let half = (area.max.x - area.min.x) / 2;
+    let reach = vector(0, 0, 0).distance_to(vector(half, 0, center.z)) + distance;
+    let eye = this.seen.eye;
+    for placed in this.tech_sites {
+        if !center.is_within(placed.position, reach) {
+            continue;
+        }
+        let seen = ();
+        if eye != () {
+            for unit in ctx.find_visible(eye, placed.position, 1, "all") {
+                if unit.id == placed.id {
+                    seen = unit;
+                }
+            }
+        }
+        let theirs = if seen != () {
+            seen.owner == player || (eye != () && !eye.is_enemy_of(seen))
+        } else {
+            placed.team == player.team
+        };
+        if !theirs {
+            return true;
+        }
+    }
+    false
+}
+
+// Orders each member of the instance `id` to the object of the unit type or the object list
+// `what` in the area `name` nearest its first member, as `doMoveTeamTowardsNearest`: of any owner,
+// one the bot holds or sees, or one the map places and the bot does not see.
+fn move_towards(ctx, id, what, name) {
+    let area = this.area(ctx, name);
+    let units = this.units_of(id);
+    if what == () || area == () || units.is_empty() {
+        return;
+    }
+    let kinds = if what in this.lists { this.lists[what] } else { [what] };
+    let from = units[0].position;
+    let best = ();
+    let near = 0;
+    let known = #{};
+    let found = [];
+    for kind in kinds {
+        for unit in this.seen.own[kind] ?? [] {
+            found.push(unit.position);
+            known[`${unit.id}`] = true;
+        }
+    }
+    let eye = this.seen.eye;
+    if eye != () {
+        let reach = area.center.distance_to(area.max);
+        for unit in ctx.find_visible(eye, area.center, reach, "all") {
+            if kinds.contains(unit.unit_type) && !(`${unit.id}` in known) {
+                found.push(unit.position);
+                known[`${unit.id}`] = true;
+            }
+        }
+    }
+    for placed in ctx.map.units {
+        if kinds.contains(placed.unit_type) && !(`${placed.id}` in known) {
+            found.push(placed.position);
+        }
+    }
+    for at in found {
+        let to = from.distance_to(at);
+        if area.has_point(at) && (best == () || to < near) {
+            best = at;
+            near = to;
+        }
+    }
+    if best == () {
+        return;
+    }
+    this.team_order(ctx, id, "");
+    for unit in units {
+        ctx.order([unit], #{ orders: #{ move: #{ to: [best.x, best.z] } } });
+    }
+    this.given = true;
+}
+
+// Each tunnel guard's turn, as `AITNGuardMachine` runs each member's: while a foe is about, its
+// riders leave by the tunnel nearest it and its members attack it, for at most twice the time a
+// guard chases, its inner and its outer attack's; else each member outside a tunnel enters its
+// nearest one. The foe is the one its members chase, else the one its player's tunnels share
+// (skirmish-ai.md, A tunnel guard waits inside).
+fn guard_tunnels(ctx) {
+    let now = ctx.time_ms;
+    let tunnels = [];
+    for kind in this.tunnel_kinds.keys() {
+        for unit in this.seen.own[kind] ?? [] {
+            if unit.site_progress == () {
+                tunnels.push(unit);
+            }
+        }
+    }
+    let foe = ();
+    let looked = false;
+    for at in 0..this.teams.len() {
+        let team = this.teams[at];
+        if team.dead || team.standing != "tunnel" {
+            continue;
+        }
+        let out = this.units_of(team.id);
+        let inside = [];
+        for member in team.members {
+            let host = this.seen.inside[`${member}`];
+            if host != () && host.unit_type in this.tunnel_kinds {
+                inside.push(member);
+            }
+        }
+        let nemesis = ();
+        if team.nemesis != () && now < team.give_up {
+            let chased = this.foe_of_id(ctx, team.nemesis);
+            for unit in out {
+                if chased != () && unit.attack_target == chased {
+                    nemesis = chased;
+                }
+            }
+        }
+        if nemesis == () {
+            if !looked {
+                foe = this.tunnel_foe_of(ctx, tunnels, out);
+                looked = true;
+            }
+            nemesis = foe;
+        }
+        if nemesis == () {
+            this.teams[at].nemesis = ();
+            for unit in out {
+                let to = this.nearest_of(tunnels, unit.position);
+                if to != () && (ctx.is_idle(unit) || unit.attack_target != ()) {
+                    ctx.order([unit], #{ orders: #{ enter: #{ target: #{ id: to.id } } } });
+                    this.given = true;
+                }
+            }
+            continue;
+        }
+        if team.nemesis != nemesis.id {
+            this.teams[at].nemesis = nemesis.id;
+            this.teams[at].give_up = now + 2 * ctx.data.get("values").get("guard_chase_ms");
+        }
+        let exit = this.nearest_of(tunnels, nemesis.position);
+        for member in inside {
+            if exit != () {
+                ctx.order([exit], #{ orders: #{ exit: #{ rider: #{ id: member } } } });
+                this.given = true;
+            }
+        }
+        for unit in out {
+            if unit.attack_target != nemesis {
+                ctx.order([unit], #{ orders: #{ attack: #{ target: #{ id: nemesis.id } } } });
+                this.given = true;
+            }
+        }
+    }
+}
+
+// The foe the bot's `tunnels` share this think, as `lookForInnerTarget` takes it: the one they
+// last took, while a tunnel or a guard of `out` attacks it, or it attacks a tunnel, within 4 s of
+// its last attack on one, as `getCurNemesis` drops it; else the first a tunnel attacks, else the
+// first that attacks one, which it then takes, as `updateNemesis` does; each a foe the bot sees,
+// and `()` for none. The bot reads no unit's strikes, so a foe that attacks a tunnel stands for
+// the last that struck it.
+fn tunnel_foe_of(ctx, tunnels, out) {
+    let now = ctx.time_ms;
+    let taken = this.tunnel_foe;
+    if taken != () && now - taken.ms > 4000 {
+        taken = ();
+    }
+    let foes = this.foes(ctx);
+    let seen = [];
+    let struck = [];
+    for tunnel in tunnels {
+        let at = foes.index_of(tunnel.attack_target);
+        if at >= 0 {
+            seen.push(foes[at]);
+        }
+    }
+    for unit in foes {
+        if tunnels.contains(unit.attack_target) {
+            struck.push(unit);
+        }
+    }
+    let foe = ();
+    let target = if taken != () { this.foe_of_id(ctx, taken.id) };
+    if target != () {
+        if seen.contains(target) || struck.contains(target) {
+            foe = target;
+        }
+        for member in out {
+            if member.attack_target == target {
+                foe = target;
+            }
+        }
+    }
+    if foe == () {
+        let first = seen + struck;
+        if !first.is_empty() {
+            foe = first[0];
+        }
+        if foe != () {
+            taken = #{ id: foe.id, ms: now };
+        }
+    } else if struck.contains(foe) {
+        taken.ms = now;
+    }
+    this.tunnel_foe = taken;
+    foe
+}
+
+// The foes the bot sees, which the think finds once: a unit another's attack or its attackers
+// name is read through them, as a unit the bot does not see is no more than its handle.
+fn foes(ctx) {
+    if this.seen.foes == () {
+        let eye = this.seen.eye;
+        this.seen.foes = if eye == () { [] } else {
+            ctx.find_visible(eye, eye.position, this.far, "enemies")
+        };
+    }
+    this.seen.foes
+}
+
+// The foe the bot sees of the id `id`; `()` for none.
+fn foe_of_id(ctx, id) {
+    for unit in this.foes(ctx) {
+        if unit.id == id {
+            return unit;
+        }
+    }
+    ()
+}
+
+// The unit of `units` nearest `at`, the first of a tie; `()` for none.
+fn nearest_of(units, at) {
+    let best = ();
+    let near = 0;
+    for unit in units {
+        let to = at.distance_to(unit.position);
+        if best == () || to < near {
+            best = unit;
+            near = to;
+        }
+    }
+    best
 }
 
 // Stops the instance `id`, and, to `disband`, gives its members to the default team, as
@@ -2522,7 +2832,7 @@ fn hooks(ctx) {
             let script = this.script_at(i);
             let calling = this.calling;
             this.calling = id;
-            let holds = this.holds_any(ctx, script.get("conditions"));
+            let holds = this.holds_script(ctx, script, i);
             this.calling = calling;
             if holds {
                 if script.get("one_shot") {
@@ -2741,7 +3051,7 @@ fn production(ctx, t) {
     let cond = this.cond;
     this.calling = -1;
     this.cond = -1;
-    let holds = this.holds_any(ctx, script.get("conditions"));
+    let holds = this.holds_script(ctx, script, i);
     this.calling = calling;
     this.cond = cond;
     holds

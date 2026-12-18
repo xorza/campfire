@@ -296,7 +296,8 @@ fn a_due_order_finds_its_slot_among_its_units_and_its_target_by_its_filter_or_go
     // as the attack takes only a living one: each search runs its order's own test. An attack on
     // the runner by its id goes as the search does: unsent in tick 0, unseen, sent in tick 2, and
     // unsent in tick 3, dead; and in tick 2 a use of the runner and an attack on the walker
-    // itself go unsent, as neither order takes its target.
+    // itself go unsent, as neither order takes its target. An exit of the runner by its id goes
+    // in tick 0, unseen, as a rider is out of the world and its container tests it.
     let session = FixedSession::new(TestMode::Lane.packages(), 2);
     let mut fixed = session.start();
     let units = MatchUnits::of(fixed.game());
@@ -305,8 +306,10 @@ fn a_due_order_finds_its_slot_among_its_units_and_its_target_by_its_filter_or_go
     let by_id = |id: StableId| format!("directive.orders.attack.target.id = {}", u64::from(id));
     let (at_runner, at_walker) = (by_id(runner), by_id(walker));
     let use_runner = format!("directive.orders.use.target.id = {}", u64::from(runner));
+    let exit_runner = format!("directive.orders.exit.rider.id = {}", u64::from(runner));
     let text = format!(
         "[[order]]\ntick = 0\n{cast}\n[[order]]\ntick = 0\n{at_runner}\n\
+         [[order]]\ntick = 0\n{exit_runner}\n\
          [[order]]\ntick = 1\n{cast}\n\
          [[order]]\ntick = 1\ndirective.orders.slot = {{ slot = \"creep_attack\", target = \"none\" }}\n\
          [[order]]\ntick = 1\ndirective.orders.attack.target = \"enemies:avatar:stunned\"\n\
@@ -339,7 +342,8 @@ fn a_due_order_finds_its_slot_among_its_units_and_its_target_by_its_filter_or_go
         heard
     };
     let first = step(&fixed, 0);
-    assert_eq!(first.sent, []);
+    let exit = Order::one(walker, OrdersDirective::Exit { rider: runner });
+    assert_eq!(first.sent, [exit]);
     assert_eq!(first.unsent, [OrderUnsent::NoTarget; 2]);
     fixed.step();
     let second = step(&fixed, 1);

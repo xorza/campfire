@@ -17,6 +17,7 @@ pub(crate) struct Loaded;
 
 impl OrderRefs for Loaded {
     type Unit = LoadedUnit;
+    type Rider = StableId;
     type Slot = ActionName;
     type Ground = GroundPoint;
     type Place = LoadedPlace;

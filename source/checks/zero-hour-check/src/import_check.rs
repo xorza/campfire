@@ -1855,6 +1855,13 @@ impl ImportCheck<'_> {
                     .extend(Differs::of(end.clone(), expected).map(CheckFailure::SkirmishAiBases));
                 self.measured.skirmish_ai_bases = Some(end);
             }
+            PlayOutcome::TunnelGuard(steps) => {
+                info!(?steps, "the tunnel guard played");
+                let expected = self.pinned(|golden| golden.tunnel_guard, steps);
+                self.failures
+                    .extend(Differs::of(steps, expected).map(CheckFailure::TunnelGuard));
+                self.measured.tunnel_guard = Some(steps);
+            }
             PlayOutcome::Drive(drive) => {
                 let golden = self.golden.as_ref();
                 let expected = golden.map_or(drive.ticks, |golden| golden.drive_ticks);

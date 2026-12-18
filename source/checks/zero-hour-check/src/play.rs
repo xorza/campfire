@@ -164,6 +164,9 @@ pub(crate) enum Play {
     Alliance,
     /// The skirmish AI at each level builds its base on Tournament Tundra.
     SkirmishAi,
+    /// GLA's hard skirmish AI keeps its tunnel guard in its tunnels, lets it out at America's
+    /// tanks, and takes it back.
+    TunnelGuard,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
@@ -173,7 +176,7 @@ impl Play {
     /// The map its match plays: the check's, but for the plays of more than two starts.
     pub(crate) const fn map(self) -> &'static str {
         match self {
-            Self::Alliance | Self::SkirmishAi => ALLIANCE_MAP,
+            Self::Alliance | Self::SkirmishAi | Self::TunnelGuard => ALLIANCE_MAP,
             Self::Fence => FENCE_MAP,
             _ => MAP,
         }

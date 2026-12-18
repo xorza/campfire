@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use campfire_actions::ActionBook;
 use campfire_capabilities::{
-    Books, GroundLocation, Location, MarkerLocation, NamedRefs, NearLocation, UnitRef,
+    Books, GroundLocation, Location, MarkerLocation, NamedRefs, NearLocation, RiderRef, UnitRef,
 };
 use campfire_common::DeclaredName;
 use campfire_geometry::{Bounds, GridReach, GridReachError};
@@ -11,6 +11,7 @@ use campfire_math::{Num, Vec3};
 use campfire_mode::{InputBook, MarkerSpec};
 use campfire_names::Filter;
 use campfire_progression::PerkBook;
+use campfire_sim::StableId;
 use campfire_units::{GroundPoint, MapBook, RefMap, UnitTypeBook};
 use campfire_values::{
     ActionId, Article, ItemId, NameKind, NameScope, Named as _, PerkId, TypeScope, UnitType,
@@ -130,6 +131,10 @@ impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
 
     fn entered(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {
         self.unit_ref(unit)
+    }
+
+    fn rider(&mut self, rider: RiderRef) -> Result<StableId, BotScriptError> {
+        Ok(rider.id)
     }
 
     fn repaired(&mut self, unit: UnitRef) -> Result<LoadedUnit, BotScriptError> {

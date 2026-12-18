@@ -10,7 +10,8 @@ use serde::Serialize;
 
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
-use crate::zero_hour::format::ini::ai_data_ini::{BuildEntry, SkirmishAi};
+use crate::zero_hour::format::ini::ai_data_ini::{BuildEntry, HumanAi, SkirmishAi};
+use crate::zero_hour::format::ini::object_ini::ini_contain::ContainClass;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
@@ -32,16 +33,22 @@ pub(crate) mod ai_script;
 /// The skirmish AI's data: the values of its timing, each faction's, by the faction's name, each
 /// structure its data names and each supply source, by unit type, the supply sources, the
 /// structures a supply dock module gives, which the AI expands to (`AIPlayer::findSupplyCenter`),
-/// the garrisons, the structures of a `GarrisonContain`, which a team garrisons
-/// (`ActionManager::canPlayerGarrison`), and each special power its scripts name, by the game's
-/// name of it, as a script's parameter names it.
+/// the garrisons, the structures of a `GarrisonContain`, each by its `ContainMax`, which a team
+/// garrisons (`ActionManager::canPlayerGarrison`) and fills a neutral one of, whose riders the bot
+/// does not see, the tech buildings, the structures of `KindOf =
+/// TECH_BUILDING`, which a script's test of them near its base finds
+/// (`evaluateSkirmishPlayerTechBuildingWithinDistancePerimeter`), the tunnels, the structures of a
+/// `TunnelContain`, which a team guards from (`AITNGuardMachine`), and each special power its
+/// scripts name, by the game's name of it, as a script's parameter names it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkirmishAiFile {
     pub(crate) values: AiValues,
     pub(crate) factions: BTreeMap<DeclaredName, FactionAi>,
     pub(crate) structures: BTreeMap<DeclaredName, AiStructure>,
     pub(crate) supply_sources: Vec<DeclaredName>,
-    pub(crate) garrisons: Vec<DeclaredName>,
+    pub(crate) garrisons: BTreeMap<DeclaredName, i64>,
+    pub(crate) tech_buildings: Vec<DeclaredName>,
+    pub(crate) tunnels: Vec<DeclaredName>,
     pub(crate) powers: BTreeMap<String, AiPower>,
 }
 
@@ -81,7 +88,8 @@ pub(crate) struct AiStructure {
     pub(crate) hole: Option<DeclaredName>,
 }
 
-/// The values of a skirmish AI's timing, as `AIData.ini` gives them, its times in seconds.
+/// The values of a skirmish AI's timing, as `AIData.ini` gives them, its times in seconds but the
+/// time a guard chases a unit it took, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct AiValues {
     pub(crate) structure_s: Num,
@@ -97,6 +105,7 @@ pub(crate) struct AiValues {
     pub(crate) defense_distance: Num,
     pub(crate) supply_safe_radius: Num,
     pub(crate) rebuild_delay_s: i64,
+    pub(crate) guard_chase_ms: i64,
 }
 
 /// A faction's skirmish AI, of its side's: the side, as a script's faction names it, its resource
@@ -222,7 +231,7 @@ impl SkirmishAiFile {
         sources: SkirmishAiSources<'_>,
         losses: &mut LossLog,
     ) -> Result<Self, ZeroHourError> {
-        let values = AiValues::of(&sources.rules.ai.skirmish)?;
+        let values = AiValues::of(&sources.rules.ai.skirmish, &sources.rules.ai.human)?;
         let mut names = AiNames {
             sources,
             losses,
@@ -276,7 +285,9 @@ impl SkirmishAiFile {
             );
         }
         let mut supply_sources = Vec::new();
-        let mut garrisons = Vec::new();
+        let mut garrisons = BTreeMap::new();
+        let mut tech_buildings = Vec::new();
+        let mut tunnels = Vec::new();
         for object in sources.rules.objects.objects() {
             if !object.kinds().holds(ObjectKind::Structure) {
                 continue;
@@ -286,20 +297,39 @@ impl SkirmishAiFile {
             {
                 supply_sources.push(kind);
             }
-            if object.garrisons()
+            let tunnel = object
+                .contain()
+                .is_some_and(|contain| contain.class == ContainClass::Tunnel);
+            if let Some(contain) = object.contain().filter(|_| object.garrisons())
                 && let Ok(kind) = names.declared(object)
             {
-                garrisons.push(kind);
+                garrisons.insert(kind, i64::from(contain.capacity));
+            }
+            let lists = [
+                (
+                    object.kinds().holds(ObjectKind::TechBuilding),
+                    &mut tech_buildings,
+                ),
+                (tunnel, &mut tunnels),
+            ];
+            for (listed, list) in lists {
+                if listed && let Ok(kind) = names.declared(object) {
+                    list.push(kind);
+                }
             }
         }
         supply_sources.sort();
-        garrisons.sort();
+        for list in [&mut tech_buildings, &mut tunnels] {
+            list.sort();
+        }
         Ok(Self {
             values,
             factions,
             structures: names.structures,
             supply_sources,
             garrisons,
+            tech_buildings,
+            tunnels,
             powers: names.powers,
         })
     }
@@ -355,8 +385,9 @@ impl BaseCircle {
 }
 
 impl AiValues {
-    /// The values `skirmish` gives; an error naming the first it lacks.
-    fn of(skirmish: &SkirmishAi) -> Result<Self, ZeroHourError> {
+    /// The values `skirmish` and `human`, the guards' of every player, give; an error naming the
+    /// first it lacks.
+    fn of(skirmish: &SkirmishAi, human: &HumanAi) -> Result<Self, ZeroHourError> {
         let num = |value: Option<f32>, name: &'static str| {
             let value = value.ok_or(ZeroHourError::SkirmishValue(name))?;
             game_float::to_num(value).map_err(|_| ZeroHourError::SkirmishValue(name))
@@ -384,6 +415,10 @@ impl AiValues {
                 .rebuild_delay_s
                 .map(i64::from)
                 .ok_or(ZeroHourError::SkirmishValue("RebuildDelayTimeSeconds"))?,
+            guard_chase_ms: human
+                .chase_ms
+                .map(i64::from)
+                .ok_or(ZeroHourError::SkirmishValue("GuardChaseUnitsDuration"))?,
         })
     }
 }

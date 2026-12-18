@@ -2,6 +2,7 @@ use campfire_common::DeclaredName;
 use campfire_units::OrderRefs;
 
 use crate::order::location::{GroundLocation, Location};
+use crate::order::rider_ref::RiderRef;
 use crate::order::unit_ref::UnitRef;
 
 /// The references of an order as a bot's script writes it: a unit by a filter, of which the
@@ -14,6 +15,7 @@ pub struct NamedRefs;
 
 impl OrderRefs for NamedRefs {
     type Unit = UnitRef;
+    type Rider = RiderRef;
     type Slot = DeclaredName;
     type Ground = Location;
     type Place = GroundLocation;

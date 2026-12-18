@@ -27,9 +27,14 @@ const OBJECTS: &str = "Object AmericaCommandCenter\n  KindOf = STRUCTURE COMMAND
     Behavior = SupplyWarehouseDockUpdate M1\n    StartingBoxes = 400\n  End\n\
     Behavior = RebuildHoleExposeDie D\n    HoleName = Gone\n    HoleMaxHealth = 50\n  End\nEnd\n\
     Object SupplyPile\n  Behavior = SupplyWarehouseDockUpdate M1\n  End\nEnd\n\
-    Object House\n  KindOf = STRUCTURE\n  Behavior = GarrisonContain M1\n  End\nEnd\n\
+    Object House\n  KindOf = STRUCTURE\n  Behavior = GarrisonContain M1\n    ContainMax = 5\n  End\nEnd\n\
     Object Shed\n  KindOf = STRUCTURE\n  Behavior = GarrisonContain M1\n  End\nEnd\n\
-    Object Wagon\n  Behavior = GarrisonContain M1\n  End\nEnd\n";
+    Object Wagon\n  Behavior = GarrisonContain M1\n  End\nEnd\n\
+    Object TechOilDerrick\n  KindOf = STRUCTURE TECH_BUILDING\nEnd\n\
+    Object TechHut\n  KindOf = TECH_BUILDING\nEnd\n\
+    Object TechShack\n  KindOf = STRUCTURE TECH_BUILDING\nEnd\n\
+    Object GLATunnelNetwork\n  KindOf = STRUCTURE\n  Behavior = TunnelContain M1\n  End\nEnd\n\
+    Object GLATunnelCart\n  Behavior = TunnelContain M1\n  End\nEnd\n";
 
 fn name(text: &str) -> DeclaredName {
     DeclaredName::new(text).unwrap()
@@ -105,6 +110,10 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         "SupplyPile",
         "House",
         "Wagon",
+        "TechOilDerrick",
+        "TechHut",
+        "GLATunnelNetwork",
+        "GLATunnelCart",
     ];
     let types = ImportedTypes::new(
         typed
@@ -171,6 +180,7 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
             defense_distance: Num::int(150),
             supply_safe_radius: Num::int(300),
             rebuild_delay_s: 30,
+            guard_chase_ms: 10_000,
         }
     );
     assert_eq!(
@@ -250,9 +260,13 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
         ])
     );
     assert_eq!(file.supply_sources, [name("supplydock")]);
-    // The garrisons: the house, a structure of a garrison; not the shed, of no type, nor the
-    // wagon, no structure; and none of them among the structures the scripts name.
-    assert_eq!(file.garrisons, [name("house")]);
+    // The garrisons: the house, a structure of a garrison, of its room of 5; not the shed, of no
+    // type, nor the wagon, no structure; and none of them among the structures the scripts name.
+    assert_eq!(file.garrisons, BTreeMap::from([(name("house"), 5)]));
+    // The tech buildings: the derrick, a structure of `TECH_BUILDING`; not the hut, no structure,
+    // nor the shack, of no type. The tunnels: the network, not the cart, no structure.
+    assert_eq!(file.tech_buildings, [name("techoilderrick")]);
+    assert_eq!(file.tunnels, [name("glatunnelnetwork")]);
     // Each parameter by its type: the counter's name, the comparison's operator, the integer,
     // the object type's unit type, the point, the perk, the science of no perk lost, the
     // upgrade's modifier, the upgrade of no research lost, the flag, the real, the paths in

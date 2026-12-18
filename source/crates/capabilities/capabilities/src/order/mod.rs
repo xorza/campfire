@@ -6,6 +6,7 @@ use crate::order::directive::Directive;
 pub(crate) mod directive;
 pub(crate) mod location;
 pub(crate) mod named_refs;
+pub(crate) mod rider_ref;
 pub(crate) mod unit_ref;
 
 /// An order to the units it names: the body of a command to the capability its directive belongs

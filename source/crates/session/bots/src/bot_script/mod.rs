@@ -389,6 +389,12 @@ impl<S: TeamSight> RefMap<Loaded, Ids> for DueRefs<'_, '_, '_, S> {
         self.target(UnitRole::Entered, unit)
     }
 
+    /// The rider as named: an exit of a unit that does not ride in the container, or in its
+    /// network, lets none out, as the container's own test of it.
+    fn rider(&mut self, rider: StableId) -> Result<StableId, OrderUnsent> {
+        Ok(rider)
+    }
+
     fn repaired(&mut self, unit: LoadedUnit) -> Result<StableId, OrderUnsent> {
         self.target(UnitRole::Repaired, unit)
     }

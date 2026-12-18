@@ -19,7 +19,7 @@ use crate::pins::{
     ProducedCounts, RangerLook, RepairTicks, RoadCounts, ScienceSteps, ShellCounts, ShieldSteps,
     SkirmishAiBases, SkirmishAiCounts, SkirmishTicks, SoundCounts, StealthCounts,
     SuperweaponMeasures, SuppliedCounts, SupplyTicks, TerrainCounts, TransportTicks,
-    UpgradedCounts,
+    TunnelGuardSteps, UpgradedCounts,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -96,6 +96,7 @@ pub(crate) struct Golden {
     pub(crate) attack: BotMatchEnd,
     pub(crate) alliance: AllianceEnd,
     pub(crate) skirmish_ai_bases: SkirmishAiBases,
+    pub(crate) tunnel_guard: TunnelGuardSteps,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -156,6 +157,7 @@ pub(crate) struct Measured {
     pub(crate) attack: Option<BotMatchEnd>,
     pub(crate) alliance: Option<AllianceEnd>,
     pub(crate) skirmish_ai_bases: Option<SkirmishAiBases>,
+    pub(crate) tunnel_guard: Option<TunnelGuardSteps>,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -257,6 +259,7 @@ impl Measured {
             attack: self.attack?,
             alliance: self.alliance?,
             skirmish_ai_bases: self.skirmish_ai_bases?,
+            tunnel_guard: self.tunnel_guard?,
             work: self.work,
         })
     }

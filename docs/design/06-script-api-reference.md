@@ -166,6 +166,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | --- | --- | --- | --- | --- |
 | `center` | read | core | since 1.0 | the middle of its region's bounds on the ground plane, `()` for a point |
 | `has_point` | `(position: Vector)` | core | since 1.0 | whether `position` lies in its region, inside or on its edge, on the ground plane; false for a point |
+| `max` | read | core | since 1.0 | the corner of its region's bounds of the most `x` and `z`, on the ground, `()` for a point |
+| `min` | read | core | since 1.0 | the corner of its region's bounds of the least `x` and `z`, on the ground, `()` for a point |
 | `name` | read | core | since 1.0 | its name |
 | `params` | read | core | since 1.0 | its params, by name |
 | `position` | read | core | since 1.0 | its point, `()` for a region |

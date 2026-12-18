@@ -1251,6 +1251,20 @@ pub(crate) struct SkirmishAiBases {
     pub(crate) rebuilt: BTreeMap<String, usize>,
 }
 
+/// How GLA's tunnel guard played: how many rode its tunnels as America's tanks set out, the ms
+/// until the first left, if one did, the fewest that rode while the tanks were about, how many
+/// rode at the play's end, and what GLA's orders dropped (skirmish-ai.md, A tunnel guard waits
+/// inside).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TunnelGuardSteps {
+    pub(crate) inside: usize,
+    pub(crate) first_out_ms: Option<u64>,
+    pub(crate) least: usize,
+    pub(crate) back: usize,
+    pub(crate) drops: BotDrops,
+}
+
 /// A player's row of the score screen as its match ends: its units built, lost and destroyed, its
 /// buildings built, lost and destroyed, and its money earned, as the rules package's tallies
 /// name them, and the score they weigh.

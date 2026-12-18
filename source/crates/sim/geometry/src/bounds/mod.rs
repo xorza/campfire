@@ -2,6 +2,7 @@ use campfire_math::{Num, Rounding, Vec3};
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::polygon::Polygon;
 use crate::shape::Shape;
 
 /// A map's bounds: the closed rectangle from `min` to `max` on the ground plane, each `[x, z]`.
@@ -32,6 +33,21 @@ impl Bounds {
             axis += 1;
         }
         Some(Self { min, max })
+    }
+
+    /// The bounds of `polygon`: the least and the most `x` and `z` of its points.
+    pub fn of(polygon: &Polygon) -> Self {
+        let points = polygon.points();
+        let mut min = points[0];
+        let mut max = min;
+        for point in points {
+            for axis in 0..2 {
+                min[axis] = min[axis].min(point[axis]);
+                max[axis] = max[axis].max(point[axis]);
+            }
+        }
+        // A simple polygon spans both axes, as three points on one line overlap two edges.
+        Self::new(min, max).expect("a polygon spans both axes within the world's bound")
     }
 
     pub const fn min(self) -> [Num; 2] {

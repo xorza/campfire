@@ -53,7 +53,7 @@ impl SkirmishAiPlay {
         tools: PlayTools,
         failures: &mut Vec<CheckFailure>,
     ) -> Option<SkirmishAiBases> {
-        let played = Self::session(packages, rate)
+        let played = Self::session(packages, rate, &Self::BOTS)
             .and_then(|session| MatchPlay::play(&session, tools, Self::steps));
         match played {
             Ok(end) => Some(end),
@@ -64,12 +64,17 @@ impl SkirmishAiPlay {
         }
     }
 
-    /// The session of the play of `packages` at `rate` ticks a second: a bot of each faction.
-    fn session(packages: ModePackages, rate: NonZeroU32) -> Result<FixedSession, CheckFailure> {
+    /// The session of a play of `packages` at `rate` ticks a second, on Tournament Tundra of
+    /// `START_MONEY`: a bot of each faction of `bots`, by player slot.
+    pub(crate) fn session(
+        packages: ModePackages,
+        rate: NonZeroU32,
+        bots: &[[&str; 2]; 3],
+    ) -> Result<FixedSession, CheckFailure> {
         let start_money: OptionValue = START_MONEY.parse().expect("the play's option");
         let picks = OptionPicks::named(&packages.data().options, &[start_money])
             .map_err(CheckFailure::Options)?;
-        let factions: Vec<PlayerSlotPick> = (Self::BOTS.iter().zip(0..))
+        let factions: Vec<PlayerSlotPick> = (bots.iter().zip(0..))
             .map(|([_, faction], slot)| format!("{slot}:faction={faction}"))
             .map(|pick| pick.parse().expect("a player slot's pick reads"))
             .collect();
@@ -86,10 +91,7 @@ impl SkirmishAiPlay {
         play: &mut MatchPlay<'_>,
         packages: &ModePackages,
     ) -> Result<SkirmishAiBases, CheckFailure> {
-        for ([level, _], slot) in Self::BOTS.iter().zip(0..) {
-            let home = play.start(slot + 1)?;
-            play.drive_mode_bot(packages, slot, level, home)?;
-        }
+        Self::drive(play, packages, &Self::BOTS)?;
         while play.tick().get() < SKIRMISH_AI_TICKS {
             play.step();
         }
@@ -127,6 +129,19 @@ impl SkirmishAiPlay {
             rebuild_ms,
             rebuilt: Self::held(play, gla),
         })
+    }
+
+    /// Drives the bot of each of `bots`, by player slot, at its level from its start.
+    pub(crate) fn drive(
+        play: &mut MatchPlay<'_>,
+        packages: &ModePackages,
+        bots: &[[&'static str; 2]; 3],
+    ) -> Result<(), CheckFailure> {
+        for ([level, _], slot) in bots.iter().zip(0..) {
+            let home = play.start(slot + 1)?;
+            play.drive_mode_bot(packages, slot, level, home)?;
+        }
+        Ok(())
     }
 
     /// Has GLA's bot order `shooters` to force-attack `target`, in the tick the play runs next.
