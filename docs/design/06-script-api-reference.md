@@ -108,6 +108,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `set_node_amount` | `(unit: Unit, amount: int)` | mode | production | since 1.0 | sets what the node `unit` holds to `amount`, a whole number from 0, as the call ends; nothing for a unit that is no node |
 | `set_out` | `(player: Player, out: bool)` | mode | core | since 1.0 | holds `player` out of play while `out`, as when every avatar it holds is dead |
 | `set_play_area` | `(corner: Vector, opposite: Vector)` | mode | core | since 1.0 | plays in the rectangle of the ground between two opposite corners within the map's bounds, in place of the map's `[play]`: no team sees past it, the minimap shows it, and each player's camera stays over it |
+| `set_pool` | `(unit: Unit, pool: text, amount: Num)`, `pool` a pool | mode | stats | since 1.0 | sets `unit`'s `pool` to `amount`, 0 or more, at most its maximum, when it lives; a unit whose life it sets to 0 dies as `kill` ends it |
 | `set_relation` | `(a: text, b: text, relation: Relation)`, `a` a team, `b` a team, `relation` a `Relation` | every role of the sim | core | since 1.0 | sets how teams `a` and `b` regard each other, their vision as it was |
 | `set_sound_volume` | `(sound: text, volume: Num)`, `sound` a sound | mode | core | since 1.0 | sets the volume of each play of `sound`, one the mode declares, those playing and those to come, to `volume`, 0 or more, in place of its event's; at 0 none starts |
 | `set_stage` | `(change: map)` | mode | core | since 1.0 | changes how a scene stands on every player's screen by `change`, a table of what it turns on or off: `letterbox`, the view in a frame of 16 to 9 with the panels out of it, and `gray`, the world in shades of gray, off at the start, each over `ms`, at once without it; `input`, whether a player's clicks and keys do anything, `marks`, whether the marks over units show, and `sky`, whether the map's sky does, on at the start; and `border`, whether the ground past the play area shows unshrouded, off at the start |
@@ -199,6 +200,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | --- | --- | --- | --- | --- |
 | `id` | read | core | since 1.0 | the stable id it spawned with, as `unit.id` gives it: the match's first ids go to the map's units, in the map's order |
 | `name` | read | core | since 1.0 | the name the map's scripts call it by, `()` with none |
+| `params` | read | core | since 1.0 | its params, a map, as a marker's |
 | `position` | read | core | since 1.0 | its point as the map places it |
 | `team` | read, gives a team | core | since 1.0 | its team's name |
 | `unit` | read | core | since 1.0 | the unit it spawned as, living or dead, `()` once it is gone or for a unit the view does not show |
@@ -374,6 +376,8 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- |
 | `blocks = ["move"]` | since 1.0 |
 | `blocks = ["use"]` | since 1.0 |
+| `unselectable = true` | since 1.0 |
+| `attackable = true` | since 1.0 |
 | `immune = [tags]` | since 1.0 |
 | `blocks = ["attack"]` | since 1.0 |
 | `blocks = ["target"]` | since 1.0 |
@@ -526,6 +530,8 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `hidden` | core | since 1.0 |
 | `detects` | core | since 1.0 |
 | `cleared` | core | since 1.0 |
+| `unselectable` | core | since 1.0 |
+| `attackable` | core | since 1.0 |
 | `immune` | core | since 1.0 |
 
 ### An effect of an action's `on_resolve`, `on_hit` or `on_end`

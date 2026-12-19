@@ -4,6 +4,7 @@ use campfire_units::{CellSplit, HeightGrid};
 
 use super::*;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
+use crate::zero_hour::format::map::map_object::object_state::ObjectState;
 
 /// A landmark bridge 200 long and 40 wide, its towers' abutment 4 in radius, a bridge whose
 /// tower has no look, that tower, and a bridge of no entry in `Roads.ini`.
@@ -79,6 +80,7 @@ fn a_landmark_stands_on_its_towers_pushed_out_from_its_corners() {
         name: None,
         waypoint: None,
         owner: String::new(),
+        state: ObjectState::default(),
     };
     let place = object.placement().unwrap();
     let placed = |template: &str| PlacedBridge {

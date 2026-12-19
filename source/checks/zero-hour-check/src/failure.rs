@@ -304,7 +304,7 @@ pub(crate) enum CheckFailure {
     /// The lightning play's volumes, flashes or fade differ from the expected.
     #[display("it played the lightning as {_0}")]
     LightningPlay(Box<Differs<LightningSteps>>),
-    /// The wall play's scripts' kill or damage differ from the expected.
+    /// The wall play's wall or its arch differ from the expected.
     #[display("it played the wall as {_0}")]
     WallPlay(Box<Differs<WallSteps>>),
     /// The toxin play's poisons, field or kills differ from the expected.

@@ -25,11 +25,15 @@ use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::TerrainDraw;
 use crate::zero_hour::format::ini::object_ini::ObjectIni;
-use crate::zero_hour::format::ini::object_ini::ini_object::PlacedAs;
+use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, PlacedAs};
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::water_ini::WaterTransparency;
 use crate::zero_hour::format::map::PATHFIND_CELL;
 use crate::zero_hour::format::map::map_file::{MapHeights, ZeroHourMap};
 use crate::zero_hour::format::map::map_object::ObjectPlace;
+use crate::zero_hour::format::map::map_object::object_state::{
+    ObjectProperty, ObjectState, PanelFlag,
+};
 use crate::zero_hour::format::map::map_side::MapSide;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
@@ -40,6 +44,7 @@ use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
 use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::bridge_towers::{BridgeTowers, PlacedBridge, TowerSources};
+use crate::zero_hour::map::flag_modifier::FlagModifier;
 use crate::zero_hour::map::ground_walls::GroundWalls;
 use crate::zero_hour::map::map_bridges::{BridgeSources, LaidBridges, MapBridges};
 use crate::zero_hour::map::map_players::MapPlayers;
@@ -55,6 +60,7 @@ use crate::zero_hour::map::water_areas::WaterAreas;
 use crate::zero_hour::map::water_mesh::{WaterGround, WaterLook, WaterMesh};
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
 use crate::zero_hour::types::imported_type::ImportedType;
@@ -64,8 +70,8 @@ use crate::zero_hour::types::imported_type::ImportedType;
 /// `client/maps/<name>/objects.toml` and `client/maps/<name>/conditions.toml`; how many cells its
 /// terrain draws a tile of with no texture; the road pieces it draws, and those it does not draw
 /// as the game does; and the names of the waypoints it dropped, past its bounds, of the areas it
-/// dropped, past its bounds or of crossed edges, and the path labels it dropped, which read as
-/// numbers, each once.
+/// dropped, past its bounds or of crossed edges, the path labels it dropped, which read as
+/// numbers, and the properties of its units it makes nothing of, each once.
 #[derive(Debug)]
 pub(crate) struct MapImport {
     pub(crate) map: String,
@@ -80,6 +86,7 @@ pub(crate) struct MapImport {
     pub(crate) dropped_waypoints: Vec<String>,
     pub(crate) dropped_areas: Vec<String>,
     pub(crate) dropped_labels: BTreeSet<String>,
+    pub(crate) lost_properties: BTreeSet<ObjectProperty>,
     pub(crate) bridges: ImportedBridges,
     /// Its play area and its starts on it; none for a map no skirmish plays, and for one whose
     /// start its bounds drop.
@@ -357,6 +364,7 @@ impl MapImport {
         });
         let mut towers = 0;
         let mut dropped_labels = BTreeSet::new();
+        let mut lost_properties = BTreeSet::new();
         let holders = Self::name_holders(file, ini);
         for (at, object) in file.objects.iter().enumerate() {
             if object.is_road_or_bridge() {
@@ -458,7 +466,14 @@ impl MapImport {
                     name: (object.name.clone())
                         .filter(|name| holders.get(name.as_str()) == Some(&at)),
                     owner: None,
+                    params: Self::unit_params(
+                        &object.state,
+                        template,
+                        body,
+                        &rules.names.veterancy,
+                    ),
                 };
+                lost_properties.extend(&object.state.others);
                 if placed == PlacedAs::Bridge {
                     bridges.push(unit);
                     bridge_owners.push(object.owner.as_str());
@@ -738,6 +753,7 @@ impl MapImport {
             dropped_waypoints,
             dropped_areas,
             dropped_labels,
+            lost_properties,
             bridges: ImportedBridges {
                 laid,
                 drawn: drawn_bridges,
@@ -749,6 +765,39 @@ impl MapImport {
             scripts,
             split_relations,
         })
+    }
+
+    /// What the mode's script gives the unit of `state`, of `template` and the type `body`, as it
+    /// spawns (campaign.md, A placed unit's state is its params): the `modifiers` of its flags, of
+    /// one out of the selection only where its template is in it; its `life`, a share of its most,
+    /// of one that lives, where it is less; and the `levels` past the first it has on the `track`
+    /// of the veterancy, of one that gains any.
+    fn unit_params(
+        state: &ObjectState,
+        template: &IniObject,
+        body: &ImportedType,
+        veterancy: &DeclaredName,
+    ) -> BTreeMap<DeclaredName, ModeParam> {
+        let selectable = template.kinds().holds(ObjectKind::Selectable);
+        let flags = state.flags.iter().map(|(&flag, &value)| (flag, value));
+        let held = FlagModifier::held(
+            flags.filter(|&(flag, _)| flag != PanelFlag::Selectable || selectable),
+        );
+        let wounded = (state.health_percent)
+            .filter(|percent| (0..100).contains(percent) && body.life().is_some())
+            .map(|percent| Num::int(i64::from(percent)) / Num::int(100));
+        let levels = (state.veterancy > 0 && VeterancyImport::trains(template, body))
+            .then(|| Scalar::Int(i64::from(state.veterancy)));
+        let track = levels.is_some().then(|| veterancy.clone());
+        let params = [
+            (!held.is_empty()).then_some(("modifiers", ModeParam::List(held))),
+            wounded.map(|share| ("life", ModeParam::Value(Scalar::Decimal(share)))),
+            track.map(|track| ("track", ModeParam::Name(track))),
+            levels.map(|levels| ("levels", ModeParam::Value(levels))),
+        ];
+        (params.into_iter().flatten())
+            .map(|(name, param)| (DeclaredName::new(name).expect("a param's name"), param))
+            .collect()
     }
 
     /// The place among `file`'s objects of the one that holds each name, of those the game makes

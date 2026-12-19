@@ -61,6 +61,7 @@ The engine has no genres. It has **capabilities**, each one mechanism; a package
 - **Generated maps.** The mode's `on_generate` builds a map or a region from the secret stream, so the seed decides it, as Diablo builds a dungeon level; the map checks run on what it built.
 - **A spatial map has no sim ground.** A map's space is a planar ground or spatial, and the load refuses `[ground]` on a spatial one. Refused: a load rule alone, which leaves a struct that holds a ground no code reads.
 - **A script reads what the map places.** `ctx.map.units` lists each unit the map file places, its type, team, point, the stable id it spawned with and the name the map's scripts call it by, as every client holds the file, whether the unit lives or not, and `ctx.map.min` and `max` the corners of the map's bounds; what one holds now is read of the unit as its team sees it. So a bot finds the map's supply docks as Zero Hour's AI scans the world for them, and sees no more of them than the map shows every player. Refused: a bot's read of every unit the match holds, which a bot's team does not see.
+- **A placed unit may carry params.** A unit a map places holds params as a marker does, which the mode's scripts read at `ctx.map.units` and give it what they say as the match starts, as a Warcraft III map's `CreateAllUnits` sets each unit's state by script. Refused: fields for life, level and modifiers in the map's format, which the mode would hand to the capabilities above it.
 
 ## Game clock
 

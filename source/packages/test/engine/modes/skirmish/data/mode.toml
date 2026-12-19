@@ -156,6 +156,22 @@ tags = ["held"]
 [modifiers.frozen]
 tags = ["frozen"]
 
+# The modifiers of a map's panel flags, as the import declares them.
+[modifiers.script_disabled]
+tags = ["disabled"]
+
+[modifiers.script_unpowered]
+tags = ["disabled"]
+
+[modifiers.indestructible]
+tags = ["indestructible"]
+
+[modifiers.unselectable]
+tags = ["unselectable"]
+
+[modifiers.targetable]
+tags = ["targetable"]
+
 [modifiers.flash]
 tags = ["flash"]
 

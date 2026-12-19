@@ -90,14 +90,23 @@ fn a_right_click_no_module_took_attacks_a_hostile_unit_and_else_walks() {
             })
         }
     };
-    let click = |under, side| OrdersPlugin::click_directive(ClickAt { under, point }, regard(side));
+    // Every unit but the creep is attackable, which counts for a neutral one alone.
+    let barrel = unit(Team::new(2));
+    let attackable = |id| id != creep.id;
+    let click = |under, side| {
+        OrdersPlugin::click_directive(ClickAt { under, point }, regard(side), attackable)
+    };
+    assert_eq!(
+        click(Some(barrel), Some(north)),
+        Some(OrdersDirective::ForceAttack { target: barrel.id }.into())
+    );
     assert_eq!(
         click(Some(enemy), Some(north)),
         Some(OrdersDirective::Attack { target: enemy.id }.into())
     );
     assert_eq!(click(Some(friend), Some(north)), walk);
     assert_eq!(click(None, Some(north)), walk);
-    // A neutral unit is walked to, not attacked; a client of no side has no enemy.
+    // A neutral unit that is not attackable is walked to; a client of no side has no enemy.
     assert_eq!(click(Some(creep), Some(north)), walk);
     assert_eq!(click(Some(enemy), None), walk);
     // A ground point far off any map orders no walk.
@@ -106,7 +115,7 @@ fn a_right_click_no_module_took_attacks_a_hostile_unit_and_else_walks() {
         point: Vec3::new(1e15, 0.0, 0.0),
     };
     assert_eq!(
-        OrdersPlugin::click_directive(far, regard(Some(north))),
+        OrdersPlugin::click_directive(far, regard(Some(north)), attackable),
         None
     );
     // With its modifiers, a click forces an attack at any unit under it, a friend's too, or at

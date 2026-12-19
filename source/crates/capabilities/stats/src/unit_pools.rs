@@ -145,6 +145,14 @@ impl PoolMetersMut<'_> {
         self.change(pool, |meter| meter.add(amount));
     }
 
+    /// Sets `pool` to `amount`, within 0 and its maximum, when it has the pool.
+    pub(crate) fn set(&mut self, pool: PoolId, amount: Num) {
+        self.change(pool, |meter| {
+            meter.drain();
+            meter.add(amount);
+        });
+    }
+
     /// Sets the maximum of `pool`, as `Meter::set_max` does, when it has the pool.
     pub(crate) fn set_max(&mut self, pool: PoolId, max: Num) {
         self.change(pool, |meter| meter.set_max(max));

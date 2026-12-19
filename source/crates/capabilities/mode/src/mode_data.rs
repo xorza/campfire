@@ -7,7 +7,7 @@ use campfire_declarations::{
     PatchError, Patched, Section, SectionReaders, SectionTable, Sections, TableRead,
 };
 use campfire_script::{
-    DataSection, DataTable, ScriptList, ScriptText, ScriptValue, StateFieldDecl,
+    DataSection, DataTable, ScriptList, ScriptMap, ScriptText, ScriptValue, StateFieldDecl,
 };
 use campfire_values::{Scalar, TextId};
 use campfire_visibility::ModeVisibility;
@@ -255,6 +255,13 @@ impl ModeParam {
             Self::Name(name) => text(name.as_str()),
             Self::Text(value) => text(value),
         }
+    }
+
+    /// The params of a place of the map, a marker's or a unit's, as a script reads them.
+    pub(crate) fn table(params: &BTreeMap<DeclaredName, Self>) -> ScriptMap {
+        (params.iter())
+            .map(|(name, param)| (name.as_str(), param.to_value()))
+            .collect()
     }
 }
 

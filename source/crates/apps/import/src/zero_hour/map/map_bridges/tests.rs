@@ -1,4 +1,5 @@
 use super::*;
+use crate::zero_hour::format::map::map_object::object_state::ObjectState;
 use crate::zero_hour::install::samples::FixtureInstall;
 use crate::zero_hour::looks::model_assets::ModelAssets;
 
@@ -28,6 +29,7 @@ fn object(template: &str, [x, y]: [f32; 2], flags: u32) -> MapObject {
         name: None,
         waypoint: None,
         owner: String::new(),
+        state: ObjectState::default(),
     }
 }
 

@@ -96,6 +96,7 @@ fn unit(name: Option<&str>) -> PlacedUnitData {
         variation: None,
         name: name.map(str::to_owned),
         owner: None,
+        params: BTreeMap::new(),
     }
 }
 
@@ -1104,6 +1105,16 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
     let team_named = |name: &str| param(ParamType::Team, 0, name);
     let at = |name: &str| param(ParamType::Waypoint, 0, name);
     let path = |label: &str| param(ParamType::WaypointPath, 0, label);
+    let flag = |name: &str| {
+        call(
+            "UNIT_AFFECT_OBJECT_PANEL_FLAGS",
+            vec![
+                lead(),
+                param(ParamType::ObjectPanelFlag, 0, name),
+                param(ParamType::Boolean, 1, ""),
+            ],
+        )
+    };
     let actions = vec![
         call(
             "CREATE_NAMED_ON_TEAM_AT_WAYPOINT",
@@ -1152,6 +1163,10 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
             "NAMED_SET_HELD",
             vec![lead(), param(ParamType::Boolean, 1, "")],
         ),
+        // A flag names its modifier and the value that holds it; one of no modifier is lost.
+        flag("Enabled"),
+        flag("Player Targetable"),
+        flag("AI Recruitable"),
     ];
     let players = [MapPlayerData {
         name: "The_Player".to_owned(),
@@ -1220,6 +1235,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         .map(|call| call.params.as_slice())
         .collect();
     let at = |waypoint| MapParam::Waypoint(WaypointPlace { waypoint });
+    let held = |modifier, when| MapParam::Flag(FlagModifier { modifier, when });
     assert_eq!(
         params,
         [
@@ -1241,6 +1257,9 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
                 MapParam::Decimal(-(Num::int(90) + Num::from_bits(42))),
             ],
             &[lead(), MapParam::Bool(true)],
+            &[lead(), held("script_disabled", false), MapParam::Bool(true)],
+            &[lead(), held("targetable", true), MapParam::Bool(true)],
+            &[lead(), lost("AI Recruitable"), MapParam::Bool(true)],
         ]
     );
 }

@@ -3,6 +3,7 @@ use std::fmt::{self, Display, Formatter};
 use campfire_common::MapName;
 use serde::{Deserialize, Serialize};
 
+use crate::zero_hour::format::map::map_object::object_state::ObjectProperty;
 use crate::zero_hour::loss::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::bridge_drop_cause::BridgeDropCause;
@@ -161,6 +162,12 @@ pub enum ImportLoss {
     /// A part of a map's scripts the mode does not run, by the map's name and the part's
     /// (09-zero-hour.md, A map's scripts run as its mode's).
     MapScript(Dropped<MapScriptDropCause>),
+    /// A property the units of a map are placed with that the import makes nothing of, by the
+    /// map's name (campaign.md, A placed unit's state is its params).
+    Placed {
+        map: MapName,
+        property: ObjectProperty,
+    },
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).
     Contain(Dropped<ContainDropCause>),
@@ -237,6 +244,10 @@ impl Display for ImportLoss {
             Self::Area { map, area } => write!(
                 f,
                 "a map's area past its bounds or of crossed edges is dropped: {map}, {area}"
+            ),
+            Self::Placed { map, property } => write!(
+                f,
+                "a map's units are placed without a property of theirs: {map}, {property}"
             ),
             Self::Label { map, label } => write!(
                 f,

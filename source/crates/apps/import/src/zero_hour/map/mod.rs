@@ -5,6 +5,7 @@ pub(crate) mod bridge_models;
 pub(crate) mod bridge_towers;
 pub(crate) mod convex_clip;
 pub(crate) mod ears;
+pub(crate) mod flag_modifier;
 pub(crate) mod ground_walls;
 pub(crate) mod map_bridge_counts;
 pub(crate) mod map_bridges;

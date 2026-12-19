@@ -34,7 +34,7 @@ pub(crate) const ALLIANCE_MAP: &str = "tournament_tundra";
 /// The map the fence play plays, of chain-link fences.
 pub(crate) const FENCE_MAP: &str = "tournament_urban";
 
-/// The map the wall play plays, of fortress walls its scripts fell together.
+/// The map the wall play plays, of fortress walls it places indestructible.
 pub(crate) const WALL_MAP: &str = "fallen_empire";
 
 /// The lightning play's map, whose scripts flash and thunder in its rain.
@@ -771,14 +771,12 @@ pub(crate) struct FenceSteps {
     pub(crate) crossed: bool,
 }
 
-/// The wall play's steps (09-zero-hour.md, A map's scripts run as its mode's; 09-zero-hour.md,
-/// The civilians' scripts run twice): the ticks from the wall's fall to the arch's that the
-/// scripts kill, none when it stands, and the life left of the wall they damage, none once it is
-/// gone.
+/// The wall play's steps (campaign.md, A placed unit's state is its params): the life left of the
+/// wall fired at, none once it is gone, and whether the arch beside it stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WallSteps {
-    pub(crate) arch_ticks: Option<u64>,
-    pub(crate) neighbour_life: Option<i64>,
+    pub(crate) wall_life: Option<i64>,
+    pub(crate) arch_stands: bool,
 }
 
 /// The lightning play's steps (09-zero-hour.md, A map's scripts run as its mode's): each volume
@@ -2086,14 +2084,11 @@ impl FenceSteps {
 }
 
 impl WallSteps {
-    /// The play's measures: the arch falls in the wall's tick, as the scripts run after the
-    /// tick's deaths (09-zero-hour.md, A map's scripts see a death in its tick), and the wall
-    /// past, of a fortress wall's 2000, took 600 of each of the two runs of the civilian list:
-    /// 2000 - 2 * 600 = 800.
+    /// The play's measures: the wall keeps a fortress wall's 2000, and its arch stands.
     pub(crate) const fn expected() -> Self {
         Self {
-            arch_ticks: Some(0),
-            neighbour_life: Some(800),
+            wall_life: Some(2000),
+            arch_stands: true,
         }
     }
 }

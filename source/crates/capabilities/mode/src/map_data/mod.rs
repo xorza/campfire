@@ -122,6 +122,10 @@ pub struct PlacedUnitData {
     /// The place of its owner among the map's players, of its team; none for a unit of no owner.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<u32>,
+    /// What the mode's scripts read of it, as a marker's
+    /// (04-capabilities/00-overview.md, A placed unit may carry params).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub params: BTreeMap<DeclaredName, ModeParam>,
 }
 
 /// A named place of the map, which scripts read by its tags: a point, or the polygon of `region`,
@@ -270,6 +274,7 @@ pub(crate) mod internals {
                 variation: None,
                 name: None,
                 owner: None,
+                params: BTreeMap::new(),
             }
         }
     }

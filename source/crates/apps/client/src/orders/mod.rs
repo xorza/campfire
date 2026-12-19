@@ -13,8 +13,8 @@ use campfire_actions::{ActionBook, ActionSlots, SlotKindBook, SlotKinds, UseGrou
 use campfire_capabilities::{Directive, Order};
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
-use campfire_sim::Unpredicted;
-use campfire_values::{Relation, Team};
+use campfire_sim::{EntityIndex, StableId, Unpredicted};
+use campfire_values::{Relation, Team, UnitTags};
 
 use crate::input_map::{Act, ChordRow, ClickKind, InputMap};
 use crate::input_mode::InputMode;
@@ -113,10 +113,11 @@ impl OrdersPlugin {
         click.set(at);
     }
 
-    /// Orders the selection by the click no module took: to attack an enemy under the cursor, or
-    /// to walk to the ground point.
+    /// Orders the selection by the click no module took: to attack the enemy or the attackable
+    /// neutral unit under the cursor, or to walk to the ground point.
     fn walk(
         own: OwnPlayer<'_, '_>,
+        (index, tags): (Res<'_, EntityIndex>, Query<'_, '_, &UnitTags>),
         selection: Res<'_, Selection>,
         mut click: ResMut<'_, RightClick>,
         mut orders: ResMut<'_, PendingOrders>,
@@ -127,9 +128,15 @@ impl OrdersPlugin {
         };
         click.take();
         let relation = |team| own.relation_to(team);
-        let directive = Self::click_directive(at, relation);
+        let attackable = |unit| {
+            let tags = index.get(unit).and_then(|unit| tags.get(unit).ok());
+            tags.is_some_and(|tags| tags.properties.is_attackable())
+        };
+        let directive = Self::click_directive(at, relation, attackable);
         let voice = match directive {
-            Some(Directive::Orders(OrdersDirective::Attack { .. })) => SelectionVoice::Attack,
+            Some(Directive::Orders(
+                OrdersDirective::Attack { .. } | OrdersDirective::ForceAttack { .. },
+            )) => SelectionVoice::Attack,
             _ => SelectionVoice::Move,
         };
         if let Some(order) = directive.and_then(|directive| selection.order(directive)) {
@@ -259,22 +266,28 @@ impl OrdersPlugin {
     }
 
     /// What a click at `at` orders a selection of a player whose side regards a team as
-    /// `relation` says: an attack on the unit under the cursor when its team is hostile, else a
-    /// walk to the point, as a click on a neutral unit walks to it; none far off any map.
+    /// `relation` says: an attack on the unit under the cursor when its team is hostile, a forced
+    /// one, as no weapon selects a neutral unit, when its team is neutral and `attackable` says so
+    /// of it, else a walk to the point; none far off any map (04-capabilities/control.md, A click
+    /// may attack a neutral unit).
     fn click_directive(
         at: ClickAt,
         relation: impl Fn(Team) -> Option<Relation>,
+        attackable: impl Fn(StableId) -> bool,
     ) -> Option<Directive> {
-        let directive = match at.under {
-            Some(unit) if relation(unit.team) == Some(Relation::Hostile) => {
-                OrdersDirective::Attack { target: unit.id }.into()
+        let regarded = at
+            .under
+            .and_then(|unit| Some((unit.id, relation(unit.team)?)));
+        let directive = match regarded {
+            Some((target, Relation::Hostile)) => OrdersDirective::Attack { target },
+            Some((target, Relation::Neutral)) if attackable(target) => {
+                OrdersDirective::ForceAttack { target }
             }
             _ => OrdersDirective::Move {
                 to: float_num::ground_point(at.point)?,
-            }
-            .into(),
+            },
         };
-        Some(directive)
+        Some(directive.into())
     }
 
     /// The slots of `slots` that hold abilities, of the kinds of `kinds` whose ranks the player

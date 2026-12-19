@@ -1,11 +1,14 @@
 use campfire_common::PlayerSlot;
+use campfire_math::Num;
 use campfire_script::{
-    ApiBuilder, ApiHolder, ApiVersion, Applies, Checked, Ctx, MemberDecl, ScriptValue, Status, Unit,
+    ApiBuilder, ApiHolder, ApiVersion, Applies, CapabilityRefusal, Checked, Ctx, MemberDecl,
+    ScriptValue, Status, Unit,
 };
 use campfire_units::{Meter, PoolId, StatId};
 use campfire_values::{ModifierId, Rank, TagProperty};
 use campfire_visibility::DataKind;
 
+use crate::error::StatsRefusal;
 use crate::modifier_data::{AuraData, ModifierData};
 use crate::modifier_handle::ModifierHandle;
 use crate::stats_call::StatsCall;
@@ -138,6 +141,24 @@ impl StatsApi {
                 "ends the modifier of `m` at once",
             ),
             |ctx: &mut Ctx, handle: ModifierHandle| ctx.queue(StatsEffect::removing(&handle)),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_pool",
+                &[&["unit", "pool", "amount"]],
+                "sets `unit`'s `pool` to `amount`, 0 or more, at most its maximum, when it lives; \
+                 a unit whose life it sets to 0 dies as `kill` ends it",
+            ),
+            |ctx: &mut Ctx, unit: Unit, pool: PoolId, amount: Num| {
+                if amount < Num::ZERO {
+                    return Err(StatsRefusal::NegativePool.fail().into());
+                }
+                ctx.queue(StatsEffect::SetPool {
+                    unit: unit.id,
+                    pool,
+                    amount,
+                })
+            },
         );
         api.tag_property(TagProperty::Immune, Status::Runs(ApiVersion::FIRST));
         api.data::<ModifierData>(&[]).data::<AuraData>(&[]);

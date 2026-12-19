@@ -251,6 +251,92 @@ fn a_name_stays_on_the_last_object_of_it_the_game_makes() {
 }
 
 #[test]
+fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
+    // A unit the player may pick that gains levels, one of neither, and the wall, of no life.
+    let mut fixture = MapFixture::new();
+    let body = "Body = ActiveBody ModuleTag_01\n MaxHealth = 400.0\n InitialHealth = 400.0\n End\n";
+    let added = format!(
+        "Object Veteran\n KindOf = VEHICLE SELECTABLE\n ExperienceRequired = 0 200 300 600\n \
+         IsTrainable = Yes\n {body}End\nObject Plain\n KindOf = VEHICLE\n {body}End\n"
+    );
+    (fixture.rules).set_objects(ObjectIni::of(&[
+        DEFAULT_OBJECTS,
+        MORE_OBJECTS,
+        OBJECTS,
+        &added,
+    ]));
+    let params = |tank: &str, object: &str, state: &ObjectState| {
+        let mut file = ZeroHourMap::read(&map(8)).unwrap();
+        for placed in &mut file.objects {
+            if placed.template == "AmericaTankCrusader" {
+                placed.template = tank.to_owned();
+            }
+            if placed.template == object {
+                placed.state = state.clone();
+            }
+        }
+        let imported = fixture
+            .import(&file, &mut ImportNames::default(), 3)
+            .unwrap();
+        let units = read_map(&imported.map).units.into_iter();
+        let unit = units.filter(|unit| unit.unit_type.as_str() == object.to_lowercase());
+        (
+            unit.map(|unit| unit.params).next().unwrap(),
+            imported.lost_properties,
+        )
+    };
+    let named = |name: &str| DeclaredName::new(name).unwrap();
+    let holds = |names: &[&str]| {
+        let names = names.iter().map(|name| ListEntry::Name(named(name)));
+        (named("modifiers"), ModeParam::List(names.collect()))
+    };
+    let life = |share| (named("life"), ModeParam::Value(Scalar::Decimal(share)));
+    let state = ObjectState {
+        flags: BTreeMap::from([
+            (PanelFlag::Enabled, false),
+            (PanelFlag::Powered, true),
+            (PanelFlag::Indestructible, true),
+            (PanelFlag::Unsellable, true),
+            (PanelFlag::Selectable, false),
+            (PanelFlag::Targetable, false),
+        ]),
+        health_percent: Some(25),
+        veterancy: 2,
+        others: [ObjectProperty::Mood].into(),
+    };
+    let quarter = life(Num::ONE / Num::int(4));
+    let (veteran, lost) = params("Veteran", "Veteran", &state);
+    assert_eq!(
+        veteran,
+        BTreeMap::from([
+            holds(&["script_disabled", "indestructible", "unselectable"]),
+            quarter.clone(),
+            (named("track"), ModeParam::Name(named("veterancy"))),
+            (named("levels"), ModeParam::Value(Scalar::Int(2))),
+        ])
+    );
+    assert_eq!(lost, [ObjectProperty::Mood].into());
+    let held = holds(&["script_disabled", "indestructible"]);
+    let plain = BTreeMap::from([held.clone(), quarter]);
+    assert_eq!(params("Plain", "Plain", &state).0, plain);
+    assert_eq!(
+        params("Plain", "FortressWall", &state).0,
+        BTreeMap::from([held])
+    );
+    // A life of none is kept, and one of the whole, or past it, which the game keeps to its most,
+    // is as its type makes it; as is a flag of the editor's own value.
+    let healthy = |percent| ObjectState {
+        flags: BTreeMap::from([(PanelFlag::Selectable, true)]),
+        health_percent: Some(percent),
+        ..ObjectState::default()
+    };
+    let of_life = |percent| params("Veteran", "Veteran", &healthy(percent)).0;
+    assert_eq!(of_life(0), BTreeMap::from([life(Num::ZERO)]));
+    assert_eq!(of_life(100), BTreeMap::new());
+    assert_eq!(of_life(600), BTreeMap::new());
+}
+
+#[test]
 fn a_fence_stands_at_its_lines_middle() {
     // The tank's place, (30, 5), holds a railing 20 m long from 4 m behind it: at no turn it
     // stands 10 − 4 = 6 ahead, at x 36, z −5, its box of 20 × 2 reaching x 46; at π/2 the line
@@ -418,6 +504,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         variation: None,
         name: None,
         owner: None,
+        params: BTreeMap::new(),
     };
     assert_eq!(
         map.units,

@@ -21,6 +21,7 @@ pub use crate::zero_hour::format::ini::command_map_ini::{
 };
 pub use crate::zero_hour::format::ini::error::{IniError, MoneyError};
 pub use crate::zero_hour::format::map::error::{Chunk, MapReadError, Packing, TerrainError};
+pub use crate::zero_hour::format::map::map_object::object_state::ObjectProperty;
 pub use crate::zero_hour::format::ref_pack::error::RefPackError;
 pub use crate::zero_hour::format::w3d::error::{W3dError, W3dList, W3dPart};
 pub use crate::zero_hour::format::w3d::w3d_mesh::shader::{

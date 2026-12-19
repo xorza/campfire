@@ -18,6 +18,7 @@ use crate::map_unit::MapUnit;
 use crate::marker::{Marker, MarkerInfo, MarkerRegion};
 use crate::marker_spec::MarkerSpec;
 use crate::marker_tag::MarkerTag;
+use crate::mode_data::ModeParam;
 use crate::placed_unit::PlacedUnit;
 
 /// `ctx.map`: the map's paths, by name, its markers, in the map's order, with the tags they hold,
@@ -100,10 +101,6 @@ impl GameMap {
             starts.push(u32::try_from(end).expect("markers fit u32"));
         }
         let markers = markers.iter().map(|marker| {
-            let params = marker
-                .params
-                .iter()
-                .map(|(name, param)| (name.as_str(), param.to_value()));
             Marker::new(MarkerInfo {
                 name: marker.name.as_str().into(),
                 position: marker.position,
@@ -112,7 +109,7 @@ impl GameMap {
                     area: regions.get(id).expect("a region of the map").clone(),
                 }),
                 team: marker.team,
-                params: params.collect(),
+                params: ModeParam::table(&marker.params),
             })
         });
         Self(Rc::new(MapFields {

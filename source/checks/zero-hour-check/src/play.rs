@@ -167,8 +167,8 @@ pub(crate) enum Play {
     /// GLA's hard skirmish AI keeps its tunnel guard in its tunnels, lets it out at America's
     /// tanks, and takes it back.
     TunnelGuard,
-    /// America's Crusader fells a fortress wall of Fallen Empire, whose map's scripts then kill
-    /// the arch beside it and damage the wall past it.
+    /// America's Crusader fires at a fortress wall of Fallen Empire, which the map places
+    /// indestructible.
     Wall,
     /// Tournament Desert's scripts set its supply docks' values as the match starts.
     Docks,

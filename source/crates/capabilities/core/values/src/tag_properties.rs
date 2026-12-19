@@ -1,10 +1,10 @@
 use crate::block::Block;
 
 /// The properties of a set of tags: what they block, whether they hide their unit or let it detect
-/// hidden units, and those that only engine tags hold: whether a filter selects their unit only
-/// when it names one of them, whether their unit passes through each unit that holds them too,
-/// whether a build clears them, whether no player's select holds their unit, and whether their
-/// unit is its friends' secret.
+/// hidden units, whether a build clears them, whether no player's select holds their unit, and
+/// whether a click on their unit attacks it though it is neutral; and those that only engine tags
+/// hold: whether a filter selects their unit only when it names one of them, whether their unit
+/// passes through each unit that holds them too, and whether their unit is its friends' secret.
 /// Each system asks it the one question it needs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TagProperties(u16);
@@ -19,6 +19,7 @@ impl TagProperties {
     const CLEARED: u16 = Self::PASSES << 1;
     const UNSELECTABLE: u16 = Self::CLEARED << 1;
     const SECRET: u16 = Self::UNSELECTABLE << 1;
+    const ATTACKABLE: u16 = Self::SECRET << 1;
 
     #[must_use]
     pub const fn with_block(self, block: Block) -> Self {
@@ -55,8 +56,8 @@ impl TagProperties {
         Self(self.0 | Self::CLEARED)
     }
 
-    /// The property of a rebuild's builder's tag: no player's select holds its unit, and no pick
-    /// of the client takes it.
+    /// The property of a tag whose unit no player's select holds, and no pick of the client
+    /// takes (04-capabilities/control.md, An unselectable unit is no player's to command).
     #[must_use]
     pub const fn with_unselectable(self) -> Self {
         Self(self.0 | Self::UNSELECTABLE)
@@ -67,6 +68,13 @@ impl TagProperties {
     #[must_use]
     pub const fn with_secret(self) -> Self {
         Self(self.0 | Self::SECRET)
+    }
+
+    /// The property of a tag whose neutral unit a player's plain click attacks
+    /// (04-capabilities/control.md, A click may attack a neutral unit).
+    #[must_use]
+    pub const fn with_attackable(self) -> Self {
+        Self(self.0 | Self::ATTACKABLE)
     }
 
     #[must_use]
@@ -105,6 +113,10 @@ impl TagProperties {
     pub const fn is_secret(self) -> bool {
         self.0 & Self::SECRET != 0
     }
+
+    pub const fn is_attackable(self) -> bool {
+        self.0 & Self::ATTACKABLE != 0
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +151,9 @@ mod tests {
         let secret = none.with_secret();
         assert!(secret.is_secret());
         assert!(!secret.is_unselectable() && !secret.is_hidden() && !secret.detects());
+        let attackable = none.with_attackable();
+        assert!(attackable.is_attackable());
+        assert!(!attackable.is_secret() && !secret.is_attackable());
         assert!(Block::ALL.into_iter().all(|block| !both.blocks(block)));
     }
 }

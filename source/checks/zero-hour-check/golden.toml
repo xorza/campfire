@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "3a8d92572308befd41d522f888721627a67621b8c7d44f139439dcb993c7f1b5"
-rules = "1f4e41e48e62e3cd7853a4506a53b68b48d267b06247dc2204c65a1d36cfa2cc"
+game = "4de5d427adc5591e0e44acd23f6a7dd2f44ea25da6d4ed19e0fddbe2d4285021"
+rules = "708e1052c0282d2fcb84895f98e36e1f107f3e06d147f442a4a48f27fb815daf"
 
 [map]
 heights = [270, 340]
@@ -190,7 +190,7 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56275
-dropped = [1502, 30, 11, 7623, 13, 80]
+dropped = [1488, 30, 11, 7623, 13, 80]
 
 [fought]
 weapons = 307
@@ -973,7 +973,7 @@ pairs = 118201
 [work.skirmish.scripts]
 action = 0
 modifier = 0
-mode = 5337783
+mode = 5353105
 ai = 0
 bot = 0
 
@@ -988,7 +988,7 @@ pairs = 243
 [work.supply.scripts]
 action = 0
 modifier = 0
-mode = 1001522
+mode = 1005434
 ai = 0
 bot = 0
 
@@ -1003,7 +1003,7 @@ pairs = 135387
 [work.helicopter.scripts]
 action = 0
 modifier = 0
-mode = 876363
+mode = 879937
 ai = 0
 bot = 0
 
@@ -1018,7 +1018,7 @@ pairs = 0
 [work.jet.scripts]
 action = 0
 modifier = 0
-mode = 944077
+mode = 947833
 ai = 0
 bot = 0
 
@@ -1033,7 +1033,7 @@ pairs = 12500
 [work.aircraft.scripts]
 action = 0
 modifier = 0
-mode = 1803966
+mode = 1809981
 ai = 0
 bot = 0
 
@@ -1048,7 +1048,7 @@ pairs = 0
 [work.science.scripts]
 action = 0
 modifier = 0
-mode = 318511
+mode = 320622
 ai = 0
 bot = 0
 
@@ -1063,7 +1063,7 @@ pairs = 167
 [work.gattling.scripts]
 action = 0
 modifier = 0
-mode = 1339423
+mode = 1344223
 ai = 0
 bot = 0
 
@@ -1078,7 +1078,7 @@ pairs = 106
 [work.patriot.scripts]
 action = 0
 modifier = 0
-mode = 1191983
+mode = 1196395
 ai = 0
 bot = 0
 
@@ -1093,7 +1093,7 @@ pairs = 3694
 [work.stinger.scripts]
 action = 0
 modifier = 0
-mode = 1294583
+mode = 1299265
 ai = 0
 bot = 0
 
@@ -1108,7 +1108,7 @@ pairs = 137
 [work.power.scripts]
 action = 0
 modifier = 0
-mode = 1291923
+mode = 1296598
 ai = 0
 bot = 0
 
@@ -1123,7 +1123,7 @@ pairs = 2618
 [work.missile.scripts]
 action = 0
 modifier = 0
-mode = 938143
+mode = 941887
 ai = 0
 bot = 0
 
@@ -1138,7 +1138,7 @@ pairs = 8697
 [work.shield.scripts]
 action = 0
 modifier = 0
-mode = 1142766
+mode = 1147041
 ai = 0
 bot = 0
 
@@ -1153,7 +1153,7 @@ pairs = 307733
 [work.combat.scripts]
 action = 0
 modifier = 0
-mode = 1792543
+mode = 1798528
 ai = 0
 bot = 0
 
@@ -1168,7 +1168,7 @@ pairs = 404167
 [work.orders.scripts]
 action = 0
 modifier = 0
-mode = 2464003
+mode = 2471755
 ai = 0
 bot = 0
 
@@ -1183,7 +1183,7 @@ pairs = 11154
 [work.transport.scripts]
 action = 0
 modifier = 0
-mode = 1343026
+mode = 1347828
 ai = 0
 bot = 0
 
@@ -1198,7 +1198,7 @@ pairs = 12706
 [work.entry.scripts]
 action = 0
 modifier = 0
-mode = 427226
+mode = 429618
 ai = 0
 bot = 0
 
@@ -1213,7 +1213,7 @@ pairs = 375381
 [work.repair.scripts]
 action = 0
 modifier = 0
-mode = 2142143
+mode = 2149048
 ai = 0
 bot = 0
 
@@ -1228,7 +1228,7 @@ pairs = 225299
 [work.garrison.scripts]
 action = 0
 modifier = 0
-mode = 1328183
+mode = 1332946
 ai = 0
 bot = 0
 
@@ -1243,7 +1243,7 @@ pairs = 8147
 [work.sets.scripts]
 action = 0
 modifier = 0
-mode = 352366
+mode = 354561
 ai = 0
 bot = 0
 
@@ -1258,7 +1258,7 @@ pairs = 109270
 [work.salvage.scripts]
 action = 0
 modifier = 0
-mode = 704983
+mode = 708106
 ai = 0
 bot = 0
 
@@ -1273,7 +1273,7 @@ pairs = 122441
 [work.stealth.scripts]
 action = 0
 modifier = 0
-mode = 861543
+mode = 865078
 ai = 0
 bot = 0
 
@@ -1288,7 +1288,7 @@ pairs = 13118
 [work.capture.scripts]
 action = 0
 modifier = 0
-mode = 1382926
+mode = 1387833
 ai = 0
 bot = 0
 
@@ -1303,7 +1303,7 @@ pairs = 91918
 [work.hole.scripts]
 action = 0
 modifier = 0
-mode = 664703
+mode = 667720
 ai = 0
 bot = 0
 
@@ -1318,7 +1318,7 @@ pairs = 6368
 [work.steal.scripts]
 action = 0
 modifier = 0
-mode = 1145202
+mode = 1149487
 ai = 0
 bot = 0
 
@@ -1333,7 +1333,7 @@ pairs = 5557
 [work.cash-hack.scripts]
 action = 0
 modifier = 0
-mode = 1000819
+mode = 1004724
 ai = 0
 bot = 0
 
@@ -1348,7 +1348,7 @@ pairs = 131185
 [work.cash-bounty.scripts]
 action = 0
 modifier = 0
-mode = 821280
+mode = 824709
 ai = 0
 bot = 0
 
@@ -1363,7 +1363,7 @@ pairs = 20657
 [work.spy.scripts]
 action = 0
 modifier = 0
-mode = 3770466
+mode = 3781656
 ai = 0
 bot = 0
 
@@ -1378,7 +1378,7 @@ pairs = 1106
 [work.avenger.scripts]
 action = 0
 modifier = 0
-mode = 361001
+mode = 363219
 ai = 0
 bot = 0
 
@@ -1393,7 +1393,7 @@ pairs = 6136
 [work.tunnel.scripts]
 action = 0
 modifier = 0
-mode = 1254693
+mode = 1259270
 ai = 0
 bot = 0
 
@@ -1408,7 +1408,7 @@ pairs = 99310
 [work.worker.scripts]
 action = 0
 modifier = 0
-mode = 622903
+mode = 625810
 ai = 0
 bot = 0
 
@@ -1423,7 +1423,7 @@ pairs = 65223
 [work.bike.scripts]
 action = 0
 modifier = 0
-mode = 641903
+mode = 644860
 ai = 0
 bot = 0
 
@@ -1438,7 +1438,7 @@ pairs = 171881
 [work.hijack.scripts]
 action = 0
 modifier = 0
-mode = 1045916
+mode = 1049936
 ai = 0
 bot = 0
 
@@ -1453,7 +1453,7 @@ pairs = 3225
 [work.pilot.scripts]
 action = 0
 modifier = 0
-mode = 1090981
+mode = 1095120
 ai = 0
 bot = 0
 
@@ -1468,7 +1468,7 @@ pairs = 3515
 [work.deploy.scripts]
 action = 0
 modifier = 0
-mode = 609246
+mode = 612117
 ai = 0
 bot = 0
 
@@ -1483,7 +1483,7 @@ pairs = 1308
 [work.plan.scripts]
 action = 0
 modifier = 0
-mode = 249386
+mode = 251310
 ai = 0
 bot = 0
 
@@ -1498,7 +1498,7 @@ pairs = 15145
 [work.drop-zone.scripts]
 action = 0
 modifier = 0
-mode = 2768786
+mode = 2777340
 ai = 0
 bot = 0
 
@@ -1513,7 +1513,7 @@ pairs = 17204
 [work.drone.scripts]
 action = 0
 modifier = 0
-mode = 2379561
+mode = 2387091
 ai = 0
 bot = 0
 
@@ -1528,7 +1528,7 @@ pairs = 291811
 [work.demolitions.scripts]
 action = 0
 modifier = 0
-mode = 1751883
+mode = 1757761
 ai = 0
 bot = 0
 
@@ -1543,7 +1543,7 @@ pairs = 2438
 [work.mines.scripts]
 action = 0
 modifier = 0
-mode = 858197
+mode = 861727
 ai = 0
 bot = 0
 
@@ -1558,7 +1558,7 @@ pairs = 81476
 [work.line.scripts]
 action = 0
 modifier = 0
-mode = 495223
+mode = 497794
 ai = 0
 bot = 0
 
@@ -1573,7 +1573,7 @@ pairs = 48272
 [work.pathfinder.scripts]
 action = 0
 modifier = 0
-mode = 2521786
+mode = 2529690
 ai = 0
 bot = 0
 
@@ -1588,7 +1588,7 @@ pairs = 144273
 [work.crush.scripts]
 action = 0
 modifier = 0
-mode = 790103
+mode = 793450
 ai = 0
 bot = 0
 
@@ -1603,7 +1603,7 @@ pairs = 189656
 [work.fence.scripts]
 action = 0
 modifier = 0
-mode = 3958
+mode = 8108
 ai = 0
 bot = 0
 
@@ -1618,7 +1618,7 @@ pairs = 3519
 [work.fire-wall.scripts]
 action = 0
 modifier = 0
-mode = 312466
+mode = 314556
 ai = 0
 bot = 0
 
@@ -1633,7 +1633,7 @@ pairs = 277647
 [work.toxin.scripts]
 action = 0
 modifier = 0
-mode = 1745803
+mode = 1751665
 ai = 0
 bot = 0
 
@@ -1648,7 +1648,7 @@ pairs = 121452
 [work.cannon.scripts]
 action = 0
 modifier = 0
-mode = 4171366
+mode = 4183611
 ai = 0
 bot = 0
 
@@ -1663,7 +1663,7 @@ pairs = 187922
 [work.nuke.scripts]
 action = 0
 modifier = 0
-mode = 4890706
+mode = 4904844
 ai = 0
 bot = 0
 
@@ -1678,7 +1678,7 @@ pairs = 640801
 [work.scud-storm.scripts]
 action = 0
 modifier = 0
-mode = 3770063
+mode = 3781252
 ai = 0
 bot = 0
 
@@ -1693,7 +1693,7 @@ pairs = 1222
 [work.frenzy.scripts]
 action = 0
 modifier = 0
-mode = 123623
+mode = 125216
 ai = 0
 bot = 0
 
@@ -1708,7 +1708,7 @@ pairs = 5109
 [work.scrambler.scripts]
 action = 0
 modifier = 0
-mode = 37340
+mode = 38706
 ai = 0
 bot = 0
 
@@ -1723,7 +1723,7 @@ pairs = 488
 [work.ambush.scripts]
 action = 0
 modifier = 0
-mode = 8840
+mode = 10131
 ai = 0
 bot = 0
 
@@ -1738,7 +1738,7 @@ pairs = 594
 [work.spy-drone.scripts]
 action = 0
 modifier = 0
-mode = 8823
+mode = 10114
 ai = 0
 bot = 0
 
@@ -1753,7 +1753,7 @@ pairs = 9684
 [work.sneak-attack.scripts]
 action = 0
 modifier = 0
-mode = 65840
+mode = 67281
 ai = 0
 bot = 0
 
@@ -1768,7 +1768,7 @@ pairs = 1438
 [work.cluster-mines.scripts]
 action = 0
 modifier = 0
-mode = 144143
+mode = 145790
 ai = 0
 bot = 0
 
@@ -1783,7 +1783,7 @@ pairs = 2596
 [work.leaflet-drop.scripts]
 action = 0
 modifier = 0
-mode = 481583
+mode = 484118
 ai = 0
 bot = 0
 
@@ -1798,7 +1798,7 @@ pairs = 8004
 [work.emp-pulse.scripts]
 action = 0
 modifier = 0
-mode = 589503
+mode = 592322
 ai = 0
 bot = 0
 
@@ -1813,7 +1813,7 @@ pairs = 533
 [work.spectre-gunship.scripts]
 action = 0
 modifier = 0
-mode = 487714
+mode = 490269
 ai = 0
 bot = 0
 
@@ -1828,7 +1828,7 @@ pairs = 526576
 [work.base.scripts]
 action = 0
 modifier = 0
-mode = 4803768
+mode = 4817677
 ai = 0
 bot = 1317927
 
@@ -1843,7 +1843,7 @@ pairs = 338097
 [work.attack.scripts]
 action = 0
 modifier = 0
-mode = 5145123
+mode = 5159938
 ai = 0
 bot = 362026
 
@@ -1858,7 +1858,7 @@ pairs = 529347
 [work.alliance.scripts]
 action = 0
 modifier = 0
-mode = 2042
+mode = 2772
 ai = 0
 bot = 509300
 
@@ -1873,7 +1873,7 @@ pairs = 144551
 [work.skirmish-ai.scripts]
 action = 0
 modifier = 0
-mode = 1813
+mode = 2543
 ai = 0
 bot = 63006026
 
@@ -1888,7 +1888,7 @@ pairs = 233036
 [work.tunnel-guard.scripts]
 action = 0
 modifier = 0
-mode = 1973
+mode = 2703
 ai = 0
 bot = 78865996
 
@@ -1898,19 +1898,19 @@ searches = 46846
 cells = 4283348
 
 [work.wall]
-pairs = 162338
+pairs = 56541
 
 [work.wall.scripts]
 action = 0
 modifier = 0
-mode = 45245457
+mode = 15659722
 ai = 0
 bot = 0
 
 [work.wall.routes]
-work = 136622
-searches = 436
-cells = 2094
+work = 61227
+searches = 255
+cells = 1467
 
 [work.docks]
 pairs = 522
@@ -1918,7 +1918,7 @@ pairs = 522
 [work.docks.scripts]
 action = 0
 modifier = 0
-mode = 8443
+mode = 9733
 ai = 0
 bot = 0
 
@@ -1933,7 +1933,7 @@ pairs = 18168
 [work.lightning.scripts]
 action = 0
 modifier = 0
-mode = 372239
+mode = 380709
 ai = 0
 bot = 0
 
@@ -1948,7 +1948,7 @@ pairs = 327895
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 133576194
+mode = 133595648
 ai = 0
 bot = 0
 
@@ -1963,7 +1963,7 @@ pairs = 27
 [work.drive.scripts]
 action = 0
 modifier = 0
-mode = 612402
+mode = 615290
 ai = 0
 bot = 0
 

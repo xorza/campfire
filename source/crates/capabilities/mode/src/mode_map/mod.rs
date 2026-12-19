@@ -194,6 +194,7 @@ impl ModeMap {
                 angle: unit.angle,
                 variation,
                 name: unit.name.as_deref().map(Box::from),
+                params: unit.params.clone(),
             });
         }
         let Markers { specs, regions } = Self::markers(map, team)?;

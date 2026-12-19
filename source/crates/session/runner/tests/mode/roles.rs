@@ -1,6 +1,7 @@
 use campfire_mode::internals::ProbeRole;
 use campfire_script::{CapabilityRefusal, Ctx, RoleSet, ScriptList, ScriptValue};
 use campfire_sim::internals::SimWorldInternals;
+use campfire_stats::StatsRefusal;
 use campfire_values::Named;
 use campfire_visibility::DataKind;
 
@@ -138,6 +139,44 @@ fn every_role_reads_the_match_and_all_but_the_ai_deal_damage_heal_and_restore() 
             "{call} in {role:?}: {failed}"
         );
     }
+}
+
+#[test]
+fn a_mode_sets_a_units_pool_up_to_its_maximum_and_a_life_of_0_dies() {
+    // A dummy of 1000 life, with 50 of 100 mana given: each call sets an amount, kept to the
+    // maximum, whatever the pool held; a negative one fails; and a life of 0 is its death,
+    // after which no call raises it.
+    let mut game = started(&roles_set(), ScriptLimits::ROOMY).unwrap();
+    Mode::tick_inputs(&mut game, &[]);
+    let unit = spawn_of(&mut game, "dummy", Team::new(0));
+    let mut pools = Pools::new([(MANA, Num::int(100))]).unwrap();
+    pools.take(MANA, Num::int(50));
+    game.insert_parts(unit, (Life::full(Num::int(1000)), pools));
+    let mut set = |target: StableId, pool: &str, amount: &str| {
+        let call = format!("fn probe(ctx, unit) {{ ctx.set_pool(unit, \"{pool}\", {amount}); }}");
+        let mode = probe_role(ScriptRole::Mode);
+        let failed = Mode::probe_as(&mut game, &call, mode, target, target).err();
+        let life = game.part::<Life>(target).current();
+        let mana =
+            (game.get::<Pools>(game.unit_entity(target))).and_then(|pools| pools.current(MANA));
+        (failed.map(|failed| failed.kind()), life, mana)
+    };
+    let life = Num::int(1000);
+    assert_eq!(set(unit, "mana", "30"), (None, life, Some(Num::int(30))));
+    assert_eq!(set(unit, "mana", "101"), (None, life, Some(Num::int(100))));
+    assert_eq!(set(unit, "mana", "0"), (None, life, Some(Num::ZERO)));
+    let negative = FailureKind::Api(StatsRefusal::NegativePool.refused());
+    assert_eq!(
+        set(unit, "health", "-1"),
+        (Some(negative), life, Some(Num::ZERO))
+    );
+    let quarter = Num::int(250);
+    assert_eq!(set(unit, "health", "250"), (None, quarter, Some(Num::ZERO)));
+    assert_eq!(set(unit, "health", "0"), (None, Num::ZERO, Some(Num::ZERO)));
+    assert_eq!(
+        set(unit, "health", "10"),
+        (None, Num::ZERO, Some(Num::ZERO))
+    );
 }
 
 #[test]

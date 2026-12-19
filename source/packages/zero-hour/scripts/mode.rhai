@@ -81,7 +81,42 @@ fn on_match_start(ctx) {
         }
     }
     draw_colors(ctx);
+    start_map_units(ctx);
     start_map_scripts(ctx);
+}
+
+// Gives each unit the map places what its params say: the modifiers of its flags, its life, a share
+// of its most, and the levels it gains on a track (campaign.md, A placed unit's state is its
+// params).
+fn start_map_units(ctx) {
+    for placed in ctx.map.units {
+        let params = placed.params;
+        if params.is_empty() {
+            continue;
+        }
+        let unit = placed.unit;
+        for modifier in params.get("modifiers") ?? [] {
+            ctx.add_modifier(unit, modifier);
+        }
+        let life = params.get("life");
+        if life != () {
+            ctx.set_pool(unit, "life", unit.pool_max("life") * life);
+        }
+        let track = params.get("track");
+        if track != () {
+            ctx.add_levels(unit, track, params.get("levels"));
+        }
+    }
+}
+
+// Gives `unit` the modifier `modifier`, or takes it, so it holds it once while `held` says so.
+fn hold_modifier(ctx, unit, modifier, held) {
+    let holds = unit.modifier(modifier);
+    if held && holds == () {
+        ctx.add_modifier(unit, modifier);
+    } else if !held && holds != () {
+        ctx.remove_modifier(holds);
+    }
 }
 
 // A skirmish AI's money, which its script gives its own player as `doPlayerGiveMoney` adds it:
@@ -363,6 +398,7 @@ fn run_map_scripts(ctx) {
         calling: (),
         kept_changed: false,
         fresh: #{},
+        unhurt: #{},
         ways: (),
         way_at: (),
         areas: (),
@@ -539,10 +575,10 @@ fn run_map_script(ctx, map, scripts, at, depth) {
             let action = actions.at(step);
             let params = action.get("params");
             switch action.get("kind") {
-                // (`doNamedKill`)
+                // A kill is a damage an indestructible unit does not take (`doNamedKill`).
                 "named_kill" => {
                     let unit = this.map_living(ctx, map, params.at(0));
-                    if unit != () {
+                    if unit != () && !this.map_unhurt(unit) {
                         ctx.kill(unit);
                     }
                 }
@@ -678,11 +714,21 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 "named_set_held" => {
                     let unit = this.map_living(ctx, map, params.at(0));
                     if unit != () {
-                        let held = unit.modifier("held");
-                        if params.at(1) && held == () {
-                            ctx.add_modifier(unit, "held");
-                        } else if !params.at(1) && held != () {
-                            ctx.remove_modifier(held);
+                        hold_modifier(ctx, unit, "held", params.at(1));
+                    }
+                }
+                // Each takes or loses the flag's modifier (`changeObjectPanelFlagForSingleObject`)
+                // (campaign.md, A panel flag is a modifier).
+                "unit_affect_object_panel_flags" | "team_affect_object_panel_flags" => {
+                    let flag = params.at(1);
+                    let modifier = flag.get("modifier");
+                    if modifier != () {
+                        let held = params.at(2) == flag.get("when");
+                        for unit in this.map_units_of(ctx, map, params.at(0)) {
+                            hold_modifier(ctx, unit, modifier, held);
+                            if modifier == "indestructible" {
+                                this.unhurt[`${unit.id}`] = held;
+                            }
                         }
                     }
                 }
@@ -1897,6 +1943,12 @@ fn map_living(ctx, map, named) {
 fn map_holds(ctx, map, named) {
     let unit = this.map_holder(ctx, map, named);
     unit != () && (this.map_fresh(unit.id) || unit.is_alive)
+}
+
+// Whether `unit` takes no damage, of the frame's run `this`, by the flag a script set this frame,
+// else by its tag, which the flag's modifier gives it as the frame ends.
+fn map_unhurt(unit) {
+    this.unhurt[`${unit.id}`] ?? unit.has_tag("indestructible")
 }
 
 // Whether the unit of the id `id` was made this frame, of the frame's run `this`.

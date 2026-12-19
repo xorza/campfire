@@ -22,6 +22,14 @@ pub struct TagData {
     /// its tag says).
     #[serde(default)]
     pub cleared: bool,
+    /// Whether no player's select holds a unit of it (04-capabilities/control.md, An unselectable
+    /// unit is no player's to command).
+    #[serde(default)]
+    pub unselectable: bool,
+    /// Whether a player's click attacks a neutral unit of it (04-capabilities/control.md, A click
+    /// may attack a neutral unit).
+    #[serde(default)]
+    pub attackable: bool,
     /// The tags whose modifiers it holds without effect.
     #[serde(default)]
     pub immune: Vec<DeclaredName>,
@@ -36,21 +44,17 @@ impl TagData {
             .fold(TagProperties::default(), |properties, &block| {
                 properties.with_block(block)
             });
-        let hidden = if self.hidden {
-            blocks.with_hidden()
-        } else {
-            blocks
-        };
-        let detects = if self.detects {
-            hidden.with_detects()
-        } else {
-            hidden
-        };
-        if self.cleared {
-            detects.with_cleared()
-        } else {
-            detects
-        }
+        let none = TagProperties::NONE;
+        [
+            (self.hidden, none.with_hidden()),
+            (self.detects, none.with_detects()),
+            (self.cleared, none.with_cleared()),
+            (self.unselectable, none.with_unselectable()),
+            (self.attackable, none.with_attackable()),
+        ]
+        .into_iter()
+        .filter(|&(holds, _)| holds)
+        .fold(blocks, |properties, (_, held)| properties.union(held))
     }
 }
 

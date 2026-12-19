@@ -19,12 +19,14 @@ use crate::zero_hour::format::ini::fx_list_ini::ShakeKind;
 use crate::zero_hour::format::ini::game_data_ini::IniShakes;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::map::map_object::MapObject;
+use crate::zero_hour::format::map::map_object::object_state::PanelFlag;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::map_side::MapSide;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
+use crate::zero_hour::map::flag_modifier::FlagModifier;
 use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_scripts::scene_stage::{CameraEntry, SceneCall, SceneStage};
 use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
@@ -141,7 +143,8 @@ pub(crate) struct CallEntry {
 /// border, by two opposite corners of its play area on the engine's ground, a table `{ corners =
 /// [[<x>, <z>], [<x>, <z>]] }`; a path's label, a table `{ path = "<label>" }`; a unit type, a
 /// table `{ unit_type = "<type>" }`; a button, by its place among the file's buttons, a table `{
-/// button = <place> }`; a name of nothing of the map, as the original names it, a table `{ lost =
+/// button = <place> }`; a panel flag, by its modifier and the value it is held at, a table `{
+/// modifier = "<modifier>", when = <truth> }`; a name of nothing of the map, as the original names it, a table `{ lost =
 /// "<name>" }`, which names no place; or the places of the script and the group a script's name
 /// names, a table of `script` and `group`, each absent where none holds the name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -164,6 +167,7 @@ pub(crate) enum MapParam {
     Path(PathLabel),
     Type(TypeName),
     Button(ButtonPlace),
+    Flag(FlagModifier),
     Lost(LostName),
     Script(ScriptPlaces),
     Camera(Box<CameraEntry>),
@@ -433,13 +437,13 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 158] = {
+    pub(crate) const RUN: [RunKind; 160] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, Comparison, Counter, Dialog, Flag, Int,
-            KindOfParam, Music, ObjectType, ObjectTypeList, Point, RadarEventType, Real, Relation,
-            RevealName, Science, ScienceAvailability, Script, ScriptSubroutine, ShakeIntensity,
-            Side, Sound, SurfacesAllowed, Team, TextString, TriggerArea, Unit, Waypoint,
-            WaypointPath,
+            KindOfParam, Music, ObjectPanelFlag, ObjectType, ObjectTypeList, Point, RadarEventType,
+            Real, Relation, RevealName, Science, ScienceAvailability, Script, ScriptSubroutine,
+            ShakeIntensity, Side, Sound, SurfacesAllowed, Team, TextString, TriggerArea, Unit,
+            Waypoint, WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
@@ -594,6 +598,14 @@ impl MapScripts {
             kind("team_stop", &[Team]),
             kind("named_stop", &[Unit]),
             kind("named_set_held", &[Unit, Boolean]),
+            kind(
+                "unit_affect_object_panel_flags",
+                &[Unit, ObjectPanelFlag, Boolean],
+            ),
+            kind(
+                "team_affect_object_panel_flags",
+                &[Team, ObjectPanelFlag, Boolean],
+            ),
             kind("team_hunt", &[Team]),
             kind("named_hunt", &[Unit]),
             kind("team_stop_and_disband", &[Team]),
@@ -1379,6 +1391,12 @@ impl MapScripts {
                     None => lost(text),
                 },
                 ParamType::RevealName | ParamType::CommandButton => lost(text),
+                ParamType::ObjectPanelFlag => {
+                    match PanelFlag::named(text).and_then(FlagModifier::of) {
+                        Some(flag) => MapParam::Flag(flag),
+                        None => lost(text),
+                    }
+                }
                 ParamType::Science => {
                     let next = resolve.sciences.len();
                     MapParam::Int(place(*resolve.sciences.entry(text).or_insert(next)))

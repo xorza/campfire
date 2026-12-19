@@ -63,6 +63,7 @@ use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::map::bridge_models::BridgeModels;
+use crate::zero_hour::map::flag_modifier::FlagModifier;
 use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
@@ -250,6 +251,7 @@ impl<'r> GameWrite<'r> {
         let beacons = BeaconImport::of(game, &mut names, &mut stores.losses)?;
         start.declare(&mut stores.modifiers)?;
         MapScripts::declare(&mut stores.modifiers)?;
+        FlagModifier::declare(&mut stores.modifiers, &game.names)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();
         let cx = ProductionCx {
@@ -680,6 +682,12 @@ impl<'r> GameWrite<'r> {
                 losses.drop(ImportLoss::Relation {
                     map: name.clone(),
                     sides: format!("{side} and {other}"),
+                });
+            }
+            for property in imported.lost_properties {
+                losses.drop(ImportLoss::Placed {
+                    map: name.clone(),
+                    property,
                 });
             }
             for label in imported.dropped_labels {

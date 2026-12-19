@@ -43,6 +43,12 @@ pub(crate) enum StatsEffect {
         pool: PoolId,
         amount: Num,
     },
+    /// `unit`'s `pool` at `amount`, at most its maximum, when it lives.
+    SetPool {
+        unit: StableId,
+        pool: PoolId,
+        amount: Num,
+    },
 }
 
 impl StatsEffect {
@@ -107,6 +113,9 @@ impl StatsEffect {
                 Stats::reset_upgrades(world, carrier, &purged);
             }
             Self::Restore { unit, pool, amount } => Stats::restore(world, unit, pool, amount),
+            Self::SetPool { unit, pool, amount } => {
+                Stats::with_living_pools(world, unit, |pools| pools.set(pool, amount));
+            }
         }
     }
 }

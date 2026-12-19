@@ -366,7 +366,8 @@ impl ImportCheck<'_> {
             match loss {
                 ImportLoss::Waypoint { .. }
                 | ImportLoss::Area { .. }
-                | ImportLoss::Label { .. } => {
+                | ImportLoss::Label { .. }
+                | ImportLoss::Placed { .. } => {
                     info!("{loss}");
                 }
                 ImportLoss::Road { dropped, .. } if dropped.cause == RoadDropCause::NoType => {

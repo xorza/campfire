@@ -15,11 +15,13 @@ use campfire_mode::{
     MinimapMark, MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume, StageFade,
 };
 use campfire_players::PlayersWorld;
-use campfire_progression::{PerkBar, PerkBook, PlayerPerks};
+use campfire_progression::{Experience, PerkBar, PerkBook, PlayerPerks};
 use campfire_script::StateValue;
+use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimWorld, StableId};
+use campfire_stats::PoolMeters;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{Body, Destination, Facing, PlayArea, Units, UnitsWorld};
+use campfire_units::{Body, Destination, Facing, PlayArea, PoolId, Units, UnitsWorld};
 use campfire_values::{Allegiance, NameId, PackageIndex, Relation, Relations, Team, UnitTags};
 use campfire_vision::{ExploredCells, RevealArea, Reveals};
 
@@ -514,6 +516,105 @@ fn a_maps_scripts_turn_hold_and_hand_over_their_units() {
     assert_eq!(goal(fixed.game()), None);
     let step = Num::ONE / Num::int(30);
     assert_eq!(walked(&fixed), step * Num::int(5));
+}
+
+#[test]
+fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
+    // Tank, a dozer of 5 life, starts switched off, a target of plain clicks, at half its life and
+    // a level up; First, with no params, as its type makes it. A frame on, the map's script switches
+    // Tank on, makes it and First, its team, take no damage, and leaves a flag the mode gives
+    // nothing for; one more, First is out of the selection and takes damage again. Each of these
+    // frames kills First while it takes none, in vain; the next, it dies (campaign.md, A panel flag
+    // is a modifier; campaign.md, A placed unit's state is its params).
+    const PARAMS: &str = "params = { modifiers = [\"script_disabled\", \"targetable\"], \
+                          life = \"0.5\", track = \"veterancy\", levels = 1 }\n";
+    let flag = |modifier: &str, when| format!("{{ modifier = \"{modifier}\", when = {when} }}");
+    let flagged = |of: &str, named: &str, flag: &str, value: bool| {
+        format!(
+            "{{ kind = \"{of}_affect_object_panel_flags\", params = [{named}, {flag}, {value}] }}"
+        )
+    };
+    let [tank, first] = ["{ name = 0, unit = 0 }", "{ name = 1, unit = 1 }"];
+    let indestructible = flag("indestructible", true);
+    let timer = |timer| format!("{{ kind = \"set_timer\", params = [{timer}, 1] }}");
+    let expired = |timer| format!("{{ kind = \"timer_expired\", params = [{timer}] }}");
+    let kill = format!("{{ kind = \"named_kill\", params = [{first}] }}");
+    let make = [
+        flagged("unit", tank, &flag("script_disabled", false), true),
+        flagged("team", "{ team = 0 }", &indestructible, true),
+        flagged("unit", tank, "{ lost = \"AI Recruitable\" }", false),
+        kill.clone(),
+        timer(1),
+    ];
+    let later = [
+        flagged("unit", first, &flag("unselectable", false), false),
+        kill.clone(),
+        flagged("unit", first, &indestructible, false),
+        timer(2),
+    ];
+    let mut scripts = "counters = 3\nflags = 0\nnames = 2\nsounds = []\ngroups = []\nteams = [{ \
+                       name = \"Raiders\", team = \"player_2\", player = 1, units = [0, 1] }]\n"
+        .to_owned();
+    scripts.push_str(&script(true, "{ kind = \"condition_true\" }", &timer(0)));
+    scripts.push_str(&script(true, &expired(0), &make.join(", ")));
+    scripts.push_str(&script(true, &expired(1), &later.join(", ")));
+    scripts.push_str(&script(true, &expired(2), &kill));
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    let first = TANK
+        .replace("Tank", "First")
+        .replace("[0, -10]", "[10, -10]");
+    for added in [MAP_PLAYERS, TANK, PARAMS, &first] {
+        tree.edit(map, Edit::Append(added));
+    }
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.tracks", "[\"veterancy\"]"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append("\n[tracks.veterancy]\nlevels = [100]\n"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let units = MatchUnits::of(fixed.game());
+    let [tank, first] = [0, 10].map(|x| units.standing_at((x, 0, -10))[0]);
+    let held = |fixed: &FixedMatch, unit| {
+        let units = MatchUnits::of(fixed.game());
+        let tags = units.unit(unit).get::<UnitTags>().unwrap().tags;
+        let named = ["disabled", "targetable", "indestructible", "unselectable"];
+        named.map(|tag| tags.contains(units.tag(tag).unwrap()))
+    };
+    let life = |fixed: &FixedMatch, unit| {
+        let entity = fixed.game().entity_of(unit).unwrap();
+        PoolMeters::of(fixed.game(), entity).current(PoolId::new(0).unwrap())
+    };
+    let levels = |fixed: &FixedMatch, unit| {
+        let experience = fixed.game().part::<Experience>(unit);
+        experience
+            .iter()
+            .map(|held| held.level.get())
+            .collect::<Vec<_>>()
+    };
+    fixed.step();
+    assert_eq!(held(&fixed, tank), [true, true, false, false]);
+    assert_eq!(held(&fixed, first), [false; 4]);
+    assert_eq!(life(&fixed, tank), Some(Num::int(5) / Num::int(2)));
+    assert_eq!(life(&fixed, first), Some(Num::int(5)));
+    assert_eq!([tank, first].map(|unit| levels(&fixed, unit)), [[2], [1]]);
+    fixed.step();
+    assert_eq!(held(&fixed, tank), [false, true, true, false]);
+    assert_eq!(held(&fixed, first), [false, false, true, false]);
+    fixed.step();
+    assert_eq!(held(&fixed, tank), [false, true, true, false]);
+    assert_eq!(held(&fixed, first), [false, false, false, true]);
+    assert_eq!(life(&fixed, first), Some(Num::int(5)));
+    fixed.step();
+    assert_eq!(life(&fixed, first), Some(Num::ZERO));
 }
 
 #[test]

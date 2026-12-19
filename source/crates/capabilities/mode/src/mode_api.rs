@@ -989,6 +989,10 @@ impl ModeApi {
                 |unit: &mut MapUnit| (unit.name.clone()).map_or(ScriptValue::UNIT, ScriptValue::of),
             )
             .bind(
+                placed("params", "its params, a map, as a marker's"),
+                |unit: &mut MapUnit| unit.params.clone(),
+            )
+            .bind(
                 placed(
                     "unit",
                     "the unit it spawned as, living or dead, `()` once it is gone or for a unit the \
