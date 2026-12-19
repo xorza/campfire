@@ -11,12 +11,12 @@ use campfire_declarations::ById;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_navigation::Navigation;
 use campfire_sim::{DueIndex, DueUnit, SimTick, StableId};
-use campfire_units::{Dead, UnitsNear, Walk};
+use campfire_units::{Dead, MapRegion, RegionBook, UnitsNear, Walk};
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
 use campfire_vision::{ByVision, SeenTargets, Sight};
 
 use crate::acquire::Acquire;
-use crate::guard::{Guard, GuardPhase, GuardPost, GuardTargets};
+use crate::guard::{Guard, GuardPhase, GuardPost, GuardSpan, GuardTargets};
 use crate::guard_book::GuardBook;
 
 /// The guards of the units that keep one (04-capabilities/control.md, A guard is a standing order
@@ -39,13 +39,15 @@ impl Guarding {
     /// end off by the chase's time while its target lies within the inner range, and drops it
     /// once it lies past the outer one, its time ends or it is gone, then walks back to its post
     /// and scans again a return's period later. A guard runs by the mode's `[guard]` and its
-    /// unit's sight, a sweep by its own (04-capabilities/control.md, A guard may sweep an area). A
+    /// unit's sight, a sweep by its own (04-capabilities/control.md, A guard may sweep an area),
+    /// and one of a region takes what lies within it and holds a target as far from its middle as
+    /// the region reaches, or its outer range when it is farther, as `AIGuardOuterState` does. A
     /// unit that died since the last run drops its guard, and the index forgets each unit that
     /// keeps none.
     pub(super) fn watch(
-        (tick, book, actions, scans): (
+        (tick, (book, regions), actions, scans): (
             Res<'_, SimTick>,
-            Res<'_, GuardBook>,
+            (Res<'_, GuardBook>, Res<'_, RegionBook>),
             Res<'_, ActionBook>,
             Res<'_, ById<UnitType, Acquire>>,
         ),
@@ -89,11 +91,21 @@ impl Guarding {
             let Some(post) = guard.post() else {
                 continue;
             };
-            let run = match (post.sweep, book.0) {
-                (Some(sweep), _) => sweep.run(),
-                (None, Some(rule)) => rule.run(sight.map_or(Num::ZERO, |sight| sight.range())),
-                (None, None) => unreachable!("a mode of no guard keeps no guard but a sweep"),
+            let mut run = match (post.span, book.0) {
+                (GuardSpan::Sweep(sweep), _) => sweep.run(),
+                (_, Some(rule)) => rule.run(sight.map_or(Num::ZERO, |sight| sight.range())),
+                (_, None) => unreachable!("a mode of no guard keeps no guard but a sweep"),
             };
+            let within = match post.span {
+                GuardSpan::Region(region) => {
+                    Some(regions.get(region).expect("an order's region is the map's"))
+                }
+                GuardSpan::Ranges | GuardSpan::Sweep(_) => None,
+            };
+            if let Some(region) = within {
+                let reach = Distance::new(region.radius()).expect("a radius is at least 0");
+                run.outer = run.outer.max(reach);
+            }
             let phase = match post.phase {
                 GuardPhase::Chasing { until } => {
                     let target = progress
@@ -128,6 +140,7 @@ impl Guarding {
                             team,
                             post,
                             inner: run.inner,
+                            within,
                             scan,
                             slots,
                             holder,
@@ -146,7 +159,7 @@ impl Guarding {
                     } else {
                         let period = match walk.goal() {
                             Some(_) => run.return_scan,
-                            None if post.sweep.is_some() && !busy => {
+                            None if matches!(post.span, GuardSpan::Sweep(_)) && !busy => {
                                 guard.set_if_neq(Guard::NONE);
                                 continue;
                             }
@@ -177,6 +190,8 @@ struct Look<'a> {
     team: Team,
     post: GuardPost,
     inner: Distance,
+    /// The region it guards, in place of the inner range.
+    within: Option<&'a MapRegion>,
     scan: &'a Acquire,
     slots: &'a ActionSlots,
     holder: TagSet,
@@ -192,9 +207,9 @@ impl Look<'_> {
         near: &UnitsNear<'_>,
     ) -> Option<StableId> {
         let air = Navigation::AIR_TARGET.tag();
-        let inner = self.inner.get();
+        let reach = (self.within).map_or_else(|| self.inner.get(), MapRegion::radius);
         let mut nearest: Option<Candidate> = None;
-        near.current().visit_near(self.post.at, inner, |entry| {
+        near.current().visit_near(self.post.at, reach, |entry| {
             let other = entry.id;
             if other == self.id {
                 return ControlFlow::Continue(());
@@ -204,9 +219,13 @@ impl Look<'_> {
             };
             let relation = targets.relation(self.team, unit.team);
             let flying = unit.tags.contains(air);
+            let inside = match self.within {
+                Some(region) => region.contains(unit.position),
+                None => self.post.at.within_ground(unit.position, reach),
+            };
             if !self.scan.targets.selects(relation, unit.tags)
                 || (self.post.targets == GuardTargets::Air && !flying)
-                || !self.post.at.within_ground(unit.position, inner)
+                || !inside
             {
                 return ControlFlow::Continue(());
             }

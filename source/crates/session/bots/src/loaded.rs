@@ -5,13 +5,13 @@ use campfire_math::Vec3;
 use campfire_names::Filter;
 use campfire_sim::StableId;
 use campfire_units::{GroundPoint, OrderRefs};
-use campfire_values::{ActionId, ItemId, PerkId};
+use campfire_values::{ActionId, ItemId, PerkId, RegionId};
 
 /// The references of a bot's order once its start resolved the script's names: a unit by the
 /// filter whose nearest unit the order takes as it is due, or by its stable id, a slot by its action's name, a location
 /// by its point, a build's place also by the search the order makes as it is due, an item type by
 /// its id, a carried stack by its item type's id, whose first stack the order takes as it is
-/// due, and a perk by its id.
+/// due, and a perk and a region by its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Loaded;
 
@@ -25,6 +25,7 @@ impl OrderRefs for Loaded {
     type Item = ItemId;
     type Carried = ItemId;
     type Perk = PerkId;
+    type Region = RegionId;
 }
 
 /// A unit as a bot's start resolved it: the filter whose nearest unit the order takes as it is

@@ -956,8 +956,7 @@ fn act_one(ctx, action) {
             let units = this.units_of(id);
             if area != () && !units.is_empty() {
                 this.team_order(ctx, id, "");
-                let to = [area.center.x, area.center.z];
-                ctx.order(units, #{ orders: #{ attack_move: #{ to: to } } });
+                ctx.order(units, #{ orders: #{ hunt_region: #{ region: area.name } } });
                 this.given = true;
             }
         }
@@ -2395,16 +2394,16 @@ fn area(ctx, name) {
     found
 }
 
-// Orders the instance `id` to guard the area `name`: each member keeps the area's center, as
-// `groupGuardArea` guards its polygon.
+// Orders the instance `id` to guard the area `name`, the whole of it, as `groupGuardArea` guards
+// its polygon.
 fn guard_area(ctx, id, name) {
     let area = this.area(ctx, name);
     if id < 0 || area == () {
         return;
     }
     this.team_order(ctx, id, "");
-    let at = [area.center.x, area.center.z];
-    this.order_team(ctx, id, #{ orders: #{ guard: #{ at: at, targets: "all" } } });
+    let guard = #{ region: area.name, targets: "all" };
+    this.order_team(ctx, id, #{ orders: #{ guard_region: guard } });
 }
 
 // Whether a tech building of neither `player` nor its allies stands within `distance` past the

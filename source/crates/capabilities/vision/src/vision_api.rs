@@ -1,7 +1,7 @@
 use campfire_math::{Distance, Vec3};
 use campfire_script::{
-    ApiBuilder, ApiError, ApiHolder, ApiVersion, Checked, Ctx, MemberDecl, ScriptLasting,
-    ScriptPosition, Status, Unit,
+    ApiBuilder, ApiError, ApiHolder, ApiVersion, Checked, Ctx, MemberDecl, PlayerHandle,
+    ScriptLasting, ScriptPosition, Status, Unit,
 };
 use campfire_values::{TagProperty, Team};
 
@@ -65,7 +65,7 @@ impl VisionApi {
         })
     }
 
-    /// `unit.can_see`.
+    /// What a unit and a player see, and how far a unit does.
     fn register_queries(api: &mut ApiBuilder<'_>) {
         let can_see = MemberDecl::method(
             ApiHolder::of::<Unit>(),
@@ -75,6 +75,32 @@ impl VisionApi {
         );
         api.method(can_see, |unit: Unit, other: Unit| {
             VisionColumn::can_see(&unit, &other)
-        });
+        })
+        .method(
+            MemberDecl::method(
+                ApiHolder::of::<PlayerHandle>(),
+                "can_see",
+                &[&["unit"]],
+                "whether its team sees the unit",
+            ),
+            |ctx: &Ctx, player: PlayerHandle, unit: Unit| {
+                let team = {
+                    let names = ctx.view().names();
+                    names
+                        .teams()
+                        .and_then(|teams| teams.of(player.player_slot()))
+                };
+                VisionColumn::sees(team.expect("a player of the session has a team"), &unit)
+            },
+        )
+        .bind(
+            MemberDecl::field(
+                ApiHolder::of::<Unit>(),
+                "sight_range",
+                "how far it sees, in meters on the ground plane, its stats applied, 0 for a unit \
+                 of no sight",
+            ),
+            |unit: &mut Unit| VisionColumn::sight_range(unit),
+        );
     }
 }

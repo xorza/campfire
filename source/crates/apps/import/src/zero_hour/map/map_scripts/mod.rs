@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, NamedEnum};
 use campfire_math::Num;
 use campfire_mode::{MapPlayerData, MapPlays, PlacedUnitData};
 use campfire_script::{Audience, StateDecl, StateFieldDecl, StateType};
@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::map::map_object::MapObject;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
@@ -23,6 +24,7 @@ use crate::zero_hour::looks::axes;
 use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
+use crate::zero_hour::rules::rules_names::RulesNames;
 
 /// The scripts a match of a map runs, as its data file holds them, in the order a frame runs
 /// them, their groups, how many counters and timers they name, how many flags, how many names
@@ -30,7 +32,8 @@ use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, 
 /// the import reads them, then what the package made of it; the map's teams they name, by their
 /// first use; and how each of the
 /// map's players regards each, by their places, as the original's `Relationship` numbers it, none
-/// on a map of no players (campaign.md, A side's regard is its own).
+/// on a map of no players (campaign.md, A side's regard is its own); and the lists of unit types
+/// they fill (campaign.md, A list of types is filled as its scripts run).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct MapScriptsFile<S> {
     pub(crate) scripts: Vec<ScriptEntry>,
@@ -43,6 +46,8 @@ pub(crate) struct MapScriptsFile<S> {
     pub(crate) teams: Vec<TeamEntry>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) regards: Vec<Vec<i64>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) lists: Vec<TypeListEntry>,
 }
 
 /// A script: its name, its group's place among the file's groups, none outside a group, its
@@ -80,6 +85,13 @@ pub(crate) struct GroupEntry {
     pub(crate) end: usize,
 }
 
+/// A list of unit types: each type a script may put in it, by its first place among every list's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TypeListEntry {
+    pub(crate) start: usize,
+    pub(crate) types: Vec<DeclaredName>,
+}
+
 /// A condition or an action: its kind, the original's internal name in lower case, and, for a
 /// kind the mode runs, its parameters in order; a kind it does not run keeps none, and holds
 /// false or does nothing.
@@ -95,7 +107,10 @@ pub(crate) struct CallEntry {
 /// name, a table `{ name = <place>, unit = <place> }`; a player, by its place among the map's
 /// players, a table `{ player = <place> }`; a team, by its place among the map's teams, a table
 /// `{ team = <place> }`; a waypoint, by its place among the map's markers of `waypoint`, a table
-/// `{ waypoint = <place> }`; a point of the engine's ground, a table `{ point = [<x>, <z>] }`, its
+/// `{ waypoint = <place> }`; an area, by its place among the map's markers of `area`, a table
+/// `{ area = <place> }`; a kind of `KindOf`, by its tag, a table `{ tag = "<tag>" }`; a list of unit
+/// types, by its place among the file's lists, a table `{ list = <place> }`, and a type in one, by
+/// its place among every list's, a table `{ member = <place> }`; a point of the engine's ground, a table `{ point = [<x>, <z>] }`, its
 /// height dropped; an angle, a decimal of degrees from `x`; a path's label, a table `{ path = "<label>" }`; a unit type, a table
 /// `{ unit_type = "<type>" }`; a name of nothing of the map, as the original names it, a table
 /// `{ lost = "<name>" }`, which names no place; or the places of the script and the group a
@@ -111,6 +126,10 @@ pub(crate) enum MapParam {
     Player(PlayerPlace),
     Team(TeamPlace),
     Waypoint(WaypointPlace),
+    Area(AreaPlace),
+    Tag(TagName),
+    List(TypeListPlace),
+    Member(MemberPlace),
     Point(PointParam),
     Path(PathLabel),
     Type(TypeName),
@@ -138,6 +157,30 @@ pub(crate) struct TeamPlace {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct WaypointPlace {
     pub(crate) waypoint: i64,
+}
+
+/// An area's place among the map's markers of `area`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct AreaPlace {
+    pub(crate) area: i64,
+}
+
+/// The tag of a kind of `KindOf`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TagName {
+    pub(crate) tag: DeclaredName,
+}
+
+/// A list's place among the file's lists of unit types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct TypeListPlace {
+    pub(crate) list: i64,
+}
+
+/// A type's place among those of every list of the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct MemberPlace {
+    pub(crate) member: i64,
 }
 
 /// A point on the engine's ground plane, its `x` and `z`.
@@ -244,8 +287,9 @@ pub(crate) enum NamedSound {
 /// script, the kinds it keeps that the mode does not run, the names of the original's objects its
 /// scripts name that the map's import made no unit of, the templates its scripts create that the
 /// package made no unit type of, the names of the scripts it drops for a call that names no kind,
-/// and the templates of the transports its teams' reinforcements name that deliver their payload
-/// from the air, whose units come at their destination with none.
+/// the templates of the transports its teams' reinforcements name that deliver their payload from
+/// the air, whose units come at their destination with none, and the places among the map's areas
+/// of those its scripts ask who came into or left, for the mode to watch.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct MapScripts {
     pub(crate) file: Option<MapScriptsFile<String>>,
@@ -254,6 +298,7 @@ pub(crate) struct MapScripts {
     pub(crate) no_type: BTreeSet<String>,
     pub(crate) unnamed: BTreeSet<String>,
     pub(crate) delivers: BTreeSet<String>,
+    pub(crate) watched: BTreeSet<usize>,
 }
 
 /// A kind of condition or action the rules package's mode runs: its name, the original's in lower
@@ -266,10 +311,11 @@ pub(crate) struct RunKind {
 
 /// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a
 /// unit by, the names the original's objects hold, units or not, the money of a supply box, the
-/// map's teams, the names of its waypoints, in the order of their markers, and the unit type the
-/// package made of each template the scripts create or a team brings, by its name, none of one
-/// it made none of, those of them that deliver their payload from the air, and the template of
-/// each of the map's teams.
+/// map's teams, the names of its waypoints and of its areas, each in the order of their markers,
+/// the unit type the package made of each template the scripts create or a team brings, by its
+/// name, none of one it made none of, the name of the unit type each template they only name would
+/// take, whether the package makes it or not, those of them that deliver their payload from the
+/// air, the template of each of the map's teams, and the tags of the rules package.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScriptNames<'a> {
     pub(crate) units: &'a [PlacedUnitData],
@@ -278,8 +324,11 @@ pub(crate) struct ScriptNames<'a> {
     pub(crate) teams: &'a [TeamEntry],
     pub(crate) templates: &'a [TeamTemplate],
     pub(crate) waypoints: &'a [String],
+    pub(crate) areas: &'a [String],
     pub(crate) types: &'a BTreeMap<String, Option<DeclaredName>>,
+    pub(crate) named_types: &'a BTreeMap<String, DeclaredName>,
     pub(crate) delivers: &'a BTreeSet<String>,
+    pub(crate) rules: &'a RulesNames,
 }
 
 /// A name of a script, a group, a counter or a sound of one list: whether its list is the first
@@ -297,8 +346,9 @@ struct RunList<'a> {
 }
 
 /// `ScriptNames` as the conversion reads them: each named unit's place by its name; each player's
-/// place by its name, and the person's; each team by its name, and each waypoint's place by its
-/// name, the first of a name; the places of the first script and the first group of each name;
+/// place by its name, and the person's; each team by its name, and each waypoint's and each area's
+/// place by its name, the first of a name; each list of types by its name, and each type it may hold
+/// by its place among every list's; the places of the first script and the first group of each name;
 /// each counter's, each flag's, each team's, each unit's name's and each sound's place, by its
 /// first use, as `allocateCounter` and `allocateFlag` make one; and whether the list converting is
 /// the copy, and whose it is.
@@ -313,8 +363,13 @@ struct Resolve<'a> {
     templates: BTreeMap<&'a str, &'a TeamTemplate>,
     teams: BTreeMap<&'a str, usize>,
     waypoints: BTreeMap<&'a str, usize>,
+    areas: BTreeMap<&'a str, usize>,
     types: &'a BTreeMap<String, Option<DeclaredName>>,
+    named_types: &'a BTreeMap<String, DeclaredName>,
+    lists: BTreeMap<&'a str, usize>,
+    members: BTreeMap<(&'a str, &'a str), usize>,
     delivers: &'a BTreeSet<String>,
+    rules: &'a RulesNames,
     names: BTreeMap<&'a str, usize>,
     scripts: BTreeMap<ListName<'a>, usize>,
     groups: BTreeMap<ListName<'a>, usize>,
@@ -328,11 +383,13 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 75] = {
+    pub(crate) const RUN: [RunKind; 102] = {
         use ParamType::{
-            Angle, Boolean, Comparison, Counter, Flag, Int, ObjectType, Point, Real, Relation,
-            Script, ScriptSubroutine, Side, Sound, Team, Unit, Waypoint, WaypointPath,
+            Angle, Boolean, Comparison, Counter, Flag, Int, KindOfParam, ObjectType,
+            ObjectTypeList, Point, Real, Relation, Script, ScriptSubroutine, Side, Sound,
+            SurfacesAllowed, Team, TriggerArea, Unit, Waypoint, WaypointPath,
         };
+        const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
         const fn kind(name: &'static str, params: &'static [ParamType]) -> RunKind {
             RunKind { name, params }
@@ -347,6 +404,37 @@ impl MapScripts {
             kind("named_not_destroyed", &[Unit]),
             kind("named_owned_by_player", &[Unit, Side]),
             kind("named_attacked_by_player", &[Unit, Side]),
+            kind("team_attacked_by_player", &[Team, Side]),
+            kind("named_attacked_by_objecttype", &[Unit, ObjectType]),
+            kind("team_attacked_by_objecttype", &[Team, ObjectType]),
+            kind("named_inside_area", &[Unit, TriggerArea]),
+            kind("named_outside_area", &[Unit, TriggerArea]),
+            kind("named_entered_area", &[Unit, TriggerArea]),
+            kind("named_exited_area", &[Unit, TriggerArea]),
+            kind("team_inside_area_partially", OF_TEAM),
+            kind("team_inside_area_entirely", OF_TEAM),
+            kind("team_outside_area_entirely", OF_TEAM),
+            kind("team_entered_area_partially", OF_TEAM),
+            kind("team_entered_area_entirely", OF_TEAM),
+            kind("team_exited_area_partially", OF_TEAM),
+            kind(
+                "player_has_comparison_unit_type_in_trigger_area",
+                &[Side, Comparison, Int, ObjectType, TriggerArea],
+            ),
+            kind(
+                "player_has_comparison_unit_kind_in_trigger_area",
+                &[Side, Comparison, Int, KindOfParam, TriggerArea],
+            ),
+            kind("skirmish_player_has_units_in_area", &[Side, TriggerArea]),
+            kind("skirmish_player_is_outside_area", &[Side, TriggerArea]),
+            kind(
+                "skirmish_value_in_area",
+                &[Side, Comparison, Int, TriggerArea],
+            ),
+            kind("named_discovered", &[Unit, Side]),
+            kind("team_discovered", &[Team, Side]),
+            kind("type_sighted", &[Unit, ObjectType, Side]),
+            kind("enemy_sighted", &[Unit, Relation, Side]),
             kind("named_kill", &[Unit]),
             kind("named_damage", &[Unit, Int]),
             kind("named_delete", &[Unit]),
@@ -425,8 +513,41 @@ impl MapScripts {
             kind("team_garrison_nearest_building", &[Team]),
             kind("named_garrison_nearest_building", &[Unit]),
             kind("team_panic", &[Team, WaypointPath]),
+            kind("team_guard_area", &[Team, TriggerArea]),
+            kind("team_attack_area", &[Team, TriggerArea]),
+            kind("named_attack_area", &[Unit, TriggerArea]),
+            kind(Self::LISTS[0], &[ObjectTypeList, ObjectType]),
+            kind(Self::LISTS[1], &[ObjectTypeList, ObjectType]),
         ]
     };
+
+    /// The kinds that make a unit of the type they name, whose types the package makes; every other
+    /// kind only names one.
+    const MAKES: [&str; 3] = [
+        "create_named_on_team_at_waypoint",
+        "create_unnamed_on_team_at_waypoint",
+        "unit_spawn_named_location_orientation",
+    ];
+
+    /// The actions that put a type in a list and take it from it.
+    const LISTS: [&str; 2] = ["objectlist_addobjecttype", "objectlist_removeobjecttype"];
+
+    /// The conditions that ask who came into or left an area, which the mode then watches.
+    const WATCHES: [&str; 5] = [
+        "named_entered_area",
+        "named_exited_area",
+        "team_entered_area_partially",
+        "team_entered_area_entirely",
+        "team_exited_area_partially",
+    ];
+
+    /// The areas a skirmish's scripts name by the player whose they are, each with the area of the
+    /// player of the first start, the one place a map's own player has
+    /// (`getQualifiedTriggerAreaByName`, `Player::getMpStartIndex`).
+    const PERIMETERS: [(&str, &str); 2] = [
+        ("[Skirmish]MyInnerPerimeter", "InnerPerimeter1"),
+        ("[Skirmish]MyOuterPerimeter", "OuterPerimeter1"),
+    ];
 
     /// The action that sets how a player regards another.
     const RELATES: &str = "player_relates_player";
@@ -455,8 +576,9 @@ impl MapScripts {
     /// timer, each flag's value, and how each player regards each, a row of the players' count a
     /// player; the units the scripts keep, on a team or of a name: the id of each, each instance's
     /// first among them, each team's first instance, newest first, each instance's state, and
-    /// whether one was set created, and the unit each name holds, -1 for none, as a unit gone leaves the list of units
-    /// alone (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
+    /// whether one was set created, and the unit each name holds, -1 for none, as a unit gone
+    /// leaves the list of units alone; and whether each type of the lists is in its own
+    /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
     /// prototype's newest instance).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
         let field = |kind| StateFieldDecl {
@@ -479,6 +601,7 @@ impl MapScripts {
             ("map_teams_created", StateType::Bool),
             ("map_deliveries", StateType::IntList),
             ("map_name_holders", StateType::IntList),
+            ("map_listed", StateType::BoolList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -583,23 +706,14 @@ impl MapScripts {
         Ok(converted)
     }
 
-    /// The names of the templates the calls of `sides`' scripts create, of the kinds the mode
-    /// runs, for the package to make a unit type of each.
-    pub(crate) fn object_types(sides: &[MapSide]) -> BTreeSet<&str> {
-        let lists = sides.iter().map(|side| &side.scripts);
-        let scripts = lists.flat_map(|list| {
-            let grouped = list.groups.iter().flat_map(|group| &group.scripts);
-            list.scripts.iter().chain(grouped)
-        });
-        let calls = scripts.flat_map(|script| {
-            let conditions = script.conditions.iter().flatten();
-            conditions
-                .chain(&script.actions)
-                .chain(&script.actions_false)
-        });
+    /// The names of the templates the calls of `sides`' scripts name, of the kinds the mode runs:
+    /// those they `make` units of, for the package to make a unit type of each, else the others.
+    pub(crate) fn object_types(sides: &[MapSide], make: bool) -> BTreeSet<&str> {
+        let calls = sides.iter().flat_map(|side| side.scripts.calls());
         let runs = |call: &&MapScriptCall| {
             let kind = call.kind.to_ascii_lowercase();
             Self::RUN.iter().any(|run| run.name == kind)
+                && Self::MAKES.contains(&kind.as_str()) == make
         };
         let params = calls.filter(runs).flat_map(|call| &call.params);
         params
@@ -646,8 +760,13 @@ impl MapScripts {
                 .collect(),
             teams: BTreeMap::new(),
             waypoints: BTreeMap::new(),
+            areas: BTreeMap::new(),
             types: names.types,
+            named_types: names.named_types,
+            lists: BTreeMap::new(),
+            members: BTreeMap::new(),
             delivers: names.delivers,
+            rules: names.rules,
             names: BTreeMap::new(),
             scripts: BTreeMap::new(),
             groups: BTreeMap::new(),
@@ -663,6 +782,10 @@ impl MapScripts {
         for (at, waypoint) in names.waypoints.iter().enumerate() {
             resolve.waypoints.entry(waypoint).or_insert(at);
         }
+        for (at, area) in names.areas.iter().enumerate() {
+            resolve.areas.entry(area).or_insert(at);
+        }
+        let type_lists = resolve.lists(lists);
         resolve.place(lists);
         let mut converted = Self::default();
         let mut file = MapScriptsFile {
@@ -674,6 +797,7 @@ impl MapScripts {
             sounds: Vec::new(),
             teams: Vec::new(),
             regards: Vec::new(),
+            lists: type_lists,
         };
         for run in lists {
             resolve.copy = run.copy;
@@ -993,6 +1117,32 @@ impl MapScripts {
                 ParamType::WaypointPath => MapParam::Path(PathLabel {
                     path: text.to_ascii_lowercase(),
                 }),
+                ParamType::TriggerArea => match resolve.area(text) {
+                    Some(at) => {
+                        if Self::WATCHES.contains(&run.name) {
+                            self.watched.insert(at);
+                        }
+                        MapParam::Area(AreaPlace { area: place(at) })
+                    }
+                    None => lost(text),
+                },
+                ParamType::SurfacesAllowed => MapParam::Int(i64::from(*int)),
+                ParamType::KindOfParam => match resolve.tag(text) {
+                    Some(tag) => MapParam::Tag(TagName { tag: tag.clone() }),
+                    None => lost(text),
+                },
+                ParamType::ObjectTypeList => lost(text),
+                ParamType::ObjectType if !Self::MAKES.contains(&run.name) => {
+                    if let Some(&at) = resolve.lists.get(text.as_str()) {
+                        MapParam::List(TypeListPlace { list: place(at) })
+                    } else if let Some(unit_type) = resolve.named_types.get(text) {
+                        MapParam::Type(TypeName {
+                            unit_type: unit_type.clone(),
+                        })
+                    } else {
+                        lost(text)
+                    }
+                }
                 ParamType::ObjectType => match resolve.types.get(text) {
                     Some(Some(unit_type)) => MapParam::Type(TypeName {
                         unit_type: unit_type.clone(),
@@ -1003,9 +1153,14 @@ impl MapScripts {
                     }
                     None => lost(text),
                 },
-
                 _ => return Err(refused()),
             });
+        }
+        if Self::LISTS.contains(&run.name) {
+            let member = ScriptParam::listing(&call.params)
+                .and_then(|listing| resolve.members.get(&listing))
+                .map(|&at| MapParam::Member(MemberPlace { member: place(at) }));
+            params = vec![member.unwrap_or_else(|| params.swap_remove(0))];
         }
         Self::adjust(&kind, &call.params, &mut params, resolve.box_value).ok_or_else(refused)?;
         Ok(CallEntry { kind, params })
@@ -1116,6 +1271,56 @@ impl<'a> Resolve<'a> {
         }
     }
 
+    /// The place of the area `name` names among the map's, its first of the name, a perimeter of the
+    /// list's own player by the area it is; none of no area.
+    fn area(&self, name: &str) -> Option<usize> {
+        let own = MapScripts::PERIMETERS.iter().find(|(own, _)| *own == name);
+        let name = match own {
+            Some((_, area)) => self.this.map(|_| *area)?,
+            None => name,
+        };
+        self.areas.get(name).copied()
+    }
+
+    /// The tag of the kind of `KindOf` `name` names; none of one no tag says.
+    fn tag(&self, name: &str) -> Option<&'a DeclaredName> {
+        let kind = ObjectKind::named(&name.to_ascii_lowercase())?;
+        let tags = self.rules.kind_tags();
+        (tags.into_iter().find(|&(of, _)| of == kind)).map(|(_, tag)| tag)
+    }
+
+    /// The lists of types the calls of `lists` fill, each of the types a call may put in it, whose
+    /// places it keeps, but those of a template the original does not define.
+    fn lists(&mut self, lists: &[RunList<'a>]) -> Vec<TypeListEntry> {
+        let calls = lists.iter().flat_map(|run| run.list.calls());
+        let mut types: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for call in calls {
+            let kind = call.kind.to_ascii_lowercase();
+            if MapScripts::LISTS.contains(&kind.as_str())
+                && let Some((list, of_type)) = ScriptParam::listing(&call.params)
+            {
+                types.entry(list).or_default().insert(of_type);
+            }
+        }
+        let mut entries = Vec::with_capacity(types.len());
+        for (at, (list, types)) in types.into_iter().enumerate() {
+            self.lists.insert(list, at);
+            let start = self.members.len();
+            let mut named = Vec::with_capacity(types.len());
+            for of_type in types {
+                if let Some(unit_type) = self.named_types.get(of_type) {
+                    self.members.insert((list, of_type), start + named.len());
+                    named.push(unit_type.clone());
+                }
+            }
+            entries.push(TypeListEntry {
+                start,
+                types: named,
+            });
+        }
+        entries
+    }
+
     /// Places the first script and the first group of each name of `lists`, of the scripts the
     /// match keeps, in the order `MapScripts::list` adds them.
     fn place(&mut self, lists: &[RunList<'a>]) {
@@ -1159,6 +1364,7 @@ impl MapScriptsFile<String> {
             sounds: self.sounds.into_iter().map(named).collect(),
             teams: self.teams,
             regards: self.regards,
+            lists: self.lists,
         }
     }
 }

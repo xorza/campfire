@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use bevy_ecs::world::World;
-use campfire_actions::{ActionBook, Aim};
 use campfire_common::DeclaredName;
 use campfire_mode::{InputData, ModeParam};
 use campfire_script::{
@@ -9,13 +8,13 @@ use campfire_script::{
     ScriptValue,
 };
 use campfire_sim::StableId;
-use campfire_values::{ActionId, Rank, ResourceId, Scalar};
+use campfire_values::{ActionId, Scalar};
 
 use crate::order::directive::Directive;
 use crate::order::named_refs::NamedRefs;
 
 /// What a bot's think reads besides the match, and what it gives: the bot's own params, which lie
-/// over the mode's, its data file, the match's actions, the trains and builds its units may
+/// over the mode's, its data file, the trains and builds its units may
 /// start, and the orders it gives, which its driver takes once the think returns
 /// (04-capabilities/control.md, A bot orders by the order scripts' directives).
 #[derive(Debug, Default)]
@@ -24,8 +23,6 @@ pub struct BotCall {
     params: Arc<[(DeclaredName, ModeParam)]>,
     /// The thinking bot's data file, which `ctx.data` reads; none for a bot of none.
     data: Option<Arc<DataTree>>,
-    /// The match's actions, whose costs `ctx.cost` reads.
-    actions: ActionBook,
     /// `params` as script values, converted once for each set of params a think readies, as the
     /// mode's params are, so a read clones a value and converts none.
     values: Vec<(DeclaredName, ScriptValue)>,
@@ -71,17 +68,14 @@ pub struct ThinkOrder {
 }
 
 impl BotCall {
-    /// Readies it for the think of a bot of `params` and `data`, each shared, in a match of
-    /// `actions`: the params converted into script values once, when they are not the params of
-    /// the last think.
+    /// Readies it for the think of a bot of `params` and `data`, each shared: the params converted
+    /// into script values once, when they are not the params of the last think.
     pub fn ready(
         &mut self,
         params: &Arc<[(DeclaredName, ModeParam)]>,
         data: Option<&Arc<DataTree>>,
-        actions: &ActionBook,
     ) {
         self.data = data.cloned();
-        self.actions.clone_from(actions);
         if Arc::ptr_eq(&self.params, params) && self.values.len() == params.len() {
             return;
         }
@@ -105,28 +99,6 @@ impl BotCall {
     /// The thinking bot's data file, none for a bot of none.
     pub(crate) const fn data(&self) -> Option<&Arc<DataTree>> {
         self.data.as_ref()
-    }
-
-    /// What the first action named `action`, of any package, costs at its first rank of
-    /// `resource`, 0 when it costs none of it; `None` when no package names such an action.
-    pub(crate) fn cost(&self, action: &str, resource: ResourceId) -> Option<i64> {
-        let &id = self.actions.actions_named(action).first()?;
-        let costs = (self.actions.get(id))
-            .expect("a named action is in the book")
-            .resource_cost(Rank::FIRST);
-        let cost = costs.iter().find(|cost| cost.resource == resource);
-        Some(cost.map_or(0, |cost| cost.amount))
-    }
-
-    /// What the first action named `action`, of any package, aims at: `None` when no package names
-    /// such an action.
-    pub(crate) fn aim(&self, action: &str) -> Option<&Aim> {
-        let &id = self.actions.actions_named(action).first()?;
-        Some(
-            &(self.actions.get(id))
-                .expect("a named action is in the book")
-                .aim,
-        )
     }
 
     /// Whether the unit `id` stood idle as the think began.

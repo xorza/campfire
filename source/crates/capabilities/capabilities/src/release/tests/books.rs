@@ -16,8 +16,8 @@ use campfire_sim::{Capability, SimWorld};
 use campfire_stats::{ModifierBook, ParamBook, StatBook, StatRule};
 use campfire_units::{Layer, PoolId, StatId, Surface};
 use campfire_values::{
-    ActionId, DamageKind, DeathKind, ModifierId, PathId, PerkId, ResourceId, Stat, Tag, Team,
-    TrackId, UnitType,
+    ActionId, DamageKind, DeathKind, ModifierId, PathId, PerkId, RegionId, ResourceId, Stat, Tag,
+    Team, TrackId, UnitType,
 };
 
 use crate::books::Books;
@@ -107,7 +107,7 @@ fn a_book_goes_in_only_for_its_owner_and_the_scripts_it_needs() {
 
 #[test]
 fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
-    // Of the 21 kinds the release's modules declare, each has a table in the names a match of
+    // Of the 22 kinds the release's modules declare, each has a table in the names a match of
     // stats alone builds, a module it does not run an empty one, as `combat`'s damage kinds.
     let books = stats_books();
     let tables = books.names.tables();
@@ -134,8 +134,9 @@ fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
         TypeId::of::<ModifierId>(),
         TypeId::of::<PoolId>(),
         TypeId::of::<StatId>(),
+        TypeId::of::<RegionId>(),
     ]);
-    assert_eq!(declared.len(), 21);
+    assert_eq!(declared.len(), 22);
     assert_eq!(held, declared);
     assert_eq!(books.names.count::<DamageKind>(), 0);
 }

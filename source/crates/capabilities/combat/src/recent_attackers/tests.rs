@@ -1,5 +1,5 @@
 use campfire_codec::Binary;
-use campfire_common::Tick;
+use campfire_common::{PlayerSlot, Tick};
 use campfire_sim::IdAllocator;
 
 use super::*;
@@ -63,7 +63,7 @@ fn attackers_decode_in_order_each_once() {
     });
     // A struct encodes as the tuple of its fields.
     let decode = |attacks: &[RecentAttack]| {
-        let bytes = Binary::encode(&(attacks, None::<PlayerSlot>));
+        let bytes = Binary::encode(&(attacks, LastDamage::default()));
         Binary::decode::<RecentAttackers>(&bytes).is_ok()
     };
     assert!(decode(&[]) && decode(&[first, second]));
@@ -71,20 +71,24 @@ fn attackers_decode_in_order_each_once() {
 }
 
 #[test]
-fn the_last_damages_player_is_the_last_one_and_comes_back_with_none() {
+fn the_last_damage_is_the_last_one_and_comes_back_with_none() {
+    let by = |player, unit_type| LastDamage {
+        player: Some(PlayerSlot::new(player)),
+        unit_type: Some(UnitType::new(unit_type)),
+    };
     let mut attackers = RecentAttackers::default();
-    assert_eq!(attackers.last(), None);
-    attackers.take_damage(Some(PlayerSlot::new(2)));
-    assert_eq!(attackers.last(), Some(PlayerSlot::new(2)));
+    assert_eq!(attackers.last(), LastDamage::default());
+    attackers.take_damage(by(2, 5));
+    assert_eq!(attackers.last(), by(2, 5));
     let bytes = Binary::encode(&attackers);
     assert_eq!(
         Binary::decode::<RecentAttackers>(&bytes).unwrap(),
         attackers
     );
-    // A damage of no player's side is the last one too.
-    attackers.take_damage(None);
-    assert_eq!(attackers.last(), None);
-    attackers.take_damage(Some(PlayerSlot::new(3)));
+    // A damage of no player's side and no unit is the last one too.
+    attackers.take_damage(LastDamage::default());
+    assert_eq!(attackers.last(), LastDamage::default());
+    attackers.take_damage(by(3, 6));
     attackers.clear();
     assert_eq!(attackers, RecentAttackers::default());
 }

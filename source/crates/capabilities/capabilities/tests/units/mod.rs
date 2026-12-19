@@ -9,7 +9,9 @@ use campfire_actions::{ActionSlots, AttackAim, AttackTarget, ProgressDues};
 use campfire_capabilities::internals::*;
 use campfire_capabilities::{Match, Release};
 use campfire_combat::internals::Armed;
-use campfire_combat::{Combat, CombatBook, CombatRefusal, RecentAttack, RecentAttackers};
+use campfire_combat::{
+    Combat, CombatBook, CombatRefusal, LastDamage, RecentAttack, RecentAttackers,
+};
 use campfire_common::{ErrorReport, PlayerSlot, Tick, Ticks};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
@@ -20,7 +22,8 @@ use campfire_names::{Filter, MatchNames, Teams};
 use campfire_navigation::OnPath;
 use campfire_script::internals::ScriptsWorldInternals;
 use campfire_script::{
-    ApiError, CapabilityRefusal, FailureKind, NumError, ScriptList, ScriptValue, Unit, View,
+    ApiError, CapabilityRefusal, FailureKind, NumError, ScriptList, ScriptText, ScriptValue, Unit,
+    View,
 };
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
@@ -536,7 +539,10 @@ fn a_handle_reads_its_units_fields_as_the_view_read_them() {
             None,
         );
     }
-    attackers.take_damage(Some(PlayerSlot::new(3)));
+    attackers.take_damage(LastDamage {
+        player: Some(PlayerSlot::new(3)),
+        unit_type: Some(*game.part::<UnitType>(near)),
+    });
     *game.get_mut::<RecentAttackers>(entity).unwrap() = attackers;
 
     let read = |game: &mut Match, expression: &str| Units::read(game, expression, of);
@@ -598,15 +604,17 @@ fn a_handle_reads_its_units_fields_as_the_view_read_them() {
     );
     let attackers = value(&mut game, "of.recent_attackers(2000)");
     assert_eq!(Unit::ids(attackers), [recent]);
-    // Its last damage was player 3's; a unit of no damage has none.
+    // Its last damage was player 3's, of a unit of `near`'s type; a unit of no damage has none.
     assert_eq!(
         value(&mut game, "of.last_damaged_by.player_slot").as_int(),
         Some(3)
     );
+    let by_type = value(&mut game, "of.last_damaged_by_type").cast::<ScriptText>();
+    assert_eq!(by_type.as_str(), "melee");
     assert!(
         Units::probe(
             &mut game,
-            "fn probe(ctx, of) { of.last_damaged_by == () }",
+            "fn probe(ctx, of) { of.last_damaged_by == () && of.last_damaged_by_type == () }",
             near
         )
         .unwrap()

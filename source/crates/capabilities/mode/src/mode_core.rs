@@ -12,8 +12,8 @@ use campfire_navigation::{
 };
 use campfire_script::Audience;
 use campfire_sim::Capability;
-use campfire_units::{BodyForm, MapBook, Variation, Variations, WallBook};
-use campfire_values::{Named, Names, Team, UnitType, UnknownName};
+use campfire_units::{BodyForm, MapBook, RegionBook, Variation, Variations, WallBook};
+use campfire_values::{Named, Names, RegionId, Team, UnitType, UnknownName};
 
 use crate::bounty_book::BountyBook;
 use crate::bounty_data::{BountyData, ModeBountyData};
@@ -57,6 +57,7 @@ impl Module for ModeCore {
     fn declare<D: Declarations>(d: &mut D) {
         d.names::<Team>(ModeMap::team_table);
         d.names::<MarkerTag>(Self::marker_tags);
+        d.names::<RegionId>(ModeMap::region_names);
         d.names::<ChoiceId>(Self::choice_names);
         d.names::<TimerId>(Self::timer_names);
         d.names::<ModeSoundId>(Self::sound_names);
@@ -64,6 +65,7 @@ impl Module for ModeCore {
         d.own::<ModeQueues>();
         d.fact::<LoadoutRanks>(Self::loadout_ranks);
         d.fact::<ModeMap>(ModeMap::build);
+        d.book::<RegionBook>(ModeMap::region_book);
         d.fact::<ModeUnits>(ModeUnits::build);
         d.section::<VictoryData>();
         d.section::<ModeBountyData>();

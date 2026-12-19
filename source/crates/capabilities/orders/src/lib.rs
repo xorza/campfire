@@ -84,10 +84,10 @@ pub use crate::error::{
     AcquireError, AiError, GuardError, InvertedRange, OrdersRefusal, RetaliationError, WanderError,
 };
 pub use crate::formation::{Formation, FormationKey, FormationPlace};
-pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSweep, GuardTargets};
+pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSpan, GuardSweep, GuardTargets};
 pub use crate::guard_book::GuardBook;
 pub use crate::guarding::Guarding;
-pub use crate::hunt::Hunt;
+pub use crate::hunt::{Hunt, Seeking};
 pub use crate::hunt_book::HuntBook;
 pub use crate::hunting::Hunting;
 pub use crate::mode_beacon_data::{ModeBeaconData, ModeBeaconPatch};

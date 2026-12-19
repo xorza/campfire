@@ -10,7 +10,7 @@ use campfire_navigation::{
 use campfire_units::{
     BodyShape, DeckProblem, Layer, MapBook, MapPointError, Surface, Surfaces, WallBook,
 };
-use campfire_values::{NameId, Relation};
+use campfire_values::Relation;
 
 use super::*;
 use crate::map_data::{MarkerData, PlacedUnitData};

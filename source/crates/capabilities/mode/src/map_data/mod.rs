@@ -125,7 +125,9 @@ pub struct PlacedUnitData {
 }
 
 /// A named place of the map, which scripts read by its tags: a point, or the polygon of `region`,
-/// with a team and params when it names them, such as a team's spawn, a camp or a trigger area.
+/// with a team and params when it names them, such as a team's spawn, a camp or a trigger area. The
+/// mode keeps which units stand in a region it `watched`s, so a script asks who came and who left
+/// (04-capabilities/games.md, A watched region knows who came and who left).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkerData {
@@ -135,6 +137,8 @@ pub struct MarkerData {
     pub position: Option<MapPoint>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<RegionData>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub watched: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub team: Option<DeclaredName>,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -245,6 +249,7 @@ pub(crate) mod internals {
                 tags: tags.iter().map(|&tag| name(tag)).collect(),
                 position: Some(point),
                 region: None,
+                watched: false,
                 team: None,
                 params: BTreeMap::new(),
             }

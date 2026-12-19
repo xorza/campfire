@@ -7,7 +7,7 @@ use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::map::chunk_file::ChunkFile;
 use crate::zero_hour::format::map::chunk_reader::RawChunk;
 use crate::zero_hour::format::map::error::{Chunk, MapReadError};
-use crate::zero_hour::format::map::map_script_list::map_script::MapScript;
+use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 
 pub(crate) mod map_script;
 pub(crate) mod script_param;
@@ -31,6 +31,15 @@ pub(crate) struct ScriptGroup {
 }
 
 impl MapScriptList {
+    /// Each condition and each action of its scripts, those of a false result among them.
+    pub(crate) fn calls(&self) -> impl Iterator<Item = &MapScriptCall> {
+        let grouped = self.groups.iter().flat_map(|group| &group.scripts);
+        self.scripts.iter().chain(grouped).flat_map(|script| {
+            let conditions = script.conditions.iter().flatten();
+            (conditions.chain(&script.actions)).chain(&script.actions_false)
+        })
+    }
+
     /// The lists of `chunk`, a `PlayerScriptsList`, one for each side in order, whose names
     /// `names` gives; a chunk of another name inside is passed over, as the game's parser passes
     /// over a chunk it has no parser for.

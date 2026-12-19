@@ -232,8 +232,8 @@ pub mod internals {
     use campfire_script::{ActionCast, Budget, CallError, CallStart, Ctx, ScriptHost, ScriptRole};
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{SimTick, StableId};
-    use campfire_units::{SeenBy, UnitsWorld};
-    use campfire_values::{ActionId, PackageIndex, Rank, Team, TeamSet};
+    use campfire_units::UnitsWorld;
+    use campfire_values::{ActionId, PackageIndex, Rank, TeamSet};
 
     use crate::Vision;
     use crate::brush_map::BrushMap;
@@ -387,8 +387,8 @@ pub mod internals {
 
         pub fn seen_by(world: &World, id: StableId) -> TeamSet {
             let relations = world.relations();
-            let parts = (world.try_part::<SeenBy>(id), world.try_part::<Team>(id));
-            VisionColumn::seen_by(parts, relations)
+            let (seen, team) = (world.try_part(id), world.try_part(id));
+            VisionColumn::seen_by(seen, team, relations)
         }
     }
 }

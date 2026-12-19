@@ -197,3 +197,6 @@ type = "int_list"
 
 [state.map_name_holders]
 type = "int_list"
+
+[state.map_listed]
+type = "bool_list"

@@ -11,7 +11,7 @@ use campfire_values::Number;
 use serde::Deserialize;
 
 use crate::error::GuardError;
-use crate::guard::{GuardSweep, GuardTargets};
+use crate::guard::{GuardSpan, GuardSweep, GuardTargets};
 use crate::orders_effect::OrdersEffect;
 use crate::unit_order::UnitOrder;
 
@@ -111,7 +111,7 @@ impl ListedSpec for SweepEffectSpec {
             x: point.x,
             z: point.z,
             targets: GuardTargets::All,
-            sweep: Some(sweep),
+            span: GuardSpan::Sweep(sweep),
         }));
         Ok(())
     }

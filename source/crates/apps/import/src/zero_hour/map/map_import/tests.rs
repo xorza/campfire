@@ -448,6 +448,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
                 tags: vec![DeclaredName::new("waypoint").unwrap()],
                 position: Some(ground("12.5", "-7.5")),
                 region: None,
+                watched: false,
                 team: None,
                 params: [(
                     DeclaredName::new("name").unwrap(),
@@ -460,6 +461,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
                 tags: vec![DeclaredName::new("area").unwrap()],
                 position: None,
                 region: Some(RegionData(vec![point(0, 0), point(10, 0), point(0, -10)])),
+                watched: false,
                 team: None,
                 params: [(
                     DeclaredName::new("name").unwrap(),
@@ -812,6 +814,14 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         kind: "TEAM_DELETE".to_owned(),
         params: vec![text(ParamType::Team, "Wild")],
     };
+    let entered = MapScriptCall {
+        kind: "TEAM_ENTERED_AREA_PARTIALLY".to_owned(),
+        params: vec![
+            text(ParamType::Team, "Convoy"),
+            text(ParamType::TriggerArea, "Script"),
+            text(ParamType::SurfacesAllowed, ""),
+        ],
+    };
     let script = MapScript {
         name: "Make".to_owned(),
         active: true,
@@ -821,7 +831,7 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         hard: true,
         subroutine: false,
         delay_s: 0,
-        conditions: Vec::new(),
+        conditions: vec![vec![entered]],
         actions: vec![create("AmericaTankCrusader"), create("Nowhere"), delete],
         actions_false: Vec::new(),
         unnamed: None,

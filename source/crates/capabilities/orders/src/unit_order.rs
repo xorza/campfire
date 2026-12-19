@@ -18,12 +18,13 @@ use campfire_units::{
     BuildTarget, Destination, GroundPoint, OrderKind, SpawnPoint, UnitEntity, UnitOrdered,
     WalkGoal, WalkPace,
 };
+use campfire_values::RegionId;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::attack_move::AttackMove;
 use crate::formation::{Formation, FormationPlace};
-use crate::guard::{Guard, GuardSweep, GuardTargets};
+use crate::guard::{Guard, GuardSpan, GuardTargets};
 use crate::hunt::Hunt;
 use crate::resetting::Resetting;
 use crate::waypoints::Waypoints;
@@ -90,18 +91,19 @@ pub enum UnitOrder {
     /// does.
     Formation { place: Option<FormationPlace> },
     /// Drop the target, walk to the ground point `x`, `z` off any path, and guard it, taking
-    /// `targets`, until another order, or sweep it by `sweep`, which an effect alone gives
+    /// `targets` over `span`, until another order; a sweep an effect alone gives
     /// (04-capabilities/control.md, A guard may sweep an area).
     Guard {
         x: Num,
         z: Num,
         targets: GuardTargets,
-        sweep: Option<GuardSweep>,
+        span: GuardSpan,
     },
     /// End what is under way, drop the target and the destination, stand off any path, and seek
     /// the nearest enemy anywhere until another order (04-capabilities/control.md, A hunt seeks
-    /// the nearest enemy anywhere).
-    Hunt,
+    /// the nearest enemy anywhere), or within `region` until it holds none
+    /// (04-capabilities/control.md, A guard or a hunt may keep to a region).
+    Hunt { region: Option<RegionId> },
 }
 
 /// The parts of a unit that an order reads and changes: where it stands and where it spawned, its
@@ -280,13 +282,13 @@ impl UnitOrder {
                 x,
                 z,
                 targets,
-                sweep,
-            } => Some(Guard::at(ground(x, z), targets, sweep, now)),
+                span,
+            } => Some(Guard::at(ground(x, z), targets, span, now)),
             Self::Exit { .. } | Self::Evacuate => None,
             _ => Some(Guard::NONE),
         };
         let hunt = match self {
-            Self::Hunt => Some(Hunt::at(now)),
+            Self::Hunt { region } => Some(Hunt::at(now, region)),
             Self::Exit { .. } | Self::Evacuate => None,
             _ => Some(Hunt::NONE),
         };
@@ -359,7 +361,7 @@ impl UnitOrder {
             | Self::Waypoint { x, z }
             | Self::Guard { x, z, .. } => Some(ground(x, z)),
             Self::Reset => Some(spawn.expect("a unit holds its spawn point").get()),
-            Self::Stop | Self::Hunt => {
+            Self::Stop | Self::Hunt { .. } => {
                 if let Some(underway) = &mut underway {
                     underway.end(dues);
                 }
@@ -457,7 +459,7 @@ impl UnitOrder {
             Self::Waypoint { .. }
             | Self::Formation { .. }
             | Self::Guard { .. }
-            | Self::Hunt
+            | Self::Hunt { .. }
             | Self::Slot { .. }
             | Self::FollowPath
             | Self::Reset

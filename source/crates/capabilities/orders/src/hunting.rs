@@ -9,7 +9,7 @@ use campfire_actions::{
 use campfire_declarations::ById;
 use campfire_math::{Num, Vec3};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
-use campfire_units::{Dead, UnitsNear};
+use campfire_units::{Dead, MapRegion, RegionBook, UnitsNear};
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
 use campfire_vision::{ByVision, SeenTargets};
 
@@ -33,11 +33,12 @@ impl Hunting {
     /// does not see, the lower stable id at one distance, or none when none is, so it turns to a
     /// nearer victim and leaves one that hid, as Zero Hour's `AIHuntState` sets its goal to
     /// `findClosestEnemy` of no range and no line of sight each scan; then it seeks again the
-    /// mode's period later. A unit that died since the last run drops its hunt.
+    /// mode's period later. A hunt of a region takes only what stands within it, and ends at a seek
+    /// that finds none, as `AIAttackAreaState` does. A unit that died since the last run drops its hunt.
     pub(super) fn seek(
-        (tick, book, actions, scans): (
+        (tick, (book, regions), actions, scans): (
             Res<'_, SimTick>,
-            Res<'_, HuntBook>,
+            (Res<'_, HuntBook>, Res<'_, RegionBook>),
             Res<'_, ActionBook>,
             Res<'_, ById<UnitType, Acquire>>,
         ),
@@ -86,27 +87,33 @@ impl Hunting {
             else {
                 continue;
             };
-            if hunt.next_seek().is_none() {
+            let Some(seeking) = hunt.seeking() else {
                 continue;
-            }
+            };
             let busy = progress.attack_target().is_none() && progress.in_progress().is_some();
             let next = now.after(period);
-            hunt.set_if_neq(Hunt::at(next));
+            hunt.set_if_neq(Hunt::at(next, seeking.region));
             index.push(next, id, entity);
             if busy {
                 continue;
             }
+            let within = (seeking.region)
+                .map(|region| regions.get(region).expect("an order's region is the map's"));
             let found = scans.get(unit_type).and_then(|scan| {
                 let seek = Seek {
                     id,
                     team,
                     at: position.get(),
+                    within,
                     scan,
                     slots,
                     holder: holder.map_or(TagSet::NONE, |tags| tags.tags),
                 };
                 world.nearest(seek)
             });
+            if found.is_none() && within.is_some() {
+                hunt.set_if_neq(Hunt::NONE);
+            }
             let aim = found.map(AttackAim::Enemy);
             if progress.attack_target() != aim {
                 progress
@@ -122,6 +129,8 @@ struct Seek<'a> {
     id: StableId,
     team: Team,
     at: Vec3,
+    /// The region it keeps to, none for the whole map.
+    within: Option<&'a MapRegion>,
     scan: &'a Acquire,
     slots: &'a ActionSlots,
     holder: TagSet,
@@ -149,7 +158,10 @@ impl Hunted<'_, '_, '_> {
             tags,
         } = self;
         let mut nearest: Option<Candidate> = None;
-        near.current().visit_near(seek.at, Num::MAX, |entry| {
+        let (from, reach) = (seek.within).map_or((seek.at, Num::MAX), |region| {
+            (region.center(), region.radius())
+        });
+        near.current().visit_near(from, reach, |entry| {
             let other = entry.id;
             if other == seek.id {
                 return ControlFlow::Continue(());
@@ -158,7 +170,8 @@ impl Hunted<'_, '_, '_> {
                 return ControlFlow::Continue(());
             };
             let relation = targets.relation(seek.team, unit.team);
-            if !seek.scan.targets.selects(relation, unit.tags) {
+            let within = (seek.within).is_none_or(|region| region.contains(unit.position));
+            if !within || !seek.scan.targets.selects(relation, unit.tags) {
                 return ControlFlow::Continue(());
             }
             let distance = Vec3::ground_offset(seek.at, unit.position).length_squared_bits();

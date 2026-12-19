@@ -29,3 +29,15 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `
 - `NAMED_SET_HELD` is in four missions and their scenes' maps: `md_usa01` and `md_gla01` hold props and stand-ins for the whole match, `md_gla04` three transport planes and a boat, and `md_usa04` holds one quad cannon through the first scene and lets it go at its end.
 - `TEAM_MERGE_INTO_TEAM` is in the maps 357 times: 200 between two teams of one player, 151 between two players' teams, 6 of a team no map declares, and none into or out of a team of the neutral side. Each unit's `setTeam` runs `onCapture`, which idles a unit whose player changes.
 - A unit of `DISABLED_HELD` is moved by no locomotor and by no group's order, turns its turret and fires at what its weapon reaches.
+
+## The scripts' areas
+
+Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptConditions.cpp`, `ScriptActions.cpp`, `Object.cpp`, `Team.cpp` and `OpenContain.cpp` of GeneralsX.
+
+- An object keeps the areas it stands in and the frame it came into or left each (`Object::updateTriggerAreaFlags`), and `didEnter` and `didExit` hold for the frame after the move. A rider's place follows its container's (`OpenContain::redeployOccupants`), so it counts in an area as it rides.
+- A team is partly inside when a considered member is, entirely when one is and none is out, and outside when it is neither, so a team of no unit is outside; a member is considered by its locomotor's surfaces, ground for an object of no AI, when it is neither dead nor `INERT`. It entered entirely when one came in and each other is in.
+- `PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA` names `SELECTABLE` 133 times, `STRUCTURE` 45, `CAN_ATTACK` 6, and `INFANTRY` and `VEHICLE` twice each; most of these compare with none at all.
+- A condition's object type may name a list, which `OBJECTLIST_ADDOBJECTTYPE` fills as its script runs and no script of the maps empties.
+- `NAMED_DISCOVERED` and `TEAM_DISCOVERED` skip an object of `DISABLED_HELD` and one stealthed, not detected and not disguised, and ask the player's shroud at the object.
+- `TYPE_SIGHTED` and `ENEMY_SIGHTED` search the named unit's vision range, center to center on the ground.
+- `TEAM_GUARD_AREA` guards the polygon (`AIGuardMachine` of an area), and `TEAM_ATTACK_AREA` ends once it holds no enemy (`AIAttackAreaState`).

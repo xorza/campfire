@@ -52,6 +52,7 @@ use crate::zero_hour::map::terrain_atlas::{PackageTexture, TerrainAtlas};
 use crate::zero_hour::map::terrain_cells::TerrainCells;
 use crate::zero_hour::map::water_areas::WaterAreas;
 use crate::zero_hour::map::water_mesh::{WaterGround, WaterLook, WaterMesh};
+use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
@@ -593,11 +594,14 @@ impl MapImport {
                 tags,
                 position: Some(MapPoint::Ground(position)),
                 region: None,
+                watched: false,
                 team: None,
                 params,
             });
         }
         let mut dropped_areas = Vec::new();
+        let first_area = markers.len();
+        let mut areas = Vec::new();
         for (at, area) in file.areas.iter().enumerate() {
             let name = Self::marker_text(&area.name)?;
             let points = area.points.iter().map(|&[x, y]| {
@@ -611,6 +615,7 @@ impl MapImport {
                 dropped_areas.push(name);
                 continue;
             };
+            areas.push(name.clone());
             markers.push(MarkerData {
                 name: DeclaredName::new(&format!("a{at}")).expect("an `a` and digits are a name"),
                 tags: vec![rule_names.area.clone()],
@@ -618,6 +623,7 @@ impl MapImport {
                 region: Some(RegionData(
                     points.into_iter().map(MapPoint::Ground).collect(),
                 )),
+                watched: false,
                 team: None,
                 params: BTreeMap::from([(rule_names.marker_name.clone(), ModeParam::Text(name))]),
             });
@@ -642,6 +648,7 @@ impl MapImport {
         let starts = MapStarts::of(&file.heights, starts);
         let objects = holders.keys().map(|&name| name.to_owned()).collect();
         let types = Self::script_types(&file.sides, &file.teams, ini, names, rules);
+        let named_types = Self::named_types(&file.sides, ini, rules);
         let delivers = Self::delivering(&file.teams, ini);
         let names = ScriptNames {
             units: &bridges,
@@ -650,8 +657,11 @@ impl MapImport {
             teams: &teams,
             templates: &file.teams,
             waypoints: &waypoint_names,
+            areas: &areas,
             types: &types,
+            named_types: &named_types,
             delivers: &delivers,
+            rules: &rules.names,
         };
         let scripts = if starts.is_some() {
             MapScripts::of_skirmish(&file.sides, names)?
@@ -660,6 +670,9 @@ impl MapImport {
         } else {
             MapScripts::default()
         };
+        for &area in &scripts.watched {
+            markers[first_area + area].watched = true;
+        }
         let mut map = SectionWriter::default();
         map.section(&BoundsData(bounds))
             .section(&PlayData(Self::play(&file.heights, bounds)))
@@ -757,18 +770,31 @@ impl MapImport {
             let members = team.units.iter().map(|units| units.kind.as_str());
             members.chain((!team.transport.is_empty()).then_some(team.transport.as_str()))
         });
-        let mut templates = MapScripts::object_types(sides);
+        let mut templates = MapScripts::object_types(sides, true);
         templates.extend(brought);
         (templates.into_iter())
             .map(|template_name| {
                 let unit_type = ini.named(template_name).and_then(|template| {
-                    let variation = rules.variations.placed(template);
-                    let of_type =
-                        variation.map_or(template, |placed| &rules.objects[placed.parent]);
-                    let named = names.unit_type(of_type, rules).ok()?;
+                    let named = names.unit_type(rules.placed_type(template), rules).ok()?;
                     Some(named.name.declared().clone())
                 });
                 (template_name.to_owned(), unit_type)
+            })
+            .collect()
+    }
+
+    /// The name of the unit type each template the scripts of `sides` only name takes, as
+    /// `script_types` names one, made of it or not; none of a template `ini` does not define.
+    fn named_types(
+        sides: &[MapSide],
+        ini: &ObjectIni,
+        rules: &ZeroHourRules,
+    ) -> BTreeMap<String, DeclaredName> {
+        (MapScripts::object_types(sides, false).into_iter())
+            .filter_map(|template_name| {
+                let of_type = rules.placed_type(ini.named(template_name)?);
+                let name = TypeName::of(of_type).ok()?;
+                Some((template_name.to_owned(), name.declared().clone()))
             })
             .collect()
     }

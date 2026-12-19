@@ -27,6 +27,8 @@ pub enum OrderDropCause {
     NoRule,
     /// A hunt of a unit with no idle scan, whose filter of targets the hunt takes.
     NoScan,
+    /// A guard or a hunt of a region past the map's.
+    NoRegion,
     /// An order other than a move to a unit its player commands only by aims
     /// (04-capabilities/airfields.md, A unit may aim only).
     AimOnly,

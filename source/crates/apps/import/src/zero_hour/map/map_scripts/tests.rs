@@ -166,8 +166,11 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         teams: &[],
         templates: &[],
         waypoints: &[],
+        areas: &[],
         types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -246,8 +249,11 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         teams: &[],
         templates: &[],
         waypoints: &[],
+        areas: &[],
         types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
     };
     // Of no civilian side, the last side left is kept, and no copy is made.
     let one = [
@@ -297,8 +303,11 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         teams: &[],
         templates: &[],
         waypoints: &[],
+        areas: &[],
         types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
     };
     let values = [20_000, 150, 1, 0, -5];
     let sets = values.map(|value| {
@@ -416,8 +425,11 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         teams: &[],
         templates: &[],
         waypoints: &[],
+        areas: &[],
         types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -550,8 +562,11 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         teams: &[],
         templates: &[],
         waypoints: &[],
+        areas: &[],
         types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
     };
     for action in refused {
         let sides = [side(
@@ -625,8 +640,11 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         teams: &[],
         templates: &[],
         waypoints: &[],
+        areas: &[],
         types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -756,8 +774,11 @@ fn flags_subroutines_and_regards_take_their_places() {
         teams: &[],
         templates: &[],
         waypoints: &[],
+        areas: &[],
         types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
     };
     let converted = MapScripts::of_sides(&sides(0), &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -911,13 +932,17 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         teams: &teams,
         templates: &[],
         waypoints: &waypoints,
+        areas: &[],
         types: &types,
+        named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
     };
     assert_eq!(
-        MapScripts::object_types(&sides),
+        MapScripts::object_types(&sides, true),
         BTreeSet::from(["Ghost", "Humvee"])
     );
+    assert_eq!(MapScripts::object_types(&sides, false), BTreeSet::new());
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
     assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
@@ -1098,8 +1123,11 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         teams: &teams,
         templates: &templates,
         waypoints: &waypoints,
+        areas: &[],
         types: &types,
+        named_types: &BTreeMap::new(),
         delivers: &BTreeSet::from(["Plane".to_owned()]),
+        rules: &RulesNames::default(),
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
@@ -1169,4 +1197,178 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
     );
     let condition_teams: Vec<Option<i64>> = file.scripts.iter().map(|script| script.team).collect();
     assert_eq!(condition_teams, [None, Some(0), Some(1), None]);
+}
+
+#[test]
+fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_watched() {
+    // The map's areas are `Yard`, `OuterPerimeter1` and a second `Yard`, which no name reaches.
+    // `Armor` is filled with `Tank` and `Ghost`, a template the original does not define, so it
+    // holds one type, the first of every list's; `Crew`, in the order of the names the second, with
+    // `Medic` and `Tank`, members 1 and 2.
+    let areas = ["Yard", "OuterPerimeter1", "Yard"].map(str::to_owned);
+    let named = ["Medic", "Tank"].map(|name| {
+        let unit_type = DeclaredName::new(&name.to_ascii_lowercase()).unwrap();
+        (name.to_owned(), unit_type)
+    });
+    let named_types = BTreeMap::from(named);
+    let units = [unit(Some("Scout"))];
+    let teams = [TeamEntry {
+        name: "Convoy".to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        player: Some(0),
+        units: Vec::new(),
+        singleton: true,
+        kept: false,
+        on_create: None,
+        reinforcement: None,
+    }];
+    let area = |name| param(ParamType::TriggerArea, 0, name);
+    let of_type = |name| param(ParamType::ObjectType, 0, name);
+    let of_kind = |name| param(ParamType::KindOfParam, 0, name);
+    let this = || param(ParamType::Side, 0, "<This Player>");
+    let team = || param(ParamType::Team, 0, "Convoy");
+    let at_least = |count| {
+        [
+            param(ParamType::Comparison, 3, ""),
+            param(ParamType::Int, count, ""),
+        ]
+    };
+    let has = |kind: &str, what: ScriptParam, place: &'static str| {
+        let [comparison, count] = at_least(2);
+        call(kind, vec![this(), comparison, count, what, area(place)])
+    };
+    let of_types = "PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA";
+    let of_kinds = "PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA";
+    let conditions = vec![
+        has(of_types, of_type("Tank"), "Yard"),
+        has(of_types, of_type("Crew"), "Nowhere"),
+        has(of_types, of_type("Ghost"), "Yard"),
+        has(
+            of_kinds,
+            of_kind("SELECTABLE"),
+            "[Skirmish]MyOuterPerimeter",
+        ),
+        has(
+            of_kinds,
+            of_kind("NO_SUCH_KIND"),
+            "[Skirmish]MyInnerPerimeter",
+        ),
+        call(
+            "TEAM_ENTERED_AREA_PARTIALLY",
+            vec![
+                team(),
+                area("OuterPerimeter1"),
+                param(ParamType::SurfacesAllowed, 3, ""),
+            ],
+        ),
+        call(
+            "NAMED_INSIDE_AREA",
+            vec![param(ParamType::Unit, 0, "Scout"), area("Yard")],
+        ),
+    ];
+    let listed = |kind: &str, list, name| {
+        call(
+            kind,
+            vec![param(ParamType::ObjectTypeList, 0, list), of_type(name)],
+        )
+    };
+    let actions = vec![
+        listed("OBJECTLIST_ADDOBJECTTYPE", "Crew", "Tank"),
+        listed("OBJECTLIST_ADDOBJECTTYPE", "Armor", "Ghost"),
+        listed("OBJECTLIST_ADDOBJECTTYPE", "Armor", "Tank"),
+        listed("OBJECTLIST_REMOVEOBJECTTYPE", "Crew", "Medic"),
+        call("TEAM_GUARD_AREA", vec![team(), area("Yard")]),
+    ];
+    let players = [MapPlayerData {
+        name: "The_Player".to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays: MapPlays::Person,
+        picks: BTreeMap::new(),
+    }];
+    let sides = [side(
+        "The_Player",
+        "FactionAmerica",
+        vec![script("Watch", vec![conditions], actions)],
+        Vec::new(),
+    )];
+    assert_eq!(MapScripts::object_types(&sides, true), BTreeSet::new());
+    assert_eq!(
+        MapScripts::object_types(&sides, false),
+        BTreeSet::from(["Crew", "Ghost", "Medic", "Tank"])
+    );
+    let names = ScriptNames {
+        units: &units,
+        objects: &BTreeSet::new(),
+        box_value: BOX,
+        teams: &teams,
+        templates: &[],
+        waypoints: &[],
+        areas: &areas,
+        types: &BTreeMap::new(),
+        named_types: &named_types,
+        delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
+    };
+    let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
+    assert_eq!(converted.not_run, BTreeSet::new());
+    assert_eq!(converted.no_type, BTreeSet::new());
+    // Who came into `OuterPerimeter1` is asked, and of `Yard` who stands in it alone.
+    assert_eq!(converted.watched, BTreeSet::from([1]));
+    let file = converted.file.unwrap();
+    let entry = |start, types: &[&str]| TypeListEntry {
+        start,
+        types: types
+            .iter()
+            .map(|name| DeclaredName::new(name).unwrap())
+            .collect(),
+    };
+    assert_eq!(
+        file.lists,
+        [entry(0, &["tank"]), entry(1, &["medic", "tank"])]
+    );
+    let lost = |name: &str| {
+        MapParam::Lost(LostName {
+            lost: name.to_owned(),
+        })
+    };
+    let in_area = |area| MapParam::Area(AreaPlace { area });
+    let tank = MapParam::Type(TypeName {
+        unit_type: DeclaredName::new("tank").unwrap(),
+    });
+    let selectable = MapParam::Tag(TagName {
+        tag: DeclaredName::new("selectable").unwrap(),
+    });
+    let params = |calls: &[CallEntry]| -> Vec<Vec<MapParam>> {
+        calls.iter().map(|call| call.params.clone()).collect()
+    };
+    let conditions = params(&file.scripts[0].conditions[0]);
+    let what: Vec<&[MapParam]> = conditions[..5].iter().map(|params| &params[3..]).collect();
+    assert_eq!(
+        what,
+        [
+            &[tank, in_area(0)][..],
+            &[MapParam::List(TypeListPlace { list: 1 }), lost("Nowhere")],
+            &[lost("Ghost"), in_area(0)],
+            &[selectable, in_area(1)],
+            &[lost("NO_SUCH_KIND"), lost("[Skirmish]MyInnerPerimeter")],
+        ]
+    );
+    let of_team = || MapParam::Team(TeamPlace { team: 0 });
+    let scout = MapParam::Unit(UnitPlace {
+        name: 0,
+        unit: Some(0),
+    });
+    let member = |member| MapParam::Member(MemberPlace { member });
+    assert_eq!(conditions[5], [of_team(), in_area(1), MapParam::Int(3)]);
+    assert_eq!(conditions[6], [scout, in_area(0)]);
+    assert_eq!(
+        params(&file.scripts[0].actions),
+        [
+            vec![member(2)],
+            vec![lost("Armor")],
+            vec![member(0)],
+            vec![member(1)],
+            vec![of_team(), in_area(0)],
+        ]
+    );
 }

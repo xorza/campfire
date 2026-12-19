@@ -8,8 +8,9 @@ use campfire_script::{
     AnyKeptRows, ColumnRows, KeptRows, RowFill, RunMove, UnitRow, View, ViewColumn,
 };
 use campfire_sim::StableId;
-use campfire_values::{ActionId, Rank, TagSet, Team, UnitTags};
+use campfire_values::{ActionId, Rank, ResourceId, TagSet, Team, UnitTags};
 
+use crate::action::Action;
 use crate::action_book::ActionBook;
 use crate::action_range::ActionRange;
 use crate::action_slots::ActionSlots;
@@ -173,6 +174,24 @@ impl ActionsColumn {
             attack_range,
             slots: start..end,
         });
+    }
+
+    /// What `read` takes of the first action named `name`, of any package; none when no package
+    /// names such an action.
+    pub fn named<T>(view: &View, name: &str, read: impl FnOnce(&Action) -> T) -> Option<T> {
+        let found = view.column(|column: &Self| {
+            let &id = column.book.actions_named(name).first()?;
+            let action = column.book.get(id);
+            Some(read(action.expect("a named action is in the book")))
+        });
+        found.flatten()
+    }
+
+    /// What `action` costs of `resource` at its first rank, 0 when it costs none of it.
+    pub fn first_cost(action: &Action, resource: ResourceId) -> i64 {
+        let costs = action.resource_cost(Rank::FIRST);
+        let cost = costs.iter().find(|cost| cost.resource == resource);
+        cost.map_or(0, |cost| cost.amount)
     }
 
     /// Whether action `id` has charges.

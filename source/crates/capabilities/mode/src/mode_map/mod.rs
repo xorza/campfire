@@ -3,8 +3,10 @@ use std::sync::Arc;
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, ById, Fact};
 use campfire_navigation::{MarkerPoint, NavigationBook, Paths, PlacedBody};
-use campfire_units::{BodyForm, MapPoint, Variation, Variations};
-use campfire_values::{Names, NamesError, Relations, Team, TypeScope, UnitType, VisionShare};
+use campfire_units::{BodyForm, MapPoint, MapRegion, RegionBook, Variation, Variations};
+use campfire_values::{
+    NameId, Names, NamesError, RegionId, Relations, Team, TypeScope, UnitType, VisionShare,
+};
 
 use crate::error::ModeError;
 use crate::map_data::MapData;
@@ -30,7 +32,7 @@ pub struct MapInput<'a> {
 
 /// The mode's map and the relations of its teams, every name resolved once: the teams' names, the
 /// relations the match starts with, the mode's and then the map's, the units it places, its
-/// markers and the players it declares.
+/// markers, their regions and the players it declares.
 #[derive(Debug)]
 pub struct ModeMap {
     /// The mode's teams' names, by team: the declared table.
@@ -38,7 +40,15 @@ pub struct ModeMap {
     pub relations: Relations,
     pub placed: Vec<PlacedUnit>,
     pub markers: Vec<MarkerSpec>,
+    pub regions: Vec<MapRegion>,
     pub players: Vec<MapPlayer>,
+}
+
+/// The map's markers, and their regions, in the markers' order.
+#[derive(Debug, Default)]
+struct Markers {
+    specs: Vec<MarkerSpec>,
+    regions: Vec<MapRegion>,
 }
 
 impl Fact for ModeMap {}
@@ -93,9 +103,9 @@ impl ModeMap {
     /// team to itself, of a team the mode lacks, or of a pair its list named before, the mode's
     /// and the map's each a list of its own; a player of a team it lacks; a placed unit of a type,
     /// team, path or variation it lacks, that walks from an end of no path, or of an owner past
-    /// the map's players or of another team; a marker of another's name, a team it lacks, or with
-    /// a point and a region or a region outside the bounds; and any point that does not fit its
-    /// metric or its bounds.
+    /// the map's players or of another team; a marker of another's name, a team it lacks, with a
+    /// point and a region or a region outside the bounds, or watched with no region; and any point
+    /// that does not fit its metric or its bounds.
     pub fn of(
         input: MapInput<'_>,
         unit_type: impl Fn(&str) -> Option<UnitType>,
@@ -186,12 +196,13 @@ impl ModeMap {
                 name: unit.name.as_deref().map(Box::from),
             });
         }
-        let markers = Self::markers(map, team)?;
+        let Markers { specs, regions } = Self::markers(map, team)?;
         Ok(Self {
             teams,
             relations: resolved,
             placed,
-            markers,
+            markers: specs,
+            regions,
             players,
         })
     }
@@ -207,15 +218,36 @@ impl ModeMap {
         Ok(Arc::new(names))
     }
 
-    /// The markers of `map`, each with its team as `team` resolves it; an error for two of one
-    /// name, a team the mode lacks, or a region that is no simple polygon within the bounds or
-    /// beside a point.
+    /// The names of the map's regions, each its marker's, in the map's order; an error for two
+    /// markers of a region of one name.
+    pub(crate) fn region_names(cx: &BookCx<'_>) -> Result<Arc<Names<RegionId>>, BookError> {
+        let map = cx
+            .given::<MapData>()
+            .expect("the load gives the mode's map");
+        let mut names = Names::default();
+        for marker in map.markers.iter().filter(|marker| marker.region.is_some()) {
+            names.try_add(marker.name.as_str()).map_err(|_| {
+                let error = ModeError::RepeatedMarker(marker.name.clone());
+                BookAt::mode(BookPlace::Map).rule(error)
+            })?;
+        }
+        Ok(Arc::new(names))
+    }
+
+    /// The map's regions, as the book each capability reads them by.
+    pub(crate) fn region_book(cx: &BookCx<'_>) -> Result<RegionBook, BookError> {
+        Ok(RegionBook::new(cx.fact::<Self>()?.regions.clone()))
+    }
+
+    /// The markers of `map`, each with its team as `team` resolves it, and their regions, in the
+    /// markers' order; an error for two of one name, a team the mode lacks, a region that is no
+    /// simple polygon within the bounds or beside a point, or one watched with no region.
     fn markers(
         map: &MapData,
         team: impl Fn(&DeclaredName) -> Result<Team, ModeError>,
-    ) -> Result<Vec<MarkerSpec>, ModeError> {
+    ) -> Result<Markers, ModeError> {
         let point = |point: &MapPoint| map.position(point);
-        let mut markers = Vec::with_capacity(map.markers.len());
+        let mut markers = Markers::default();
         for (at, marker) in map.markers.iter().enumerate() {
             if map.markers[..at]
                 .iter()
@@ -230,8 +262,15 @@ impl ModeMap {
                     .filter(|_| marker.position.is_none())
                     .ok_or_else(|| ModeError::Region(marker.name.clone()))
             });
-            let region = region.transpose()?;
-            markers.push(MarkerSpec {
+            let region = region.transpose()?.map(|area| {
+                let id = RegionId::at(markers.regions.len());
+                markers.regions.push(MapRegion::new(area, marker.watched));
+                id
+            });
+            if marker.watched && region.is_none() {
+                return Err(ModeError::Watched(marker.name.clone()));
+            }
+            markers.specs.push(MarkerSpec {
                 name: marker.name.clone(),
                 tags: marker.tags.iter().cloned().collect(),
                 position: marker.position.as_ref().map(point).transpose()?,

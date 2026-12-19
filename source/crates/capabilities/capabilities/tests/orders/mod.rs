@@ -14,7 +14,7 @@ use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_declarations::MatchFacts;
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
-use campfire_geometry::{Bounds, Grid};
+use campfire_geometry::{Bounds, Grid, Polygon};
 use campfire_math::{Num, Vec3};
 use campfire_mode::Mode;
 use campfire_names::{Filter, TagNames};
@@ -39,10 +39,12 @@ use campfire_sim::{
 use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, Dead, Deck, Destination, GroundPoint, Layer, Life, MatchDecks, MoveStep,
-    Owner, SeenBy, UnitTypeCore, Units, UnitsWorld, WalkGoal,
+    BodyForm, BodyShape, Dead, Deck, Destination, GroundPoint, Layer, Life, MapRegion, MatchDecks,
+    MoveStep, Owner, RegionBook, SeenBy, UnitTypeCore, Units, UnitsWorld, WalkGoal,
 };
-use campfire_values::{PackagePath, PathId, Rank, Scalar, ScriptSource, Team, TeamSet, UnitType};
+use campfire_values::{
+    PackagePath, PathId, Rank, RegionId, Scalar, ScriptSource, Team, TeamSet, UnitType,
+};
 use campfire_visibility::{OutView, SettingValue};
 use campfire_vision::Vision;
 
@@ -75,6 +77,13 @@ pub(super) const fn still_target(health: i64) -> Armed {
 
 pub(super) const fn meter() -> MoveStep {
     MoveStep::new(Num::ONE).unwrap()
+}
+
+/// The region of the rectangle from `[x, z]` `min` to `max`.
+fn block(min: [i64; 2], max: [i64; 2]) -> MapRegion {
+    let corners = [min, [max[0], min[1]], max, [min[0], max[1]]];
+    let area = Polygon::new(corners.map(|corner| corner.map(Num::int)));
+    MapRegion::new(area.unwrap(), false)
 }
 
 pub(super) fn orders_match() -> Match {

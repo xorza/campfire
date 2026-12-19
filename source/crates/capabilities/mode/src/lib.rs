@@ -30,8 +30,8 @@ use campfire_script::{
 };
 use campfire_sim::{Breach, Capability, IdAllocator, SimSystems, SimTick};
 use campfire_units::{
-    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, MapBook, Owner, ScriptBook,
-    SpawnAt, Spawner, UnitEntity, UnitsSystems,
+    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, MapBook, Owner, RegionBook,
+    ScriptBook, SpawnAt, Spawner, UnitEntity, UnitsSystems,
 };
 use campfire_values::{Allegiance, Relations, Scalar, UnitType};
 use campfire_vision::VisionSystems;
@@ -119,6 +119,7 @@ mod player_state_access;
 mod player_states;
 mod players_data;
 mod region_data;
+mod region_visits;
 mod relation_data;
 mod resource_effect_data;
 mod result_handle;
@@ -165,7 +166,7 @@ pub use crate::map_data::{MapData, MapPatch, MapSeed, MarkerData, PlacedUnitData
 pub use crate::map_player::MapPlayer;
 pub use crate::map_player_data::{MapPlayerData, MapPlays};
 pub use crate::map_victory::MapVictory;
-pub use crate::marker::{Marker, MarkerInfo};
+pub use crate::marker::{Marker, MarkerInfo, MarkerRegion};
 pub use crate::marker_spec::MarkerSpec;
 pub use crate::marker_tag::MarkerTag;
 pub use crate::match_end::{MatchEnd, MatchResult};
@@ -199,6 +200,7 @@ pub use crate::player_slot_picks::PlayerSlotPicks;
 pub use crate::player_state::{PlayerAudience, PlayerState};
 pub use crate::players_data::PlayersData;
 pub use crate::region_data::RegionData;
+pub use crate::region_visits::RegionVisits;
 pub use crate::relation_data::RelationData;
 pub use crate::resource_effect_data::ResourceEffectData;
 pub use crate::saves_data::{SaveBy, SavesData};
@@ -234,6 +236,9 @@ pub enum ModeSystems {
     Deaths,
     /// Then the units of an income pay their owners.
     Income,
+    /// Then the units of the regions the mode watches are found, before any hook asks who came and
+    /// who left.
+    Regions,
     /// Then the player slots' events and the due timers run the mode's hooks, which read how the
     /// match ended.
     Hooks,
@@ -257,7 +262,8 @@ impl ModuleSystems for ModeSystems {
                 .after(ProductionSystems::Finish)
                 .after(VisionSystems::Hide),
             Self::Income => SetPlace::stage(SimSystems::Mode).after(Self::Deaths),
-            Self::Hooks => SetPlace::stage(SimSystems::Mode).after(Self::Income),
+            Self::Regions => SetPlace::stage(SimSystems::Mode).after(Self::Income),
+            Self::Hooks => SetPlace::stage(SimSystems::Mode).after(Self::Regions),
             Self::Events => SetPlace::stage(SimSystems::Mode).after(Self::Hooks),
             Self::OutOfPlay => SetPlace::at(UnitsSystems::End),
         }
@@ -297,6 +303,7 @@ impl Module for Mode {
         d.resource::<Timers>();
         d.resource::<VictoryHolders>();
         d.resource::<Tallies>();
+        d.resource::<RegionVisits>();
         d.resource::<UnansweredPlayerSlotEvents>();
         d.report::<SaveAsked>();
         d.loaded::<MatchMode>();
@@ -397,6 +404,10 @@ impl Module for Mode {
         if incomes.is_some_and(|incomes| !incomes.is_empty()) {
             cx.add(ModeSystems::Income, IncomeClock::pay);
         }
+        let regions = cx.book::<RegionBook>();
+        if regions.is_some_and(|regions| regions.watched().next().is_some()) {
+            cx.add(ModeSystems::Regions, RegionVisits::follow);
+        }
         let defines = |hook| hooks.contains(hook);
         let timers = (ModeHooks::run_timers, ModeHooks::fire_timers);
         if defines(Hook::of::<OnInput>()) {
@@ -443,6 +454,7 @@ impl Mode {
             relations,
             placed,
             markers,
+            regions: _,
             players,
         } = map;
         // The map's units take their ids at the load, before any unit spawns, so a script reads
@@ -459,6 +471,7 @@ impl Mode {
         let bounds = world.resource::<MapBook>().bounds;
         let parts = GameMapParts {
             markers: &markers,
+            regions: world.resource::<RegionBook>(),
             tags,
             placed: &placed,
             first,

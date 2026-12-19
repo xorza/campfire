@@ -42,6 +42,7 @@ pub(crate) struct ObjectKinds(u128);
 /// and a detector may detect alone (09-zero-hour.md, An anti-mine weapon reaches mines;
 /// 04-capabilities/vision.md, A detector may detect mines alone); and a cliff jumper, which a
 /// disguise passes over (04-capabilities/vision.md, A disguise is a look and a pass); and an object
+/// a player may select, which a map's scripts count (campaign.md, A kind is a tag); and an object
 /// that can attack, which a battle plan's members may be (09-zero-hour.md, A plan's bonuses are its
 /// player's modifier); and a money hacker, which an Internet Center takes
 /// (04-capabilities/interaction.md, A rider may work inside); and a parachute, which takes no
@@ -125,6 +126,7 @@ pub(crate) enum ObjectKind {
     Demotrap,
     Inert,
     CliffJumper,
+    Selectable,
     CanAttack,
     MoneyHacker,
     EmpHardened,

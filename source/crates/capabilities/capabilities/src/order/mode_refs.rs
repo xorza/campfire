@@ -3,7 +3,7 @@ use campfire_math::{Num, Vec3};
 use campfire_script::{ApiError, View};
 use campfire_sim::StableId;
 use campfire_units::{GroundPoint, Ids, RefMap};
-use campfire_values::{ItemId, PerkId};
+use campfire_values::{ItemId, Named, PerkId, RegionId};
 
 use crate::order::location::{GroundLocation, Location};
 use crate::order::named_refs::NamedRefs;
@@ -11,7 +11,8 @@ use crate::order::rider_ref::RiderRef;
 use crate::order::unit_ref::UnitRef;
 
 /// Gives each reference of a mode's order its id as the call reads it: a unit and a rider by the
-/// stable id it names, and a location by its point, within the bounds of the map `view` read; a
+/// stable id it names, a location by its point, within the bounds of the map `view` read, and a
+/// region by its marker's name; a
 /// filter, a marker, a slot, a place, an item and a perk it refuses, as each needs a unit or a
 /// book to resolve by (04-capabilities/control.md, A mode orders units as their owner does).
 #[derive(Debug, Clone, Copy)]
@@ -106,5 +107,10 @@ impl RefMap<NamedRefs, Ids> for ModeRefs<'_> {
 
     fn perk(&mut self, _: DeclaredName) -> Result<PerkId, ApiError> {
         Err(ApiError::NotAModeDirective)
+    }
+
+    fn region(&mut self, region: DeclaredName) -> Result<RegionId, ApiError> {
+        let found = self.view.names().named(region.as_str());
+        found.ok_or(ApiError::Unknown(RegionId::NAMES))
     }
 }

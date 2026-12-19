@@ -20,6 +20,7 @@ use crate::zero_hour::format::ini::locomotor_ini::LocomotorIni;
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::format::ini::mouse_ini::MouseIni;
 use crate::zero_hour::format::ini::multiplayer_ini::MultiplayerIni;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
 use crate::zero_hour::format::ini::particle_system_ini::ParticleSystemIni;
 use crate::zero_hour::format::ini::player_template_ini::PlayerTemplateIni;
@@ -98,6 +99,13 @@ pub(crate) struct ZeroHourRules {
 }
 
 impl ZeroHourRules {
+    /// The object whose unit type one placed by `template` takes: a variation's parent, else its
+    /// own (09-zero-hour.md, A chassis converts to the parent of its file).
+    pub(crate) fn placed_type<'r>(&'r self, template: &'r IniObject) -> &'r IniObject {
+        let variation = self.variations.placed(template);
+        variation.map_or(template, |placed| &self.objects[placed.parent])
+    }
+
     /// The rules of `install`; an error for a file that does not read as the game reads it.
     pub(crate) fn read(install: &Install) -> Result<Self, ZeroHourError> {
         // `Crate.ini`'s templates and crate objects load after every object file, as

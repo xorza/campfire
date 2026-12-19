@@ -10,11 +10,12 @@ use campfire_script::{
     plain_script_arg,
 };
 use campfire_sim::StableId;
+use campfire_units::RegionBook;
 use campfire_values::{NameId, Names, PathId};
 
 use crate::map_player::MapPlayer;
 use crate::map_unit::MapUnit;
-use crate::marker::{Marker, MarkerInfo};
+use crate::marker::{Marker, MarkerInfo, MarkerRegion};
 use crate::marker_spec::MarkerSpec;
 use crate::marker_tag::MarkerTag;
 use crate::placed_unit::PlacedUnit;
@@ -43,12 +44,13 @@ struct MapFields {
     data: Option<Arc<DataTree>>,
 }
 
-/// What a `GameMap` is made of: its markers, their params as scripts read them, whose tags are
-/// among `tags`, as `GameMap::tag_names` makes them, the units it places, the players it
+/// What a `GameMap` is made of: its markers, their params as scripts read them, whose regions are
+/// among `regions` and whose tags among `tags`, as `GameMap::tag_names` makes them, the units it places, the players it
 /// declares, its bounds and its data file.
 #[derive(Debug, Clone)]
 pub(crate) struct GameMapParts<'a> {
     pub(crate) markers: &'a [MarkerSpec],
+    pub(crate) regions: &'a RegionBook,
     pub(crate) tags: &'a Names<MarkerTag>,
     pub(crate) placed: &'a [PlacedUnit],
     /// The first of the placed units' ids, which run in the map's order.
@@ -74,6 +76,7 @@ impl GameMap {
     pub(crate) fn new(paths: impl Iterator<Item = ScriptText>, parts: GameMapParts<'_>) -> Self {
         let GameMapParts {
             markers,
+            regions,
             tags,
             placed,
             first,
@@ -104,7 +107,10 @@ impl GameMap {
             Marker::new(MarkerInfo {
                 name: marker.name.as_str().into(),
                 position: marker.position,
-                region: marker.region.clone(),
+                region: marker.region.map(|id| MarkerRegion {
+                    id,
+                    area: regions.get(id).expect("a region of the map").clone(),
+                }),
                 team: marker.team,
                 params: params.collect(),
             })
@@ -221,6 +227,7 @@ mod tests {
     use campfire_math::{Num, Vec3};
     use campfire_script::ScriptText;
     use campfire_sim::IdAllocator;
+    use campfire_units::RegionBook;
 
     use crate::game_map::{GameMap, GameMapParts};
     use crate::marker_spec::MarkerSpec;
@@ -251,6 +258,7 @@ mod tests {
         let tags = GameMap::tag_names(marked.chain(&spawn_tags));
         let parts = GameMapParts {
             markers: &markers,
+            regions: &RegionBook::default(),
             tags: &tags,
             placed: &[],
             first: IdAllocator::default().allocate(),

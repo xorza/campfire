@@ -231,7 +231,8 @@ fn place_points(ctx, tag) {
 // map's sides set it (campaign.md, A side's regard is its own); and the units the scripts keep,
 // as `map_kept` reads them, at first those the map places on its teams the scripts name, and each
 // name's newest unit a script made, none (campaign.md, A team is its prototype's newest
-// instance). A map of no script sets no timer.
+// instance); and whether each type of the file's lists is in its own, none at first (campaign.md,
+// A list of types is filled as its scripts run). A map of no script sets no timer.
 fn start_map_scripts(ctx) {
     let data = ctx.map.data;
     if data == () {
@@ -303,12 +304,18 @@ fn start_map_scripts(ctx) {
     }
     let holders = [];
     holders.pad(data.get("names") ?? 0, -1);
+    let listed = [];
+    let lists = data.get("lists") ?? [];
+    for at in 0..lists.len() {
+        listed.pad(listed.len() + lists.at(at).get("types").len(), false);
+    }
     ctx.state.map_unit_ids = ids;
     ctx.state.map_team_starts = starts;
     ctx.state.map_team_slots = slots;
     ctx.state.map_team_states = states;
     ctx.state.map_teams_created = states.contains(3);
     ctx.state.map_name_holders = holders;
+    ctx.state.map_listed = listed;
     ctx.every("map_scripts", 1);
 }
 
@@ -345,6 +352,9 @@ fn run_map_scripts(ctx) {
         fresh: #{},
         ways: (),
         way_at: (),
+        areas: (),
+        lists: #{},
+        listed: (),
     };
     let scripts = data.get("scripts");
     if ctx.state.map_teams_created {
@@ -393,6 +403,9 @@ fn run_map_scripts(ctx) {
         ctx.state.map_team_slots = run.slots;
         ctx.state.map_team_states = run.states;
         ctx.state.map_name_holders = run.holders;
+    }
+    if run.listed != () {
+        ctx.state.map_listed = run.listed;
     }
 }
 
@@ -678,6 +691,31 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                         map_guard(ctx, this.map_team_units(ctx, params.at(0)), at);
                     }
                 }
+                // The whole of it, by as far as each unit guards (`groupGuardArea`)
+                // (04-capabilities/control.md, A guard or a hunt may keep to a region).
+                "team_guard_area" => {
+                    let area = this.map_area(ctx, params.at(1));
+                    if area != () {
+                        let units = this.map_team_units(ctx, params.at(0));
+                        map_order(ctx, units, #{ guard_region: #{ region: area.name, targets: "all" } });
+                    }
+                }
+                // Every enemy in it, the nearest first, until it holds none (`groupAttackArea`,
+                // `aiAttackArea`).
+                "team_attack_area" | "named_attack_area" => {
+                    let area = this.map_area(ctx, params.at(1));
+                    if area != () {
+                        let units = this.map_units_of(ctx, map, params.at(0));
+                        map_order(ctx, units, #{ hunt_region: #{ region: area.name } });
+                    }
+                }
+                // (`doObjectTypeListMaintenance`)
+                "objectlist_addobjecttype" => {
+                    this.map_list_type(ctx, params.at(0), true);
+                }
+                "objectlist_removeobjecttype" => {
+                    this.map_list_type(ctx, params.at(0), false);
+                }
                 // Where the unit stands as the action runs (`groupGuardObject`) (campaign.md, A guard of
                 // a unit keeps its place).
                 "team_guard_object" => {
@@ -886,18 +924,7 @@ fn map_condition(ctx, map, condition) {
             this.timers[counter] && this.counters[counter] < 1
         }
         // (`evaluateCounter`)
-        "counter" => {
-            let value = this.counters[params.at(0)];
-            let than = params.at(2);
-            switch params.at(1) {
-                "<" => value < than,
-                "<=" => value <= than,
-                "==" => value == than,
-                ">=" => value >= than,
-                ">" => value > than,
-                _ => value != than,
-            }
-        }
+        "counter" => map_compare(this.counters[params.at(0)], params.at(1), params.at(2)),
         // A player holds no object but projectiles, mines and inert ones; a name of no player
         // names one destroyed (`evaluateAllDestroyed`, `Team::hasAnyObjects`).
         "player_all_destroyed" => {
@@ -931,8 +958,383 @@ fn map_condition(ctx, map, condition) {
                 by != () && by == ctx.players[at]
             }
         }
+        // Of any of its units (`evaluateTeamAttackedByPlayer`).
+        "team_attacked_by_player" => {
+            let at = params.at(1).get("player");
+            let found = false;
+            if at != () {
+                for unit in this.map_team_units(ctx, params.at(0)) {
+                    let by = unit.last_damaged_by;
+                    if by != () && by == ctx.players[at] {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            found
+        }
+        // A unit of the type, or of one of the list, dealt the last damage
+        // (`evaluateNamedAttackedByType`, `evaluateTeamAttackedByType`).
+        "named_attacked_by_objecttype" | "team_attacked_by_objecttype" => {
+            let types = this.map_types(ctx, map, params.at(1));
+            let found = false;
+            for unit in this.map_units_of(ctx, map, params.at(0)) {
+                let by = unit.last_damaged_by_type;
+                if by != () && types.contains(by) {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        }
+        // (`evaluateNamedInsideArea`)
+        "named_inside_area" => this.map_stands(ctx, map, params) == true,
+        // Of a unit gone too, but one made this frame, which stands nowhere yet
+        // (`evaluateNamedOutsideArea`).
+        "named_outside_area" => this.map_stands(ctx, map, params) == false,
+        // As it moved over the area's edge the frame before (`evaluateNamedEnteredArea`,
+        // `evaluateNamedExitedArea`) (04-capabilities/games.md, A watched region knows who came and
+        // who left).
+        "named_entered_area" | "named_exited_area" => {
+            let id = this.map_holder_id(ctx, map, params.at(0));
+            let area = this.map_area(ctx, params.at(1));
+            if id == () || area == () {
+                false
+            } else if condition.get("kind") == "named_entered_area" {
+                area.has_entered(id)
+            } else {
+                area.has_left(id)
+            }
+        }
+        // (`Team::someInsideSomeOutside`, `Team::allInside`)
+        "team_inside_area_partially" => this.map_team_stands(ctx, params).inside,
+        "team_inside_area_entirely" => {
+            let stands = this.map_team_stands(ctx, params);
+            stands.inside && !stands.outside
+        }
+        // None of it inside, of a team of no unit too, as it is neither partially nor entirely
+        // inside; not while one made this frame stands nowhere yet (`evaluateTeamOutsideArea`).
+        "team_outside_area_entirely" => {
+            let stands = this.map_team_stands(ctx, params);
+            !stands.inside && !stands.fresh
+        }
+        // (`Team::didPartialEnter`, `Team::didAllEnter`, `Team::didPartialExit`)
+        "team_entered_area_partially" => this.map_team_moved(ctx, params).entered,
+        "team_entered_area_entirely" => {
+            this.map_team_moved(ctx, params).entered && !this.map_team_stands(ctx, params).outside
+        }
+        "team_exited_area_partially" => this.map_team_moved(ctx, params).left,
+        // The player's units of the type, or of the list's types, that stand in the area
+        // (`evaluatePlayerHasUnitTypeInArea`) (campaign.md, An area counts the units in the world).
+        "player_has_comparison_unit_type_in_trigger_area" => {
+            let units = this.map_player_inside(ctx, params.at(0), params.at(4));
+            if units == () {
+                false
+            } else {
+                let types = this.map_types(ctx, map, params.at(3));
+                let count = 0;
+                for unit in units {
+                    if types.contains(unit.unit_type) {
+                        count += 1;
+                    }
+                }
+                map_compare(count, params.at(1), params.at(2))
+            }
+        }
+        // (`evaluatePlayerHasUnitKindInArea`)
+        "player_has_comparison_unit_kind_in_trigger_area" => {
+            let units = this.map_player_inside(ctx, params.at(0), params.at(4));
+            let tag = params.at(3).get("tag");
+            if units == () || tag == () {
+                false
+            } else {
+                let count = 0;
+                for unit in units {
+                    if unit.has_tag(tag) {
+                        count += 1;
+                    }
+                }
+                map_compare(count, params.at(1), params.at(2))
+            }
+        }
+        // A unit of the player's but a projectile (`evaluateSkirmishPlayerHasUnitsInArea`,
+        // `evaluateSkirmishPlayerIsOutsideArea`).
+        "skirmish_player_has_units_in_area" | "skirmish_player_is_outside_area" => {
+            let units = this.map_player_inside(ctx, params.at(0), params.at(1));
+            if units == () {
+                false
+            } else {
+                let has = false;
+                for unit in units {
+                    if !unit.has_tag("projectile") {
+                        has = true;
+                        break;
+                    }
+                }
+                has == (condition.get("kind") == "skirmish_player_has_units_in_area")
+            }
+        }
+        // What the player's units there cost to build (`evaluateSkirmishValueInArea`).
+        "skirmish_value_in_area" => {
+            let units = this.map_player_inside(ctx, params.at(0), params.at(3));
+            if units == () {
+                false
+            } else {
+                let value = 0;
+                for unit in units {
+                    let of_type = unit.unit_type;
+                    value += ctx.cost(`train_${of_type}`, "money")
+                        ?? ctx.cost(`build_${of_type}`, "money") ?? 0;
+                }
+                map_compare(value, params.at(1), params.at(2))
+            }
+        }
+        // One the player sees and no script holds (`evaluateNamedDiscovered`,
+        // `evaluateTeamDiscovered`).
+        "named_discovered" | "team_discovered" => {
+            let at = params.at(1).get("player");
+            let found = false;
+            if at != () {
+                let player = ctx.players[at];
+                for unit in this.map_units_of(ctx, map, params.at(0)) {
+                    if unit.modifier("held") == () && player.can_see(unit) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            found
+        }
+        // A unit of the player's, of the type or of one of the list, as near as the named unit
+        // sees, center to center, but one hidden from its team (`evaluateTypeSighted`).
+        "type_sighted" => {
+            let unit = this.map_living(ctx, map, params.at(0));
+            let at = params.at(2).get("player");
+            if unit == () || at == () {
+                false
+            } else {
+                let types = this.map_types(ctx, map, params.at(1));
+                map_sights(unit, ctx.players[at], types)
+            }
+        }
+        // The same of any type, of a player the named unit's side regards so
+        // (`evaluateEnemySighted`).
+        "enemy_sighted" => {
+            let unit = this.map_living(ctx, map, params.at(0));
+            let at = params.at(2).get("player");
+            let regards = if unit == () || at == () {
+                ()
+            } else {
+                this.map_regard(ctx, unit, at)
+            };
+            regards == params.at(1) && map_sights(unit, ctx.players[at], ())
+        }
         _ => false,
     }
+}
+
+// Whether `a` stands to `b` as `operator` compares them.
+fn map_compare(a, operator, b) {
+    switch operator {
+        "<" => a < b,
+        "<=" => a <= b,
+        "==" => a == b,
+        ">=" => a >= b,
+        ">" => a > b,
+        _ => a != b,
+    }
+}
+
+// How the side of `unit` regards the player of place `at`, of the frame's run `this`, as the
+// original's `Relationship` numbers it: as its player does, else as its team.
+fn map_regard(ctx, unit, at) {
+    let owner = unit.owner;
+    if owner != () {
+        return this.regards[owner.player_slot * ctx.map.players.len() + at];
+    }
+    let relation = ctx.relation(unit.team, ctx.players[at].team);
+    if relation == Relation::Hostile { 0 } else if relation == Relation::Friendly { 2 } else { 1 }
+}
+
+// Whether a living unit of `player`, of one of `types` unless `()`, stands as near `unit` as it
+// sees, center to center on the ground plane, and `unit`'s team sees it.
+fn map_sights(unit, player, types) {
+    let reach = unit.sight_range;
+    let from = unit.position;
+    for other in player.units {
+        if types != () && !types.contains(other.unit_type) {
+            continue;
+        }
+        let x = other.position.x - from.x;
+        let z = other.position.z - from.z;
+        if x * x + z * z <= reach * reach && unit.can_see(other) {
+            return true;
+        }
+    }
+    false
+}
+
+// The area `named` names, of the frame's run `this`; `()` for a name of none.
+fn map_area(ctx, named) {
+    let at = named.get("area");
+    if at == () {
+        return ();
+    }
+    if this.areas == () {
+        this.areas = ctx.map.markers("area");
+    }
+    this.areas[at]
+}
+
+// The unit types `named` means, of the frame's run `this`: the one it names, or those its list
+// holds; none for a name of neither.
+fn map_types(ctx, map, named) {
+    let unit_type = named.get("unit_type");
+    if unit_type != () {
+        return [unit_type];
+    }
+    let list = named.get("list");
+    if list == () {
+        return [];
+    }
+    let key = `${list}`;
+    let types = this.lists[key];
+    if types == () {
+        types = [];
+        let entry = map.data.get("lists").at(list);
+        let start = entry.get("start");
+        let members = entry.get("types");
+        let listed = this.listed ?? ctx.state.map_listed;
+        for at in 0..members.len() {
+            if listed[start + at] {
+                types.push(members.at(at));
+            }
+        }
+        this.lists[key] = types;
+    }
+    types
+}
+
+// Puts the type `named` names in its list, or takes it from it, of the frame's run `this`.
+fn map_list_type(ctx, named, listed) {
+    let member = named.get("member");
+    if member != () {
+        this.listed = this.listed ?? ctx.state.map_listed;
+        this.listed[member] = listed;
+        this.lists = #{};
+    }
+}
+
+// Where the unit of the id `id` stands, living, one inside a container where that stands; `()`
+// for one dead or gone.
+fn map_place(ctx, id) {
+    let unit = ctx.unit(id) ?? ctx.container_of(id);
+    if unit == () || !unit.is_alive { () } else { unit.position }
+}
+
+// Whether the unit and the area `params` name first, of the frame's run `this`, stand one in the
+// other; false for a unit gone or a name of neither, `()` for one made this frame.
+fn map_stands(ctx, map, params) {
+    let id = this.map_holder_id(ctx, map, params.at(0));
+    let area = this.map_area(ctx, params.at(1));
+    if id == () || area == () {
+        return false;
+    }
+    if this.map_fresh(id) {
+        return ();
+    }
+    let at = map_place(ctx, id);
+    at != () && area.has_point(at)
+}
+
+// The ids of the units of the team `params` names first whose surfaces it names third, of the
+// frame's run `this`, as `locoSetMatches` takes them: 1 those on the ground, those inside a
+// container among them, 2 those that fly, 3 both; none dead, inert or made this frame, whose
+// `fresh` then holds.
+fn map_team_movers(ctx, params) {
+    let movers = #{ ids: [], fresh: false };
+    let instance = this.map_instance(ctx, params.at(0));
+    if instance == () {
+        return movers;
+    }
+    let surfaces = params.at(2);
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        let id = this.ids[at];
+        if this.map_fresh(id) {
+            movers.fresh = true;
+            continue;
+        }
+        let unit = ctx.unit(id);
+        let surface = 1;
+        if unit != () {
+            if !unit.is_alive || unit.has_tag("inert") {
+                continue;
+            }
+            if unit.has_tag("aircraft") {
+                surface = 2;
+            }
+        }
+        if (surfaces & surface) != 0 {
+            movers.ids.push(id);
+        }
+    }
+    movers
+}
+
+// How the units of the team `params` names stand to the area it names, of the frame's run `this`:
+// whether one stands `inside`, one `outside`, and one, made this frame, nowhere yet; none of a
+// name of no area.
+fn map_team_stands(ctx, params) {
+    let stands = #{ inside: false, outside: false, fresh: false };
+    let area = this.map_area(ctx, params.at(1));
+    if area == () {
+        return stands;
+    }
+    let movers = this.map_team_movers(ctx, params);
+    stands.fresh = movers.fresh;
+    for id in movers.ids {
+        let at = map_place(ctx, id);
+        if at != () {
+            if area.has_point(at) {
+                stands.inside = true;
+            } else {
+                stands.outside = true;
+            }
+        }
+    }
+    stands
+}
+
+// Whether a unit of the team `params` names came into the area it names since the frame before,
+// and whether one left it, of the frame's run `this`.
+fn map_team_moved(ctx, params) {
+    let moved = #{ entered: false, left: false };
+    let area = this.map_area(ctx, params.at(1));
+    if area == () {
+        return moved;
+    }
+    for id in this.map_team_movers(ctx, params).ids {
+        moved.entered = moved.entered || area.has_entered(id);
+        moved.left = moved.left || area.has_left(id);
+    }
+    moved
+}
+
+// The living units in the world of the player `side` names that stand in the area `named` names,
+// but the inert, of the frame's run `this`; `()` for a name of no player or no area.
+fn map_player_inside(ctx, side, named) {
+    let at = side.get("player");
+    let area = this.map_area(ctx, named);
+    if at == () || area == () {
+        return ();
+    }
+    let units = [];
+    for unit in ctx.players[at].units {
+        if area.has_point(unit.position) && !unit.has_tag("inert") {
+            units.push(unit);
+        }
+    }
+    units
 }
 
 // Sets how the player of place `a` regards the player of place `b`, `regard` the original's

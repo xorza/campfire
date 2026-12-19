@@ -31,7 +31,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `choose` | `(player: Player, choice: text, values: array or text)`, `choice` a choice | mode's own script | core | since 1.0 | records `values`, as many as `choice` takes, each a value it offers, none twice and, in a unique choice, none another player chose, as what `player` chose of it; one value may be given alone |
 | `chosen` | `(player: Player, choice: text)`, `choice` a choice | mode, bot | core | since 1.0 | the values `player` chose of `choice`, in order; empty before the player chose |
 | `container_of` | `(id: int)` | every role of the sim | interaction | since 1.0 | the container the unit of the stable id `id` rides or garrisons in, as `unit.id` gives it, a unit out of the world that `ctx.unit` does not give; `()` for a unit that rides nothing, an id of no unit, or a container whose riders the caller does not receive |
-| `cost` | `(action: text, resource: text)`, `resource` a player resource | bot | orders | since 1.0 | what the action `action`, of any package, the first of its name, costs of the player resource `resource` at its first rank, 0 when it costs none of it; `()` for a name no package gives an action |
+| `cost` | `(action: text, resource: text)`, `resource` a player resource | mode, bot | orders | since 1.0 | what the action `action`, of any package, the first of its name, costs of the player resource `resource` at its first rank, 0 when it costs none of it; `()` for a name no package gives an action |
 | `cut_cooldown` | `(unit: Unit, action: text, ms: ms)`, `action` an action | every role of the sim | abilities | since 1.0 | takes `ms` off the cooldown of `unit`'s action `action`, of the package that names the script |
 | `damage` | `(unit: Unit, kind: text, amount: Num)` or `(unit: Unit, kind: text, amount: Num, source: Unit)`, `kind` a damage kind | every role of the sim | combat | since 1.0 | deals `amount` of `kind`, one of the mode's `[combat] damage_kinds`, to `unit`, from `source`, else from the acting unit |
 | `dash` | `(unit: Unit, to: Vector or Unit, speed: Num)` | every role of the sim | navigation | since 1.0 | moves `unit` on the ground plane at `speed` meters a second to `to`: a point, or a unit it follows until their bodies touch |
@@ -181,6 +181,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | Name | Form | Capability | Status | What it is |
 | --- | --- | --- | --- | --- |
 | `center` | read | core | since 1.0 | the middle of its region's bounds on the ground plane, `()` for a point |
+| `has_entered` | `(id: int)` | core | since 1.0 | whether the living unit of the stable id `id`, one inside a container where that stands, came into its region since the tick before, of a marker the map says is `watched`, in a call of the mode's scripts |
+| `has_left` | `(id: int)` | core | since 1.0 | whether the living unit of the stable id `id`, one inside a container where that stands, left its region since the tick before, of a marker the map says is `watched`, in a call of the mode's scripts |
 | `has_point` | `(position: Vector)` | core | since 1.0 | whether `position` lies in its region, inside or on its edge, on the ground plane; false for a point |
 | `max` | read | core | since 1.0 | the corner of its region's bounds of the most `x` and `z`, on the ground, `()` for a point |
 | `min` | read | core | since 1.0 | the corner of its region's bounds of the least `x` and `z`, on the ground, `()` for a point |
@@ -211,6 +213,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | --- | --- | --- | --- | --- |
 | `!=` | operator | core | since 1.0 | whether the two are two players |
 | `==` | operator | core | since 1.0 | whether the two are one player |
+| `can_see` | `(unit: Unit)` | vision | since 1.0 | whether its team sees the unit |
 | `has_perk` | `(id: text)`, `id` a perk | progression | since 1.0 | whether it has the perk `id` |
 | `is_bot` | read | core | since 1.0 | whether a bot plays its slot: one held it as the match started, and no player took it since |
 | `is_held` | read | core | since 1.0 | whether a player or a bot held its slot as the match started |
@@ -245,6 +248,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `is_enemy_of` | `(unit: Unit)` | core | since 1.0 | whether its team may attack the other's, hostile or neutral |
 | `is_garrison` | read | interaction | since 1.0 | whether its entry gives it its riders' side, as a garrison does; false for no container |
 | `last_damaged_by` | read | combat | since 1.0 | the player whose side dealt the last damage it took, `()` before any or when that damage was of no player's side |
+| `last_damaged_by_type` | read, gives a unit type | combat | since 1.0 | the unit type's name of the unit the last damage it took was from, `()` before any or when that damage was of no unit, or of one gone as it struck |
 | `level` | read | stats | since 1.0 | its level |
 | `load` | read | production | since 1.0 | the amount it carries, 0 with none |
 | `modifier` | `(id: text)` or `(id: text, source: Unit)`, `id` a modifier | stats | since 1.0 | its instance of the modifier `id` of the package that names the script, to read or remove: the one from `source`, or the first, from no source before any, then by source; `()` with none |
@@ -262,6 +266,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `recent_attackers` | `(ms: ms)` | combat | since 1.0 | the living units that struck it within the last `ms`, rounded up to whole ticks |
 | `room` | read | interaction | since 1.0 | the room its container has left, its network's for a network's, `()` for no container; read as its riders are received |
 | `room_of` | `(rider: Unit)` | interaction | since 1.0 | the room `rider` would take of its container, as the container counts its riders, `()` when it is no container or `rider` rides nothing |
+| `sight_range` | read | vision | since 1.0 | how far it sees, in meters on the ground plane, its stats applied, 0 for a unit of no sight |
 | `site_progress` | read | production | since 1.0 | the share of its build's time its site reached, from 0 to 1, `()` when it is no site |
 | `spawn_position` | read | core | since 1.0 | where it spawned, where it respawns; `()` with none |
 | `stat` | `(name: text)`, `name` a stat | stats | since 1.0 | its value of a stat the mode declares |

@@ -60,6 +60,16 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
         at: R::Ground,
         targets: GuardTargets,
     },
+    /// Walk to the middle of a region of the map and guard it, taking what lies within it
+    /// (04-capabilities/control.md, A guard or a hunt may keep to a region).
+    GuardRegion {
+        region: R::Region,
+        targets: GuardTargets,
+    },
+    /// Seek the nearest enemy within a region of the map and attack it, again after each, until it
+    /// holds none or another order (04-capabilities/control.md, A guard or a hunt may keep to a
+    /// region).
+    HuntRegion { region: R::Region },
     /// Repair the unit `target`, as the unit's repair does (04-capabilities/production.md, Repair
     /// is a builder's own).
     Repair { target: R::Unit },
@@ -143,6 +153,13 @@ impl<R: OrderRefs> OrdersDirective<R> {
             Self::Guard { at, targets } => OrdersDirective::Guard {
                 at: refs.ground(at)?,
                 targets,
+            },
+            Self::GuardRegion { region, targets } => OrdersDirective::GuardRegion {
+                region: refs.region(region)?,
+                targets,
+            },
+            Self::HuntRegion { region } => OrdersDirective::HuntRegion {
+                region: refs.region(region)?,
             },
             Self::PlaceBeacon { at } => OrdersDirective::PlaceBeacon {
                 at: refs.ground(at)?,

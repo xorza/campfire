@@ -14,8 +14,8 @@ use campfire_progression::PerkBook;
 use campfire_sim::StableId;
 use campfire_units::{GroundPoint, MapBook, RefMap, UnitTypeBook};
 use campfire_values::{
-    ActionId, Article, ItemId, NameKind, NameScope, Named as _, PerkId, TypeScope, UnitType,
-    UnknownName,
+    ActionId, Article, ItemId, NameKind, NameScope, Named as _, PerkId, RegionId, TypeScope,
+    UnitType, UnknownName,
 };
 
 use crate::bot_script::error::BotScriptError;
@@ -221,5 +221,12 @@ impl RefMap<NamedRefs, Loaded> for LoadRefs<'_, '_> {
             .perks
             .and_then(|perks| perks.names().named(perk.as_str()));
         Ok(found.ok_or_else(|| UnknownName::new(PerkId::NAMES, &perk))?)
+    }
+
+    /// The region its marker's name gives.
+    fn region(&mut self, region: DeclaredName) -> Result<RegionId, BotScriptError> {
+        let found = self.names.markers.iter().find(|spec| spec.name == region);
+        let found = found.and_then(|spec| spec.region);
+        Ok(found.ok_or_else(|| UnknownName::new(RegionId::NAMES, &region))?)
     }
 }

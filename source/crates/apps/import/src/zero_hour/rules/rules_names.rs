@@ -250,6 +250,9 @@ pub(crate) struct RulesNames {
     /// The tag of a parachute, of `KindOf = PARACHUTE`, which no crate's pickup takes, as
     /// `CrateCollide::isValidToExecute` refuses it.
     pub(crate) parachute: DeclaredName,
+    /// The tag of an object a player may select, of `KindOf = SELECTABLE`, which a map's scripts
+    /// count.
+    pub(crate) selectable: DeclaredName,
     /// The tag of a unit that may attack, of `KindOf = CAN_ATTACK`, which a frenzy takes.
     pub(crate) can_attack: DeclaredName,
     /// The tags of an object an EMP spares in the air, of `KindOf = EMP_HARDENED`, of one whose
@@ -443,7 +446,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 54] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 55] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -492,6 +495,7 @@ impl RulesNames {
             (ObjectKind::MoneyHacker, &self.money_hacker),
             (ObjectKind::Parachutable, &self.parachutable),
             (ObjectKind::Parachute, &self.parachute),
+            (ObjectKind::Selectable, &self.selectable),
             (ObjectKind::CanAttack, &self.can_attack),
             (ObjectKind::EmpHardened, &self.emp_hardened),
             (
@@ -737,6 +741,7 @@ impl Default for RulesNames {
             money_hacker: name("money_hacker"),
             parachutable: name("parachutable"),
             parachute: name("parachute"),
+            selectable: name("selectable"),
             can_attack: name("can_attack"),
             emp_hardened: name("emp_hardened"),
             spawns_are_the_weapons: name("spawns_are_the_weapons"),

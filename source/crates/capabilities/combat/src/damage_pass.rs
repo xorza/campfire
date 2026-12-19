@@ -31,6 +31,7 @@ use crate::damage_handle::DamageHandle;
 use crate::heal::{Heal, HealCause};
 use crate::heal_handle::HealHandle;
 use crate::in_second_life::InSecondLife;
+use crate::last_damage::LastDamage;
 use crate::next_damage::NextDamage;
 use crate::pass_queue::{PassEntry, PassQueue};
 use crate::recent_attack::RecentAttack;
@@ -388,6 +389,8 @@ impl DamagePass {
         let now = world.resource::<SimTick>().start();
         let index = world.resource::<EntityIndex>();
         let source = damage.source.filter(|&source| index.get(source).is_some());
+        let source_type = (source.and_then(|source| index.get(source)))
+            .and_then(|source| world.get::<UnitType>(source).copied());
         let mut left = damage.amount.max(Num::ZERO);
         let progress = world.get::<ActionProgress>(entity);
         let book = world.resource::<ActionBook>();
@@ -479,8 +482,12 @@ impl DamagePass {
         {
             ticks.strike(now);
         }
+        let last = LastDamage {
+            player: side.and_then(|side| side.owner),
+            unit_type: source_type,
+        };
         if let Some(mut attackers) = world.get_mut::<RecentAttackers>(entity) {
-            attackers.take_damage(side.and_then(|side| side.owner));
+            attackers.take_damage(last);
         }
         if let Some(source) = source {
             let target = damage.target;

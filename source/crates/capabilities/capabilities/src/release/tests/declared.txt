@@ -118,6 +118,7 @@ book core ById<UnitType, TurnStep>
 book core ById<UnitType, AccelStep>
 book core ById<UnitType, BodyForm>
 book core ById<UnitType, Variations>
+book mode RegionBook
 book mode BountyBook
 book mode ById<UnitType, TypeIncome>
 book mode VictoryBook

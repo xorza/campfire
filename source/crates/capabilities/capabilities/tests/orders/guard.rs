@@ -410,3 +410,65 @@ fn a_sweep_takes_what_lies_within_its_reach_of_its_point_and_ends_back_there_onc
     let dead = [near, far].map(|enemy| game.entity(game.unit_entity(enemy)).contains::<Dead>());
     assert_eq!(dead, [true, false]);
 }
+
+#[test]
+fn a_guard_of_a_region_stands_at_its_middle_and_takes_what_stands_anywhere_in_it() {
+    // The region reaches from (8, -6) to (20, 6), its middle (14, 0) and its corners √72, 8.49 m,
+    // from it, past the outer 6 m. Ordered in tick 0 from the origin, the guard passes over the
+    // enemy at (5, 4), nearer it and outside, for the one at (19, 4), 6.4 m off the middle, past
+    // the inner 4 m, whose chase so ends 9 ticks on, unextended. It scans on its way back 6 ticks
+    // later, and takes it again until 24. At (22, 0) from tick 16 that one is outside, and 8 m off,
+    // so the chase holds it to its end, and the scans after, each 6 ticks on the way back, still on it
+    // at 30, and 3 at its post, find none.
+    let mut post = Post::place(true, true, &[(5, 0, 4), (19, 0, 4)]);
+    let inside = post.enemies[1];
+    let region = RegionId::new(0);
+    let regions = RegionBook::new(vec![block([8, -6], [20, 6])]);
+    post.game.insert_resource(regions.clone());
+    let directive = OrdersDirective::GuardRegion {
+        region,
+        targets: GuardTargets::All,
+    };
+    let order = order_to(&[post.guard], directive);
+    post.game.step_with(&[(PlayerSlot::new(0), &order)]);
+    let mut trace = vec![(0, post.target(), post.phase())];
+    while post.game.now().get() <= 40 {
+        let tick = post.game.now().get();
+        if tick == 16 {
+            *post.game.part_mut::<Position>(inside) = Position::from((22, 0, 0));
+        }
+        post.game.steps(1);
+        let line = (tick, post.target(), post.phase());
+        if trace
+            .last()
+            .is_none_or(|last| (last.1, last.2) != (line.1, line.2))
+        {
+            trace.push(line);
+        }
+    }
+    let taken = Some(inside);
+    assert_eq!(
+        trace,
+        [
+            (0, taken, Some(chasing(9))),
+            (9, None, Some(watching(15))),
+            (15, taken, Some(chasing(24))),
+            (24, None, Some(watching(30))),
+            (30, None, Some(watching(36))),
+            (36, None, Some(watching(39))),
+            (39, None, Some(watching(42))),
+        ]
+    );
+    assert_eq!(
+        post.game.part::<Position>(post.guard).get(),
+        Vec3::from((14, 0, 0))
+    );
+    // A restore keeps the region a guard is of, and refuses one past the map's.
+    let mut restored = Books::load(true, true).game;
+    restored.insert_resource(regions);
+    Release::restore_into(&post.game, &mut restored);
+    assert_eq!(
+        restored.part::<Guard>(post.guard),
+        post.game.part::<Guard>(post.guard)
+    );
+}

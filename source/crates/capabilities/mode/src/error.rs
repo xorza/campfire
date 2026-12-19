@@ -222,6 +222,9 @@ pub enum ModeError {
         "marker \"{0}\": the region is no simple polygon within the bounds, or has a point too"
     )]
     Region(DeclaredName),
+    /// The marker is watched and has no region.
+    #[error("marker \"{0}\" is watched and has no region")]
+    Watched(DeclaredName),
     /// A placed unit of a spatial map gives a height, which its point holds.
     #[error("a placed unit of a spatial map gives a height")]
     SpatialHeight,
@@ -313,6 +316,9 @@ pub enum ModeRefusal {
     TooManySlots,
     /// A value the choice does not offer.
     UnknownChoiceValue,
+    /// Who came into or left a marker that is not watched, or asked in a call of no script of the
+    /// mode.
+    Unwatched,
 }
 
 impl CapabilityRefusal for ModeRefusal {
@@ -354,6 +360,9 @@ impl CapabilityRefusal for ModeRefusal {
             Self::TimerData => "timer data is not a value state can hold",
             Self::TooManySlots => "a unit holds at most 256 slots",
             Self::UnknownChoiceValue => "value is not one the choice offers",
+            Self::Unwatched => {
+                "only a script of the mode asks who came or left, of a watched marker"
+            }
         }
     }
 }

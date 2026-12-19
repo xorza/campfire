@@ -3,7 +3,7 @@ use std::ops::Range;
 use bevy_ecs::query::{Has, ROQueryItem};
 use bevy_ecs::world::World;
 use campfire_actions::Targets;
-use campfire_common::{PlayerSlot, Ticks};
+use campfire_common::Ticks;
 use campfire_declarations::ById;
 use campfire_script::{
     AnyKeptRows, CapabilityRefusal, Checked, ColumnRows, KeptRows, RowFill, RunMove, ScriptList,
@@ -15,6 +15,7 @@ use campfire_visibility::DataKind;
 
 use crate::combat_book::CombatBook;
 use crate::error::CombatRefusal;
+use crate::last_damage::LastDamage;
 use crate::on_death::OnDeath;
 use crate::recent_attack::RecentAttack;
 use crate::recent_attackers::RecentAttackers;
@@ -44,13 +45,13 @@ pub struct CombatColumn {
 }
 
 /// The rows of one read of the combat column: each row's recent attacks, a run in one buffer, and
-/// the player whose side dealt its last damage.
+/// who dealt its last damage.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct CombatRows {
     attacks: Vec<RecentAttack>,
     /// Where each row's run starts.
     starts: Vec<u32>,
-    last: Vec<Option<PlayerSlot>>,
+    last: Vec<LastDamage>,
 }
 
 impl ViewColumn for CombatColumn {
@@ -105,7 +106,8 @@ impl CombatRows {
             .push(u32::try_from(self.attacks.len()).expect("attacks fit u32"));
         self.attacks
             .extend(recent.into_iter().flat_map(RecentAttackers::iter));
-        self.last.push(recent.and_then(RecentAttackers::last));
+        let last = recent.map(RecentAttackers::last);
+        self.last.push(last.unwrap_or_default());
     }
 
     /// The recent attacks on the unit in row `row`.
@@ -164,14 +166,13 @@ impl CombatColumn {
         Ok(attackers.unwrap_or_default())
     }
 
-    /// `unit.last_damaged_by`: the player whose side dealt the last damage `unit` took, none
-    /// before any, when that damage was of no player's side, and in a view with no combat.
-    pub(crate) fn last_damaged_by(unit: &Unit) -> Checked<Option<PlayerSlot>> {
+    /// Who dealt the last damage `unit` took, no one before any and in a view with no combat.
+    pub(crate) fn last_damage(unit: &Unit) -> Checked<LastDamage> {
         let row = unit.admit(DataKind::Server)?;
         let last = unit
             .view()
             .column(|column: &Self| column.rows.now().last[row]);
-        Ok(last.flatten())
+        Ok(last.unwrap_or_default())
     }
 
     /// Fills a row of the script view with what combat holds: whether the unit lives and whether it

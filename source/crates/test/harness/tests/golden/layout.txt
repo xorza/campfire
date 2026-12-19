@@ -1,4 +1,4 @@
-data_version 203
+data_version 204
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -26,7 +26,7 @@ combat.kept 38f27f78ec03c9db
 combat.mines ab112cfe19512f7a
 combat.next_damage 855f57badaf7cf7e
 combat.pulse_times a4a7cc2a336c02bf
-combat.recent_attackers f9a97466f66de751
+combat.recent_attackers 07faaaecec1ba0a9
 combat.respawn b5032795d09dab8f
 combat.response_limits 42021c6d3feb1558
 combat.shot_streak ce041905abf7adb4
@@ -51,6 +51,7 @@ mode.player_state 69321d951fc69edc
 mode.player_state_all 040dc248d2eb671d
 mode.player_state_owner 74d13e8fcc33836e
 mode.player_state_team 7066bbbee0842a57
+mode.region_visits edfa0b923530826e
 mode.sounds 19009ffab00aed9c
 mode.state e2a0c0774cc893a4
 mode.state_all 317e73cbd321e7ca
@@ -80,9 +81,9 @@ navigation.turning 61126ebeb585df77
 navigation.zero_hour_drive 88e14c04fa04f7cd
 orders.attack_move 5027e088e5113fa8
 orders.formation 3332d4f053c2195e
-orders.guard bfbd60c05921b4a3
-orders.held_order 6b0e3fe8c82cece8
-orders.hunt 249f596943ead553
+orders.guard fa1df95143f9671c
+orders.held_order 067f6a4f69f8c8ed
+orders.hunt 9335b1a0abab0404
 orders.next_scan a53661197d67a547
 orders.next_think fd16837f474306ba
 orders.resetting 38f27f78ec03c9db

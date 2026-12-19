@@ -507,6 +507,467 @@ fn a_maps_scripts_turn_hold_and_hand_over_their_units() {
     assert_eq!(walked(&fixed), step * Num::int(5));
 }
 
+#[test]
+fn a_maps_scripts_know_who_stands_in_who_comes_into_and_who_leaves_an_area() {
+    // Trooper rides Truck, 1 m beside it, which the timer's end sends along z from -10 to 15,
+    // 1/3 m a tick: of the area from -7.5 to -4.5 it stands in 9 frames, the 8th to the 16th of its
+    // way, 2.67 to 5.33 m on. Stay, a dozer of Raiders with Trooper, stands at (15, -15). So of the
+    // frames `all` the scripts run, each condition holds in those said beside it: a rider counts
+    // where its truck stands for itself and for its team, and not among its player's units, which
+    // are Truck alone there. The list is filled in the first frame Truck stands in the area, after
+    // its count, and emptied of Truck's type in the third, ahead of it, so it counts one in the second.
+    let trooper = "{ name = 0, unit = 1 }";
+    let raiders = "{ team = 0 }";
+    let enemy = "{ player = 1 }";
+    let area = "{ area = 0 }";
+    let more = "\">\", 0";
+    let conditions: [(&str, String, Frames); 22] = [
+        (
+            "named_inside_area",
+            format!("{trooper}, {area}"),
+            Frames::Of(9),
+        ),
+        (
+            "named_outside_area",
+            format!("{trooper}, {area}"),
+            Frames::But(9),
+        ),
+        (
+            "named_entered_area",
+            format!("{trooper}, {area}"),
+            Frames::Of(1),
+        ),
+        (
+            "named_exited_area",
+            format!("{trooper}, {area}"),
+            Frames::Of(1),
+        ),
+        (
+            "team_inside_area_partially",
+            format!("{raiders}, {area}, 3"),
+            Frames::Of(9),
+        ),
+        (
+            "team_inside_area_partially",
+            format!("{raiders}, {area}, 2"),
+            Frames::Of(0),
+        ),
+        (
+            "team_inside_area_entirely",
+            format!("{raiders}, {area}, 1"),
+            Frames::Of(0),
+        ),
+        (
+            "team_inside_area_entirely",
+            format!("{{ team = 1 }}, {area}, 1"),
+            Frames::Of(9),
+        ),
+        (
+            "team_outside_area_entirely",
+            format!("{raiders}, {area}, 1"),
+            Frames::But(9),
+        ),
+        (
+            "team_entered_area_partially",
+            format!("{raiders}, {area}, 1"),
+            Frames::Of(1),
+        ),
+        (
+            "team_entered_area_entirely",
+            format!("{raiders}, {area}, 1"),
+            Frames::Of(0),
+        ),
+        (
+            "team_entered_area_entirely",
+            format!("{{ team = 1 }}, {area}, 1"),
+            Frames::Of(1),
+        ),
+        (
+            "team_exited_area_partially",
+            format!("{raiders}, {area}, 1"),
+            Frames::Of(1),
+        ),
+        (
+            "player_has_comparison_unit_type_in_trigger_area",
+            format!("{enemy}, {more}, {{ unit_type = \"truck\" }}, {area}"),
+            Frames::Of(9),
+        ),
+        (
+            "player_has_comparison_unit_type_in_trigger_area",
+            format!("{enemy}, {more}, {{ unit_type = \"trooper\" }}, {area}"),
+            Frames::Of(0),
+        ),
+        (
+            "player_has_comparison_unit_type_in_trigger_area",
+            format!("{enemy}, {more}, {{ list = 0 }}, {area}"),
+            Frames::Of(1),
+        ),
+        (
+            "player_has_comparison_unit_kind_in_trigger_area",
+            format!("{enemy}, \"==\", 0, {{ tag = \"vehicle\" }}, {area}"),
+            Frames::But(9),
+        ),
+        (
+            "skirmish_player_has_units_in_area",
+            format!("{enemy}, {area}"),
+            Frames::Of(9),
+        ),
+        (
+            "skirmish_player_is_outside_area",
+            format!("{enemy}, {area}"),
+            Frames::But(9),
+        ),
+        (
+            "skirmish_player_is_outside_area",
+            format!("{{ player = 0 }}, {area}"),
+            Frames::But(0),
+        ),
+        (
+            "skirmish_value_in_area",
+            format!("{enemy}, \"==\", 70, {area}"),
+            Frames::Of(9),
+        ),
+        (
+            "named_outside_area",
+            format!("{trooper}, {{ lost = \"Nowhere\" }}"),
+            Frames::But(0),
+        ),
+    ];
+    let all = 100;
+    let counts = conditions.len();
+    let mut scripts = format!(
+        "counters = {}\nflags = 0\nnames = 2\n{AREA_TEAMS}",
+        counts + 2
+    );
+    scripts.push_str(&script(
+        true,
+        "{ kind = \"timer_expired\", params = [0] }",
+        "{ kind = \"move_named_unit_to\", params = [{ name = 1, unit = 0 }, { waypoint = 1 }] }",
+    ));
+    let inside = "named_inside_area\", params = [{ name = 1, unit = 0 }, { area = 0 }] }";
+    scripts.push_str(&script(
+        true,
+        "{ kind = \"counter\", params = [1, \">=\", 2] }",
+        "{ kind = \"objectlist_removeobjecttype\", params = [{ member = 1 }] }",
+    ));
+    for (at, (kind, params, _)) in conditions.iter().enumerate() {
+        scripts.push_str(&script(
+            false,
+            &format!("{{ kind = \"{kind}\", params = [{params}] }}"),
+            &format!(
+                "{{ kind = \"increment_counter\", params = [1, {}] }}",
+                at + 2
+            ),
+        ));
+    }
+    scripts.push_str(&script(
+        false,
+        &format!("{{ kind = \"{inside}"),
+        "{ kind = \"increment_counter\", params = [1, 1] }",
+    ));
+    scripts.push_str(&script(
+        true,
+        &format!("{{ kind = \"{inside}"),
+        "{ kind = \"objectlist_addobjecttype\", params = [{ member = 1 }] }",
+    ));
+    let start = "{ kind = \"condition_true\" }";
+    let enter = "{ kind = \"named_enter_named\", params = [{ name = 0, unit = 1 }, \
+                 { name = 1, unit = 0 }] }, { kind = \"set_timer\", params = [0, 30] }";
+    scripts.push_str(&script(true, start, enter));
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    for added in [MAP_PLAYERS, ROAD, AREA, AREA_UNITS] {
+        tree.edit(map, Edit::Append(added));
+    }
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Append(TRANSPORTS),
+    );
+    let mode = "test/engine/modes/skirmish/data/mode.toml";
+    tree.edit(mode, Edit::Append(TRAIN_TRUCK));
+    tree.edit(mode, Edit::Append(ENTRY));
+    let manifest = "test/engine/modes/skirmish/manifest.toml";
+    for (from, to) in [
+        ("\"interaction\"]", "\"interaction\", \"abilities\"]"),
+        ("max_move_speed = \"1.0\"", "max_move_speed = \"10.0\""),
+    ] {
+        tree.edit(manifest, Edit::Replace(from, to));
+    }
+    tree.edit(mode, Edit::Set("resources", "[\"money\"]"));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    for _ in 0..all {
+        fixed.step();
+    }
+    let state = fixed.game().mode_state();
+    let field = |name: &str| {
+        let names = packages.data().state.keys();
+        let at = names.into_iter().position(|field| field.as_str() == name);
+        &state[at.unwrap()]
+    };
+    assert_eq!(field("map_frame"), &StateValue::Int(all));
+    let StateValue::IntList(counters) = field("map_counters") else {
+        panic!("the counters are whole numbers");
+    };
+    for ((kind, params, frames), &counted) in conditions.iter().zip(&counters[2..]) {
+        let held = match frames {
+            Frames::Of(held) => *held,
+            Frames::But(rest) => all - rest,
+        };
+        assert_eq!(counted, held, "{kind} of {params}");
+    }
+    assert_eq!(field("map_listed"), &StateValue::BoolList(vec![false; 2]));
+}
+
+#[test]
+fn a_maps_scripts_send_a_team_against_an_area_and_know_whom_it_sees_and_strikes() {
+    // Gunner, Hero's, 3 m short of the area along z, attacks it: it strikes Tank, 5 of life, in it
+    // for 5, and no other, as Far, 4 m past it, stands in its sight and out of the area. Before, it
+    // sees Tank 7 m off, within its 8, and not Far, 12 m off.
+    let gunner = "{ name = 0, unit = 0 }";
+    let tank = "{ name = 1, unit = 1 }";
+    let far = "{ name = 2, unit = 2 }";
+    let enemy = "{ player = 1 }";
+    let hero = "{ player = 0 }";
+    let gunner_type = "{ unit_type = \"gunner\" }";
+    let conditions: [(&str, String, bool); 14] = [
+        ("named_discovered", format!("{tank}, {hero}"), true),
+        ("named_discovered", format!("{far}, {hero}"), false),
+        ("named_discovered", format!("{gunner}, {hero}"), true),
+        ("team_discovered", format!("{{ team = 1 }}, {hero}"), true),
+        (
+            "type_sighted",
+            format!("{gunner}, {{ unit_type = \"dozer\" }}, {enemy}"),
+            true,
+        ),
+        (
+            "type_sighted",
+            format!("{gunner}, {gunner_type}, {enemy}"),
+            false,
+        ),
+        (
+            "type_sighted",
+            format!("{far}, {gunner_type}, {hero}"),
+            false,
+        ),
+        ("enemy_sighted", format!("{gunner}, 0, {enemy}"), true),
+        ("enemy_sighted", format!("{gunner}, 1, {enemy}"), false),
+        ("enemy_sighted", format!("{gunner}, 2, {hero}"), true),
+        (
+            "named_attacked_by_objecttype",
+            format!("{tank}, {gunner_type}"),
+            true,
+        ),
+        (
+            "team_attacked_by_objecttype",
+            format!("{{ team = 1 }}, {gunner_type}"),
+            true,
+        ),
+        (
+            "team_attacked_by_player",
+            format!("{{ team = 1 }}, {hero}"),
+            true,
+        ),
+        (
+            "team_attacked_by_player",
+            format!("{{ team = 0 }}, {enemy}"),
+            false,
+        ),
+    ];
+    let counts = conditions.len();
+    let mut scripts = format!("counters = {counts}\nflags = 0\nnames = 3\n{ATTACK_TEAMS}");
+    for (at, (kind, params, _)) in conditions.iter().enumerate() {
+        scripts.push_str(&script(
+            true,
+            &format!("{{ kind = \"{kind}\", params = [{params}] }}"),
+            &format!("{{ kind = \"set_counter\", params = [{at}, 1] }}"),
+        ));
+    }
+    scripts.push_str(&script(
+        true,
+        "{ kind = \"condition_true\" }",
+        "{ kind = \"team_attack_area\", params = [{ team = 0 }, { area = 0 }] }",
+    ));
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    for added in [MAP_PLAYERS, AREA, ATTACK_UNITS] {
+        tree.edit(map, Edit::Append(added));
+    }
+    let units = "test/engine/modes/skirmish/data/units.toml";
+    tree.edit(units, Edit::Append(GUNNER));
+    tree.edit(units, Edit::Set("units.dozer.stats.life", "{ base = 10 }"));
+    let mode = "test/engine/modes/skirmish/data/mode.toml";
+    tree.edit(mode, Edit::Append(GUN));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    fixed.step();
+    let units = MatchUnits::of(fixed.game());
+    let [tank, far] = [-6, 1].map(|z| units.standing_at((0, 0, z))[0]);
+    for _ in 1..300 {
+        fixed.step();
+    }
+    let units = MatchUnits::of(fixed.game());
+    assert!(units.all().all(|(id, _)| id != tank));
+    assert!(units.all().any(|(id, _)| id == far));
+    let state = fixed.game().mode_state();
+    let names = packages.data().state.keys();
+    let at = names
+        .into_iter()
+        .position(|field| field.as_str() == "map_counters");
+    let StateValue::IntList(counters) = &state[at.unwrap()] else {
+        panic!("the counters are whole numbers");
+    };
+    for ((kind, params, holds), &counted) in conditions.iter().zip(counters) {
+        assert_eq!(counted, i64::from(*holds), "{kind} of {params}");
+    }
+}
+
+/// The frames a condition holds in: so many, or all but so many.
+#[derive(Debug, Clone, Copy)]
+enum Frames {
+    Of(i64),
+    But(i64),
+}
+
+/// A script of every level, one shot or not, of one condition, that runs `actions` while it holds.
+fn script(one_shot: bool, condition: &str, actions: &str) -> String {
+    format!(
+        "\n[[scripts]]\nname = \"Script\"\nactive = true\none_shot = {one_shot}\n\
+         subroutine = false\nlevels = [true, true, true]\ndelay_frames = 0\n\
+         conditions = [[{condition}]]\nactions = [{actions}]\nactions_false = []\n"
+    )
+}
+
+/// The area of the tests of areas, watched: 4 m along `x` and from -7.5 to -4.5 along `z`.
+const AREA: &str = r#"
+[[markers]]
+name = "a0"
+tags = ["area"]
+region = [[-2, "-7.5"], [2, "-7.5"], [2, "-4.5"], [-2, "-4.5"]]
+watched = true
+"#;
+
+/// Enemy's units of `a_maps_scripts_know_who_stands_in_who_comes_into_and_who_leaves_an_area`.
+const AREA_UNITS: &str = r#"
+[[units]]
+unit_type = "truck"
+team = "player_2"
+owner = 1
+name = "Truck"
+position = [0, -10]
+
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "Trooper"
+position = [1, -10]
+
+[[units]]
+unit_type = "dozer"
+team = "player_2"
+owner = 1
+name = "Stay"
+position = [15, -15]
+"#;
+
+/// Its teams: Raiders, of Trooper and Stay, and Convoy, of Truck; and its list of types.
+const AREA_TEAMS: &str = r#"
+sounds = []
+groups = []
+teams = [
+    { name = "Raiders", team = "player_2", player = 1, units = [1, 2] },
+    { name = "Convoy", team = "player_2", player = 1, units = [0] },
+]
+lists = [{ start = 0, types = ["trooper", "truck"] }]
+"#;
+
+/// What a truck costs.
+const TRAIN_TRUCK: &str = r#"
+[actions.train_truck]
+name = "mode-name"
+kind = "train"
+targeting = "none"
+unit_type = "truck"
+windup_ms = 1000
+cost = { money = 70 }
+"#;
+
+/// The units of `a_maps_scripts_send_a_team_against_an_area_and_know_whom_it_sees_and_strikes`.
+const ATTACK_UNITS: &str = r#"
+[[units]]
+unit_type = "gunner"
+team = "player_1"
+owner = 0
+name = "Gunner"
+position = [0, -13]
+
+[[units]]
+unit_type = "dozer"
+team = "player_2"
+owner = 1
+name = "Tank"
+position = [0, -6]
+
+[[units]]
+unit_type = "dozer"
+team = "player_2"
+owner = 1
+name = "Far"
+position = [0, 1]
+"#;
+
+/// Its teams: Heroes, of Gunner, and Raiders, of Tank and Far.
+const ATTACK_TEAMS: &str = r#"
+sounds = []
+regards = [[2, 0], [0, 2]]
+groups = []
+teams = [
+    { name = "Heroes", team = "player_1", player = 0, units = [0] },
+    { name = "Raiders", team = "player_2", player = 1, units = [1, 2] },
+]
+"#;
+
+/// A gunner, which sees 8 m and walks 3 m a second.
+const GUNNER: &str = r#"
+[units.gunner]
+pools = ["life"]
+stats = { life = { base = 10 }, move_speed = { base = 3 }, attack_damage = { base = 5 }, attack_speed = { base = 1 } }
+combat = { on_death = "despawn" }
+slots = { weapon = ["gun"] }
+acquire = { scan_ms = 100, targets = ["enemies"] }
+vision = { sight_range = "8.0" }
+"#;
+
+/// Its gun, of 5 damage 1 m off each second.
+const GUN: &str = r#"
+[[slots]]
+name = "weapon"
+
+[stats]
+attack_damage = {}
+attack_speed = {}
+
+[actions.gun]
+kind = "attack"
+targeting = "enemies"
+range = "1.0"
+windup_ms = 100
+rate = "attack_speed"
+damage = "attack_damage"
+damage_kind = "unresistable"
+"#;
+
 /// A trooper, which walks 1 m a second, and the trucks and the jeep of 2 riders, which drive
 /// 10 m a second.
 const TRANSPORTS: &str = r#"

@@ -1,7 +1,7 @@
 use std::num::NonZeroU128;
 use std::sync::Arc;
 
-use campfire_actions::Aim;
+use campfire_actions::{ActionsColumn, Aim};
 use campfire_codec::TomlValue;
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_mode::InputData;
@@ -86,11 +86,7 @@ impl BotApi {
                      package gives an action",
             )),
             |ctx: &mut Ctx, action: ScriptText| -> Checked<ScriptValue> {
-                let frame = ctx.frame();
-                let call = frame
-                    .extension::<BotCall>()
-                    .expect("a bot's think runs in a frame of its call");
-                let word = call.aim(action.as_str()).map(|aim| match aim {
+                let word = ActionsColumn::named(ctx.view(), &action, |action| match &action.aim {
                     Aim::None => "none",
                     Aim::Point { .. } => "point",
                     Aim::Direction => "direction",
@@ -102,19 +98,19 @@ impl BotApi {
             },
         )
         .call(
-            bot(MemberDecl::call(
+            MemberDecl::call(
                 "cost",
                 &[&["action", "resource"]],
                 "what the action `action`, of any package, the first of its name, costs of the \
                      player resource `resource` at its first rank, 0 when it costs none of it; \
                      `()` for a name no package gives an action",
-            )),
+            )
+            .roles(RoleSet::BOT.and(RoleSet::MODE))
+            .capability(Capability::Orders),
             |ctx: &mut Ctx, action: ScriptText, resource: ResourceId| -> Checked<ScriptValue> {
-                let frame = ctx.frame();
-                let call = frame
-                    .extension::<BotCall>()
-                    .expect("a bot's think runs in a frame of its call");
-                let cost = call.cost(action.as_str(), resource);
+                let cost = ActionsColumn::named(ctx.view(), &action, |action| {
+                    ActionsColumn::first_cost(action, resource)
+                });
                 Ok(cost.map_or(ScriptValue::UNIT, ScriptValue::of))
             },
         )

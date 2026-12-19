@@ -13,7 +13,7 @@ use campfire_script::{
     StateValue, Status, TextArg, Unit, UnitAt,
 };
 use campfire_sim::{Capability, StableId};
-use campfire_units::{Body, SpawnAt, Units};
+use campfire_units::{Body, MapRegion, SpawnAt, Units};
 use campfire_values::{
     ActionId, Allegiance, NameId, Named, PathId, Relation, ResourceId, Share, Tag, Team, UnitType,
 };
@@ -39,6 +39,7 @@ use crate::mode_spec::ModeSpec;
 use crate::option_data::OptionData;
 use crate::player_state_access::PlayerStateAccess;
 use crate::players_data::PlayersData;
+use crate::region_visits::{RegionVisits, Visit};
 use crate::relation_data::RelationData;
 use crate::result_handle::ResultHandle;
 use crate::saves_data::SavesData;
@@ -779,7 +780,9 @@ impl ModeApi {
                     "center",
                     "the middle of its region's bounds on the ground plane, `()` for a point",
                 ),
-                |marker: &mut Marker| marker.center().map_or(ScriptValue::UNIT, ScriptValue::of),
+                |marker: &mut Marker| {
+                    (marker.place(MapRegion::center)).map_or(ScriptValue::UNIT, ScriptValue::of)
+                },
             )
             .bind(
                 field(
@@ -787,7 +790,10 @@ impl ModeApi {
                     "the corner of its region's bounds of the least `x` and `z`, on the ground, \
                      `()` for a point",
                 ),
-                |marker: &mut Marker| marker.min().map_or(ScriptValue::UNIT, ScriptValue::of),
+                |marker: &mut Marker| {
+                    let min = marker.place(|region| Self::ground(region.bounds().min()));
+                    min.map_or(ScriptValue::UNIT, ScriptValue::of)
+                },
             )
             .bind(
                 field(
@@ -795,7 +801,10 @@ impl ModeApi {
                     "the corner of its region's bounds of the most `x` and `z`, on the ground, \
                      `()` for a point",
                 ),
-                |marker: &mut Marker| marker.max().map_or(ScriptValue::UNIT, ScriptValue::of),
+                |marker: &mut Marker| {
+                    let max = marker.place(|region| Self::ground(region.bounds().max()));
+                    max.map_or(ScriptValue::UNIT, ScriptValue::of)
+                },
             )
             .method(
                 MemberDecl::method(
@@ -805,7 +814,35 @@ impl ModeApi {
                     "whether `position` lies in its region, inside or on its edge, on the ground \
                      plane; false for a point",
                 ),
-                |marker: Marker, position: Vec3| Ok(marker.contains(position)),
+                |marker: Marker, position: Vec3| {
+                    Ok((marker.region()).is_some_and(|region| region.area.contains(position)))
+                },
+            )
+            .method(
+                MemberDecl::method(
+                    ApiHolder::of::<Marker>(),
+                    "has_entered",
+                    &[&["id"]],
+                    "whether the living unit of the stable id `id`, one inside a container where \
+                     that stands, came into its region since the tick before, of a marker the map \
+                     says is `watched`, in a call of the mode's scripts",
+                ),
+                |ctx: &Ctx, marker: Marker, id: i64| {
+                    Self::visit(ctx, &marker, id, RegionVisits::has_entered)
+                },
+            )
+            .method(
+                MemberDecl::method(
+                    ApiHolder::of::<Marker>(),
+                    "has_left",
+                    &[&["id"]],
+                    "whether the living unit of the stable id `id`, one inside a container where \
+                     that stands, left its region since the tick before, of a marker the map says \
+                     is `watched`, in a call of the mode's scripts",
+                ),
+                |ctx: &Ctx, marker: Marker, id: i64| {
+                    Self::visit(ctx, &marker, id, RegionVisits::has_left)
+                },
             )
             .bind(
                 field("team", "its team's name, `()` with none"),
@@ -819,6 +856,28 @@ impl ModeApi {
                 field("params", "its params, by name"),
                 |marker: &mut Marker| marker.info().params.clone(),
             );
+    }
+
+    /// The point `[x, z]` on the ground.
+    const fn ground([x, z]: [Num; 2]) -> Vec3 {
+        Vec3::new(x, Num::ZERO, z)
+    }
+
+    /// What `test` finds of the unit `id` in the region of `marker`, which the mode watches, false
+    /// for an id of none; an error for a marker it does not, and in a call of no script of the mode.
+    fn visit(
+        ctx: &Ctx,
+        marker: &Marker,
+        id: i64,
+        test: impl Fn(&RegionVisits, Visit) -> bool,
+    ) -> Checked<bool> {
+        let region = (marker.region()).filter(|region| region.area.is_watched());
+        let frame = ctx.frame();
+        let Some((visits, region)) = ModeCall::of(&frame).visits().zip(region) else {
+            return Err(ModeRefusal::Unwatched.fail().into());
+        };
+        let region = region.id;
+        Ok(StableId::from_int(id).is_some_and(|unit| test(visits, Visit { region, unit })))
     }
 
     /// The place in the mode's list of the script the running call is of, which a mode call

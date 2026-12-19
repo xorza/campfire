@@ -17,7 +17,7 @@ use campfire_players::{CommandSource, DroppedOrders, OrderedUnits, TickCommands}
 use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues};
 use campfire_units::{
     AimOnly, Body, BuildTarget, Dead, Destination, FiringRider, FiringRiders, GroundPoint, MapBook,
-    MoveStep, Owner, TieDriver,
+    MoveStep, Owner, RegionBook, TieDriver,
 };
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
 use campfire_vision::{SeenTargets, Sight, TeamSight};
@@ -27,6 +27,7 @@ use crate::attack_move::AttackMove;
 use crate::beacon_book::BeaconBook;
 use crate::beacons::{BeaconQueue, Beacons};
 use crate::formation::{Formation, FormationKey};
+use crate::guard::GuardSpan;
 use crate::guard_book::GuardBook;
 use crate::hunt_book::HuntBook;
 use crate::order_drop_cause::OrderDropCause;
@@ -98,9 +99,9 @@ impl UnitOrders {
     /// `[beacons]` drops both, and a match that computes no state places and removes none
     /// (04-capabilities/control.md, Beacons). Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, map, scatter, (guard, hunt), beacon): (
+        (tick, (map, regions), scatter, (guard, hunt), beacon): (
             Res<'_, SimTick>,
-            Res<'_, MapBook>,
+            (Res<'_, MapBook>, Res<'_, RegionBook>),
             Res<'_, ScatterBook>,
             (Res<'_, GuardBook>, Res<'_, HuntBook>),
             Res<'_, BeaconBook>,
@@ -240,14 +241,30 @@ impl UnitOrders {
                 }
                 return;
             }
-            if matches!(order.directive, OrdersDirective::Guard { .. }) && guard.0.is_none() {
+            let ruled = match order.directive {
+                OrdersDirective::Guard { .. } | OrdersDirective::GuardRegion { .. } => {
+                    guard.0.is_some()
+                }
+                OrdersDirective::Hunt | OrdersDirective::HuntRegion { .. } => hunt.0.is_some(),
+                _ => true,
+            };
+            if !ruled {
                 dropped.refuse(None, OrderDropCause::NoRule);
                 return;
             }
-            if order.directive == OrdersDirective::Hunt && hunt.0.is_none() {
-                dropped.refuse(None, OrderDropCause::NoRule);
-                return;
-            }
+            // A client can send a region past the map's.
+            let region = match order.directive {
+                OrdersDirective::GuardRegion { region, .. }
+                | OrdersDirective::HuntRegion { region } => {
+                    let region = regions.get(region);
+                    if region.is_none() {
+                        dropped.refuse(None, OrderDropCause::NoRegion);
+                        return;
+                    }
+                    region
+                }
+                _ => None,
+            };
             // A guard's ranges scale its type's sight, which every role's books hold.
             let sighted = |unit_type| {
                 sights
@@ -327,6 +344,31 @@ impl UnitOrders {
                         (false, true, true) => Ok(UnitOrder::Attack { aim }),
                     }
                 };
+                let guards = |[x, z]: [Num; 2], targets, span| {
+                    match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
+                        (false, _) => Err(OrderDropCause::NoWalker),
+                        // With no target to ever take, its guard is the walk to its point
+                        // (04-capabilities/control.md, A guard that can take nothing walks to its
+                        // point).
+                        (true, false) => Ok(UnitOrder::Move {
+                            x,
+                            z,
+                            party: None,
+                            pace: None,
+                        }),
+                        (true, true) => Ok(UnitOrder::Guard {
+                            x,
+                            z,
+                            targets,
+                            span,
+                        }),
+                    }
+                };
+                let hunts = |region| match (walks, scans.get(unit_type).is_some()) {
+                    (false, _) => Err(OrderDropCause::NoWalker),
+                    (true, false) => Err(OrderDropCause::NoScan),
+                    (true, true) => Ok(UnitOrder::Hunt { region }),
+                };
                 let unit_order = match order.directive {
                     OrdersDirective::Attack { target } => attack(AttackAim::Enemy(target)),
                     OrdersDirective::ForceAttack { target } => attack(AttackAim::Forced(target)),
@@ -383,29 +425,16 @@ impl UnitOrders {
                     OrdersDirective::Guard {
                         at: GroundPoint { x, z },
                         targets,
-                    } => match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
-                        (false, _) => Err(OrderDropCause::NoWalker),
-                        // With no target to ever take, its guard is the walk to its point
-                        // (04-capabilities/control.md, A guard that can take nothing walks to its
-                        // point).
-                        (true, false) => Ok(UnitOrder::Move {
-                            x,
-                            z,
-                            party: None,
-                            pace: None,
-                        }),
-                        (true, true) => Ok(UnitOrder::Guard {
-                            x,
-                            z,
-                            targets,
-                            sweep: None,
-                        }),
-                    },
-                    OrdersDirective::Hunt => match (walks, scans.get(unit_type).is_some()) {
-                        (false, _) => Err(OrderDropCause::NoWalker),
-                        (true, false) => Err(OrderDropCause::NoScan),
-                        (true, true) => Ok(UnitOrder::Hunt),
-                    },
+                    } => guards([x, z], targets, GuardSpan::Ranges),
+                    OrdersDirective::GuardRegion {
+                        region: id,
+                        targets,
+                    } => {
+                        let middle = region.expect("the region was checked").center();
+                        guards([middle.x, middle.z], targets, GuardSpan::Region(id))
+                    }
+                    OrdersDirective::Hunt => hunts(None),
+                    OrdersDirective::HuntRegion { region } => hunts(Some(region)),
                     OrdersDirective::Use { target } => sees(target)
                         .then_some(UnitOrder::Use { target })
                         .ok_or(OrderDropCause::Hidden),
