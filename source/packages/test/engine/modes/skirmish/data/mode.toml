@@ -149,6 +149,10 @@ params = { army = 30, gatherers = 3, guard = 400, sight = 5000, reach = 300, pla
 
 [modifiers.faction_outpost]
 
+# The modifier a map's script holds a unit by.
+[modifiers.held]
+tags = ["held"]
+
 [state.map_frame]
 type = "int"
 

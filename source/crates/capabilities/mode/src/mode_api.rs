@@ -9,8 +9,8 @@ use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, ArgCtx, CapabilityRefusal, Checked, Ctx,
     DataTable, Frame, IdName, IdNames, ListPlace, Listing, MaybeName, MemberDecl,
     PlannedCapability, PlayerHandle, RoleSet, ScriptCall, ScriptHandle, ScriptList, ScriptMap,
-    ScriptPosition, ScriptText, ScriptTicks, ScriptValue, StateField, StateType, StateValue,
-    Status, TextArg, Unit, UnitAt,
+    ScriptNum, ScriptPosition, ScriptText, ScriptTicks, ScriptValue, StateField, StateType,
+    StateValue, Status, TextArg, Unit, UnitAt,
 };
 use campfire_sim::{Capability, StableId};
 use campfire_units::{Body, SpawnAt, Units};
@@ -75,6 +75,14 @@ struct ScriptSpawn {
     position: Vec3,
     owner: Option<PlayerSlot>,
     angle: Num,
+}
+
+/// The grid a script searches for room: of `gap` round `position`, within `steps` gaps of it.
+#[derive(Debug, Clone, Copy)]
+struct GridAsk {
+    position: Vec3,
+    gap: Num,
+    steps: i64,
 }
 
 /// Whether a timer fires once, or again each period after.
@@ -325,6 +333,7 @@ impl ModeApi {
             "spawn_unit",
             &[
                 &["type", "team", "position"],
+                &["type", "team", "position", "angle"],
                 &["type", "team", "position", "player"],
                 &["type", "team", "position", "player", "angle"],
             ],
@@ -336,10 +345,14 @@ impl ModeApi {
         );
         let room_near = MemberDecl::mode_call(
             "room_near",
-            &[&["type", "position", "gap", "steps"]],
+            &[
+                &["type", "position", "gap", "steps"],
+                &["type", "position", "gap", "steps", "angle"],
+            ],
             "the nearest point to `position`, of the grid of `gap` round it, within `steps` gaps, \
-             at most 128, where a unit of `type` spawns `gap` clear of each body and wall; by \
-             distance, then by angle from +x as a facing turns; `()` with none",
+             at most 128, where a unit of `type`, facing `angle` degrees from +x, 0 if not given, \
+             spawns `gap` clear of each body and wall; by distance, then by angle from +x as a \
+             facing turns; `()` with none",
         );
         let room_around = MemberDecl::mode_call(
             "room_around",
@@ -366,6 +379,23 @@ impl ModeApi {
                     position: position.get(),
                     owner: None,
                     angle: Num::ZERO,
+                };
+                Self::spawn_unit(ctx, spawn)
+            },
+        )
+        .call(
+            spawn_unit,
+            |ctx: &mut Ctx,
+             unit_type: UnitType,
+             team: Team,
+             position: ScriptPosition,
+             angle: Num| {
+                let spawn = ScriptSpawn {
+                    unit_type,
+                    team,
+                    position: position.get(),
+                    owner: None,
+                    angle,
                 };
                 Self::spawn_unit(ctx, spawn)
             },
@@ -408,7 +438,28 @@ impl ModeApi {
         .call(
             room_near,
             |ctx: &mut Ctx, unit_type: UnitType, position: ScriptPosition, gap: Num, steps: i64| {
-                Self::room_near(ctx, unit_type, position.get(), gap, steps)
+                let grid = GridAsk {
+                    position: position.get(),
+                    gap,
+                    steps,
+                };
+                Self::room_near(ctx, unit_type, grid, Num::ZERO)
+            },
+        )
+        .call(
+            room_near,
+            |ctx: &mut Ctx,
+             unit_type: UnitType,
+             position: ScriptPosition,
+             gap: Num,
+             steps: i64,
+             angle: ScriptNum| {
+                let grid = GridAsk {
+                    position: position.get(),
+                    gap,
+                    steps,
+                };
+                Self::room_near(ctx, unit_type, grid, angle.get())
             },
         )
         .call(
@@ -975,23 +1026,27 @@ impl ModeApi {
         Ok(Unit::created(id, unit_type, ctx.view().clone()))
     }
 
-    /// The nearest point to `position` where a unit of `unit_type` has room, `gap` clear of each
-    /// body and wall, on the grid of `gap` round it, within `steps` gaps, as `spawn_unit` then
-    /// spawns it there; `()` with none. A unit with no body takes the room of a point.
+    /// The nearest point of `grid` to its position where a unit of `unit_type` facing `angle`
+    /// degrees has room, its gap clear of each body and wall, as `spawn_unit` then spawns it
+    /// there; `()` with none. A unit with no body takes the room of a point.
     fn room_near(
         ctx: &Ctx,
         unit_type: UnitType,
-        position: Vec3,
-        gap: Num,
-        steps: i64,
+        grid: GridAsk,
+        angle: Num,
     ) -> Checked<ScriptValue> {
+        let GridAsk {
+            position,
+            gap,
+            steps,
+        } = grid;
         let book = ctx.mode_spec_or_fail()?;
         let unit_type = Self::spawnable(&book, unit_type)?;
         let reach = u32::try_from(steps)
             .ok()
             .and_then(|steps| GridReach::new(gap, steps).ok())
             .ok_or_else(|| ModeRefusal::RoomSearch.fail())?;
-        let body = book.body(unit_type).map(|form| form.at(Num::ZERO));
+        let body = book.body(unit_type).map(|form| form.at(angle));
         let search = RoomSearch {
             grid: GridSearch { position, reach },
             shape: Body::shape_of(body.as_ref()),

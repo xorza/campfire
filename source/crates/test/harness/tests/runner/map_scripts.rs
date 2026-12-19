@@ -2,8 +2,8 @@
 //! (09-zero-hour.md, A map's scripts run as its mode's).
 
 use bevy_ecs::world::World;
-use campfire_common::{StableNumber, Tick};
-use campfire_harness::{FixedMatch, FixedSession};
+use campfire_common::{PlayerSlot, StableNumber, Tick};
+use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_interaction::Riders;
 use campfire_math::Num;
 use campfire_mode::internals::ModeWorldInternals;
@@ -11,8 +11,8 @@ use campfire_mode::{MatchEnd, MatchResult, ModeWorld};
 use campfire_script::StateValue;
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{Destination, UnitsWorld};
-use campfire_values::{Relation, Relations, Team};
+use campfire_units::{Body, Destination, Facing, UnitsWorld};
+use campfire_values::{Allegiance, Relation, Relations, Team};
 
 #[test]
 fn a_map_of_players_runs_its_scripts_at_the_picked_level_and_ends_by_them() {
@@ -417,6 +417,94 @@ fn a_maps_reinforcements_ride_their_transports_and_start_inside_their_own() {
     // Full's jeep stands at Road_2 with its two inside, as a team that starts full drives in.
     assert_eq!(riders(world, jeep), [d, e]);
     assert_eq!(at(world, jeep), road_2);
+    // At the 200th frame Full joins Escort, Hero's: its jeep and the two inside it are Hero's, of
+    // its team, the two still riding (campaign.md, A merge gives its units the other team's
+    // player).
+    let side = |world: &World, unit| world.allegiance_of(id(unit)).unwrap();
+    let before = side(world, jeep);
+    assert_eq!(before.owner, Some(PlayerSlot::new(1)));
+    assert_eq!([d, e].map(|unit| side(world, unit)), [before; 2]);
+    until(&mut fixed, 201);
+    let world = fixed.game();
+    let hero = Allegiance {
+        owner: Some(PlayerSlot::new(0)),
+        ..before
+    };
+    assert_ne!(side(world, jeep).team, before.team);
+    let hero = Allegiance {
+        team: side(world, jeep).team,
+        ..hero
+    };
+    assert_eq!([jeep, d, e].map(|unit| side(world, unit)), [hero; 3]);
+    assert_eq!(riders(world, jeep), [d, e]);
+}
+
+#[test]
+fn a_maps_scripts_turn_hold_and_hand_over_their_units() {
+    // Make puts First, a slab of 6 by 2 m turned to 90°, so 2 m along x and 6 m along z, at
+    // (10, 5), and Second, turned alike, at (14, 5), 2 m clear of it, where an unturned one, from
+    // x = 11, would not stand 1 m clear; Third, at Second's point, takes the room nearest it, 10 m
+    // clear of each on the grid of 10: (14, -15), the first by angle of those 20 m off. Tank, held,
+    // is ordered to Road_2 and stands. Let go at the timer's end, it walks there, 1/30 m a tick;
+    // then Raiders, with a dozer made in that frame, joins Heroes, so each is Hero's, and Tank
+    // stops (campaign.md, A made unit takes the
+    // room nearest its point; campaign.md, A hold is a modifier; campaign.md, A merge gives its
+    // units the other team's player).
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(TANK));
+    tree.edit(map, Edit::Append(ROAD));
+    let units = "test/engine/modes/skirmish/data/units.toml";
+    tree.edit(
+        units,
+        Edit::Set("units.dozer.stats.move_speed", "{ base = 1 }"),
+    );
+    tree.edit(units, Edit::Append(SLAB));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(HOLD),
+    );
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    fixed.step();
+    let units = MatchUnits::of(fixed.game());
+    let slabs: Vec<_> = (units.all())
+        .filter(|(_, unit)| unit.contains::<Body>())
+        .map(|(id, unit)| {
+            let at = units.position(id);
+            (at.x, at.z, unit.get::<Facing>().unwrap().degrees())
+        })
+        .collect();
+    let slab = |x, z| (Num::int(x), Num::int(z), Num::int(90));
+    assert_eq!(slabs, [slab(10, 5), slab(14, 5), slab(14, -15)]);
+    let tank = units.standing_at((0, 0, -10))[0];
+    let walked = |fixed: &FixedMatch| MatchUnits::of(fixed.game()).position(tank).z + Num::int(10);
+    let goal = |world: &World| {
+        let entity = world.entity_of(tank).unwrap();
+        world.get::<Destination>(entity).unwrap().get()
+    };
+    let owner = |world: &World| world.allegiance_of(tank).unwrap().owner;
+    let until = |fixed: &mut FixedMatch, tick: u64| {
+        while fixed.next_tick() <= Tick::new(tick) {
+            fixed.step();
+        }
+    };
+    until(&mut fixed, 2);
+    assert_eq!(walked(&fixed), Num::ZERO);
+    // The frame of tick 3 lets it go, so it walks from tick 4 on; the frame of tick 8 merges, and
+    // the stop holds from tick 9 on: 5 ticks.
+    until(&mut fixed, 7);
+    assert_eq!(owner(fixed.game()), Some(PlayerSlot::new(1)));
+    until(&mut fixed, 8);
+    assert_eq!(owner(fixed.game()), Some(PlayerSlot::new(0)));
+    let made = MatchUnits::of(fixed.game()).standing_at((0, 0, -15))[0];
+    let side = |unit| fixed.game().allegiance_of(unit);
+    assert_eq!(side(made), side(tank));
+    until(&mut fixed, 12);
+    assert_eq!(goal(fixed.game()), None);
+    let step = Num::ONE / Num::int(30);
+    assert_eq!(walked(&fixed), step * Num::int(5));
 }
 
 /// A trooper, which walks 1 m a second, and the trucks and the jeep of 2 riders, which drive
@@ -449,7 +537,7 @@ enter = { action = "enter", capacity = 2, riders = ["all:infantry"] }
 /// own`: Drop, of 3 troopers in trucks from Road_1, which leave, and Full, of 2 troopers and a
 /// jeep that starts full, from Road_1.
 const DELIVER: &str = r#"
-counters = 0
+counters = 1
 flags = 0
 names = 0
 sounds = []
@@ -457,7 +545,19 @@ groups = []
 teams = [
     { name = "Drop", team = "player_2", player = 1, units = [], reinforcement = { members = [{ unit_type = "trooper", count = 3 }], origin = 0, transport = "truck", transports_exit = true } },
     { name = "Full", team = "player_2", player = 1, units = [], reinforcement = { members = [{ unit_type = "trooper", count = 2 }, { unit_type = "jeep", count = 1 }], origin = 0, starts_full = true } },
+    { name = "Escort", team = "player_1", player = 0, units = [] },
 ]
+
+[[scripts]]
+name = "Hand over"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [0] }]]
+actions = [{ kind = "team_merge_into_team", params = [{ team = 1 }, { team = 2 }] }]
+actions_false = []
 
 [[scripts]]
 name = "Call"
@@ -470,6 +570,76 @@ conditions = [[{ kind = "condition_true" }]]
 actions = [
     { kind = "create_reinforcement_team", params = [{ team = 0 }, { waypoint = 1 }] },
     { kind = "create_reinforcement_team", params = [{ team = 1 }, { waypoint = 1 }] },
+    { kind = "set_timer", params = [0, 200] },
+]
+actions_false = []
+"#;
+
+/// A slab, which stands: 6 m along `x` and 2 m along `z` while it faces 0°.
+const SLAB: &str = r#"
+[units.slab]
+pools = ["life"]
+stats = { life = { base = 10 } }
+combat = { on_death = "despawn" }
+collision = { box = ["6", "2"] }
+"#;
+
+/// The field's scripts of `a_maps_scripts_turn_hold_and_hand_over_their_units`: Raiders, Enemy's,
+/// of Tank, and Heroes, Hero's, of none; the names Tank, 0, First, 1, Second, 2, and Third, 3.
+const HOLD: &str = r#"
+counters = 2
+flags = 0
+names = 4
+sounds = []
+groups = []
+teams = [
+    { name = "Raiders", team = "player_2", player = 1, units = [0] },
+    { name = "Heroes", team = "player_1", player = 0, units = [] },
+]
+
+[[scripts]]
+name = "Make"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "condition_true" }]]
+actions = [
+    { kind = "unit_spawn_named_location_orientation", params = [{ name = 1 }, { unit_type = "slab" }, { team = 0 }, { point = ["10", "5"] }, "90"] },
+    { kind = "unit_spawn_named_location_orientation", params = [{ name = 2 }, { unit_type = "slab" }, { team = 0 }, { point = ["14", "5"] }, "90"] },
+    { kind = "unit_spawn_named_location_orientation", params = [{ name = 3 }, { unit_type = "slab" }, { team = 0 }, { point = ["14", "5"] }, "90"] },
+    { kind = "named_set_held", params = [{ name = 0, unit = 0 }, true] },
+    { kind = "move_named_unit_to", params = [{ name = 0, unit = 0 }, { waypoint = 1 }] },
+    { kind = "set_timer", params = [0, 3] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Let go"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [0] }]]
+actions = [
+    { kind = "named_set_held", params = [{ name = 0, unit = 0 }, false] },
+    { kind = "set_timer", params = [1, 5] },
+]
+actions_false = []
+
+[[scripts]]
+name = "Hand over"
+active = true
+one_shot = true
+subroutine = false
+levels = [true, true, true]
+delay_frames = 0
+conditions = [[{ kind = "timer_expired", params = [1] }]]
+actions = [
+    { kind = "create_unnamed_on_team_at_waypoint", params = [{ unit_type = "dozer" }, { team = 0 }, { waypoint = 0 }] },
+    { kind = "team_merge_into_team", params = [{ team = 0 }, { team = 1 }] },
 ]
 actions_false = []
 "#;

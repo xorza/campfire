@@ -1,4 +1,3 @@
-use campfire_common::StableNumber;
 use campfire_script::{ApiBuilder, ApiHolder, Ctx, MemberDecl, ScriptValue, Unit};
 use campfire_sim::StableId;
 use campfire_values::UnitType;
@@ -28,10 +27,7 @@ impl InteractionApi {
              not receive",
         );
         api.call(container_of, |ctx: &mut Ctx, id: i64| {
-            let id = u64::try_from(id)
-                .ok()
-                .map(|bits| StableId::from(StableNumber::new(bits)));
-            Ok(id.map_or(ScriptValue::UNIT, |id| {
+            Ok(StableId::from_int(id).map_or(ScriptValue::UNIT, |id| {
                 InteractionColumn::container_of(ctx.view(), id)
             }))
         });

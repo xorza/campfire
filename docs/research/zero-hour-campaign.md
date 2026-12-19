@@ -20,3 +20,12 @@ Read on 18 December 2026 from GeneralsX (`CampaignManager.cpp`, `PlayerList.cpp`
 ## OpenRA's map players
 
 - **A map declares its players.** An OpenRA map's `map.yaml` lists its `Players`, each a `PlayerReference` of its `Name`, whether a person may take it (`Playable`), the `Bot` that plays it, its `Faction`, `Color`, `Team` and `Spawn`, each of them lockable, its `Allies` and `Enemies`, and whether it owns the world (`OwnsWorld`) or fights none (`NonCombatant`); each of its actors names its `Owner` among them, and a mission map lists its scripted players beside the playable one (read 2026-12-18, [`PlayerReference.cs`](https://github.com/OpenRA/OpenRA/blob/bleed/OpenRA.Game/Map/PlayerReference.cs)).
+
+## The scripts' spawns, holds and merges
+
+Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `Object.cpp` and `Locomotor.cpp` of GeneralsX.
+
+- `UNIT_SPAWN_NAMED_LOCATION_ORIENTATION` gives a unit's name, an object, a team, a point and an angle in radians, 115 times in the missions' maps, their scenes' and the Challenge's: the missions' props and scenes' objects, the ten tech artillery platforms of `md_gla05`'s levels, the five battleships of `md_usa02`, the six bomb trucks of `md_usa04`, and the five tanks and two hackers `md_chi03` gives on easy. The object stands at the point itself, its height the point's, turned to the angle. A point of a ground unit holds a height of 0 or its ground's; the scenes' objects stand above it, as `CINE_Raptors03` at 200.
+- `NAMED_SET_HELD` is in four missions and their scenes' maps: `md_usa01` and `md_gla01` hold props and stand-ins for the whole match, `md_gla04` three transport planes and a boat, and `md_usa04` holds one quad cannon through the first scene and lets it go at its end.
+- `TEAM_MERGE_INTO_TEAM` is in the maps 357 times: 200 between two teams of one player, 151 between two players' teams, 6 of a team no map declares, and none into or out of a team of the neutral side. Each unit's `setTeam` runs `onCapture`, which idles a unit whose player changes.
+- A unit of `DISABLED_HELD` is moved by no locomotor and by no group's order, turns its turret and fires at what its weapon reaches.

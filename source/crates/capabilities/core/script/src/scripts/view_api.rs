@@ -1,4 +1,3 @@
-use campfire_common::StableNumber;
 use campfire_geometry::{Placed, Shape};
 use campfire_math::Distance;
 use campfire_names::Filter;
@@ -170,10 +169,7 @@ impl ViewApi {
              script keeps its units by their ids from one call to the next",
         );
         api.call(unit, |ctx: &mut Ctx, id: i64| {
-            let id = u64::try_from(id)
-                .ok()
-                .map(|bits| StableId::from(StableNumber::new(bits)));
-            Ok(ctx.view().unit_value(id))
+            Ok(ctx.view().unit_value(StableId::from_int(id)))
         });
         let find = MemberDecl::call(
             "find",

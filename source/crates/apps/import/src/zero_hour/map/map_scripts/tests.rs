@@ -1,3 +1,5 @@
+use std::f32::consts::FRAC_PI_2;
+
 use campfire_units::MapPoint;
 
 use super::*;
@@ -23,6 +25,15 @@ fn real(value: f32) -> ScriptParam {
         kind: ParamType::Real,
         int: 0,
         real: value,
+        text: String::new(),
+    }
+}
+
+fn angle(radians: f32) -> ScriptParam {
+    ScriptParam::Value {
+        kind: ParamType::Angle,
+        int: 0,
+        real: radians,
         text: String::new(),
     }
 }
@@ -481,7 +492,8 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
 fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
     // A decimal where the kind reads a whole number, a parameter short, one too many, a fade's
     // level past 1, a fade's negative frames, a negative volume, a random timer's negative
-    // seconds, and a timer's frames past an `i32`.
+    // seconds, a timer's frames past an `i32`, a point past the world's bound, an angle past the
+    // game's turns, and a point for a value or a value for a point.
     let fade = |level: f32, frames: i32| {
         call(
             "CAMERA_FADE_MULTIPLY",
@@ -495,10 +507,26 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         )
     };
     let wall = || param(ParamType::Unit, 0, "Wall");
+    let spawn = |point, angle| {
+        call(
+            "UNIT_SPAWN_NAMED_LOCATION_ORIENTATION",
+            vec![
+                wall(),
+                param(ParamType::ObjectType, 0, "Wall"),
+                param(ParamType::Team, 0, "Walls"),
+                point,
+                angle,
+            ],
+        )
+    };
     let refused = [
         call("NAMED_DAMAGE", vec![wall(), real(0.0)]),
         call("NAMED_DAMAGE", vec![wall()]),
         call("NAMED_KILL", vec![wall(), wall()]),
+        spawn(ScriptParam::Point([f32::MAX, 0.0, 0.0]), angle(0.0)),
+        spawn(ScriptParam::Point([0.0; 3]), angle(f32::INFINITY)),
+        spawn(angle(0.0), angle(0.0)),
+        call("NAMED_KILL", vec![ScriptParam::Point([0.0; 3])]),
         fade(1.5, 0),
         fade(1.0, -1),
         call(
@@ -846,6 +874,22 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
             vec![team_named("Raiders"), team_named("Convoy")],
         ),
         call("MOVE_NAMED_UNIT_TO", vec![lead(), at("Start")]),
+        // (120.5, 30.25) east and north, 7 up, is (120.5, −30.25) of the engine's ground, and
+        // −π/2 radians −90°, as its `f32` holds it.
+        call(
+            "UNIT_SPAWN_NAMED_LOCATION_ORIENTATION",
+            vec![
+                lead(),
+                of_type("Humvee"),
+                team_named("Convoy"),
+                ScriptParam::Point([120.5, 30.25, 7.0]),
+                angle(-FRAC_PI_2),
+            ],
+        ),
+        call(
+            "NAMED_SET_HELD",
+            vec![lead(), param(ParamType::Boolean, 1, "")],
+        ),
     ];
     let players = [MapPlayerData {
         name: "The_Player".to_owned(),
@@ -916,6 +960,17 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
             &[lead(), path("road")],
             &[of_team(1), of_team(0)],
             &[lead(), at(0)],
+            &[
+                lead(),
+                humvee(),
+                of_team(0),
+                MapParam::Point(PointParam {
+                    point: [Num::int(120) + Num::HALF, -(Num::int(30) + Num::HALF / 2)]
+                }),
+                // The `f32` nearest π/2 is 90.0000025°, 42 steps of 2⁻²⁴ past 90.
+                MapParam::Decimal(-(Num::int(90) + Num::from_bits(42))),
+            ],
+            &[lead(), MapParam::Bool(true)],
         ]
     );
 }

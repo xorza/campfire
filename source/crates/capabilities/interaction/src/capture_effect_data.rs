@@ -2,12 +2,12 @@ use campfire_actions::{
     EffectData, EffectError, EffectResolveCx, EffectRuleCx, ListedAt, ListedEffect, ListedEffects,
     ListedSpec,
 };
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_declarations::{BookError, Listed};
 use campfire_script::{
     ApiBuilder, ApiVersion, CallError, Ctx, Frame, MemberDecl, Status, Unit, View,
 };
-use campfire_sim::Capability;
+use campfire_sim::{Capability, StableId};
 use campfire_values::{Allegiance, Number, Team};
 use serde::Deserialize;
 
@@ -17,7 +17,8 @@ use crate::interaction_effect::InteractionEffect;
 /// owner and team as its action began, or the mode's team `team` with no player when that is
 /// given; nothing to a unit of that side already, or to a container of `capture`, which takes its
 /// riders' side (04-capabilities/interaction.md, A capture is an effect).
-/// `ctx.capture(unit, by)` gives `unit` the side of `by`.
+/// `ctx.capture(unit, by)` gives `unit` the side of `by`, and `ctx.capture(id, player)` the unit
+/// of `id`, in the world or inside a container, the side of `player`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaptureEffectData {
@@ -40,9 +41,10 @@ impl Listed for CaptureEffectData {
     fn api(api: &mut ApiBuilder<'_>) {
         let capture = MemberDecl::call(
             "capture",
-            &[&["unit", "by"]],
-            "gives `unit` the side of `by`, its player and team; nothing to a unit of that side, \
-             or to a container that takes its riders' side",
+            &[&["unit", "by"], &["id", "player"]],
+            "gives `unit` the side of the unit `by`, its player and team, or the unit of the \
+             stable id `id`, one inside a container too, that of `player`; nothing to a unit of \
+             that side, a container that takes its riders' side, or an id of no unit",
         );
         api.call(capture, |ctx: &mut Ctx, unit: Unit, by: Unit| {
             let side = by.read(|row| Allegiance {
@@ -53,6 +55,18 @@ impl Listed for CaptureEffectData {
                 unit: unit.id,
                 side,
             })
+        })
+        .call(capture, |ctx: &mut Ctx, id: i64, player: PlayerSlot| {
+            let Some(unit) = StableId::from_int(id) else {
+                return Ok(());
+            };
+            let names = ctx.view().names();
+            let teams = names.teams().expect("a match of players has teams");
+            let side = Allegiance {
+                team: teams.of(player).expect("a player plays on a team"),
+                owner: Some(player),
+            };
+            ctx.queue(InteractionEffect::Capture { unit, side })
         });
     }
 }

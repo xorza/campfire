@@ -64,7 +64,7 @@ use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
-use crate::zero_hour::map::map_scripts::{MapScriptsFile, NamedSound};
+use crate::zero_hour::map::map_scripts::{MapScripts, MapScriptsFile, NamedSound};
 use crate::zero_hour::map::road_pieces::RoadPieces;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -245,6 +245,7 @@ impl<'r> GameWrite<'r> {
         let start = SkirmishStart::of(game, &mut names)?;
         let beacons = BeaconImport::of(game, &mut names, &mut stores.losses)?;
         start.declare(&mut stores.modifiers)?;
+        MapScripts::declare(&mut stores.modifiers)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();
         let cx = ProductionCx {

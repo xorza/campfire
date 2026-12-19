@@ -13,12 +13,16 @@ use serde::Serialize;
 
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::map::map_object::MapObject;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 use crate::zero_hour::format::map::map_side::MapSide;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
+use crate::zero_hour::looks::axes;
 use crate::zero_hour::map::map_players::MapPlayers;
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
 
 /// The scripts a match of a map runs, as its data file holds them, in the order a frame runs
 /// them, their groups, how many counters and timers they name, how many flags, how many names
@@ -91,7 +95,8 @@ pub(crate) struct CallEntry {
 /// name, a table `{ name = <place>, unit = <place> }`; a player, by its place among the map's
 /// players, a table `{ player = <place> }`; a team, by its place among the map's teams, a table
 /// `{ team = <place> }`; a waypoint, by its place among the map's markers of `waypoint`, a table
-/// `{ waypoint = <place> }`; a path's label, a table `{ path = "<label>" }`; a unit type, a table
+/// `{ waypoint = <place> }`; a point of the engine's ground, a table `{ point = [<x>, <z>] }`, its
+/// height dropped; an angle, a decimal of degrees from `x`; a path's label, a table `{ path = "<label>" }`; a unit type, a table
 /// `{ unit_type = "<type>" }`; a name of nothing of the map, as the original names it, a table
 /// `{ lost = "<name>" }`, which names no place; or the places of the script and the group a
 /// script's name names, a table of `script` and `group`, each absent where none holds the name.
@@ -106,6 +111,7 @@ pub(crate) enum MapParam {
     Player(PlayerPlace),
     Team(TeamPlace),
     Waypoint(WaypointPlace),
+    Point(PointParam),
     Path(PathLabel),
     Type(TypeName),
     Lost(LostName),
@@ -132,6 +138,12 @@ pub(crate) struct TeamPlace {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct WaypointPlace {
     pub(crate) waypoint: i64,
+}
+
+/// A point on the engine's ground plane, its `x` and `z`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct PointParam {
+    pub(crate) point: [Num; 2],
 }
 
 /// The label of a path of waypoints, in lower case, as their markers' `labels` hold it
@@ -316,10 +328,10 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 73] = {
+    pub(crate) const RUN: [RunKind; 75] = {
         use ParamType::{
-            Boolean, Comparison, Counter, Flag, Int, ObjectType, Real, Relation, Script,
-            ScriptSubroutine, Side, Sound, Team, Unit, Waypoint, WaypointPath,
+            Angle, Boolean, Comparison, Counter, Flag, Int, ObjectType, Point, Real, Relation,
+            Script, ScriptSubroutine, Side, Sound, Team, Unit, Waypoint, WaypointPath,
         };
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
         const fn kind(name: &'static str, params: &'static [ParamType]) -> RunKind {
@@ -370,6 +382,10 @@ impl MapScripts {
                 "create_unnamed_on_team_at_waypoint",
                 &[ObjectType, Team, Waypoint],
             ),
+            kind(
+                "unit_spawn_named_location_orientation",
+                &[Unit, ObjectType, Team, Point, Angle],
+            ),
             kind("create_reinforcement_team", &[Team, Waypoint]),
             kind("team_delete", &[Team]),
             kind("team_merge_into_team", &[Team, Team]),
@@ -384,6 +400,7 @@ impl MapScripts {
             kind("named_follow_waypoints_exact", &[Unit, WaypointPath]),
             kind("team_stop", &[Team]),
             kind("named_stop", &[Unit]),
+            kind("named_set_held", &[Unit, Boolean]),
             kind("team_hunt", &[Team]),
             kind("named_hunt", &[Unit]),
             kind("team_stop_and_disband", &[Team]),
@@ -471,6 +488,16 @@ impl MapScripts {
             )
         })
         .collect()
+    }
+
+    /// The modifier a script's hold gives a unit, and the tag it grants, which blocks its moves.
+    const HELD: &str = "held";
+
+    /// Gives the mode the modifier of a script's hold (campaign.md, A hold is a modifier).
+    pub(crate) fn declare(modifiers: &mut ModeModifiers) -> Result<(), ModifierClash> {
+        let held = DeclaredName::new(Self::HELD).expect("the hold's modifier is a declared name");
+        let modifier = ImportedModifier::tagged(&held);
+        modifiers.insert(ModifierSource::MapScript, held, modifier)
     }
 
     /// The frames of a second (`LOGICFRAMES_PER_SECOND`), as a script's delay counts them.
@@ -869,7 +896,10 @@ impl MapScripts {
             });
         };
         let refused = || MapError::ScriptParam(script.to_owned());
-        let typed = |(param, &want): (&ScriptParam, &ParamType)| matches!(param, ScriptParam::Value { kind, .. } if *kind == want);
+        let typed = |(param, &want): (&ScriptParam, &ParamType)| match param {
+            ScriptParam::Point(_) => want == ParamType::Point,
+            ScriptParam::Value { kind, .. } => *kind == want,
+        };
         if call.params.len() != run.params.len() || !call.params.iter().zip(run.params).all(typed) {
             return Err(refused());
         }
@@ -877,19 +907,30 @@ impl MapScripts {
         let lost = |text: &String| MapParam::Lost(LostName { lost: text.clone() });
         let mut params = Vec::with_capacity(call.params.len());
         for param in &call.params {
-            let ScriptParam::Value {
-                kind,
-                int,
-                real,
-                text,
-            } = param
-            else {
-                return Err(refused());
+            let (kind, int, real, text) = match param {
+                ScriptParam::Point([x, y, _]) => {
+                    let ground = [x, y].map(|axis| game_float::to_num(*axis).ok());
+                    let [Some(x), Some(y)] = ground else {
+                        return Err(refused());
+                    };
+                    let point = axes::ground([x, y]).ok_or_else(refused)?;
+                    params.push(MapParam::Point(PointParam { point }));
+                    continue;
+                }
+                ScriptParam::Value {
+                    kind,
+                    int,
+                    real,
+                    text,
+                } => (kind, int, real, text),
             };
             params.push(match kind {
                 ParamType::Int => MapParam::Int(i64::from(*int)),
                 ParamType::Real => {
                     MapParam::Decimal(game_float::to_num(*real).map_err(|_| refused())?)
+                }
+                ParamType::Angle => {
+                    MapParam::Decimal(MapObject::degrees_of(*real).ok_or_else(refused)?)
                 }
                 ParamType::Comparison => {
                     let at = usize::try_from(*int).map_err(|_| refused())?;

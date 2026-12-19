@@ -475,6 +475,43 @@ fn take_input(ctx, player, name, value) {
 }
 
 #[test]
+fn a_search_for_room_and_a_spawn_take_a_bodys_angle() {
+    // A crate of 2 by 2 m at (0, 0), and a slab of 4 by 2 m near (3, 0), 1 m clear: unturned, its
+    // 2 m and 1 m of gap reach x = 0, past the crate's side at 1, so it stands at (4, 0); turned to
+    // 90°, its 1 m and the gap reach x = 1, which touches, so it stands at (3, 0)
+    // (04-capabilities/navigation.md, A script finds room near a point).
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    ctx.spawn_unit("crate", "a", vector(0, 0, 0));
+    let at = vector(3, 0, 0);
+    if value == "unturned" {
+        ctx.spawn_unit("slab", "a", ctx.room_near("slab", at, 1, 4));
+    } else {
+        ctx.spawn_unit("slab", "a", ctx.room_near("slab", at, 1, 4, 90), 90);
+    }
+}
+"#;
+    let mut set = mode_packages(&format!("{script}{PICKING}"));
+    set.edit(
+        UNITS,
+        Edit::Append(
+            "\n[units.slab]\npools = [\"health\"]\nstats = { health = { base = 10 } }\n\
+         combat = { on_death = \"stay\" }\ncollision = { box = [\"4\", \"2\"] }\n",
+        ),
+    );
+    for (value, x, degrees) in [("unturned", 4, 0), ("turned", 3, 90)] {
+        let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+        Mode::tick_inputs(&mut game, &[(0, input("phase", value))]);
+        assert!(Mode::failures(&mut game).is_empty(), "{value}");
+        let mut bodies = game.query_filtered::<(&StableId, &Position, &Facing), With<Body>>();
+        let slab = bodies.iter(&game).max_by_key(|(id, ..)| **id);
+        let (_, at, facing) = slab.expect("the slab, spawned last");
+        assert_eq!(at.get(), Vec3::from((x, 0, 0)), "{value}");
+        assert_eq!(facing.degrees(), Num::int(degrees), "{value}");
+    }
+}
+
+#[test]
 fn a_search_for_room_keeps_a_way_for_a_walker() {
     // A hauler of 1.5 m walks, the ground's widest walker, and a U of crates of 2 by 2 m stands
     // from x = 1 to 9 and z = −5 to 3, open at z = 3 from x = 3 to 7. Inside it a hauler stands

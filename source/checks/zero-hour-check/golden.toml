@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "f2c9e3901c67ec1f6d00a0e5062fdd42fcb2c9efe6cb85925d5c2c5ff1b5e46b"
-rules = "c28effe72ed382ed02286455da204576bcf2f17805c66cd9b98f093d80d0e512"
+game = "736bb96ff335405e396991abe5db9509304687d739204eb89e95a9f43d39c599"
+rules = "36f43d8b02ac8d0647449f22707f0f1608a347abab48308a369ffc1e37784495"
 
 [map]
 heights = [270, 340]
@@ -15,8 +15,8 @@ object_looks = 22
 markers = 33
 walls = 418
 grid = [68, 85]
-seers = 678
-trainable = 242
+seers = 682
+trainable = 243
 untrainable = 0
 perks = 73
 learnable = 69
@@ -46,18 +46,18 @@ towers = 52
 dropped = [0, 0, 0, 2]
 
 [looks]
-varied = 1021
+varied = 1027
 empty = 188
-states = 19677
+states = 19765
 untested = 156
 night = 15
 snowy = 17
-animations = 2762
+animations = 2767
 dropped_animations = [48, 0, 1]
 dropped_states = [317, 24, 0]
-tired = 111
-suspended = 109
-ridden = [150, 273]
+tired = 112
+suspended = 110
+ridden = [150, 274]
 
 [ranger]
 stands = ["airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_sta", "airngr_skl.airngr_ida", "airngr_skl.airngr_idb"]
@@ -68,16 +68,16 @@ dies = ["airngr_skl.airngr_dta", "airngr_skl.airngr_dtb"]
 [produced]
 trains = 245
 builds = 181
-sells = 188
+sells = 189
 dropped = [0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 0]
 casts = 247
-powers_dropped = [13, 5, 0, 0, 0, 1, 0, 18, 0, 3, 1, 1, 1, 3, 8, 1, 0, 3, 3, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0, 27, 5, 0, 1, 0, 0, 0, 9, 0, 0, 1, 1, 3, 3, 0, 1, 3, 0, 2, 0, 2, 0, 3, 0, 0, 0, 0, 0, 1, 0, 0, 2]
+powers_dropped = [13, 5, 0, 0, 0, 1, 0, 18, 0, 3, 1, 1, 1, 3, 8, 1, 0, 3, 3, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 27, 5, 0, 1, 0, 0, 0, 9, 0, 0, 1, 1, 3, 3, 0, 1, 3, 0, 2, 0, 2, 0, 3, 0, 0, 0, 0, 0, 1, 0, 0, 2]
 rebuilds = 56
 holes_dropped = [0, 0, 57, 0, 1]
 
 [upgraded]
 researches = 72
-entries = 1844
+entries = 1851
 dropped = [0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]
 
 [supplied]
@@ -89,16 +89,16 @@ hacks = 5
 dropped = [0, 0, 0, 2, 0, 0, 0, 0, 0, 5, 1, 5, 5, 5, 5, 5, 0]
 
 [contained]
-transports = 77
+transports = 78
 garrisons = 205
 parachutes = 3
 fire_points = 159
-riders = 373
+riders = 374
 dropped = [0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 4, 4]
 
 [crates]
 pickups = 9
-dying = 332
+dying = 333
 dropped = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0]
 
 [stealth]
@@ -109,7 +109,7 @@ ranged = 41
 dropped = [0, 0, 0, 0, 0, 0]
 
 [heals]
-regenerating = 54
+regenerating = 55
 healing = 75
 rider_healing = 45
 whole_healing = 15
@@ -123,22 +123,22 @@ dropped = [0, 0, 0, 0, 0, 0, 1]
 systems = 829
 lists = 410
 textures = 68
-fires = 193
+fires = 194
 hits = 3
 trails = 51
-ends = 82
-deaths = 1113
-bones = 2469
-staged = 640
-spreading = 381
+ends = 83
+deaths = 1120
+bones = 2474
+staged = 645
+spreading = 383
 dropped = [0, 0, 6, 0, 12, 0, 0, 0, 26, 5, 0, 5, 0, 0, 0, 0, 0, 6, 49, 9, 0, 23, 77, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0]
 
 [panel]
 icons = 742
 keys = 742
 cursors = 42
-panels = 565
-places = 3040
+panels = 568
+places = 3054
 commands = 8
 dropped = [1, 2, 2, 0, 0, 4, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0]
 
@@ -167,8 +167,8 @@ lobby = 14
 [sounds]
 sounds = 811
 lists = 278
-fires = 196
-voiced = 571
+fires = 197
+voiced = 574
 files = 2572
 tracks = 33
 playlists = 13
@@ -190,10 +190,10 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56853
-dropped = [3328, 27, 11, 7623, 13]
+dropped = [3299, 27, 11, 7623, 13]
 
 [fought]
-weapons = 306
+weapons = 307
 dropped = [0, 0, 9, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 3, 2, 12, 0, 0, 0, 0, 0, 0, 2, 4, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]
 armors = 53
 kinds = 38
@@ -202,10 +202,10 @@ wounded = 0
 second_lives = 5
 preferring = 20
 unpreferred = 14
-retaliating = 320
+retaliating = 321
 pulsing = 30
 exclusive = 4
-flammable = 755
+flammable = 759
 unflammable = 0
 assisting = 4
 unassisting = 1
@@ -213,9 +213,9 @@ decoying = 27
 undecoyed = [0, 0, 0, 0]
 
 [driven]
-movers = [65, 151, 161, 10, 32, 40]
-hurt = 371
-modifiers = 39
+movers = [65, 151, 162, 10, 32, 40]
+hurt = 372
+modifiers = 40
 unturning = 0
 uncorrected = 81
 sets = 5
@@ -1914,7 +1914,7 @@ pairs = 189
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 123430
+mode = 124885
 ai = 0
 bot = 0
 
