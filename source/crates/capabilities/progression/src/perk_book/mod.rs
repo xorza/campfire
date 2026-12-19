@@ -10,6 +10,7 @@ use campfire_values::{
     ModifierId, NameId, Named, Names, PackageIndex, PerkId, TrackId, UnknownName,
 };
 
+use crate::barred_perk::BarredPerk;
 use crate::error::PerkError;
 use crate::experience::Experience;
 use crate::mode_perks_data::ModePerksData;
@@ -44,11 +45,13 @@ struct PerkLevel {
     level: Level,
 }
 
-/// What a learn of a perk reads of its player: the perks it has, in order, its points, none in a
-/// mode whose player tracks give none, and its experience, none in a mode of no player track.
+/// What a learn of a perk reads of its player: the perks it has and those it may not learn, each
+/// in order, its points, none in a mode whose player tracks give none, and its experience, none in
+/// a mode of no player track.
 #[derive(Debug, Clone, Copy)]
 pub struct Learner<'a> {
     pub perks: &'a [PerkId],
+    pub barred: &'a [BarredPerk],
     pub points: Option<u32>,
     pub experience: Option<&'a Experience>,
 }
@@ -70,8 +73,9 @@ impl PerkBook {
     }
 
     /// What a learn of `perk` costs, the points the player spends: none for a perk no player
-    /// learns, when `held` holds it already, its level on the perk's track is short of the one it
-    /// needs, it lacks one of the perks it requires, or its points are short of the cost.
+    /// learns, when `held` holds it already or is barred from it, its level on the perk's track is
+    /// short of the one it needs, it lacks one of the perks it requires, or its points are short of
+    /// the cost.
     pub fn learn_cost(&self, perk: PerkId, held: Learner<'_>) -> Option<u32> {
         let at = self.perk(perk);
         let cost = at.cost?.get();
@@ -84,7 +88,10 @@ impl PerkBook {
         });
         let required = at.requires.iter().all(|&required| has(required));
         let afforded = held.points.is_some_and(|points| points >= cost);
-        (!has(perk) && reached && required && afforded).then_some(cost)
+        let barred = held
+            .barred
+            .binary_search_by_key(&perk, |barred| barred.perk);
+        (!has(perk) && barred.is_err() && reached && required && afforded).then_some(cost)
     }
 
     fn perk(&self, perk: PerkId) -> &Perk {

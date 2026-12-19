@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting};
+use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting, UnitCommand};
 use campfire_airfields::AirfieldData;
 use campfire_client_files::{ActionDoor, DoorDrive};
 use campfire_codec::{TomlTable, TomlValue};
@@ -35,6 +35,7 @@ use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::uplink_frames::UplinkFrames;
+use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::combat_import::converted_shot::{ConvertedShot, WeaponShot};
 use crate::zero_hour::stages::combat_import::strike_detonations::StrikeDetonations;
 use crate::zero_hour::stages::laid_field::LaidField;
@@ -54,6 +55,9 @@ use crate::zero_hour::stages::production_import::power_cast::PowerCast;
 use crate::zero_hour::stages::production_import::power_import::{MadePower, PowerImport};
 use crate::zero_hour::stages::production_import::power_strike::{
     PowerStrike, StrafeShot, StrikeDrop, StrikeGas, StrikeMissile, StrikeParadrop,
+};
+use crate::zero_hour::stages::production_import::script_button::{
+    ButtonGives, ButtonOrders, NamedOrder, ScriptButton,
 };
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
@@ -110,6 +114,8 @@ pub(crate) struct ProductionImport {
     /// The actions each producer's upgraded command sets alone make, which its base does not
     /// make, as its own set is what it starts with (09-zero-hour.md, A base start).
     upgraded_actions: BTreeMap<TypeName, BTreeSet<DeclaredName>>,
+    /// The types it visits of each command set, by its name, their own.
+    of_sets: BTreeMap<String, Vec<TypeName>>,
 }
 
 /// A button of a command set, by its name in `CommandButton.ini`.
@@ -281,9 +287,12 @@ impl ProductionImport {
     /// The trains, builds and supply of `cx`'s rules, from the unit types its names hold, each type
     /// a converted button makes or its variations hold, a building frees, or its object's
     /// prerequisites name, named there, and its own command set's buttons and supply converted in
-    /// turn, of the points its additions give. An error for a type a button makes or requires
-    /// whose name another object took.
-    pub(crate) fn of<'r>(mut cx: ProductionCx<'r, '_>) -> Result<Self, ZeroHourError> {
+    /// turn, of the points its additions give, and the buttons of `added`, those the maps' scripts
+    /// add. An error for a type a button makes or requires whose name another object took.
+    pub(crate) fn of<'r>(
+        mut cx: ProductionCx<'r, '_>,
+        added: &BTreeSet<ScriptButton>,
+    ) -> Result<Self, ZeroHourError> {
         let rules = cx.rules;
         let mut import = Self::default();
         let mut queued: VecDeque<NamedObject<'r>> = cx.names.typed_objects().into();
@@ -319,6 +328,16 @@ impl ProductionImport {
                         button,
                         action,
                     );
+                }
+            }
+            if let Some(set) = set {
+                let of_set = import.of_sets.entry(set.to_owned()).or_default();
+                of_set.push(producer.name.clone());
+                let added =
+                    (added.iter()).filter(|added| Self::set_of(rules, &added.object) == Some(set));
+                for button in added {
+                    let unit = import.add_button(&mut cx, &producer, set, button);
+                    made.extend(unit.map_err(NameError::from)?);
                 }
             }
             made.extend(
@@ -444,6 +463,111 @@ impl ProductionImport {
         }
         let disabled = SupplyDropCause::OverTimeDisabled;
         cx.stores.losses.drop(Dropped::of(name, disabled));
+    }
+
+    /// The command set of the template `object`.
+    fn set_of<'r>(rules: &'r ZeroHourRules, object: &str) -> Option<&'r str> {
+        let object = rules.objects.named(object)?;
+        object.build().command_set.as_deref()
+    }
+
+    /// Converts `added`, a button a map's script adds to the panel of `producer`, of the set `set`,
+    /// when the set holds it not: its action, which no player may order until the script runs, at
+    /// its place where the set holds none there, else at the first the set holds none at
+    /// (campaign.md, An added button waits barred); the object of the unit type it makes.
+    fn add_button<'r>(
+        &mut self,
+        cx: &mut ProductionCx<'r, '_>,
+        producer: &NamedObject<'r>,
+        set: &str,
+        added: &ScriptButton,
+    ) -> Result<Option<NamedObject<'r>>, NameClash> {
+        let rules = cx.rules;
+        let held: BTreeMap<u8, &str> = rules.sets.buttons(set).into_iter().flatten().collect();
+        let (Some(place), Some(button)) = (added.place, rules.buttons.get(&added.button)) else {
+            return Ok(None);
+        };
+        if held.values().any(|&name| name == added.button) {
+            return Ok(None);
+        }
+        let ButtonMade { action, unit } = self.button(cx, producer, &added.button)?;
+        let Some(action) = action else {
+            return Ok(unit);
+        };
+        let additions = cx.stores.additions.type_mut(&producer.name);
+        additions.barred.push(action.clone());
+        // The place past the panel's last, which drops the button, of a panel with none free.
+        let free = (1..=PanelButtons::PLACES).find(|place| !held.contains_key(place));
+        let place = if held.contains_key(&place) {
+            free.unwrap_or(PanelButtons::PLACES + 1)
+        } else {
+            place
+        };
+        self.panel.place(
+            &mut cx.stores.losses,
+            &rules.strings,
+            &producer.name,
+            (place, &added.button),
+            button,
+            Some(action),
+        );
+        Ok(unit)
+    }
+
+    /// What the button `named` of a map's script orders, of each type whose command set is its
+    /// template's, as a script's change of a set changes every such type's panel
+    /// (`GameLogic::setControlBarOverride`), and what the button at its place does, of one it adds.
+    pub(crate) fn script_button(
+        &self,
+        rules: &ZeroHourRules,
+        named: &ScriptButton,
+    ) -> ButtonOrders {
+        let Some(set) = Self::set_of(rules, &named.object) else {
+            return ButtonOrders::default();
+        };
+        let mut buttons = rules.sets.buttons(set).into_iter().flatten();
+        let replaced = (named.place)
+            .and_then(|place| buttons.find(|&(at, _)| at == place))
+            .filter(|&(_, held)| held != named.button);
+        ButtonOrders {
+            orders: self.orders(rules, set, &named.button),
+            replaced: replaced.map_or_else(Vec::new, |(_, held)| self.orders(rules, set, held)),
+        }
+    }
+
+    /// What the button `name` orders of each type of the command set `set`: the action it made, or
+    /// its command, of those a player may be barred from.
+    fn orders(&self, rules: &ZeroHourRules, set: &str, name: &str) -> Vec<NamedOrder> {
+        let Some(button) = rules.buttons.get(name) else {
+            return Vec::new();
+        };
+        let command = match button.command {
+            ButtonCommand::Sell => Some(UnitCommand::Sell),
+            ButtonCommand::AttackMove => Some(UnitCommand::AttackMove),
+            ButtonCommand::Guard => Some(UnitCommand::Guard),
+            _ => None,
+        };
+        // What an AI asks its set for: a unit to train (`BuildAssistant::isPossibleToMakeUnit`) and
+        // an upgrade (`Object::canProduceUpgrade`).
+        let bots = matches!(
+            button.command,
+            ButtonCommand::UnitBuild | ButtonCommand::PlayerUpgrade | ButtonCommand::ObjectUpgrade
+        );
+        (self.of_sets.get(set).into_iter().flatten())
+            .filter_map(|producer| {
+                let gives = match command {
+                    Some(command) => ButtonGives::Command { command },
+                    None => ButtonGives::Action {
+                        action: self.panel.made_of(producer, name)?,
+                    },
+                };
+                Some(NamedOrder {
+                    unit_type: producer.declared().clone(),
+                    gives,
+                    bots,
+                })
+            })
+            .collect()
     }
 
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
@@ -1143,6 +1267,7 @@ mod power_level;
 mod power_spawn;
 mod power_steal;
 mod power_strike;
+pub(crate) mod script_button;
 mod strike_list;
 mod switch_cast;
 mod switch_import;

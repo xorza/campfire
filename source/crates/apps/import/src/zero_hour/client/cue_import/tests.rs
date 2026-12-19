@@ -1,3 +1,5 @@
+use campfire_actions::UnitCommand;
+
 use super::*;
 use crate::zero_hour::format::csf::string_table::samples::csf;
 use crate::zero_hour::format::ini::audio_ini::AudioIni;
@@ -5,6 +7,7 @@ use crate::zero_hour::format::mp3::samples::mp3;
 use crate::zero_hour::format::wav::samples::wav;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::samples::declared;
+use crate::zero_hour::stages::production_import::script_button::{ButtonGives, NamedOrder};
 
 /// A map's file of `cues` and no script.
 fn file(sounds: &[&str], music: &[&str], captions: &[&str]) -> MapScriptsFile<ScriptCues> {
@@ -19,6 +22,8 @@ fn file(sounds: &[&str], music: &[&str], captions: &[&str]) -> MapScriptsFile<Sc
             sounds: names(sounds),
             music: names(music),
             captions: names(captions),
+            buttons: Vec::new(),
+            sciences: Vec::new(),
         },
         teams: Vec::new(),
         regards: Vec::new(),
@@ -80,7 +85,40 @@ fn the_maps_cues_are_made_once_a_speech_with_its_subtitle_and_the_rest_are_lost(
     let shown = MadeOrLost::Made(NamedCaption {
         caption: caption.clone(),
     });
-    let named = import.name(first).cues;
+    // The first map's script takes a button, and a science of a perk and one of none.
+    let mut first = first;
+    let tank = ScriptButton {
+        object: "Factory".to_owned(),
+        button: "Command_Tank".to_owned(),
+        place: None,
+    };
+    first.cues.buttons = vec![tank.clone()];
+    first.cues.sciences = ["SCIENCE_Drill", "SCIENCE_Gone"].map(str::to_owned).into();
+    let sale = ButtonOrders {
+        orders: vec![NamedOrder {
+            unit_type: declared("factory"),
+            gives: ButtonGives::Command {
+                command: UnitCommand::Sell,
+            },
+            bots: false,
+        }],
+        replaced: Vec::new(),
+    };
+    let order = |button: &ScriptButton| {
+        assert_eq!(button, &tank);
+        sale.clone()
+    };
+    let perk = |science: &str| (science == "SCIENCE_Drill").then(|| declared("drill"));
+    let named = import.name(first, order, perk).cues;
+    assert_eq!(named.buttons, std::slice::from_ref(&sale));
+    let drill = declared("drill");
+    assert_eq!(
+        named.perks,
+        [
+            MadeOrLost::Made(NamedPerk { perk: drill }),
+            MadeOrLost::Lost(lost("SCIENCE_Gone"))
+        ]
+    );
     assert_eq!(
         named.sounds,
         [brief.clone(), MadeOrLost::Lost(lost("Gone"))]
@@ -98,7 +136,7 @@ fn the_maps_cues_are_made_once_a_speech_with_its_subtitle_and_the_rest_are_lost(
         [shown.clone(), MadeOrLost::Lost(lost("MAP:None"))]
     );
     // The second map's label is the first's in another case.
-    let named = import.name(second).cues;
+    let named = import.name(second, order, perk).cues;
     let plain = MadeOrLost::Made(NamedSound {
         sound: declared("plain"),
         ms: 250,

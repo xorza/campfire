@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "3b3d554fc511999c8a487c2a1256f6d2bee46fdbfc418bd49b521dea28a0479f"
-rules = "cf278bfedd18368530af926387dd40835516368024246290a7daedb1c714577c"
+game = "3a8d92572308befd41d522f888721627a67621b8c7d44f139439dcb993c7f1b5"
+rules = "1f4e41e48e62e3cd7853a4506a53b68b48d267b06247dc2204c65a1d36cfa2cc"
 
 [map]
 heights = [270, 340]
@@ -138,7 +138,7 @@ icons = 742
 keys = 742
 cursors = 42
 panels = 568
-places = 3054
+places = 3055
 commands = 8
 dropped = [1, 2, 2, 0, 0, 4, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0]
 
@@ -190,7 +190,7 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56275
-dropped = [1545, 30, 11, 7623, 13, 80]
+dropped = [1502, 30, 11, 7623, 13, 80]
 
 [fought]
 weapons = 307
@@ -443,6 +443,7 @@ no_region = 0
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
+barred = 0
 
 [base.drops.production]
 no_unit = 0
@@ -452,6 +453,7 @@ no_room = 0
 no_rally = 0
 hidden = 0
 no_sale = 0
+barred = 0
 
 [base.drops.progression]
 no_unit = 0
@@ -491,6 +493,7 @@ no_region = 0
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
+barred = 0
 
 [base.drops.production]
 no_unit = 0
@@ -500,6 +503,7 @@ no_room = 0
 no_rally = 0
 hidden = 0
 no_sale = 0
+barred = 0
 
 [base.drops.progression]
 no_unit = 0
@@ -555,6 +559,7 @@ no_region = 0
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
+barred = 0
 
 [attack.drops.production]
 no_unit = 0
@@ -564,6 +569,7 @@ no_room = 0
 no_rally = 0
 hidden = 0
 no_sale = 0
+barred = 0
 
 [attack.drops.progression]
 no_unit = 0
@@ -603,6 +609,7 @@ no_region = 0
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
+barred = 0
 
 [attack.drops.production]
 no_unit = 0
@@ -612,6 +619,7 @@ no_room = 0
 no_rally = 0
 hidden = 0
 no_sale = 0
+barred = 0
 
 [attack.drops.progression]
 no_unit = 0
@@ -733,6 +741,7 @@ no_region = 0
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
+barred = 0
 
 [skirmish_ai_bases.drops.production]
 no_unit = 0
@@ -742,6 +751,7 @@ no_room = 0
 no_rally = 0
 hidden = 0
 no_sale = 0
+barred = 0
 
 [skirmish_ai_bases.drops.progression]
 no_unit = 0
@@ -781,6 +791,7 @@ no_region = 0
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
+barred = 0
 
 [skirmish_ai_bases.drops.production]
 no_unit = 0
@@ -790,6 +801,7 @@ no_room = 0
 no_rally = 0
 hidden = 0
 no_sale = 0
+barred = 0
 
 [skirmish_ai_bases.drops.progression]
 no_unit = 0
@@ -829,6 +841,7 @@ no_region = 0
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
+barred = 0
 
 [skirmish_ai_bases.drops.production]
 no_unit = 0
@@ -838,6 +851,7 @@ no_room = 0
 no_rally = 0
 hidden = 0
 no_sale = 0
+barred = 0
 
 [skirmish_ai_bases.drops.progression]
 no_unit = 0
@@ -894,6 +908,7 @@ no_region = 0
 aim_only = 0
 too_many_beacons = 0
 no_beacon = 0
+barred = 0
 
 [tunnel_guard.drops.production]
 no_unit = 0
@@ -903,6 +918,7 @@ no_room = 0
 no_rally = 0
 hidden = 0
 no_sale = 0
+barred = 0
 
 [tunnel_guard.drops.progression]
 no_unit = 0
@@ -1932,7 +1948,7 @@ pairs = 327895
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 133564973
+mode = 133576194
 ai = 0
 bot = 0
 

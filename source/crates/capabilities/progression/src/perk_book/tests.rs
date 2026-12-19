@@ -1,5 +1,6 @@
 use campfire_math::Num;
 
+use crate::barred_perk::PerkBar;
 use crate::tracks::track_data::{Thresholds, TrackData};
 use crate::tracks::track_set::TrackSet;
 
@@ -75,12 +76,19 @@ fn a_perk_costs_its_points_once_its_player_has_its_level_and_its_requires() {
     // `march` with every need met: `drill`, 2 points and level 2.
     let met = Learner {
         perks: &[drill],
+        barred: &[],
         points: Some(2),
         experience: Some(&at_two),
     };
     assert_eq!(book.learn_cost(march, met), Some(2));
-    // Each need short alone drops the learn: level 1, no `drill`, 1 point, no points, and
-    // `march` held already.
+    // Each need short alone drops the learn: level 1, no `drill`, 1 point, no points, `march`
+    // held already, and `march` barred, however its panel shows it; a bar of `drill` drops none.
+    let barred = |perk, shown| BarredPerk { perk, shown };
+    let drill_barred = Learner {
+        barred: &[barred(drill, PerkBar::Dimmed)],
+        ..met
+    };
+    assert_eq!(book.learn_cost(march, drill_barred), Some(2));
     let short = [
         Learner {
             experience: Some(&at_one),
@@ -99,6 +107,17 @@ fn a_perk_costs_its_points_once_its_player_has_its_level_and_its_requires() {
             perks: &[drill, march],
             ..met
         },
+        Learner {
+            barred: &[barred(march, PerkBar::Dimmed)],
+            ..met
+        },
+        Learner {
+            barred: &[
+                barred(drill, PerkBar::Hidden),
+                barred(march, PerkBar::Hidden),
+            ],
+            ..met
+        },
     ];
     for held in short {
         assert_eq!(book.learn_cost(march, held), None, "{held:?}");
@@ -106,6 +125,7 @@ fn a_perk_costs_its_points_once_its_player_has_its_level_and_its_requires() {
     // `drill` needs no level and no perk; `free`, of no cost, no player learns.
     let fresh = Learner {
         perks: &[],
+        barred: &[],
         points: Some(1),
         experience: None,
     };

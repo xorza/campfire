@@ -13,7 +13,7 @@ use bevy::ui::{
     AlignItems, BackgroundColor, Display, FlexDirection, GridPlacement, GridTrackRepetition,
     JustifyContent, Node, PositionType, RepeatedGridTrack, Val,
 };
-use campfire_actions::{ActionKind, ActionSlots};
+use campfire_actions::{ActionKind, ActionSlots, BarredOrder, UnitCommand};
 use campfire_capabilities::Order;
 use campfire_client_files::{Key, PanelCommand};
 use campfire_net::PendingOrders;
@@ -77,6 +77,8 @@ impl Shown {
     /// sale of a type that sells, a rally of a unit that trains, each exit place the next of a
     /// container's riders, and an evacuation of a container that holds one; a look of no places
     /// lays its unit's trains, builds and researches in slot order, from the grid's first place.
+    /// What its player is barred from has no button, its place empty (04-capabilities/actions.md, A
+    /// player may be barred from an action).
     pub(super) fn fill(
         &mut self,
         unit: StableId,
@@ -91,12 +93,14 @@ impl Shown {
             return true;
         }
         let tags = held.tags;
+        let barred = |order| held.barred(order);
         // Each pass over the unit's actions reads its slots again, as a look's places look each
         // up by its id, so no frame collects them.
         let actions = || {
             let slots = held.slots.into_iter().flat_map(ActionSlots::indexed);
             slots.filter_map(move |(slot, held)| {
-                let action = held.action?;
+                let action =
+                    (held.action).filter(|&action| !barred(BarredOrder::Action(action)))?;
                 let making = match books.actions.get(action)?.kind {
                     ActionKind::Train => Makes::Train,
                     ActionKind::Build => Makes::Build(books.builds.of(action)?.unit_type),
@@ -136,6 +140,12 @@ impl Shown {
                 let does = match placed.button {
                     PlacedButton::Action(id) => actions()
                         .find(|does| matches!(does, Does::Action { action, .. } if *action == id)),
+                    PlacedButton::Command(command)
+                        if Self::ordered(command)
+                            .is_some_and(|command| barred(BarredOrder::Command(command))) =>
+                    {
+                        None
+                    }
                     PlacedButton::Command(PanelCommand::Sell) => {
                         sells.then_some(Does::Command(PanelCommand::Sell))
                     }
@@ -167,6 +177,19 @@ impl Shown {
         let queue = held.queue.map_or(&[][..], TrainQueue::entries);
         self.queue.extend(queue.iter().map(|queued| queued.action));
         true
+    }
+
+    /// The command a bar names that `command`'s button gives; none of one no bar names.
+    const fn ordered(command: PanelCommand) -> Option<UnitCommand> {
+        match command {
+            PanelCommand::Sell => Some(UnitCommand::Sell),
+            PanelCommand::AttackMove => Some(UnitCommand::AttackMove),
+            PanelCommand::Guard | PanelCommand::GuardAir => Some(UnitCommand::Guard),
+            PanelCommand::Stop
+            | PanelCommand::Rally
+            | PanelCommand::Exit
+            | PanelCommand::Evacuate => None,
+        }
     }
 
     /// Its buttons whose keys `take` says went down, each with its place among them, in the order

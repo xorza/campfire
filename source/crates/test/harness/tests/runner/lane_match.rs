@@ -23,7 +23,7 @@ use campfire_package::ModePackages;
 use campfire_players::{DroppedOrders, OrderUnits, PlayersWorld};
 use campfire_production::Production;
 use campfire_progression::{
-    Experience, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, Points,
+    BarredPerk, Experience, PerkBar, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, Points,
     ProgressionDirective, ProgressionDropCause,
 };
 use campfire_runner::{MatchBuild, ScriptCallFailed};
@@ -566,6 +566,11 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
                 "    ctx.after(\"first_wave\", 1);\n",
                 "    ctx.grant_perk(ctx.players[0], \"free\");\n\
                  ctx.add_player_levels(ctx.players[1], \"rank\", 5);\n\
+                 for perk in [\"aim\", \"drill\"] {\n\
+                     ctx.bar_perk(ctx.players[1], perk, PerkBar::Hidden);\n\
+                 }\n\
+                 ctx.bar_perk(ctx.players[1], \"march\", PerkBar::Dimmed);\n\
+                 ctx.allow_perk(ctx.players[1], \"drill\");\n\
                  ctx.after(\"first_wave\", 1);\n",
             ),
         );
@@ -623,6 +628,12 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     assert_eq!(owner, PlayerSlot::new(0));
     let other = fixed.game().player_entity(PlayerSlot::new(1)).unwrap();
     assert_eq!(held(fixed.game(), other), (Num::int(50), 2, 3, [false; 5]));
+    // Player 2's start bars it three perks, one of them dimmed in its panel, and allows it one.
+    let barred = |perk, shown| BarredPerk { perk, shown };
+    assert_eq!(
+        fixed.game().get::<PlayerPerks>(other).unwrap().barred(),
+        [barred(aim, PerkBar::Hidden), barred(march, PerkBar::Dimmed)]
+    );
     for perk in [march, free, drill, aim] {
         learn_perk(&mut fixed, 1, perk);
     }

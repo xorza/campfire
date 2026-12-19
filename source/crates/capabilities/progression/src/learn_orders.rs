@@ -102,6 +102,7 @@ impl LearnOrders {
             .expect("a player of a mode of perks holds its perks and modifiers");
         let held = Learner {
             perks: perks.get(),
+            barred: perks.barred(),
             points: points.as_deref().map(|points| points.get()),
             experience: experience.map(PlayerExperience::get),
         };

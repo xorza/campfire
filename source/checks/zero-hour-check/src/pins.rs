@@ -371,6 +371,7 @@ pub(crate) struct ProductionDropCounts {
     pub(crate) no_rally: u64,
     pub(crate) hidden: u64,
     pub(crate) no_sale: u64,
+    pub(crate) barred: u64,
 }
 
 /// The drops of progression's orders, by `ProgressionDropCause`.
@@ -408,6 +409,7 @@ pub(crate) struct DroppedCounts {
     pub(crate) aim_only: u64,
     pub(crate) too_many_beacons: u64,
     pub(crate) no_beacon: u64,
+    pub(crate) barred: u64,
 }
 
 impl UnsentCounts {
@@ -455,6 +457,7 @@ impl DropCause for OrderDropCause {
             Self::AimOnly => &mut counts.aim_only,
             Self::TooManyBeacons => &mut counts.too_many_beacons,
             Self::NoBeacon => &mut counts.no_beacon,
+            Self::Barred => &mut counts.barred,
         };
         *counted += 1;
     }
@@ -471,6 +474,7 @@ impl DropCause for ProductionDropCause {
             Self::NoRally => &mut counts.no_rally,
             Self::Hidden => &mut counts.hidden,
             Self::NoSale => &mut counts.no_sale,
+            Self::Barred => &mut counts.barred,
         };
         *counted += 1;
     }

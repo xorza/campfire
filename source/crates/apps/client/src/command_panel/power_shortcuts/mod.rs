@@ -12,14 +12,16 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::ui::widget::ImageNode;
 use bevy::ui::{BackgroundGradient, Node, Val};
-use campfire_actions::{ActionBook, ActionKind, ActionSlots, PlayerCooldowns, SlotTimes};
+use campfire_actions::{
+    ActionBook, ActionKind, ActionSlots, BarredOrder, PlayerBars, PlayerCooldowns, SlotTimes,
+};
 use campfire_common::{Tick, Ticks};
 use campfire_names::MatchNames;
 use campfire_players::PlayerRows;
 use campfire_production::Site;
 use campfire_sim::{SimTick, StableId, Unpredicted};
 use campfire_units::{Dead, Owner};
-use campfire_values::{ActionId, PackageIndex, TagSet, UnitTags};
+use campfire_values::{ActionId, PackageIndex, TagSet, UnitTags, UnitType};
 use tracing::error;
 
 use crate::command_panel::DIMMED_ICON;
@@ -73,7 +75,7 @@ struct ShortcutShown {
     pick: ShortcutPick,
 }
 
-/// The units whose slots the bar fires: each one's stable id, player, slots, slots' times and
+/// The units whose slots the bar fires: each one's stable id, player, type, slots, slots' times and
 /// tags; none dead, and no site, whose actions wait for it to complete, as
 /// `findMostReadyShortcutSpecialPowerOfType` passes over one under construction.
 type ShortcutUnits<'w, 's> = Query<
@@ -82,6 +84,7 @@ type ShortcutUnits<'w, 's> = Query<
     (
         &'static StableId,
         &'static Owner,
+        &'static UnitType,
         &'static ActionSlots,
         Option<&'static SlotTimes>,
         Option<&'static UnitTags>,
@@ -146,14 +149,18 @@ impl PowerShortcuts {
         });
     }
 
-    /// Shows the bar: each action the player's units hold, of a rank, whose cast their tags let
-    /// them take, at the next of its buttons, in the order of its actions, as
+    /// Shows the bar: each action the player's units hold, of a rank and not barred from it, whose
+    /// cast their tags let them take, at the next of its buttons, in the order of its actions, as
     /// `populateSpecialPowerShortcut` fills them; each shown button its icon, dimmed and under its
     /// clock while the unit that fires it soonest cools, and its frame; and the bar while it shows
     /// a button.
     pub(super) fn show(
         (own, tick, book): (OwnPlayer<'_, '_>, Res<'_, SimTick>, Res<'_, ActionBook>),
-        (units, cooldowns): (ShortcutUnits<'_, '_>, PlayerRows<'_, '_, PlayerCooldowns>),
+        (units, cooldowns, bars): (
+            ShortcutUnits<'_, '_>,
+            PlayerRows<'_, '_, PlayerCooldowns>,
+            PlayerRows<'_, '_, PlayerBars>,
+        ),
         mut bar: ResMut<'_, Self>,
         looks: Res<'_, PanelLooks>,
         mut shows: Query<'_, '_, &mut Visibility>,
@@ -165,9 +172,10 @@ impl PowerShortcuts {
         };
         let now = tick.start();
         let player = cooldowns.of_player_slot(player_slot);
+        let bars = bars.of_player_slot(player_slot);
         let bar = &mut *bar;
         bar.picks.fill(None);
-        for (&unit, owner, slots, times, tags) in &units {
+        for (&unit, owner, &unit_type, slots, times, tags) in &units {
             if owner.player_slot() != player_slot {
                 continue;
             }
@@ -179,6 +187,9 @@ impl PowerShortcuts {
                 let Some(at) = bar.actions.iter().position(|&action| action == id) else {
                     continue;
                 };
+                if bars.is_some_and(|bars| bars.bars(unit_type, BarredOrder::Action(id))) {
+                    continue;
+                }
                 let Some(action) = book
                     .get(id)
                     .filter(|action| action.kind == ActionKind::Cast)

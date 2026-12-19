@@ -1,4 +1,5 @@
-data_version 209
+data_version 210
+actions.player_bars 03bd87b5ec7fc232
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -129,7 +130,7 @@ production.type_limits 2284c891268279a1
 progression.experience 43243012be1f04af
 progression.level_ups 0d47174906af029c
 progression.player_experience d3acf4ded6b24480
-progression.player_perks 88a6e0bea1ab1c37
+progression.player_perks 3997de3d50e7356f
 progression.player_points 772551969f62e458
 progression.points 9f0daa2a9c452ec0
 projectiles.decoyed 97b72190063fe2e3

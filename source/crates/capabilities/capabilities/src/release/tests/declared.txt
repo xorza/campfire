@@ -15,6 +15,7 @@ part MatchEntity PlayArea
 part Player PlayerResources
 part Player CommandedUnits
 part Player PlayerCooldowns
+part Player PlayerBars
 part Player PublicTimers
 part BodyUnit ActionSlots
 part BodyUnit SlotTimes
@@ -129,6 +130,7 @@ book mode TallyBook
 book mode InputBook
 book core ResourceBook
 book core ReachBook
+book core StartBarBook
 book core ActionBook
 book core EffectListBook
 book core SlotKindBook

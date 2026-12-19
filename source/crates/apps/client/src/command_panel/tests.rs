@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bevy::asset::Handle;
 use bevy::math::Rect;
-use campfire_actions::SlotKind;
+use campfire_actions::{BarredOrder, SlotKind, TypeBar, UnitCommand};
 use campfire_capabilities::{Directive, Match};
 use campfire_client_files::{
     ButtonLook, ClientUnits, GridCell, HudFile, Key, KeysFile, PanelCommand, PanelGrid, PlaceOrder,
@@ -141,6 +141,7 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
     let held = PanelUnit {
         unit_type: dozer,
         slots: Some(&slots),
+        bars: None,
         queue: Some(&queue),
         site: None,
         tags: TagSet::default(),
@@ -239,6 +240,20 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
     };
     assert!(shown.fill(center, idle, unsold, &looks));
     assert_eq!(shown.buttons, laid[..3]);
+    // Barred from the build and the sale, the dozer shows neither, nor do a barracks' bars hide a
+    // dozer's button.
+    let bar = |unit_type, order| TypeBar { unit_type, order };
+    let bars = PlayerBars::of([
+        bar(dozer, BarredOrder::Action(build)),
+        bar(dozer, BarredOrder::Command(UnitCommand::Sell)),
+        bar(barracks, BarredOrder::Action(train)),
+    ]);
+    let barred = PanelUnit {
+        bars: Some(&bars),
+        ..held
+    };
+    assert!(shown.fill(center, barred, books, &looks));
+    assert_eq!(shown.buttons, laid[1..4]);
     // Holding three riders, its two exits show the first two in the order they entered, each by
     // its type, and its evacuation shows.
     let (first, second, third) = (ids.allocate(), ids.allocate(), ids.allocate());
@@ -264,6 +279,7 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
     let held = PanelUnit {
         unit_type: ranger,
         slots: Some(&none),
+        bars: None,
         queue: None,
         site: None,
         tags: TagSet::default(),
@@ -283,6 +299,7 @@ fn a_look_lays_its_buttons_at_its_places_and_one_of_none_its_trains_in_slot_orde
     let held = PanelUnit {
         unit_type: dozer,
         slots: Some(&slots),
+        bars: None,
         queue: Some(&queue),
         site: Some(&site),
         tags: TagSet::default(),

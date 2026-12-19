@@ -1,13 +1,16 @@
+use campfire_common::PlayerSlot;
 use campfire_script::{
     ApiBuilder, ApiHolder, CapabilityRefusal, Checked, Ctx, Frame, MemberDecl, PlayerHandle, Unit,
 };
 use campfire_values::{PerkId, TrackId};
 use campfire_visibility::DataKind;
 
+use crate::barred_perk::PerkBar;
 use crate::error::ProgressionRefusal;
 use crate::perk_data::PerkData;
 use crate::progression_call::ProgressionCall;
 use crate::progression_column::ProgressionColumn;
+use crate::progression_effect::ProgressionEffect;
 use crate::tracks::track_data::TrackData;
 
 /// The script API of `progression` beside its effects' calls: `on_level_up`; reads of a unit's
@@ -86,6 +89,30 @@ impl ProgressionApi {
                     .points(player)
                     .ok_or_else(|| ProgressionRefusal::NoPoints.fail())?;
                 Ok(i64::from(points))
+            },
+        )
+        .engine_enum::<PerkBar>()
+        .call(
+            MemberDecl::mode_call(
+                "bar_perk",
+                &[&["player", "id", "bar"]],
+                "`player` may not learn the perk `id`, which its panel shows as the `PerkBar` \
+                 `bar` says, until it is allowed",
+            ),
+            |ctx: &mut Ctx, player: PlayerSlot, perk: PerkId, bar: PerkBar| {
+                let bar = Some(bar);
+                ctx.queue(ProgressionEffect::BarPerk { player, perk, bar })
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "allow_perk",
+                &[&["player", "id"]],
+                "`player` may learn the perk `id` again, for its cost",
+            ),
+            |ctx: &mut Ctx, player: PlayerSlot, perk: PerkId| {
+                let bar = None;
+                ctx.queue(ProgressionEffect::BarPerk { player, perk, bar })
             },
         )
         .data::<TrackData>(&[])

@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
+use std::ops::RangeInclusive;
 
 use campfire_common::{DeclaredName, NamedEnum};
 use campfire_geometry::Bounds;
@@ -30,6 +31,7 @@ use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
 use crate::zero_hour::rules::rules_names::RulesNames;
+use crate::zero_hour::stages::production_import::script_button::ScriptButton;
 
 pub(crate) mod scene_stage;
 pub(crate) mod script_cues;
@@ -125,7 +127,8 @@ pub(crate) struct CallEntry {
 }
 
 /// A parameter as the mode reads it: a whole number, which the place of a counter, a flag, a sound,
-/// a piece of music and a caption and the number of a relation and a radar event are too; a truth;
+/// a piece of music, a caption and a science and the number of a relation, a radar event
+/// and a science's availability are too; a truth;
 /// a decimal; a comparison's operator; a unit's name, a table `{ name = <place>, unit = <place> }`;
 /// a player, by its place among the map's players, a table `{ player = <place> }`; a team, by its
 /// place among the map's teams, a table `{ team = <place> }`; a waypoint, by its place among the
@@ -133,13 +136,14 @@ pub(crate) struct CallEntry {
 /// map's markers of `area`, a table `{ area = <place> }`; a kind of `KindOf`, by its tag, a table
 /// `{ tag = "<tag>" }`; a list of unit types, by its place among the file's lists, a table `{ list
 /// = <place> }`, and a type in one, by its place among every list's, a table `{ member = <place>
-/// }`; a change of the camera's, a table of `move_camera`'s; a point of the engine's ground, a table `{ point = [<x>, <z>] }`, its height dropped; an
-/// angle, a decimal of degrees from `x`; a border, by two opposite corners of its play area on the
-/// engine's ground, a table `{ corners = [[<x>, <z>], [<x>, <z>]] }`; a path's label, a table `{ path = "<label>" }`; a unit
-/// type, a table `{ unit_type = "<type>" }`; a name of nothing of the map, as the original names
-/// it, a table `{ lost = "<name>" }`, which names no place; or the places of the script and the
-/// group a script's name names, a table of `script` and `group`, each absent where none holds the
-/// name.
+/// }`; a change of the camera's, a table of `move_camera`'s; a point of the engine's ground, a
+/// table `{ point = [<x>, <z>] }`, its height dropped; an angle, a decimal of degrees from `x`; a
+/// border, by two opposite corners of its play area on the engine's ground, a table `{ corners =
+/// [[<x>, <z>], [<x>, <z>]] }`; a path's label, a table `{ path = "<label>" }`; a unit type, a
+/// table `{ unit_type = "<type>" }`; a button, by its place among the file's buttons, a table `{
+/// button = <place> }`; a name of nothing of the map, as the original names it, a table `{ lost =
+/// "<name>" }`, which names no place; or the places of the script and the group a script's name
+/// names, a table of `script` and `group`, each absent where none holds the name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
 pub(crate) enum MapParam {
@@ -159,6 +163,7 @@ pub(crate) enum MapParam {
     Border(BorderParam),
     Path(PathLabel),
     Type(TypeName),
+    Button(ButtonPlace),
     Lost(LostName),
     Script(ScriptPlaces),
     Camera(Box<CameraEntry>),
@@ -220,6 +225,12 @@ pub(crate) struct PointParam {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct BorderParam {
     pub(crate) corners: [[Num; 2]; 2],
+}
+
+/// A button's place among the file's buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct ButtonPlace {
+    pub(crate) button: i64,
 }
 
 /// The label of a path of waypoints, in lower case, as their markers' `labels` hold it
@@ -375,14 +386,13 @@ struct RunList<'a> {
 
 /// `ScriptNames` as the conversion reads them: each named unit's place by its name; each player's
 /// place by its name, and the person's; each team by its name, and each waypoint's and each area's
-/// place by its name, the first of a name; each list of types by its name, and each type it may hold
-/// by its place among every list's; the map's borders; the first call that makes the reveal of each
-/// name, as no map gives one name two (campaign.md, A reveal's name is resolved by the import); the
-/// places of the first script and the first group of each name;
-/// each counter's, each flag's, each team's, each unit's name's, each sound's, each piece of
-/// music's and each caption's place, by its first use, as `allocateCounter` and `allocateFlag` make
-/// one; and whether the list converting is
-/// the copy, and whose it is.
+/// place by its name, the first of a name; each list of types by its name, and each type it may
+/// hold by its place among every list's; the map's borders; the first call that makes the reveal of
+/// each name, as no map gives one name two (campaign.md, A reveal's name is resolved by the
+/// import); the places of the first script and the first group of each name; each counter's, each
+/// flag's, each team's, each unit's name's, each sound's, each piece of music's, each caption's,
+/// each button's and each science's place, by its first use, as `allocateCounter` and
+/// `allocateFlag` make one; and whether the list converting is the copy, and whose it is.
 #[derive(Debug)]
 struct Resolve<'a> {
     by_name: BTreeMap<&'a str, usize>,
@@ -414,6 +424,8 @@ struct Resolve<'a> {
     sounds: BTreeMap<&'a str, usize>,
     music: BTreeMap<&'a str, usize>,
     captions: BTreeMap<&'a str, usize>,
+    buttons: BTreeMap<ScriptButton, usize>,
+    sciences: BTreeMap<&'a str, usize>,
     copy: bool,
     this: Option<usize>,
 }
@@ -421,12 +433,13 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 155] = {
+    pub(crate) const RUN: [RunKind; 158] = {
         use ParamType::{
-            Angle, Boolean, Boundary, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music,
-            ObjectType, ObjectTypeList, Point, RadarEventType, Real, Relation, RevealName, Script,
-            ScriptSubroutine, ShakeIntensity, Side, Sound, SurfacesAllowed, Team, TextString,
-            TriggerArea, Unit, Waypoint, WaypointPath,
+            Angle, Boolean, Boundary, CommandButton, Comparison, Counter, Dialog, Flag, Int,
+            KindOfParam, Music, ObjectType, ObjectTypeList, Point, RadarEventType, Real, Relation,
+            RevealName, Science, ScienceAvailability, Script, ScriptSubroutine, ShakeIntensity,
+            Side, Sound, SurfacesAllowed, Team, TextString, TriggerArea, Unit, Waypoint,
+            WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
@@ -610,6 +623,12 @@ impl MapScripts {
             kind("named_attack_area", &[Unit, TriggerArea]),
             kind(Self::LISTS[0], &[ObjectTypeList, ObjectType]),
             kind(Self::LISTS[1], &[ObjectTypeList, ObjectType]),
+            kind(Self::BUTTONS[0], &[CommandButton, ObjectType]),
+            kind(Self::BUTTONS[1], &[CommandButton, ObjectType, Int]),
+            kind(
+                "player_science_availability",
+                &[Side, Science, ScienceAvailability],
+            ),
         ]
     };
 
@@ -623,6 +642,16 @@ impl MapScripts {
 
     /// The actions that put a type in a list and take it from it.
     const LISTS: [&str; 2] = ["objectlist_addobjecttype", "objectlist_removeobjecttype"];
+
+    /// The actions that take a button from a type's panel and add one to it, of one parameter, the
+    /// place of the button among the file's.
+    const BUTTONS: [&str; 2] = [
+        "commandbar_remove_button_objecttype",
+        "commandbar_add_button_objecttype_slot",
+    ];
+
+    /// The places of a command set, `MAX_COMMANDS_PER_SET`.
+    const SET_PLACES: RangeInclusive<u8> = 1..=18;
 
     /// The conditions that ask who came into or left an area, which the mode then watches.
     const WATCHES: [&str; 5] = [
@@ -956,6 +985,8 @@ impl MapScripts {
             sounds: BTreeMap::new(),
             music: BTreeMap::new(),
             captions: BTreeMap::new(),
+            buttons: BTreeMap::new(),
+            sciences: BTreeMap::new(),
             copy: false,
             this: None,
         };
@@ -1001,6 +1032,8 @@ impl MapScripts {
             sounds: Self::placed(resolve.sounds),
             music: Self::placed(resolve.music),
             captions: Self::placed(resolve.captions),
+            buttons: Self::placed(resolve.buttons),
+            sciences: Self::placed(resolve.sciences),
         };
         if !file.scripts.is_empty() {
             converted.file = Some(file);
@@ -1009,12 +1042,12 @@ impl MapScripts {
     }
 
     /// The names of `places`, each at its place.
-    fn placed(places: BTreeMap<&str, usize>) -> Vec<String> {
-        let mut names = vec![String::new(); places.len()];
-        for (name, place) in places {
-            name.clone_into(&mut names[place]);
-        }
-        names
+    fn placed<N: Into<T>, T>(places: BTreeMap<N, usize>) -> Vec<T> {
+        let mut names: Vec<(usize, N)> = (places.into_iter())
+            .map(|(name, place)| (place, name))
+            .collect();
+        names.sort_unstable_by_key(|&(place, _)| place);
+        names.into_iter().map(|(_, name)| name.into()).collect()
     }
 
     /// The faction of the sides whose scripts a multiplayer match keeps.
@@ -1345,7 +1378,16 @@ impl MapScripts {
                     Some(at) => MapParam::Player(PlayerPlace { player: place(at) }),
                     None => lost(text),
                 },
-                ParamType::RevealName => lost(text),
+                ParamType::RevealName | ParamType::CommandButton => lost(text),
+                ParamType::Science => {
+                    let next = resolve.sciences.len();
+                    MapParam::Int(place(*resolve.sciences.entry(text).or_insert(next)))
+                }
+                ParamType::ScienceAvailability => {
+                    let named = |name: &&str| name.eq_ignore_ascii_case(text);
+                    let at = ParamType::SCIENCE_AVAILABILITIES.iter().position(named);
+                    MapParam::Int(place(at.ok_or_else(refused)?))
+                }
                 ParamType::Boundary => {
                     let at = usize::try_from(*int).ok();
                     match at.and_then(|at| *resolve.borders.get(at)?) {
@@ -1432,6 +1474,14 @@ impl MapScripts {
                 .map(|&at| MapParam::Member(MemberPlace { member: place(at) }));
             params = vec![member.unwrap_or_else(|| params.swap_remove(0))];
         }
+        if Self::BUTTONS.contains(&run.name) {
+            let button = Self::script_button(&call.params).map(|button| {
+                let next = resolve.buttons.len();
+                let button = place(*resolve.buttons.entry(button).or_insert(next));
+                MapParam::Button(ButtonPlace { button })
+            });
+            params = vec![button.unwrap_or_else(|| params.swap_remove(0))];
+        }
         if run.name == Self::REVEAL {
             params.truncate(3);
         }
@@ -1439,6 +1489,31 @@ impl MapScripts {
             .adjust(&kind, &call.params, &mut params)
             .ok_or_else(refused)?;
         Ok(CallEntry { kind, params })
+    }
+
+    /// The button a call of `BUTTONS` of `params` names; none for one added at no place of a
+    /// command set, which adds none (`doAddCommandBarButton`).
+    fn script_button(params: &[ScriptParam]) -> Option<ScriptButton> {
+        let [
+            ScriptParam::Value { text: button, .. },
+            ScriptParam::Value { text: object, .. },
+            at @ ..,
+        ] = params
+        else {
+            return None;
+        };
+        let place = match at {
+            [ScriptParam::Value { int, .. }] => {
+                let place = u8::try_from(*int).ok();
+                Some(place.filter(|place| Self::SET_PLACES.contains(place))?)
+            }
+            _ => None,
+        };
+        Some(ScriptButton {
+            object: object.clone(),
+            button: button.clone(),
+            place,
+        })
     }
 
     /// `value`, a whole `f32`, as the game's `Int`; none past one.

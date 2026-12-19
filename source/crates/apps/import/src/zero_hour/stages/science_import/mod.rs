@@ -237,6 +237,12 @@ impl ScienceImport {
         Ok(ImportName::latin(science).declared()?)
     }
 
+    /// The perk the mode has of the science `science`; none of one it has none of.
+    pub(crate) fn perk(&self, science: &str) -> Option<DeclaredName> {
+        let name = Self::perk_name(science).ok()?;
+        self.perks.contains_key(&name).then_some(name)
+    }
+
     /// The rank `science` grants, when it is a rank's science, `SCIENCE_Rank<n>`.
     fn rank_of(science: &str) -> Option<u32> {
         science.strip_prefix(RANK_LEAD)?.parse().ok()

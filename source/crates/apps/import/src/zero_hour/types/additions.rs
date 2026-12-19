@@ -46,6 +46,9 @@ pub(crate) struct TypeAdditions {
     /// by.
     pub(crate) weapon_slots: Vec<Vec<DeclaredName>>,
     pub(crate) commands: Vec<DeclaredName>,
+    /// Those of its commands no player may order until a script allows it, as a map's script adds
+    /// their buttons (campaign.md, An added button waits barred).
+    pub(crate) barred: Vec<DeclaredName>,
     pub(crate) production: Option<ProductionData>,
     pub(crate) sell: Option<SellData>,
     /// The `repair` of a dozer or a worker (04-capabilities/production.md, Repair is a builder's

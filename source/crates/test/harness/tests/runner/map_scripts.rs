@@ -2,6 +2,7 @@
 //! (09-zero-hour.md, A map's scripts run as its mode's).
 
 use bevy_ecs::world::World;
+use campfire_actions::{ActionBook, BarredOrder, PlayerBars, UnitCommand};
 use campfire_common::{PlayerSlot, StableNumber, Tick, Ticks};
 use campfire_geometry::Bounds;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
@@ -14,11 +15,12 @@ use campfire_mode::{
     MinimapMark, MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume, StageFade,
 };
 use campfire_players::PlayersWorld;
+use campfire_progression::{PerkBar, PerkBook, PlayerPerks};
 use campfire_script::StateValue;
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{Body, Destination, Facing, PlayArea, UnitsWorld};
-use campfire_values::{Allegiance, NameId, Relation, Relations, Team, UnitTags};
+use campfire_units::{Body, Destination, Facing, PlayArea, Units, UnitsWorld};
+use campfire_values::{Allegiance, NameId, PackageIndex, Relation, Relations, Team, UnitTags};
 use campfire_vision::{ExploredCells, RevealArea, Reveals};
 
 #[test]
@@ -1208,6 +1210,134 @@ fn a_maps_scripts_reveal_and_shroud_it_and_switch_its_border() {
     assert_eq!(explored(&fixed), seen + 4);
     fixed.step();
     assert_eq!(explored(&fixed), seen);
+}
+
+#[test]
+fn a_maps_scripts_take_and_add_a_panels_buttons_and_bar_a_players_sciences() {
+    // A center trains a dozer, and a spare, which its type bars until a script adds its button.
+    // In the first frame the dozer's button and the sale's go, the drill is hidden from Hero and
+    // the walls dimmed; a button added at no place and a science of no perk change nothing. A
+    // frame on the sale's comes back, and the spare's takes the dozer's place. A frame on the
+    // spare's goes as no bot's, so Enemy, no person's, keeps it, and Hero may learn the drill.
+    const UNITS: &str = "stats = { life = { base = 10 } }\n\
+                         production = { queue = 1, exit = [\"0\", \"5\"] }\n\
+                         sell = { refund = {}, time_ms = 1000 }\n\
+                         slots = { command = [\"train_dozer\", \"train_spare\"] }\n\
+                         barred = [\"train_spare\"]";
+    const MODE: &str = "[actions.train_dozer]\nname = \"mode-name\"\nkind = \"train\"\ntargeting = \"none\"\n\
+                        unit_type = \"dozer\"\nwindup_ms = 1000\n\n\
+                        [actions.train_spare]\nname = \"mode-name\"\nkind = \"train\"\ntargeting = \"none\"\n\
+                        unit_type = \"dozer\"\nwindup_ms = 1000\n\n\
+                        [perks.drill]\nmodifier = \"drill\"\n\n\
+                        [perks.walls]\nmodifier = \"walls\"\n\n\
+                        [modifiers.drill]\n\n[modifiers.walls]\n";
+    const BUTTONS: &str = r#"
+buttons = [
+    { orders = [{ unit_type = "center", action = "train_dozer", bots = true }] },
+    { orders = [{ unit_type = "center", command = "Sell", bots = true }] },
+    { orders = [{ unit_type = "center", action = "train_spare" }], replaced = [{ unit_type = "center", action = "train_dozer", bots = true }] },
+    { orders = [{ unit_type = "center", action = "train_spare" }] },
+]
+perks = [{ perk = "drill" }, { perk = "walls" }, { lost = "SCIENCE_Gone" }]
+"#;
+    let calls = |of: &[(&str, &str)]| -> String {
+        let call = |(kind, params): &(&str, &str)| {
+            format!("{{ kind = \"{kind}\", params = [{params}] }},")
+        };
+        of.iter().map(call).collect()
+    };
+    let (remove, add, science) = (
+        "commandbar_remove_button_objecttype",
+        "commandbar_add_button_objecttype_slot",
+        "player_science_availability",
+    );
+    let first = calls(&[
+        (remove, "{ button = 0 }"),
+        (remove, "{ button = 1 }"),
+        (add, "{ lost = \"Command_Gone\" }"),
+        (science, "{ player = 0 }, 0, 2"),
+        (science, "{ player = 0 }, 1, 1"),
+        (science, "{ player = 0 }, 2, 2"),
+        (science, "{ lost = \"Nobody\" }, 0, 2"),
+        ("set_timer", "0, 1"),
+        ("set_timer", "1, 2"),
+    ]);
+    let second = calls(&[(add, "{ button = 1 }"), (add, "{ button = 2 }")]);
+    let third = calls(&[
+        (remove, "{ button = 3 }"),
+        (science, "{ player = 0 }, 0, 0"),
+    ]);
+    let mut scripts = format!("counters = 2\nflags = 0\nnames = 0\nteams = []{CAMERA}{BUTTONS}");
+    let expired = |timer| format!("{{ kind = \"timer_expired\", params = [{timer}] }}");
+    for (condition, actions) in [
+        ("{ kind = \"condition_true\" }".to_owned(), &first),
+        (expired(0), &second),
+        (expired(1), &third),
+    ] {
+        scripts.push_str(&script(true, &condition, actions));
+    }
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Replace("stats = { life = { base = 10 } }", UNITS),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.stats.move_speed", "{ base = 1 }"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append(MODE),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    // Whether Hero, then Enemy, is barred from a center's dozer, its spare and its sale.
+    let bars = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let center = Units::type_named(world, "center").unwrap();
+        let action = |name| {
+            let book = world.resource::<ActionBook>().names();
+            BarredOrder::Action(book.named((PackageIndex::MODE, name)).unwrap())
+        };
+        let orders = [
+            action("train_dozer"),
+            action("train_spare"),
+            BarredOrder::Command(UnitCommand::Sell),
+        ];
+        [0, 1].map(|slot| {
+            let player = world.player_entity(PlayerSlot::new(slot)).unwrap();
+            let bars = world.get::<PlayerBars>(player).unwrap();
+            orders.map(|order| bars.bars(center, order))
+        })
+    };
+    let perks = |fixed: &FixedMatch| -> Vec<(String, PerkBar)> {
+        let world = fixed.game();
+        let hero = world.player_entity(PlayerSlot::new(0)).unwrap();
+        let names = world.resource::<PerkBook>().names();
+        let barred = world.get::<PlayerPerks>(hero).unwrap().barred().iter();
+        barred
+            .map(|bar| (names.name(bar.perk).unwrap().to_owned(), bar.shown))
+            .collect()
+    };
+    let walls = ("walls".to_owned(), PerkBar::Dimmed);
+    assert_eq!(bars(&fixed), [[false, true, false]; 2]);
+    fixed.step();
+    assert_eq!(bars(&fixed), [[true, true, true]; 2]);
+    assert_eq!(
+        perks(&fixed),
+        [("drill".to_owned(), PerkBar::Hidden), walls.clone()]
+    );
+    fixed.step();
+    assert_eq!(bars(&fixed), [[true, false, false]; 2]);
+    fixed.step();
+    assert_eq!(bars(&fixed), [[true, true, false], [true, false, false]]);
+    assert_eq!(perks(&fixed), [walls]);
 }
 
 #[test]

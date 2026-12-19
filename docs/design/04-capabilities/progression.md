@@ -21,6 +21,7 @@
 - **A level is an effect.** `xp = { track, levels }` gives a unit the experience its type needs for that many levels more on the track, none past its last, as `gainExpForLevel` does, beside `xp = { track, amount }`; its call is `add_levels`.
 - **A track may scale its gains.** A track's `scale` names a stat of the mode, and each amount of experience a unit gains on the track is times one plus the unit's stat, as `addExperiencePoints` multiplies by the scalar; a gain of levels reaches its levels whatever the stat. The import converts `ExperienceScalarUpgrade` to a modifier of that stat, `AddXPScalar`, on the veterancy track. Refused: a gain of levels scaled, under which a pilot's levels, which the original leaves unscaled, would double.
 - **A perk is an effect.** `perk = "<name>"` grants the player of the unit it applies to the mode's perk, as `ctx.grant_perk` does, with no point and no requirement. The import converts `GrantScienceUpgrade` to its entry's modifier's start action of that effect.
+- **A perk may be barred.** A mode's script bars a player from learning a perk, its panel showing it dimmed or not at all, and allows it again, as `Player::setScienceAvailability` disables or hides a science and Warcraft III's `SetPlayerTechMaxAllowed` forbids an upgrade; a perk held stays, and a grant passes. The bars are state beside the player's perks. Refused: a dimmed perk told from a hidden one by the client's files, as a mission changes it while it runs.
 
 ## Planned
 

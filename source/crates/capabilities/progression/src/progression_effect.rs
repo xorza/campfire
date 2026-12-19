@@ -7,6 +7,7 @@ use campfire_sim::{SimWorld, StableId};
 use campfire_stats::PlayerModifiers;
 use campfire_values::{PerkId, TrackId};
 
+use crate::barred_perk::PerkBar;
 use crate::error::ProgressionRefusal;
 use crate::experience_grant::ExperienceGrant;
 use crate::level_ups::LevelUps;
@@ -40,6 +41,13 @@ pub(crate) enum ProgressionEffect {
     },
     /// A perk of the mode for a player, with no point and no requirement.
     GrantPerk { player: PlayerSlot, perk: PerkId },
+    /// `player` barred from learning a perk of the mode, or, of no bar, allowed again
+    /// (04-capabilities/progression.md, A perk may be barred).
+    BarPerk {
+        player: PlayerSlot,
+        perk: PerkId,
+        bar: Option<PerkBar>,
+    },
 }
 
 impl ProgressionEffect {
@@ -154,6 +162,15 @@ impl Effect for ProgressionEffect {
                         .expect("a player holds its modifiers")
                         .add(modifier);
                 }
+            }
+            Self::BarPerk { player, perk, bar } => {
+                let entity = world
+                    .player_entity(player)
+                    .expect("a player of the session has its entity");
+                world
+                    .get_mut::<PlayerPerks>(entity)
+                    .expect("a player of a mode of perks holds its perks")
+                    .set_bar(perk, bar);
             }
         }
     }

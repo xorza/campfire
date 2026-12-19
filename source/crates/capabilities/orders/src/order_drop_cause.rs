@@ -19,6 +19,9 @@ pub enum OrderDropCause {
     /// A slot's action whose `when` its unit's tags do not pass (04-capabilities/actions.md, An
     /// action may need tags).
     Unusable,
+    /// An action or a command its player is barred from (04-capabilities/actions.md, A player may
+    /// be barred from an action).
+    Barred,
     /// A waypoint past the most points a path holds (04-capabilities/control.md, A path holds 64
     /// points).
     PathFull,

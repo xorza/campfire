@@ -68,6 +68,9 @@ pub enum DataKind {
     /// The public cooldowns of a player's units, on its entity, which every client shows
     /// (04-capabilities/actions.md, A cooldown may be public).
     PublicTimers,
+    /// What a player may not order of its units, on its entity, which its prediction and its panel
+    /// read (04-capabilities/actions.md, A player may be barred from an action).
+    PlayerBars,
 }
 
 impl DataKind {
@@ -106,6 +109,7 @@ impl DataKind {
             | Self::Commanded
             | Self::Sight
             | Self::PlayerCooldowns
+            | Self::PlayerBars
             | Self::Riders => Recipients::NONE,
         }
     }
@@ -140,6 +144,7 @@ impl DataKind {
             | Self::Server
             | Self::Commanded
             | Self::Sight
+            | Self::PlayerBars
             | Self::PublicTimers => Recipients::NONE,
         }
     }
@@ -157,6 +162,7 @@ impl DataKind {
             | Self::PlayerStateTeam
             | Self::PlayerStateAll
             | Self::PlayerCooldowns
+            | Self::PlayerBars
             | Self::PublicTimers => true,
             Self::Unit
             | Self::Life
@@ -217,6 +223,7 @@ mod tests {
                 DataKind::Sight,
                 DataKind::PlayerCooldowns,
                 DataKind::PublicTimers,
+                DataKind::PlayerBars,
             ]
         );
     }

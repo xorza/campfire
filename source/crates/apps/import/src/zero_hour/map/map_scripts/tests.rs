@@ -811,6 +811,110 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
 }
 
 #[test]
+fn buttons_and_sciences_take_their_places_and_an_availability_its_number() {
+    // The removal of Tank from Factory is the button 0, again when another call names it; its add
+    // at place 3 another, 1; an add at no place of a set, 0 or 19, names none. The sciences take
+    // their places by their first use, and an availability its number, whatever its case; one of
+    // another word is refused.
+    let remove = || {
+        let params = vec![
+            param(ParamType::CommandButton, 0, "Command_Tank"),
+            param(ParamType::ObjectType, 0, "Factory"),
+        ];
+        call("COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE", params)
+    };
+    let add = |place| {
+        let mut added = remove();
+        added.kind = "COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT".to_owned();
+        added.params.push(param(ParamType::Int, place, ""));
+        added
+    };
+    let science = |name, availability| {
+        let params = vec![
+            param(ParamType::Side, 0, "The_Player"),
+            param(ParamType::Science, 0, name),
+            param(ParamType::ScienceAvailability, 0, availability),
+        ];
+        call("PLAYER_SCIENCE_AVAILABILITY", params)
+    };
+    let player = MapPlayerData {
+        name: "The_Player".to_owned(),
+        team: DeclaredName::new("player_1").unwrap(),
+        plays: MapPlays::Person,
+        picks: BTreeMap::new(),
+    };
+    let names = ScriptNames {
+        units: &[],
+        objects: &BTreeSet::new(),
+        box_value: BOX,
+        music_fade_ms: FADE_MS,
+        shakes: GameDataIni::default().shakes,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        areas: &[],
+        borders: &[],
+        types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
+    };
+    let convert = |actions| {
+        let run = script("Run", Vec::new(), actions);
+        let sides = [side("The_Player", "FactionAmerica", vec![run], Vec::new())];
+        let converted = MapScripts::of_sides(&sides, std::slice::from_ref(&player), names)?;
+        Ok::<_, MapError>(converted.file.unwrap())
+    };
+    let file = convert(vec![
+        remove(),
+        add(3),
+        remove(),
+        add(0),
+        add(19),
+        science("SCIENCE_B", "Hidden"),
+        science("SCIENCE_A", "available"),
+        science("SCIENCE_B", "Disabled"),
+    ])
+    .unwrap();
+    let button = |place| ScriptButton {
+        object: "Factory".to_owned(),
+        button: "Command_Tank".to_owned(),
+        place,
+    };
+    assert_eq!(file.cues.buttons, [button(None), button(Some(3))]);
+    assert_eq!(file.cues.sciences, ["SCIENCE_B", "SCIENCE_A"]);
+    let int = MapParam::Int;
+    let button = |button| MapParam::Button(ButtonPlace { button });
+    let lost = || {
+        MapParam::Lost(LostName {
+            lost: "Command_Tank".to_owned(),
+        })
+    };
+    let person = || MapParam::Player(PlayerPlace { player: 0 });
+    let params: Vec<Vec<MapParam>> = (file.scripts[0].actions.iter())
+        .map(|call| call.params.clone())
+        .collect();
+    assert_eq!(
+        params,
+        [
+            vec![button(0)],
+            vec![button(1)],
+            vec![button(0)],
+            vec![lost()],
+            vec![lost()],
+            vec![person(), int(0), int(2)],
+            vec![person(), int(1), int(0)],
+            vec![person(), int(0), int(1)],
+        ]
+    );
+    assert_eq!(
+        convert(vec![science("SCIENCE_A", "Gone")]),
+        Err(MapError::ScriptParam("Run".to_owned()))
+    );
+}
+
+#[test]
 fn flags_subroutines_and_regards_take_their_places() {
     // The_Player names GLA an enemy, and GLA names The_Player nothing, so The_Player regards GLA
     // as an enemy, 0, and GLA it as neutral, 1; each regards itself an ally, 2. `Done` is the

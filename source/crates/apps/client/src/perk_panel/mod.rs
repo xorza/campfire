@@ -14,8 +14,8 @@ use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::PointerButton;
 use bevy::text::TextColor;
-use bevy::ui::InteractionDisabled;
 use bevy::ui::widget::Text;
+use bevy::ui::{Display, InteractionDisabled, Node};
 use campfire_capabilities::{Directive, Order};
 use campfire_client_files::PerksFile;
 use campfire_common::DeclaredName;
@@ -23,7 +23,8 @@ use campfire_mode::MatchPicks;
 use campfire_net::PendingOrders;
 use campfire_players::{OrderUnits, PlayerRows};
 use campfire_progression::{
-    Learner, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, ProgressionDirective,
+    BarredPerk, Learner, PerkBar, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints,
+    ProgressionDirective,
 };
 use campfire_sim::Unpredicted;
 use campfire_values::PerkId;
@@ -58,13 +59,15 @@ struct PerkRow {
 #[derive(Resource, Debug)]
 struct Laid;
 
-/// What a perk is to its player now: one it may learn for its cost, one it holds, or one it may
-/// not learn yet or ever.
+/// What a perk is to its player now: one it may learn for its cost, one it holds, one it may not
+/// learn yet or ever, or one its panel shows not (04-capabilities/progression.md, A perk may be
+/// barred).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PerkState {
     Learnable(u32),
     Held,
     Locked,
+    Hidden,
 }
 
 /// What the panel reads of each player: its experience, its points and its perks.
@@ -78,7 +81,7 @@ type PlayerProgress<'w, 's> = (
 type RowLines<'w, 's> = (
     Query<'w, 's, &'static mut Text>,
     Query<'w, 's, &'static mut TextColor>,
-    Query<'w, 's, &'static PerkRow>,
+    Query<'w, 's, (&'static PerkRow, &'static mut Node)>,
 );
 
 impl Plugin for PerkPanelPlugin {
@@ -167,7 +170,7 @@ impl PerkPanelPlugin {
         book: Res<'_, PerkBook>,
         (experience, points, holdings): PlayerProgress<'_, '_>,
         funds: Single<'_, '_, Entity, With<PanelFunds<Self>>>,
-        (mut texts, mut colors, perk_rows): RowLines<'_, '_>,
+        (mut texts, mut colors, mut perk_rows): RowLines<'_, '_>,
         (text, mut line): (Res<'_, EngineText>, Local<'_, String>),
     ) {
         let Some(player_slot) = own.player_slot() else {
@@ -193,23 +196,30 @@ impl PerkPanelPlugin {
         let shown = points.unwrap_or(0);
         text.write(EngineMessage::Points, &[("points", &shown)], &mut line);
         ui_style::set_text(&mut texts, *funds, &line);
-        let held = holdings
-            .of_player_slot(player_slot)
-            .map_or(&[][..], PlayerPerks::get);
+        let held = holdings.of_player_slot(player_slot);
         let learner = Learner {
-            perks: held,
+            perks: held.map_or(&[], PlayerPerks::get),
+            barred: held.map_or(&[], PlayerPerks::barred),
             points,
             experience,
         };
-        for row in &perk_rows {
+        for (row, mut node) in &mut perk_rows {
             let state = Self::state(&book, row.perk, learner);
+            let display = if state == PerkState::Hidden {
+                Display::None
+            } else {
+                Display::Flex
+            };
+            if node.display != display {
+                node.display = display;
+            }
             line.clear();
             match state {
                 PerkState::Learnable(cost) => {
                     write!(line, "{cost}").expect("a String takes any text");
                 }
                 PerkState::Held => text.write(EngineMessage::Held, &[], &mut line),
-                PerkState::Locked => {}
+                PerkState::Locked | PerkState::Hidden => {}
             }
             ui_style::set_text(&mut texts, row.state, &line);
             let color = if state == PerkState::Locked {
@@ -245,6 +255,10 @@ impl PerkPanelPlugin {
     fn state(book: &PerkBook, perk: PerkId, held: Learner<'_>) -> PerkState {
         if held.perks.binary_search(&perk).is_ok() {
             return PerkState::Held;
+        }
+        let hidden = |barred: &BarredPerk| barred.perk == perk && barred.shown == PerkBar::Hidden;
+        if held.barred.iter().any(hidden) {
+            return PerkState::Hidden;
         }
         book.learn_cost(perk, held)
             .map_or(PerkState::Locked, PerkState::Learnable)

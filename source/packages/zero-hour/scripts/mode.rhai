@@ -913,6 +913,38 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                     }
                 }
                 // (`setActiveBoundary`) (campaign.md, A border is its rectangle)
+                // Every player loses the button, as the original's override is of no player, and a bot
+                // only a train or a research, as the rest of an AI's orders ask no set (campaign.md,
+                // A removed button bars what it orders).
+                "commandbar_remove_button_objecttype" => {
+                    let at = params.at(0).get("button");
+                    map_bar_orders(ctx, map.data.get("buttons").at(at).get("orders"));
+                }
+                // The button takes the place of the one there (`doAddCommandBarButton`).
+                "commandbar_add_button_objecttype_slot" => {
+                    let at = params.at(0).get("button");
+                    if at != () {
+                        let button = map.data.get("buttons").at(at);
+                        let replaced = button.get("replaced");
+                        if replaced != () {
+                            map_bar_orders(ctx, replaced);
+                        }
+                        map_allow_orders(ctx, button.get("orders"));
+                    }
+                }
+                // Available, dimmed or hidden (`Player::setScienceAvailability`).
+                "player_science_availability" => {
+                    let player = params.at(0).get("player");
+                    let perk = map.data.get("perks").at(params.at(1)).get("perk");
+                    if player != () && perk != () {
+                        let player = ctx.players[player];
+                        switch params.at(2) {
+                            0 => ctx.allow_perk(player, perk),
+                            1 => ctx.bar_perk(player, perk, PerkBar::Dimmed),
+                            2 => ctx.bar_perk(player, perk, PerkBar::Hidden),
+                        }
+                    }
+                }
                 "map_switch_border" => {
                     let corners = params.at(0).get("corners");
                     if corners != () {
@@ -1680,6 +1712,51 @@ fn enable_map_script(places, active) {
     let group = places.get("group");
     if group != () {
         this.groups[group] = active;
+    }
+}
+
+// Bars every person from each of `orders`, what a script's button orders of each type, and a bot
+// from those it asks its set for.
+fn map_bar_orders(ctx, orders) {
+    for at in 0..orders.len() {
+        let order = orders.at(at);
+        let unit_type = order.get("unit_type");
+        let command = order.get("command");
+        for player in ctx.players {
+            if player.is_bot && order.get("bots") != true {
+                continue;
+            }
+            if command != () {
+                ctx.bar_command(player, unit_type, map_command(command));
+            } else {
+                ctx.bar_action(player, unit_type, order.get("action"));
+            }
+        }
+    }
+}
+
+// Allows every player each of `orders` again.
+fn map_allow_orders(ctx, orders) {
+    for at in 0..orders.len() {
+        let order = orders.at(at);
+        let unit_type = order.get("unit_type");
+        let command = order.get("command");
+        for player in ctx.players {
+            if command != () {
+                ctx.allow_command(player, unit_type, map_command(command));
+            } else {
+                ctx.allow_action(player, unit_type, order.get("action"));
+            }
+        }
+    }
+}
+
+// The command the import names `name`.
+fn map_command(name) {
+    switch name {
+        "Sell" => UnitCommand::Sell,
+        "AttackMove" => UnitCommand::AttackMove,
+        "Guard" => UnitCommand::Guard,
     }
 }
 

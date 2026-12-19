@@ -11,10 +11,11 @@ use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 use crate::zero_hour::map::map_scripts::script_cues::{
-    MadeOrLost, NamedCaption, NamedCues, NamedMusic, NamedSound, ScriptCues,
+    MadeOrLost, NamedCaption, NamedCues, NamedMusic, NamedPerk, NamedSound, ScriptCues,
 };
 use crate::zero_hour::map::map_scripts::{LostName, MapScriptsFile};
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
+use crate::zero_hour::stages::production_import::script_button::{ButtonOrders, ScriptButton};
 use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// What the package made of the cues of every map's scripts, each once, by the game's name, none
@@ -60,6 +61,8 @@ impl CueImport {
                 sounds: played,
                 music,
                 captions,
+                buttons: _,
+                sciences: _,
             } = &file.cues;
             for name in played {
                 if import.sounds.contains_key(name) {
@@ -126,14 +129,24 @@ impl CueImport {
         Ok(Some(id))
     }
 
-    /// `file` with each of its cues as the package names the game's.
-    pub(crate) fn name(&self, file: MapScriptsFile<ScriptCues>) -> MapScriptsFile<NamedCues> {
+    /// `file` with each of its cues as the package names the game's, its buttons' orders as
+    /// `order` finds them, and its sciences' perks as `perk` does.
+    pub(crate) fn name(
+        &self,
+        file: MapScriptsFile<ScriptCues>,
+        order: impl Fn(&ScriptButton) -> ButtonOrders,
+        perk: impl Fn(&str) -> Option<DeclaredName>,
+    ) -> MapScriptsFile<NamedCues> {
         let cues = NamedCues {
             sounds: Self::found(file.cues.sounds, |name| self.sounds.get(name)?.clone()),
             music: Self::found(file.cues.music, |name| self.music.get(name)?.clone()),
             captions: Self::found(file.cues.captions, |label| {
                 let caption = self.captions.get(label)?.clone()?;
                 Some(NamedCaption { caption })
+            }),
+            buttons: file.cues.buttons.iter().map(order).collect(),
+            perks: Self::found(file.cues.sciences, |science| {
+                perk(science).map(|perk| NamedPerk { perk })
             }),
         };
         MapScriptsFile {

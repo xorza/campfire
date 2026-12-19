@@ -3,6 +3,8 @@
 
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::world::World;
+use campfire_actions::{ActionTarget, Actions, BarredOrder, PlayerBars, UnitCommand};
+use campfire_capabilities::Order;
 use campfire_combat::{ArmorBook, Combat, DamageCause, OnDeath};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
@@ -11,16 +13,19 @@ use campfire_math::{Num, Vec3};
 use campfire_mode::{
     Choices, MatchEnd, MatchPicks, ModeWorld, Offer, PlayerSlotPick, PlayerSlotPicks, TeamPick,
 };
-use campfire_players::{HeldOut, PlayersWorld};
-use campfire_production::Production;
+use campfire_orders::{GuardTargets, OrderDropCause, OrdersDirective};
+use campfire_players::{DroppedOrders, HeldOut, PlayersWorld};
+use campfire_production::{Production, ProductionDirective, ProductionDropCause};
 use campfire_progression::PlayerExperience;
 use campfire_protocol::{Outcome, PlayerSlotPlan, SessionLog};
-use campfire_runner::{Replay, SessionWorld};
+use campfire_runner::{MatchBuild, Replay, SessionWorld};
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{Position, StableId};
+use campfire_sim::{Position, SimTick, SimWorld, StableId};
 use campfire_stats::{Applier, PlayerModifiers, Stats};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{Body, Dead, Facing, Life, Owner, StatusTags, Units, UnitsWorld, Variation};
+use campfire_units::{
+    Body, Dead, Facing, GroundPoint, Life, Owner, StatusTags, Units, UnitsWorld, Variation,
+};
 use campfire_values::{
     DamageKind, DeathKind, NameId, PackageIndex, Relations, TagSet, Team, UnitType,
 };
@@ -705,4 +710,117 @@ fn a_projectile_type_takes_its_life_armor_and_death_from_its_data() {
         armor.map(|armor| armor.take(explosion, Num::int(10))),
         Some(Num::int(5))
     );
+}
+
+#[test]
+fn a_script_bars_a_player_from_orders_of_a_type_and_allows_them_again() {
+    // Every player is barred from a center's train as its type says, and the start allows player
+    // 0 it, bars it a sale and allows it again, and bars player 1 a center's sale and a dozer's
+    // guard and attack-move.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Replace(
+            "stats = { life = { base = 10 } }",
+            "stats = { life = { base = 10 } }\nproduction = { queue = 1, exit = [\"0\", \"5\"] }\n\
+             sell = { refund = {}, time_ms = 1000 }\nslots = { command = [\"train_dozer\"] }\n\
+             barred = [\"train_dozer\"]",
+        ),
+    );
+    // Only a unit that walks is trained, guards and attack-moves.
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.stats.move_speed", "{ base = 1 }"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append(
+            "[actions.train_dozer]\nname = \"mode-name\"\nkind = \"train\"\ntargeting = \"none\"\n\
+             unit_type = \"dozer\"\nwindup_ms = 10000\n",
+        ),
+    );
+    tree.edit(
+        "zero-hour/scripts/mode.rhai",
+        Edit::Replace(
+            "fn on_match_start(ctx) {\n",
+            "fn on_match_start(ctx) {\n\
+             ctx.allow_action(ctx.players[0], \"center\", \"train_dozer\");\n\
+             ctx.bar_command(ctx.players[0], \"center\", UnitCommand::Sell);\n\
+             ctx.allow_command(ctx.players[0], \"center\", UnitCommand::Sell);\n\
+             ctx.bar_command(ctx.players[1], \"center\", UnitCommand::Sell);\n\
+             ctx.bar_command(ctx.players[1], \"dozer\", UnitCommand::Guard);\n\
+             ctx.bar_command(ctx.players[1], \"dozer\", UnitCommand::AttackMove);\n",
+        ),
+    );
+    let packages = tree.load().unwrap();
+    let mut target = MatchBuild::test_target(&packages, 3);
+    let plan = [
+        PlayerSlotPlan::Player,
+        PlayerSlotPlan::Player,
+        PlayerSlotPlan::Bot,
+    ];
+    let mut fixed = FixedSession::planned(packages, plan)
+        .each_picked("faction", "base")
+        .start();
+    let to = GroundPoint {
+        x: Num::ZERO,
+        z: Num::ZERO,
+    };
+    let train = OrdersDirective::Slot {
+        slot: 0,
+        target: ActionTarget::None,
+    };
+    let targets = GuardTargets::All;
+    for player in [0, 1] {
+        let (center, dozer) = (one(&fixed, "center", player), one(&fixed, "dozer", player));
+        let orders = [
+            Order::one(center, train),
+            Order::one(center, ProductionDirective::Sell),
+            Order::one(dozer, OrdersDirective::Guard { at: to, targets }),
+            Order::one(dozer, OrdersDirective::AttackMove { to }),
+        ];
+        let tick = fixed.game().resource::<SimTick>().start();
+        let _ = fixed.send(player, tick, &Order::payload(&orders));
+    }
+    fixed.step();
+    // Each of player 0's four orders is taken, and each of player 1's is barred.
+    let units = fixed.game().resource::<DroppedOrders<OrderDropCause>>();
+    let dropped: Vec<_> = units
+        .iter()
+        .map(|drop| (drop.player_slot.index(), drop.cause))
+        .collect();
+    assert_eq!(
+        dropped,
+        [
+            (1, OrderDropCause::Barred),
+            (1, OrderDropCause::Barred),
+            (1, OrderDropCause::Barred),
+        ]
+    );
+    let sales = fixed
+        .game()
+        .resource::<DroppedOrders<ProductionDropCause>>();
+    let dropped: Vec<_> = sales
+        .iter()
+        .map(|drop| (drop.player_slot.index(), drop.cause))
+        .collect();
+    assert_eq!(dropped, [(1, ProductionDropCause::Barred)]);
+    // Player 2, which the script says nothing of, is barred as the type says, and a save and a
+    // restore keep each player's.
+    let bars = |game: &World| {
+        [0, 1, 2].map(|slot| {
+            let player = game.player_entity(PlayerSlot::new(slot)).unwrap();
+            let center = Units::type_named(game, "center").unwrap();
+            let train = Actions::named(game, PackageIndex::MODE, "train_dozer").unwrap();
+            let bars = game.get::<PlayerBars>(player).unwrap();
+            let sell = BarredOrder::Command(UnitCommand::Sell);
+            [BarredOrder::Action(train), sell].map(|order| bars.bars(center, order))
+        })
+    };
+    let expected = [[false, false], [true, true], [true, false]];
+    assert_eq!(bars(fixed.game()), expected);
+    let mut snapshot = Vec::new();
+    fixed.game().snapshot(&mut snapshot);
+    target.restore_in_place(&snapshot).unwrap();
+    assert_eq!(bars(&target), expected);
 }

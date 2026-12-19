@@ -17,8 +17,14 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `aim` | `(action: text)` | bot | orders | since 1.0 | what the action `action`, of any package, the first of its name, aims at: "none", "point", "direction" or "unit"; `()` for a name no package gives an action |
 | `all_avatars` | `()` or `(team: text)`, `team` a team | every role of the sim | core | since 1.0 | the avatars, living or dead, of every team or of `team`, by stable id |
 | `all_units_tagged` | `(tag: text)`, `tag` a tag | every role of the sim | core | since 1.0 | the units of a tag, living or dead, by stable id |
+| `allow_action` | `(player: Player, type: text, action: text)`, `type` a unit type, `action` an action | mode | core | since 1.0 | `player` may order `action` of its units of `type` again |
+| `allow_command` | `(player: Player, type: text, command: UnitCommand)`, `type` a unit type, `command` a `UnitCommand` | mode | core | since 1.0 | `player` may give its units of `type` the `UnitCommand` `command` again |
+| `allow_perk` | `(player: Player, id: text)`, `id` a perk | mode | progression | since 1.0 | `player` may learn the perk `id` again, for its cost |
 | `attack_hit` | `(target: Unit)` | action, modifier, AI | combat | since 1.0 | an extra attack of the acting unit on `target`, with the weapon it would choose against `target` at any distance, struck at once: no crit, no `on_attack`, and nothing when no weapon selects it |
 | `avatars` | `()` or `(team: text)`, `team` a team | every role of the sim | core | since 1.0 | the living avatars of every team or of `team`, by stable id |
+| `bar_action` | `(player: Player, type: text, action: text)`, `type` a unit type, `action` an action | mode | core | since 1.0 | `player` may not order `action` of its units of `type`, until it is allowed |
+| `bar_command` | `(player: Player, type: text, command: UnitCommand)`, `type` a unit type, `command` a `UnitCommand` | mode | core | since 1.0 | `player` may not give its units of `type` the `UnitCommand` `command`, until it is allowed |
+| `bar_perk` | `(player: Player, id: text, bar: PerkBar)`, `id` a perk, `bar` a `PerkBar` | mode | progression | since 1.0 | `player` may not learn the perk `id`, which its panel shows as the `PerkBar` `bar` says, until it is allowed |
 | `begun` | `(unit: Unit)` | bot | orders | since 1.0 | the name of the action `unit`, the bot's own, had begun as the think began: an attack, or a cast, a charge or a channel past its walk in range; `()` with none |
 | `can_choose` | `(player: Player, choice: text, value: text)`, `choice` a choice | mode | core | since 1.0 | whether `player` may choose `value` of `choice`: no other player chose it in a unique choice |
 | `can_ride` | `(rider: text, container: text)`, `rider` a unit type, `container` a unit type | every role of the sim | interaction | since 1.0 | whether a unit of the type `rider` rides an empty container of the type `container` of its own team, by the container's entry alone |
@@ -321,6 +327,8 @@ Each enum's module holds its members, and the function `named`, which gives the 
 
 | Enum | Members |
 | --- | --- |
+| `UnitCommand` | `AttackMove`, `Guard`, `Sell` |
+| `PerkBar` | `Dimmed`, `Hidden` |
 | `Relation` | `Hostile`, `Neutral`, `Friendly` |
 | `PathEnd` | `Start`, `End` |
 | `FadeBlend` | `Add`, `Subtract`, `Multiply`, `Saturate` |
@@ -391,6 +399,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `bounty` | core | since 1.0 |
 | `income` | core | since 1.0 |
 | `slots` | core | since 1.0 |
+| `barred` | core | since 1.0 |
 | `pools` | stats | since 1.0 |
 | `stats` | stats | since 1.0 |
 | `passive` | stats | since 1.0 |

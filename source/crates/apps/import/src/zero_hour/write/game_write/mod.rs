@@ -96,6 +96,7 @@ use crate::zero_hour::stages::limit_import::LimitImport;
 use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, FoundImage, PanelImport};
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
+use crate::zero_hour::stages::production_import::script_button::ScriptButton;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
 use crate::zero_hour::stages::science_import::{ScienceImport, ScienceSources};
 use crate::zero_hour::stages::shell_import::options_import::OptionsSources;
@@ -256,7 +257,12 @@ impl<'r> GameWrite<'r> {
             names: &mut names,
             stores: &mut stores,
         };
-        let production = ProductionImport::of(cx)?;
+        let added: BTreeSet<ScriptButton> = (maps.scripts.values())
+            .flat_map(|file| &file.cues.buttons)
+            .filter(|button| button.place.is_some())
+            .cloned()
+            .collect();
+        let production = ProductionImport::of(cx, &added)?;
         let crates = CrateImport::plan(game, &mut names, &mut stores.losses)?;
         WeaponEnd::plan(game, &mut names)?;
         Ejection::plan(game, &mut names)?;
@@ -347,7 +353,11 @@ impl<'r> GameWrite<'r> {
         let mut effects = self.write_effects(sources, &mut looks, &mut stores)?;
         // Each map's scripts, their cues as the package names them.
         for (map, file) in maps.scripts {
-            let file = effects.cues.name(file);
+            let file = effects.cues.name(
+                file,
+                |button| production.script_button(game, button),
+                |science| sciences.perk(science),
+            );
             self.writer
                 .write(MapFile::data_path(&map), Toml::write(&file).as_bytes())?;
         }

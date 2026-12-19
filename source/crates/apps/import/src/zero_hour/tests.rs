@@ -1,6 +1,5 @@
-use std::num::NonZeroU32;
-
-use std::num::NonZeroU8;
+use std::collections::BTreeSet;
+use std::num::{NonZeroU8, NonZeroU32};
 
 use bevy_math::UVec2;
 use campfire_actions::{
@@ -1347,7 +1346,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         names: &mut names,
         stores: &mut stores,
     };
-    let production = ProductionImport::of(cx).unwrap();
+    let production = ProductionImport::of(cx, &BTreeSet::new()).unwrap();
     let crates = CrateImport::plan(&rules, &mut names, &mut stores.losses).unwrap();
     let mut names = names.into_projectiles();
     let combat =

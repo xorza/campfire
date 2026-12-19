@@ -78,6 +78,10 @@ impl ParamType {
     /// `NOT_EQUAL`).
     pub(crate) const COMPARISONS: [&str; 6] = ["<", "<=", "==", ">=", ">", "!="];
 
+    /// What a player may do of a science, in the order of their numbers
+    /// (`ScienceAvailabilityNames`).
+    pub(crate) const SCIENCE_AVAILABILITIES: [&str; 3] = ["Available", "Disabled", "Hidden"];
+
     /// Every type, by its number in a file.
     const ALL: [Self; 52] = [
         Self::Int,

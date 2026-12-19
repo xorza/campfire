@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use campfire_actions::TypeSlotsData;
+use campfire_actions::{TypeBarredData, TypeSlotsData};
 use campfire_areas::AreaData;
 use campfire_codec::{Toml, TomlTable, TomlValue};
 use campfire_common::DeclaredName;
@@ -153,6 +153,7 @@ impl ImportedTypes {
             weapons: _,
             weapon_slots: _,
             commands: _,
+            barred,
             bones: _,
             helipad: _,
             airfield_bones: _,
@@ -198,6 +199,9 @@ impl ImportedTypes {
             detects: _,
             spies: _,
         } = added;
+        if !barred.is_empty() {
+            writer.section(&TypeBarredData(barred.clone()));
+        }
         if let Some(production) = production {
             writer.section(production);
         }
