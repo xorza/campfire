@@ -37,6 +37,7 @@ use crate::match_end::MatchResult;
 use crate::match_fade::{FadeBlend, MatchFade};
 use crate::match_mix::MixPart;
 use crate::match_music::MatchMusic;
+use crate::match_stage::StageChange;
 use crate::mode_call::ModeCall;
 use crate::mode_ctx::ModeCtx;
 use crate::mode_data::ModeData;
@@ -706,6 +707,18 @@ impl ModeApi {
                  stays over a unit",
             ),
             |ctx: &mut Ctx| ctx.queue(ModeEffect::Camera(CameraChange::STAND)),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_stage",
+                &[&["change"]],
+                "changes how a scene stands on every player's screen by `change`, a table of what \
+                 it turns on or off: `letterbox`, the view in a frame of 16 to 9 with the panels \
+                 out of it, and `gray`, the world in shades of gray, off at the start, each over \
+                 `ms`, at once without it; `input`, whether a player's clicks and keys do \
+                 anything, and `marks`, whether the marks over units show, on at the start",
+            ),
+            |ctx: &mut Ctx, change: ScriptMap| Self::set_stage(ctx, change),
         );
     }
 
@@ -1507,6 +1520,16 @@ impl ModeApi {
             .and_then(|table| table.change(ctx.view().rate()))
             .ok_or_else(|| ModeRefusal::NotACamera.fail())?;
         ctx.queue(ModeEffect::Camera(change))
+    }
+
+    /// Queues the change of the stage that `change` reads as; a table that is none fails the call.
+    fn set_stage(ctx: &Ctx, change: ScriptMap) -> Checked<()> {
+        let change = TomlValue::try_of(&ScriptValue::of(change))
+            .ok()
+            .and_then(|value| value.read::<StageChange>().ok())
+            .filter(|change| change.is_valid())
+            .ok_or_else(|| ModeRefusal::NotAStage.fail())?;
+        ctx.queue(ModeEffect::Stage(change))
     }
 
     /// Queues a change of how teams `a` and `b`, two of the mode's, regard each other.

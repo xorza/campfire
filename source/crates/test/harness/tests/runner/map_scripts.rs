@@ -9,8 +9,8 @@ use campfire_math::{Num, Vec3};
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_mode::{
     CameraChange, CameraFacing, CameraPlace, CameraSpan, CameraSpot, CaptionId, Cue, MatchCamera,
-    MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult, MinimapMark, MixPart,
-    ModeMusicId, ModeSoundId, ModeWorld, SoundVolume,
+    MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult, MatchStage, MinimapMark,
+    MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume, StageFade,
 };
 use campfire_script::StateValue;
 use campfire_sim::{Position, SimWorld, StableId};
@@ -981,6 +981,111 @@ fn a_maps_scripts_move_the_camera_and_know_when_it_arrives() {
         panic!("the counters are whole numbers");
     };
     assert_eq!(counters[0], 10);
+}
+
+#[test]
+fn a_maps_scripts_take_the_screen_and_freeze_time() {
+    // Scene, in the first frame, takes the screen, makes a dozer of Raiders at Road_1, freezes time
+    // and orders Tank to Road_2; Order, a frame on, orders the dozer there too, made and held
+    // then. Back, 3 frames on, gives each back, so both walk from tick 4 on, 1/30 m a tick
+    // (campaign.md, A frozen time holds every unit).
+    let tank = "{ name = 0, unit = 0 }";
+    let call =
+        |(kind, params): (&str, &str)| format!("{{ kind = \"{kind}\", params = [{params}] }},");
+    let scene: String = [
+        ("camera_letterbox_begin", ""),
+        ("camera_bw_mode_begin", "100"),
+        ("disable_input", ""),
+        ("options_set_drawicon_ui_mode", "false"),
+        ("freeze_time", ""),
+        ("freeze_time", ""),
+        (
+            "create_unnamed_on_team_at_waypoint",
+            "{ unit_type = \"dozer\" }, { team = 0 }, { waypoint = 0 }",
+        ),
+        ("move_named_unit_to", &format!("{tank}, {{ waypoint = 1 }}")),
+        ("set_timer", "0, 1"),
+        ("set_timer", "1, 3"),
+    ]
+    .into_iter()
+    .map(call)
+    .collect();
+    let order = call(("move_team_to", "{ team = 0 }, { waypoint = 1 }"));
+    let back: String = [
+        ("camera_letterbox_end", ""),
+        ("camera_bw_mode_end", "0"),
+        ("enable_input", ""),
+        ("options_set_drawicon_ui_mode", "true"),
+        ("unfreeze_time", ""),
+    ]
+    .into_iter()
+    .map(call)
+    .collect();
+    let raiders = r#"teams = [{ name = "Raiders", team = "player_2", player = 1, units = [] }]"#;
+    let mut scripts = format!("counters = 2\nflags = 0\nnames = 1\n{raiders}{CAMERA}");
+    for (condition, actions) in [
+        ("{ kind = \"condition_true\" }", &scene),
+        ("{ kind = \"timer_expired\", params = [0] }", &order),
+        ("{ kind = \"timer_expired\", params = [1] }", &back),
+    ] {
+        scripts.push_str(&script(true, condition, actions));
+    }
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    for added in [MAP_PLAYERS, TANK, ROAD] {
+        tree.edit(map, Edit::Append(added));
+    }
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.stats.move_speed", "{ base = 1 }"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    fixed.step();
+    let units = MatchUnits::of(fixed.game());
+    let walkers = [-10, -15].map(|z| (units.standing_at((0, 0, Num::int(z)))[0], z));
+    let walked = |fixed: &FixedMatch| {
+        let units = MatchUnits::of(fixed.game());
+        walkers.map(|(id, z)| units.position(id).z - Num::int(z))
+    };
+    let stage = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        *world
+            .get::<MatchStage>(world.match_entity().unwrap())
+            .unwrap()
+    };
+    let until = |fixed: &mut FixedMatch, tick: u64| {
+        while fixed.next_tick() <= Tick::new(tick) {
+            fixed.step();
+        }
+    };
+    let fade = |on, lasts| StageFade {
+        on,
+        lasts: Ticks::new(lasts),
+    };
+    until(&mut fixed, 2);
+    // A letterbox comes and goes over a second, 30 ticks, and 100 ms are 3.
+    let taken = MatchStage {
+        letterbox: fade(true, 30),
+        gray: fade(true, 3),
+        input_held: true,
+        marks_hidden: true,
+    };
+    assert_eq!(stage(&fixed), taken);
+    until(&mut fixed, 3);
+    assert_eq!(walked(&fixed), [Num::ZERO; 2]);
+    let given_back = MatchStage {
+        letterbox: fade(false, 30),
+        ..MatchStage::default()
+    };
+    assert_eq!(stage(&fixed), given_back);
+    until(&mut fixed, 8);
+    let step = Num::ONE / Num::int(30);
+    assert_eq!(walked(&fixed), [step * Num::int(5); 2]);
 }
 
 #[test]

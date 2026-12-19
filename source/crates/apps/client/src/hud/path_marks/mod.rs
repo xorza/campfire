@@ -22,6 +22,7 @@ use crate::input_map::InputMap;
 use crate::own_player::OwnPlayer;
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
+use crate::view::scene_view::MARKS;
 
 /// The path of each selected unit of the player's on a path of waypoints, shown while the
 /// waypoints' modifier is held: a line from the unit through its destination and each point, and a
@@ -171,6 +172,7 @@ impl PathMarks {
                 commands
                     .spawn((
                         Mesh3d(mesh.clone()),
+                        MARKS,
                         MeshMaterial3d(palette.selected.clone()),
                         transform,
                     ))

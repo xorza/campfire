@@ -297,6 +297,8 @@ pub enum ModeRefusal {
     NotAFade,
     /// A camera's table that reads as no change of it, as `CameraTable::change` refuses one.
     NotACamera,
+    /// A stage's table that turns no part, as `StageChange::is_valid` refuses one.
+    NotAStage,
     /// A bounty share's text that writes no decimal from 0 to 1 of at most 9 digits.
     NotAShare,
     /// A bounty share in a mode of no `[bounty]`.
@@ -349,6 +351,10 @@ impl CapabilityRefusal for ModeRefusal {
             Self::NotAFade => {
                 "fade is no table of `from` and `to` from 0 to 1 and `rise_ms`, `hold_ms` and \
                  `fall_ms` of at most 4,294,967,295 ticks"
+            }
+            Self::NotAStage => {
+                "stage is no table of `letterbox`, `gray`, `input` and `marks`, at least one of them, \
+                 each on or off, with `ms` for the first two"
             }
             Self::NotACamera => {
                 "camera is no table of a change: `at`, one of `yaw`, `turn` and `toward`, `height` \

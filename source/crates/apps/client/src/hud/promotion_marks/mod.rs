@@ -25,6 +25,7 @@ use crate::view::float_num::FloatNum;
 use crate::view::level_rise::LevelRise;
 use crate::view::match_hud::MatchHud;
 use crate::view::package_source::PackageAssets;
+use crate::view::scene_view::MARKS;
 
 /// The mark a unit's rise shows over it, of the HUD file, and the marks shown, the oldest first
 /// (02-engine-core.md, A level's rise shows over its unit): each a root that rises from where its
@@ -146,6 +147,7 @@ impl PromotionMarks {
             let stand = commands.spawn(stand).id();
             let quad = (
                 Mesh3d(palette.quad.clone()),
+                MARKS,
                 MeshMaterial3d(material.clone()),
                 Transform::from_scale(Vec3::ZERO),
                 ChildOf(stand),

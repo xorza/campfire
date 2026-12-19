@@ -13,6 +13,7 @@ use campfire_mode::MatchPicks;
 use campfire_sim::Unpredicted;
 
 use crate::client_packages::ClientPackages;
+use crate::ui_style::PanelRoot;
 use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::client_data::MatchBar;
 use crate::view::client_data::bar_binding::{BarPlaces, BoundShortcuts};
@@ -92,7 +93,9 @@ impl ControlBarPlugin {
         let sources = LayoutSources::of(&packages, &assets);
         let mut spawn = |laid, anchor| {
             let root = DrawnLayout::spawn(&mut commands, laid, sources);
-            commands.entity(root).insert((anchor, Pickable::IGNORE));
+            commands
+                .entity(root)
+                .insert((anchor, PanelRoot, Pickable::IGNORE));
             root
         };
         let root = spawn(&binding.layouts[layout].layout, LayoutAnchor::Bottom);

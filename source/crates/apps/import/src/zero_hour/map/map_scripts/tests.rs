@@ -515,6 +515,9 @@ fn the_audio_and_the_captions_take_their_places_and_their_units() {
         ]],
         vec![
             call("SPEECH_PLAY", vec![speech("Orders"), on(true)]),
+            // 14 frames are 466 ms, and an engine's tuning is dropped.
+            call("CAMERA_BW_MODE_END", vec![param(ParamType::Int, 14, "")]),
+            call("SET_FPS_LIMIT", vec![param(ParamType::Int, 30, "")]),
             call(
                 "SOUND_PLAY_NAMED",
                 vec![text("Alarm"), param(ParamType::Unit, 0, "Base")],
@@ -592,6 +595,7 @@ fn the_audio_and_the_captions_take_their_places_and_their_units() {
         params(&file.scripts[0].actions),
         [
             vec![int(1), MapParam::Bool(true)],
+            vec![int(466)],
             vec![int(2), base],
             vec![int(1), int(2000), int(0)],
             vec![int(0), int(0), int(2000)],

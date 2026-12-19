@@ -36,6 +36,11 @@ pub(crate) fn set_text(texts: &mut Query<'_, '_, &mut Text>, entity: Entity, lin
     }
 }
 
+/// Marks the root of a panel, which a letterbox takes out of the view, as `HideControlBar` does the
+/// control bar.
+#[derive(Component, Debug, Clone, Copy)]
+pub(crate) struct PanelRoot;
+
 /// On the root of a panel of the window, hidden as it spawns, which the systems of `P`, its
 /// plugin, find it by, as they find its line of the player's amounts by `PanelFunds<P>` and the
 /// holder of its rows by `PanelRows<P>`.
@@ -100,6 +105,7 @@ impl<P: Send + Sync + 'static> Panel<P> {
                 root,
                 BackgroundColor(BACK),
                 Visibility::Hidden,
+                PanelRoot,
                 Self(PhantomData),
             ))
             .id();

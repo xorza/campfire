@@ -375,6 +375,9 @@ fn run_map_scripts(ctx) {
     if ctx.state.map_teams_created {
         run.create_map_teams(ctx, map, scripts);
     }
+    if ctx.state.map_frozen {
+        map_freeze(ctx);
+    }
     if ctx.state.map_deliveries.len() > 0 {
         run.deliver_map_teams(ctx);
     }
@@ -848,6 +851,49 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 }
                 "camera_stop_follow" => {
                     ctx.stop_camera();
+                }
+                // Over a second (`LETTER_BOX_FADE_TIME`).
+                "camera_letterbox_begin" => {
+                    ctx.set_stage(#{ letterbox: true, ms: 1000 });
+                }
+                "camera_letterbox_end" => {
+                    ctx.set_stage(#{ letterbox: false, ms: 1000 });
+                }
+                // (`doBlackWhiteMode`)
+                "camera_bw_mode_begin" => {
+                    ctx.set_stage(#{ gray: true, ms: params.at(0) });
+                }
+                "camera_bw_mode_end" => {
+                    ctx.set_stage(#{ gray: false, ms: params.at(0) });
+                }
+                "disable_input" => {
+                    ctx.set_stage(#{ input: false });
+                }
+                "enable_input" => {
+                    ctx.set_stage(#{ input: true });
+                }
+                // (`setDrawIconUI`)
+                "options_set_drawicon_ui_mode" => {
+                    ctx.set_stage(#{ marks: params.at(0) });
+                }
+                // The frame's units stand still from its end, those made while it lasts from the
+                // next frame, as the scripts run on (campaign.md, A frozen time holds every unit).
+                "freeze_time" => {
+                    if !ctx.state.map_frozen {
+                        ctx.state.map_frozen = true;
+                        map_freeze(ctx);
+                    }
+                }
+                "unfreeze_time" => {
+                    ctx.state.map_frozen = false;
+                    for player in ctx.players {
+                        for unit in player.units {
+                            let frozen = unit.modifier("frozen");
+                            if frozen != () {
+                                ctx.remove_modifier(frozen);
+                            }
+                        }
+                    }
                 }
                 // A sound the package made, heard by everyone as the original plays it to each
                 // local player (`doPlaySoundEffect`).
@@ -1609,6 +1655,17 @@ fn map_fade(ctx, blend, params) {
         hold_ms: params.at(3),
         fall_ms: params.at(4),
     });
+}
+
+// Holds every player's units that are not held yet, and all they do, as a frozen time does.
+fn map_freeze(ctx) {
+    for player in ctx.players {
+        for unit in player.units {
+            if unit.modifier("frozen") == () {
+                ctx.add_modifier(unit, "frozen");
+            }
+        }
+    }
 }
 
 // The table `move_camera` takes of `change`, an entry of the map's data: its points of the ground at

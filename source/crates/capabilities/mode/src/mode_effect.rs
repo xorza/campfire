@@ -20,6 +20,7 @@ use crate::match_end::MatchResult;
 use crate::match_fade::MatchFade;
 use crate::match_mix::{MatchMix, MixPart};
 use crate::match_music::MatchMusic;
+use crate::match_stage::{MatchStage, StageChange};
 use crate::mode_sound_id::ModeSoundId;
 use crate::mode_world::ModeWorldCrate;
 use crate::save_asked::SaveAsked;
@@ -99,6 +100,8 @@ pub(crate) enum ModeEffect {
     Fade(MatchFade),
     /// A change of every player's camera.
     Camera(CameraChange),
+    /// A change of how a scene stands on every player's screen.
+    Stage(StageChange),
 }
 
 /// Actions a grant puts in one slot kind of a unit, after the slots of that kind it has.
@@ -228,6 +231,7 @@ impl Effect for ModeEffect {
             Self::Caption(caption) => put_on_match(world, caption),
             Self::Fade(fade) => put_on_match(world, fade),
             Self::Camera(change) => MatchCamera::give(world, change, now),
+            Self::Stage(change) => MatchStage::turn(world, change),
         }
     }
 }

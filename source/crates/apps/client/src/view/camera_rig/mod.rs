@@ -408,6 +408,11 @@ impl CameraRig {
         self.drag.is_some()
     }
 
+    /// Drops the drag, as no button lets it go.
+    pub(crate) const fn let_go(&mut self) {
+        self.drag = None;
+    }
+
     /// Ends the drag, `now` seconds: a click, a press that did not drag and that its press's
     /// rule takes as one, sets the pitch, the yaw and the height back to their start.
     pub(crate) fn release(&mut self, now: f64) {

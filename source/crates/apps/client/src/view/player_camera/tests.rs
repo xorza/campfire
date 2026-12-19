@@ -5,6 +5,7 @@ use bevy::ecs::entity::Entity;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::ecs::world::World;
 use bevy::input::touch::TouchPhase;
+use bevy::state::state::State;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::WindowResolution;
 use campfire_client_files::{Chord, Key, KeyModifiers, KeysFile, ShakeCarry};
@@ -182,22 +183,29 @@ fn a_scene_moves_the_rig_until_the_player_does_and_a_joiner_finds_it_on_its_way(
     app.update();
     assert_eq!(pivot(&app), [20.0, 0.0]);
     // The wheel ends the move where it got to, and the next frame holds it there.
-    app.world_mut().write_message(MouseWheel {
-        unit: MouseScrollUnit::Line,
-        x: 0.0,
-        y: 1.0,
-        window,
-        phase: TouchPhase::Moved,
-    });
-    app.update();
+    let turn_wheel = |app: &mut App| {
+        app.world_mut().write_message(MouseWheel {
+            unit: MouseScrollUnit::Line,
+            x: 0.0,
+            y: 1.0,
+            window,
+            phase: TouchPhase::Moved,
+        });
+        app.update();
+    };
+    turn_wheel(&mut app);
     app.update();
     assert_eq!(pivot(&app), [20.0, 0.0]);
-    // The next change moves it again, from there.
+    // The next change moves it again, from there, and the wheel ends none while a scene holds the
+    // player's input.
+    app.insert_resource(State::new(InputMode::Off));
     camera.hold(to(60, 5), MatchTick::new(10));
     app.world_mut().entity_mut(cues).insert(camera);
     app.update();
-    app.update();
+    let height = rig(&app).pose().height;
+    turn_wheel(&mut app);
     assert_eq!(pivot(&app), [40.0, 0.0]);
+    assert_eq!(rig(&app).pose().height, height);
     // A client that joins at tick 20, its own clock at 0, takes each change at its own tick: the
     // first from tick 0 took the camera half its way to 40 m by the tick 10 of the second, which
     // took it half its way on from there to 60.

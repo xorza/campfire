@@ -55,6 +55,17 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `
 - A caption types a letter at a time at `Language.ini`'s `MilitaryCaptionSpeed`, starting after `MilitaryCaptionDelayMS`, with a click of `MilitarySubtitlesTyping` for each, a block blinking where the next comes, at `InGameUI.ini`'s place, size and color. The captions last 3 to 16 s and hold at most 4 lines and 136 letters.
 - A radar event at a team is at its first member's place, and none for a team of structures alone. `ENABLE_OBJECT_SOUND` and `DISABLE_OBJECT_SOUND` turn one object's ambient sound on and off, 161 times, most of them of the scenes' props.
 
+## The scripts' screen
+
+Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `GameEngine.cpp`, `GameLogic.cpp`, `W3DDisplay.cpp`, `W3DShaderManager.cpp` and `Drawable.cpp` of GeneralsX.
+
+- The maps' scripts hold 195 `CAMERA_LETTERBOX_BEGIN` and 64 `CAMERA_LETTERBOX_END`, 180 `DISABLE_INPUT` and 61 `ENABLE_INPUT`, 110 `OPTIONS_SET_DRAWICON_UI_MODE`, 5 `CAMERA_BW_MODE_BEGIN` and 5 `CAMERA_BW_MODE_END`, and one `FREEZE_TIME` with its `UNFREEZE_TIME`, in `md_usa01`'s opening.
+- A letterbox hides the control bar, the shortcuts and the purchase screen at once, and fades black bars in over a second above and below a view of 16 to 9, none on a screen as wide; its end shows the bar at once and fades the bars out. The captions stay.
+- A disabled input hides the cursor, clears the selection and each mode of the cursor, and drops every message but the system's.
+- The icons over units, as their health bars, do not draw while the script turned them off, nor while a fade runs.
+- The black and white is a share of each color's gray, 0.3 red, 0.59 green and 0.11 blue of its 8-bit values, which comes and goes over so many drawn frames, 0 or 14 in the maps.
+- A frozen time stops the logic but the script engine, and the client's animations and particles; the captions and the camera go on.
+
 ## The scripts' camera
 
 Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp` and `ParabolicEase.cpp` of GeneralsX.

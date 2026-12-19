@@ -36,6 +36,7 @@ use campfire_vision::{CellBits, ExploredCells, SeenCells};
 use crate::input_map::{Act, InputMap};
 use crate::own_player::OwnPlayer;
 use crate::selection::{Selection, SelectionVoice};
+use crate::ui_style::PanelRoot;
 use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::camera_rig::CameraRig;
 use crate::view::client_data::ClientLoad;
@@ -422,6 +423,7 @@ impl MinimapView {
             ImageNode::new(image.clone()),
             RelativeCursorPosition::default(),
             Visibility::Hidden,
+            PanelRoot,
             MinimapNode,
         ));
         let shown = origins

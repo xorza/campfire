@@ -58,6 +58,7 @@ use crate::view::package_source::PackageAssets;
 use crate::view::package_source::package_loads::PackageLoads;
 use crate::view::player_camera::PlayerCameraPlugin;
 use crate::view::producer_doors::ProducerDoorsPlugin;
+use crate::view::scene_view::SceneViewPlugin;
 use crate::view::screen_fade::ScreenFadePlugin;
 use crate::view::shot_stand_ins::ShotStandInsPlugin;
 use crate::view::sounds::SoundsPlugin;
@@ -107,6 +108,8 @@ pub(crate) enum ClientModule {
     WeatherFall,
     /// The match's fade over the world's view.
     ScreenFade,
+    /// The match's stage: its letterbox, its gray, the panels, the marks and the input it takes.
+    SceneView,
     /// The match's caption, of a HUD file that gives its look.
     Captions,
     TopplePlays,
@@ -239,6 +242,7 @@ impl ClientModule {
             | Self::GroundDecals
             | Self::WeatherFall
             | Self::ScreenFade
+            | Self::SceneView
             | Self::Captions
             | Self::Sounds
             | Self::Hud
@@ -280,6 +284,7 @@ impl ClientModule {
             | Self::GroundDecals
             | Self::WeatherFall
             | Self::ScreenFade
+            | Self::SceneView
             | Self::Captions
             | Self::TopplePlays
             | Self::Sounds
@@ -473,6 +478,9 @@ impl ClientModule {
             }
             Self::ScreenFade => {
                 app.add_plugins(ScreenFadePlugin);
+            }
+            Self::SceneView => {
+                app.add_plugins(SceneViewPlugin);
             }
             Self::Captions => {
                 app.add_plugins(CaptionsPlugin);

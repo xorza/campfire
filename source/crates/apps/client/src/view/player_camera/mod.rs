@@ -13,6 +13,7 @@ use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::{MouseButton, MouseScrollUnit, MouseWheel};
 use bevy::math::{Vec2, Vec3};
 use bevy::pbr::ScreenSpaceTransmission;
+use bevy::state::condition::in_state;
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
@@ -21,6 +22,7 @@ use campfire_sim::{MatchRate, Position, StableId, Unpredicted};
 use campfire_units::Owner;
 
 use crate::input_map::{Act, ChordRow, InputMap};
+use crate::input_mode::InputMode;
 use crate::own_player::OwnPlayer;
 use crate::player_settings;
 use crate::view::camera_rig::{CameraRig, CameraTurn, ScreenPoint, Zoom};
@@ -81,7 +83,7 @@ impl Plugin for PlayerCameraPlugin {
             (
                 Self::home.run_if(not(resource_exists::<Homed>)),
                 Self::views,
-                Self::steer,
+                Self::steer.run_if(not(in_state(InputMode::Off))),
                 SceneCamera::direct.run_if(resource_exists::<MatchRate>),
                 Self::place.run_if(Self::is_moved),
             )

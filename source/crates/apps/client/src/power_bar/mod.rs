@@ -19,7 +19,7 @@ use campfire_production::PlayerPower;
 use campfire_values::PackageIndex;
 
 use crate::own_player::OwnPlayer;
-use crate::ui_style::BACK;
+use crate::ui_style::{BACK, PanelRoot};
 use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::float_num::FloatNum;
 use crate::view::match_hud::MatchHud;
@@ -112,7 +112,13 @@ impl PowerBarPlugin {
             ..Node::default()
         };
         let root = commands
-            .spawn((root, BackgroundColor(BACK), Visibility::Hidden, BarRoot))
+            .spawn((
+                root,
+                BackgroundColor(BACK),
+                Visibility::Hidden,
+                PanelRoot,
+                BarRoot,
+            ))
             .id();
         let load = |icon: &PanelIcon| {
             let path = PackageAssets::asset_path(PackageIndex::MODE, &icon.texture);

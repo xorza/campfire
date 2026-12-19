@@ -153,6 +153,9 @@ params = { army = 30, gatherers = 3, guard = 400, sight = 5000, reach = 300, pla
 [modifiers.held]
 tags = ["held"]
 
+[modifiers.frozen]
+tags = ["frozen"]
+
 [state.map_frame]
 type = "int"
 
@@ -212,3 +215,6 @@ type = "int"
 
 [state.map_camera_ends]
 type = "int_list"
+
+[state.map_frozen]
+type = "bool"

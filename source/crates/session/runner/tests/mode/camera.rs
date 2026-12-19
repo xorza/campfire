@@ -110,3 +110,65 @@ fn take_input(ctx, player, name, value) {
     assert_eq!(Mode::failures(&mut game), refused);
     assert_eq!(game.get::<MatchCamera>(entity).unwrap().log().given(), 5);
 }
+
+#[test]
+fn a_mode_sets_the_stage_and_one_change_it_cannot_make_fails() {
+    // The test mode runs 10 ticks a second, so 450 ms are 5 ticks.
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    if value == "start" {
+        ctx.set_stage(#{ letterbox: true, input: false, marks: false, ms: 450 });
+    } else if value == "gray" {
+        ctx.set_stage(#{ letterbox: true, gray: true, marks: true });
+    } else if value == "end" {
+        ctx.set_stage(#{ letterbox: false, gray: false, input: true, ms: 100 });
+    } else if value == "nothing" {
+        ctx.set_stage(#{ ms: 100 });
+    } else if value == "slow" {
+        ctx.set_stage(#{ input: false, ms: 100 });
+    } else if value == "odd" {
+        ctx.set_stage(#{ curtain: true });
+    }
+}
+"#;
+    let tree = mode_packages(&format!("{script}{PICKING}"));
+    let mut game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    let entity = game.match_entity().unwrap();
+    assert_eq!(game.get::<MatchStage>(entity), None);
+    let after = |game: &mut World, value| {
+        Mode::tick_inputs(game, &[(0, input("probe", value))]);
+        *game.get::<MatchStage>(entity).unwrap()
+    };
+    let fade = |on, lasts| StageFade {
+        on,
+        lasts: Ticks::new(lasts),
+    };
+    let start = MatchStage {
+        letterbox: fade(true, 5),
+        gray: fade(false, 0),
+        input_held: true,
+        marks_hidden: true,
+    };
+    assert_eq!(after(&mut game, "start"), start);
+    // A part a change leaves out stays, and one already there keeps the time it came over.
+    let gray = MatchStage {
+        gray: fade(true, 0),
+        marks_hidden: false,
+        ..start
+    };
+    assert_eq!(after(&mut game, "gray"), gray);
+    let end = MatchStage {
+        letterbox: fade(false, 1),
+        gray: fade(false, 1),
+        input_held: false,
+        marks_hidden: false,
+    };
+    assert_eq!(after(&mut game, "end"), end);
+    // A change of nothing, a time of a part that does not fade, and a part there is none of fail,
+    // and change nothing.
+    let probes = ["nothing", "slow", "odd"];
+    Mode::tick_inputs(&mut game, &probes.map(|value| (0, input("probe", value))));
+    let refused = probes.map(|_| FailureKind::Api(ModeRefusal::NotAStage.refused()));
+    assert_eq!(Mode::failures(&mut game), refused);
+    assert_eq!(game.get::<MatchStage>(entity), Some(&end));
+}

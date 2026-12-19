@@ -392,7 +392,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 127] = {
+    pub(crate) const RUN: [RunKind; 136] = {
         use ParamType::{
             Angle, Boolean, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music, ObjectType,
             ObjectTypeList, Point, RadarEventType, Real, Relation, Script, ScriptSubroutine, Side,
@@ -469,6 +469,15 @@ impl MapScripts {
             kind("camera_fade_saturate", FADE),
             kind("camera_follow_named", &[Unit, Boolean]),
             kind("camera_stop_follow", &[]),
+            kind("camera_letterbox_begin", &[]),
+            kind("camera_letterbox_end", &[]),
+            kind(Self::GRAYS[0], &[Int]),
+            kind(Self::GRAYS[1], &[Int]),
+            kind("disable_input", &[]),
+            kind("enable_input", &[]),
+            kind("options_set_drawicon_ui_mode", &[Boolean]),
+            kind("freeze_time", &[]),
+            kind("unfreeze_time", &[]),
             kind("play_sound_effect", &[Sound]),
             kind(Self::VOLUME, &[Sound, Real]),
             kind("audio_restore_volume_type", &[Sound]),
@@ -618,6 +627,19 @@ impl MapScripts {
     /// The prefix of the actions that set the fade.
     const FADE: &str = "camera_fade_";
 
+    /// The actions that turn the world gray and back, over frames.
+    const GRAYS: [&str; 2] = ["camera_bw_mode_begin", "camera_bw_mode_end"];
+
+    /// The actions that set how the original's engine draws, which change nothing a match here
+    /// draws, so no script keeps them (campaign.md, An engine's tuning is dropped).
+    const TUNES: [&str; 5] = [
+        "set_fps_limit",
+        "options_set_particle_cap_mode",
+        "options_set_occlusion_mode",
+        "resize_view_guardband",
+        "oversize_terrain",
+    ];
+
     /// The mode's timer that runs the map's scripts each tick.
     pub(crate) const TIMER: &str = "map_scripts";
 
@@ -631,7 +653,8 @@ impl MapScripts {
     /// leaves the list of units alone; whether each type of the lists is in its own; the frame each
     /// sound a condition asked the end of ends at, by its place, 0 for none asked; and the place
     /// after the music's the scripts set, 0 for none, and the frame it was set at; and the frame
-    /// each of the camera's changes of place or facing, of height and of tilt ends at
+    /// each of the camera's changes of place or facing, of height and of tilt ends at, and whether a
+    /// script froze time
     /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
     /// prototype's newest instance).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
@@ -660,6 +683,7 @@ impl MapScripts {
             ("map_music", StateType::Int),
             ("map_music_from", StateType::Int),
             ("map_camera_ends", StateType::IntList),
+            ("map_frozen", StateType::Bool),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -674,11 +698,19 @@ impl MapScripts {
     /// The modifier a script's hold gives a unit, and the tag it grants, which blocks its moves.
     const HELD: &str = "held";
 
-    /// Gives the mode the modifier of a script's hold (campaign.md, A hold is a modifier).
+    /// The modifier a script that freezes time gives every unit, and the tag it grants, which blocks
+    /// all it does.
+    const FROZEN: &str = "frozen";
+
+    /// Gives the mode the modifiers of a script's hold and of a frozen time (campaign.md, A hold is a
+    /// modifier; campaign.md, A frozen time holds every unit).
     pub(crate) fn declare(modifiers: &mut ModeModifiers) -> Result<(), ModifierClash> {
-        let held = DeclaredName::new(Self::HELD).expect("the hold's modifier is a declared name");
-        let modifier = ImportedModifier::tagged(&held);
-        modifiers.insert(ModifierSource::MapScript, held, modifier)
+        for name in [Self::HELD, Self::FROZEN] {
+            let name = DeclaredName::new(name).expect("a script's modifier is a declared name");
+            let modifier = ImportedModifier::tagged(&name);
+            modifiers.insert(ModifierSource::MapScript, name, modifier)?;
+        }
+        Ok(())
     }
 
     /// The frames of a second (`LOGICFRAMES_PER_SECOND`), as a script's delay counts them.
@@ -690,6 +722,17 @@ impl MapScripts {
     /// The most seconds a random timer of seconds draws from, whose frames fit the `i32` a timer
     /// counts in: `i32::MAX / 30`.
     const RANDOM_SECONDS_MAX: i64 = 71_582_788;
+
+    /// Turns each of `params`, a count of frames of 0 or more, into milliseconds; none for another.
+    fn frames_to_ms(params: &mut [MapParam]) -> Option<()> {
+        for param in params {
+            let MapParam::Int(frames @ 0..) = param else {
+                return None;
+            };
+            *frames = *frames * 1000 / Self::FRAMES_PER_SECOND;
+        }
+        Some(())
+    }
 
     /// The scripts a multiplayer match of the map of `sides` runs, as `prepareForMP_or_Skirmish`
     /// and `Player::initFromDict` leave them: the lists of the sides of the civilian faction,
@@ -992,6 +1035,9 @@ impl MapScripts {
     ) -> Result<Vec<CallEntry>, MapError> {
         let mut entries = Vec::with_capacity(calls.len());
         for (call, scene) in calls.iter().zip(resolve.stage.calls(calls)) {
+            if Self::TUNES.contains(&call.kind.to_ascii_lowercase().as_str()) {
+                continue;
+            }
             let mut entry = self.call(call, script, resolve)?;
             match scene {
                 SceneCall::Other => {}
@@ -1314,8 +1360,8 @@ impl<'a> Resolve<'a> {
     /// `GameLogicRandomValue` takes integers, of 0 to `RANDOM_SECONDS_MAX` (09-zero-hour.md, A draw
     /// is the script's stream); a fade's levels, of 0 to 1, as they are, and its frames, 0 or
     /// more, into milliseconds, `floor(f × 1000 / 30)`, which the mode's ticks of 30 a second
-    /// round up to the frames again; a volume's percent into a share, 0 or more, as
-    /// `doSoundOverrideVolume` divides it by 100, a class's held within 0 to 1, as
+    /// round up to the frames again, and a gray's frames alike; a volume's percent into a share, 0
+    /// or more, as `doSoundOverrideVolume` divides it by 100, a class's held within 0 to 1, as
     /// `doAudioSetVolume` holds it; whether the music before fades out, and the music in, into the
     /// milliseconds each fade takes, 0 for none; a caption's milliseconds, 0 or more; and a
     /// relation's number as it is, one of `Relationship`'s three.
@@ -1369,6 +1415,9 @@ impl<'a> Resolve<'a> {
                     return None;
                 }
             }
+            gray if MapScripts::GRAYS.contains(&gray) => {
+                MapScripts::frames_to_ms(params.get_mut(..1)?)?;
+            }
             class if MapScripts::CLASS_VOLUMES.contains(&class) => {
                 let share = (real(0)? / 100.0).clamp(0.0, 1.0);
                 *params.first_mut()? = MapParam::Decimal(game_float::to_num(share).ok()?);
@@ -1386,15 +1435,7 @@ impl<'a> Resolve<'a> {
                         return None;
                     }
                 }
-                for param in params.get_mut(2..5)? {
-                    let MapParam::Int(frames) = param else {
-                        return None;
-                    };
-                    if *frames < 0 {
-                        return None;
-                    }
-                    *frames = *frames * 1000 / MapScripts::FRAMES_PER_SECOND;
-                }
+                MapScripts::frames_to_ms(params.get_mut(2..5)?)?;
             }
             _ => {}
         }

@@ -62,6 +62,7 @@ pub(crate) mod producer_doors;
 pub(crate) mod saved_views;
 pub(crate) mod scene_camera;
 pub(crate) mod scene_lights;
+pub(crate) mod scene_view;
 pub(crate) mod screen_fade;
 pub(crate) mod shortcut_homes;
 pub(crate) mod shot_drawings;

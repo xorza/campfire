@@ -1,4 +1,4 @@
-data_version 206
+data_version 207
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -57,6 +57,7 @@ mode.player_state_all 040dc248d2eb671d
 mode.player_state_owner 74d13e8fcc33836e
 mode.player_state_team 7066bbbee0842a57
 mode.region_visits edfa0b923530826e
+mode.stage dacbc26f295eedf1
 mode.state e2a0c0774cc893a4
 mode.state_all 317e73cbd321e7ca
 mode.tallies b0d3c0cd725396bd
