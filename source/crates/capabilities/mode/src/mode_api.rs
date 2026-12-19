@@ -873,6 +873,15 @@ impl ModeApi {
         )
         .call(
             MemberDecl::mode_call(
+                "play_player",
+                &[&["player"]],
+                "the mode plays `player` from the call's end on, as a mission's computer side: \
+                 `ctx.can_start` reads what its units may start",
+            ),
+            |ctx: &mut Ctx, player: PlayerSlot| Self::play_player(ctx, player),
+        )
+        .call(
+            MemberDecl::mode_call(
                 "set_score_shown",
                 &[&["player", "shown"]],
                 "sets whether the match's end shows `player`'s score, as it does until a call \
@@ -1741,6 +1750,12 @@ impl ModeApi {
     /// Queues player `player_slot` held out of play, or no more.
     fn set_out(ctx: &Ctx, player_slot: PlayerSlot, out: bool) -> Checked<()> {
         ctx.queue(ModeEffect::SetOut { player_slot, out })
+    }
+
+    /// Marks player `player_slot` as one the mode plays (03-game-scripting.md, The mode reads what
+    /// a player it plays may start).
+    fn play_player(ctx: &Ctx, player_slot: PlayerSlot) -> Checked<()> {
+        ctx.queue(ModeEffect::Play { player_slot })
     }
 
     /// Sets player `player_slot`'s bounty share, the text `share` of a share from 0 to 1; text of

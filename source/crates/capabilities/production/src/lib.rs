@@ -33,6 +33,7 @@ use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
 use crate::kept_spawns::KeptSpawns;
 use crate::leaders::Leaders;
+use crate::played_starts::PlayedStarts;
 use crate::power_count::PowerCount;
 use crate::production_column::RowReads;
 use crate::rebuild_of::RebuildOf;
@@ -96,6 +97,7 @@ mod orders_form;
 mod outage_effect_data;
 mod placement;
 mod placement_data;
+mod played_starts;
 mod player_limits;
 mod player_power;
 mod player_supply;
@@ -357,6 +359,7 @@ impl Module for Production {
         d.timed::<TrainQueue>();
         d.observer(TrainQueue::revived);
         d.cache::<Holdings>();
+        d.cache::<PlayedStarts>();
         d.report::<DroppedOrders<ProductionDropCause>>();
         d.report::<MadeUnits>();
         d.cache::<SearchOrder>();
@@ -539,6 +542,10 @@ impl Module for Production {
             Sales::end_sales.before(Trains::finish_trains),
         );
         cx.server(ProductionSystems::Count, Holdings::refresh);
+        cx.server(
+            ProductionSystems::Count,
+            PlayedStarts::refresh.after(Holdings::refresh),
+        );
         if cx.book::<SupplyBook>().is_some_and(|book| book.counts()) {
             cx.server(ProductionSystems::Supply, PlayerSupply::refresh);
         }

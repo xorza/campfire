@@ -298,3 +298,9 @@ type = "int_list"
 
 [state.map_tunnel_guards]
 type = "int_list"
+
+[state.map_bases]
+type = "int_list"
+
+[state.map_bases_off]
+type = "bool_list"

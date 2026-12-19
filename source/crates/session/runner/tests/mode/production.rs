@@ -3,6 +3,7 @@ use std::num::NonZeroU32;
 use bevy_ecs::entity_disabling::Disabled;
 use campfire_actions::ProgressDues;
 use campfire_declarations::ById;
+use campfire_mode::internals::ProbeRole;
 use campfire_navigation::{PathArrival, PathArrivals};
 use campfire_players::GainKind;
 use campfire_production::{
@@ -53,19 +54,11 @@ fn a_modes_limits_take_their_counts_and_the_hosts_picks_of_their_options() {
     assert_eq!(most(&mode_packages(picker), None), None);
 }
 
-#[test]
-fn a_train_pays_at_once_joins_the_queue_and_spawns_its_unit_when_its_time_ends() {
-    let picker = "
-fn on_input(ctx, player, name, value) {}
-
-fn on_unit_trained(ctx, unit, producer) {
-    ctx.state.kind += `${unit.unit_type} of ${producer.unit_type}, then ${producer.queue};`;
-}
-";
-    // A barracks of player 0, with 100 mana and a queue of 2, trains a grunt for 30 mana and 5
-    // gold, in 300 ms, 3 ticks at 10 a second; its slot of the spell kind holds the train from
-    // its spawn.
-    let mut set = mode_packages(picker);
+/// A match of the mode of `script` and a barracks of player 0, with 100 mana and a queue of 2,
+/// which trains a grunt for 30 mana and 5 gold, in 300 ms, 3 ticks at 10 a second; its slot of the
+/// spell kind holds the train from its spawn.
+fn barracks_match(script: &str) -> (Match, StableId) {
+    let mut set = mode_packages(script);
     set.edit(
         DATA,
         Edit::Append(
@@ -83,6 +76,46 @@ fn on_unit_trained(ctx, unit, producer) {
     let owner = Owner::new(PlayerSlot::new(0));
     let barracks = Spawn::named(&game, "barracks", Vec3::ZERO).parts(owner);
     let barracks = barracks.place(&mut game);
+    (game, barracks)
+}
+
+#[test]
+fn the_mode_reads_what_a_unit_of_a_player_it_plays_may_start_and_of_no_other() {
+    // Player 0's barracks may train once its player holds 5 gold, as the tick that lists it
+    // begins. Before the mode plays player 0 its question fails; once it does, it reads the list
+    // as its tick began, which holds nothing until the next tick, and then what the gold given
+    // before the tick after changed.
+    let (mut game, barracks) = barracks_match("fn on_input(ctx, player, name, value) {}\n");
+    Mode::tick_inputs(&mut game, &[]);
+    let ask = r#"fn probe(ctx, unit) { ctx.can_start(unit, "train_grunt") }"#;
+    let can_start = |game: &mut Match| {
+        Mode::probe_as(game, ask, ProbeRole::Mode, barracks, barracks).map(|read| read.as_bool())
+    };
+    let refused = can_start(&mut game).unwrap_err();
+    assert_eq!(refused.kind(), FailureKind::Api(ApiError::NotForRole));
+    let play = "fn probe(ctx, unit) { ctx.play_player(ctx.players[0]) }";
+    Mode::probe_as(&mut game, play, ProbeRole::Mode, barracks, barracks).unwrap();
+    assert_eq!(can_start(&mut game).unwrap(), Some(false));
+    Mode::tick_inputs(&mut game, &[]);
+    assert_eq!(can_start(&mut game).unwrap(), Some(false));
+    let gold = resource("gold").unwrap();
+    let mut resources = game.player_resources_mut(PlayerSlot::new(0)).unwrap();
+    resources.try_gain(gold, 5, GainKind::Script).unwrap();
+    assert_eq!(can_start(&mut game).unwrap(), Some(false));
+    Mode::tick_inputs(&mut game, &[]);
+    assert_eq!(can_start(&mut game).unwrap(), Some(true));
+}
+
+#[test]
+fn a_train_pays_at_once_joins_the_queue_and_spawns_its_unit_when_its_time_ends() {
+    let picker = "
+fn on_input(ctx, player, name, value) {}
+
+fn on_unit_trained(ctx, unit, producer) {
+    ctx.state.kind += `${unit.unit_type} of ${producer.unit_type}, then ${producer.queue};`;
+}
+";
+    let (mut game, barracks) = barracks_match(picker);
     let producer = game.unit_entity(barracks);
     let barracks_type = *game.get::<UnitType>(producer).unwrap();
     Mode::tick_inputs(&mut game, &[]);

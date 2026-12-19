@@ -47,7 +47,9 @@ pub(crate) mod script_cues;
 /// the map's players regards each, by their places, as the original's `Relationship` numbers it,
 /// none on a map of no players (campaign.md, A side's regard is its own); the lists of unit
 /// types they fill (campaign.md, A list of types is filled as its scripts run); and where the
-/// camera of a match of a person's starts, none where the map names no place for it.
+/// camera of a match of a person's starts, none where the map names no place for it; and the build
+/// lists of its sides no person plays, none where no side has one (campaign.md, A side builds by its
+/// build list).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct MapScriptsFile<C> {
     pub(crate) scripts: Vec<ScriptEntry>,
@@ -65,6 +67,8 @@ pub(crate) struct MapScriptsFile<C> {
     pub(crate) lists: Vec<TypeListEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) camera: Option<CameraEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) bases: Option<BasesEntry>,
 }
 
 impl<C> MapScriptsFile<C> {
@@ -311,6 +315,34 @@ pub(crate) struct TeamMember {
     pub(crate) count: i64,
 }
 
+/// The build lists of a map's sides, as the mode's base building reads them: how long an entry
+/// waits after its building fell before it builds it again, as `AIData`'s
+/// `RebuildDelayTimeSeconds` gives it, and the entries, by side, then in each list's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct BasesEntry {
+    pub(crate) rebuild_delay_ms: i64,
+    pub(crate) entries: Vec<BuildListEntry>,
+}
+
+/// An entry of a side's build list: the place of its side's player among the map's players, the
+/// unit type of its building, the ground point and the angle in degrees it stands at, how many
+/// times it builds it, none for no end, the place among the map's units of the building standing
+/// at the start, and the unit type of the hole its building leaves, which holds the entry until it
+/// rebuilds the building.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct BuildListEntry {
+    pub(crate) player: i64,
+    pub(crate) unit_type: DeclaredName,
+    pub(crate) point: [Num; 2],
+    pub(crate) angle: Num,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) builds: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) unit: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) hole: Option<DeclaredName>,
+}
+
 /// A player's place among the map's players.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct PlayerPlace {
@@ -400,6 +432,7 @@ pub(crate) struct ScriptNames<'a> {
     pub(crate) delivers: &'a BTreeSet<String>,
     pub(crate) rules: &'a RulesNames,
     pub(crate) stage: &'a SceneStage,
+    pub(crate) bases: Option<&'a BasesEntry>,
 }
 
 /// A name of a script, a group or a counter of one list: whether its list is the first
@@ -467,7 +500,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 200] = {
+    pub(crate) const RUN: [RunKind; 202] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
             CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam,
@@ -535,6 +568,8 @@ impl MapScripts {
             kind("named_has_free_container_slots", &[Unit]),
             kind("player_set_money", &[Side, Int]),
             kind("player_give_money", &[Side, Int]),
+            kind("player_enable_base_construction", &[Side]),
+            kind("player_disable_base_construction", &[Side]),
             kind("player_set_ranklevellimit", &[Int]),
             kind("object_allow_bonuses", &[Boolean]),
             kind(Self::WRECK_TIME, &[Real]),
@@ -886,8 +921,11 @@ impl MapScripts {
     /// 0 for none, and the frame it was set at; and the frame each of the camera's changes of place
     /// or facing, of height and of tilt ends at, and whether a script froze time; and each script
     /// that runs after a script for a team or a unit, and each unit that guards its player's
-    /// tunnels, as `map_sequences` and `map_tunnelers` read them (09-zero-hour.md, The scripts'
-    /// memory is the mode's state; campaign.md, A team is its prototype's newest instance).
+    /// tunnels, as `map_sequences` and `map_tunnelers` read them; and of each entry of the sides'
+    /// build lists its building, its builds left, the frame its building fell at, the frame it was
+    /// ordered at and its builder, and whether each player may not build its base
+    /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
+    /// prototype's newest instance; campaign.md, A side builds by its build list).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
         let field = |kind| StateFieldDecl {
             decl: StateDecl::new(kind, None).expect("a type's zero is its default"),
@@ -920,6 +958,8 @@ impl MapScripts {
             ("map_frozen", StateType::Bool),
             ("map_runs", StateType::IntList),
             ("map_tunnel_guards", StateType::IntList),
+            ("map_bases", StateType::IntList),
+            ("map_bases_off", StateType::BoolList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -1174,6 +1214,7 @@ impl MapScripts {
             regards: Vec::new(),
             lists: type_lists,
             camera: None,
+            bases: names.bases.cloned(),
         };
         for run in lists {
             resolve.copy = run.copy;

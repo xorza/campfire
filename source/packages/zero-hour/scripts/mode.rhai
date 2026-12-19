@@ -367,6 +367,10 @@ fn start_map_scripts(ctx) {
     for at in 0..lists.len() {
         listed.pad(listed.len() + lists.at(at).get("types").len(), false);
     }
+    let bases = data.get("bases");
+    if bases != () {
+        start_map_bases(ctx, bases);
+    }
     ctx.state.map_unit_ids = ids;
     ctx.state.map_team_starts = starts;
     ctx.state.map_team_slots = slots;
@@ -523,6 +527,226 @@ fn run_map_scripts(ctx) {
     if run.listed != () {
         ctx.state.map_listed = run.listed;
     }
+    // A side's `AIPlayer` updates after the scripts of its frame, its base each 2 s.
+    if run.frame % 60 == 0 {
+        let bases = data.get("bases");
+        if bases != () {
+            run_map_bases(ctx, bases, run.frame);
+        }
+    }
+}
+
+// The memory of the build lists of `bases`, as `AIPlayer::newMap` leaves them: each entry's
+// building, the unit of its place standing at the start, else none; its builds left, -1 for no
+// end; the frame its building fell at, the frame it was ordered at and its builder, none; each
+// side's construction allowed. The mode plays each side of a list a bot holds, a mission's
+// computer side, whose bot has no start to play from (campaign.md, A side builds by its build
+// list).
+fn start_map_bases(ctx, bases) {
+    let entries = bases.get("entries");
+    let memory = [];
+    let played = [];
+    for at in 0..entries.len() {
+        let entry = entries.at(at);
+        let player = entry.get("player");
+        if !played.contains(player) && ctx.players[player].is_bot {
+            played.push(player);
+            ctx.play_player(ctx.players[player]);
+        }
+        let place = entry.get("unit");
+        let unit = if place != () { ctx.map.unit(place).unit };
+        memory.push(if unit != () { unit.id } else { -1 });
+        memory.push(entry.get("builds") ?? -1);
+        memory.push(-1);
+        memory.push(-1);
+        memory.push(-1);
+    }
+    ctx.state.map_bases = memory;
+    let off = [];
+    off.pad(ctx.players.len(), false);
+    ctx.state.map_bases_off = off;
+}
+
+// A pass of the bases of the map's sides the mode plays, of the build lists of `bases` at `frame`,
+// as each side's `AIPlayer` builds its base every 2 s (`doBaseBuilding`, `processBaseBuilding`)
+// (campaign.md, A side builds by its build list). Each entry of a list holds its building while its
+// player owns it, else one of its type or of its hole's within a build's reach of its point that
+// no entry holds, as an entry holds what it built and the GLA hole its building left; an entry
+// that held one and holds none waits the rebuild delay. Then, of each player that may build its
+// base, a site whose builder fell or stands idle is resumed by another (`aiResumeConstruction`),
+// and the first entry with builds left and no building is built by its nearest idle builder that
+// may build it, at the nearest place round its point where the build passes its placement, once a
+// pass, as `buildStructureWithDozer` takes `findDozer`'s; an entry ordered waits 30 s for its site.
+fn run_map_bases(ctx, bases, frame) {
+    let entries = bases.get("entries");
+    let memory = ctx.state.map_bases;
+    let off = ctx.state.map_bases_off;
+    let delay = bases.get("rebuild_delay_ms") * 30 / 1000;
+    // The original wiggles a place within 10 cells of 10 (`buildStructureWithDozer`); an entry
+    // takes a building within the corners of that grid.
+    let gap = 10;
+    let steps = 5;
+    let reach = 80;
+    let owned = #{};
+    let busy = #{};
+    for at in 0..entries.len() {
+        let builder = memory[at * 5 + 4];
+        if builder >= 0 {
+            let unit = ctx.unit(builder);
+            if unit != () && unit.is_alive && !ctx.is_idle(unit) {
+                busy[`${builder}`] = true;
+            }
+        }
+    }
+    // Each entry keeps the building it holds while its player owns it; one that lost it notes
+    // when.
+    let held = #{};
+    let needing = [];
+    for at in 0..entries.len() {
+        let player = entries.at(at).get("player");
+        let me = ctx.players[player];
+        if !me.is_bot {
+            continue;
+        }
+        let key = `${player}`;
+        if !(key in owned) {
+            owned[key] = map_units_by_type(me.units);
+        }
+        let base = at * 5;
+        let unit = if memory[base] >= 0 { ctx.unit(memory[base]) };
+        if unit != () && unit.is_alive && unit.owner == me {
+            held[`${unit.id}`] = true;
+        } else {
+            if memory[base] >= 0 {
+                memory[base] = -1;
+                memory[base + 2] = frame;
+            }
+            needing.push(at);
+        }
+    }
+    // An entry with none takes a building of its type or its hole's within reach of its point
+    // that no entry holds, the nearest pair first, as the original ties each building to the entry
+    // that built it.
+    let pairs = [];
+    for at in needing {
+        let entry = entries.at(at);
+        let mine = owned[`${entry.get("player")}`];
+        let point = ground_point(entry.get("point"));
+        let hole = entry.get("hole");
+        for unit_type in [entry.get("unit_type"), hole] {
+            if unit_type == () {
+                continue;
+            }
+            for unit in mine[unit_type] ?? [] {
+                let x = unit.position.x - point.x;
+                let z = unit.position.z - point.z;
+                let distance = x * x + z * z;
+                if distance <= reach * reach && !(`${unit.id}` in held) {
+                    pairs.push(#{ distance: distance, at: at, unit: unit.id });
+                }
+            }
+        }
+    }
+    pairs.sort(|a, b| if a.distance < b.distance { -1 } else if a.distance > b.distance { 1 }
+        else if a.at != b.at { a.at - b.at } else { a.unit - b.unit });
+    for pair in pairs {
+        let base = pair.at * 5;
+        if memory[base] < 0 && !(`${pair.unit}` in held) {
+            held[`${pair.unit}`] = true;
+            memory[base] = pair.unit;
+            memory[base + 2] = -1;
+        }
+    }
+    let built = #{};
+    for at in 0..entries.len() {
+        let entry = entries.at(at);
+        let player = entry.get("player");
+        let key = `${player}`;
+        if !(key in owned) || off[player] {
+            continue;
+        }
+        let mine = owned[key];
+        let base = at * 5;
+        let unit_type = entry.get("unit_type");
+        let action = `build_${unit_type}`;
+        if memory[base] >= 0 {
+            memory[base + 3] = -1;
+            let unit = ctx.unit(memory[base]);
+            let builder = memory[base + 4];
+            if unit.site_progress != () && !(`${builder}` in busy) {
+                let worker = map_base_builder(ctx, mine, action, unit.position, busy);
+                if worker != () {
+                    map_send(ctx, [worker], #{ build: #{ slot: action, target: #{ site: #{ id: unit.id } } } });
+                    memory[base + 4] = worker.id;
+                    busy[`${worker.id}`] = true;
+                }
+            }
+            continue;
+        }
+        if key in built || memory[base + 1] == 0 {
+            continue;
+        }
+        if memory[base + 2] >= 0 && frame < memory[base + 2] + delay {
+            continue;
+        }
+        if memory[base + 3] >= 0 && frame < memory[base + 3] + 900 {
+            continue;
+        }
+        let point = ground_point(entry.get("point"));
+        let worker = map_base_builder(ctx, mine, action, point, busy);
+        if worker == () {
+            continue;
+        }
+        let near = #{ near: [point.x, point.z], gap: gap, steps: steps };
+        let target = #{ point: #{ at: near, angle: entry.get("angle") } };
+        map_send(ctx, [worker], #{ build: #{ slot: action, target: target } });
+        memory[base + 2] = -1;
+        memory[base + 3] = frame;
+        memory[base + 4] = worker.id;
+        if memory[base + 1] > 0 {
+            memory[base + 1] -= 1;
+        }
+        busy[`${worker.id}`] = true;
+        built[key] = true;
+    }
+    ctx.state.map_bases = memory;
+}
+
+// `units` by their unit types.
+fn map_units_by_type(units) {
+    let by = #{};
+    for unit in units {
+        let unit_type = unit.unit_type;
+        if unit_type in by {
+            by[unit_type].push(unit);
+        } else {
+            by[unit_type] = [unit];
+        }
+    }
+    by
+}
+
+// The builder of the player's units `mine`, by type, to start `action` at `point`, as
+// `AIPlayer::findDozer` takes one: the nearest idle one that may start it and is not `busy` at
+// another entry's build; `()` of none.
+fn map_base_builder(ctx, mine, action, point, busy) {
+    let best = ();
+    let least = 0;
+    for units in mine.values() {
+        for unit in units {
+            if `${unit.id}` in busy || !ctx.is_idle(unit) || !ctx.can_start(unit, action) {
+                continue;
+            }
+            let x = unit.position.x - point.x;
+            let z = unit.position.z - point.z;
+            let distance = x * x + z * z;
+            if best == () || distance < least {
+                best = unit;
+                least = distance;
+            }
+        }
+    }
+    best
 }
 
 // The start of a frame of the map's scripts that follows one that set an instance created, of
@@ -1385,6 +1609,15 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                     }
                 }
                 // (`doSetMoney`, `doGiveMoney`, which takes as far as none)
+                // Whether the player's `AIPlayer` builds its base (`Player::setCanBuildBase`).
+                "player_enable_base_construction" | "player_disable_base_construction" => {
+                    let at = params.at(0).get("player");
+                    let off = ctx.state.map_bases_off;
+                    if at != () && at < off.len() {
+                        off[at] = action.get("kind") == "player_disable_base_construction";
+                        ctx.state.map_bases_off = off;
+                    }
+                }
                 "player_set_money" | "player_give_money" => {
                     let at = params.at(0).get("player");
                     if at != () {

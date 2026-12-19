@@ -18,7 +18,6 @@ internals = [
     "campfire-combat/internals",
     "campfire-declarations/internals",
     "campfire-deliveries/internals",
-    "dep:campfire-geometry",
     "campfire-geometry/internals",
     "campfire-interaction/internals",
     "campfire-items/internals",
@@ -54,7 +53,7 @@ campfire-combat.workspace = true
 campfire-common.workspace = true
 campfire-declarations.workspace = true
 campfire-deliveries.workspace = true
-campfire-geometry = { workspace = true, optional = true }
+campfire-geometry.workspace = true
 campfire-airfields.workspace = true
 campfire-interaction.workspace = true
 campfire-items.workspace = true

@@ -7,7 +7,7 @@ use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
 use campfire_geometry::Bounds;
 use campfire_math::Num;
-use campfire_players::{HeldOut, PlayersWorld};
+use campfire_players::{HeldOut, ModePlays, PlayersWorld};
 use campfire_script::{Effect, EffectKind, Frame, ListPlace};
 use campfire_sim::{SimTick, SimWorld, StableId};
 use campfire_units::{PlayArea, SpawnAt, Spawner, UnitsWorld};
@@ -62,6 +62,10 @@ pub(crate) enum ModeEffect {
     SetOut {
         player_slot: PlayerSlot,
         out: bool,
+    },
+    /// The mode plays `player_slot` from now on.
+    Play {
+        player_slot: PlayerSlot,
     },
     /// Shows `player_slot`'s score at the match's end, or leaves it out.
     SetScoreShown {
@@ -217,6 +221,12 @@ impl Effect for ModeEffect {
                 } else {
                     player.remove::<HeldOut>();
                 }
+            }
+            Self::Play { player_slot } => {
+                let player = world.player_entity(player_slot);
+                world
+                    .entity_mut(player.expect("every slot has its entity"))
+                    .insert(ModePlays);
             }
             Self::SetBountyShare { player_slot, share } => {
                 let player = world

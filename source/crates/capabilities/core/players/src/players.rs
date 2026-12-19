@@ -14,6 +14,7 @@ use crate::commanded_units::CommandedUnits;
 use crate::held_at_start::{HeldAtStart, PlayerSlotHolder, StartingPlayerSlot};
 use crate::held_out::HeldOut;
 use crate::match_entity::MatchEntity;
+use crate::mode_plays::ModePlays;
 use crate::out_of_play::OutOfPlay;
 use crate::player::Player;
 use crate::player_resources::PlayerResources;
@@ -65,6 +66,7 @@ impl Module for Players {
         d.component::<MatchEntity>();
         d.component::<Player>();
         d.component::<HeldOut>();
+        d.component::<ModePlays>();
         d.component::<HeldAtStart>();
         d.component::<BotPlays>();
         d.component::<OutOfPlay>();

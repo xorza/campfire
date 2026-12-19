@@ -38,6 +38,7 @@ pub enum ObjectProperty {
     Upgrade,
     Weather,
     Time,
+    Script,
 }
 
 impl PanelFlag {
@@ -93,6 +94,7 @@ impl Display for ObjectProperty {
             Self::Upgrade => "their upgrades",
             Self::Weather => "their look in snow",
             Self::Time => "their look at night",
+            Self::Script => "their script",
         })
     }
 }

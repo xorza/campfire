@@ -14,9 +14,12 @@ use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
+use crate::zero_hour::format::map::map_side::MapBuild;
 use crate::zero_hour::format::map::terrain::{BlendShape, BlendTile};
 use crate::zero_hour::format::map::trigger_area::TriggerArea;
-use crate::zero_hour::map::map_scripts::{LostName, MapParam, TeamPlace, TypeName, WaypointPlace};
+use crate::zero_hour::map::map_scripts::{
+    BasesEntry, BuildListEntry, LostName, MapParam, TeamPlace, TypeName, WaypointPlace,
+};
 use crate::zero_hour::samples::declared;
 
 /// The map of `text`, read as the engine reads the sections the import writes.
@@ -873,7 +876,9 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
     // A map of one side, The_Player, whose script makes a tank of Convoy at Fixture_Center, the
     // map's one waypoint, 0, and a unit of `Nowhere`, a template no object defines, then deletes
     // Wild. Convoy, The_Player's, holds the tank, the map's unit 1, and Wild, of the neutral
-    // side, the rock of 2,000 m up, 2; teamThe_Player, which no script names, is left out.
+    // side, the rock of 2,000 m up, 2; teamThe_Player, which no script names, is left out. The
+    // side's build list stands a tank, Base1, at the start at (20, 30) of the game's ground,
+    // rebuilt twice, its fourth unit, then builds one of no end and drops a type of no object.
     let fixture = MapFixture::new();
     let mut file = ZeroHourMap::read(&map(8)).unwrap();
     let mut own = |template: &str, owner: &str| {
@@ -924,8 +929,24 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         actions_false: Vec::new(),
         unnamed: None,
     };
+    let build = |name: &str, kind: &str, initially_built, rebuilds| MapBuild {
+        name: name.to_owned(),
+        kind: kind.to_owned(),
+        point: [20.0, 30.0],
+        angle: 0.0,
+        initially_built,
+        rebuilds,
+        script: String::new(),
+        health_percent: 100,
+        unsellable: false,
+    };
     file.sides = vec![MapSide {
         name: "The_Player".to_owned(),
+        build_list: vec![
+            build("Base1", "AmericaTankCrusader", true, 2),
+            build("", "AmericaTankCrusader", false, MapBuild::UNLIMITED),
+            build("", "Nowhere", false, 1),
+        ],
         scripts: MapScriptList {
             scripts: vec![script],
             groups: Vec::new(),
@@ -949,7 +970,23 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
     let units: Vec<&str> = (map.units.iter())
         .map(|unit| unit.unit_type.as_str())
         .collect();
-    assert_eq!(units, ["fortresswall", "americatankcrusader", "rocks1"]);
+    assert_eq!(
+        units,
+        [
+            "fortresswall",
+            "americatankcrusader",
+            "rocks1",
+            "americatankcrusader"
+        ]
+    );
+    let base = &map.units[3];
+    assert_eq!(base.name.as_deref(), Some("Base1"));
+    assert_eq!(base.owner, Some(0));
+    assert_eq!(base.team, declared("player_1"));
+    assert_eq!(
+        base.position,
+        MapPoint::Ground([Num::int(20), Num::int(-30)])
+    );
     let scripts = imported.scripts;
     assert_eq!(scripts.no_type, BTreeSet::from(["Nowhere".to_owned()]));
     let file = scripts.file.unwrap();
@@ -969,6 +1006,24 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
             entry("Convoy", "player_1", Some(0), vec![1]),
             entry("Wild", "neutral", None, vec![2]),
         ]
+    );
+    // A side's default team's buildings are its player's; the delay is the game's default, as
+    // the fixture's install gives no `AIData`.
+    let entry = |builds, unit| BuildListEntry {
+        player: 0,
+        unit_type: declared("americatankcrusader"),
+        point: [Num::int(20), Num::int(-30)],
+        angle: Num::ZERO,
+        builds,
+        unit,
+        hole: None,
+    };
+    assert_eq!(
+        file.bases,
+        Some(BasesEntry {
+            rebuild_delay_ms: 10_000,
+            entries: vec![entry(Some(2), Some(3)), entry(None, None)],
+        })
     );
     let params: Vec<&[MapParam]> = (file.scripts[0].actions.iter())
         .map(|call| call.params.as_slice())

@@ -419,6 +419,10 @@ pub enum MapError {
     /// engine holds.
     #[error("object {0} lies at no position or angle the engine holds")]
     Placement(usize),
+    /// An entry of a side's build list, by its index in the list, lies at no position or angle the
+    /// engine holds.
+    #[error("entry {at} of side {side}'s build list lies at no position or angle the engine holds")]
+    BuildPlacement { side: String, at: usize },
     /// A waypoint's id is negative.
     #[error("waypoint id {0} is negative")]
     WaypointId(i32),

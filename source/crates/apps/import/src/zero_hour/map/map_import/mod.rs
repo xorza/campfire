@@ -47,6 +47,7 @@ use crate::zero_hour::map::bridge_towers::{BridgeTowers, PlacedBridge, TowerSour
 use crate::zero_hour::map::flag_modifier::FlagModifier;
 use crate::zero_hour::map::ground_walls::GroundWalls;
 use crate::zero_hour::map::map_bridges::{BridgeSources, LaidBridges, MapBridges};
+use crate::zero_hour::map::map_import::map_builds::{BuildSources, MapBuilds};
 use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::map_scripts::scene_stage::{SceneStage, StageWaypoint};
@@ -561,9 +562,6 @@ impl MapImport {
         })?;
         bridges.append(&mut units.units);
         bridge_owners.append(&mut units.owners);
-        let bounds = Bounds::new(low, high).ok_or(MapError::Bounds)?;
-        // A waypoint past the heights and the placed bodies marks no place of the map, as a
-        // camera's point far off does: it is dropped, and reported.
         // The original lists a map as a skirmish's of as many players as it has starts from
         // `Player_1_Start` on in a row, two or more (`WaypointMap::update`), each a start place:
         // those are its markers of `start`, and their rallies its markers of `rally`, each with
@@ -575,6 +573,29 @@ impl MapImport {
                 .any(|waypoint| waypoint.skirmish() == start)
         });
         let places = starts.last().filter(|&places| places >= 2).unwrap_or(0);
+        // A map no skirmish plays builds its sides' bases by their build lists, the buildings of
+        // each that stand at the start among its units (campaign.md, A side builds by its build
+        // list).
+        let first_built = bridges.len();
+        let built = if places == 0 {
+            let held = holders.keys().copied().collect();
+            let sources = BuildSources {
+                sides: &file.sides,
+                teams: &file.teams,
+                rules,
+                names: &mut *names,
+                held: &held,
+                neutral: &neutral,
+            };
+            MapBuilds::of(sources, &mut take, &mut lost_properties)?
+        } else {
+            MapBuilds::default()
+        };
+        bridges.extend_from_slice(&built.units);
+        bridge_owners.extend(built.teams.iter().map(String::as_str));
+        let bounds = Bounds::new(low, high).ok_or(MapError::Bounds)?;
+        // A waypoint past the heights and the placed bodies marks no place of the map, as a
+        // camera's point far off does: it is dropped, and reported.
         // A map no skirmish plays plays its sides, each a player, which owns the units of its
         // teams (campaign.md, A side is a player of its own team).
         let players = if places == 0 {
@@ -608,6 +629,7 @@ impl MapImport {
                 }
             })
             .collect();
+        let bases = built.bases(&players, first_built, &rules.ai);
         let MapPlayers {
             players, relations, ..
         } = players;
@@ -753,6 +775,7 @@ impl MapImport {
             delivers: &delivers,
             rules: &rules.names,
             stage: &stage,
+            bases: bases.as_ref(),
         };
         let scripts = if starts.is_some() {
             MapScripts::of_skirmish(&file.sides, names)?
@@ -1089,6 +1112,8 @@ impl MapImport {
         rows.rchunks_exact(width).flatten().copied().collect()
     }
 }
+
+mod map_builds;
 
 #[cfg(test)]
 mod tests;

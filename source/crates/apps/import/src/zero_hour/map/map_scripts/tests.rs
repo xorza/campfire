@@ -186,6 +186,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -274,6 +275,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     // Of no civilian side, the last side left is kept, and no copy is made.
     let one = [
@@ -333,6 +335,7 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let values = [20_000, 150, 1, 0, -5];
     let sets = values.map(|value| {
@@ -460,6 +463,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -584,6 +588,7 @@ fn the_audio_and_the_captions_take_their_places_and_their_units() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let file = MapScripts::of_skirmish(&sides, names)
         .unwrap()
@@ -707,6 +712,7 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     for action in refused {
         let sides = [side(
@@ -774,6 +780,7 @@ fn a_script_run_after_a_script_names_the_team_and_the_unit_it_runs_for() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -868,6 +875,7 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -953,6 +961,7 @@ fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let convert = |actions| {
         let run = script("Run", Vec::new(), actions);
@@ -1098,6 +1107,7 @@ fn a_car_bombs_status_is_its_sets_tag_and_a_wrecks_time_its_whole_frames() {
         delivers: &BTreeSet::new(),
         rules: &rules,
         stage: &SceneStage::default(),
+        bases: None,
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -1242,6 +1252,7 @@ fn flags_subroutines_and_regards_take_their_places() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let converted = MapScripts::of_sides(&sides(0), &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -1427,6 +1438,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     assert_eq!(
         MapScripts::object_types(&sides, true),
@@ -1643,6 +1655,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         delivers: &BTreeSet::from(["Plane".to_owned()]),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
@@ -1832,6 +1845,7 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
+        bases: None,
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -1960,6 +1974,7 @@ fn a_script_s_camera_is_its_changes_and_a_persons_match_starts_over_its_place() 
             delivers: &BTreeSet::new(),
             rules: &RulesNames::default(),
             stage: &stage,
+            bases: None,
         };
         MapScripts::of_sides(&sides, &players, names).unwrap()
     };
@@ -2081,6 +2096,7 @@ fn reveals_take_their_players_and_places_and_borders_their_corners() {
             delivers: &BTreeSet::new(),
             rules: &RulesNames::default(),
             stage: &SceneStage::default(),
+            bases: None,
         };
         MapScripts::of_sides(&sides, &players, names)
     };

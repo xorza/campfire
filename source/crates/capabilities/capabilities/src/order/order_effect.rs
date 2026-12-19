@@ -1,21 +1,26 @@
+use bevy_ecs::system::SystemState;
 use bevy_ecs::world::World;
 use campfire_actions::ActionSlots;
 use campfire_common::PlayerSlot;
 use campfire_players::{RefusedScriptedCommands, ScriptedCommands};
+use campfire_production::BuildPlaces;
 use campfire_script::{ApiError, Checked, Ctx, Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, StableId};
 use campfire_units::{Dead, Owner};
+use campfire_vision::ByVision;
 
 use crate::order::directive::Directive;
 use crate::order::mode_refs::{ModeRefs, QueuedRefs, UnitRefs};
 use crate::order::named_refs::NamedRefs;
 
-/// An order a mode's call gave: the units it named, and its directive, of none its player carries
-/// out (04-capabilities/control.md, A mode orders units as their owner does).
+/// An order a mode's call gave: the units it named, its directive, of none its player carries
+/// out, and whether it searches a build's place, which each of its builders runs
+/// (04-capabilities/control.md, A mode orders units as their owner does).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OrderEffect {
     pub(crate) units: Vec<StableId>,
     pub(crate) directive: Directive<QueuedRefs>,
+    pub(crate) searches: bool,
 }
 
 /// The order as one of its units takes it: its owner, the slot of the unit's the directive names,
@@ -43,9 +48,14 @@ impl OrderEffect {
         let mut refs = ModeRefs {
             view: ctx.view(),
             package: ctx.frame().package(),
+            searches: false,
         };
         let directive = directive.map_refs(&mut refs).map_err(ApiError::fail)?;
-        ctx.queue(Self { units, directive })
+        ctx.queue(Self {
+            units,
+            directive,
+            searches: refs.searches,
+        })
     }
 }
 
@@ -62,13 +72,23 @@ impl Effect for OrderEffect {
             !self.directive.is_players(),
             "a mode's order goes to its units"
         );
+        // Only an order that searches a place reads the places of builds, whose state an order
+        // makes once: a mode's orders are few each tick, and few of them builds.
+        let mut places = self
+            .searches
+            .then(|| SystemState::<BuildPlaces<'_, '_, ByVision>>::new(world));
+        let places = places.as_mut().map(|state| {
+            (state.get(world)).expect("a match of builds holds what their places read")
+        });
         let index = world.resource::<EntityIndex>();
         let mut taken: Vec<UnitTakes> = (self.units.iter())
             .filter_map(|&id| {
                 let unit = world.entity(index.get(id)?);
                 let owner = unit.get::<Owner>().filter(|_| !unit.contains::<Dead>())?;
                 let mut refs = UnitRefs {
+                    unit: id,
                     slots: unit.get::<ActionSlots>(),
+                    places: places.as_ref(),
                     slot: None,
                 };
                 let directive = self.directive.clone().map_refs(&mut refs).ok()?;

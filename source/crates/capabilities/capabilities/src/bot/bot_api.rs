@@ -5,6 +5,8 @@ use campfire_actions::{ActionsColumn, Aim};
 use campfire_codec::TomlValue;
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_mode::InputData;
+use campfire_players::PlayersCall;
+use campfire_production::ProductionColumn;
 use campfire_script::{
     ApiBuilder, ApiError, Checked, Ctx, DataNode, HookDecl, MemberDecl, PlayerHandle, RoleSet,
     ScriptList, ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
@@ -116,15 +118,18 @@ impl BotApi {
             },
         )
         .call(
-            bot(MemberDecl::call(
+            MemberDecl::call(
                 "can_start",
                 &[&["unit", "action"]],
-                "whether `unit`, the bot's own, may start the train, the build or the cast of \
-                     its slot that holds the action `action`, of any package, as the think \
-                     began, as the order's own checks find it; a build's place and a cast's \
-                     point or unit its order finds, so a cast at a unit is ready but for its \
-                     target",
-            )),
+                "whether `unit` may start the train, the build or the cast of its slot that \
+                     holds the action `action`, of any package, as the order's own checks find \
+                     it: a bot's own, as the think began; of the mode, a unit of a player it plays, \
+                     its trains, researches and builds alone, as the tick began; a build's \
+                     place and a cast's point or unit its order finds, so a cast at a unit is \
+                     ready but for its target",
+            )
+            .roles(RoleSet::of(&[ScriptRole::Bot, ScriptRole::Mode]))
+            .capability(Capability::Orders),
             |ctx: &mut Ctx, unit: Unit, action: ScriptText| Self::can_start(ctx, &unit, &action),
         )
         .call(
@@ -194,10 +199,22 @@ impl BotApi {
         i64::try_from(ms).expect("a match's time in ms fits an i64")
     }
 
-    /// Whether the bot's own `unit` may start the action named `action`; one not its own fails.
+    /// Whether `unit` may start the action named `action`: a bot's of one not its own, and the
+    /// mode's of a unit of a player it plays not, fail.
     fn can_start(ctx: &Ctx, unit: &Unit, action: &ScriptText) -> Checked<bool> {
-        Self::own(ctx, unit)?;
         let names = ctx.view().names();
+        if ctx.frame().role() == Some(ScriptRole::Mode) {
+            let owner = unit.read(|row| row.owner)?;
+            let frame = ctx.frame();
+            let players = frame.extension::<PlayersCall>();
+            let played = owner.and_then(|owner| players?.is_played(owner));
+            if played != Some(true) {
+                return Err(ApiError::NotForRole.fail().into());
+            }
+            let named = |held| ScriptText::from(names.name(held)) == *action;
+            return Ok(ProductionColumn::may_start(ctx.view(), unit.id, named));
+        }
+        Self::own(ctx, unit)?;
         let frame = ctx.frame();
         let call = frame
             .extension::<BotCall>()

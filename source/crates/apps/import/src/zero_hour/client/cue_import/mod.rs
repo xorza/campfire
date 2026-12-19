@@ -165,6 +165,7 @@ impl CueImport {
             regards: file.regards,
             lists: file.lists,
             camera: file.camera,
+            bases: file.bases,
         }
     }
 

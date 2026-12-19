@@ -227,6 +227,8 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_production::holdings::Holdings::refresh",
         "campfire_production::kept_spawns::KeptSpawns::bring_back",
         "campfire_production::kept_spawns::KeptSpawns::follow_deaths",
+        // The starts of the players the mode plays, which no client's script reads.
+        "campfire_production::played_starts::PlayedStarts::refresh",
         "campfire_production::player_supply::PlayerSupply::refresh",
         "campfire_production::rebuilding::Rebuilding::bring",
         "campfire_production::rebuilding::Rebuilding::complete",

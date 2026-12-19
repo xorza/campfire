@@ -10,12 +10,14 @@ use campfire_script::{
     AnyKeptRows, Checked, ColumnRows, IdNames, KeptRows, RowFill, ScriptText, ScriptValue, Unit,
     View, ViewColumn,
 };
+use campfire_sim::StableId;
 use campfire_states::Replication;
 use campfire_values::{ActionId, Team, UnitType};
 
 use crate::gatherer::Gatherer;
 use crate::holdings::{HeldCount, Holdings};
 use crate::node::Node;
+use crate::played_starts::PlayedStarts;
 use crate::player_power::PlayerPower;
 use crate::player_supply::PlayerSupply;
 use crate::power_book::PowerBook;
@@ -37,8 +39,9 @@ pub(crate) type RowReads = (
 /// row each; each player's supply and power as the view read the match, which the server counts
 /// as each tick ends and the column copies (04-capabilities/production.md, A script reads the
 /// supply its player holds), none in a mode that counts none; and what each queued action makes,
-/// by which scripts read a queue; and how many units of each type each player holds, as the
-/// holdings followed them last.
+/// by which scripts read a queue; how many units of each type each player holds, as the
+/// holdings followed them last; and what each unit of a player the mode plays may start, as the
+/// tick began.
 #[derive(Debug, Default)]
 pub struct ProductionColumn {
     rows: KeptRows<ProductionRows>,
@@ -48,6 +51,8 @@ pub struct ProductionColumn {
     held: Vec<HeldCount>,
     players: Option<(WorldId, Counts)>,
     queued: ById<ActionId, QueuedSpec>,
+    /// What each unit of a player the mode plays may start, by unit, then action, rising.
+    played: Vec<(StableId, ActionId)>,
 }
 
 /// Each player's supply and power, of the world the query was made for.
@@ -145,6 +150,10 @@ impl ViewColumn for ProductionColumn {
         self.held.clear();
         self.held
             .extend_from_slice(world.resource::<Holdings>().held());
+        self.played.clear();
+        if let Some(starts) = world.get_resource::<PlayedStarts>() {
+            self.played.extend_from_slice(starts.starts());
+        }
         false
     }
 
@@ -219,6 +228,19 @@ impl ProductionColumn {
             Some(power.get(player_slot.index()).copied().unwrap_or_default())
         })
         .flatten()
+    }
+
+    /// Whether the unit `id` of a player the mode plays may start, as the tick began, the train,
+    /// the research or the build of an action in one of its slots that `is` takes; false in a view
+    /// with no production, and for a unit of a player the mode plays not.
+    pub fn may_start(view: &View, id: StableId, mut is: impl FnMut(ActionId) -> bool) -> bool {
+        let found = view.column(|column: &Self| {
+            let from = column.played.partition_point(|&(unit, _)| unit < id);
+            (column.played[from..].iter())
+                .take_while(|&&(unit, _)| unit == id)
+                .any(|&(_, action)| is(action))
+        });
+        found.unwrap_or(false)
     }
 
     /// How many living, complete units of `unit_type` `player_slot` holds, its riders among them,
