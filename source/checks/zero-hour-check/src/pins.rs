@@ -43,8 +43,9 @@ pub(crate) const LIGHTNING_MAP: &str = "eastern_everglades";
 /// The dock play's map, whose scripts set its supply docks' values.
 pub(crate) const DOCK_MAP: &str = "tournament_desert";
 
-/// The sides play's map, the USA's first mission, of fourteen named sides.
-pub(crate) const SIDES_MAP: &str = "md_usa01";
+/// The map of the sides play and the mission play, the USA's first mission, of fourteen named
+/// sides.
+pub(crate) const MISSION_MAP: &str = "md_usa01";
 
 /// The ticks a second the plays run at.
 pub(crate) const HZ: u64 = 30;
@@ -1211,7 +1212,7 @@ pub(crate) enum TechnicalWeapon {
     Rockets,
 }
 
-/// The garrison play's steps (04-capabilities/interaction.md, A free building takes its riders'
+/// The garrison play's steps (04-capabilities/interaction.md, A building takes its riders'
 /// side; 04-capabilities/combat.md, A container's modifier holds on its riders;
 /// 04-capabilities/interaction.md, A container's fall hurts its riders): its ticks; whether the
 /// building turned its Rebels' player's; whether the Ranger took their fire before it fired;
@@ -1319,6 +1320,21 @@ pub(crate) struct SidesSteps {
     pub(crate) neutral: usize,
     pub(crate) regards: BTreeMap<String, Relation>,
     pub(crate) opening: MissionOpening,
+}
+
+/// How the mission play went (campaign.md, A mission ends by its scripts), each time in ms of
+/// the match: when the intro gave the player the input, its tanks held the train depot, its
+/// infantry had boarded the train, the train's scene gave the input back at the launch facility,
+/// the last of the facility's buildings fell, and the scripts gave the player the victory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MissionSteps {
+    pub(crate) given_ms: u64,
+    pub(crate) depot_ms: u64,
+    pub(crate) boarded_ms: u64,
+    pub(crate) arrived_ms: u64,
+    pub(crate) facility_ms: u64,
+    pub(crate) won_ms: u64,
 }
 
 /// What a mission's scripts play and show in its opening, in order: its speeches, its other sounds,

@@ -17,13 +17,13 @@ use crate::pins::{
     DroneSteps, DropZoneSteps, EffectCounts, EndCounts, EntrySteps, FactorySteps, FenceSteps,
     FightSteps, Fingerprints, FireWallSteps, FoughtCounts, FrenzySteps, GarrisonSteps,
     GunshipSteps, HealCounts, HelicopterSteps, HijackSteps, HoleSteps, JetTicks, LightningSteps,
-    LineSteps, LookCounts, MapCounts, MapScriptCounts, MinesSteps, MissileTicks, OrdersSteps,
-    PanelCounts, PathSteps, PilotSteps, PlanSteps, PowerSteps, ProducedCounts, ProductionSteps,
-    RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps, ScramblerSteps,
-    SetsSteps, ShellCounts, ShieldSteps, SidesSteps, SkirmishAiBases, SkirmishAiCounts,
-    SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps, SuperweaponSteps,
-    SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps, TunnelGuardSteps,
-    TunnelSteps, UpgradeSteps, UpgradedCounts, WallSteps, WorkerSteps,
+    LineSteps, LookCounts, MapCounts, MapScriptCounts, MinesSteps, MissileTicks, MissionSteps,
+    OrdersSteps, PanelCounts, PathSteps, PilotSteps, PlanSteps, PowerSteps, ProducedCounts,
+    ProductionSteps, RangerLook, RepairSteps, RoadCounts, SaleSteps, SalvageSteps, ScienceSteps,
+    ScramblerSteps, SetsSteps, ShellCounts, ShieldSteps, SidesSteps, SkirmishAiBases,
+    SkirmishAiCounts, SoundCounts, SpawnSteps, SpySteps, StealSteps, StealthCounts, StealthSteps,
+    SuperweaponSteps, SuppliedCounts, SupplySteps, TerrainDrawn, ToxinSteps, TransportSteps,
+    TunnelGuardSteps, TunnelSteps, UpgradeSteps, UpgradedCounts, WallSteps, WorkerSteps,
 };
 use crate::play::Play;
 use crate::play_work::PlayWork;
@@ -475,6 +475,9 @@ pub(crate) enum CheckFailure {
     /// The sides play's sides started otherwise than the pinned.
     #[display("the sides started as {_0}")]
     Sides(Box<Differs<SidesSteps>>),
+    /// The mission play went otherwise than the pinned.
+    #[display("the mission went as {_0}")]
+    Mission(Box<Differs<MissionSteps>>),
     /// The tunnel guard play's guard played otherwise than the pinned.
     #[display("the tunnel guard played as {_0}")]
     TunnelGuard(Box<Differs<TunnelGuardSteps>>),

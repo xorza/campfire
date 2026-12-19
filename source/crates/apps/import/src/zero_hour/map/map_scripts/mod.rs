@@ -267,7 +267,8 @@ pub(crate) struct TypeName {
 /// it is a singleton, whose one instance a name finds only while active, whether an instance of it
 /// stays once empty, as a player's own team does, the places of the subroutine each new instance
 /// of it runs as the frame it is set active in ends, and what a reinforcement of it brings
-/// (campaign.md, A team is its prototype's newest instance).
+/// (campaign.md, A team is its prototype's newest instance; campaign.md, A player's own team is its
+/// units of no other).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamEntry {
     pub(crate) name: String,
@@ -1186,7 +1187,20 @@ impl MapScripts {
         for (name, place) in &resolve.teams {
             teams[*place] = Some(converted.team(resolve.team_entries[name], &resolve));
         }
-        file.teams = teams.into_iter().flatten().collect();
+        let own: BTreeSet<i64> = (teams.iter().flatten())
+            .filter(|team| team.kept)
+            .filter_map(|team| team.player)
+            .collect();
+        // The placed units of an own team are its player's of no other team, so each other team of
+        // a player whose own the scripts name is written too (campaign.md, A player's own team is
+        // its units of no other).
+        let placed = names.teams.iter().filter(|team| {
+            let named = resolve.teams.contains_key(team.name.as_str());
+            !named && !team.units.is_empty() && team.player.is_some_and(|at| own.contains(&at))
+        });
+        file.teams = (teams.into_iter().flatten())
+            .chain(placed.cloned())
+            .collect();
         file.cues = ScriptCues {
             sounds: Self::placed(resolve.sounds),
             music: Self::placed(resolve.music),

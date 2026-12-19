@@ -568,51 +568,53 @@ fn an_entry_opens_only_while_its_container_holds_the_tags_it_names() {
 }
 
 #[test]
-fn a_free_building_takes_its_first_riders_side_until_it_empties_and_none_at_its_full_share() {
-    let (mut game, rides) = Rides::load();
-    // A bunker of no player, on team 2, takes player 0's rider and its side, then a second of
-    // player 0, and refuses player 1's.
-    let bunker = container(&mut game, rides.bunker, 0, 2, None);
-    let first = rider(&mut game, "walking caster", 1, 0, 0);
-    let second = rider(&mut game, "walking caster", -1, 0, 0);
-    let foe = rider(&mut game, "walking caster", 0, 1, 1);
-    // An order checks the side as the entry does: the free bunker takes either player's rider,
-    // and once player 0's first rider holds it, player 0's alone.
-    let entry = |game: &mut Match, rider: StableId| {
-        let entity = game.unit_entity(rider);
-        let read = move |using: Using<'_, '_>| using.entry(entity, bunker).is_some();
-        game.run_system_once(read).unwrap()
-    };
-    assert!(entry(&mut game, first));
-    assert!(entry(&mut game, foe));
-    enter(&mut game, 0, first, bunker);
-    assert!(entry(&mut game, second));
-    assert!(!entry(&mut game, foe));
-    let side = |game: &Match| {
-        let owner = game
-            .try_part::<Owner>(bunker)
-            .map(|owner| owner.player_slot().get());
-        (owner, game.part::<Team>(bunker).get())
-    };
-    assert_eq!(side(&game), (Some(0), 0));
-    // Its rider sees from it, as a bunker's sight says.
-    assert!(game.try_part::<SeeingRider>(first).is_some());
-    enter(&mut game, 1, foe, bunker);
-    enter(&mut game, 0, second, bunker);
-    assert_eq!(riders(&game, bunker), [first, second]);
-    // Its riders leave at once, of its exit of no time, and it goes back to no player.
-    order(&mut game, 0, bunker, OrdersDirective::Evacuate);
-    assert_eq!(riders(&game, bunker), []);
-    assert_eq!(side(&game), (None, 2));
-    assert!(!holding(&game, bunker));
-    assert!(game.try_part::<SeeingRider>(first).is_none());
-    // At its `full` share, 35 % of 500, it takes none.
-    Combat::queue_damage(&mut game, None, bunker, Num::int(325), "true");
-    game.step();
-    assert_eq!(Stats::health(&game, bunker), 175);
-    enter(&mut game, 1, foe, bunker);
-    assert_eq!(riders(&game, bunker), []);
-    assert_eq!(failed(&mut game), []);
+fn a_building_takes_its_first_riders_side_until_it_empties_and_none_at_its_full_share() {
+    for (owner, team) in [(None, 2), (Some(1), 1)] {
+        // A bunker of no player, on team 2, or one of player 1's that stands empty, takes player 0's
+        // rider and its side, then a second of player 0, and refuses player 1's.
+        let (mut game, rides) = Rides::load();
+        let bunker = container(&mut game, rides.bunker, 0, team, owner);
+        let first = rider(&mut game, "walking caster", 1, 0, 0);
+        let second = rider(&mut game, "walking caster", -1, 0, 0);
+        let foe = rider(&mut game, "walking caster", 0, 1, 1);
+        // An order checks the side as the entry does: the empty bunker takes either player's rider,
+        // and once player 0's first rider holds it, player 0's alone.
+        let entry = |game: &mut Match, rider: StableId| {
+            let entity = game.unit_entity(rider);
+            let read = move |using: Using<'_, '_>| using.entry(entity, bunker).is_some();
+            game.run_system_once(read).unwrap()
+        };
+        assert!(entry(&mut game, first));
+        assert!(entry(&mut game, foe));
+        enter(&mut game, 0, first, bunker);
+        assert!(entry(&mut game, second));
+        assert!(!entry(&mut game, foe));
+        let side = |game: &Match| {
+            let owner = game
+                .try_part::<Owner>(bunker)
+                .map(|owner| owner.player_slot().get());
+            (owner, game.part::<Team>(bunker).get())
+        };
+        assert_eq!(side(&game), (Some(0), 0));
+        // Its rider sees from it, as a bunker's sight says.
+        assert!(game.try_part::<SeeingRider>(first).is_some());
+        enter(&mut game, 1, foe, bunker);
+        enter(&mut game, 0, second, bunker);
+        assert_eq!(riders(&game, bunker), [first, second]);
+        // Its riders leave at once, of its exit of no time, and it goes back to the side it had.
+        order(&mut game, 0, bunker, OrdersDirective::Evacuate);
+        assert_eq!(riders(&game, bunker), []);
+        assert_eq!(side(&game), (owner, team));
+        assert!(!holding(&game, bunker));
+        assert!(game.try_part::<SeeingRider>(first).is_none());
+        // At its `full` share, 35 % of 500, it takes none.
+        Combat::queue_damage(&mut game, None, bunker, Num::int(325), "true");
+        game.step();
+        assert_eq!(Stats::health(&game, bunker), 175);
+        enter(&mut game, 1, foe, bunker);
+        assert_eq!(riders(&game, bunker), []);
+        assert_eq!(failed(&mut game), []);
+    }
 }
 
 #[test]

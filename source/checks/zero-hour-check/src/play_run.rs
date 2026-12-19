@@ -43,6 +43,7 @@ use crate::line_play::LinePlay;
 use crate::match_play::PlayTools;
 use crate::mines_play::MinesPlay;
 use crate::missile_play::MissilePlay;
+use crate::mission_play::MissionPlay;
 use crate::orders_play::OrdersPlay;
 use crate::path_play::PathPlay;
 use crate::pilot_play::PilotPlay;
@@ -51,11 +52,11 @@ use crate::pins::{
     CombatSteps, ConstructSteps, CrushSteps, DefenseTicks, DemolitionsSteps, DeploySteps,
     DisableSteps, DockSteps, DroneSteps, DropZoneSteps, EntrySteps, FenceSteps, FireWallSteps,
     FrenzySteps, GarrisonSteps, GunshipSteps, HelicopterSteps, HijackSteps, HoleSteps, JetTicks,
-    LightningSteps, LineSteps, MinesSteps, MissileTicks, OrdersSteps, PathSteps, PilotSteps,
-    PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps, SetsSteps,
-    ShieldSteps, SidesSteps, SkirmishAiBases, SpawnSteps, SpySteps, StealSteps, StealthSteps,
-    SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelGuardSteps, TunnelSteps,
-    WallSteps, WorkerSteps,
+    LightningSteps, LineSteps, MinesSteps, MissileTicks, MissionSteps, OrdersSteps, PathSteps,
+    PilotSteps, PlanSteps, PowerSteps, RepairSteps, SalvageSteps, ScienceSteps, ScramblerSteps,
+    SetsSteps, ShieldSteps, SidesSteps, SkirmishAiBases, SpawnSteps, SpySteps, StealSteps,
+    StealthSteps, SuperweaponSteps, SupplySteps, ToxinSteps, TransportSteps, TunnelGuardSteps,
+    TunnelSteps, WallSteps, WorkerSteps,
 };
 use crate::plan_play::PlanPlay;
 use crate::play::Play;
@@ -178,6 +179,7 @@ pub(crate) enum PlayOutcome {
     SkirmishAi(SkirmishAiBases),
     TunnelGuard(TunnelGuardSteps),
     Sides(SidesSteps),
+    Mission(MissionSteps),
     Drive(StartDrive),
 }
 
@@ -403,6 +405,9 @@ impl PlayRunner<'_> {
                 PlayOutcome::SkirmishAi(SkirmishAiPlay::run(packages, rate, tools, failures)?)
             }
             Play::Sides => PlayOutcome::Sides(SidesPlay::run(packages, rate, tools, failures)?),
+            Play::Mission => {
+                PlayOutcome::Mission(MissionPlay::run(packages, rate, tools, failures)?)
+            }
             Play::TunnelGuard => {
                 PlayOutcome::TunnelGuard(TunnelGuardPlay::run(packages, rate, tools, failures)?)
             }

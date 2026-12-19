@@ -73,6 +73,7 @@ mod map_scripts_counted;
 mod match_play;
 mod mines_play;
 mod missile_play;
+mod mission_play;
 mod orders_play;
 mod path_play;
 mod pilot_play;

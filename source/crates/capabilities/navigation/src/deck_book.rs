@@ -22,9 +22,9 @@ pub struct DeckBook {
 }
 
 /// The layer every deck lies on, the layer whose walkers walk the decks, the height under which
-/// a deck walls that layer's ground below it (04-capabilities/navigation.md, A deck is a layer over
-/// its base), and the map's decks, none of which overlap another (04-capabilities/navigation.md,
-/// One deck layer).
+/// a deck, or a body that stands, walls that layer's ground below it
+/// (04-capabilities/navigation.md, A deck is a layer over its base), and the map's decks, none of
+/// which overlap another (04-capabilities/navigation.md, One deck layer).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeckLayer {
     pub layer: Layer,
@@ -102,6 +102,14 @@ impl DeckBook {
         Ok(Self { layer: Some(layer) })
     }
 
+    /// Whether a body that stands `height` above its ground leaves it free; none does with no deck
+    /// layer (04-capabilities/navigation.md, A raised body leaves its ground free).
+    pub(crate) fn raises(&self, height: Num) -> bool {
+        self.layer
+            .as_ref()
+            .is_some_and(|layer| layer.clears(height))
+    }
+
     /// The walker that walks the decks as `walker`, a walker of the layer they lie over: of its
     /// radius, trampling and surfaces, on the deck layer; none for a walker of another layer, or
     /// one that does not move on the first surface, as a deck is ground, or with no deck layer.
@@ -143,6 +151,11 @@ impl DeckLayer {
         }))
     }
 
+    /// Whether what stands `height` above the ground leaves it free.
+    fn clears(&self, height: Num) -> bool {
+        height >= self.clearance
+    }
+
     /// Marks each cell of `grid` whose center lies under a deck where the deck stands less than
     /// the layer's clearance over `map`'s ground there (04-capabilities/navigation.md, A low deck
     /// walls the ground).
@@ -151,7 +164,7 @@ impl DeckLayer {
             deck.cells(grid, Num::ZERO, Num::ZERO, |cell| {
                 let center = grid.center(cell, Num::ZERO);
                 let ground = map.space.point(center).y;
-                if deck.height_at([center.x, center.z]) - ground < self.clearance {
+                if !self.clears(deck.height_at([center.x, center.z]) - ground) {
                     mark(cell);
                 }
             });

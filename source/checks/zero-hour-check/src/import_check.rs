@@ -1925,6 +1925,13 @@ impl ImportCheck<'_> {
                     .extend(Differs::of(sides.clone(), expected).map(CheckFailure::Sides));
                 self.measured.sides = Some(sides);
             }
+            PlayOutcome::Mission(steps) => {
+                info!(?steps, "the mission ended");
+                let expected = self.pinned(|golden| golden.mission, steps);
+                self.failures
+                    .extend(Differs::of(steps, expected).map(CheckFailure::Mission));
+                self.measured.mission = Some(steps);
+            }
             PlayOutcome::TunnelGuard(steps) => {
                 info!(?steps, "the tunnel guard played");
                 let expected = self.pinned(|golden| golden.tunnel_guard, steps);

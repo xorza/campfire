@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "0fff3b0ede97ee222999cf10f38a37810fb76557877107c533f37939e98bec3c"
-rules = "792c0dcca904838e055208ed2fedde74c3cb2a1df392fe2f1f5732cf4ec27e7a"
+game = "cd3c713eec12e566b0a6f9c433c2a56f834b3c401ba4742da400427bb97980f3"
+rules = "4e2c609b0cc3798ba5619a23e20a77c46ff17ce9b9e33b7c8e10720abe1c0228"
 
 [map]
 heights = [270, 340]
@@ -968,14 +968,22 @@ marks = 0
 shakes = 5
 camera = 20
 
+[mission]
+given_ms = 104433
+depot_ms = 373100
+boarded_ms = 475300
+arrived_ms = 504100
+facility_ms = 732633
+won_ms = 756033
+
 [work.skirmish]
 pairs = 118201
-mode_tick_most = 6915
+mode_tick_most = 6953
 
 [work.skirmish.scripts]
 action = 0
 modifier = 0
-mode = 6637036
+mode = 6665140
 ai = 0
 bot = 0
 
@@ -986,12 +994,12 @@ cells = 216263
 
 [work.supply]
 pairs = 243
-mode_tick_most = 6454
+mode_tick_most = 6492
 
 [work.supply.scripts]
 action = 0
 modifier = 0
-mode = 1245728
+mode = 1251012
 ai = 0
 bot = 0
 
@@ -1002,12 +1010,12 @@ cells = 5445
 
 [work.helicopter]
 pairs = 135387
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.helicopter.scripts]
 action = 0
 modifier = 0
-mode = 1089319
+mode = 1093927
 ai = 0
 bot = 0
 
@@ -1018,12 +1026,12 @@ cells = 12264
 
 [work.jet]
 pairs = 0
-mode_tick_most = 8289
+mode_tick_most = 8327
 
 [work.jet.scripts]
 action = 0
 modifier = 0
-mode = 1173861
+mode = 1178833
 ai = 0
 bot = 0
 
@@ -1034,12 +1042,12 @@ cells = 0
 
 [work.aircraft]
 pairs = 12500
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.aircraft.scripts]
 action = 0
 modifier = 0
-mode = 2242635
+mode = 2252125
 ai = 0
 bot = 0
 
@@ -1050,12 +1058,12 @@ cells = 991
 
 [work.science]
 pairs = 0
-mode_tick_most = 7823
+mode_tick_most = 7861
 
 [work.science.scripts]
 action = 0
 modifier = 0
-mode = 396185
+mode = 397867
 ai = 0
 bot = 0
 
@@ -1066,12 +1074,12 @@ cells = 0
 
 [work.gattling]
 pairs = 167
-mode_tick_most = 6915
+mode_tick_most = 6953
 
 [work.gattling.scripts]
 action = 0
 modifier = 0
-mode = 1665745
+mode = 1672805
 ai = 0
 bot = 0
 
@@ -1082,12 +1090,12 @@ cells = 551
 
 [work.patriot]
 pairs = 106
-mode_tick_most = 6915
+mode_tick_most = 6953
 
 [work.patriot.scripts]
 action = 0
 modifier = 0
-mode = 1482427
+mode = 1488711
 ai = 0
 bot = 0
 
@@ -1098,12 +1106,12 @@ cells = 210
 
 [work.stinger]
 pairs = 3694
-mode_tick_most = 6915
+mode_tick_most = 6953
 
 [work.stinger.scripts]
 action = 0
 modifier = 0
-mode = 1609993
+mode = 1616817
 ai = 0
 bot = 0
 
@@ -1114,12 +1122,12 @@ cells = 359
 
 [work.power]
 pairs = 137
-mode_tick_most = 6915
+mode_tick_most = 6953
 
 [work.power.scripts]
 action = 0
 modifier = 0
-mode = 1606682
+mode = 1613492
 ai = 0
 bot = 0
 
@@ -1130,12 +1138,12 @@ cells = 226
 
 [work.missile]
 pairs = 2618
-mode_tick_most = 6915
+mode_tick_most = 6953
 
 [work.missile.scripts]
 action = 0
 modifier = 0
-mode = 1166816
+mode = 1171764
 ai = 0
 bot = 0
 
@@ -1146,12 +1154,12 @@ cells = 343
 
 [work.shield]
 pairs = 8697
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.shield.scripts]
 action = 0
 modifier = 0
-mode = 1420543
+mode = 1426553
 ai = 0
 bot = 0
 
@@ -1162,12 +1170,12 @@ cells = 1367
 
 [work.combat]
 pairs = 307733
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.combat.scripts]
 action = 0
 modifier = 0
-mode = 2228438
+mode = 2237868
 ai = 0
 bot = 0
 
@@ -1178,12 +1186,12 @@ cells = 34594
 
 [work.orders]
 pairs = 404167
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.orders.scripts]
 action = 0
 modifier = 0
-mode = 3063281
+mode = 3076245
 ai = 0
 bot = 0
 
@@ -1194,12 +1202,12 @@ cells = 51826
 
 [work.transport]
 pairs = 11154
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.transport.scripts]
 action = 0
 modifier = 0
-mode = 1669532
+mode = 1676596
 ai = 0
 bot = 0
 
@@ -1210,12 +1218,12 @@ cells = 3247
 
 [work.entry]
 pairs = 12706
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.entry.scripts]
 action = 0
 modifier = 0
-mode = 530885
+mode = 533129
 ai = 0
 bot = 0
 
@@ -1226,12 +1234,12 @@ cells = 9566
 
 [work.repair]
 pairs = 375381
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.repair.scripts]
 action = 0
 modifier = 0
-mode = 2663105
+mode = 2674375
 ai = 0
 bot = 0
 
@@ -1242,12 +1250,12 @@ cells = 58939
 
 [work.garrison]
 pairs = 225299
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.garrison.scripts]
 action = 0
 modifier = 0
-mode = 1651080
+mode = 1658066
 ai = 0
 bot = 0
 
@@ -1258,12 +1266,12 @@ cells = 25727
 
 [work.sets]
 pairs = 8147
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.sets.scripts]
 action = 0
 modifier = 0
-mode = 437810
+mode = 439660
 ai = 0
 bot = 0
 
@@ -1274,12 +1282,12 @@ cells = 299
 
 [work.salvage]
 pairs = 109270
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.salvage.scripts]
 action = 0
 modifier = 0
-mode = 876237
+mode = 879943
 ai = 0
 bot = 0
 
@@ -1290,12 +1298,12 @@ cells = 10014
 
 [work.stealth]
 pairs = 122441
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.stealth.scripts]
 action = 0
 modifier = 0
-mode = 1070890
+mode = 1075420
 ai = 0
 bot = 0
 
@@ -1306,12 +1314,12 @@ cells = 13520
 
 [work.capture]
 pairs = 13118
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.capture.scripts]
 action = 0
 modifier = 0
-mode = 1719141
+mode = 1726415
 ai = 0
 bot = 0
 
@@ -1322,12 +1330,12 @@ cells = 1931
 
 [work.hole]
 pairs = 91918
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.hole.scripts]
 action = 0
 modifier = 0
-mode = 826156
+mode = 829650
 ai = 0
 bot = 0
 
@@ -1338,12 +1346,12 @@ cells = 620734
 
 [work.steal]
 pairs = 6368
-mode_tick_most = 8394
+mode_tick_most = 8432
 
 [work.steal.scripts]
 action = 0
 modifier = 0
-mode = 1423899
+mode = 1429929
 ai = 0
 bot = 0
 
@@ -1354,12 +1362,12 @@ cells = 860
 
 [work.cash-hack]
 pairs = 5557
-mode_tick_most = 8411
+mode_tick_most = 8449
 
 [work.cash-hack.scripts]
 action = 0
 modifier = 0
-mode = 1244381
+mode = 1249651
 ai = 0
 bot = 0
 
@@ -1370,12 +1378,12 @@ cells = 758
 
 [work.cash-bounty]
 pairs = 131185
-mode_tick_most = 9752
+mode_tick_most = 9790
 
 [work.cash-bounty.scripts]
 action = 0
 modifier = 0
-mode = 1020826
+mode = 1025144
 ai = 0
 bot = 0
 
@@ -1386,12 +1394,12 @@ cells = 722664
 
 [work.spy]
 pairs = 20657
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.spy.scripts]
 action = 0
 modifier = 0
-mode = 4687650
+mode = 4707490
 ai = 0
 bot = 0
 
@@ -1402,12 +1410,12 @@ cells = 1749
 
 [work.avenger]
 pairs = 1106
-mode_tick_most = 9653
+mode_tick_most = 9691
 
 [work.avenger.scripts]
 action = 0
 modifier = 0
-mode = 448568
+mode = 450464
 ai = 0
 bot = 0
 
@@ -1418,12 +1426,12 @@ cells = 140
 
 [work.tunnel]
 pairs = 6136
-mode_tick_most = 6925
+mode_tick_most = 6963
 
 [work.tunnel.scripts]
 action = 0
 modifier = 0
-mode = 1560394
+mode = 1567008
 ai = 0
 bot = 0
 
@@ -1434,12 +1442,12 @@ cells = 245
 
 [work.worker]
 pairs = 99310
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.worker.scripts]
 action = 0
 modifier = 0
-mode = 774180
+mode = 777454
 ai = 0
 bot = 0
 
@@ -1450,12 +1458,12 @@ cells = 636953
 
 [work.bike]
 pairs = 65223
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.bike.scripts]
 action = 0
 modifier = 0
-mode = 797808
+mode = 801182
 ai = 0
 bot = 0
 
@@ -1466,12 +1474,12 @@ cells = 52400
 
 [work.hijack]
 pairs = 171881
-mode_tick_most = 9808
+mode_tick_most = 9846
 
 [work.hijack.scripts]
 action = 0
 modifier = 0
-mode = 1300114
+mode = 1305614
 ai = 0
 bot = 0
 
@@ -1482,12 +1490,12 @@ cells = 16284
 
 [work.pilot]
 pairs = 3225
-mode_tick_most = 9653
+mode_tick_most = 9691
 
 [work.pilot.scripts]
 action = 0
 modifier = 0
-mode = 1356183
+mode = 1361921
 ai = 0
 bot = 0
 
@@ -1498,12 +1506,12 @@ cells = 1159
 
 [work.deploy]
 pairs = 3515
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.deploy.scripts]
 action = 0
 modifier = 0
-mode = 757197
+mode = 760399
 ai = 0
 bot = 0
 
@@ -1514,12 +1522,12 @@ cells = 447
 
 [work.plan]
 pairs = 1308
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.plan.scripts]
 action = 0
 modifier = 0
-mode = 309772
+mode = 311080
 ai = 0
 bot = 0
 
@@ -1530,12 +1538,12 @@ cells = 142
 
 [work.drop-zone]
 pairs = 15145
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.drop-zone.scripts]
 action = 0
 modifier = 0
-mode = 3442226
+mode = 3456794
 ai = 0
 bot = 0
 
@@ -1546,12 +1554,12 @@ cells = 1290
 
 [work.drone]
 pairs = 17204
-mode_tick_most = 9653
+mode_tick_most = 9691
 
 [work.drone.scripts]
 action = 0
 modifier = 0
-mode = 2958317
+mode = 2970837
 ai = 0
 bot = 0
 
@@ -1562,12 +1570,12 @@ cells = 1751
 
 [work.demolitions]
 pairs = 291811
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.demolitions.scripts]
 action = 0
 modifier = 0
-mode = 2177878
+mode = 2187094
 ai = 0
 bot = 0
 
@@ -1578,12 +1586,12 @@ cells = 65781
 
 [work.mines]
 pairs = 2438
-mode_tick_most = 8289
+mode_tick_most = 8327
 
 [work.mines.scripts]
 action = 0
 modifier = 0
-mode = 1067084
+mode = 1071604
 ai = 0
 bot = 0
 
@@ -1594,12 +1602,12 @@ cells = 1820
 
 [work.line]
 pairs = 81476
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.line.scripts]
 action = 0
 modifier = 0
-mode = 615434
+mode = 618036
 ai = 0
 bot = 0
 
@@ -1610,12 +1618,12 @@ cells = 5792
 
 [work.pathfinder]
 pairs = 48272
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.pathfinder.scripts]
 action = 0
 modifier = 0
-mode = 3135125
+mode = 3148393
 ai = 0
 bot = 0
 
@@ -1626,12 +1634,12 @@ cells = 5080
 
 [work.crush]
 pairs = 144273
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.crush.scripts]
 action = 0
 modifier = 0
-mode = 982070
+mode = 986224
 ai = 0
 bot = 0
 
@@ -1658,12 +1666,12 @@ cells = 12119
 
 [work.fire-wall]
 pairs = 3519
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.fire-wall.scripts]
 action = 0
 modifier = 0
-mode = 388201
+mode = 389841
 ai = 0
 bot = 0
 
@@ -1674,12 +1682,12 @@ cells = 2351
 
 [work.toxin]
 pairs = 277647
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.toxin.scripts]
 action = 0
 modifier = 0
-mode = 2170319
+mode = 2179503
 ai = 0
 bot = 0
 
@@ -1690,12 +1698,12 @@ cells = 33784
 
 [work.cannon]
 pairs = 121452
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.cannon.scripts]
 action = 0
 modifier = 0
-mode = 5186100
+mode = 5208050
 ai = 0
 bot = 0
 
@@ -1706,12 +1714,12 @@ cells = 16541
 
 [work.nuke]
 pairs = 187922
-mode_tick_most = 9758
+mode_tick_most = 9796
 
 [work.nuke.scripts]
 action = 0
 modifier = 0
-mode = 6080478
+mode = 6106214
 ai = 0
 bot = 0
 
@@ -1722,12 +1730,12 @@ cells = 36324
 
 [work.scud-storm]
 pairs = 640801
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.scud-storm.scripts]
 action = 0
 modifier = 0
-mode = 4687155
+mode = 4706993
 ai = 0
 bot = 0
 
@@ -1738,12 +1746,12 @@ cells = 2123374
 
 [work.frenzy]
 pairs = 1222
-mode_tick_most = 9775
+mode_tick_most = 9813
 
 [work.frenzy.scripts]
 action = 0
 modifier = 0
-mode = 153403
+mode = 154049
 ai = 0
 bot = 0
 
@@ -1754,12 +1762,12 @@ cells = 131
 
 [work.scrambler]
 pairs = 5109
-mode_tick_most = 9752
+mode_tick_most = 9790
 
 [work.scrambler.scripts]
 action = 0
 modifier = 0
-mode = 46131
+mode = 46323
 ai = 0
 bot = 0
 
@@ -1770,12 +1778,12 @@ cells = 108790
 
 [work.ambush]
 pairs = 488
-mode_tick_most = 9752
+mode_tick_most = 9790
 
 [work.ambush.scripts]
 action = 0
 modifier = 0
-mode = 10696
+mode = 10738
 ai = 0
 bot = 0
 
@@ -1786,12 +1794,12 @@ cells = 5479
 
 [work.spy-drone]
 pairs = 594
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.spy-drone.scripts]
 action = 0
 modifier = 0
-mode = 10679
+mode = 10721
 ai = 0
 bot = 0
 
@@ -1802,12 +1810,12 @@ cells = 93
 
 [work.sneak-attack]
 pairs = 9684
-mode_tick_most = 9752
+mode_tick_most = 9790
 
 [work.sneak-attack.scripts]
 action = 0
 modifier = 0
-mode = 81566
+mode = 81908
 ai = 0
 bot = 0
 
@@ -1818,12 +1826,12 @@ cells = 203357
 
 [work.cluster-mines]
 pairs = 1438
-mode_tick_most = 9775
+mode_tick_most = 9813
 
 [work.cluster-mines.scripts]
 action = 0
 modifier = 0
-mode = 178912
+mode = 179666
 ai = 0
 bot = 0
 
@@ -1834,12 +1842,12 @@ cells = 131
 
 [work.leaflet-drop]
 pairs = 2596
-mode_tick_most = 9775
+mode_tick_most = 9813
 
 [work.leaflet-drop.scripts]
 action = 0
 modifier = 0
-mode = 598468
+mode = 600998
 ai = 0
 bot = 0
 
@@ -1850,12 +1858,12 @@ cells = 270
 
 [work.emp-pulse]
 pairs = 8004
-mode_tick_most = 9775
+mode_tick_most = 9813
 
 [work.emp-pulse.scripts]
 action = 0
 modifier = 0
-mode = 732649
+mode = 735747
 ai = 0
 bot = 0
 
@@ -1866,12 +1874,12 @@ cells = 3424
 
 [work.spectre-gunship]
 pairs = 533
-mode_tick_most = 8306
+mode_tick_most = 8344
 
 [work.spectre-gunship.scripts]
 action = 0
 modifier = 0
-mode = 606446
+mode = 609016
 ai = 0
 bot = 0
 
@@ -1882,12 +1890,12 @@ cells = 0
 
 [work.base]
 pairs = 526576
-mode_tick_most = 9840
+mode_tick_most = 9878
 
 [work.base.scripts]
 action = 0
 modifier = 0
-mode = 5972367
+mode = 5997645
 ai = 0
 bot = 1317927
 
@@ -1898,12 +1906,12 @@ cells = 4651316
 
 [work.attack]
 pairs = 338097
-mode_tick_most = 6915
+mode_tick_most = 6953
 
 [work.attack.scripts]
 action = 0
 modifier = 0
-mode = 6397494
+mode = 6424584
 ai = 0
 bot = 362026
 
@@ -1962,28 +1970,28 @@ cells = 4212063
 
 [work.wall]
 pairs = 56541
-mode_tick_most = 25429
+mode_tick_most = 25467
 
 [work.wall.scripts]
 action = 0
 modifier = 0
-mode = 16793237
+mode = 16829755
 ai = 0
 bot = 0
 
 [work.wall.routes]
-work = 61227
+work = 61171
 searches = 255
 cells = 1467
 
 [work.docks]
 pairs = 522
-mode_tick_most = 9735
+mode_tick_most = 9773
 
 [work.docks.scripts]
 action = 0
 modifier = 0
-mode = 10207
+mode = 10247
 ai = 0
 bot = 0
 
@@ -1994,12 +2002,12 @@ cells = 62
 
 [work.lightning]
 pairs = 18168
-mode_tick_most = 14724
+mode_tick_most = 14726
 
 [work.lightning.scripts]
 action = 0
 modifier = 0
-mode = 430130
+mode = 430940
 ai = 0
 bot = 0
 
@@ -2009,29 +2017,45 @@ searches = 32
 cells = 263
 
 [work.sides]
-pairs = 322566
-mode_tick_most = 204831
+pairs = 323538
+mode_tick_most = 240868
 
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 137927327
+mode = 154582656
 ai = 0
 bot = 0
 
 [work.sides.routes]
-work = 7379732
-searches = 10990
-cells = 1666031
+work = 6601463
+searches = 12009
+cells = 1191673
+
+[work.mission]
+pairs = 1719046
+mode_tick_most = 244568
+
+[work.mission.scripts]
+action = 0
+modifier = 0
+mode = 1566256798
+ai = 0
+bot = 0
+
+[work.mission.routes]
+work = 33557348
+searches = 50425
+cells = 16370640
 
 [work.drive]
 pairs = 27
-mode_tick_most = 6454
+mode_tick_most = 6492
 
 [work.drive.scripts]
 action = 0
 modifier = 0
-mode = 761924
+mode = 765160
 ai = 0
 bot = 0
 

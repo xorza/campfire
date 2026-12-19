@@ -528,6 +528,102 @@ fn a_maps_scripts_turn_hold_and_hand_over_their_units() {
 }
 
 #[test]
+fn a_players_own_team_holds_its_units_of_no_other() {
+    // Enemy's own team lists no unit of the map's: it holds Tank, at z = -10, which no team lists,
+    // and the truck and the trooper the truck starts with, so it stands in the area about the
+    // truck, where nothing else of Enemy's does; the dozer of Raiders, at z = 10, is not its.
+    // Seeing the truck there, the first frame hands Enemy's own team over to Heroes: Tank, the
+    // truck and its rider are Hero's, and Raiders' dozer stays Enemy's (campaign.md, A player's
+    // own team is its units of no other).
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(MAP_PLAYERS));
+    tree.edit(map, Edit::Append(TANK));
+    tree.edit(map, Edit::Append(OWN_UNITS));
+    tree.edit(map, Edit::Append(AREA));
+    let units = "test/engine/modes/skirmish/data/units.toml";
+    tree.edit(units, Edit::Append(TRANSPORTS));
+    tree.edit(
+        units,
+        Edit::Set(
+            "units.truck.enter.payload",
+            "[{ unit = \"trooper\", count = 1 }]",
+        ),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/manifest.toml",
+        Edit::Replace("max_move_speed = \"1.0\"", "max_move_speed = \"10.0\""),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append(ENTRY),
+    );
+    let hand_over = script(
+        true,
+        "{ kind = \"team_inside_area_partially\", params = [{ team = 0 }, { area = 0 }, 1] }",
+        "{ kind = \"team_merge_into_team\", params = [{ team = 0 }, { team = 2 }] }",
+    );
+    let data = [OWN_TEAMS, &hand_over].concat();
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&data),
+    );
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let world = fixed.game();
+    let [tank, raider, truck] = ["Tank", "Raider", "Truck"].map(|name| {
+        let unit = world.map_unit_named(name);
+        unit.unwrap()
+    });
+    let riders = world.part::<Riders>(truck);
+    let riders: Vec<StableId> = riders.iter().map(|rider| rider.id).collect();
+    let [rider] = riders[..] else {
+        panic!("the truck starts with one trooper: {riders:?}");
+    };
+    let owners = |fixed: &FixedMatch| {
+        [tank, raider, truck, rider].map(|unit| {
+            let side = fixed.game().allegiance_of(unit).unwrap();
+            side.owner.unwrap().get()
+        })
+    };
+    assert_eq!(owners(&fixed), [1; 4]);
+    fixed.step();
+    assert_eq!(owners(&fixed), [0, 1, 0, 0]);
+}
+
+/// Enemy's dozer Raider and its truck, the map's units 1 and 2.
+const OWN_UNITS: &str = r#"
+[[units]]
+unit_type = "dozer"
+team = "player_2"
+owner = 1
+name = "Raider"
+position = [0, 10]
+
+[[units]]
+unit_type = "truck"
+team = "player_2"
+owner = 1
+name = "Truck"
+position = [0, -6]
+"#;
+
+/// The teams of `a_players_own_team_holds_its_units_of_no_other`: Enemy's own, Raiders, of Raider,
+/// which its scripts name nowhere, and Heroes, Hero's.
+const OWN_TEAMS: &str = r#"
+counters = 0
+flags = 0
+names = 0
+sounds = []
+groups = []
+teams = [
+    { name = "teamEnemy", team = "player_2", player = 1, units = [], kept = true },
+    { name = "Raiders", team = "player_2", player = 1, units = [1] },
+    { name = "Heroes", team = "player_1", player = 0, units = [] },
+]
+"#;
+
+#[test]
 fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     // Tank, a dozer of 5 life, starts switched off, a target of plain clicks, at half its life and
     // a level up; First, with no params, as its type makes it. A frame on, the map's script switches

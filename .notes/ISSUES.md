@@ -4,11 +4,14 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Decide
 
+- **Control.** A group ordered to a point outside its box keeps each unit's whole offset from its middle, so units ordered from across the map stand as far apart at the goal, some past the play area, where Zero Hour holds an offset to six of its unit's radii: a bound of the offset, or a group whose units stand far apart given no offsets.
+- **Navigation.** A person's units may be sent, and walk round, outside the play area a mode moves, as `MD_USA01`'s infantry walks past the border from the base to the depot, where Zero Hour keeps a person's routes and goals within the active border and lets a computer's leave it: the routes of a person's units held to the play area, or every unit's.
+
 ## Research
 
 - **Client.** A screenshot of a burning house in an imported Zero Hour match showed its dust particles cut by hard straight edges, seen once; whether the cut is the texture's, the quads' or the ground's is not known.
 - **Client.** `MD_USA01`'s oil derrick shows four opaque white quads at its top now and then, as at tick 5400; whether they are the blinking lights of its model, drawn with no texture or no blend, is not known.
-- **Mode.** A frame of `MD_USA01`'s scripts runs 75,000 operations of `mode.rhai` on average and 203,616 at the most, about 11 ms and 30 ms of a server's tick of 33 ms, as the frame tests each active script's conditions from Rhai; which of its work the engine could do, or a script skip, is not known.
+- **Mode.** A frame of `MD_USA01`'s scripts runs 69,000 operations of `mode.rhai` on average over the whole mission and 244,568 at the most, about 10 ms and 36 ms of a server's tick of 33 ms by the rate measured at 203,616, as the frame tests each active script's conditions from Rhai; which of its work the engine could do, or a script skip, is not known.
 
 ## Ready
 

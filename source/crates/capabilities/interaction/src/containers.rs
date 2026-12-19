@@ -1062,8 +1062,8 @@ impl Containers {
     }
 
     /// Takes the `holding` tag from the container of `entity` once its riders left, and gives a
-    /// free building back to the player and the team it had (04-capabilities/interaction.md, A free
-    /// building takes its riders' side).
+    /// building back to the player and the team it had (04-capabilities/interaction.md, A building
+    /// takes its riders' side).
     fn emptied(world: &mut World, entity: Entity) {
         let mut riders = world.get_mut::<Riders>(entity).expect("a container");
         if !riders.is_empty() {

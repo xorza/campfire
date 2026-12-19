@@ -416,6 +416,8 @@ fn run_map_scripts(ctx) {
         overrides: (),
         overridden: false,
         ids: (),
+        own: (),
+        others: #{},
         starts: (),
         slots: (),
         states: (),
@@ -2453,6 +2455,60 @@ fn map_kept(ctx) {
         this.slots = ctx.state.map_team_slots;
         this.states = ctx.state.map_team_states;
         this.holders = ctx.state.map_name_holders;
+        this.map_others(ctx);
+    }
+}
+
+// Finds, for the frame's run `this`, the players' own teams, yet to gather, and the units on the
+// map's other teams, as the frame starts: a script that moves one of them leaves it to its player
+// in the view to the frame's end (campaign.md, A player's own team is its units of no other).
+fn map_others(ctx) {
+    let teams = ctx.map.data.get("teams") ?? [];
+    this.own = [];
+    for team in 0..teams.len() {
+        let entry = teams.at(team);
+        if entry.get("kept") == true && entry.get("player") != () {
+            this.own.push(team);
+        }
+    }
+    if this.own.is_empty() {
+        return;
+    }
+    for team in 0..teams.len() {
+        if teams.at(team).get("kept") != true {
+            for at in this.starts[this.slots[team]]..this.starts[this.slots[team + 1]] {
+                this.others[`${this.ids[at]}`] = true;
+            }
+        }
+    }
+}
+
+// Gathers the units of the player's own team `team`, of the frame's run `this`, once a frame, as a
+// script first names it: the player's on no other of the map's teams, riders among them, but
+// projectiles (campaign.md, A player's own team is its units of no other).
+fn map_own(ctx, team) {
+    this.own.remove(this.own.index_of(team));
+    let units = [];
+    for unit in ctx.players[ctx.map.data.get("teams").at(team).get("player")].units {
+        if unit.has_tag("projectile") {
+            continue;
+        }
+        if !(`${unit.id}` in this.others) {
+            units.push(unit.id);
+        }
+        for rider in unit.passengers {
+            if !(`${rider}` in this.others) {
+                units.push(rider);
+            }
+        }
+    }
+    let instance = this.slots[team];
+    let start = this.starts[instance];
+    let len = this.starts[instance + 1] - start;
+    if this.ids.extract(start, len) != units {
+        this.ids.splice(start, len, units);
+        this.map_shift_starts(instance, units.len() - len);
+        this.kept_changed = true;
     }
 }
 
@@ -2474,6 +2530,9 @@ fn map_instance(ctx, named) {
         return if named.get("this") == "team" { this.calling ?? cond } else { () };
     }
     this.map_kept(ctx);
+    if this.own.contains(team) {
+        this.map_own(ctx, team);
+    }
     for held in [this.calling, cond] {
         if held != () && held >= this.slots[team] && held < this.slots[team + 1] {
             return held;

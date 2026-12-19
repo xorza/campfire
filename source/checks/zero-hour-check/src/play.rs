@@ -3,7 +3,7 @@ use std::fmt::{self, Display, Formatter};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use crate::pins::{ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, LIGHTNING_MAP, MAP, SIDES_MAP, WALL_MAP};
+use crate::pins::{ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, LIGHTNING_MAP, MAP, MISSION_MAP, WALL_MAP};
 
 /// A play of the check, by the name its command line gives it.
 /// The golden file keys a play's work by the same name.
@@ -176,6 +176,8 @@ pub(crate) enum Play {
     Lightning,
     /// The USA's first mission starts each side as a player of its own team.
     Sides,
+    /// The USA's first mission, at its easy level, plays from its intro to its victory.
+    Mission,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
@@ -190,7 +192,7 @@ impl Play {
             Self::Wall => WALL_MAP,
             Self::Docks => DOCK_MAP,
             Self::Lightning => LIGHTNING_MAP,
-            Self::Sides => SIDES_MAP,
+            Self::Sides | Self::Mission => MISSION_MAP,
             _ => MAP,
         }
     }

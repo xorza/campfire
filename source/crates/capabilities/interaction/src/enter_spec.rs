@@ -160,11 +160,20 @@ impl EnterSpec {
     }
 
     /// Whether a rider of `rider`'s player may enter a container of it that `held_by`'s player
-    /// holds: one of its own player's, or a free building no player holds
-    /// (04-capabilities/interaction.md, A rider may enter its own player's container, or a free
-    /// one).
-    pub fn sides(&self, held_by: Option<PlayerSlot>, rider: Option<PlayerSlot>) -> bool {
-        held_by.map_or(self.capture, |held_by| Some(held_by) == rider)
+    /// holds, `holding` riders or none: one of its own player's, or a building of `capture` that
+    /// stands empty (04-capabilities/interaction.md, A rider may enter its own player's container,
+    /// or an empty building).
+    pub fn sides(
+        &self,
+        held_by: Option<PlayerSlot>,
+        holding: bool,
+        rider: Option<PlayerSlot>,
+    ) -> bool {
+        if held_by == rider {
+            held_by.is_some() || self.capture
+        } else {
+            self.capture && !holding
+        }
     }
 }
 

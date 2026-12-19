@@ -1517,8 +1517,23 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         on_create: None,
         reinforcement: None,
     };
-    let names = ["Wave", "Guard", "teamThe_Player", "Drop", "Lone"];
-    let teams = names.map(base);
+    // The scripts name `teamThe_Player`, so the file holds `Camp`, a team of its player's with a
+    // placed unit that no script names, after those they do; `Empty`, of none, and `Foe`, another
+    // player's, it leaves out.
+    let mut teams = [
+        "Wave",
+        "Guard",
+        "teamThe_Player",
+        "Drop",
+        "Lone",
+        "Camp",
+        "Empty",
+        "Foe",
+    ]
+    .map(base);
+    teams[5].units = vec![3];
+    teams[7].units = vec![4];
+    teams[7].player = Some(1);
     let units = |kind: &str, most| TeamUnits {
         kind: kind.to_owned(),
         least: 0,
@@ -1634,7 +1649,11 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
     assert_eq!(converted.delivers, BTreeSet::from(["Plane".to_owned()]));
     let file = converted.file.unwrap();
     let in_order: Vec<&str> = file.teams.iter().map(|team| team.name.as_str()).collect();
-    assert_eq!(in_order, ["Wave", "Guard", "teamThe_Player", "Drop"]);
+    assert_eq!(
+        in_order,
+        ["Wave", "Guard", "teamThe_Player", "Drop", "Camp"]
+    );
+    assert_eq!(file.teams[4], teams[5]);
     assert_eq!(
         file.teams[0],
         TeamEntry {
