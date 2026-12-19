@@ -424,6 +424,7 @@ fn calc_damage(ctx, d) {
 
 mod budgets;
 mod camera;
+mod casts;
 mod cooldowns;
 mod damage;
 mod deaths;
@@ -431,6 +432,7 @@ mod draws;
 mod inputs;
 mod match_end;
 mod modifiers;
+mod orders;
 mod player_state;
 mod power;
 mod production;

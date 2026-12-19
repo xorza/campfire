@@ -1,14 +1,15 @@
-use campfire_actions::{ActionRange, ActionsColumn, Cut, SlotKind, SlotSelect};
+use campfire_actions::{ActionRange, ActionTarget, ActionsColumn, Cut, SlotKind, SlotSelect};
 use campfire_math::{Num, Vec3};
 use campfire_script::{
     ApiBuilder, ApiVersion, CapabilityRefusal, Checked, Ctx, MemberDecl, RoleSet, ScriptCut,
-    ScriptValue, Status, Unit,
+    ScriptPosition, ScriptValue, ScriptWait, Status, Unit,
 };
 use campfire_values::{ActionId, Block, Rank, TagProperty};
 use campfire_visibility::DataKind;
 
 use crate::abilities_effect::AbilitiesEffect;
 use crate::error::AbilitiesRefusal;
+use crate::scripted_casts::ScriptedCast;
 
 /// The script API of `abilities`: the values of a cast that the script API plans, and the
 /// bookkeeping of cooldowns and charges.
@@ -54,6 +55,17 @@ impl AbilitiesApi {
             },
         )
         .call(
+            call(
+                "set_cooldown",
+                &[&["unit", "action", "ms"]],
+                "sets the cooldown of `unit`'s action `action`, of the package that names the \
+                 script, to end `ms` from the call, rounded up to whole ticks, at the call for 0",
+            ),
+            |ctx: &mut Ctx, unit: Unit, id: ActionId, ms: ScriptWait| {
+                Self::set_cooldown(ctx, &unit, id, ms)
+            },
+        )
+        .call(
             cut,
             |ctx: &mut Ctx, unit: Unit, kind: SlotKind, fraction: Num| {
                 Self::reduce_cooldowns(ctx, &unit, kind, fraction)
@@ -76,9 +88,36 @@ impl AbilitiesApi {
             ),
             |ctx: &mut Ctx, unit: Unit, slot: i64| Self::learn(ctx, &unit, slot),
         );
+        Self::register_cast(api);
         api.tag_property(
             TagProperty::Blocks(Block::Cast),
             Status::Runs(ApiVersion::FIRST),
+        );
+    }
+
+    /// The call that casts an ability at once, at nothing, at a point or at a unit.
+    fn register_cast(api: &mut ApiBuilder<'_>) {
+        let at_once = MemberDecl::mode_call(
+            "cast",
+            &[&["unit", "action"], &["unit", "action", "target"]],
+            "`unit` casts its action `action`, of the package that names the script, at `target` \
+             in the next Hit stage, whatever its cooldown, cost, range and `when`, and its \
+             cooldown starts; a unit its tags keep from casting casts nothing",
+        );
+        api.call(at_once, |ctx: &mut Ctx, unit: Unit, action: ActionId| {
+            Self::cast(ctx, &unit, action, ActionTarget::None)
+        })
+        .call(
+            at_once,
+            |ctx: &mut Ctx, unit: Unit, action: ActionId, target: ScriptPosition| {
+                Self::cast(ctx, &unit, action, target.get().into())
+            },
+        )
+        .call(
+            at_once,
+            |ctx: &mut Ctx, unit: Unit, action: ActionId, target: Unit| {
+                Self::cast(ctx, &unit, action, target.id.into())
+            },
         );
     }
 
@@ -124,6 +163,38 @@ impl AbilitiesApi {
         })
     }
 
+    /// Queues the cooldown of `unit`'s action `action` of the package that names the script,
+    /// which it holds, to end `ms` from now.
+    fn set_cooldown(ctx: &Ctx, unit: &Unit, action: ActionId, ms: ScriptWait) -> Checked<()> {
+        Self::check_held_or_created(ctx, unit, action)?;
+        ctx.queue(AbilitiesEffect::SetCooldown {
+            unit: unit.id,
+            action,
+            left: ms.get(),
+        })
+    }
+
+    /// Queues the cast at `target` of `unit`'s action `action` of the package that names the
+    /// script, which it holds, and which casts at once at such a target.
+    fn cast(ctx: &Ctx, unit: &Unit, action: ActionId, target: ActionTarget) -> Checked<()> {
+        Self::check_held_or_created(ctx, unit, action)?;
+        ActionsColumn::action(ctx.view(), action, |action| {
+            if !action.casts_at_once() {
+                Err(AbilitiesRefusal::NotAtOnce)
+            } else if !action.aims_at(target) {
+                Err(AbilitiesRefusal::OtherTarget)
+            } else {
+                Ok(())
+            }
+        })
+        .map_err(AbilitiesRefusal::fail)?;
+        ctx.queue(AbilitiesEffect::Cast(ScriptedCast {
+            caster: unit.id,
+            action,
+            target,
+        }))
+    }
+
     /// Queues a charge more of `unit`'s action `action` of the package that names the script,
     /// which it holds and which has charges.
     fn add_charge(ctx: &Ctx, unit: &Unit, action: ActionId) -> Checked<()> {
@@ -159,6 +230,15 @@ impl AbilitiesApi {
         }
         frame.queue(effect);
         Ok(())
+    }
+
+    /// Refuses `action` unless `unit` holds it, or the call creates `unit`, which no view holds
+    /// yet: what the call queues of it does nothing as it applies for one that holds no such action.
+    fn check_held_or_created(ctx: &Ctx, unit: &Unit, action: ActionId) -> Checked<()> {
+        if ctx.frame().creates(unit.id) {
+            return Ok(());
+        }
+        Self::check_held(ctx, unit, action)
     }
 
     /// Refuses `action` unless `unit` holds it.

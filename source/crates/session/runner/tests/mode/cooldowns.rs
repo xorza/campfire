@@ -8,7 +8,7 @@ use campfire_values::Named;
 use super::*;
 
 #[test]
-fn a_script_cuts_cooldowns_by_time_and_by_share_down_to_now() {
+fn a_script_cuts_and_sets_cooldowns() {
     let cutter = r#"
 fn take_input(ctx, player, name, value) {
     let x = ctx.all_units_tagged("striker")[0];
@@ -22,6 +22,14 @@ fn take_input(ctx, player, name, value) {
         ctx.scale_cooldowns(x, "basic", num(1) / 2);
     } else if value == "all" {
         ctx.cut_cooldown(x, "strike", 100000);
+    } else if value == "set" {
+        ctx.set_cooldown(x, "strike", 250);
+    } else if value == "ready" {
+        ctx.set_cooldown(x, "strike", 0);
+    } else if value == "set_unheld" {
+        ctx.set_cooldown(ctx.all_units_tagged("tower")[0], "strike", 0);
+    } else if value == "set_negative" {
+        ctx.set_cooldown(x, "strike", -1);
     } else if value == "lunge" {
         ctx.cut_cooldown(x, value, 1000);
     } else if value == "unheld" {
@@ -70,11 +78,19 @@ fn take_input(ctx, player, name, value) {
     // A cut past what is left makes it ready in the call's tick, no earlier.
     Mode::tick_inputs(&mut game, &[(0, input("probe", "all"))]);
     assert_eq!(ready(&game), start + 4);
+    // A set rounds up, so it ends no wait early, here a wait longer than what was left: 250 ms is
+    // 2.5 ticks, up to 3 from the tick `start + 5`; a set to 0 ms is ready in its own tick.
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "set"))]);
+    assert_eq!(ready(&game), start + 5 + 3);
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "ready"))]);
+    assert_eq!(ready(&game), start + 6);
     assert_eq!(Mode::failures(&mut game), []);
     let refused = [
         ("lunge", ApiError::Unknown(ActionId::NAMES)),
         ("unheld", AbilitiesRefusal::NotHeld.refused()),
         ("negative", ApiError::NegativeTime),
+        ("set_unheld", AbilitiesRefusal::NotHeld.refused()),
+        ("set_negative", ApiError::NegativeTime),
         ("ultimate", ApiError::Unknown(SlotKind::NAMES)),
         ("share", AbilitiesRefusal::NotAFraction.refused()),
     ];

@@ -152,8 +152,9 @@ impl BotApi {
                 "gives `units` the order `directive`, a table as an order script's `directive` \
                      writes it: a bot's to a list of its own, once the think returns; the mode's \
                      to each living unit of the list that a player owns, as its owner's command \
-                     after the players' own at the next Inputs, its units named by id and its \
-                     locations by their points",
+                     after the players' own at the next Inputs, its units named by id, its \
+                     locations by their points and a slot by its action, of the package that \
+                     names the script, as each unit holds it",
             )
             .roles(RoleSet::of(&[ScriptRole::Bot, ScriptRole::Mode]))
             .capability(Capability::Orders),

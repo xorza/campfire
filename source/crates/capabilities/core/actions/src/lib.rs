@@ -148,7 +148,7 @@ pub use crate::channel_call::{ChannelCall, ChannelStep, CutChannels};
 pub use crate::channel_pay::ChannelPay;
 pub use crate::checked_action::CheckedAction;
 pub use crate::cooldown_holder::CooldownHolder;
-pub use crate::cooldowns::{Cooldowns, SlotCommit, SlotSelect};
+pub use crate::cooldowns::{CooldownSet, Cooldowns, SlotCommit, SlotSelect};
 pub use crate::cost_target::CostTarget;
 pub use crate::cut::Cut;
 pub use crate::delivery::{Delivery, DeliveryAim, DeliveryAims};

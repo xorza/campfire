@@ -40,6 +40,16 @@ pub struct SlotCommit {
     pub player: Option<ActionId>,
 }
 
+/// A set of the cooldown of `action` at the tick `now`, to end at `ready_at`, and the action its
+/// player keeps it under, when its player keeps it.
+#[derive(Debug, Clone, Copy)]
+pub struct CooldownSet {
+    pub action: ActionId,
+    pub player: Option<ActionId>,
+    pub now: Tick,
+    pub ready_at: Tick,
+}
+
 /// The slots a cut or a restart of cooldowns picks: those of one action, those of one kind, or
 /// every slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,6 +188,25 @@ impl<'a> Cooldowns<'a> {
                     .any(|slot| select.picks(slot) && slot.action == Some(action))
             };
             player.cut(picked, cut, now);
+        }
+    }
+
+    /// Sets the cooldown of each slot of `slots` that holds the action of `set`, and its player's
+    /// of an action it keeps (04-capabilities/actions.md, A script may set a cooldown).
+    pub fn set(&mut self, slots: &ActionSlots, set: CooldownSet) {
+        let CooldownSet {
+            action,
+            player: kept,
+            now,
+            ready_at,
+        } = set;
+        for (held, time) in self.times.paired_mut(slots) {
+            if held.action == Some(action) {
+                time.cool_to(ready_at, now);
+            }
+        }
+        if let (Some(kept), Some(player)) = (kept, &mut self.player) {
+            player.cool_down(kept, ready_at);
         }
     }
 

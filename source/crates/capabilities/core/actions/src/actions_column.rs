@@ -194,10 +194,16 @@ impl ActionsColumn {
         cost.map_or(0, |cost| cost.amount)
     }
 
+    /// What `read` takes of action `id`, one of the match's.
+    pub fn action<T>(view: &View, id: ActionId, read: impl FnOnce(&Action) -> T) -> T {
+        Self::read(view, |column| {
+            read(column.book.get(id).expect("an action of the match"))
+        })
+    }
+
     /// Whether action `id` has charges.
     pub fn has_charges(view: &View, id: ActionId) -> bool {
-        Self::read(view, |column| {
-            let action = column.book.get(id).expect("an action of the match");
+        Self::action(view, id, |action| {
             action.ranks.iter().any(|values| values.charges.is_some())
         })
     }
@@ -222,14 +228,7 @@ impl ActionsColumn {
 
     /// The range of action `id` at `rank`, one of its ranks.
     pub fn range(view: &View, id: ActionId, rank: Rank) -> ActionRange {
-        Self::read(view, |column| {
-            column
-                .book
-                .get(id)
-                .expect("an action of the match")
-                .values(rank)
-                .range
-        })
+        Self::action(view, id, |action| action.values(rank).range)
     }
 
     /// What `read` gives of the column, which every match's pipeline adds.
@@ -275,13 +274,7 @@ impl ActionsColumn {
 
     /// How action `id` delivers, if other than at once.
     pub fn delivers(view: &View, id: ActionId) -> Option<Delivery> {
-        Self::read(view, |column| {
-            column
-                .book
-                .get(id)
-                .expect("an action of the match")
-                .delivery
-        })
+        Self::action(view, id, |action| action.delivery)
     }
 
     /// The ability slots of the unit in row `row`.

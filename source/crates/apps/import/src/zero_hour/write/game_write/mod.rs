@@ -359,6 +359,7 @@ impl<'r> GameWrite<'r> {
                 file,
                 |button| production.script_button(game, button),
                 |science| sciences.perk(science),
+                |press| production.script_press(game, press),
             );
             self.writer
                 .write(MapFile::data_path(&map), Toml::write(&file).as_bytes())?;

@@ -16,6 +16,7 @@ use crate::zero_hour::map::map_scripts::script_cues::{
 use crate::zero_hour::map::map_scripts::{LostName, MapScriptsFile};
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 use crate::zero_hour::stages::production_import::script_button::{ButtonOrders, ScriptButton};
+use crate::zero_hour::stages::production_import::script_press::{PressedOrders, ScriptPress};
 use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// What the package made of the cues of every map's scripts, each once, by the game's name, none
@@ -63,6 +64,7 @@ impl CueImport {
                 captions,
                 buttons: _,
                 sciences: _,
+                presses: _,
             } = &file.cues;
             for name in played {
                 if import.sounds.contains_key(name) {
@@ -130,12 +132,14 @@ impl CueImport {
     }
 
     /// `file` with each of its cues as the package names the game's, its buttons' orders as
-    /// `order` finds them, and its sciences' perks as `perk` does.
+    /// `order` finds them, its sciences' perks as `perk` does, and its presses' orders as `press`
+    /// does.
     pub(crate) fn name(
         &self,
         file: MapScriptsFile<ScriptCues>,
         order: impl Fn(&ScriptButton) -> ButtonOrders,
         perk: impl Fn(&str) -> Option<DeclaredName>,
+        press: impl Fn(&ScriptPress) -> PressedOrders,
     ) -> MapScriptsFile<NamedCues> {
         let cues = NamedCues {
             sounds: Self::found(file.cues.sounds, |name| self.sounds.get(name)?.clone()),
@@ -148,6 +152,7 @@ impl CueImport {
             perks: Self::found(file.cues.sciences, |science| {
                 perk(science).map(|perk| NamedPerk { perk })
             }),
+            presses: file.cues.presses.iter().map(press).collect(),
         };
         MapScriptsFile {
             scripts: file.scripts,

@@ -240,6 +240,11 @@ blocks = ["move"]
 [tags.held]
 blocks = ["move"]
 
+# A unit whose special power's countdown a map's script stopped, which waits and fires nothing until
+# a script starts it again (campaign.md, A stopped countdown is a modifier).
+[tags.power_paused]
+blocks = ["cast"]
+
 # A unit of a map's panel flags: one no damage hurts, `m_indestructible`, one out of the selection,
 # `OBJECT_STATUS_UNSELECTABLE`, and one a player's plain click attacks, `OBJECT_STATUS_SCRIPT_TARGETABLE`
 # (campaign.md, A panel flag is a modifier).

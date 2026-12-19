@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "3c29ee1046c0de32d98989dfc94fca6e3416d7507b2d430de039fe1045bf3d3c"
-rules = "ea137bc92282adc55929d8f85a176bc8e5d84e492fa2e195269bb4ae697f9e36"
+game = "d7d14a28747f9f0625af18e677dacf363e50df7bed17d8064396b154ffea6e7a"
+rules = "07ce4e41aee90e36e29bb57db6ea54c3dffc8c9174e9b5c75e22a69024036fd3"
 
 [map]
 heights = [270, 340]
@@ -191,7 +191,7 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56275
-dropped = [1440, 30, 11, 7623, 13, 80]
+dropped = [1293, 30, 11, 7623, 13, 80]
 
 [fought]
 weapons = 307
@@ -1944,19 +1944,19 @@ searches = 32
 cells = 263
 
 [work.sides]
-pairs = 327895
+pairs = 327866
 
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 133595890
+mode = 133878072
 ai = 0
 bot = 0
 
 [work.sides.routes]
-work = 9188038
-searches = 11328
-cells = 2329909
+work = 7222185
+searches = 10468
+cells = 1665134
 
 [work.drive]
 pairs = 27

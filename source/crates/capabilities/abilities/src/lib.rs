@@ -19,6 +19,7 @@ use campfire_units::Due;
 
 use crate::casts::CastDue;
 use crate::channels::{ChannelDue, OnInterrupt};
+use crate::scripted_casts::ScriptedCasts;
 use crate::toggles::ToggledOn;
 
 mod abilities_api;
@@ -29,6 +30,7 @@ mod casts;
 mod channels;
 mod error;
 mod recharge_effect_data;
+mod scripted_casts;
 mod toggles;
 
 pub use crate::abilities_api::AbilitiesApi;
@@ -77,6 +79,7 @@ impl Module for Abilities {
         d.scratch::<Due<CastDue>>();
         d.scratch::<Due<ChannelDue>>();
         d.cache::<ToggledOn>();
+        d.resource::<ScriptedCasts>();
         d.calls::<Deliverers>();
         d.calls::<CastSpends>();
         d.listed::<CastData>();
@@ -90,7 +93,9 @@ impl Module for Abilities {
     /// Adds abilities to a match, on the core `Units` installs: in Hit, after attacks strike and
     /// before the tick's projectiles launch, due casts resolve: the delivery, the cost, the
     /// cooldown and the script's effects apply together, or none of them. A dash an instant cast
-    /// starts is its delivery, whose end runs with the deliveries' hooks. A cast resolves in the
+    /// starts is its delivery, whose end runs with the deliveries' hooks. The casts the mode's
+    /// scripts gave run before them (04-capabilities/actions.md, A script may cast at once). A cast
+    /// resolves in the
     /// script host; without the core's scripts, as on a client, a due cast of a unit it predicts
     /// only cools down, as the server's does. On the server, each toggle that is on pays its cost
     /// each second, as the toggle's cost is the server's. The channels and the toggles install
@@ -108,6 +113,7 @@ impl Module for Abilities {
             cx.scripted(
                 AbilitiesSystems::Resolve,
                 (
+                    Casts::run_scripted,
                     Casts::collect_casts,
                     Casts::resolve_casts,
                     Channeling::collect_channels,
@@ -119,9 +125,15 @@ impl Module for Abilities {
             cx.unscripted(AbilitiesSystems::Resolve, Casts::predict_casts);
             cx.scripted(
                 AbilitiesSystems::Resolve,
-                (Casts::collect_casts, Casts::resolve_casts).chain(),
+                (
+                    Casts::run_scripted,
+                    Casts::collect_casts,
+                    Casts::resolve_casts,
+                )
+                    .chain(),
             );
         }
+        cx.unscripted(AbilitiesSystems::Resolve, ScriptedCasts::clear);
         if toggles {
             cx.server(AbilitiesSystems::Toggles, Toggles::run_toggles);
         }

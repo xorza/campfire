@@ -25,9 +25,9 @@ pub struct Frame {
     /// How the running call started: its role, purity, acting unit, action and the rest; none
     /// before the first call.
     call: Option<CallStart>,
-    /// The stable ids as the call takes them for the units it creates, and whether it took one.
+    /// The stable ids as the call takes them for the units it creates, and the first it took.
     ids: IdAllocator,
-    ids_taken: bool,
+    first_taken: Option<StableId>,
     effects: Effects,
     /// What each capability reads and writes of a call besides the core's.
     extensions: CallExtensions,
@@ -124,8 +124,17 @@ impl Frame {
     /// Takes the stable id of a unit the call creates, which the unit spawns with once the call
     /// applies, so the call can hold it before then.
     pub const fn take_id(&mut self) -> StableId {
-        self.ids_taken = true;
-        self.ids.allocate()
+        let id = self.ids.allocate();
+        if self.first_taken.is_none() {
+            self.first_taken = Some(id);
+        }
+        id
+    }
+
+    /// Whether the call itself creates the unit of `id`, which no view holds until its effects
+    /// apply.
+    pub fn creates(&self, id: StableId) -> bool {
+        self.first_taken.is_some_and(|first| first <= id)
     }
 
     /// Starts a batch of calls in `world`, every part readied for it.
@@ -141,7 +150,7 @@ impl Frame {
             return Err(CallError::Api(ApiError::ChainTooDeep));
         }
         self.ids.clone_from(world.resource::<IdAllocator>());
-        self.ids_taken = false;
+        self.first_taken = None;
         self.call = Some(*start);
         self.effects.clear();
         self.extensions.begin(world, start)
@@ -167,7 +176,7 @@ impl Frame {
     /// effects; the effects, in order, each itself, from the call's acting unit and its action
     /// at its rank, in the call's tick; then the other extensions.
     pub fn apply(&mut self, world: &mut World) {
-        if self.ids_taken {
+        if self.first_taken.is_some() {
             world.resource_mut::<IdAllocator>().clone_from(&self.ids);
         }
         self.extensions.commit(world, Commit::BeforeEffects);

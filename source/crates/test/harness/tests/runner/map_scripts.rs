@@ -2,7 +2,7 @@
 //! (09-zero-hour.md, A map's scripts run as its mode's).
 
 use bevy_ecs::world::World;
-use campfire_actions::{ActionBook, BarredOrder, PlayerBars, UnitCommand};
+use campfire_actions::{ActionBook, BarredOrder, PlayerBars, SlotTimes, UnitCommand};
 use campfire_common::{PlayerSlot, StableNumber, Tick, Ticks};
 use campfire_geometry::Bounds;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
@@ -24,7 +24,9 @@ use campfire_sim::{Position, SimWorld, StableId};
 use campfire_stats::PoolMeters;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Body, Destination, Facing, PlayArea, PoolId, Units, UnitsWorld};
-use campfire_values::{Allegiance, NameId, PackageIndex, Relation, Relations, Team, UnitTags};
+use campfire_values::{
+    Allegiance, NameId, PackageIndex, Relation, Relations, Team, UnitTags, UnitType,
+};
 use campfire_vision::{ExploredCells, RevealArea, Reveals};
 
 #[test]
@@ -319,10 +321,6 @@ fn a_maps_reinforcements_ride_their_transports_and_start_inside_their_own() {
     tree.edit(
         "test/engine/modes/skirmish/data/units.toml",
         Edit::Append(TRANSPORTS),
-    );
-    tree.edit(
-        "test/engine/modes/skirmish/manifest.toml",
-        Edit::Replace("\"interaction\"]", "\"interaction\", \"abilities\"]"),
     );
     tree.edit(
         "test/engine/modes/skirmish/manifest.toml",
@@ -800,12 +798,10 @@ fn a_maps_scripts_know_who_stands_in_who_comes_into_and_who_leaves_an_area() {
     tree.edit(mode, Edit::Append(TRAIN_TRUCK));
     tree.edit(mode, Edit::Append(ENTRY));
     let manifest = "test/engine/modes/skirmish/manifest.toml";
-    for (from, to) in [
-        ("\"interaction\"]", "\"interaction\", \"abilities\"]"),
-        ("max_move_speed = \"1.0\"", "max_move_speed = \"10.0\""),
-    ] {
-        tree.edit(manifest, Edit::Replace(from, to));
-    }
+    tree.edit(
+        manifest,
+        Edit::Replace("max_move_speed = \"1.0\"", "max_move_speed = \"10.0\""),
+    );
     tree.edit(mode, Edit::Set("resources", "[\"money\"]"));
     tree.edit(
         "test/engine/modes/skirmish/map/field/data.toml",
@@ -1441,6 +1437,270 @@ perks = [{ perk = "drill" }, { perk = "walls" }, { lost = "SCIENCE_Gone" }]
     fixed.step();
     assert_eq!(bars(&fixed), [[true, true, false], [true, false, false]]);
     assert_eq!(perks(&fixed), [walls]);
+}
+
+#[test]
+fn a_maps_scripts_press_buttons_fire_powers_and_set_their_countdowns() {
+    // A battery's buttons: a salvo at none and a snipe of an enemy, each ready 10 s, 300 ticks,
+    // after it fires, and a barrage of a point, of 600 ticks, that cools from its battery's start
+    // and that its science's tag arms; each leaves a mark where it lands. The snipe is a power its
+    // unit is ordered, the barrage one that goes off at once.
+    //
+    // The frame that ends tick 0, at time 1, has the map's battery press the snipe at none, the salvo
+    // at Tank and a button of no orders, which do nothing; it sets its barrage's countdown to 2 s, so
+    // ready at 61, and stops it; and Made, a battery made in that frame, ready at 600, fires its
+    // barrage at Road_1 and at Road_2, both of which tick 1 casts though it was neither ready nor
+    // armed, ready again at 601. The frame of tick 2 fires the stopped barrage, which does nothing,
+    // and has Made snipe a foe made in that frame at Road_2, ready at 3, so cast in tick 3. The frame
+    // of tick 9, at time 10, starts the countdown again, 9 ticks behind, at 70, and has Guns, of both
+    // batteries, press the salvo. The frame of tick 14 has Made snipe the foe again, ready at 15
+    // though it cooled until 303. The frame of tick 19 fires the battery's barrage at Tank, so where
+    // it stands, and has Made attack-move to Road_2, 1/30 m a tick (campaign.md, A press is its
+    // unit's order; campaign.md, A script's power fires at once; campaign.md, A stopped countdown is
+    // a modifier; campaign.md, A made unit takes orders in its frame).
+    const UNITS: &str = r#"
+[units.battery]
+pools = ["life"]
+stats = { life = { base = 10 }, move_speed = { base = 1 } }
+slots = { command = ["salvo", "snipe", "barrage"] }
+combat = { on_death = "despawn" }
+
+[units.scout]
+pools = ["life"]
+stats = { life = { base = 10 }, move_speed = { base = 1 } }
+combat = { on_death = "despawn" }
+
+[units.salvo_mark]
+
+[units.snipe_mark]
+
+[units.barrage_mark]
+"#;
+    const MODE: &str = r#"
+[tags.barrage_science]
+
+[modifiers.barrage_science]
+tags = ["barrage_science"]
+
+[actions.salvo]
+name = "mode-name"
+targeting = "none"
+cooldown_ms = 10000
+on_resolve = [{ spawn = { unit_type = "salvo_mark" }, to = "source" }]
+
+[actions.snipe]
+name = "mode-name"
+targeting = "hostiles"
+range = "global"
+cooldown_ms = 10000
+on_resolve = [{ spawn = { unit_type = "snipe_mark" } }]
+
+[actions.barrage]
+name = "mode-name"
+targeting = "point"
+range = "global"
+cooldown_ms = 20000
+starts_cooling = true
+cooldown_waits = true
+when = "all:barrage_science"
+on_resolve = [{ spawn = { unit_type = "barrage_mark" } }]
+"#;
+    const BATTERY: &str = r#"
+[[units]]
+unit_type = "battery"
+team = "player_1"
+owner = 0
+name = "Battery"
+position = [5, 5]
+"#;
+    const PRESSES: &str = r#"
+teams = [
+    { name = "Guns", team = "player_1", player = 0, units = [1] },
+    { name = "Foes", team = "player_2", player = 1, units = [] },
+]
+presses = [
+    { orders = [{ unit_type = "battery", action = "salvo", takes = "none" }] },
+    { orders = [{ unit_type = "battery", action = "snipe", takes = "unit", power = { at_once = false, own = true } }] },
+    { orders = [{ unit_type = "battery", action = "barrage", takes = "point", power = { at_once = true, own = true } }] },
+    { orders = [{ unit_type = "battery", command = "AttackMove", takes = "point" }] },
+    { orders = [] },
+]
+"#;
+    let calls = |of: &[(&str, &str)]| -> String {
+        let call = |(kind, params): &(&str, &str)| {
+            format!("{{ kind = \"{kind}\", params = [{params}] }},")
+        };
+        of.iter().map(call).collect()
+    };
+    let (press, at_named, at_waypoint) = (
+        "named_use_commandbutton_ability",
+        "named_use_commandbutton_ability_on_named",
+        "named_use_commandbutton_ability_at_waypoint",
+    );
+    let (fire_named, fire_waypoint) = (
+        "named_fire_special_power_at_named",
+        "named_fire_special_power_at_waypoint",
+    );
+    let (tank, battery) = ("{ name = 0, unit = 0 }", "{ name = 1, unit = 1 }");
+    let (made, scout, foe) = ("{ name = 2 }", "{ name = 3 }", "{ name = 4 }");
+    let of = |unit: &str, press: u8, at: &str| format!("{unit}, {{ press = {press} }}{at}");
+    let road = |at: u8| format!(", {{ waypoint = {at} }}");
+    let at_tank = format!(", {tank}");
+    let frames = [
+        calls(&[
+            (press, &of(battery, 1, "")),
+            (at_named, &of(battery, 0, &at_tank)),
+            (press, &of(battery, 4, "")),
+            ("named_set_special_power_countdown", &of(battery, 2, ", 2")),
+            ("named_stop_special_power_countdown", &of(battery, 2, "")),
+            (
+                "create_named_on_team_at_waypoint",
+                &format!(
+                    "{made}, {{ unit_type = \"battery\" }}, {{ team = 0 }}{}",
+                    road(0)
+                ),
+            ),
+            (fire_waypoint, &of(made, 2, &road(0))),
+            (fire_waypoint, &of(made, 2, &road(1))),
+            (
+                "create_named_on_team_at_waypoint",
+                &format!(
+                    "{scout}, {{ unit_type = \"scout\" }}, {{ team = 0 }}{}",
+                    road(0)
+                ),
+            ),
+            (
+                "named_follow_waypoints",
+                &format!("{scout}, {{ path = \"road\" }}"),
+            ),
+            ("object_create_radar_event", &format!("{scout}, 1")),
+            ("set_timer", "0, 2"),
+            ("set_timer", "1, 9"),
+            ("set_timer", "2, 14"),
+            ("set_timer", "3, 19"),
+        ]),
+        calls(&[
+            (fire_waypoint, &of(battery, 2, &road(1))),
+            (
+                "create_named_on_team_at_waypoint",
+                &format!(
+                    "{foe}, {{ unit_type = \"scout\" }}, {{ team = 1 }}{}",
+                    road(1)
+                ),
+            ),
+            (at_named, &of(made, 1, &format!(", {foe}"))),
+        ]),
+        calls(&[
+            ("named_start_special_power_countdown", &of(battery, 2, "")),
+            ("team_use_commandbutton_ability", &of("{ team = 0 }", 0, "")),
+        ]),
+        calls(&[(at_named, &of(made, 1, &format!(", {foe}")))]),
+        calls(&[
+            (fire_named, &of(battery, 2, &at_tank)),
+            (at_waypoint, &of(made, 3, &road(1))),
+        ]),
+    ];
+    let mut scripts = format!("counters = 4\nflags = 0\nnames = 5{CAMERA}{PRESSES}");
+    for (at, actions) in frames.iter().enumerate() {
+        let condition = match at.checked_sub(1) {
+            None => "{ kind = \"condition_true\" }".to_owned(),
+            Some(timer) => format!("{{ kind = \"timer_expired\", params = [{timer}] }}"),
+        };
+        scripts.push_str(&script(true, &condition, actions));
+    }
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    for part in [MAP_PLAYERS, TANK, BATTERY, ROAD] {
+        tree.edit(map, Edit::Append(part));
+    }
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Append(UNITS),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append(MODE),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let of_type = |fixed: &FixedMatch, name: &str| -> Vec<StableId> {
+        let of_type = Units::type_named(fixed.game(), name).unwrap();
+        (MatchUnits::of(fixed.game()).all())
+            .filter(|(_, unit)| unit.get::<UnitType>() == Some(&of_type))
+            .map(|(id, _)| id)
+            .collect()
+    };
+    let mut seen = Vec::new();
+    for tick in 0..24 {
+        fixed.step();
+        let units = MatchUnits::of(fixed.game());
+        // The map's battery, then Made.
+        let ready = |id| {
+            let times = units.unit(id).get::<SlotTimes>().unwrap();
+            times.iter().map(|time| time.ready_at.get()).collect()
+        };
+        let ready: Vec<Vec<u64>> = (of_type(&fixed, "battery").into_iter())
+            .map(ready)
+            .collect();
+        let marks = ["salvo_mark", "snipe_mark", "barrage_mark"].map(|name| {
+            let marks = of_type(&fixed, name).into_iter();
+            marks.map(|id| units.position(id)).collect::<Vec<Vec3>>()
+        });
+        let now = (ready, marks);
+        if seen.last().is_none_or(|(_, last)| *last != now) {
+            seen.push((tick, now));
+        }
+    }
+    let at = |x, z| Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
+    let (own, road, far, tank) = (at(5, 5), at(0, -15), at(0, 15), at(0, -10));
+    // The ticks at which what is ready or what landed changed: each battery's slots, then the
+    // salvos', the snipes' and the barrages' marks.
+    let seen_at = |tick, ready: [[u64; 3]; 2], marks: [&[Vec3]; 3]| {
+        let ready: Vec<Vec<u64>> = ready.map(Vec::from).into();
+        (tick, (ready, marks.map(<[Vec3]>::to_vec)))
+    };
+    let (salvos, roads, landed) = ([own, road], [road, far], [road, far, tank]);
+    assert_eq!(
+        seen,
+        [
+            seen_at(0, [[0, 0, 61], [0, 0, 600]], [&[], &[], &[]]),
+            seen_at(1, [[0, 0, 61], [0, 0, 601]], [&[], &[], &roads]),
+            seen_at(2, [[0, 0, 61], [0, 3, 601]], [&[], &[], &roads]),
+            seen_at(3, [[0, 0, 61], [0, 303, 601]], [&[], &[far], &roads]),
+            seen_at(
+                10,
+                [[310, 0, 70], [310, 303, 601]],
+                [&salvos, &[far], &roads]
+            ),
+            seen_at(
+                14,
+                [[310, 0, 70], [310, 15, 601]],
+                [&salvos, &[far], &roads]
+            ),
+            seen_at(
+                15,
+                [[310, 0, 70], [310, 315, 601]],
+                [&salvos, &[far, far], &roads]
+            ),
+            seen_at(
+                20,
+                [[310, 0, 620], [310, 315, 601]],
+                [&salvos, &[far, far], &landed]
+            ),
+        ]
+    );
+    // Made 4 ticks on its way, 20 to 23, and Scout, made in the first frame and sent along the road
+    // in it, 22, as its first tick takes it to Road_1, where it stands.
+    let units = MatchUnits::of(fixed.game());
+    let walked = |id| units.position(id).z + Num::int(15);
+    let step = Num::ONE / Num::int(30);
+    let (made, scout) = (of_type(&fixed, "battery")[1], of_type(&fixed, "scout")[0]);
+    assert_eq!(walked(made), step * Num::int(4));
+    assert_eq!(walked(scout), step * Num::int(22));
 }
 
 #[test]
@@ -2382,10 +2642,6 @@ fn a_maps_scripts_garrison_their_team_in_the_nearest_buildings_and_let_it_out() 
     tree.edit(
         "test/engine/modes/skirmish/data/units.toml",
         Edit::Append(GARRISONS),
-    );
-    tree.edit(
-        "test/engine/modes/skirmish/manifest.toml",
-        Edit::Replace("\"interaction\"]", "\"interaction\", \"abilities\"]"),
     );
     tree.edit(
         "test/engine/modes/skirmish/data/mode.toml",

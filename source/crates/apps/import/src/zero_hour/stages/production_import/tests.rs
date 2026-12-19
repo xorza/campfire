@@ -1,6 +1,6 @@
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
 
-use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder, SpawnScatter};
+use campfire_actions::{ChannelData, ChannelPaysData, SpawnScatter};
 use campfire_airfields::{AirfieldPlace, ApproachData, RunEdge, RunEnd, RunwayData};
 use campfire_client_files::{PanelButton, PanelCommand, PanelPlace, PanelPlaces, PanelUpgrade};
 use campfire_codec::Toml;
@@ -1006,6 +1006,19 @@ fn a_scripts_button_is_barred_on_each_type_of_its_set_and_orders_what_it_made() 
         button("Gone", "Command_Jeep", None),
     ] {
         assert_eq!(orders(&nothing), ButtonOrders::default());
+    }
+    // A script's press of a train is each such type's, at none; a sale, a build, and a button no
+    // set holds, though a script adds it, are none's.
+    let press = |name: &str| import.script_press(&rules, &ScriptPress::Button(name.to_owned()));
+    let trains = ["center", "hut"].map(|unit_type| PressedOrder {
+        unit_type: declared(unit_type),
+        gives: acts("train_jeep"),
+        takes: PressTakes::None,
+        power: None,
+    });
+    assert_eq!(press("Command_Jeep").orders, trains);
+    for nothing in ["Command_Sell", "Command_Hut", "Command_Tank", "Gone"] {
+        assert_eq!(press(nothing), PressedOrders::default(), "{nothing}");
     }
 }
 
@@ -2267,7 +2280,7 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
             modifier: Some(declared("unmanned")),
         },
         spending: Spending::Kept,
-        kind: AbilityKind::Cast,
+        kind: AbilityKind::Shot,
     };
     let id = declared("snipe_sniper");
     let commands = produced
@@ -2280,6 +2293,18 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
         made: MadeSection::Ability(snipe),
     };
     assert_eq!(produced.import.actions[&id], expected);
+    // Loaded as its sniper comes, where a special power's cast charges; pressed at a unit alone.
+    assert!(!expected.keys.starts_cooling);
+    let press = ScriptPress::Button("Command_Snipe".to_owned());
+    assert_eq!(
+        produced.import.script_press(&rules, &press).orders,
+        [PressedOrder {
+            unit_type: declared("sniper"),
+            gives: ButtonGives::Action { action: id.clone() },
+            takes: PressTakes::Unit,
+            power: None,
+        }]
+    );
     let table = Toml::write(&produced.import.actions[&id].table());
     assert!(
         table.contains(
@@ -3475,6 +3500,35 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;
     let [ambush, drone] = [declared("power_ambush"), declared("power_drone")];
+    // A script fires the power, or presses its button, of either object at a point, at once, its
+    // cooldown its player's; a power that dropped its button is none's.
+    let pressed = ["center", "demo"].map(|unit_type| PressedOrder {
+        unit_type: declared(unit_type),
+        gives: ButtonGives::Action {
+            action: produced
+                .stores
+                .additions
+                .commands(&TypeName::named(unit_type))[0]
+                .clone(),
+        },
+        takes: PressTakes::Point,
+        power: Some(PressedPower {
+            at_once: true,
+            own: false,
+        }),
+    });
+    for press in [
+        ScriptPress::Power("Ambush".to_owned()),
+        ScriptPress::Button("Command_Ambush".to_owned()),
+    ] {
+        assert_eq!(
+            import.script_press(&rules, &press).orders,
+            pressed,
+            "{press:?}"
+        );
+    }
+    let pair = ScriptPress::Power("Pair".to_owned());
+    assert_eq!(import.script_press(&rules, &pair), PressedOrders::default());
     assert_eq!(
         produced
             .stores
@@ -4017,6 +4071,14 @@ fn a_cannons_power_is_a_cast_of_its_beam_which_its_building_drives() {
         names.unit_type(building, &rules).unwrap();
     }
     let produced = Produced::of(&rules, names, Additions::default());
+    let fired = ScriptPress::Power("Uplink".to_owned());
+    let fired = produced.import.script_press(&rules, &fired).orders;
+    let own = PressedPower {
+        at_once: true,
+        own: true,
+    };
+    assert_eq!(fired.len(), 3);
+    assert!(fired.iter().all(|press| press.power.as_ref() == Some(&own)));
     let id = declared("power_uplink");
     for building in ["uplink", "violet", "xray"] {
         let commands = produced

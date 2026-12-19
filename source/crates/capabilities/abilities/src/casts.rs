@@ -12,8 +12,8 @@ use campfire_actions::{
     ActionBook, ActionCall, ActionKind, ActionProgress, ActionSlot, ActionSlots, ActionTarget, Aim,
     CastSpends, Caster, CheckRank, CheckedAction, Cooldowns, DueCast, EffectListBook, InProgress,
     ListCall, ListHook, ListsOf, OnResolve, OrderPhase, PlayerCooldowns, ProgressDues,
-    ProgressIndexes, RangeFit, ResolveKind, ResolvedCast, SlotCommit, SlotTimes, StartChecked,
-    StartFrom, Targets, UseGroup,
+    ProgressIndexes, RangeFit, ResolveKind, ResolvedCast, SlotAim, SlotCommit, SlotTimes,
+    StartChecked, StartFrom, Targets, UseGroup,
 };
 use campfire_common::{PlayerSlot, Tick, Ticks};
 use campfire_deliveries::{Deliverers, Delivering, Launcher};
@@ -23,20 +23,24 @@ use campfire_players::{
 };
 use campfire_script::{
     ActionCast, Answered, CallError, CallStart, Ctx, ScriptBatch, ScriptId, ScriptValue,
-    ScriptsWorld,
+    ScriptsWorld, View,
 };
-use campfire_sim::{DueUnit, Keyed, Ordered, Position, SimRng, SimTick, StableId, TickClock};
+use campfire_sim::{
+    DueUnit, Keyed, Ordered, Position, SimRng, SimTick, SimWorld, StableId, TickClock,
+};
 use campfire_stats::{PoolBook, StatsWorld, UnitPools, UnitPoolsReadOnly};
 use campfire_units::{
-    Body, Casting, Dead, Due, ForcedMove, HostTraps, Life, NotCasting, Owner, PoolPayer, Walk,
-    WalkGoal, WalkItem,
+    Body, Casting, Dead, Due, ForcedMove, HostTraps, Life, NotCasting, Owner, PoolPayer,
+    UnitsWorld, Walk, WalkGoal, WalkItem,
 };
 use campfire_values::{
-    ActionId, Allegiance, DashDelivery, Motion, Rank, Relation, Relations, Team, UnitTags,
+    ActionId, ActionStart, Allegiance, DashDelivery, Motion, Rank, Relation, Relations, Team,
+    UnitTags,
 };
 
 use crate::Abilities;
 use crate::cast_reads::{CastAt, CastReads};
+use crate::scripted_casts::{ScriptedCast, ScriptedCasts};
 
 /// A cast ready to run: how its call starts, the caster as the script sees it, and its player
 /// if any, whose pool its call draws from, its action and rank, its target as the script sees
@@ -51,6 +55,16 @@ struct Prepared {
     target: ScriptValue,
     on_resolve: Option<ScriptId>,
     resolved: ResolvedCast,
+}
+
+/// A cast that passed its checks: its caster, the side it acts for, its action as checked, and its
+/// call.
+#[derive(Debug)]
+struct PassedCast<'a> {
+    caster: StableId,
+    allegiance: Allegiance,
+    checked: CheckedAction<'a>,
+    call: ActionCall,
 }
 
 /// A caster whose cast is due, keyed by its stable id.
@@ -71,6 +85,48 @@ pub(crate) struct DueCaster {
     used: Option<&'static UseGroup>,
     life: Option<&'static Life>,
     team: &'static Team,
+}
+
+impl Prepared {
+    /// The call of `passed` in the tick `now`, at its rank, with its delivery for a dash it starts
+    /// when it delivers at once, its target as `view` holds it.
+    fn of(view: &View, now: Tick, passed: &PassedCast<'_>) -> Self {
+        let &PassedCast {
+            caster,
+            allegiance,
+            ref checked,
+            call,
+        } = passed;
+        let (action, rank) = (checked.id, checked.rank);
+        let start = Some(call.start);
+        let cast = ActionCast {
+            action,
+            rank,
+            caster,
+            allegiance,
+            package: checked.action.package,
+        };
+        Self {
+            start: CallStart {
+                start,
+                dash_delivers: checked.action.delivery.is_none().then_some(DashDelivery {
+                    source: caster.into(),
+                    action,
+                    rank,
+                    start,
+                }),
+                payer: allegiance.owner,
+                ..CallStart::cast(cast, now)
+            },
+            caster,
+            owner: allegiance.owner,
+            action,
+            rank,
+            target: Abilities::target(view, call.aim.target),
+            on_resolve: checked.action.hook(ListHook::OnResolve.hook()),
+            resolved: checked.resolved(call),
+        }
+    }
 }
 
 /// The stream a cast's spread windup draws from, once for each unit that starts a cast in a tick.
@@ -387,6 +443,109 @@ impl Casts {
         world.resource_mut::<Due<CastDue>>().give_back(due);
     }
 
+    /// Runs each cast the mode's scripts gave, in the order given, as `run_scripted_cast` does. Their
+    /// calls share one snapshot of the living units, read as the batch begins.
+    pub(super) fn run_scripted(world: &mut World) {
+        ScriptedCasts::drain(world, |world, casts| {
+            let now = world.resource::<SimTick>().start();
+            world.script_batch(|batch| {
+                for &cast in casts {
+                    Self::run_scripted_cast(batch, now, cast);
+                }
+            });
+        });
+    }
+
+    /// Runs one cast a script gave: its list, its script and its delivery, as a cast that resolves
+    /// runs them, paying nothing, and starts its cooldown; nothing for one `prepare_scripted` finds
+    /// no caster or no target for, or whose call fails.
+    fn run_scripted_cast(batch: &mut ScriptBatch<'_>, now: Tick, cast: ScriptedCast) {
+        let ctx = &batch.ctx().clone();
+        let Some(entity) = batch.world().entity_of(cast.caster) else {
+            return;
+        };
+        let Some(mut prepared) = Self::prepare_scripted(batch.world(), ctx, now, cast, entity)
+        else {
+            return;
+        };
+        let hook = ListHook::OnResolve.hook();
+        let ran = batch.answer(prepared.start, hook, Some(cast.caster), |batch| {
+            Self::run(batch, ctx, &mut prepared)?;
+            Self::launch(batch.world(), entity, &prepared);
+            Ok(())
+        });
+        if ran == Answered::Ran(()) {
+            let ResolvedCast {
+                kept, call, values, ..
+            } = prepared.resolved;
+            let commit = SlotCommit {
+                player: kept,
+                ..SlotCommit::cooling(call.aim.slot, now, now.after(values.cooldown))
+            };
+            Cooldowns::with(batch.world(), entity, |_, mut cooldowns| {
+                cooldowns.commit(commit);
+            })
+            .expect("a caster has slot times");
+        }
+    }
+
+    /// The cast a script gave of `entity`, its call to start at its slot's rank; `None` for a
+    /// caster that is dead or out of the scripts' view, that its tags or a forced move keep from
+    /// casting, or that has not learned its action or no longer holds it, and for a unit target
+    /// that is gone or that the action's filter selects no more (04-capabilities/actions.md, A
+    /// script may cast at once).
+    fn prepare_scripted(
+        world: &World,
+        ctx: &Ctx,
+        now: Tick,
+        cast: ScriptedCast,
+        entity: Entity,
+    ) -> Option<Prepared> {
+        let view = ctx.view();
+        view.unit(cast.caster)?;
+        let unit = world.entity(entity);
+        let book = world.resource::<ActionBook>();
+        let caster = Caster::of(
+            unit.get::<UnitTags>(),
+            Motion::of(unit.contains::<ForcedMove>()),
+            unit.get::<UseGroup>(),
+        );
+        let lives = campfire_units::lives(unit.contains::<Dead>(), unit.get::<Life>());
+        if CastReads::kept_from(caster, lives, None, book) {
+            return None;
+        }
+        let slots = unit.get::<ActionSlots>()?;
+        let slot = slots.slot_of(cast.action)?;
+        let rank = slots.slot(slot).expect("a slot that holds it").rank?;
+        let action = book.get(cast.action).expect("an action of the match");
+        let allegiance = world.allegiance_of(cast.caster)?;
+        let target = action.start_target(cast.target, |id| {
+            let target = view.living(id)?;
+            Some((view.relation(allegiance.team, target.team), target.tags))
+        })?;
+        let checked = CheckedAction {
+            id: cast.action,
+            target,
+            action,
+            rank,
+            values: *action.values(rank),
+        };
+        let origin = unit.get::<Position>().expect("a caster stands").get();
+        let passed = PassedCast {
+            caster: cast.caster,
+            allegiance,
+            checked,
+            call: ActionCall {
+                aim: SlotAim { slot, target },
+                start: ActionStart {
+                    origin,
+                    charge: None,
+                },
+            },
+        };
+        Some(Prepared::of(view, now, &passed))
+    }
+
     /// Resolves each due cast of a unit a client predicts as the server does when the cast's script
     /// runs: one that passes its checks again cools down, and every due cast stops; one whose
     /// caster's tags keep it from casting, or that lives no more, goes back to its order. Its
@@ -570,8 +729,8 @@ impl Casts {
         pools.pay(&prepared.resolved.values.cost);
     }
 
-    /// The cast of `entity` checked again, its call to start at its rank, with its delivery for a
-    /// dash it starts when it delivers at once; `None` when it no longer passes its checks. A
+    /// The cast of `entity` checked again, as `Prepared::of` gives it; `None` when it no longer
+    /// passes its checks. A
     /// caster out of the scripts' view, a rider that works inside, casts with no script, as its
     /// container's load holds (04-capabilities/interaction.md, A rider may work inside).
     fn prepare(
@@ -630,41 +789,19 @@ impl Casts {
         let checked = times
             .start(reads.check(cast, relation, living), None)?
             .checked;
-        let target = Abilities::target(view, casting.target);
-        let package = checked.action.package;
-        let owner = owner.map(|owner| owner.player_slot());
-        let allegiance = Allegiance { team, owner };
-        let cast = ActionCast {
-            action: checked.id,
-            rank: checked.rank,
+        let passed = PassedCast {
             caster,
-            allegiance,
-            package,
-        };
-        let call = CallStart {
-            start: Some(start),
-            dash_delivers: checked.action.delivery.is_none().then_some(DashDelivery {
-                source: caster.into(),
-                action: checked.id,
-                rank: checked.rank,
-                start: Some(start),
-            }),
-            payer: owner,
-            ..CallStart::cast(cast, now)
-        };
-        Some(Prepared {
-            start: call,
-            caster,
-            owner,
-            action: checked.id,
-            rank: checked.rank,
-            target,
-            on_resolve: checked.action.hook(ListHook::OnResolve.hook()),
-            resolved: checked.resolved(ActionCall {
+            allegiance: Allegiance {
+                team,
+                owner: owner.map(|owner| owner.player_slot()),
+            },
+            checked,
+            call: ActionCall {
                 aim: casting,
                 start,
-            }),
-        })
+            },
+        };
+        Some(Prepared::of(view, now, &passed))
     }
 
     /// Queues the prepared cast's `on_resolve` list in the frame, to the unit it aimed at, then

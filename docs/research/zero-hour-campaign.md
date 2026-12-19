@@ -66,6 +66,16 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `
 - The black and white is a share of each color's gray, 0.3 red, 0.59 green and 0.11 blue of its 8-bit values, which comes and goes over so many drawn frames, 0 or 14 in the maps.
 - A frozen time stops the logic but the script engine, and the client's animations and particles; the captions and the camera go on.
 
+## The scripts' buttons and powers
+
+Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `Object.cpp`, `AIGroup.cpp` and `SpecialPowerModule.cpp` of GeneralsX.
+
+- A press finds its button in the command set of its unit and runs it by `Object::doCommandButton`, `doCommandButtonAtObject` or `doCommandButtonAtPosition`; a team's presses it for each of its units. A disabled unit presses nothing.
+- At none, a press runs a special power, a switch of weapons, a research, which its player pays, a train, a hack or a sale; at a unit a special power, a weapon of a button that needs a unit, and a combat drop; at a point a special power, an attack-move, a weapon of a button that needs a point, and a dozer's build, which stands there finished. Any other pair does nothing. The missions press Jarmen Kell's snipe on a unit, and at none beside it, which does nothing, as does the Avenger's battle drone pressed at the Avenger.
+- The missions' presses are of the snipe, researches, drones, battle plans, captures, hacks, the disguise, the emergency repair, the Baikonur rocket's launch and detonation, switches of weapons, a combat drop, one attack-move and a few builds at a waypoint.
+- A script fires a power of the unit's own module at a waypoint, 211 times over the maps, or at a unit, 16 times, whether it is ready, paid by a science or on no button, but not while its unit is disabled or its countdown is stopped. The power's timer then starts again.
+- `NAMED_SET_SPECIAL_POWER_COUNTDOWN` sets the frame the unit's module is ready at, 26 times, 20 of them the Particle Cannon's; a power of a `SharedSyncedTimer` reads its player's frame and not the module's, so the three of the Daisy Cutter, the MOAB and the GPS Scrambler change nothing. `NAMED_STOP_SPECIAL_POWER_COUNTDOWN` and its start count the pauses of the module, 18 times, all the Particle Cannon's and the Scud Storm's.
+
 ## The scripts' sky, shakes and flashes
 
 Read on 2026-12-19 from each map of `MapsZH.big`, from `new_skybox.w3d` and its textures, and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp`, `W3DWater.cpp`, `Drawable.cpp` and `camerashakesystem.cpp` of GeneralsX.

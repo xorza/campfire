@@ -114,7 +114,7 @@ pub enum ApiError {
     #[error("table is no directive")]
     NotADirective,
     /// A mode's order of a directive its player carries out, or that names a unit by a filter, a
-    /// location by a marker, a slot, a place, an item or a perk, which a mode's order does not
+    /// location by a marker, a place by a search, an item or a perk, which a mode's order does not
     /// resolve (04-capabilities/control.md, A mode orders units as their owner does).
     #[error("directive is no mode's order")]
     NotAModeDirective,

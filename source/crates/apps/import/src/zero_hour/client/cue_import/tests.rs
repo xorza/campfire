@@ -8,6 +8,7 @@ use crate::zero_hour::format::wav::samples::wav;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::production_import::script_button::{ButtonGives, NamedOrder};
+use crate::zero_hour::stages::production_import::script_press::{PressTakes, PressedOrder};
 
 /// A map's file of `cues` and no script.
 fn file(sounds: &[&str], music: &[&str], captions: &[&str]) -> MapScriptsFile<ScriptCues> {
@@ -24,6 +25,7 @@ fn file(sounds: &[&str], music: &[&str], captions: &[&str]) -> MapScriptsFile<Sc
             captions: names(captions),
             buttons: Vec::new(),
             sciences: Vec::new(),
+            presses: Vec::new(),
         },
         teams: Vec::new(),
         regards: Vec::new(),
@@ -85,7 +87,8 @@ fn the_maps_cues_are_made_once_a_speech_with_its_subtitle_and_the_rest_are_lost(
     let shown = MadeOrLost::Made(NamedCaption {
         caption: caption.clone(),
     });
-    // The first map's script takes a button, and a science of a perk and one of none.
+    // The first map's script takes a button, a science of a perk and one of none, and fires a
+    // power.
     let mut first = first;
     let tank = ScriptButton {
         object: "Factory".to_owned(),
@@ -109,8 +112,25 @@ fn the_maps_cues_are_made_once_a_speech_with_its_subtitle_and_the_rest_are_lost(
         sale.clone()
     };
     let perk = |science: &str| (science == "SCIENCE_Drill").then(|| declared("drill"));
-    let named = import.name(first, order, perk).cues;
+    let fired = ScriptPress::Power("Storm".to_owned());
+    first.cues.presses = vec![fired.clone()];
+    let storm = PressedOrders {
+        orders: vec![PressedOrder {
+            unit_type: declared("launcher"),
+            gives: ButtonGives::Command {
+                command: UnitCommand::AttackMove,
+            },
+            takes: PressTakes::Point,
+            power: None,
+        }],
+    };
+    let press = |press: &ScriptPress| {
+        assert_eq!(press, &fired);
+        storm.clone()
+    };
+    let named = import.name(first, order, perk, press).cues;
     assert_eq!(named.buttons, std::slice::from_ref(&sale));
+    assert_eq!(named.presses, std::slice::from_ref(&storm));
     let drill = declared("drill");
     assert_eq!(
         named.perks,
@@ -136,7 +156,7 @@ fn the_maps_cues_are_made_once_a_speech_with_its_subtitle_and_the_rest_are_lost(
         [shown.clone(), MadeOrLost::Lost(lost("MAP:None"))]
     );
     // The second map's label is the first's in another case.
-    let named = import.name(second, order, perk).cues;
+    let named = import.name(second, order, perk, press).cues;
     let plain = MadeOrLost::Made(NamedSound {
         sound: declared("plain"),
         ms: 250,

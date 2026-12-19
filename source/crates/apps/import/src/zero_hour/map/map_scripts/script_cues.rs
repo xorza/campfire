@@ -4,10 +4,12 @@ use serde::Serialize;
 
 use crate::zero_hour::map::map_scripts::LostName;
 use crate::zero_hour::stages::production_import::script_button::{ButtonOrders, ScriptButton};
+use crate::zero_hour::stages::production_import::script_press::{PressedOrders, ScriptPress};
 
-/// What a map's scripts play, show and bar, each by its place, as its first use gives it: the
-/// sounds and the speeches, the pieces of music, the labels of the captions, the buttons and the
-/// sciences, by the game's names (03-game-scripting.md, A mode's sounds are its declared ones).
+/// What a map's scripts play, show, bar and press, each by its place, as its first use gives it:
+/// the sounds and the speeches, the pieces of music, the labels of the captions, the buttons, the
+/// sciences and the presses, by the game's names (03-game-scripting.md, A mode's sounds are its
+/// declared ones).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ScriptCues {
     pub(crate) sounds: Vec<String>,
@@ -15,6 +17,7 @@ pub(crate) struct ScriptCues {
     pub(crate) captions: Vec<String>,
     pub(crate) buttons: Vec<ScriptButton>,
     pub(crate) sciences: Vec<String>,
+    pub(crate) presses: Vec<ScriptPress>,
 }
 
 /// A map's `ScriptCues` as its data file names them, each what the package made of it.
@@ -29,6 +32,8 @@ pub(crate) struct NamedCues {
     pub(crate) buttons: Vec<ButtonOrders>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) perks: Vec<MadeOrLost<NamedPerk>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) presses: Vec<PressedOrders>,
 }
 
 /// The perk a science became.

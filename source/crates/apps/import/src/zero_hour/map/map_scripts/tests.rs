@@ -812,11 +812,12 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
 }
 
 #[test]
-fn buttons_and_sciences_take_their_places_and_an_availability_its_number() {
+fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number() {
     // The removal of Tank from Factory is the button 0, again when another call names it; its add
     // at place 3 another, 1; an add at no place of a set, 0 or 19, names none. The sciences take
     // their places by their first use, and an availability its number, whatever its case; one of
-    // another word is refused.
+    // another word is refused. A press of a button and the firing of a power, of one name too, are
+    // each a press of its place, the button's the same at a unit's and at a team's.
     let remove = || {
         let params = vec![
             param(ParamType::CommandButton, 0, "Command_Tank"),
@@ -838,6 +839,8 @@ fn buttons_and_sciences_take_their_places_and_an_availability_its_number() {
         ];
         call("PLAYER_SCIENCE_AVAILABILITY", params)
     };
+    let tank = || param(ParamType::Unit, 0, "Tank");
+    let nowhere = || param(ParamType::Waypoint, 0, "Nowhere");
     let player = MapPlayerData {
         name: "The_Player".to_owned(),
         team: DeclaredName::new("player_1").unwrap(),
@@ -876,8 +879,41 @@ fn buttons_and_sciences_take_their_places_and_an_availability_its_number() {
         science("SCIENCE_B", "Hidden"),
         science("SCIENCE_A", "available"),
         science("SCIENCE_B", "Disabled"),
+        call(
+            "NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT",
+            vec![
+                tank(),
+                param(ParamType::SpecialPower, 0, "Storm"),
+                nowhere(),
+            ],
+        ),
+        call(
+            "NAMED_USE_COMMANDBUTTON_ABILITY",
+            vec![tank(), param(ParamType::CommandButtonAbility, 0, "Storm")],
+        ),
+        call(
+            "TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT",
+            vec![
+                param(ParamType::Team, 0, "Gone"),
+                param(ParamType::CommandButtonAllAbilities, 0, "Storm"),
+                nowhere(),
+            ],
+        ),
+        call(
+            "NAMED_SET_SPECIAL_POWER_COUNTDOWN",
+            vec![
+                tank(),
+                param(ParamType::SpecialPower, 0, "Storm"),
+                param(ParamType::Int, 5, ""),
+            ],
+        ),
     ])
     .unwrap();
+    let storm = || "Storm".to_owned();
+    assert_eq!(
+        file.cues.presses,
+        [ScriptPress::Power(storm()), ScriptPress::Button(storm())]
+    );
     let button = |place| ScriptButton {
         object: "Factory".to_owned(),
         button: "Command_Tank".to_owned(),
@@ -893,6 +929,18 @@ fn buttons_and_sciences_take_their_places_and_an_availability_its_number() {
         })
     };
     let person = || MapParam::Player(PlayerPlace { player: 0 });
+    let unit = || {
+        MapParam::Unit(UnitPlace {
+            name: 0,
+            unit: None,
+        })
+    };
+    let press = |press| MapParam::Press(PressPlace { press });
+    let gone = |lost: &str| {
+        MapParam::Lost(LostName {
+            lost: lost.to_owned(),
+        })
+    };
     let params: Vec<Vec<MapParam>> = (file.scripts[0].actions.iter())
         .map(|call| call.params.clone())
         .collect();
@@ -907,6 +955,10 @@ fn buttons_and_sciences_take_their_places_and_an_availability_its_number() {
             vec![person(), int(0), int(2)],
             vec![person(), int(1), int(0)],
             vec![person(), int(0), int(1)],
+            vec![unit(), press(0), gone("Nowhere")],
+            vec![unit(), press(1)],
+            vec![gone("Gone"), press(1), gone("Nowhere")],
+            vec![unit(), press(0), int(5)],
         ]
     );
     assert_eq!(

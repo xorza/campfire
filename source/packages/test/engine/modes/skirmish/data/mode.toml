@@ -156,6 +156,9 @@ tags = ["held"]
 [modifiers.frozen]
 tags = ["frozen"]
 
+[modifiers.power_paused]
+tags = ["power_paused"]
+
 # The modifiers of a map's panel flags, as the import declares them.
 [modifiers.script_disabled]
 tags = ["disabled"]

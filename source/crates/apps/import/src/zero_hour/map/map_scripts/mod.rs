@@ -34,6 +34,7 @@ use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::stages::production_import::script_button::ScriptButton;
+use crate::zero_hour::stages::production_import::script_press::ScriptPress;
 
 pub(crate) mod scene_stage;
 pub(crate) mod script_cues;
@@ -167,6 +168,7 @@ pub(crate) enum MapParam {
     Path(PathLabel),
     Type(TypeName),
     Button(ButtonPlace),
+    Press(PressPlace),
     Flag(FlagModifier),
     Lost(LostName),
     Script(ScriptPlaces),
@@ -235,6 +237,12 @@ pub(crate) struct BorderParam {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct ButtonPlace {
     pub(crate) button: i64,
+}
+
+/// A press's place among the file's presses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct PressPlace {
+    pub(crate) press: i64,
 }
 
 /// The label of a path of waypoints, in lower case, as their markers' `labels` hold it
@@ -430,6 +438,7 @@ struct Resolve<'a> {
     captions: BTreeMap<&'a str, usize>,
     buttons: BTreeMap<ScriptButton, usize>,
     sciences: BTreeMap<&'a str, usize>,
+    presses: BTreeMap<ScriptPress, usize>,
     copy: bool,
     this: Option<usize>,
 }
@@ -437,12 +446,13 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 163] = {
+    pub(crate) const RUN: [RunKind; 174] = {
         use ParamType::{
-            Angle, Boolean, Boundary, CommandButton, Comparison, Counter, Dialog, Flag, Int,
-            KindOfParam, Music, ObjectPanelFlag, ObjectType, ObjectTypeList, Point, RadarEventType,
-            Real, Relation, RevealName, Science, ScienceAvailability, Script, ScriptSubroutine,
-            ShakeIntensity, Side, Sound, SurfacesAllowed, Team, TextString, TriggerArea, Unit,
+            Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
+            CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music,
+            ObjectPanelFlag, ObjectType, ObjectTypeList, Point, RadarEventType, Real, Relation,
+            RevealName, Science, ScienceAvailability, Script, ScriptSubroutine, ShakeIntensity,
+            Side, Sound, SpecialPower, SurfacesAllowed, Team, TextString, TriggerArea, Unit,
             Waypoint, WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
@@ -644,6 +654,44 @@ impl MapScripts {
                 "player_science_availability",
                 &[Side, Science, ScienceAvailability],
             ),
+            kind(
+                "named_use_commandbutton_ability",
+                &[Unit, CommandButtonAbility],
+            ),
+            kind(
+                "named_use_commandbutton_ability_on_named",
+                &[Unit, CommandButtonAbility, Unit],
+            ),
+            kind(
+                "named_use_commandbutton_ability_at_waypoint",
+                &[Unit, CommandButtonAbility, Waypoint],
+            ),
+            kind(
+                "team_use_commandbutton_ability",
+                &[Team, CommandButtonAllAbilities],
+            ),
+            kind(
+                "team_use_commandbutton_ability_on_named",
+                &[Team, CommandButtonAllAbilities, Unit],
+            ),
+            kind(
+                "team_use_commandbutton_ability_at_waypoint",
+                &[Team, CommandButtonAllAbilities, Waypoint],
+            ),
+            kind(
+                "named_fire_special_power_at_waypoint",
+                &[Unit, SpecialPower, Waypoint],
+            ),
+            kind(
+                "named_fire_special_power_at_named",
+                &[Unit, SpecialPower, Unit],
+            ),
+            kind(
+                "named_set_special_power_countdown",
+                &[Unit, SpecialPower, Int],
+            ),
+            kind("named_stop_special_power_countdown", &[Unit, SpecialPower]),
+            kind("named_start_special_power_countdown", &[Unit, SpecialPower]),
         ]
     };
 
@@ -809,15 +857,21 @@ impl MapScripts {
     /// all it does.
     const FROZEN: &str = "frozen";
 
+    /// The modifier of a unit whose special power's countdown a script stopped, and the tag it
+    /// grants, which blocks its casts.
+    const POWER_PAUSED: &str = "power_paused";
+
     /// The modifiers, each of its own tag, of a unit a script flashes, in its player's color and in
     /// white (campaign.md, A flash is a modifier).
     pub(crate) const FLASHES: [&str; 2] = ["flash", "flash_white"];
 
-    /// Gives the mode the modifiers of a script's hold, of a frozen time and of a unit's flashes
-    /// (campaign.md, A hold is a modifier; campaign.md, A frozen time holds every unit; campaign.md, A
-    /// flash is a modifier).
+    /// Gives the mode the modifiers of a script's hold, of a frozen time, of a power's stopped
+    /// countdown and of a unit's flashes (campaign.md, A hold is a modifier; campaign.md, A frozen
+    /// time holds every unit; campaign.md, A stopped countdown is a modifier; campaign.md, A flash is
+    /// a modifier).
     pub(crate) fn declare(modifiers: &mut ModeModifiers) -> Result<(), ModifierClash> {
-        for name in [Self::HELD, Self::FROZEN].into_iter().chain(Self::FLASHES) {
+        let holds = [Self::HELD, Self::FROZEN, Self::POWER_PAUSED];
+        for name in holds.into_iter().chain(Self::FLASHES) {
             let name = DeclaredName::new(name).expect("a script's modifier is a declared name");
             let modifier = ImportedModifier::tagged(&name);
             modifiers.insert(ModifierSource::MapScript, name, modifier)?;
@@ -1002,6 +1056,7 @@ impl MapScripts {
             captions: BTreeMap::new(),
             buttons: BTreeMap::new(),
             sciences: BTreeMap::new(),
+            presses: BTreeMap::new(),
             copy: false,
             this: None,
         };
@@ -1049,6 +1104,7 @@ impl MapScripts {
             captions: Self::placed(resolve.captions),
             buttons: Self::placed(resolve.buttons),
             sciences: Self::placed(resolve.sciences),
+            presses: Self::placed(resolve.presses),
         };
         if !file.scripts.is_empty() {
             converted.file = Some(file);
@@ -1403,6 +1459,17 @@ impl MapScripts {
                 ParamType::Science => {
                     let next = resolve.sciences.len();
                     MapParam::Int(place(*resolve.sciences.entry(text).or_insert(next)))
+                }
+                ParamType::CommandButtonAbility
+                | ParamType::CommandButtonAllAbilities
+                | ParamType::SpecialPower => {
+                    let press = match kind {
+                        ParamType::SpecialPower => ScriptPress::Power(text.clone()),
+                        _ => ScriptPress::Button(text.clone()),
+                    };
+                    let next = resolve.presses.len();
+                    let press = place(*resolve.presses.entry(press).or_insert(next));
+                    MapParam::Press(PressPlace { press })
                 }
                 ParamType::ScienceAvailability => {
                     let named = |name: &&str| name.eq_ignore_ascii_case(text);

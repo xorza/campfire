@@ -76,6 +76,7 @@ pub use crate::scripts::script_uses::{AppliedModifier, ScriptUse, ScriptUses};
 pub use crate::scripts::script_value::script_list::ScriptList;
 pub use crate::scripts::script_value::script_map::ScriptMap;
 pub use crate::scripts::script_value::{ScriptType, ScriptValue};
+pub use crate::scripts::script_wait::ScriptWait;
 pub use crate::scripts::script_window::ScriptWindow;
 pub use crate::scripts::script_work::{ScriptOperations, ScriptWork};
 pub use crate::scripts::scripts_world::ScriptsWorld;

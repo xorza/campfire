@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use campfire_actions::{ActionKeys, ActionKind, ActionRange, RangeField, Targeting, UnitCommand};
+use campfire_actions::{
+    ActionKeys, ActionKind, ActionRange, CooldownHolder, RangeField, Targeting, UnitCommand,
+};
 use campfire_airfields::AirfieldData;
 use campfire_client_files::{ActionDoor, DoorDrive};
 use campfire_codec::{TomlTable, TomlValue};
@@ -58,6 +60,9 @@ use crate::zero_hour::stages::production_import::power_strike::{
 };
 use crate::zero_hour::stages::production_import::script_button::{
     ButtonGives, ButtonOrders, NamedOrder, ScriptButton,
+};
+use crate::zero_hour::stages::production_import::script_press::{
+    PressTakes, PressedOrder, PressedOrders, PressedPower, ScriptPress,
 };
 use crate::zero_hour::stages::production_import::switch_cast::SwitchCast;
 use crate::zero_hour::stages::production_import::switch_import::SwitchImport;
@@ -568,6 +573,80 @@ impl ProductionImport {
                 })
             })
             .collect()
+    }
+
+    /// What `press`, of a map's script, orders: a button, what it orders of each type of every set
+    /// that holds it, as a unit presses a button its own set holds alone
+    /// (`Object::doCommandButton`), and a power, the action each type's button made of it; none of
+    /// a build, which is placed, and of a command that is no attack-move.
+    pub(crate) fn script_press(&self, rules: &ZeroHourRules, press: &ScriptPress) -> PressedOrders {
+        let orders = match press {
+            ScriptPress::Button(name) => {
+                let holds = |set: &&String| {
+                    let mut buttons = rules.sets.buttons(set).into_iter().flatten();
+                    buttons.any(|(_, held)| held == name)
+                };
+                (self.of_sets.keys().filter(holds))
+                    .flat_map(|set| self.orders(rules, set, name))
+                    .filter_map(|order| match order.gives {
+                        ButtonGives::Command {
+                            command: UnitCommand::AttackMove,
+                        } => Some(PressedOrder {
+                            unit_type: order.unit_type,
+                            gives: order.gives,
+                            takes: PressTakes::Point,
+                            power: None,
+                        }),
+                        ButtonGives::Command { .. } => None,
+                        ButtonGives::Action { action } => {
+                            let mut powers = self.powered.iter();
+                            let power = powers.any(|((producer, _), made)| {
+                                *producer.declared() == order.unit_type && *made == action
+                            });
+                            self.pressed(order.unit_type, action, power)
+                        }
+                    })
+                    .collect()
+            }
+            ScriptPress::Power(name) => (self.powered.iter())
+                .filter(|((_, power), _)| power == name)
+                .filter_map(|((producer, _), action)| {
+                    self.pressed(producer.declared().clone(), action.clone(), true)
+                })
+                .collect(),
+        };
+        PressedOrders { orders }
+    }
+
+    /// The press of `action` by a unit of `unit_type`, a special power's as `power` says.
+    fn pressed(
+        &self,
+        unit_type: DeclaredName,
+        action: DeclaredName,
+        power: bool,
+    ) -> Option<PressedOrder> {
+        let imported = self.actions.get(&action)?;
+        if matches!(imported.made, MadeSection::Build(_)) {
+            return None;
+        }
+        let keys = &imported.keys;
+        let takes = match keys.targeting {
+            Targeting::None => PressTakes::None,
+            Targeting::Point => PressTakes::Point,
+            Targeting::Unit(_) => PressTakes::Unit,
+            Targeting::Direction => return None,
+        };
+        let global = Ranked::One(RangeField::Range(ActionRange::Global));
+        let power = power.then(|| PressedPower {
+            at_once: keys.range.as_ref() == Some(&global) && keys.windup_ms.is_none(),
+            own: keys.cooldown_holder == CooldownHolder::Unit,
+        });
+        Some(PressedOrder {
+            unit_type,
+            gives: ButtonGives::Action { action },
+            takes,
+            power,
+        })
     }
 
     /// Places the panel of each `CommandSetUpgrade` of `producer` that names its set, which the
@@ -1268,6 +1347,7 @@ mod power_spawn;
 mod power_steal;
 mod power_strike;
 pub(crate) mod script_button;
+pub(crate) mod script_press;
 mod strike_list;
 mod switch_cast;
 mod switch_import;
