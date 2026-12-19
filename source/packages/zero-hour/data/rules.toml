@@ -257,8 +257,9 @@ blocks = ["move"]
 blocks = ["cast"]
 
 # A unit of a map's panel flags: one no damage hurts, `m_indestructible`, one out of the selection,
-# `OBJECT_STATUS_UNSELECTABLE`, and one a player's plain click attacks, `OBJECT_STATUS_SCRIPT_TARGETABLE`
-# (campaign.md, A panel flag is a modifier).
+# `OBJECT_STATUS_UNSELECTABLE`, one a player's plain click attacks, `OBJECT_STATUS_SCRIPT_TARGETABLE`,
+# and one no team recruits, `AIUpdateInterface::isRecruitable` (campaign.md, A panel flag is a
+# modifier).
 [tags.indestructible]
 blocks = ["damage"]
 
@@ -267,6 +268,8 @@ unselectable = true
 
 [tags.targetable]
 attackable = true
+
+[tags.unrecruitable]
 
 # A unit of a map whose script froze time (campaign.md, A frozen time holds every unit).
 [tags.frozen]

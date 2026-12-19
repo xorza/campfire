@@ -31,7 +31,7 @@ fn file(sounds: &[&str], music: &[&str], captions: &[&str]) -> MapScriptsFile<Sc
         regards: Vec::new(),
         lists: Vec::new(),
         camera: None,
-        bases: None,
+        ai: None,
     }
 }
 

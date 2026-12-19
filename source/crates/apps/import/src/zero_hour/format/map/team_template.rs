@@ -10,7 +10,7 @@ use crate::zero_hour::format::map::map_dict::{self, DictValue};
 /// scripts: its name, its owner's side, its units, its production's priority, its rise on success
 /// and its fall on failure, the most instances of it, its production's condition, the scripts its
 /// life runs, whether its condition's actions run as it is made, whether the AI may recruit its
-/// units, its attitude, the frames its units idle as they are made, the share of its units whose
+/// units, the waypoint of its home, empty for none, its attitude, the frames its units idle as they are made, the share of its units whose
 /// loss destroys it, whether its units attack a common target, whether the AI trains a unit it
 /// lost again, whether it is a singleton, of one instance, and its reinforcement's: the template
 /// of its transport, empty for none, the waypoint it starts at, empty for its destination,
@@ -29,6 +29,7 @@ pub(crate) struct TeamTemplate {
     pub(crate) scripts: TeamScripts,
     pub(crate) executes_actions_on_create: bool,
     pub(crate) recruitable: bool,
+    pub(crate) home: String,
     pub(crate) aggressiveness: i32,
     pub(crate) initial_idle_frames: i32,
     pub(crate) destroyed_threshold: f32,
@@ -75,7 +76,7 @@ impl TeamTemplate {
     /// type is one of it when its name is given and its most is above 0, as `TeamTemplateInfo`
     /// counts them, so a `<none>` of no count is none, and when it names a template, as
     /// `doCreateReinforcements` passes over one `findTemplate` finds none of, empty or `<none>`;
-    /// a transport or an origin of `<none>` is none, empty.
+    /// a transport, an origin or a home of `<none>` is none, empty.
     pub(crate) fn read(
         body: &mut ChunkReader<'_>,
         names: &BTreeMap<u32, &[u8]>,
@@ -127,6 +128,7 @@ impl TeamTemplate {
                 b"teamOnDestroyedScript" => scripts.on_destroyed = text(&value),
                 b"teamExecutesActionsOnCreate" => team.executes_actions_on_create = flag(&value),
                 b"teamIsAIRecruitable" => team.recruitable = flag(&value),
+                b"teamHome" => team.home = named(&value),
                 b"teamAggressiveness" => team.aggressiveness = int(&value),
                 b"teamInitialIdleFrames" => team.initial_idle_frames = int(&value),
                 b"teamDestroyedThreshold" => {

@@ -7,6 +7,7 @@ mod map_bases;
 mod map_relations;
 mod map_scripts;
 mod map_sequences;
+mod map_team_builds;
 mod match_3v3;
 mod moba;
 mod proving_match;

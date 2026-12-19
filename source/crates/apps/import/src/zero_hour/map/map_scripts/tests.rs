@@ -186,7 +186,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -275,7 +275,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     // Of no civilian side, the last side left is kept, and no copy is made.
     let one = [
@@ -335,7 +335,7 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let values = [20_000, 150, 1, 0, -5];
     let sets = values.map(|value| {
@@ -463,7 +463,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -588,7 +588,7 @@ fn the_audio_and_the_captions_take_their_places_and_their_units() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let file = MapScripts::of_skirmish(&sides, names)
         .unwrap()
@@ -712,7 +712,7 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     for action in refused {
         let sides = [side(
@@ -780,7 +780,7 @@ fn a_script_run_after_a_script_names_the_team_and_the_unit_it_runs_for() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -875,7 +875,7 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -961,7 +961,7 @@ fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let convert = |actions| {
         let run = script("Run", Vec::new(), actions);
@@ -1107,7 +1107,7 @@ fn a_car_bombs_status_is_its_sets_tag_and_a_wrecks_time_its_whole_frames() {
         delivers: &BTreeSet::new(),
         rules: &rules,
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -1252,7 +1252,7 @@ fn flags_subroutines_and_regards_take_their_places() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let converted = MapScripts::of_sides(&sides(0), &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -1319,7 +1319,9 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         singleton: false,
         kept: false,
         on_create: None,
+        members: Vec::new(),
         reinforcement: None,
+        ai: None,
     };
     let teams = [
         team("Raiders", Some(0)),
@@ -1407,6 +1409,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         flag("Enabled"),
         flag("Player Targetable"),
         flag("AI Recruitable"),
+        flag("Unsellable"),
     ];
     let players = [MapPlayerData {
         name: "The_Player".to_owned(),
@@ -1438,7 +1441,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     assert_eq!(
         MapScripts::object_types(&sides, true),
@@ -1502,16 +1505,19 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
             &[lead(), MapParam::Bool(true)],
             &[lead(), held("script_disabled", false), MapParam::Bool(true)],
             &[lead(), held("targetable", true), MapParam::Bool(true)],
-            &[lead(), lost("AI Recruitable"), MapParam::Bool(true)],
+            &[lead(), held("unrecruitable", false), MapParam::Bool(true)],
+            &[lead(), lost("Unsellable"), MapParam::Bool(true)],
         ]
     );
 }
 
 #[test]
 fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_instances() {
-    // `Wave`, of 3 at most, brings 2 Humvees and a `Ghost`, a template the package made none of,
-    // written down and left out, from `Start`, in a Humvee that leaves, and runs `Arrived` as it
-    // is made; `Guard`, a singleton, brings 1 Humvee from its destination, `Nowhere` naming no
+    // `Wave`, of 3 at most, brings 2 Humvees, of which a build requires 1, and a `Ghost`, a
+    // template the package made none of, written down and left out, from `Start`, in a Humvee
+    // that leaves, and runs `Arrived` as it is made; its side builds it at priority 5, in 300
+    // frames, at its home `Gate`, and recruits from it; `Guard`'s build takes all the time it
+    // needs, of no home, and its units are not recruited, as no template says they are; `Guard`, a singleton, brings 1 Humvee from its destination, `Nowhere` naming no
     // waypoint; `teamThe_Player`, the player's own, stays once empty; `Drop` brings 1 Humvee from
     // `Start` in a `Plane` that delivers its payload from the air, written down, which brings it
     // at its destination with no transport; and `Lone`, of 1 at most, counts as a singleton. `Watch`'s conditions name `Lone` then `Wave` then `Guard`: of them it
@@ -1519,6 +1525,11 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
     // runs for `Guard`'s, the last of one; `Make` names none. No run kind names `Lone`, as the
     // mode does not run `TEAM_DESTROYED`, so the file holds no `Lone`.
     let humvee = DeclaredName::new("usa_humvee").unwrap();
+    let member = |unit_type: &DeclaredName, least, most| TeamMember {
+        unit_type: unit_type.clone(),
+        least,
+        most,
+    };
     let base = |name: &str| TeamEntry {
         name: name.to_owned(),
         team: DeclaredName::new("player_1").unwrap(),
@@ -1527,7 +1538,9 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         singleton: false,
         kept: false,
         on_create: None,
+        members: Vec::new(),
         reinforcement: None,
+        ai: None,
     };
     // The scripts name `teamThe_Player`, so the file holds `Camp`, a team of its player's with a
     // placed unit that no script names, after those they do; `Empty`, of none, and `Foe`, another
@@ -1546,17 +1559,21 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
     teams[5].units = vec![3];
     teams[7].units = vec![4];
     teams[7].player = Some(1);
-    let units = |kind: &str, most| TeamUnits {
+    let units = |kind: &str, least, most| TeamUnits {
         kind: kind.to_owned(),
-        least: 0,
+        least,
         most,
     };
     let templates = [
         TeamTemplate {
             name: "Wave".to_owned(),
             owner: "The_Player".to_owned(),
-            units: vec![units("Humvee", 2), units("Ghost", 1)],
+            units: vec![units("Humvee", 1, 2), units("Ghost", 0, 1)],
+            priority: 5,
             most_instances: 3,
+            recruitable: true,
+            home: "Gate".to_owned(),
+            initial_idle_frames: 300,
             scripts: TeamScripts {
                 on_create: "Arrived".to_owned(),
                 ..TeamScripts::default()
@@ -1569,7 +1586,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         TeamTemplate {
             name: "Guard".to_owned(),
             owner: "The_Player".to_owned(),
-            units: vec![units("Humvee", 1)],
+            units: vec![units("Humvee", 0, 1)],
             most_instances: 5,
             singleton: true,
             origin: "Nowhere".to_owned(),
@@ -1584,7 +1601,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         TeamTemplate {
             name: "Drop".to_owned(),
             owner: "The_Player".to_owned(),
-            units: vec![units("Humvee", 1)],
+            units: vec![units("Humvee", 0, 1)],
             most_instances: 5,
             transport: "Plane".to_owned(),
             origin: "Start".to_owned(),
@@ -1655,7 +1672,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         delivers: &BTreeSet::from(["Plane".to_owned()]),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
@@ -1674,33 +1691,41 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
                 script: Some(3),
                 group: None,
             }),
+            members: vec![member(&humvee, 1, 2)],
             reinforcement: Some(TeamReinforcement {
-                members: vec![TeamMember {
-                    unit_type: humvee.clone(),
-                    count: 2,
-                }],
                 origin: Some(1),
                 transport: Some(humvee.clone()),
                 starts_full: false,
                 transports_exit: true,
             }),
+            ai: Some(TeamAi {
+                priority: 5,
+                recruitable: true,
+                home: Some(0),
+                idle_frames: Some(300),
+            }),
             ..base("Wave")
         }
     );
+    let unbuilt = Some(TeamAi {
+        priority: 0,
+        recruitable: false,
+        home: None,
+        idle_frames: None,
+    });
+    let delivered = Some(TeamReinforcement {
+        origin: None,
+        transport: None,
+        starts_full: false,
+        transports_exit: false,
+    });
     assert_eq!(
         file.teams[1],
         TeamEntry {
             singleton: true,
-            reinforcement: Some(TeamReinforcement {
-                members: vec![TeamMember {
-                    unit_type: humvee,
-                    count: 1,
-                }],
-                origin: None,
-                transport: None,
-                starts_full: false,
-                transports_exit: false,
-            }),
+            members: vec![member(&humvee, 0, 1)],
+            reinforcement: delivered.clone(),
+            ai: unbuilt.clone(),
             ..base("Guard")
         }
     );
@@ -1708,22 +1733,16 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         file.teams[2],
         TeamEntry {
             kept: true,
+            ai: unbuilt.clone(),
             ..base("teamThe_Player")
         }
     );
     assert_eq!(
         file.teams[3],
         TeamEntry {
-            reinforcement: Some(TeamReinforcement {
-                members: vec![TeamMember {
-                    unit_type: DeclaredName::new("usa_humvee").unwrap(),
-                    count: 1,
-                }],
-                origin: None,
-                transport: None,
-                starts_full: false,
-                transports_exit: false,
-            }),
+            members: vec![member(&humvee, 0, 1)],
+            reinforcement: delivered,
+            ai: unbuilt,
             ..base("Drop")
         }
     );
@@ -1752,7 +1771,9 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
         singleton: true,
         kept: false,
         on_create: None,
+        members: Vec::new(),
         reinforcement: None,
+        ai: None,
     }];
     let area = |name| param(ParamType::TriggerArea, 0, name);
     let of_type = |name| param(ParamType::ObjectType, 0, name);
@@ -1845,7 +1866,7 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
         stage: &SceneStage::default(),
-        bases: None,
+        ai: None,
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -1974,7 +1995,7 @@ fn a_script_s_camera_is_its_changes_and_a_persons_match_starts_over_its_place() 
             delivers: &BTreeSet::new(),
             rules: &RulesNames::default(),
             stage: &stage,
-            bases: None,
+            ai: None,
         };
         MapScripts::of_sides(&sides, &players, names).unwrap()
     };
@@ -2096,7 +2117,7 @@ fn reveals_take_their_players_and_places_and_borders_their_corners() {
             delivers: &BTreeSet::new(),
             rules: &RulesNames::default(),
             stage: &SceneStage::default(),
-            bases: None,
+            ai: None,
         };
         MapScripts::of_sides(&sides, &players, names)
     };

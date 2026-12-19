@@ -423,6 +423,10 @@ pub enum MapError {
     /// engine holds.
     #[error("entry {at} of side {side}'s build list lies at no position or angle the engine holds")]
     BuildPlacement { side: String, at: usize },
+    /// `AIData`'s `MaxRecruitRadius`, which a mission's sides recruit by, is no number the
+    /// engine holds.
+    #[error("AIData's MaxRecruitRadius is no number the engine holds")]
+    RecruitRadius,
     /// A waypoint's id is negative.
     #[error("waypoint id {0} is negative")]
     WaypointId(i32),

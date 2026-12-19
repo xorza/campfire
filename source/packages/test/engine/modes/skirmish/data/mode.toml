@@ -304,3 +304,18 @@ type = "int_list"
 
 [state.map_bases_off]
 type = "bool_list"
+
+[state.map_units_on]
+type = "bool_list"
+
+[state.map_ai_next]
+type = "int_list"
+
+[state.map_ai_queued]
+type = "bool"
+
+[state.map_ai_queue]
+type = "int_list"
+
+[state.map_ai_trained]
+type = "int_list"

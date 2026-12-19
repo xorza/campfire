@@ -2437,8 +2437,8 @@ names = 0
 sounds = []
 groups = []
 teams = [
-    { name = "Drop", team = "player_2", player = 1, units = [], reinforcement = { members = [{ unit_type = "trooper", count = 3 }], origin = 0, transport = "truck", transports_exit = true } },
-    { name = "Full", team = "player_2", player = 1, units = [], reinforcement = { members = [{ unit_type = "trooper", count = 2 }, { unit_type = "jeep", count = 1 }], origin = 0, starts_full = true } },
+    { name = "Drop", team = "player_2", player = 1, units = [], members = [{ unit_type = "trooper", least = 0, most = 3 }], reinforcement = { origin = 0, transport = "truck", transports_exit = true } },
+    { name = "Full", team = "player_2", player = 1, units = [], members = [{ unit_type = "trooper", least = 0, most = 2 }, { unit_type = "jeep", least = 0, most = 1 }], reinforcement = { origin = 0, starts_full = true } },
     { name = "Escort", team = "player_1", player = 0, units = [] },
 ]
 
@@ -2551,8 +2551,8 @@ names = 0
 sounds = []
 groups = []
 teams = [
-    { name = "Wave", team = "player_2", player = 1, units = [], on_create = { script = 3 }, reinforcement = { members = [{ unit_type = "dozer", count = 2 }], origin = 0 } },
-    { name = "Guard", team = "player_2", player = 1, units = [], singleton = true, reinforcement = { members = [{ unit_type = "dozer", count = 1 }] } },
+    { name = "Wave", team = "player_2", player = 1, units = [], on_create = { script = 3 }, members = [{ unit_type = "dozer", least = 0, most = 2 }], reinforcement = { origin = 0 } },
+    { name = "Guard", team = "player_2", player = 1, units = [], singleton = true, members = [{ unit_type = "dozer", least = 0, most = 1 }], reinforcement = {} },
 ]
 
 [[scripts]]

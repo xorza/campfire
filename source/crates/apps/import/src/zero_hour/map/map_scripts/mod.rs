@@ -47,9 +47,9 @@ pub(crate) mod script_cues;
 /// the map's players regards each, by their places, as the original's `Relationship` numbers it,
 /// none on a map of no players (campaign.md, A side's regard is its own); the lists of unit
 /// types they fill (campaign.md, A list of types is filled as its scripts run); and where the
-/// camera of a match of a person's starts, none where the map names no place for it; and the build
-/// lists of its sides no person plays, none where no side has one (campaign.md, A side builds by its
-/// build list).
+/// camera of a match of a person's starts, none where the map names no place for it; and what the
+/// mode plays its sides no person plays by, none on a map of no players (campaign.md, A side builds
+/// by its build list; campaign.md, A side builds and recruits its teams).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct MapScriptsFile<C> {
     pub(crate) scripts: Vec<ScriptEntry>,
@@ -68,7 +68,7 @@ pub(crate) struct MapScriptsFile<C> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) camera: Option<CameraEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) bases: Option<BasesEntry>,
+    pub(crate) ai: Option<AiEntry>,
 }
 
 impl<C> MapScriptsFile<C> {
@@ -270,9 +270,10 @@ pub(crate) struct TypeName {
 /// none for the neutral side's, the places among the map's units of those placed on it, whether
 /// it is a singleton, whose one instance a name finds only while active, whether an instance of it
 /// stays once empty, as a player's own team does, the places of the subroutine each new instance
-/// of it runs as the frame it is set active in ends, and what a reinforcement of it brings
-/// (campaign.md, A team is its prototype's newest instance; campaign.md, A player's own team is its
-/// units of no other).
+/// of it runs as the frame it is set active in ends, its unit types, what a reinforcement of it
+/// brings, and how its player's side builds and recruits it (campaign.md, A team is its
+/// prototype's newest instance; campaign.md, A player's own team is its units of no other;
+/// campaign.md, A side builds and recruits its teams).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamEntry {
     pub(crate) name: String,
@@ -286,18 +287,21 @@ pub(crate) struct TeamEntry {
     pub(crate) kept: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) on_create: Option<ScriptPlaces>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) members: Vec<TeamMember>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) reinforcement: Option<TeamReinforcement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ai: Option<TeamAi>,
 }
 
 /// What `CREATE_REINFORCEMENT_TEAM` makes of a team, as `doCreateReinforcements` reads its
-/// template: its units, each type with its most, the place among the map's waypoints of the one it
+/// template, the most of each of its unit types: the place among the map's waypoints of the one it
 /// starts at, none to start at its destination, the unit type of its transport, none for none or
 /// one that delivers its payload from the air, whether its units start inside its own transports,
 /// and whether its transports leave the map once they let them out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamReinforcement {
-    pub(crate) members: Vec<TeamMember>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) origin: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -308,20 +312,41 @@ pub(crate) struct TeamReinforcement {
     pub(crate) transports_exit: bool,
 }
 
-/// A unit type of a reinforcement, and how many of it it brings.
+/// A unit type of a team, with the least of it a build requires and the most it holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamMember {
     pub(crate) unit_type: DeclaredName,
-    pub(crate) count: i64,
+    pub(crate) least: i64,
+    pub(crate) most: i64,
 }
 
-/// The build lists of a map's sides, as the mode's base building reads them: how long an entry
-/// waits after its building fell before it builds it again, as `AIData`'s
-/// `RebuildDelayTimeSeconds` gives it, and the entries, by side, then in each list's order.
+/// How a side builds and recruits a team of its own, as `TeamTemplateInfo` gives `AIPlayer` and
+/// `Team::tryToRecruit` its values: its production priority, which a recruit's team must pass,
+/// whether another team may recruit its units, the place among the map's waypoints of its home,
+/// none for none, and the frames its build may take, none below 1 (campaign.md, A side builds and
+/// recruits its teams).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct BasesEntry {
+pub(crate) struct TeamAi {
+    pub(crate) priority: i64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) recruitable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) home: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) idle_frames: Option<i64>,
+}
+
+/// What the mode plays a map's computer sides by, as `AIData` gives `AIPlayer` its values: how
+/// long a build list's entry waits after its building fell before it builds it again,
+/// `RebuildDelayTimeSeconds`, how far a recruit of a team's build may stand from its home,
+/// `MaxRecruitRadius`, and the entries of the sides' build lists, by side, then in each list's
+/// order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct AiEntry {
     pub(crate) rebuild_delay_ms: i64,
-    pub(crate) entries: Vec<BuildListEntry>,
+    pub(crate) recruit_radius: Num,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) bases: Vec<BuildListEntry>,
 }
 
 /// An entry of a side's build list: the place of its side's player among the map's players, the
@@ -413,7 +438,8 @@ pub(crate) struct RunKind {
 /// or a team brings, by its name, none of one it made none of, the name of the unit type each
 /// template they only name would take, whether the package makes it or not, those of them that
 /// deliver their payload from the air, the template of each of the map's teams, the tags of the
-/// rules package, and what the scripts move the camera over.
+/// rules package, what the scripts move the camera over, and what the mode plays the map's
+/// computer sides by.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScriptNames<'a> {
     pub(crate) units: &'a [PlacedUnitData],
@@ -432,7 +458,7 @@ pub(crate) struct ScriptNames<'a> {
     pub(crate) delivers: &'a BTreeSet<String>,
     pub(crate) rules: &'a RulesNames,
     pub(crate) stage: &'a SceneStage,
-    pub(crate) bases: Option<&'a BasesEntry>,
+    pub(crate) ai: Option<&'a AiEntry>,
 }
 
 /// A name of a script, a group or a counter of one list: whether its list is the first
@@ -500,7 +526,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 202] = {
+    pub(crate) const RUN: [RunKind; 207] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
             CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam,
@@ -570,6 +596,11 @@ impl MapScripts {
             kind("player_give_money", &[Side, Int]),
             kind("player_enable_base_construction", &[Side]),
             kind("player_disable_base_construction", &[Side]),
+            kind("player_enable_unit_construction", &[Side]),
+            kind("player_disable_unit_construction", &[Side]),
+            kind("build_team", &[Team]),
+            kind("recruit_team", &[Team, Real]),
+            kind("team_available_for_recruitment", &[Team, Boolean]),
             kind("player_set_ranklevellimit", &[Int]),
             kind("object_allow_bonuses", &[Boolean]),
             kind(Self::WRECK_TIME, &[Real]),
@@ -923,9 +954,13 @@ impl MapScripts {
     /// that runs after a script for a team or a unit, and each unit that guards its player's
     /// tunnels, as `map_sequences` and `map_tunnelers` read them; and of each entry of the sides'
     /// build lists its building, its builds left, the frame its building fell at, the frame it was
-    /// ordered at and its builder, and whether each player may not build its base
-    /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
-    /// prototype's newest instance; campaign.md, A side builds by its build list).
+    /// ordered at and its builder, and whether each player may not build its base; and whether
+    /// each player may build its units, the frame its side next fills its teams' orders at,
+    /// whether a side builds or recruits a team, the teams it builds and recruits, as
+    /// `map_queue_read` reads them, and each unit a train made with its factory, by their ids, for
+    /// the next frame to hand out (09-zero-hour.md, The scripts' memory is the mode's state;
+    /// campaign.md, A team is its prototype's newest instance; campaign.md, A side builds by its
+    /// build list; campaign.md, A side builds and recruits its teams).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
         let field = |kind| StateFieldDecl {
             decl: StateDecl::new(kind, None).expect("a type's zero is its default"),
@@ -960,6 +995,11 @@ impl MapScripts {
             ("map_tunnel_guards", StateType::IntList),
             ("map_bases", StateType::IntList),
             ("map_bases_off", StateType::BoolList),
+            ("map_units_on", StateType::BoolList),
+            ("map_ai_next", StateType::IntList),
+            ("map_ai_queued", StateType::Bool),
+            ("map_ai_queue", StateType::IntList),
+            ("map_ai_trained", StateType::IntList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -1214,7 +1254,7 @@ impl MapScripts {
             regards: Vec::new(),
             lists: type_lists,
             camera: None,
-            bases: names.bases.cloned(),
+            ai: names.ai.cloned(),
         };
         for run in lists {
             resolve.copy = run.copy;
@@ -1419,10 +1459,10 @@ impl MapScripts {
 
     /// The entry of the team `base`, of the template of its name: a singleton's, kept as the
     /// player's own team `team<player>` is, its creation's subroutine, as `runScript` finds it in
-    /// the lists' order, and its reinforcement, of the unit types the package made, each other
-    /// written down, and of no transport and no origin for a transport that delivers its payload
-    /// from the air, written down, as no script flies its delivery (09-zero-hour.md, A
-    /// reinforcement's delivery from the air).
+    /// the lists' order, its unit types, of those the package made, each other written down, its
+    /// reinforcement, of no transport and no origin for a transport that delivers its payload from
+    /// the air, written down, as no script flies its delivery (09-zero-hour.md, A reinforcement's
+    /// delivery from the air), and, of a player's team, how its side builds and recruits it.
     fn team(&mut self, base: &TeamEntry, resolve: &Resolve<'_>) -> TeamEntry {
         let place = |at: usize| i64::try_from(at).expect("a place fits i64");
         let Some(template) = resolve.templates.get(base.name.as_str()) else {
@@ -1449,7 +1489,8 @@ impl MapScripts {
             .filter_map(|units| {
                 Some(TeamMember {
                     unit_type: unit_type(&units.kind)?,
-                    count: i64::from(units.most),
+                    least: i64::from(units.least),
+                    most: i64::from(units.most),
                 })
             })
             .collect();
@@ -1457,26 +1498,32 @@ impl MapScripts {
         let transport = (!template.transport.is_empty() && !delivers)
             .then(|| unit_type(&template.transport))
             .flatten();
-        let origin = (resolve.waypoints.get(template.origin.as_str()))
-            .filter(|_| !delivers)
-            .copied()
-            .map(place);
+        let waypoint = |name: &str| resolve.waypoints.get(name).copied().map(place);
+        let origin = waypoint(&template.origin).filter(|_| !delivers);
         if delivers && !members.is_empty() {
             self.delivers.insert(template.transport.clone());
         }
         let reinforcement = (!members.is_empty()).then_some(TeamReinforcement {
-            members,
             origin,
             transport,
             starts_full: template.starts_full,
             transports_exit: template.transports_exit,
+        });
+        let ai = base.player.map(|_| TeamAi {
+            priority: i64::from(template.priority),
+            recruitable: template.recruitable,
+            home: waypoint(&template.home),
+            idle_frames: (template.initial_idle_frames >= 1)
+                .then(|| i64::from(template.initial_idle_frames)),
         });
         TeamEntry {
             singleton: template.singleton,
             kept: template.name == format!("team{}", template.owner),
             on_create: (on_create.script.is_some() || on_create.group.is_some())
                 .then_some(on_create),
+            members,
             reinforcement,
+            ai,
             ..base.clone()
         }
     }

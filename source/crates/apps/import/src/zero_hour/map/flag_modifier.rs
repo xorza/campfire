@@ -16,16 +16,17 @@ pub(crate) struct FlagModifier {
 }
 
 impl FlagModifier {
-    const FLAGS: [PanelFlag; 5] = [
+    const FLAGS: [PanelFlag; 6] = [
         PanelFlag::Enabled,
         PanelFlag::Powered,
         PanelFlag::Indestructible,
         PanelFlag::Selectable,
         PanelFlag::Targetable,
+        PanelFlag::Recruitable,
     ];
 
     /// The modifier of `flag`; none of one the game reads nowhere, as a sale asks no
-    /// `OBJECT_STATUS_SCRIPT_UNSELLABLE`, and of a recruit's, which no mode's team makes.
+    /// `OBJECT_STATUS_SCRIPT_UNSELLABLE`.
     pub(crate) const fn of(flag: PanelFlag) -> Option<Self> {
         let (modifier, when) = match flag {
             PanelFlag::Enabled => ("script_disabled", false),
@@ -33,7 +34,8 @@ impl FlagModifier {
             PanelFlag::Indestructible => ("indestructible", true),
             PanelFlag::Selectable => ("unselectable", false),
             PanelFlag::Targetable => ("targetable", true),
-            PanelFlag::Unsellable | PanelFlag::Recruitable => return None,
+            PanelFlag::Recruitable => ("unrecruitable", false),
+            PanelFlag::Unsellable => return None,
         };
         Some(Self { modifier, when })
     }

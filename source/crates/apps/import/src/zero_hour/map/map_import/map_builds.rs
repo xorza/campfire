@@ -6,6 +6,7 @@ use campfire_mode::PlacedUnitData;
 use campfire_units::MapPoint;
 
 use crate::zero_hour::error::MapError;
+use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::AiDataIni;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
 use crate::zero_hour::format::map::map_object::MapObject;
@@ -15,7 +16,7 @@ use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::map::map_import::MapImport;
 use crate::zero_hour::map::map_players::MapPlayers;
-use crate::zero_hour::map::map_scripts::{BasesEntry, BuildListEntry};
+use crate::zero_hour::map::map_scripts::{AiEntry, BuildListEntry};
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::imported_type::ImportedType;
@@ -167,18 +168,21 @@ impl MapBuilds {
         Ok(builds)
     }
 
-    /// The bases of the entries, each of the player `players` gives its side's team, its
-    /// building's place past the `first` of the map's units, waiting the rebuild delay `ai` gives,
-    /// else the game's default; an entry of a side of no player is dropped, and none with no entry
-    /// left.
-    pub(crate) fn bases(
+    /// What the mode plays the sides of `players` by, of the values `ai` gives, else the game's
+    /// defaults, and the entries, each of the player `players` gives its side's team, its
+    /// building's place past the `first` of the map's units; an entry of a side of no player is
+    /// dropped. None on a map of no players, an error for a recruit radius out of a number's range.
+    pub(crate) fn ai(
         self,
         players: &MapPlayers,
         first: usize,
         ai: &AiDataIni,
-    ) -> Option<BasesEntry> {
+    ) -> Result<Option<AiEntry>, MapError> {
+        if players.players.is_empty() {
+            return Ok(None);
+        }
         let first = i64::try_from(first).expect("a place fits i64");
-        let entries: Vec<BuildListEntry> = (self.entries.into_iter())
+        let bases: Vec<BuildListEntry> = (self.entries.into_iter())
             .filter_map(|SideBuild { team, mut entry }| {
                 entry.player = i64::from(players.owner_of(&team)?.owner);
                 entry.unit = entry.unit.map(|at| first + at);
@@ -186,10 +190,13 @@ impl MapBuilds {
             })
             .collect();
         let delay_s = ai.skirmish.rebuild_delay_s.unwrap_or(Self::REBUILD_DELAY_S);
-        (!entries.is_empty()).then(|| BasesEntry {
+        let radius = ai.skirmish.recruit_radius.unwrap_or(0.0);
+        let recruit_radius = game_float::to_num(radius).map_err(|_| MapError::RecruitRadius)?;
+        Ok(Some(AiEntry {
             rebuild_delay_ms: 1000 * i64::from(delay_s),
-            entries,
-        })
+            recruit_radius,
+            bases,
+        }))
     }
 
     /// The seconds an entry waits after its building fell where `AIData` gives none, as `TAiData`

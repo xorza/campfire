@@ -18,7 +18,7 @@ use crate::zero_hour::format::map::map_side::MapBuild;
 use crate::zero_hour::format::map::terrain::{BlendShape, BlendTile};
 use crate::zero_hour::format::map::trigger_area::TriggerArea;
 use crate::zero_hour::map::map_scripts::{
-    BasesEntry, BuildListEntry, LostName, MapParam, TeamPlace, TypeName, WaypointPlace,
+    AiEntry, BuildListEntry, LostName, MapParam, TeamAi, TeamPlace, TypeName, WaypointPlace,
 };
 use crate::zero_hour::samples::declared;
 
@@ -301,6 +301,7 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
             (PanelFlag::Indestructible, true),
             (PanelFlag::Unsellable, true),
             (PanelFlag::Selectable, false),
+            (PanelFlag::Recruitable, false),
             (PanelFlag::Targetable, false),
         ]),
         health_percent: Some(25),
@@ -312,14 +313,19 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
     assert_eq!(
         veteran,
         BTreeMap::from([
-            holds(&["script_disabled", "indestructible", "unselectable"]),
+            holds(&[
+                "script_disabled",
+                "indestructible",
+                "unselectable",
+                "unrecruitable"
+            ]),
             quarter.clone(),
             (named("track"), ModeParam::Name(named("veterancy"))),
             (named("levels"), ModeParam::Value(Scalar::Int(2))),
         ])
     );
     assert_eq!(lost, [ObjectProperty::Mood].into());
-    let held = holds(&["script_disabled", "indestructible"]);
+    let held = holds(&["script_disabled", "indestructible", "unrecruitable"]);
     let plain = BTreeMap::from([held.clone(), quarter]);
     assert_eq!(params("Plain", "Plain", &state).0, plain);
     assert_eq!(
@@ -998,17 +1004,26 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         singleton: false,
         kept: false,
         on_create: None,
+        members: Vec::new(),
         reinforcement: None,
+        ai: None,
+    };
+    // Convoy, of its player's, holds how its side builds it, of its template's defaults.
+    let convoy = TeamEntry {
+        ai: Some(TeamAi {
+            priority: 0,
+            recruitable: false,
+            home: None,
+            idle_frames: None,
+        }),
+        ..entry("Convoy", "player_1", Some(0), vec![1])
     };
     assert_eq!(
         file.teams,
-        [
-            entry("Convoy", "player_1", Some(0), vec![1]),
-            entry("Wild", "neutral", None, vec![2]),
-        ]
+        [convoy, entry("Wild", "neutral", None, vec![2])]
     );
-    // A side's default team's buildings are its player's; the delay is the game's default, as
-    // the fixture's install gives no `AIData`.
+    // A side's default team's buildings are its player's; the delay and the recruit radius are
+    // the game's defaults, as the fixture's install gives no `AIData`.
     let entry = |builds, unit| BuildListEntry {
         player: 0,
         unit_type: declared("americatankcrusader"),
@@ -1019,10 +1034,11 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         hole: None,
     };
     assert_eq!(
-        file.bases,
-        Some(BasesEntry {
+        file.ai,
+        Some(AiEntry {
             rebuild_delay_ms: 10_000,
-            entries: vec![entry(Some(2), Some(3)), entry(None, None)],
+            recruit_radius: Num::ZERO,
+            bases: vec![entry(Some(2), Some(3)), entry(None, None)],
         })
     );
     let params: Vec<&[MapParam]> = (file.scripts[0].actions.iter())

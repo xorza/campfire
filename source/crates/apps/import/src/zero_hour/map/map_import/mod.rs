@@ -625,11 +625,13 @@ impl MapImport {
                     singleton: false,
                     kept: false,
                     on_create: None,
+                    members: Vec::new(),
                     reinforcement: None,
+                    ai: None,
                 }
             })
             .collect();
-        let bases = built.bases(&players, first_built, &rules.ai);
+        let ai = built.ai(&players, first_built, &rules.ai)?;
         let MapPlayers {
             players, relations, ..
         } = players;
@@ -775,7 +777,7 @@ impl MapImport {
             delivers: &delivers,
             rules: &rules.names,
             stage: &stage,
-            bases: bases.as_ref(),
+            ai: ai.as_ref(),
         };
         let scripts = if starts.is_some() {
             MapScripts::of_skirmish(&file.sides, names)?

@@ -367,9 +367,9 @@ fn start_map_scripts(ctx) {
     for at in 0..lists.len() {
         listed.pad(listed.len() + lists.at(at).get("types").len(), false);
     }
-    let bases = data.get("bases");
-    if bases != () {
-        start_map_bases(ctx, bases);
+    let ai = data.get("ai");
+    if ai != () {
+        start_map_ai(ctx, ai);
     }
     ctx.state.map_unit_ids = ids;
     ctx.state.map_team_starts = starts;
@@ -447,7 +447,11 @@ fn run_map_scripts(ctx) {
         busy: #{},
         tunnelers: #{},
         tunnelers_held: !ctx.state.map_tunnel_guards.is_empty(),
+        queue: (),
     };
+    if ctx.state.map_ai_queued {
+        run.queue = map_queue_read(ctx.state.map_ai_queue);
+    }
     if run.runs_held {
         run.runs = map_sequences(ctx);
     }
@@ -494,6 +498,13 @@ fn run_map_scripts(ctx) {
     if !run.runs.is_empty() {
         run.run_map_sequences(ctx, map, scripts);
     }
+    // A side's `AIPlayer` updates after the scripts of its frame; the instances its recruits
+    // leave empty go at the next frame's end.
+    if run.queue != () {
+        run.run_map_teams(ctx, map);
+        ctx.state.map_ai_queue = map_queue_flat(run.queue);
+        ctx.state.map_ai_queued = !run.queue.is_empty();
+    }
     run.keep_map_runs(ctx);
     ctx.state.map_frame = run.frame + 1;
     ctx.state.map_active = run.active;
@@ -527,23 +538,38 @@ fn run_map_scripts(ctx) {
     if run.listed != () {
         ctx.state.map_listed = run.listed;
     }
-    // A side's `AIPlayer` updates after the scripts of its frame, its base each 2 s.
+    // Its base each 2 s.
     if run.frame % 60 == 0 {
-        let bases = data.get("bases");
-        if bases != () {
-            run_map_bases(ctx, bases, run.frame);
+        let ai = data.get("ai");
+        if ai != () && ai.get("bases") != () {
+            run_map_bases(ctx, ai, run.frame);
         }
     }
 }
 
-// The memory of the build lists of `bases`, as `AIPlayer::newMap` leaves them: each entry's
+// What the map's computer sides play by, of `ai`, as `AIPlayer::newMap` leaves it: their build
+// lists, as `start_map_bases` keeps them, and each side's units' construction barred, as
+// `AIPlayer` bars it, which a script allows (campaign.md, A side builds and recruits its teams).
+fn start_map_ai(ctx, ai) {
+    let entries = ai.get("bases");
+    if entries != () {
+        start_map_bases(ctx, entries);
+    }
+    let on = [];
+    on.pad(ctx.players.len(), false);
+    ctx.state.map_units_on = on;
+    let next = [];
+    next.pad(ctx.players.len(), 0);
+    ctx.state.map_ai_next = next;
+}
+
+// The memory of the build lists' `entries`, as `AIPlayer::newMap` leaves them: each entry's
 // building, the unit of its place standing at the start, else none; its builds left, -1 for no
 // end; the frame its building fell at, the frame it was ordered at and its builder, none; each
 // side's construction allowed. The mode plays each side of a list a bot holds, a mission's
 // computer side, whose bot has no start to play from (campaign.md, A side builds by its build
 // list).
-fn start_map_bases(ctx, bases) {
-    let entries = bases.get("entries");
+fn start_map_bases(ctx, entries) {
     let memory = [];
     let played = [];
     for at in 0..entries.len() {
@@ -567,7 +593,7 @@ fn start_map_bases(ctx, bases) {
     ctx.state.map_bases_off = off;
 }
 
-// A pass of the bases of the map's sides the mode plays, of the build lists of `bases` at `frame`,
+// A pass of the bases of the map's sides the mode plays, of the build lists of `ai` at `frame`,
 // as each side's `AIPlayer` builds its base every 2 s (`doBaseBuilding`, `processBaseBuilding`)
 // (campaign.md, A side builds by its build list). Each entry of a list holds its building while its
 // player owns it, else one of its type or of its hole's within a build's reach of its point that
@@ -577,11 +603,11 @@ fn start_map_bases(ctx, bases) {
 // and the first entry with builds left and no building is built by its nearest idle builder that
 // may build it, at the nearest place round its point where the build passes its placement, once a
 // pass, as `buildStructureWithDozer` takes `findDozer`'s; an entry ordered waits 30 s for its site.
-fn run_map_bases(ctx, bases, frame) {
-    let entries = bases.get("entries");
+fn run_map_bases(ctx, ai, frame) {
+    let entries = ai.get("bases");
     let memory = ctx.state.map_bases;
     let off = ctx.state.map_bases_off;
-    let delay = bases.get("rebuild_delay_ms") * 30 / 1000;
+    let delay = ai.get("rebuild_delay_ms") * 30 / 1000;
     // The original wiggles a place within 10 cells of 10 (`buildStructureWithDozer`); an entry
     // takes a building within the corners of that grid.
     let gap = 10;
@@ -747,6 +773,578 @@ fn map_base_builder(ctx, mine, action, point, busy) {
         }
     }
     best
+}
+
+// A unit a train made, `unit` of `producer`, which an order of a computer side's team may take, as
+// `AIPlayer::onUnitProduced` hands it out: kept for the next pass of the teams, while any is
+// queued, which runs while the queue holds a team, so none is kept past it; none of a producer
+// gone, as no order trains there any more.
+fn on_unit_trained(ctx, unit, producer) {
+    if producer == () || !ctx.state.map_ai_queued {
+        return;
+    }
+    let trained = ctx.state.map_ai_trained;
+    trained.push(unit.id);
+    trained.push(producer.id);
+    ctx.state.map_ai_trained = trained;
+}
+
+// The teams the map's computer sides build and recruit, of `flat`, as `map_queue_flat` keeps them:
+// each its instance, the frame it was queued at, whether it is ready, whether a script built it,
+// and its orders, each its member's place among its team's, whether it is required, how many it
+// needs and has, the factory training one, -1 for none, and the frame that factory was ordered at.
+fn map_queue_read(flat) {
+    let queue = [];
+    let at = 0;
+    while at < flat.len() {
+        let count = flat[at + 4];
+        let orders = [];
+        for each in 0..count {
+            let order = at + 5 + each * 6;
+            orders.push(#{
+                member: flat[order], required: flat[order + 1] != 0, need: flat[order + 2],
+                done: flat[order + 3], factory: flat[order + 4], given: flat[order + 5],
+            });
+        }
+        queue.push(#{
+            instance: flat[at], made: flat[at + 1], ready: flat[at + 2] != 0,
+            first: flat[at + 3] != 0, orders: orders,
+        });
+        at += 5 + count * 6;
+    }
+    queue
+}
+
+// The queue `queue` as the mode's state keeps it, a list of integers `map_queue_read` reads.
+fn map_queue_flat(queue) {
+    let flat = [];
+    for record in queue {
+        flat.push(record.instance);
+        flat.push(record.made);
+        flat.push(if record.ready { 1 } else { 0 });
+        flat.push(if record.first { 1 } else { 0 });
+        flat.push(record.orders.len());
+        for order in record.orders {
+            flat.push(order.member);
+            flat.push(if order.required { 1 } else { 0 });
+            flat.push(order.need);
+            flat.push(order.done);
+            flat.push(order.factory);
+            flat.push(order.given);
+        }
+    }
+    flat
+}
+
+// A pass of the teams the map's computer sides build and recruit, of the frame's run `this`, after
+// its scripts, as each side's `AIPlayer::update` runs it: each unit a train made for a team joins
+// it (`onUnitProduced`); a ready team is set active once its members idle, or 60 s after it was
+// queued (`checkReadyTeams`); one built past its time is ready once its least is built and none
+// trains, else its units go to its player's own team, and one all built is ready
+// (`checkQueuedTeams`); and every 5 s of a side that may build its units, at once after a
+// script's build, each order recruits what it can and trains the next of the rest (`queueUnits`)
+// (campaign.md, A side builds and recruits its teams).
+fn run_map_teams(ctx, map) {
+    this.map_kept(ctx);
+    let trained = ctx.state.map_ai_trained;
+    if !trained.is_empty() {
+        ctx.state.map_ai_trained = [];
+        let at = 0;
+        while at + 1 < trained.len() {
+            this.map_team_trained(ctx, map, trained[at], trained[at + 1]);
+            at += 2;
+        }
+    }
+    this.map_ready_teams(ctx);
+    this.map_queued_teams(ctx, map);
+    let next = ctx.state.map_ai_next;
+    let on = ctx.state.map_units_on;
+    let due = false;
+    for player in 0..next.len() {
+        if on[player] && this.frame >= next[player] {
+            next[player] = this.frame + 150;
+            due = true;
+            this.map_queue_units(ctx, map, player);
+        }
+    }
+    if due {
+        ctx.state.map_ai_next = next;
+    }
+}
+
+// Gives the unit of the id `id` the factory of the id `factory` trained to the first order of a
+// team being built that awaits its type there, of the frame's run `this`, and sends it to the
+// team's home (`onUnitProduced`).
+fn map_team_trained(ctx, map, id, factory) {
+    let unit = ctx.unit(id);
+    if unit == () {
+        return;
+    }
+    let teams = map.data.get("teams");
+    for at in 0..this.queue.len() {
+        let record = this.queue[at];
+        if record.ready {
+            continue;
+        }
+        let team = this.map_team_of(record.instance);
+        let members = teams.at(team).get("members");
+        for each in 0..record.orders.len() {
+            let order = record.orders[each];
+            if order.factory != factory || order.done >= order.need
+                || members.at(order.member).get("unit_type") != unit.unit_type {
+                continue;
+            }
+            this.queue[at].orders[each].done += 1;
+            this.queue[at].orders[each].factory = -1;
+            this.map_take(ctx, team, record.instance, id);
+            this.map_move(ctx, [unit], this.map_team_home(ctx, teams.at(team)));
+            return;
+        }
+    }
+}
+
+// Sets each ready team active, of the frame's run `this`, once each living member idles, or 60 s
+// after it was queued (`checkReadyTeams`).
+fn map_ready_teams(ctx) {
+    let kept = [];
+    for record in this.queue {
+        if record.ready {
+            let idle = true;
+            for at in this.starts[record.instance]..this.starts[record.instance + 1] {
+                let id = this.ids[at];
+                let unit = ctx.unit(id);
+                if unit != () && unit.is_alive && !this.map_idles(ctx, id, unit) {
+                    idle = false;
+                    break;
+                }
+            }
+            if idle || record.made + 1800 < this.frame {
+                this.map_activate(record.instance);
+                continue;
+            }
+        }
+        kept.push(record);
+    }
+    this.queue = kept;
+}
+
+// Readies each team being built, of the frame's run `this`, that is built, or past the frames its
+// build may take with its least built, each required unit counted once a factory trains it, and
+// none training; one past them short of its least gives its units to its player's own team and is
+// dropped, but a singleton's (`checkQueuedTeams`, `TeamInQueue::disband`).
+fn map_queued_teams(ctx, map) {
+    let teams = map.data.get("teams");
+    let kept = [];
+    let gone = [];
+    for record in this.queue {
+        if record.ready {
+            kept.push(record);
+            continue;
+        }
+        let least = true;
+        let training = false;
+        let all = true;
+        for order in record.orders {
+            let count = order.done + if order.factory >= 0 { 1 } else { 0 };
+            if order.required && order.need > count {
+                least = false;
+            }
+            if order.factory >= 0 {
+                training = true;
+            }
+            if order.need > order.done {
+                all = false;
+            }
+        }
+        let team = this.map_team_of(record.instance);
+        let frames = teams.at(team).get("ai").get("idle_frames");
+        if frames != () && this.frame > record.made + frames {
+            if !least {
+                gone.push(record.instance);
+                continue;
+            }
+            if !training {
+                record.ready = true;
+            }
+        } else if all {
+            record.ready = true;
+        }
+        kept.push(record);
+    }
+    this.queue = kept;
+    // The last instance first, so each one's place holds as another goes.
+    gone.sort(|a, b| b - a);
+    for instance in gone {
+        this.map_disband(ctx, instance);
+        let team = this.map_team_of(instance);
+        if teams.at(team).get("singleton") != true {
+            this.map_remove_instance(team, instance);
+        }
+    }
+}
+
+// The orders of the teams of `player` being built, of the frame's run `this`, in the queue's
+// order: each recruits what it awaits round its team's home, else round its side's base, which its
+// recruits walk to, and trains the next of the rest at its side's factory; one training lets its
+// factory go once the factory falls, changes hands or holds no train of its type (`queueUnits`,
+// `WorkOrder::validateFactory`).
+fn map_queue_units(ctx, map, player) {
+    let teams = map.data.get("teams");
+    let reach = map.data.get("ai").get("recruit_radius");
+    for at in 0..this.queue.len() {
+        let record = this.queue[at];
+        let team = this.map_team_of(record.instance);
+        let entry = teams.at(team);
+        if record.ready || entry.get("player") != player {
+            continue;
+        }
+        let anchor = this.map_team_home(ctx, entry) ?? this.map_base_center(map, player);
+        let members = entry.get("members");
+        for each in 0..record.orders.len() {
+            let order = record.orders[each];
+            let unit_type = members.at(order.member).get("unit_type");
+            while order.factory < 0 && order.done < order.need {
+                let unit = this.map_recruit(ctx, map, team, unit_type, anchor, reach);
+                if unit == () {
+                    break;
+                }
+                order.done += 1;
+                this.map_take(ctx, team, record.instance, unit.id);
+                this.map_gather(ctx, unit, anchor);
+            }
+            if order.factory < 0 && order.done < order.need {
+                let factory = this.map_factory(ctx, map, player, unit_type, record.first);
+                if factory != () {
+                    map_send(ctx, [factory], #{ slot: #{ slot: `train_${unit_type}`, target: "none" } });
+                    order.factory = factory.id;
+                    order.given = this.frame;
+                }
+            } else if order.factory >= 0 {
+                let factory = ctx.unit(order.factory);
+                // A train ordered the frame before may not have reached the queue yet.
+                if factory == () || !factory.is_alive || factory.owner != ctx.players[player]
+                    || (this.frame > order.given + 1 && !factory.queue.contains(unit_type)) {
+                    order.factory = -1;
+                }
+            }
+            this.queue[at].orders[each] = order;
+        }
+    }
+}
+
+// Queues a build of the team `named` names, of the frame's run `this`, first, as a script's
+// `AIPlayer::buildSpecificAITeam` does: none of a side no bot holds or that may not build its
+// units, of a singleton whose instance holds a unit, or of a type no factory of its side's may
+// train; else its orders, each type's least required, then the rest, each its types last first, on
+// a new inactive instance, a singleton's own, which the side's pass of this frame fills.
+fn build_map_team(ctx, map, named) {
+    let team = named.get("team");
+    if team == () {
+        return;
+    }
+    let entry = map.data.get("teams").at(team);
+    let player = entry.get("player");
+    let members = entry.get("members");
+    if player == () || members == () || entry.get("ai") == () || !ctx.players[player].is_bot {
+        return;
+    }
+    let on = ctx.state.map_units_on;
+    if player >= on.len() || !on[player] {
+        return;
+    }
+    this.map_kept(ctx);
+    if entry.get("singleton") == true && this.map_singleton_holds(team) {
+        return;
+    }
+    this.queue = this.queue ?? [];
+    for each in 0..members.len() {
+        let unit_type = members.at(each).get("unit_type");
+        if this.map_factory(ctx, map, player, unit_type, true) == () {
+            return;
+        }
+    }
+    let count = members.len();
+    let orders = [];
+    for back in 0..count {
+        let each = count - 1 - back;
+        let need = members.at(each).get("least");
+        orders.push(#{ member: each, required: true, need: need, done: 0, factory: -1, given: -1 });
+    }
+    for back in 0..count {
+        let each = count - 1 - back;
+        let need = members.at(each).get("most") - members.at(each).get("least");
+        if need > 0 {
+            orders.push(#{
+                member: each, required: false, need: need, done: 0, factory: -1, given: -1,
+            });
+        }
+    }
+    let instance = this.map_inactive_instance(entry, team);
+    this.queue.insert(0, #{
+        instance: instance, made: this.frame, ready: false, first: true, orders: orders,
+    });
+    let next = ctx.state.map_ai_next;
+    next[player] = this.frame;
+    ctx.state.map_ai_next = next;
+}
+
+// Recruits an instance of the team `named` names, of the frame's run `this`, as
+// `AIPlayer::recruitSpecificAITeam` does: none of a side no bot holds, nor of a singleton whose
+// instance holds a unit; up to the most of each of its types, each within `radius` of its home,
+// else of its side's base, the whole map below 1, sent there, on a new inactive instance, a
+// singleton's own, ready at once, or dropped with none.
+fn recruit_map_team(ctx, map, named, radius) {
+    let team = named.get("team");
+    if team == () {
+        return;
+    }
+    let entry = map.data.get("teams").at(team);
+    let player = entry.get("player");
+    let members = entry.get("members");
+    if player == () || members == () || entry.get("ai") == () || !ctx.players[player].is_bot {
+        return;
+    }
+    this.map_kept(ctx);
+    if entry.get("singleton") == true && this.map_singleton_holds(team) {
+        return;
+    }
+    let reach = if radius < 1 { 99999 } else { radius };
+    let anchor = this.map_team_home(ctx, entry) ?? this.map_base_center(map, player);
+    let instance = this.map_inactive_instance(entry, team);
+    let recruited = 0;
+    for each in 0..members.len() {
+        let unit_type = members.at(each).get("unit_type");
+        for count in 0..members.at(each).get("most") {
+            let unit = this.map_recruit(ctx, map, team, unit_type, anchor, reach);
+            if unit == () {
+                break;
+            }
+            this.map_take(ctx, team, instance, unit.id);
+            this.map_gather(ctx, unit, anchor);
+            recruited += 1;
+        }
+    }
+    if recruited > 0 {
+        this.queue = this.queue ?? [];
+        this.queue.insert(0, #{
+            instance: instance, made: this.frame, ready: true, first: false, orders: [],
+        });
+    } else if entry.get("singleton") != true {
+        this.map_remove_instance(team, instance);
+    }
+}
+
+// Lets the instance of the team `named` names be recruited from, or not, of the frame's run
+// `this`, whatever its team says, by `value` (`Team::setRecruitable`).
+fn set_map_recruitable(ctx, named, value) {
+    let instance = this.map_instance(ctx, named);
+    if instance != () {
+        let state = this.states[instance];
+        this.states[instance] = state - (state & 48) + 16 + if value { 32 } else { 0 };
+        this.kept_changed = true;
+    }
+}
+
+// The unit of the type `unit_type` the team `team` recruits, of the frame's run `this`, as
+// `Team::tryToRecruit` finds one: its player's, of no other team, or of an active one of a lower
+// priority whose instance or team lets its units be recruited, neither unrecruitable itself nor
+// held; of them, in the original's order of its objects, newest first, the first of no other team
+// whatever its distance from `anchor`, else the first within `reach` of it, then each no farther;
+// `()` for none. Of no `anchor`, each stands at no distance.
+fn map_recruit(ctx, map, team, unit_type, anchor, reach) {
+    let teams = map.data.get("teams");
+    let entry = teams.at(team);
+    let at = entry.get("player");
+    let priority = entry.get("ai").get("priority");
+    let held = #{};
+    let own = 0;
+    for other in 0..teams.len() {
+        let of = teams.at(other);
+        if of.get("player") != at {
+            continue;
+        }
+        if of.get("kept") == true {
+            let ai = of.get("ai");
+            own = if ai == () { 0 } else { ai.get("priority") };
+            continue;
+        }
+        for instance in this.slots[other]..this.slots[other + 1] {
+            for place in this.starts[instance]..this.starts[instance + 1] {
+                held[`${this.ids[place]}`] = instance;
+            }
+        }
+    }
+    let found = [];
+    for unit in ctx.players[at].units {
+        if unit.unit_type != unit_type || !unit.is_alive || unit.has_tag("unrecruitable")
+            || unit.has_tag("held") {
+            continue;
+        }
+        let instance = held[`${unit.id}`];
+        if instance == () {
+            if own < priority {
+                found.push(#{ unit: unit, own: true });
+            }
+            continue;
+        }
+        let state = this.states[instance];
+        let of = teams.at(this.map_team_of(instance)).get("ai");
+        if (state & 1) == 0 || of == () || of.get("priority") >= priority {
+            continue;
+        }
+        let recruitable = if (state & 16) != 0 { (state & 32) != 0 } else { of.get("recruitable") == true };
+        if recruitable {
+            found.push(#{ unit: unit, own: false });
+        }
+    }
+    found.sort(|a, b| b.unit.id - a.unit.id);
+    let pick = ();
+    let least = reach * reach;
+    for each in found {
+        let distance = 0;
+        if anchor != () {
+            let x = each.unit.position.x - anchor.x;
+            let z = each.unit.position.z - anchor.z;
+            distance = x * x + z * z;
+        }
+        if each.own && pick == () {
+            pick = each.unit;
+            least = distance;
+        }
+        if distance <= least {
+            pick = each.unit;
+            least = distance;
+        }
+    }
+    pick
+}
+
+// Puts the unit of the id `id` on the instance `instance` of the team `team`, of the frame's run
+// `this`, off the instance that held it, which its units then left this frame, and on the team's
+// side.
+fn map_take(ctx, team, instance, id) {
+    let at = this.ids.index_of(id);
+    if at >= 0 {
+        let from = 0;
+        while this.starts[from + 1] <= at {
+            from += 1;
+        }
+        this.ids.remove(at);
+        this.map_shift_starts(from, -1);
+        this.states[from] = this.states[from] | 4;
+    }
+    this.ids.insert(this.starts[instance + 1], id);
+    this.map_shift_starts(instance, 1);
+    this.others[`${id}`] = true;
+    this.kept_changed = true;
+    this.map_overrides(ctx);
+    if !this.apart.is_empty() {
+        let side = this.map_side(ctx, team);
+        let unit = ctx.unit(id);
+        if unit != () && unit.team != side {
+            ctx.capture(id, unit.owner, side);
+        }
+    }
+}
+
+// Sends `unit`, a team's recruit, to `anchor`, else stops it, as `queueUnits` gathers one.
+fn map_gather(ctx, unit, anchor) {
+    if anchor != () {
+        this.map_move(ctx, [unit], anchor);
+    } else {
+        this.map_order(ctx, [unit], "stop");
+    }
+}
+
+// The factory of `player`'s build list to train `unit_type`, of the frame's run `this`, as
+// `AIPlayer::findFactory` finds one: a building of the list its player owns, no site, that may
+// start the train, the first idle, else, when `busy_ok`, the last busy; `()` of none. One a team's
+// order trains at is busy.
+fn map_factory(ctx, map, player, unit_type, busy_ok) {
+    let entries = map.data.get("ai").get("bases");
+    let me = ctx.players[player];
+    if entries == () || !me.is_bot {
+        return ();
+    }
+    let memory = ctx.state.map_bases;
+    let action = `train_${unit_type}`;
+    let busy = ();
+    for at in 0..entries.len() {
+        if entries.at(at).get("player") != player || memory[at * 5] < 0 {
+            continue;
+        }
+        let factory = ctx.unit(memory[at * 5]);
+        if factory == () || !factory.is_alive || factory.owner != me
+            || factory.site_progress != () || !ctx.can_start(factory, action) {
+            continue;
+        }
+        if factory.queue.is_empty() && !this.map_trains_at(factory.id) {
+            return factory;
+        }
+        if busy_ok {
+            busy = factory;
+        }
+    }
+    busy
+}
+
+// Whether an order of a team being built trains at the factory of the id `id`, of the frame's run
+// `this`.
+fn map_trains_at(id) {
+    for record in this.queue {
+        for order in record.orders {
+            if order.factory == id {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// The point of the home of the team of `entry`, its waypoint's; `()` for none.
+fn map_team_home(ctx, entry) {
+    let ai = entry.get("ai");
+    let home = if ai == () { () } else { ai.get("home") };
+    if home == () { () } else { this.map_waypoint(ctx, #{ waypoint: home }) }
+}
+
+// The middle of the entries of `player`'s build list, as `AIPlayer::computeCenterAndRadiusOfBase`
+// finds it; `()` for none.
+fn map_base_center(map, player) {
+    let entries = map.data.get("ai").get("bases");
+    if entries == () {
+        return ();
+    }
+    let x = num(0);
+    let z = num(0);
+    let count = 0;
+    for at in 0..entries.len() {
+        let entry = entries.at(at);
+        if entry.get("player") == player {
+            x += entry.get("point").at(0);
+            z += entry.get("point").at(1);
+            count += 1;
+        }
+    }
+    if count == 0 { () } else { vector(x / count, 0, z / count) }
+}
+
+// The instance of the team `team` of `entry` a build or a recruit fills, of the frame's run
+// `this`, as `createInactiveTeam` gives it: a singleton's own, else a new inactive one.
+fn map_inactive_instance(entry, team) {
+    let first = this.slots[team];
+    if entry.get("singleton") == true && first < this.slots[team + 1] {
+        first
+    } else {
+        this.map_new_instance(team)
+    }
+}
+
+// Whether the instance of the singleton team `team` holds a unit, of the frame's run `this`
+// (`Team::hasAnyObjects`).
+fn map_singleton_holds(team) {
+    let first = this.slots[team];
+    first < this.slots[team + 1] && this.starts[first] < this.starts[first + 1]
 }
 
 // The start of a frame of the map's scripts that follows one that set an instance created, of
@@ -1617,6 +2215,23 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                         off[at] = action.get("kind") == "player_disable_base_construction";
                         ctx.state.map_bases_off = off;
                     }
+                }
+                "player_enable_unit_construction" | "player_disable_unit_construction" => {
+                    let at = params.at(0).get("player");
+                    let on = ctx.state.map_units_on;
+                    if at != () && at < on.len() {
+                        on[at] = action.get("kind") == "player_enable_unit_construction";
+                        ctx.state.map_units_on = on;
+                    }
+                }
+                "build_team" => {
+                    this.build_map_team(ctx, map, params.at(0));
+                }
+                "recruit_team" => {
+                    this.recruit_map_team(ctx, map, params.at(0), params.at(1));
+                }
+                "team_available_for_recruitment" => {
+                    this.set_map_recruitable(ctx, params.at(0), params.at(1));
                 }
                 "player_set_money" | "player_give_money" => {
                     let at = params.at(0).get("player");
@@ -2678,9 +3293,10 @@ fn map_named_made(ctx, named) {
 // and the id of each name's newest unit a script made, -1 for none, so a frame that names none
 // reads none, and no read walks a list but its own team's (campaign.md, A team is its
 // prototype's newest instance). An instance's state is bits: 1 active, 2 set created, yet to run
-// its team's creation's script, as `Team::setActive` sets it; and of the frame alone, 4 left by
-// its units, so it stays to the frame's end, as `TeamPrototype::updateState` deletes an empty one
-// then, and 8 running its creation's script.
+// its team's creation's script, as `Team::setActive` sets it; 16 recruited from or not by a
+// script's word, 32, whatever its team says (`Team::setRecruitable`); and of the frame alone, 4
+// left by its units, so it stays to the frame's end, as `TeamPrototype::updateState` deletes an
+// empty one then, and 8 running its creation's script.
 fn map_kept(ctx) {
     if this.ids == () {
         this.ids = ctx.state.map_unit_ids;
@@ -2846,6 +3462,17 @@ fn map_shift_held(at, by) {
             this.nexts[level] = next + by;
         }
     }
+    if this.queue != () {
+        let kept = [];
+        for record in this.queue {
+            let place = map_shifted(record.instance, at, by);
+            if place != () {
+                record.instance = place;
+                kept.push(record);
+            }
+        }
+        this.queue = kept;
+    }
     for run in 0..this.runs.len() {
         if this.runs[run].team >= 0 {
             let team = map_shifted(this.runs[run].team, at, by);
@@ -2913,6 +3540,12 @@ fn map_drop_empty(ctx, team, instance) {
     if !empty || lasts || !active || held {
         return false;
     }
+    this.map_remove_instance(team, instance);
+    true
+}
+
+// Takes the empty instance `instance` of the team `team` away, of the frame's run `this`.
+fn map_remove_instance(team, instance) {
     this.starts.remove(instance);
     this.states.remove(instance);
     for later in (team + 1)..this.slots.len() {
@@ -2920,7 +3553,6 @@ fn map_drop_empty(ctx, team, instance) {
     }
     this.map_shift_held(instance, -1);
     this.kept_changed = true;
-    true
 }
 
 // The living units of the instance `instance`, of the frame's run `this`, those made this frame
@@ -3144,7 +3776,7 @@ fn reinforce_map_team(ctx, map, named, way) {
             transports.push(transport);
         }
     }
-    let members = brings.get("members");
+    let members = entry.get("members");
     let full = brings.get("starts_full") == true;
     // Of a team that starts full, a member type that carries another comes first, its transports
     // made before the units they hold.
@@ -3170,7 +3802,7 @@ fn reinforce_map_team(ctx, map, named, way) {
         let member = members.at(each);
         let unit_type = member.get("unit_type");
         let carried = carrier != () && unit_type != carrier && ctx.can_ride(unit_type, carrier);
-        for count in 0..member.get("count") {
+        for count in 0..member.get("most") {
             if this.ids.len() >= 16384 {
                 break;
             }
@@ -3373,9 +4005,14 @@ fn map_give(ctx, ids, team) {
 // player's own (`doTeamStop`).
 fn disband_map_team(ctx, named) {
     let instance = this.map_instance(ctx, named);
-    if instance == () {
-        return;
+    if instance != () {
+        this.map_disband(ctx, instance);
     }
+}
+
+// Takes the units of the instance `instance` off it, of the frame's run `this`, as they join their
+// player's own team.
+fn map_disband(ctx, instance) {
     let team = this.map_team_of(instance);
     let at = ctx.map.data.get("teams").at(team).get("player");
     this.map_overrides(ctx);

@@ -78,8 +78,8 @@ const WEST: &str = "{ player = 1, unit_type = \"shed\", point = [-3, -10], angle
 fn data(actions: &str, entries: &[&str]) -> String {
     let entries = entries.join(",\n");
     format!(
-        "counters = 0\nflags = 0\nnames = 1\nsounds = []\ngroups = []\n\n[bases]\n\
-         rebuild_delay_ms = 1000\nentries = [\n{entries}\n]\n\n\
+        "counters = 0\nflags = 0\nnames = 1\nsounds = []\ngroups = []\n\n[ai]\n\
+         rebuild_delay_ms = 1000\nrecruit_radius = 0\nbases = [\n{entries}\n]\n\n\
          [[scripts]]\nname = \"Start\"\nactive = true\none_shot = true\nsubroutine = false\n\
          levels = [true, true, true]\ndelay_frames = 0\n\
          conditions = [[{{ kind = \"condition_true\" }}]]\nactions = [{actions}]\n\
