@@ -53,6 +53,7 @@ use crate::relation_data::RelationData;
 use crate::result_handle::ResultHandle;
 use crate::saves_data::SavesData;
 use crate::spawn_group::{GroupUnit, SpawnGroup};
+use crate::tally_id::TallyId;
 use crate::team_data::TeamData;
 use crate::timer_id::TimerId;
 use crate::timers::TimerStart;
@@ -840,6 +841,28 @@ impl ModeApi {
                 "holds `player` out of play while `out`, as when every avatar it holds is dead",
             ),
             |ctx: &mut Ctx, player: PlayerSlot, out: bool| Self::set_out(ctx, player, out),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_score_shown",
+                &[&["player", "shown"]],
+                "sets whether the match's end shows `player`'s score, as it does until a call \
+                 leaves it out",
+            ),
+            |ctx: &mut Ctx, player_slot: PlayerSlot, shown: bool| {
+                ctx.queue(ModeEffect::SetScoreShown { player_slot, shown })
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_tally_counting",
+                &[&["tally", "counting"]],
+                "sets whether `tally`, one of the mode's of units made, lost or killed, counts \
+                 from now on, its count so far kept; one of gains fails the call",
+            ),
+            |ctx: &mut Ctx, tally: TallyId, counting: bool| {
+                Self::set_tally_counting(ctx, tally, counting)
+            },
         )
         .call(
             MemberDecl::mode_call(
@@ -1660,6 +1683,15 @@ impl ModeApi {
     fn units_of(ctx: &Ctx, player_slot: PlayerSlot) -> ScriptList {
         ctx.view()
             .units_where(|row| row.alive && row.owner == Some(player_slot))
+    }
+
+    /// Queues whether `tally` counts; a tally of gains, which the player's resources total, fails
+    /// the call (04-capabilities/games.md, A mode pauses a tally).
+    fn set_tally_counting(ctx: &Ctx, tally: TallyId, counting: bool) -> Checked<()> {
+        if ctx.mode_spec_or_fail()?.gains.contains(&tally) {
+            return Err(ModeRefusal::TallyOfGains.fail().into());
+        }
+        ctx.queue(ModeEffect::SetTallyCounting { tally, counting })
     }
 
     /// Queues player `player_slot` held out of play, or no more.

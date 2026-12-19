@@ -67,12 +67,24 @@ fn the_end_shows_its_banner_for_120_frames_then_the_score_screen_of_a_skirmish()
                 .into(),
         }]
     );
-    // America's icon, its template's `SideIconImage`, by the faction's choice.
+    // America's icon, its template's `SideIconImage`, by the faction's choice; and a mission's
+    // sides, the allies and then the enemies of `USA`, the one base side of a playable faction.
+    let side = |text: &str, relation, picks: &[&str]| SideGroup {
+        name: TextId::new(text).unwrap(),
+        relation,
+        picks: picks.iter().map(|pick| name(pick)).collect(),
+    };
+    let groups = vec![
+        side("score-usa-allies", Relation::Friendly, &["america"]),
+        side("score-usa-enemies", Relation::Hostile, &["america"]),
+    ];
+    let player = TextId::new("score-player").unwrap();
     assert_eq!(
-        score.icons(),
-        Some(&PickIcons {
+        score.picks(),
+        Some(&ScorePicks {
             choice: name("faction"),
             icons: [(name("america"), sign(2, 2, 4, 4))].into(),
+            sides: Some(ScoreSides::new(player, groups).unwrap()),
         })
     );
     // The score screen draws the multiplayer backdrop; the skirmish hides the buddies' button
@@ -150,7 +162,9 @@ fn a_score_screen_row_lacking_a_cell_is_refused() {
         ),
         "{refused:?}"
     );
-    // A fixture of no faction's icon shows none.
+    // A fixture of no faction shows no icon and sums no side.
     let end = EndImport::convert(&self::layouts(), &rules, &mut import).unwrap();
-    assert_eq!(end.file.score.icons(), None);
+    let picks = end.file.score.picks().unwrap();
+    assert_eq!(picks.icons, [].into());
+    assert_eq!(picks.sides.as_ref().unwrap().groups(), []);
 }

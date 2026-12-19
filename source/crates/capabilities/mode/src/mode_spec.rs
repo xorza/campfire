@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use campfire_actions::ActionSlots;
@@ -17,6 +18,7 @@ use crate::mode_setup::ModeSetup;
 use crate::mode_units::ModeUnits;
 use crate::placed_unit::PlacedUnit;
 use crate::roster::Roster;
+use crate::tally_id::TallyId;
 use crate::team_manifest::TeamManifest;
 
 /// The mode's package data as a match runs it, names resolved: package data, not state. A restore
@@ -44,6 +46,8 @@ pub struct ModeSpec {
     pub(crate) first: StableId,
     /// Whether the mode gives a `[bounty]`, whose share each player holds.
     pub(crate) bounty: bool,
+    /// The tallies of gains, which no script pauses.
+    pub(crate) gains: BTreeSet<TallyId>,
     /// How the teams regard each other as the match starts, and which friendly pairs share
     /// vision.
     pub relations: Relations,
@@ -78,6 +82,8 @@ pub struct SpecLoad<'a> {
     pub slots: &'a ById<UnitType, ActionSlots>,
     /// Whether the mode gives a `[bounty]`, whose share each player holds.
     pub bounty: bool,
+    /// The tallies of gains, which no script pauses.
+    pub gains: BTreeSet<TallyId>,
     /// The most units of each key of the limits a player holds, of the session's picks.
     pub limits: TypeLimits,
 }
@@ -99,6 +105,7 @@ impl ModeSpec {
             walkers,
             slots,
             bounty,
+            gains,
             limits,
         } = load;
         let MapStart {
@@ -144,6 +151,7 @@ impl ModeSpec {
             placed,
             first,
             bounty,
+            gains,
             relations,
             limits,
         }

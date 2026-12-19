@@ -1,4 +1,4 @@
-data_version 210
+data_version 211
 actions.player_bars 03bd87b5ec7fc232
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
@@ -50,7 +50,7 @@ mode.fade 6fa7262e28e6a907
 mode.income_clock f5d54008d949aa1e
 mode.match_end 19d8e9ecd9b9852c
 mode.match_picks c02599b99996248e
-mode.match_tallies 093fcf7de8944b12
+mode.match_tallies 3fb9279fdb618779
 mode.mix cd337ef5d4f380ba
 mode.music 5338bcc4fe323987
 mode.player_state 69321d951fc69edc
@@ -61,7 +61,7 @@ mode.region_visits edfa0b923530826e
 mode.stage ae2db5de2e27307e
 mode.state e2a0c0774cc893a4
 mode.state_all 317e73cbd321e7ca
-mode.tallies b0d3c0cd725396bd
+mode.tallies 383de3c89b4f15ac
 mode.timers 1cca90becfbe974b
 mode.unanswered_player_slot_events a62aa5e9b4a021fa
 mode.victory_holders 0a042fbbe0f1bd88

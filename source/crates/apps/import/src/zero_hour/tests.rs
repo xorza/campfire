@@ -797,6 +797,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          diplomacy-alive = PlayerAlive\ndiplomacy-dead = PlayerDead\n\
          label-gui-mainmenu = Main Menu\n\
          label-gui-unitsbuilt = Units Built\n\
+         score-player = Player\nscore-usa-allies = USAAllies\nscore-usa-enemies = USAEnemies\n\
          setup-color-gold = Gold\n\
          setup-color-random = ???\n\
          setup-color-red = red\n\
@@ -1502,7 +1503,7 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     let end = Toml::parse::<EndFile>(&test_dir.read_text("one/game/client/end.toml")).unwrap();
     assert_eq!(end.banners.shown_ms, 4000);
     assert_eq!(end.score.rows().len(), 1);
-    assert_eq!(end.score.icons().unwrap().icons.len(), 1);
+    assert_eq!(end.score.picks().unwrap().icons.len(), 1);
     let shell =
         Toml::parse::<ShellFile>(&test_dir.read_text("one/game/client/shell.toml")).unwrap();
     assert_eq!(shell.main_menu().buttons().len(), 11);

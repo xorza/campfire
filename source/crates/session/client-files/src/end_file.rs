@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use campfire_common::DeclaredName;
 use campfire_values::PackagePath;
 use serde::de::Error;
@@ -8,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
 use crate::error::EndFileError;
-use crate::panel_icon::PanelIcon;
+use crate::score_picks::ScorePicks;
 
 /// A mode's `client/end.toml`: the screens the client shows as a match ends, the banner of its
 /// player's result for its time, then the score screen; a mode of no file ends as before
@@ -31,16 +29,15 @@ pub struct Banners {
 }
 
 /// The score screen: its layout, the windows of each row, from the highest score's, which the
-/// client shows for a row it fills, the window that leaves it, and the icon of each pick of a
-/// choice, which a row's icon window shows of its player's pick, as Zero Hour's shows each
-/// player's faction (04-capabilities/games.md, Rows go by score).
+/// client shows for a row it fills, the window that leaves it, and what it shows of the players'
+/// picks of a choice (04-capabilities/games.md, Rows go by score).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ScoreScreen {
     layout: DeclaredName,
     rows: Vec<ScoreRow>,
     leave: DeclaredName,
     #[serde(skip_serializing_if = "Option::is_none")]
-    icons: Option<PickIcons>,
+    picks: Option<ScorePicks>,
 }
 
 /// The windows of a row of the score screen: its player's name, its pick's icon, and the cell of
@@ -62,14 +59,6 @@ pub struct ScoreCell {
     pub tally: DeclaredName,
 }
 
-/// The icon of each value of the choice `choice`, by the value's name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PickIcons {
-    pub choice: DeclaredName,
-    pub icons: BTreeMap<DeclaredName, PanelIcon>,
-}
-
 impl EndFile {
     /// Where a mode's package holds it.
     pub fn path() -> PackagePath {
@@ -78,14 +67,14 @@ impl EndFile {
 }
 
 impl ScoreScreen {
-    /// The score screen of `layout`, `rows` from the highest score's, `leave` and `icons`; an
+    /// The score screen of `layout`, `rows` from the highest score's, `leave` and `picks`; an
     /// error for no row, for a row whose cells show a tally twice, and for one whose tallies
     /// differ from the first row's, in order, so each column shows one tally.
     pub fn new(
         layout: DeclaredName,
         rows: Vec<ScoreRow>,
         leave: DeclaredName,
-        icons: Option<PickIcons>,
+        picks: Option<ScorePicks>,
     ) -> Result<Self, EndFileError> {
         let first = rows.first().ok_or(EndFileError::NoRow)?;
         for (at, cell) in first.cells.iter().enumerate() {
@@ -106,7 +95,7 @@ impl ScoreScreen {
             layout,
             rows,
             leave,
-            icons,
+            picks,
         })
     }
 
@@ -123,8 +112,8 @@ impl ScoreScreen {
         &self.leave
     }
 
-    pub const fn icons(&self) -> Option<&PickIcons> {
-        self.icons.as_ref()
+    pub const fn picks(&self) -> Option<&ScorePicks> {
+        self.picks.as_ref()
     }
 }
 
@@ -138,15 +127,15 @@ impl<'de> Deserialize<'de> for ScoreScreen {
             rows: Vec<ScoreRow>,
             leave: DeclaredName,
             #[serde(default)]
-            icons: Option<PickIcons>,
+            picks: Option<ScorePicks>,
         }
         let Fields {
             layout,
             rows,
             leave,
-            icons,
+            picks,
         } = Fields::deserialize(deserializer)?;
-        Self::new(layout, rows, leave, icons).map_err(D::Error::custom)
+        Self::new(layout, rows, leave, picks).map_err(D::Error::custom)
     }
 }
 
@@ -159,7 +148,7 @@ mod tests {
     use campfire_codec::Toml;
 
     use super::*;
-    use crate::pixel_rect::PixelRect;
+    use crate::score_picks::samples;
 
     fn name(text: &str) -> DeclaredName {
         DeclaredName::new(text).unwrap()
@@ -180,19 +169,9 @@ mod tests {
 
     #[test]
     fn a_score_screen_shows_one_tally_a_column_and_reads_as_it_writes() {
-        let icons = PickIcons {
-            choice: name("faction"),
-            icons: [(
-                name("america"),
-                PanelIcon {
-                    texture: PackagePath::parse("client/textures/sides.ktx2").unwrap(),
-                    rect: PixelRect::new(0, 0, 32, 32).unwrap(),
-                },
-            )]
-            .into(),
-        };
+        let picks = samples::picks();
         let screen =
-            |rows| ScoreScreen::new(name("score_screen"), rows, name("ok"), Some(icons.clone()));
+            |rows| ScoreScreen::new(name("score_screen"), rows, name("ok"), Some(picks.clone()));
         let both = ["built", "lost"];
         let end = EndFile {
             banners: Banners {

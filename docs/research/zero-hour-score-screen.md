@@ -40,6 +40,8 @@ How Zero Hour counts a player's score, ends a skirmish and lays out its windows,
 
 - **The banner's time.** The victory or defeat banner shows for `FRAMES_TO_SHOW_WIN_LOSE_MESSAGE`, 120 frames, 4 seconds at 30 frames a second, before the score screen (`ScriptEngine.cpp`).
 - **A skirmish's score screen.** `grabMultiPlayerInfo` sets the root's image to `MutiPlayer_ScoreScreen`; `initSkirmish` hides the chat's entry and list box, `ButtonEmote`, `ChatBoxBorder`, `ButtonBuddy`, `ButtonContinue` and `GameSaved`; `hideWindows` hides each row's windows, and `populatePlayerInfo` shows a player's row: its name, its tallies in the player's color, the winner's window with its faction's `SideIconImage`, and the observer's hidden. Rows go by score (`ScoreScreen.cpp`).
+- **A mission's score screen.** `grabSinglePlayerInfo` shows the local player first, named `GUI:Player` in a campaign, then a row of the allies and then of the enemies of each of USA, China and GLA, summing the counts of the players of that `BaseSide` the local player regards so, in the last one's color and icon, named `GUI:USAAllies` and its kin; a side of no such player has no row, and a neutral one or a civilian one none. Its backdrop is the local player's template's `ScoreScreenImage` (read 2026-12-19).
+- **What the scripts change.** `PLAYER_EXCLUDE_FROM_SCORE_SCREEN` takes a player out of the sums for good, and only a single player's score screen reads it; `DISABLE_SCORING` stops every player's counts of units and buildings built, lost and destroyed until `ENABLE_SCORING`, and not the money's. The fifteen missions exclude 83 players, disable the scoring 25 times and enable it 20 (read 2026-12-19).
 
 ## OpenRA
 

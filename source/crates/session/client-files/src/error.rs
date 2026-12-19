@@ -285,6 +285,9 @@ pub enum EndFileError {
     /// A row's cells differ from its first row's tallies, in order.
     #[error("row {0} shows other tallies than the first")]
     OtherTallies(usize),
+    /// Two groups of one relation take the players of this pick.
+    #[error("two groups of one relation take the pick {0}")]
+    PickTwice(DeclaredName),
 }
 
 /// Why a shell file, or its main menu, is refused.

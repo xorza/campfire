@@ -12,8 +12,10 @@ use campfire_mode::internals::ModeWorldInternals;
 use campfire_mode::{
     CameraChange, CameraFacing, CameraPlace, CameraSpan, CameraSpot, CaptionId, Cue, CueTremor,
     MatchCamera, MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult, MatchStage,
-    MinimapMark, MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume, StageFade,
+    MatchTallies, MinimapMark, MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume,
+    StageFade, TallyId,
 };
+use campfire_names::MatchNames;
 use campfire_players::PlayersWorld;
 use campfire_progression::{Experience, PerkBar, PerkBook, PlayerPerks};
 use campfire_script::StateValue;
@@ -1640,6 +1642,84 @@ fn a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions() {
         fixed.step();
     }
     assert_eq!(flashes(&fixed), [false, false]);
+}
+
+#[test]
+fn a_maps_scripts_pause_the_score_and_leave_a_player_out_of_it() {
+    // Gunner, Hero's, kills Tank, Enemy's, in the area, as in the test above, then the match ends
+    // with Enemy's score left out; a side the map lacks leaves none out. Scored, Hero destroyed a
+    // unit and lost none, and Enemy lost it, by each tally of any unit; with the score paused from the start, neither counts;
+    // paused and counted again before the shot, both do.
+    let of = |kind: &str| format!("{{ kind = \"{kind}\" }}");
+    let ended = |scoring: &[&str]| {
+        let mut scripts = format!("counters = 0\nflags = 0\nnames = 3\n{ATTACK_TEAMS}");
+        let mut start: Vec<String> = scoring.iter().map(|kind| of(kind)).collect();
+        start.push("{ kind = \"team_attack_area\", params = [{ team = 0 }, { area = 0 }] }".into());
+        for left_out in ["{ lost = true }", "{ player = 1 }"] {
+            start.push(format!(
+                "{{ kind = \"player_exclude_from_score_screen\", params = [{left_out}] }}"
+            ));
+        }
+        scripts.push_str(&script(true, &of("condition_true"), &start.join(", ")));
+        scripts.push_str(&script(
+            true,
+            "{ kind = \"named_destroyed\", params = [{ name = 1, unit = 1 }] }",
+            &of("victory"),
+        ));
+        let mut tree = PackageTree::of(TestMode::Skirmish);
+        let map = "test/engine/modes/skirmish/map/field/map.toml";
+        tree.edit(map, Edit::Set("victory", "\"scripts\""));
+        for added in [MAP_PLAYERS, AREA, ATTACK_UNITS] {
+            tree.edit(map, Edit::Append(added));
+        }
+        let units = "test/engine/modes/skirmish/data/units.toml";
+        tree.edit(units, Edit::Append(GUNNER));
+        tree.edit(units, Edit::Set("units.dozer.stats.life", "{ base = 10 }"));
+        let mode = "test/engine/modes/skirmish/data/mode.toml";
+        tree.edit(mode, Edit::Append(GUN));
+        for (tally, counts) in [
+            ("units_built", "made"),
+            ("units_lost", "lost"),
+            ("units_destroyed", "killed"),
+            ("buildings_built", "made"),
+            ("buildings_lost", "lost"),
+            ("buildings_destroyed", "killed"),
+        ] {
+            let row = format!("\n[[tallies]]\nname = \"{tally}\"\n{counts} = \"all\"\n");
+            tree.edit(mode, Edit::Append(&row));
+        }
+        tree.edit(
+            "test/engine/modes/skirmish/map/field/data.toml",
+            Edit::Create(&scripts),
+        );
+        let mut fixed = FixedSession::of_map(tree.packages()).start();
+        for _ in 0..300 {
+            if fixed.game().match_end().is_some() {
+                break;
+            }
+            fixed.step();
+        }
+        let world = fixed.game();
+        let tallies = world.get::<MatchTallies>(world.match_entity().unwrap());
+        let tallies = tallies.expect("the match ended").clone();
+        assert_eq!(slots(|slot| tallies.shows(slot)), [true, false]);
+        let names = world.resource::<MatchNames>();
+        ["units_destroyed", "buildings_destroyed", "units_lost"].map(|name| {
+            let tally = names.named::<TallyId>(name).unwrap();
+            slots(|slot| tallies.count(slot, tally))
+        })
+    };
+    assert_eq!(ended(&[]), [[1, 0], [1, 0], [0, 1]]);
+    assert_eq!(ended(&["disable_scoring"]), [[0, 0]; 3]);
+    assert_eq!(
+        ended(&["disable_scoring", "enable_scoring"]),
+        [[1, 0], [1, 0], [0, 1]]
+    );
+}
+
+/// What `read` gives of the map's two players, Hero and Enemy.
+fn slots<T>(read: impl Fn(PlayerSlot) -> T) -> [T; 2] {
+    [0, 1].map(|at| read(PlayerSlot::new(at)))
 }
 
 /// The frames a condition holds in: so many, or all but so many.

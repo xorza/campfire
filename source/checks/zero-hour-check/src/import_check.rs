@@ -725,6 +725,8 @@ impl ImportCheck<'_> {
             layouts.push(client_file::<LayoutFile>(files, &LayoutFile::path(name))?);
         }
         let windows = layouts.iter().flat_map(LayoutFile::windows);
+        let picks = file.score.picks();
+        let sides = picks.and_then(|picks| picks.sides.as_ref());
         let end = EndCounts {
             layouts: layouts.len(),
             windows: windows.clone().count(),
@@ -732,7 +734,8 @@ impl ImportCheck<'_> {
                 .filter(|window| window.text.as_ref().is_some_and(|text| text.id.is_some()))
                 .count(),
             rows: file.score.rows().len(),
-            icons: file.score.icons().map_or(0, |icons| icons.icons.len()),
+            icons: picks.map_or(0, |picks| picks.icons.len()),
+            sides: sides.map_or(0, |sides| sides.groups().len()),
             dropped: self.dropped(WindowDropCause::ALL, |loss| match loss {
                 ImportLoss::Window(window) => Some(window.cause),
                 _ => None,

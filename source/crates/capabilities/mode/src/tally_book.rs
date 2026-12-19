@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bevy_ecs::resource::Resource;
@@ -6,7 +7,7 @@ use campfire_names::{Filter, Filters};
 use campfire_players::{GainKind, ResourceBook};
 use campfire_sim::Capability;
 use campfire_units::UnitTypes;
-use campfire_values::{AnyOf, Names, NamesError, ResourceId, TagFilterData};
+use campfire_values::{AnyOf, NameId, Names, NamesError, ResourceId, TagFilterData};
 
 use crate::error::TallyError;
 use crate::tally_data::{ModeTalliesData, TallyCounts};
@@ -106,6 +107,14 @@ impl TallyBook {
     /// The tallies, by id.
     pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = &TallySpec> {
         self.0.iter()
+    }
+
+    /// The tallies of gains, which the players' resources total.
+    pub(crate) fn gains(&self) -> BTreeSet<TallyId> {
+        (self.0.iter().enumerate())
+            .filter(|(_, tally)| matches!(tally.counts, Counts::Earned { .. }))
+            .map(|(at, _)| TallyId::at(at))
+            .collect()
     }
 
     pub(crate) const fn len(&self) -> usize {

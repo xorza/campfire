@@ -321,6 +321,8 @@ pub enum ModeRefusal {
     SelfRelation,
     /// An action whose ranks are not those of the slot kind it goes in.
     SlotKindRanks,
+    /// A tally of gains to pause or to count again, which the players' resources total.
+    TallyOfGains,
     /// Timer data that is not `()`, a bool, an integer, a `Num`, a string, a unit, a position, or
     /// a list of units, bools, integers, `Num`s or strings.
     TimerData,
@@ -384,6 +386,7 @@ impl CapabilityRefusal for ModeRefusal {
             Self::RulesScript => "only the mode's own script ends the match or records a choice",
             Self::SelfRelation => "a team's relation to itself is friendly",
             Self::SlotKindRanks => "action's ranks are not its slot kind's",
+            Self::TallyOfGains => "a tally of gains counts for as long as the match runs",
             Self::TimerData => "timer data is not a value state can hold",
             Self::TooManySlots => "a unit holds at most 256 slots",
             Self::UnknownChoiceValue => "value is not one the choice offers",

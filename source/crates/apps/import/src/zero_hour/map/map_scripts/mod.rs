@@ -437,7 +437,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 160] = {
+    pub(crate) const RUN: [RunKind; 163] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, Comparison, Counter, Dialog, Flag, Int,
             KindOfParam, Music, ObjectPanelFlag, ObjectType, ObjectTypeList, Point, RadarEventType,
@@ -555,6 +555,9 @@ impl MapScripts {
             kind("map_reveal_all", &[Side]),
             kind("map_shroud_at_waypoint", &[Waypoint, Real, Side]),
             kind("map_shroud_all", &[Side]),
+            kind("disable_scoring", &[]),
+            kind("enable_scoring", &[]),
+            kind("player_exclude_from_score_screen", &[Side]),
             kind("map_reveal_all_perm", &[Side]),
             kind("map_reveal_all_undo_perm", &[Side]),
             kind(Self::REVEAL, &[Waypoint, Real, Side, RevealName]),

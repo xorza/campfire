@@ -919,6 +919,22 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 "draw_skybox_end" => {
                     ctx.set_stage(#{ sky: false });
                 }
+                // Counts units and buildings made, lost and killed no more, or again, and the money
+                // earned all along, as `ScoreKeeper` does (`enableScoring`).
+                "disable_scoring" | "enable_scoring" => {
+                    let counting = action.get("kind") == "enable_scoring";
+                    for tally in ["units_built", "units_lost", "units_destroyed",
+                                  "buildings_built", "buildings_lost", "buildings_destroyed"] {
+                        ctx.set_tally_counting(tally, counting);
+                    }
+                }
+                // (`setListInScoreScreen`)
+                "player_exclude_from_score_screen" => {
+                    let player = params.at(0).get("player");
+                    if player != () {
+                        ctx.set_score_shown(ctx.players[player], false);
+                    }
+                }
                 // For the player's team, the whole map: its cells explored, shrouded but for those it
                 // sees, or seen until an undo (`doRevealMapEntire`, `doShroudMapEntire`,
                 // `doRevealMapEntirePermanently`).

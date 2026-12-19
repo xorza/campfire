@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "4de5d427adc5591e0e44acd23f6a7dd2f44ea25da6d4ed19e0fddbe2d4285021"
-rules = "708e1052c0282d2fcb84895f98e36e1f107f3e06d147f442a4a48f27fb815daf"
+game = "3c29ee1046c0de32d98989dfc94fca6e3416d7507b2d430de039fe1045bf3d3c"
+rules = "ea137bc92282adc55929d8f85a176bc8e5d84e492fa2e195269bb4ae697f9e36"
 
 [map]
 heights = [270, 340]
@@ -148,6 +148,7 @@ windows = 117
 labels = 14
 rows = 8
 icons = 13
+sides = 6
 dropped = [1, 0, 2, 0, 1, 0, 8, 0, 9, 0, 0]
 
 [shell]
@@ -190,7 +191,7 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56275
-dropped = [1488, 30, 11, 7623, 13, 80]
+dropped = [1440, 30, 11, 7623, 13, 80]
 
 [fought]
 weapons = 307
@@ -1948,7 +1949,7 @@ pairs = 327895
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 133595648
+mode = 133595890
 ai = 0
 bot = 0
 

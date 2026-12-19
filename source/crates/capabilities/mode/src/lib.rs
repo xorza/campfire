@@ -520,6 +520,7 @@ impl Mode {
             walkers: world.get_resource::<ById<UnitType, Walker>>(),
             slots: world.resource::<ById<UnitType, ActionSlots>>(),
             bounty: world.resource::<BountyBook>().bounty().is_some(),
+            gains: world.resource::<TallyBook>().gains(),
             limits: Self::limits(world, &setup),
         };
         let book = ModeSpec::new(setup, load);

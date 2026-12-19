@@ -1738,14 +1738,14 @@ pub(crate) struct PanelCounts {
 }
 
 /// How many layouts the end's screens draw, how many windows they hold, how many of them show a
-/// text of the package's, how many rows the score screen fills and how many factions' icons its
-/// rows show, and how many windows of every layout the import drops or draws in part for each
-/// cause, in the order of `WindowDropCause::ALL` (09-zero-hour.md, A layout converts what the
-/// client draws).
+/// text of the package's, how many rows the score screen fills, how many factions' icons its rows
+/// show, how many sides it sums a mission's players by, and how many windows of every layout the
+/// import drops or draws in part for each cause, in the order of `WindowDropCause::ALL`
+/// (09-zero-hour.md, A layout converts what the client draws).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{layouts} layouts, {windows} windows, {labels} labels, {rows} rows, {icons} icons, \
-     dropped {:?}",
+     {sides} sides, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
@@ -1755,6 +1755,7 @@ pub(crate) struct EndCounts {
     pub(crate) labels: usize,
     pub(crate) rows: usize,
     pub(crate) icons: usize,
+    pub(crate) sides: usize,
     pub(crate) dropped: CauseCounts<{ WindowDropCause::ALL.len() }>,
 }
 

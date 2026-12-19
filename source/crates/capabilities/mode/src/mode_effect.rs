@@ -26,6 +26,8 @@ use crate::mode_sound_id::ModeSoundId;
 use crate::mode_world::ModeWorldCrate;
 use crate::save_asked::SaveAsked;
 use crate::spawn_group::SpawnGroup;
+use crate::tallies::Tallies;
+use crate::tally_id::TallyId;
 use crate::timer_id::TimerId;
 use crate::timers::{TimerStart, Timers};
 
@@ -60,6 +62,16 @@ pub(crate) enum ModeEffect {
     SetOut {
         player_slot: PlayerSlot,
         out: bool,
+    },
+    /// Shows `player_slot`'s score at the match's end, or leaves it out.
+    SetScoreShown {
+        player_slot: PlayerSlot,
+        shown: bool,
+    },
+    /// Whether `tally`, one the server counts, counts from now on.
+    SetTallyCounting {
+        tally: TallyId,
+        counting: bool,
     },
     /// Sets `slot`'s bounty share, 0 or more, of a mode of a `[bounty]`.
     SetBountyShare {
@@ -184,6 +196,12 @@ impl Effect for ModeEffect {
             }
             Self::SetRelation { a, b, relation } => {
                 world.relations_mut().set_keeping_vision(a, b, relation);
+            }
+            Self::SetScoreShown { player_slot, shown } => {
+                (world.resource_mut::<Tallies>()).set_shown(player_slot, shown);
+            }
+            Self::SetTallyCounting { tally, counting } => {
+                (world.resource_mut::<Tallies>()).set_counting(tally, counting);
             }
             Self::SetOut { player_slot, out } => {
                 let player = world.player_entity(player_slot);

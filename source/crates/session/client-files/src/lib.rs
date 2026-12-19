@@ -66,6 +66,7 @@ mod player_setting;
 mod radius_decal;
 mod ridden;
 mod scorch_marks;
+mod score_picks;
 mod selecting_file;
 mod set_match;
 mod settings_file;
@@ -126,7 +127,7 @@ pub use crate::death_wrecks::DeathWrecks;
 pub use crate::die_look::DieLook;
 pub use crate::effect_list::{EffectList, ListedSystem};
 pub use crate::effects_file::{EffectsFields, EffectsFile};
-pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
+pub use crate::end_file::{Banners, EndFile, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
     ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
     FogFileError, LayoutError, LobbyMenuError, MapPreviewError, MapWeatherError, OptionsMenuError,
@@ -190,6 +191,7 @@ pub use crate::player_setting::PlayerSetting;
 pub use crate::radius_decal::{RadiusDecal, RadiusDecalFields, SizedDecal};
 pub use crate::ridden::Ridden;
 pub use crate::scorch_marks::{ScorchCell, ScorchMarks};
+pub use crate::score_picks::{ScorePicks, ScoreSides, SideGroup};
 pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
 pub use crate::settings_file::SettingsFile;
