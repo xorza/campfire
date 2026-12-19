@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::cargo_vars;
 use crate::error::CheckError;
 
-/// Where the workspace's sources and its builds sit.
+/// Where the workspace's sources and its builds sit, and the packages it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BuildDirs {
     /// The workspace's root, `source/`, where each step runs.
@@ -15,6 +15,8 @@ pub(crate) struct BuildDirs {
     /// Cargo's target directory, absolute, as cargo resolves it for the caller: from a variable,
     /// a configuration's `build.target-dir` or its default, `target` in the workspace.
     pub(crate) target: PathBuf,
+    /// The name of each package of the workspace, sorted.
+    pub(crate) members: Vec<String>,
 }
 
 /// What `cargo metadata` says of the workspace: its target directory, and each package's name
@@ -22,7 +24,6 @@ pub(crate) struct BuildDirs {
 #[derive(Debug, Deserialize)]
 struct CargoMetadata {
     target_directory: PathBuf,
-    #[serde(default)]
     packages: Vec<MetadataPackage>,
 }
 
@@ -51,8 +52,8 @@ impl BuildDirs {
             .expect("the xtask's crate sits in `source/checks/`")
             .to_owned();
         let text = Self::metadata(&source)?;
-        let target = Self::target_of(&text).map_err(CheckError::MetadataJson)?;
-        Ok(Self { source, target })
+        let metadata: CargoMetadata = Json::parse(&text).map_err(CheckError::MetadataJson)?;
+        Ok(Self::of_metadata(source, metadata))
     }
 
     /// The workspace's crates with a `[[bench]]`, sorted, as `cargo metadata` lists them: the
@@ -88,10 +89,17 @@ impl BuildDirs {
         Ok(text.to_owned())
     }
 
-    /// The target directory of `metadata`, the JSON `cargo metadata` prints.
-    fn target_of(metadata: &str) -> Result<PathBuf, JsonError> {
-        let metadata: CargoMetadata = Json::parse(metadata)?;
-        Ok(metadata.target_directory)
+    /// The directories and the packages of `metadata`, whose workspace sits at `source`.
+    fn of_metadata(source: PathBuf, metadata: CargoMetadata) -> Self {
+        let mut members: Vec<String> = (metadata.packages.into_iter())
+            .map(|package| package.name)
+            .collect();
+        members.sort_unstable();
+        Self {
+            source,
+            target: metadata.target_directory,
+            members,
+        }
     }
 
     /// The packages of `metadata` with a target of the kind `bench`, sorted by name.
@@ -111,18 +119,27 @@ impl BuildDirs {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::PathBuf;
 
-    use crate::build_dirs::BuildDirs;
+    use campfire_codec::Json;
+
+    use crate::build_dirs::{BuildDirs, CargoMetadata};
 
     #[test]
-    fn the_target_directory_is_the_one_cargo_metadata_gives() {
-        let metadata = r#"{"packages":[],"target_directory":"/t/target","workspace_root":"/w"}"#;
+    fn the_target_directory_and_the_packages_are_those_cargo_metadata_gives() {
+        let metadata = r#"{"target_directory":"/t/target","workspace_root":"/w","packages":[
+            {"name":"z","targets":[]},{"name":"a","targets":[]}]}"#;
+        let metadata: CargoMetadata = Json::parse(metadata).unwrap();
         assert_eq!(
-            BuildDirs::target_of(metadata).unwrap(),
-            Path::new("/t/target")
+            BuildDirs::of_metadata(PathBuf::from("/w"), metadata),
+            BuildDirs {
+                source: PathBuf::from("/w"),
+                target: PathBuf::from("/t/target"),
+                members: vec!["a".to_owned(), "z".to_owned()],
+            }
         );
-        assert!(BuildDirs::target_of(r#"{"packages":[]}"#).is_err());
+        assert!(Json::parse::<CargoMetadata>(r#"{"packages":[]}"#).is_err());
+        assert!(Json::parse::<CargoMetadata>(r#"{"target_directory":"/t"}"#).is_err());
         // The packages of a bench target, by name, whatever other targets they hold.
         let packages = r#"{"target_directory":"/t","packages":[
             {"name":"z","targets":[{"kind":["lib"]},{"kind":["bench"]}]},
@@ -135,6 +152,7 @@ mod tests {
         assert!(dirs.source.is_absolute());
         assert_eq!(dirs.source.file_name().unwrap(), "source");
         assert!(dirs.target.is_absolute(), "{}", dirs.target.display());
+        assert!(dirs.members.iter().any(|name| name == "campfire-xtask"));
         let benched = dirs.benched().unwrap();
         assert!(
             benched.iter().any(|name| name == "campfire-sim"),

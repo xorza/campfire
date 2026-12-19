@@ -7,15 +7,15 @@ use campfire_platform::Background;
 use campfire_store::{DurableDir, DurableFile, InputFile};
 
 use crate::build_dirs::BuildDirs;
-use crate::build_step::{BuildStep, StepPace, StepPriority, StepProcess, StepWork};
+use crate::build_step::{BuildStep, StepPriority, StepProcess, StepWork};
 use crate::cargo_vars;
 use crate::error::StepError;
 
 /// The most bytes a copied file may hold: a release binary or its PDB.
 const COPIED_LEN_MAX: usize = 1 << 32;
 
-/// Runs a command's steps in turn, or one beside those after it, each with one line of its
-/// outcome and time, and a last line with the run's verdict.
+/// Runs a command's steps in turn, each with one line of its outcome and time, and a last line
+/// with the run's verdict.
 #[derive(Debug)]
 pub(crate) struct StepRunner<'d> {
     /// Whether CI runs the steps, which runs on past a failure so one run lists every failure; a
@@ -37,38 +37,19 @@ enum StepEnd<'s> {
 
 impl StepRunner<'_> {
     /// Runs `steps`, writing each one's line and the verdict to `out`: success when every step
-    /// passed or was skipped. A step beside the others has its line once the rest have ended, as
-    /// a local run that stops at a failure still waits for it.
+    /// passed or was skipped.
     pub(crate) fn run(&self, steps: &[BuildStep], out: &mut dyn Write) -> ExitStatus {
         let mut failed: Vec<&str> = Vec::new();
         // The names' column holds the longest, so each outcome stands under the one above it.
         let width = steps.iter().map(|step| step.name.len()).max().unwrap_or(0);
-        let mut beside: Vec<(&BuildStep, Instant, Child)> = Vec::new();
         for step in steps {
             let start = Instant::now();
-            let end = match &step.work {
-                StepWork::Process(process) if process.pace == StepPace::Beside => {
-                    match self.start(process) {
-                        Ok(child) => {
-                            beside.push((step, start, child));
-                            continue;
-                        }
-                        Err(error) => Err(error),
-                    }
-                }
-                _ => self.run_step(step),
-            };
+            let end = self.run_step(step);
             if !Self::report(step, width, start, &end, out) {
                 failed.push(&step.name);
                 if !self.ci {
                     break;
                 }
-            }
-        }
-        for (step, start, mut child) in beside {
-            let end = child.wait().map(StepEnd::of).map_err(StepError::Wait);
-            if !Self::report(step, width, start, &end, out) {
-                failed.push(&step.name);
             }
         }
         if failed.is_empty() {
@@ -103,6 +84,7 @@ impl StepRunner<'_> {
     fn run_step<'s>(&self, step: &'s BuildStep) -> Result<StepEnd<'s>, StepError> {
         match &step.work {
             StepWork::Process(process) => self.run_process(process),
+            StepWork::AtOnce(processes) => self.run_at_once(processes),
             StepWork::Copy { from, to } => {
                 let mut input = InputFile::stream(from, COPIED_LEN_MAX).map_err(StepError::Read)?;
                 DurableFile::write_with(to, &mut |output| io::copy(&mut input, output).map(drop))
@@ -126,6 +108,24 @@ impl StepRunner<'_> {
     fn run_process(&self, process: &StepProcess) -> Result<StepEnd<'static>, StepError> {
         let status = self.start(process)?.wait().map_err(StepError::Wait)?;
         Ok(StepEnd::of(status))
+    }
+
+    /// Runs `processes` at once, each to its end whatever the others came to: the first failure in
+    /// their order, or a pass.
+    fn run_at_once(&self, processes: &[StepProcess]) -> Result<StepEnd<'static>, StepError> {
+        // Every process starts before the first wait, or they run one by one.
+        let mut started = Vec::with_capacity(processes.len());
+        for process in processes {
+            started.push(self.start(process));
+        }
+        let mut end = Ok(StepEnd::Passed);
+        for child in started {
+            let ended = child.and_then(|mut child| child.wait().map_err(StepError::Wait));
+            if matches!(end, Ok(StepEnd::Passed)) {
+                end = ended.map(StepEnd::of);
+            }
+        }
+        end
     }
 
     /// Writes the line of `step`, started at `start`, which ended as `end`, its name in a column

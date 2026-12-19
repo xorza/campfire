@@ -20,6 +20,10 @@ soak = ["run", "--profile", "checks", "-p", "campfire-soak", "--"]
 # A bug report's replay by the verifier; cargo's own `report` takes that name (02-engine-core.md, No
 # alias takes a built-in's name).
 replay = ["run", "--profile", "checks", "-p", "campfire-verifier", "--bin", "campfire-verifier", "--", "report"]
+# The workspace's rules, which read its sources, its manifests and its documents, after a change of
+# documents alone: the rules' crate and its three dependencies are all it builds (02-engine-core.md,
+# The rules run alone).
+rules = ["nextest", "run", "--package", "campfire-rules", "--all-features", "--cargo-quiet", "--show-progress", "none"]
 # The MCP server, which Claude Code starts from the repository's `.mcp.json`, and the games its
 # `game_start` builds, fast or with the dev profile's asserts (02-engine-core.md, The MCP server
 # never builds itself).

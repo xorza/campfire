@@ -31,3 +31,49 @@ Where the time of a long working session went among the workspace's checks, and 
 - **One thread.** With the import kept and the check built, its run took 72 s, its build 15.8 s; from the kept import to its end, 56 s, its plays from about 16:07:39 to 16:08:31, one at a time, the base play's last 14 s the longest. Its peak resident memory was 357 MB.
 - **Every core.** With each play on a thread of its own, each reading the mode again: 37 s, its build 16.9 s, from the kept import to its end 20.1 s, at a peak of 3,987 MB.
 - **Script values.** A mode's compiled scripts and a script call's errors hold Rhai's values, which hold `Rc`s: rustc refused to send `ModeRead`, a `CheckError` or a `CheckFailure` across threads, naming `Rc<SmartString>`, `Rc<dyn Fn(NativeCallContext, …)>`, `dyn Variant` and `dyn Error`.
+
+## Two sessions of December
+
+Read on 19 December 2026 from the command logs of two working sessions, 14 to 19 December, each call's time from its request to its end.
+
+- **The checks' share.** 3,592 calls of the workspace's checks took 41.4 h of about 85 h worked; the 786 calls past a minute took 28.3 h of it.
+- **The Zero Hour check.** About 320 whole runs for 126 commits, a median of 59 s; a run by `--play` a median of 14 s.
+- **The rules after a document's change.** `cargo xtask test the_workspace_keeps_every_rule` ran 129 times, 1.36 h, a median of 6.4 s and 120 s at the 90th percentile, as it builds every test binary first.
+- **The gate.** 224 runs, 36 of them failed.
+
+## The build's disk
+
+Measured on 19 December 2026 at `ec435a899`, on a high-end laptop of 32 threads and 64 GB with two NVMe drives: the build of every test binary after a one-line change of `navigation`, one change after another with no pause.
+
+- **What it writes.** About 20 GB, nearly all of it test binaries linked again: the workspace's 108 executables hold 17 GB, over half of the client's 943 MB its debug info.
+- **On the system's drive, ext4.** 52, 73, 67 and 104 s, the drive at 74 to 81 °C, the processor about 70 % idle as 8 to 12 processes waited on the drive. A sequential write to it took 1.6 GB/s, then 0.39 GB/s in the next run.
+- **On the other drive, btrfs with zstd.** 24, 27, 30, 24 and 29 s, about 8 GB written each, at 39 °C.
+- **On the other drive, ext4.** 23, 28, 29, 27 and 29 s, about 20 GB written each, the drive at 37 °C at the start and 48 °C at the end.
+- **In memory, with no debug info.** 15 s, the build directory 17 GB.
+- **No debug info on the system's drive.** 9 GB written and 23 to 26 s from a cooler drive, but two allocation audits fail, as their budgets name inlined frames: `a_battle_of_the_rules_allocates_nothing_a_tick` and `reliable_messages_over_a_lossy_link_stay_in_their_budget`.
+- **Debug info apart or compressed, on the system's drive.** `split-debuginfo = "unpacked"` wrote 13 GB and took 39 to 40 s; the linker's zlib compression 11 GB and 26 to 37 s.
+- **Other builds on the other drive, after the same change.** The Zero Hour check 7.3 s, the lint 8.1 to 8.3 s, the tests of `harness` by `--in` 7 to 10 s.
+
+## The format
+
+Measured on 19 December 2026 at `ec435a899`. `cargo fmt --all` took 3.3 s in each of three runs, all of it on one core; a `cargo fmt` for each 1, 3, 6 or 11 of the 87 packages, all at once, 0.94 to 1.13 s.
+
+## The rules alone
+
+Measured on 19 December 2026 at `ec435a899`. Once built, `cargo nextest run -p campfire-rules --all-features` took 1.2 s for its 59 tests, 0.85 s of it the tests.
+
+## What each gate step caught
+
+Read on 19 December 2026 from the command logs of four working sessions, 9 to 19 December: each step's line of outcome in the output of a command, the gate's, a `check`'s, a `test`'s or a step's own, a log read twice counted twice.
+
+| Step | Lines | Failed |
+| --- | ---: | ---: |
+| `lint` | 2,792 | 1,382 |
+| `tests` | 2,098 | 996 |
+| `ship` | 182 | 2, one error in two runs |
+| `lan-build` | 299 | 0 |
+| `lan` | 499 | 2, a run of `cargo xtask lan` and a CI log |
+| `benches` | 413 | 2, both runs of `cargo benches` |
+
+- **Their time.** `lan` a median of 23.3 s, beside `ship`'s 10.0 s, `lan-build` 8.2 s, `benches` 2.6 s.
+- **The slow tests.** A whole run names 24 to 35 tests past 1 s, the longest 3.8 s, as they share the cores.

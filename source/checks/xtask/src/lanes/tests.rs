@@ -5,7 +5,7 @@ use campfire_store::InputFile;
 
 use crate::bench_jobs::BenchJobs;
 use crate::build_dirs::BuildDirs;
-use crate::build_step::{BuildStep, StepPace, StepPriority, StepVar, StepWork};
+use crate::build_step::{BuildStep, StepPriority, StepProcess, StepVar, StepWork};
 use crate::installed_targets::InstalledTargets;
 use crate::lanes::{GENERATING, Lanes};
 
@@ -13,15 +13,24 @@ fn dirs() -> BuildDirs {
     BuildDirs {
         source: PathBuf::from("w"),
         target: PathBuf::from("w").join("target"),
+        members: ["a", "b", "c", "d", "e"].map(str::to_owned).to_vec(),
     }
 }
 
-/// A step's program and each argument, as one line of text, or its name alone for a step of no
-/// process.
+/// A step's program and each argument, as one line of text, those of processes at once parted by
+/// ` & `, or its name alone for a step of no process.
 fn line(step: &BuildStep) -> String {
-    let StepWork::Process(process) = &step.work else {
-        return step.name.clone();
-    };
+    match &step.work {
+        StepWork::Process(process) => process_line(process),
+        StepWork::AtOnce(processes) => {
+            let lines: Vec<String> = processes.iter().map(process_line).collect();
+            lines.join(" & ")
+        }
+        _ => step.name.clone(),
+    }
+}
+
+fn process_line(process: &StepProcess) -> String {
     let mut words = vec![process.program.to_string_lossy().into_owned()];
     words.extend(
         process
@@ -30,11 +39,6 @@ fn line(step: &BuildStep) -> String {
             .map(|a| a.to_string_lossy().into_owned()),
     );
     words.join(" ")
-}
-
-/// Whether `step` runs beside the steps after it.
-fn beside(step: &BuildStep) -> bool {
-    matches!(&step.work, StepWork::Process(process) if process.pace == StepPace::Beside)
 }
 
 fn names(steps: &[BuildStep]) -> Vec<&str> {
@@ -57,7 +61,8 @@ fn a_check_formats_then_lints_and_ci_checks_the_format_and_the_lockfile() {
     assert_eq!(
         lines,
         [
-            "cargo fmt --all".to_owned(),
+            // Five packages, four to a process.
+            "cargo fmt -p a -p b -p c -p d & cargo fmt -p e".to_owned(),
             format!("{LINT} -- -D warnings")
         ]
     );
@@ -126,7 +131,6 @@ fn a_test_writes_the_generated_files_then_runs_the_tests_with_nextests_arguments
         "cargo nextest run -p campfire-import -p campfire-package-disk -p campfire-capabilities \
          --all-features --cargo-quiet --show-progress none"
     );
-    assert!(steps.iter().chain(&narrowed).all(|step| !beside(step)));
 }
 
 /// The packages a narrowed run builds beside its own are those whose tests nextest's profile
@@ -163,47 +167,24 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
             "fmt",
             "lint",
             "tests",
-            "benches",
-            "lan-build",
-            "lan",
             "ship",
             "cross x86_64-pc-windows-gnu"
         ]
     );
-    // The LAN match alone runs beside the steps after it.
-    let alongside: Vec<&str> = (steps.iter())
-        .filter(|step| beside(step))
-        .map(|step| step.name.as_str())
-        .collect();
-    assert_eq!(alongside, ["lan"]);
     // Every process of the gate runs in the background.
     assert!(
         (steps.iter())
             .filter(|step| matches!(step.work, StepWork::Process(_)))
             .all(|step| priority(step) == StepPriority::Background)
     );
-    let lan = PathBuf::from("w")
-        .join("target")
-        .join("debug")
-        .join(ExecutableName::of("campfire-lan-check"));
-    let run_root = PathBuf::from("w").join("target").join("lan-check");
     let lines: Vec<String> = steps.iter().map(line).collect();
     assert_eq!(lines[2], NEXTEST);
     assert_eq!(
         lines[3],
-        "cargo build --workspace --bench * --all-features --quiet --message-format=short"
-    );
-    assert_eq!(lines[4], "cargo lan-build --quiet --message-format=short");
-    assert_eq!(
-        lines[5],
-        format!("{} {}", lan.display(), run_root.display())
-    );
-    assert_eq!(
-        lines[6],
         "cargo clippy --keep-going --quiet --message-format=short -- -D warnings"
     );
     assert_eq!(
-        lines[7],
+        lines[4],
         "cargo clippy --workspace --all-targets --all-features --target x86_64-pc-windows-gnu \
          --keep-going --quiet --message-format=short -- -D warnings"
     );
@@ -219,8 +200,9 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
                 .to_owned()
         }
     );
-    // CI's gate takes no cross lint, starts with the lockfile's check, which a local gate holds
-    // none of, and every cargo command keeps the lockfile.
+    // CI's gate takes no cross lint, starts with the lockfile's check and ends with the build of
+    // the benches and the LAN check, which a local gate holds none of, and every cargo command
+    // keeps the lockfile.
     let ci = Lanes {
         ci: true,
         dirs: &dirs,
@@ -233,15 +215,30 @@ fn a_gate_runs_every_lane_and_lints_another_os_only_where_rustup_holds_it() {
             "fmt",
             "lint",
             "tests",
+            "ship",
             "benches",
             "lan-build",
-            "lan",
-            "ship"
+            "lan"
         ]
     );
-    // CI's runners hold few cores, which the LAN match's clock needs: every step runs in turn.
-    assert!(!steps.iter().any(beside));
     assert_eq!(line(&steps[0]), "git diff --exit-code -- Cargo.lock");
+    assert_eq!(
+        line(&steps[5]),
+        "cargo build --workspace --bench * --all-features --quiet --message-format=short --locked"
+    );
+    assert_eq!(
+        line(&steps[6]),
+        "cargo lan-build --quiet --message-format=short --locked"
+    );
+    let lan = PathBuf::from("w")
+        .join("target")
+        .join("debug")
+        .join(ExecutableName::of("campfire-lan-check"));
+    let run_root = PathBuf::from("w").join("target").join("lan-check");
+    assert_eq!(
+        line(&steps[7]),
+        format!("{} {}", lan.display(), run_root.display())
+    );
     for step in steps.iter().filter(|step| line(step).starts_with("cargo ")) {
         let text = line(step);
         assert_eq!(text.contains("--locked"), step.name != "fmt", "{text}");

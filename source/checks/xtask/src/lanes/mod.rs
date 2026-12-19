@@ -19,6 +19,10 @@ const EVERY_TARGET: [&str; 3] = ["--workspace", "--all-targets", "--all-features
 /// The targets of other OSes a local gate lints where rustup holds them, as CI lints each on its
 /// own runner.
 const CROSS_LINTED: [&str; 1] = ["x86_64-pc-windows-gnu"];
+/// The packages one `cargo fmt` of a local run formats, as rustfmt formats what it is given on one
+/// core: the workspace's took 3.3 s in one process and 1.0 s in one for each 3 to 11 packages
+/// (02-engine-core.md, The format runs on every core).
+const FORMATTED_PER_PROCESS: usize = 4;
 /// The packages whose tests write the generated files, which nextest's profile `generate` selects:
 /// a run narrowed to some packages builds these beside them, so its two steps build one selection
 /// and one set of units.
@@ -68,22 +72,16 @@ impl Lanes<'_> {
         }])
     }
 
-    /// Every check CI runs: in CI the lockfile, then the format, the lint, the tests, the build of
-    /// every bench and the LAN check, then the shipped build's lint and `cross`, which a local gate
-    /// runs beside the LAN match, as they write no binary the match starts (02-engine-core.md, The
-    /// gate lints beside the LAN match).
+    /// The format, the lint, the tests, the shipped build's lint and `cross`; in CI the lockfile
+    /// before them, and the build of every bench and the LAN check too (02-engine-core.md, The
+    /// LAN match and the benches' build are CI's).
     pub(crate) fn gate(&self, cross: Vec<BuildStep>) -> Vec<BuildStep> {
         let mut steps = Vec::from_iter(self.lockfile());
-        steps.extend([
-            self.fmt(),
-            self.lint(),
-            self.tests(&[], &[]),
-            self.benches(),
-        ]);
-        let [build, play] = self.lan();
-        steps.push(build);
-        steps.push(if self.ci { play } else { play.beside() });
-        steps.push(self.ship());
+        steps.extend([self.fmt(), self.lint(), self.tests(&[], &[]), self.ship()]);
+        if self.ci {
+            steps.push(self.benches());
+            steps.extend(self.lan());
+        }
         steps.extend(cross);
         steps
     }
@@ -173,13 +171,22 @@ impl Lanes<'_> {
         })
     }
 
-    /// `cargo fmt` of every member, which CI checks rather than writes.
+    /// `cargo fmt` of every member: a local run writes it, a few packages in each of several
+    /// processes; CI checks it, in one process, whose differences print whole.
     fn fmt(&self) -> BuildStep {
-        let mut args = words(["fmt", "--all"]);
         if self.ci {
-            args.push("--check".into());
+            return BuildStep::process("fmt", "cargo", words(["fmt", "--all", "--check"]));
         }
-        BuildStep::process("fmt", "cargo", args)
+        let members = &self.dirs.members;
+        assert!(!members.is_empty(), "the workspace holds no package");
+        let runs = members.chunks(FORMATTED_PER_PROCESS).map(|packages| {
+            let mut args = words(["fmt"]);
+            for name in packages {
+                args.extend(words(["-p", name.as_str()]));
+            }
+            args
+        });
+        BuildStep::at_once("fmt", "cargo", runs)
     }
 
     /// The lint of every target with every feature.
@@ -205,8 +212,8 @@ impl Lanes<'_> {
     }
 
     /// The build of every bench target, which runs none: the dev profile and the tests' features
-    /// build no unit the tests did not but the benches' own (02-engine-core.md, The gate builds
-    /// every bench).
+    /// build no unit the tests did not but the benches' own (02-engine-core.md, CI builds every
+    /// bench).
     fn benches(&self) -> BuildStep {
         let mut args = words(["build", "--workspace", "--bench", "*", "--all-features"]);
         args.extend(words(QUIET));

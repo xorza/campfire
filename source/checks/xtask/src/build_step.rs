@@ -8,16 +8,6 @@ pub(crate) struct BuildStep {
     pub(crate) work: StepWork,
 }
 
-/// How a process runs against the steps after it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StepPace {
-    /// It ends before the next step starts.
-    InTurn,
-    /// Its process runs as the steps after it do, its output beside theirs, and its line comes
-    /// once they have ended: a step that mostly waits, as the LAN match on its clock.
-    Beside,
-}
-
 /// Which processor time a process takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StepPriority {
@@ -34,6 +24,9 @@ pub(crate) enum StepPriority {
 pub(crate) enum StepWork {
     /// A process: cargo, a program the workspace built, or a tool of the OS.
     Process(StepProcess),
+    /// Processes started at once, each waited for: the parts of one command that would run on one
+    /// core.
+    AtOnce(Vec<StepProcess>),
     /// A file copied whole, over the one `to` names.
     Copy { from: PathBuf, to: PathBuf },
     /// A directory made, with each directory above it that is missing.
@@ -48,7 +41,6 @@ pub(crate) struct StepProcess {
     pub(crate) program: OsString,
     pub(crate) args: Vec<OsString>,
     pub(crate) vars: Vec<StepVar>,
-    pub(crate) pace: StepPace,
     pub(crate) priority: StepPriority,
 }
 
@@ -57,6 +49,18 @@ pub(crate) struct StepProcess {
 pub(crate) struct StepVar {
     pub(crate) name: &'static str,
     pub(crate) value: &'static str,
+}
+
+impl StepProcess {
+    /// `program` with `args`, in the background.
+    fn new(program: impl Into<OsString>, args: impl IntoIterator<Item = OsString>) -> Self {
+        Self {
+            program: program.into(),
+            args: args.into_iter().collect(),
+            vars: Vec::new(),
+            priority: StepPriority::Background,
+        }
+    }
 }
 
 impl BuildStep {
@@ -68,23 +72,21 @@ impl BuildStep {
     ) -> Self {
         Self {
             name: name.into(),
-            work: StepWork::Process(StepProcess {
-                program: program.into(),
-                args: args.into_iter().collect(),
-                vars: Vec::new(),
-                pace: StepPace::InTurn,
-                priority: StepPriority::Background,
-            }),
+            work: StepWork::Process(StepProcess::new(program, args)),
         }
     }
 
-    /// This step run beside the steps after it; a step of no process runs in turn.
-    pub(crate) fn beside(mut self) -> Self {
-        let StepWork::Process(process) = &mut self.work else {
-            panic!("only a process runs beside others");
-        };
-        process.pace = StepPace::Beside;
-        self
+    /// The step `name` that runs `program` once with each of `runs`' arguments, all at once.
+    pub(crate) fn at_once(
+        name: impl Into<String>,
+        program: &str,
+        runs: impl IntoIterator<Item = Vec<OsString>>,
+    ) -> Self {
+        let processes = runs.into_iter().map(|args| StepProcess::new(program, args));
+        Self {
+            name: name.into(),
+            work: StepWork::AtOnce(processes.collect()),
+        }
     }
 
     /// This step at the user's priority; a step of no process takes none.

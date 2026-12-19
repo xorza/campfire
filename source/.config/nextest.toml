@@ -7,11 +7,12 @@ status-level = "fail"
 final-status-level = "slow"
 failure-output = "final"
 success-output = "never"
-# SLOW names a test past 1 s, the bound of AGENTS.md; in a full run the tests share the cores, so
-# the bound holds for a test alone, `--test-threads 1`. One that runs 30 s is stuck in a loop or a
+# SLOW names a test past 5 s. The bound of AGENTS.md, 1 s, holds for a test alone,
+# `--test-threads 1`: in a full run the tests share the cores, and about 35 pass 1 s each time, so
+# a name at 1 s said nothing; each test's time is in `junit.xml`. One that runs 30 s is stuck in a loop or a
 # wait, and nextest ends it, as libtest can end no test: a full run on shared cores took a test of
 # 1.9 s alone past 5 s, and CI's runners, 3.5 to 6 times slower, keep 30 s.
-slow-timeout = { period = "1s", terminate-after = 30 }
+slow-timeout = { period = "5s", terminate-after = 6 }
 
 # Each test's outcome and time, in `target/nextest/default/junit.xml`, so a run names the test that
 # ran past its bound.

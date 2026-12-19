@@ -150,8 +150,8 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   replication costs are asserted to the byte. Refused: a criterion `Measurement`
   of bytes, whose zero variance turns its plots off and whose number nothing compares.
 - **A test runs in 1 s or less.** `cargo xtask test` runs cargo-nextest for its per-test timing,
-  and `.config/nextest.toml` names a test past 1 s, so a slow test shows in the run instead of
-  slowing it. The swarm and the canary run their seeds in parallel through `threads`' `Parallel`,
+  which `junit.xml` keeps; the bound is a test's alone, as a full run shares the cores, and a run
+  names a test past 5 s. The swarm and the canary run their seeds in parallel through `threads`' `Parallel`,
   a seed on one thread at a time, which a log check scoped to its run allows, and each reserves
   every core while it runs (`threads-required = "num-cpus"`), as five of them at once with the
   rest of the suite oversubscribed the cores past the budget. Refused:

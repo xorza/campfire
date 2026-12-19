@@ -1,5 +1,4 @@
 use std::ffi::OsStr;
-use std::panic;
 use std::path::PathBuf;
 
 use campfire_common::ExitStatus;
@@ -23,6 +22,7 @@ fn a_process_starts_in_the_workspace_with_its_variables_and_the_resolved_target(
         let dirs = BuildDirs {
             source: PathBuf::from("/w"),
             target: PathBuf::from(target),
+            members: Vec::new(),
         };
         let command = StepRunner {
             ci: false,
@@ -110,6 +110,7 @@ fn a_local_run_stops_at_its_first_failure_and_ci_runs_on() {
     let dirs = BuildDirs {
         source: test_dir.root().to_owned(),
         target: test_dir.path("target"),
+        members: Vec::new(),
     };
     let mut out = Vec::new();
     let local = StepRunner {
@@ -164,51 +165,45 @@ fn a_local_run_stops_at_its_first_failure_and_ci_runs_on() {
     assert!(lines[2].starts_with("copy ok "), "{text}");
 }
 
-/// A step beside the others starts in its place and has its line once the steps after it end; a
-/// local run that stops at a failure still waits for it, and one that does not start fails in its
-/// place.
+/// Processes at once all run to their end, one's failure holding no other back, and the step
+/// fails with the first that failed.
 #[test]
-fn a_step_beside_the_others_reports_once_they_end() {
+fn processes_at_once_all_run_and_the_first_failure_is_the_steps() {
     let test_dir = TestDir::new();
     let dirs = BuildDirs {
         source: test_dir.root().to_owned(),
         target: test_dir.path("target"),
+        members: Vec::new(),
     };
     let local = StepRunner {
         ci: false,
         dirs: &dirs,
     };
-    let passes = || BuildStep::process("beside", "cargo", ["--version".into()]).beside();
-    let fails = || BuildStep::process("beside", "cargo", ["--no-such-flag".into()]).beside();
-    let dir = |name: &str| BuildStep {
-        name: "dir".to_owned(),
-        work: StepWork::MakeDir(test_dir.path(name)),
+    let new = |name: &str| {
+        ["new", "--quiet", "--vcs", "none", name]
+            .map(Into::into)
+            .to_vec()
     };
-
+    let fails = || vec!["--no-such-flag".into()];
     let mut out = Vec::new();
-    let steps = [passes(), dir("a"), dir("b")];
+    let steps = [BuildStep::at_once("both", "cargo", [new("a"), new("b")])];
     assert_eq!(local.run(&steps, &mut out), ExitStatus::Success);
-    assert_eq!(outcomes(&out), ["dir ok", "dir ok", "beside ok", "ok"]);
+    assert_eq!(outcomes(&out), ["both ok", "ok"]);
+    assert!(test_dir.exists("a/Cargo.toml"));
+    assert!(test_dir.exists("b/Cargo.toml"));
 
     let mut out = Vec::new();
-    let missing = BuildStep::process("missing", test_dir.path("no-such-program"), []);
-    let steps = [fails(), missing, dir("late")];
+    let steps = [BuildStep::at_once("two", "cargo", [fails(), new("c")])];
     assert_eq!(local.run(&steps, &mut out), ExitStatus::Failure);
-    assert_eq!(
-        outcomes(&out),
-        ["missing FAIL", "beside FAIL", "FAIL: missing, beside"]
-    );
-    assert!(!test_dir.exists("late"));
+    assert_eq!(outcomes(&out), ["two FAIL", "FAIL: two"]);
+    assert!(test_dir.exists("c/Cargo.toml"));
 
     let mut out = Vec::new();
-    let unstarted = BuildStep::process("beside", test_dir.path("no-such-program"), []).beside();
-    assert_eq!(
-        local.run(&[unstarted, dir("c")], &mut out),
-        ExitStatus::Failure
-    );
-    assert_eq!(outcomes(&out), ["beside FAIL", "FAIL: beside"]);
-    assert!(!test_dir.exists("c"));
-    // Only a process runs beside others.
-    let made = panic::catch_unwind(|| dir("d").beside());
-    assert!(made.is_err());
+    let steps = [BuildStep::at_once(
+        "none",
+        "no-such-program",
+        [fails(), fails()],
+    )];
+    assert_eq!(local.run(&steps, &mut out), ExitStatus::Failure);
+    assert_eq!(outcomes(&out), ["none FAIL", "FAIL: none"]);
 }
