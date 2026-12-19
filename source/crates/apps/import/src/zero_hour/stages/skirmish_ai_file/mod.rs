@@ -378,7 +378,7 @@ impl BaseCircle {
 impl AiValues {
     /// The values `skirmish` and `human`, the guards' of every player, give; an error naming the
     /// first it lacks.
-    fn of(skirmish: &SkirmishAi, human: &HumanAi) -> Result<Self, ZeroHourError> {
+    pub(crate) fn of(skirmish: &SkirmishAi, human: &HumanAi) -> Result<Self, ZeroHourError> {
         let num = |value: Option<f32>, name: &'static str| {
             let value = value.ok_or(ZeroHourError::SkirmishValue(name))?;
             game_float::to_num(value).map_err(|_| ZeroHourError::SkirmishValue(name))

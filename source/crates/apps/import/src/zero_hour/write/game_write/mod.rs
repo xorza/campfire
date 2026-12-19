@@ -105,7 +105,7 @@ use crate::zero_hour::stages::shell_import::options_import::OptionsSources;
 use crate::zero_hour::stages::shell_import::setup_import::SetupSources;
 use crate::zero_hour::stages::shell_import::{ShellImport, ShellSources};
 use crate::zero_hour::stages::shortcut_import::ShortcutImport;
-use crate::zero_hour::stages::skirmish_ai_file::{SkirmishAiFile, SkirmishAiSources};
+use crate::zero_hour::stages::skirmish_ai_file::{AiValues, SkirmishAiFile, SkirmishAiSources};
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
 use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
@@ -539,6 +539,7 @@ impl<'r> GameWrite<'r> {
         };
         let mut paths = BTreeMap::<MapName, ArchivePath>::new();
         let mut bridge_models = BridgeModels::default();
+        let ai = AiValues::of(&game.ai.skirmish, &game.ai.human)?;
         for (place, map) in self.install.maps().into_iter().enumerate() {
             let name = ImportName::of(map.dir.as_bytes()).map()?;
             if let Some(first) = paths.insert(name.clone(), map.path.clone()) {
@@ -612,6 +613,7 @@ impl<'r> GameWrite<'r> {
                 road_textures: &road_textures,
                 water: &water,
                 water_texture,
+                ai: &ai,
             };
             let imported = MapImport::new(&file, sources).map_err(in_map)?;
             self.writer

@@ -311,11 +311,23 @@ type = "bool_list"
 [state.map_ai_next]
 type = "int_list"
 
-[state.map_ai_queued]
-type = "bool"
+[state.map_ai_timer]
+type = "int_list"
+
+[state.map_ai_seconds]
+type = "int_list"
+
+[state.map_ai_due]
+type = "int"
 
 [state.map_ai_queue]
 type = "int_list"
 
 [state.map_ai_trained]
+type = "int_list"
+
+[state.map_ai_priority]
+type = "int_list"
+
+[state.map_ai_checks]
 type = "int_list"

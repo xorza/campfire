@@ -1570,7 +1570,12 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
             owner: "The_Player".to_owned(),
             units: vec![units("Humvee", 1, 2), units("Ghost", 0, 1)],
             priority: 5,
+            priority_rise: 2,
+            priority_fall: 1,
             most_instances: 3,
+            production_condition: "Make".to_owned(),
+            executes_actions_on_create: true,
+            auto_reinforce: true,
             recruitable: true,
             home: "Gate".to_owned(),
             initial_idle_frames: 300,
@@ -1588,6 +1593,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
             owner: "The_Player".to_owned(),
             units: vec![units("Humvee", 0, 1)],
             most_instances: 5,
+            production_condition: "Missing".to_owned(),
             singleton: true,
             origin: "Nowhere".to_owned(),
             ..TeamTemplate::default()
@@ -1700,18 +1706,31 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
             }),
             ai: Some(TeamAi {
                 priority: 5,
+                rise: 2,
+                fall: 1,
                 recruitable: true,
                 home: Some(0),
                 idle_frames: Some(300),
+                condition: Some(0),
+                acts: true,
+                most_instances: 3,
+                reinforces: true,
             }),
             ..base("Wave")
         }
     );
+    // Guard's conditions are of a script no list holds.
     let unbuilt = Some(TeamAi {
         priority: 0,
+        rise: 0,
+        fall: 0,
         recruitable: false,
         home: None,
         idle_frames: None,
+        condition: None,
+        acts: false,
+        most_instances: 5,
+        reinforces: false,
     });
     let delivered = Some(TeamReinforcement {
         origin: None,

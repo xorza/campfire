@@ -6,6 +6,7 @@ use campfire_declarations::SectionReaders;
 use campfire_units::{GroundError, MetricData};
 
 use super::*;
+use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
@@ -95,6 +96,7 @@ fn objects() -> ObjectIni {
 struct MapFixture {
     rules: ZeroHourRules,
     object_looks: BTreeMap<DeclaredName, ObjectLook>,
+    ai: AiValues,
 }
 
 impl MapFixture {
@@ -104,6 +106,8 @@ impl MapFixture {
         };
         rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
         rules.roads.read(ROADS.as_bytes()).unwrap();
+        rules.ai.read(AI_DATA.as_bytes()).unwrap();
+        let ai = AiValues::of(&rules.ai.skirmish, &rules.ai.human).unwrap();
         let object_looks = ["oak", "rock", "rockred", "bush"].map(|look| {
             (
                 DeclaredName::new(look).unwrap(),
@@ -113,6 +117,7 @@ impl MapFixture {
         Self {
             rules,
             object_looks: object_looks.into(),
+            ai,
         }
     }
 
@@ -151,6 +156,7 @@ impl MapFixture {
             bridge_look: &DeclaredName::new("bridges_0").unwrap(),
             water: &WaterTransparency::default(),
             water_texture: None,
+            ai: &self.ai,
         };
         MapImport::new(file, sources)
     }
@@ -1012,9 +1018,15 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
     let convoy = TeamEntry {
         ai: Some(TeamAi {
             priority: 0,
+            rise: 0,
+            fall: 0,
             recruitable: false,
             home: None,
             idle_frames: None,
+            condition: None,
+            acts: false,
+            most_instances: 0,
+            reinforces: false,
         }),
         ..entry("Convoy", "player_1", Some(0), vec![1])
     };
@@ -1022,8 +1034,7 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         file.teams,
         [convoy, entry("Wild", "neutral", None, vec![2])]
     );
-    // A side's default team's buildings are its player's; the delay and the recruit radius are
-    // the game's defaults, as the fixture's install gives no `AIData`.
+    // A side's default team's buildings are its player's; the values are the game's `AIData`'s.
     let entry = |builds, unit| BuildListEntry {
         player: 0,
         unit_type: declared("americatankcrusader"),
@@ -1036,8 +1047,7 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
     assert_eq!(
         file.ai,
         Some(AiEntry {
-            rebuild_delay_ms: 10_000,
-            recruit_radius: Num::ZERO,
+            values: fixture.ai,
             bases: vec![entry(Some(2), Some(3)), entry(None, None)],
         })
     );

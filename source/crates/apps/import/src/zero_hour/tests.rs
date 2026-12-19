@@ -107,6 +107,7 @@ use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
+use crate::zero_hour::stages::skirmish_ai_file::AiValues;
 use crate::zero_hour::stages::skirmish_start::SkirmishStart;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
@@ -1326,6 +1327,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         bridge_look: &DeclaredName::new("bridges_0").unwrap(),
         water: &WaterTransparency::default(),
         water_texture: None,
+        ai: &AiValues::of(&rules.ai.skirmish, &rules.ai.human).unwrap(),
     };
     let expected = MapImport::new(&file, sources).unwrap();
     assert_eq!(

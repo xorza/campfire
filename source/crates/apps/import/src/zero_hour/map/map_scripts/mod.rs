@@ -36,6 +36,7 @@ use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, 
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::stages::production_import::script_button::ScriptButton;
 use crate::zero_hour::stages::production_import::script_press::ScriptPress;
+use crate::zero_hour::stages::skirmish_ai_file::AiValues;
 
 pub(crate) mod scene_stage;
 pub(crate) mod script_cues;
@@ -322,29 +323,50 @@ pub(crate) struct TeamMember {
 
 /// How a side builds and recruits a team of its own, as `TeamTemplateInfo` gives `AIPlayer` and
 /// `Team::tryToRecruit` its values: its production priority, which a recruit's team must pass,
-/// whether another team may recruit its units, the place among the map's waypoints of its home,
-/// none for none, and the frames its build may take, none below 1 (campaign.md, A side builds and
-/// recruits its teams).
+/// and what a success adds to it and a failure takes from it; whether another team may recruit
+/// its units; the place among the map's waypoints of its home, none for none; the frames its
+/// build may take, none below 1; the place of the script whose conditions let its side build it,
+/// none for none, as `findScriptByName` finds it, and whether its actions run for the team as it
+/// is built and while its members idle; the most instances its side builds; and whether its side
+/// reinforces it (campaign.md, A side builds and recruits its teams; campaign.md, A side builds
+/// the team its conditions call for).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TeamAi {
     pub(crate) priority: i64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(crate) rise: i64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(crate) fall: i64,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(crate) recruitable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) home: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) idle_frames: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) condition: Option<i64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) acts: bool,
+    pub(crate) most_instances: i64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) reinforces: bool,
 }
 
-/// What the mode plays a map's computer sides by, as `AIData` gives `AIPlayer` its values: how
-/// long a build list's entry waits after its building fell before it builds it again,
-/// `RebuildDelayTimeSeconds`, how far a recruit of a team's build may stand from its home,
-/// `MaxRecruitRadius`, and the entries of the sides' build lists, by side, then in each list's
-/// order.
+/// Whether `value` is 0, which a field of a number left out holds.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's `skip_serializing_if` passes a reference"
+)]
+const fn is_zero(value: &i64) -> bool {
+    *value == 0
+}
+
+/// What the mode plays a map's computer sides by: the values `AIData` gives `AIPlayer`, as a
+/// skirmish's bot reads them, and the entries of the sides' build lists, by side, then in each
+/// list's order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct AiEntry {
-    pub(crate) rebuild_delay_ms: i64,
-    pub(crate) recruit_radius: Num,
+    pub(crate) values: AiValues,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) bases: Vec<BuildListEntry>,
 }
@@ -526,7 +548,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 207] = {
+    pub(crate) const RUN: [RunKind; 210] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
             CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam,
@@ -601,6 +623,9 @@ impl MapScripts {
             kind("build_team", &[Team]),
             kind("recruit_team", &[Team, Real]),
             kind("team_available_for_recruitment", &[Team, Boolean]),
+            kind("team_increase_priority", &[Team]),
+            kind("team_decrease_priority", &[Team]),
+            kind("set_base_construction_speed", &[Side, Int]),
             kind("player_set_ranklevellimit", &[Int]),
             kind("object_allow_bonuses", &[Boolean]),
             kind(Self::WRECK_TIME, &[Real]),
@@ -955,12 +980,16 @@ impl MapScripts {
     /// tunnels, as `map_sequences` and `map_tunnelers` read them; and of each entry of the sides'
     /// build lists its building, its builds left, the frame its building fell at, the frame it was
     /// ordered at and its builder, and whether each player may not build its base; and whether
-    /// each player may build its units, the frame its side next fills its teams' orders at,
-    /// whether a side builds or recruits a team, the teams it builds and recruits, as
-    /// `map_queue_read` reads them, and each unit a train made with its factory, by their ids, for
-    /// the next frame to hand out (09-zero-hour.md, The scripts' memory is the mode's state;
-    /// campaign.md, A team is its prototype's newest instance; campaign.md, A side builds by its
-    /// build list; campaign.md, A side builds and recruits its teams).
+    /// each player may build its units, the frames of its side's delays, of its orders' next fill
+    /// and of its team timer, each a frame while it may build its units and the frames left while
+    /// not, as `map_ai_paused` keeps them, and its seconds between teams, the frame its sides'
+    /// pass is next due at, the teams they build and recruit, as `map_queue_read` reads them, each
+    /// unit a train made with its factory, by their ids, for the next frame to hand out, and of
+    /// each team its production priority and the frame its conditions next let it be built at
+    /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
+    /// prototype's newest instance; campaign.md, A side builds by its build list; campaign.md, A
+    /// side builds and recruits its teams; campaign.md, A side builds the team its conditions call
+    /// for).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
         let field = |kind| StateFieldDecl {
             decl: StateDecl::new(kind, None).expect("a type's zero is its default"),
@@ -997,9 +1026,13 @@ impl MapScripts {
             ("map_bases_off", StateType::BoolList),
             ("map_units_on", StateType::BoolList),
             ("map_ai_next", StateType::IntList),
-            ("map_ai_queued", StateType::Bool),
+            ("map_ai_timer", StateType::IntList),
+            ("map_ai_seconds", StateType::IntList),
+            ("map_ai_due", StateType::Int),
             ("map_ai_queue", StateType::IntList),
             ("map_ai_trained", StateType::IntList),
+            ("map_ai_priority", StateType::IntList),
+            ("map_ai_checks", StateType::IntList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -1509,12 +1542,19 @@ impl MapScripts {
             starts_full: template.starts_full,
             transports_exit: template.transports_exit,
         });
+        let condition = first(&resolve.scripts, &template.production_condition);
         let ai = base.player.map(|_| TeamAi {
             priority: i64::from(template.priority),
+            rise: i64::from(template.priority_rise),
+            fall: i64::from(template.priority_fall),
             recruitable: template.recruitable,
             home: waypoint(&template.home),
             idle_frames: (template.initial_idle_frames >= 1)
                 .then(|| i64::from(template.initial_idle_frames)),
+            condition,
+            acts: template.executes_actions_on_create,
+            most_instances: i64::from(template.most_instances),
+            reinforces: template.auto_reinforce,
         });
         TeamEntry {
             singleton: template.singleton,

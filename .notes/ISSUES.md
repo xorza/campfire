@@ -27,3 +27,4 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Import.** A mission's score screen draws the multiplayer backdrop, where the original draws its player's faction's own, `ScoreScreenImage`.
 - **Import.** A mission's players take random colors each match, where each side of the original's map names its own by `playerColor`.
 - **Zero Hour.** `PLAYER_DISABLE_UNIT_CONSTRUCTION` of a side a person plays bars nothing, where `Player::allowedToBuild` refuses its trains of every type that is no structure until `PLAYER_ENABLE_UNIT_CONSTRUCTION`.
+- **Zero Hour.** A computer side's base pass runs at each 2 s of the map's frames, where `AIPlayer::doBaseBuilding` runs it 2 s after its last, and at once after a building of its side completes or a unit it trained comes out.

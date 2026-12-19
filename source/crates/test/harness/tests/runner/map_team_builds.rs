@@ -99,11 +99,18 @@ name = "Elite"
 position = [8, -8]
 "#;
 
-/// Guards, of Posted, at priority 1, whose units no team recruits, and Elite, of Elite, at
-/// priority 9, whose units a team of a higher priority may recruit.
+/// Guards, of Posted, at priority 1, whose units no team recruits, which a success raises by 4 and
+/// a failure lowers by 2, and Elite, of Elite, at priority 9, whose units a team of a higher
+/// priority may recruit.
 const GUARD_TEAMS: &str = ", { name = \"Guards\", team = \"player_2\", player = 1, units = [3], \
-     ai = { priority = 1 } }, { name = \"Elite\", team = \"player_2\", player = 1, units = [4], \
-     ai = { priority = 9, recruitable = true } }";
+     ai = { priority = 1, rise = 4, fall = 2, most_instances = 1 } }, { name = \"Elite\", \
+     team = \"player_2\", player = 1, units = [4], \
+     ai = { priority = 9, recruitable = true, most_instances = 1 } }";
+
+/// Pair, Enemy's team of one trooper, of no home, at priority 3, which Wanted lets its side build.
+const PAIR: &str = ", { name = \"Pair\", team = \"player_2\", player = 1, units = [], \
+     members = [{ unit_type = \"trooper\", least = 1, most = 1 }], \
+     ai = { priority = 3, condition = 1, most_instances = 1 } }";
 
 /// The field's scripts and Enemy's teams of a match.
 #[derive(Debug, Clone, Copy)]
@@ -118,14 +125,41 @@ struct Field<'a> {
     guards: bool,
     /// Whether Squad's home is Home, else none.
     home: bool,
+    /// The keys of Squad's AI past its priority, home and build's time.
+    squad: &'a str,
+    /// The places of the map's units on Squad.
+    squad_units: &'a str,
+    /// Whether Pair stands among Enemy's teams, after Guards and Elite.
+    pair: bool,
+    /// What Wanted, the script of no run of its own whose conditions hold, runs.
+    wanted: &'a str,
+}
+
+impl Default for Field<'_> {
+    fn default() -> Self {
+        Self {
+            actions: "",
+            least: 1,
+            idle_frames: None,
+            guards: false,
+            home: true,
+            squad: "",
+            squad_units: "[]",
+            pair: false,
+            wanted: "",
+        }
+    }
 }
 
 impl Field<'_> {
-    /// Its script, which runs `actions` in its first frame; Squad, Enemy's team of troopers,
+    /// Its scripts, Start, which runs `actions` in its first frame, and Wanted, inactive, whose
+    /// conditions hold, which runs `wanted`, and of its counter; Squad, Enemy's team of troopers,
     /// `least` required, at priority 5, whose build takes at most `idle_frames` frames, of home
-    /// Home where it holds one, and Guards and Elite where it holds them; and Enemy's build list
-    /// of Barracks and a barracks yet to build at (-6, -18), whose middle is (0, -11), and whose
-    /// recruits come from within 100 m.
+    /// Home where it holds one, and of the keys `squad`; Guards and Elite where it holds them;
+    /// Pair where it holds it; and Enemy's build list of Barracks and a barracks yet to build at
+    /// (-6, -18), whose middle is (0, -11), and its AI's values: its recruits come from within
+    /// 100 m, and its team timer runs 10 s, halved above 1000 money and doubled below 50, and it
+    /// builds a team once it holds half its cost.
     fn data(self) -> String {
         let Self {
             actions,
@@ -133,23 +167,34 @@ impl Field<'_> {
             idle_frames,
             guards,
             home,
+            squad,
+            squad_units,
+            pair,
+            wanted,
         } = self;
         let frames =
             idle_frames.map_or(String::new(), |frames| format!(", idle_frames = {frames}"));
         let most = least.max(2);
-        let more = if guards { GUARD_TEAMS } else { "" };
+        let guards = if guards { GUARD_TEAMS } else { "" };
+        let pair = if pair { PAIR } else { "" };
         let home = if home { ", home = 0" } else { "" };
         format!(
-            "counters = 0\nflags = 0\nnames = 0\nsounds = []\ngroups = []\n\
-         teams = [{{ name = \"Squad\", team = \"player_2\", player = 1, units = [], \
+            "counters = 1\nflags = 0\nnames = 0\nsounds = []\ngroups = []\n\
+         teams = [{{ name = \"Squad\", team = \"player_2\", player = 1, units = {squad_units}, \
          members = [{{ unit_type = \"trooper\", least = {least}, most = {most} }}], \
-         ai = {{ priority = 5{home}{frames} }} }}{more}]\n\n\
-         [ai]\nrebuild_delay_ms = 1000\nrecruit_radius = 100\nbases = [\
+         ai = {{ priority = 5{home}{frames}{squad} }} }}{guards}{pair}]\n\n\
+         [ai]\nvalues = {{ rebuild_delay_s = 1, recruit_radius = \"100\", team_s = \"10\", \
+         wealthy = \"1000\", poor = \"50\", teams_wealthy_rate = \"2\", \
+         teams_poor_rate = \"0.5\", team_resources_to_start = \"0.5\" }}\nbases = [\
          {{ player = 1, unit_type = \"barracks\", point = [6, -4], angle = 0, unit = 0 }}, \
          {{ player = 1, unit_type = \"barracks\", point = [-6, -18], angle = 0 }}]\n\n\
          [[scripts]]\nname = \"Start\"\nactive = true\none_shot = true\nsubroutine = false\n\
          levels = [true, true, true]\ndelay_frames = 0\n\
          conditions = [[{{ kind = \"condition_true\" }}]]\nactions = [{actions}]\n\
+         actions_false = []\n\n\
+         [[scripts]]\nname = \"Wanted\"\nactive = false\none_shot = false\nsubroutine = false\n\
+         levels = [true, true, true]\ndelay_frames = 0\n\
+         conditions = [[{{ kind = \"condition_true\" }}]]\nactions = [{wanted}]\n\
          actions_false = []\n"
         )
     }
@@ -157,6 +202,8 @@ impl Field<'_> {
 
 /// `BUILD_TEAM` of Squad.
 const BUILD: &str = "{ kind = \"build_team\", params = [{ team = 0 }] }";
+/// Squad's keys of a team Wanted lets its side build, one at a time.
+const WANTED: &str = ", condition = 1, most_instances = 1";
 /// `PLAYER_ENABLE_UNIT_CONSTRUCTION` of Enemy.
 const ALLOW: &str = "{ kind = \"player_enable_unit_construction\", params = [{ player = 1 }] }";
 
@@ -254,10 +301,7 @@ fn a_recruit_takes_its_players_units_of_no_team_but_the_unrecruitable_and_starts
     let recruit = "{ kind = \"recruit_team\", params = [{ team = 0 }, 0] }";
     let mut play = TeamMatch::start(Field {
         actions: recruit,
-        least: 1,
-        idle_frames: None,
-        guards: false,
-        home: true,
+        ..Field::default()
     });
     let idle = play.id("Idle");
     play.play(0);
@@ -265,7 +309,7 @@ fn a_recruit_takes_its_players_units_of_no_team_but_the_unrecruitable_and_starts
     assert_eq!(play.ints("map_team_starts"), [0, 1]);
     assert_eq!(play.ints("map_team_slots"), [0, 1]);
     assert_eq!(play.ints("map_team_states"), [0]);
-    assert_eq!(play.ints("map_ai_queue"), [0, 0, 1, 0, 0]);
+    assert_eq!(play.ints("map_ai_queue"), [0, 0, 1, 0, 0, -1, 0]);
     play.play(280);
     assert_eq!(play.ints("map_team_states"), [0]);
     play.play(330);
@@ -275,10 +319,8 @@ fn a_recruit_takes_its_players_units_of_no_team_but_the_unrecruitable_and_starts
     // Of no home, Squad gathers Idle at the middle of Enemy's build list, 3 m off.
     let mut play = TeamMatch::start(Field {
         actions: recruit,
-        least: 1,
-        idle_frames: None,
-        guards: false,
         home: false,
+        ..Field::default()
     });
     play.play(150);
     assert_eq!(play.ints("map_team_states"), [1]);
@@ -296,10 +338,8 @@ fn a_recruit_passes_teams_of_its_priority_or_above_and_those_closed_until_a_scri
     let actions = format!("{recruit}, {open}, {recruit}");
     let mut play = TeamMatch::start(Field {
         actions: recruit,
-        least: 1,
-        idle_frames: None,
         guards: true,
-        home: true,
+        ..Field::default()
     });
     let [idle, posted, elite] = ["Idle", "Posted", "Elite"].map(|name| play.id(name));
     play.play(0);
@@ -308,17 +348,18 @@ fn a_recruit_passes_teams_of_its_priority_or_above_and_those_closed_until_a_scri
     assert_eq!(play.ints("map_team_slots"), [0, 1, 2, 3]);
     let mut play = TeamMatch::start(Field {
         actions: &actions,
-        least: 1,
-        idle_frames: None,
         guards: true,
-        home: true,
+        ..Field::default()
     });
     play.play(0);
     assert_eq!(play.ints("map_unit_ids"), [posted, idle, elite]);
     assert_eq!(play.ints("map_team_starts"), [0, 1, 2, 3]);
     assert_eq!(play.ints("map_team_slots"), [0, 2, 2, 3]);
     assert_eq!(play.ints("map_team_states"), [0, 0, 1]);
-    assert_eq!(play.ints("map_ai_queue"), [0, 0, 1, 0, 0, 1, 0, 1, 0, 0]);
+    assert_eq!(
+        play.ints("map_ai_queue"),
+        [0, 0, 1, 0, 0, -1, 0, 1, 0, 1, 0, 0, -1, 0]
+    );
 }
 
 #[test]
@@ -331,21 +372,20 @@ fn a_build_waits_for_its_sides_units_then_recruits_what_it_can_and_trains_the_re
     let actions = format!("{BUILD}, {ALLOW}, {BUILD}");
     let mut play = TeamMatch::start(Field {
         actions: &actions,
-        least: 1,
-        idle_frames: None,
-        guards: false,
-        home: true,
+        ..Field::default()
     });
     let idle = play.id("Idle");
     play.play(0);
     assert_eq!(play.ints("map_team_slots"), [0, 1]);
     assert_eq!(play.ints("map_unit_ids"), [idle]);
     let barracks = play.id("Barracks");
-    // Squad's instance 0, queued at 0, not ready, a script's; its required order of member 0 needs
-    // 1 and has it; its other needs 1 and trains at Barracks, ordered at 0.
+    // Squad's instance 0, queued at 0, not ready, a script's, no reinforcement; its required order
+    // of member 0 needs 1 and has it; its other needs 1 and trains at Barracks, ordered at 0.
     assert_eq!(
         play.ints("map_ai_queue"),
-        [0, 0, 0, 1, 2, 0, 1, 1, 1, -1, -1, 0, 0, 1, 0, barracks, 0]
+        [
+            0, 0, 0, 1, 0, -1, 2, 0, 1, 1, 1, -1, -1, 0, 0, 1, 0, barracks, 0
+        ]
     );
     play.play(60);
     let troopers = play.troopers();
@@ -372,8 +412,7 @@ fn a_build_past_its_time_short_of_its_least_gives_its_units_back_and_drops_its_i
         actions: &actions,
         least: 3,
         idle_frames: Some(10),
-        guards: false,
-        home: true,
+        ..Field::default()
     });
     let idle = play.id("Idle");
     let barracks = play.id("Barracks");
@@ -381,7 +420,7 @@ fn a_build_past_its_time_short_of_its_least_gives_its_units_back_and_drops_its_i
     assert_eq!(play.ints("map_unit_ids"), [idle]);
     assert_eq!(
         play.ints("map_ai_queue"),
-        [0, 0, 0, 1, 1, 0, 1, 3, 1, barracks, 0]
+        [0, 0, 0, 1, 0, -1, 1, 0, 1, 3, 1, barracks, 0]
     );
     play.play(10);
     assert_eq!(play.ints("map_team_slots"), [0, 1]);
@@ -393,4 +432,127 @@ fn a_build_past_its_time_short_of_its_least_gives_its_units_back_and_drops_its_i
     play.play(60);
     assert_eq!(play.troopers().len(), 3);
     assert_eq!(play.ints("map_unit_ids"), Vec::<i64>::new());
+}
+
+#[test]
+fn a_side_builds_the_team_of_the_highest_priority_its_conditions_call_for_as_its_timer_ends() {
+    // Enemy's units allowed at frame 0, its team timer of 2 frames ends at frame 1, when Wanted's
+    // conditions hold for Squad, at priority 5, and Pair, at 3: Squad is built, behind the queue,
+    // and recruits Idle and trains its other, and the timer runs again, 10 s at 100 money. At its
+    // end Squad holds its most instances, so Pair is built.
+    let field = Field {
+        actions: ALLOW,
+        squad: WANTED,
+        pair: true,
+        ..Field::default()
+    };
+    let mut play = TeamMatch::start(field);
+    let barracks = play.id("Barracks");
+    play.play(0);
+    assert_eq!(play.ints("map_ai_queue"), Vec::<i64>::new());
+    assert_eq!(play.ints("map_ai_timer")[1], 1);
+    play.play(1);
+    // Squad's instance 0, queued at 1, its side's, as the build of a script's.
+    assert_eq!(
+        play.ints("map_ai_queue"),
+        [
+            0, 1, 0, 0, 0, -1, 2, 0, 1, 1, 1, -1, -1, 0, 0, 1, 0, barracks, 1
+        ]
+    );
+    assert_eq!(play.ints("map_ai_timer")[1], 1 + 300);
+    play.play(300);
+    assert_eq!(play.ints("map_team_slots"), [0, 1, 1]);
+    play.play(301);
+    assert_eq!(play.ints("map_team_slots"), [0, 1, 2]);
+    // Above 1000 money the timer halves, 150 frames; below 50 it doubles, 600.
+    for (money, frames) in [(2000, 150), (30, 600)] {
+        let money =
+            format!("{{ kind = \"player_set_money\", params = [{{ player = 1 }}, {money}] }}");
+        let actions = format!("{money}, {ALLOW}");
+        let mut play = TeamMatch::start(Field {
+            actions: &actions,
+            ..field
+        });
+        play.play(1);
+        assert_eq!(play.ints("map_team_slots"), [0, 1, 1]);
+        assert_eq!(play.ints("map_ai_timer")[1], 1 + frames);
+    }
+}
+
+#[test]
+fn a_teams_priority_rises_by_its_success_and_falls_by_its_failure() {
+    // Guards, at 1, rises 4 twice and falls 2: 7; Squad and Elite keep 5 and 9.
+    let rise = "{ kind = \"team_increase_priority\", params = [{ team = 1 }] }";
+    let fall = "{ kind = \"team_decrease_priority\", params = [{ team = 1 }] }";
+    let actions = format!("{rise}, {rise}, {fall}");
+    let mut play = TeamMatch::start(Field {
+        actions: &actions,
+        guards: true,
+        ..Field::default()
+    });
+    play.play(0);
+    assert_eq!(play.ints("map_ai_priority"), [5, 1 + 4 + 4 - 2, 9]);
+}
+
+#[test]
+fn a_team_whose_conditions_act_runs_their_actions_as_it_is_built_and_starts_once_one_idles() {
+    // A script's build of Squad runs Wanted's actions for it once, as it is queued, which count 1.
+    // Neither member idles while it builds, as each walks home, so they run no more; and Squad
+    // starts once Idle idles home, past frame 300, where Squad of no actions waits for its trained
+    // trooper too, 15 m from Barracks.
+    let actions = format!("{ALLOW}, {BUILD}");
+    let count = "{ kind = \"increment_counter\", params = [1, 0] }";
+    let field = Field {
+        actions: &actions,
+        squad: ", condition = 1, acts = true, most_instances = 1",
+        wanted: count,
+        ..Field::default()
+    };
+    let mut play = TeamMatch::start(field);
+    play.play(0);
+    assert_eq!(play.ints("map_counters"), [1]);
+    play.play(280);
+    assert_eq!(play.ints("map_counters"), [1]);
+    assert_eq!(play.ints("map_team_states"), [0]);
+    play.play(330);
+    assert_eq!(play.ints("map_team_states"), [1]);
+    assert_eq!(play.ints("map_counters"), [1]);
+    let mut play = TeamMatch::start(Field {
+        squad: WANTED,
+        ..field
+    });
+    play.play(330);
+    assert_eq!(play.ints("map_team_states"), [0]);
+}
+
+#[test]
+fn a_team_that_reinforces_itself_takes_a_unit_short_of_its_most_ahead_of_any_build() {
+    // Squad holds Idle and may hold 2 troopers, so as Enemy's timer ends at frame 1 it is no team
+    // to build, but one to reinforce: of no unit to recruit, Barracks trains one, ahead of the
+    // queue, and the timer stays ended. The trooper trained joins Squad and walks to Idle.
+    let mut play = TeamMatch::start(Field {
+        actions: ALLOW,
+        home: false,
+        squad: ", condition = 1, most_instances = 1, reinforces = true",
+        squad_units: "[1]",
+        ..Field::default()
+    });
+    let idle = play.id("Idle");
+    let barracks = play.id("Barracks");
+    play.play(1);
+    // Squad's instance 0, queued at 1, a reinforcement of no unit yet, its one trooper required.
+    assert_eq!(
+        play.ints("map_ai_queue"),
+        [0, 1, 0, 0, 1, -1, 1, 0, 1, 1, 0, barracks, 1]
+    );
+    assert_eq!(play.ints("map_ai_timer")[1], 1);
+    play.play(60);
+    let troopers = play.troopers();
+    let [_, _, trained] = troopers[..] else {
+        panic!("a third trooper: {troopers:?}");
+    };
+    assert_eq!(play.ints("map_ai_queue"), Vec::<i64>::new());
+    assert_eq!(play.ints("map_unit_ids"), [idle, trained]);
+    assert_eq!(play.ints("map_team_slots"), [0, 1]);
+    assert_eq!(play.ints("map_ai_timer")[1], 1);
 }

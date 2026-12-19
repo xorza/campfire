@@ -62,6 +62,7 @@ use crate::zero_hour::map::water_areas::WaterAreas;
 use crate::zero_hour::map::water_mesh::{WaterGround, WaterLook, WaterMesh};
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
+use crate::zero_hour::stages::skirmish_ai_file::AiValues;
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
 use crate::zero_hour::types::import_names::ImportNames;
 use crate::zero_hour::types::import_team::{ImportTeam, SLOTS};
@@ -208,6 +209,8 @@ pub(crate) struct MapSources<'a, 'r> {
     /// of their standing water's, none of one no archive holds.
     pub(crate) water: &'a WaterTransparency,
     pub(crate) water_texture: Option<PackagePath>,
+    /// The values of `AIData` a mission's computer sides play by, as a skirmish's do.
+    pub(crate) ai: &'a AiValues,
 }
 
 /// The terrain's surface, rough, of no metal or specular, as the import's materials are
@@ -258,6 +261,7 @@ impl MapImport {
             bridge_look,
             water,
             water_texture,
+            ai: values,
         } = sources;
         let ini = &rules.objects;
         let heights = Self::heights(&file.heights)?;
@@ -631,7 +635,7 @@ impl MapImport {
                 }
             })
             .collect();
-        let ai = built.ai(&players, first_built, &rules.ai)?;
+        let ai = built.ai(&players, first_built, *values);
         let MapPlayers {
             players, relations, ..
         } = players;
