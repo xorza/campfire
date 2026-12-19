@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "b08cbad21c43664ce206566f6ff4d22e5fb276941600c79db488777f5b168a52"
-rules = "054d4e78152f562a082eac2a14f7f42fff762d066f491fdfd073cac5a2c9e15a"
+game = "ac67b8cf5c09d602bb525f3462f5b0b19cccb0fae98fcc2422f8f902a1d814f2"
+rules = "221c3e3ed0be283612bbc7eed9a00d1e409328e1c47cd9bb445297863b4ccbda"
 
 [map]
 heights = [270, 340]
@@ -191,7 +191,7 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56275
-dropped = [804, 30, 11, 7623, 13, 80]
+dropped = [696, 30, 11, 7623, 13, 80]
 
 [fought]
 weapons = 307
@@ -968,13 +968,53 @@ marks = 0
 shakes = 5
 camera = 20
 
-[mission]
-given_ms = 104433
-depot_ms = 373100
-boarded_ms = 475300
-arrived_ms = 504100
-facility_ms = 732633
-won_ms = 756033
+[[missions.usa01]]
+step = "given"
+ms = 104433
+
+[[missions.usa01]]
+step = "depot"
+ms = 373100
+
+[[missions.usa01]]
+step = "boarded"
+ms = 475300
+
+[[missions.usa01]]
+step = "arrived"
+ms = 504100
+
+[[missions.usa01]]
+step = "facility"
+ms = 732633
+
+[[missions.usa01]]
+step = "won"
+ms = 756033
+
+[[missions.usa02]]
+step = "given"
+ms = 42966
+
+[[missions.usa02]]
+step = "road"
+ms = 126966
+
+[[missions.usa02]]
+step = "dozers"
+ms = 520666
+
+[[missions.usa02]]
+step = "base"
+ms = 592766
+
+[[missions.usa02]]
+step = "attackers"
+ms = 1059433
+
+[[missions.usa02]]
+step = "won"
+ms = 1063933
 
 [work.skirmish]
 pairs = 118201
@@ -2032,21 +2072,37 @@ work = 6601463
 searches = 12009
 cells = 1191673
 
-[work.mission]
+[work.usa01]
 pairs = 1719046
 mode_tick_most = 245851
 
-[work.mission.scripts]
+[work.usa01.scripts]
 action = 0
 modifier = 0
 mode = 1567150963
 ai = 0
 bot = 0
 
-[work.mission.routes]
+[work.usa01.routes]
 work = 33557348
 searches = 50425
 cells = 16370640
+
+[work.usa02]
+pairs = 1740774
+mode_tick_most = 141527
+
+[work.usa02.scripts]
+action = 0
+modifier = 0
+mode = 1324323059
+ai = 0
+bot = 0
+
+[work.usa02.routes]
+work = 55646260
+searches = 52869
+cells = 8729470
 
 [work.drive]
 pairs = 27

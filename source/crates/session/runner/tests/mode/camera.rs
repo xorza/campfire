@@ -128,6 +128,12 @@ fn take_input(ctx, player, name, value) {
         ctx.set_stage(#{ input: false, ms: 100 });
     } else if value == "odd" {
         ctx.set_stage(#{ curtain: true });
+    } else if value == "hidden" {
+        ctx.set_stage(#{ minimap: false });
+    } else if value == "forced" {
+        ctx.set_stage(#{ minimap_forced: true });
+    } else if value == "normal" {
+        ctx.set_stage(#{ minimap: true, minimap_forced: false });
     } else if value == "wrecks" {
         ctx.set_wreck_times(0, 1000);
     } else if value == "unsunk" {
@@ -158,9 +164,14 @@ fn take_input(ctx, player, name, value) {
         marks_hidden: true,
         sky_hidden: true,
         border_lit: true,
+        minimap_forced: false,
+        minimap_hidden: false,
         wrecks: None,
     };
     assert_eq!(after(&mut game, "start"), start);
+    // The minimap shows as its player's radar does, at the start.
+    assert!(start.shows_minimap(true));
+    assert!(!start.shows_minimap(false));
     // A part a change leaves out stays, and one already there keeps the time it came over.
     let gray = MatchStage {
         gray: fade(true, 0),
@@ -175,9 +186,28 @@ fn take_input(ctx, player, name, value) {
         marks_hidden: false,
         sky_hidden: false,
         border_lit: false,
+        minimap_forced: false,
+        minimap_hidden: false,
         wrecks: None,
     };
     assert_eq!(after(&mut game, "end"), end);
+    // Hidden, it shows neither with a radar nor without; forced, with either, the hide held; back
+    // to normal, by the radar again.
+    let hidden = MatchStage {
+        minimap_hidden: true,
+        ..end
+    };
+    assert_eq!(after(&mut game, "hidden"), hidden);
+    assert!(!hidden.shows_minimap(true));
+    assert!(!hidden.shows_minimap(false));
+    let forced = MatchStage {
+        minimap_forced: true,
+        ..hidden
+    };
+    assert_eq!(after(&mut game, "forced"), forced);
+    assert!(forced.shows_minimap(true));
+    assert!(forced.shows_minimap(false));
+    assert_eq!(after(&mut game, "normal"), end);
     // The wrecks stay no time and sink a second, 10 ticks, the rest of the stage as it was, until
     // they keep their own again.
     let wrecks = MatchStage {

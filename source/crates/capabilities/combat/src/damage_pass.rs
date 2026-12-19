@@ -18,7 +18,7 @@ use campfire_stats::{
     StatsWorld, UnitStats,
 };
 use campfire_units::{
-    BreakTicks, DamageHit, DamageHits, DeathRecord, Deaths, Fallen, Life, StatId, TagEffect,
+    BreakTicks, DamageHit, DamageHits, DeathRecord, Deaths, Fallen, Life, Owner, StatId, TagEffect,
     UnitsWorld,
 };
 use campfire_values::{ActionId, Block, DamageKind, DeathKind, NameId, UnitTags, UnitType};
@@ -34,6 +34,7 @@ use crate::in_second_life::InSecondLife;
 use crate::last_damage::LastDamage;
 use crate::next_damage::NextDamage;
 use crate::pass_queue::{PassEntry, PassQueue};
+use crate::player_attackers::PlayerAttackers;
 use crate::recent_attack::RecentAttack;
 use crate::recent_attackers::RecentAttackers;
 use crate::response_limits::{HeardDamage, ResponseLimits};
@@ -488,6 +489,10 @@ impl DamagePass {
         };
         if let Some(mut attackers) = world.get_mut::<RecentAttackers>(entity) {
             attackers.take_damage(last);
+        }
+        let owner = world.get::<Owner>(entity).map(|owner| owner.player_slot());
+        if let (Some(player_slot), Some(by)) = (owner, last.player) {
+            PlayerAttackers::record(world, player_slot, by);
         }
         if let Some(source) = source {
             let target = damage.target;

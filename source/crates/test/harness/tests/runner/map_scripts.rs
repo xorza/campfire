@@ -941,14 +941,24 @@ fn a_maps_scripts_know_who_stands_in_who_comes_into_and_who_leaves_an_area() {
 fn a_maps_scripts_send_a_team_against_an_area_and_know_whom_it_sees_and_strikes() {
     // Gunner, Hero's, 3 m short of the area along z, attacks it: it strikes Tank, 5 of life, in it
     // for 5, and no other, as Far, 4 m past it, stands in its sight and out of the area. Before, it
-    // sees Tank 7 m off, within its 8, and not Far, 12 m off.
+    // sees Tank 7 m off, within its 8, and not Far, 12 m off. Enemy is attacked by Hero and Hero by
+    // no one; Raiders, of Tank alone, falls, and Rear, of Far, stands, as Empty, of none, neither
+    // falls nor holds a unit.
     let gunner = "{ name = 0, unit = 0 }";
     let tank = "{ name = 1, unit = 1 }";
     let far = "{ name = 2, unit = 2 }";
     let enemy = "{ player = 1 }";
     let hero = "{ player = 0 }";
     let gunner_type = "{ unit_type = \"gunner\" }";
-    let conditions: [(&str, String, bool); 14] = [
+    let attacked = "skirmish_player_has_been_attacked_by_player";
+    let conditions: [(&str, String, bool); 21] = [
+        (attacked, format!("{enemy}, {hero}"), true),
+        (attacked, format!("{hero}, {enemy}"), false),
+        (attacked, format!("{enemy}, {{ lost = \"Nobody\" }}"), false),
+        ("team_destroyed", "{ team = 1 }".to_owned(), true),
+        ("team_destroyed", "{ team = 2 }".to_owned(), false),
+        ("team_destroyed", "{ team = 3 }".to_owned(), false),
+        ("team_has_units", "{ team = 3 }".to_owned(), false),
         ("named_discovered", format!("{tank}, {hero}"), true),
         ("named_discovered", format!("{far}, {hero}"), false),
         ("named_discovered", format!("{gunner}, {hero}"), true),
@@ -1294,6 +1304,8 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
         marks_hidden: true,
         sky_hidden: false,
         border_lit: false,
+        minimap_forced: false,
+        minimap_hidden: false,
         wrecks: None,
     };
     assert_eq!(stage(&fixed), taken);
@@ -2360,14 +2372,16 @@ name = "Far"
 position = [0, 1]
 "#;
 
-/// Its teams: Heroes, of Gunner, and Raiders, of Tank and Far.
+/// Its teams: Heroes, of Gunner, Raiders, of Tank, Rear, of Far, and Empty, of no unit.
 const ATTACK_TEAMS: &str = r#"
 sounds = []
 regards = [[2, 0], [0, 2]]
 groups = []
 teams = [
     { name = "Heroes", team = "player_1", player = 0, units = [0] },
-    { name = "Raiders", team = "player_2", player = 1, units = [1, 2] },
+    { name = "Raiders", team = "player_2", player = 1, units = [1] },
+    { name = "Rear", team = "player_2", player = 1, units = [2] },
+    { name = "Empty", team = "player_2", player = 1, units = [] },
 ]
 "#;
 

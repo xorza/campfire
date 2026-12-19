@@ -205,7 +205,7 @@ fn on_level_up(ctx, unit, track, level) {
 }
 
 #[test]
-fn a_mode_caps_a_players_level_and_the_cap_takes_nothing_it_holds() {
+fn a_mode_caps_and_raises_a_players_level_and_the_cap_takes_nothing_it_holds() {
     // The players' track `rank` reaches level 2 at 50 and level 3, its last, at 80.
     let script = r#"
 fn take_input(ctx, player, name, value) {
@@ -221,6 +221,16 @@ fn take_input(ctx, player, name, value) {
         ctx.cap_player_level(player, "rank", 0);
     } else if value == "units" {
         ctx.cap_player_level(player, "level", 2);
+    } else if value == "raise second" {
+        ctx.raise_player_level(player, "rank", 2);
+    } else if value == "raise first" {
+        ctx.raise_player_level(player, "rank", 1);
+    } else if value == "raise past" {
+        ctx.raise_player_level(player, "rank", 9);
+    } else if value == "raise none" {
+        ctx.raise_player_level(player, "rank", 0);
+    } else if value == "unscaled" {
+        ctx.scale_player_xp(player, num(-1));
     }
 }
 "#;
@@ -254,9 +264,23 @@ fn take_input(ctx, player, name, value) {
     assert_eq!(rank(&game, 1), (Num::ZERO, 1));
     give(&mut game, 1, "gain");
     assert_eq!(rank(&game, 1), (Num::int(80), 3));
+    // A raise reaches its level and no further; a lower one takes nothing; one past the last
+    // level is the last.
+    let raises = [
+        ("raise second", (Num::int(50), 2)),
+        ("raise first", (Num::int(50), 2)),
+        ("raise past", (Num::int(80), 3)),
+    ];
+    for (raise, expected) in raises {
+        give(&mut game, 2, raise);
+        assert_eq!(Mode::failures(&mut game), [], "{raise}");
+        assert_eq!(rank(&game, 2), expected, "{raise}");
+    }
     let refused = [
         ("none", ProgressionRefusal::NoLevel),
         ("units", ProgressionRefusal::NoPlayerTrack),
+        ("raise none", ProgressionRefusal::NoLevel),
+        ("unscaled", ProgressionRefusal::NegativeScale),
     ];
     for (value, refusal) in refused {
         give(&mut game, 0, value);

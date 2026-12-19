@@ -475,9 +475,15 @@ pub(crate) enum CheckFailure {
     /// The sides play's sides started otherwise than the pinned.
     #[display("the sides started as {_0}")]
     Sides(Box<Differs<SidesSteps>>),
-    /// The mission play went otherwise than the pinned.
-    #[display("the mission went as {_0}")]
-    Mission(Box<Differs<MissionSteps>>),
+    /// A mission play went otherwise than the pinned.
+    #[display("the {play} play's mission went as {steps}")]
+    Mission {
+        play: Play,
+        steps: Box<Differs<MissionSteps>>,
+    },
+    /// The golden file pins no steps of a mission play.
+    #[display("the golden file pins no steps of the {play} play's mission")]
+    MissionUnpinned { play: Play },
     /// The tunnel guard play's guard played otherwise than the pinned.
     #[display("the tunnel guard played as {_0}")]
     TunnelGuard(Box<Differs<TunnelGuardSteps>>),
@@ -507,7 +513,7 @@ pub(crate) enum CheckFailure {
 
 /// What a check measured, and what it expected: the pinned value, or one of a closed form. A
 /// failure boxes it, as it holds a measure twice.
-#[derive(Debug, Display, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Display, Clone, PartialEq, Eq)]
 #[display("{got:?}, not {expected:?}")]
 pub(crate) struct Differs<T> {
     pub(crate) got: T,

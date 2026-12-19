@@ -753,8 +753,10 @@ impl ModeApi {
                  out of it, and `gray`, the world in shades of gray, off at the start, each over \
                  `ms`, at once without it; `input`, whether a player's clicks and keys do \
                  anything, `marks`, whether the marks over units show, and `sky`, whether the \
-                 map's sky does, on at the start; and `border`, whether the ground past the play \
-                 area shows unshrouded, off at the start",
+                 map's sky does, on at the start; `border`, whether the ground past the play \
+                 area shows unshrouded, off at the start; `minimap`, whether the minimap may show, \
+                 on at the start, and `minimap_forced`, whether it shows with no radar and past \
+                 `minimap`, off at the start",
             ),
             |ctx: &mut Ctx, change: ScriptMap| Self::set_stage(ctx, change),
         )

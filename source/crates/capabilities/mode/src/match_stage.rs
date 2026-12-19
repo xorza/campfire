@@ -28,6 +28,10 @@ pub struct MatchStage {
     pub sky_hidden: bool,
     /// The ground past the play area shows in all of its light, no shroud over it.
     pub border_lit: bool,
+    /// The minimap shows whether its player holds a radar or not, and past a hide.
+    pub minimap_forced: bool,
+    /// The minimap does not show, but forced.
+    pub minimap_hidden: bool,
     /// How long each wreck of a life thrown while it holds stays and sinks, in place of its look's
     /// own times; none for its own.
     pub wrecks: Option<WreckTimes>,
@@ -59,6 +63,8 @@ pub(crate) struct StageChange {
     marks: Option<bool>,
     sky: Option<bool>,
     border: Option<bool>,
+    minimap: Option<bool>,
+    minimap_forced: Option<bool>,
     #[serde(default)]
     ms: u64,
 }
@@ -71,12 +77,21 @@ impl StageChange {
             || self.input.is_some()
             || self.marks.is_some()
             || self.sky.is_some()
-            || self.border.is_some();
+            || self.border.is_some()
+            || self.minimap.is_some()
+            || self.minimap_forced.is_some();
         turns && (fades || self.ms == 0)
     }
 }
 
 impl MatchStage {
+    /// Whether the minimap shows of a player who holds a radar or not, `radar`, as Zero Hour's
+    /// `Radar::isRadarForced` and `isRadarHidden` decide it (03-game-scripting.md, A scene takes
+    /// the screen).
+    pub const fn shows_minimap(&self, radar: bool) -> bool {
+        self.minimap_forced || (!self.minimap_hidden && radar)
+    }
+
     /// Makes `change`, a valid one, to the stage of the match of `world`.
     pub(crate) fn turn(world: &mut World, change: StageChange) {
         let lasts = world.resource::<MatchRate>().window(change.ms);
@@ -91,6 +106,10 @@ impl MatchStage {
             marks_hidden: change.marks.map_or(was.marks_hidden, |marks| !marks),
             sky_hidden: change.sky.map_or(was.sky_hidden, |sky| !sky),
             border_lit: change.border.unwrap_or(was.border_lit),
+            minimap_forced: change.minimap_forced.unwrap_or(was.minimap_forced),
+            minimap_hidden: change
+                .minimap
+                .map_or(was.minimap_hidden, |minimap| !minimap),
             ..was
         });
     }

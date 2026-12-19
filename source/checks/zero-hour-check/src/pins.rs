@@ -47,6 +47,9 @@ pub(crate) const DOCK_MAP: &str = "tournament_desert";
 /// sides.
 pub(crate) const MISSION_MAP: &str = "md_usa01";
 
+/// The map of the USA's second mission.
+pub(crate) const USA02_MAP: &str = "md_usa02";
+
 /// The ticks a second the plays run at.
 pub(crate) const HZ: u64 = 30;
 
@@ -1322,19 +1325,29 @@ pub(crate) struct SidesSteps {
     pub(crate) opening: MissionOpening,
 }
 
-/// How the mission play went (campaign.md, A mission ends by its scripts), each time in ms of
-/// the match: when the intro gave the player the input, its tanks held the train depot, its
-/// infantry had boarded the train, the train's scene gave the input back at the launch facility,
-/// the last of the facility's buildings fell, and the scripts gave the player the victory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// How a mission play went (campaign.md, A mission ends by its scripts): the time of each of its
+/// steps in ms of the match, in its order, the first when the intro gave the person the input
+/// and the last when the scripts gave the person the victory.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct MissionSteps(Vec<MissionStep>);
+
+/// A step of a mission play, named by the play, and its time in ms of the match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct MissionSteps {
-    pub(crate) given_ms: u64,
-    pub(crate) depot_ms: u64,
-    pub(crate) boarded_ms: u64,
-    pub(crate) arrived_ms: u64,
-    pub(crate) facility_ms: u64,
-    pub(crate) won_ms: u64,
+pub(crate) struct MissionStep {
+    pub(crate) step: String,
+    pub(crate) ms: u64,
+}
+
+impl MissionSteps {
+    /// Appends `step`, reached at `ms`.
+    pub(crate) fn push(&mut self, step: &str, ms: u64) {
+        self.0.push(MissionStep {
+            step: step.to_owned(),
+            ms,
+        });
+    }
 }
 
 /// What a mission's scripts play and show in its opening, in order: its speeches, its other sounds,

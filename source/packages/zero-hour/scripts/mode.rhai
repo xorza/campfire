@@ -2714,6 +2714,37 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                         ctx.set_resource(player, "money", max(money, 0));
                     }
                 }
+                // Up to the limit; a lower rank keeps the player's, as no call takes a level away
+                // (`Player::setRankLevel`) (04-capabilities/progression.md, A player is raised to a
+                // level).
+                "player_set_ranklevel" => {
+                    let at = params.at(0).get("player");
+                    if at != () {
+                        ctx.raise_player_level(ctx.players[at], "rank", max(params.at(1), 1));
+                    }
+                }
+                // (`Player::grantScience`)
+                "player_grant_science" => {
+                    let at = params.at(0).get("player");
+                    let perk = map.data.get("perks").at(params.at(1)).get("perk");
+                    if at != () && perk != () {
+                        ctx.grant_perk(ctx.players[at], perk);
+                    }
+                }
+                // What its kills give its general (`Player::addSkillPoints`)
+                // (04-capabilities/progression.md, A player's gains may be scaled).
+                "player_affect_receiving_experience" => {
+                    let at = params.at(0).get("player");
+                    if at != () {
+                        ctx.scale_player_xp(ctx.players[at], max(params.at(1), 0));
+                    }
+                }
+                // The person's minimap, as the original forces or hides the local player's radar
+                // (`Radar::forceOn`, `Radar::hide`).
+                "radar_force_enable" => ctx.set_stage(#{ minimap_forced: true }),
+                "radar_revert_to_normal" => ctx.set_stage(#{ minimap_forced: false }),
+                "radar_disable" => ctx.set_stage(#{ minimap: false }),
+                "radar_enable" => ctx.set_stage(#{ minimap: true }),
                 // Of every player, as the original keeps one limit (`GameLogic::setRankLevelLimit`).
                 "player_set_ranklevellimit" => {
                     for player in ctx.players {
@@ -2871,6 +2902,39 @@ fn map_condition(ctx, map, condition) {
             } else {
                 let by = unit.last_damaged_by;
                 by != () && by == ctx.players[at]
+            }
+        }
+        // A side of the second's dealt damage to a unit of the first's in the match
+        // (`evaluateSkirmishPlayerHasBeenAttackedByPlayer`) (04-capabilities/combat.md, A player
+        // keeps who attacked it).
+        "skirmish_player_has_been_attacked_by_player" => {
+            let at = params.at(0).get("player");
+            let by = params.at(1).get("player");
+            at != () && by != () && ctx.players[at].has_been_attacked_by(ctx.players[by])
+        }
+        // A team of an instance that holds no object (`evaluateIsDestroyed`).
+        "team_destroyed" => {
+            let instance = this.map_instance(ctx, params.at(0));
+            instance != () && !this.map_instance_holds(ctx, instance, ["projectile", "inert", "mine"])
+        }
+        // The instance the name gives when it names the team of the run, else any of its team's
+        // instances, holds a unit (`evaluateHasUnits`).
+        "team_has_units" => {
+            let named = params.at(0);
+            let instance = this.map_instance(ctx, named);
+            let team = named.get("team");
+            let held = this.calling ?? (if this.conds.is_empty() { () } else { this.conds[-1] });
+            if team == () || (held != () && held == instance) {
+                instance != () && this.map_instance_holds(ctx, instance, ["structure", "projectile", "mine"])
+            } else {
+                let found = false;
+                for at in this.slots[team]..this.slots[team + 1] {
+                    if this.map_instance_holds(ctx, at, ["structure", "projectile", "mine"]) {
+                        found = true;
+                        break;
+                    }
+                }
+                found
             }
         }
         // Of any of its units (`evaluateTeamAttackedByPlayer`).
@@ -4066,6 +4130,39 @@ fn map_instance_units(ctx, instance, made) {
         at += 1;
     }
     units
+}
+
+// Whether the instance `instance` holds a unit of none of the tags `skips`, of the frame's run
+// `this`: a living one, one that rides a container, which is no building, or one made this frame,
+// as `map_team_point` counts it (`Team::hasAnyObjects`, `Team::hasAnyUnits`).
+fn map_instance_holds(ctx, instance, skips) {
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        let id = this.ids[at];
+        if this.map_fresh(id) {
+            return true;
+        }
+        let unit = ctx.unit(id);
+        if unit == () {
+            if ctx.container_of(id) != () {
+                return true;
+            }
+            continue;
+        }
+        if !unit.is_alive {
+            continue;
+        }
+        let skipped = false;
+        for tag in skips {
+            if unit.has_tag(tag) {
+                skipped = true;
+                break;
+            }
+        }
+        if !skipped {
+            return true;
+        }
+    }
+    false
 }
 
 // The living units of the team `named` names, of the frame's run `this`, but those made this frame,

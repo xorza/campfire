@@ -548,7 +548,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 210] = {
+    pub(crate) const RUN: [RunKind; 220] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
             CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam,
@@ -595,6 +595,9 @@ impl MapScripts {
             ),
             kind("skirmish_player_has_units_in_area", &[Side, TriggerArea]),
             kind("skirmish_player_is_outside_area", &[Side, TriggerArea]),
+            kind("skirmish_player_has_been_attacked_by_player", &[Side, Side]),
+            kind("team_destroyed", &[Team]),
+            kind("team_has_units", &[Team]),
             kind(
                 "skirmish_value_in_area",
                 &[Side, Comparison, Int, TriggerArea],
@@ -627,6 +630,13 @@ impl MapScripts {
             kind("team_decrease_priority", &[Team]),
             kind("set_base_construction_speed", &[Side, Int]),
             kind("player_set_ranklevellimit", &[Int]),
+            kind("player_set_ranklevel", &[Side, Int]),
+            kind("player_grant_science", &[Side, Science]),
+            kind("player_affect_receiving_experience", &[Side, Real]),
+            kind("radar_force_enable", &[]),
+            kind("radar_revert_to_normal", &[]),
+            kind("radar_disable", &[]),
+            kind("radar_enable", &[]),
             kind("object_allow_bonuses", &[Boolean]),
             kind(Self::WRECK_TIME, &[Real]),
             kind("named_kill", &[Unit]),

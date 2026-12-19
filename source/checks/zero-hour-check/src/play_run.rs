@@ -83,6 +83,7 @@ use crate::toxin_play::ToxinPlay;
 use crate::transport_play::TransportPlay;
 use crate::tunnel_guard_play::TunnelGuardPlay;
 use crate::tunnel_play::TunnelPlay;
+use crate::usa02_play::Usa02Play;
 use crate::wall_play::WallPlay;
 use crate::worker_play::WorkerPlay;
 
@@ -405,9 +406,8 @@ impl PlayRunner<'_> {
                 PlayOutcome::SkirmishAi(SkirmishAiPlay::run(packages, rate, tools, failures)?)
             }
             Play::Sides => PlayOutcome::Sides(SidesPlay::run(packages, rate, tools, failures)?),
-            Play::Mission => {
-                PlayOutcome::Mission(MissionPlay::run(packages, rate, tools, failures)?)
-            }
+            Play::Usa01 => PlayOutcome::Mission(MissionPlay::run(packages, rate, tools, failures)?),
+            Play::Usa02 => PlayOutcome::Mission(Usa02Play::run(packages, rate, tools, failures)?),
             Play::TunnelGuard => {
                 PlayOutcome::TunnelGuard(TunnelGuardPlay::run(packages, rate, tools, failures)?)
             }

@@ -25,6 +25,7 @@ use bevy::transform::components::GlobalTransform;
 use bevy::ui::widget::ImageNode;
 use bevy::ui::{Node, PositionType, RelativeCursorPosition, Val};
 use campfire_client_files::{Minimap, RadarShown};
+use campfire_mode::MatchStage;
 use campfire_names::MatchNames;
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
@@ -379,10 +380,12 @@ impl MinimapView {
     }
 
     /// Shows the minimap while its player holds a unit of the radar tag, at all times in a mode
-    /// of none; its tag resolved once the match's names come, a tag the match lacks showing none.
+    /// of none, as the match's stage forces or hides it; its tag resolved once the match's names
+    /// come, a tag the match lacks showing none.
     fn show(
         (own, names): (OwnPlayer<'_, '_>, Option<Res<'_, MatchNames>>),
         units: Query<'_, '_, (&Owner, &UnitTags), (Without<Dead>, Allow<Unpredicted>)>,
+        stages: Query<'_, '_, &MatchStage, Allow<Unpredicted>>,
         mut view: ResMut<'_, Self>,
         node: Single<'_, '_, &mut Visibility, With<MinimapNode>>,
     ) {
@@ -397,7 +400,7 @@ impl MinimapView {
             }
             view.radar = tag.map_or(Radar::Unknown, Radar::Tag);
         }
-        let shown = match view.radar {
+        let radar = match view.radar {
             Radar::None => true,
             Radar::Unresolved | Radar::Unknown => false,
             Radar::Tag(tag) => {
@@ -407,7 +410,8 @@ impl MinimapView {
                 })
             }
         };
-        let visibility = if shown {
+        let stage = stages.single().copied().unwrap_or_default();
+        let visibility = if stage.shows_minimap(radar) {
             Visibility::Inherited
         } else {
             Visibility::Hidden

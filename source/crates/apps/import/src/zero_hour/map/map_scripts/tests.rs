@@ -1523,7 +1523,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
     // at its destination with no transport; and `Lone`, of 1 at most, counts as a singleton. `Watch`'s conditions name `Lone` then `Wave` then `Guard`: of them it
     // runs for `Wave`'s instances, the one of several; `Hold`'s name `Lone` and `Guard`, so it
     // runs for `Guard`'s, the last of one; `Make` names none. No run kind names `Lone`, as the
-    // mode does not run `TEAM_DESTROYED`, so the file holds no `Lone`.
+    // mode does not run `TEAM_CREATED`, so the file holds no `Lone`.
     let humvee = DeclaredName::new("usa_humvee").unwrap();
     let member = |unit_type: &DeclaredName, least, most| TeamMember {
         unit_type: unit_type.clone(),
@@ -1629,7 +1629,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
     let named = |names: &[&str]| {
         vec![
             (names.iter())
-                .map(|name| call("TEAM_DESTROYED", vec![team_named(name)]))
+                .map(|name| call("TEAM_CREATED", vec![team_named(name)]))
                 .collect(),
         ]
     };

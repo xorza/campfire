@@ -31,6 +31,7 @@ part Player PlayerPerks
 part BodyUnit Experience
 part BodyUnit Points
 part BodyUnit TurretAim
+part Player PlayerAttackers
 part UnitEntity Life
 part BodyUnit PulseTimes
 part BodyUnit Swelling

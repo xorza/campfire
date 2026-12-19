@@ -28,6 +28,20 @@ impl CombatApi {
         DamageHandle::register(api);
         HealHandle::register(api);
         Self::register_unit(api);
+        api.method(
+            MemberDecl::method(
+                ApiHolder::of::<PlayerHandle>(),
+                "has_been_attacked_by",
+                &[&["player"]],
+                "whether the side of `player` dealt damage to one of its units in the match",
+            ),
+            |ctx: &Ctx, player: PlayerHandle, by: PlayerHandle| -> Checked<bool> {
+                let player = player.player_slot();
+                ctx.view().admit_player(player, DataKind::Server)?;
+                let by = by.player_slot();
+                Ok(CombatColumn::attacked_by(ctx.view(), player, by))
+            },
+        );
         let call = |name, signature, description| MemberDecl::call(name, signature, description);
         let respawn = MemberDecl::mode_call(
             "respawn",

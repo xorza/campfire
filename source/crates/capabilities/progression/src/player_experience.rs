@@ -1,7 +1,7 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_math::Num;
+use campfire_math::{Num, Rounding};
 use campfire_players::Player;
 use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentOnChange};
@@ -18,11 +18,13 @@ use crate::tracks::track_set::TrackSet;
 /// A player's experience and level on each of the mode's player tracks, as a unit's `Experience`
 /// holds a unit's (04-capabilities/progression.md, A track of players), and the level each track
 /// the mode capped gives it at most, by track (04-capabilities/progression.md, A player's level
-/// may be capped). State, sent to its owner.
+/// may be capped), and the scale of what deaths give it (04-capabilities/progression.md, A
+/// player's gains may be scaled). State, sent to its owner.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerExperience {
     experience: Experience,
     caps: Vec<LevelCap>,
+    scale: Num,
 }
 
 /// The most a track gives its player: the experience `level` needs, and no more.
@@ -38,11 +40,23 @@ impl PlayerExperience {
         Self {
             experience: Experience::new(tracks),
             caps: Vec::new(),
+            scale: Num::ONE,
         }
     }
 
     pub const fn get(&self) -> &Experience {
         &self.experience
+    }
+
+    /// Scales what deaths give it by `scale`, not negative, in place of the scale before.
+    pub(crate) const fn scale(&mut self, scale: Num) {
+        debug_assert!(scale.to_bits() >= 0, "a scale of gains is not negative");
+        self.scale = scale;
+    }
+
+    /// `amount`, which a death gives, as it scales it, rounded up.
+    pub(crate) const fn scaled(&self, amount: Num) -> Num {
+        (amount.checked_mul(self.scale, Rounding::Ceiling)).expect("a scaled gain fits Num")
     }
 
     /// Caps `track` at `level`, one it has, in place of its cap before; what it holds past it
@@ -85,6 +99,7 @@ impl SimComponent for PlayerExperience {
         let tracks = self.experience.iter().map(|held| held.track);
         let caps = &self.caps;
         self.experience.fits(book)
+            && self.scale >= Num::ZERO
             && tracks.eq(book.player_tracks().iter())
             && caps.is_sorted_by(|a, b| a.track < b.track)
             && caps.iter().all(|cap| {
@@ -103,11 +118,12 @@ pub(crate) mod internals {
     use super::*;
 
     impl PlayerExperience {
-        /// `experience`, none of its tracks capped.
+        /// `experience`, none of its tracks capped, its gains unscaled.
         pub const fn holding(experience: Experience) -> Self {
             Self {
                 experience,
                 caps: Vec::new(),
+                scale: Num::ONE,
             }
         }
     }

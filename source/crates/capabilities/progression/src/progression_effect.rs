@@ -39,6 +39,16 @@ pub(crate) enum ProgressionEffect {
         track: TrackId,
         levels: u32,
     },
+    /// The experience `player` needs to reach `level` on a player track, or its last below that,
+    /// none for a player already there.
+    RaisePlayerLevel {
+        player: PlayerSlot,
+        track: TrackId,
+        level: Level,
+    },
+    /// The scale, not negative, of what deaths give `player` on its tracks
+    /// (04-capabilities/progression.md, A player's gains may be scaled).
+    ScalePlayerGains { player: PlayerSlot, scale: Num },
     /// The most a player track gives `player`: what `level`, or its last below that, needs
     /// (04-capabilities/progression.md, A player's level may be capped).
     CapPlayerLevel {
@@ -119,16 +129,55 @@ impl ProgressionEffect {
         track: TrackId,
         level: i64,
     ) -> Result<Self, ProgressionRefusal> {
-        let level = u32::try_from(level).ok().and_then(Level::new);
-        let level = level.ok_or(ProgressionRefusal::NoLevel)?;
-        if !call.holds_track(track) {
-            return Err(ProgressionRefusal::NoPlayerTrack);
-        }
+        let level = Self::player_level(call, track, level)?;
         Ok(Self::CapPlayerLevel {
             player,
             track,
             level,
         })
+    }
+
+    /// `player` raised to `level` on `track`, which `ctx.raise_player_level` queues: refused as
+    /// `cap_player_level` refuses.
+    pub(crate) fn raise_player_level(
+        call: &ProgressionCall,
+        player: PlayerSlot,
+        track: TrackId,
+        level: i64,
+    ) -> Result<Self, ProgressionRefusal> {
+        let level = Self::player_level(call, track, level)?;
+        Ok(Self::RaisePlayerLevel {
+            player,
+            track,
+            level,
+        })
+    }
+
+    /// `player`'s gains from deaths scaled by `scale`, which `ctx.scale_player_xp` queues: refused
+    /// when it is negative.
+    pub(crate) fn scale_player_gains(
+        player: PlayerSlot,
+        scale: Num,
+    ) -> Result<Self, ProgressionRefusal> {
+        if scale < Num::ZERO {
+            return Err(ProgressionRefusal::NegativeScale);
+        }
+        Ok(Self::ScalePlayerGains { player, scale })
+    }
+
+    /// `level` of `track`, a player track of `call`: a refusal for one none from 1 within a
+    /// `u32`, or a track of no player.
+    fn player_level(
+        call: &ProgressionCall,
+        track: TrackId,
+        level: i64,
+    ) -> Result<Level, ProgressionRefusal> {
+        let level = u32::try_from(level).ok().and_then(Level::new);
+        let level = level.ok_or(ProgressionRefusal::NoLevel)?;
+        if !call.holds_track(track) {
+            return Err(ProgressionRefusal::NoPlayerTrack);
+        }
+        Ok(level)
     }
 }
 
@@ -172,6 +221,34 @@ impl Effect for ProgressionEffect {
                 let amount = book.thresholds(track).raise(held.level, held.xp, levels);
                 if amount > Num::ZERO {
                     LevelUps::grant_player(world, entity, track, amount);
+                }
+            }
+            Self::RaisePlayerLevel {
+                player,
+                track,
+                level,
+            } => {
+                let entity = world
+                    .player_entity(player)
+                    .expect("a player of the session has its entity");
+                let held = world
+                    .get::<PlayerExperience>(entity)
+                    .and_then(|held| held.get().get(track))
+                    .expect("a player holds each player track");
+                let book = world.resource::<TrackBook>();
+                let level = level.min(book.last_level(track));
+                let levels = level.get().saturating_sub(held.level.get());
+                let amount = book.thresholds(track).raise(held.level, held.xp, levels);
+                if amount > Num::ZERO {
+                    LevelUps::grant_player(world, entity, track, amount);
+                }
+            }
+            Self::ScalePlayerGains { player, scale } => {
+                let entity = world
+                    .player_entity(player)
+                    .expect("a player of the session has its entity");
+                if let Some(mut held) = world.get_mut::<PlayerExperience>(entity) {
+                    held.scale(scale);
                 }
             }
             Self::CapPlayerLevel {

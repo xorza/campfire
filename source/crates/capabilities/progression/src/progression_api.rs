@@ -1,4 +1,5 @@
 use campfire_common::PlayerSlot;
+use campfire_math::Num;
 use campfire_script::{
     ApiBuilder, ApiHolder, CapabilityRefusal, Checked, Ctx, Frame, MemberDecl, PlayerHandle, Unit,
 };
@@ -104,6 +105,34 @@ impl ProgressionApi {
                     let frame = ctx.frame();
                     ProgressionEffect::cap_player_level(Self::call(&frame), player, track, level)
                 };
+                ctx.queue(effect.map_err(CapabilityRefusal::fail)?)
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "raise_player_level",
+                &[&["player", "track", "level"]],
+                "gives `player` the experience it needs to reach `level`, from 1, on `track`, a \
+                 player track, or the track's last below it, as `add_player_levels` gives it; \
+                 nothing for a player at it or past",
+            ),
+            |ctx: &mut Ctx, player: PlayerSlot, track: TrackId, level: i64| {
+                let effect = {
+                    let frame = ctx.frame();
+                    ProgressionEffect::raise_player_level(Self::call(&frame), player, track, level)
+                };
+                ctx.queue(effect.map_err(CapabilityRefusal::fail)?)
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "scale_player_xp",
+                &[&["player", "scale"]],
+                "what deaths give `player` on its tracks is scaled by `scale`, not negative, \
+                 rounded up, in place of the scale before, 1 as the match starts",
+            ),
+            |ctx: &mut Ctx, player: PlayerSlot, scale: Num| {
+                let effect = ProgressionEffect::scale_player_gains(player, scale);
                 ctx.queue(effect.map_err(CapabilityRefusal::fail)?)
             },
         )

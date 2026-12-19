@@ -99,7 +99,7 @@ pub(crate) struct Golden {
     pub(crate) skirmish_ai_bases: SkirmishAiBases,
     pub(crate) tunnel_guard: TunnelGuardSteps,
     pub(crate) sides: SidesSteps,
-    pub(crate) mission: MissionSteps,
+    pub(crate) missions: BTreeMap<Play, MissionSteps>,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -163,7 +163,7 @@ pub(crate) struct Measured {
     pub(crate) skirmish_ai_bases: Option<SkirmishAiBases>,
     pub(crate) tunnel_guard: Option<TunnelGuardSteps>,
     pub(crate) sides: Option<SidesSteps>,
-    pub(crate) mission: Option<MissionSteps>,
+    pub(crate) missions: BTreeMap<Play, MissionSteps>,
     pub(crate) work: BTreeMap<Play, PlayWork>,
 }
 
@@ -268,7 +268,7 @@ impl Measured {
             skirmish_ai_bases: self.skirmish_ai_bases?,
             tunnel_guard: self.tunnel_guard?,
             sides: self.sides?,
-            mission: self.mission?,
+            missions: self.missions,
             work: self.work,
         })
     }

@@ -1106,7 +1106,7 @@ impl ImportCheck<'_> {
                 self.work(play, work);
             }
             if let Some(outcome) = outcome {
-                self.judge(outcome);
+                self.judge(play, outcome);
             }
         }
         if self.golden.is_none() {
@@ -1145,8 +1145,8 @@ impl ImportCheck<'_> {
             .extend(Differs::of(steps, expected).map(CheckFailure::SuperweaponPlay));
     }
 
-    /// What a play measured, against what the golden file pins of it or the play expects.
-    fn judge(&mut self, outcome: PlayOutcome) {
+    /// What `play` measured, against what the golden file pins of it or the play expects.
+    fn judge(&mut self, play: Play, outcome: PlayOutcome) {
         match outcome {
             PlayOutcome::Skirmish(SkirmishSteps {
                 production,
@@ -1926,11 +1926,18 @@ impl ImportCheck<'_> {
                 self.measured.sides = Some(sides);
             }
             PlayOutcome::Mission(steps) => {
-                info!(?steps, "the mission ended");
-                let expected = self.pinned(|golden| golden.mission, steps);
-                self.failures
-                    .extend(Differs::of(steps, expected).map(CheckFailure::Mission));
-                self.measured.mission = Some(steps);
+                info!(%play, ?steps, "the mission ended");
+                if let Some(golden) = &self.golden {
+                    match golden.missions.get(&play) {
+                        Some(pinned) => self.failures.extend(
+                            Differs::of(steps.clone(), pinned.clone())
+                                .map(|steps| CheckFailure::Mission { play, steps }),
+                        ),
+                        None => self.failures.push(CheckFailure::MissionUnpinned { play }),
+                    }
+                }
+                let held = self.measured.missions.insert(play, steps);
+                debug_assert!(held.is_none(), "a play runs once");
             }
             PlayOutcome::TunnelGuard(steps) => {
                 info!(?steps, "the tunnel guard played");

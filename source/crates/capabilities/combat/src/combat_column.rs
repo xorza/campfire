@@ -1,13 +1,14 @@
 use std::ops::Range;
 
-use bevy_ecs::query::{Has, ROQueryItem};
+use bevy_ecs::query::{Has, QueryState, ROQueryItem};
 use bevy_ecs::world::World;
 use campfire_actions::Targets;
-use campfire_common::Ticks;
+use campfire_common::{PlayerSlot, Ticks};
 use campfire_declarations::ById;
+use campfire_players::Player;
 use campfire_script::{
     AnyKeptRows, CapabilityRefusal, Checked, ColumnRows, KeptRows, RowFill, RunMove, ScriptList,
-    ScriptValue, ScriptWindow, Unit, ViewColumn,
+    ScriptValue, ScriptWindow, Unit, View, ViewColumn,
 };
 use campfire_units::{BodyUnit, Dead, Life, UnitLife};
 use campfire_values::{Team, UnitTags, UnitType};
@@ -17,6 +18,7 @@ use crate::combat_book::CombatBook;
 use crate::error::CombatRefusal;
 use crate::last_damage::LastDamage;
 use crate::on_death::OnDeath;
+use crate::player_attackers::PlayerAttackers;
 use crate::recent_attack::RecentAttack;
 use crate::recent_attackers::RecentAttackers;
 
@@ -42,6 +44,16 @@ pub struct CombatColumn {
     /// The types' book of lives, which each read shares, so a client that does not hold a unit's
     /// life knows its body has one.
     lives: Option<ById<UnitType, Life>>,
+    /// Who attacked each player, as each read begins, through one query of the players.
+    players: Option<QueryState<(&'static Player, &'static PlayerAttackers)>>,
+    attacked: Vec<Attacked>,
+}
+
+/// A player whose units took damage of another player's side, `by`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Attacked {
+    player: PlayerSlot,
+    by: PlayerSlot,
 }
 
 /// The rows of one read of the combat column: each row's recent attacks, a run in one buffer, and
@@ -68,6 +80,20 @@ impl ViewColumn for CombatColumn {
         let book = world.get_resource::<CombatBook>();
         self.attackers_kept = book.and_then(|book| book.attackers_kept);
         self.lives = world.get_resource::<ById<UnitType, Life>>().cloned();
+        let players = self.players.get_or_insert_with(|| {
+            QueryState::try_new(world).expect("the install registers every declared component")
+        });
+        players.update_archetypes(world);
+        self.attacked.clear();
+        for (player, attackers) in players.iter_manual(world) {
+            let player_slot = player.player_slot();
+            let attacked = attackers.iter().map(|by| Attacked {
+                player: player_slot,
+                by,
+            });
+            self.attacked.extend(attacked);
+        }
+        self.attacked.sort_unstable();
         false
     }
 
@@ -164,6 +190,17 @@ impl CombatColumn {
                 .collect()
         });
         Ok(attackers.unwrap_or_default())
+    }
+
+    /// Whether `by`'s side dealt damage to a unit of `player_slot`'s in the match as `view` read
+    /// it; false in a view with no combat.
+    pub(crate) fn attacked_by(view: &View, player_slot: PlayerSlot, by: PlayerSlot) -> bool {
+        let attacked = Attacked {
+            player: player_slot,
+            by,
+        };
+        let found = view.column(|column: &Self| column.attacked.binary_search(&attacked).is_ok());
+        found.unwrap_or(false)
     }
 
     /// Who dealt the last damage `unit` took, no one before any and in a view with no combat.
