@@ -23,7 +23,8 @@ use crate::view::view_systems::{DrawSystems, ViewSystems};
 pub(crate) struct TagMarksPlugin;
 
 /// The match's tag marks, each by its place among the HUD file's: its tag, none for a tag the
-/// match lacks, which marks no unit; the seconds of its fade; and whether it stills clips.
+/// match lacks, which marks no unit; the seconds of its fade, and from one blink to the next, none
+/// of one that does not blink; and whether it stills clips.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct TagMarks(Vec<ResolvedMark>);
 
@@ -31,13 +32,15 @@ pub(crate) struct TagMarks(Vec<ResolvedMark>);
 struct ResolvedMark {
     tag: Option<Tag>,
     fade_seconds: f32,
+    blink_seconds: Option<f32>,
     stills: bool,
 }
 
 /// The drawings of the units that hold, or held within its fade, a marked tag, which a frame's
-/// fade visits alone: each one's root, and how far each mark has faded in for it, from 0 to 1, a
-/// value of each mark, by the marks' places, for each root, in the roots' order. A unit is
-/// listed once, so it holds a root of each drawn unit at most.
+/// fade visits alone: each one's root, and how far each mark has faded in for it, from 0 to 1, or
+/// the share left to a mark's next blink, 1 as one comes and 0 for no more, a value of each mark,
+/// by the marks' places, for each root, in the roots' order. A unit is listed once, so it holds a
+/// root of each drawn unit at most.
 #[derive(Resource, Debug, Default)]
 struct FadingMarks {
     roots: Vec<Entity>,
@@ -83,10 +86,11 @@ impl TagMarksPlugin {
                 clippy::cast_precision_loss,
                 reason = "a fade of a few seconds is exact in f32"
             )]
-            let fade_seconds = mark.fade_ms as f32 / 1000.0;
+            let seconds = |ms: u32| ms as f32 / 1000.0;
             ResolvedMark {
                 tag,
-                fade_seconds,
+                fade_seconds: seconds(mark.fade_ms),
+                blink_seconds: mark.blink_ms.map(|ms| seconds(ms.get())),
                 stills: mark.stills,
             }
         });
@@ -186,27 +190,22 @@ impl TagMarks {
     }
 
     /// Moves each of `fades` by `seconds` of a unit of `tags`: in while it holds its mark's tag,
-    /// out while it does not, each over its fade; and gives the tint of the first faded in at all,
-    /// at its step, the fade's share rounded up to the colors' steps, none when none is.
+    /// out while it does not, each over its fade, or through its blinks; and gives the tint of the
+    /// first that shows at all, at its step, its share rounded up to the colors' steps, or none.
     fn step(&self, fades: &mut [f32], tags: TagSet, seconds: f32) -> Option<Tint> {
         debug_assert_eq!(fades.len(), self.0.len(), "a fade of each mark");
         let mut tint = None;
         for (at, (mark, fade)) in (0..=u8::MAX).zip(self.0.iter().zip(fades.iter_mut())) {
             let held = mark.tag.is_some_and(|tag| tags.contains(tag));
-            let moved = if mark.fade_seconds > 0.0 {
-                seconds / mark.fade_seconds
-            } else {
-                1.0
-            };
-            *fade = if held { *fade + moved } else { *fade - moved }.clamp(0.0, 1.0);
-            if tint.is_none() && *fade > 0.0 {
+            let shown = mark.advance(fade, held, seconds);
+            if tint.is_none() && shown > 0.0 {
                 let steps = f32::from(MatchColors::FADE_STEPS);
                 #[expect(
                     clippy::cast_possible_truncation,
                     clippy::cast_sign_loss,
                     reason = "a share from 0 to 1 of 30 steps, rounded up"
                 )]
-                let step = (*fade * steps).ceil() as u8;
+                let step = (shown * steps).ceil() as u8;
                 tint = Some(Tint::Mark {
                     mark: at,
                     step: step.clamp(1, MatchColors::FADE_STEPS) - 1,
@@ -214,6 +213,39 @@ impl TagMarks {
             }
         }
         tint
+    }
+}
+
+impl ResolvedMark {
+    /// Moves `fade` by `seconds` of a unit that holds the mark's tag when `held`, and gives the
+    /// share of the mark's tint that shows.
+    fn advance(&self, fade: &mut f32, held: bool, seconds: f32) -> f32 {
+        let share = |of: f32| if of > 0.0 { seconds / of } else { 1.0 };
+        let Some(blink) = self.blink_seconds else {
+            let moved = share(self.fade_seconds);
+            *fade = if held { *fade + moved } else { *fade - moved }.clamp(0.0, 1.0);
+            return *fade;
+        };
+        // A blink comes whole in the frame the unit takes the tag, and after each span of the
+        // blinks while it holds it; the last one fades out as any.
+        if *fade > 0.0 {
+            *fade -= share(blink);
+            if *fade <= 0.0 && held {
+                *fade = 1.0 - (-*fade).fract();
+            }
+        } else if held {
+            *fade = 1.0;
+        }
+        let passed = (1.0 - *fade) * blink;
+        let shown = if *fade > 0.0 && passed < self.fade_seconds {
+            1.0 - passed / self.fade_seconds
+        } else {
+            0.0
+        };
+        if shown == 0.0 && !held {
+            *fade = 0.0;
+        }
+        shown
     }
 }
 

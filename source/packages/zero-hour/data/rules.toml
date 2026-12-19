@@ -244,6 +244,12 @@ blocks = ["move"]
 [tags.frozen]
 blocks = ["move", "attack", "cast", "use", "produce"]
 
+# A unit a map's script flashes, in its player's color and in white (campaign.md, A flash is a
+# modifier).
+[tags.flash]
+
+[tags.flash_white]
+
 # A pilot, of `VeterancyCrateCollide`'s `IsPilot`, which enters an allied vehicle and gives it its
 # levels.
 [tags.pilot]

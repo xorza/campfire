@@ -2,8 +2,8 @@ use bevy_ecs::change_detection::Mut;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_common::{EnumIdents, NamedEnum, Tick};
-use campfire_math::Vec3;
+use campfire_common::{EnumIdents, NamedEnum, Tick, Ticks};
+use campfire_math::{Num, Vec3};
 use campfire_names::MatchNames;
 use campfire_players::MatchEntity;
 use campfire_script::enum_script_arg;
@@ -38,7 +38,26 @@ pub enum Cue {
     /// The end of each play of a sound the mode holds at a volume of 0.
     StopSilenced,
     /// A mark on the minimap.
-    Mark { mark: MinimapMark, at: Vec3 },
+    Mark {
+        mark: MinimapMark,
+        at: Vec3,
+    },
+    /// A shake of the view of `strength` world units, at a place, or wherever each player looks.
+    Shake {
+        strength: Num,
+        at: Option<Vec3>,
+    },
+    Tremor(CueTremor),
+}
+
+/// A turning of the view to and fro by up to `degrees`, less the further the camera stands from
+/// `at`, none from `radius` on, dying away over `lasts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CueTremor {
+    pub at: Vec3,
+    pub radius: Num,
+    pub degrees: Num,
+    pub lasts: Ticks,
 }
 
 /// A mark a script makes on the minimap: an attack's, or an information's, as a beacon that comes
@@ -74,7 +93,8 @@ impl SimComponent for MatchCues {
     const NAME: &'static str = "mode.cues";
     type Host = MatchEntity;
 
-    // Each cue of a sound of the mode's and of a place within the world's bound.
+    // Each cue of a sound of the mode's and of a place within the world's bound, and each shake of
+    // a strength.
     fn check(&self, world: &World, _: Entity) -> bool {
         let sounds = world.resource::<MatchNames>().count::<ModeSoundId>();
         self.0.holds(|cue| match cue {
@@ -82,6 +102,15 @@ impl SimComponent for MatchCues {
             Cue::Speech(sound) | Cue::StopSound(sound) => sound.index() < sounds,
             Cue::StopSilenced => true,
             Cue::Mark { at, .. } => at.within_bound(),
+            Cue::Shake { strength, at } => {
+                *strength > Num::ZERO && at.is_none_or(Vec3::within_bound)
+            }
+            Cue::Tremor(tremor) => {
+                tremor.at.within_bound()
+                    && tremor.radius > Num::ZERO
+                    && tremor.degrees > Num::ZERO
+                    && tremor.lasts > Ticks::ZERO
+            }
         })
     }
 }

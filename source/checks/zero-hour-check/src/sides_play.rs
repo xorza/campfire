@@ -113,6 +113,7 @@ impl SidesPlay {
                         opening.sounds.push(sounds[sound.index()].to_string());
                     }
                     Cue::Mark { .. } => opening.marks += 1,
+                    Cue::Shake { .. } | Cue::Tremor(_) => opening.shakes += 1,
                     Cue::StopSound(_) | Cue::StopSilenced => {}
                 }
             }

@@ -323,9 +323,11 @@ fn start_map_scripts(ctx) {
     if camera != () {
         ctx.move_camera(camera_table(camera));
     }
-    // A map of players plays only the music its scripts set (`doMusicTrackChange`).
+    // A map of players plays only the music its scripts set (`doMusicTrackChange`), and shows its
+    // sky only while they draw it (`W3DDisplay::reset`).
     if rows != () {
         ctx.stop_music(0);
+        ctx.set_stage(#{ sky: false });
     }
     ctx.every("map_scripts", 1);
 }
@@ -865,6 +867,33 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 }
                 "camera_bw_mode_end" => {
                     ctx.set_stage(#{ gray: false, ms: params.at(0) });
+                }
+                "draw_skybox_begin" => {
+                    ctx.set_stage(#{ sky: true });
+                }
+                "draw_skybox_end" => {
+                    ctx.set_stage(#{ sky: false });
+                }
+                // Wherever each looks (`doScreenShake`).
+                "screen_shake" => {
+                    ctx.shake(params.at(0));
+                }
+                "camera_add_shaker_at" => {
+                    let at = this.map_waypoint(ctx, params.at(0));
+                    if at != () {
+                        ctx.tremble(at, #{
+                            radius: params.at(3),
+                            degrees: params.at(1),
+                            ms: params.at(2),
+                        });
+                    }
+                }
+                // (`Object::doCommandFlash`)
+                "named_flash" | "team_flash" => {
+                    this.map_flash(ctx, map, params, "flash");
+                }
+                "named_flash_white" | "team_flash_white" => {
+                    this.map_flash(ctx, map, params, "flash_white");
                 }
                 "disable_input" => {
                     ctx.set_stage(#{ input: false });
@@ -1706,6 +1735,18 @@ fn map_camera(ctx, change, table) {
     }
     if "tilt" in table {
         this.camera_ends[2] = end;
+    }
+}
+
+// Flashes the units the first of `params` names by the modifier `modifier` for as many seconds as
+// the second, each half second, as `doNamedFlash` counts a flash each 15 frames, the modifier gone
+// before one more would come (campaign.md, A flash is a modifier).
+fn map_flash(ctx, map, params, modifier) {
+    let ms = params.at(1) * 1000 - 250;
+    if ms > 0 {
+        for unit in this.map_units_of(ctx, map, params.at(0)) {
+            ctx.add_modifier(unit, modifier, ms);
+        }
     }
 }
 

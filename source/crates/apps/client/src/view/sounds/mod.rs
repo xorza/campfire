@@ -814,7 +814,7 @@ impl SoundsPlugin {
                     stop(&mut sounds.asked, &silenced);
                     alone = alone.filter(|&alone| !silenced(alone));
                 }
-                Cue::Mark { .. } => {}
+                Cue::Mark { .. } | Cue::Shake { .. } | Cue::Tremor(_) => {}
             }
         }
     }

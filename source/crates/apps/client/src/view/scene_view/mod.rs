@@ -28,16 +28,18 @@ use campfire_sim::{MatchRate, Unpredicted};
 use crate::ui_style::PanelRoot;
 use crate::view::scene_view::gray_view::GrayView;
 use crate::view::scene_view::held_input::HeldInput;
+use crate::view::scene_view::map_sky::ShownSky;
 use crate::view::screen_fade::{ScreenFadePlugin, ShownFade};
 use crate::view::view_clock::ViewClock;
 use crate::view::view_systems::ViewSystems;
 
 mod gray_view;
 mod held_input;
+mod map_sky;
 
 /// Shows the match's stage: its letterbox's bars above and below the view, the panels out of it,
-/// the world in shades of gray, the marks over units hidden, as a fade hides them too, and the
-/// player's input held until the scene gives it back or the match ends.
+/// the world in shades of gray, the marks over units hidden, as a fade hides them too, the map's
+/// sky, and the player's input held until the scene gives it back or the match ends.
 #[derive(Debug)]
 pub(crate) struct SceneViewPlugin;
 
@@ -69,7 +71,7 @@ impl Plugin for SceneViewPlugin {
         app.add_plugins(FullscreenMaterialPlugin::<GrayView>::default());
         app.init_resource::<StageShares>();
         HeldInput::add(app);
-        app.add_systems(Startup, Self::spawn_bars);
+        app.add_systems(Startup, (Self::spawn_bars, ShownSky::load));
         app.add_systems(
             Update,
             (
@@ -77,6 +79,7 @@ impl Plugin for SceneViewPlugin {
                 Self::draw_bars,
                 Self::show_panels,
                 Self::show_marks,
+                ShownSky::show.run_if(resource_exists::<ShownSky>),
                 Self::draw_gray.run_if(resource_exists_and_changed::<StageShares>),
             )
                 .chain()

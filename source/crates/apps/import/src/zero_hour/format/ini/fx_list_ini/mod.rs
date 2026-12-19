@@ -202,6 +202,16 @@ impl FxNugget {
 }
 
 impl ShakeKind {
+    /// Each kind, in the order of its number (`CameraShakeType`).
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Subtle,
+        Self::Normal,
+        Self::Strong,
+        Self::Severe,
+        Self::CineExtreme,
+        Self::CineInsane,
+    ];
+
     /// Each kind by its name (`parseShakeType`).
     const NAMES: &[(&str, Self)] = &[
         ("SUBTLE", Self::Subtle),

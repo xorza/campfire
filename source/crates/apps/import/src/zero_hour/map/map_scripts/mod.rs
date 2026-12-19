@@ -13,6 +13,8 @@ use serde::Serialize;
 
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::game_float;
+use crate::zero_hour::format::ini::fx_list_ini::ShakeKind;
+use crate::zero_hour::format::ini::game_data_ini::IniShakes;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::map::map_object::MapObject;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
@@ -56,6 +58,17 @@ pub(crate) struct MapScriptsFile<C> {
     pub(crate) lists: Vec<TypeListEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) camera: Option<CameraEntry>,
+}
+
+impl<C> MapScriptsFile<C> {
+    /// Whether a script shows the map's sky.
+    pub(crate) fn shows_sky(&self) -> bool {
+        let calls = |script: &ScriptEntry| {
+            let mut calls = script.actions.iter().chain(&script.actions_false);
+            calls.any(|call| call.kind == MapScripts::SKY)
+        };
+        self.scripts.iter().any(calls)
+    }
 }
 
 /// A script: its name, its group's place among the file's groups, none outside a group, its
@@ -312,7 +325,7 @@ pub(crate) struct RunKind {
 
 /// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a unit
 /// by, the names the original's objects hold, units or not, the money of a supply box, how long a
-/// fade of the music takes, the map's teams, the names of its waypoints and of its areas, each in
+/// fade of the music takes, the strengths of a shake of the view, the map's teams, the names of its waypoints and of its areas, each in
 /// the order of their markers, the unit type the package made of each template the scripts create
 /// or a team brings, by its name, none of one it made none of, the name of the unit type each
 /// template they only name would take, whether the package makes it or not, those of them that
@@ -324,6 +337,7 @@ pub(crate) struct ScriptNames<'a> {
     pub(crate) objects: &'a BTreeSet<String>,
     pub(crate) box_value: NonZeroU32,
     pub(crate) music_fade_ms: u32,
+    pub(crate) shakes: IniShakes,
     pub(crate) teams: &'a [TeamEntry],
     pub(crate) templates: &'a [TeamTemplate],
     pub(crate) waypoints: &'a [String],
@@ -365,6 +379,7 @@ struct Resolve<'a> {
     objects: &'a BTreeSet<String>,
     box_value: NonZeroU32,
     music_fade_ms: u32,
+    shakes: IniShakes,
     team_entries: BTreeMap<&'a str, &'a TeamEntry>,
     templates: BTreeMap<&'a str, &'a TeamTemplate>,
     teams: BTreeMap<&'a str, usize>,
@@ -392,11 +407,12 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 136] = {
+    pub(crate) const RUN: [RunKind; 144] = {
         use ParamType::{
             Angle, Boolean, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music, ObjectType,
-            ObjectTypeList, Point, RadarEventType, Real, Relation, Script, ScriptSubroutine, Side,
-            Sound, SurfacesAllowed, Team, TextString, TriggerArea, Unit, Waypoint, WaypointPath,
+            ObjectTypeList, Point, RadarEventType, Real, Relation, Script, ScriptSubroutine,
+            ShakeIntensity, Side, Sound, SurfacesAllowed, Team, TextString, TriggerArea, Unit,
+            Waypoint, WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
@@ -473,6 +489,14 @@ impl MapScripts {
             kind("camera_letterbox_end", &[]),
             kind(Self::GRAYS[0], &[Int]),
             kind(Self::GRAYS[1], &[Int]),
+            kind(Self::SKY, &[]),
+            kind("draw_skybox_end", &[]),
+            kind("screen_shake", &[ShakeIntensity]),
+            kind(Self::TREMOR, &[Waypoint, Real, Real, Real]),
+            kind("named_flash", &[Unit, Int]),
+            kind("team_flash", &[Team, Int]),
+            kind("named_flash_white", &[Unit, Int]),
+            kind("team_flash_white", &[Team, Int]),
             kind("disable_input", &[]),
             kind("enable_input", &[]),
             kind("options_set_drawicon_ui_mode", &[Boolean]),
@@ -630,6 +654,12 @@ impl MapScripts {
     /// The actions that turn the world gray and back, over frames.
     const GRAYS: [&str; 2] = ["camera_bw_mode_begin", "camera_bw_mode_end"];
 
+    /// The action that shows the map's sky.
+    const SKY: &str = "draw_skybox_begin";
+
+    /// The action that turns the view to and fro by a place.
+    const TREMOR: &str = "camera_add_shaker_at";
+
     /// The actions that set how the original's engine draws, which change nothing a match here
     /// draws, so no script keeps them (campaign.md, An engine's tuning is dropped).
     const TUNES: [&str; 5] = [
@@ -702,10 +732,15 @@ impl MapScripts {
     /// all it does.
     const FROZEN: &str = "frozen";
 
-    /// Gives the mode the modifiers of a script's hold and of a frozen time (campaign.md, A hold is a
-    /// modifier; campaign.md, A frozen time holds every unit).
+    /// The modifiers, each of its own tag, of a unit a script flashes, in its player's color and in
+    /// white (campaign.md, A flash is a modifier).
+    pub(crate) const FLASHES: [&str; 2] = ["flash", "flash_white"];
+
+    /// Gives the mode the modifiers of a script's hold, of a frozen time and of a unit's flashes
+    /// (campaign.md, A hold is a modifier; campaign.md, A frozen time holds every unit; campaign.md, A
+    /// flash is a modifier).
     pub(crate) fn declare(modifiers: &mut ModeModifiers) -> Result<(), ModifierClash> {
-        for name in [Self::HELD, Self::FROZEN] {
+        for name in [Self::HELD, Self::FROZEN].into_iter().chain(Self::FLASHES) {
             let name = DeclaredName::new(name).expect("a script's modifier is a declared name");
             let modifier = ImportedModifier::tagged(&name);
             modifiers.insert(ModifierSource::MapScript, name, modifier)?;
@@ -863,6 +898,7 @@ impl MapScripts {
             objects: names.objects,
             box_value: names.box_value,
             music_fade_ms: names.music_fade_ms,
+            shakes: names.shakes,
             team_entries: BTreeMap::new(),
             templates: (names.templates.iter())
                 .map(|template| (template.name.as_str(), template))
@@ -1235,6 +1271,13 @@ impl MapScripts {
                     MapParam::Int(place(*flag))
                 }
                 ParamType::Boolean => MapParam::Bool(*int != 0),
+                // (`W3DView::shake`, whose last kind no editor offers)
+                ParamType::ShakeIntensity => {
+                    let at = usize::try_from(*int).map_err(|_| refused())?;
+                    let kind = ShakeKind::ALL.get(at).ok_or_else(refused)?;
+                    let strength = resolve.shakes.intensity(*kind);
+                    MapParam::Decimal(game_float::to_num(strength).map_err(|_| refused())?)
+                }
                 ParamType::Relation | ParamType::RadarEventType => MapParam::Int(i64::from(*int)),
                 ParamType::Sound | ParamType::Dialog | ParamType::Music | ParamType::TextString => {
                     let names = match kind {
@@ -1363,7 +1406,8 @@ impl<'a> Resolve<'a> {
     /// round up to the frames again, and a gray's frames alike; a volume's percent into a share, 0
     /// or more, as `doSoundOverrideVolume` divides it by 100, a class's held within 0 to 1, as
     /// `doAudioSetVolume` holds it; whether the music before fades out, and the music in, into the
-    /// milliseconds each fade takes, 0 for none; a caption's milliseconds, 0 or more; and a
+    /// milliseconds each fade takes, 0 for none; a tremor's degrees, seconds and radius,
+    /// each 0 or more, the seconds into milliseconds; a caption's milliseconds, 0 or more; and a
     /// relation's number as it is, one of `Relationship`'s three.
     fn adjust(&self, kind: &str, raw: &[ScriptParam], params: &mut [MapParam]) -> Option<()> {
         let real = |at: usize| match raw.get(at)? {
@@ -1414,6 +1458,15 @@ impl<'a> Resolve<'a> {
                 if !matches!(params.get(1)?, MapParam::Int(0..)) {
                     return None;
                 }
+            }
+            MapScripts::TREMOR => {
+                for at in 1..=3 {
+                    if real(at)? < 0.0 {
+                        return None;
+                    }
+                }
+                let ms = MapScripts::whole((real(2)? * 1000.0).round())?;
+                *params.get_mut(2)? = MapParam::Int(ms);
             }
             gray if MapScripts::GRAYS.contains(&gray) => {
                 MapScripts::frames_to_ms(params.get_mut(..1)?)?;

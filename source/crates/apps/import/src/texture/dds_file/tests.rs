@@ -70,6 +70,7 @@ fn a_dds_short_of_its_full_chain_gains_the_levels_it_lacks() {
     let file = dds(*b"DXT1", 8, 8, 1, &base);
     let expected = Ktx2Image {
         format: TextureFormat::Bc1,
+        shape: ImageShape::Flat,
         width: 8,
         height: 8,
         levels: &[&base, &red, &red, &red],
@@ -80,6 +81,7 @@ fn a_dds_short_of_its_full_chain_gains_the_levels_it_lacks() {
     let file = dds(*b"DXT1", 8, 4, 2, &red.repeat(3));
     let expected = Ktx2Image {
         format: TextureFormat::Bc1,
+        shape: ImageShape::Flat,
         width: 8,
         height: 4,
         levels: &[&red.repeat(2), &red, &red, &red],

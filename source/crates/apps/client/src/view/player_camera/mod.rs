@@ -35,6 +35,7 @@ use crate::view::scene_camera::SceneCamera;
 use crate::view::scene_lights::EXPOSURE;
 use crate::view::view_shake::ViewShake;
 use crate::view::view_systems::ViewSystems;
+use crate::view::view_tremor::ViewTremor;
 
 /// The player's camera, as its package's camera file and the key map move it: the scroll chords and
 /// the window's edges scroll it, the wheel and the zoom chords zoom it, the turn chords turn it, a
@@ -77,6 +78,7 @@ impl Plugin for PlayerCameraPlugin {
         }
         app.init_resource::<SavedViews>();
         app.init_resource::<SceneCamera>();
+        app.init_resource::<ViewTremor>();
         app.add_systems(Startup, Self::spawn);
         app.add_systems(
             Update,
@@ -85,6 +87,8 @@ impl Plugin for PlayerCameraPlugin {
                 Self::views,
                 Self::steer.run_if(not(in_state(InputMode::Off))),
                 SceneCamera::direct.run_if(resource_exists::<MatchRate>),
+                ViewTremor::play.run_if(resource_exists::<MatchRate>),
+                ViewTremor::step.run_if(resource_exists::<MatchRate>),
                 Self::place.run_if(Self::is_moved),
             )
                 .chain()
@@ -254,14 +258,21 @@ impl PlayerCameraPlugin {
     /// Whether the camera's place or field of view may differ from the rig's: the rig moved, or
     /// the window changed its size, not merely its cursor.
     fn is_moved(
-        (rig, shake): (Res<'_, CameraRig>, Option<Res<'_, ViewShake>>),
+        (rig, shake, tremor): (
+            Res<'_, CameraRig>,
+            Option<Res<'_, ViewShake>>,
+            Res<'_, ViewTremor>,
+        ),
         window: Option<Single<'_, '_, &Window, With<PrimaryWindow>>>,
         mut shown_size: Local<'_, Vec2>,
     ) -> bool {
         let size = window.map_or(Vec2::ZERO, |window| window.size());
         let resized = *shown_size != size;
         *shown_size = size;
-        rig.is_changed() || resized || shake.is_some_and(|shake| shake.is_changed())
+        rig.is_changed()
+            || resized
+            || tremor.is_changed()
+            || shake.is_some_and(|shake| shake.is_changed())
     }
 
     /// Keeps the cursor within the window while the window has the focus, and lets it go when
@@ -280,11 +291,15 @@ impl PlayerCameraPlugin {
     }
 
     /// Puts the camera where the rig says, its pivot on the ground, moved with its pivot by the
-    /// view's shake, in a mode of effects (02-engine-core.md, A shake is an effect's), its field of
-    /// view on the window's shape, and its far plane past the map's far corner, a power of two, so
-    /// it seldom moves.
+    /// view's shake, in a mode of effects (02-engine-core.md, A shake is an effect's), and turned by
+    /// its tremors, its field of view on the window's shape, and its far plane past the map's far
+    /// corner, a power of two, so it seldom moves.
     fn place(
-        (rig, shake): (Res<'_, CameraRig>, Option<Res<'_, ViewShake>>),
+        (rig, shake, tremor): (
+            Res<'_, CameraRig>,
+            Option<Res<'_, ViewShake>>,
+            Res<'_, ViewTremor>,
+        ),
         heights: Option<Res<'_, GroundHeights>>,
         window: Single<'_, '_, &Window, With<PrimaryWindow>>,
         camera: Single<'_, '_, (&mut Transform, &mut Projection), With<Camera3d>>,
@@ -299,6 +314,7 @@ impl PlayerCameraPlugin {
             let offset = shake.offset();
             placed.translation += Vec3::new(offset.x, 0.0, offset.y);
         }
+        placed.rotation *= tremor.rotation();
         if *transform != placed {
             *transform = placed;
         }

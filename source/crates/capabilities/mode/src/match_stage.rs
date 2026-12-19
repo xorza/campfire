@@ -24,6 +24,8 @@ pub struct MatchStage {
     pub input_held: bool,
     /// The marks drawn over units, as their gauges, do not show.
     pub marks_hidden: bool,
+    /// The map's sky does not show.
+    pub sky_hidden: bool,
 }
 
 /// A part of the stage that comes and goes over a time.
@@ -43,6 +45,7 @@ pub(crate) struct StageChange {
     gray: Option<bool>,
     input: Option<bool>,
     marks: Option<bool>,
+    sky: Option<bool>,
     #[serde(default)]
     ms: u64,
 }
@@ -51,7 +54,7 @@ impl StageChange {
     /// Whether it turns any part, and its time is of a part that fades.
     pub(crate) const fn is_valid(self) -> bool {
         let fades = self.letterbox.is_some() || self.gray.is_some();
-        let turns = fades || self.input.is_some() || self.marks.is_some();
+        let turns = fades || self.input.is_some() || self.marks.is_some() || self.sky.is_some();
         turns && (fades || self.ms == 0)
     }
 }
@@ -75,6 +78,7 @@ impl MatchStage {
             gray: faded(was.gray, change.gray),
             input_held: change.input.map_or(was.input_held, |input| !input),
             marks_hidden: change.marks.map_or(was.marks_hidden, |marks| !marks),
+            sky_hidden: change.sky.map_or(was.sky_hidden, |sky| !sky),
         });
     }
 }

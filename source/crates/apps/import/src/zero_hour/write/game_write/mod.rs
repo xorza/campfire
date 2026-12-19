@@ -8,11 +8,12 @@ use campfire_client_files::{
     ActionLook, AttackMark, BeaconPulse, ButtonLook, ButtonProgress, CameraFile, ClientFile,
     ClientModel, ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile,
     EffectsFields, EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key,
-    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapWeather, Minimap, ModelScale,
-    ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile,
-    PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, PromotionMark, RadarMark,
-    RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars, SizedDecal, SoundFile, SoundWhen,
-    SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
+    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapSky, MapWeather, MarkTint,
+    Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
+    PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
+    PromotionMark, RadarMark, RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars,
+    SizedDecal, SoundFile, SoundWhen, SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks,
+    TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -615,6 +616,9 @@ impl<'r> GameWrite<'r> {
                 .write(ClientObjects::path(&name), &imported.objects)?;
             let scripts = imported.scripts;
             if let Some(file) = scripts.file {
+                if file.shows_sky() {
+                    self.write_sky(&name, &water.sky, losses)?;
+                }
                 written.scripts.insert(name.clone(), file);
             }
             let parts = [
@@ -755,6 +759,38 @@ impl<'r> GameWrite<'r> {
         };
         written.textures.insert(path);
         self.writer.write(MapWeather::path(map), &fall.encode())?;
+        Ok(())
+    }
+
+    /// Writes the sky of the map `map`, of the pictures `names` names, as one cube, which the package
+    /// holds once for the maps of one sky; a picture no archive holds, and pictures no cube holds,
+    /// join `losses` and draw none (02-engine-core.md, A map's sky is a cube of six pictures).
+    fn write_sky(
+        &mut self,
+        map: &MapName,
+        names: &[String; 5],
+        losses: &mut LossLog,
+    ) -> Result<(), ZeroHourError> {
+        let paths = names.each_ref().map(|name| {
+            let path = self.art.texture(name);
+            if path.is_none() {
+                losses.drop(ImportLoss::Texture(name.clone()));
+            }
+            path
+        });
+        let [Some(north), Some(east), Some(south), Some(west), Some(top)] = paths else {
+            return Ok(());
+        };
+        let paths = [north, east, south, west, top];
+        let Some(cube) = TextureWrite::new(self.install, self.art).sky(&paths)? else {
+            losses.drop(ImportLoss::Sky(map.clone()));
+            return Ok(());
+        };
+        let image = PackagePath::parse(&format!("client/maps/{map}/sky.ktx2"))
+            .expect("a map's name names a directory");
+        self.writer.write(image.clone(), &cube.ktx2())?;
+        self.writer
+            .write(MapSky::path(map), &MapSky { image }.encode())?;
         Ok(())
     }
 
@@ -917,7 +953,11 @@ impl<'r> GameWrite<'r> {
             },
             level_icons: panel.level_icons.clone(),
             power_bar: Self::power_bar(game, &panel.power_icons),
-            tag_marks: vec![Self::disabled_mark(&game.names, disabled)],
+            tag_marks: vec![
+                Self::flash_mark(MapScripts::FLASHES[0], MarkTint::Worn),
+                Self::flash_mark(MapScripts::FLASHES[1], MarkTint::Color([Num::ONE; 3])),
+                Self::disabled_mark(&game.names, disabled),
+            ],
             idle_workers: IdleWorkers::Counted,
             control_bar: None,
             messages: Some(ChatImport::messages(&game.in_game_ui)),
@@ -1111,10 +1151,25 @@ impl<'r> GameWrite<'r> {
         let dark = -Num::HALF;
         TagMark {
             tag: names.disabled.clone(),
-            tint: [dark; 3],
+            tint: MarkTint::Color([dark; 3]),
             fade_ms: 1000,
+            blink_ms: None,
             stills: true,
             icon,
+        }
+    }
+
+    /// The mark of a unit a script flashes, of the tag `tag`, in `tint`: whole each 15 frames,
+    /// `DRAWABLE_FRAMES_PER_FLASH`, and faded out over a tint envelope's 4, `DEF_DECAY_FRAMES`
+    /// (campaign.md, A flash is a modifier).
+    fn flash_mark(tag: &str, tint: MarkTint) -> TagMark {
+        TagMark {
+            tag: DeclaredName::new(tag).expect("a flash's tag is a declared name"),
+            tint,
+            fade_ms: 133,
+            blink_ms: NonZeroU32::new(500),
+            stills: false,
+            icon: None,
         }
     }
 

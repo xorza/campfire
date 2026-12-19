@@ -1,6 +1,6 @@
 use campfire_actions::{ActionSlots, ActionsColumn, SlotKind, SlotKindData};
 use campfire_codec::TomlValue;
-use campfire_common::PlayerSlot;
+use campfire_common::{PlayerSlot, Ticks};
 use campfire_geometry::{GridReach, GridSearch, Placed, RingSearch, Rings};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{NavigationColumn, PathEnd, RoomAsk, RoomSearch, SpawningBody};
@@ -32,7 +32,7 @@ use crate::marker::Marker;
 use crate::marker_tag::MarkerTag;
 use crate::match_camera::CameraChange;
 use crate::match_caption::MatchCaption;
-use crate::match_cues::{Cue, MinimapMark};
+use crate::match_cues::{Cue, CueTremor, MinimapMark};
 use crate::match_end::MatchResult;
 use crate::match_fade::{FadeBlend, MatchFade};
 use crate::match_mix::MixPart;
@@ -74,6 +74,15 @@ struct FadeTable {
     rise_ms: u64,
     hold_ms: u64,
     fall_ms: u64,
+}
+
+/// A tremor's table as a script gives it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TremorTable {
+    radius: Num,
+    degrees: Num,
+    ms: u64,
 }
 
 /// A unit a script spawns: of `unit_type` on `team` at `position`, owned by `owner` if it names
@@ -522,6 +531,12 @@ impl ModeApi {
     /// What the mode's calls show and play to every player: the cues, the mix, the music, the
     /// caption and the fade.
     fn register_shows(api: &mut ApiBuilder<'_>) {
+        let shake = MemberDecl::mode_call(
+            "shake",
+            &[&["strength"], &["strength", "at"]],
+            "shakes every player's view, as an effect's shake of `strength` world units does, at \
+             the place `at`, or whole wherever each player looks",
+        );
         api.call(
             MemberDecl::mode_call(
                 "play_sound",
@@ -581,6 +596,26 @@ impl ModeApi {
                 let at = at.get();
                 ctx.queue(ModeEffect::Cue(Cue::Mark { mark, at }))
             },
+        )
+        .call(
+            shake,
+            |ctx: &mut Ctx, strength: Num| Self::shake(ctx, strength, None),
+        )
+        .call(
+            shake,
+            |ctx: &mut Ctx, strength: Num, at: ScriptPosition| {
+                Self::shake(ctx, strength, Some(at.get()))
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "tremble",
+                &[&["at", "tremor"]],
+                "turns the view of every player whose camera is near the place `at` to and fro: \
+                 `tremor` is a table of `radius`, within which it does, `degrees`, the most it \
+                 turns, less the further the camera is, and `ms`, over which it dies away",
+            ),
+            |ctx: &mut Ctx, at: ScriptPosition, tremor: ScriptMap| Self::tremble(ctx, at, tremor),
         )
         .call(
             MemberDecl::mode_call(
@@ -716,7 +751,8 @@ impl ModeApi {
                  it turns on or off: `letterbox`, the view in a frame of 16 to 9 with the panels \
                  out of it, and `gray`, the world in shades of gray, off at the start, each over \
                  `ms`, at once without it; `input`, whether a player's clicks and keys do \
-                 anything, and `marks`, whether the marks over units show, on at the start",
+                 anything, `marks`, whether the marks over units show, and `sky`, whether the \
+                 map's sky does, on at the start",
             ),
             |ctx: &mut Ctx, change: ScriptMap| Self::set_stage(ctx, change),
         );
@@ -1520,6 +1556,38 @@ impl ModeApi {
             .and_then(|table| table.change(ctx.view().rate()))
             .ok_or_else(|| ModeRefusal::NotACamera.fail())?;
         ctx.queue(ModeEffect::Camera(change))
+    }
+
+    /// Queues a shake of `strength`, 0 or more, at `at` or wherever each player looks; one of 0
+    /// shakes nothing.
+    fn shake(ctx: &Ctx, strength: Num, at: Option<Vec3>) -> Checked<()> {
+        if strength < Num::ZERO {
+            return Err(ModeRefusal::NoShake.fail().into());
+        }
+        if strength == Num::ZERO {
+            return Ok(());
+        }
+        ctx.queue(ModeEffect::Cue(Cue::Shake { strength, at }))
+    }
+
+    /// Queues the tremor at `at` that `tremor` reads as; one of a radius, of degrees or of a time of
+    /// 0 turns nothing, and a table that is none, or of a radius or degrees below 0, fails the call.
+    fn tremble(ctx: &Ctx, at: ScriptPosition, tremor: ScriptMap) -> Checked<()> {
+        let table = TomlValue::try_of(&ScriptValue::of(tremor))
+            .ok()
+            .and_then(|value| value.read::<TremorTable>().ok())
+            .filter(|table| table.radius >= Num::ZERO && table.degrees >= Num::ZERO)
+            .ok_or_else(|| ModeRefusal::NotATremor.fail())?;
+        let lasts = ctx.view().rate().window(table.ms);
+        if table.radius == Num::ZERO || table.degrees == Num::ZERO || lasts == Ticks::ZERO {
+            return Ok(());
+        }
+        ctx.queue(ModeEffect::Cue(Cue::Tremor(CueTremor {
+            at: at.get(),
+            radius: table.radius,
+            degrees: table.degrees,
+            lasts,
+        })))
     }
 
     /// Queues the change of the stage that `change` reads as; a table that is none fails the call.

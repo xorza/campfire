@@ -66,6 +66,17 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `
 - The black and white is a share of each color's gray, 0.3 red, 0.59 green and 0.11 blue of its 8-bit values, which comes and goes over so many drawn frames, 0 or 14 in the maps.
 - A frozen time stops the logic but the script engine, and the client's animations and particles; the captions and the camera go on.
 
+## The scripts' sky, shakes and flashes
+
+Read on 2026-12-19 from each map of `MapsZH.big`, from `new_skybox.w3d` and its textures, and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp`, `W3DWater.cpp`, `Drawable.cpp` and `camerashakesystem.cpp` of GeneralsX.
+
+- The maps' scripts hold 45 `DRAW_SKYBOX_BEGIN` and 28 `DRAW_SKYBOX_END`, 225 `SCREEN_SHAKE`, 5 `CAMERA_ADD_SHAKER_AT`, 69 `NAMED_FLASH`, 48 `NAMED_FLASH_WHITE`, 7 `TEAM_FLASH` and one `TEAM_FLASH_WHITE`.
+- The sky is a box about the camera's place on the ground, 6300 units from its center to each side, its center 100 below the map's 0 whatever the camera's height, with no floor, of five textures of 512 texels a side, drawn from inside, so the camera sees each mirrored. `WaterTransparency` names them: `TSMorning*` by default, `TSMoonSky_*` on `MD_USA04` and its scene, and `TSRain_*` on one scene of `MD_USA05`. The lower half of each side holds a painted reflection.
+- The sky is off as each game starts, and draws between the two actions alone.
+- A screen shake is the view's own shake at the view's own place, of the kinds of an effect's shake by their number: 83 are subtle, 102 normal, 25 strong, 8 severe and 7 the fourth.
+- A shaker turns the camera about its three axes by a sine each, of 7.5, 15 and 5 degrees by the share of its amplitude, its rate drawn from 12.5 to 15 turns a second and falling to one, with three draws of up to half the amplitude either way on each axis, all less by the camera's distance from it, in three dimensions, over its radius, and by its time. Of the five, one is of 20 degrees for 4 s, in `MD_GLA02`, one of half a degree for 3 s, in `MD_GLA05`'s opening, and three of 0.001 degrees, which no one sees.
+- A flash of a unit for `s` seconds tints it `2 s` times, each 15 frames, whole at once and gone over 4 frames, in its indicator color or in white.
+
 ## The scripts' camera
 
 Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp` and `ParabolicEase.cpp` of GeneralsX.

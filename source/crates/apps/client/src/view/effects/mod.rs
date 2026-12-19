@@ -74,7 +74,6 @@ mod scorch_run;
 pub(crate) mod seen_deaths;
 mod smudge_material;
 mod state_run;
-pub(crate) mod step_clock;
 pub(crate) mod stream_run;
 pub(crate) mod topple_plays;
 mod tracer_run;

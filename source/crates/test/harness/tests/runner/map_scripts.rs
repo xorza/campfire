@@ -8,15 +8,15 @@ use campfire_interaction::Riders;
 use campfire_math::{Num, Vec3};
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_mode::{
-    CameraChange, CameraFacing, CameraPlace, CameraSpan, CameraSpot, CaptionId, Cue, MatchCamera,
-    MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult, MatchStage, MinimapMark,
-    MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume, StageFade,
+    CameraChange, CameraFacing, CameraPlace, CameraSpan, CameraSpot, CaptionId, Cue, CueTremor,
+    MatchCamera, MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult, MatchStage,
+    MinimapMark, MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume, StageFade,
 };
 use campfire_script::StateValue;
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Body, Destination, Facing, UnitsWorld};
-use campfire_values::{Allegiance, NameId, Relation, Relations, Team};
+use campfire_values::{Allegiance, NameId, Relation, Relations, Team, UnitTags};
 
 #[test]
 fn a_map_of_players_runs_its_scripts_at_the_picked_level_and_ends_by_them() {
@@ -997,6 +997,7 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
         ("camera_bw_mode_begin", "100"),
         ("disable_input", ""),
         ("options_set_drawicon_ui_mode", "false"),
+        ("draw_skybox_begin", ""),
         ("freeze_time", ""),
         ("freeze_time", ""),
         (
@@ -1016,6 +1017,7 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
         ("camera_bw_mode_end", "0"),
         ("enable_input", ""),
         ("options_set_drawicon_ui_mode", "true"),
+        ("draw_skybox_end", ""),
         ("unfreeze_time", ""),
     ]
     .into_iter()
@@ -1045,18 +1047,24 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
         Edit::Create(&scripts),
     );
     let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let stage = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        *world
+            .get::<MatchStage>(world.match_entity().unwrap())
+            .unwrap()
+    };
+    // A map of players hides its sky from its start.
+    let hidden = MatchStage {
+        sky_hidden: true,
+        ..MatchStage::default()
+    };
+    assert_eq!(stage(&fixed), hidden);
     fixed.step();
     let units = MatchUnits::of(fixed.game());
     let walkers = [-10, -15].map(|z| (units.standing_at((0, 0, Num::int(z)))[0], z));
     let walked = |fixed: &FixedMatch| {
         let units = MatchUnits::of(fixed.game());
         walkers.map(|(id, z)| units.position(id).z - Num::int(z))
-    };
-    let stage = |fixed: &FixedMatch| {
-        let world = fixed.game();
-        *world
-            .get::<MatchStage>(world.match_entity().unwrap())
-            .unwrap()
     };
     let until = |fixed: &mut FixedMatch, tick: u64| {
         while fixed.next_tick() <= Tick::new(tick) {
@@ -1074,13 +1082,14 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
         gray: fade(true, 3),
         input_held: true,
         marks_hidden: true,
+        sky_hidden: false,
     };
     assert_eq!(stage(&fixed), taken);
     until(&mut fixed, 3);
     assert_eq!(walked(&fixed), [Num::ZERO; 2]);
     let given_back = MatchStage {
         letterbox: fade(false, 30),
-        ..MatchStage::default()
+        ..hidden
     };
     assert_eq!(stage(&fixed), given_back);
     until(&mut fixed, 8);
@@ -1112,6 +1121,14 @@ fn a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions() {
         ("team_create_radar_event", "{ team = 0 }, 3"),
         ("team_create_radar_event", "{ team = 1 }, 3"),
         ("music_set_track", "0, 2000, 1000"),
+        ("screen_shake", "\"2.5\""),
+        ("camera_add_shaker_at", "{ waypoint = 1 }, 2, 3000, 300"),
+        (
+            "camera_add_shaker_at",
+            "{ lost = \"Nowhere\" }, 2, 3000, 300",
+        ),
+        ("named_flash", &format!("{tank}, 1")),
+        ("team_flash_white", "{ team = 0 }, 0"),
         ("set_timer", "0, 1"),
         ("set_timer", "1, 20"),
     ];
@@ -1212,8 +1229,27 @@ fn a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions() {
             mark(MinimapMark::Attack, ground(3, 4)),
             mark(MinimapMark::Information, ground(0, -10)),
             mark(MinimapMark::Attack, ground(0, -10)),
+            Cue::Shake {
+                strength: Num::int(5) / Num::int(2),
+                at: None,
+            },
+            Cue::Tremor(CueTremor {
+                at: ground(0, 15),
+                radius: Num::int(300),
+                degrees: Num::int(2),
+                lasts: Ticks::new(90),
+            }),
         ]
     );
+    // Tank flashes for a second, 250 ms short of one more flash, 750 ms, 23 ticks; a flash of no
+    // time is none.
+    let flashes = |fixed: &FixedMatch| {
+        let units = MatchUnits::of(fixed.game());
+        let tank = units.standing_at((0, 0, Num::int(-10)))[0];
+        let tags = units.unit(tank).get::<UnitTags>().unwrap().tags;
+        ["flash", "flash_white"].map(|tag| tags.contains(units.tag(tag).unwrap()))
+    };
+    assert_eq!(flashes(&fixed), [true, false]);
     // The speech's subtitle, 8 s; the music rises over 1 s as what played falls over 2.
     let shown = CaptionId::at(0);
     assert_eq!(caption(&fixed), (shown, Ticks::new(240)));
@@ -1246,6 +1282,7 @@ fn a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions() {
     let StateValue::IntList(counters) = &state[at.unwrap()] else {
         panic!("the counters are whole numbers");
     };
+    assert_eq!(flashes(&fixed), [true, false]);
     for ((kind, params, held), &counted) in conditions.iter().zip(&counters[2..]) {
         assert_eq!(counted, *held, "{kind} of {params}");
     }
@@ -1255,6 +1292,10 @@ fn a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions() {
     assert_eq!(held.sounds(), [volume(alarm, 2)]);
     assert!(held.announces());
     assert_eq!(music(&fixed), (None, 0, 60));
+    for _ in 21..25 {
+        fixed.step();
+    }
+    assert_eq!(flashes(&fixed), [false, false]);
 }
 
 /// The frames a condition holds in: so many, or all but so many.

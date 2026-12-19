@@ -48,6 +48,20 @@ fn take_input(ctx, player, name, value) {
         let wind = "wi";
         wind += "nd";
         ctx.play_sound(wind);
+    } else if value == "quake" {
+        ctx.shake(2);
+        ctx.shake(1, vector(5, 0, 6));
+        ctx.shake(0);
+        ctx.tremble(vector(7, 0, 8), #{ radius: 300, degrees: 2, ms: 150 });
+        ctx.tremble(vector(7, 0, 8), #{ radius: 300, degrees: 2, ms: 0 });
+        ctx.tremble(vector(7, 0, 8), #{ radius: 0, degrees: 2, ms: 150 });
+        ctx.tremble(vector(7, 0, 8), #{ radius: 300, degrees: 0, ms: 150 });
+    } else if value == "drawn" {
+        ctx.shake(-1);
+    } else if value == "wide" {
+        ctx.tremble(vector(7, 0, 8), #{ radius: -300, degrees: 2, ms: 150 });
+    } else if value == "turned" {
+        ctx.tremble(vector(7, 0, 8), #{ radius: 300, degrees: -2, ms: 150 });
     } else if value == "bright" {
         ctx.fade(FadeBlend::Add, #{ from: 2, to: 0, rise_ms: 0, hold_ms: 0, fall_ms: 0 });
     } else if value == "torn" {
@@ -100,6 +114,28 @@ fn take_input(ctx, player, name, value) {
                 mark: MinimapMark::Information,
                 at: ground(3, 4)
             },
+        ]
+    );
+    // A shake wherever each player looks and one at a place, and a tremor of 150 ms, 2 ticks; one of
+    // no strength, time, radius or degrees is none.
+    let _ = called(&mut game, "quake");
+    let cues = game.get::<MatchCues>(entity).unwrap();
+    let quake: Vec<Cue> = cues.log().since(6).map(|given| given.value).collect();
+    let shake = |strength, at| Cue::Shake {
+        strength: Num::int(strength),
+        at,
+    };
+    assert_eq!(
+        quake,
+        [
+            shake(2, None),
+            shake(1, Some(ground(5, 6))),
+            Cue::Tremor(CueTremor {
+                at: ground(7, 8),
+                radius: Num::int(300),
+                degrees: Num::int(2),
+                lasts: Ticks::new(2),
+            }),
         ]
     );
     // A volume of each sound, the speech's and the announcer's silence; then thunder's its event's
@@ -173,10 +209,10 @@ fn take_input(ctx, player, name, value) {
     };
     assert_eq!(game.get::<MatchFade>(entity), Some(&dark));
     // A volume below 0, of a sound or a part, a fade of the music's below 0, a sound the mode does
-    // not declare, a level past 1, a table short of a phase, and a phase past `u32::MAX` ticks
-    // fail, and change nothing.
+    // not declare, a level past 1, a table short of a phase, a phase past `u32::MAX` ticks, a shake
+    // below 0, and a tremor of a radius or of degrees below 0 fail, and change nothing.
     let probes = [
-        "quiet", "quieter", "sudden", "wind", "bright", "torn", "long",
+        "quiet", "quieter", "sudden", "wind", "bright", "torn", "long", "drawn", "wide", "turned",
     ];
     Mode::tick_inputs(&mut game, &probes.map(|value| (0, input("probe", value))));
     let refused = [
@@ -187,10 +223,13 @@ fn take_input(ctx, player, name, value) {
         FailureKind::Api(ModeRefusal::NotAFade.refused()),
         FailureKind::Api(ModeRefusal::NotAFade.refused()),
         FailureKind::Api(ModeRefusal::NotAFade.refused()),
+        FailureKind::Api(ModeRefusal::NoShake.refused()),
+        FailureKind::Api(ModeRefusal::NotATremor.refused()),
+        FailureKind::Api(ModeRefusal::NotATremor.refused()),
     ];
     assert_eq!(Mode::failures(&mut game), refused);
     assert_eq!(game.get::<MatchFade>(entity), Some(&dark));
     assert_eq!(game.get::<MatchMix>(entity), Some(&mix));
     assert_eq!(game.get::<MatchMusic>(entity), Some(&silence));
-    assert_eq!(game.get::<MatchCues>(entity).unwrap().log().given(), 6);
+    assert_eq!(game.get::<MatchCues>(entity).unwrap().log().given(), 9);
 }

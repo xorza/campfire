@@ -183,7 +183,7 @@ pub use crate::match_camera::{
     CameraChange, CameraFacing, CameraPlace, CameraSpan, CameraSpot, MatchCamera,
 };
 pub use crate::match_caption::MatchCaption;
-pub use crate::match_cues::{Cue, MatchCues, MinimapMark};
+pub use crate::match_cues::{Cue, CueTremor, MatchCues, MinimapMark};
 pub use crate::match_end::{MatchEnd, MatchResult};
 pub use crate::match_fade::{FadeBlend, MatchFade};
 pub use crate::match_mix::{MatchMix, MixPart, SoundVolume};

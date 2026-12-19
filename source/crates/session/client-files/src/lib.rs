@@ -46,6 +46,7 @@ mod lobby_menu;
 mod map_conditions;
 mod map_lights;
 mod map_preview;
+mod map_sky;
 mod map_weather;
 mod material_extras;
 mod model_sink;
@@ -149,10 +150,10 @@ pub use crate::hud_file::power_bar::{PowerBar, PowerFills};
 pub use crate::hud_file::promotion_mark::PromotionMark;
 pub use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
 pub use crate::hud_file::tag_icon::TagIcon;
-pub use crate::hud_file::tag_mark::TagMark;
+pub use crate::hud_file::tag_mark::{MarkTint, TagMark};
 pub use crate::hud_file::{ButtonProgress, HitMark, HudFile, IdleWorkers, ShownBars};
 pub use crate::keys_file::{Chord, ChordLabel, Key, KeyModifiers, KeysFile, Press};
-pub use crate::ktx2_image::Ktx2Image;
+pub use crate::ktx2_image::{ImageShape, Ktx2Image};
 pub use crate::layout_file::window_kind::{
     CheckBox, ComboBox, EntryChars, EntryField, ListBox, RadioButton, ScrollBar, Slider,
     SliderBoxes, WindowKind,
@@ -167,6 +168,7 @@ pub use crate::lobby_menu::{LobbyChat, LobbyMenu, LobbyMenuFields, LobbyName, Lo
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
 pub use crate::map_preview::MapPreview;
+pub use crate::map_sky::MapSky;
 pub use crate::map_weather::{MapWeather, MapWeatherFields};
 pub use crate::material_extras::{Blend, MaterialExtras, WearerPaint};
 pub use crate::model_sink::ModelSink;

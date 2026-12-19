@@ -156,6 +156,12 @@ tags = ["held"]
 [modifiers.frozen]
 tags = ["frozen"]
 
+[modifiers.flash]
+tags = ["flash"]
+
+[modifiers.flash_white]
+tags = ["flash_white"]
+
 [state.map_frame]
 type = "int"
 

@@ -1,4 +1,4 @@
-data_version 207
+data_version 208
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -44,7 +44,7 @@ mode.bounty_share a42c384ec026ea56
 mode.camera 335f79265f4eb885
 mode.caption e158f4cedba9b1af
 mode.choices b10fae13644c0483
-mode.cues d84839b62e898b9c
+mode.cues 4c6cfc5b409dcde8
 mode.fade 6fa7262e28e6a907
 mode.income_clock f5d54008d949aa1e
 mode.match_end 19d8e9ecd9b9852c
@@ -57,7 +57,7 @@ mode.player_state_all 040dc248d2eb671d
 mode.player_state_owner 74d13e8fcc33836e
 mode.player_state_team 7066bbbee0842a57
 mode.region_visits edfa0b923530826e
-mode.stage dacbc26f295eedf1
+mode.stage 275f1203bba385ec
 mode.state e2a0c0774cc893a4
 mode.state_all 317e73cbd321e7ca
 mode.tallies b0d3c0cd725396bd

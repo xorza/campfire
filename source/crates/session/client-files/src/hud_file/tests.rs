@@ -14,6 +14,7 @@ use crate::hud_file::diplomacy_screen::{DiplomacyRow, PickTexts, StateText};
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
 use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
 use crate::hud_file::tag_icon::TagIcon;
+use crate::hud_file::tag_mark::MarkTint;
 use crate::keys_file::Key;
 use crate::panel_place::PanelCommand;
 use crate::pixel_rect::PixelRect;
@@ -272,13 +273,13 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         selected
     );
     // A disabled unit's mark: −0.5 over 1 s, stilling clips; a mark stills none by default.
-    let text =
-        "[[tag_marks]]\ntag = \"disabled\"\ntint = [\"-0.5\", \"-0.5\", \"-0.5\"]\nfade_ms = 1000";
+    let text = "[[tag_marks]]\ntag = \"disabled\"\ntint = { color = [\"-0.5\", \"-0.5\", \"-0.5\"] }\nfade_ms = 1000";
     let marked = Toml::parse::<HudFile>(text).unwrap();
     let mark = TagMark {
         tag: DeclaredName::new("disabled").unwrap(),
-        tint: [-Num::HALF; 3],
+        tint: MarkTint::Color([-Num::HALF; 3]),
         fade_ms: 1000,
+        blink_ms: None,
         stills: false,
         icon: None,
     };
@@ -301,6 +302,16 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     assert_eq!(
         Toml::parse::<HudFile>(&Toml::write(&stilling)).unwrap(),
         stilling
+    );
+    // One of the color its unit wears, which blinks each half second.
+    let text = "[[tag_marks]]\ntag = \"flash\"\ntint = \"worn\"\nfade_ms = 133\nblink_ms = 500";
+    let blinking = Toml::parse::<HudFile>(text).unwrap();
+    let flash = &blinking.tag_marks[0];
+    assert_eq!(flash.tint, MarkTint::Worn);
+    assert_eq!(flash.blink_ms, NonZeroU32::new(500));
+    assert_eq!(
+        Toml::parse::<HudFile>(&Toml::write(&blinking)).unwrap(),
+        blinking
     );
     // A rise's mark of the icon, shown 4 s, fading over its last 1, rising 15 a second, drawn at
     // 1.3 pixels for each of its own; a fade past its show and a scale of none are refused.

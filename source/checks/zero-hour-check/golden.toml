@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "746f888aacf74875f6c000560bc18c8683ff35a934f0034c2143969f4dc76aa7"
-rules = "87ad0e6d335a70a3d1fba1003381d925410069c45fdaf8af634ebdc95819bb5d"
+game = "fff60f82188e1de4496433fd9121f94802a6ec91d254d5ab0728489f910d092c"
+rules = "05cd839354a62ab4bc10739fca65b3491e8805d6e2472dec5b0ddb0f8b5e64c6"
 
 [map]
 heights = [270, 340]
@@ -190,7 +190,7 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56275
-dropped = [1861, 30, 11, 7623, 13, 80]
+dropped = [1761, 30, 11, 7623, 13, 80]
 
 [fought]
 weapons = 307
@@ -948,6 +948,7 @@ sounds = ["cin_combatcyclesingleflyby", "cin_combatcyclemainloop", "cin_combatcy
 music = ["silence", "cin_china01c", "game_gla_09"]
 captions = ["caption-map_md_usa01cinelocation01", "caption-map_md_usa01cinelocation02"]
 marks = 0
+shakes = 5
 camera = 20
 
 [work.skirmish]
@@ -1931,7 +1932,7 @@ pairs = 327895
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 133564678
+mode = 133564734
 ai = 0
 bot = 0
 

@@ -117,11 +117,11 @@ fn a_mode_sets_the_stage_and_one_change_it_cannot_make_fails() {
     let script = r#"
 fn take_input(ctx, player, name, value) {
     if value == "start" {
-        ctx.set_stage(#{ letterbox: true, input: false, marks: false, ms: 450 });
+        ctx.set_stage(#{ letterbox: true, input: false, marks: false, sky: false, ms: 450 });
     } else if value == "gray" {
         ctx.set_stage(#{ letterbox: true, gray: true, marks: true });
     } else if value == "end" {
-        ctx.set_stage(#{ letterbox: false, gray: false, input: true, ms: 100 });
+        ctx.set_stage(#{ letterbox: false, gray: false, input: true, sky: true, ms: 100 });
     } else if value == "nothing" {
         ctx.set_stage(#{ ms: 100 });
     } else if value == "slow" {
@@ -148,6 +148,7 @@ fn take_input(ctx, player, name, value) {
         gray: fade(false, 0),
         input_held: true,
         marks_hidden: true,
+        sky_hidden: true,
     };
     assert_eq!(after(&mut game, "start"), start);
     // A part a change leaves out stays, and one already there keeps the time it came over.
@@ -162,6 +163,7 @@ fn take_input(ctx, player, name, value) {
         gray: fade(false, 1),
         input_held: false,
         marks_hidden: false,
+        sky_hidden: false,
     };
     assert_eq!(after(&mut game, "end"), end);
     // A change of nothing, a time of a part that does not fade, and a part there is none of fail,
