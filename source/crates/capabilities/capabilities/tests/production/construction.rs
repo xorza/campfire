@@ -17,8 +17,8 @@ use campfire_production::internals::TestBuild;
 use campfire_sim::{EntityIndex, Position, SnapshotError};
 use campfire_units::{
     BuildTarget, CellSplit, Deaths, Ground, GroundPoint, HeightGrid, Leader, Life, Lifespan,
-    LivingSpawns, LoweredSample, LoweredSamples, MapBook, MapSpace, MatchGround, Remains, SeenBy,
-    SpawnOf, StatId, Surface, Surfaces, UnitsWorld, Wall,
+    LivingSpawns, LoweredSample, LoweredSamples, MapBook, MapSpace, MatchGround, PlayArea, Remains,
+    SeenBy, SpawnOf, StatId, Surface, Surfaces, UnitsWorld, Wall,
 };
 use campfire_values::{DeathKind, RelationSet, Share, TagProperties, TeamSet};
 use campfire_vision::{ByVision, Sight, Vision};
@@ -119,6 +119,7 @@ impl Yard {
         Shop::give(game, depot, Life::full(Num::int(100)));
         let bounds = Bounds::new([Num::int(-20); 2], [Num::int(20); 2]).unwrap();
         MapBook::amend(game, |_, map| map.bounds = bounds);
+        PlayArea::set(game, bounds);
         let walker = Walker {
             layer: Layer::FIRST,
             radius: Distance::new(Num::HALF).unwrap(),

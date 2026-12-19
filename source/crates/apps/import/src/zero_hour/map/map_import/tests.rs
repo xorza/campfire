@@ -502,13 +502,13 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     };
     assert_eq!(map.ground_data(), Some(ground));
     let mut wide = file.clone();
-    wide.heights.boundary = Some([9, 1]);
+    wide.heights.boundaries = vec![[9, 1]];
     let wide_map = read_map(&fixture.import(&wide, &mut names, 3).unwrap().map);
     assert_eq!(
         wide_map.section::<PlayData>().copied(),
         play([0, -10], [35, 0])
     );
-    wide.heights.boundary = Some([100, 100]);
+    wide.heights.boundaries = vec![[2, 1], [100, 100]];
     let refused = fixture.import(&wide, &mut names, 3).map(drop);
     assert_eq!(refused, Err(MapError::Ground(GroundError::CoarseCount)));
     // The tree, the prop 1 above the ground, its reskin and the fluff are client objects, in
@@ -942,11 +942,11 @@ fn a_map_whose_waypoints_or_objects_the_engine_cannot_hold_is_refused() {
 
 #[test]
 fn a_maps_starts_are_shares_of_its_play_area_from_its_north_west() {
-    let heights = |boundary| MapHeights {
+    let heights = |boundary: Option<[i32; 2]>| MapHeights {
         width: 0,
         depth: 0,
         border: 0,
-        boundary,
+        boundaries: boundary.into_iter().collect(),
         samples: Vec::new(),
     };
     let point = |x: i32, z: i32| Some([Num::int(x.into()), Num::int(z.into())]);

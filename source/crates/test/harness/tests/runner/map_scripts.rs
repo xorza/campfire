@@ -3,6 +3,7 @@
 
 use bevy_ecs::world::World;
 use campfire_common::{PlayerSlot, StableNumber, Tick, Ticks};
+use campfire_geometry::Bounds;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_interaction::Riders;
 use campfire_math::{Num, Vec3};
@@ -12,11 +13,13 @@ use campfire_mode::{
     MatchCamera, MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult, MatchStage,
     MinimapMark, MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume, StageFade,
 };
+use campfire_players::PlayersWorld;
 use campfire_script::StateValue;
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
-use campfire_units::{Body, Destination, Facing, UnitsWorld};
+use campfire_units::{Body, Destination, Facing, PlayArea, UnitsWorld};
 use campfire_values::{Allegiance, NameId, Relation, Relations, Team, UnitTags};
+use campfire_vision::{ExploredCells, RevealArea, Reveals};
 
 #[test]
 fn a_map_of_players_runs_its_scripts_at_the_picked_level_and_ends_by_them() {
@@ -1056,6 +1059,7 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
     // A map of players hides its sky from its start.
     let hidden = MatchStage {
         sky_hidden: true,
+        border_lit: false,
         ..MatchStage::default()
     };
     assert_eq!(stage(&fixed), hidden);
@@ -1083,6 +1087,7 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
         input_held: true,
         marks_hidden: true,
         sky_hidden: false,
+        border_lit: false,
     };
     assert_eq!(stage(&fixed), taken);
     until(&mut fixed, 3);
@@ -1095,6 +1100,114 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
     until(&mut fixed, 8);
     let step = Num::ONE / Num::int(30);
     assert_eq!(walked(&fixed), [step * Num::int(5); 2]);
+}
+
+#[test]
+fn a_maps_scripts_reveal_and_shroud_it_and_switch_its_border() {
+    // Open, in the first frame, explores for Hero all of the field, shows Enemy all of it and Hero 3
+    // m round Road_2, and plays in its east from x -10 with its border lit; a border and a waypoint
+    // the map lacks, and an undo of a reveal none made, change nothing. Close, a frame on, takes
+    // each back, and shrouds all but what Hero sees.
+    let call =
+        |(kind, params): (&str, &str)| format!("{{ kind = \"{kind}\", params = [{params}] }},");
+    let calls = |of: &[(&str, &str)]| of.iter().copied().map(call).collect::<String>();
+    let open = calls(&[
+        ("map_reveal_all", "{ player = 0 }"),
+        ("map_reveal_all_perm", "{ player = 1 }"),
+        (
+            "map_reveal_permanently_at_waypoint",
+            "{ waypoint = 1 }, 3, { player = 0 }",
+        ),
+        (
+            "map_reveal_permanently_at_waypoint",
+            "{ lost = \"Nowhere\" }, 3, { player = 0 }",
+        ),
+        ("map_switch_border", "{ corners = [[-10, -20], [20, 20]] }"),
+        ("map_switch_border", "{ lost = \"9\" }"),
+        ("disable_border_shroud", ""),
+        ("set_timer", "0, 1"),
+        ("set_timer", "1, 2"),
+    ]);
+    let close = calls(&[
+        ("map_reveal_all_undo_perm", "{ player = 1 }"),
+        ("map_reveal_all_undo_perm", "{ lost = \"Nobody\" }"),
+        (
+            "map_undo_reveal_permanently_at_waypoint",
+            "{ waypoint = 1 }, 3, { player = 0 }",
+        ),
+        (
+            "map_undo_reveal_permanently_at_waypoint",
+            "{ lost = \"None\" }",
+        ),
+        ("map_shroud_all", "{ player = 0 }"),
+        ("enable_border_shroud", ""),
+    ]);
+    // Then 1 m round Road_2 explored, and a frame on shrouded.
+    let place = "{ waypoint = 1 }, 1, { player = 0 }";
+    let explore = calls(&[("map_reveal_at_waypoint", place), ("set_timer", "2, 1")]);
+    let cover = calls(&[("map_shroud_at_waypoint", place)]);
+    let mut scripts = format!("counters = 3\nflags = 0\nnames = 0\nteams = []{CAMERA}");
+    let expired = |timer| format!("{{ kind = \"timer_expired\", params = [{timer}] }}");
+    for (condition, actions) in [
+        ("{ kind = \"condition_true\" }".to_owned(), &open),
+        (expired(0), &close),
+        (expired(1), &explore),
+        (expired(2), &cover),
+    ] {
+        scripts.push_str(&script(true, &condition, actions));
+    }
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Set("grid.shroud", "true"));
+    for added in [MAP_PLAYERS, TANK, ROAD] {
+        tree.edit(map, Edit::Append(added));
+    }
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let corner = |x, z| [Num::int(x), Num::int(z)];
+    let area = |x| Bounds::new(corner(x, -20), corner(20, 20)).unwrap();
+    assert_eq!(PlayArea::of_match(fixed.game()), area(-20));
+    let stand = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let reveals = world.resource::<Reveals>().iter();
+        let stage = world.get::<MatchStage>(world.match_entity().unwrap());
+        (
+            reveals
+                .map(|reveal| (reveal.team, reveal.area))
+                .collect::<Vec<_>>(),
+            stage.unwrap().border_lit,
+        )
+    };
+    let explored = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let hero = world.player_entity(PlayerSlot::new(0)).unwrap();
+        let cells = world.get::<ExploredCells>(hero).unwrap().cells();
+        (0..1600).filter(|&cell| cells.holds(cell)).count()
+    };
+    fixed.step();
+    let road = Vec3::new(Num::ZERO, Num::ZERO, Num::int(15));
+    let round = RevealArea::Disc {
+        position: road,
+        radius: Num::int(3),
+    };
+    let shown = vec![(Team::new(1), RevealArea::All), (Team::new(0), round)];
+    assert_eq!(stand(&fixed), (shown, true));
+    assert_eq!(PlayArea::of_match(fixed.game()), area(-10));
+    // The whole field's 40 by 40 cells, explored before its border moved.
+    assert_eq!(explored(&fixed), 1600);
+    fixed.step();
+    assert_eq!(stand(&fixed), (Vec::new(), false));
+    let seen = explored(&fixed);
+    assert!(seen < 1600);
+    // The four cells within 1 m of the point, √0.5 m off, come and go.
+    fixed.step();
+    assert_eq!(explored(&fixed), seen + 4);
+    fixed.step();
+    assert_eq!(explored(&fixed), seen);
 }
 
 #[test]

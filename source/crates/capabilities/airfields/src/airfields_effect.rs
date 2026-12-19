@@ -5,7 +5,7 @@ use campfire_math::{Num, Vec3};
 use campfire_navigation::FlightData;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{SimTick, StableId};
-use campfire_units::{MapBook, MoveStep, OpenCellRun};
+use campfire_units::{MapBook, MoveStep, OpenCellRun, PlayArea};
 use campfire_values::{Allegiance, UnitType};
 
 use crate::formation_data::FormationData;
@@ -81,13 +81,13 @@ impl Effect for AirfieldsEffect {
         let target = open.map_or(target, |open| {
             OpenCellRun::kept_within(world, open.unit_type, target, open.within)
         });
-        let map = world.resource::<MapBook>();
-        let bounds = map.bounds;
+        let bounds = world.resource::<MapBook>().bounds;
+        let play = PlayArea::of_match(world);
         let steps = world.resource::<ById<UnitType, MoveStep>>();
         let course = RunCourse {
             lead,
             formation,
-            edge: edge.point(map.play, [source.x, source.z], [target.x, target.z]),
+            edge: edge.point(play, [source.x, source.z], [target.x, target.z]),
             target: [target.x, target.z],
             bounds,
             step: steps.get(unit_type).map_or(Num::ZERO, |step| step.get()),

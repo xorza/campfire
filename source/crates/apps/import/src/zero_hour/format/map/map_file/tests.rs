@@ -124,7 +124,7 @@ fn a_map_reads_its_heights_terrain_and_kept_objects_packed_or_not() {
             width: 4,
             depth: 3,
             border: 1,
-            boundary: Some([2, 1]),
+            boundaries: vec![[2, 1]],
             samples: HEIGHTS.to_vec(),
         }
     );

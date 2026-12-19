@@ -14,6 +14,7 @@ pub(crate) mod imported_type;
 pub(crate) mod model_bones;
 pub(crate) mod mover_import;
 pub(crate) mod needed_upgrades;
+pub(crate) mod ping_scan;
 pub(crate) mod second_life_import;
 pub(crate) mod set_choice;
 pub(crate) mod slot_lock;

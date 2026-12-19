@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
+use campfire_common::DeclaredName;
 use campfire_projectiles::ProjectileData;
 
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, TypeError};
@@ -9,6 +10,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::imported_type::ImportedType;
+use crate::zero_hour::types::ping_scan::PingScan;
 use crate::zero_hour::types::unit_types::ImportedTypes;
 
 /// The name each object of the original takes in the package, for its look and for its unit
@@ -102,6 +104,28 @@ impl<'r> ImportNames<'r> {
             imported: &entry.imported,
             object: entry.object,
         })
+    }
+
+    /// The unit type a map's scripts make of `object`: its own, as `unit_type` makes it, but of a
+    /// power's ping, whose own type is the area the power delivers, a unit of its sight that lives
+    /// as long as the ping's scan (campaign.md, A ping a script makes is a unit of its own type).
+    pub(crate) fn script_type(
+        &mut self,
+        object: &'r IniObject,
+        rules: &'r ZeroHourRules,
+    ) -> Result<DeclaredName, TypeError> {
+        let Ok(scan) = PingScan::of(object) else {
+            return Ok(self.unit_type(object, rules)?.name.declared().clone());
+        };
+        let name = TypeName::scripted(object)?;
+        self.claim(&name, object).map_err(NameError::from)?;
+        if let Entry::Vacant(new) = self.types.entry(name.clone()) {
+            new.insert(TypeEntry {
+                imported: ImportedType::of(object, rules)?.living(scan.duration_ms)?,
+                object,
+            });
+        }
+        Ok(name.declared().clone())
     }
 
     /// Ends the placements, so production starts from every placed type.
@@ -325,7 +349,6 @@ impl<'r> ProjectileNames<'r> {
 #[cfg(test)]
 mod tests {
     use campfire_codec::{Toml, TomlTable};
-    use campfire_common::DeclaredName;
 
     use super::*;
     use crate::zero_hour::format::ini::object_ini::ObjectFiles;
@@ -416,5 +439,37 @@ mod tests {
         let units = units.unwrap().unwrap();
         let read: Vec<&str> = units.keys().map(DeclaredName::as_str).collect();
         assert_eq!(read, ["americatank", "elm", "rocks1"]);
+    }
+    #[test]
+    fn a_ping_a_script_makes_is_a_unit_that_lives_its_scan() {
+        // The Radar Van's ping scans for 8,333 ms, 7,500 and a third of its shrink's 2,500
+        // (`PingScan`): its own name stays its power's area's, and the script's unit has one of
+        // its own. A tank's unit is its own type, of no lifespan.
+        let mut ini = ObjectFiles::default();
+        let objects = "Object RadarVanPing\n  VisionRange = 150.0\n  \
+            Behavior = DynamicShroudClearingRangeUpdate M1\nShrinkDelay = 7500\n\
+            ShrinkTime = 2500\n  End\nEnd\nObject Tank\nEnd\n";
+        ini.read(objects.as_bytes()).unwrap();
+        let ini = ini.finish();
+        let rules = ZeroHourRules::default();
+        let mut names = ImportNames::default();
+        let mut made = |name: &str| {
+            let object = ini.named(name).unwrap();
+            let made = [(); 2].map(|()| names.script_type(object, &rules).unwrap());
+            assert_eq!(made[0], made[1]);
+            made[0].as_str().to_owned()
+        };
+        assert_eq!(made("RadarVanPing"), "script_radarvanping");
+        assert_eq!(made("Tank"), "tank");
+        let plain = |name: &str| ImportedType::of(ini.named(name).unwrap(), &rules).unwrap();
+        let made: Vec<_> = names
+            .types()
+            .map(|named| (named.name.as_str(), named.imported.clone()))
+            .collect();
+        let ping = plain("RadarVanPing").living(8333).unwrap();
+        assert_eq!(
+            made,
+            [("script_radarvanping", ping), ("tank", plain("Tank"))]
+        );
     }
 }

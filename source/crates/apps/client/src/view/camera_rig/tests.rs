@@ -262,6 +262,16 @@ fn scrolling_moves_the_pivot_across_and_along_the_screen_within_the_map() {
     rig.turn_to(0.0);
     rig.scroll(0.0, 1.0, 2.0);
     assert_eq!(rig.pivot().y, -1000.0);
+    // The match's area, half past the map's east edge, holds the pivot at its north edge, and one
+    // off the map all of the map.
+    let area = |least: [f32; 2], most: [f32; 2]| [least, most].map(Vec2::from);
+    rig.keep_within(area([500.0, -200.0], [1500.0, 200.0]));
+    assert_eq!(rig.pivot(), Vec2::new(500.0, -200.0));
+    rig.look_at(Vec2::splat(5000.0));
+    assert_eq!(rig.pivot(), Vec2::new(1000.0, 200.0));
+    rig.keep_within(area([2000.0, 0.0], [3000.0, 100.0]));
+    rig.look_at(Vec2::splat(-5000.0));
+    assert_eq!(rig.pivot(), Vec2::splat(-1000.0));
 }
 
 #[test]

@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "fff60f82188e1de4496433fd9121f94802a6ec91d254d5ab0728489f910d092c"
-rules = "05cd839354a62ab4bc10739fca65b3491e8805d6e2472dec5b0ddb0f8b5e64c6"
+game = "3b3d554fc511999c8a487c2a1256f6d2bee46fdbfc418bd49b521dea28a0479f"
+rules = "cf278bfedd18368530af926387dd40835516368024246290a7daedb1c714577c"
 
 [map]
 heights = [270, 340]
@@ -15,7 +15,7 @@ object_looks = 22
 markers = 33
 walls = 418
 grid = [68, 85]
-seers = 682
+seers = 683
 trainable = 243
 untrainable = 0
 perks = 73
@@ -47,7 +47,7 @@ dropped = [0, 0, 0, 2]
 
 [looks]
 varied = 1027
-empty = 188
+empty = 189
 states = 19765
 untested = 156
 night = 15
@@ -104,7 +104,7 @@ dropped = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0]
 [stealth]
 stealthy = 117
 camouflaged = 23
-detectors = 84
+detectors = 85
 ranged = 41
 dropped = [0, 0, 0, 0, 0, 0]
 
@@ -190,7 +190,7 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56275
-dropped = [1761, 30, 11, 7623, 13, 80]
+dropped = [1545, 30, 11, 7623, 13, 80]
 
 [fought]
 weapons = 307
@@ -508,7 +508,7 @@ no_perk = 0
 perk_refused = 40
 
 [base.sight]
-seen = [1962, 1013]
+seen = [1886, 1013]
 explored = [0, 0]
 words = 91
 
@@ -620,7 +620,7 @@ no_perk = 0
 perk_refused = 6
 
 [attack.sight]
-seen = [1370, 106]
+seen = [1367, 106]
 explored = [0, 0]
 words = 91
 
@@ -1932,7 +1932,7 @@ pairs = 327895
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 133564734
+mode = 133564973
 ai = 0
 bot = 0
 

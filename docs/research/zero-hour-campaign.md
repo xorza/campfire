@@ -77,6 +77,19 @@ Read on 2026-12-19 from each map of `MapsZH.big`, from `new_skybox.w3d` and its 
 - A shaker turns the camera about its three axes by a sine each, of 7.5, 15 and 5 degrees by the share of its amplitude, its rate drawn from 12.5 to 15 turns a second and falling to one, with three draws of up to half the amplitude either way on each axis, all less by the camera's distance from it, in three dimensions, over its radius, and by its time. Of the five, one is of 20 degrees for 4 s, in `MD_GLA02`, one of half a degree for 3 s, in `MD_GLA05`'s opening, and three of 0.001 degrees, which no one sees.
 - A flash of a unit for `s` seconds tints it `2 s` times, each 15 frames, whole at once and gone over 4 frames, in its indicator color or in white.
 
+## The scripts' shroud and borders
+
+GeneralsX's `ScriptActions`, `PartitionManager`, `TerrainLogic`, `W3DRadar` and `W3DView`, and every map's scripts, read 2026-12-19.
+
+- **A map with no game slots starts shrouded.** Only a game of slots whose options turn the shroud off reveals the map to each player at the start, so every mission starts shrouded.
+- **A reveal is a looker added and taken back.** `MAP_REVEAL_ALL` and `MAP_REVEAL_AT_WAYPOINT` look at their cells for an instant, which leaves them explored, under fog. `MAP_REVEAL_ALL_PERM` and `MAP_REVEAL_PERMANENTLY_AT_WAYPOINT` keep the look, for the named player alone and not its allies, and their undo takes one look back.
+- **A shroud is a shrouder's.** `MAP_SHROUD_ALL` and `MAP_SHROUD_AT_WAYPOINT` cover their cells for an instant: each that no one looks at then is shrouded again.
+- **A permanent reveal at a waypoint is named.** Its undo finds its waypoint, radius and player by the name. No map gives one name two places, radii or players, and `MD_GLA03` undoes two names it never makes. Some names are empty.
+- **A map holds several boundaries.** `MAP_SWITCH_BORDER` makes the one of an index the active one: one out of range, the active one and one of no size change nothing. The partition, the radar and the camera's limits are made again over it, the cells both cover keep their shroud, and the pathfinder keeps the largest. An object past it is in no cell, so it is shrouded to every player, its own too.
+- **The border is black.** The ground past the active boundary is drawn at the shroud's level, black as a map starts; `DISABLE_BORDER_SHROUD` draws it clear and `ENABLE_BORDER_SHROUD` black again.
+- **The camera stops short of the boundary.** Its pivot keeps 0.85 of the ground's distance from the view's center to its bottom inside the boundary, half the boundary at most.
+- **A radar van's ping is a script's too.** Seven maps make a `RadarVanPing` by a script, for what its sight of 150 shows over 8,333 ms; no other type a power delivers is made so.
+
 ## The scripts' camera
 
 Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp` and `ParabolicEase.cpp` of GeneralsX.

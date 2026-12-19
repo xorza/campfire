@@ -381,6 +381,7 @@ fn the_view_reads_the_maps_bounds_or_the_worlds() {
     let restores = |x: Num| {
         let mut game = units_match();
         MapBook::amend(&mut game, |_, map| map.bounds = bounds);
+        PlayArea::set(&mut game, bounds);
         let id = spawn_named(&mut game, "unit", Vec3::ZERO, Team::new(0));
         *game.part_mut::<Position>(id) = Position::from(Vec3::new(x, Num::ZERO, Num::ZERO));
         let mut snapshot = Vec::new();

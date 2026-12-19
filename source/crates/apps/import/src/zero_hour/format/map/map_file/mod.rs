@@ -114,9 +114,9 @@ pub(crate) struct MapHeights {
     pub(crate) width: usize,
     pub(crate) depth: usize,
     pub(crate) border: usize,
-    /// The first playable boundary, in cells, the one a map starts with active; none when the
-    /// file holds none.
-    pub(crate) boundary: Option<[i32; 2]>,
+    /// The playable boundaries, in cells, which a map's scripts switch between; the first is the
+    /// one it starts with active.
+    pub(crate) boundaries: Vec<[i32; 2]>,
     pub(crate) samples: Vec<u8>,
 }
 
@@ -258,22 +258,24 @@ impl ZeroHourMap {
     }
 
     /// `HeightMapData` version 4 (`WorldHeightMap::ParseHeightMapData`): its sizes, its border,
-    /// its playable boundaries, of which the import keeps the first, and its samples.
+    /// its playable boundaries, and its samples.
     fn heights(chunk: RawChunk<'_>) -> Result<MapHeights, MapReadError> {
         chunk.check_version(Chunk::HeightMapData, 4..=4)?;
         let mut body = chunk.body;
         let width = body.count()?;
         let depth = body.count()?;
         let border = body.count()?;
-        let boundaries = body.count()?;
-        let mut kept = body
+        let count = body.count()?;
+        let boundaries = body
             .cursor
-            .take(boundaries.checked_mul(8).ok_or(MapReadError::Short)?)?
+            .take(count.checked_mul(8).ok_or(MapReadError::Short)?)?
             .as_chunks::<4>()
             .0
+            .as_chunks::<2>()
+            .0
             .iter()
-            .map(|&bytes| i32::from_le_bytes(bytes));
-        let boundary = kept.next().zip(kept.next()).map(|(x, y)| [x, y]);
+            .map(|corner| corner.map(i32::from_le_bytes))
+            .collect();
         let len = body.count()?;
         if len == 0 || Some(len) != width.checked_mul(depth) {
             return Err(MapReadError::Samples { len, width, depth });
@@ -284,7 +286,7 @@ impl ZeroHourMap {
             width,
             depth,
             border,
-            boundary,
+            boundaries,
             samples,
         })
     }

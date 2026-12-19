@@ -24,12 +24,12 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::transform::components::GlobalTransform;
 use bevy::ui::widget::ImageNode;
 use bevy::ui::{Node, PositionType, RelativeCursorPosition, Val};
-use campfire_client_files::{Minimap, RadarShown, TerrainQuads};
+use campfire_client_files::{Minimap, RadarShown};
 use campfire_names::MatchNames;
 use campfire_net::PendingOrders;
 use campfire_orders::OrdersDirective;
 use campfire_sim::{MatchRate, Position, SimTick, Unpredicted};
-use campfire_units::{Dead, HeightGrid, Owner, TypeOriginBook};
+use campfire_units::{Dead, Owner, PlayArea, TypeOriginBook};
 use campfire_values::{NameId, Tag, UnitTags, UnitType};
 use campfire_vision::{CellBits, ExploredCells, SeenCells};
 
@@ -40,33 +40,24 @@ use crate::ui_style::PanelRoot;
 use crate::view::bar_homes::{BarHomes, BarSystems};
 use crate::view::camera_rig::CameraRig;
 use crate::view::client_data::ClientLoad;
-use crate::view::client_data::terrain_image::TerrainImage;
-use crate::view::float_num::{FloatNum, ground_point};
+use crate::view::float_num::{self, FloatNum, ground_point};
 use crate::view::fog::{FogSight, MatchFog};
 use crate::view::guise::Guise;
 use crate::view::match_colors::MatchColors;
 use crate::view::match_hud::MatchHud;
 use crate::view::minimap::radar_events::{AttackMarked, EventTime, RadarEvents};
+use crate::view::minimap::terrain_raster::TerrainRaster;
 use crate::view::worn::{ChangedWorn, Worn};
 
-/// The minimap's terrain, as the client composes it at load (02-engine-core.md, The minimap is
-/// drawn from the terrain at load): its cells across and down, the frame that places them on the
-/// ground, and each cell's color, row 0 at the least z, as `W3DRadar::buildTerrainTexture` gives
-/// each radar cell the terrain's color averaged over the cells round it and darkened by its height.
+/// The minimap's terrain, of the play area's part of the map's (`TerrainRaster::lay`): its cells
+/// across and down, the frame that places them on the ground, and each cell's color, row 0 at the
+/// least z, as `W3DRadar::buildTerrainTexture` gives each radar cell the terrain's color averaged
+/// over the cells round it and darkened by its height.
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub(crate) struct MinimapGround {
     side: usize,
     frame: Frame,
     colors: Vec<[u8; 3]>,
-}
-
-/// What the minimap's terrain is composed of: the terrain's composed texture, its ground quads, and
-/// the height grid they lie on.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct TerrainSource<'t> {
-    pub(crate) image: &'t TerrainImage,
-    pub(crate) quads: &'t TerrainQuads,
-    pub(crate) grid: &'t HeightGrid,
 }
 
 /// The fog that lights the minimap's terrain: as `sight` shows it, and each cell's fog cell, none
@@ -156,6 +147,7 @@ impl Plugin for MinimapPlugin {
                 MinimapView::move_in
                     .run_if(resource_added::<BarHomes>)
                     .after(BarSystems),
+                MinimapView::lay,
                 MinimapView::show,
                 RadarEvents::hear.run_if(resource_exists::<MatchRate>),
                 RadarEvents::hear_beacons,
@@ -167,99 +159,6 @@ impl Plugin for MinimapPlugin {
                 .chain()
                 .run_if(resource_exists::<MinimapView>),
         );
-    }
-}
-
-impl MinimapGround {
-    /// The minimap of `look`'s cells over `grid`, colored from `image` by the ground `quads` lay
-    /// on it: each cell the texel its center's quad shows there, averaged with the cells round it,
-    /// then darkened by `look`'s share as its ground lies below the map's highest, as the release
-    /// game darkens a radar cell by its height below the map's highest (`interpolateColorForHeight`
-    /// called with the map's highest as its middle).
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "each place and each color is cast once it stands at 0 or more"
-    )]
-    pub(crate) fn of(terrain: TerrainSource<'_>, look: &Minimap) -> Self {
-        let TerrainSource { image, quads, grid } = terrain;
-        let side = NonZeroUsize::from(look.cells).get();
-        let [ox, oz] = grid.origin().map(FloatNum::float);
-        let [fx, fz] = grid.far_corner().map(FloatNum::float);
-        let frame = Frame {
-            corner: Vec2::new(ox.min(fx), oz.min(fz)),
-            size: Vec2::new((fx - ox).abs(), (fz - oz).abs()),
-        };
-        let cell = grid.cell().float();
-        let step = grid.step().float();
-        let columns = grid.columns() as usize;
-        let samples = grid.samples();
-        let height = |at: Vec2| {
-            let column = (((at.x - ox) / cell).round().max(0.0) as usize).min(columns - 1);
-            let rows = samples.len() / columns;
-            let row = (((at.y - oz) / cell).round().max(0.0) as usize).min(rows - 1);
-            f32::from(samples[row * columns + column]) * step
-        };
-        let [lowest, highest] = samples.iter().fold([u8::MAX, 0], |[low, high], &sample| {
-            [low.min(sample), high.max(sample)]
-        });
-        let [lowest, highest] = [lowest, highest].map(|sample| f32::from(sample) * step);
-        let texels: Vec<[u8; 3]> = (0..side * side)
-            .map(|at| image.texel(Self::uv(quads, grid, frame.center(side, at))))
-            .collect();
-        let dark = f32::from(look.dark) / 100.0;
-        let colors = (0..side * side)
-            .map(|at| {
-                let (column, row) = (at % side, at / side);
-                let mut sum = [0_u32; 3];
-                let mut count = 0;
-                for near_row in row.saturating_sub(1)..=(row + 1).min(side - 1) {
-                    for near in column.saturating_sub(1)..=(column + 1).min(side - 1) {
-                        let texel = texels[near_row * side + near];
-                        for (sum, channel) in sum.iter_mut().zip(texel) {
-                            *sum += u32::from(channel);
-                        }
-                        count += 1;
-                    }
-                }
-                let below = if highest > lowest {
-                    (highest - height(frame.center(side, at))) / (highest - lowest)
-                } else {
-                    0.0
-                };
-                let light = 1.0 - dark * below;
-                sum.map(|sum| (sum as f32 / count as f32 * light).round() as u8)
-            })
-            .collect();
-        Self {
-            side,
-            frame,
-            colors,
-        }
-    }
-
-    /// The point of the terrain's texture the ground quad under `at` shows there, in texels.
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "a place is cast once it is clamped at 0 or more"
-    )]
-    fn uv(quads: &TerrainQuads, grid: &HeightGrid, at: Vec2) -> Vec2 {
-        let [ox, oz] = grid.origin().map(FloatNum::float);
-        let cell = grid.cell().float();
-        let cells = quads.columns.saturating_sub(1).max(1) as usize;
-        let rows = (quads.ground.len() / cells).max(1);
-        let along = |offset: f32, count: usize| {
-            let at = (offset / cell).clamp(0.0, count as f32 - f32::EPSILON);
-            (at.floor() as usize, at.fract())
-        };
-        let (column, across) = along(at.x - ox, cells);
-        let (row, down) = along(at.y - oz, rows);
-        let Some(quad) = quads.ground.get(row * cells + column) else {
-            return Vec2::ZERO;
-        };
-        let [a, b, c, d] = quad.uv;
-        let top = a.lerp(b, across);
-        let bottom = d.lerp(c, across);
-        top.lerp(bottom, down)
     }
 }
 
@@ -384,17 +283,18 @@ impl Frame {
     reason = "a Bevy query names its data and its filters in one type"
 )]
 impl MinimapView {
-    /// Spawns the minimap's node, hidden, and its image, of the HUD's look, on a map whose
-    /// terrain gave its ground.
+    /// Spawns the minimap's node, hidden, its image, of the HUD's look, and its ground, all of the
+    /// map's until the match's play area comes, on a map whose terrain gave its raster.
     fn spawn(
-        (ground, hud): (Option<Res<'_, MinimapGround>>, Option<Res<'_, MatchHud>>),
+        (raster, hud): (Option<Res<'_, TerrainRaster>>, Option<Res<'_, MatchHud>>),
         (load, origins): (Res<'_, ClientLoad>, Res<'_, TypeOriginBook>),
         mut images: ResMut<'_, Assets<Image>>,
         mut commands: Commands<'_, '_>,
     ) {
-        let Some(ground) = ground else {
+        let Some(raster) = raster else {
             return;
         };
+        let ground = raster.lay(raster.extent());
         let look = hud.map_or_else(Minimap::default, |hud| hud.0.minimap.clone());
         let side = u32::try_from(ground.side).expect("a minimap's side fits u32");
         let size = Extent3d {
@@ -437,6 +337,7 @@ impl MinimapView {
             Some(_) => Radar::Unresolved,
             None => Radar::None,
         };
+        commands.insert_resource(ground);
         commands.insert_resource(RadarEvents::new(&look));
         commands.insert_resource(Self {
             look,
@@ -462,6 +363,19 @@ impl MinimapView {
             ..Node::default()
         };
         commands.entity(entity).insert(ChildOf(homes.minimap));
+    }
+
+    /// Lays the minimap over the match's play area, as that changes.
+    fn lay(
+        raster: Res<'_, TerrainRaster>,
+        area: Query<'_, '_, &PlayArea, (Changed<PlayArea>, Allow<Unpredicted>)>,
+        mut ground: ResMut<'_, MinimapGround>,
+        mut view: ResMut<'_, Self>,
+    ) {
+        if let Ok(area) = area.single() {
+            *ground = raster.lay(float_num::rect(area.bounds()));
+            view.fog_cells.clear();
+        }
     }
 
     /// Shows the minimap while its player holds a unit of the radar tag, at all times in a mode
@@ -554,6 +468,7 @@ impl MinimapView {
         });
         let shows = time.is_some_and(|time| events.shows(time));
         let changed = node.is_changed()
+            || ground.is_changed()
             || events.is_changed()
             || ((shows || *marked) && tick.is_changed())
             || units_changed
@@ -773,6 +688,7 @@ fn line(
 }
 
 pub(super) mod radar_events;
+pub(super) mod terrain_raster;
 
 #[cfg(feature = "internals")]
 pub(crate) mod bench;

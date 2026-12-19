@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
 use campfire_common::{DeclaredName, NamedEnum};
+use campfire_geometry::Bounds;
 use campfire_math::Num;
 use campfire_mode::{MapPlayerData, MapPlays, PlacedUnitData};
 use campfire_script::{Audience, StateDecl, StateFieldDecl, StateType};
@@ -133,7 +134,8 @@ pub(crate) struct CallEntry {
 /// `{ tag = "<tag>" }`; a list of unit types, by its place among the file's lists, a table `{ list
 /// = <place> }`, and a type in one, by its place among every list's, a table `{ member = <place>
 /// }`; a change of the camera's, a table of `move_camera`'s; a point of the engine's ground, a table `{ point = [<x>, <z>] }`, its height dropped; an
-/// angle, a decimal of degrees from `x`; a path's label, a table `{ path = "<label>" }`; a unit
+/// angle, a decimal of degrees from `x`; a border, by two opposite corners of its play area on the
+/// engine's ground, a table `{ corners = [[<x>, <z>], [<x>, <z>]] }`; a path's label, a table `{ path = "<label>" }`; a unit
 /// type, a table `{ unit_type = "<type>" }`; a name of nothing of the map, as the original names
 /// it, a table `{ lost = "<name>" }`, which names no place; or the places of the script and the
 /// group a script's name names, a table of `script` and `group`, each absent where none holds the
@@ -154,6 +156,7 @@ pub(crate) enum MapParam {
     List(TypeListPlace),
     Member(MemberPlace),
     Point(PointParam),
+    Border(BorderParam),
     Path(PathLabel),
     Type(TypeName),
     Lost(LostName),
@@ -211,6 +214,12 @@ pub(crate) struct MemberPlace {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct PointParam {
     pub(crate) point: [Num; 2],
+}
+
+/// Two opposite corners of a border's play area on the engine's ground plane, each its `x` and `z`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct BorderParam {
+    pub(crate) corners: [[Num; 2]; 2],
 }
 
 /// The label of a path of waypoints, in lower case, as their markers' `labels` hold it
@@ -326,7 +335,7 @@ pub(crate) struct RunKind {
 /// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a unit
 /// by, the names the original's objects hold, units or not, the money of a supply box, how long a
 /// fade of the music takes, the strengths of a shake of the view, the map's teams, the names of its waypoints and of its areas, each in
-/// the order of their markers, the unit type the package made of each template the scripts create
+/// the order of their markers, the play area of each of its borders, none of one of no size, the unit type the package made of each template the scripts create
 /// or a team brings, by its name, none of one it made none of, the name of the unit type each
 /// template they only name would take, whether the package makes it or not, those of them that
 /// deliver their payload from the air, the template of each of the map's teams, the tags of the
@@ -342,6 +351,7 @@ pub(crate) struct ScriptNames<'a> {
     pub(crate) templates: &'a [TeamTemplate],
     pub(crate) waypoints: &'a [String],
     pub(crate) areas: &'a [String],
+    pub(crate) borders: &'a [Option<Bounds>],
     pub(crate) types: &'a BTreeMap<String, Option<DeclaredName>>,
     pub(crate) named_types: &'a BTreeMap<String, DeclaredName>,
     pub(crate) delivers: &'a BTreeSet<String>,
@@ -366,7 +376,9 @@ struct RunList<'a> {
 /// `ScriptNames` as the conversion reads them: each named unit's place by its name; each player's
 /// place by its name, and the person's; each team by its name, and each waypoint's and each area's
 /// place by its name, the first of a name; each list of types by its name, and each type it may hold
-/// by its place among every list's; the places of the first script and the first group of each name;
+/// by its place among every list's; the map's borders; the first call that makes the reveal of each
+/// name, as no map gives one name two (campaign.md, A reveal's name is resolved by the import); the
+/// places of the first script and the first group of each name;
 /// each counter's, each flag's, each team's, each unit's name's, each sound's, each piece of
 /// music's and each caption's place, by its first use, as `allocateCounter` and `allocateFlag` make
 /// one; and whether the list converting is
@@ -385,6 +397,8 @@ struct Resolve<'a> {
     teams: BTreeMap<&'a str, usize>,
     waypoints: BTreeMap<&'a str, usize>,
     areas: BTreeMap<&'a str, usize>,
+    borders: &'a [Option<Bounds>],
+    reveals: BTreeMap<&'a str, &'a MapScriptCall>,
     types: &'a BTreeMap<String, Option<DeclaredName>>,
     named_types: &'a BTreeMap<String, DeclaredName>,
     lists: BTreeMap<&'a str, usize>,
@@ -407,12 +421,12 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 144] = {
+    pub(crate) const RUN: [RunKind; 155] = {
         use ParamType::{
-            Angle, Boolean, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music, ObjectType,
-            ObjectTypeList, Point, RadarEventType, Real, Relation, Script, ScriptSubroutine,
-            ShakeIntensity, Side, Sound, SurfacesAllowed, Team, TextString, TriggerArea, Unit,
-            Waypoint, WaypointPath,
+            Angle, Boolean, Boundary, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music,
+            ObjectType, ObjectTypeList, Point, RadarEventType, Real, Relation, RevealName, Script,
+            ScriptSubroutine, ShakeIntensity, Side, Sound, SurfacesAllowed, Team, TextString,
+            TriggerArea, Unit, Waypoint, WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
@@ -520,6 +534,17 @@ impl MapScripts {
             kind("eva_set_enabled_disabled", &[Boolean]),
             kind(Self::MUSIC, &[Music, Boolean, Boolean]),
             kind(Self::CAPTION, &[TextString, Int]),
+            kind("map_reveal_at_waypoint", &[Waypoint, Real, Side]),
+            kind("map_reveal_all", &[Side]),
+            kind("map_shroud_at_waypoint", &[Waypoint, Real, Side]),
+            kind("map_shroud_all", &[Side]),
+            kind("map_reveal_all_perm", &[Side]),
+            kind("map_reveal_all_undo_perm", &[Side]),
+            kind(Self::REVEAL, &[Waypoint, Real, Side, RevealName]),
+            kind(Self::UNDO_REVEAL, &[RevealName]),
+            kind("map_switch_border", &[Boundary]),
+            kind("enable_border_shroud", &[]),
+            kind("disable_border_shroud", &[]),
             kind("radar_create_event", &[Point, RadarEventType]),
             kind("object_create_radar_event", &[Unit, RadarEventType]),
             kind("team_create_radar_event", &[Team, RadarEventType]),
@@ -659,6 +684,14 @@ impl MapScripts {
 
     /// The action that turns the view to and fro by a place.
     const TREMOR: &str = "camera_add_shaker_at";
+
+    /// The action that reveals a place until the action that names it undoes it, and that one.
+    const REVEAL: &str = "map_reveal_permanently_at_waypoint";
+    const UNDO_REVEAL: &str = "map_undo_reveal_permanently_at_waypoint";
+
+    /// The prefix of the actions that reveal and shroud the map for a side, each of the person's
+    /// where no player is of the side's name (`doRevealMapEntire`).
+    const SHROUDS: &str = "map_";
 
     /// The actions that set how the original's engine draws, which change nothing a match here
     /// draws, so no script keeps them (campaign.md, An engine's tuning is dropped).
@@ -906,6 +939,8 @@ impl MapScripts {
             teams: BTreeMap::new(),
             waypoints: BTreeMap::new(),
             areas: BTreeMap::new(),
+            borders: names.borders,
+            reveals: BTreeMap::new(),
             types: names.types,
             named_types: names.named_types,
             lists: BTreeMap::new(),
@@ -935,6 +970,7 @@ impl MapScripts {
         }
         let type_lists = resolve.lists(lists);
         resolve.place(lists);
+        resolve.name_reveals(lists);
         let mut converted = Self::default();
         let mut file = MapScriptsFile {
             scripts: Vec::new(),
@@ -1210,6 +1246,16 @@ impl MapScripts {
         resolve: &mut Resolve<'a>,
     ) -> Result<CallEntry, MapError> {
         let kind = call.kind.to_ascii_lowercase();
+        let revealed = match call.params.as_slice() {
+            [ScriptParam::Value { text, .. }] if kind == Self::UNDO_REVEAL => {
+                resolve.reveals.get(text.as_str()).copied()
+            }
+            _ => None,
+        };
+        if let Some(revealed) = revealed {
+            let entry = self.call(revealed, script, resolve)?;
+            return Ok(CallEntry { kind, ..entry });
+        }
         let sided = |run: &RunKind| run.params.contains(&ParamType::Side);
         let runs = |run: &&RunKind| run.name == kind && !(resolve.players.is_empty() && sided(run));
         let Some(run) = Self::RUN.iter().chain(&SceneStage::MOVES).find(runs) else {
@@ -1295,10 +1341,22 @@ impl MapScripts {
                         group: resolve.groups.get(&named).copied().map(place),
                     })
                 }
-                ParamType::Side => match resolve.player(text) {
+                ParamType::Side => match resolve.side(run, text) {
                     Some(at) => MapParam::Player(PlayerPlace { player: place(at) }),
                     None => lost(text),
                 },
+                ParamType::RevealName => lost(text),
+                ParamType::Boundary => {
+                    let at = usize::try_from(*int).ok();
+                    match at.and_then(|at| *resolve.borders.get(at)?) {
+                        Some(area) => MapParam::Border(BorderParam {
+                            corners: [area.min(), area.max()],
+                        }),
+                        None => MapParam::Lost(LostName {
+                            lost: int.to_string(),
+                        }),
+                    }
+                }
                 ParamType::Unit => {
                     let unit = resolve.by_name.get(text.as_str()).copied();
                     if unit.is_none() && resolve.objects.contains(text) {
@@ -1374,6 +1432,9 @@ impl MapScripts {
                 .map(|&at| MapParam::Member(MemberPlace { member: place(at) }));
             params = vec![member.unwrap_or_else(|| params.swap_remove(0))];
         }
+        if run.name == Self::REVEAL {
+            params.truncate(3);
+        }
         resolve
             .adjust(&kind, &call.params, &mut params)
             .ok_or_else(refused)?;
@@ -1407,7 +1468,8 @@ impl<'a> Resolve<'a> {
     /// or more, as `doSoundOverrideVolume` divides it by 100, a class's held within 0 to 1, as
     /// `doAudioSetVolume` holds it; whether the music before fades out, and the music in, into the
     /// milliseconds each fade takes, 0 for none; a tremor's degrees, seconds and radius,
-    /// each 0 or more, the seconds into milliseconds; a caption's milliseconds, 0 or more; and a
+    /// each 0 or more, the seconds into milliseconds; the radius of a reveal or a shroud, 0 or more;
+    /// a caption's milliseconds, 0 or more; and a
     /// relation's number as it is, one of `Relationship`'s three.
     fn adjust(&self, kind: &str, raw: &[ScriptParam], params: &mut [MapParam]) -> Option<()> {
         let real = |at: usize| match raw.get(at)? {
@@ -1468,6 +1530,11 @@ impl<'a> Resolve<'a> {
                 let ms = MapScripts::whole((real(2)? * 1000.0).round())?;
                 *params.get_mut(2)? = MapParam::Int(ms);
             }
+            MapScripts::REVEAL | "map_reveal_at_waypoint" | "map_shroud_at_waypoint" => {
+                if real(1)? < 0.0 {
+                    return None;
+                }
+            }
             gray if MapScripts::GRAYS.contains(&gray) => {
                 MapScripts::frames_to_ms(params.get_mut(..1)?)?;
             }
@@ -1502,6 +1569,27 @@ impl<'a> Resolve<'a> {
             "<Local Player>" => self.person,
             "<This Player>" => self.this,
             name => self.players.get(name).copied(),
+        }
+    }
+
+    /// The place of the player the parameter `name` of a call of `run` names: the person where it
+    /// names none to reveal or shroud the map for.
+    fn side(&self, run: &RunKind, name: &str) -> Option<usize> {
+        let person = self
+            .person
+            .filter(|_| run.name.starts_with(MapScripts::SHROUDS));
+        self.player(name).or(person)
+    }
+
+    /// Keeps the first call of `lists` that makes the reveal of each name.
+    fn name_reveals(&mut self, lists: &[RunList<'a>]) {
+        for call in lists.iter().flat_map(|run| run.list.calls()) {
+            if !call.kind.eq_ignore_ascii_case(MapScripts::REVEAL) {
+                continue;
+            }
+            if let Some(ScriptParam::Value { text, .. }) = call.params.get(3) {
+                self.reveals.entry(text).or_insert(call);
+            }
         }
     }
 

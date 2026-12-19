@@ -30,8 +30,10 @@ pub(crate) struct CameraRig {
     tilt: f32,
     /// The height its pivot stands at, where a scene put it; none on the ground.
     level: Option<f32>,
-    /// The least and the most corner the pivot stays within, when the map has them.
+    /// The least and the most corner of the map's ground, when it has them.
     bounds: Option<[Vec2; 2]>,
+    /// The rectangle the pivot stays within: the map's, then the match's play area on it.
+    within: Option<[Vec2; 2]>,
     drag: Option<Drag>,
 }
 
@@ -136,6 +138,7 @@ impl CameraRig {
             tilt: 1.0,
             level: None,
             bounds,
+            within: bounds,
             drag: None,
         };
         rig.reset();
@@ -148,6 +151,20 @@ impl CameraRig {
     pub(crate) const fn with_press(mut self, press: Press) -> Self {
         self.press = press;
         self
+    }
+
+    /// Keeps the pivot within the part of `area` on the map from now on, all of the map where that
+    /// is none, a scene's where the scene put it.
+    pub(crate) fn keep_within(&mut self, area: [Vec2; 2]) {
+        let [least, most] = area;
+        let part = self
+            .bounds
+            .map_or(area, |[low, high]| [least.max(low), most.min(high)]);
+        let holds = part[0].cmplt(part[1]).all();
+        self.within = if holds { Some(part) } else { self.bounds };
+        if !self.is_staged() {
+            self.pivot = self.bounded(self.pivot);
+        }
     }
 
     pub(crate) const fn pivot(&self) -> Vec2 {
@@ -443,7 +460,7 @@ impl CameraRig {
     }
 
     fn bounded(&self, pivot: Vec2) -> Vec2 {
-        match self.bounds {
+        match self.within {
             Some([least, most]) => pivot.clamp(least, most),
             None => pivot,
         }

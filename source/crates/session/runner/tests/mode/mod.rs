@@ -37,8 +37,8 @@ use campfire_stats::{
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    AudienceAll, AudienceNone, Body, Dead, Destination, Facing, HeldPlayerUnits, Life, MapBook,
-    MapPoint, MetricData, MoveStep, Owner, PoolId, Units, UnitsWorld,
+    AudienceAll, AudienceNone, Body, Dead, Destination, Facing, HeldPlayerUnits, Life, Lifespan,
+    MapBook, MapPoint, MetricData, MoveStep, Owner, PlayArea, PoolId, Units, UnitsWorld,
 };
 use campfire_values::{
     ActionId, DamageKind, ModifierId, Names, PackageIndex, PathId, Rank, Relation, Relations,

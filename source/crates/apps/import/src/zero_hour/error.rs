@@ -370,6 +370,9 @@ pub enum TypeError {
     /// It is a bridge of no box that stands, which no deck the engine holds is.
     #[error("it is a bridge of no box that stands")]
     Deck,
+    /// A map's scripts make it, a ping whose scan lasts no time a unit type's lifespan holds.
+    #[error("its scan lasts no time a unit type's lifespan holds")]
+    Lifespan,
 }
 
 /// How an install's archive differs from a version's.

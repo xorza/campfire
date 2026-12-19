@@ -8,7 +8,7 @@ use campfire_declarations::{
 };
 use campfire_names::MatchNames;
 use campfire_script::{Listing, ScriptCall, ScriptList, StatePlace, StateSchema, View};
-use campfire_sim::{Breach, Capability, Position, SimEdgeSystems, SimSystems};
+use campfire_sim::{Breach, Capability, Position, SimEdgeSystems, SimSystems, SimTick};
 use campfire_values::{Relations, Tag, Team, UnitTags, UnitType};
 
 use crate::bodies::accel_step::AccelStep;
@@ -48,6 +48,7 @@ use crate::map::lowered_samples::LoweredSamples;
 use crate::map::map_book::{BoundsData, MapBook, MetricData, PlayData};
 use crate::map::match_decks::MatchDecks;
 use crate::map::match_ground::MatchGround;
+use crate::map::play_area::PlayArea;
 use crate::script::script_book::ScriptBook;
 use crate::script::units_api::UnitsApi;
 use crate::script::units_call::UnitsCall;
@@ -56,6 +57,7 @@ use crate::spawning::cargoes::Cargoes;
 use crate::spawning::new_unit_states::NewUnitStates;
 use crate::spawning::spawn_callbacks::SpawnCallbacks;
 use crate::spawning::spawn_point::SpawnPoint;
+use crate::spawning::type_lifespan::{LifespanData, TypeLifespan};
 use crate::spawning::variation::Variation;
 use crate::spawning::variations::Variations;
 use crate::state::unit_state::{
@@ -142,6 +144,7 @@ impl Module for Units {
         d.extend::<StateFields>(Self::state_fields);
         d.section::<CollisionData>();
         d.section::<VariationsData>();
+        d.section::<LifespanData>();
         d.section::<ModeTagsData>();
         d.section::<MetricData>();
         d.section::<BoundsData>();
@@ -227,6 +230,7 @@ impl Module for Units {
         d.on_insert::<MapBook>(MatchGround::map_replaced);
         d.book::<MapBook>(MapBook::build);
         d.component::<LoweredSamples>();
+        d.component::<PlayArea>();
         d.cache::<MatchGround>();
         d.cache::<MatchDecks>();
         d.book::<ScriptBook>(ScriptBook::build);
@@ -239,6 +243,7 @@ impl Module for Units {
         d.book::<ById<UnitType, AccelStep>>(UnitSteps::accelerations);
         d.book::<ById<UnitType, BodyForm>>(Self::bodies);
         d.book::<ById<UnitType, Variations>>(Variations::book);
+        d.book::<ById<UnitType, TypeLifespan>>(TypeLifespan::book);
         // A unit faces its spawn's angle, which its body turns by.
         d.part::<BodyUnit, Facing>(|at| Some(Facing::of(Facing::angle_of(at))));
         d.part::<BodyUnit, SpawnPoint>(|at| at.position().map(SpawnPoint::new));
@@ -257,6 +262,10 @@ impl Module for Units {
         d.part::<BodyUnit, MoveStep>(|at| at.of_type::<MoveStep>().copied());
         d.part::<BodyUnit, TurnStep>(|at| at.of_type::<TurnStep>().copied());
         d.part::<BodyUnit, AccelStep>(|at| at.of_type::<AccelStep>().copied());
+        d.part::<BodyUnit, Lifespan>(|at| {
+            let lifespan = at.of_type::<TypeLifespan>()?;
+            Some(lifespan.from(at.world().resource::<SimTick>().start()))
+        });
         // A unit that walks, which its move step tells, takes a destination.
         d.part::<BodyUnit, Destination>(|at| {
             at.of_type::<MoveStep>().map(|_| Destination::default())

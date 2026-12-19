@@ -141,8 +141,8 @@ impl MapStarts {
     /// of none, and for a boundary of no area.
     fn of(heights: &MapHeights, starts: Vec<Option<[Num; 2]>>) -> Option<Self> {
         let starts: Vec<[Num; 2]> = starts.into_iter().collect::<Option<_>>()?;
-        let [width, depth] =
-            (heights.boundary?).map(|cells| u32::try_from(cells).ok().and_then(NonZeroU32::new));
+        let [width, depth] = (*heights.boundaries.first()?)
+            .map(|cells| u32::try_from(cells).ok().and_then(NonZeroU32::new));
         let size = [width?, depth?];
         let share = |length: f32, cells: NonZeroU32| {
             (length / (cells.get() as f32 * CELL as f32)).clamp(0.0, 1.0)
@@ -657,15 +657,17 @@ impl MapImport {
         let walls = walls.walls(frame, bounds, &rules.names.water);
         // A planar map of its bounds, its ground, its navigation and its grid of the partition's
         // cells from the world's origin, which the shroud is drawn at and sight looks by,
-        // shrouded as `UseShroud` says a skirmish starts (09-zero-hour.md, Zero Hour sees by the
-        // vision capability; 09-zero-hour.md, The grid looks by cells), the sections it gives,
-        // then the units and markers of the mode's own.
+        // shrouded as `UseShroud` says a skirmish starts, and always on a map of players
+        // (09-zero-hour.md, Zero Hour sees by the vision capability; 09-zero-hour.md, The grid looks
+        // by cells; campaign.md, A mission starts shrouded), the sections it gives, then the units
+        // and markers of the mode's own.
         let deck_count = decks.len();
         let starts = MapStarts::of(&file.heights, starts);
         let objects = holders.keys().map(|&name| name.to_owned()).collect();
         let types = Self::script_types(&file.sides, &file.teams, ini, names, rules);
         let named_types = Self::named_types(&file.sides, ini, rules);
         let delivers = Self::delivering(&file.teams, ini);
+        let borders = Self::borders(&file.heights, bounds);
         let names = ScriptNames {
             units: &bridges,
             objects: &objects,
@@ -676,6 +678,7 @@ impl MapImport {
             templates: &file.teams,
             waypoints: &waypoint_names,
             areas: &areas,
+            borders: &borders,
             types: &types,
             named_types: &named_types,
             delivers: &delivers,
@@ -694,14 +697,17 @@ impl MapImport {
         }
         let mut map = SectionWriter::default();
         map.section(&BoundsData(bounds))
-            .section(&PlayData(Self::play(&file.heights, bounds)))
+            .section(&PlayData(Self::play(
+                file.heights.boundaries.first().copied(),
+                bounds,
+            )))
             .section(&ground)
             .section(&GridData {
                 cell: Num::int(PARTITION_CELL),
                 corner: Some([Num::ZERO; 2]),
                 looks: GridLooks::Cells,
                 brush: Vec::new(),
-                shroud: rules.multiplayer.uses_shroud(),
+                shroud: rules.multiplayer.uses_shroud() || !players.is_empty(),
                 neutral_in_fog: true,
             })
             .section(&MapNavigationData {
@@ -794,8 +800,7 @@ impl MapImport {
         (templates.into_iter())
             .map(|template_name| {
                 let unit_type = ini.named(template_name).and_then(|template| {
-                    let named = names.unit_type(rules.placed_type(template), rules).ok()?;
-                    Some(named.name.declared().clone())
+                    names.script_type(rules.placed_type(template), rules).ok()
                 });
                 (template_name.to_owned(), unit_type)
             })
@@ -870,11 +875,6 @@ impl MapImport {
         linked
     }
 
-    /// The ground as the original's logic reads it (04-capabilities/00-overview.md, The sim's
-    /// ground is the map's height grid): each cell split on its own corners 0 to 2, the file's 1 to
-    /// 3 (`BaseHeightMapRenderObjClass::getHeightMapHeight`), and the partition's cells from its
-    /// world's corner over its first boundary, the playable area, an extent below 1 unit taking 1
-    /// (`PartitionManager::init`), its `y` the engine's `−z`.
     /// The game's point `ahead` meters, a game's `f32`, from `ground` along a facing of
     /// `degrees`, as `classifyFence` steps along `(cos, sin)`; `None` for a distance the game's
     /// floats cannot give, or a sum past a number's range.
@@ -888,6 +888,12 @@ impl MapImport {
         ])
     }
 
+    /// The ground as the original's logic reads it (04-capabilities/00-overview.md, The sim's
+    /// ground is the map's height grid): each cell split on its own corners 0 to 2, the file's 1 to
+    /// 3 (`BaseHeightMapRenderObjClass::getHeightMapHeight`), and the partition's cells from its
+    /// world's corner over the largest of its boundaries, each of which the partition covers while
+    /// it is the active one, an extent below 1 unit taking 1 (`PartitionManager::init`), its `y` the
+    /// engine's `−z`.
     fn ground(heights: &MapHeights) -> GroundData {
         let extent = |cells: i32| {
             if cells >= 1 {
@@ -896,7 +902,9 @@ impl MapImport {
                 Num::ONE
             }
         };
-        let [x, y] = heights.boundary.unwrap_or([0, 0]);
+        let [x, y] = (heights.boundaries.iter()).fold([0, 0], |[x, y], &[width, depth]| {
+            [x.max(width), y.max(depth)]
+        });
         GroundData {
             split: CellSplit::OneThree,
             high: Some(CoarseSpan {
@@ -907,12 +915,23 @@ impl MapImport {
         }
     }
 
-    /// The play area: the first boundary's, from the world's corner, as `getExtent` gives it, a
-    /// point at the corner for a map of none, its `y` the engine's `−z`; held to `bounds`, as a
-    /// boundary may reach past the heights (04-capabilities/airfields.md, A run enters at the play
-    /// area's edge nearest its source).
-    fn play(heights: &MapHeights, bounds: Bounds) -> Bounds {
-        let [x, y] = heights.boundary.unwrap_or([0, 0]);
+    /// The play area of each boundary of `heights`, in order, as a script switches to it; none of
+    /// one of no size, which `setActiveBoundary` passes over.
+    fn borders(heights: &MapHeights, bounds: Bounds) -> Vec<Option<Bounds>> {
+        (heights.boundaries.iter())
+            .map(|&boundary| {
+                let sized = boundary.iter().all(|&cells| cells > 0);
+                sized.then(|| Self::play(Some(boundary), bounds))
+            })
+            .collect()
+    }
+
+    /// The play area of `boundary`, from the world's corner, as `getExtent` gives it, a point at the
+    /// corner for a map of none, its `y` the engine's `−z`; held to `bounds`, as a boundary may
+    /// reach past the heights (04-capabilities/airfields.md, A run enters at the play area's edge
+    /// nearest its source).
+    fn play(boundary: Option<[i32; 2]>, bounds: Bounds) -> Bounds {
+        let [x, y] = boundary.unwrap_or([0, 0]);
         let reach = |cells: i32| Num::int(i64::from(cells.max(0)) * CELL);
         let min = bounds.clamp_ground([Num::ZERO, -reach(y)]);
         let max = bounds.clamp_ground([reach(x), Num::ZERO]);

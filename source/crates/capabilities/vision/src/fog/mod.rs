@@ -1,11 +1,12 @@
 use std::num::NonZeroU32;
 use std::ops::Range;
+use std::slice;
 
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_common::Tick;
 use campfire_declarations::Cache;
-use campfire_geometry::{BodyBox, RunChange};
+use campfire_geometry::{BodyBox, Bounds, CellSpan, RunChange};
 use campfire_math::{Num, Vec3};
 use campfire_values::{Bits256, Relations, Tag, TagSet, Team, TeamSet};
 
@@ -24,6 +25,9 @@ pub struct Fog {
     /// match's fog holds none until it is filled.
     filled: bool,
     groups: VisionGroups,
+    /// The cells of the play area, outside which no look counts
+    /// (04-capabilities/vision.md, Sight ends at the play area's edge).
+    area: CellSpan,
     maps: SightMaps,
     /// Each seer's look and its runs, by its slot, as the last stage counted them.
     looks: RunCache<LookKey>,
@@ -99,11 +103,28 @@ struct Covering {
     body: BodyBox,
 }
 
-/// A run a reveal counted for its group.
+/// A run a reveal counted, and for whom.
 #[derive(Debug)]
 struct Revealed {
-    group: usize,
+    to: RevealedTo,
     cells: Range<usize>,
+}
+
+/// Whom a reveal shows its cells: its team's group, or, for one a script holds, its team alone
+/// (04-capabilities/vision.md, A reveal may hold).
+#[derive(Debug, Clone, Copy)]
+enum RevealedTo {
+    Group(usize),
+    Team(Team),
+}
+
+impl RevealedTo {
+    fn count(self, maps: &mut SightMaps, cells: Range<usize>, change: RunChange) {
+        match self {
+            Self::Group(group) => maps.look(Looker::reveal(group), cells, change),
+            Self::Team(team) => maps.look_alone(team, cells, change),
+        }
+    }
 }
 
 /// Built again from the match's units, its reveals and its map: a Vision stage fills it, and a
@@ -124,23 +145,45 @@ impl Fog {
         self.filled
     }
 
-    /// Whether `team`'s vision group saw the cell of `position` in the last Vision stage, as a
+    /// Whether `team` saw the cell of `position` in the last Vision stage, as a
     /// placement asks of its point (04-capabilities/production.md, A build point its team sees).
     pub fn sees_point(&self, grid: &VisionGrid, position: Vec3, team: Team) -> bool {
         let Some(cell) = grid.grid.cell_of(position).filter(|_| self.filled) else {
             return false;
         };
-        self.maps.sees(self.groups.of(team), cell..cell + 1, None)
+        self.sees(team, cell..cell + 1, None)
     }
 
-    /// The words of the cells `team`'s vision group saw in the last Vision stage.
-    pub(crate) fn seen_words(&self, team: Team) -> &[u64] {
-        self.maps.revealed(self.groups.of(team))
+    /// Whether `team` sees a cell of `cells`, a run, by its group's sight or by the cells shown to it
+    /// alone, as `SightMaps::sees` tells of a unit its tags hide, `hidden`.
+    fn sees(&self, team: Team, cells: Range<usize>, hidden: Option<TagSet>) -> bool {
+        let group = self.groups.of(team);
+        self.maps.sees(group, cells.clone(), hidden)
+            || self.maps.sees_alone((team, group), cells, hidden)
     }
 
-    /// Builds the groups of `grid`'s teams again from `relations`, and empty maps for them.
-    pub fn rebuild(&mut self, grid: &VisionGrid, relations: &Relations) {
+    /// The words of the cells `team` saw in the last Vision stage: its group's, joined in `both`, a
+    /// buffer the caller keeps, with those shown to it alone.
+    pub(crate) fn seen_words<'a>(&'a self, team: Team, both: &'a mut Vec<u64>) -> &'a [u64] {
+        let group = self.maps.revealed(self.groups.of(team));
+        let Some(alone) = self.maps.alone(team) else {
+            return group;
+        };
+        both.clear();
+        both.extend(group.iter().zip(alone).map(|(group, alone)| group | alone));
+        both
+    }
+
+    /// The cells of the play area.
+    pub(crate) const fn area(&self) -> &CellSpan {
+        &self.area
+    }
+
+    /// Builds the groups of `grid`'s teams again from `relations`, and empty maps for them, of the
+    /// cells of `area`, the play area.
+    pub fn rebuild(&mut self, grid: &VisionGrid, relations: &Relations, area: Bounds) {
         self.groups.rebuild(grid.teams, relations);
+        self.area = grid.grid.span_of(area);
         self.maps.reset(grid.grid.cells(), self.groups.count());
         self.looks.clear();
         self.detections.clear();
@@ -190,6 +233,7 @@ impl Fog {
         };
         let mut looks = Looks {
             grid,
+            area: &self.area,
             maps: &mut self.maps,
             widths: &mut self.widths,
         };
@@ -237,19 +281,17 @@ impl Fog {
         }
     }
 
-    /// Takes back the runs of each counted reveal of `reveals` whose last tick came before
-    /// `now`, which then leaves `reveals`, and keeps the others' as they are: a reveal never moves,
-    /// so it counts once as it comes and once as it goes (04-capabilities/vision.md, A stage that
-    /// costs what changed).
+    /// Takes back the runs of each counted reveal of `reveals` that ended by `now`, which then
+    /// leaves `reveals`, and keeps the others' as they are: a reveal never moves, so it counts once
+    /// as it comes and once as it goes (04-capabilities/vision.md, A stage that costs what changed).
     pub(crate) fn expire(&mut self, reveals: &mut Reveals, now: Tick) {
         let counted = self.reveal_ends.len();
         let (mut start, mut kept, mut kept_runs) = (0, 0, 0);
         for at in 0..counted {
             let end = self.reveal_ends[at];
-            if reveals.get(at).last < now {
-                for Revealed { group, cells } in &self.revealed[start..end] {
-                    self.maps
-                        .look(Looker::reveal(*group), cells.clone(), RunChange::Lost);
+            if reveals.get(at).has_ended(now) {
+                for Revealed { to, cells } in &self.revealed[start..end] {
+                    to.count(&mut self.maps, cells.clone(), RunChange::Lost);
                 }
             } else {
                 for run in start..end {
@@ -263,21 +305,25 @@ impl Fog {
         }
         self.revealed.truncate(kept_runs);
         self.reveal_ends.truncate(kept);
-        reveals.end_before(now);
+        reveals.drop_ended(now);
     }
 
     /// Counts each reveal of `reveals` made since the last count: the cells its radius reveals as
-    /// the grid's sight looks, brush included, to its team's group.
+    /// the grid's sight looks, brush included.
     pub(crate) fn count_new(&mut self, grid: &VisionGrid, reveals: &Reveals) {
         for reveal in reveals.since(self.reveal_ends.len()) {
-            let group = self.groups.of(reveal.team);
-            let looker = Looker::reveal(group);
+            let to = if reveal.shows_team_alone() {
+                RevealedTo::Team(reveal.team)
+            } else {
+                RevealedTo::Group(self.groups.of(reveal.team))
+            };
             let (maps, revealed) = (&mut self.maps, &mut self.revealed);
-            let from = grid.look_from(reveal.position);
-            grid.sight_runs(from, reveal.radius, &mut self.widths, |cells| {
-                maps.look(looker, cells.clone(), RunChange::Gained);
-                revealed.push(Revealed { group, cells });
-            });
+            reveal
+                .area
+                .runs(grid, &self.area, &mut self.widths, |cells| {
+                    to.count(maps, cells.clone(), RunChange::Gained);
+                    revealed.push(Revealed { to, cells });
+                });
             self.reveal_ends.push(self.revealed.len());
         }
     }
@@ -285,7 +331,7 @@ impl Fog {
     /// The teams that see `unit`, and its cell: its own group's, and those of each group whose
     /// cells hold it, or, for a unit its tags hide, whose sight and a detection of it by its tags
     /// both hold a cell of it; and, of a disguised unit, the teams of the groups whose sight and
-    /// detection both hold one. A unit with a box stands in each cell the box covers, which the
+    /// detection both hold one; and each team by the cells shown to it alone, likewise. A unit with a box stands in each cell the box covers, which the
     /// covers keep for its slot while it stands where it stood.
     pub(crate) fn seen_by(&mut self, grid: &VisionGrid, unit: Looked) -> SeenAt {
         let Looked {
@@ -302,7 +348,8 @@ impl Fog {
             .grid
             .cell_of(position)
             .expect("every unit stands within the bounds, which the grid covers");
-        let runs: &[Range<usize>] = match body {
+        let stands = cell..cell + 1;
+        let runs = match body {
             Some(body) => {
                 let covering = Covering { position, body };
                 let runs = self.covers.runs(slot, covering, |run| {
@@ -310,20 +357,31 @@ impl Fog {
                 });
                 runs.now
             }
-            None => &[],
+            None => slice::from_ref(&stands),
         };
         for group in 0..self.groups.count() {
-            let sees = |hidden| match body {
-                Some(_) => runs
-                    .iter()
-                    .any(|run| self.maps.sees(group, run.clone(), hidden)),
-                None => self.maps.sees(group, cell..cell + 1, hidden),
+            let sees = |hidden| {
+                let mut runs = runs.iter();
+                runs.any(|run| self.maps.sees(group, run.clone(), hidden))
             };
             if sees(hidden) {
                 teams = teams.union(self.groups.members(group));
             }
             if disguised.is_some_and(|tags| sees(Some(tags))) {
                 detected = detected.union(self.groups.members(group));
+            }
+        }
+        for &team in self.maps.alone_teams() {
+            let of = (team, self.groups.of(team));
+            let sees = |hidden| {
+                let mut runs = runs.iter();
+                runs.any(|run| self.maps.sees_alone(of, run.clone(), hidden))
+            };
+            if sees(hidden) {
+                teams = teams.with(team);
+            }
+            if disguised.is_some_and(|tags| sees(Some(tags))) {
+                detected = detected.with(team);
             }
         }
         SeenAt {
@@ -355,10 +413,12 @@ pub(crate) struct SeenAt {
     pub(crate) detected: TeamSet,
 }
 
-/// What a look counts on: the grid, the maps, and the buffer of a disc's half widths.
+/// What a look counts on: the grid, the cells of the play area, the maps, and the buffer of a
+/// disc's half widths.
 #[derive(Debug)]
 struct Looks<'a> {
     grid: &'a VisionGrid,
+    area: &'a CellSpan,
     maps: &'a mut SightMaps,
     widths: &'a mut Vec<u32>,
 }
@@ -367,13 +427,21 @@ impl Looks<'_> {
     /// Counts the look of `slot`, `key`, as `look`, against the one `cache` held for it: a sight
     /// and a shown unit's look as the grid looks, a detection by its range.
     fn look(&mut self, cache: &mut RunCache<LookKey>, slot: usize, key: LookKey, look: Look) {
-        let Self { grid, maps, widths } = self;
+        let Self {
+            grid,
+            area,
+            maps,
+            widths,
+        } = self;
         let grid = *grid;
-        let runs = cache.runs(slot, key, |run| match look {
-            Look::Sight | Look::Shown { .. } | Look::Spied => {
-                grid.sight_runs(key.position, key.range, widths, run);
+        let runs = cache.runs(slot, key, |take| {
+            let run = |cells| area.clip(cells).into_iter().for_each(&mut *take);
+            match look {
+                Look::Sight | Look::Shown { .. } | Look::Spied => {
+                    grid.sight_runs(key.position, key.range, widths, run);
+                }
+                Look::Detection => grid.grid.spans_within(key.position, key.range, run),
             }
-            Look::Detection => grid.grid.spans_within(key.position, key.range, run),
         });
         match runs.key_before {
             Some(before) if before == key => {}

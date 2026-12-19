@@ -11,7 +11,7 @@ use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::{MouseButton, MouseScrollUnit, MouseWheel};
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{Rect, Vec2, Vec3};
 use bevy::pbr::ScreenSpaceTransmission;
 use bevy::state::condition::in_state;
 use bevy::time::Time;
@@ -19,7 +19,7 @@ use bevy::transform::components::Transform;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use campfire_host::ReportCamera;
 use campfire_sim::{MatchRate, Position, StableId, Unpredicted};
-use campfire_units::Owner;
+use campfire_units::{Owner, PlayArea};
 
 use crate::input_map::{Act, ChordRow, InputMap};
 use crate::input_mode::InputMode;
@@ -27,7 +27,7 @@ use crate::own_player::OwnPlayer;
 use crate::player_settings;
 use crate::view::camera_rig::{CameraRig, CameraTurn, ScreenPoint, Zoom};
 use crate::view::client_data::ClientLoad;
-use crate::view::float_num::FloatNum;
+use crate::view::float_num::{self, FloatNum};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::homed::Homed;
 use crate::view::saved_views::SavedViews;
@@ -47,7 +47,7 @@ use crate::view::view_tremor::ViewTremor;
 /// Zero Hour starts its camera over the player's start, which a shrouded map's middle hides; or
 /// where a replayed report's camera stood, `start` (02-engine-core.md, The camera starts over the
 /// player's first unit). A scene of the match's moves it too, until the player does. It stays over
-/// the heightmap. The window keeps the cursor within it while it has the focus, so the cursor
+/// the match's play area on the heightmap. The window keeps the cursor within it while it has the focus, so the cursor
 /// reaches the edges that scroll, and lets it go when it loses the focus.
 #[derive(Debug)]
 pub(crate) struct PlayerCameraPlugin {
@@ -83,6 +83,7 @@ impl Plugin for PlayerCameraPlugin {
         app.add_systems(
             Update,
             (
+                Self::keep_within,
                 Self::home.run_if(not(resource_exists::<Homed>)),
                 Self::views,
                 Self::steer.run_if(not(in_state(InputMode::Off))),
@@ -133,6 +134,18 @@ impl PlayerCameraPlugin {
             rig.transform(0.0),
         ));
         commands.insert_resource(rig);
+    }
+
+    /// Keeps the camera over the match's play area, as that changes
+    /// (03-game-scripting.md, A mode moves the play area).
+    fn keep_within(
+        area: Query<'_, '_, &PlayArea, (Changed<PlayArea>, Allow<Unpredicted>)>,
+        mut rig: ResMut<'_, CameraRig>,
+    ) {
+        if let Ok(area) = area.single() {
+            let Rect { min, max } = float_num::rect(area.bounds());
+            rig.keep_within([min, max]);
+        }
     }
 
     /// Puts the camera over the player's first unit, of the least stable id, as the client first

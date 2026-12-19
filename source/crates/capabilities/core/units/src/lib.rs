@@ -118,6 +118,7 @@ pub use crate::map::map_space::MapSpace;
 pub use crate::map::match_decks::MatchDecks;
 pub use crate::map::match_ground::MatchGround;
 pub use crate::map::open_cell_run::{OpenCellAsk, OpenCellRun, OpenCellStand};
+pub use crate::map::play_area::PlayArea;
 pub use crate::map::region_book::RegionBook;
 pub use crate::map::surface::{Surface, Surfaces};
 pub use crate::map::wall::Wall;
@@ -133,6 +134,7 @@ pub use crate::spawning::spawn_callbacks::SpawnCallbacks;
 pub use crate::spawning::spawn_of::SpawnOf;
 pub use crate::spawning::spawn_point::SpawnPoint;
 pub use crate::spawning::spawner::{SpawnBatch, Spawner};
+pub use crate::spawning::type_lifespan::LifespanData;
 pub use crate::spawning::variation::Variation;
 pub use crate::spawning::variations::Variations;
 pub use crate::state::unit_state::{

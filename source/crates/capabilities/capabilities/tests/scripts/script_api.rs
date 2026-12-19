@@ -36,7 +36,7 @@ use campfire_sim::Capability;
 use campfire_stats::{AuraData, ModifierData, ModifierHandle};
 use campfire_store::internals::PinnedFile;
 use campfire_store::{DirEntries, EntryKind, InputFile};
-use campfire_units::{CollisionData, PoolId, TagData};
+use campfire_units::{CollisionData, LifespanData, PoolId, TagData};
 use campfire_values::{ActionId, DamageKind, Named, PathId, TagProperty, Team, UnitType};
 use campfire_vision::VisionData;
 use serde::Deserialize;
@@ -625,6 +625,7 @@ fn the_data_fields_are_the_schemas() {
         table::<DropOffData>(),
         table::<VisionData>(),
         table::<CollisionData>(),
+        table::<LifespanData>(),
         table::<AiData>(),
         table::<TagData>(),
         table::<ItemData>(),

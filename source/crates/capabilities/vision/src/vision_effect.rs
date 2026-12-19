@@ -1,26 +1,37 @@
+use bevy_ecs::change_detection::DetectChangesMut;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use campfire_common::Ticks;
-use campfire_math::{Distance, Num, Vec3};
+use campfire_math::Distance;
+use campfire_players::Player;
 use campfire_script::{Effect, EffectKind, Frame};
 use campfire_sim::{EntityIndex, StableId};
-use campfire_units::{Dead, Disguise, Owner};
+use campfire_units::{Dead, Disguise, Owner, PlayArea};
 use campfire_values::{Team, UnitType};
 
 use crate::error::TooManyReveals;
+use crate::explored_cells::ExploredCells;
 use crate::refused_reveals::RefusedReveals;
-use crate::reveals::{Reveal, Reveals};
+use crate::reveals::{Reveal, RevealArea, RevealLasts, Reveals};
 use crate::vision_book::VisionBook;
 
 /// A change to what the teams see that a call queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VisionEffect {
-    /// A reveal to `team`'s vision group, of the cells within `radius` of `position`, in `ticks`
-    /// Vision stages from the tick it applies in.
+    /// A reveal of `area` to `team`'s vision group, in `ticks` Vision stages from the tick it
+    /// applies in, or, for none, to `team` alone until a call ends it.
     Reveal {
         team: Team,
-        position: Vec3,
-        radius: Num,
-        ticks: Ticks,
+        area: RevealArea,
+        ticks: Option<Ticks>,
+    },
+    /// The end of the first reveal of `area` to `team` made to last until one.
+    EndReveal { team: Team, area: RevealArea },
+    /// The cells of `area` explored by `team`'s players when `known`, else by none of them.
+    Explored {
+        team: Team,
+        area: RevealArea,
+        known: bool,
     },
     /// `unit` seen as `of` is seen, until a detection, or its attack target within
     /// `reveal_range` of it, ends it (04-capabilities/vision.md, A disguise is a look and a pass).
@@ -36,20 +47,14 @@ impl Effect for VisionEffect {
 
     fn apply(self, world: &mut World, frame: &mut Frame) {
         match self {
-            Self::Reveal {
-                team,
-                position,
-                radius,
-                ticks,
-            } => Self::reveal(
-                world,
-                Reveal {
-                    team,
-                    position,
-                    radius,
-                    last: frame.now().after(Ticks::new(ticks.get() - 1)),
-                },
-            ),
+            Self::Reveal { team, area, ticks } => {
+                let lasts = ticks.map_or(RevealLasts::Held, |ticks| {
+                    RevealLasts::To(frame.now().after(Ticks::new(ticks.get() - 1)))
+                });
+                Self::reveal(world, Reveal { team, area, lasts });
+            }
+            Self::EndReveal { team, area } => world.resource_mut::<Reveals>().end(team, area),
+            Self::Explored { team, area, known } => Self::explored(world, team, area, known),
             Self::Disguise {
                 unit,
                 of,
@@ -71,6 +76,31 @@ impl VisionEffect {
             let mut refused = world.resource_mut::<RefusedReveals>();
             let count = refused.get().saturating_add(1);
             refused.set(count);
+        }
+    }
+
+    // A map that starts known keeps no cells explored; the cells the team sees come back in the
+    // tick's Vision stage.
+    fn explored(world: &mut World, team: Team, area: RevealArea, known: bool) {
+        let Some(grid) = world.resource::<VisionBook>().grid() else {
+            return;
+        };
+        if !grid.shroud {
+            return;
+        }
+        let play = grid.grid.span_of(PlayArea::of_match(world));
+        let mut runs = Vec::with_capacity(play.rows().len());
+        area.runs(grid, &play, &mut Vec::new(), |run| runs.push(run));
+        let mut players = world.query_filtered::<(&Team, &mut ExploredCells), With<Player>>();
+        for (&of, mut explored) in players.iter_mut(world) {
+            if of != team {
+                continue;
+            }
+            let cells = &mut explored.bypass_change_detection().0;
+            let puts = runs.iter().map(|run| cells.put(run.clone(), known));
+            if puts.fold(false, |changed, put| changed | put) {
+                explored.set_changed();
+            }
         }
     }
 

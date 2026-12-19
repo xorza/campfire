@@ -21,7 +21,9 @@ use campfire_projectiles::{
 };
 use campfire_script::ScriptLimits;
 use campfire_sim::{MatchRate, Position};
-use campfire_units::{Deaths, Facing, FliesOff, GroundPoint, Life, MapBook, Surfaces, Wall};
+use campfire_units::{
+    Deaths, Facing, FliesOff, GroundPoint, Life, MapBook, PlayArea, Surfaces, Wall,
+};
 use campfire_values::{RelationSet, Scalar};
 
 use super::*;
@@ -110,6 +112,7 @@ fn cast_armed_run(
         map.bounds = square(100);
         map.play = square(50);
     });
+    PlayArea::set(&mut game, square(50));
     let hawk = Units::load_type(&mut game, TypeScope::Mode, "hawk", &UnitTypeCore::default());
     Units::give_type(&mut game, hawk, MoveStep::new(Num::int(4)).unwrap());
     let hz = Num::int(NonZeroI64::from(game.resource::<MatchRate>().hz()).get());

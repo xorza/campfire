@@ -99,13 +99,13 @@ fn the_start_draws_the_ground_of_the_terrain_kept_and_its_overlays_of_its_textur
         // The ground, and one mesh of every overlay, each of the file's surface.
         assert_eq!(drawn(&mut world), vec![surface; meshes]);
         // The one texture, the start's, taken from its files, and the light baked at the 3 × 2
-        // samples; and the minimap's ground of it.
+        // samples; and the minimap's raster of it.
         let images = world.resource::<Assets<Image>>();
         let mut sizes: Vec<_> = images.iter().map(|(_, image)| image.size()).collect();
         sizes.sort_by_key(UVec2::to_array);
         assert_eq!(sizes, [UVec2::new(3, 2), UVec2::splat(4)]);
         assert!(world.resource::<ClientLoad>().terrain_image.is_none());
-        assert!(world.contains_resource::<MinimapGround>());
+        assert!(world.contains_resource::<TerrainRaster>());
         // Heights that change, the first sample up a step of 0.625 m, lay the ground's mesh, and
         // the overlay's, again over them: their corners stand at 0 and 0.625 m.
         let heights = |world: &World| {
@@ -148,7 +148,7 @@ fn the_start_draws_the_ground_of_the_terrain_kept_and_its_overlays_of_its_textur
     let mut bare = world_of(ClientLoad::default());
     TerrainViewPlugin::draw(&mut bare);
     assert!(drawn(&mut bare).is_empty());
-    assert!(!bare.contains_resource::<MinimapGround>());
+    assert!(!bare.contains_resource::<TerrainRaster>());
 }
 
 #[test]

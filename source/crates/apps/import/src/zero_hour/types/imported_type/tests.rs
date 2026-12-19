@@ -279,6 +279,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             retaliate: None,
             vision: None,
             wander: None,
+            lifespan: None,
             trampled: false,
             remains: None,
         })
@@ -309,6 +310,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             retaliate: None,
             vision: None,
             wander: None,
+            lifespan: None,
             trampled: false,
             remains: None,
         })
@@ -933,6 +935,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             retaliate: None,
             vision: None,
             wander: None,
+            lifespan: None,
         })
     };
     // The soldier lives by its active body, 180, in the armor of its set of no condition,

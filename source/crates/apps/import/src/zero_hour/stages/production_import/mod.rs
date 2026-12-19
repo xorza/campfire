@@ -1133,7 +1133,6 @@ pub(crate) mod faction_base;
 mod gunship_run;
 mod hole_rebuild;
 mod overcharge_toggle;
-mod ping_scan;
 mod plan_cast;
 pub(crate) mod plan_import;
 mod plan_names;

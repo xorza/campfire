@@ -18,7 +18,9 @@ use campfire_orders::{AcquirePatch, RetaliatePatch, WanderData, WanderRange};
 use campfire_production::FlattensData;
 use campfire_projectiles::ProjectileData;
 use campfire_stats::{StatValue, StatsData, TypePoolsData};
-use campfire_units::{BodyShape, CollisionData, TypeTagsData, VariationData, VariationsData};
+use campfire_units::{
+    BodyShape, CollisionData, LifespanData, TypeTagsData, VariationData, VariationsData,
+};
 use campfire_values::{EngineStat, Stat};
 use campfire_vision::{ShownRangeData, Sight, VisionData};
 
@@ -170,6 +172,9 @@ pub(crate) struct ImportedUnit {
     /// Its wander, of a type of a `WanderAIUpdate` that walks (04-capabilities/control.md, A unit
     /// may wander).
     wander: Option<WanderData>,
+    /// How long each of its units lives, of a ping a map's scripts make (campaign.md, A ping a
+    /// script makes is a unit of its own type).
+    lifespan: Option<LifespanData>,
 }
 
 /// A type's turret: the fields of its `turret` the install gives, and by weapon slot, `PRIMARY`
@@ -269,6 +274,19 @@ impl ImportedType {
         }
         varied.variations = Some(VariationsData(bodies));
         Ok(Self::Unit(varied))
+    }
+
+    /// The unit's type, each of whose units lives `ms` milliseconds; an error for a time past what
+    /// a type holds, and for a type that is no unit's.
+    pub(crate) fn living(self, ms: u64) -> Result<Self, TypeError> {
+        let Self::Unit(mut unit) = self else {
+            return Err(TypeError::Lifespan);
+        };
+        let ms = u32::try_from(ms).ok().and_then(NonZeroU32::new);
+        unit.lifespan = Some(LifespanData {
+            ms: ms.ok_or(TypeError::Lifespan)?,
+        });
+        Ok(Self::Unit(unit))
     }
 
     /// The type of `object` alone.
@@ -648,6 +666,7 @@ impl ImportedType {
             retaliate,
             vision: Self::vision(object, names)?,
             wander: (object.wanders() && drive.is_some()).then(Self::wander),
+            lifespan: None,
         })))
     }
 
@@ -1130,6 +1149,9 @@ impl ImportedType {
         }
         if let Some(wander) = &unit.wander {
             writer.section(wander);
+        }
+        if let Some(lifespan) = &unit.lifespan {
+            writer.section(lifespan);
         }
         if let Some(vision) = &unit.vision {
             writer.section(&VisionData {

@@ -2480,6 +2480,7 @@ dependencies = [
  "campfire-threads",
  "campfire-units",
  "campfire-values",
+ "campfire-vision",
  "campfire-vitals",
  "criterion",
  "secp256k1",

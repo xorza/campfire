@@ -1,4 +1,4 @@
-data_version 208
+data_version 209
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -57,7 +57,7 @@ mode.player_state_all 040dc248d2eb671d
 mode.player_state_owner 74d13e8fcc33836e
 mode.player_state_team 7066bbbee0842a57
 mode.region_visits edfa0b923530826e
-mode.stage 275f1203bba385ec
+mode.stage ae2db5de2e27307e
 mode.state e2a0c0774cc893a4
 mode.state_all 317e73cbd321e7ca
 mode.tallies b0d3c0cd725396bd
@@ -173,6 +173,7 @@ units.move_step 3d0d7b40666bb0c3
 units.orphaned 38f27f78ec03c9db
 units.owner 9d77d0186c3d6499
 units.pace 4aba2b53627fb03f
+units.play_area 66263afa2af20188
 units.relations b9d987aebd309938
 units.remains e35d323879f1fee1
 units.seeing_rider 38f27f78ec03c9db
@@ -197,6 +198,6 @@ units.variation 2b6b61ddfe1958ed
 units.working_rider f02a058bf58a1b84
 vision.detect_range 7fc5a121f41aa355
 vision.explored_cells 4c28a214e2e8b49f
-vision.reveals 590ad77e2a7fa792
+vision.reveals e66f255e44d143a7
 vision.sight 855db72791142132
 vision.stealth_clock 9ba3aeba9e1d40a1

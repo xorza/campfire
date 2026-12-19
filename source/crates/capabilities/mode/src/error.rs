@@ -299,6 +299,8 @@ pub enum ModeRefusal {
     NotACamera,
     /// A stage's table that turns no part, as `StageChange::is_valid` refuses one.
     NotAStage,
+    /// A play area of no area, or past the map's bounds.
+    NotAPlayArea,
     /// A shake of a strength below 0.
     NoShake,
     /// A tremor's table of no tremor, or of a radius or degrees below 0.
@@ -361,9 +363,10 @@ impl CapabilityRefusal for ModeRefusal {
                 "tremor is no table of `radius`, `degrees` and `ms`, each 0 or more"
             }
             Self::NotAStage => {
-                "stage is no table of `letterbox`, `gray`, `input`, `marks` and `sky`, at least one \
-                 of them, each on or off, with `ms` for the first two"
+                "stage is no table of `letterbox`, `gray`, `input`, `marks`, `sky` and `border`, at \
+                 least one of them, each on or off, with `ms` for the first two"
             }
+            Self::NotAPlayArea => "play area is no rectangle within the map's bounds",
             Self::NotACamera => {
                 "camera is no table of a change: `at`, one of `yaw`, `turn` and `toward`, `height` \
                  and `tilt`, at least one of them, with `ms`, `ease_in_ms` and `ease_out_ms` \

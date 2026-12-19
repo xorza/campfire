@@ -15,6 +15,7 @@ pub(crate) mod map_space;
 pub(crate) mod match_decks;
 pub(crate) mod match_ground;
 pub(crate) mod open_cell_run;
+pub(crate) mod play_area;
 pub(crate) mod region_book;
 pub(crate) mod surface;
 pub(crate) mod wall;

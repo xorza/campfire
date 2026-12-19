@@ -1,7 +1,7 @@
 use campfire_actions::{ActionSlots, ActionsColumn, SlotKind, SlotKindData};
 use campfire_codec::TomlValue;
 use campfire_common::{PlayerSlot, Ticks};
-use campfire_geometry::{GridReach, GridSearch, Placed, RingSearch, Rings};
+use campfire_geometry::{Bounds, GridReach, GridSearch, Placed, RingSearch, Rings};
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{NavigationColumn, PathEnd, RoomAsk, RoomSearch, SpawningBody};
 use campfire_players::{PlayerResources, PlayersCall, ResourceAmount};
@@ -752,9 +752,22 @@ impl ModeApi {
                  out of it, and `gray`, the world in shades of gray, off at the start, each over \
                  `ms`, at once without it; `input`, whether a player's clicks and keys do \
                  anything, `marks`, whether the marks over units show, and `sky`, whether the \
-                 map's sky does, on at the start",
+                 map's sky does, on at the start; and `border`, whether the ground past the play \
+                 area shows unshrouded, off at the start",
             ),
             |ctx: &mut Ctx, change: ScriptMap| Self::set_stage(ctx, change),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_play_area",
+                &[&["corner", "opposite"]],
+                "plays in the rectangle of the ground between two opposite corners within the \
+                 map's bounds, in place of the map's `[play]`: no team sees past it, the minimap \
+                 shows it, and each player's camera stays over it",
+            ),
+            |ctx: &mut Ctx, corner: ScriptPosition, opposite: ScriptPosition| {
+                Self::set_play_area(ctx, corner.get(), opposite.get())
+            },
         );
     }
 
@@ -1598,6 +1611,19 @@ impl ModeApi {
             .filter(|change| change.is_valid())
             .ok_or_else(|| ModeRefusal::NotAStage.fail())?;
         ctx.queue(ModeEffect::Stage(change))
+    }
+
+    /// Queues the play area between `corner` and `opposite`; a rectangle of no area, or one past
+    /// the map's bounds, fails the call.
+    fn set_play_area(ctx: &Ctx, corner: Vec3, opposite: Vec3) -> Checked<()> {
+        let area = Bounds::new(
+            [corner.x.min(opposite.x), corner.z.min(opposite.z)],
+            [corner.x.max(opposite.x), corner.z.max(opposite.z)],
+        );
+        let area = area
+            .filter(|&area| ctx.view().bounds().encloses(area))
+            .ok_or_else(|| ModeRefusal::NotAPlayArea.fail())?;
+        ctx.queue(ModeEffect::PlayArea(area))
     }
 
     /// Queues a change of how teams `a` and `b`, two of the mode's, regard each other.

@@ -1,7 +1,5 @@
 use bevy::asset::AssetApp;
-use bevy::math::UVec2;
-use campfire_client_files::GroundQuad;
-use campfire_math::{Num, Vec3 as SimVec3};
+use campfire_math::Vec3 as SimVec3;
 
 use super::*;
 use crate::test_app;
@@ -106,40 +104,6 @@ fn a_square_and_a_line_fill_their_cells_within_the_grid() {
     line(&mut texels, 64, [0, 0], [63, 63], fill([9, 9, 9]));
     let lit: Vec<usize> = (0..64 * 64).filter(|&at| texels[at * 4] == 9).collect();
     assert_eq!(lit, (0..64).map(|at| at * 65).collect::<Vec<_>>());
-}
-
-#[test]
-fn a_cell_takes_the_terrain_s_color_darkened_by_its_ground_below_the_highest() {
-    // A grid of 3 × 3 samples 10 m apart, its last row 100 m high, the rest 0; the texture one
-    // color, (200, 100, 50). A minimap of 2 cells over its 20 m: the centers of row 0, z 5, take
-    // the sample of row 1, at 0, 100 m below the highest, so 60 % darker: (80, 40, 20); row 1,
-    // z 15, takes the last row's, the highest, and keeps its color.
-    let samples = [0, 0, 0, 0, 0, 0, 100, 100, 100].to_vec();
-    let grid = HeightGrid::new([Num::ZERO; 2], Num::int(10), Num::ONE, 3, samples).unwrap();
-    let image = TerrainImage::of_texels(UVec2::new(2, 2), [200, 100, 50, 255].repeat(4));
-    let quad = GroundQuad {
-        uv: [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
-        flip: false,
-    };
-    let quads = TerrainQuads {
-        columns: 3,
-        ground: vec![quad; 4],
-        overlays: Vec::new(),
-    };
-    let look = Minimap {
-        cells: std::num::NonZeroU16::new(2).unwrap(),
-        ..Minimap::default()
-    };
-    let terrain = TerrainSource {
-        image: &image,
-        quads: &quads,
-        grid: &grid,
-    };
-    let ground = MinimapGround::of(terrain, &look);
-    let dark = [80, 40, 20];
-    let lit = [200, 100, 50];
-    assert_eq!(ground.colors, [dark, dark, lit, lit]);
-    assert_eq!(ground.frame.size, Vec2::new(20.0, 20.0));
 }
 
 #[test]

@@ -1355,6 +1355,12 @@ impl<'r> GameWrite<'r> {
                     RadarPriority::LocalUnitOnly => RadarShown::Owner,
                     RadarPriority::Shown => RadarShown::Everyone,
                 };
+                // The unit its maps' scripts make of it looks as it does.
+                let scripted = TypeName::scripted(object).map(DeclaredName::from);
+                if let Some(scripted) = scripted.ok().filter(|name| types.holds(name)) {
+                    let look = look.clone();
+                    looks.units.insert(scripted, look);
+                }
             }
         }
         let factions = start.factions.iter().filter_map(|faction| {

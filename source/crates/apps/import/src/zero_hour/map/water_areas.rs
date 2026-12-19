@@ -98,7 +98,7 @@ mod tests {
             width: 3,
             depth: 3,
             border: 0,
-            boundary: None,
+            boundaries: Vec::new(),
             samples: vec![3, 3, 3, 3, 15, 3, 3, 3, 3],
         };
         assert_eq!(water.cells(&heights), [true; 9]);

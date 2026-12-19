@@ -5,11 +5,12 @@ use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionSlots, SlotKind, SlotsMut, SlotsMutItem, TimedSlots};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
+use campfire_geometry::Bounds;
 use campfire_math::Num;
 use campfire_players::{HeldOut, PlayersWorld};
 use campfire_script::{Effect, EffectKind, Frame, ListPlace};
 use campfire_sim::{SimTick, SimWorld, StableId};
-use campfire_units::{SpawnAt, Spawner, UnitsWorld};
+use campfire_units::{PlayArea, SpawnAt, Spawner, UnitsWorld};
 use campfire_values::{ActionId, Rank, Relation, Share, Team, UnitType};
 
 use crate::bounty_share::BountyShare;
@@ -102,6 +103,8 @@ pub(crate) enum ModeEffect {
     Camera(CameraChange),
     /// A change of how a scene stands on every player's screen.
     Stage(StageChange),
+    /// The area the match plays in, within the map's bounds, in place of the one before.
+    PlayArea(Bounds),
 }
 
 /// Actions a grant puts in one slot kind of a unit, after the slots of that kind it has.
@@ -232,6 +235,7 @@ impl Effect for ModeEffect {
             Self::Fade(fade) => put_on_match(world, fade),
             Self::Camera(change) => MatchCamera::give(world, change, now),
             Self::Stage(change) => MatchStage::turn(world, change),
+            Self::PlayArea(area) => PlayArea::set(world, area),
         }
     }
 }

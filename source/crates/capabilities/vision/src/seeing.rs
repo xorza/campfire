@@ -4,11 +4,11 @@ use bevy_ecs::query::{Has, With, Without};
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use campfire_common::Tick;
 use campfire_declarations::ById;
-use campfire_geometry::Shape;
+use campfire_geometry::{Bounds, Shape};
 use campfire_names::Filter;
 use campfire_players::{OnMatch, Player};
 use campfire_sim::{Position, SimTick};
-use campfire_units::{Body, Dead, Disguise, MoveStep, SeenBy, Sighted};
+use campfire_units::{Body, Dead, Disguise, MoveStep, PlayArea, SeenBy, Sighted};
 use campfire_values::{Relation, Relations, TagSet, Team, TeamSet, UnitTags, UnitType};
 
 use crate::detect_range::DetectRange;
@@ -81,9 +81,10 @@ impl Seeing {
     /// stands (04-capabilities/control.md, Beacons). A disguise that a team hostile to its unit's
     /// detects ends. The groups follow the relations as they change.
     pub(super) fn see(
-        (vision, relations, tick): (
+        (vision, relations, play, tick): (
             Res<'_, VisionBook>,
             OnMatch<'_, '_, Relations>,
+            OnMatch<'_, '_, PlayArea>,
             Res<'_, SimTick>,
         ),
         (mut reveals, mut refused): (ResMut<'_, Reveals>, ResMut<'_, RefusedReveals>),
@@ -118,12 +119,12 @@ impl Seeing {
         mut commands: Commands<'_, '_>,
     ) {
         let grid = vision.grid().expect("a map with a grid is seen");
-        let relations = relations.get();
+        let (relations, play) = (relations.get(), play.get());
         // The count is of the reveals refused since this stage last began.
         if refused.get() != 0 {
             refused.set(0);
         }
-        let changed = relations.is_changed() || vision.is_changed();
+        let changed = relations.is_changed() || play.is_changed() || vision.is_changed();
         let now = tick.start();
         Self::spying(&spies, &spiers, &mut spying);
         let looks = LookBooks {
@@ -133,8 +134,7 @@ impl Seeing {
         };
         Self::fill(
             &mut fog,
-            grid,
-            &relations,
+            (grid, &relations, play.bounds()),
             changed,
             (&seers, looks),
             |fog| {
@@ -186,7 +186,8 @@ impl Seeing {
                 commands.entity(entity).remove::<Disguise>();
             }
             let viewers = neutral[usize::from(team.get())];
-            if grid.neutral_in_fog && !walks && hidden.is_none() && viewers != TeamSet::NONE {
+            let stands = grid.neutral_in_fog && !walks && hidden.is_none();
+            if stands && viewers != TeamSet::NONE && fog.area().holds(cell) {
                 // One pass of the players a unit: the teams one of whose players explored its
                 // cell, on a map that starts unknown.
                 let holding = |teams: TeamSet, (&of, cells): (&Team, &ExploredCells)| {
@@ -210,16 +211,17 @@ impl Seeing {
         }
     }
 
-    /// Writes each player's cells, after the stage's sight: those its team's group sees, and, of
+    /// Writes each player's cells, after the stage's sight: those its team sees, and, of
     /// a shrouded map, those it explored, each only where a cell changed, so its client receives
     /// each change once (04-capabilities/vision.md, The server sends a team's cells to its player).
     pub(super) fn share(
         (vision, fog): (Res<'_, VisionBook>, Res<'_, Fog>),
+        mut both: Local<'_, Vec<u64>>,
         mut players: Query<'_, '_, (&Team, &mut SeenCells, &mut ExploredCells), With<Player>>,
     ) {
         let grid = vision.grid().expect("a map with a grid is seen");
         for (&team, mut seen, mut explored) in &mut players {
-            let words = fog.seen_words(team);
+            let words = fog.seen_words(team, &mut both);
             if seen.bypass_change_detection().0.set(words) {
                 seen.set_changed();
             }
@@ -233,9 +235,10 @@ impl Seeing {
     /// tick starts: with what the last Vision stage saw, from the units and the reveals as that
     /// stage left them, so a placement in this tick reads the sight the original match's did.
     pub(super) fn refill(
-        (vision, relations, tick): (
+        (vision, relations, play, tick): (
             Res<'_, VisionBook>,
             OnMatch<'_, '_, Relations>,
+            OnMatch<'_, '_, PlayArea>,
             Res<'_, SimTick>,
         ),
         reveals: Res<'_, Reveals>,
@@ -253,9 +256,9 @@ impl Seeing {
     ) {
         let grid = vision.grid().expect("a map with a grid is seen");
         let relations = relations.get();
-        // The last stage left the reveals under way in it, or made since.
+        // The last stage left the reveals under way in it, or made or ended since.
         debug_assert!(
-            tick.start().get() == 0 || !reveals.any_ended(Tick::new(tick.start().get() - 1)),
+            tick.start().get() == 0 || !reveals.any_past(Tick::new(tick.start().get() - 1)),
             "the reveals the last Vision stage kept"
         );
         Self::spying(&spies, &spiers, &mut spying);
@@ -264,7 +267,8 @@ impl Seeing {
             detected: &detected,
             spying: &spying,
         };
-        Self::fill(&mut fog, grid, &relations, true, (&seers, looks), |fog| {
+        let sides = (grid, &*relations, play.get().bounds());
+        Self::fill(&mut fog, sides, true, (&seers, looks), |fog| {
             fog.count_new(grid, &reveals);
         });
     }
@@ -292,18 +296,17 @@ impl Seeing {
 
     /// Fills `fog` with what `seers` see on `grid`, each shown as its type's look in `looks` says,
     /// detecting the hidden of its type's tag there alone and seeing for each team whose spy there
-    /// selects it, its groups built again from `relations` first when they `changed`, then with
-    /// what `reveals` adds.
+    /// selects it, its groups built again from `relations`, for the cells of `play`, first when they
+    /// `changed`, then with what `reveals` adds.
     fn fill(
         fog: &mut Fog,
-        grid: &VisionGrid,
-        relations: &Relations,
+        (grid, relations, play): (&VisionGrid, &Relations, Bounds),
         changed: bool,
         (seers, looks): (&Seers<'_, '_>, LookBooks<'_>),
         reveals: impl FnOnce(&mut Fog),
     ) {
         if changed || !fog.is_filled() {
-            fog.rebuild(grid, relations);
+            fog.rebuild(grid, relations, play);
         }
         let LookBooks {
             shown,

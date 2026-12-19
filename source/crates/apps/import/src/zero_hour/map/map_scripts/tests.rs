@@ -174,6 +174,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         templates: &[],
         waypoints: &[],
         areas: &[],
+        borders: &[],
         types: &BTreeMap::new(),
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
@@ -260,6 +261,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         templates: &[],
         waypoints: &[],
         areas: &[],
+        borders: &[],
         types: &BTreeMap::new(),
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
@@ -317,6 +319,7 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         templates: &[],
         waypoints: &[],
         areas: &[],
+        borders: &[],
         types: &BTreeMap::new(),
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
@@ -442,6 +445,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         templates: &[],
         waypoints: &[],
         areas: &[],
+        borders: &[],
         types: &BTreeMap::new(),
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
@@ -564,6 +568,7 @@ fn the_audio_and_the_captions_take_their_places_and_their_units() {
         templates: &[],
         waypoints: &[],
         areas: &[],
+        borders: &[],
         types: &BTreeMap::new(),
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
@@ -685,6 +690,7 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         templates: &[],
         waypoints: &[],
         areas: &[],
+        borders: &[],
         types: &BTreeMap::new(),
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
@@ -766,6 +772,7 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         templates: &[],
         waypoints: &[],
         areas: &[],
+        borders: &[],
         types: &BTreeMap::new(),
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
@@ -903,6 +910,7 @@ fn flags_subroutines_and_regards_take_their_places() {
         templates: &[],
         waypoints: &[],
         areas: &[],
+        borders: &[],
         types: &BTreeMap::new(),
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
@@ -1064,6 +1072,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         templates: &[],
         waypoints: &waypoints,
         areas: &[],
+        borders: &[],
         types: &types,
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
@@ -1258,6 +1267,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         templates: &templates,
         waypoints: &waypoints,
         areas: &[],
+        borders: &[],
         types: &types,
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::from(["Plane".to_owned()]),
@@ -1441,6 +1451,7 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
         templates: &[],
         waypoints: &[],
         areas: &areas,
+        borders: &[],
         types: &BTreeMap::new(),
         named_types: &named_types,
         delivers: &BTreeSet::new(),
@@ -1567,6 +1578,7 @@ fn a_script_s_camera_is_its_changes_and_a_persons_match_starts_over_its_place() 
             templates: &[],
             waypoints: &[],
             areas: &[],
+            borders: &[],
             types: &BTreeMap::new(),
             named_types: &BTreeMap::new(),
             delivers: &BTreeSet::new(),
@@ -1617,4 +1629,120 @@ fn a_script_s_camera_is_its_changes_and_a_persons_match_starts_over_its_place() 
     );
     let not_run = BTreeSet::from(["camera_mod_look_toward".to_owned()]);
     assert_eq!(person.not_run, not_run);
+}
+
+#[test]
+fn reveals_take_their_players_and_places_and_borders_their_corners() {
+    // Reveals for The_Player, the person, by its name, as `<Local Player>` and by names of none;
+    // for Enemy, by its own; of a radius below 0, refused. The undo of `Base` takes its reveal's
+    // place, radius and player; that of `None` is lost. Border 1 is of no size, and 2 is none.
+    let side_of = |name: &str| param(ParamType::Side, 0, name);
+    let at = |name: &str| param(ParamType::Waypoint, 0, name);
+    let named = |name: &str| param(ParamType::RevealName, 0, name);
+    let border = |at| {
+        call(
+            "MAP_SWITCH_BORDER",
+            vec![param(ParamType::Boundary, at, "")],
+        )
+    };
+    let reveal = |name: &str| {
+        let place = vec![at("Gate"), real(50.0), side_of("Enemy"), named(name)];
+        call("MAP_REVEAL_PERMANENTLY_AT_WAYPOINT", place)
+    };
+    let undo = |name: &str| call("MAP_UNDO_REVEAL_PERMANENTLY_AT_WAYPOINT", vec![named(name)]);
+    let actions = vec![
+        call("MAP_REVEAL_ALL", vec![side_of("The_Player")]),
+        call("MAP_REVEAL_ALL_PERM", vec![side_of("<Local Player>")]),
+        call("MAP_SHROUD_ALL", vec![side_of("Nobody")]),
+        call(
+            "MAP_SHROUD_AT_WAYPOINT",
+            vec![at("Gate"), real(20.0), side_of("")],
+        ),
+        undo("Base"),
+        reveal("Base"),
+        undo("None"),
+        border(0),
+        border(1),
+        border(2),
+        call("DISABLE_BORDER_SHROUD", Vec::new()),
+        call("PLAYER_ALL_DESTROYED", vec![side_of("Nobody")]),
+    ];
+    let player = |name: &str, team: &str, plays| MapPlayerData {
+        name: name.to_owned(),
+        team: DeclaredName::new(team).unwrap(),
+        plays,
+        picks: BTreeMap::new(),
+    };
+    let players = [
+        player("Enemy", "player_1", MapPlays::Nobody),
+        player("The_Player", "player_2", MapPlays::Person),
+    ];
+    let converted = |actions: Vec<MapScriptCall>| {
+        let sides = [
+            side("Enemy", "FactionGLA", Vec::new(), Vec::new()),
+            side(
+                "The_Player",
+                "FactionAmerica",
+                vec![script("Reveals", Vec::new(), actions)],
+                Vec::new(),
+            ),
+        ];
+        let area = Bounds::new([Num::ZERO, Num::int(-20)], [Num::int(30), Num::ZERO]);
+        let names = ScriptNames {
+            units: &[],
+            objects: &BTreeSet::new(),
+            box_value: BOX,
+            music_fade_ms: FADE_MS,
+            shakes: GameDataIni::default().shakes,
+            teams: &[],
+            templates: &[],
+            waypoints: &["Gate".to_owned()],
+            areas: &[],
+            borders: &[area, None],
+            types: &BTreeMap::new(),
+            named_types: &BTreeMap::new(),
+            delivers: &BTreeSet::new(),
+            rules: &RulesNames::default(),
+            stage: &SceneStage::default(),
+        };
+        MapScripts::of_sides(&sides, &players, names)
+    };
+    let file = converted(actions).unwrap().file.unwrap();
+    let of = |player| MapParam::Player(PlayerPlace { player });
+    let gate = || MapParam::Waypoint(WaypointPlace { waypoint: 0 });
+    let meters = |radius| MapParam::Decimal(Num::int(radius));
+    let lost = |name: &str| {
+        MapParam::Lost(LostName {
+            lost: name.to_owned(),
+        })
+    };
+    let corners = MapParam::Border(BorderParam {
+        corners: [[Num::ZERO, Num::int(-20)], [Num::int(30), Num::ZERO]],
+    });
+    let base = || vec![gate(), meters(50), of(0)];
+    let params: Vec<_> = (file.scripts[0].actions.iter())
+        .map(|call| call.params.clone())
+        .collect();
+    assert_eq!(
+        params,
+        [
+            vec![of(1)],
+            vec![of(1)],
+            vec![of(1)],
+            vec![gate(), meters(20), of(1)],
+            base(),
+            base(),
+            vec![lost("None")],
+            vec![corners],
+            vec![lost("1")],
+            vec![lost("2")],
+            Vec::new(),
+            vec![lost("Nobody")],
+        ]
+    );
+    let undone = &file.scripts[0].actions[4];
+    assert_eq!(undone.kind, "map_undo_reveal_permanently_at_waypoint");
+    let below = vec![at("Gate"), real(-1.0), side_of("Enemy")];
+    let refused = converted(vec![call("MAP_REVEAL_AT_WAYPOINT", below)]);
+    assert_eq!(refused, Err(MapError::ScriptParam("Reveals".to_owned())));
 }

@@ -1,10 +1,11 @@
-use campfire_math::{Distance, Vec3};
+use campfire_math::Distance;
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, Checked, Ctx, MemberDecl, PlayerHandle,
     ScriptLasting, ScriptPosition, Status, Unit,
 };
 use campfire_values::{TagProperty, Team};
 
+use crate::reveals::RevealArea;
 use crate::vision_column::VisionColumn;
 use crate::vision_data::VisionData;
 use crate::vision_effect::VisionEffect;
@@ -31,7 +32,7 @@ impl VisionApi {
                 let view = ctx.view();
                 let acting = ctx.acting().and_then(|id| view.row(id));
                 let team = acting.ok_or_else(|| ApiError::NoActingUnit.fail())?.team;
-                Self::reveal(ctx, team, position.get(), radius, ms)
+                Self::reveal(ctx, team, position, radius, ms)
             },
         )
         .call(
@@ -40,28 +41,96 @@ impl VisionApi {
              position: ScriptPosition,
              radius: Distance,
              ms: ScriptLasting,
-             team: Team| { Self::reveal(ctx, team, position.get(), radius, ms) },
+             team: Team| { Self::reveal(ctx, team, position, radius, ms) },
         )
         .tag_property(TagProperty::Hidden, Status::Runs(ApiVersion::FIRST))
         .tag_property(TagProperty::Detects, Status::Runs(ApiVersion::FIRST))
         .data::<VisionData>(&[]);
+        Self::register_areas(api);
+    }
+
+    /// The calls that take a team and an area, a disc or the whole play area.
+    fn register_areas(api: &mut ApiBuilder<'_>) {
+        let overloads: &'static [&'static [&'static str]] =
+            &[&["team"], &["position", "radius", "team"]];
+        let hold = MemberDecl::call(
+            "hold_reveal",
+            overloads,
+            "shows `team` alone, not those that share its vision, the cells within `radius` of `position`, else every cell of the play area, from this tick's Vision stage until `end_reveal` of the same ends it; no hidden unit",
+        );
+        let end = MemberDecl::call(
+            "end_reveal",
+            overloads,
+            "ends the first reveal `hold_reveal` made of the same team, place and radius; nothing when none holds",
+        );
+        let explore = MemberDecl::call(
+            "explore",
+            overloads,
+            "marks the cells within `radius` of `position`, else every cell of the play area, explored by `team`'s players, on a map that starts shrouded",
+        );
+        let shroud = MemberDecl::call(
+            "shroud",
+            overloads,
+            "marks the cells within `radius` of `position`, else every cell of the play area, explored by none of `team`'s players, but those it sees, on a map that starts shrouded",
+        );
+        Self::on_areas(api, &hold, |team, area| VisionEffect::Reveal {
+            team,
+            area,
+            ticks: None,
+        });
+        Self::on_areas(api, &end, |team, area| VisionEffect::EndReveal {
+            team,
+            area,
+        });
+        Self::on_areas(api, &explore, |team, area| VisionEffect::Explored {
+            team,
+            area,
+            known: true,
+        });
+        Self::on_areas(api, &shroud, |team, area| VisionEffect::Explored {
+            team,
+            area,
+            known: false,
+        });
+    }
+
+    /// Binds both calls of `decl`, which each queue what `effect` makes of their team and area.
+    fn on_areas(
+        api: &mut ApiBuilder<'_>,
+        decl: &MemberDecl,
+        effect: fn(Team, RevealArea) -> VisionEffect,
+    ) {
+        api.call(*decl, move |ctx: &mut Ctx, team: Team| {
+            ctx.queue(effect(team, RevealArea::All))
+        })
+        .call(
+            *decl,
+            move |ctx: &mut Ctx, position: ScriptPosition, radius: Distance, team: Team| {
+                ctx.queue(effect(team, Self::disc(position, radius)))
+            },
+        );
+    }
+
+    /// The cells within `radius` of `position`.
+    const fn disc(position: ScriptPosition, radius: Distance) -> RevealArea {
+        RevealArea::Disc {
+            position: position.get(),
+            radius: radius.get(),
+        }
     }
 
     /// Queues a reveal to `team` of the cells within `radius` of `position`, for `ms`.
     fn reveal(
         ctx: &Ctx,
         team: Team,
-        position: Vec3,
+        position: ScriptPosition,
         radius: Distance,
         ms: ScriptLasting,
     ) -> Checked<()> {
-        let radius = radius.get();
-        let ticks = ms.get();
         ctx.queue(VisionEffect::Reveal {
             team,
-            position,
-            radius,
-            ticks,
+            area: Self::disc(position, radius),
+            ticks: Some(ms.get()),
         })
     }
 

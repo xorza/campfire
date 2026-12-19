@@ -6,10 +6,12 @@ part BodyUnit Body
 part BodyUnit MoveStep
 part BodyUnit TurnStep
 part BodyUnit AccelStep
+part BodyUnit Lifespan
 part BodyUnit Destination
 part BodyUnit Leaving
 part BodyUnit WalkPace
 part MatchEntity LoweredSamples
+part MatchEntity PlayArea
 part Player PlayerResources
 part Player CommandedUnits
 part Player PlayerCooldowns
@@ -118,6 +120,7 @@ book core ById<UnitType, TurnStep>
 book core ById<UnitType, AccelStep>
 book core ById<UnitType, BodyForm>
 book core ById<UnitType, Variations>
+book core ById<UnitType, TypeLifespan>
 book mode RegionBook
 book mode BountyBook
 book mode ById<UnitType, TypeIncome>

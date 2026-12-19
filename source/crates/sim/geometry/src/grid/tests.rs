@@ -539,3 +539,23 @@ fn the_runs_that_changed_are_the_cells_of_one_and_not_the_other() {
         );
     }
 }
+
+/// The cells an area covers are those its inside shares a point with: 1 m cells over (−2, −2) to
+/// (2, 2), 4 a side, cells 0 to 15.
+#[test]
+fn a_grid_spans_the_cells_an_area_covers() {
+    let area = |min: [Num; 2], max: [Num; 2]| Bounds::new(min, max).unwrap();
+    let int = |x: i64, z: i64| [Num::int(x), Num::int(z)];
+    let grid = Grid::new(Num::ONE, area(int(-2, -2), int(2, 2))).unwrap();
+    let cells = |area: Bounds| grid.span_of(area).runs().flatten().collect::<Vec<_>>();
+    // Whole cells touch those beside them, which are not counted.
+    assert_eq!(cells(area(int(-1, -1), int(1, 1))), [5, 6, 9, 10]);
+    // A part of a cell covers it: x −0.5 to 0.5 lies in columns 1 and 2, z 0 to 1.5 in rows 2, 3.
+    let part = area([-Num::HALF, Num::ZERO], [Num::HALF, Num::HALF * 3]);
+    assert_eq!(cells(part), [9, 10, 13, 14]);
+    // Past the grid, the cells on it; off it, none.
+    assert_eq!(cells(Bounds::WORLD).len(), 16);
+    assert_eq!(cells(area(int(1, -9), int(9, -1))), [3]);
+    assert!(cells(area(int(2, -2), int(9, 2))).is_empty());
+    assert!(cells(area(int(-9, -9), int(-2, 9))).is_empty());
+}

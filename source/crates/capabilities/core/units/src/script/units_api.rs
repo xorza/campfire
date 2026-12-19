@@ -8,6 +8,7 @@ use campfire_script::{
 use crate::bodies::collision_data::CollisionData;
 use crate::kind::avatar::Avatar;
 use crate::script::unit_state_access::UnitStateAccess;
+use crate::spawning::type_lifespan::LifespanData;
 use crate::types::tag_data::TagData;
 
 /// The script API of vectors, `Vector`, with `rotated`, and `distance_to`, `is_within` and
@@ -39,7 +40,9 @@ impl UnitsApi {
             },
         );
         UnitStateAccess::register(api);
-        api.data::<CollisionData>(&[]).data::<TagData>(&[]);
+        api.data::<CollisionData>(&[])
+            .data::<LifespanData>(&[])
+            .data::<TagData>(&[]);
         let vector = |name, signature, description| {
             MemberDecl::method(ApiHolder::of::<Vec3>(), name, signature, description)
         };

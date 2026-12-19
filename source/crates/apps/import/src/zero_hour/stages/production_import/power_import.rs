@@ -45,7 +45,6 @@ use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::gunship_run::GunshipRun;
 use crate::zero_hour::stages::production_import::overcharge_toggle::OverchargeToggle;
-use crate::zero_hour::stages::production_import::ping_scan::PingScan;
 use crate::zero_hour::stages::production_import::power_cast::{
     BlastSpawn, PowerCast, PowerNames, PowerReload, PowerSweep,
 };
@@ -65,6 +64,7 @@ use crate::zero_hour::stages::production_import::{
 use crate::zero_hour::types::area_write::AreaWrite;
 use crate::zero_hour::types::import_names::{NamedObject, PlannedType};
 use crate::zero_hour::types::needed_upgrades::NeededUpgrades;
+use crate::zero_hour::types::ping_scan::PingScan;
 use crate::zero_hour::types::spy_filters;
 
 /// The special powers and the overcharges production converts, each action made once: what the

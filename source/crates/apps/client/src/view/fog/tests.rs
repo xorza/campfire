@@ -12,25 +12,37 @@ fn a_cell_keeps_the_light_of_seen_explored_or_shrouded_and_a_known_map_shrouds_n
     let file = FogFile::new([255, 127, 0].map(FogLevel), [255; 3]).unwrap();
     let mut shrouded = MatchFog {
         file,
-        columns: 2,
-        rows: 2,
-        frame: [0.0, 0.0, 0.5, 0.5],
         shroud: true,
+        ..MatchFog::of_cells(2, 2)
     };
     let seen = CellBits::of_cells(4, &[0]);
     let explored = CellBits::of_cells(4, &[0, 1]);
     let mut texels = [0; 16];
+    let none = CellBits::default();
     let cells = |seen, explored| FogSight::Cells { seen, explored };
     shrouded.texels(cells(&seen, &explored), &mut texels);
     let (clear, fogged, dark) = ([255; 4], [127, 127, 127, 255], [0, 0, 0, 255]);
     assert_eq!(texels, [clear, fogged, dark, dark].concat()[..]);
     // A map that starts known fogs each cell its team does not see.
     shrouded.shroud = false;
-    shrouded.texels(cells(&seen, &CellBits::default()), &mut texels);
+    shrouded.texels(cells(&seen, &none), &mut texels);
     assert_eq!(texels, [clear, fogged, fogged, fogged].concat()[..]);
     // A spectator's fog keeps every cell's light.
     shrouded.texels(FogSight::All, &mut texels);
     assert_eq!(texels, [clear; 4].concat()[..]);
+    // Past a play area of the west column, cells 0 and 2, all is dark, a spectator's too, then in
+    // all of its light.
+    let grid = Grid::new(
+        Num::ONE,
+        Bounds::new([Num::ZERO; 2], [Num::int(2); 2]).unwrap(),
+    );
+    let west = Bounds::new([Num::ZERO; 2], [Num::ONE, Num::int(2)]);
+    shrouded.area = grid.unwrap().span_of(west.unwrap());
+    shrouded.texels(FogSight::All, &mut texels);
+    assert_eq!(texels, [clear, dark, clear, dark].concat()[..]);
+    shrouded.border_lit = true;
+    shrouded.texels(cells(&seen, &explored), &mut texels);
+    assert_eq!(texels, [clear, clear, fogged, clear].concat()[..]);
     // Its cells of 1 m from the origin: a point's cell, row by row, none past the grid.
     let at = |x: f32, z: f32| shrouded.cell_at(Vec3::new(x, 7.0, z));
     assert_eq!(

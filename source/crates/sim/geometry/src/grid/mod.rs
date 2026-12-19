@@ -4,6 +4,7 @@ use campfire_math::{Flat, FloorRoot, I64x4, Num, Rounding, Vec3};
 
 use crate::body_box::BodyBox;
 use crate::bounds::Bounds;
+use crate::cell_span::CellSpan;
 use crate::halves;
 use crate::placed::Placed;
 use crate::polygon::Polygon;
@@ -146,6 +147,22 @@ impl Grid {
         let x = self.index(0, position.x);
         let z = self.index(1, position.z);
         Some(z * self.size[0] as usize + x)
+    }
+
+    /// The cells whose squares the inside of `area` shares a point with, touching not counted; none
+    /// for an area off the grid.
+    pub fn span_of(&self, area: Bounds) -> CellSpan {
+        let (low, high) = (area.min(), area.max());
+        let along = |axis: usize| {
+            let count = self.size[axis] as usize;
+            let cell = i128::from(self.cell.to_bits());
+            let offset =
+                |at: Num| i128::from(at.to_bits()) - i128::from(self.bounds.min()[axis].to_bits());
+            let within = |at: i128| usize::try_from(at.max(0)).map_or(count, |at| at.min(count));
+            let start = within(Rounding::Floor.divide(offset(low[axis]), cell));
+            start..within(Rounding::Ceiling.divide(offset(high[axis]), cell)).max(start)
+        };
+        CellSpan::new(self.columns(), along(0), along(1))
     }
 
     /// Calls `reveal` with each row's run of the cells whose centers are within `radius` of

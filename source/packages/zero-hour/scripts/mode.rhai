@@ -634,8 +634,7 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 }
                 // At the point, turned (`doCreateObject`).
                 "unit_spawn_named_location_orientation" => {
-                    let point = params.at(3).get("point");
-                    let at = vector(point.at(0), 0, point.at(1));
+                    let at = ground_point(params.at(3).get("point"));
                     this.make_map_unit(ctx, map, params.at(0), params.at(1), params.at(2), at, params.at(4));
                 }
                 "create_reinforcement_team" => {
@@ -874,6 +873,59 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 "draw_skybox_end" => {
                     ctx.set_stage(#{ sky: false });
                 }
+                // For the player's team, the whole map: its cells explored, shrouded but for those it
+                // sees, or seen until an undo (`doRevealMapEntire`, `doShroudMapEntire`,
+                // `doRevealMapEntirePermanently`).
+                "map_reveal_all" | "map_shroud_all" | "map_reveal_all_perm"
+                | "map_reveal_all_undo_perm" => {
+                    let player = params.at(0).get("player");
+                    if player != () {
+                        let team = ctx.players[player].team;
+                        switch action.get("kind") {
+                            "map_reveal_all" => ctx.explore(team),
+                            "map_shroud_all" => ctx.shroud(team),
+                            "map_reveal_all_perm" => ctx.hold_reveal(team),
+                            "map_reveal_all_undo_perm" => ctx.end_reveal(team),
+                        }
+                    }
+                }
+                // As the whole map, the cells round a waypoint, an undo by the place, the radius and
+                // the player its name was given (`doRevealMapAtWaypoint`, `doShroudMapAtWaypoint`,
+                // `doNamedMapReveal`, `undoNamedMapReveal`) (campaign.md, A reveal's name is resolved
+                // by the import).
+                "map_reveal_at_waypoint" | "map_shroud_at_waypoint"
+                | "map_reveal_permanently_at_waypoint" | "map_undo_reveal_permanently_at_waypoint" => {
+                    let at = this.map_waypoint(ctx, params.at(0));
+                    let player = if at != () { params.at(2).get("player") };
+                    if player != () {
+                        let radius = params.at(1);
+                        let team = ctx.players[player].team;
+                        switch action.get("kind") {
+                            "map_reveal_at_waypoint" => ctx.explore(at, radius, team),
+                            "map_shroud_at_waypoint" => ctx.shroud(at, radius, team),
+                            "map_reveal_permanently_at_waypoint" => {
+                                ctx.hold_reveal(at, radius, team);
+                            }
+                            "map_undo_reveal_permanently_at_waypoint" => {
+                                ctx.end_reveal(at, radius, team);
+                            }
+                        }
+                    }
+                }
+                // (`setActiveBoundary`) (campaign.md, A border is its rectangle)
+                "map_switch_border" => {
+                    let corners = params.at(0).get("corners");
+                    if corners != () {
+                        ctx.set_play_area(ground_point(corners.at(0)), ground_point(corners.at(1)));
+                    }
+                }
+                // (`doSetBorderShroud`)
+                "enable_border_shroud" => {
+                    ctx.set_stage(#{ border: false });
+                }
+                "disable_border_shroud" => {
+                    ctx.set_stage(#{ border: true });
+                }
                 // Wherever each looks (`doScreenShake`).
                 "screen_shake" => {
                     ctx.shake(params.at(0));
@@ -1026,7 +1078,7 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 // (`doRadarCreateEvent`, `doObjectRadarCreateEvent`, `doTeamRadarCreateEvent`)
                 "radar_create_event" => {
                     let at = params.at(0).get("point");
-                    ctx.mark_minimap(map_mark(params.at(1)), vector(at.at(0), 0, at.at(1)));
+                    ctx.mark_minimap(map_mark(params.at(1)), ground_point(at));
                 }
                 "object_create_radar_event" => {
                     let at = this.map_holder_point(ctx, map, params.at(0));
@@ -1674,6 +1726,11 @@ fn map_draw(ctx, least, most) {
     if least < most { ctx.random_int(least, most) } else { most }
 }
 
+// The place of `point`, its `x` and `z`, on the map's 0.
+fn ground_point(point) {
+    vector(point.at(0), 0, point.at(1))
+}
+
 // The fade of `blend` that `params` give: its levels, then its rise, its hold and its fall in
 // milliseconds.
 fn map_fade(ctx, blend, params) {
@@ -1704,7 +1761,7 @@ fn camera_table(change) {
     for part in ["at", "toward"] {
         let point = change.get(part);
         if point != () {
-            table[part] = vector(point.at(0), 0, point.at(1));
+            table[part] = ground_point(point);
         }
     }
     for part in ["yaw", "turn", "height", "tilt", "ms", "hold_ms", "ease_in_ms", "ease_out_ms"] {

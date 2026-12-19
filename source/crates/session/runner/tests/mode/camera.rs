@@ -117,11 +117,11 @@ fn a_mode_sets_the_stage_and_one_change_it_cannot_make_fails() {
     let script = r#"
 fn take_input(ctx, player, name, value) {
     if value == "start" {
-        ctx.set_stage(#{ letterbox: true, input: false, marks: false, sky: false, ms: 450 });
+        ctx.set_stage(#{ letterbox: true, input: false, marks: false, sky: false, border: true, ms: 450 });
     } else if value == "gray" {
         ctx.set_stage(#{ letterbox: true, gray: true, marks: true });
     } else if value == "end" {
-        ctx.set_stage(#{ letterbox: false, gray: false, input: true, sky: true, ms: 100 });
+        ctx.set_stage(#{ letterbox: false, gray: false, input: true, sky: true, border: false, ms: 100 });
     } else if value == "nothing" {
         ctx.set_stage(#{ ms: 100 });
     } else if value == "slow" {
@@ -149,6 +149,7 @@ fn take_input(ctx, player, name, value) {
         input_held: true,
         marks_hidden: true,
         sky_hidden: true,
+        border_lit: true,
     };
     assert_eq!(after(&mut game, "start"), start);
     // A part a change leaves out stays, and one already there keeps the time it came over.
@@ -164,6 +165,7 @@ fn take_input(ctx, player, name, value) {
         input_held: false,
         marks_hidden: false,
         sky_hidden: false,
+        border_lit: false,
     };
     assert_eq!(after(&mut game, "end"), end);
     // A change of nothing, a time of a part that does not fade, and a part there is none of fail,
@@ -173,4 +175,33 @@ fn take_input(ctx, player, name, value) {
     let refused = probes.map(|_| FailureKind::Api(ModeRefusal::NotAStage.refused()));
     assert_eq!(Mode::failures(&mut game), refused);
     assert_eq!(game.get::<MatchStage>(entity), Some(&end));
+}
+
+#[test]
+fn a_mode_moves_the_play_area_within_the_maps_bounds() {
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    if value == "part" {
+        ctx.set_play_area(vector(4, 0, -3), vector(-2, 9, 5));
+    } else if value == "line" {
+        ctx.set_play_area(vector(4, 0, -3), vector(4, 0, 5));
+    } else if value == "past" {
+        ctx.set_play_area(vector(0, 0, 0), vector(16000, 0, 5));
+    }
+}
+"#;
+    let tree = mode_packages(&format!("{script}{PICKING}"));
+    let mut game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    assert_eq!(PlayArea::of_match(&game), bounds());
+    // Between two opposite corners, whichever they are, at any height.
+    let corner = |x, z| [Num::int(x), Num::int(z)];
+    let part = Bounds::new(corner(-2, -3), corner(4, 5)).unwrap();
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "part"))]);
+    assert_eq!(PlayArea::of_match(&game), part);
+    // A rectangle of no width, and one past the map's bounds, fail, and change nothing.
+    let probes = ["line", "past"];
+    Mode::tick_inputs(&mut game, &probes.map(|value| (0, input("probe", value))));
+    let refused = probes.map(|_| FailureKind::Api(ModeRefusal::NotAPlayArea.refused()));
+    assert_eq!(Mode::failures(&mut game), refused);
+    assert_eq!(PlayArea::of_match(&game), part);
 }

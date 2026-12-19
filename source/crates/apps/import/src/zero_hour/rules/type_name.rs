@@ -19,6 +19,13 @@ impl TypeName {
         Self::new(&ImportName::object(object))
     }
 
+    /// The name of the unit a map's scripts make of `object` where its own type is an area
+    /// (campaign.md, A ping a script makes is a unit of its own type); an error past the bytes a
+    /// declared name holds.
+    pub(crate) fn scripted(object: &IniObject) -> Result<Self, NameError> {
+        Self::of(object)?.id("script").map(Self)
+    }
+
     /// The type name `name` is; an error past the bytes a declared name holds.
     pub(crate) fn new(name: &ImportName) -> Result<Self, NameError> {
         name.declared().map(Self)
