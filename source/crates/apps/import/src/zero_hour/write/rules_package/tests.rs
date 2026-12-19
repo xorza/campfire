@@ -398,17 +398,21 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
 
 #[test]
 fn a_mode_s_text_holds_its_names_then_each_text() {
-    // A mode's text holds its names, each of its fifteen players' teams among them, then
-    // each action's.
+    // A mode's text holds its names, each of its fifteen players' teams and its 48 teams apart
+    // among them, then each action's.
     let texts = [("action-train-a".to_owned(), TextPattern::from("A & {B}"))].into();
     let mut teams = String::new();
     for player in 1..=15 {
         writeln!(teams, "team-player-{player} = Player {player}").unwrap();
     }
+    teams.push_str("team-neutral = Neutral\n");
+    for place in 1..=48 {
+        writeln!(teams, "team-apart-{place} = Apart {place}").unwrap();
+    }
     assert_eq!(
         mode_text(&[&texts]),
         format!(
-            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\n{teams}team-neutral = Neutral\n\
+            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\n{teams}\
                  action-train-a = A & {{\"{{\"}}B{{\"}}\"}}\n"
         )
     );

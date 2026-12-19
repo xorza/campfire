@@ -285,8 +285,8 @@ pub enum ModeRefusal {
     NotAnAmount,
     /// A point outside the map's bounds.
     OutOfBounds,
-    /// A unit owned by a player of another team: a player's units play on its team, so its
-    /// vision group is theirs.
+    /// A unit of a player on another player's team: a player's units stand on its team, or on one
+    /// that holds no player.
     PlayerOffTeam,
     /// A value chosen twice in one choice.
     RepeatedChoiceValue,

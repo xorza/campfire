@@ -1020,7 +1020,7 @@ fn a_spawn_refuses_a_side_the_match_has_not() {
         let spawned = panic::catch_unwind(AssertUnwindSafe(|| spawn(game, team, owner)));
         *spawned.unwrap_err().downcast_ref::<&str>().unwrap()
     };
-    let off_team = "a unit's owner plays for its team";
+    let off_team = "a unit stands on its owner's team or on one of no player";
     assert_eq!(refused(&mut game, 1, Some(0)), off_team);
     assert_eq!(refused(&mut game, 0, Some(1)), off_team);
     assert_eq!(refused(&mut game, 0, Some(2)), off_team);

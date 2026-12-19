@@ -1367,6 +1367,14 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
             vec![team_named("Raiders"), team_named("Convoy")],
         ),
         call("MOVE_NAMED_UNIT_TO", vec![lead(), at("Start")]),
+        call(
+            "TEAM_SET_OVERRIDE_RELATION_TO_TEAM",
+            vec![
+                team_named("Raiders"),
+                team_named("Nowhere"),
+                param(ParamType::Relation, 2, ""),
+            ],
+        ),
         // (120.5, 30.25) east and north, 7 up, is (120.5, −30.25) of the engine's ground, and
         // −π/2 radians −90°, as its `f32` holds it.
         call(
@@ -1467,6 +1475,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
             &[lead(), path("road")],
             &[of_team(1), of_team(0)],
             &[lead(), at(0)],
+            &[of_team(1), lost("Nowhere"), MapParam::Int(2)],
             &[
                 lead(),
                 humvee(),

@@ -19,10 +19,24 @@ name = "team-player-3"
 [teams.neutral]
 name = "team-neutral"
 
+[teams.apart_1]
+name = "team-apart"
+
+[teams.apart_2]
+name = "team-apart"
+
+[teams.apart_3]
+name = "team-apart"
+
+[teams.apart_4]
+name = "team-apart"
+
 # What each player starts with, by its faction, as Zero Hour's skirmish gives it: a base its
 # center, turned to 90°, and its dozer on rings 1, 6 and 11 m off its rally, 2 m along +z, an
 # outpost its center alone.
 [params]
+# The teams apart a map's scripts give its teams.
+apart_teams = ["apart_1", "apart_2", "apart_3", "apart_4"]
 start_building_base = "center"
 start_units_base = ["dozer"]
 start_angle_base = "90"
@@ -219,6 +233,15 @@ type = "bool_list"
 type = "bool_list"
 
 [state.map_regards]
+type = "int_list"
+
+[state.map_teams_apart]
+type = "int_list"
+
+[state.map_override_pairs]
+type = "int_list"
+
+[state.map_override_regards]
 type = "int_list"
 
 [state.map_unit_ids]

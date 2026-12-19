@@ -1,5 +1,25 @@
-use campfire_common::DeclaredName;
+use campfire_common::{DeclaredName, EnumAll};
+use campfire_script::CapabilityRefusal;
+use campfire_sim::Capability;
 use thiserror::Error;
+
+/// Why interaction refused a script call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumAll)]
+pub enum InteractionRefusal {
+    /// A capture that gives a player's unit another player's team.
+    PlayerOffTeam,
+}
+
+impl CapabilityRefusal for InteractionRefusal {
+    const CAPABILITY: Capability = Capability::Interaction;
+    const CASES: &'static [Self] = &Self::ALL;
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::PlayerOffTeam => "another player's team",
+        }
+    }
+}
 
 /// Why a use, a `use` section or the data that names a use breaks a rule of interaction.
 /// Packages are untrusted, so each is an expected failure.

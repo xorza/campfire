@@ -909,7 +909,8 @@ impl ModeApi {
             MemberDecl::call(
                 "set_relation",
                 &[&["a", "b", "relation"]],
-                "sets how teams `a` and `b` regard each other, their vision as it was",
+                "sets how team `a` regards team `b`, not how `b` regards `a`, their vision as it \
+                 was",
             ),
             |ctx: &mut Ctx, a: Team, b: Team, relation: Relation| {
                 Self::set_relation(ctx, a, b, relation)
@@ -1348,7 +1349,7 @@ impl ModeApi {
                 return Err(ModeRefusal::NoRoom.fail().into());
             }
         }
-        if owner.is_some_and(|slot| book.teams.of(slot) != Some(team)) {
+        if owner.is_some_and(|slot| !book.teams.fields(slot, team)) {
             return Err(ModeRefusal::PlayerOffTeam.fail().into());
         }
         let id = ctx.write()?.take_id();
@@ -1696,7 +1697,7 @@ impl ModeApi {
         ctx.queue(ModeEffect::PlayArea(area))
     }
 
-    /// Queues a change of how teams `a` and `b`, two of the mode's, regard each other.
+    /// Queues a change of how team `a` regards team `b`, two of the mode's.
     fn set_relation(ctx: &Ctx, a: Team, b: Team, relation: Relation) -> Checked<()> {
         if a == b {
             return Err(ModeRefusal::SelfRelation.fail().into());

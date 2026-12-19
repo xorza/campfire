@@ -17,10 +17,10 @@ use crate::state::unit_states::UnitStates;
 use crate::types::tag_book::TagBook;
 
 /// What a unit spawns as, a delivery among them: the id it takes, its unit type, its side, whose
-/// owner, if it has one, plays for its team, where, the angle in degrees it faces and a box body
-/// turns by, which a circle ignores, and its variation, when its spawn takes a given one in place
-/// of a draw. Its type gives it its tags and its script state. Every spawn of a unit goes through
-/// `spawn`, the mode's spawner's and a delivery's alike.
+/// owner, if it has one, may field it on its team, where, the angle in degrees it faces and a box
+/// body turns by, which a circle ignores, and its variation, when its spawn takes a given one in
+/// place of a draw. Its type gives it its tags and its script state. Every spawn of a unit goes
+/// through `spawn`, the mode's spawner's and a delivery's alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpawnAt {
     pub id: StableId,
@@ -58,8 +58,8 @@ impl SpawnAt {
         assert!(names.has_team(team), "a unit's team is one of the match's");
         if let Some(player_slot) = owner {
             assert!(
-                names.plays_for(player_slot, team),
-                "a unit's owner plays for its team"
+                names.fields(player_slot, team),
+                "a unit stands on its owner's team or on one of no player"
             );
         }
         let mut states = UnitStates::initial(world.resource::<UnitStateBook>(), unit_type);

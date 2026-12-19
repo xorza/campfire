@@ -380,6 +380,14 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
                 declared("start_units_america"),
                 ModeParam::List(vec![ListEntry::Name(declared("americavehicledozer"))])
             ),
+            (
+                declared("apart_teams"),
+                ModeParam::List(
+                    (1..=48)
+                        .map(|place| ListEntry::Name(declared(&format!("apart_{place}"))))
+                        .collect()
+                )
+            ),
         ])
     );
     let choice = |name: &str, values: &[&str]| ChoiceData {
@@ -438,13 +446,16 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
         ])
     );
     // Each of the fifteen players regards the neutral team as neutral, as the original's players
-    // regard its neutral player.
+    // regard its neutral player; each of the 48 teams apart sees as one with it, their friend.
+    let neutral = |team: String, relation, vision| RelationData {
+        teams: [declared(&team), declared("neutral")],
+        relation,
+        back: None,
+        vision,
+    };
     let neutral: Vec<RelationData> = (1..=15)
-        .map(|player| RelationData {
-            teams: [declared(&format!("player_{player}")), declared("neutral")],
-            relation: Relation::Neutral,
-            vision: false,
-        })
+        .map(|player| neutral(format!("player_{player}"), Relation::Neutral, false))
+        .chain((1..=48).map(|place| neutral(format!("apart_{place}"), Relation::Friendly, true)))
         .collect();
     assert_eq!(data.relations, neutral);
     let slots = data.section::<SlotKinds>().unwrap().kinds();
@@ -469,7 +480,7 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
     let expected: Vec<[u32; 2]> = [[1, 8]; 8]
         .into_iter()
         .chain([[0, 1]; 7])
-        .chain([[0, 0]])
+        .chain([[0, 0]; 1 + 48])
         .collect();
     assert_eq!(counts, expected);
     assert!(
@@ -774,8 +785,13 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     // format string and the site's, whose label the table lacks, of its percent alone, the
     // labels the end's windows show, and the texts of the setup's rows, none of them in the
     // table.
+    let apart: Vec<String> = (1..=48)
+        .map(|place| format!("team-apart-{place} = Apart {place}\n"))
+        .collect();
     assert_eq!(
-        test_dir.read_text("one/game/locale/en.ftl"),
+        test_dir
+            .read_text("one/game/locale/en.ftl")
+            .replace(&apart.concat(), ""),
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
          team-player-3 = Player 3\nteam-player-4 = Player 4\nteam-player-5 = Player 5\n\
          team-player-6 = Player 6\nteam-player-7 = Player 7\nteam-player-8 = Player 8\n\

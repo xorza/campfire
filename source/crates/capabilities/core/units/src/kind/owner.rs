@@ -36,12 +36,12 @@ impl SimComponent for Owner {
     const NAME: &'static str = "units.owner";
     type Host = UnitEntity;
 
-    // The script budgets and the players' tables hold a place for each player only, and a unit's
-    // owner is of its team, whose vision its client holds the unit by.
+    // The script budgets and the players' tables hold a place for each player only, and a unit
+    // stands on no other player's team.
     fn check(&self, world: &World, entity: Entity) -> bool {
         world
             .get::<Team>(entity)
-            .is_some_and(|&team| world.resource::<MatchNames>().plays_for(self.0, team))
+            .is_some_and(|&team| world.resource::<MatchNames>().fields(self.0, team))
     }
 }
 

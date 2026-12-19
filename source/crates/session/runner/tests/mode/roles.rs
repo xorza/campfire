@@ -180,7 +180,7 @@ fn a_mode_sets_a_units_pool_up_to_its_maximum_and_a_life_of_0_dies() {
 }
 
 #[test]
-fn a_script_turns_a_neutral_pair_hostile_and_filters_follow_it() {
+fn a_script_turns_a_neutral_regard_hostile_and_filters_follow_it() {
     // Team a and the neutral team regard each other neutral, as the mode declares; b is hostile to
     // both. At the origin: a's and b's fighters, and the map's neutral grunt.
     let mut game = started(&roles_set(), ScriptLimits::ROOMY).unwrap();
@@ -195,19 +195,21 @@ fn probe(ctx, unit) {
     }
     counts.push(ctx.relation("a", "neutral") == Relation::Hostile);
     counts.push(ctx.relation("neutral", "b") == Relation::Hostile);
+    counts.push(ctx.relation("neutral", "a") == Relation::Hostile);
     counts.push(ctx.enemies("a"));
     counts
 }
 "#;
-    // The counts of each filter, whether a regards the neutral team hostile and the neutral
-    // team b, and the playing teams a may attack, b alone, as the neutral team does not play.
-    let count = |game: &mut Match| -> (Vec<i64>, [bool; 2], Vec<String>) {
+    // The counts of each filter, whether a regards the neutral team hostile, the neutral team b,
+    // and the neutral team a, and the playing teams a may attack, b alone, as the neutral team
+    // does not play.
+    let count = |game: &mut Match| -> (Vec<i64>, [bool; 3], Vec<String>) {
         let read: ScriptList = Mode::probe_as(game, counts, probe_role(ScriptRole::Mode), a, a)
             .unwrap()
             .cast();
         let counts = read[..3].iter().map(|count| count.as_int().unwrap());
-        let hostile = [3, 4].map(|at| read[at].as_bool().unwrap());
-        let enemies: ScriptList = read[5].clone().cast();
+        let hostile = [3, 4, 5].map(|at| read[at].as_bool().unwrap());
+        let enemies: ScriptList = read[6].clone().cast();
         let enemies = enemies
             .into_iter()
             .map(|team| team.into_text().unwrap().to_string());
@@ -216,15 +218,16 @@ fn probe(ctx, unit) {
     // From a: b's fighter is hostile, the grunt neutral, and both are enemies a may attack.
     assert_eq!(
         count(&mut game),
-        (vec![1, 1, 2], [false, true], vec!["b".to_owned()])
+        (vec![1, 1, 2], [false, true, false], vec!["b".to_owned()])
     );
-    // A unit's script, as a modifier's, turns the pair hostile; the grunt is a hostile then.
-    let turn = r#"fn probe(ctx, unit) { ctx.set_relation("neutral", "a", Relation::Hostile) }"#;
+    // A unit's script, as a modifier's, turns a's regard hostile; the grunt is a hostile then, and
+    // regards a as before.
+    let turn = r#"fn probe(ctx, unit) { ctx.set_relation("a", "neutral", Relation::Hostile) }"#;
     let turned = Mode::probe_as(&mut game, turn, probe_role(ScriptRole::Modifier), a, a).unwrap();
     assert!(turned.is_unit());
     assert_eq!(
         count(&mut game),
-        (vec![2, 0, 2], [true, true], vec!["b".to_owned()])
+        (vec![2, 0, 2], [true, true, false], vec!["b".to_owned()])
     );
     // A member is its data name as text, the member `named` reads, and equal only to itself.
     let members = r#"fn probe(ctx, unit) {

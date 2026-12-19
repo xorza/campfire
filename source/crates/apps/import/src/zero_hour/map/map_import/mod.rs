@@ -94,9 +94,6 @@ pub(crate) struct MapImport {
     /// The scripts a match of it runs: a skirmish's, or every side's of a map of players; none of a
     /// map of neither.
     pub(crate) scripts: MapScripts,
-    /// The names of each pair of its sides that regard each other apart, which play as one
-    /// relation (campaign.md, A pair's relation is either side's, an enemy's first).
-    pub(crate) split_relations: Vec<[String; 2]>,
 }
 
 /// A skirmish map's play area, its width and its depth in its heights' cells, and each of its
@@ -548,10 +545,7 @@ impl MapImport {
             })
             .collect();
         let MapPlayers {
-            players,
-            relations,
-            split: split_relations,
-            ..
+            players, relations, ..
         } = players;
         let mut starts = vec![None; usize::from(places)];
         let mut markers = Vec::new();
@@ -764,7 +758,6 @@ impl MapImport {
             },
             starts,
             scripts,
-            split_relations,
         })
     }
 

@@ -12,6 +12,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
+- **Airfields.** A jet finds its airfields by its team alone, so one of a map's team that regards apart finds none of its player's, and one of a side no airfield of its ally's, where `findSuitableAirfield` takes the nearest with room of any side its team regards as an ally.
 - **Client.** A client that joins a match, or loads a save, after a script's fade ended plays the whole fade again over its view, as it steps the match's last fade from the tick it first holds it.
 - **Client.** A unit does not flash as a player selects it, where `Drawable::friend_setSelected` tints it at once and fades the tint over 4 frames, white or in its house's color by `SelectionFlashHouseColor`, saturated by `SelectionFlashSaturationFactor`, with what shows inside it ([The scripts' sky, shakes and flashes](../docs/research/zero-hour-campaign.md#the-scripts-sky-shakes-and-flashes)).
 - **Client.** A view past a map's edge with no sky shows the client's dark blue, where `W3DDisplay` clears the frame to black.

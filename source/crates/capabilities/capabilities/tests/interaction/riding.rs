@@ -22,8 +22,8 @@ use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
     Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, ExitPathData,
-    FirePoint, FireSpec, HeldFrom, Interaction, Rider, RiderChange, RiderCount, RiderPayload,
-    RiderSize, RiderWork, Riders, Riding, UseSlot, Using,
+    FirePoint, FireSpec, HeldFrom, Interaction, InteractionRefusal, Rider, RiderChange, RiderCount,
+    RiderPayload, RiderSize, RiderWork, Riders, Riding, UseSlot, Using,
 };
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters, MatchNames, Teams};
@@ -36,8 +36,8 @@ use campfire_players::{DroppedOrders, GainKind, Players, PlayersWorld, ResourceA
 use campfire_production::{
     ProducerSpec, Production, ProductionDirective, QueuePace, Queued, TrainQueue,
 };
-use campfire_script::ScriptFailures;
 use campfire_script::internals::FailedCall;
+use campfire_script::{CapabilityRefusal, FailureKind, ScriptFailures};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
     Capability, MatchRate, Position, SimComponent, SimTick, SimWorld, SnapshotError, StableId,
@@ -1733,12 +1733,17 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
         ..ActionData::of(unit(), CastData::default())
     };
     let seize = "fn on_resolve(ctx, caster, target) { ctx.capture(target, caster); }";
+    let pressed = "fn on_resolve(ctx, caster, target) {
+        let team = if target.owner == caster.owner { \"free\" } else { \"one\" };
+        ctx.capture(target.id, caster.owner, team);
+    }";
+    let pressed = Abilities::load(&mut game, "press", &scripted, pressed);
     let scripted = Abilities::load(&mut game, "seize", &scripted, seize);
     let mut names = Names::default();
     for name in ["zero", "one", "free"] {
         names.add(name);
     }
-    let teams = Teams::new(Arc::new(names), [2, 0, 0], vec![Team::new(0); 2]);
+    let teams = Teams::new(Arc::new(names), [1, 1, 0], vec![Team::new(0), Team::new(1)]);
     MatchNames::amend(&mut game, |_, names| names.set_teams(Arc::new(teams)));
     let release = ActionData {
         on_resolve: vec![EffectData {
@@ -1781,6 +1786,18 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     Abilities::cast(&mut game, releaser, ActionTarget::Unit(humvee));
     assert_eq!(side(&game, humvee), (None, 2));
     assert_eq!(failed(&mut game), []);
+    // A script's `ctx.capture(id, player, team)` keeps player 0's humvee its on `free`, which holds
+    // no player, and fails on `one`, player 1's.
+    let presser = caster(&mut game, pressed);
+    Abilities::cast(&mut game, presser, ActionTarget::Unit(second));
+    assert_eq!(side(&game, second), (Some(0), 2));
+    assert_eq!(failed(&mut game), []);
+    Abilities::cast(&mut game, presser, ActionTarget::Unit(humvee));
+    assert_eq!(side(&game, humvee), (None, 2));
+    let refused = FailureKind::Api(InteractionRefusal::PlayerOffTeam.refused());
+    let failures = failed(&mut game);
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].kind, refused);
 }
 
 #[test]

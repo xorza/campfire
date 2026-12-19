@@ -197,7 +197,11 @@ impl Effect for ModeEffect {
                 }
             }
             Self::SetRelation { a, b, relation } => {
-                world.relations_mut().set_keeping_vision(a, b, relation);
+                let mut relations = world.relations_mut();
+                // One it holds marks nothing changed, as a change is sent and builds vision anew.
+                if relations.between(a, b) != relation {
+                    relations.regard(a, b, relation);
+                }
             }
             Self::SetScoreShown { player_slot, shown } => {
                 (world.resource_mut::<Tallies>()).set_shown(player_slot, shown);

@@ -18,9 +18,9 @@ use crate::pins::{MissionOpening, SidesSteps};
 /// side's a person's and every other's a bot's that does nothing (campaign.md, A side is a player
 /// of its own team), its scripts run for a tick at the normal level (campaign.md, Every side's
 /// list runs). The play pins how many units each side and the neutral side hold as the match
-/// starts, how the person's side regards each other (campaign.md, A pair's relation is either
-/// side's, an enemy's first), and what the mission's opening speaks, plays and shows (campaign.md,
-/// The campaign's cues are named by the mode once).
+/// starts, how the person's side regards each other (campaign.md, A side's regard is its own), and
+/// what the mission's opening speaks, plays and shows (campaign.md, The campaign's cues are named
+/// by the mode once).
 #[derive(Debug)]
 pub(crate) struct SidesPlay;
 

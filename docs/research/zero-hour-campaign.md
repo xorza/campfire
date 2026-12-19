@@ -123,6 +123,14 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `
 - `AITNGuardMachine` looks for a foe of its player's tunnels each `GuardEnemyScanRate`, 500 ms, and its inner and outer attacks each last `GuardChaseUnitsDuration`, 10 s, at the most. `TunnelTracker` drops its nemesis 4 s after its last strike.
 - `AIWanderInPlaceState` draws each goal within 3 cells of 10 of its start on each axis, and slows the unit to its wander locomotor.
 
+## The scripts' overrides
+
+Read on 2026-12-19 from each map of `MapsZH.big` and from `Team.cpp`, `Player.cpp` and `ScriptActions.cpp` of GeneralsX.
+
+- The maps' scripts hold 179 `PLAYER_SET_OVERRIDE_RELATION_TO_TEAM`, 116 `PLAYER_REMOVE_OVERRIDE_RELATION_TO_TEAM`, 65 `TEAM_SET_OVERRIDE_RELATION_TO_PLAYER` and 83 `TEAM_SET_OVERRIDE_RELATION_TO_TEAM`, in 21 maps: 70 in `md_usa03`, whose overrides reach at most 39 teams, 32 in `md_usa04`, 23 in `md_gla05`, 2 in `md_usa01`, and those of their scenes.
+- `Team::getRelationship` gives the team's override of the other team, else of the other team's player, else its player's regard: that player's override of the other team, else of its player.
+- An override is one team's instance's, by the id of the other's, and one way.
+
 ## The scripts' camera
 
 Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp` and `ParabolicEase.cpp` of GeneralsX.

@@ -150,7 +150,7 @@ fn on_input(ctx, player, name, value) {
             .place(game)
     };
     let killer = place(&mut game, first, 0);
-    let [before, paused, after] = [0; 3].map(|_| place(&mut game, third, 1));
+    let [before, paused, after, spared, hunted] = [0; 5].map(|_| place(&mut game, third, 1));
     Mode::tick_inputs(&mut game, &[]);
     let kill = |game: &mut Match, victim| {
         let cause = DamageCause::Effect {
@@ -175,6 +175,18 @@ fn on_input(ctx, player, name, value) {
     );
     kill(&mut game, after);
     Mode::tick_inputs(&mut game, &[]);
+    // A kill counts by how the killer's team regards the fallen's, not by how that regards it.
+    for (victim, regards) in [
+        (spared, [Relation::Neutral, Relation::Hostile]),
+        (hunted, [Relation::Hostile, Relation::Neutral]),
+    ] {
+        let [a, b] = [0, 1].map(Team::new);
+        let mut relations = game.relations_mut();
+        relations.regard(a, b, regards[0]);
+        relations.regard(b, a, regards[1]);
+        kill(&mut game, victim);
+        Mode::tick_inputs(&mut game, &[]);
+    }
     assert_eq!(Mode::failures(&mut game), []);
     // A tally of gains is the player's resources' own, so the call to pause it fails.
     Mode::tick_inputs(&mut game, &[(0, input("probe", ""))]);
@@ -184,9 +196,9 @@ fn on_input(ctx, player, name, value) {
     let ended = (game.get::<MatchTallies>(game.match_entity().unwrap())).unwrap();
     let names = game.resource::<MatchNames>();
     let [lost, killed] = ["lost", "killed"].map(|name| names.named::<TallyId>(name).unwrap());
-    assert_eq!(ended.count(third, lost), 2);
-    assert_eq!(ended.count(first, killed), 3);
-    assert_eq!(ended.score(third), 20);
+    assert_eq!(ended.count(third, lost), 4);
+    assert_eq!(ended.count(first, killed), 4);
+    assert_eq!(ended.score(third), 40);
     let shown = [first, second, third].map(|slot| ended.shows(slot));
     assert_eq!(shown, [true, false, true]);
 }

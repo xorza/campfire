@@ -3,6 +3,8 @@ use std::sync::Arc;
 use campfire_common::PlayerSlot;
 use campfire_values::{Names, Team};
 
+use crate::playing_teams::PlayingTeams;
+
 /// The match's teams, in the manifest's order, the playing teams among them, those that may hold
 /// a player, and each player's team by player slot. A team that holds no player, such as a MOBA's
 /// camps, has only units. Package data, not state: the mode builds it, and the mode and the script
@@ -11,24 +13,20 @@ use campfire_values::{Names, Team};
 pub struct Teams {
     /// Every team's name, by team; shared with the script view.
     names: Arc<Names<Team>>,
-    /// The teams with player slots, in order.
-    playing: Vec<Team>,
+    playing: PlayingTeams,
     /// Each player's team, by player slot.
     player_slots: Vec<Team>,
 }
 
 impl Teams {
     /// The teams named `names`, the match's declared table of them, each holding at most its
-    /// `most` players, and the team of each player, by player slot, each one of `names`; a team
-    /// that may hold a player plays (04-capabilities/games.md, A team holds at most its most).
+    /// `most` players, and the team of each player, by player slot, each one of `names`.
     pub fn new(
         names: Arc<Names<Team>>,
         most: impl IntoIterator<Item = u32>,
         player_slots: Vec<Team>,
     ) -> Self {
-        let teams = names.iter().map(|(team, _)| team).zip(most);
-        let playing = teams.filter(|&(_, most)| most > 0).map(|(team, _)| team);
-        let playing = playing.collect();
+        let playing = PlayingTeams::of_most(most.into_iter().take(names.len()));
         for team in &player_slots {
             assert!(
                 names.name(*team).is_some(),
@@ -54,12 +52,20 @@ impl Teams {
 
     /// The playing teams, in order.
     pub fn playing(&self) -> &[Team] {
-        &self.playing
+        &self.playing.0
     }
 
     /// The team of player `player_slot`.
     pub fn of(&self, player_slot: PlayerSlot) -> Option<Team> {
         self.player_slots.get(player_slot.index()).copied()
+    }
+
+    /// Whether a unit of player `player_slot` may stand on `team`: its player's own, or one that
+    /// holds no player, which regards the others apart from it; never another player's
+    /// (04-capabilities/games.md, A unit stands on its player's team or on one of no player).
+    pub fn fields(&self, player_slot: PlayerSlot, team: Team) -> bool {
+        self.of(player_slot)
+            .is_some_and(|own| own == team || !self.playing().contains(&team))
     }
 
     pub fn players(&self) -> u32 {
@@ -79,6 +85,12 @@ mod tests {
         let player_slots = [0, 1, 2].map(|player_slot| teams.of(PlayerSlot::new(player_slot)));
         assert_eq!(player_slots, [Some(team(0)), Some(team(2)), Some(team(0))]);
         assert_eq!(teams.of(PlayerSlot::new(3)), None);
+        // A unit of player 1, of `b`, stands on `b` or on `camps`, which holds no player, not on
+        // `a`; one of a player the match lacks on none.
+        let fields =
+            |player_slot| [0, 1, 2].map(|at| teams.fields(PlayerSlot::new(player_slot), team(at)));
+        assert_eq!(fields(1), [false, true, true]);
+        assert_eq!(fields(3), [false, false, false]);
         assert_eq!(teams.players(), 3);
         assert_eq!(teams.playing(), [team(0), team(2)]);
         assert_eq!(teams.count(), 3);

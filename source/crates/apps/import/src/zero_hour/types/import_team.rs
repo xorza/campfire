@@ -10,19 +10,30 @@ pub(crate) const SLOTS: u8 = 8;
 /// of its own on a map no skirmish plays (campaign.md, A side is a player of its own team).
 pub(crate) const SIDES: u8 = 15;
 
-/// A team of the imported mode: a player's own, from 1 to `SIDES`, the first `SLOTS` a skirmish's,
-/// or the neutral team every placed object of no side stands on (09-zero-hour.md, Eight teams,
-/// one player each by default).
+/// The teams a mission's script gives its map's teams that regard another, or that another regards,
+/// otherwise than their players do: `MD_USA03` takes 39, the most of a map of the game
+/// (campaign.md, A map's team that regards apart is a team of its own).
+pub(crate) const APART: u8 = 48;
+
+/// A team of the imported mode: a player's own, from 1 to `SIDES`, the first `SLOTS` a skirmish's;
+/// one of the `APART` of no player, from 1; or the neutral team every placed object of no side
+/// stands on (09-zero-hour.md, Eight teams, one player each by default).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ImportTeam {
     Player(u8),
+    Apart(u8),
     Neutral,
 }
 
 impl ImportTeam {
-    /// Every team, the players' in their slots' order, then the neutral one.
+    /// Every team, the players' in their slots' order, then the neutral one, then those apart.
     pub(crate) fn all() -> impl Iterator<Item = Self> {
-        Self::players().chain([Self::Neutral])
+        Self::players().chain([Self::Neutral]).chain(Self::apart())
+    }
+
+    /// The teams apart, in their order.
+    pub(crate) fn apart() -> impl Iterator<Item = Self> {
+        (1..=APART).map(Self::Apart)
     }
 
     /// The players' teams, in their order.
@@ -31,13 +42,12 @@ impl ImportTeam {
     }
 
     /// The players a skirmish's host may put on it, as a lobby's team holds them: up to every
-    /// player of a skirmish on a skirmish's, one side's on a side's alone, and none on the neutral
-    /// team.
+    /// player of a skirmish on a skirmish's, one side's on a side's alone, and none on another.
     pub(crate) fn most(self) -> u32 {
         match self {
             Self::Player(slot) if slot <= SLOTS => u32::from(SLOTS),
             Self::Player(_) => 1,
-            Self::Neutral => 0,
+            Self::Apart(_) | Self::Neutral => 0,
         }
     }
 
@@ -45,23 +55,26 @@ impl ImportTeam {
     pub(crate) const fn player_slots(self) -> u32 {
         match self {
             Self::Player(slot) if slot <= SLOTS => 1,
-            Self::Player(_) | Self::Neutral => 0,
+            Self::Player(_) | Self::Apart(_) | Self::Neutral => 0,
         }
     }
 
-    /// Its name in the mode: `player_<slot>`, or `neutral`.
+    /// Its name in the mode: `player_<slot>`, `apart_<place>` or `neutral`.
     pub(crate) fn name(self) -> DeclaredName {
         let name = match self {
             Self::Player(slot) => format!("player_{slot}"),
+            Self::Apart(place) => format!("apart_{place}"),
             Self::Neutral => String::from("neutral"),
         };
         DeclaredName::new(&name).expect("a team's name is a declared name")
     }
 
-    /// The id of the text of its name: `team-player-<slot>`, or `team-neutral`.
+    /// The id of the text of its name: `team-player-<slot>`, `team-apart-<place>` or
+    /// `team-neutral`.
     pub(crate) fn text_id(self) -> TextId {
         let id = match self {
             Self::Player(slot) => format!("team-player-{slot}"),
+            Self::Apart(place) => format!("team-apart-{place}"),
             Self::Neutral => String::from("team-neutral"),
         };
         TextId::new(&id).expect("a team's text id is a message id")
@@ -71,6 +84,7 @@ impl ImportTeam {
     pub(crate) fn text(self) -> String {
         match self {
             Self::Player(slot) => format!("Player {slot}"),
+            Self::Apart(place) => format!("Apart {place}"),
             Self::Neutral => String::from("Neutral"),
         }
     }
@@ -81,32 +95,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_team_has_its_name_and_its_text_and_the_neutral_one_comes_last() {
+    fn each_team_has_its_name_and_its_text_those_apart_last() {
         let names: Vec<String> = ImportTeam::all()
             .map(|team| team.name().to_string())
             .collect();
-        assert_eq!(names.len(), usize::from(SIDES) + 1);
+        // 15 sides' teams, the neutral one and 48 apart.
+        assert_eq!(names.len(), 15 + 1 + 48);
         assert_eq!(
-            [&names[0], &names[7], &names[8], &names[14], &names[15]],
-            ["player_1", "player_8", "player_9", "player_15", "neutral"]
+            [0, 7, 8, 14, 15, 16, 63].map(|at: usize| names[at].as_str()),
+            [
+                "player_1",
+                "player_8",
+                "player_9",
+                "player_15",
+                "neutral",
+                "apart_1",
+                "apart_48"
+            ]
         );
         // A skirmish's eight teams open a player slot each and hold its eight players; a side's
-        // team past them opens none and holds its one; the neutral team holds none.
+        // team past them opens none and holds its one; one apart and the neutral one hold none.
         let teams = [
             ImportTeam::Player(1),
             ImportTeam::Player(8),
             ImportTeam::Player(9),
+            ImportTeam::Apart(1),
+            ImportTeam::Neutral,
         ];
-        let teams = teams.into_iter().chain([ImportTeam::Neutral]);
-        let counts: Vec<[u32; 2]> = teams
-            .map(|team| [team.player_slots(), team.most()])
-            .collect();
-        assert_eq!(counts, [[1, 8], [1, 8], [0, 1], [0, 0]]);
-        assert_eq!(ImportTeam::Player(3).text_id().as_str(), "team-player-3");
-        assert_eq!(ImportTeam::Neutral.text_id().as_str(), "team-neutral");
+        let counts = teams.map(|team| [team.player_slots(), team.most()]);
+        assert_eq!(counts, [[1, 8], [1, 8], [0, 1], [0, 0], [0, 0]]);
+        let texts = [
+            ImportTeam::Player(3),
+            ImportTeam::Apart(3),
+            ImportTeam::Neutral,
+        ];
         assert_eq!(
-            [ImportTeam::Player(3).text(), ImportTeam::Neutral.text()],
-            ["Player 3", "Neutral"]
+            texts.map(|team| format!("{} {}", team.text_id().as_str(), team.text())),
+            [
+                "team-player-3 Player 3",
+                "team-apart-3 Apart 3",
+                "team-neutral Neutral"
+            ]
         );
     }
 }

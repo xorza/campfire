@@ -466,7 +466,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 194] = {
+    pub(crate) const RUN: [RunKind; 198] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
             CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music,
@@ -615,7 +615,20 @@ impl MapScripts {
             kind("set_flag", &[Flag, Boolean]),
             kind("call_subroutine", &[ScriptSubroutine]),
             kind("no_op", &[]),
-            kind(Self::RELATES, &[Side, Side, Relation]),
+            kind("player_relates_player", &[Side, Side, Relation]),
+            kind(
+                "player_set_override_relation_to_team",
+                &[Side, Team, Relation],
+            ),
+            kind("player_remove_override_relation_to_team", &[Side, Team]),
+            kind(
+                "team_set_override_relation_to_player",
+                &[Team, Side, Relation],
+            ),
+            kind(
+                "team_set_override_relation_to_team",
+                &[Team, Team, Relation],
+            ),
             kind(
                 "create_named_on_team_at_waypoint",
                 &[Unit, ObjectType, Team, Waypoint],
@@ -787,9 +800,6 @@ impl MapScripts {
     const THIS_TEAM: &str = "<This Team>";
     const THIS_UNIT: &str = "<This Object>";
 
-    /// The action that sets how a player regards another.
-    const RELATES: &str = "player_relates_player";
-
     /// The action that sets a supply dock's value.
     const WAREHOUSE: &str = "warehouse_set_value";
 
@@ -863,17 +873,18 @@ impl MapScripts {
     /// client: the frames run, and, by place, whether each script and each group is active, the
     /// frame each script is next evaluated at, each counter's value and whether it counts down, a
     /// timer, each flag's value, and how each player regards each, a row of the players' count a
-    /// player; the units the scripts keep, on a team or of a name: the id of each, each instance's
-    /// first among them, each team's first instance, newest first, each instance's state, and
-    /// whether one was set created, and the unit each name holds, -1 for none, as a unit gone
-    /// leaves the list of units alone; whether each type of the lists is in its own; the frame each
-    /// sound a condition asked the end of ends at, by its place, 0 for none asked; and the place
-    /// after the music's the scripts set, 0 for none, and the frame it was set at; and the frame
-    /// each of the camera's changes of place or facing, of height and of tilt ends at, and whether a
-    /// script froze time; and each script that runs after a script for a team or a unit, and each
-    /// unit that guards its player's tunnels, as `map_sequences` and `map_tunnelers` read them
-    /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
-    /// prototype's newest instance).
+    /// player; each team a script's relation override names, in the order they came, and each
+    /// override, the pair of those it relates and how the first regards the second; the units the
+    /// scripts keep, on a team or of a name: the id of each, each instance's first among them, each
+    /// team's first instance, newest first, each instance's state, and whether one was set created,
+    /// and the unit each name holds, -1 for none, as a unit gone leaves the list of units alone;
+    /// whether each type of the lists is in its own; the frame each sound a condition asked the end
+    /// of ends at, by its place, 0 for none asked; and the place after the music's the scripts set,
+    /// 0 for none, and the frame it was set at; and the frame each of the camera's changes of place
+    /// or facing, of height and of tilt ends at, and whether a script froze time; and each script
+    /// that runs after a script for a team or a unit, and each unit that guards its player's
+    /// tunnels, as `map_sequences` and `map_tunnelers` read them (09-zero-hour.md, The scripts'
+    /// memory is the mode's state; campaign.md, A team is its prototype's newest instance).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
         let field = |kind| StateFieldDecl {
             decl: StateDecl::new(kind, None).expect("a type's zero is its default"),
@@ -888,6 +899,9 @@ impl MapScripts {
             ("map_timers", StateType::BoolList),
             ("map_flags", StateType::BoolList),
             ("map_regards", StateType::IntList),
+            ("map_teams_apart", StateType::IntList),
+            ("map_override_pairs", StateType::IntList),
+            ("map_override_regards", StateType::IntList),
             ("map_unit_ids", StateType::IntList),
             ("map_team_starts", StateType::IntList),
             ("map_team_slots", StateType::IntList),
@@ -1493,7 +1507,10 @@ impl MapScripts {
                     let strength = resolve.shakes.intensity(*kind);
                     MapParam::Decimal(game_float::to_num(strength).map_err(|_| refused())?)
                 }
-                ParamType::Relation | ParamType::RadarEventType => MapParam::Int(i64::from(*int)),
+                ParamType::RadarEventType => MapParam::Int(i64::from(*int)),
+                // One of `Relationship`'s three.
+                ParamType::Relation if (0..=2).contains(int) => MapParam::Int(i64::from(*int)),
+                ParamType::Relation => return Err(refused()),
                 ParamType::Sound | ParamType::Dialog | ParamType::Music | ParamType::TextString => {
                     let names = match kind {
                         ParamType::Music => &mut resolve.music,
@@ -1718,8 +1735,7 @@ impl<'a> Resolve<'a> {
     /// milliseconds each fade takes, 0 for none; a wreck's seconds into the milliseconds of its whole
     /// frames, -1 for less than none, its own time; a tremor's degrees, seconds and radius,
     /// each 0 or more, the seconds into milliseconds; the radius of a reveal or a shroud, 0 or more;
-    /// a caption's milliseconds, 0 or more; and a
-    /// relation's number as it is, one of `Relationship`'s three.
+    /// and a caption's milliseconds, 0 or more.
     fn adjust(&self, kind: &str, raw: &[ScriptParam], params: &mut [MapParam]) -> Option<()> {
         let real = |at: usize| match raw.get(at)? {
             ScriptParam::Value {
@@ -1749,11 +1765,6 @@ impl<'a> Resolve<'a> {
                         return None;
                     }
                     *params.get_mut(at)? = MapParam::Int(seconds);
-                }
-            }
-            MapScripts::RELATES => {
-                if !matches!(params.get(2)?, MapParam::Int(0..=2)) {
-                    return None;
                 }
             }
             MapScripts::MUSIC => {

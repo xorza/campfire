@@ -31,7 +31,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `can_start` | `(unit: Unit, action: text)` | bot | orders | since 1.0 | whether `unit`, the bot's own, may start the train, the build or the cast of its slot that holds the action `action`, of any package, as the think began, as the order's own checks find it; a build's place and a cast's point or unit its order finds, so a cast at a unit is ready but for its target |
 | `cancel_timer` | `(name: text)`, `name` a timer | mode | core | since 1.0 | ends every timer of `name` the call's script set, those the call set before among them |
 | `cap_player_level` | `(player: Player, track: text, level: int)`, `track` a track | mode | progression | since 1.0 | `player` gains on `track`, a player track, no experience past what `level`, from 1, or the track's last below it, needs, in place of the cap before; what it holds stays |
-| `capture` | `(unit: Unit or int, by: Unit or Player)` or `(id: Unit or int, player: Unit or Player)` | every role of the sim | interaction | since 1.0 | gives `unit` the side of the unit `by`, its player and team, or the unit of the stable id `id`, one inside a container too, that of `player`; nothing to a unit of that side, a container that takes its riders' side, or an id of no unit |
+| `capture` | `(unit: Unit or int, by: Unit or Player)` or `(id: Unit or int, player: Unit or Player)` or `(id: Unit or int, player: Unit or Player, team: text)`, `team` a team | every role of the sim | interaction | since 1.0 | gives `unit` the side of the unit `by`, its player and team, or the unit of the stable id `id`, one inside a container too, that of `player`, of its own team or of `team`, one that holds no player; nothing to a unit of that side, a container that takes its riders' side, or an id of no unit |
 | `carry` | read | mode | core | planned | the carry the session loaded, which the mode writes for the next session |
 | `cast` | `(unit: Unit, action: text)` or `(unit: Unit, action: text, target: Vector or Unit)`, `action` an action | mode | abilities | since 1.0 | `unit` casts its action `action`, of the package that names the script, at `target` in the next Hit stage, whatever its cooldown, cost, range and `when`, and its cooldown starts; a unit its tags keep from casting casts nothing |
 | `chance` | `(p: Num)` | every role of the sim | core | since 1.0 | true with probability `p`, from 0 to 1, from the secret stream |
@@ -113,7 +113,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `set_out` | `(player: Player, out: bool)` | mode | core | since 1.0 | holds `player` out of play while `out`, as when every avatar it holds is dead |
 | `set_play_area` | `(corner: Vector, opposite: Vector)` | mode | core | since 1.0 | plays in the rectangle of the ground between two opposite corners within the map's bounds, in place of the map's `[play]`: no team sees past it, the minimap shows it, and each player's camera stays over it |
 | `set_pool` | `(unit: Unit, pool: text, amount: Num)`, `pool` a pool | mode | stats | since 1.0 | sets `unit`'s `pool` to `amount`, 0 or more, at most its maximum, when it lives; a unit whose life it sets to 0 dies as `kill` ends it |
-| `set_relation` | `(a: text, b: text, relation: Relation)`, `a` a team, `b` a team, `relation` a `Relation` | every role of the sim | core | since 1.0 | sets how teams `a` and `b` regard each other, their vision as it was |
+| `set_relation` | `(a: text, b: text, relation: Relation)`, `a` a team, `b` a team, `relation` a `Relation` | every role of the sim | core | since 1.0 | sets how team `a` regards team `b`, not how `b` regards `a`, their vision as it was |
 | `set_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | mode | core | since 1.0 | sets what `player` holds of the player resource `name` to `amount`, at least 0, which counts as no gain |
 | `set_score_shown` | `(player: Player, shown: bool)` | mode | core | since 1.0 | sets whether the match's end shows `player`'s score, as it does until a call leaves it out |
 | `set_sound_volume` | `(sound: text, volume: Num)`, `sound` a sound | mode | core | since 1.0 | sets the volume of each play of `sound`, one the mode declares, those playing and those to come, to `volume`, 0 or more, in place of its event's; at 0 none starts |
@@ -995,6 +995,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | --- | --- | --- |
 | `teams` | core | since 1.0 |
 | `relation` | core | since 1.0 |
+| `back` | core | since 1.0 |
 | `vision` | core | since 1.0 |
 
 ### The mode's `[players]`

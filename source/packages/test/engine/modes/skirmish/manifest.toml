@@ -8,7 +8,7 @@ language = "en"
 kind = "mode"
 capabilities = ["stats", "combat", "navigation", "orders", "production", "progression", "vision", "abilities", "interaction"]
 tick_hz = { min = 30, max = 30, default = 30 }
-teams = [{ name = "player_1", player_slots = 1, most = 3 }, { name = "player_2", player_slots = 1, most = 3 }, { name = "player_3", player_slots = 1, most = 3 }, { name = "neutral", player_slots = 0 }]
+teams = [{ name = "player_1", player_slots = 1, most = 3 }, { name = "player_2", player_slots = 1, most = 3 }, { name = "player_3", player_slots = 1, most = 3 }, { name = "neutral", player_slots = 0 }, { name = "apart_1", player_slots = 0 }, { name = "apart_2", player_slots = 0 }, { name = "apart_3", player_slots = 0 }, { name = "apart_4", player_slots = 0 }]
 max_move_speed = "1.0"
 script_limits = { per_call = 20000, player = 20000, think = 20000, mode = 20000 }
 

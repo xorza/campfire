@@ -14,16 +14,14 @@ use crate::zero_hour::types::import_team::{ImportTeam, SIDES};
 /// The players of a map no skirmish plays, as `PlayerList::newGame` makes a player of each of its
 /// named sides, each of a team of its own, in their order: the first human side's played by a
 /// person, or the first side's when none is human, and every other's by no one; each side's
-/// faction its pick when a player may play its template; the relation of each pair of their
-/// teams; the owner of each of the map's teams, by its name; and the pairs of sides that regard
-/// each other apart (campaign.md, A side is a player of its own team).
+/// faction its pick when a player may play its template; how each pair of their teams regard each
+/// other; and the owner of each of the map's teams, by its name (campaign.md, A side is a player of
+/// its own team).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct MapPlayers {
     pub(crate) players: Vec<MapPlayerData>,
     pub(crate) relations: Vec<RelationData>,
     owners: BTreeMap<String, SideOwner>,
-    /// The names of each pair of sides that regard each other apart, the earlier side first.
-    pub(crate) split: Vec<[String; 2]>,
 }
 
 /// The player a map's team stands for: its place among the map's players, and its team.
@@ -71,23 +69,14 @@ impl MapPlayers {
             });
         }
         let mut relations = Vec::new();
-        let mut split = Vec::new();
         for (at, side) in named.iter().enumerate() {
             for (other_at, other) in named.iter().enumerate().skip(at + 1) {
-                let ways = [Self::regard(side, other), Self::regard(other, side)];
-                if ways[0] != ways[1] {
-                    split.push([side.name.clone(), other.name.clone()]);
-                }
-                let relation = if ways.contains(&Relation::Hostile) {
-                    Relation::Hostile
-                } else if ways.contains(&Relation::Friendly) {
-                    Relation::Friendly
-                } else {
-                    Relation::Neutral
-                };
+                let relation = Self::regard(side, other);
+                let back = Self::regard(other, side);
                 relations.push(RelationData {
                     teams: [team(at), team(other_at)],
                     relation,
+                    back: (back != relation).then_some(back),
                     vision: true,
                 });
             }
@@ -106,7 +95,6 @@ impl MapPlayers {
             players,
             relations,
             owners,
-            split,
         })
     }
 

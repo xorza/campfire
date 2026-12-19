@@ -331,6 +331,9 @@ fn start_map_scripts(ctx) {
     ctx.state.map_timers = timers;
     ctx.state.map_flags = flags;
     ctx.state.map_regards = regards;
+    ctx.state.map_teams_apart = [];
+    ctx.state.map_override_pairs = [];
+    ctx.state.map_override_regards = [];
     // Of each team, the instance the load makes: a singleton's, inactive, as `initTeam` makes it,
     // and one of placed units or a player's own, active, whose creation's script runs, as the
     // load's `setActive` sets it created.
@@ -408,6 +411,10 @@ fn run_map_scripts(ctx) {
         timers: ctx.state.map_timers,
         flags: ctx.state.map_flags,
         regards: ctx.state.map_regards,
+        apart: (),
+        pairs: (),
+        overrides: (),
+        overridden: false,
         ids: (),
         starts: (),
         slots: (),
@@ -490,6 +497,11 @@ fn run_map_scripts(ctx) {
     ctx.state.map_timers = run.timers;
     ctx.state.map_flags = run.flags;
     ctx.state.map_regards = run.regards;
+    if run.overridden {
+        ctx.state.map_teams_apart = run.apart;
+        ctx.state.map_override_pairs = run.pairs;
+        ctx.state.map_override_regards = run.overrides;
+    }
     ctx.state.map_sound_ends = run.ends;
     ctx.state.map_music = run.music;
     ctx.state.map_music_from = run.music_from;
@@ -956,15 +968,27 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // Read by the pass of the scripts that run after a script, which waits on it
                 // (`run_map_sequence`); nothing in another script.
                 "team_wait_for_not_contained_all" => {}
-                // How the first player regards the second, then the two teams' relation of both
-                // regards, of two players of the map (`updatePlayerRelationTowardPlayer`) (campaign.md,
-                // A side's regard is its own).
+                // How the first player regards the second, of two players of the map
+                // (`updatePlayerRelationTowardPlayer`) (campaign.md, A side's regard is its own).
                 "player_relates_player" => {
                     let a = params.at(0).get("player");
                     let b = params.at(1).get("player");
                     if a != () && b != () && a != b {
-                        this.relate_map_players(ctx, a, b, params.at(2));
+                        this.regards[a * ctx.map.players.len() + b] = params.at(2);
+                        this.relate_map_parties(ctx, a, b);
                     }
+                }
+                // How a player or a team regards a team or a player, over how their players do, or
+                // no more so (`Player::setTeamRelationship`, `Team::setOverridePlayerRelationship`,
+                // `Team::setOverrideTeamRelationship`, `Player::removeTeamRelationship`)
+                // (campaign.md, A map's team that regards apart is a team of its own).
+                "player_set_override_relation_to_team"
+                | "team_set_override_relation_to_player"
+                | "team_set_override_relation_to_team" => {
+                    this.override_map_relation(ctx, params.at(0), params.at(1), params.at(2));
+                }
+                "player_remove_override_relation_to_team" => {
+                    this.override_map_relation(ctx, params.at(0), params.at(1), ());
                 }
                 // (`setFade`)
                 "camera_fade_add" => {
@@ -1668,20 +1692,15 @@ fn map_condition(ctx, map, condition) {
                 false
             } else {
                 let types = this.map_types(ctx, map, params.at(1));
-                map_sights(unit, ctx.players[at], types)
+                map_sights(ctx, unit, ctx.players[at], types, ())
             }
         }
-        // The same of any type, of a player the named unit's side regards so
-        // (`evaluateEnemySighted`).
+        // The same of any type, each a unit the named one's team regards so (`evaluateEnemySighted`).
         "enemy_sighted" => {
             let unit = this.map_living(ctx, map, params.at(0));
             let at = params.at(2).get("player");
-            let regards = if unit == () || at == () {
-                ()
-            } else {
-                this.map_regard(ctx, unit, at)
-            };
-            regards == params.at(1) && map_sights(unit, ctx.players[at], ())
+            let regard = map_relation(params.at(1));
+            unit != () && at != () && map_sights(ctx, unit, ctx.players[at], (), regard)
         }
         // Once as many frames passed as the sound lasts since a condition first asked, then not
         // until they pass again; a sound the package made none of lasts none (`isSpeechComplete`,
@@ -1756,20 +1775,19 @@ fn map_compare(a, operator, b) {
     }
 }
 
-// How the side of `unit` regards the player of place `at`, of the frame's run `this`, as the
-// original's `Relationship` numbers it: as its player does, else as its team.
-fn map_regard(ctx, unit, at) {
-    let owner = unit.owner;
-    if owner != () {
-        return this.regards[owner.player_slot * ctx.map.players.len() + at];
+// The relation the original's `Relationship` numbers `regard`.
+fn map_relation(regard) {
+    switch regard {
+        0 => Relation::Hostile,
+        1 => Relation::Neutral,
+        _ => Relation::Friendly,
     }
-    let relation = ctx.relation(unit.team, ctx.players[at].team);
-    if relation == Relation::Hostile { 0 } else if relation == Relation::Friendly { 2 } else { 1 }
 }
 
-// Whether a living unit of `player`, of one of `types` unless `()`, stands as near `unit` as it
-// sees, center to center on the ground plane, and `unit`'s team sees it.
-fn map_sights(unit, player, types) {
+// Whether a living unit of `player`, of one of `types` unless `()`, and of a team `unit`'s regards
+// as `relation` unless `()`, stands as near `unit` as it sees, center to center on the ground
+// plane, and `unit`'s team sees it.
+fn map_sights(ctx, unit, player, types, relation) {
     let reach = unit.sight_range;
     let from = unit.position;
     for other in player.units {
@@ -1778,7 +1796,10 @@ fn map_sights(unit, player, types) {
         }
         let x = other.position.x - from.x;
         let z = other.position.z - from.z;
-        if x * x + z * z <= reach * reach && unit.can_see(other) {
+        if x * x + z * z > reach * reach || !unit.can_see(other) {
+            continue;
+        }
+        if relation == () || ctx.relation(unit.team, other.team) == relation {
             return true;
         }
     }
@@ -1964,24 +1985,166 @@ fn map_player_inside(ctx, side, named) {
     units
 }
 
-// Sets how the player of place `a` regards the player of place `b`, `regard` the original's
-// `Relationship` number, of the frame's run `this`, then the relation of their teams: hostile when
-// either regards the other an enemy, friendly when either an ally and neither an enemy, and
-// neutral else (campaign.md, A pair's relation is either side's, an enemy's first).
-fn relate_map_players(ctx, a, b, regard) {
-    let count = ctx.map.players.len();
-    this.regards[a * count + b] = regard;
-    let other = this.regards[b * count + a];
-    let relation = if regard == 0 || other == 0 {
-        Relation::Hostile
-    } else if regard == 2 || other == 2 {
-        Relation::Friendly
+// Sets how the player or the team `of` names regards the one `to` names, `regard` the original's
+// `Relationship` number, or, for `()`, no longer apart from how their players do, of the frame's run
+// `this`; nothing for a player of none or a team of no instance. A team it names first, but a
+// player's own, takes the next of the mode's teams apart, the units of each of its instances with
+// it; past them it changes nothing (campaign.md, A map's team that regards apart is a team of its
+// own).
+fn override_map_relation(ctx, of, to, regard) {
+    this.map_overrides(ctx);
+    let codes = [];
+    let named = [];
+    for side in [of, to] {
+        let code = side.get("player");
+        if code == () {
+            let instance = this.map_instance(ctx, side);
+            if instance == () {
+                return;
+            }
+            let team = this.map_team_of(instance);
+            if !this.apart.contains(team) {
+                if this.apart.len() + named.len() >= ctx.params.apart_teams.len() {
+                    print(`no team apart left for the map's team ${team}`);
+                    return;
+                }
+                if !named.contains(team) {
+                    named.push(team);
+                }
+            }
+            code = 16 + team;
+        }
+        codes.push(code);
+    }
+    let pair = codes[0] * 65536 + codes[1];
+    let at = this.pairs.index_of(pair);
+    if regard == () && at < 0 {
+        return;
+    }
+    this.overridden = true;
+    if regard == () {
+        this.pairs.remove(at);
+        this.overrides.remove(at);
+    } else if at < 0 {
+        this.pairs.push(pair);
+        this.overrides.push(regard);
     } else {
-        Relation::Neutral
-    };
-    let teams = [ctx.players[a].team, ctx.players[b].team];
-    if teams[0] != teams[1] {
-        ctx.set_relation(teams[0], teams[1], relation);
+        this.overrides[at] = regard;
+    }
+    for team in named {
+        this.set_map_team_apart(ctx, team);
+    }
+    this.relate_map_parties(ctx, codes[0], codes[1]);
+}
+
+// Reads the overrides the frame's run `this` keeps, once a frame that reads or changes them: the
+// map's teams they name, `apart`, and, of each, the pair of codes it relates and its regard.
+fn map_overrides(ctx) {
+    if this.apart == () {
+        this.apart = ctx.state.map_teams_apart;
+        this.pairs = ctx.state.map_override_pairs;
+        this.overrides = ctx.state.map_override_regards;
+    }
+}
+
+// Puts the map's team `team` among those an override names, of the frame's run `this`: its units on
+// its team apart, which then regards each other as `map_party_regard` finds; a player's own team
+// stays its player's.
+fn set_map_team_apart(ctx, team) {
+    this.apart.push(team);
+    let entry = ctx.map.data.get("teams").at(team);
+    if entry.get("kept") == true {
+        return;
+    }
+    let player = entry.get("player");
+    if player != () {
+        for at in this.starts[this.slots[team]]..this.starts[this.slots[team + 1]] {
+            ctx.capture(this.ids[at], ctx.players[player], this.map_side(ctx, team));
+        }
+    }
+    this.relate_map_parties(ctx, 16 + team, ());
+    this.relate_map_parties(ctx, (), 16 + team);
+}
+
+// The engine's team of the units of the map's team `team`, of the frame's run `this`: its team
+// apart once an override names it, else its player's, or the neutral one.
+fn map_side(ctx, team) {
+    this.map_overrides(ctx);
+    let entry = ctx.map.data.get("teams").at(team);
+    let apart = this.apart.index_of(team);
+    if apart < 0 || entry.get("kept") == true {
+        entry.get("team")
+    } else {
+        ctx.params.apart_teams[apart]
+    }
+}
+
+// The map's parties that regard each other, of the frame's run `this`, each of an engine's team of
+// its own, `side`: each player, with its own team of the map's once an override names it; each other
+// team an override names, with its player, `()` for the neutral side's; and the neutral side.
+fn map_parties(ctx) {
+    let parties = [];
+    for at in 0..ctx.map.players.len() {
+        parties.push(#{ player: at, team: (), side: ctx.players[at].team });
+    }
+    let teams = ctx.map.data.get("teams");
+    for team in this.apart {
+        let entry = teams.at(team);
+        let player = entry.get("player");
+        if entry.get("kept") == true {
+            parties[player].team = 16 + team;
+        } else {
+            parties.push(#{ player: player, team: 16 + team, side: this.map_side(ctx, team) });
+        }
+    }
+    parties.push(#{ player: (), team: (), side: "neutral" });
+    parties
+}
+
+// Sets how each party of the player or the team of the code `of` regards each of `to`'s, of the
+// frame's run `this`, `()` any party: a code is a player's place, or 16 past a team's.
+fn relate_map_parties(ctx, of, to) {
+    this.map_overrides(ctx);
+    let froms = [];
+    let tos = [];
+    for party in this.map_parties(ctx) {
+        if of == () || party.player == of || party.team == of {
+            froms.push(party);
+        }
+        if to == () || party.player == to || party.team == to {
+            tos.push(party);
+        }
+    }
+    for a in froms {
+        for b in tos {
+            if a.side != b.side {
+                ctx.set_relation(a.side, b.side, map_relation(this.map_party_regard(ctx, a, b)));
+            }
+        }
+    }
+}
+
+// How the party `a` regards the party `b`, of the frame's run `this`, as the original's
+// `Relationship` numbers it: its team's override of the other's team, then of its player, then its
+// player's of the other's team, else as their players do, a friend of its own player's and neutral
+// to the neutral side (`Team::getRelationship`, `Player::getRelationship`).
+fn map_party_regard(ctx, a, b) {
+    for of in [a.team, a.player] {
+        for to in [b.team, b.player] {
+            if of != () && to != () {
+                let at = this.pairs.index_of(of * 65536 + to);
+                if at >= 0 {
+                    return this.overrides[at];
+                }
+            }
+        }
+    }
+    if a.player == b.player {
+        2
+    } else if a.player == () || b.player == () {
+        1
+    } else {
+        this.regards[a.player * ctx.map.players.len() + b.player]
     }
 }
 
@@ -2328,6 +2491,15 @@ fn map_instance_made(ctx, team) {
     made
 }
 
+// The team of the instance `instance`, of the frame's run `this`.
+fn map_team_of(instance) {
+    let team = 0;
+    while this.slots[team + 1] <= instance {
+        team += 1;
+    }
+    team
+}
+
 // Sets the instance `instance` active, of the frame's run `this`, which then runs its team's
 // creation's script as the next frame starts, as `Team::setActive` sets it created.
 fn map_activate(instance) {
@@ -2565,13 +2737,13 @@ fn map_join(instance, made, named) {
     this.kept_changed = true;
 }
 
-// Spawns a unit of the type `unit_type` for the team `team` of `map`, facing `angle` degrees, its
-// team's player's, or of no player for a team of the neutral side: at `at`, where the original puts
-// it, else, where a body stands over it, at the room nearest `at` within 8 cells of 10, as the
-// original's push apart; `()` with no room (campaign.md, A made unit takes the room nearest its
-// point). The unit as the frame's run keeps it until it is read from the match: the `unit`, its
-// `unit_type`, the place of its `player`, where it spawns, `at`, and whether it `rides` inside a
-// container.
+// Spawns a unit of the type `unit_type` for the team `team` of `map`, of the frame's run `this`,
+// facing `angle` degrees, its team's player's, or of no player for a team of the neutral side: at
+// `at`, where the original puts it, else, where a body stands over it, at the room nearest `at`
+// within 8 cells of 10, as the original's push apart; `()` with no room (campaign.md, A made unit
+// takes the room nearest its point). The unit as the frame's run keeps it until it is read from the
+// match: the `unit`, its `unit_type`, the place of its `player`, where it spawns, `at`, and whether
+// it `rides` inside a container.
 fn map_spawn(ctx, map, team, unit_type, at, angle) {
     let entry = map.data.get("teams").at(team);
     let player = entry.get("player");
@@ -2582,10 +2754,11 @@ fn map_spawn(ctx, map, team, unit_type, at, angle) {
     if room == () {
         return ();
     }
+    let side = this.map_side(ctx, team);
     let unit = if player == () {
-        ctx.spawn_unit(unit_type, entry.get("team"), room, angle)
+        ctx.spawn_unit(unit_type, side, room, angle)
     } else {
-        ctx.spawn_unit(unit_type, entry.get("team"), room, ctx.players[player], angle)
+        ctx.spawn_unit(unit_type, side, room, ctx.players[player], angle)
     };
     #{ unit: unit, unit_type: unit_type, player: player, at: room, rides: false }
 }
@@ -2617,7 +2790,7 @@ fn make_map_unit(ctx, map, named, of_type, team_named, at, angle) {
     if named != () && this.map_holds(ctx, map, named) {
         return;
     }
-    let unit = map_spawn(ctx, map, team, unit_type, at, angle);
+    let unit = this.map_spawn(ctx, map, team, unit_type, at, angle);
     if unit != () {
         this.map_join(this.map_instance_made(ctx, team), unit, named);
     }
@@ -2656,7 +2829,7 @@ fn reinforce_map_team(ctx, map, named, way) {
     let carrier = brings.get("transport");
     let transports = [];
     if carrier != () {
-        let transport = map_spawn(ctx, map, team, carrier, from, 0);
+        let transport = this.map_spawn(ctx, map, team, carrier, from, 0);
         if transport != () {
             this.map_join(instance, transport, ());
             transports.push(transport);
@@ -2699,7 +2872,7 @@ fn reinforce_map_team(ctx, map, named, way) {
             if unit == () && carried && transports.len() > 0 {
                 unit = map_spawn_rider(ctx, [transports[-1]], unit_type);
                 if unit == () && this.ids.len() < 16383 {
-                    let transport = map_spawn(ctx, map, team, carrier, from, 0);
+                    let transport = this.map_spawn(ctx, map, team, carrier, from, 0);
                     if transport != () {
                         this.map_join(instance, transport, ());
                         transports.push(transport);
@@ -2708,7 +2881,7 @@ fn reinforce_map_team(ctx, map, named, way) {
                 }
             }
             if unit == () {
-                unit = map_spawn(ctx, map, team, unit_type, from, 0);
+                unit = this.map_spawn(ctx, map, team, unit_type, from, 0);
                 if unit != () {
                     walkers.push(unit.unit);
                 }
@@ -2858,7 +3031,7 @@ fn merge_map_teams(ctx, from, into) {
     let len = this.starts[source + 1] - start;
     if len > 0 {
         let moved = this.ids.extract(start, len);
-        this.map_give(ctx, moved, ctx.map.data.get("teams").at(team).get("player"));
+        this.map_give(ctx, moved, team);
         this.map_leave_instance(source, []);
         this.ids.splice(this.starts[target + 1], 0, moved);
         this.map_shift_starts(target, len);
@@ -2867,20 +3040,22 @@ fn merge_map_teams(ctx, from, into) {
 }
 
 // Gives the units of the ids `ids`, of the frame's run `this`, those inside a container among them,
-// to the player of place `at` among the map's, each of another stopped; nothing for `()`, the
-// neutral side's, as no map of the game merges a team into one of its.
-fn map_give(ctx, ids, at) {
+// the side of the team `team`, its player's, each of another player stopped; nothing for a team of
+// the neutral side, as no map of the game merges a team into one of its.
+fn map_give(ctx, ids, team) {
+    let at = ctx.map.data.get("teams").at(team).get("player");
     if at == () {
         return;
     }
     let player = ctx.players[at];
+    let side = this.map_side(ctx, team);
     let stopped = [];
     for id in ids {
         let unit = if this.map_fresh(id) { () } else { ctx.unit(id) };
         if unit != () && unit.is_alive && unit.owner != player {
             stopped.push(unit);
         }
-        ctx.capture(id, player);
+        ctx.capture(id, player, side);
     }
     this.map_order(ctx, stopped, "stop");
 }
@@ -2889,9 +3064,18 @@ fn map_give(ctx, ids, at) {
 // player's own (`doTeamStop`).
 fn disband_map_team(ctx, named) {
     let instance = this.map_instance(ctx, named);
-    if instance != () {
-        this.map_leave_instance(instance, []);
+    if instance == () {
+        return;
     }
+    let team = this.map_team_of(instance);
+    let at = ctx.map.data.get("teams").at(team).get("player");
+    this.map_overrides(ctx);
+    if at != () && this.apart.contains(team) {
+        for each in this.starts[instance]..this.starts[instance + 1] {
+            ctx.capture(this.ids[each], ctx.players[at]);
+        }
+    }
+    this.map_leave_instance(instance, []);
 }
 
 // Orders the units of the team `params` names, of the frame's run `this`, along the path it names

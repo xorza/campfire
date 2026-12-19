@@ -37,13 +37,13 @@ struct Run {
 }
 
 /// A match of the field, whose map holds `units` and whose scripts are `scripts`.
-struct SequenceMatch {
+pub(crate) struct SequenceMatch {
     packages: ModePackages,
     fixed: FixedMatch,
 }
 
 impl SequenceMatch {
-    fn start(units: &str, scripts: &str) -> Self {
+    pub(crate) fn start(units: &str, scripts: &str) -> Self {
         let mut tree = PackageTree::of(TestMode::Skirmish);
         let map = "test/engine/modes/skirmish/map/field/map.toml";
         tree.edit(map, Edit::Set("victory", "\"scripts\""));
@@ -68,17 +68,17 @@ impl SequenceMatch {
     }
 
     /// Plays through `tick`.
-    fn play(&mut self, tick: u64) {
+    pub(crate) fn play(&mut self, tick: u64) {
         while self.fixed.next_tick() <= Tick::new(tick) {
             self.fixed.step();
         }
     }
 
-    fn world(&self) -> &World {
+    pub(crate) fn world(&self) -> &World {
         self.fixed.game()
     }
 
-    fn ints(&self, name: &str) -> Vec<i64> {
+    pub(crate) fn ints(&self, name: &str) -> Vec<i64> {
         let names = self.packages.data().state.keys();
         let at = (names.into_iter())
             .position(|field| field.as_str() == name)
@@ -480,23 +480,24 @@ position = [-10, -4]
 
 /// A list of scripts of every level, with no conditions but a timer's, each one shot and active, or,
 /// `called`, a subroutine, which runs only after a script or by a call.
-struct Scripts<'a> {
-    teams: &'a str,
-    lists: &'a [(Runs, &'a [&'a str])],
+pub(crate) struct Scripts<'a> {
+    pub(crate) teams: &'a str,
+    pub(crate) lists: &'a [(Runs, &'a [&'a str])],
 }
 
 /// When a script runs.
 #[derive(Debug, Clone, Copy)]
-enum Runs {
+pub(crate) enum Runs {
     AtStart,
     /// Once the timer of the counter's place runs out.
     After(usize),
     Called,
 }
 
-fn scripts(of: Scripts<'_>) -> String {
+pub(crate) fn scripts(of: Scripts<'_>) -> String {
     let mut text = format!(
-        "counters = 5\nflags = 0\nnames = 6\nsounds = []\ngroups = []\nteams = [{}]\n",
+        "counters = 5\nflags = 0\nnames = 6\nsounds = []\ngroups = []\n\
+         regards = [[2, 0], [0, 2]]\nteams = [{}]\n",
         of.teams
     );
     for (runs, actions) in of.lists {

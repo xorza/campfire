@@ -17,8 +17,8 @@ use campfire_declarations::{
 use campfire_deliveries::Deliveries;
 use campfire_interaction::Interaction;
 use campfire_items::Items;
-use campfire_mode::{Mode, ModeCore, ModeInputs, ModeSetup, ModeTeams};
-use campfire_names::MatchNames;
+use campfire_mode::{Mode, ModeCore, ModeInputs, ModeSetup, ModeTeams, TeamManifest};
+use campfire_names::{MatchNames, PlayingTeams};
 use campfire_navigation::Navigation;
 use campfire_orders::Orders;
 use campfire_players::Players;
@@ -424,11 +424,13 @@ impl Release {
     fn with_cx<T>(input: &BookInput<'_>, run: impl FnOnce(BookCx<'_>) -> T) -> T {
         let cap = MoveSpeedCap(input.max_move_speed.get());
         let teams = ModeTeams(input.teams.to_vec());
+        let playing = PlayingTeams::of_most(input.teams.iter().map(TeamManifest::most));
         let mut given = Given::default();
         given.add(input.scripts);
         given.add(input.script_uses);
         given.add(&cap);
         given.add(&teams);
+        given.add(&playing);
         given.add(input.data);
         given.add(input.map);
         if let Some(heights) = input.heights {

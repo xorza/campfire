@@ -139,6 +139,9 @@ impl ModeMap {
                     VisionShare::Apart
                 };
                 resolved.set(pair[0], pair[1], relation.relation, vision);
+                if let Some(back) = relation.back {
+                    resolved.regard(pair[1], pair[0], back);
+                }
             }
         }
         let mut players = Vec::with_capacity(map.players.len());

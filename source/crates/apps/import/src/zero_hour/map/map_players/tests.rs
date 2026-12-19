@@ -19,7 +19,7 @@ fn templates() -> PlayerTemplateIni {
 }
 
 #[test]
-fn each_named_side_is_a_player_of_its_own_team_and_each_pair_takes_either_side_s_relation() {
+fn each_named_side_is_a_player_of_its_own_team_and_each_pair_regards_as_its_sides_do() {
     // The neutral side; Civ, of the observer's template, which no player plays; The_Player, of
     // America's, whom a person plays; GLA, of a template the install lacks; and Ally, of
     // America's. GLA calls The_Player and Ally enemies and Civ an ally; The_Player calls GLA an
@@ -63,32 +63,38 @@ fn each_named_side_is_a_player_of_its_own_team_and_each_pair_takes_either_side_s
             player("Ally", "player_4", MapPlays::Nobody, &america),
         ]
     );
-    // Each pair once, the earlier side first: an enemy either way is hostile, before an ally the
-    // other way, as GLA and Ally are; an ally one way is friendly; and none neutral. Each pair
-    // the two regard apart is split.
-    let pair = |a: &str, b: &str, relation| RelationData {
+    // Each pair once, the earlier side first: how it regards the other, and, where the other
+    // regards it otherwise, how that does.
+    let pair = |a: &str, b: &str, relation, back| RelationData {
         teams: [declared(a), declared(b)],
         relation,
+        back,
         vision: true,
     };
     assert_eq!(
         read.relations,
         [
-            pair("player_1", "player_2", Relation::Neutral),
-            pair("player_1", "player_3", Relation::Friendly),
-            pair("player_1", "player_4", Relation::Neutral),
-            pair("player_2", "player_3", Relation::Hostile),
-            pair("player_2", "player_4", Relation::Friendly),
-            pair("player_3", "player_4", Relation::Hostile),
-        ]
-    );
-    let split = |a: &str, b: &str| [a.to_owned(), b.to_owned()];
-    assert_eq!(
-        read.split,
-        [
-            split("Civ", "GLA"),
-            split("The_Player", "Ally"),
-            split("GLA", "Ally")
+            pair("player_1", "player_2", Relation::Neutral, None),
+            pair(
+                "player_1",
+                "player_3",
+                Relation::Neutral,
+                Some(Relation::Friendly)
+            ),
+            pair("player_1", "player_4", Relation::Neutral, None),
+            pair("player_2", "player_3", Relation::Hostile, None),
+            pair(
+                "player_2",
+                "player_4",
+                Relation::Neutral,
+                Some(Relation::Friendly)
+            ),
+            pair(
+                "player_3",
+                "player_4",
+                Relation::Hostile,
+                Some(Relation::Friendly)
+            ),
         ]
     );
     // A team of a side is its player's, and the neutral side's team, a team of a side the map

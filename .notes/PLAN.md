@@ -64,7 +64,6 @@ What the user plays to review a slice that ended without them, in the client; no
 ## Steps
 
 - [ ] **R32. The campaign**, as [the roadmap](ROADMAP.md) ends it, by [its proposal](../docs/design/campaign.md).
-  - [ ] **Batch 9b, a team's regard.** A map's team regards another team or a player by its own override, as `TEAM_SET_OVERRIDE_RELATION_TO_TEAM` and its kin set it. Touches the import, the script API, the relations and the rules package.
   - [ ] **Batch 9c, the train.** The railroad of `MD_USA01`, its engine and its cars, which a script holds, lets go and empties, as `RailroadBehavior` runs them, taken from Batch 14 as no one plays the mission without it. Touches the import, navigation and the rules package.
   - [ ] **Batch 9d, the first mission's end.** The Zero Hour check plays `MD_USA01` scripted to its victory, and its kinds left are written down.
   - [ ] **Batch 10, the campaign's AI.** A computer side builds by its build list and the teams its scripts build and recruit, as `AIPlayer` does, and recruits no placed unit of `objectRecruitableAI` off, which `ObjectState` reads. Touches the bots and the rules package.
@@ -77,6 +76,8 @@ What the user plays to review a slice that ended without them, in the client; no
 
 ## Decisions
 
+- **R32 Batch 9b, a team's regard.** The engine's relations are one way, as Unreal's [`GetTeamAttitudeTowards`](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/AIModule/IGenericTeamAgentInterface) and Warcraft III's [`SetPlayerAlliance`](https://jass.sourceforge.net/doc/api/common_j-functions.shtml), and a map's team that an override names takes a team of its own, of no player's slot, which its player's units may stand on; refused: one relation of a pair, a team for each of a map's teams, and an override by unit ([A team's regard is its own](../docs/design/04-capabilities/games.md), [A map's team that regards apart is a team of its own](../docs/design/campaign.md#decisions)).
+- **R32 Batch 9b, the crowd's counts.** The load makes the counts of the teams that play alone, as those of 48 teams apart more than doubled the memory of the Zero Hour check's matches ([A route prices the units on it](../docs/design/04-capabilities/navigation.md)).
 - **R32 Batch 9, a script runs after a script in the mode's list.** The mode holds the scripts that run for a team or a unit in one list in their order and runs each on as its team idles, in a pass after the frame's scripts, as `evaluateAndProgressAllSequentialScripts`; refused: a nested list a holder, and the bot's own, which reads its player's view alone ([A script runs after a script](../docs/design/campaign.md#decisions)).
 - **R32 Batch 9, a wander is an order.** The server alone orders a unit to wander about its place by the mode's `[wander]`; refused: the mode's script ordering each step ([A wander may be ordered about a place](../docs/design/04-capabilities/control.md)).
 - **R32 Batch 9, idle is one column.** A bot's and the mode's `ctx.is_idle` read one column of the view, which counts a guard, a hunt and a wander as orders; refused: a second reading of the mode's own ([A unit of a standing order is not idle](../docs/design/03-game-scripting.md)).

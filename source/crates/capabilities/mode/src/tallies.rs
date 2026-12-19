@@ -82,10 +82,10 @@ impl Tallies {
 
     /// Counts the tick's units production made, each to its owner's tallies of made units whose
     /// filter selects its tags, and the tick's deaths a unit dealt: each to its victim's owner's
-    /// tallies of losses, and to its killer's owner's tallies of kills where the two are hostile
-    /// and of two players; none of a paused tally (04-capabilities/games.md, Made at production's
-    /// end; 04-capabilities/games.md, Lost and killed need a killer; 04-capabilities/games.md, A
-    /// mode pauses a tally).
+    /// tallies of losses, and to its killer's owner's tallies of kills where the killer regards
+    /// the fallen as an enemy and they are of two players; none of a paused tally
+    /// (04-capabilities/games.md, Made at production's end; 04-capabilities/games.md, Lost and
+    /// killed need a killer; 04-capabilities/games.md, A mode pauses a tally).
     pub(crate) fn count_tick(world: &mut World, mut counted: Local<'_, Vec<Counted>>) {
         counted.clear();
         Self::counted(world, &mut counted);
@@ -141,7 +141,7 @@ impl Tallies {
             let killer = index.get(killer).map(|entity| world.entity(entity));
             let killed_by = killer.and_then(|killer| {
                 let owner = killer.get::<Owner>()?.player_slot();
-                let hostile = relations?.between(death.fallen.team?, *killer.get::<Team>()?)
+                let hostile = relations?.between(*killer.get::<Team>()?, death.fallen.team?)
                     == Relation::Hostile;
                 (hostile && owner != lost_by).then_some(owner)
             });

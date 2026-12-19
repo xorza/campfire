@@ -431,11 +431,11 @@ pub(crate) mod internals {
         }
 
         /// Sets how the two teams of the match regard each other, as `ctx.set_relation`
-        /// does, their vision as it was.
+        /// sets each way, their vision as it was.
         pub fn set_relation(world: &mut World, of: Team, other: Team, relation: Relation) {
-            world
-                .relations_mut()
-                .set_keeping_vision(of, other, relation);
+            let mut relations = world.relations_mut();
+            relations.regard(of, other, relation);
+            relations.regard(other, of, relation);
         }
     }
 

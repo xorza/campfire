@@ -60,7 +60,7 @@ pub use crate::enter_data::{
     ChangeData, EnterData, ExitPathData, FireData, PayloadData, RiderCount, WorkData,
 };
 pub use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, RiderWork};
-pub use crate::error::{EnterError, InsideError, PickupError, UseError};
+pub use crate::error::{EnterError, InsideError, InteractionRefusal, PickupError, UseError};
 pub use crate::fire_point::FirePoint;
 pub use crate::interaction_api::InteractionApi;
 pub use crate::interaction_column::InteractionColumn;

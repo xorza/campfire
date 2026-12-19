@@ -148,17 +148,18 @@ fn bots() -> BotList {
 /// The imported package's manifest: a mode of eight players, each on a team of its own unless its
 /// host puts up to all eight on one, as a lobby's team makes allies (09-zero-hour.md, Eight teams,
 /// one player each by default), beside a team for each further side a map no skirmish plays holds
-/// (campaign.md, A side is a player of its own team) and the `neutral` team, whose
-/// units drive, are made and fight with shells and missiles: of `stats`, `orders`, `navigation`,
-/// `abilities`, `production`, `combat` and `projectiles`, no unit faster than `max_move_speed`, at
-/// the game's 30 logic frames a second, depending on the rules package beside it
-/// (03-game-scripting.md, The manifest writes as it reads).
+/// (campaign.md, A side is a player of its own team), the `neutral` team and the teams apart
+/// (campaign.md, A map's team that regards apart is a team of its own), whose units drive, are made
+/// and fight with shells and missiles: of `stats`, `orders`, `navigation`, `abilities`,
+/// `production`, `combat` and `projectiles`, no unit faster than `max_move_speed`, at the game's 30
+/// logic frames a second, depending on the rules package beside it (03-game-scripting.md, The
+/// manifest writes as it reads).
 pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capability>> {
     let teams = ImportTeam::all()
         .map(|team| TeamManifest {
             name: team.name(),
             player_slots: team.player_slots(),
-            most: (team != ImportTeam::Neutral).then_some(team.most()),
+            most: Some(team.most()).filter(|&most| most > 0),
         })
         .collect();
     let package = |name| PackageName::new(name).expect("a package's name");
@@ -351,7 +352,10 @@ impl ModeImport<'_> {
         );
         let open = start.open().map(|faction| faction.name.clone());
         let drawn = (declared("drawn_factions"), list(&open.collect::<Vec<_>>()));
-        let params = params.chain([base_count, drawn]).collect();
+        // The teams a map's script gives the map's teams that regard apart.
+        let apart: Vec<DeclaredName> = ImportTeam::apart().map(ImportTeam::name).collect();
+        let apart = (declared("apart_teams"), list(&apart));
+        let params = params.chain([base_count, drawn, apart]).collect();
         let start_choice = ChoiceData {
             name: text("choice-start"),
             offers: Offers::Values,
@@ -423,12 +427,18 @@ impl ModeImport<'_> {
         };
         // Each player regards the neutral team as neutral, as `PlayerList::newGame` sets every
         // player's relation to the neutral player (09-zero-hour.md, Players regard the
-        // neutral team as neutral).
-        let relations = ImportTeam::players().map(|player| RelationData {
-            teams: [player.name(), ImportTeam::Neutral.name()],
-            relation: Relation::Neutral,
-            vision: false,
-        });
+        // neutral team as neutral). A team apart sees as one with the neutral team until a script
+        // gives it units, so it costs no sight of its own.
+        let neutral = |team: ImportTeam, relation, vision| RelationData {
+            teams: [team.name(), ImportTeam::Neutral.name()],
+            relation,
+            back: None,
+            vision,
+        };
+        let players = ImportTeam::players();
+        let relations = players
+            .map(|player| neutral(player, Relation::Neutral, false))
+            .chain(ImportTeam::apart().map(|team| neutral(team, Relation::Friendly, true)));
         let mut writer = SectionWriter::default();
         writer.key(ScriptOrder::KEY, &ScriptOrder::one(rules));
         writer.key(BotList::KEY, &bots());

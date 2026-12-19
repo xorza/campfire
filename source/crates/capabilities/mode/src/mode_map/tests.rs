@@ -619,10 +619,10 @@ fn a_team_table_refuses_a_name_twice_and_a_most_below_the_player_slots() {
 #[test]
 fn a_map_declares_its_players_owns_its_units_by_them_and_sets_its_teams_relations_again() {
     // Teams west, east and wild. The mode makes west and east friends, sharing vision, and wild
-    // neutral to west; the map makes west and east hostile, which wins, and declares two players,
-    // the first of west, the second of east. A tower of west owned by the first player resolves
-    // to player slot 0; one of west owned by the second, of east, and one owned by a third, past
-    // the players, are refused, as a player of a team the mode lacks is.
+    // neutral to west, which is hostile back; the map makes west and east hostile, which wins, and
+    // declares two players, the first of west, the second of east. A tower of west owned by the
+    // first player resolves to player slot 0; one of west owned by the second, of east, and one
+    // owned by a third, past the players, are refused, as a player of a team the mode lacks is.
     let teams = ["west", "east", "wild"].map(|name| TeamManifest {
         name: DeclaredName::new(name).unwrap(),
         player_slots: 0,
@@ -631,11 +631,15 @@ fn a_map_declares_its_players_owns_its_units_by_them_and_sets_its_teams_relation
     let pair = |a: &str, b: &str, relation, vision| RelationData {
         teams: [DeclaredName::new(a).unwrap(), DeclaredName::new(b).unwrap()],
         relation,
+        back: None,
         vision,
     };
     let mode = [
         pair("west", "east", Relation::Friendly, true),
-        pair("west", "wild", Relation::Neutral, true),
+        RelationData {
+            back: Some(Relation::Hostile),
+            ..pair("west", "wild", Relation::Neutral, true)
+        },
     ];
     let player = |team: &str| MapPlayerData {
         name: format!("Player of {team}"),
@@ -679,7 +683,8 @@ fn a_map_declares_its_players_owns_its_units_by_them_and_sets_its_teams_relation
     assert_eq!(resolved.placed[0].owner, Some(PlayerSlot::new(0)));
     assert_eq!(resolved.relations.between(west, east), Relation::Hostile);
     assert!(!resolved.relations.see_as_one(west, east));
-    assert_eq!(resolved.relations.between(wild, west), Relation::Neutral);
+    assert_eq!(resolved.relations.between(west, wild), Relation::Neutral);
+    assert_eq!(resolved.relations.between(wild, west), Relation::Hostile);
     assert_eq!(resolved.relations.between(wild, east), Relation::Hostile);
     let tower = || ModeError::Owner(DeclaredName::new("tower").unwrap());
     let players = || vec![player("west"), player("east")];

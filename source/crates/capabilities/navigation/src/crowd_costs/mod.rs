@@ -26,8 +26,6 @@ use crate::walker_kinds::WalkerKinds;
 pub(crate) struct CrowdCosts {
     grid: Grid,
     kinds: Vec<KindCosts>,
-    /// Whether the load made every team's counts, so a unit of another team is a bug.
-    teams_made: bool,
     /// The units as the counts hold them, by stable id, and the buffer the next tick's are read
     /// into.
     stamps: Vec<Stamp>,
@@ -169,9 +167,9 @@ impl CrowdCosts {
     /// movable unit's, as the walker must go round it, by its short route at worst.
     pub(crate) const HELD: u32 = 84;
 
-    /// Counts of no unit, on `grid`, for each of `walkers` and each of `teams`, the match's, made
-    /// now, so no tick makes one; with no team, as in a test's match of no mode, a team's counts
-    /// are made as its first unit stands.
+    /// Counts of no unit, on `grid`, for each of `walkers` and each of `teams`, those that play,
+    /// made now, so no tick makes one of theirs; another team's, one that holds no player, are made
+    /// as its first unit stands (04-capabilities/navigation.md, A route prices the units on it).
     pub(crate) fn new(
         grid: Grid,
         walkers: &WalkerKinds,
@@ -198,7 +196,6 @@ impl CrowdCosts {
         Self {
             grid,
             kinds,
-            teams_made: !teams.is_empty(),
             stamps: Vec::new(),
             fresh: Vec::new(),
             old_runs: Vec::new(),
@@ -345,10 +342,6 @@ impl CrowdCosts {
                 let at = match kind.teams.binary_search_by_key(&team, |costs| costs.team) {
                     Ok(at) => at,
                     Err(at) => {
-                        debug_assert!(
-                            !self.teams_made,
-                            "a unit of {team:?} stands, a team the match lacks"
-                        );
                         kind.teams.insert(at, TeamCosts::new(team, cells));
                         at
                     }
@@ -544,14 +537,10 @@ impl Cache for CrowdCosts {
         None
     }
 
-    /// As the load built it: no unit counted, and the counts of the teams the load made kept.
+    /// No unit counted, the counts of each team made so far kept.
     fn clear(&mut self) {
         for kind in &mut self.kinds {
-            if self.teams_made {
-                kind.teams.iter_mut().for_each(TeamCosts::clear);
-            } else {
-                kind.teams.clear();
-            }
+            kind.teams.iter_mut().for_each(TeamCosts::clear);
             kind.units = 0;
             kind.standing.fill(0);
             kind.stood.fill(0);
