@@ -81,12 +81,15 @@ pub struct EnterData {
 }
 
 /// The path a container's riders leave by: the point, `[x, z]` meters of its frame, where each
-/// comes out, and the one it walks to from there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// comes out, and the one it walks to from there, and the tags the container holds while it lets
+/// them out by it, any when absent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExitPathData {
     pub start: [Num; 2],
     pub end: [Num; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<TagFilterData>,
 }
 
 /// A rider's work inside a container: the action of its package, of no target, a rider of the

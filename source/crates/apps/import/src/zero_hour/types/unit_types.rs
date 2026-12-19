@@ -52,13 +52,10 @@ impl ImportedTypes {
         self.types.contains_key(name)
     }
 
-    /// The crush's import: its action, when a type crushes.
+    /// The crush's import: the actions of its types that crush and that run on rails.
     pub(crate) fn crush(&self) -> CrushImport {
-        if self.types.values().any(ImportedType::crushes) {
-            CrushImport::held()
-        } else {
-            CrushImport::default()
-        }
+        let any = |of: fn(&ImportedType) -> bool| self.types.values().any(of);
+        CrushImport::of(any(ImportedType::crushes), any(ImportedType::rails))
     }
 
     /// The second lives of its types and the hurts of its movers, their modifiers, of `names`'

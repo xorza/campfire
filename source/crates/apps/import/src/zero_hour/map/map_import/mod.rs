@@ -14,7 +14,7 @@ use campfire_math::{Num, Rounding, SinCos};
 use campfire_mode::{
     ListEntry, MapData, MapPatch, MapVictory, MarkerData, ModeParam, PlacedUnitData, RegionData,
 };
-use campfire_navigation::MapNavigationData;
+use campfire_navigation::{MapNavigationData, MapRailsData};
 use campfire_units::{
     BoundsData, CellSplit, CoarseSpan, Ground, GroundData, HeightGrid, MapPoint, PlayData,
 };
@@ -51,6 +51,7 @@ use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::map_scripts::scene_stage::{SceneStage, StageWaypoint};
 use crate::zero_hour::map::map_scripts::{MapScripts, ScriptNames, TeamEntry};
+use crate::zero_hour::map::map_trains::{MapRailcar, MapTrains, RailWaypoint, SidedUnits};
 use crate::zero_hour::map::road_buffer::RoadBuffer;
 use crate::zero_hour::map::road_mesh::RoadGround;
 use crate::zero_hour::map::road_pieces::RoadPieces;
@@ -324,10 +325,10 @@ impl MapImport {
         };
         let neutral = ImportTeam::Neutral.name();
         let mut bridges = Vec::new();
-        let mut units = Vec::new();
-        // The team or side each of `bridges` and of `units` is placed on, in their order.
+        let mut units = SidedUnits::default();
+        // The team or side each of `bridges` is placed on, in their order.
         let mut bridge_owners = Vec::new();
-        let mut unit_owners = Vec::new();
+        let mut railcars = Vec::new();
         let mut client = ClientObjects::default();
         let mut waypoints = Vec::new();
         let mut ids = BTreeSet::new();
@@ -414,6 +415,7 @@ impl MapImport {
                         .ok_or(MapError::Placement(at))?,
                     None => ground,
                 };
+                let on_game = ground;
                 let ground = axes::ground(ground).ok_or(MapError::Placement(at))?;
                 let placed = template.placed_as();
                 if matches!(placed, PlacedAs::Tree | PlacedAs::Prop) {
@@ -459,6 +461,7 @@ impl MapImport {
                     height,
                     path: None,
                     from: None,
+                    rail: None,
                     variation: variation.map(|placed| placed.place),
                     name: (object.name.clone())
                         .filter(|name| holders.get(name.as_str()) == Some(&at)),
@@ -490,13 +493,74 @@ impl MapImport {
                     towers += stood.len();
                     client.objects.extend(stood);
                 } else {
-                    units.push(unit);
-                    unit_owners.push(object.owner.as_str());
+                    if body.rails() {
+                        let length = 2.0 * template.geometry().major;
+                        let reach = game_float::to_num(length).ok();
+                        let behind = Self::ahead(on_game, -length, degrees).and_then(axes::ground);
+                        railcars.push(MapRailcar {
+                            unit: units.units.len(),
+                            object: template,
+                            at: ground,
+                            behind: behind.ok_or(MapError::Placement(at))?,
+                            reach: reach.ok_or(MapError::Placement(at))?,
+                            side: Self::side_of(&file.teams, &object.owner),
+                        });
+                    }
+                    units.units.push(unit);
+                    units.owners.push(object.owner.as_str());
                 }
             }
         }
-        bridges.append(&mut units);
-        bridge_owners.append(&mut unit_owners);
+        let links = Self::links(&waypoints, &file.links);
+        let next = |waypoint: &Waypoint| {
+            let to = links.get(&waypoint.id)?.first()?;
+            waypoints.iter().position(|waypoint| waypoint.id == *to)
+        };
+        let rail_waypoints: Vec<RailWaypoint<'_>> = (waypoints.iter())
+            .map(|waypoint| RailWaypoint {
+                name: &waypoint.name,
+                at: waypoint.position,
+                next: next(waypoint),
+            })
+            .collect();
+        let trains = MapTrains::of(&railcars, &rail_waypoints);
+        for point in trains.lines.iter().flat_map(|line| &line.points) {
+            if let MapPoint::Ground(point) = point {
+                take(*point);
+            }
+        }
+        let mut units = trains.line_up(units, |object| {
+            let Some(template) = ini.named(object).filter(|car| car.railroad().is_some()) else {
+                return Ok(None);
+            };
+            let typed = |error| MapError::UnitType {
+                object: template.name.clone(),
+                error,
+            };
+            let placed_type = names.unit_type(template, rules).map_err(typed)?;
+            let params = Self::unit_params(
+                &ObjectState::default(),
+                template,
+                placed_type.imported,
+                &rules.names.veterancy,
+            );
+            Ok::<_, MapError>(Some(PlacedUnitData {
+                unit_type: placed_type.name.declared().clone(),
+                team: neutral.clone(),
+                position: MapPoint::Ground([Num::ZERO; 2]),
+                angle: Num::ZERO,
+                height: Num::ZERO,
+                path: None,
+                from: None,
+                rail: None,
+                variation: None,
+                name: None,
+                owner: None,
+                params,
+            }))
+        })?;
+        bridges.append(&mut units.units);
+        bridge_owners.append(&mut units.owners);
         let bounds = Bounds::new(low, high).ok_or(MapError::Bounds)?;
         // A waypoint past the heights and the placed bodies marks no place of the map, as a
         // camera's point far off does: it is dropped, and reported.
@@ -556,12 +620,7 @@ impl MapImport {
             .filter(|waypoint| bounds.clamp_ground(waypoint.position) == waypoint.position)
             .map(|waypoint| waypoint.id)
             .collect();
-        let links = Self::links(&waypoints, &file.links);
         // A scene's camera may stand or look past the bounds, so it takes the dropped ones too.
-        let next = |waypoint: &Waypoint| {
-            let to = links.get(&waypoint.id)?.first()?;
-            waypoints.iter().position(|waypoint| waypoint.id == *to)
-        };
         let stage_waypoints = (waypoints.iter())
             .map(|waypoint| StageWaypoint {
                 name: waypoint.name.clone(),
@@ -724,14 +783,17 @@ impl MapImport {
                 cell: Num::int(PATHFIND_CELL),
                 walls,
                 decks,
-            })
-            .own::<MapData>(&MapPatch {
-                units: (!bridges.is_empty()).then_some(bridges),
-                markers: (!markers.is_empty()).then_some(markers),
-                victory: (!players.is_empty()).then_some(MapVictory::Scripts),
-                players: (!players.is_empty()).then_some(players),
-                relations: (!relations.is_empty()).then_some(relations),
             });
+        if !trains.lines.is_empty() {
+            map.section(&MapRailsData(trains.lines));
+        }
+        map.own::<MapData>(&MapPatch {
+            units: (!bridges.is_empty()).then_some(bridges),
+            markers: (!markers.is_empty()).then_some(markers),
+            victory: (!players.is_empty()).then_some(MapVictory::Scripts),
+            players: (!players.is_empty()).then_some(players),
+            relations: (!relations.is_empty()).then_some(relations),
+        });
         Ok(Self {
             map: Toml::write(&map.into_table()),
             heights: Binary::encode(&heights),
@@ -916,6 +978,12 @@ impl MapImport {
             }
         }
         linked
+    }
+
+    /// The side of `owner`, a team of `teams` or a side itself.
+    fn side_of<'a>(teams: &'a [TeamTemplate], owner: &'a str) -> &'a str {
+        let team = teams.iter().find(|team| team.name == owner);
+        team.map_or(owner, |team| &team.owner)
     }
 
     /// The game's point `ahead` meters, a game's `f32`, from `ground` along a facing of

@@ -10,7 +10,7 @@ use campfire_values::{
     UnknownName,
 };
 
-use crate::enter_data::{EnterData, ExitPathData, FireData, RiderCount};
+use crate::enter_data::{EnterData, FireData, RiderCount};
 
 /// A container type's `enter` as a match reads it, package data and not state
 /// (04-capabilities/interaction.md, A container says who rides): its entry, how many it holds and
@@ -44,8 +44,18 @@ pub struct EnterSpec {
     pub changes: Box<[RiderChange]>,
     pub scuttle: Option<Ticks>,
     pub work: Box<[RiderWork]>,
-    pub exit_paths: Box<[ExitPathData]>,
+    pub exit_paths: Box<[ExitPathSpec]>,
     pub lands: bool,
+}
+
+/// A path a container's riders leave by: its start and its end, `[x, z]` of its frame, and the tags
+/// it holds while it lets them out by it, any when absent (04-capabilities/interaction.md, An exit
+/// path may wait for its container's tags).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExitPathSpec {
+    pub start: [Num; 2],
+    pub end: [Num; 2],
+    pub when: Option<Filter>,
 }
 
 /// A rider's work inside a container: the action, of no target, a rider of `unit_type` casts as
@@ -100,6 +110,13 @@ impl FireSpec {
 pub struct RiderPayload {
     pub unit_type: UnitType,
     pub count: u32,
+}
+
+impl ExitPathSpec {
+    /// Whether a container of `tags` lets its riders out by it.
+    pub fn opens(&self, tags: TagSet) -> bool {
+        self.when.is_none_or(|when| when.selects_tags(tags))
+    }
 }
 
 impl EnterSpec {
@@ -227,6 +244,15 @@ impl EnterSpec {
                     .map_err(unknown)?;
                 Ok(RiderWork { unit_type, action })
             });
+            let exit_paths = data.exit_paths.iter().map(|path| {
+                let when = path.when.as_ref();
+                let when = when.map(|when| Filter::resolve(when.filter(), tags));
+                Ok(ExitPathSpec {
+                    start: path.start,
+                    end: path.end,
+                    when: when.transpose()?,
+                })
+            });
             let scuttle = data.scuttle_ms.map(|ms| {
                 let ticks = cx.rate().ticks(u64::from(ms));
                 ticks.ok_or_else(|| unit.at().rule(TimeTooLarge))
@@ -252,7 +278,7 @@ impl EnterSpec {
                 changes: changes.collect::<Result<_, BookError>>()?,
                 scuttle: scuttle.transpose()?,
                 work: work.collect::<Result<_, BookError>>()?,
-                exit_paths: data.exit_paths.iter().copied().collect(),
+                exit_paths: exit_paths.collect::<Result<_, _>>().map_err(unknown)?,
                 lands: data.lands,
             };
             book.set(unit.unit_type, spec);
@@ -267,8 +293,10 @@ pub(crate) mod internals {
     use campfire_names::{Filter, Filters};
     use campfire_values::{ActionId, ModifierId, Share};
 
-    use crate::enter_data::{ExitPathData, RiderCount};
-    use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, RiderWork};
+    use crate::enter_data::RiderCount;
+    use crate::enter_spec::{
+        EnterSpec, ExitPathSpec, FireSpec, RiderChange, RiderPayload, RiderWork,
+    };
 
     impl EnterSpec {
         /// The builder of the spec of entry `action` and `capacity`.
@@ -423,7 +451,7 @@ pub(crate) mod internals {
         }
 
         #[must_use]
-        pub fn exit_paths(mut self, exit_paths: Box<[ExitPathData]>) -> Self {
+        pub fn exit_paths(mut self, exit_paths: Box<[ExitPathSpec]>) -> Self {
             self.0.exit_paths = exit_paths;
             self
         }

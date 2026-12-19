@@ -1,4 +1,4 @@
-data_version 215
+data_version 216
 abilities.scripted_casts 0b2cfc0e80c51bb9
 actions.player_bars 03bd87b5ec7fc232
 actions.player_cooldowns e392c93f37f118db
@@ -75,10 +75,14 @@ navigation.driven_over e457554b4fc0f3ee
 navigation.footing 77e008126bc3c8e5
 navigation.held_place 79c5cb1de4352fb0
 navigation.hemmed 9145db63be51cb42
+navigation.offstage 38f27f78ec03c9db
 navigation.on_path daf5e41f0755038d
+navigation.on_rail deaf967c3b147d1d
 navigation.path_arrivals b6628fe8a1512fc6
 navigation.path_walker 440ab6d72d060ef7
 navigation.progress f62d79625f4af8d5
+navigation.rail_run 2a40c8d6227fb5a2
+navigation.rolling 38f27f78ec03c9db
 navigation.route 18c64f3d92052a15
 navigation.route_cursor 790c89e6fd464e20
 navigation.toppled fba62e230ed5d104

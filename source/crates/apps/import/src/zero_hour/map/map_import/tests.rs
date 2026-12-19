@@ -501,6 +501,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         height,
         path: None,
         from: None,
+        rail: None,
         variation: None,
         name: None,
         owner: None,

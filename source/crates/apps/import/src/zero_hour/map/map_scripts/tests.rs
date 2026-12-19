@@ -96,6 +96,7 @@ fn unit(name: Option<&str>) -> PlacedUnitData {
         height: Num::ZERO,
         path: None,
         from: None,
+        rail: None,
         variation: None,
         name: name.map(str::to_owned),
         owner: None,

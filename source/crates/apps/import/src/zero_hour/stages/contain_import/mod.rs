@@ -17,6 +17,7 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::error::FloatError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::GarrisonBonus;
+use crate::zero_hour::format::ini::object_ini::geometry::Geometry;
 use crate::zero_hour::format::ini::object_ini::ini_contain::{ContainClass, IniContain};
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::ini_upgrade_module::UpgradeEffect;
@@ -193,9 +194,21 @@ impl ContainImport {
                     let [start, end] = Self::points(path)?[..] else {
                         unreachable!("a path converts its two points")
                     };
-                    Some(ExitPathData { start, end })
+                    Some(ExitPathData {
+                        start,
+                        end,
+                        when: None,
+                    })
                 });
                 match paths.collect() {
+                    Some(paths) => enter.exit_paths = paths,
+                    None => drop(ContainDropCause::BadNumber),
+                }
+            }
+            // A train's car lets its riders out to the side a script chose, if one did
+            // (campaign.md, A car's side is a modifier).
+            if object.railroad().is_some() && contain.class == ContainClass::Garrison {
+                match Self::sides(object.geometry(), names) {
                     Some(paths) => enter.exit_paths = paths,
                     None => drop(ContainDropCause::BadNumber),
                 }
@@ -538,6 +551,33 @@ impl ContainImport {
             unit: rider.declared().clone(),
             count,
         })
+    }
+
+    /// The paths a car of `geometry` lets its riders out by on the side a script chose: along its
+    /// length at four places, each from beside it to ten times its half width off, as
+    /// `GarrisonContain::exitObjectViaDoor` draws a place of its length and walks a rider so far to
+    /// its left, its frame's north, or its right; none past the engine's numbers.
+    fn sides(geometry: Geometry, names: &RulesNames) -> Option<Vec<ExitPathData>> {
+        let sides = names.evacuates.iter().zip([1.0, -1.0]);
+        let paths = sides.flat_map(|(tag, side)| {
+            [-0.75, 0.25, -0.25, 0.75].map(|along: f32| {
+                let x = along * geometry.major;
+                let y = |halves: f32| side * halves * geometry.minor;
+                let [start, end] = Self::points(&[[x, y(1.25)], [x, y(10.0)]])?[..] else {
+                    unreachable!("a path converts its two points")
+                };
+                let held = FilterTag {
+                    name: tag.clone(),
+                    negated: false,
+                };
+                Some(ExitPathData {
+                    start,
+                    end,
+                    when: Some(TagFilterData::new([held])),
+                })
+            })
+        });
+        paths.collect()
     }
 
     /// The fire points `points`, the game's axes, on the engine's; none past what it holds.

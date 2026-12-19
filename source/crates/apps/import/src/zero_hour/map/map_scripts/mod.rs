@@ -466,14 +466,14 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 198] = {
+    pub(crate) const RUN: [RunKind; 200] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
-            CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music,
-            ObjectPanelFlag, ObjectStatus, ObjectType, ObjectTypeList, Point, RadarEventType, Real,
-            Relation, RevealName, Science, ScienceAvailability, Script, ScriptSubroutine,
-            ShakeIntensity, Side, Sound, SpecialPower, SurfacesAllowed, Team, TextString,
-            TriggerArea, Unit, Waypoint, WaypointPath,
+            CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam,
+            LeftOrRight, Music, ObjectPanelFlag, ObjectStatus, ObjectType, ObjectTypeList, Point,
+            RadarEventType, Real, Relation, RevealName, Science, ScienceAvailability, Script,
+            ScriptSubroutine, ShakeIntensity, Side, Sound, SpecialPower, SurfacesAllowed, Team,
+            TextString, TriggerArea, Unit, Waypoint, WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
@@ -656,6 +656,8 @@ impl MapScripts {
             kind("team_stop", &[Team]),
             kind("named_stop", &[Unit]),
             kind("named_set_held", &[Unit, Boolean]),
+            kind("set_train_held", &[Unit, Boolean]),
+            kind("named_set_evac_left_or_right", &[Unit, LeftOrRight]),
             kind(
                 "unit_affect_object_panel_flags",
                 &[Unit, ObjectPanelFlag, Boolean],
@@ -944,13 +946,21 @@ impl MapScripts {
     pub(crate) const FLASHES: [&str; 2] = ["flash", "flash_white"];
 
     /// Gives the mode the modifiers of a script's hold, of a frozen time, of a power's stopped
-    /// countdown and of a unit's flashes (campaign.md, A hold is a modifier; campaign.md, A frozen
-    /// time holds every unit; campaign.md, A stopped countdown is a modifier; campaign.md, A flash is
-    /// a modifier).
-    pub(crate) fn declare(modifiers: &mut ModeModifiers) -> Result<(), ModifierClash> {
+    /// countdown, of a unit's flashes, of a held train and of a car's side (campaign.md, A hold is a
+    /// modifier; campaign.md, A frozen time holds every unit; campaign.md, A stopped countdown is a
+    /// modifier; campaign.md, A flash is a modifier; campaign.md, A held train is a modifier;
+    /// campaign.md, A car's side is a modifier).
+    pub(crate) fn declare(
+        modifiers: &mut ModeModifiers,
+        names: &RulesNames,
+    ) -> Result<(), ModifierClash> {
         let holds = [Self::HELD, Self::FROZEN, Self::POWER_PAUSED];
-        for name in holds.into_iter().chain(Self::FLASHES) {
-            let name = DeclaredName::new(name).expect("a script's modifier is a declared name");
+        let held = holds
+            .into_iter()
+            .chain(Self::FLASHES)
+            .map(|name| DeclaredName::new(name).expect("a script's modifier is a declared name"));
+        let trains = [&names.train_held].into_iter().chain(&names.evacuates);
+        for name in held.chain(trains.cloned()) {
             let modifier = ImportedModifier::tagged(&name);
             modifiers.insert(ModifierSource::MapScript, name, modifier)?;
         }
@@ -1478,7 +1488,7 @@ impl MapScripts {
                 } => (kind, int, real, text),
             };
             params.push(match kind {
-                ParamType::Int => MapParam::Int(i64::from(*int)),
+                ParamType::Int | ParamType::LeftOrRight => MapParam::Int(i64::from(*int)),
                 ParamType::Real | ParamType::Percent => {
                     MapParam::Decimal(game_float::to_num(*real).map_err(|_| refused())?)
                 }

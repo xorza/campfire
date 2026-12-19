@@ -924,12 +924,12 @@ impl Containers {
     /// Puts `left`, a rider that left the container of `entity`, out at the center of the free
     /// cell nearest the container that its walker may stand in, else where the container stands,
     /// leaving through its team's units, and walking out of the container's body to its place of
-    /// the container's `ExitBlock`, where it comes out in the body; or, of a container of exit
-    /// paths, at the free cell nearest the start of the next one in turn, faced as the container,
-    /// walking to its end, as Zero Hour's `OpenContain::exitObjectViaDoor` puts it at `ExitStart`
-    /// and walks it to `ExitEnd` (04-capabilities/interaction.md, A rider leaves by its container's
-    /// exit path). Its entity, of a rider the match holds. A rider that worked inside ends its work
-    /// at once, as Zero Hour's hacker packs nothing as it leaves a building
+    /// the container's `ExitBlock`, where it comes out in the body; or, of a container of an exit
+    /// path open to its tags, at the free cell nearest the start of the next one in turn, faced as
+    /// the container, walking to its end, as Zero Hour's `OpenContain::exitObjectViaDoor` puts it
+    /// at `ExitStart` and walks it to `ExitEnd` (04-capabilities/interaction.md, A rider leaves by
+    /// its container's exit path). Its entity, of a rider the match holds. A rider that worked
+    /// inside ends its work at once, as Zero Hour's hacker packs nothing as it leaves a building
     /// (04-capabilities/interaction.md, A rider may work inside).
     fn put_out(world: &mut World, entity: Entity, left: LeftRider) -> Option<Entity> {
         let LeftRider { id: rider, inside } = left;
@@ -940,13 +940,16 @@ impl Containers {
         let unit = world.resource::<EntityIndex>().get(rider)?;
         let unit_type = *world.get::<UnitType>(unit).expect("a rider has a type");
         let facing = world.get::<Facing>(entity).copied();
-        let paths = Self::spec(world, entity).map_or(0, |spec| spec.exit_paths.len());
-        let path = (paths > 0).then(|| {
+        let tags = world.get::<UnitTags>(entity);
+        let tags = tags.map_or(TagSet::NONE, |tags| tags.tags);
+        let paths = Self::spec(world, entity).map_or(&[][..], |spec| &spec.exit_paths);
+        let count = paths.len();
+        let riders = world.get::<Riders>(entity).expect("a container");
+        let path = riders.next_path(paths, tags).map(|at| (at, paths[at]));
+        let path = path.map(|(at, path)| {
             let mut riders = world.get_mut::<Riders>(entity).expect("a container");
-            let at = riders.take_path(paths);
-            Self::spec(world, entity)
-                .expect("a container of paths")
-                .exit_paths[at]
+            riders.took_path(at, count);
+            path
         });
         let bounds = world.resource::<MapBook>().bounds;
         let (position, way_out) = if let Some(path) = path {

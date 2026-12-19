@@ -429,6 +429,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `trampled` | navigation | since 1.0 |
 | `remains` | navigation | since 1.0 |
 | `crush` | navigation | since 1.0 |
+| `railcar` | navigation | since 1.0 |
 | `topple` | navigation | since 1.0 |
 | `flight` | navigation | since 1.0 |
 | `locomotor` | navigation | since 1.0 |

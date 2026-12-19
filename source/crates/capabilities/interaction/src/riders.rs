@@ -12,11 +12,11 @@ use campfire_sim::{
 };
 use campfire_states::{Replication, SentOnChange};
 use campfire_units::{Dead, UnitEntity};
-use campfire_values::{Team, UnitType};
+use campfire_values::{TagSet, Team, UnitType};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
-use crate::enter_spec::EnterSpec;
+use crate::enter_spec::{EnterSpec, ExitPathSpec};
 use crate::fire_point::FirePoint;
 use crate::riding::Riding;
 
@@ -203,13 +203,20 @@ impl Riders {
         self.any_leaves().then_some(self.next_exit)
     }
 
-    /// The exit path, of its container's `paths`, one at least, that the next rider leaves by,
-    /// and the next one after it, in turn, as Zero Hour's `OpenContain` cycles `ExitStart01` on.
-    pub(crate) fn take_path(&mut self, paths: usize) -> usize {
-        debug_assert!(paths > 0, "a container of exit paths holds one");
-        let at = usize::from(self.next_path) % paths;
-        self.next_path = u8::try_from((at + 1) % paths).expect("at most 256 exit paths");
-        at
+    /// The place, among its container's exit paths `paths`, of the one the next rider leaves by: the
+    /// first open to it, of `tags`, from the turn's on, as Zero Hour's `OpenContain` cycles
+    /// `ExitStart01` on; none where none is open.
+    pub(crate) fn next_path(&self, paths: &[ExitPathSpec], tags: TagSet) -> Option<usize> {
+        let turn = usize::from(self.next_path);
+        (0..paths.len())
+            .map(|past| (turn + past) % paths.len())
+            .find(|&at| paths[at].opens(tags))
+    }
+
+    /// Turns to the path after the one at `at`, which a rider left by, of `count`.
+    pub(crate) fn took_path(&mut self, at: usize, count: usize) {
+        debug_assert!(at < count, "a rider leaves by a path of its container");
+        self.next_path = u8::try_from((at + 1) % count).expect("at most 256 exit paths");
     }
 }
 

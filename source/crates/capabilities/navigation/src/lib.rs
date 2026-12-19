@@ -113,6 +113,7 @@ mod pathing_grid;
 mod paths;
 mod planned_legs;
 mod progress;
+mod rail;
 mod regions;
 mod remains_data;
 mod room_data;
@@ -194,6 +195,16 @@ pub use crate::path_walk::PathWalk;
 pub use crate::path_walker::{PathEnd, PathWalker};
 pub use crate::paths::Paths;
 pub use crate::progress::Progress;
+pub use crate::rail::map_rails_data::{MapRailsData, RailLineData};
+pub use crate::rail::offstage::Offstage;
+pub use crate::rail::on_rail::OnRail;
+pub use crate::rail::rail_book::RailBook;
+pub use crate::rail::rail_line::RailLine;
+pub use crate::rail::rail_run::{RailDrive, RailRun};
+pub use crate::rail::railcar_data::{RailEngineData, RailStrikeData, RailcarData};
+pub use crate::rail::railcar_spec::{RailEngineSpec, RailStrikeSpec, RailcarSpec};
+use crate::rail::railcars::Railcars;
+pub use crate::rail::rolling::Rolling;
 pub use crate::remains_data::RemainsData;
 pub use crate::room_data::RoomData;
 pub use crate::room_making::RoomMakingRun;
@@ -236,6 +247,8 @@ pub enum NavigationSystems {
     FollowPaths,
     /// Units route and move.
     Move,
+    /// Once the units moved, in the stage: the railcars run along their rails.
+    Rails,
     /// The static bodies are taken again, walkers collide, the units out of the map's bounds come
     /// back in, and fliers fly.
     Collide,
@@ -243,7 +256,8 @@ pub enum NavigationSystems {
     /// their decks' heights.
     Decks,
     /// Once the walkers stood on their decks, in the stage: each crusher that walks runs its crush
-    /// at the units it drives over, on the layer it stands on.
+    /// at the units it drives over, on the layer it stands on, and each railcar that rolls strikes
+    /// those its body meets.
     Crush,
     /// The static bodies are taken once the tick's last stage is done, so the index holds them
     /// as they stand at the boundary.
@@ -255,6 +269,7 @@ impl ModuleSystems for NavigationSystems {
         Self::TrackStatics,
         Self::FollowPaths,
         Self::Move,
+        Self::Rails,
         Self::Collide,
         Self::Decks,
         Self::Crush,
@@ -266,6 +281,7 @@ impl ModuleSystems for NavigationSystems {
             Self::TrackStatics => SetPlace::at(UnitsSystems::Begin),
             Self::FollowPaths => SetPlace::at(ActionsSystems::Chase),
             Self::Move => SetPlace::stage(SimSystems::Move),
+            Self::Rails => SetPlace::stage(SimSystems::Move).after(Self::Move),
             Self::Collide => SetPlace::stage(SimSystems::Collide),
             Self::Decks => SetPlace::stage(SimSystems::Collide).after(Self::Collide),
             Self::Crush => SetPlace::stage(SimSystems::Collide).after(Self::Decks),
@@ -289,11 +305,13 @@ impl Module for Navigation {
         d.section::<ModeNavigationData>();
         d.section::<MapNavigationData>();
         d.section::<MapPathsData>();
+        d.section::<MapRailsData>();
         d.section::<UnitNavigationData>();
         d.section::<DeckUnitData>();
         d.section::<TrampledUnitData>();
         d.section::<RemainsData>();
         d.section::<CrushData>();
+        d.section::<RailcarData>();
         d.section::<ToppleData>();
         d.section::<FlightData>();
         d.section::<LocomotorData>();
@@ -317,6 +335,14 @@ impl Module for Navigation {
         d.require::<MoveStep, Hemmed>();
         d.component::<Toppled>();
         d.state::<BodyUnit, Toppled>();
+        d.component::<OnRail>();
+        d.state::<BodyUnit, OnRail>();
+        d.component::<RailRun>();
+        d.state::<BodyUnit, RailRun>();
+        d.component::<Rolling>();
+        d.state::<BodyUnit, Rolling>();
+        d.component::<Offstage>();
+        d.state::<BodyUnit, Offstage>();
         d.component::<BrakedStep>();
         d.require::<MoveStep, BrakedStep>();
         d.report::<UnpartedPairs>();
@@ -335,6 +361,8 @@ impl Module for Navigation {
         d.observer(StaticBodies::state_inserted);
         d.observer(StaticBodies::state_removed);
         d.observer(StaticBodies::felled);
+        d.observer(StaticBodies::rolled);
+        d.observer(StaticBodies::stood);
         d.observer(Route::rewritten);
         d.one_shot::<StaticTrackingRun, _>(StaticTracking::track_static_bodies);
         d.one_shot::<RoomMakingRun, _>(RoomMaking::make_room);
@@ -346,6 +374,8 @@ impl Module for Navigation {
         d.book::<ById<UnitType, UnitNavigationData>>(UnitNavigationData::book);
         d.book::<ById<UnitType, CrushSpec>>(CrushSpec::book);
         d.book::<ById<UnitType, ToppleData>>(ToppleData::book);
+        d.book::<RailBook>(RailBook::build);
+        d.book::<ById<UnitType, RailcarSpec>>(RailcarSpec::book);
         d.book::<ById<UnitType, FlightData>>(FlightData::book);
         d.book::<ById<UnitType, MovementModel>>(MovementModel::book);
         d.book::<ById<UnitType, TurnPivot>>(MovementModel::pivots);
@@ -390,6 +420,7 @@ impl Module for Navigation {
         d.part::<BodyUnit, Footing>(|at| at.of_type::<Footing>().copied());
         d.rule(Self::pathing_rule);
         d.rule(CrushSpec::rule);
+        d.rule(RailcarSpec::rule);
         d.rule(DeckBook::rule);
         d.column::<NavigationColumn, RowReads>(NavigationColumn::fill_row);
         d.api(NavigationApi::register);
@@ -517,6 +548,18 @@ impl Module for Navigation {
             cx.server(
                 NavigationSystems::Crush,
                 UnitGrid::before_reading(Crushing::crush),
+            );
+        }
+        // The railcars run after the walkers walked, and strike once the units collided, only in a
+        // match of railcars.
+        let railcars = cx
+            .book::<ById<UnitType, RailcarSpec>>()
+            .is_some_and(|railcars| !railcars.is_empty());
+        if railcars {
+            cx.server(NavigationSystems::Rails, Railcars::run);
+            cx.server(
+                NavigationSystems::Crush,
+                UnitGrid::before_reading(Railcars::strike).after(Crushing::crush),
             );
         }
         cx.add(

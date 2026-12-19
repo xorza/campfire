@@ -207,6 +207,13 @@ pub enum ModeError {
     /// A placed unit of the type walks from an end of no path.
     #[error("a placed \"{0}\" walks from an end of no path")]
     NoPathToWalk(DeclaredName),
+    /// A placed unit of the type names a rail the map lacks, or a rail and a path, is of no
+    /// railcar's type, or is a car no engine of its rail stands before in the map's order.
+    #[error(
+        "a placed \"{unit_type}\" on rail {rail} is no railcar of a line of the map, behind an \
+         engine placed before it"
+    )]
+    Railcar { unit_type: DeclaredName, rail: u32 },
     /// A placed unit of the type names a variation its type does not have.
     #[error("a placed \"{unit_type}\" is of variation {variation}, which its type does not have")]
     NoVariation {

@@ -131,6 +131,18 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `Team.cpp`, `Player.cp
 - `Team::getRelationship` gives the team's override of the other team, else of the other team's player, else its player's regard: that player's override of the other team, else of its player.
 - An override is one team's instance's, by the id of the other's, and one way.
 
+## The trains
+
+Read on 2026-12-19 from each map of `MapsZH.big`, from `INIZH.big` and from `RailroadGuideAIUpdate.cpp` and its header of GeneralsX.
+
+- `RailroadBehavior` steers nothing: an engine keeps its distance along its track, its front, and each car behind stands at its leader's distance less twice its leader's major radius, between the two points its ends lie at.
+- An engine gains 0.02 a frame and then `Acceleration`'s factor, up to `SpeedMax`; past a waypoint named `...Station` it brakes by `Braking`'s factor until it goes less than 0.1 a frame, waits `WaitAtStationTime`, and leaves at 0.05 unless a script holds it. A car whose leader is gone slows by `Friction`.
+- A track is the waypoints from the one nearest the engine along each one's first link. One that comes back to its first is a loop; the end of another destroys the train. A waypoint named `...Tunnel` starts a stretch the train goes unseen in.
+- An engine takes the cars placed behind it: each the nearest railcar of its side, no locomotive, within twice the last one's major radius of the point that far behind it. With none it makes those of its `CarriageTemplateName` lines.
+- A moving engine kills what it meets from `KillSpeedMin` on and hurts it below, any car kills a faction's building, and one that drives is pushed aside.
+- Eight maps place a train: Alpine Assault, `GLA08` twice, `CHI05`, `MD_CHI04`, whose track is one point, `MD_CHI05`, `MD_USA01` and its scene, and the two end scenes of `MD_CHI05` and `MD_GLA05`.
+- `MD_USA01`'s train runs an open track of 30 points, 6,700 long, with stations at 863, 2,044, 5,749 and 6,545, and pulls six cars, of which two hold 8 riders each. Its scripts hold it at the start and at the depot until both are full, and at the launch facility, where they set the cars' side and let the riders out.
+
 ## The scripts' camera
 
 Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp` and `ParabolicEase.cpp` of GeneralsX.

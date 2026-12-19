@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "d2e95457caac8824ecd2c0a097def6c109d469693cdfdb6356430381b84ad88b"
-rules = "9056662b46b5f0c582fa9ff314e0bc2ebfbe08e7e95a2d85bb9ba95c3f23c11d"
+game = "0fff3b0ede97ee222999cf10f38a37810fb76557877107c533f37939e98bec3c"
+rules = "792c0dcca904838e055208ed2fedde74c3cb2a1df392fe2f1f5732cf4ec27e7a"
 
 [map]
 heights = [270, 340]
@@ -15,7 +15,7 @@ object_looks = 22
 markers = 33
 walls = 418
 grid = [68, 85]
-seers = 683
+seers = 684
 trainable = 243
 untrainable = 0
 perks = 73
@@ -48,7 +48,7 @@ dropped = [0, 0, 0, 2]
 [looks]
 varied = 1027
 empty = 189
-states = 19765
+states = 19766
 untested = 156
 night = 15
 snowy = 17
@@ -127,7 +127,7 @@ fires = 194
 hits = 3
 trails = 51
 ends = 83
-deaths = 1120
+deaths = 1121
 bones = 2474
 staged = 645
 spreading = 383
@@ -191,7 +191,7 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56275
-dropped = [973, 30, 11, 7623, 13, 80]
+dropped = [969, 30, 11, 7623, 13, 80]
 
 [fought]
 weapons = 307
@@ -206,7 +206,7 @@ unpreferred = 14
 retaliating = 321
 pulsing = 30
 exclusive = 4
-flammable = 759
+flammable = 760
 unflammable = 0
 assisting = 4
 unassisting = 1
@@ -2009,20 +2009,20 @@ searches = 32
 cells = 263
 
 [work.sides]
-pairs = 321994
-mode_tick_most = 204599
+pairs = 322566
+mode_tick_most = 204831
 
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 137927095
+mode = 137927327
 ai = 0
 bot = 0
 
 [work.sides.routes]
-work = 7350720
-searches = 10989
-cells = 1666028
+work = 7379732
+searches = 10990
+cells = 1666031
 
 [work.drive]
 pairs = 27

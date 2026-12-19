@@ -21,7 +21,7 @@ use campfire_declarations::ByIdBuilder;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
-    Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, ExitPathData,
+    Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, ExitPathSpec,
     FirePoint, FireSpec, HeldFrom, Interaction, InteractionRefusal, Rider, RiderChange, RiderCount,
     RiderPayload, RiderSize, RiderWork, Riders, Riding, UseSlot, Using,
 };
@@ -54,7 +54,8 @@ use campfire_units::{
 };
 use campfire_values::{
     ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
-    Ranked, ResourceId, Scalar, Share, TagFilterData, Team, TeamSet, TypeScope, UnitType,
+    Ranked, ResourceId, Scalar, Share, TagFilterData, TagSet, Team, TeamSet, TypeScope, UnitTags,
+    UnitType,
 };
 
 use crate::halves;
@@ -1089,6 +1090,16 @@ struct PathsOut {
 
 impl PathsOut {
     fn load(game: &mut Match, rides: Rides, radius: Option<i16>) -> Self {
+        Self::load_when(game, rides, radius, &[None; 2])
+    }
+
+    /// The same, each path open while the humvee holds the tags `when` gives it.
+    fn load_when(
+        game: &mut Match,
+        rides: Rides,
+        radius: Option<i16>,
+        when: &[Option<Filter>; 2],
+    ) -> Self {
         grid(game, rides);
         if let Some(radius) = radius {
             let body = BodyShape::circle(Num::from(radius)).unwrap();
@@ -1096,13 +1107,15 @@ impl PathsOut {
         }
         let point = |x: i64, z: i64| [Num::int(x), Num::int(z)];
         let paths = [
-            ExitPathData {
+            ExitPathSpec {
                 start: point(3, 0),
                 end: point(6, 0),
+                when: when[0],
             },
-            ExitPathData {
+            ExitPathSpec {
                 start: point(0, 3),
                 end: point(0, 6),
+                when: when[1],
             },
         ];
         let mut specs = ByIdBuilder::default();
@@ -1193,6 +1206,40 @@ fn riders_leave_by_their_containers_exit_paths_in_turn() {
     };
     assert_eq!(left, [first(units[0]), second, first(units[2])]);
     assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_container_lets_its_riders_out_by_the_paths_its_tags_open() {
+    // The humvee of two exit paths, the first open while it holds `left` and the second while it
+    // holds `right`: with `right` alone each rider takes the second, with `left` the first, and
+    // with neither the way out of a container of no path, at the cell nearest it (a container's
+    // frame turned as the humvee's is; 04-capabilities/interaction.md, An exit path may wait for
+    // its container's tags).
+    let out = |held: Option<&str>| {
+        let (mut game, rides) = Rides::books();
+        Units::declare_tags(&mut game, ["left", "right"]);
+        Players::spawn(&mut game, 2, 1);
+        let when =
+            ["left", "right"].map(|tag| Some(Filter::of_match(&game, &format!("all:{tag}"))));
+        let PathsOut { humvee, units, .. } = PathsOut::load_when(&mut game, rides, None, &when);
+        let tags = game.resource::<MatchNames>().tags();
+        let tags = held.map(|held| TagSet::from([tags.named(held).unwrap()]));
+        game.insert_parts(
+            humvee,
+            UnitTags {
+                tags: tags.unwrap_or(TagSet::NONE),
+                ..UnitTags::default()
+            },
+        );
+        order(&mut game, 0, humvee, OrdersDirective::Evacuate);
+        let first = outside(&game, &units[..1])[0];
+        assert_eq!(failed(&mut game), []);
+        (first, game.part::<Destination>(units[0]).get())
+    };
+    let end = |x: i64, z: i64| Some(Vec3::new(Num::int(x), Num::ZERO, Num::int(z)));
+    assert_eq!(out(Some("left")), (Some((-1, -7)), end(0, -6)));
+    assert_eq!(out(Some("right")), (Some((5, -1)), end(6, 0)));
+    assert_eq!(out(None).1, None);
 }
 
 #[test]

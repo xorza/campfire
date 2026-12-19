@@ -161,14 +161,18 @@ impl Deployment {
         due.clear();
         index.take_due(now, &mut due);
         let mut stepping = units.p0();
-        for &DueUnit { entity, .. } in &*due {
+        for &DueUnit { id, entity } in &*due {
             let Ok(mut deployment) = stepping.get_mut(entity) else {
                 continue;
             };
             match *deployment {
                 Self::Unpacking { done_at } if done_at <= now => *deployment = Self::Deployed,
                 Self::Packing { done_at } if done_at <= now => *deployment = Self::Packed,
-                _ => {}
+                // A turn back may end past the step it undoes, whose tick the index kept.
+                Self::Unpacking { done_at } | Self::Packing { done_at } => {
+                    index.push(done_at, id, entity);
+                }
+                Self::Packed | Self::Deployed => {}
             }
         }
         for (entity, &id, mut deployment, destination, &unit_type) in &mut units.p1() {

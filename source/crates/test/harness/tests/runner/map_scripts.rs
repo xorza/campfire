@@ -458,9 +458,10 @@ fn a_maps_scripts_turn_hold_and_hand_over_their_units() {
     // clear of each on the grid of 10: (14, -15), the first by angle of those 20 m off. Tank, held,
     // is ordered to Road_2 and stands. Let go at the timer's end, it walks there, 1/30 m a tick;
     // then Raiders, with a dozer made in that frame, joins Heroes, so each is Hero's, and Tank
-    // stops (campaign.md, A made unit takes the
-    // room nearest its point; campaign.md, A hold is a modifier; campaign.md, A merge gives its
-    // units the other team's player).
+    // stops. Its train is held with it, and let go with it, and its riders' side is the left until
+    // then and the right from then on (campaign.md, A made unit takes the room nearest its point;
+    // campaign.md, A hold is a modifier; campaign.md, A held train is a modifier; campaign.md, A
+    // car's side is a modifier; campaign.md, A merge gives its units the other team's player).
     let mut tree = PackageTree::of(TestMode::Skirmish);
     let map = "test/engine/modes/skirmish/map/field/map.toml";
     tree.edit(map, Edit::Set("victory", "\"scripts\""));
@@ -501,12 +502,20 @@ fn a_maps_scripts_turn_hold_and_hand_over_their_units() {
             fixed.step();
         }
     };
+    let tags = |fixed: &FixedMatch| {
+        let units = MatchUnits::of(fixed.game());
+        let held = units.unit(tank).get::<UnitTags>().unwrap().tags;
+        ["train_held", "evac_left", "evac_right"]
+            .map(|name| held.contains(units.tag(name).unwrap()))
+    };
     until(&mut fixed, 2);
     assert_eq!(walked(&fixed), Num::ZERO);
+    assert_eq!(tags(&fixed), [true, true, false]);
     // The frame of tick 3 lets it go, so it walks from tick 4 on; the frame of tick 8 merges, and
     // the stop holds from tick 9 on: 5 ticks.
     until(&mut fixed, 7);
     assert_eq!(owner(fixed.game()), Some(PlayerSlot::new(1)));
+    assert_eq!(tags(&fixed), [false, false, true]);
     until(&mut fixed, 8);
     assert_eq!(owner(fixed.game()), Some(PlayerSlot::new(0)));
     let made = MatchUnits::of(fixed.game()).standing_at((0, 0, -15))[0];
@@ -2399,6 +2408,8 @@ actions = [
     { kind = "unit_spawn_named_location_orientation", params = [{ name = 2 }, { unit_type = "slab" }, { team = 0 }, { point = ["14", "5"] }, "90"] },
     { kind = "unit_spawn_named_location_orientation", params = [{ name = 3 }, { unit_type = "slab" }, { team = 0 }, { point = ["14", "5"] }, "90"] },
     { kind = "named_set_held", params = [{ name = 0, unit = 0 }, true] },
+    { kind = "set_train_held", params = [{ name = 0, unit = 0 }, true] },
+    { kind = "named_set_evac_left_or_right", params = [{ name = 0, unit = 0 }, 1] },
     { kind = "move_named_unit_to", params = [{ name = 0, unit = 0 }, { waypoint = 1 }] },
     { kind = "set_timer", params = [0, 3] },
 ]
@@ -2414,6 +2425,8 @@ delay_frames = 0
 conditions = [[{ kind = "timer_expired", params = [0] }]]
 actions = [
     { kind = "named_set_held", params = [{ name = 0, unit = 0 }, false] },
+    { kind = "set_train_held", params = [{ name = 0, unit = 0 }, false] },
+    { kind = "named_set_evac_left_or_right", params = [{ name = 0, unit = 0 }, 2] },
     { kind = "set_timer", params = [1, 5] },
 ]
 actions_false = []

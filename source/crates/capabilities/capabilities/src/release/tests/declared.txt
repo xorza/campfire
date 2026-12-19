@@ -173,6 +173,8 @@ book navigation WalkerBook
 book navigation ById<UnitType, UnitNavigationData>
 book navigation ById<UnitType, CrushSpec>
 book navigation ById<UnitType, ToppleData>
+book navigation RailBook
+book navigation ById<UnitType, RailcarSpec>
 book navigation ById<UnitType, FlightData>
 book navigation ById<UnitType, MovementModel>
 book navigation ById<UnitType, TurnPivot>
@@ -263,6 +265,8 @@ observer StaticBodies::part_removed
 observer StaticBodies::state_inserted
 observer StaticBodies::state_removed
 observer StaticBodies::felled
+observer StaticBodies::rolled
+observer StaticBodies::stood
 observer Route::rewritten
 observer Flying::lose_teleported
 observer Flying::lose_died

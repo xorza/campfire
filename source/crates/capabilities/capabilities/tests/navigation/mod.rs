@@ -100,6 +100,7 @@ mod crush;
 mod flight;
 mod forced;
 mod groups;
+mod rails;
 mod routing;
 mod steering;
 mod zero_hour;

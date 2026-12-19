@@ -251,7 +251,7 @@ impl<'r> GameWrite<'r> {
         let start = SkirmishStart::of(game, &mut names)?;
         let beacons = BeaconImport::of(game, &mut names, &mut stores.losses)?;
         start.declare(&mut stores.modifiers)?;
-        MapScripts::declare(&mut stores.modifiers)?;
+        MapScripts::declare(&mut stores.modifiers, &game.names)?;
         FlagModifier::declare(&mut stores.modifiers, &game.names)?;
         SoloModifier::declare(&mut stores.modifiers, &game.game_data.solo, &game.names)?;
         let money = game.multiplayer.money()?;

@@ -152,6 +152,11 @@ pub(crate) struct RulesNames {
     /// and of a container that holds riders, which a hijack passes over in a transport.
     pub(crate) constructing: DeclaredName,
     pub(crate) holding: DeclaredName,
+    /// The tag and the modifier of a train's engine a script holds at its stations (campaign.md, A
+    /// held train is a modifier), and those of a train's car whose riders a script lets out on its
+    /// left and on its right (campaign.md, A car's side is a modifier).
+    pub(crate) train_held: DeclaredName,
+    pub(crate) evacuates: [DeclaredName; 2],
     /// The tag of a vehicle whose pilot a shot killed, which infantry crews
     /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) unmanned: DeclaredName,
@@ -678,6 +683,8 @@ impl Default for RulesNames {
             tech_building: name("tech_building"),
             constructing: name("constructing"),
             holding: name("holding"),
+            train_held: name("train_held"),
+            evacuates: ["evac_left", "evac_right"].map(name),
             unmanned: name("unmanned"),
             hijacked: name("hijacked"),
             pilot: name("pilot"),

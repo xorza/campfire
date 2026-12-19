@@ -769,6 +769,23 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                         this.map_hold(ctx, unit, "held", params.at(1));
                     }
                 }
+                // A train's engine leaves no station while it is held (`doNamedSetTrainHeld`)
+                // (campaign.md, A held train is a modifier).
+                "set_train_held" => {
+                    for unit in this.map_takers(ctx, map, params.at(0)) {
+                        this.map_hold(ctx, unit, "train_held", params.at(1));
+                    }
+                }
+                // Its riders leave to its left for 1, to its right for 2, and as they do with no
+                // side for another (`doNamedSetGarrisonEvacDisposition`) (campaign.md, A car's side
+                // is a modifier).
+                "named_set_evac_left_or_right" => {
+                    let side = params.at(1);
+                    for unit in this.map_takers(ctx, map, params.at(0)) {
+                        this.map_hold(ctx, unit, "evac_left", side == 1);
+                        this.map_hold(ctx, unit, "evac_right", side == 2);
+                    }
+                }
                 // Each takes or loses the flag's modifier (`changeObjectPanelFlagForSingleObject`)
                 // (campaign.md, A panel flag is a modifier).
                 "unit_affect_object_panel_flags" | "team_affect_object_panel_flags" => {

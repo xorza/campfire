@@ -13,6 +13,7 @@ pub(crate) mod map_import;
 pub(crate) mod map_players;
 pub(crate) mod map_roads;
 pub(crate) mod map_scripts;
+pub(crate) mod map_trains;
 pub(crate) mod road_buffer;
 pub(crate) mod road_decals;
 pub(crate) mod road_mesh;

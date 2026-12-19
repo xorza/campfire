@@ -11,8 +11,8 @@ use campfire_geometry::BodyBox;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_mode::{BountyData, IncomeData, IncomePays, Pays};
 use campfire_navigation::{
-    CrushData, DeckUnitData, FlightData, FlightLift, FlightRise, Gait, RemainsData, ToppleData,
-    TrampledUnitData, UnitNavigationData, WingsData,
+    CrushData, DeckUnitData, FlightData, FlightLift, FlightRise, Gait, RailEngineData, RailcarData,
+    RemainsData, ToppleData, TrampledUnitData, UnitNavigationData, WingsData,
 };
 use campfire_orders::{AcquirePatch, RetaliatePatch, WanderData, WanderRange};
 use campfire_production::FlattensData;
@@ -21,7 +21,7 @@ use campfire_stats::{StatValue, StatsData, TypePoolsData};
 use campfire_units::{
     BodyShape, CollisionData, LifespanData, TypeTagsData, VariationData, VariationsData,
 };
-use campfire_values::{EngineStat, Stat};
+use campfire_values::{EngineStat, FilterTag, Stat, TagFilterData};
 use campfire_vision::{ShownRangeData, Sight, VisionData};
 
 use crate::zero_hour::error::TypeError;
@@ -37,6 +37,7 @@ use crate::zero_hour::format::ini::object_ini::fight_data::{
 use crate::zero_hour::format::ini::object_ini::geometry::GeometryShape;
 use crate::zero_hour::format::ini::object_ini::ini_locomotor_set::IniLocomotorSet;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
+use crate::zero_hour::format::ini::object_ini::ini_railroad::IniRailroad;
 use crate::zero_hour::format::ini::object_ini::ini_supply::IniSpawn;
 use crate::zero_hour::format::ini::object_ini::ini_way::IniWay;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
@@ -141,6 +142,9 @@ pub(crate) struct ImportedUnit {
     /// and whether it falls to its sides (09-zero-hour.md, `ToppleUpdate` fells for a crusher
     /// above 1).
     topple: Option<ToppleData>,
+    /// How it runs on a map's rails, of a train's engine or car (campaign.md, A train runs on its
+    /// map's waypoints).
+    railcar: Option<RailcarData>,
     /// Its mover, of a type whose locomotor drives as one (04-capabilities/navigation.md, Each
     /// appearance moves as its mover).
     mover: Option<ImportedMover>,
@@ -357,7 +361,12 @@ impl ImportedType {
             // to each side, centered on its place, which the map's load moves to the line's
             // middle (09-zero-hour.md, A fence is a line).
             (None, Some(fence)) => Some(BodyShape::box_sized([num(fence.width)?, Num::int(2)])),
-            (None, None) if object.is_structure() && !geometry.small => {
+            // A train's engine or car is its box, as `makeAWallOutOfThisTrain` walls the ground under
+            // one that stands.
+            (None, None)
+                if (object.is_structure() && !geometry.small)
+                    || (object.railroad().is_some() && geometry.shape == GeometryShape::Box) =>
+            {
                 Some(match geometry.shape {
                     GeometryShape::Box => BodyShape::box_sized([
                         num(2.0 * geometry.major)?,
@@ -638,6 +647,11 @@ impl ImportedType {
                 })
             })
             .transpose()?;
+        let railcar = object
+            .railroad()
+            .filter(|_| drive.is_none() && geometry.shape == GeometryShape::Box)
+            .map(|railroad| Self::railcar(railroad, names))
+            .transpose()?;
         let retaliate = Self::retaliating(object, rules.ai.human, navigation.is_some())?;
         Ok(Self::Unit(Box::new(ImportedUnit {
             life,
@@ -657,6 +671,7 @@ impl ImportedType {
             remains,
             crush,
             topple,
+            railcar,
             mover,
             second_life,
             undying,
@@ -668,6 +683,40 @@ impl ImportedType {
             wander: (object.wanders() && drive.is_some()).then(Self::wander),
             lifespan: None,
         })))
+    }
+
+    /// The railcar of `railroad`: its speeds a frame as speeds a second, and the shares it keeps a
+    /// frame as those it loses; its engine speeds up by 0.02 a frame and then by its growth, leaves
+    /// a station at 0.05 a frame and stands below 0.1, as `RailroadBehavior::update` steps it, and
+    /// leaves one while no script holds it (campaign.md, A held train is a modifier).
+    fn railcar(railroad: &IniRailroad, names: &RulesNames) -> Result<RailcarData, TypeError> {
+        let a_second = |a_frame: f32| num(a_frame * game_frames::PER_SECOND);
+        let lost = |kept: f32| Ok::<_, TypeError>(Num::ONE - num(kept)?);
+        let engine = (railroad.locomotive)
+            .then(|| {
+                let wait_ms = game_time::of_duration(railroad.wait_ms);
+                let wait_ms = wait_ms.map_err(|_| TypeError::Number)?;
+                let held = FilterTag {
+                    name: names.train_held.clone(),
+                    negated: true,
+                };
+                Ok::<_, TypeError>(RailEngineData {
+                    speed: a_second(railroad.speed)?,
+                    acceleration: num(0.02 * game_frames::PER_SECOND * game_frames::PER_SECOND)?,
+                    growth: num(railroad.acceleration)? - Num::ONE,
+                    start_speed: a_second(0.05)?,
+                    braking: lost(railroad.braking)?,
+                    wait_ms: u32::try_from(wait_ms).map_err(|_| TypeError::Number)?,
+                    leaves: Some(TagFilterData::new([held])),
+                })
+            })
+            .transpose()?;
+        Ok(RailcarData {
+            friction: lost(railroad.friction)?,
+            rest_speed: a_second(0.1)?,
+            engine,
+            strikes: CrushImport::strikes(railroad, names).ok_or(TypeError::Number)?,
+        })
     }
 
     /// A wander's offsets, 5 to 50 east and north on Zero Hour's plane, whose north is the
@@ -1136,6 +1185,9 @@ impl ImportedType {
         if let Some(topple) = &unit.topple {
             writer.section(topple);
         }
+        if let Some(railcar) = &unit.railcar {
+            writer.section(railcar);
+        }
         if let Some(undying) = &unit.undying {
             writer.section(undying);
         }
@@ -1167,6 +1219,11 @@ impl ImportedType {
     /// Whether it crushes.
     pub(crate) fn crushes(&self) -> bool {
         self.unit().is_some_and(|unit| unit.crush.is_some())
+    }
+
+    /// Whether it runs on a map's rails.
+    pub(crate) fn rails(&self) -> bool {
+        self.unit().is_some_and(|unit| unit.railcar.is_some())
     }
 
     /// Whether it deploys to attack.

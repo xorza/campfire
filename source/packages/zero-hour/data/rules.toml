@@ -242,6 +242,15 @@ blocks = ["move"]
 [tags.held]
 blocks = ["move"]
 
+# A train's engine a map's script holds at its stations, and a train's car whose riders it lets out
+# on its left and on its right (campaign.md, A held train is a modifier; campaign.md, A car's side is
+# a modifier).
+[tags.train_held]
+
+[tags.evac_left]
+
+[tags.evac_right]
+
 # A unit whose special power's countdown a map's script stopped, which waits and fires nothing until
 # a script starts it again (campaign.md, A stopped countdown is a modifier).
 [tags.power_paused]

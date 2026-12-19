@@ -197,7 +197,7 @@ pub use crate::mode_data::{InputType, ListEntry, ModeData, ModeParam, ModePatch,
 pub use crate::mode_input::{InputValue, ModeInput};
 pub use crate::mode_inputs::ModeInputs;
 pub use crate::mode_load::ModeLoad;
-pub use crate::mode_map::{MapInput, ModeMap};
+pub use crate::mode_map::{MapInput, MapRails, ModeMap};
 pub use crate::mode_music_id::ModeMusicId;
 pub use crate::mode_queue::{ModeQueue, ModeQueues};
 pub use crate::mode_setup::ModeSetup;
@@ -601,9 +601,10 @@ impl Mode {
 
     /// Starts the match, before its first tick: the players spawn, each player slot held or open as
     /// `holders` gives it, one for each player slot in order; the map's placed units spawn, on
-    /// their paths and walking them as they name; then `on_match_start` runs, and the victory
-    /// counts the players that hold a unit of its tag. A timer it sets counts from the start. An
-    /// error when the call fails: a match its mode cannot start would run without its rules.
+    /// their paths, walking them as they name, or their rails; then `on_match_start` runs, and the
+    /// victory counts the players that hold a unit of its tag. A timer it sets counts from the
+    /// start. An error when the call fails: a match its mode cannot start would run without its
+    /// rules.
     pub fn start(world: &mut World, holders: &[PlayerSlotHolder]) -> Result<(), CallError> {
         let book = world.resource::<MatchMode>().clone();
         let teams = &book.teams;
@@ -635,13 +636,22 @@ impl Mode {
                     angle: placed.angle,
                     variation: placed.variation,
                 };
-                match placed.path {
-                    None => batch.unit(at, ()),
-                    Some(PlacedPath { path, from: None }) => batch.unit(at, OnPath::new(path)),
-                    Some(PlacedPath {
-                        path,
-                        from: Some(from),
-                    }) => batch.unit(at, WalkerOnPath::new(path, from, at.id)),
+                match (placed.path, placed.rail) {
+                    (_, Some(railcar)) => {
+                        let engine = MapUnit::id_of(book.first, railcar.engine);
+                        batch.unit(at, railcar.parts(engine))
+                    }
+                    (None, None) => batch.unit(at, ()),
+                    (Some(PlacedPath { path, from: None }), None) => {
+                        batch.unit(at, OnPath::new(path))
+                    }
+                    (
+                        Some(PlacedPath {
+                            path,
+                            from: Some(from),
+                        }),
+                        None,
+                    ) => batch.unit(at, WalkerOnPath::new(path, from, at.id)),
                 };
             }
         });

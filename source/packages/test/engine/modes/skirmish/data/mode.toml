@@ -183,6 +183,16 @@ stats = { life = { pct = "1" } }
 [modifiers.held]
 tags = ["held"]
 
+# Those of a train it holds, and of a train's car whose side it sets.
+[modifiers.train_held]
+tags = ["train_held"]
+
+[modifiers.evac_left]
+tags = ["evac_left"]
+
+[modifiers.evac_right]
+tags = ["evac_right"]
+
 [modifiers.frozen]
 tags = ["frozen"]
 

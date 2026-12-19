@@ -53,6 +53,7 @@ use crate::zero_hour::format::ini::object_ini::ini_point_defense::IniPointDefens
 use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_power_module::IniPowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
+use crate::zero_hour::format::ini::object_ini::ini_railroad::IniRailroad;
 use crate::zero_hour::format::ini::object_ini::ini_rebuild_hole::IniRebuildHole;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
@@ -208,6 +209,8 @@ pub(super) enum ReadBlock {
     Detector,
     /// A `ToppleUpdate`, whose object a crusher fells.
     Topple,
+    /// A `RailroadBehavior`, whose object runs on rails.
+    Railroad,
     /// A `FloatUpdate`, whose object's drawing rocks.
     Float,
     /// A `PoisonedBehavior`, whose object a poison hurts over time.
@@ -348,6 +351,10 @@ impl OpenObject {
             ModuleClass::Topple => {
                 self.object.topple = Some(IniTopple::default());
                 ReadBlock::Topple
+            }
+            ModuleClass::Railroad => {
+                self.object.railroad = Some(IniRailroad::default());
+                ReadBlock::Railroad
             }
             ModuleClass::Float => {
                 self.object.float = Some(IniFloat::default());
@@ -698,6 +705,7 @@ impl Reading {
             | ReadBlock::Stealth
             | ReadBlock::Detector
             | ReadBlock::Topple
+            | ReadBlock::Railroad
             | ReadBlock::Float
             | ReadBlock::Poisoned
             | ReadBlock::Steering
@@ -1161,6 +1169,14 @@ impl Reading {
                 let topple = open.object.topple.as_mut();
                 let topple = topple.expect("a topple's block opened its module");
                 if !topple.field(word, at)? && ObjectFiles::opens(word, tokens) {
+                    self.stack.push(ReadBlock::Other);
+                }
+            }
+            ReadBlock::Railroad => {
+                let open = self.object.as_mut().expect("a module is an object's");
+                let railroad = open.object.railroad.as_mut();
+                let railroad = railroad.expect("a railroad's block opened its module");
+                if !railroad.field(word, at)? && ObjectFiles::opens(word, tokens) {
                     self.stack.push(ReadBlock::Other);
                 }
             }

@@ -97,8 +97,10 @@ impl<'de> Deserialize<'de> for MapData {
 
 /// A unit that stands on the map from the start, of a team; turned by `angle` degrees if it has
 /// a box body; `height` meters above the ground beneath `position`; on a path if it guards one, and
-/// walking it from the end `from` names if it walks one; of the place among its type's variations
-/// `variation` names, if it names one, else of one its spawn draws
+/// walking it from the end `from` names if it walks one; on the line of the map's `[[rails]]` of the
+/// place `rail` if it is a railcar, behind the engine placed before it there
+/// (04-capabilities/navigation.md, A map's railcars couple by their order); of the place among its
+/// type's variations `variation` names, if it names one, else of one its spawn draws
 /// (04-capabilities/00-overview.md, A placement may give its variation).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,6 +116,8 @@ pub struct PlacedUnitData {
     pub path: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<PathEnd>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rail: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variation: Option<u8>,
     /// The name its map's scripts call it by, as an outside format names it.
@@ -271,6 +275,7 @@ pub(crate) mod internals {
                 height: Num::ZERO,
                 path: None,
                 from: None,
+                rail: None,
                 variation: None,
                 name: None,
                 owner: None,

@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_declarations::{BookAt, BookCx, BookError, BookPlace, ById, Fact};
-use campfire_navigation::{MarkerPoint, NavigationBook, Paths, PlacedBody};
+use campfire_math::Num;
+use campfire_navigation::{MarkerPoint, NavigationBook, Paths, PlacedBody, RailBook, RailcarSpec};
 use campfire_units::{BodyForm, MapPoint, MapRegion, RegionBook, Variation, Variations};
 use campfire_values::{
     NameId, Names, NamesError, RegionId, Relations, Team, TypeScope, UnitType, VisionShare,
@@ -14,20 +16,37 @@ use crate::map_player::MapPlayer;
 use crate::marker_spec::MarkerSpec;
 use crate::mode_data::ModeData;
 use crate::mode_teams::ModeTeams;
-use crate::placed_unit::{PlacedPath, PlacedUnit};
+use crate::placed_unit::{PlacedPath, PlacedRailcar, PlacedUnit};
 use crate::relation_data::RelationData;
 use crate::team_manifest::TeamManifest;
 
 /// What a mode's map resolves from: the map, the relations of the mode's teams, the teams' names,
-/// the map's paths, when it has them, and the variations of the mode's unit types, when a type
-/// has some.
+/// the map's paths, when it has them, its rails with the railcars of the mode's unit types, when a
+/// type is one, and the variations of the mode's unit types, when a type has some.
 #[derive(Debug)]
 pub struct MapInput<'a> {
     pub map: &'a MapData,
     pub relations: &'a [RelationData],
     pub teams: Arc<Names<Team>>,
     pub paths: Option<&'a Paths>,
+    pub rails: Option<MapRails<'a>>,
     pub variations: Option<&'a ById<UnitType, Variations>>,
+}
+
+/// The map's rail lines, and the mode's unit types that run on them.
+#[derive(Debug, Clone, Copy)]
+pub struct MapRails<'a> {
+    pub lines: &'a RailBook,
+    pub railcars: &'a ById<UnitType, RailcarSpec>,
+}
+
+/// The line of railcars placed on a rail so far: its engine's place among the map's units, how many
+/// cars stand behind it, and how far along the rail the last one's rear stands.
+#[derive(Debug, Clone, Copy)]
+struct Coupled {
+    engine: u64,
+    cars: u32,
+    rear: Num,
 }
 
 /// The mode's map and the relations of its teams, every name resolved once: the teams' names, the
@@ -88,6 +107,9 @@ impl ModeMap {
             relations: &data.relations,
             teams: Arc::clone(cx.names::<Team>()?),
             paths: cx.book_if::<NavigationBook>()?.map(|book| &book.paths),
+            rails: (cx.book_if::<RailBook>()?)
+                .zip(cx.book_if::<ById<UnitType, RailcarSpec>>()?)
+                .map(|(lines, railcars)| MapRails { lines, railcars }),
             variations: cx.book_if::<ById<UnitType, Variations>>()?,
         };
         let unit_type = |name: &str| {
@@ -102,10 +124,10 @@ impl ModeMap {
     /// types that stand. An error for what it names that the mode does not have: a relation of a
     /// team to itself, of a team the mode lacks, or of a pair its list named before, the mode's
     /// and the map's each a list of its own; a player of a team it lacks; a placed unit of a type,
-    /// team, path or variation it lacks, that walks from an end of no path, or of an owner past
-    /// the map's players or of another team; a marker of another's name, a team it lacks, with a
-    /// point and a region or a region outside the bounds, or watched with no region; and any point
-    /// that does not fit its metric or its bounds.
+    /// team, path or variation it lacks, that walks from an end of no path, on a rail that is no
+    /// railcar behind an engine of it, or of an owner past the map's players or of another team; a
+    /// marker of another's name, a team it lacks, with a point and a region or a region outside the
+    /// bounds, or watched with no region; and any point that does not fit its metric or its bounds.
     pub fn of(
         input: MapInput<'_>,
         unit_type: impl Fn(&str) -> Option<UnitType>,
@@ -115,6 +137,7 @@ impl ModeMap {
             relations,
             teams,
             paths,
+            rails,
             variations,
         } = input;
         let team = |name: &DeclaredName| {
@@ -152,7 +175,8 @@ impl ModeMap {
             });
         }
         let mut placed = Vec::with_capacity(map.units.len());
-        for unit in &map.units {
+        let mut coupled = BTreeMap::new();
+        for (at, unit) in (0..).zip(&map.units) {
             let of_type = unit_type(unit.unit_type.as_str())
                 .ok_or_else(|| ModeError::UnknownUnitType(unit.unit_type.clone()))?;
             let path = match (&unit.path, unit.from) {
@@ -163,6 +187,19 @@ impl ModeMap {
                 }
                 (None, Some(_)) => return Err(ModeError::NoPathToWalk(unit.unit_type.clone())),
                 (None, None) => None,
+            };
+            let rail = match unit.rail {
+                None => None,
+                Some(rail) => {
+                    let railcar = rails
+                        .filter(|_| path.is_none())
+                        .and_then(|rails| rails.couple((at, of_type), rail, &mut coupled));
+                    let no_railcar = || ModeError::Railcar {
+                        unit_type: unit.unit_type.clone(),
+                        rail,
+                    };
+                    Some(railcar.ok_or_else(no_railcar)?)
+                }
             };
             let count = variations
                 .and_then(|book| book.get(of_type))
@@ -193,6 +230,7 @@ impl ModeMap {
                 team: unit_team,
                 owner,
                 path,
+                rail,
                 position: map.placed_at(&unit.position, unit.height)?,
                 angle: unit.angle,
                 variation,
@@ -286,15 +324,16 @@ impl ModeMap {
         Ok(markers)
     }
 
-    /// The bodies of its placed units that do not walk, whose bodies `body_of` gives by unit
-    /// type and variation, and none for a type that walks, each trampled as `trampled` says of its
-    /// type: what a walk check takes of them.
+    /// The bodies of its placed units that do not walk or run on a rail, whose bodies `body_of`
+    /// gives by unit type and variation, and none for a type that walks, each trampled as
+    /// `trampled` says of its type: what a walk check takes of them.
     pub fn placed_bodies(
         &self,
         body_of: impl Fn(UnitType, Option<Variation>) -> Option<BodyForm>,
         trampled: impl Fn(UnitType) -> bool,
     ) -> Vec<PlacedBody> {
         let placed = self.placed.iter().enumerate();
+        let placed = placed.filter(|(_, placed)| placed.rail.is_none());
         let bodies = placed.filter_map(|(unit, placed)| {
             Some(PlacedBody {
                 unit,
@@ -321,6 +360,44 @@ impl ModeMap {
             })
         });
         points.collect()
+    }
+}
+
+impl MapRails<'_> {
+    /// The unit of type `unit_type`, the map's at `at`, on the line `rail`, coupled in `coupled`,
+    /// the lines so far by their rails: an engine starts one at the rail's start, and a car joins
+    /// the rail's last, its front at the rear of the one before it. None for a line the map lacks,
+    /// a type that is no railcar's, or a car on a rail of no engine yet.
+    fn couple(
+        self,
+        (at, unit_type): (u64, UnitType),
+        rail: u32,
+        coupled: &mut BTreeMap<u32, Coupled>,
+    ) -> Option<PlacedRailcar> {
+        self.lines.line(rail)?;
+        let spec = self.railcars.get(unit_type)?;
+        let joined = if spec.engine.is_some() {
+            Coupled {
+                engine: at,
+                cars: 0,
+                rear: Num::ZERO,
+            }
+        } else {
+            let last = coupled.get(&rail)?;
+            Coupled {
+                cars: last.cars.checked_add(1)?,
+                ..*last
+            }
+        };
+        let placed = PlacedRailcar {
+            rail,
+            engine: joined.engine,
+            place: joined.cars,
+            front: joined.rear,
+        };
+        let rear = joined.rear.checked_sub(spec.length)?;
+        coupled.insert(rail, Coupled { rear, ..joined });
+        Some(placed)
     }
 }
 

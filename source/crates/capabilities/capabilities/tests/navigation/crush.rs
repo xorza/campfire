@@ -22,7 +22,7 @@ use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, Destination, Facing, Layer, Lifespan, MoveStep, UnitTypeCore, Units,
 };
-use campfire_values::{FilterData, PackageIndex, PackagePath, Team, TypeScope};
+use campfire_values::{ActionId, FilterData, PackageIndex, PackagePath, Team, TypeScope};
 
 use super::{AIR, ground};
 
@@ -32,6 +32,22 @@ fn on_resolve(ctx, crusher, crushed) {
     ctx.damage(crushed, "true", 1);
 }
 "#;
+
+/// The action `crush` of the match, which runs the crush's hook.
+pub(super) fn crush_action(game: &mut Match) -> ActionId {
+    let script = Units::compile_hooked(game, CRUSH_SCRIPT).unwrap();
+    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
+    let data = ActionData {
+        keys: ActionKeys {
+            script: Some(PackagePath::parse("crush.rhai").unwrap()),
+            ..ActionData::of(unit(), CastData::default()).keys
+        },
+        section: Box::new(CrushActionData::default()),
+        ..ActionData::of(unit(), CastData::default())
+    };
+    let mode = PackageIndex::MODE;
+    Actions::load(game, mode, "crush", &data, Some(script), 1).unwrap()
+}
 
 /// A match of stats, combat, navigation and abilities, with the casters of 500 health and a
 /// body of half a meter that its crushers drive over, the type `tank`, of a body of 2 m, whose
@@ -48,25 +64,7 @@ fn crush_match() -> Match {
     Units::name_kinds(&mut game, &["true"], &["health", "mana", "rage"], &["gold"]);
     Abilities::load_types(&mut game);
     Abilities::load_stats(&mut game);
-    let script = Units::compile_hooked(&mut game, CRUSH_SCRIPT).unwrap();
-    let unit = || Targeting::Unit(vec![FilterData::parse("all").unwrap()]);
-    let data = ActionData {
-        keys: ActionKeys {
-            script: Some(PackagePath::parse("crush.rhai").unwrap()),
-            ..ActionData::of(unit(), CastData::default()).keys
-        },
-        section: Box::new(CrushActionData::default()),
-        ..ActionData::of(unit(), CastData::default())
-    };
-    let crush = Actions::load(
-        &mut game,
-        PackageIndex::MODE,
-        "crush",
-        &data,
-        Some(script),
-        1,
-    );
-    let crush = crush.unwrap();
+    let crush = crush_action(&mut game);
     let tank = Units::load_type(&mut game, TypeScope::Mode, "tank", &UnitTypeCore::default());
     let spec = CrushSpec {
         crushes: Filter::of_match(&game, "enemies"),
