@@ -209,3 +209,6 @@ type = "int"
 
 [state.map_music_from]
 type = "int"
+
+[state.map_camera_ends]
+type = "int_list"

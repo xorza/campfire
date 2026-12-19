@@ -80,7 +80,10 @@ fn take_input(ctx, player, name, value) {
     let ground = |x, z| Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
     let cues = game.get::<MatchCues>(entity).unwrap();
     assert_eq!(
-        cues.since(0).collect::<Vec<_>>(),
+        cues.log()
+            .since(0)
+            .map(|given| given.value)
+            .collect::<Vec<_>>(),
         [
             Cue::Sound {
                 sound: thunder,
@@ -189,5 +192,5 @@ fn take_input(ctx, player, name, value) {
     assert_eq!(game.get::<MatchFade>(entity), Some(&dark));
     assert_eq!(game.get::<MatchMix>(entity), Some(&mix));
     assert_eq!(game.get::<MatchMusic>(entity), Some(&silence));
-    assert_eq!(game.get::<MatchCues>(entity).unwrap().given(), 6);
+    assert_eq!(game.get::<MatchCues>(entity).unwrap().log().given(), 6);
 }

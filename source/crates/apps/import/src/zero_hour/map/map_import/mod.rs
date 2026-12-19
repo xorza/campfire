@@ -44,6 +44,7 @@ use crate::zero_hour::map::ground_walls::GroundWalls;
 use crate::zero_hour::map::map_bridges::{BridgeSources, LaidBridges, MapBridges};
 use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_roads::MapRoads;
+use crate::zero_hour::map::map_scripts::scene_stage::{SceneStage, StageWaypoint};
 use crate::zero_hour::map::map_scripts::{MapScripts, ScriptNames, TeamEntry};
 use crate::zero_hour::map::road_buffer::RoadBuffer;
 use crate::zero_hour::map::road_mesh::RoadGround;
@@ -547,6 +548,21 @@ impl MapImport {
             .map(|waypoint| waypoint.id)
             .collect();
         let links = Self::links(&waypoints, &file.links);
+        // A scene's camera may stand or look past the bounds, so it takes the dropped ones too.
+        let next = |waypoint: &Waypoint| {
+            let to = links.get(&waypoint.id)?.first()?;
+            waypoints.iter().position(|waypoint| waypoint.id == *to)
+        };
+        let stage_waypoints = (waypoints.iter())
+            .map(|waypoint| StageWaypoint {
+                name: waypoint.name.clone(),
+                at: waypoint.position,
+                next: next(waypoint),
+            })
+            .collect();
+        let drawn_ground = Ground::new(heights.clone(), CellSplit::OneThree, None);
+        let drawn_ground = drawn_ground.map_err(|_| MapError::Heights)?;
+        let stage = SceneStage::new(drawn_ground, stage_waypoints, &rules.game_data);
         for waypoint in waypoints {
             let point = waypoint.skirmish().filter(|point| point.place() <= places);
             let Waypoint {
@@ -663,6 +679,7 @@ impl MapImport {
             named_types: &named_types,
             delivers: &delivers,
             rules: &rules.names,
+            stage: &stage,
         };
         let scripts = if starts.is_some() {
             MapScripts::of_skirmish(&file.sides, names)?

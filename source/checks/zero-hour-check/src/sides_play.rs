@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 
 use campfire_common::DeclaredName;
 use campfire_harness::{FixedSession, MatchUnits};
-use campfire_mode::{Cue, MapPlays, MatchCaption, MatchCues, MatchMusic};
+use campfire_mode::{Cue, MapPlays, MatchCamera, MatchCaption, MatchCues, MatchMusic};
 use campfire_package::ModePackages;
 use campfire_production::Site;
 use campfire_projectiles::Projectile;
@@ -106,7 +106,7 @@ impl SidesPlay {
             let cues = world
                 .get::<MatchCues>(entity)
                 .expect("a match has its cues");
-            for cue in cues.since(heard) {
+            for cue in cues.log().since(heard).map(|given| given.value) {
                 match cue {
                     Cue::Speech(sound) => opening.speeches.push(sounds[sound.index()].to_string()),
                     Cue::Sound { sound, .. } => {
@@ -116,7 +116,7 @@ impl SidesPlay {
                     Cue::StopSound(_) | Cue::StopSilenced => {}
                 }
             }
-            heard = cues.given();
+            heard = cues.log().given();
             let set = world.get::<MatchMusic>(entity).copied();
             if set != tracked {
                 tracked = set;
@@ -131,6 +131,8 @@ impl SidesPlay {
                 let caption = caption.map(|shown| captions[shown.caption.index()].to_string());
                 opening.captions.extend(caption);
             }
+            let camera = world.get::<MatchCamera>(entity);
+            opening.camera = camera.map_or(0, |camera| camera.log().given());
             play.step();
         }
         opening

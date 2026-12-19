@@ -1,4 +1,4 @@
-data_version 205
+data_version 206
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39
@@ -41,9 +41,10 @@ interaction.riders 996ec839244574c6
 interaction.riding 6ff2625efa5dd9ea
 items.inventory 8652b58008c7aed2
 mode.bounty_share a42c384ec026ea56
+mode.camera 335f79265f4eb885
 mode.caption e158f4cedba9b1af
 mode.choices b10fae13644c0483
-mode.cues 226d7d9a22cd6652
+mode.cues d84839b62e898b9c
 mode.fade 6fa7262e28e6a907
 mode.income_clock f5d54008d949aa1e
 mode.match_end 19d8e9ecd9b9852c

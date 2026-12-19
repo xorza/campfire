@@ -29,13 +29,13 @@ impl NewCues<'_, '_> {
             if cues.is_added() {
                 let back = self.rate.window(Self::JOINED_MS).get();
                 let now = self.tick.start().get();
-                *self.read = cues.given_before(Tick::new(now.saturating_sub(back)));
+                *self.read = cues.log().given_before(Tick::new(now.saturating_sub(back)));
             }
-            std::mem::replace(&mut *self.read, cues.given())
+            std::mem::replace(&mut *self.read, cues.log().given())
         });
         cues.map(Ref::into_inner)
             .zip(read)
             .into_iter()
-            .flat_map(|(cues, read)| cues.since(read))
+            .flat_map(|(cues, read)| cues.log().since(read).map(|given| given.value))
     }
 }

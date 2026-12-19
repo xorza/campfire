@@ -423,6 +423,7 @@ fn calc_damage(ctx, d) {
 "#;
 
 mod budgets;
+mod camera;
 mod cooldowns;
 mod damage;
 mod deaths;

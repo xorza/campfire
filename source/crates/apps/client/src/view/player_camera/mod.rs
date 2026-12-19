@@ -17,7 +17,7 @@ use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use campfire_host::ReportCamera;
-use campfire_sim::{Position, StableId, Unpredicted};
+use campfire_sim::{MatchRate, Position, StableId, Unpredicted};
 use campfire_units::Owner;
 
 use crate::input_map::{Act, ChordRow, InputMap};
@@ -27,7 +27,9 @@ use crate::view::camera_rig::{CameraRig, CameraTurn, ScreenPoint, Zoom};
 use crate::view::client_data::ClientLoad;
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
+use crate::view::homed::Homed;
 use crate::view::saved_views::SavedViews;
+use crate::view::scene_camera::SceneCamera;
 use crate::view::scene_lights::EXPOSURE;
 use crate::view::view_shake::ViewShake;
 use crate::view::view_systems::ViewSystems;
@@ -41,9 +43,9 @@ use crate::view::view_systems::ViewSystems;
 /// heightmap, or the origin, then over the player's first unit as the client first holds one, as
 /// Zero Hour starts its camera over the player's start, which a shrouded map's middle hides; or
 /// where a replayed report's camera stood, `start` (02-engine-core.md, The camera starts over the
-/// player's first unit). It stays over the heightmap. The window keeps the cursor within it while
-/// it has the focus, so the cursor reaches the edges that scroll, and lets it go when it loses the
-/// focus.
+/// player's first unit). A scene of the match's moves it too, until the player does. It stays over
+/// the heightmap. The window keeps the cursor within it while it has the focus, so the cursor
+/// reaches the edges that scroll, and lets it go when it loses the focus.
 #[derive(Debug)]
 pub(crate) struct PlayerCameraPlugin {
     pub(crate) start: Option<ReportCamera>,
@@ -53,11 +55,6 @@ pub(crate) struct PlayerCameraPlugin {
 /// opens a report).
 #[derive(Resource, Debug)]
 struct CameraStart(ReportCamera);
-
-/// Marks the camera put over the player's first unit, once, or standing where a replayed report's
-/// stood.
-#[derive(Resource, Debug)]
-struct Homed;
 
 /// The primary window and its cursor, in a frame the window changed.
 type FocusChanged<'w, 's> = Query<
@@ -77,6 +74,7 @@ impl Plugin for PlayerCameraPlugin {
             app.insert_resource(Homed);
         }
         app.init_resource::<SavedViews>();
+        app.init_resource::<SceneCamera>();
         app.add_systems(Startup, Self::spawn);
         app.add_systems(
             Update,
@@ -84,6 +82,7 @@ impl Plugin for PlayerCameraPlugin {
                 Self::home.run_if(not(resource_exists::<Homed>)),
                 Self::views,
                 Self::steer,
+                SceneCamera::direct.run_if(resource_exists::<MatchRate>),
                 Self::place.run_if(Self::is_moved),
             )
                 .chain()
@@ -279,8 +278,9 @@ impl PlayerCameraPlugin {
     }
 
     /// Puts the camera where the rig says, its pivot on the ground, moved with its pivot by the
-    /// view's shake, in a mode of effects (02-engine-core.md, A shake is an effect's), and its
-    /// field of view on the window's shape.
+    /// view's shake, in a mode of effects (02-engine-core.md, A shake is an effect's), its field of
+    /// view on the window's shape, and its far plane past the map's far corner, a power of two, so
+    /// it seldom moves.
     fn place(
         (rig, shake): (Res<'_, CameraRig>, Option<Res<'_, ViewShake>>),
         heights: Option<Res<'_, GroundHeights>>,
@@ -302,13 +302,16 @@ impl PlayerCameraPlugin {
         }
         let aspect = window.width() / window.height().max(1.0);
         let fov = rig.vertical_fov(aspect);
-        if let Projection::Perspective(PerspectiveProjection { fov: shown, .. }) = &*projection
-            && shown.to_bits() == fov.to_bits()
+        let least = PerspectiveProjection::default().far;
+        let far = rig.reach().max(least).log2().ceil().exp2();
+        if let Projection::Perspective(shown) = &*projection
+            && [shown.fov, shown.far].map(f32::to_bits) == [fov, far].map(f32::to_bits)
         {
             return;
         }
         *projection = Projection::Perspective(PerspectiveProjection {
             fov,
+            far,
             ..PerspectiveProjection::default()
         });
     }

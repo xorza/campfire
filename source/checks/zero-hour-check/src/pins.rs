@@ -1320,8 +1320,10 @@ pub(crate) struct SidesSteps {
 }
 
 /// What a mission's scripts play and show in its opening, in order: its speeches, its other sounds,
-/// the pieces of music it sets, `silence` for none, the captions it shows, and how many marks it
-/// makes on the minimap (campaign.md, The campaign's cues are named by the mode once).
+/// the pieces of music it sets, `silence` for none, the captions it shows, how many marks it makes
+/// on the minimap (campaign.md, The campaign's cues are named by the mode once), and how many
+/// changes it makes to the camera (campaign.md, A scene's camera is converted to meters and
+/// degrees).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MissionOpening {
@@ -1330,6 +1332,7 @@ pub(crate) struct MissionOpening {
     pub(crate) music: Vec<String>,
     pub(crate) captions: Vec<String>,
     pub(crate) marks: usize,
+    pub(crate) camera: u64,
 }
 
 /// How GLA's tunnel guard played: how many rode its tunnels as America's army set out, the ms

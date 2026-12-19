@@ -61,7 +61,7 @@ impl LightningPlay {
 
     /// The count of the cues `play`'s match gave.
     fn cues(play: &MatchPlay<'_>) -> u64 {
-        Self::held::<MatchCues>(play).map_or(0, MatchCues::given)
+        Self::held::<MatchCues>(play).map_or(0, |cues| cues.log().given())
     }
 
     /// What `play`'s match holds of `T`, none before the first of it.

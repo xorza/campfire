@@ -21,6 +21,7 @@ use campfire_visibility::DataKind;
 use serde::Deserialize;
 
 use crate::bounty_data::{BountyData, ModeBountyData};
+use crate::camera_table::CameraTable;
 use crate::caption_id::CaptionId;
 use crate::choice_data::ChoiceData;
 use crate::choice_id::ChoiceId;
@@ -29,6 +30,7 @@ use crate::game_map::GameMap;
 use crate::map_unit::MapUnit;
 use crate::marker::Marker;
 use crate::marker_tag::MarkerTag;
+use crate::match_camera::CameraChange;
 use crate::match_caption::MatchCaption;
 use crate::match_cues::{Cue, MinimapMark};
 use crate::match_end::MatchResult;
@@ -680,6 +682,30 @@ impl ModeApi {
                  `from` to `to`, holds `to`, then falls back",
             ),
             |ctx: &mut Ctx, blend: FadeBlend, fade: ScriptMap| Self::fade(ctx, blend, fade),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "move_camera",
+                &[&["change"]],
+                "moves every player's camera from where it stands by `change`, a table of what it \
+                 changes: `at`, a place or a unit's id, which its pivot goes to and stays over; \
+                 one of `yaw`, to so many degrees counter-clockwise from looking north, `turn`, by \
+                 so many, and `toward`, to see a place or a unit's id; `height`, of its eye over \
+                 the map's 0; and `tilt`, of the slope it looks down by, 1 at rest and 0 level; \
+                 over `ms`, 0 for at once, of which it speeds up for `ease_in_ms` and slows down \
+                 for `ease_out_ms`, and then toward a unit for `hold_ms` more; a player moves it \
+                 on as it pleases",
+            ),
+            |ctx: &mut Ctx, change: ScriptMap| Self::move_camera(ctx, change),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "stop_camera",
+                &[&[]],
+                "leaves every player's camera over the place it stands at, as it goes to one or \
+                 stays over a unit",
+            ),
+            |ctx: &mut Ctx| ctx.queue(ModeEffect::Camera(CameraChange::STAND)),
         );
     }
 
@@ -1471,6 +1497,16 @@ impl ModeApi {
             fall: ticks(table.fall_ms)?,
             start,
         }))
+    }
+
+    /// Queues the change of the camera that `change` reads as; a table that is none fails the call.
+    fn move_camera(ctx: &Ctx, change: ScriptMap) -> Checked<()> {
+        let change = TomlValue::try_of(&ScriptValue::of(change))
+            .ok()
+            .and_then(|value| value.read::<CameraTable>().ok())
+            .and_then(|table| table.change(ctx.view().rate()))
+            .ok_or_else(|| ModeRefusal::NotACamera.fail())?;
+        ctx.queue(ModeEffect::Camera(change))
     }
 
     /// Queues a change of how teams `a` and `b`, two of the mode's, regard each other.

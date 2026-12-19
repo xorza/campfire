@@ -47,6 +47,8 @@ fn a_report_s_facts_and_screenshot_read_back_from_its_folder() {
             yaw: 1.0 / 3.0,
             pitch: 37.5_f32.to_radians(),
             height: 310.0,
+            tilt: 0.5,
+            level: Some(20.0),
             place: [100.0, 330.0, 353.999_9],
             forward: [0.1, -0.608_761_4, -0.793_353_3],
         },

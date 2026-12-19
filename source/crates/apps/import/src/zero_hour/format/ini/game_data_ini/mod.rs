@@ -16,6 +16,8 @@ pub(crate) struct GameDataIni {
     /// `CameraPitch` and `CameraYaw`, in degrees.
     pub(crate) camera_pitch: f32,
     pub(crate) camera_yaw: f32,
+    /// `CameraHeight`: how far over the ground it starts at the game's view is.
+    pub(crate) camera_height: f32,
     pub(crate) min_camera_height: f32,
     pub(crate) max_camera_height: f32,
     pub(crate) horizontal_scroll: f32,
@@ -234,6 +236,7 @@ impl Default for GameDataIni {
             },
             camera_pitch: 0.0,
             camera_yaw: 0.0,
+            camera_height: 0.0,
             min_camera_height: 100.0,
             max_camera_height: 300.0,
             horizontal_scroll: 1.0,
@@ -474,6 +477,7 @@ impl GameDataIni {
                         let field = match word {
                             "camerapitch" => &mut self.camera_pitch,
                             "camerayaw" => &mut self.camera_yaw,
+                            "cameraheight" => &mut self.camera_height,
                             "mincameraheight" => &mut self.min_camera_height,
                             "maxcameraheight" => &mut self.max_camera_height,
                             "horizontalscrollspeedfactor" => &mut self.horizontal_scroll,

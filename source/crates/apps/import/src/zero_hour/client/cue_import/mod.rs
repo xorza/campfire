@@ -146,6 +146,7 @@ impl CueImport {
             teams: file.teams,
             regards: file.regards,
             lists: file.lists,
+            camera: file.camera,
         }
     }
 

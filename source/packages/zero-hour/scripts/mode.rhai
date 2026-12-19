@@ -319,6 +319,10 @@ fn start_map_scripts(ctx) {
     let ends = [];
     ends.pad(data.get("sounds").len(), 0);
     ctx.state.map_sound_ends = ends;
+    let camera = data.get("camera");
+    if camera != () {
+        ctx.move_camera(camera_table(camera));
+    }
     // A map of players plays only the music its scripts set (`doMusicTrackChange`).
     if rows != () {
         ctx.stop_music(0);
@@ -365,6 +369,7 @@ fn run_map_scripts(ctx) {
         ends: ctx.state.map_sound_ends,
         music: ctx.state.map_music,
         music_from: ctx.state.map_music_from,
+        camera_ends: (),
     };
     let scripts = data.get("scripts");
     if ctx.state.map_teams_created {
@@ -408,6 +413,9 @@ fn run_map_scripts(ctx) {
     ctx.state.map_sound_ends = run.ends;
     ctx.state.map_music = run.music;
     ctx.state.map_music_from = run.music_from;
+    if run.camera_ends != () {
+        ctx.state.map_camera_ends = run.camera_ends;
+    }
     // The kept units, as many as the map's teams the scripts name place, are written back only
     // by a frame that read and changed them (`map_kept`).
     if run.kept_changed {
@@ -813,6 +821,33 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 }
                 "camera_fade_saturate" => {
                     map_fade(ctx, FadeBlend::Saturate, params);
+                }
+                // A move, a turn, a zoom or a pitch, as the import makes a change of each; none of a
+                // waypoint the map lacks (campaign.md, A scene's camera is converted to meters and
+                // degrees).
+                "camera" => {
+                    let change = params.at(0);
+                    if change.get("lost") == () {
+                        this.map_camera(ctx, change, camera_table(change));
+                    }
+                }
+                // Toward the unit, and on it for its hold (`rotateCameraTowardObject`).
+                "camera_look_toward_object" => {
+                    if this.map_holds(ctx, map, params.at(0)) {
+                        let change = params.at(1);
+                        let table = camera_table(change);
+                        table["toward"] = this.map_holder(ctx, map, params.at(0)).id;
+                        this.map_camera(ctx, change, table);
+                    }
+                }
+                // (`setCameraLock`, `SET_CAMERA_LOCK_NONE`)
+                "camera_follow_named" => {
+                    if this.map_holds(ctx, map, params.at(0)) {
+                        ctx.move_camera(#{ at: this.map_holder(ctx, map, params.at(0)).id });
+                    }
+                }
+                "camera_stop_follow" => {
+                    ctx.stop_camera();
                 }
                 // A sound the package made, heard by everyone as the original plays it to each
                 // local player (`doPlaySoundEffect`).
@@ -1257,6 +1292,15 @@ fn map_condition(ctx, map, condition) {
             }
             ended
         }
+        // No move, turn, zoom or pitch runs (`isCameraMovementFinished`).
+        "camera_movement_finished" => {
+            for end in this.camera_ends ?? ctx.state.map_camera_ends {
+                if this.frame < end {
+                    return false;
+                }
+            }
+            true
+        }
         // The music the scripts set last is of the name, and played through as often
         // (`hasMusicTrackCompleted`).
         "music_track_has_completed" => {
@@ -1565,6 +1609,47 @@ fn map_fade(ctx, blend, params) {
         hold_ms: params.at(3),
         fall_ms: params.at(4),
     });
+}
+
+// The table `move_camera` takes of `change`, an entry of the map's data: its points of the ground at
+// height 0, as the camera stands over the ground there.
+fn camera_table(change) {
+    let table = #{};
+    for part in ["at", "toward"] {
+        let point = change.get(part);
+        if point != () {
+            table[part] = vector(point.at(0), 0, point.at(1));
+        }
+    }
+    for part in ["yaw", "turn", "height", "tilt", "ms", "hold_ms", "ease_in_ms", "ease_out_ms"] {
+        let value = change.get(part);
+        if value != () {
+            table[part] = value;
+        }
+    }
+    table
+}
+
+// Changes the camera by `table`, made of the map's `change`, and writes down the frame each of what
+// it changes ends at, the next at the soonest, of the frame's run `this`: its place or its facing,
+// its height, and its tilt.
+fn map_camera(ctx, change, table) {
+    ctx.move_camera(table);
+    let frames = ((change.get("ms") + (change.get("hold_ms") ?? 0)) * 30 + 999) / 1000;
+    let end = this.frame + max(frames, 1);
+    if this.camera_ends == () {
+        this.camera_ends = ctx.state.map_camera_ends;
+        this.camera_ends.pad(3, 0);
+    }
+    if "at" in table || "toward" in table || "turn" in table {
+        this.camera_ends[0] = end;
+    }
+    if "height" in table {
+        this.camera_ends[1] = end;
+    }
+    if "tilt" in table {
+        this.camera_ends[2] = end;
+    }
 }
 
 // The living unit that holds the name `named` gives, of the frame's run `this`, as `map_holder`

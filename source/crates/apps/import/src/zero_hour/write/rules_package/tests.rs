@@ -8,6 +8,7 @@ use campfire_values::{Number, Share, Stat};
 
 use super::*;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::map::map_scripts::scene_stage::SceneStage;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::stages::skirmish_ai_file::ai_script::AiCall;
@@ -438,7 +439,8 @@ fn the_bot_and_the_mode_run_each_kind_the_import_counts_as_run() {
     for kind in AiCall::RUN {
         assert!(bot.contains(&format!("\"{kind}\"")), "{kind}");
     }
-    for kind in MapScripts::RUN.map(|kind| kind.name) {
+    let camera = [MapScripts::CAMERA, SceneStage::WATCH];
+    for kind in MapScripts::RUN.iter().map(|kind| kind.name).chain(camera) {
         assert!(mode.contains(&format!("\"{kind}\"")), "{kind}");
     }
     // A kind neither names is none of them.

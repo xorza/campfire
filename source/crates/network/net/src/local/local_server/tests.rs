@@ -31,13 +31,14 @@ use campfire_host::UnixClock;
 use campfire_host::{ReceivedTick, ShownTick};
 use campfire_net_connection::Connect;
 use campfire_protocol::internals::TestKey;
-use campfire_protocol::{Entropy, Outcome, SessionLog};
+use campfire_protocol::{Entropy, Outcome, PlayerSlotPlan, SessionLog};
 use campfire_runner::{Replay, SessionWorld, TermsError};
 use campfire_sim::{MatchRate, SimTick, SimWorld};
 use campfire_store::internals::TestDir;
-use campfire_test_packages::TestMode;
+use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_values::TeamSet;
 
+use crate::local::local_server::opened_server::OpenedServer;
 use crate::local::local_server::{
     LocalLobby, LocalReplay, LocalServer, LocalServerSetup, LocalSession,
 };
@@ -376,4 +377,48 @@ fn a_client_plays_a_local_server_which_publishes_the_log_as_it_drops() {
     assert!(pace.is_paused());
     assert_eq!(next(&watcher), end);
     drop(server);
+}
+
+#[test]
+fn a_local_player_plays_the_first_person_of_a_map_of_players() {
+    // The hooks arena declares Alpha, no one's, then Bravo and Charlie, a person's each: the player
+    // takes Bravo, and Charlie stays open, as both do when the client watches; no one's is a bot's.
+    let mut tree = PackageTree::of(TestMode::Hooks);
+    let person = |name: &str, team: &str| {
+        format!("\n[[players]]\nname = \"{name}\"\nteam = \"{team}\"\nplays = \"person\"\n")
+    };
+    let players = format!(
+        "\n[[players]]\nname = \"Alpha\"\nteam = \"a\"\n{}{}",
+        person("Bravo", "a"),
+        person("Charlie", "b")
+    );
+    tree.edit("modes/hooks/map/arena/map.toml", Edit::Append(&players));
+    let packages = Arc::new(tree.packages());
+    let test_dir = TestDir::new();
+    let os = Os {
+        clock: UnixClock::manual(TestKey::NOW),
+        entropy: Entropy::Fixed(7),
+    };
+    let opened = OpenedServer::open(&test_dir.path("data"), &packages, os).unwrap();
+    let plans = |role| {
+        let lobby = LocalLobby {
+            bots: Vec::new(),
+            role,
+            options: Vec::new(),
+            player_slot_picks: Vec::new(),
+            teams: Vec::new(),
+        };
+        let lobby = lobby.open(&[], &packages, &opened.server, &opened.dir);
+        lobby.unwrap().terms().player_slots.clone()
+    };
+    let [bot, open, player] = [
+        PlayerSlotPlan::Bot,
+        PlayerSlotPlan::Open,
+        PlayerSlotPlan::Player,
+    ];
+    assert_eq!(plans(JoinRole::Play), [bot, player, open]);
+    let watch = JoinRole::Watch {
+        teams: TeamSet::ALL,
+    };
+    assert_eq!(plans(watch), [bot, open, open]);
 }

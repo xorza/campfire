@@ -234,6 +234,8 @@ fn a_report_names_its_mode_its_map_and_its_data_directory() {
         yaw: 0.25,
         pitch: 1.0,
         height: 24.0,
+        tilt: 1.0,
+        level: None,
         place: [3.5, 24.0, 12.0],
         forward: [0.0, -0.84, -0.54],
     };

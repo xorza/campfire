@@ -55,6 +55,8 @@ fn a_report_tables_the_units_its_match_held_at_its_tick() {
             yaw: 0.0,
             pitch: 1.0,
             height: 24.0,
+            tilt: 1.0,
+            level: None,
             place: [0.0; 3],
             forward: [0.0; 3],
         },

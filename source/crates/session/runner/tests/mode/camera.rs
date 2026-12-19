@@ -1,0 +1,112 @@
+use campfire_common::Tick;
+use campfire_script::CapabilityRefusal;
+
+use super::*;
+
+#[test]
+fn a_mode_moves_the_camera_and_one_change_it_cannot_make_fails() {
+    // The test mode runs 10 ticks a second, so a tick is 100 ms.
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    if value == "go" {
+        ctx.move_camera(#{
+            at: vector(1, 0, 2),
+            toward: vector(3, 0, 4),
+            height: 30,
+            tilt: num(1) / 2,
+            ms: 450,
+            ease_in_ms: 50,
+            ease_out_ms: 150,
+        });
+        ctx.move_camera(#{ at: 7, yaw: 90 });
+        ctx.move_camera(#{ turn: -90, ms: 100 });
+        ctx.move_camera(#{ toward: 7, ms: 100, hold_ms: 250 });
+        ctx.stop_camera();
+    } else if value == "nothing" {
+        ctx.move_camera(#{ ms: 100 });
+    } else if value == "two" {
+        ctx.move_camera(#{ yaw: 1, turn: 1 });
+    } else if value == "held" {
+        ctx.move_camera(#{ toward: vector(1, 0, 2), hold_ms: 100 });
+    } else if value == "eased" {
+        ctx.move_camera(#{ tilt: 1, ms: 100, ease_in_ms: 60, ease_out_ms: 60 });
+    } else if value == "nobody" {
+        ctx.move_camera(#{ at: -1 });
+    } else if value == "odd" {
+        ctx.move_camera(#{ roll: 1 });
+    }
+}
+"#;
+    let tree = mode_packages(&format!("{script}{PICKING}"));
+    let mut game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    let entity = game.match_entity().unwrap();
+    // The match holds no camera until its scripts first move it.
+    assert_eq!(game.get::<MatchCamera>(entity), None);
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "go"))]);
+    let tick = Tick::new(game.resource::<SimTick>().start().get() - 1);
+    let point = |x, z| CameraSpot::Point(Vec3::new(Num::int(x), Num::ZERO, Num::int(z)));
+    let unit = CameraSpot::Unit(StableId::from_int(7).unwrap());
+    let none = CameraChange {
+        place: None,
+        facing: None,
+        height: None,
+        tilt: None,
+        span: CameraSpan {
+            lasts: Ticks::ZERO,
+            ease_in: Ticks::ZERO,
+            ease_out: Ticks::ZERO,
+        },
+    };
+    let over = |lasts, ease_in, ease_out| {
+        let [lasts, ease_in, ease_out] = [lasts, ease_in, ease_out].map(Ticks::new);
+        CameraSpan {
+            lasts,
+            ease_in,
+            ease_out,
+        }
+    };
+    let camera = game.get::<MatchCamera>(entity).unwrap();
+    let given: Vec<_> = (camera.log().since(0))
+        .map(|given| (given.tick, given.value))
+        .collect();
+    // 450 ms are 5 ticks, 150 are 2, and 50 are 1; 250 are 3.
+    let changes = [
+        CameraChange {
+            place: Some(CameraPlace::Spot(point(1, 2))),
+            facing: Some(CameraFacing::Toward {
+                spot: point(3, 4),
+                hold: Ticks::ZERO,
+            }),
+            height: Some(Num::int(30)),
+            tilt: Some(Num::HALF),
+            span: over(5, 1, 2),
+        },
+        CameraChange {
+            place: Some(CameraPlace::Spot(unit)),
+            facing: Some(CameraFacing::Yaw(Num::int(90))),
+            ..none
+        },
+        CameraChange {
+            facing: Some(CameraFacing::Turn(Num::int(-90))),
+            span: over(1, 0, 0),
+            ..none
+        },
+        CameraChange {
+            facing: Some(CameraFacing::Toward {
+                spot: unit,
+                hold: Ticks::new(3),
+            }),
+            span: over(1, 0, 0),
+            ..none
+        },
+        CameraChange::STAND,
+    ];
+    assert_eq!(given, changes.map(|change| (tick, change)));
+    // A change of nothing, two turns, a point held in view, eases longer than their change, a unit
+    // of no id, and a part there is none of fail, and change nothing.
+    let probes = ["nothing", "two", "held", "eased", "nobody", "odd"];
+    Mode::tick_inputs(&mut game, &probes.map(|value| (0, input("probe", value))));
+    let refused = probes.map(|_| FailureKind::Api(ModeRefusal::NotACamera.refused()));
+    assert_eq!(Mode::failures(&mut game), refused);
+    assert_eq!(game.get::<MatchCamera>(entity).unwrap().log().given(), 5);
+}

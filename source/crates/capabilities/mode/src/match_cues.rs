@@ -1,5 +1,3 @@
-use std::collections::VecDeque;
-
 use bevy_ecs::change_detection::Mut;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
@@ -17,22 +15,13 @@ use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::mode_sound_id::ModeSoundId;
+use crate::recent_log::RecentLog;
 
 /// The cues the mode's scripts gave, on the match's entity from its spawn, which every client
-/// receives as they change and plays each new one of once (03-game-scripting.md, A cue plays once):
-/// how many the match gave, and its last ones, each with the tick it was given at.
+/// receives as they change and plays each new one of once (03-game-scripting.md, A cue plays once).
+/// Its log holds the cues of a few ticks of a mode's busiest scripts.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MatchCues {
-    given: u64,
-    /// The latest last, at most `RECENT`.
-    recent: VecDeque<GivenCue>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct GivenCue {
-    cue: Cue,
-    tick: Tick,
-}
+pub struct MatchCues(RecentLog<Cue, 32>);
 
 /// What a cue plays for every player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,10 +52,6 @@ pub enum MinimapMark {
 }
 
 impl MatchCues {
-    /// The most cues it holds, which a client that receives it seldom plays the last of: the cues
-    /// of a few ticks of a mode's busiest scripts.
-    pub const RECENT: usize = 32;
-
     /// The cues of the match of `world`.
     pub(crate) fn of_match(world: &mut World) -> Mut<'_, Self> {
         let entity = world.match_entity();
@@ -75,35 +60,13 @@ impl MatchCues {
         cues.expect("a match holds its cues from its spawn")
     }
 
-    /// Holds `cue`, given at `tick`, as the latest, the oldest it holds going past `RECENT`.
+    /// Gives `cue` at `tick`.
     pub(crate) fn give(&mut self, cue: Cue, tick: Tick) {
-        if self.recent.len() == Self::RECENT {
-            self.recent.pop_front();
-        }
-        self.recent.push_back(GivenCue { cue, tick });
-        self.given += 1;
+        self.0.give(cue, tick);
     }
 
-    /// How many cues the match gave.
-    pub const fn given(&self) -> u64 {
-        self.given
-    }
-
-    /// How many cues the match gave before `tick`, those it no longer holds among them.
-    pub fn given_before(&self, tick: Tick) -> u64 {
-        let later = self.recent.iter().rev();
-        let later = later.take_while(|given| given.tick >= tick).count();
-        self.given - u64::try_from(later).expect("as many as it holds at most")
-    }
-
-    /// The cues the match gave after its first `played`, the oldest first: those it still holds,
-    /// none for `played` at its count or past it.
-    pub fn since(&self, played: u64) -> impl ExactSizeIterator<Item = Cue> + '_ {
-        let new = self.given.saturating_sub(played);
-        let held = usize::try_from(new).map_or(self.recent.len(), |new| new.min(self.recent.len()));
-        self.recent
-            .range(self.recent.len() - held..)
-            .map(|given| given.cue)
+    pub const fn log(&self) -> &RecentLog<Cue, 32> {
+        &self.0
     }
 }
 
@@ -111,21 +74,15 @@ impl SimComponent for MatchCues {
     const NAME: &'static str = "mode.cues";
     type Host = MatchEntity;
 
-    // No more cues held than given, nor than `RECENT`, in the order of their ticks, each of a sound of the mode's and of a place
-    // within the world's bound.
+    // Each cue of a sound of the mode's and of a place within the world's bound.
     fn check(&self, world: &World, _: Entity) -> bool {
         let sounds = world.resource::<MatchNames>().count::<ModeSoundId>();
-        self.recent.len() <= Self::RECENT
-            && self.recent.iter().is_sorted_by_key(|given| given.tick)
-            && u64::try_from(self.recent.len()).is_ok_and(|held| held <= self.given)
-            && self.recent.iter().all(|given| match &given.cue {
-                Cue::Sound { sound, at } => {
-                    sound.index() < sounds && at.is_none_or(Vec3::within_bound)
-                }
-                Cue::Speech(sound) | Cue::StopSound(sound) => sound.index() < sounds,
-                Cue::StopSilenced => true,
-                Cue::Mark { at, .. } => at.within_bound(),
-            })
+        self.0.holds(|cue| match cue {
+            Cue::Sound { sound, at } => sound.index() < sounds && at.is_none_or(Vec3::within_bound),
+            Cue::Speech(sound) | Cue::StopSound(sound) => sound.index() < sounds,
+            Cue::StopSilenced => true,
+            Cue::Mark { at, .. } => at.within_bound(),
+        })
     }
 }
 
@@ -151,39 +108,5 @@ pub(crate) mod internals {
         pub fn hold(&mut self, cue: Cue, tick: Tick) {
             self.give(cue, tick);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_client_plays_the_cues_past_its_count_that_the_match_still_holds() {
-        let [a, b] = [0, 1].map(|at| Cue::StopSound(ModeSoundId::at(at)));
-        let mut cues = MatchCues::default();
-        assert_eq!(cues.since(0).len(), 0);
-        for (cue, tick) in [(a, 4), (b, 7), (a, 7)] {
-            cues.give(cue, Tick::new(tick));
-        }
-        // Of 3 cues, a client that played 1 plays the 2 after it, the oldest first; one that
-        // played all 3, or more, as a count it holds of an earlier match never is, plays none.
-        assert_eq!(cues.given(), 3);
-        assert_eq!(cues.since(1).collect::<Vec<_>>(), [b, a]);
-        assert_eq!(cues.since(0).collect::<Vec<_>>(), [a, b, a]);
-        assert_eq!(cues.since(3).len(), 0);
-        assert_eq!(cues.since(4).len(), 0);
-        // Before tick 4 it gave none, before 5 to 7 one, and before 8 all 3.
-        let before = [4, 5, 7, 8].map(|tick| cues.given_before(Tick::new(tick)));
-        assert_eq!(before, [0, 1, 1, 3]);
-        // 40 more, 43 in all: the last 32 alone are held, the first 11 gone, so a client that
-        // played 1 plays the 32 it can.
-        for _ in 0..40 {
-            cues.give(b, Tick::new(9));
-        }
-        assert_eq!(cues.given(), 43);
-        assert_eq!(cues.since(1).len(), MatchCues::RECENT);
-        assert_eq!(cues.given_before(Tick::new(9)), 11);
-        assert_eq!(cues.since(40).collect::<Vec<_>>(), [b, b, b]);
     }
 }

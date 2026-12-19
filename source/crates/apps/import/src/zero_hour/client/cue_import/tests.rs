@@ -23,6 +23,7 @@ fn file(sounds: &[&str], music: &[&str], captions: &[&str]) -> MapScriptsFile<Sc
         teams: Vec::new(),
         regards: Vec::new(),
         lists: Vec::new(),
+        camera: None,
     }
 }
 

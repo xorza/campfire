@@ -4,7 +4,7 @@ use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::map::chunk_file::ChunkFile;
 use crate::zero_hour::format::map::chunk_reader::{ChunkReader, RawChunk};
 use crate::zero_hour::format::map::error::{Chunk, MapReadError};
-use crate::zero_hour::format::map::map_script_list::script_param::ScriptParam;
+use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
 
 /// A script, as `Script::ParseScript` reads one: its name, its flags, the seconds between two of
 /// its evaluations, 0 for every frame, its conditions, a list of lists any one of which holds when
@@ -46,6 +46,36 @@ impl From<UnnamedCall> for MapReadError {
 pub(crate) struct MapScriptCall {
     pub(crate) kind: String,
     pub(crate) params: Vec<ScriptParam>,
+}
+
+impl MapScriptCall {
+    /// The call with the parameters that its kind gained since its map was saved, each 0, as
+    /// `ScriptAction::ReadActionDataChunk` heals an action of the camera's of an old file: the
+    /// eases of its time, and whether a turn goes the other way round.
+    fn completed(mut self) -> Self {
+        use ParamType::{Boolean, Percent, Real};
+        let gained: &[ParamType] = match (self.kind.as_str(), self.params.len()) {
+            ("CAMERA_MOD_SET_FINAL_ZOOM" | "CAMERA_MOD_SET_FINAL_PITCH", 1) => &[Percent, Percent],
+            (
+                "MOVE_CAMERA_TO" | "MOVE_CAMERA_ALONG_WAYPOINT_PATH" | "CAMERA_LOOK_TOWARD_OBJECT",
+                3,
+            )
+            | ("RESET_CAMERA" | "ZOOM_CAMERA" | "PITCH_CAMERA" | "ROTATE_CAMERA", 2) => {
+                &[Real, Real]
+            }
+            ("CAMERA_LOOK_TOWARD_WAYPOINT", 2) => &[Real, Real, Boolean],
+            ("CAMERA_LOOK_TOWARD_WAYPOINT", 4) => &[Boolean],
+            _ => &[],
+        };
+        self.params
+            .extend(gained.iter().map(|&kind| ScriptParam::Value {
+                kind,
+                int: 0,
+                real: 0.0,
+                text: String::new(),
+            }));
+        self
+    }
 }
 
 impl MapScript {
@@ -144,9 +174,48 @@ impl MapScript {
             .map(|_| ScriptParam::read(&mut body))
             .collect::<Result<_, _>>()?;
         body.ended(kind)?;
-        Ok(Some(MapScriptCall {
+        let call = MapScriptCall {
             kind: latin_1::text(name),
             params,
-        }))
+        };
+        Ok(Some(call.completed()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_files_camera_action_gains_its_eases_and_any_other_call_stays() {
+        use ParamType::{Boolean, Int, Percent, Real};
+        // Each kind at each count it was saved with, and what it gains: nothing at its whole count,
+        // or at one the game does not heal.
+        let cases: [(&str, usize, &[ParamType]); 9] = [
+            ("MOVE_CAMERA_TO", 3, &[Real, Real]),
+            ("MOVE_CAMERA_TO", 5, &[]),
+            ("MOVE_CAMERA_TO", 2, &[]),
+            ("PITCH_CAMERA", 2, &[Real, Real]),
+            ("CAMERA_MOD_SET_FINAL_ZOOM", 1, &[Percent, Percent]),
+            ("CAMERA_LOOK_TOWARD_WAYPOINT", 2, &[Real, Real, Boolean]),
+            ("CAMERA_LOOK_TOWARD_WAYPOINT", 4, &[Boolean]),
+            ("CAMERA_LOOK_TOWARD_OBJECT", 3, &[Real, Real]),
+            ("SET_TIMER", 2, &[]),
+        ];
+        let value = |kind, int| ScriptParam::Value {
+            kind,
+            int,
+            real: 0.0,
+            text: String::new(),
+        };
+        for (kind, count, gained) in cases {
+            let held = vec![value(Int, 7); count];
+            let call = MapScriptCall {
+                kind: kind.to_owned(),
+                params: held.clone(),
+            };
+            let whole = [held, gained.iter().map(|&of| value(of, 0)).collect()].concat();
+            assert_eq!(call.completed().params, whole, "{kind} of {count}");
+        }
     }
 }

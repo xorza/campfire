@@ -1,12 +1,14 @@
 use std::f32::consts::FRAC_PI_2;
 
-use campfire_units::MapPoint;
+use campfire_units::{Ground, MapPoint};
 
 use super::*;
+use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::map::error::Chunk;
 use crate::zero_hour::format::map::map_script_list::ScriptGroup;
 use crate::zero_hour::format::map::map_script_list::map_script::UnnamedCall;
 use crate::zero_hour::format::map::team_template::{TeamScripts, TeamUnits};
+use crate::zero_hour::map::map_scripts::scene_stage::StageWaypoint;
 
 /// A supply box's money, `ValuePerSupplyBox` of `GameData.ini`.
 const BOX: NonZeroU32 = NonZeroU32::new(75).unwrap();
@@ -134,7 +136,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
     let mut slow = script(
         "Slow",
         vec![vec![destroyed_side]],
-        vec![call("MOVE_CAMERA_TO", Vec::new())],
+        vec![call("SET_CAVE_INDEX", Vec::new())],
     );
     slow.delay_s = 2;
     slow.normal = false;
@@ -175,6 +177,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -201,7 +204,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
     assert_eq!(
         file.scripts[0].actions,
         [CallEntry {
-            kind: "move_camera_to".to_owned(),
+            kind: "set_cave_index".to_owned(),
             params: Vec::new(),
         }]
     );
@@ -235,7 +238,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
     assert_eq!(
         converted.not_run,
         BTreeSet::from([
-            "move_camera_to".to_owned(),
+            "set_cave_index".to_owned(),
             "player_all_destroyed".to_owned()
         ])
     );
@@ -259,6 +262,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     // Of no civilian side, the last side left is kept, and no copy is made.
     let one = [
@@ -314,6 +318,7 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     let values = [20_000, 150, 1, 0, -5];
     let sets = values.map(|value| {
@@ -437,6 +442,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     let converted = MapScripts::of_skirmish(&sides, names).unwrap();
     let file = converted.file.unwrap();
@@ -554,6 +560,7 @@ fn the_audio_and_the_captions_take_their_places_and_their_units() {
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     let file = MapScripts::of_skirmish(&sides, names)
         .unwrap()
@@ -672,6 +679,7 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     for action in refused {
         let sides = [side(
@@ -751,6 +759,7 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -886,6 +895,7 @@ fn flags_subroutines_and_regards_take_their_places() {
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     let converted = MapScripts::of_sides(&sides(0), &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -1045,6 +1055,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     assert_eq!(
         MapScripts::object_types(&sides, true),
@@ -1237,6 +1248,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         named_types: &BTreeMap::new(),
         delivers: &BTreeSet::from(["Plane".to_owned()]),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.no_type, BTreeSet::from(["Ghost".to_owned()]));
@@ -1418,6 +1430,7 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
         named_types: &named_types,
         delivers: &BTreeSet::new(),
         rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
     };
     let converted = MapScripts::of_sides(&sides, &players, names).unwrap();
     assert_eq!(converted.not_run, BTreeSet::new());
@@ -1481,4 +1494,111 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
             vec![of_team(), in_area(0)],
         ]
     );
+}
+
+#[test]
+fn a_script_s_camera_is_its_changes_and_a_persons_match_starts_over_its_place() {
+    // Of the list's calls: a move to a waypoint, its look joined to it; a watch of the car; a move
+    // to a waypoint the map lacks; and a look of no move before it but the watch, not run.
+    let at = |name: &str| param(ParamType::Waypoint, 0, name);
+    let times = |first: ScriptParam| {
+        let mut params = vec![first, real(2.0)];
+        params.extend([0.0; 3].map(real));
+        params
+    };
+    let watched = vec![
+        param(ParamType::Unit, 0, "Car"),
+        real(1.0),
+        real(0.5),
+        real(0.0),
+        real(0.0),
+    ];
+    let actions = vec![
+        call("MOVE_CAMERA_TO", times(at("Gate"))),
+        call("CAMERA_MOD_LOOK_TOWARD", vec![at("InitialCameraPosition")]),
+        call("CAMERA_LOOK_TOWARD_OBJECT", watched),
+        call("MOVE_CAMERA_TO", times(at("Gone"))),
+        call("CAMERA_MOD_LOOK_TOWARD", vec![at("Gate")]),
+    ];
+    let scene = script("Scene", Vec::new(), actions);
+    let sides = [side(
+        "The_Player",
+        "FactionAmerica",
+        vec![scene],
+        Vec::new(),
+    )];
+    let place = |name: &str, x: i64| StageWaypoint {
+        name: name.to_owned(),
+        at: [Num::int(x), Num::ZERO],
+        next: None,
+    };
+    let waypoints = vec![place("InitialCameraPosition", 5), place("Gate", 7)];
+    let stage = SceneStage::new(Ground::default(), waypoints, &GameDataIni::default());
+    let objects = BTreeSet::new();
+    let converted = |plays| {
+        let players = [MapPlayerData {
+            name: "The_Player".to_owned(),
+            team: DeclaredName::new("player_1").unwrap(),
+            plays,
+            picks: BTreeMap::new(),
+        }];
+        let names = ScriptNames {
+            units: &[],
+            objects: &objects,
+            box_value: BOX,
+            music_fade_ms: FADE_MS,
+            teams: &[],
+            templates: &[],
+            waypoints: &[],
+            areas: &[],
+            types: &BTreeMap::new(),
+            named_types: &BTreeMap::new(),
+            delivers: &BTreeSet::new(),
+            rules: &RulesNames::default(),
+            stage: &stage,
+        };
+        MapScripts::of_sides(&sides, &players, names).unwrap()
+    };
+    let person = converted(MapPlays::Person);
+    let file = person.file.unwrap();
+    let start = CameraEntry {
+        at: Some([Num::int(5), Num::ZERO]),
+        ..CameraEntry::default()
+    };
+    assert_eq!(file.camera, Some(start));
+    assert_eq!(converted(MapPlays::Nobody).file.unwrap().camera, None);
+    let change = |entry| MapParam::Camera(Box::new(entry));
+    let entry = |kind: &str, params| CallEntry {
+        kind: kind.to_owned(),
+        params,
+    };
+    let moved = CameraEntry {
+        at: Some([Num::int(7), Num::ZERO]),
+        toward: Some([Num::int(5), Num::ZERO]),
+        ms: 2000,
+        ..CameraEntry::default()
+    };
+    let watch = CameraEntry {
+        ms: 1000,
+        hold_ms: 500,
+        ..CameraEntry::default()
+    };
+    let car = MapParam::Unit(UnitPlace {
+        name: 0,
+        unit: None,
+    });
+    let gone = MapParam::Lost(LostName {
+        lost: "Gone".to_owned(),
+    });
+    assert_eq!(
+        file.scripts[0].actions,
+        [
+            entry("camera", vec![change(moved)]),
+            entry("camera_look_toward_object", vec![car, change(watch)]),
+            entry("camera", vec![gone]),
+            entry("camera_mod_look_toward", Vec::new()),
+        ]
+    );
+    let not_run = BTreeSet::from(["camera_mod_look_toward".to_owned()]);
+    assert_eq!(person.not_run, not_run);
 }

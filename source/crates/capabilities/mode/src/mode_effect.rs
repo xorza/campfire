@@ -13,6 +13,7 @@ use campfire_units::{SpawnAt, Spawner, UnitsWorld};
 use campfire_values::{ActionId, Rank, Relation, Share, Team, UnitType};
 
 use crate::bounty_share::BountyShare;
+use crate::match_camera::{CameraChange, MatchCamera};
 use crate::match_caption::MatchCaption;
 use crate::match_cues::{Cue, MatchCues};
 use crate::match_end::MatchResult;
@@ -96,6 +97,8 @@ pub(crate) enum ModeEffect {
     Caption(MatchCaption),
     /// The match's fade, in place of any.
     Fade(MatchFade),
+    /// A change of every player's camera.
+    Camera(CameraChange),
 }
 
 /// Actions a grant puts in one slot kind of a unit, after the slots of that kind it has.
@@ -224,6 +227,7 @@ impl Effect for ModeEffect {
             Self::Music(music) => put_on_match(world, music),
             Self::Caption(caption) => put_on_match(world, caption),
             Self::Fade(fade) => put_on_match(world, fade),
+            Self::Camera(change) => MatchCamera::give(world, change, now),
         }
     }
 }

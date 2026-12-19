@@ -31,8 +31,9 @@ impl ReportFile {
     pub const MAX_LEN: usize = 1 << 20;
 }
 
-/// A report's camera: its rig's pivot on the ground, yaw and pitch in radians, and height,
-/// which put it back exactly, and for a reader its place and its forward in the world
+/// A report's camera: its rig's pivot on the ground, yaw and pitch in radians, height, the share of
+/// its pitch's slope it looks down by, and its pivot's level where a scene gave it one, which put
+/// it back exactly, and for a reader its place and its forward in the world
 /// (02-engine-core.md, The camera is the rig's state).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +42,8 @@ pub struct ReportCamera {
     pub yaw: f32,
     pub pitch: f32,
     pub height: f32,
+    pub tilt: f32,
+    pub level: Option<f32>,
     pub place: [f32; 3],
     pub forward: [f32; 3],
 }

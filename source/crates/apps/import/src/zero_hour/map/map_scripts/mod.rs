@@ -22,11 +22,13 @@ use crate::zero_hour::format::map::map_side::MapSide;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::map::map_players::MapPlayers;
+use crate::zero_hour::map::map_scripts::scene_stage::{CameraEntry, SceneCall, SceneStage};
 use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
 use crate::zero_hour::rules::rules_names::RulesNames;
 
+pub(crate) mod scene_stage;
 pub(crate) mod script_cues;
 
 /// The scripts a match of a map runs, as its data file holds them, in the order a frame runs them,
@@ -34,8 +36,9 @@ pub(crate) mod script_cues;
 /// units, what they play and show, as `C`, `ScriptCues` as the import reads them, then `NamedCues`,
 /// what the package made of them; the map's teams they name, by their first use; and how each of
 /// the map's players regards each, by their places, as the original's `Relationship` numbers it,
-/// none on a map of no players (campaign.md, A side's regard is its own); and the lists of unit
-/// types they fill (campaign.md, A list of types is filled as its scripts run).
+/// none on a map of no players (campaign.md, A side's regard is its own); the lists of unit
+/// types they fill (campaign.md, A list of types is filled as its scripts run); and where the
+/// camera of a match of a person's starts, none where the map names no place for it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct MapScriptsFile<C> {
     pub(crate) scripts: Vec<ScriptEntry>,
@@ -51,6 +54,8 @@ pub(crate) struct MapScriptsFile<C> {
     pub(crate) regards: Vec<Vec<i64>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) lists: Vec<TypeListEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) camera: Option<CameraEntry>,
 }
 
 /// A script: its name, its group's place among the file's groups, none outside a group, its
@@ -114,7 +119,7 @@ pub(crate) struct CallEntry {
 /// map's markers of `area`, a table `{ area = <place> }`; a kind of `KindOf`, by its tag, a table
 /// `{ tag = "<tag>" }`; a list of unit types, by its place among the file's lists, a table `{ list
 /// = <place> }`, and a type in one, by its place among every list's, a table `{ member = <place>
-/// }`; a point of the engine's ground, a table `{ point = [<x>, <z>] }`, its height dropped; an
+/// }`; a change of the camera's, a table of `move_camera`'s; a point of the engine's ground, a table `{ point = [<x>, <z>] }`, its height dropped; an
 /// angle, a decimal of degrees from `x`; a path's label, a table `{ path = "<label>" }`; a unit
 /// type, a table `{ unit_type = "<type>" }`; a name of nothing of the map, as the original names
 /// it, a table `{ lost = "<name>" }`, which names no place; or the places of the script and the
@@ -140,6 +145,7 @@ pub(crate) enum MapParam {
     Type(TypeName),
     Lost(LostName),
     Script(ScriptPlaces),
+    Camera(Box<CameraEntry>),
 }
 
 /// A unit's name: its place among the names the map's scripts give units, as the mode keeps the
@@ -310,8 +316,8 @@ pub(crate) struct RunKind {
 /// the order of their markers, the unit type the package made of each template the scripts create
 /// or a team brings, by its name, none of one it made none of, the name of the unit type each
 /// template they only name would take, whether the package makes it or not, those of them that
-/// deliver their payload from the air, the template of each of the map's teams, and the tags of the
-/// rules package.
+/// deliver their payload from the air, the template of each of the map's teams, the tags of the
+/// rules package, and what the scripts move the camera over.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScriptNames<'a> {
     pub(crate) units: &'a [PlacedUnitData],
@@ -326,6 +332,7 @@ pub(crate) struct ScriptNames<'a> {
     pub(crate) named_types: &'a BTreeMap<String, DeclaredName>,
     pub(crate) delivers: &'a BTreeSet<String>,
     pub(crate) rules: &'a RulesNames,
+    pub(crate) stage: &'a SceneStage,
 }
 
 /// A name of a script, a group or a counter of one list: whether its list is the first
@@ -369,6 +376,7 @@ struct Resolve<'a> {
     members: BTreeMap<(&'a str, &'a str), usize>,
     delivers: &'a BTreeSet<String>,
     rules: &'a RulesNames,
+    stage: &'a SceneStage,
     names: BTreeMap<&'a str, usize>,
     scripts: BTreeMap<ListName<'a>, usize>,
     groups: BTreeMap<ListName<'a>, usize>,
@@ -384,7 +392,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 124] = {
+    pub(crate) const RUN: [RunKind; 127] = {
         use ParamType::{
             Angle, Boolean, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music, ObjectType,
             ObjectTypeList, Point, RadarEventType, Real, Relation, Script, ScriptSubroutine, Side,
@@ -439,6 +447,7 @@ impl MapScripts {
             kind("has_finished_speech", &[Dialog]),
             kind("has_finished_audio", &[Sound]),
             kind("music_track_has_completed", &[Music, Int]),
+            kind("camera_movement_finished", &[]),
             kind("named_kill", &[Unit]),
             kind("named_damage", &[Unit, Int]),
             kind("named_delete", &[Unit]),
@@ -458,6 +467,8 @@ impl MapScripts {
             kind("camera_fade_subtract", FADE),
             kind("camera_fade_multiply", FADE),
             kind("camera_fade_saturate", FADE),
+            kind("camera_follow_named", &[Unit, Boolean]),
+            kind("camera_stop_follow", &[]),
             kind("play_sound_effect", &[Sound]),
             kind(Self::VOLUME, &[Sound, Real]),
             kind("audio_restore_volume_type", &[Sound]),
@@ -599,6 +610,11 @@ impl MapScripts {
     /// The action that shows a caption.
     const CAPTION: &str = "show_military_caption";
 
+    /// The action the mode runs for each of the camera's moves but a turn toward a unit, of one
+    /// parameter, the change it makes (campaign.md, A scene's camera is converted to meters and
+    /// degrees).
+    pub(crate) const CAMERA: &str = "camera";
+
     /// The prefix of the actions that set the fade.
     const FADE: &str = "camera_fade_";
 
@@ -614,7 +630,8 @@ impl MapScripts {
     /// whether one was set created, and the unit each name holds, -1 for none, as a unit gone
     /// leaves the list of units alone; whether each type of the lists is in its own; the frame each
     /// sound a condition asked the end of ends at, by its place, 0 for none asked; and the place
-    /// after the music's the scripts set, 0 for none, and the frame it was set at
+    /// after the music's the scripts set, 0 for none, and the frame it was set at; and the frame
+    /// each of the camera's changes of place or facing, of height and of tilt ends at
     /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
     /// prototype's newest instance).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
@@ -642,6 +659,7 @@ impl MapScripts {
             ("map_sound_ends", StateType::IntList),
             ("map_music", StateType::Int),
             ("map_music_from", StateType::Int),
+            ("map_camera_ends", StateType::IntList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -724,6 +742,13 @@ impl MapScripts {
             .collect();
         let mut converted = Self::convert(&lists, players, names)?;
         if let Some(file) = &mut converted.file {
+            let person = players
+                .iter()
+                .any(|player| player.plays == MapPlays::Person);
+            file.camera = (names.stage.start().filter(|_| person)).map(|at| CameraEntry {
+                at: Some(at),
+                ..CameraEntry::default()
+            });
             let side = |player: &MapPlayerData| {
                 let named = sides.iter().find(|side| side.name == player.name);
                 named.expect("a map's player is of its side")
@@ -808,6 +833,7 @@ impl MapScripts {
             members: BTreeMap::new(),
             delivers: names.delivers,
             rules: names.rules,
+            stage: names.stage,
             names: BTreeMap::new(),
             scripts: BTreeMap::new(),
             groups: BTreeMap::new(),
@@ -841,6 +867,7 @@ impl MapScripts {
             teams: Vec::new(),
             regards: Vec::new(),
             lists: type_lists,
+            camera: None,
         };
         for run in lists {
             resolve.copy = run.copy;
@@ -936,8 +963,8 @@ impl MapScripts {
         let conditions = (script.conditions.iter())
             .map(|all| calls(all))
             .collect::<Result<_, _>>()?;
-        let actions = calls(&script.actions)?;
-        let actions_false = calls(&script.actions_false)?;
+        let actions = self.actions(&script.actions, &script.name, resolve)?;
+        let actions_false = self.actions(&script.actions_false, &script.name, resolve)?;
         Ok(ScriptEntry {
             name: script.name.clone(),
             group,
@@ -951,6 +978,45 @@ impl MapScripts {
             actions_false,
             team: Self::condition_team(script, resolve),
         })
+    }
+
+    /// The entries of `calls`, an action list of the script `script`: each as `call` gives it, but
+    /// the camera's moves, each as the change it makes, and those that change the move before them
+    /// left out, as it holds them, or written down as a kind the mode does not run where no move is
+    /// before them.
+    fn actions<'a>(
+        &mut self,
+        calls: &'a [MapScriptCall],
+        script: &str,
+        resolve: &mut Resolve<'a>,
+    ) -> Result<Vec<CallEntry>, MapError> {
+        let mut entries = Vec::with_capacity(calls.len());
+        for (call, scene) in calls.iter().zip(resolve.stage.calls(calls)) {
+            let mut entry = self.call(call, script, resolve)?;
+            match scene {
+                SceneCall::Other => {}
+                SceneCall::Move(change) => {
+                    if entry.kind == SceneStage::WATCH {
+                        entry.params.truncate(1);
+                    } else {
+                        Self::CAMERA.clone_into(&mut entry.kind);
+                        entry.params.clear();
+                    }
+                    entry.params.push(MapParam::Camera(change));
+                }
+                SceneCall::Lost(name) => {
+                    Self::CAMERA.clone_into(&mut entry.kind);
+                    entry.params = vec![MapParam::Lost(LostName { lost: name })];
+                }
+                SceneCall::Folded => continue,
+                SceneCall::Alone => {
+                    self.not_run.insert(entry.kind.clone());
+                    entry.params.clear();
+                }
+            }
+            entries.push(entry);
+        }
+        Ok(entries)
     }
 
     /// The place of the team whose instances `script` runs for: the first team its conditions
@@ -1064,7 +1130,7 @@ impl MapScripts {
         let kind = call.kind.to_ascii_lowercase();
         let sided = |run: &RunKind| run.params.contains(&ParamType::Side);
         let runs = |run: &&RunKind| run.name == kind && !(resolve.players.is_empty() && sided(run));
-        let Some(run) = Self::RUN.iter().find(runs) else {
+        let Some(run) = Self::RUN.iter().chain(&SceneStage::MOVES).find(runs) else {
             self.not_run.insert(kind.clone());
             return Ok(CallEntry {
                 kind,
@@ -1102,7 +1168,7 @@ impl MapScripts {
             };
             params.push(match kind {
                 ParamType::Int => MapParam::Int(i64::from(*int)),
-                ParamType::Real => {
+                ParamType::Real | ParamType::Percent => {
                     MapParam::Decimal(game_float::to_num(*real).map_err(|_| refused())?)
                 }
                 ParamType::Angle => {

@@ -8,8 +8,9 @@ use campfire_interaction::Riders;
 use campfire_math::{Num, Vec3};
 use campfire_mode::internals::ModeWorldInternals;
 use campfire_mode::{
-    CaptionId, Cue, MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult,
-    MinimapMark, MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume,
+    CameraChange, CameraFacing, CameraPlace, CameraSpan, CameraSpot, CaptionId, Cue, MatchCamera,
+    MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult, MinimapMark, MixPart,
+    ModeMusicId, ModeSoundId, ModeWorld, SoundVolume,
 };
 use campfire_script::StateValue;
 use campfire_sim::{Position, SimWorld, StableId};
@@ -836,6 +837,153 @@ fn a_maps_scripts_send_a_team_against_an_area_and_know_whom_it_sees_and_strikes(
 }
 
 #[test]
+fn a_maps_scripts_move_the_camera_and_know_when_it_arrives() {
+    // Scene, one shot, moves the camera over a second, 30 frames, its height with it, to a waypoint
+    // the map lacks not at all, and turns it toward Tank over 200 ms, 6 frames, and 3 more on it.
+    // Arrived counts the frames no change runs in; Follow, 35 frames on, follows Tank, no unit of
+    // a name of none, then no more.
+    let tank = "{ name = 0, unit = 0 }";
+    let scene = format!(
+        r#"{{ kind = "camera", params = [{{ at = [3, 4], yaw = "0.5", height = 40, ms = 1000, ease_in_ms = 100, ease_out_ms = 200 }}] }},
+        {{ kind = "camera", params = [{{ lost = "Nowhere" }}] }},
+        {{ kind = "camera", params = [{{ tilt = "0.5", ms = 0 }}] }},
+        {{ kind = "camera_look_toward_object", params = [{tank}, {{ ms = 200, hold_ms = 100 }}] }},
+        {{ kind = "camera_look_toward_object", params = [{{ name = 1 }}, {{ ms = 200 }}] }},
+        {{ kind = "set_timer", params = [1, 35] }}"#
+    );
+    let follow = format!(
+        r#"{{ kind = "camera_follow_named", params = [{tank}, true] }},
+        {{ kind = "camera_follow_named", params = [{{ name = 1 }}, true] }},
+        {{ kind = "camera_stop_follow" }},
+        {{ kind = "camera", params = [{{ toward = [5, 6], ms = 0 }}] }},
+        {{ kind = "camera", params = [{{ turn = -90, ms = 0 }}] }}"#
+    );
+    let mut scripts = format!("counters = 2\nflags = 0\nnames = 2\n{CAMERA}");
+    scripts.push_str(&script(true, "{ kind = \"condition_true\" }", &scene));
+    scripts.push_str(&script(
+        false,
+        "{ kind = \"camera_movement_finished\" }",
+        "{ kind = \"increment_counter\", params = [1, 0] }",
+    ));
+    let expired = "{ kind = \"timer_expired\", params = [1] }";
+    scripts.push_str(&script(true, expired, &follow));
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    for added in [MAP_PLAYERS, TANK] {
+        tree.edit(map, Edit::Append(added));
+    }
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    for _ in 0..40 {
+        fixed.step();
+    }
+    let world = fixed.game();
+    let camera = world.get::<MatchCamera>(world.match_entity().unwrap());
+    let given = camera.unwrap().log().since(0);
+    let given: Vec<_> = given.map(|given| (given.tick.get(), given.value)).collect();
+    let spot = |x, z| CameraSpot::Point(Vec3::new(Num::int(x), Num::ZERO, Num::int(z)));
+    let tank = world.map_unit_named("Tank").unwrap();
+    let span = |lasts, ease_in, ease_out| {
+        let [lasts, ease_in, ease_out] = [lasts, ease_in, ease_out].map(Ticks::new);
+        CameraSpan {
+            lasts,
+            ease_in,
+            ease_out,
+        }
+    };
+    let none = CameraChange {
+        place: None,
+        facing: None,
+        height: None,
+        tilt: None,
+        span: span(0, 0, 0),
+    };
+    let start = given[0].0;
+    let at = |at: CameraSpot| Some(CameraPlace::Spot(at));
+    let toward = |spot, hold| {
+        Some(CameraFacing::Toward {
+            spot,
+            hold: Ticks::new(hold),
+        })
+    };
+    // 100 ms are 3 ticks, and 200 are 6. The frame of the timer is 34 after the first, as a timer
+    // of 35 ends in the frame it comes to 0 in, the last one later.
+    assert_eq!(
+        given,
+        [
+            (
+                start,
+                CameraChange {
+                    place: at(spot(1, 2)),
+                    ..none
+                }
+            ),
+            (
+                start + 1,
+                CameraChange {
+                    place: at(spot(3, 4)),
+                    facing: Some(CameraFacing::Yaw(Num::HALF)),
+                    height: Some(Num::int(40)),
+                    span: span(30, 3, 6),
+                    ..none
+                }
+            ),
+            (
+                start + 1,
+                CameraChange {
+                    tilt: Some(Num::HALF),
+                    ..none
+                }
+            ),
+            (
+                start + 1,
+                CameraChange {
+                    facing: toward(CameraSpot::Unit(tank), 3),
+                    span: span(6, 0, 0),
+                    ..none
+                }
+            ),
+            (
+                start + 36,
+                CameraChange {
+                    place: at(CameraSpot::Unit(tank)),
+                    ..none
+                }
+            ),
+            (start + 36, CameraChange::STAND),
+            (
+                start + 36,
+                CameraChange {
+                    facing: toward(spot(5, 6), 0),
+                    ..none
+                }
+            ),
+            (
+                start + 36,
+                CameraChange {
+                    facing: Some(CameraFacing::Turn(Num::int(-90))),
+                    ..none
+                }
+            ),
+        ]
+    );
+    // The turn runs 9 frames and the height 30: of frames 0 to 39, the last 10 find it arrived,
+    // but the one after the instant changes, which end the next frame.
+    let state = fixed.game().mode_state();
+    let names = packages.data().state.keys();
+    let counters = (names.into_iter()).position(|field| field.as_str() == "map_counters");
+    let StateValue::IntList(counters) = &state[counters.unwrap()] else {
+        panic!("the counters are whole numbers");
+    };
+    assert_eq!(counters[0], 10);
+}
+
+#[test]
 fn a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions() {
     // The mode declares the sounds alarm, brief and rain, 0 to 2 in the order of their names, the
     // music score and its own name as a caption; the map's places are its own: brief, 0, of 100 ms
@@ -944,7 +1092,10 @@ fn a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions() {
     let sound = |sound, at| Cue::Sound { sound, at };
     let mark = |mark, at| Cue::Mark { mark, at };
     assert_eq!(
-        cues.since(0).collect::<Vec<_>>(),
+        cues.log()
+            .since(0)
+            .map(|given| given.value)
+            .collect::<Vec<_>>(),
         [
             Cue::Speech(brief),
             sound(brief, None),
@@ -1071,6 +1222,16 @@ unit_type = "truck"
 windup_ms = 1000
 cost = { money = 70 }
 "#;
+
+/// The cues of `a_maps_scripts_move_the_camera_and_know_when_it_arrives`, and its start.
+const CAMERA: &str = "
+sounds = []
+music = []
+captions = []
+regards = [[2, 0], [0, 2]]
+groups = []
+camera = { at = [1, 2], ms = 0 }
+";
 
 /// The cues and the teams of `a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions`:
 /// Raiders, of Tank, and None, of no unit.

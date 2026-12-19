@@ -278,17 +278,18 @@ End
     // The shipped camera's fields, which the camera's conversion reads.
     let mut shipped = GameDataIni::default();
     shipped
-            .read(b"GameData\n CameraPitch = 37.5\n MaxCameraHeight = 310.0\n MinCameraHeight = 120.0\n HorizontalScrollSpeedFactor = 1.6;\n VerticalScrollSpeedFactor = 2.0\nEnd\n")
+            .read(b"GameData\n CameraPitch = 37.5\n CameraHeight = 232.0\n MaxCameraHeight = 310.0\n MinCameraHeight = 120.0\n HorizontalScrollSpeedFactor = 1.6;\n VerticalScrollSpeedFactor = 2.0\nEnd\n")
             .unwrap();
     assert_eq!(
         [
             shipped.camera_pitch,
+            shipped.camera_height,
             shipped.min_camera_height,
             shipped.max_camera_height,
             shipped.horizontal_scroll,
             shipped.vertical_scroll,
         ],
-        [37.5, 120.0, 310.0, 1.6, 2.0]
+        [37.5, 232.0, 120.0, 310.0, 1.6, 2.0]
     );
 
     let fails = |text: &[u8]| GameDataIni::default().read(text).unwrap_err();

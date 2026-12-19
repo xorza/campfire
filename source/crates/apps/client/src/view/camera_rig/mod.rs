@@ -12,7 +12,8 @@ use campfire_host::ReportCamera;
 /// and along the screen, the wheel and keys zoom the height between its least and its most, and
 /// keys turn it. A drag pans it, keeping the ground it grabbed under the cursor, or orbits it,
 /// turning it and tilting it; a click of the drag's button, short and still, sets the pitch, the
-/// yaw and the height back to their start, its file's, as its press's rule says.
+/// yaw and the height back to their start, its file's, as its press's rule says. A scene leans its
+/// look off its pivot, and stands it over the pivot's own level.
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub(crate) struct CameraRig {
     file: CameraFile,
@@ -24,6 +25,11 @@ pub(crate) struct CameraRig {
     /// Radians, counter-clockwise seen from above, from looking north, the engine's `−z`.
     yaw: f32,
     height: f32,
+    /// The share of its pitch's slope it looks down by: 1 for a look at its pivot, less for one
+    /// over it; more for one at it from nearer by.
+    tilt: f32,
+    /// The height its pivot stands at, where a scene put it; none on the ground.
+    level: Option<f32>,
     /// The least and the most corner the pivot stays within, when the map has them.
     bounds: Option<[Vec2; 2]>,
     drag: Option<Drag>,
@@ -37,6 +43,18 @@ struct Drag {
     since: f64,
     moved: bool,
     kind: DragKind,
+}
+
+/// Where a scene stands a camera: its pivot, at its own height, its eye's height over the map's 0,
+/// its pitch at rest and its yaw, in radians, and its tilt, the share of its pitch's slope it looks
+/// down by.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CameraStage {
+    pub(crate) pivot: Vec3,
+    pub(crate) eye: f32,
+    pub(crate) pitch: f32,
+    pub(crate) yaw: f32,
+    pub(crate) tilt: f32,
 }
 
 /// Which way a key zooms the camera.
@@ -115,6 +133,8 @@ impl CameraRig {
             pitch: 0.0,
             yaw: 0.0,
             height: 0.0,
+            tilt: 1.0,
+            level: None,
             bounds,
             drag: None,
         };
@@ -134,13 +154,67 @@ impl CameraRig {
         self.pivot
     }
 
-    /// Where the camera stands and how it looks, its pivot at `ground`'s height: back from the
-    /// pivot by its height over the tangent of its pitch, turned by its yaw, looking at it.
+    /// Where the camera stands and how it looks, its pivot at its level, or else at `ground`'s
+    /// height: back from the pivot by its height over the tangent of its pitch, turned by its yaw,
+    /// looking at it, or over it by a tilt below 1; a tilt above 1 stands it nearer instead.
     pub(crate) fn transform(&self, ground: f32) -> Transform {
-        let target = Vec3::new(self.pivot.x, ground, self.pivot.y);
+        let target = Vec3::new(self.pivot.x, self.level.unwrap_or(ground), self.pivot.y);
+        let slope = self.pitch.tan();
+        let back = self.height / (slope * self.tilt.max(1.0));
+        let turn = Quat::from_rotation_y(self.yaw);
+        let offset = turn * Vec3::new(0.0, self.height, back);
+        let look = turn * Vec3::new(0.0, -slope * self.tilt, -1.0);
+        Transform::from_translation(target + offset).looking_to(look, Vec3::Y)
+    }
+
+    /// Where the camera stands, its pivot at its level, or else at `ground`'s height, for a scene
+    /// to move it from.
+    pub(crate) fn stage(&self, ground: f32) -> CameraStage {
+        let level = self.level.unwrap_or(ground);
+        CameraStage {
+            pivot: Vec3::new(self.pivot.x, level, self.pivot.y),
+            eye: level + self.height,
+            pitch: self.pitch,
+            yaw: self.yaw,
+            tilt: self.tilt,
+        }
+    }
+
+    /// Stands the camera as a scene asks, past the limits a player moves it within.
+    pub(crate) fn set_stage(&mut self, stage: CameraStage) {
+        self.pivot = Vec2::new(stage.pivot.x, stage.pivot.z);
+        self.level = Some(stage.pivot.y);
+        self.height = stage.eye - stage.pivot.y;
+        self.pitch = stage.pitch;
+        self.tilt = stage.tilt;
+        self.turn_to(stage.yaw);
+    }
+
+    /// Whether a scene put the pivot at a level of its own.
+    pub(crate) const fn is_staged(&self) -> bool {
+        self.level.is_some()
+    }
+
+    /// Stands the pivot on the ground again, `ground` high there, the eye where it is.
+    pub(crate) fn unstage(&mut self, ground: f32) {
+        if let Some(level) = self.level.take() {
+            self.height += level - ground;
+        }
+    }
+
+    /// The pitch it starts at, its file's.
+    pub(crate) const fn rest_pitch(&self) -> f32 {
+        self.file.pitch.to_radians()
+    }
+
+    /// How far from its eye the far corner of its map may lie: its eye's way to its pivot, and
+    /// across the map from there.
+    pub(crate) fn reach(&self) -> f32 {
         let back = self.height / self.pitch.tan();
-        let offset = Quat::from_rotation_y(self.yaw) * Vec3::new(0.0, self.height, back);
-        Transform::from_translation(target + offset).looking_at(target, Vec3::Y)
+        let across = self
+            .bounds
+            .map_or(0.0, |[least, most]| least.distance(most));
+        self.height.hypot(back) + across
     }
 
     /// The rig as a report holds it, with the place and the forward of `placed`, the camera it
@@ -151,18 +225,22 @@ impl CameraRig {
             yaw: self.yaw,
             pitch: self.pitch,
             height: self.height,
+            tilt: self.tilt,
+            level: self.level,
             place: placed.translation.to_array(),
             forward: placed.forward().to_array(),
         }
     }
 
-    /// Puts the rig where the report's `camera` stood: its pivot, its yaw, its pitch and its
-    /// height, exactly as the report holds them (02-engine-core.md, The camera is the rig's state).
+    /// Puts the rig where the report's `camera` stood, exactly as the report holds it
+    /// (02-engine-core.md, The camera is the rig's state).
     pub(crate) const fn put(&mut self, camera: &ReportCamera) {
         self.pivot = Vec2::from_array(camera.pivot);
         self.yaw = camera.yaw;
         self.pitch = camera.pitch;
         self.height = camera.height;
+        self.tilt = camera.tilt;
+        self.level = camera.level;
     }
 
     /// The rig as a console gives it.
@@ -177,13 +255,14 @@ impl CameraRig {
 
     /// Sets the rig as a console asks, `pose`, within its limits: the pivot within the map, the
     /// pitch between `PITCH_LEAST` and `PITCH_MOST`, and the height between its file's least and
-    /// most.
+    /// most, looking at its pivot.
     pub(crate) fn set_pose(&mut self, pose: CameraPose) {
         let CameraHeight { least, most } = self.file.height;
         self.pivot = self.bounded(Vec2::from_array(pose.pivot));
         self.yaw = pose.yaw;
         self.pitch = pose.pitch.clamp(PITCH_LEAST, PITCH_MOST);
         self.height = pose.height.clamp(least, most);
+        self.tilt = 1.0;
     }
 
     /// Looks at `point` of the ground, `[x, z]`, within the map, as it otherwise stands.
@@ -340,11 +419,12 @@ impl CameraRig {
         }
     }
 
-    /// Sets the pitch, the yaw and the height back to their start.
+    /// Sets the pitch, the yaw and the height back to their start, looking at the pivot.
     pub(crate) const fn reset(&mut self) {
         self.pitch = self.file.pitch.to_radians();
         self.yaw = self.file.yaw.to_radians();
         self.height = self.file.height.most;
+        self.tilt = 1.0;
     }
 
     fn zoom(&mut self, by: f32) {

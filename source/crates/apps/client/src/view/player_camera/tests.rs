@@ -1,16 +1,22 @@
+use std::time::Duration;
+
 use bevy::ecs::change_detection::Tick;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::ecs::world::World;
 use bevy::input::touch::TouchPhase;
+use bevy::time::TimeUpdateStrategy;
 use bevy::window::WindowResolution;
 use campfire_client_files::{Chord, Key, KeyModifiers, KeysFile, ShakeCarry};
-use campfire_common::PlayerSlot;
+use campfire_common::{PlayerSlot, Tick as MatchTick, Ticks};
 use campfire_console::CameraPose;
-use campfire_sim::IdAllocator;
+use campfire_math::{Num, Vec3 as Point};
+use campfire_mode::{CameraChange, CameraPlace, CameraSpan, CameraSpot, MatchCamera, MatchCues};
+use campfire_sim::{IdAllocator, SimTick};
 
 use super::*;
 use crate::test_app;
+use crate::view::view_clock::ViewClockPlugin;
 
 #[test]
 fn the_cursor_stays_in_the_window_while_it_has_the_focus() {
@@ -135,6 +141,76 @@ fn the_camera_homes_once_over_the_own_players_first_unit_and_is_placed_as_the_ri
     app.insert_resource(ViewShake::new(carry, 7));
     app.update();
     assert_eq!(camera(&mut app).0, zoomed.transform(0.0));
+}
+
+#[test]
+fn a_scene_moves_the_rig_until_the_player_does_and_a_joiner_finds_it_on_its_way() {
+    let (mut app, window) = camera_app();
+    test_app::at_rate(&mut app, 10);
+    app.add_plugins(ViewClockPlugin);
+    let quarter = TimeUpdateStrategy::ManualDuration(Duration::from_millis(250));
+    app.insert_resource(quarter);
+    // An even move east, over so many ticks of 100 ms.
+    let to = |x: i64, ticks: u64| CameraChange {
+        place: Some(CameraPlace::Spot(CameraSpot::Point(Point::new(
+            Num::int(x),
+            Num::ZERO,
+            Num::ZERO,
+        )))),
+        facing: None,
+        height: None,
+        tilt: None,
+        span: CameraSpan {
+            lasts: Ticks::new(ticks),
+            ease_in: Ticks::ZERO,
+            ease_out: Ticks::ZERO,
+        },
+    };
+    let pivot = |app: &App| rig(app).pose().pivot;
+    let cues = app.world_mut().spawn(MatchCues::default()).id();
+    app.update();
+    assert_eq!(pivot(&app), [0.0, 0.0]);
+    let mut camera = MatchCamera::default();
+    camera.hold(to(40, 5), MatchTick::new(0));
+    app.world_mut().entity_mut(cues).insert(camera.clone());
+    // It begins as the client first holds it, though ticks passed since.
+    app.world_mut()
+        .insert_resource(SimTick::new(MatchTick::new(10)));
+    app.update();
+    assert_eq!(pivot(&app), [0.0, 0.0]);
+    assert!(app.world().contains_resource::<Homed>());
+    app.update();
+    assert_eq!(pivot(&app), [20.0, 0.0]);
+    // The wheel ends the move where it got to, and the next frame holds it there.
+    app.world_mut().write_message(MouseWheel {
+        unit: MouseScrollUnit::Line,
+        x: 0.0,
+        y: 1.0,
+        window,
+        phase: TouchPhase::Moved,
+    });
+    app.update();
+    app.update();
+    assert_eq!(pivot(&app), [20.0, 0.0]);
+    // The next change moves it again, from there.
+    camera.hold(to(60, 5), MatchTick::new(10));
+    app.world_mut().entity_mut(cues).insert(camera);
+    app.update();
+    app.update();
+    assert_eq!(pivot(&app), [40.0, 0.0]);
+    // A client that joins at tick 20, its own clock at 0, takes each change at its own tick: the
+    // first from tick 0 took the camera half its way to 40 m by the tick 10 of the second, which
+    // took it half its way on from there to 60.
+    let (mut joiner, _) = camera_app();
+    test_app::at_rate(&mut joiner, 10);
+    joiner.add_plugins(ViewClockPlugin);
+    let mut camera = MatchCamera::default();
+    camera.hold(to(40, 20), MatchTick::new(0));
+    camera.hold(to(60, 20), MatchTick::new(10));
+    joiner.insert_resource(SimTick::new(MatchTick::new(20)));
+    joiner.world_mut().spawn((MatchCues::default(), camera));
+    joiner.update();
+    assert_eq!(pivot(&joiner), [40.0, 0.0]);
 }
 
 #[test]

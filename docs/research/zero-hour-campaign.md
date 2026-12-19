@@ -54,3 +54,17 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `
 - `AUDIO_OVERRIDE_VOLUME_TYPE` sets an event's volume in percent and `AUDIO_RESTORE_VOLUME_TYPE` sets −100 %, which takes the override off. `SOUND_DISABLE_TYPE` sets an override of 0, and `SOUND_REMOVE_ALL_DISABLED` stops each play of such a volume. `doAudioSetVolume` holds a class's volume within 0 to 1.
 - A caption types a letter at a time at `Language.ini`'s `MilitaryCaptionSpeed`, starting after `MilitaryCaptionDelayMS`, with a click of `MilitarySubtitlesTyping` for each, a block blinking where the next comes, at `InGameUI.ini`'s place, size and color. The captions last 3 to 16 s and hold at most 4 lines and 136 letters.
 - A radar event at a team is at its first member's place, and none for a team of structures alone. `ENABLE_OBJECT_SOUND` and `DISABLE_OBJECT_SOUND` turn one object's ambient sound on and off, 161 times, most of them of the scenes' props.
+
+## The scripts' camera
+
+Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp` and `ParabolicEase.cpp` of GeneralsX.
+
+- The maps' scripts hold 322 `MOVE_CAMERA_TO`, 287 `SETUP_CAMERA`, 185 `ZOOM_CAMERA`, 178 looks of a move toward a waypoint, 129 `PITCH_CAMERA`, 63 `ROTATE_CAMERA`, 30 `RESET_CAMERA`, 48 final zooms and pitches of a move, 22 `CAMERA_LOOK_TOWARD_WAYPOINT`, 14 follows of a unit, 13 jumps with a motion blur, 6 looks at a unit and 3 moves along a path.
+- A zoom is a share of `CameraHeight`, 232, over the ground the view starts at, at most 120 high, so it sets the eye's height over the map's 0, whatever the ground beneath. A final zoom, `SETUP_CAMERA`'s and `RESET_CAMERA`'s are shares of `MaxCameraHeight`, 310, over the highest of five samples of the ground at the place and 40 from it on each diagonal.
+- The pitch is a share of the tilt of the camera at rest: at 1 it looks at its pivot, at 0 level, below 0 up.
+- A move keeps the facing and ends a turn, and a turn ends a move but not a follow; a zoom and a pitch run beside both. `CAMERA_MOD_LOOK_TOWARD` and `CAMERA_MOD_FINAL_LOOK_TOWARD` turn a running move toward a waypoint as its end sees it, `CAMERA_MOD_SET_FINAL_ZOOM` and `CAMERA_MOD_SET_FINAL_PITCH` take a running move's or turn's whole time, with eases as shares of it, and each does nothing with none running. Nearly every one follows its move in the same script.
+- Each change eases in and out by `ParabolicEase`: its speed rises evenly over the ease in, stays, and falls evenly over the ease out.
+- Each look toward a waypoint of the maps turns less than half a circle, but the one that asks for the other way round, in `md_usa02`, whose other way is the short one.
+- The three moves along a path, in `md_gla03`, follow one link, from the waypoint the scene set the camera over.
+- `CAMERA_FOLLOW_NAMED` snaps to its unit in each scene of the missions, and follows ground units alone. A player's scroll ends a scripted move.
+- `CAMERA_MOVEMENT_FINISHED` holds when no move, turn, zoom or pitch runs.
