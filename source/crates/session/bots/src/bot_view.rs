@@ -11,14 +11,10 @@ use campfire_common::{PlayerSlot, Tick};
 use campfire_interaction::Using;
 use campfire_items::{Inventory, Shopping};
 use campfire_names::Filter;
-use campfire_orders::Guard;
 use campfire_players::OnMatch;
-use campfire_production::{
-    Activity, ActivityParts, BuildPlaces, Builder, Docker, Docking, GatherView, Gatherer,
-    PlaceSearch, Repairer, Repairing, StartChecks,
-};
+use campfire_production::{BuildPlaces, Docking, GatherView, PlaceSearch, Repairing, StartChecks};
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
-use campfire_units::{AtWork, Commanded, Dead, Destination, GroundPoint, MapBook, PlayerUnits};
+use campfire_units::{Commanded, Dead, GroundPoint, MapBook, PlayerUnits};
 use campfire_values::{Block, ItemId, Relations, TagSet, Team, UnitTags, UnitType};
 use campfire_vision::{ByHolding, ByVision, SeenTargets, TeamSight};
 
@@ -41,7 +37,7 @@ pub struct BotView<'w, 's, S: TeamSight> {
     map: Res<'w, MapBook>,
     places: BuildPlaces<'w, 's, S>,
     starts: StartChecks<'w, 's>,
-    orders: Query<'w, 's, UnitOrders, Allow<Unpredicted>>,
+    progresses: Query<'w, 's, &'static ActionProgress, Allow<Unpredicted>>,
     inventories: Query<'w, 's, &'static Inventory, Allow<Unpredicted>>,
     book: Res<'w, ActionBook>,
     targets: Targets<'w, 's>,
@@ -80,19 +76,6 @@ pub type ClientBotView<'w, 's> = BotView<'w, 's, ByHolding>;
 
 /// A bot's view of a server's world: the units its team sees, by the match's vision.
 pub type ServerBotView<'w, 's> = BotView<'w, 's, ByVision>;
-
-/// What a `BotView` reads of a unit's orders: the action under way and its target, where it walks
-/// to, its gather loop, its build order, its repair and its dock order, and its guard.
-type UnitOrders = (
-    Option<&'static ActionProgress>,
-    Option<&'static Destination>,
-    Option<&'static AtWork>,
-    Option<&'static Gatherer>,
-    Option<&'static Builder>,
-    Option<&'static Repairer>,
-    Option<&'static Docker>,
-    Option<&'static Guard>,
-);
 
 /// What a `BotView` reads of each unit.
 type UnitRow = (
@@ -137,9 +120,7 @@ impl<S: TeamSight> BotView<'_, '_, S> {
 
     /// Puts in `facts` what the units of the player of `player_slot` are in tick `now`: each train
     /// and build each may start, as the order's own checks find them, by unit, rising, then by
-    /// slot; each that stands idle, with no action under way, no target, no destination, no
-    /// gather loop, no build order, no repair and no dock order (04-capabilities/control.md, A
-    /// bot gathers); and each whose action has begun, with the action, by unit, rising.
+    /// slot; and each whose action has begun, with the action, by unit, rising.
     pub(crate) fn facts(
         &self,
         player_slot: PlayerSlot,
@@ -149,14 +130,11 @@ impl<S: TeamSight> BotView<'_, '_, S> {
     ) {
         let BotFacts {
             startable: starts,
-            idle,
             begun,
         } = facts;
         self.players.owned(player_slot, owned);
         starts.clear();
-        idle.clear();
         begun.clear();
-        idle.extend(owned.iter().copied().filter(|&id| self.idle(id)));
         for &id in &*owned {
             let Some(entity) = self.index.get(id) else {
                 continue;
@@ -164,8 +142,8 @@ impl<S: TeamSight> BotView<'_, '_, S> {
             let Ok((.., Some(slots), _, _)) = self.units.get(entity) else {
                 continue;
             };
-            let progress =
-                (self.orders.get(entity).ok()).and_then(|(progress, ..)| progress?.in_progress());
+            let progress = self.progresses.get(entity).ok();
+            let progress = progress.and_then(ActionProgress::in_progress);
             if let Some(action) = progress
                 .filter(|underway| underway.begun())
                 .and_then(|underway| slots.slot(underway.slot())?.action)
@@ -185,39 +163,10 @@ impl<S: TeamSight> BotView<'_, '_, S> {
             starts.is_sorted_by_key(|&(id, _)| id),
             "the units of a bot's facts rise"
         );
-        debug_assert!(idle.is_sorted(), "the units of a bot's facts rise");
         debug_assert!(
             begun.is_sorted_by_key(|&(id, _)| id),
             "the units of a bot's facts rise"
         );
-    }
-
-    /// Whether the unit `id` stands idle, as `Activity` classes a unit for the probe and the
-    /// console alike.
-    fn idle(&self, id: StableId) -> bool {
-        let Some(entity) = self.index.get(id) else {
-            return false;
-        };
-        let Ok((progress, destination, at_work, gatherer, builder, repairer, docker, guard)) =
-            self.orders.get(entity)
-        else {
-            return false;
-        };
-        // A guard is a standing order, as the original's guard state is no idle one
-        // (04-capabilities/control.md, A guard is a standing order at a point).
-        if guard.is_some_and(|guard| guard.post().is_some()) {
-            return false;
-        }
-        let parts = ActivityParts {
-            progress,
-            destination,
-            at_work,
-            gatherer,
-            builder,
-            repairer,
-            docker,
-        };
-        parts.activity() == Activity::Idle
     }
 
     /// The nearest place of `search` where its build passes, as its order tests it.

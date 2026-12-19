@@ -236,6 +236,7 @@ book orders ById<UnitType, Acquire>
 book orders RetaliationBook
 book orders ById<UnitType, Retaliate>
 book orders ById<UnitType, WanderData>
+book orders WanderBook
 book orders ScatterBook
 book orders BeaconBook
 book orders ById<UnitType, Ai>

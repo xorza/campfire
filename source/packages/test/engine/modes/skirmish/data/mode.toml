@@ -259,3 +259,9 @@ type = "int_list"
 
 [state.map_frozen]
 type = "bool"
+
+[state.map_runs]
+type = "int_list"
+
+[state.map_tunnel_guards]
+type = "int_list"

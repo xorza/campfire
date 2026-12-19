@@ -77,6 +77,13 @@ pub(crate) struct HumanAi {
     pub(crate) return_scan_ms: Option<i32>,
 }
 
+impl HumanAi {
+    /// Its `GuardChaseUnitsDuration`, 0 as `TAiData` starts when no file gives it one above.
+    pub(crate) fn guard_chase_ms(&self) -> u32 {
+        (self.chase_ms.and_then(|ms| u32::try_from(ms).ok())).unwrap_or_default()
+    }
+}
+
 /// The block a line of an `AIData` file is inside.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Inside {

@@ -2598,7 +2598,7 @@ actions_false = []
 "#;
 
 /// The players a test of a map of players gives the field.
-const MAP_PLAYERS: &str = r#"
+pub(crate) const MAP_PLAYERS: &str = r#"
 [[players]]
 name = "Hero"
 team = "player_1"
@@ -2902,7 +2902,7 @@ position = [2, 3]
 
 /// The action of an entry, and Enemy's team neutral to the neutral side's, as Zero Hour's mode
 /// gives each player's team.
-const ENTRY: &str = r#"
+pub(crate) const ENTRY: &str = r#"
 [actions.enter]
 kind = "enter"
 range = "1"

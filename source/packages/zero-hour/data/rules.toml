@@ -300,6 +300,10 @@ blocks = ["target"]
 # `ImmuneToClearBuildingAttacks`.
 [tags.clearable]
 
+# A tunnel of its player's network, of a `TunnelContain`, which a tunnel guard waits in
+# (09-zero-hour.md, A tunnel guard waits inside).
+[tags.tunnel]
+
 # A dozer, a harvester, a hero, a unit select all passes over and a command center, of `KindOf =
 # DOZER`, `HARVESTER`, `HERO`, `IGNORES_SELECT_ALL` and `COMMANDCENTER`, which the selection's keys
 # take by.
@@ -586,6 +590,13 @@ return_scan_ms = 1000
 # (04-capabilities/control.md, A hunt seeks the nearest enemy anywhere).
 [hunt]
 scan_ms = 1000
+
+# An ordered wanderer walks to its place plus up to 30 units on each axis, the
+# `WanderAboutPointRadius` of every locomotor of the retail game that gives one
+# (04-capabilities/control.md, A wander may be ordered about a place).
+[wander]
+x = [-30, 30]
+z = [-30, 30]
 
 # The slot kinds of its units' weapons, of their command buttons, and of the entry a rider runs.
 [[slots]]

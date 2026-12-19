@@ -8,6 +8,7 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 - **Client.** A screenshot of a burning house in an imported Zero Hour match showed its dust particles cut by hard straight edges, seen once; whether the cut is the texture's, the quads' or the ground's is not known.
 - **Client.** `MD_USA01`'s oil derrick shows four opaque white quads at its top now and then, as at tick 5400; whether they are the blinking lights of its model, drawn with no texture or no blend, is not known.
+- **Mode.** A frame of `MD_USA01`'s scripts runs 75,000 operations of `mode.rhai` on average and 203,616 at the most, about 11 ms and 30 ms of a server's tick of 33 ms, as the frame tests each active script's conditions from Rhai; which of its work the engine could do, or a script skip, is not known.
 
 ## Ready
 

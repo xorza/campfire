@@ -16,6 +16,9 @@ const BOX: NonZeroU32 = NonZeroU32::new(75).unwrap();
 /// How long the music's fade takes, the retail file's.
 const FADE_MS: u32 = 2000;
 
+/// How long a guard chases a foe, 300 frames.
+const CHASE_MS: u32 = 10_000;
+
 fn param(kind: ParamType, int: i32, text: &str) -> ScriptParam {
     ScriptParam::Value {
         kind,
@@ -170,6 +173,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -257,6 +261,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -315,6 +320,7 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -441,6 +447,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -564,6 +571,7 @@ fn the_audio_and_the_captions_take_their_places_and_their_units() {
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -686,6 +694,7 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -719,6 +728,84 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
         Vec::new(),
     )];
     assert!(MapScripts::of_skirmish(&sides, names).is_ok());
+}
+
+#[test]
+fn a_script_run_after_a_script_names_the_team_and_the_unit_it_runs_for() {
+    // `<This Team>` and `<This Object>` are what the script runs for, not names of their own, so no
+    // name takes a place; a script of no such name is lost; and a tunnel guard chases for the
+    // 300 frames of 10 s, its inner attack's and its outer's: 600.
+    let team = || param(ParamType::Team, 0, "<This Team>");
+    let object = || param(ParamType::Unit, 0, "<This Object>");
+    let of = |name| param(ParamType::Script, 0, name);
+    let sides = [side(
+        "PlyrCivilian",
+        "FactionCivilian",
+        vec![script(
+            "Run",
+            Vec::new(),
+            vec![
+                call(
+                    "TEAM_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING",
+                    vec![team(), of("Run"), param(ParamType::Int, 3, "")],
+                ),
+                call("UNIT_EXECUTE_SEQUENTIAL_SCRIPT", vec![object(), of("None")]),
+                call("TEAM_GUARD_IN_TUNNEL_NETWORK", vec![team()]),
+            ],
+        )],
+        Vec::new(),
+    )];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
+        shakes: GameDataIni::default().shakes,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        areas: &[],
+        borders: &[],
+        types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
+        stage: &SceneStage::default(),
+    };
+    let converted = MapScripts::of_skirmish(&sides, names).unwrap();
+    assert_eq!(converted.not_run, BTreeSet::new());
+    let file = converted.file.unwrap();
+    assert_eq!(file.names, 0);
+    let this = |this| MapParam::This(ThisParam { this });
+    let places = |script| {
+        MapParam::Script(ScriptPlaces {
+            script,
+            group: None,
+        })
+    };
+    let entry = |kind: &str, params: Vec<MapParam>| CallEntry {
+        kind: kind.to_owned(),
+        params,
+    };
+    assert_eq!(
+        file.scripts[0].actions,
+        [
+            entry(
+                "team_execute_sequential_script_looping",
+                vec![this(RunsFor::Team), places(Some(0)), MapParam::Int(3)],
+            ),
+            entry(
+                "unit_execute_sequential_script",
+                vec![this(RunsFor::Unit), places(None)],
+            ),
+            entry(
+                "team_guard_in_tunnel_network",
+                vec![this(RunsFor::Team), MapParam::Int(600)],
+            ),
+        ]
+    );
 }
 
 #[test]
@@ -768,6 +855,7 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -852,6 +940,7 @@ fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number
         objects: &BTreeSet::new(),
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -996,6 +1085,7 @@ fn a_car_bombs_status_is_its_sets_tag_and_a_wrecks_time_its_whole_frames() {
         objects: &BTreeSet::new(),
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -1139,6 +1229,7 @@ fn flags_subroutines_and_regards_take_their_places() {
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &[],
         templates: &[],
@@ -1315,6 +1406,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &teams,
         templates: &[],
@@ -1514,6 +1606,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         objects: &objects,
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &teams,
         templates: &templates,
@@ -1698,6 +1791,7 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
         objects: &BTreeSet::new(),
         box_value: BOX,
         music_fade_ms: FADE_MS,
+        guard_chase_ms: CHASE_MS,
         shakes: GameDataIni::default().shakes,
         teams: &teams,
         templates: &[],
@@ -1825,6 +1919,7 @@ fn a_script_s_camera_is_its_changes_and_a_persons_match_starts_over_its_place() 
             objects: &objects,
             box_value: BOX,
             music_fade_ms: FADE_MS,
+            guard_chase_ms: CHASE_MS,
             shakes: GameDataIni::default().shakes,
             teams: &[],
             templates: &[],
@@ -1945,6 +2040,7 @@ fn reveals_take_their_players_and_places_and_borders_their_corners() {
             objects: &BTreeSet::new(),
             box_value: BOX,
             music_fade_ms: FADE_MS,
+            guard_chase_ms: CHASE_MS,
             shakes: GameDataIni::default().shakes,
             teams: &[],
             templates: &[],

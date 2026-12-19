@@ -271,6 +271,7 @@ const fn variant(directive: &Directive) -> usize {
             OrdersDirective::Hunt => 29,
             OrdersDirective::GuardRegion { .. } => 30,
             OrdersDirective::HuntRegion { .. } => 31,
+            OrdersDirective::Wander => 32,
         },
         Directive::Progression(directive) => match directive {
             ProgressionDirective::Learn { .. } => 7,
@@ -398,8 +399,9 @@ fn every_directive() -> Vec<Directive> {
             region: RegionId::new(0),
         }
         .into(),
+        OrdersDirective::Wander.into(),
     ];
     let listed: Vec<usize> = directives.iter().map(variant).collect();
-    assert_eq!(listed, (0..32).collect::<Vec<_>>());
+    assert_eq!(listed, (0..33).collect::<Vec<_>>());
     directives
 }

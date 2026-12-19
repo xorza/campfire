@@ -84,6 +84,9 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// Seek the nearest enemy anywhere and attack it, again after each, until another order
     /// (04-capabilities/control.md, A hunt seeks the nearest enemy anywhere).
     Hunt,
+    /// Walk about the place each of its units stands at, again at each arrival, until another order
+    /// (04-capabilities/control.md, A wander may be ordered about a place).
+    Wander,
 }
 
 impl Copy for OrdersDirective {}
@@ -96,6 +99,12 @@ impl<R: OrderRefs> OrdersDirective<R> {
     /// Whether its player carries it out, whatever units its order names: a beacon's place.
     pub const fn is_players(&self) -> bool {
         matches!(self, Self::PlaceBeacon { .. })
+    }
+
+    /// Whether the server alone carries it out: a wander's walks are drawn from the server's
+    /// streams, so its player's client predicts none.
+    pub(crate) const fn is_servers(&self) -> bool {
+        matches!(self, Self::Wander)
     }
 
     /// The same directive with each reference as `refs` gives it.
@@ -150,6 +159,7 @@ impl<R: OrderRefs> OrdersDirective<R> {
             Self::Scatter => OrdersDirective::Scatter,
             Self::Formation => OrdersDirective::Formation,
             Self::Hunt => OrdersDirective::Hunt,
+            Self::Wander => OrdersDirective::Wander,
             Self::Guard { at, targets } => OrdersDirective::Guard {
                 at: refs.ground(at)?,
                 targets,

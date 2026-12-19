@@ -50,6 +50,7 @@ mod mode_guard_data;
 mod mode_hunt_data;
 mod mode_retaliation_data;
 mod mode_scatter_data;
+mod mode_wander_data;
 mod next_turn;
 mod order_drop_cause;
 mod order_group;
@@ -66,6 +67,8 @@ mod sweep_effect_data;
 mod thinking;
 mod unit_order;
 mod unit_orders;
+mod wander_about;
+mod wander_book;
 mod wander_data;
 mod wander_range;
 mod wandering;
@@ -95,6 +98,7 @@ pub use crate::mode_guard_data::{ModeGuardData, ModeGuardPatch};
 pub use crate::mode_hunt_data::{ModeHuntData, ModeHuntPatch};
 pub use crate::mode_retaliation_data::{ModeRetaliationData, ModeRetaliationPatch};
 pub use crate::mode_scatter_data::{ModeScatterData, ModeScatterPatch};
+pub use crate::mode_wander_data::{ModeWanderData, ModeWanderPatch};
 pub use crate::next_turn::{NextTurn, TurnSpec};
 pub use crate::order_drop_cause::OrderDropCause;
 pub use crate::orders_api::OrdersApi;
@@ -109,6 +113,8 @@ pub use crate::sweep_effect_data::SweepEffectData;
 pub use crate::thinking::Thinking;
 pub use crate::unit_order::{HeldOrder, UnitOrder};
 pub use crate::unit_orders::{OrderQueue, UnitOrders};
+pub use crate::wander_about::WanderAbout;
+pub use crate::wander_book::WanderBook;
 pub use crate::wander_data::WanderData;
 pub use crate::wander_range::WanderRange;
 pub use crate::wanders::Wanders;
@@ -191,6 +197,10 @@ impl Module for Orders {
         d.book::<ById<UnitType, WanderData>>(WanderData::book);
         d.component::<Wanders>();
         d.part::<BodyUnit, Wanders>(|at| at.of_type::<WanderData>().map(|_| Wanders));
+        d.section::<ModeWanderData>();
+        d.book::<WanderBook>(WanderBook::build);
+        d.component::<WanderAbout>();
+        d.state::<BodyUnit, WanderAbout>();
         d.section::<ModeScatterData>();
         d.book::<ScatterBook>(ScatterBook::build);
         d.section::<ModeBeaconData>();
@@ -255,7 +265,8 @@ impl Module for Orders {
         );
         let wanders = cx
             .book::<ById<UnitType, WanderData>>()
-            .is_some_and(|book| !book.is_empty());
+            .is_some_and(|book| !book.is_empty())
+            || cx.book::<WanderBook>().is_some_and(|book| book.0.is_some());
         if wanders {
             cx.server(
                 OrdersSystems::Scan,
@@ -338,6 +349,8 @@ pub mod internals {
     use crate::retaliate::Retaliate;
     use crate::retaliation_book::{RetaliationBook, RetaliationRule};
     use crate::scatter_book::ScatterBook;
+    use crate::wander_book::WanderBook;
+    use crate::wander_data::WanderData;
 
     impl Orders {
         /// Gives `unit_type`, of the mode's package, its AI, with its compiled script: the think
@@ -446,6 +459,11 @@ pub mod internals {
             let rate = *world.resource::<MatchRate>();
             let scan = rate.duration(scan_ms).expect("a test's time");
             HuntBook::amend(world, |_, book| book.0 = Some(scan));
+        }
+
+        /// Gives the match the mode's `[wander]`, of `ranges`.
+        pub fn load_wander(world: &mut World, ranges: WanderData) {
+            WanderBook::amend(world, |_, book| book.0 = Some(ranges));
         }
 
         /// Gives the match the mode's `[scatter]`, of `radii`.

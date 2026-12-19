@@ -295,8 +295,8 @@ pub(crate) struct BotBase {
 /// and the perks it held, its faction's among them (09-zero-hour.md, A bot buys its skill set), the
 /// most operations one think of its bots ran, which the mode's call limit bounds, the times a
 /// walker stood stuck 1 s, which crowds that yield keep few, its bots' drops, and the cells sent
-/// each bot's player (09-zero-hour.md, A bots' match that ends; 09-zero-hour.md, The bots' limits
-/// are measured).
+/// each bot's player (09-zero-hour.md, A bots' match that ends; 09-zero-hour.md, The scripts'
+/// limits are measured).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BotMatchEnd {

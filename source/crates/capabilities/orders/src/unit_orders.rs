@@ -36,6 +36,7 @@ use crate::orders_directive::OrdersDirective;
 use crate::resetting::Resetting;
 use crate::scatter_book::ScatterBook;
 use crate::unit_order::{HeldOrder, OrderDues, OrderedUnit, UnitOrder};
+use crate::wander_book::WanderBook;
 use crate::waypoints::Waypoints;
 
 /// The orders the tick's inputs give, in input order, each checked as a player's order needs, for
@@ -101,11 +102,11 @@ impl UnitOrders {
     /// barred from is dropped (04-capabilities/actions.md, A player may be barred from an action).
     /// Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, (map, regions), scatter, (guard, hunt), beacon): (
+        (tick, (map, regions), scatter, (guard, hunt, wander), beacon): (
             Res<'_, SimTick>,
             (Res<'_, MapBook>, Res<'_, RegionBook>),
             Res<'_, ScatterBook>,
-            (Res<'_, GuardBook>, Res<'_, HuntBook>),
+            (Res<'_, GuardBook>, Res<'_, HuntBook>, Res<'_, WanderBook>),
             Res<'_, BeaconBook>,
         ),
         (mut orders, bars): (
@@ -261,11 +262,15 @@ impl UnitOrders {
                 }
                 return;
             }
+            if S::PREDICTS && order.directive.is_servers() {
+                return;
+            }
             let ruled = match order.directive {
                 OrdersDirective::Guard { .. } | OrdersDirective::GuardRegion { .. } => {
                     guard.0.is_some()
                 }
                 OrdersDirective::Hunt | OrdersDirective::HuntRegion { .. } => hunt.0.is_some(),
+                OrdersDirective::Wander => wander.0.is_some(),
                 _ => true,
             };
             if !ruled {
@@ -471,6 +476,9 @@ impl UnitOrders {
                     }
                     OrdersDirective::Hunt => hunts(None),
                     OrdersDirective::HuntRegion { region } => hunts(Some(region)),
+                    OrdersDirective::Wander => walks
+                        .then_some(UnitOrder::Wander)
+                        .ok_or(OrderDropCause::NoWalker),
                     OrdersDirective::Use { target } => sees(target)
                         .then_some(UnitOrder::Use { target })
                         .ok_or(OrderDropCause::Hidden),

@@ -146,7 +146,8 @@ pub(crate) struct CallEntry {
 /// [[<x>, <z>], [<x>, <z>]] }`; a path's label, a table `{ path = "<label>" }`; a unit type, a
 /// table `{ unit_type = "<type>" }`; a button, by its place among the file's buttons, a table `{
 /// button = <place> }`; a panel flag, by its modifier and the value it is held at, a table `{
-/// modifier = "<modifier>", when = <truth> }`; a name of nothing of the map, as the original names it, a table `{ lost =
+/// modifier = "<modifier>", when = <truth> }`; the team or the unit the script runs for, a table
+/// `{ this = "team" }` or `{ this = "unit" }`; a name of nothing of the map, as the original names it, a table `{ lost =
 /// "<name>" }`, which names no place; or the places of the script and the group a script's name
 /// names, a table of `script` and `group`, each absent where none holds the name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -171,6 +172,7 @@ pub(crate) enum MapParam {
     Button(ButtonPlace),
     Press(PressPlace),
     Flag(FlagModifier),
+    This(ThisParam),
     Lost(LostName),
     Script(ScriptPlaces),
     Camera(Box<CameraEntry>),
@@ -314,6 +316,21 @@ pub(crate) struct PlayerPlace {
     pub(crate) player: i64,
 }
 
+/// The team or the unit a script runs for, as the mode finds it (campaign.md, A script runs after a
+/// script).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct ThisParam {
+    pub(crate) this: RunsFor,
+}
+
+/// What a script runs for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RunsFor {
+    Team,
+    Unit,
+}
+
 /// A name of no unit, player or sound of the package's, as the original names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct LostName {
@@ -358,7 +375,7 @@ pub(crate) struct RunKind {
 
 /// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a unit
 /// by, the names the original's objects hold, units or not, the money of a supply box, how long a
-/// fade of the music takes, the strengths of a shake of the view, the map's teams, the names of its waypoints and of its areas, each in
+/// fade of the music takes, how long a guard chases a foe, the strengths of a shake of the view, the map's teams, the names of its waypoints and of its areas, each in
 /// the order of their markers, the play area of each of its borders, none of one of no size, the unit type the package made of each template the scripts create
 /// or a team brings, by its name, none of one it made none of, the name of the unit type each
 /// template they only name would take, whether the package makes it or not, those of them that
@@ -370,6 +387,7 @@ pub(crate) struct ScriptNames<'a> {
     pub(crate) objects: &'a BTreeSet<String>,
     pub(crate) box_value: NonZeroU32,
     pub(crate) music_fade_ms: u32,
+    pub(crate) guard_chase_ms: u32,
     pub(crate) shakes: IniShakes,
     pub(crate) teams: &'a [TeamEntry],
     pub(crate) templates: &'a [TeamTemplate],
@@ -414,6 +432,7 @@ struct Resolve<'a> {
     objects: &'a BTreeSet<String>,
     box_value: NonZeroU32,
     music_fade_ms: u32,
+    guard_chase_ms: u32,
     shakes: IniShakes,
     team_entries: BTreeMap<&'a str, &'a TeamEntry>,
     templates: BTreeMap<&'a str, &'a TeamTemplate>,
@@ -447,7 +466,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 183] = {
+    pub(crate) const RUN: [RunKind; 194] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
             CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music,
@@ -705,6 +724,20 @@ impl MapScripts {
             ),
             kind("named_stop_special_power_countdown", &[Unit, SpecialPower]),
             kind("named_start_special_power_countdown", &[Unit, SpecialPower]),
+            kind("team_execute_sequential_script", &[Team, Script]),
+            kind(
+                "team_execute_sequential_script_looping",
+                &[Team, Script, Int],
+            ),
+            kind("team_stop_sequential_script", &[Team]),
+            kind("unit_execute_sequential_script", &[Unit, Script]),
+            kind("unit_stop_sequential_script", &[Unit]),
+            kind("team_guard_for_framecount", &[Team, Int]),
+            kind("team_wait_for_not_contained_all", &[Team]),
+            kind("team_load_transports", &[Team]),
+            kind(Self::TUNNELS, &[Team]),
+            kind("team_wander", &[Team, WaypointPath]),
+            kind("team_wander_in_place", &[Team]),
         ]
     };
 
@@ -745,6 +778,14 @@ impl MapScripts {
         ("[Skirmish]MyInnerPerimeter", "InnerPerimeter1"),
         ("[Skirmish]MyOuterPerimeter", "OuterPerimeter1"),
     ];
+
+    /// The action that has a team guard its player's tunnels, whose one added parameter is how many
+    /// frames each of its units chases a foe.
+    const TUNNELS: &str = "team_guard_in_tunnel_network";
+
+    /// The names of the team and of the unit a script runs for (`THIS_TEAM`, `THIS_OBJECT`).
+    const THIS_TEAM: &str = "<This Team>";
+    const THIS_UNIT: &str = "<This Object>";
 
     /// The action that sets how a player regards another.
     const RELATES: &str = "player_relates_player";
@@ -829,7 +870,8 @@ impl MapScripts {
     /// sound a condition asked the end of ends at, by its place, 0 for none asked; and the place
     /// after the music's the scripts set, 0 for none, and the frame it was set at; and the frame
     /// each of the camera's changes of place or facing, of height and of tilt ends at, and whether a
-    /// script froze time
+    /// script froze time; and each script that runs after a script for a team or a unit, and each
+    /// unit that guards its player's tunnels, as `map_sequences` and `map_tunnelers` read them
     /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
     /// prototype's newest instance).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
@@ -859,6 +901,8 @@ impl MapScripts {
             ("map_music_from", StateType::Int),
             ("map_camera_ends", StateType::IntList),
             ("map_frozen", StateType::Bool),
+            ("map_runs", StateType::IntList),
+            ("map_tunnel_guards", StateType::IntList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -1049,6 +1093,7 @@ impl MapScripts {
             objects: names.objects,
             box_value: names.box_value,
             music_fade_ms: names.music_fade_ms,
+            guard_chase_ms: names.guard_chase_ms,
             shakes: names.shakes,
             team_entries: BTreeMap::new(),
             templates: (names.templates.iter())
@@ -1507,6 +1552,12 @@ impl MapScripts {
                         }),
                     }
                 }
+                ParamType::Unit if text == Self::THIS_UNIT => MapParam::This(ThisParam {
+                    this: RunsFor::Unit,
+                }),
+                ParamType::Team if text == Self::THIS_TEAM => MapParam::This(ThisParam {
+                    this: RunsFor::Team,
+                }),
                 ParamType::Unit => {
                     let unit = resolve.by_name.get(text.as_str()).copied();
                     if unit.is_none() && resolve.objects.contains(text) {
@@ -1600,6 +1651,12 @@ impl MapScripts {
         }
         if run.name == Self::REVEAL {
             params.truncate(3);
+        }
+        if run.name == Self::TUNNELS {
+            // Its inner attack's and its outer attack's (`AITNGuardInnerState::onEnter`,
+            // `AITNGuardOuterState::onEnter`).
+            let frames = i64::from(resolve.guard_chase_ms) * Self::FRAMES_PER_SECOND / 1000;
+            params.push(MapParam::Int(2 * frames));
         }
         resolve
             .adjust(&kind, &call.params, &mut params)

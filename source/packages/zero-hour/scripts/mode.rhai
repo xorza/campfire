@@ -428,7 +428,19 @@ fn run_map_scripts(ctx) {
         music: ctx.state.map_music,
         music_from: ctx.state.map_music_from,
         camera_ends: (),
+        runs: [],
+        runs_held: !ctx.state.map_runs.is_empty(),
+        unit: (),
+        busy: #{},
+        tunnelers: #{},
+        tunnelers_held: !ctx.state.map_tunnel_guards.is_empty(),
     };
+    if run.runs_held {
+        run.runs = map_sequences(ctx);
+    }
+    if run.tunnelers_held {
+        run.tunnelers = map_tunnelers(ctx);
+    }
     let scripts = data.get("scripts");
     if ctx.state.map_teams_created {
         run.create_map_teams(ctx, map, scripts);
@@ -438,6 +450,9 @@ fn run_map_scripts(ctx) {
     }
     if ctx.state.map_deliveries.len() > 0 {
         run.deliver_map_teams(ctx);
+    }
+    if run.frame % 15 == 0 && !run.tunnelers.is_empty() {
+        run.guard_map_tunnels(ctx);
     }
     for at in 0..run.counters.len() {
         if run.timers[at] && run.counters[at] >= 0 {
@@ -458,11 +473,15 @@ fn run_map_scripts(ctx) {
         if group != () && (!run.groups[group] || groups.at(group).get("subroutine")) {
             continue;
         }
-        run.run_map_script(ctx, map, scripts, at, 0);
+        run.run_map_script(ctx, map, scripts, at, 0, ());
     }
     if run.ids != () {
         run.update_map_teams(ctx);
     }
+    if !run.runs.is_empty() {
+        run.run_map_sequences(ctx, map, scripts);
+    }
+    run.keep_map_runs(ctx);
     ctx.state.map_frame = run.frame + 1;
     ctx.state.map_active = run.active;
     ctx.state.map_next = run.next;
@@ -480,6 +499,7 @@ fn run_map_scripts(ctx) {
     // The kept units, as many as the map's teams the scripts name place, are written back only
     // by a frame that read and changed them (`map_kept`).
     if run.kept_changed {
+        ctx.state.map_teams_created = run.states.some(|state| (state & 2) != 0);
         ctx.state.map_unit_ids = run.ids;
         ctx.state.map_team_starts = run.starts;
         ctx.state.map_team_slots = run.slots;
@@ -519,7 +539,7 @@ fn create_map_teams(ctx, map, scripts) {
             if script != () {
                 this.calling = instance;
                 for sub in this.map_called(map, scripts, script) {
-                    this.run_map_script(ctx, map, scripts, sub, 1);
+                    this.run_map_script(ctx, map, scripts, sub, 1, ());
                 }
                 instance = this.calling;
                 this.calling = ();
@@ -531,7 +551,7 @@ fn create_map_teams(ctx, map, scripts) {
 
 // The end of a frame of the map's scripts that read its teams, of the frame's run `this`, as
 // `updateTeamStates` ends one: each instance its units left this frame that stays empty is
-// dropped, but those `map_drop_empty` keeps; then whether an instance was set created.
+// dropped, but those `map_drop_empty` keeps.
 fn update_map_teams(ctx) {
     for team in 0..(this.slots.len() - 1) {
         let instance = this.slots[team];
@@ -545,12 +565,6 @@ fn update_map_teams(ctx) {
             instance += 1;
         }
     }
-    for state in this.states {
-        if (state & 2) != 0 {
-            ctx.state.map_teams_created = true;
-            break;
-        }
-    }
 }
 
 // Runs the script of place `at` of `scripts`, `depth` subroutine calls deep, of the frame's run
@@ -558,23 +572,29 @@ fn update_map_teams(ctx) {
 // place among easy, normal and hard, whose frame of evaluation came, sets its next one its delay
 // on, then, for each instance of its condition team, runs its actions in order when its
 // conditions hold, and is done then if it runs once, else its actions for false; an action of a
-// kind the mode does not run does nothing. A subroutine's call runs in the action, so the actions
-// live here, each level of calls one of Rhai's.
-fn run_map_script(ctx, map, scripts, at, depth) {
+// kind the mode does not run does nothing. Of a script that runs after a script, its action of
+// place `step` alone, whatever its checks and its conditions, as `run_map_sequence` runs it, else
+// `()`. A subroutine's call runs in the action, so the actions live here, each level of calls one
+// of Rhai's.
+fn run_map_script(ctx, map, scripts, at, depth, step) {
     let script = scripts.at(at);
-    let leveled = script.get("levels").at(ctx.params.difficulty);
-    if !this.active[at] || !leveled || this.frame < this.next[at] {
-        return;
+    let team = ();
+    let held = false;
+    if step == () {
+        let leveled = script.get("levels").at(ctx.params.difficulty);
+        if !this.active[at] || !leveled || this.frame < this.next[at] {
+            return;
+        }
+        let delay = script.get("delay_frames");
+        if delay > 0 {
+            this.next[at] = this.frame + delay;
+        }
+        // Once for each instance of its condition team, newest first, as each of them, else once
+        // of none (campaign.md, A team is its prototype's newest instance). A script of none,
+        // which most are, keeps no condition team unless a caller's is held.
+        team = script.get("team");
+        held = team != () || !this.conds.is_empty();
     }
-    let delay = script.get("delay_frames");
-    if delay > 0 {
-        this.next[at] = this.frame + delay;
-    }
-    // Once for each instance of its condition team, newest first, as each of them, else once of
-    // none (campaign.md, A team is its prototype's newest instance). A script of none, which most
-    // are, keeps no condition team unless a caller's is held.
-    let team = script.get("team");
-    let held = team != () || !this.conds.is_empty();
     if held {
         let instance = ();
         if team != () {
@@ -589,10 +609,13 @@ fn run_map_script(ctx, map, scripts, at, depth) {
     }
     let sounds = map.data.get("sounds");
     loop {
-        let holds = this.map_conditions_hold(ctx, map, script.get("conditions"));
+        let holds = step != () || this.map_conditions_hold(ctx, map, script.get("conditions"));
         let actions = if holds { script.get("actions") } else { script.get("actions_false") };
-        for step in 0..actions.len() {
-            let action = actions.at(step);
+        for place in 0..actions.len() {
+            if step != () && place != step {
+                continue;
+            }
+            let action = actions.at(place);
             let params = action.get("params");
             switch action.get("kind") {
                 // A kill is a damage an indestructible unit does not take (`doNamedKill`).
@@ -673,7 +696,7 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 "call_subroutine" => {
                     if depth < 16 {
                         for sub in this.map_called(map, scripts, params.at(0)) {
-                            this.run_map_script(ctx, map, scripts, sub, depth + 1);
+                            this.run_map_script(ctx, map, scripts, sub, depth + 1, ());
                         }
                     }
                 }
@@ -704,12 +727,12 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 }
                 // To the waypoint, as one group (`doMoveToWaypoint`).
                 "move_team_to" => {
-                    map_move(ctx, this.map_team_takers(ctx, params.at(0)), this.map_waypoint(ctx, params.at(1)));
+                    this.map_move(ctx, this.map_team_takers(ctx, params.at(0)), this.map_waypoint(ctx, params.at(1)));
                 }
                 // (`doNamedMoveToWaypoint`)
                 "move_named_unit_to" => {
                     let units = this.map_takers(ctx, map, params.at(0));
-                    map_move(ctx, units, this.map_waypoint(ctx, params.at(1)));
+                    this.map_move(ctx, units, this.map_waypoint(ctx, params.at(1)));
                 }
                 // From the path's waypoint nearest the team's middle, as one group, or each unit on its
                 // own draws; exactly or not, alike (`doTeamFollowWaypoints`) (campaign.md, A path is
@@ -726,7 +749,7 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 }
                 // (`groupIdle`, `aiIdle`)
                 "team_stop" | "named_stop" => {
-                    map_order(ctx, this.map_takers(ctx, map, params.at(0)), "stop");
+                    this.map_order(ctx, this.map_takers(ctx, map, params.at(0)), "stop");
                 }
                 // Moved nowhere while it is held (`doNamedSetHeld`) (campaign.md, A hold is a modifier).
                 "named_set_held" => {
@@ -751,32 +774,32 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 }
                 // Each seeks the nearest enemy anywhere until another order (`aiHunt`).
                 "team_hunt" | "named_hunt" => {
-                    map_order(ctx, this.map_takers(ctx, map, params.at(0)), "hunt");
+                    this.map_order(ctx, this.map_takers(ctx, map, params.at(0)), "hunt");
                 }
                 // Its units stop, then leave it (`doTeamStop`).
                 "team_stop_and_disband" => {
-                    map_order(ctx, this.map_team_takers(ctx, params.at(0)), "stop");
+                    this.map_order(ctx, this.map_team_takers(ctx, params.at(0)), "stop");
                     this.disband_map_team(ctx, params.at(0));
                 }
                 // Each unit of each player a person plays (`setUnitsShouldIdleOrResume`).
                 "idle_all_units" => {
                     for player in ctx.players {
                         if player.is_held && !player.is_bot {
-                            map_order(ctx, player.units, "stop");
+                            this.map_order(ctx, player.units, "stop");
                         }
                     }
                 }
                 // Each unit where it stands (`aiGuardPosition`).
                 "team_guard" | "named_guard" => {
                     for unit in this.map_takers(ctx, map, params.at(0)) {
-                        map_guard(ctx, [unit], this.map_at(unit));
+                        this.map_guard(ctx, [unit], this.map_at(unit));
                     }
                 }
                 // As one group (`groupGuardPosition`).
                 "team_guard_position" => {
                     let at = this.map_waypoint(ctx, params.at(1));
                     if at != () {
-                        map_guard(ctx, this.map_team_takers(ctx, params.at(0)), at);
+                        this.map_guard(ctx, this.map_team_takers(ctx, params.at(0)), at);
                     }
                 }
                 // The whole of it, by as far as each unit guards (`groupGuardArea`)
@@ -785,7 +808,7 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                     let area = this.map_area(ctx, params.at(1));
                     if area != () {
                         let units = this.map_team_takers(ctx, params.at(0));
-                        map_order(ctx, units, #{ guard_region: #{ region: area.name, targets: "all" } });
+                        this.map_order(ctx, units, #{ guard_region: #{ region: area.name, targets: "all" } });
                     }
                 }
                 // Every enemy in it, the nearest first, until it holds none (`groupAttackArea`,
@@ -794,7 +817,7 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                     let area = this.map_area(ctx, params.at(1));
                     if area != () {
                         let units = this.map_takers(ctx, map, params.at(0));
-                        map_order(ctx, units, #{ hunt_region: #{ region: area.name } });
+                        this.map_order(ctx, units, #{ hunt_region: #{ region: area.name } });
                     }
                 }
                 // (`doObjectTypeListMaintenance`)
@@ -809,13 +832,13 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 "team_guard_object" => {
                     let unit = this.map_aim(ctx, map, params.at(1));
                     if unit != () {
-                        map_guard(ctx, this.map_team_takers(ctx, params.at(0)), this.map_at(unit));
+                        this.map_guard(ctx, this.map_team_takers(ctx, params.at(0)), this.map_at(unit));
                     }
                 }
                 // (`groupAttackObject`, `aiAttackObject`)
                 "team_attack_named" | "named_attack_named" => {
                     let units = this.map_takers(ctx, map, params.at(0));
-                    map_attack(ctx, units, this.map_aim(ctx, map, params.at(1)));
+                    this.map_attack(ctx, units, this.map_aim(ctx, map, params.at(1)));
                 }
                 // The victim's unit nearest the attackers' middle (`groupAttackTeam`) (campaign.md, An
                 // attack of a team takes its nearest unit).
@@ -823,7 +846,7 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                     let units = this.map_takers(ctx, map, params.at(0));
                     if !units.is_empty() {
                         let victims = this.map_team_takers(ctx, params.at(1));
-                        map_attack(ctx, units, this.map_nearest(victims, this.map_middle(units)));
+                        this.map_attack(ctx, units, this.map_nearest(victims, this.map_middle(units)));
                     }
                 }
                 // A transport's or a building's, alike (`groupEnter`, `aiEnter`).
@@ -832,7 +855,7 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                     let into = this.map_aim(ctx, map, params.at(1));
                     if into != () {
                         let units = this.map_takers(ctx, map, params.at(0));
-                        map_order(ctx, units, #{ enter: #{ target: #{ id: into.id } } });
+                        this.map_order(ctx, units, #{ enter: #{ target: #{ id: into.id } } });
                     }
                 }
                 // The unit out of the building it holds (`doUnitExitBuilding`).
@@ -840,22 +863,23 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                     let id = this.map_holder_id(ctx, map, params.at(0));
                     let container = if id == () { () } else { ctx.container_of(id) };
                     if container != () {
-                        map_order(ctx, [container], #{ exit: #{ rider: #{ id: id } } });
+                        map_send(ctx, [container], #{ exit: #{ rider: #{ id: id } } });
                     }
                 }
                 // Each of its units out of what it rides (`doTeamExitAllBuildings`).
                 "team_exit_all_buildings" => {
                     for rider in this.map_team_riders(ctx, params.at(0)) {
-                        map_order(ctx, [rider.container], #{ exit: #{ rider: #{ id: rider.id } } });
+                        map_send(ctx, [rider.container], #{ exit: #{ rider: #{ id: rider.id } } });
                     }
                 }
                 // The nearest buildings its player may garrison, filled in turn
                 // (`doTeamGarrisonNearestBuilding`, `doUnitGarrisonNearestBuilding`).
                 "team_garrison_nearest_building" | "named_garrison_nearest_building" => {
-                    garrison_nearest(ctx, this.map_units_of(ctx, map, params.at(0)));
+                    this.garrison_nearest(ctx, this.map_units_of(ctx, map, params.at(0)));
                 }
-                // Each along the path from its waypoint nearest it, as a panic runs it (`doTeamPanic`).
-                "team_panic" => {
+                // Each along the path from its waypoint nearest it, as a panic runs it (`doTeamPanic`),
+                // or a wander (`doTeamWander`).
+                "team_panic" | "team_wander" => {
                     let path = params.at(1).get("path");
                     for unit in this.map_team_takers(ctx, params.at(0)) {
                         let way = this.map_path_start(ctx, path, this.map_at(unit));
@@ -864,8 +888,74 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 }
                 // Every rider out (`aiEvacuate`, `groupEvacuate`).
                 "named_exit_all" | "team_exit_all" | "exit_specific_building" => {
-                    map_order(ctx, this.map_takers(ctx, map, params.at(0)), "evacuate");
+                    map_send(ctx, this.map_takers(ctx, map, params.at(0)), "evacuate");
                 }
+                // Each about where it stands, until another order (`doTeamWanderInPlace`)
+                // (04-capabilities/control.md, A wander may be ordered about a place).
+                "team_wander_in_place" => {
+                    this.map_order(ctx, this.map_team_takers(ctx, params.at(0)), "wander");
+                }
+                // Its members into its transports (`doTeamLoadTransports`).
+                "team_load_transports" => {
+                    this.load_map_transports(ctx, this.map_team_units(ctx, params.at(0)));
+                }
+                // Each waits in its player's tunnels for a foe of theirs (`doTeamGuardInTunnelNetwork`)
+                // (campaign.md, A tunnel guard is the mode's standing order).
+                "team_guard_in_tunnel_network" => {
+                    let instance = this.map_instance(ctx, params.at(0));
+                    if instance != () {
+                        let units = this.map_instance_units(ctx, instance, true);
+                        this.map_order(ctx, units, "stop");
+                        this.guard_by_tunnels(instance, params.at(1));
+                    }
+                }
+                // The script runs for the team or the unit after those that run for it, the team
+                // stopped first (`doTeamStartSequentialScript`, `doUnitStartSequentialScript`)
+                // (campaign.md, A script runs after a script).
+                "team_execute_sequential_script" | "team_execute_sequential_script_looping" => {
+                    let instance = this.map_instance(ctx, params.at(0));
+                    if instance != () && params.at(1).get("script") != () {
+                        this.map_order(ctx, this.map_instance_units(ctx, instance, true), "stop");
+                        let loops = if params.len() > 2 { params.at(2) - 1 } else { 0 };
+                        this.add_map_run(instance, -1, params.at(1).get("script"), loops);
+                    }
+                }
+                "unit_execute_sequential_script" => {
+                    let id = this.map_holder_id(ctx, map, params.at(0));
+                    if id != () && params.at(1).get("script") != () {
+                        this.add_map_run(-1, id, params.at(1).get("script"), 0);
+                    }
+                }
+                // (`removeAllSequentialScripts`)
+                "team_stop_sequential_script" => {
+                    let instance = this.map_instance(ctx, params.at(0));
+                    if instance != () {
+                        this.stop_map_runs(instance, -1);
+                    }
+                }
+                "unit_stop_sequential_script" => {
+                    let id = this.map_holder_id(ctx, map, params.at(0));
+                    if id != () {
+                        this.stop_map_runs(-1, id);
+                    }
+                }
+                // Each where it stands, and the team's script waits the frames
+                // (`doTeamGuardForFramecount`, `setSequentialTimer`).
+                "team_guard_for_framecount" => {
+                    let instance = this.map_instance(ctx, params.at(0));
+                    for unit in this.map_instance_units(ctx, instance, true) {
+                        this.map_guard(ctx, [unit], this.map_at(unit));
+                    }
+                    let run = if instance == () { () } else { this.map_run_of(instance, -1) };
+                    if run != () {
+                        // The frame's pass of the scripts counts one of them where it is to come.
+                        let passed = if this.runs[run].passed { 1 } else { 0 };
+                        this.runs[run].wakes = this.frame + max(params.at(1), 0) + passed;
+                    }
+                }
+                // Read by the pass of the scripts that run after a script, which waits on it
+                // (`run_map_sequence`); nothing in another script.
+                "team_wait_for_not_contained_all" => {}
                 // How the first player regards the second, then the two teams' relation of both
                 // regards, of two players of the map (`updatePlayerRelationTowardPlayer`) (campaign.md,
                 // A side's regard is its own).
@@ -1300,7 +1390,7 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                 }
             }
         }
-        if holds && script.get("one_shot") {
+        if holds && step == () && script.get("one_shot") {
             this.active[at] = false;
         }
         if team == () {
@@ -2125,8 +2215,12 @@ fn map_holder(ctx, map, named) {
 }
 
 // The id of the unit that holds the name `named` gives, of the frame's run `this`, as
-// `map_holder` finds it, out of the world or not; `()` for a name of no unit.
+// `map_holder` finds it, out of the world or not, and for `<This Object>` the one the script that
+// runs after a script runs for; `()` for a name of no unit.
 fn map_holder_id(ctx, map, named) {
+    if named.get("this") != () {
+        return this.unit;
+    }
     this.map_kept(ctx);
     let made = this.holders[named.get("name")];
     if made >= 0 {
@@ -2156,6 +2250,9 @@ fn map_mark(event) {
 
 // Whether a script made a unit of the name `named` gives, of the frame's run `this`.
 fn map_named_made(ctx, named) {
+    if named.get("this") != () {
+        return this.unit != ();
+    }
     this.map_kept(ctx);
     this.holders[named.get("name")] >= 0
 }
@@ -2188,14 +2285,15 @@ fn map_shift_starts(instance, by) {
 
 // The instance the team the param `named` names means, of the frame's run `this`, as
 // `getTeamNamed` finds it: the calling team's, or the condition team's, of its prototype, else its
-// newest, a singleton's only while active; `()` for a team of none, or a param of no team.
+// newest, a singleton's only while active, and the calling or else the condition team's for `<This
+// Team>`; `()` for a team of none, or a param of no team.
 fn map_instance(ctx, named) {
     let team = named.get("team");
+    let cond = if this.conds.is_empty() { () } else { this.conds[-1] };
     if team == () {
-        return ();
+        return if named.get("this") == "team" { this.calling ?? cond } else { () };
     }
     this.map_kept(ctx);
-    let cond = if this.conds.is_empty() { () } else { this.conds[-1] };
     for held in [this.calling, cond] {
         if held != () && held >= this.slots[team] && held < this.slots[team + 1] {
             return held;
@@ -2255,8 +2353,9 @@ fn map_new_instance(team) {
 }
 
 // The places of the calling and the condition teams, and the next instance each condition team's
-// run visits, of the frame's run `this`, once an instance is put at `at`, `by` 1, or taken from
-// it, `by` -1: a place of the instance taken is none, and a next one past it its place.
+// run visits, and the team of each script that runs after a script, of the frame's run `this`, once
+// an instance is put at `at`, `by` 1, or taken from it, `by` -1: a place of the instance taken is
+// none, its scripts end, and a next one past it its place.
 fn map_shift_held(at, by) {
     this.calling = map_shifted(this.calling, at, by);
     for level in 0..this.conds.len() {
@@ -2264,6 +2363,16 @@ fn map_shift_held(at, by) {
         let next = this.nexts[level];
         if next != () && (next > at || (by > 0 && next == at)) {
             this.nexts[level] = next + by;
+        }
+    }
+    for run in 0..this.runs.len() {
+        if this.runs[run].team >= 0 {
+            let team = map_shifted(this.runs[run].team, at, by);
+            if team == () {
+                this.runs[run].script = -1;
+            } else {
+                this.runs[run].team = team;
+            }
         }
     }
 }
@@ -2615,12 +2724,12 @@ fn reinforce_map_team(ctx, map, named, way) {
     if transports.is_empty() {
         this.map_activate(instance);
         if from != to {
-            map_move(ctx, walkers, to);
+            this.map_move(ctx, walkers, to);
         }
         return;
     }
-    map_move(ctx, walkers, to);
-    map_move(ctx, transports.map(|transport| transport.unit), to);
+    this.map_move(ctx, walkers, to);
+    this.map_move(ctx, transports.map(|transport| transport.unit), to);
     let back = if brings.get("transports_exit") != true {
         -1
     } else if origin == () {
@@ -2661,7 +2770,7 @@ fn deliver_map_teams(ctx) {
         }
         if stage == 0 {
             if !transport.has_destination {
-                map_order(ctx, [transport], "evacuate");
+                map_send(ctx, [transport], "evacuate");
                 stage = 1;
             }
         } else if stage == 1 {
@@ -2674,7 +2783,7 @@ fn deliver_map_teams(ctx) {
                 if back < 0 {
                     continue;
                 }
-                map_move(ctx, [transport], this.map_waypoint(ctx, #{ waypoint: back }));
+                this.map_move(ctx, [transport], this.map_waypoint(ctx, #{ waypoint: back }));
                 stage = 2;
             }
         } else if !transport.has_destination {
@@ -2773,7 +2882,7 @@ fn map_give(ctx, ids, at) {
         }
         ctx.capture(id, player);
     }
-    map_order(ctx, stopped, "stop");
+    this.map_order(ctx, stopped, "stop");
 }
 
 // Takes the units of the team `named` names off it, of the frame's run `this`, as they join their
@@ -2807,11 +2916,16 @@ fn follow_map_team(ctx, params) {
 // named unit alone, the living ones and those made this frame; none for a name of no unit or no
 // team.
 fn map_takers(ctx, map, named) {
-    if named.get("team") != () {
+    if map_is_team(named) {
         return this.map_team_takers(ctx, named);
     }
     let unit = this.map_aim(ctx, map, named);
     if unit == () { [] } else { [unit] }
+}
+
+// Whether the param `named` names a team, or the team the script runs for.
+fn map_is_team(named) {
+    named.get("team") != () || named.get("this") == "team"
 }
 
 // The unit that holds the name `named` gives, living or made this frame, of the frame's run `this`,
@@ -2864,7 +2978,7 @@ fn map_press(ctx, map, units, press, aim) {
         };
         let action = order.get("action");
         if action == () {
-            map_order(ctx, [unit], #{ attack_move: #{ to: [target.x, target.z] } });
+            this.map_order(ctx, [unit], #{ attack_move: #{ to: [target.x, target.z] } });
             continue;
         }
         let power = order.get("power");
@@ -2884,7 +2998,7 @@ fn map_press(ctx, map, units, press, aim) {
             "unit" => #{ unit: #{ id: target.id } },
             "point" => #{ point: [target.x, target.z] },
         };
-        map_order(ctx, [unit], #{ slot: #{ slot: action, target: at } });
+        this.map_order(ctx, [unit], #{ slot: #{ slot: action, target: at } });
     }
 }
 
@@ -2907,7 +3021,7 @@ fn map_press_of(map, unit, press) {
 // as a condition reads them: a team's, or a named unit alone; none for a name of no unit or no
 // team.
 fn map_units_of(ctx, map, named) {
-    if named.get("team") != () {
+    if map_is_team(named) {
         return this.map_team_units(ctx, named);
     }
     let unit = this.map_living(ctx, map, named);
@@ -2965,7 +3079,7 @@ fn garrison_nearest(ctx, units) {
                     next -= 1;
                     break;
                 }
-                map_order(ctx, [unit], #{ enter: #{ target: #{ id: building.unit.id } } });
+                this.map_order(ctx, [unit], #{ enter: #{ target: #{ id: building.unit.id } } });
                 left -= takes;
             }
         }
@@ -2973,21 +3087,33 @@ fn garrison_nearest(ctx, units) {
 }
 
 // Orders `units` the orders `orders`; nothing for no unit.
-fn map_order(ctx, units, orders) {
+fn map_send(ctx, units, orders) {
     if !units.is_empty() {
         ctx.order(units, #{ orders: orders });
     }
 }
 
+// Orders `units` the orders `orders`, of the frame's run `this`, which ends their guard of their
+// tunnels, and keeps whether each idles until the next frame reads its order, as the original's
+// takes it at once. A container's order to let riders out goes by `map_send`: it goes on as it did.
+fn map_order(ctx, units, orders) {
+    map_send(ctx, units, orders);
+    for unit in units {
+        let key = `${unit.id}`;
+        this.busy[key] = orders != "stop";
+        this.tunnelers.remove(key);
+    }
+}
+
 // Orders `units` to guard `point`, as one group, taking every target.
 fn map_guard(ctx, units, point) {
-    map_order(ctx, units, #{ guard: #{ at: [point.x, point.z], targets: "all" } });
+    this.map_order(ctx, units, #{ guard: #{ at: [point.x, point.z], targets: "all" } });
 }
 
 // Orders `units` to attack `target`; nothing for no target.
 fn map_attack(ctx, units, target) {
     if target != () {
-        map_order(ctx, units, #{ attack: #{ target: #{ id: target.id } } });
+        this.map_order(ctx, units, #{ attack: #{ target: #{ id: target.id } } });
     }
 }
 
@@ -3012,7 +3138,7 @@ fn map_nearest(units, point) {
 // Orders `units` to walk to `point`, as one group; nothing for no unit or no point.
 fn map_move(ctx, units, point) {
     if !units.is_empty() && point != () {
-        ctx.order(units, #{ orders: #{ move: #{ to: [point.x, point.z] } } });
+        this.map_order(ctx, units, #{ move: #{ to: [point.x, point.z] } });
     }
 }
 
@@ -3068,7 +3194,7 @@ fn follow_map_path(ctx, units, way) {
     if way == () {
         return;
     }
-    ctx.order(units, #{ orders: #{ move: #{ to: [way.position.x, way.position.z] } } });
+    this.map_order(ctx, units, #{ move: #{ to: [way.position.x, way.position.z] } });
     let prior = "";
     let at = way;
     for step in 1..64 {
@@ -3083,7 +3209,7 @@ fn follow_map_path(ctx, units, way) {
         }
         prior = at.name;
         at = this.ways[this.way_at[links[map_draw(ctx, 0, links.len() - 1)]]];
-        ctx.order(units, #{ orders: #{ waypoint: #{ to: [at.position.x, at.position.z] } } });
+        this.map_order(ctx, units, #{ waypoint: #{ to: [at.position.x, at.position.z] } });
     }
 }
 
@@ -3098,4 +3224,375 @@ fn map_middle(units) {
         z += at.z;
     }
     vector(x / units.len(), 0, z / units.len())
+}
+
+// The scripts that run after a script, as the frame's run keeps them, from the mode's state, in the
+// order they were started, as `m_sequentialScripts` and its chains hold them: each the instance or
+// the unit it runs for, the other -1, its script's place, how many times it runs again, -1 for ever,
+// the place of its next action, and the frame it waits for, -1 for none; of the frame alone, whether
+// its pass came to it. The script of one that ended is -1 until the frame ends (campaign.md, A
+// script runs after a script).
+fn map_sequences(ctx) {
+    let held = ctx.state.map_runs;
+    let runs = [];
+    let at = 0;
+    while at < held.len() {
+        runs.push(#{
+            team: held[at], unit: held[at + 1], script: held[at + 2], loops: held[at + 3],
+            step: held[at + 4], wakes: held[at + 5], passed: false,
+        });
+        at += 6;
+    }
+    runs
+}
+
+// Writes the scripts that run after a script and the units that guard their player's tunnels, of
+// the frame's run `this`, back to the mode's state, where either frame, the last or this, holds any.
+fn keep_map_runs(ctx) {
+    if this.runs_held || !this.runs.is_empty() {
+        let runs = [];
+        for run in this.runs {
+            if run.script >= 0 {
+                runs += [run.team, run.unit, run.script, run.loops, run.step, run.wakes];
+            }
+        }
+        if runs != ctx.state.map_runs {
+            ctx.state.map_runs = runs;
+        }
+    }
+    if this.tunnelers_held || !this.tunnelers.is_empty() {
+        let guards = [];
+        for guard in this.tunnelers.values() {
+            guards += [guard.id, guard.foe, guard.gives_up, guard.chase];
+        }
+        if guards != ctx.state.map_tunnel_guards {
+            ctx.state.map_tunnel_guards = guards;
+        }
+    }
+}
+
+// Has the script of place `script` run for the instance `team` or the unit `unit`, the other -1,
+// `loops` times again, of the frame's run `this`, after those that run for it
+// (`appendSequentialScript`); none past 2,048 at once, the state's bound of integers.
+fn add_map_run(team, unit, script, loops) {
+    if this.runs.len() < 2048 {
+        this.runs.push(#{
+            team: team, unit: unit, script: script, loops: loops, step: 0, wakes: -1, passed: false,
+        });
+    }
+}
+
+// Ends every script that runs for the instance `team` or the unit `unit`, of the frame's run `this`.
+fn stop_map_runs(team, unit) {
+    for at in 0..this.runs.len() {
+        if this.runs[at].team == team && this.runs[at].unit == unit {
+            this.runs[at].script = -1;
+        }
+    }
+}
+
+// The place of the script that runs now for the instance `team` or the unit `unit`, of the frame's
+// run `this`, the first of those started that has not ended; `()` for none.
+fn map_run_of(team, unit) {
+    for at in 0..this.runs.len() {
+        let run = this.runs[at];
+        if run.script >= 0 && run.team == team && run.unit == unit {
+            return at;
+        }
+    }
+    ()
+}
+
+// The pass of the scripts that run after a script, which ends a frame of the map's scripts, of its
+// run `this`: each team's and each unit's first goes on, those started in the pass among them
+// (`evaluateAndProgressAllSequentialScripts`).
+fn run_map_sequences(ctx, map, scripts) {
+    this.map_kept(ctx);
+    let at = 0;
+    while at < this.runs.len() {
+        let run = this.runs[at];
+        if run.script >= 0 && !run.passed && this.map_run_of(run.team, run.unit) == at {
+            this.run_map_sequence(ctx, map, scripts, at);
+        }
+        at += 1;
+    }
+}
+
+// Runs the script of place `at` of those that run after a script on, of the frame's run `this`: once
+// its team or its unit idles, or the frame it waits for comes, its next action, again while its team
+// still idles, and past its last the next script of its team, itself again when it loops; at most 21
+// times a frame, as `MAX_SPIN_COUNT` of 20 goes on past one that spins. One whose team or unit is
+// gone or dead ends with those after it.
+fn run_map_sequence(ctx, map, scripts, at) {
+    for spin in 0..21 {
+        this.runs[at].passed = true;
+        let run = this.runs[at];
+        let holder = this.map_run_holder(ctx, run);
+        if holder == "gone" {
+            this.stop_map_runs(run.team, run.unit);
+            return;
+        }
+        let waits = if run.wakes >= 0 { this.frame < run.wakes } else { holder == "busy" };
+        if waits {
+            return;
+        }
+        let actions = scripts.at(run.script).get("actions");
+        if run.step >= actions.len() {
+            this.runs[at].script = -1;
+            if run.loops != 0 {
+                let loops = if run.loops < 0 { -1 } else { run.loops - 1 };
+                this.add_map_run(run.team, run.unit, run.script, loops);
+            }
+            at = this.map_run_of(run.team, run.unit);
+            if at == () {
+                return;
+            }
+            continue;
+        }
+        let action = actions.at(run.step);
+        this.conds.push(if run.team < 0 { () } else { run.team });
+        this.nexts.push(());
+        this.unit = if run.unit < 0 { () } else { run.unit };
+        waits = action.get("kind") == "team_wait_for_not_contained_all"
+            && this.map_all_contained(ctx, action.get("params").at(0));
+        if !waits {
+            this.runs[at].step += 1;
+            this.runs[at].wakes = -1;
+            this.run_map_script(ctx, map, scripts, run.script, 0, run.step);
+        }
+        this.conds.pop();
+        this.nexts.pop();
+        this.unit = ();
+        let run = this.runs[at];
+        if waits || run.script < 0 {
+            return;
+        }
+        let holder = this.map_run_holder(ctx, run);
+        if holder == "busy" {
+            return;
+        }
+        if holder != "idle" {
+            this.stop_map_runs(run.team, run.unit);
+            return;
+        }
+    }
+}
+
+// What the team or the unit the script `run` runs for does, of the frame's run `this`: "idle" when
+// every one of its units idles, one inside a container or dead among them, "busy" when one does
+// not, "dead" for a team of no living unit, or "gone" for a team whose last unit left the world, of
+// those `map_prune` drops, or a unit dead or gone (`AIGroup::isIdle`, `isGroupAiDead`).
+fn map_run_holder(ctx, run) {
+    if run.unit >= 0 {
+        let unit = this.map_unit(ctx, run.unit);
+        let present = unit != () || ctx.container_of(run.unit) != ();
+        let living = unit == () || this.map_fresh(run.unit) || unit.is_alive;
+        if !present || !living {
+            return "gone";
+        }
+        return if this.map_idles(ctx, run.unit, unit) { "idle" } else { "busy" };
+    }
+    let present = false;
+    let living = false;
+    for at in this.starts[run.team]..this.starts[run.team + 1] {
+        let id = this.ids[at];
+        let unit = this.map_unit(ctx, id);
+        if unit == () && ctx.container_of(id) == () {
+            continue;
+        }
+        present = true;
+        if unit == () || this.map_fresh(id) || unit.is_alive {
+            living = true;
+            if !this.map_idles(ctx, id, unit) {
+                return "busy";
+            }
+        }
+    }
+    if living {
+        return "idle";
+    }
+    if present || this.map_lasts(ctx, run.team) { "dead" } else { "gone" }
+}
+
+// Whether the instance `instance` lasts with no unit, of the frame's run `this`, as a singleton's
+// and a player's own do.
+fn map_lasts(ctx, instance) {
+    let team = 0;
+    while this.slots[team + 1] <= instance {
+        team += 1;
+    }
+    let entry = ctx.map.data.get("teams").at(team);
+    entry.get("singleton") == true || entry.get("kept") == true
+}
+
+// Whether the unit of the id `id`, `unit` or `()` inside a container, idles, of the frame's run
+// `this`: not while it guards its tunnels, else by the order a script gave it this frame, else as
+// the match holds it, one made this frame or inside a container so.
+fn map_idles(ctx, id, unit) {
+    let key = `${id}`;
+    if key in this.tunnelers {
+        return false;
+    }
+    let busy = this.busy[key];
+    if busy != () {
+        return !busy;
+    }
+    unit == () || this.map_fresh(id) || ctx.is_idle(unit)
+}
+
+// Whether the team `named` names holds a unit and each is inside a container, of the frame's run
+// `this` (`evaluateTeamIsContained`).
+fn map_all_contained(ctx, named) {
+    let instance = this.map_instance(ctx, named);
+    if instance == () {
+        return false;
+    }
+    let contained = false;
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        let id = this.ids[at];
+        let made = this.fresh[`${id}`];
+        let outside = if made == () { ctx.unit(id) != () } else { !made.rides };
+        if outside {
+            return false;
+        }
+        contained = contained || made != () || ctx.container_of(id) != ();
+    }
+    contained
+}
+
+// Orders the units of `units` that are no transports into those that are, of the frame's run `this`,
+// as `doLoadAllTransports` with the partition solver's fast solution: each of the room it takes of
+// the first transport, the largest first, into the first transport of room for it, the most room
+// first; a tie keeps the units' order, and a unit of no room stays.
+fn load_map_transports(ctx, units) {
+    let spaces = [];
+    let riders = [];
+    for unit in units {
+        if !unit.has_tag("transport") {
+            riders.push(unit);
+        } else if unit.room != () {
+            spaces.push(#{ unit: unit, room: unit.room });
+        }
+    }
+    if spaces.is_empty() {
+        return;
+    }
+    spaces.sort(|a, b| b.room - a.room);
+    let sized = [];
+    for rider in riders {
+        let size = spaces[0].unit.room_of(rider);
+        if size != () {
+            sized.push(#{ unit: rider, size: size });
+        }
+    }
+    sized.sort(|a, b| b.size - a.size);
+    for rider in sized {
+        for at in 0..spaces.len() {
+            if rider.size <= spaces[at].room {
+                spaces[at].room -= rider.size;
+                let into = spaces[at].unit.id;
+                this.map_order(ctx, [rider.unit], #{ enter: #{ target: #{ id: into } } });
+                break;
+            }
+        }
+    }
+}
+
+// The units that guard their player's tunnels, as the frame's run keeps them, from the mode's
+// state, by their ids: each its id, the foe it chases, -1 for none, the frame it gives the foe up
+// at, and how many frames it chases one.
+fn map_tunnelers(ctx) {
+    let held = ctx.state.map_tunnel_guards;
+    let guards = #{};
+    let at = 0;
+    while at < held.len() {
+        guards[`${held[at]}`] = #{
+            id: held[at], foe: held[at + 1], gives_up: held[at + 2], chase: held[at + 3],
+        };
+        at += 4;
+    }
+    guards
+}
+
+// Has each unit of the instance `instance`, those inside a container among them, guard its player's
+// tunnels, of the frame's run `this`, chasing a foe for `chase` frames; none past 4,096 at once, the
+// state's bound of integers.
+fn guard_by_tunnels(instance, chase) {
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        if this.tunnelers.len() < 4096 {
+            let id = this.ids[at];
+            this.tunnelers[`${id}`] = #{ id: id, foe: -1, gives_up: 0, chase: chase };
+        }
+    }
+}
+
+// Each tunnel guard's turn, each half second, its `GuardEnemyScanRate`, of the frame's run `this`,
+// as `AITNGuardMachine` runs it: while it chases a foe, or its player's tunnels have one, it
+// leaves its tunnel by the one nearest the foe and attacks it; else, once it idles, it enters its
+// nearest tunnel. One dead or gone guards no more (campaign.md, A tunnel guard is the mode's
+// standing order).
+fn guard_map_tunnels(ctx) {
+    let nets = #{};
+    for key in this.tunnelers.keys() {
+        let guard = this.tunnelers[key];
+        let unit = ctx.unit(guard.id);
+        let host = if unit == () { ctx.container_of(guard.id) } else { () };
+        if (unit == () && host == ()) || (unit != () && !unit.is_alive) {
+            this.tunnelers.remove(key);
+            continue;
+        }
+        let owner = (unit ?? host).owner;
+        if owner == () {
+            continue;
+        }
+        let of = `${owner.player_slot}`;
+        if !(of in nets) {
+            nets[of] = map_tunnel_net(ctx, owner);
+        }
+        let net = nets[of];
+        let foe = if guard.foe >= 0 && this.frame < guard.gives_up { ctx.unit(guard.foe) } else { () };
+        if foe == () || !foe.is_alive {
+            foe = net.foe;
+            guard.foe = if foe == () { -1 } else { foe.id };
+            guard.gives_up = if foe == () { 0 } else { this.frame + guard.chase };
+            this.tunnelers[key] = guard;
+        }
+        if foe == () {
+            if unit != () && (ctx.is_idle(unit) || unit.attack_target != ()) {
+                let into = this.map_nearest(net.tunnels, unit.position);
+                if into != () {
+                    ctx.order([unit], #{ orders: #{ enter: #{ target: #{ id: into.id } } } });
+                }
+            }
+        } else if host != () {
+            if host.has_tag("tunnel") {
+                let way_out = this.map_nearest(net.tunnels, foe.position) ?? host;
+                ctx.order([way_out], #{ orders: #{ exit: #{ rider: #{ id: guard.id } } } });
+            }
+        } else if unit.attack_target != foe {
+            ctx.order([unit], #{ orders: #{ attack: #{ target: #{ id: foe.id } } } });
+        }
+    }
+}
+
+// The finished tunnels of `player`, and the foe they share, `()` for none: the first that one of
+// them attacks, else the first that struck one of them within 4 s, as `lookForInnerTarget` finds
+// one and `getCurNemesis` keeps it.
+fn map_tunnel_net(ctx, player) {
+    let tunnels = [];
+    let foe = ();
+    for unit in player.units {
+        if unit.has_tag("tunnel") && unit.site_progress == () {
+            tunnels.push(unit);
+        }
+    }
+    for tunnel in tunnels {
+        for other in [tunnel.attack_target] + tunnel.recent_attackers(4000) {
+            let regard = if other == () { () } else { ctx.relation(player.team, other.team) };
+            if foe == () && regard == Relation::Hostile {
+                foe = other;
+            }
+        }
+    }
+    #{ tunnels: tunnels, foe: foe }
 }

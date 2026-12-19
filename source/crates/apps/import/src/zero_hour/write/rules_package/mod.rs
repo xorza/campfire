@@ -57,9 +57,9 @@ use crate::zero_hour::types::import_team::ImportTeam;
 use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
-/// of the Zero Hour check's bots runs, rounded up, as a longer match's bases grow
-/// (09-zero-hour.md, The bots' limits are measured).
-const BOT_LIMIT: u64 = 170_000;
+/// of the Zero Hour check's bots or one frame of its missions' scripts runs, rounded up, as a
+/// longer match's bases and teams grow (09-zero-hour.md, The scripts' limits are measured).
+const SCRIPT_LIMIT: u64 = 410_000;
 
 /// How many of each unit type a player slot that starts with a base gets (09-zero-hour.md, A base
 /// start).
@@ -191,13 +191,12 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
             .expect("a range of one rate holds it"),
         teams,
         max_move_speed,
-        // A bot's think of the check's plays runs up to 82,711 operations, the skirmish AI's first,
-        // and each pool holds a whole call (09-zero-hour.md, The bots' limits are measured).
+        // Each pool holds a whole call (09-zero-hour.md, The scripts' limits are measured).
         script_limits: ScriptLimits::new(ScriptLimitsData {
-            per_call: NonZeroU64::new(BOT_LIMIT).expect("a limit is no zero"),
-            player: BOT_LIMIT,
-            think: BOT_LIMIT,
-            mode: BOT_LIMIT,
+            per_call: NonZeroU64::new(SCRIPT_LIMIT).expect("a limit is no zero"),
+            player: SCRIPT_LIMIT,
+            think: SCRIPT_LIMIT,
+            mode: SCRIPT_LIMIT,
         })
         .unwrap(),
         dependencies: BTreeMap::from([(package("zero-hour"), dependency)]),

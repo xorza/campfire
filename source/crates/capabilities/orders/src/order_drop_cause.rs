@@ -3,7 +3,8 @@
 pub enum OrderDropCause {
     /// None of its units is a living one its player controls that does not reset.
     NoUnit,
-    /// A move, an attack-move, a waypoint, a scatter or a formation to a unit that does not walk.
+    /// A move, an attack-move, a waypoint, a scatter, a formation or a wander to a unit that does not
+    /// walk.
     NoWalker,
     /// An attack whose target is no living enemy, or of a forced attack no living unit or point of
     /// the ground, that one of the unit's weapons selects.
@@ -26,7 +27,7 @@ pub enum OrderDropCause {
     /// points).
     PathFull,
     /// An order the mode gives no rule for, as a scatter in a mode of no `[scatter]`, a guard in
-    /// one of no `[guard]` or a hunt in one of no `[hunt]`.
+    /// one of no `[guard]`, a hunt in one of no `[hunt]` or a wander in one of no `[wander]`.
     NoRule,
     /// A hunt of a unit with no idle scan, whose filter of targets the hunt takes.
     NoScan,

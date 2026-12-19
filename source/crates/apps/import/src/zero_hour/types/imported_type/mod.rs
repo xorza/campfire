@@ -871,6 +871,7 @@ impl ImportedType {
             (object.is_wall(), &names.wall),
             (object.experience().trainable, &names.trainable),
             (object.clearable(), &names.clearable),
+            (object.is_tunnel(), &names.tunnel),
             (object.poisoned().is_some(), &names.poisonable),
             (object.flammable().is_some(), &names.flammable),
             (object.car_bombable(), &names.car_bombable),

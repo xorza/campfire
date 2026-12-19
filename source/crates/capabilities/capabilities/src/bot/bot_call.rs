@@ -29,8 +29,6 @@ pub struct BotCall {
     /// Each unit of the bot, by stable id, with each action of its slots it may start, the units
     /// rising.
     startable: Vec<(StableId, ActionId)>,
-    /// The bot's units that stand idle, rising.
-    idle: Vec<StableId>,
     /// Each unit of the bot whose action has begun, by stable id, with the action, the units
     /// rising.
     begun: Vec<(StableId, ActionId)>,
@@ -40,13 +38,12 @@ pub struct BotCall {
 
 /// What a bot's think reads of its units that only the world's systems tell, which its driver
 /// writes before the think: each unit, by stable id, with each action of its slots it may start,
-/// the units rising, the units that stand idle, rising, and each unit whose action has begun, with
+/// the units rising, and each unit whose action has begun, with
 /// the action, the units rising (03-game-scripting.md, A bot reads what its units may start;
 /// 04-capabilities/control.md, A bot gathers).
 #[derive(Debug)]
 pub struct BotFacts<'a> {
     pub startable: &'a mut Vec<(StableId, ActionId)>,
-    pub idle: &'a mut Vec<StableId>,
     pub begun: &'a mut Vec<(StableId, ActionId)>,
 }
 
@@ -91,7 +88,6 @@ impl BotCall {
     pub const fn facts_mut(&mut self) -> BotFacts<'_> {
         BotFacts {
             startable: &mut self.startable,
-            idle: &mut self.idle,
             begun: &mut self.begun,
         }
     }
@@ -99,11 +95,6 @@ impl BotCall {
     /// The thinking bot's data file, none for a bot of none.
     pub(crate) const fn data(&self) -> Option<&Arc<DataTree>> {
         self.data.as_ref()
-    }
-
-    /// Whether the unit `id` stood idle as the think began.
-    pub(crate) fn idle(&self, id: StableId) -> bool {
-        self.idle.binary_search(&id).is_ok()
     }
 
     /// The action the unit `id` had begun as the think began, none for none.

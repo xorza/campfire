@@ -60,7 +60,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `heal` | `(unit: Unit, amount: Num)` | every role of the sim | combat | since 1.0 | heals `unit`'s life pool, times one plus its `heal_scale` stat |
 | `hold_reveal` | `(team: text or Vector)` or `(position: text or Vector, radius: Num, team: text)`, `team` a team, `team` a team | every role of the sim | vision | since 1.0 | shows `team` alone, not those that share its vision, the cells within `radius` of `position`, else every cell of the play area, from this tick's Vision stage until `end_reveal` of the same ends it; no hidden unit |
 | `input` | `(name: text, value: any)` | bot | orders | since 1.0 | sends the mode input `name` of `value`, an integer, a text or a list of texts, as a player sends one, once the think returns; the mode declares its name and its value's type |
-| `is_idle` | `(unit: Unit)` | bot | orders | since 1.0 | whether `unit`, the bot's own, stood idle as the think began: no action under way, no target, nowhere to walk, no gather, no build and no guard |
+| `is_idle` | `(unit: Unit)` | mode, bot | orders | since 1.0 | whether `unit`, a bot's own, stood idle as the units were read: no action under way, no target, nowhere to walk, no gather, no build, no guard, no hunt and no wander |
 | `kill` | `(unit: Unit)` | mode | combat | since 1.0 | takes `unit`'s life whole: it dies as the next tick's deaths find it, with no killer; nothing for a unit that does not live |
 | `knock_back` | `(unit: Unit, from: Vector, distance: Num, ms: ms)` | every role of the sim | navigation | since 1.0 | moves `unit` `distance` straight away from `from` over `ms` |
 | `land` | `(position: Vector)` | action | areas | since 1.0 | lands one more of the action's areas at `position`, its own cast; the new area, which spawns later in the tick |
@@ -492,6 +492,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `guard` | orders | since 1.0 |
 | `hunt` | orders | since 1.0 |
 | `retaliation` | orders | since 1.0 |
+| `wander` | orders | since 1.0 |
 | `scatter` | orders | since 1.0 |
 | `beacons` | orders | since 1.0 |
 | `name` | core | since 1.0 |

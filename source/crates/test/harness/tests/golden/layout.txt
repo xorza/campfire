@@ -1,4 +1,4 @@
-data_version 213
+data_version 214
 abilities.scripted_casts 0b2cfc0e80c51bb9
 actions.player_bars 03bd87b5ec7fc232
 actions.player_cooldowns e392c93f37f118db
@@ -89,11 +89,12 @@ navigation.zero_hour_drive 88e14c04fa04f7cd
 orders.attack_move 5027e088e5113fa8
 orders.formation 3332d4f053c2195e
 orders.guard fa1df95143f9671c
-orders.held_order 067f6a4f69f8c8ed
+orders.held_order 480418b7396f9b99
 orders.hunt 9335b1a0abab0404
 orders.next_scan a53661197d67a547
 orders.next_think fd16837f474306ba
 orders.resetting 38f27f78ec03c9db
+orders.wander_about 6bef41c0a92d3857
 orders.wanders 38f27f78ec03c9db
 orders.waypoints aaeb5e3cec901301
 players.bot_plays 38f27f78ec03c9db

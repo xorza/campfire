@@ -13,6 +13,7 @@ use campfire_sim::Capability;
 use campfire_values::{ResourceId, UnitType};
 
 use crate::bot::bot_call::{BotCall, ThinkInput, ThinkOrder};
+use crate::bot::bot_column::BotColumn;
 use crate::order::directive::Directive;
 use crate::order::named_refs::NamedRefs;
 use crate::order::order_effect::OrderEffect;
@@ -127,12 +128,15 @@ impl BotApi {
             |ctx: &mut Ctx, unit: Unit, action: ScriptText| Self::can_start(ctx, &unit, &action),
         )
         .call(
-            bot(MemberDecl::call(
+            MemberDecl::call(
                 "is_idle",
                 &[&["unit"]],
-                "whether `unit`, the bot's own, stood idle as the think began: no action \
-                     under way, no target, nowhere to walk, no gather, no build and no guard",
-            )),
+                "whether `unit`, a bot's own, stood idle as the units were read: no action \
+                     under way, no target, nowhere to walk, no gather, no build, no guard, no \
+                     hunt and no wander",
+            )
+            .roles(RoleSet::of(&[ScriptRole::Bot, ScriptRole::Mode]))
+            .capability(Capability::Orders),
             |ctx: &mut Ctx, unit: Unit| Self::is_idle(ctx, &unit),
         )
         .call(
@@ -202,14 +206,12 @@ impl BotApi {
         Ok(startable.any(|held| ScriptText::from(names.name(held)) == *action))
     }
 
-    /// Whether the bot's own `unit` stood idle; one not its own fails.
+    /// Whether `unit` stood idle; a bot's of one not its own fails.
     fn is_idle(ctx: &Ctx, unit: &Unit) -> Checked<bool> {
-        Self::own(ctx, unit)?;
-        let frame = ctx.frame();
-        let call = frame
-            .extension::<BotCall>()
-            .expect("a bot's think runs in a frame of its call");
-        Ok(call.idle(unit.id))
+        if ctx.frame().role() == Some(ScriptRole::Bot) {
+            Self::own(ctx, unit)?;
+        }
+        BotColumn::idle(ctx.view(), unit)
     }
 
     /// The name of the action the bot's own `unit` had begun, `()` with none; one not its own

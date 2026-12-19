@@ -1,6 +1,6 @@
 use core::ops::ControlFlow;
 
-use bevy_ecs::query::Without;
+use bevy_ecs::query::{Has, Without};
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use campfire_actions::{
     ActionBook, ActionKind, ActionProgress, ActionRange, ActionSlots, AttackTarget,
@@ -17,6 +17,7 @@ use campfire_vision::{ByVision, SeenTargets};
 use crate::acquire::{Acquire, NextScan};
 use crate::attack_move::AttackMove;
 use crate::guard::Guard;
+use crate::wander_about::WanderAbout;
 
 /// The idle scans of the units of types that declare one (04-capabilities/control.md, An idle
 /// unit scans for a target, as its type declares).
@@ -76,7 +77,7 @@ impl Acquiring {
                 (&Position, &Team, &UnitType, &NextScan),
                 (&ActionSlots, &mut ActionProgress),
                 (Option<Walk>, Option<&mut AttackMove>, Option<&Guard>),
-                Option<&AtWork>,
+                (Option<&AtWork>, Has<WanderAbout>),
                 (Option<&Body>, Option<&UnitTags>, Option<&UnitStats>),
             ),
             (Without<Dead>, Acting),
@@ -96,7 +97,7 @@ impl Acquiring {
                 (&position, &team, &unit_type, &next),
                 (slots, mut progress),
                 (walk, attack_move, guard),
-                at_work,
+                (at_work, wanders),
                 (body, tags, stats),
             )) = units.get_mut(entity)
             else {
@@ -117,7 +118,10 @@ impl Acquiring {
                 .as_ref()
                 .is_some_and(|attack_move| attack_move.goal().is_some());
             let walks = walk.as_ref().is_some_and(|walk| walk.goal().is_some());
-            let idle = Self::unbusy(Some(&*progress), guard, at_work) && (moves || !walks);
+            // An ordered wanderer that stands between two walks is at its order, as the
+            // original's state of it looks for no target.
+            let idle =
+                !wanders && Self::unbusy(Some(&*progress), guard, at_work) && (moves || !walks);
             let mounted = mounts
                 .as_ref()
                 .is_some_and(|mounts| mounts.get(unit_type).is_some());

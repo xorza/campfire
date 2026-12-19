@@ -27,6 +27,7 @@ use crate::formation::{Formation, FormationPlace};
 use crate::guard::{Guard, GuardSpan, GuardTargets};
 use crate::hunt::Hunt;
 use crate::resetting::Resetting;
+use crate::wander_about::WanderAbout;
 use crate::waypoints::Waypoints;
 
 /// An order to one unit, as every source gives it once it checked it: a player's command, a
@@ -104,6 +105,10 @@ pub enum UnitOrder {
     /// the nearest enemy anywhere), or within `region` until it holds none
     /// (04-capabilities/control.md, A guard or a hunt may keep to a region).
     Hunt { region: Option<RegionId> },
+    /// End what is under way, drop the target and the destination, stand off any path, and wander
+    /// about where the unit stands until another order (04-capabilities/control.md, A wander may
+    /// be ordered about a place).
+    Wander,
 }
 
 /// The parts of a unit that an order reads and changes: where it stands and where it spawned, its
@@ -139,7 +144,7 @@ pub(crate) struct OrderDues<'a> {
 }
 
 /// An order a unit took now, which whoever gave it announces: the one place that marks a reset,
-/// keeps the guard and the hunt the order leaves and triggers `UnitOrdered`, so an order given once
+/// keeps the guard, the hunt and the wander the order leaves and triggers `UnitOrdered`, so an order given once
 /// its wind-down ended is announced as one given at once (04-capabilities/control.md, A given order
 /// is an event).
 #[derive(Debug, Clone, Copy)]
@@ -152,6 +157,16 @@ pub(crate) struct GivenOrder {
     guard: Option<Guard>,
     /// The hunt the order leaves the unit, none for one that keeps its own.
     hunt: Option<Hunt>,
+    wander: WanderChange,
+}
+
+/// What an order does to the place its unit wanders about.
+#[derive(Debug, Clone, Copy)]
+enum WanderChange {
+    /// The unit keeps what it holds.
+    Kept,
+    Dropped,
+    About(Vec3),
 }
 
 impl GivenOrder {
@@ -165,12 +180,24 @@ impl GivenOrder {
             kind,
             guard,
             hunt,
+            wander,
         } = self;
         if let Some(guard) = guard {
             Guard::keep(world, id, entity, guard);
         }
         if let Some(hunt) = hunt {
             Hunt::keep(world, id, entity, hunt);
+        }
+        let mut unit = world.entity_mut(entity);
+        match wander {
+            WanderChange::Kept => {}
+            WanderChange::Dropped if !unit.contains::<WanderAbout>() => {}
+            WanderChange::Dropped => {
+                unit.remove::<WanderAbout>();
+            }
+            WanderChange::About(place) => {
+                unit.insert(WanderAbout(place));
+            }
         }
         if order == UnitOrder::Reset {
             world.entity_mut(entity).insert(Resetting);
@@ -254,6 +281,7 @@ impl UnitOrder {
                 kind: self.kind(bounds, at.get()),
                 guard: None,
                 hunt: None,
+                wander: WanderChange::Kept,
             });
         }
         if let Some(mut held) = held {
@@ -292,6 +320,11 @@ impl UnitOrder {
             Self::Exit { .. } | Self::Evacuate => None,
             _ => Some(Hunt::NONE),
         };
+        let wander = match self {
+            Self::Wander => WanderChange::About(at.get()),
+            Self::Exit { .. } | Self::Evacuate => WanderChange::Kept,
+            _ => WanderChange::Dropped,
+        };
         let given = GivenOrder {
             entity,
             id,
@@ -299,6 +332,7 @@ impl UnitOrder {
             kind: self.kind(bounds, at.get()),
             guard,
             hunt,
+            wander,
         };
         if let Some(waypoints) = &mut waypoints {
             match self {
@@ -361,7 +395,7 @@ impl UnitOrder {
             | Self::Waypoint { x, z }
             | Self::Guard { x, z, .. } => Some(ground(x, z)),
             Self::Reset => Some(spawn.expect("a unit holds its spawn point").get()),
-            Self::Stop | Self::Hunt { .. } => {
+            Self::Stop | Self::Hunt { .. } | Self::Wander => {
                 if let Some(underway) = &mut underway {
                     underway.end(dues);
                 }
@@ -460,6 +494,7 @@ impl UnitOrder {
             | Self::Formation { .. }
             | Self::Guard { .. }
             | Self::Hunt { .. }
+            | Self::Wander
             | Self::Slot { .. }
             | Self::FollowPath
             | Self::Reset

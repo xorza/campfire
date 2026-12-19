@@ -112,6 +112,17 @@ Read on 2026-12-19 from each map of `MapsZH.big`, from `GameData.ini`, and from 
 - The statuses asked for are `IS_CARBOMB`, of `MD_USA01`, and `IS_ATTACKING`, of the Helixes and Overlords of `MD_CHI04`.
 - A hulk's lifetime override, of 10, 0.01, 0 and -1 seconds in the maps, holds for the hulks that start to die under it: each sinks from the frame its time ends and goes 30 frames on; at -1 each takes its own.
 
+## The scripts that run after a script
+
+Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `ScriptConditions.cpp`, `TunnelTracker.cpp`, `AITNGuard.cpp` and `AIStates.cpp` of GeneralsX.
+
+- The maps' scripts start 502 sequential scripts for a team and loop 135, wait on 114 teams' riders, have 324 teams guard for a count of frames, and name `<This Team>` in over 3,000 actions, most in a hunt, a follow, a move, a guard or an attack of an area. `<This Object>` stands in 15.
+- A team's start of one idles the team first; a unit's does not. Each team or unit runs its scripts in a chain, and one that loops goes to the chain's end: `TEAM_EXECUTE_SEQUENTIAL_SCRIPT_LOOPING` of 0 runs it for ever, of `n` `n` times.
+- A pass after the frame's scripts runs one action of each chain's first script while its team or unit idles, again in the same frame while it still idles, 20 times at the most. A dead one's chain goes. A count of frames set by a guard replaces the wait for idleness once; the guard itself goes on.
+- `TEAM_WAIT_FOR_NOT_CONTAINED_ALL` runs in the pass alone: it stays its script's action while every member is contained.
+- `AITNGuardMachine` looks for a foe of its player's tunnels each `GuardEnemyScanRate`, 500 ms, and its inner and outer attacks each last `GuardChaseUnitsDuration`, 10 s, at the most. `TunnelTracker` drops its nemesis 4 s after its last strike.
+- `AIWanderInPlaceState` draws each goal within 3 cells of 10 of its start on each axis, and slows the unit to its wander locomotor.
+
 ## The scripts' camera
 
 Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp` and `ParabolicEase.cpp` of GeneralsX.

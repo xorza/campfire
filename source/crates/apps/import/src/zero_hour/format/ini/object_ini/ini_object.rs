@@ -768,6 +768,19 @@ impl IniObject {
         )
     }
 
+    /// Whether it is a tunnel of its player's network, a structure of a `TunnelContain`, as
+    /// `TunnelTracker` counts one.
+    pub(crate) const fn is_tunnel(&self) -> bool {
+        let contains = matches!(
+            &self.contain,
+            Some(IniContain {
+                class: ContainClass::Tunnel,
+                ..
+            })
+        );
+        contains && self.kinds().holds(ObjectKind::Structure)
+    }
+
     /// The power it gives above 0 and takes below, its `EnergyProduction`
     /// (`Energy::objectEnteringInfluence`).
     pub(crate) const fn energy(&self) -> i32 {

@@ -23,6 +23,7 @@ use campfire_progression::{
 };
 use campfire_protocol::PlayerSlotPlan;
 use campfire_runner::SessionWorld;
+use campfire_script::ScriptWork;
 use campfire_sim::MatchRate;
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_stats::Stats;
@@ -91,6 +92,9 @@ pub(crate) struct MatchPlay<'p> {
     homes: Vec<BotHome>,
     /// The most operations one think of its bots ran so far.
     think_ops: u64,
+    /// The operations of its mode's calls so far, and the most one tick's ran.
+    mode_ops: u64,
+    mode_tick_most: u64,
     /// The times a walker stood stuck 1 s so far, as navigation's report of each tick counts
     /// them.
     stalls: u64,
@@ -461,6 +465,8 @@ impl<'p> MatchPlay<'p> {
             bots,
             homes: Vec::new(),
             think_ops: 0,
+            mode_ops: 0,
+            mode_tick_most: 0,
             stalls: 0,
             sight: SightSent::default(),
             cells: Default::default(),
@@ -720,6 +726,9 @@ impl<'p> MatchPlay<'p> {
         self.count_drops::<ProductionDropCause>(tick);
         self.count_drops::<ProgressionDropCause>(tick);
         self.count_sight();
+        let mode_ops = self.fixed.game().resource::<ScriptWork>().total().mode;
+        self.mode_tick_most = self.mode_tick_most.max(mode_ops - self.mode_ops);
+        self.mode_ops = mode_ops;
         let units = MatchUnits::of(self.fixed.game());
         let stalled = self.fixed.game().get_resource::<StalledWalkers>();
         let stalls = stalled.map_or(0, |stalled| stalled.get());
@@ -1022,7 +1031,8 @@ impl<'p> MatchPlay<'p> {
     /// failure.
     pub(crate) fn end(mut self) -> Result<(), CheckFailure> {
         self.fixed.end();
-        self.work.fill(PlayWork::of(self.fixed.game()));
+        self.work
+            .fill(PlayWork::of(self.fixed.game(), self.mode_tick_most));
         if let Some(record) = &self.record {
             record.assert_segments_replay(self.fixed.game().session().log(), &[]);
         }

@@ -98,6 +98,9 @@ pub(crate) struct RulesNames {
     /// The tag of a garrison a missile's garrison kill clears
     /// (04-capabilities/interaction.md, A hit may clear a container).
     pub(crate) clearable: DeclaredName,
+    /// The tag of a tunnel of its player's network, a structure of a `TunnelContain`
+    /// (09-zero-hour.md, A tunnel guard waits inside).
+    pub(crate) tunnel: DeclaredName,
     /// The tags of a dozer, a harvester, a hero, a unit select all passes over and a command
     /// center, of the objects' `KindOf`, which the selection's keys take by
     /// (09-zero-hour.md, The import tags what the keys select).
@@ -631,6 +634,7 @@ impl Default for RulesNames {
             huge_vehicle: name("huge_vehicle"),
             no_garrison: name("no_garrison"),
             clearable: name("clearable"),
+            tunnel: name("tunnel"),
             use_slot: name("use"),
             enter: name("enter"),
             counts_for_victory: name("counts_for_victory"),
