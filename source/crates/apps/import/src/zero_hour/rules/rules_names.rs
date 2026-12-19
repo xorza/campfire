@@ -37,6 +37,9 @@ pub(crate) struct RulesNames {
     /// (04-capabilities/combat.md, A weapon's bonus is a sum of stats).
     pub(crate) veterancy_damage: Stat,
     pub(crate) veterancy_rate: Stat,
+    /// The stat a map's difficulty adds to every weapon's rate of fire (campaign.md, A difficulty's
+    /// bonuses are a player's modifier).
+    pub(crate) solo_rate: Stat,
     /// The stats a garrison's modifier adds to its riders' weapons' range and damage, and the
     /// modifier, which the import gives of `GameData.ini`'s `GARRISONED` bonuses
     /// (04-capabilities/combat.md, A container's modifier holds on its riders).
@@ -607,6 +610,7 @@ impl Default for RulesNames {
             rate_of_fire: stat(&name("rate_of_fire")),
             veterancy_damage: stat(&name("veterancy_damage")),
             veterancy_rate: stat(&name("veterancy_rate")),
+            solo_rate: stat(&name("solo_rate")),
             garrison_range: stat(&name("garrison_range")),
             garrison_damage: stat(&name("garrison_damage")),
             garrisoned: name("garrisoned"),

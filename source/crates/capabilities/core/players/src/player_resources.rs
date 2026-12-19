@@ -83,6 +83,13 @@ impl PlayerResources {
         Some(())
     }
 
+    /// Sets the amount of `resource` to `amount`, none or more, which counts no gain.
+    pub fn set(&mut self, resource: ResourceId, amount: i64) {
+        assert!(amount >= 0, "a player holds none or more");
+        let at = self.at(resource);
+        self.amounts[at] = amount;
+    }
+
     /// Whether it holds each of `costs`.
     pub fn affords(&self, costs: &[ResourceAmount]) -> bool {
         costs

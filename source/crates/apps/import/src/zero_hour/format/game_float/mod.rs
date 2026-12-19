@@ -37,6 +37,13 @@ pub(crate) fn of_num(value: Num) -> f32 {
     value.to_bits() as f32 / (1_u32 << Num::FRAC_BITS) as f32
 }
 
+/// What a bonus of `factor` adds to a sum of bonuses, `factor` less 1 in the game's `f32`, as
+/// `WeaponBonusSet::appendBonuses` adds it; none of one of 1.
+pub(crate) fn less_one(factor: f32) -> Result<Option<Num>, FloatError> {
+    let added = to_num(factor - 1.0)?;
+    Ok((added != Num::ZERO).then_some(added))
+}
+
 /// `value` exactly where a step of 2⁻²⁴ holds it, as it holds every value of at least 2⁻¹ that
 /// fits, and below rounded once to nearest, ties to even.
 pub(crate) fn to_num(value: f32) -> Result<Num, FloatError> {

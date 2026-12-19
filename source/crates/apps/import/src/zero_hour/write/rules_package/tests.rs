@@ -285,6 +285,7 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         &names.rate_of_fire,
         &names.veterancy_damage,
         &names.veterancy_rate,
+        &names.solo_rate,
         &names.garrison_range,
         &names.garrison_damage,
         &names.power,

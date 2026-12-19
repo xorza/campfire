@@ -149,6 +149,22 @@ params = { army = 30, gatherers = 3, guard = 400, sight = 5000, reach = 300, pla
 
 [modifiers.faction_outpost]
 
+# What each difficulty gives a person's units and an AI's on a map that declares its players; of
+# the easy level alone anything.
+[modifiers.solo_person_easy]
+stats = { life = { pct = "0.5" } }
+
+[modifiers.solo_person_normal]
+
+[modifiers.solo_person_hard]
+
+[modifiers.solo_ai_easy]
+stats = { life = { pct = "1" } }
+
+[modifiers.solo_ai_normal]
+
+[modifiers.solo_ai_hard]
+
 # The modifier a map's script holds a unit by.
 [modifiers.held]
 tags = ["held"]

@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 
 use campfire_capabilities::internals::StatsFixtures;
 use campfire_capabilities::{Match, Release};
-use campfire_codec::{Binary, Toml};
+use campfire_codec::Toml;
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
@@ -289,18 +289,17 @@ fn a_players_experience_holds_exactly_the_modes_player_tracks() {
     assert!(spawned.check(&game, player));
     // No track, a unit's track in its place or beside it, and a level the track lacks each fail,
     // as a grant to the player reads `rank` at a level it has.
-    let held = |experience: &Experience| {
-        Binary::decode::<PlayerExperience>(&Binary::encode(experience)).unwrap()
+    let of = |tracks: &[TrackId]| {
+        PlayerExperience::holding(Experience::new(tracks.iter().copied().collect()))
     };
-    let of = |tracks: &[TrackId]| held(&Experience::new(tracks.iter().copied().collect()));
     let checks =
         [&[][..], &[level], &[level, rank], &[rank]].map(|tracks| of(tracks).check(&game, player));
     assert_eq!(checks, [false, false, false, true]);
     let mut past = Experience::new(TrackSet::from([rank]));
     past.tracks_mut()[0].level = Level::new(2).unwrap();
-    assert!(held(&past).check(&game, player));
+    assert!(PlayerExperience::holding(past.clone()).check(&game, player));
     past.tracks_mut()[0].level = Level::new(3).unwrap();
-    assert!(!held(&past).check(&game, player));
+    assert!(!PlayerExperience::holding(past.clone()).check(&game, player));
     // Its points are at most those its levels gave, 1 at level 1 and 2 at level 2, and are read
     // against experience that keeps its rules: with none, or with a level past the track's,
     // they fail.
@@ -310,10 +309,12 @@ fn a_players_experience_holds_exactly_the_modes_player_tracks() {
     points.gain(1);
     assert!(!points.check(&game, player));
     past.tracks_mut()[0].level = Level::new(2).unwrap();
-    game.entity_mut(player).insert(held(&past));
+    game.entity_mut(player)
+        .insert(PlayerExperience::holding(past.clone()));
     assert!(points.check(&game, player));
     past.tracks_mut()[0].level = Level::new(3).unwrap();
-    game.entity_mut(player).insert(held(&past));
+    game.entity_mut(player)
+        .insert(PlayerExperience::holding(past.clone()));
     assert!(!points.check(&game, player));
     // A snapshot whose player holds no track fails the restore, where the next experience a
     // death shared to the player found no track to add to.

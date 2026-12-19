@@ -28,6 +28,16 @@ pub struct MatchStage {
     pub sky_hidden: bool,
     /// The ground past the play area shows in all of its light, no shroud over it.
     pub border_lit: bool,
+    /// How long each wreck of a life thrown while it holds stays and sinks, in place of its look's
+    /// own times; none for its own.
+    pub wrecks: Option<WreckTimes>,
+}
+
+/// How long a wreck stays where it lies, then how long it sinks before it is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WreckTimes {
+    pub stay: Ticks,
+    pub sink: Ticks,
 }
 
 /// A part of the stage that comes and goes over a time.
@@ -70,24 +80,35 @@ impl MatchStage {
     /// Makes `change`, a valid one, to the stage of the match of `world`.
     pub(crate) fn turn(world: &mut World, change: StageChange) {
         let lasts = world.resource::<MatchRate>().window(change.ms);
-        let entity = world.match_entity();
-        let entity = entity.expect("a match that started has its entity");
-        let mut entity = world.entity_mut(entity);
-        let mut stage = entity.entry::<Self>().or_default();
-        let mut stage = stage.get_mut();
-        let was = *stage;
         let faded = |was: StageFade, on: Option<bool>| match on {
             Some(on) if on != was.on => StageFade { on, lasts },
             _ => was,
         };
-        stage.set_if_neq(Self {
+        Self::change(world, |was| Self {
             letterbox: faded(was.letterbox, change.letterbox),
             gray: faded(was.gray, change.gray),
             input_held: change.input.map_or(was.input_held, |input| !input),
             marks_hidden: change.marks.map_or(was.marks_hidden, |marks| !marks),
             sky_hidden: change.sky.map_or(was.sky_hidden, |sky| !sky),
             border_lit: change.border.unwrap_or(was.border_lit),
+            ..was
         });
+    }
+
+    /// Sets the times of the wrecks thrown from now on to `wrecks`, none for each one's own.
+    pub(crate) fn set_wrecks(world: &mut World, wrecks: Option<WreckTimes>) {
+        Self::change(world, |was| Self { wrecks, ..was });
+    }
+
+    /// Makes of the stage of the match of `world` what `changed` gives of it.
+    fn change(world: &mut World, changed: impl FnOnce(Self) -> Self) {
+        let entity = world.match_entity();
+        let entity = entity.expect("a match that started has its entity");
+        let mut entity = world.entity_mut(entity);
+        let mut stage = entity.entry::<Self>().or_default();
+        let mut stage = stage.get_mut();
+        let changed = changed(*stage);
+        stage.set_if_neq(changed);
     }
 }
 

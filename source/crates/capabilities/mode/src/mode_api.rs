@@ -37,7 +37,7 @@ use crate::match_end::MatchResult;
 use crate::match_fade::{FadeBlend, MatchFade};
 use crate::match_mix::MixPart;
 use crate::match_music::MatchMusic;
-use crate::match_stage::StageChange;
+use crate::match_stage::{StageChange, WreckTimes};
 use crate::mode_call::ModeCall;
 use crate::mode_ctx::ModeCtx;
 use crate::mode_data::ModeData;
@@ -760,6 +760,24 @@ impl ModeApi {
         )
         .call(
             MemberDecl::mode_call(
+                "set_wreck_times",
+                &[&["stay_ms", "sink_ms"]],
+                "each wreck thrown from now on that would stay a time of its look's stays \
+                 `stay_ms`, then sinks for `sink_ms` and is gone, each 0 or more; a piece that \
+                 goes as it rests keeps its own",
+            ),
+            |ctx: &mut Ctx, stay_ms: i64, sink_ms: i64| Self::set_wreck_times(ctx, stay_ms, sink_ms),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "reset_wreck_times",
+                &[&[]],
+                "each wreck thrown from now on stays and sinks its look's times again",
+            ),
+            |ctx: &mut Ctx| ctx.queue(ModeEffect::Wrecks(None)),
+        )
+        .call(
+            MemberDecl::mode_call(
                 "set_play_area",
                 &[&["corner", "opposite"]],
                 "plays in the rectangle of the ground between two opposite corners within the \
@@ -823,6 +841,17 @@ impl ModeApi {
             ),
             |ctx: &mut Ctx, player: PlayerSlot, resource: ResourceId, amount: i64| {
                 Self::take_resource(ctx, player, resource, amount)
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_resource",
+                &[&["player", "name", "amount"]],
+                "sets what `player` holds of the player resource `name` to `amount`, at least 0, \
+                 which counts as no gain",
+            ),
+            |ctx: &mut Ctx, player: PlayerSlot, resource: ResourceId, amount: i64| {
+                Self::set_resource(ctx, player, resource, amount)
             },
         )
         .call(
@@ -1640,6 +1669,20 @@ impl ModeApi {
         ctx.queue(ModeEffect::Stage(change))
     }
 
+    /// Queues the times of the wrecks thrown from now on; a time below 0 fails the call.
+    fn set_wreck_times(ctx: &Ctx, stay_ms: i64, sink_ms: i64) -> Checked<()> {
+        let rate = ctx.view().rate();
+        let window = |ms: i64| {
+            let ms = u64::try_from(ms).map_err(|_| ModeRefusal::NegativeWreckTime.fail());
+            ms.map(|ms| rate.window(ms))
+        };
+        let times = WreckTimes {
+            stay: window(stay_ms)?,
+            sink: window(sink_ms)?,
+        };
+        ctx.queue(ModeEffect::Wrecks(Some(times)))
+    }
+
     /// Queues the play area between `corner` and `opposite`; a rectangle of no area, or one past
     /// the map's bounds, fails the call.
     fn set_play_area(ctx: &Ctx, corner: Vec3, opposite: Vec3) -> Checked<()> {
@@ -1800,6 +1843,21 @@ impl ModeApi {
             return Err(ModeRefusal::ResourceShort.fail().into());
         }
         resources.pay(&[ResourceAmount { resource, amount }]);
+        Ok(())
+    }
+
+    /// Sets player `player_slot`'s `resource` to `amount`; a negative amount fails the call.
+    fn set_resource(
+        ctx: &Ctx,
+        player_slot: PlayerSlot,
+        resource: ResourceId,
+        amount: i64,
+    ) -> Checked<()> {
+        if amount < 0 {
+            return Err(ModeRefusal::NegativeAmount.fail().into());
+        }
+        let mut frame = ctx.write()?;
+        Self::resources_mut(&mut frame, player_slot).set(resource, amount);
         Ok(())
     }
 

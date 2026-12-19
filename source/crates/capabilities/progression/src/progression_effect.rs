@@ -4,7 +4,7 @@ use campfire_math::Num;
 use campfire_players::PlayersWorld;
 use campfire_script::{Effect, EffectKind, Frame, View};
 use campfire_sim::{SimWorld, StableId};
-use campfire_stats::PlayerModifiers;
+use campfire_stats::{Level, PlayerModifiers};
 use campfire_values::{PerkId, TrackId};
 
 use crate::barred_perk::PerkBar;
@@ -38,6 +38,13 @@ pub(crate) enum ProgressionEffect {
         player: PlayerSlot,
         track: TrackId,
         levels: u32,
+    },
+    /// The most a player track gives `player`: what `level`, or its last below that, needs
+    /// (04-capabilities/progression.md, A player's level may be capped).
+    CapPlayerLevel {
+        player: PlayerSlot,
+        track: TrackId,
+        level: Level,
     },
     /// A perk of the mode for a player, with no point and no requirement.
     GrantPerk { player: PlayerSlot, perk: PerkId },
@@ -103,6 +110,26 @@ impl ProgressionEffect {
             levels,
         })
     }
+
+    /// `player` capped at `level` on `track`, which `ctx.cap_player_level` queues: refused when
+    /// `level` is none from 1 within a `u32`, or when `call` holds `track` of no player.
+    pub(crate) fn cap_player_level(
+        call: &ProgressionCall,
+        player: PlayerSlot,
+        track: TrackId,
+        level: i64,
+    ) -> Result<Self, ProgressionRefusal> {
+        let level = u32::try_from(level).ok().and_then(Level::new);
+        let level = level.ok_or(ProgressionRefusal::NoLevel)?;
+        if !call.holds_track(track) {
+            return Err(ProgressionRefusal::NoPlayerTrack);
+        }
+        Ok(Self::CapPlayerLevel {
+            player,
+            track,
+            level,
+        })
+    }
 }
 
 impl Effect for ProgressionEffect {
@@ -146,6 +173,20 @@ impl Effect for ProgressionEffect {
                 if amount > Num::ZERO {
                     LevelUps::grant_player(world, entity, track, amount);
                 }
+            }
+            Self::CapPlayerLevel {
+                player,
+                track,
+                level,
+            } => {
+                let level = level.min(world.resource::<TrackBook>().last_level(track));
+                let entity = world
+                    .player_entity(player)
+                    .expect("a player of the session has its entity");
+                world
+                    .get_mut::<PlayerExperience>(entity)
+                    .expect("a player of a mode of player tracks holds its experience")
+                    .cap(track, level);
             }
             Self::GrantPerk { player, perk } => {
                 let modifier = world.resource::<PerkBook>().modifier(perk);

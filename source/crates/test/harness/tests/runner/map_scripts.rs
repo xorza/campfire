@@ -13,7 +13,7 @@ use campfire_mode::{
     CameraChange, CameraFacing, CameraPlace, CameraSpan, CameraSpot, CaptionId, Cue, CueTremor,
     MatchCamera, MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult, MatchStage,
     MatchTallies, MinimapMark, MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume,
-    StageFade, TallyId,
+    StageFade, TallyId, WreckTimes,
 };
 use campfire_names::MatchNames;
 use campfire_players::PlayersWorld;
@@ -1189,6 +1189,7 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
         marks_hidden: true,
         sky_hidden: false,
         border_lit: false,
+        wrecks: None,
     };
     assert_eq!(stage(&fixed), taken);
     until(&mut fixed, 3);
@@ -1974,6 +1975,154 @@ fn a_maps_scripts_pause_the_score_and_leave_a_player_out_of_it() {
     assert_eq!(
         ended(&["disable_scoring", "enable_scoring"]),
         [[1, 0], [1, 0], [0, 1]]
+    );
+}
+
+#[test]
+fn a_maps_scripts_set_money_ranks_wrecks_and_the_difficultys_bonuses_and_count_units() {
+    // On the easy level, Hero's bunker starts at its 10 life and half of it more, and Enemy's
+    // trooper at its 5 and as much more. In the first frame the scripts set Hero's money to 500 and
+    // take 200, take more than Enemy holds, make Enemy a second trooper, and have wrecks stay half a
+    // second and sink one; then each condition is asked, twelve of them, as it holds. A frame on,
+    // they take the bonuses and the wrecks' times back, and one more, give the bonuses again
+    // (campaign.md, A difficulty's bonuses are a player's modifier).
+    const UNITS: &str = r#"
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "A"
+position = [2, 0]
+
+[[units]]
+unit_type = "bunker"
+team = "player_1"
+owner = 0
+name = "Bunker"
+position = [8, 0]
+"#;
+    let of = |kind: &str, params: &str| format!("{{ kind = \"{kind}\", params = [{params}] }}");
+    let [hero, enemy] = ["{ player = 0 }", "{ player = 1 }"];
+    let [trooper, bunker] = ["{ name = 0, unit = 0 }", "{ name = 1, unit = 1 }"];
+    let first = [
+        of("player_set_money", &format!("{hero}, 500")),
+        of("player_give_money", &format!("{hero}, -200")),
+        of("player_give_money", &format!("{enemy}, -9999")),
+        of("player_set_money", "{ lost = \"None\" }, 7"),
+        of("player_set_ranklevellimit", "0"),
+        of("scripting_override_hulk_lifetime", "500"),
+        of(
+            "create_unnamed_on_team_at_waypoint",
+            "{ unit_type = \"trooper\" }, { team = 0 }, { waypoint = 0 }",
+        ),
+        of("set_timer", "0, 1"),
+    ];
+    let count = |player: &str, rest: &str| {
+        let params = format!("{player}, {rest}, {{ unit_type = \"trooper\" }}");
+        of("player_has_object_comparison", &params)
+    };
+    let credits =
+        |credits: &str, player: &str| of("player_has_credits", &format!("{credits}, {player}"));
+    let status = |rest: &str| of("unit_has_object_status", &format!("{trooper}, {rest}"));
+    let conditions = [
+        (credits("300, \"==\"", hero), true),
+        (credits("1, \"<\"", hero), true),
+        (credits("300, \"<\"", hero), false),
+        (credits("0, \"==\"", enemy), true),
+        (credits("0, \"==\"", "{ lost = \"None\" }"), false),
+        (count(enemy, "\"==\", 2"), true),
+        (count(hero, "\">\", 0"), false),
+        (count("{ lost = \"None\" }", "\"==\", 0"), false),
+        (status("{ tag = \"infantry\" }"), true),
+        (status("{ lost = \"IS_ATTACKING\" }"), false),
+        (of("named_has_free_container_slots", bunker), true),
+        (of("named_has_free_container_slots", trooper), false),
+    ];
+    let timer = |timer| of("timer_expired", timer);
+    let second = [
+        of("object_allow_bonuses", "false"),
+        of("scripting_override_hulk_lifetime", "-1"),
+        of("set_timer", "1, 1"),
+    ];
+    let mut scripts = "counters = 15\nflags = 0\nnames = 2\nsounds = []\ngroups = []\nteams = [{ \
+                       name = \"Squad\", team = \"player_2\", player = 1, units = [0] }]\n"
+        .to_owned();
+    scripts.push_str(&script(
+        true,
+        "{ kind = \"condition_true\" }",
+        &first.join(", "),
+    ));
+    for (at, (condition, _)) in (2..).zip(&conditions) {
+        let held = of("increment_counter", &format!("1, {at}"));
+        scripts.push_str(&script(false, condition, &held));
+    }
+    scripts.push_str(&script(true, &timer("0"), &second.join(", ")));
+    let third = of("object_allow_bonuses", "true");
+    scripts.push_str(&script(true, &timer("1"), &third));
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    for added in [MAP_PLAYERS, UNITS, ROAD] {
+        tree.edit(map, Edit::Append(added));
+    }
+    let units = "test/engine/modes/skirmish/data/units.toml";
+    tree.edit(units, Edit::Append(GARRISONS));
+    let mode = "test/engine/modes/skirmish/data/mode.toml";
+    tree.edit(mode, Edit::Append(ENTRY));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let packages = tree.packages();
+    let session = FixedSession::of_map(tree.packages()).picked(&[0, 0, 0]);
+    let mut fixed = session.start();
+    let [trooper, bunker] = ["A", "Bunker"].map(|name| fixed.game().map_unit_named(name).unwrap());
+    let life = |fixed: &FixedMatch| {
+        [bunker, trooper].map(|unit| {
+            let world = fixed.game();
+            let meters = PoolMeters::of(world, world.entity_of(unit).unwrap());
+            let life = PoolId::new(0).unwrap();
+            [meters.current(life), meters.max(life)].map(|life| life.unwrap().to_int().unwrap())
+        })
+    };
+    let wrecks = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let stage = world.get::<MatchStage>(world.match_entity().unwrap());
+        stage.unwrap().wrecks
+    };
+    let held = |fixed: &FixedMatch| {
+        let names = packages.data().state.keys();
+        let at = names
+            .into_iter()
+            .position(|field| field.as_str() == "map_counters");
+        let StateValue::IntList(counters) = &fixed.game().mode_state()[at.unwrap()] else {
+            panic!("the counters are a list");
+        };
+        counters[2..14].to_vec()
+    };
+    let times = |frames: i64| {
+        conditions
+            .each_ref()
+            .map(|&(_, holds)| i64::from(holds) * frames)
+    };
+    fixed.step();
+    assert_eq!(life(&fixed), [[15, 15], [10, 10]]);
+    assert_eq!(held(&fixed), times(1));
+    let stay = |stay| WreckTimes {
+        stay: Ticks::new(stay),
+        sink: Ticks::new(30),
+    };
+    assert_eq!(wrecks(&fixed), Some(stay(15)));
+    // The trooper made the frame before counts as the rest do, once.
+    fixed.step();
+    assert_eq!(held(&fixed), times(2));
+    assert_eq!(wrecks(&fixed), None);
+    fixed.step();
+    let taken = life(&fixed);
+    fixed.step();
+    assert_eq!(
+        [taken, life(&fixed)],
+        [[[10, 10], [5, 5]], [[15, 15], [10, 10]]]
     );
 }
 

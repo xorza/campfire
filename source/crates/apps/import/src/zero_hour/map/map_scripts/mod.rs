@@ -18,6 +18,7 @@ use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::fx_list_ini::ShakeKind;
 use crate::zero_hour::format::ini::game_data_ini::IniShakes;
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
+use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::format::map::map_object::MapObject;
 use crate::zero_hour::format::map::map_object::object_state::PanelFlag;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
@@ -446,14 +447,14 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 174] = {
+    pub(crate) const RUN: [RunKind; 183] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
             CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music,
-            ObjectPanelFlag, ObjectType, ObjectTypeList, Point, RadarEventType, Real, Relation,
-            RevealName, Science, ScienceAvailability, Script, ScriptSubroutine, ShakeIntensity,
-            Side, Sound, SpecialPower, SurfacesAllowed, Team, TextString, TriggerArea, Unit,
-            Waypoint, WaypointPath,
+            ObjectPanelFlag, ObjectStatus, ObjectType, ObjectTypeList, Point, RadarEventType, Real,
+            Relation, RevealName, Science, ScienceAvailability, Script, ScriptSubroutine,
+            ShakeIntensity, Side, Sound, SpecialPower, SurfacesAllowed, Team, TextString,
+            TriggerArea, Unit, Waypoint, WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
@@ -505,6 +506,18 @@ impl MapScripts {
             kind("has_finished_audio", &[Sound]),
             kind("music_track_has_completed", &[Music, Int]),
             kind("camera_movement_finished", &[]),
+            kind("player_has_credits", &[Int, Comparison, Side]),
+            kind(
+                "player_has_object_comparison",
+                &[Side, Comparison, Int, ObjectType],
+            ),
+            kind("unit_has_object_status", &[Unit, ObjectStatus]),
+            kind("named_has_free_container_slots", &[Unit]),
+            kind("player_set_money", &[Side, Int]),
+            kind("player_give_money", &[Side, Int]),
+            kind("player_set_ranklevellimit", &[Int]),
+            kind("object_allow_bonuses", &[Boolean]),
+            kind(Self::WRECK_TIME, &[Real]),
             kind("named_kill", &[Unit]),
             kind("named_damage", &[Unit, Int]),
             kind("named_delete", &[Unit]),
@@ -764,6 +777,13 @@ impl MapScripts {
     /// parameter, the change it makes (campaign.md, A scene's camera is converted to meters and
     /// degrees).
     pub(crate) const CAMERA: &str = "camera";
+
+    /// The action that sets how long the wrecks thrown from then on stay.
+    const WRECK_TIME: &str = "scripting_override_hulk_lifetime";
+
+    /// The status of an object a script asks for that a tag says, its set's of a car bomb
+    /// (`Object::setCarBomb`).
+    const CAR_BOMB: &str = "IS_CARBOMB";
 
     /// The prefix of the actions that set the fade.
     const FADE: &str = "camera_fade_";
@@ -1531,6 +1551,14 @@ impl MapScripts {
                     Some(tag) => MapParam::Tag(TagName { tag: tag.clone() }),
                     None => lost(text),
                 },
+                ParamType::ObjectStatus if text.eq_ignore_ascii_case(Self::CAR_BOMB) => {
+                    let tag = (resolve.rules).set_condition(SetKind::Weapon, SetCondition::CarBomb);
+                    MapParam::Tag(TagName { tag: tag.clone() })
+                }
+                ParamType::ObjectStatus => {
+                    self.not_run.insert(format!("{} {text}", run.name));
+                    lost(text)
+                }
                 ParamType::ObjectTypeList => lost(text),
                 ParamType::ObjectType if !Self::MAKES.contains(&run.name) => {
                     if let Some(&at) = resolve.lists.get(text.as_str()) {
@@ -1630,7 +1658,8 @@ impl<'a> Resolve<'a> {
     /// round up to the frames again, and a gray's frames alike; a volume's percent into a share, 0
     /// or more, as `doSoundOverrideVolume` divides it by 100, a class's held within 0 to 1, as
     /// `doAudioSetVolume` holds it; whether the music before fades out, and the music in, into the
-    /// milliseconds each fade takes, 0 for none; a tremor's degrees, seconds and radius,
+    /// milliseconds each fade takes, 0 for none; a wreck's seconds into the milliseconds of its whole
+    /// frames, -1 for less than none, its own time; a tremor's degrees, seconds and radius,
     /// each 0 or more, the seconds into milliseconds; the radius of a reveal or a shroud, 0 or more;
     /// a caption's milliseconds, 0 or more; and a
     /// relation's number as it is, one of `Relationship`'s three.
@@ -1678,6 +1707,16 @@ impl<'a> Resolve<'a> {
                     let ms = if fades { self.music_fade_ms } else { 0 };
                     *param = MapParam::Int(ms.into());
                 }
+            }
+            MapScripts::WRECK_TIME => {
+                let seconds = real(0)?;
+                let ms = if seconds < 0.0 {
+                    -1
+                } else {
+                    let frames = MapScripts::whole((seconds * 30.0).trunc())?;
+                    frames * 1000 / MapScripts::FRAMES_PER_SECOND
+                };
+                *params.first_mut()? = MapParam::Int(ms);
             }
             MapScripts::CAPTION => {
                 if !matches!(params.get(1)?, MapParam::Int(0..)) {

@@ -2,7 +2,7 @@ use bevy_ecs::lifecycle::Add;
 use bevy_ecs::observer::On;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Query, ResMut};
-use campfire_players::PlayerSlotHolder;
+use campfire_players::{GainKind, PlayerSlotHolder};
 use campfire_script::CapabilityRefusal;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Addressee, UnreadCause, UnreadCommand};
@@ -533,6 +533,11 @@ fn take_input(ctx, player, name, value) {
         ctx.add_resource(player, "gold", -1);
     } else if value == "back" {
         ctx.take_resource(player, "gold", -1);
+    } else if value == "set" {
+        ctx.set_resource(player, "gold", 3);
+        ctx.state.seen = player.resource("gold");
+    } else if value == "owe" {
+        ctx.set_resource(player, "gold", -1);
     } else if value == "out" {
         ctx.set_out(last, true);
         ctx.state.count = if last.is_out { 1 } else { 0 };
@@ -610,7 +615,18 @@ fn take_input(ctx, player, name, value) {
         refused.map(|refusal| FailureKind::Api(refusal.refused()))
     );
     let gold = game.player_resources(PlayerSlot::new(0));
-    assert_eq!(gold.unwrap().amount(resource("gold").unwrap()), 6);
+    let resource = resource("gold").unwrap();
+    assert_eq!(gold.unwrap().amount(resource), 6);
+    // A set to 3 reads 3 within the call and is no gain, which stays the 10 added; one below 0
+    // fails.
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "set"))]);
+    assert_eq!(Mode::field(&game, "seen"), StateValue::Int(3));
+    Mode::tick_inputs(&mut game, &[(0, input("probe", "owe"))]);
+    let refused = FailureKind::Api(ModeRefusal::NegativeAmount.refused());
+    assert_eq!(Mode::failures(&mut game), [refused]);
+    let gold = game.player_resources(PlayerSlot::new(0)).unwrap();
+    assert_eq!(gold.amount(resource), 3);
+    assert_eq!(gold.gained(resource, GainKind::Script), 10);
     // Player 2 held out reads in play within the call, and out of play from the tick's end.
     Mode::tick_inputs(&mut game, &[(0, input("probe", "out"))]);
     assert_eq!(Mode::field(&game, "count"), StateValue::Int(0));

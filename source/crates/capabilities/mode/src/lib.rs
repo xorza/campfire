@@ -190,7 +190,7 @@ pub use crate::match_mix::{MatchMix, MixPart, SoundVolume};
 pub use crate::match_mode::MatchMode;
 pub use crate::match_music::MatchMusic;
 pub use crate::match_picks::MatchPicks;
-pub use crate::match_stage::{MatchStage, StageFade};
+pub use crate::match_stage::{MatchStage, StageFade, WreckTimes};
 pub use crate::match_tallies::MatchTallies;
 pub use crate::mode_core::ModeCore;
 pub use crate::mode_data::{InputType, ListEntry, ModeData, ModeParam, ModePatch, ModeSeed};

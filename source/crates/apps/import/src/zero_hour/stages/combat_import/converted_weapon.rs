@@ -17,7 +17,7 @@ use campfire_values::{
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::damage_type::DamageType;
 use crate::zero_hour::format::ini::death_type::DeathType;
-use crate::zero_hour::format::ini::game_data_ini::PlanBonus;
+use crate::zero_hour::format::ini::game_data_ini::{PlanBonus, SoloBonuses};
 use crate::zero_hour::format::ini::object_ini::fight_data::IniGarrisonKill;
 use crate::zero_hour::format::ini::object_ini::ini_neutron_blast::IniNeutronBlast;
 use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
@@ -737,20 +737,25 @@ impl<'a> ConvertedWeapon<'a> {
 
     /// The stats a weapon's rate of fire takes: the veterancy's, the propaganda towers', the
     /// horde's, a designated target's, the stages' of a weapon of continuous fire, and the battle
-    /// plans' when one changes it, as `Weapon::computeBonus` sums each condition's bonus
+    /// plans' and the difficulties' when one changes it, as `Weapon::computeBonus` sums each condition's bonus
     /// (04-capabilities/combat.md, A weapon's bonus is a sum of stats).
     fn rate_bonus(rules: &ZeroHourRules, staged: bool) -> BonusData {
         let names = &rules.names;
         let stage = staged.then(|| names.rate_of_fire.clone());
         let plan =
             Self::planned(rules, |bonus| bonus.rate_of_fire).then(|| names.plan_rate.clone());
+        let SoloBonuses { person, ai } = rules.game_data.solo;
+        let mut solo = person.into_iter().chain(ai);
+        let solo = solo
+            .any(|bonus| bonus.rate_of_fire != 1.0)
+            .then(|| names.solo_rate.clone());
         let every = [
             names.veterancy_rate.clone(),
             names.propaganda_rate.clone(),
             names.horde_rate.clone(),
             names.designated_rate.clone(),
         ];
-        let stats = every.into_iter().chain(stage).chain(plan);
+        let stats = every.into_iter().chain(stage).chain(plan).chain(solo);
         BonusData::of(stats).expect("the veterancy's stat at least")
     }
 

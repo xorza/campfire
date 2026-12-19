@@ -77,10 +77,22 @@ struct PowerSums {
 
 /// How many living, complete units of a type a player holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct HeldCount {
+pub(crate) struct HeldCount {
     owner: PlayerSlot,
     unit_type: UnitType,
     count: u32,
+}
+
+impl HeldCount {
+    /// How many units of `unit_type` `owner` holds, of `held`, in the holdings' order.
+    pub(crate) fn of(held: &[Self], owner: PlayerSlot, unit_type: UnitType) -> u32 {
+        Self::at(held, owner, unit_type).map_or(0, |found| held[found].count)
+    }
+
+    /// Where `owner`'s count of `unit_type` stands in `held`, by owner, then type, or would.
+    fn at(held: &[Self], owner: PlayerSlot, unit_type: UnitType) -> Result<usize, usize> {
+        held.binary_search_by_key(&(owner, unit_type), |held| (held.owner, held.unit_type))
+    }
 }
 
 /// What a train holds of its player's as it joins a queue: the supply its unit uses, 0 in a match
@@ -142,6 +154,12 @@ impl Holdings {
         holdings.follow(&owned);
     }
 
+    /// Follows the units as a tick starts, for the scripts that read how many of a type a player
+    /// holds. Only a server counts them for one.
+    pub(crate) fn refresh(owned: OwnedUnits<'_, '_>, mut holdings: ResMut<'_, Self>) {
+        holdings.follow(&owned);
+    }
+
     /// Follows `owned`: counts again each unit marked, or whose queue changed since the last
     /// follow, or whose stats did in a mode that counts power; or every unit at the first, and
     /// after a supply or power book changed.
@@ -197,6 +215,12 @@ impl Holdings {
         marked.clear();
         self.marked = marked;
         self.followed = Some(now);
+    }
+
+    /// The types of the living, complete units each player holds, each with its count, by owner,
+    /// then type.
+    pub(crate) fn held(&self) -> &[HeldCount] {
+        &self.held
     }
 
     /// What `player_slot` uses.
@@ -472,8 +496,7 @@ impl Holdings {
 
     /// Where `owner`'s count of `unit_type` stands among the held, or would.
     fn held_at(&self, owner: PlayerSlot, unit_type: UnitType) -> Result<usize, usize> {
-        self.held
-            .binary_search_by_key(&(owner, unit_type), |held| (held.owner, held.unit_type))
+        HeldCount::at(&self.held, owner, unit_type)
     }
 
     /// `player_slot`'s supply, to change, the players grown to hold it.

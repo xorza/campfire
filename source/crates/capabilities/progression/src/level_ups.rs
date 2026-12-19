@@ -150,14 +150,14 @@ impl LevelUps {
 impl LevelUps {
     /// Gives the player of `player` `amount` of experience on `track`, one of the player tracks it
     /// holds: its level rises to what the experience reaches, and its points by those the levels
-    /// reached give (04-capabilities/progression.md, A track of players). A player's level-up runs
-    /// no `on_level_up`, a unit's hook.
+    /// reached give (04-capabilities/progression.md, A track of players), up to its cap's
+    /// (04-capabilities/progression.md, A player's level may be capped). A player's level-up runs no
+    /// `on_level_up`, a unit's hook.
     pub(crate) fn grant_player(world: &mut World, player: Entity, track: TrackId, amount: Num) {
         let book = world.resource::<TrackBook>().clone();
         let raised = world
             .get_mut::<PlayerExperience>(player)
             .expect("a player of a mode of player tracks holds its experience")
-            .0
             .add(track, amount, book.thresholds(track));
         let gained = book.points_to(track, raised.to) - book.points_to(track, raised.from);
         if gained > 0 {

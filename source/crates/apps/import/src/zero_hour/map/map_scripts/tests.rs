@@ -968,6 +968,83 @@ fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number
 }
 
 #[test]
+fn a_car_bombs_status_is_its_sets_tag_and_a_wrecks_time_its_whole_frames() {
+    // 10 s stay 300 frames, 10,000 ms; 0.01 s, no whole frame, none; 0.05 s 1.5, so 1 frame, 33
+    // ms; and -1 is the wreck's own time. A status no tag says is lost, and written down.
+    let status = |status| {
+        let params = vec![
+            param(ParamType::Unit, 0, "Truck"),
+            param(ParamType::ObjectStatus, 0, status),
+        ];
+        call("UNIT_HAS_OBJECT_STATUS", params)
+    };
+    let wreck = |seconds| call("SCRIPTING_OVERRIDE_HULK_LIFETIME", vec![real(seconds)]);
+    let run = script(
+        "Run",
+        vec![vec![status("IS_CARBOMB"), status("IS_FIRING_WEAPON")]],
+        [10.0, 0.01, 0.05, 0.0, -1.0].map(wreck).to_vec(),
+    );
+    let sides = [side(
+        "PlyrCivilian",
+        "FactionCivilian",
+        vec![run],
+        Vec::new(),
+    )];
+    let rules = RulesNames::default();
+    let names = ScriptNames {
+        units: &[],
+        objects: &BTreeSet::new(),
+        box_value: BOX,
+        music_fade_ms: FADE_MS,
+        shakes: GameDataIni::default().shakes,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        areas: &[],
+        borders: &[],
+        types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+        rules: &rules,
+        stage: &SceneStage::default(),
+    };
+    let converted = MapScripts::of_skirmish(&sides, names).unwrap();
+    let file = converted.file.unwrap();
+    let truck = MapParam::Unit(UnitPlace {
+        name: 0,
+        unit: None,
+    });
+    let car_bomb = rules.set_condition(SetKind::Weapon, SetCondition::CarBomb);
+    let params = |calls: &[CallEntry]| {
+        let params = calls.iter().map(|call| call.params.clone());
+        params.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        params(&file.scripts[0].conditions[0]),
+        [
+            vec![
+                truck.clone(),
+                MapParam::Tag(TagName {
+                    tag: car_bomb.clone()
+                })
+            ],
+            vec![
+                truck,
+                MapParam::Lost(LostName {
+                    lost: "IS_FIRING_WEAPON".to_owned()
+                })
+            ],
+        ]
+    );
+    assert_eq!(
+        params(&file.scripts[0].actions),
+        [10_000, 0, 33, 0, -1].map(|ms| vec![MapParam::Int(ms)])
+    );
+    let lost = "unit_has_object_status IS_FIRING_WEAPON".to_owned();
+    assert_eq!(converted.not_run, BTreeSet::from([lost]));
+}
+
+#[test]
 fn flags_subroutines_and_regards_take_their_places() {
     // The_Player names GLA an enemy, and GLA names The_Player nothing, so The_Player regards GLA
     // as an enemy, 0, and GLA it as neutral, 1; each regards itself an ally, 2. `Done` is the

@@ -128,6 +128,14 @@ fn take_input(ctx, player, name, value) {
         ctx.set_stage(#{ input: false, ms: 100 });
     } else if value == "odd" {
         ctx.set_stage(#{ curtain: true });
+    } else if value == "wrecks" {
+        ctx.set_wreck_times(0, 1000);
+    } else if value == "unsunk" {
+        ctx.set_wreck_times(0, -1);
+    } else if value == "unstaying" {
+        ctx.set_wreck_times(-1, 1000);
+    } else if value == "own wrecks" {
+        ctx.reset_wreck_times();
     }
 }
 "#;
@@ -150,6 +158,7 @@ fn take_input(ctx, player, name, value) {
         marks_hidden: true,
         sky_hidden: true,
         border_lit: true,
+        wrecks: None,
     };
     assert_eq!(after(&mut game, "start"), start);
     // A part a change leaves out stays, and one already there keeps the time it came over.
@@ -166,8 +175,25 @@ fn take_input(ctx, player, name, value) {
         marks_hidden: false,
         sky_hidden: false,
         border_lit: false,
+        wrecks: None,
     };
     assert_eq!(after(&mut game, "end"), end);
+    // The wrecks stay no time and sink a second, 10 ticks, the rest of the stage as it was, until
+    // they keep their own again.
+    let wrecks = MatchStage {
+        wrecks: Some(WreckTimes {
+            stay: Ticks::new(0),
+            sink: Ticks::new(10),
+        }),
+        ..end
+    };
+    assert_eq!(after(&mut game, "wrecks"), wrecks);
+    let timeless = ["unsunk", "unstaying"].map(|value| (0, input("probe", value)));
+    Mode::tick_inputs(&mut game, &timeless);
+    let refused = timeless.map(|_| FailureKind::Api(ModeRefusal::NegativeWreckTime.refused()));
+    assert_eq!(Mode::failures(&mut game), refused);
+    assert_eq!(game.get::<MatchStage>(entity), Some(&wrecks));
+    assert_eq!(after(&mut game, "own wrecks"), end);
     // A change of nothing, a time of a part that does not fade, and a part there is none of fail,
     // and change nothing.
     let probes = ["nothing", "slow", "odd"];

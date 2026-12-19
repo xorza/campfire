@@ -153,6 +153,12 @@ impl TrackBook {
         (self.0.starts[at + 1] - self.0.starts[at]) as usize + 1
     }
 
+    /// The last level of `track`.
+    pub fn last_level(&self, track: TrackId) -> Level {
+        let last = u32::try_from(self.levels(track)).expect("levels fit u32");
+        Level::new(last).expect("a track has level 1")
+    }
+
     /// The stat that scales `track`'s gains; none for a track of none.
     pub fn scale(&self, track: TrackId) -> Option<StatId> {
         self.0.scales[track.index()]

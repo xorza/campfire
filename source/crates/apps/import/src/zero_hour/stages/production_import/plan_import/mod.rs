@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_common::DeclaredName;
-use campfire_math::Num;
 use campfire_stats::HeldSources;
 use campfire_values::{FilterData, FilterTag, Number, RelationSet, Scalar, Stat, TagFilterData};
 
@@ -188,10 +187,8 @@ impl PlanTimes {
     ) -> Result<PlanChain, FloatError> {
         let module = &self.module;
         let less_one = |factor: f32| {
-            let value = game_float::to_num(factor - 1.0)?;
-            Ok::<_, FloatError>(
-                (value != Num::ZERO).then_some(Number::Value(Scalar::Decimal(value))),
-            )
+            let added = game_float::less_one(factor)?;
+            Ok::<_, FloatError>(added.map(|added| Number::Value(Scalar::Decimal(added))))
         };
         let ms = |ms: u64| Number::from(i64::try_from(ms).expect("a frame's ms the game holds"));
         let members = FilterData {

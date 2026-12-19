@@ -91,6 +91,22 @@ impl ProgressionApi {
                 Ok(i64::from(points))
             },
         )
+        .call(
+            MemberDecl::mode_call(
+                "cap_player_level",
+                &[&["player", "track", "level"]],
+                "`player` gains on `track`, a player track, no experience past what `level`, from 1, \
+                 or the track's last below it, needs, in place of the cap before; what it holds \
+                 stays",
+            ),
+            |ctx: &mut Ctx, player: PlayerSlot, track: TrackId, level: i64| {
+                let effect = {
+                    let frame = ctx.frame();
+                    ProgressionEffect::cap_player_level(Self::call(&frame), player, track, level)
+                };
+                ctx.queue(effect.map_err(CapabilityRefusal::fail)?)
+            },
+        )
         .engine_enum::<PerkBar>()
         .call(
             MemberDecl::mode_call(

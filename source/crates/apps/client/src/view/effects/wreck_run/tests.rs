@@ -118,6 +118,48 @@ fn a_piece_falls_lands_slows_rests_sinks_and_goes() {
 }
 
 #[test]
+fn a_hulk_stays_and_sinks_as_the_stage_times_it_and_debris_its_own() {
+    let scene = AssetPath::from("package://0/client/models/hulk.glb#Scene0");
+    let end = |life| WreckEnd {
+        life,
+        delay: 0.25,
+        rate: 2.0,
+        gone: 0.5,
+    };
+    let play = |life| WreckPlay {
+        scenes: vec![scene.clone()],
+        count: 1,
+        offset: Vec3::ZERO,
+        launch: WreckLaunch::Still,
+        spin: 0.0,
+        end: end(life),
+    };
+    let plays = [play(Some(30.0)), play(None)];
+    let mut run = WreckRun::new(7);
+    let times = HulkTimes {
+        stay: 0.0,
+        sink: 1.0,
+    };
+    for times in [None, Some(times), None] {
+        run.set_times(times);
+        run.throw(&plays, Affine3A::IDENTITY, &|_, _| 0.0, |_, _| {
+            Entity::PLACEHOLDER
+        });
+    }
+    // A hulk thrown while the stage has a wreck stay no time and sink a second sinks at once at
+    // its own rate, gone after the second; those thrown before and after, and debris, keep theirs.
+    let cleared = WreckEnd {
+        life: Some(0.0),
+        delay: 0.0,
+        rate: 2.0,
+        gone: 1.0,
+    };
+    let own = [end(Some(30.0)), end(None)];
+    let ends: Vec<WreckEnd> = run.pieces().iter().map(|piece| piece.end).collect();
+    assert_eq!(ends, [own[0], own[1], cleared, own[1], own[0], own[1]]);
+}
+
+#[test]
 fn a_throw_launches_each_piece_as_its_play_says() {
     let scene = AssetPath::from("package://0/client/models/hulk.glb#Scene0");
     let play = |launch| WreckPlay {

@@ -7,6 +7,7 @@
 ## Rules
 
 - **A level never falls.** A track's level is the highest its experience reached.
+- **A player's level may be capped.** `ctx.cap_player_level(player, track, level)` holds a player's gains on a track at the experience the level needs, as `GameLogic::setRankLevelLimit` caps a general's rank for a mission and World of Warcraft an account's level for its expansion; what the player holds past it stays, as a level never falls, and the next cap takes its place. The cap is state beside the experience. Refused: experience kept past the cap and shown at it, which a later cap would pay out at once, where Zero Hour drops it.
 - **Level-ups chain within the tick.** Each level reached runs `on_level_up`, which may add experience to another track, as Skyrim's skills feed its character level; a level it reaches runs in the same stage, so a chain ends within the tick.
 - **A point for each level,** one as it spawns, so 18 levels give 18 points, as in League of Legends and Dota 2.
 - **Learning in Inputs.** A learn applies in input order, so a cast ordered after it in the tick starts at the new rank; a dead unit learns too.

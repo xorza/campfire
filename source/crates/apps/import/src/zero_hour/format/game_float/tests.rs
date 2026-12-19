@@ -37,6 +37,16 @@ fn a_float_converts_exactly_or_rounds_once_below_a_step() {
 }
 
 #[test]
+fn a_bonus_adds_its_factor_less_1_in_the_games_float() {
+    // 1.2 in `f32` is 1.2000000476837158, so 0.20000004768371582 more, 3355444 steps of 2⁻²⁴
+    // within the step the subtraction rounds nothing of; 1 adds none.
+    assert_eq!(less_one(1.2), Ok(Some(Num::from_bits(3_355_444))));
+    assert_eq!(less_one(0.5), Ok(Some(-Num::HALF)));
+    assert_eq!(less_one(1.0), Ok(None));
+    assert_eq!(less_one(f32::INFINITY), Err(FloatError::NotFinite));
+}
+
+#[test]
 fn a_float_share_is_its_nearest_billionth_from_0_to_1() {
     let parts = |value: f32| to_share(value).map(Share::parts);
     // 0.8 in `f32` is 0.800000011920929, 800,000,011.92 billionths: 800,000,012; 0.1 is

@@ -14,6 +14,7 @@ use campfire_states::Replication;
 use campfire_values::{ActionId, Team, UnitType};
 
 use crate::gatherer::Gatherer;
+use crate::holdings::{HeldCount, Holdings};
 use crate::node::Node;
 use crate::player_power::PlayerPower;
 use crate::player_supply::PlayerSupply;
@@ -36,12 +37,15 @@ pub(crate) type RowReads = (
 /// row each; each player's supply and power as the view read the match, which the server counts
 /// as each tick ends and the column copies (04-capabilities/production.md, A script reads the
 /// supply its player holds), none in a mode that counts none; and what each queued action makes,
-/// by which scripts read a queue.
+/// by which scripts read a queue; and how many units of each type each player holds, as the
+/// holdings followed them last.
 #[derive(Debug, Default)]
 pub struct ProductionColumn {
     rows: KeptRows<ProductionRows>,
     supply: Option<Vec<PlayerSupply>>,
     power: Option<Vec<PlayerPower>>,
+    /// How many units of each type each player holds, in the holdings' order.
+    held: Vec<HeldCount>,
     players: Option<(WorldId, Counts)>,
     queued: ById<ActionId, QueuedSpec>,
 }
@@ -138,6 +142,9 @@ impl ViewColumn for ProductionColumn {
     fn begin(&mut self, world: &World) -> bool {
         self.queued = world.resource::<ById<ActionId, QueuedSpec>>().clone();
         self.read_counts(world);
+        self.held.clear();
+        self.held
+            .extend_from_slice(world.resource::<Holdings>().held());
         false
     }
 
@@ -212,6 +219,15 @@ impl ProductionColumn {
             Some(power.get(player_slot.index()).copied().unwrap_or_default())
         })
         .flatten()
+    }
+
+    /// How many living, complete units of `unit_type` `player_slot` holds, its riders among them,
+    /// as the server counted them last when `view` read the match; none in a view with no
+    /// production.
+    pub(crate) fn unit_count(view: &View, player_slot: PlayerSlot, unit_type: UnitType) -> u32 {
+        let count =
+            view.column(|column: &Self| HeldCount::of(&column.held, player_slot, unit_type));
+        count.unwrap_or(0)
     }
 
     /// Reads each player's supply and power of `world`, by slot, each in a mode that counts it;

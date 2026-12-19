@@ -270,12 +270,14 @@ pub enum ModeRefusal {
     ChoiceCount,
     /// A value of a unique choice another player chose.
     ChoiceTaken,
-    /// A resource amount to add or take below 0.
+    /// A resource amount to add, take or set below 0.
     NegativeAmount,
     /// A sound's volume or a part of the mix's below 0.
     NegativeVolume,
     /// A fade of the music's of less than 0 milliseconds.
     NegativeFade,
+    /// A time of the wrecks' of less than 0 milliseconds.
+    NegativeWreckTime,
     /// A body with no room where it would spawn: past the bounds, or over a wall, a body that
     /// stands or one the call spawns.
     NoRoom,
@@ -346,6 +348,7 @@ impl CapabilityRefusal for ModeRefusal {
             Self::NegativeAmount => "resource amount is below 0",
             Self::NegativeVolume => "volume is below 0",
             Self::NegativeFade => "music's fade is below 0",
+            Self::NegativeWreckTime => "wreck's time is below 0",
             Self::NoRoom => {
                 "the body has no room there: past the bounds, or over a wall, a body that stands \
                  or one the call spawns"

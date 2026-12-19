@@ -6,7 +6,7 @@ use campfire_script::{
     ApiBuilder, ApiHolder, ApiVersion, CapabilityRefusal, Checked, Ctx, MemberDecl, PlayerHandle,
     Status, Unit,
 };
-use campfire_values::{Block, TagProperty};
+use campfire_values::{Block, TagProperty, UnitType};
 use campfire_visibility::DataKind;
 
 use crate::build_data::BuildData;
@@ -141,6 +141,19 @@ impl ProductionApi {
                 ),
                 |ctx: &Ctx, player: &mut PlayerHandle| {
                     Self::power(ctx, player.player_slot(), PowerCount::Used)
+                },
+            )
+            .call(
+                MemberDecl::mode_call(
+                    "unit_count",
+                    &[&["player", "type"]],
+                    "how many living, complete units of the unit type `type` `player` owns, those \
+                     inside a container among them, as the tick's start counted them, or its \
+                     trains' start since",
+                ),
+                |ctx: &mut Ctx, player: PlayerSlot, unit_type: UnitType| -> Checked<i64> {
+                    let count = ProductionColumn::unit_count(ctx.view(), player, unit_type);
+                    Ok(i64::from(count))
                 },
             )
             .call(

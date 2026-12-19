@@ -100,6 +100,18 @@ GeneralsX's `ScriptActions`, `PartitionManager`, `TerrainLogic`, `W3DRadar` and 
 - **The camera stops short of the boundary.** Its pivot keeps 0.85 of the ground's distance from the view's center to its bottom inside the boundary, half the boundary at most.
 - **A radar van's ping is a script's too.** Seven maps make a `RadarVanPing` by a script, for what its sight of 150 shows over 8,333 ms; no other type a power delivers is made so.
 
+## The scripts' money, ranks, counts and bonuses
+
+Read on 2026-12-19 from each map of `MapsZH.big`, from `GameData.ini`, and from `ScriptActions.cpp`, `ScriptConditions.cpp`, `Player.cpp`, `Object.cpp` and `SlowDeathBehavior.cpp` of GeneralsX.
+
+- The maps' scripts hold 106 `PLAYER_SET_MONEY`, 29 `PLAYER_GIVE_MONEY`, whose negative amounts withdraw, 55 `PLAYER_HAS_CREDITS`, 18 `PLAYER_SET_RANKLEVELLIMIT`, 40 `OBJECT_ALLOW_BONUSES`, 9 `UNIT_HAS_OBJECT_STATUS` and 4 `NAMED_HAS_FREE_CONTAINER_SLOTS`.
+- `PLAYER_HAS_CREDITS` compares its number to the player's money, the number first.
+- One rank limit holds for the match. A gain past it stops at the points its level needs; a rank above it stays.
+- `PLAYER_HAS_OBJECT_COMPARISON` counts the player's living objects of the type, or of its list's, inside a container or not, but the sites.
+- In a game of one player alone, each object takes its player's bonuses as it is made or changes hands: on easy a person's most health is 150 %, on hard 80 %, and an AI's rate of fire is 80 % on easy and 120 % on hard. `OBJECT_ALLOW_BONUSES` takes them from every object, or gives them back, and sets whether one made later takes them.
+- The statuses asked for are `IS_CARBOMB`, of `MD_USA01`, and `IS_ATTACKING`, of the Helixes and Overlords of `MD_CHI04`.
+- A hulk's lifetime override, of 10, 0.01, 0 and -1 seconds in the maps, holds for the hulks that start to die under it: each sinks from the frame its time ends and goes 30 frames on; at -1 each takes its own.
+
 ## The scripts' camera
 
 Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptEngine.cpp`, `W3DView.cpp` and `ParabolicEase.cpp` of GeneralsX.

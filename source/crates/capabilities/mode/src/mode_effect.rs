@@ -21,7 +21,7 @@ use crate::match_end::MatchResult;
 use crate::match_fade::MatchFade;
 use crate::match_mix::{MatchMix, MixPart};
 use crate::match_music::MatchMusic;
-use crate::match_stage::{MatchStage, StageChange};
+use crate::match_stage::{MatchStage, StageChange, WreckTimes};
 use crate::mode_sound_id::ModeSoundId;
 use crate::mode_world::ModeWorldCrate;
 use crate::save_asked::SaveAsked;
@@ -115,6 +115,8 @@ pub(crate) enum ModeEffect {
     Camera(CameraChange),
     /// A change of how a scene stands on every player's screen.
     Stage(StageChange),
+    /// How long the wrecks thrown from now on stay and sink, each its own times again for none.
+    Wrecks(Option<WreckTimes>),
     /// The area the match plays in, within the map's bounds, in place of the one before.
     PlayArea(Bounds),
 }
@@ -253,6 +255,7 @@ impl Effect for ModeEffect {
             Self::Fade(fade) => put_on_match(world, fade),
             Self::Camera(change) => MatchCamera::give(world, change, now),
             Self::Stage(change) => MatchStage::turn(world, change),
+            Self::Wrecks(times) => MatchStage::set_wrecks(world, times),
             Self::PlayArea(area) => PlayArea::set(world, area),
         }
     }

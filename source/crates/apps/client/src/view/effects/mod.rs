@@ -13,6 +13,7 @@ use bevy::transform::components::Transform;
 use bevy::world_serialization::WorldAssetRoot;
 use campfire_client_files::{Blend, TerrainFile};
 use campfire_names::MatchNames;
+use campfire_sim::MatchRate;
 use campfire_units::TypeOriginBook;
 use campfire_values::PackagePath;
 
@@ -144,6 +145,7 @@ impl Plugin for EffectsPlugin {
                 Self::redraw_revived,
                 SeenDeaths::drop_unplayed.run_if(not(resource_exists::<EffectBook>)),
                 (
+                    WreckRun::follow_stage.run_if(resource_exists::<MatchRate>),
                     Self::play_fires,
                     Self::play_deaths,
                     Self::fly,

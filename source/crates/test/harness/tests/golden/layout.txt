@@ -1,4 +1,4 @@
-data_version 212
+data_version 213
 abilities.scripted_casts 0b2cfc0e80c51bb9
 actions.player_bars 03bd87b5ec7fc232
 actions.player_cooldowns e392c93f37f118db
@@ -59,7 +59,7 @@ mode.player_state_all 040dc248d2eb671d
 mode.player_state_owner 74d13e8fcc33836e
 mode.player_state_team 7066bbbee0842a57
 mode.region_visits edfa0b923530826e
-mode.stage ae2db5de2e27307e
+mode.stage 05d307e2e156cd16
 mode.state e2a0c0774cc893a4
 mode.state_all 317e73cbd321e7ca
 mode.tallies 383de3c89b4f15ac
@@ -130,7 +130,7 @@ production.trained_units 2fde87a764f18cfd
 production.type_limits 2284c891268279a1
 progression.experience 43243012be1f04af
 progression.level_ups 0d47174906af029c
-progression.player_experience d3acf4ded6b24480
+progression.player_experience 89118403bff44eb1
 progression.player_perks 3997de3d50e7356f
 progression.player_points 772551969f62e458
 progression.points 9f0daa2a9c452ec0

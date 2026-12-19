@@ -17,6 +17,7 @@ pub(crate) mod road_buffer;
 pub(crate) mod road_decals;
 pub(crate) mod road_mesh;
 pub(crate) mod road_pieces;
+pub(crate) mod solo_modifier;
 pub(crate) mod terrain_atlas;
 pub(crate) mod terrain_cells;
 pub(crate) mod water_areas;

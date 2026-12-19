@@ -70,6 +70,7 @@ use crate::zero_hour::map::map_roads::MapRoads;
 use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
 use crate::zero_hour::map::map_scripts::{MapScripts, MapScriptsFile};
 use crate::zero_hour::map::road_pieces::RoadPieces;
+use crate::zero_hour::map::solo_modifier::SoloModifier;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
@@ -252,6 +253,7 @@ impl<'r> GameWrite<'r> {
         start.declare(&mut stores.modifiers)?;
         MapScripts::declare(&mut stores.modifiers)?;
         FlagModifier::declare(&mut stores.modifiers, &game.names)?;
+        SoloModifier::declare(&mut stores.modifiers, &game.game_data.solo, &game.names)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();
         let cx = ProductionCx {

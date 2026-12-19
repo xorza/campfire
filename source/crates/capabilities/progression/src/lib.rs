@@ -128,7 +128,7 @@ impl Module for Progression {
         d.component::<PlayerPoints>();
         d.part::<Player, PlayerExperience>(|at| {
             let tracks = at.world().get_resource::<TrackBook>()?.player_tracks();
-            (!tracks.is_empty()).then(|| PlayerExperience(Experience::new(tracks)))
+            (!tracks.is_empty()).then(|| PlayerExperience::new(tracks))
         });
         d.part::<Player, PlayerPoints>(|at| {
             PlayerPoints::at_start(at.world().get_resource::<TrackBook>()?)

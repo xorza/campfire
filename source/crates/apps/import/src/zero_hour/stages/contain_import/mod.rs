@@ -594,8 +594,7 @@ impl ContainImport {
     }
 
     /// The modifier of `bonus`: what it adds to the range and the damage of every weapon of a
-    /// rider, its bonus less 1, as `WeaponBonusSet::appendBonuses` adds it, each in the game's
-    /// `f32`, and none of a bonus of 1, in `names`' stats.
+    /// rider, its bonus less 1, and none of a bonus of 1, in `names`' stats.
     fn garrison(bonus: GarrisonBonus, names: &RulesNames) -> Result<ImportedModifier, FloatError> {
         let stats = [
             (&names.garrison_range, bonus.range),
@@ -603,8 +602,7 @@ impl ContainImport {
         ];
         let mut added = BTreeMap::new();
         for (stat, factor) in stats {
-            let value = game_float::to_num(factor - 1.0)?;
-            if value != Num::ZERO {
+            if let Some(value) = game_float::less_one(factor)? {
                 added.insert(stat.clone(), Number::Value(Scalar::Decimal(value)));
             }
         }

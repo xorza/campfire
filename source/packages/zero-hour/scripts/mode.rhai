@@ -81,6 +81,9 @@ fn on_match_start(ctx) {
         }
     }
     draw_colors(ctx);
+    if !ctx.map.players.is_empty() {
+        hold_solo_bonuses(ctx, true);
+    }
     start_map_units(ctx);
     start_map_scripts(ctx);
 }
@@ -105,6 +108,23 @@ fn start_map_units(ctx) {
         let track = params.get("track");
         if track != () {
             ctx.add_levels(unit, track, params.get("levels"));
+        }
+    }
+}
+
+// Gives each player of a map that declares its players the modifier of the map's difficulty, a
+// person's or an AI's, or takes it, as `Object::setReceivingDifficultyBonus` gives and takes each
+// object its player's (campaign.md, A difficulty's bonuses are a player's modifier).
+fn hold_solo_bonuses(ctx, held) {
+    let level = ["easy", "normal", "hard"][ctx.params.difficulty];
+    for player in ctx.players {
+        let side = if player.is_held && !player.is_bot { "person" } else { "ai" };
+        if held {
+            ctx.add_player_modifier(player, `solo_${side}_${level}`);
+            continue;
+        }
+        for side in ["person", "ai"] {
+            ctx.remove_player_modifier(player, `solo_${side}_${level}`);
         }
     }
 }
@@ -1231,6 +1251,36 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                         ctx.mark_minimap(map_mark(params.at(1)), at);
                     }
                 }
+                // (`doSetMoney`, `doGiveMoney`, which takes as far as none)
+                "player_set_money" | "player_give_money" => {
+                    let at = params.at(0).get("player");
+                    if at != () {
+                        let player = ctx.players[at];
+                        let money = params.at(1);
+                        if action.get("kind") == "player_give_money" {
+                            money += player.resource("money");
+                        }
+                        ctx.set_resource(player, "money", max(money, 0));
+                    }
+                }
+                // Of every player, as the original keeps one limit (`GameLogic::setRankLevelLimit`).
+                "player_set_ranklevellimit" => {
+                    for player in ctx.players {
+                        ctx.cap_player_level(player, "rank", max(params.at(0), 1));
+                    }
+                }
+                // (`doEnableOrDisableObjectDifficultyBonuses`)
+                "object_allow_bonuses" => hold_solo_bonuses(ctx, params.at(0)),
+                // Each wreck that dies while it holds sinks at its time's end over the original's
+                // second (`SlowDeathBehavior::beginSlowDeath`).
+                "scripting_override_hulk_lifetime" => {
+                    let ms = params.at(0);
+                    if ms < 0 {
+                        ctx.reset_wreck_times();
+                    } else {
+                        ctx.set_wreck_times(ms, 1000);
+                    }
+                }
                 // The person's team wins, as the local player's victory ends the original's mission
                 // (`doVictory`); on a map of no person, nothing.
                 "victory" => {
@@ -1575,6 +1625,31 @@ fn map_condition(ctx, map, condition) {
             this.music == at + 1 && ms != ()
                 && (this.frame - this.music_from) * 1000 >= params.at(1) * ms * 30
         }
+        // The credits stand so to the player's money (`evaluatePlayerHasCredits`).
+        "player_has_credits" => {
+            let at = params.at(2).get("player");
+            at != () && map_compare(params.at(0), params.at(1), ctx.players[at].resource("money"))
+        }
+        // The player's living units that are no site, those inside a container among them, of the type
+        // or of those of the list, stand so to the count (`evaluatePlayerUnitCondition`).
+        "player_has_object_comparison" => {
+            let at = params.at(0).get("player");
+            at != () && {
+                let types = this.map_types(ctx, map, params.at(3));
+                map_compare(this.map_unit_count(ctx, at, types), params.at(1), params.at(2))
+            }
+        }
+        // (`evaluateUnitHasObjectStatus`)
+        "unit_has_object_status" => {
+            let unit = this.map_living(ctx, map, params.at(0));
+            let tag = params.at(1).get("tag");
+            unit != () && tag != () && unit.has_tag(tag)
+        }
+        // (`evaluateNamedHasFreeContainerSlots`)
+        "named_has_free_container_slots" => {
+            let unit = this.map_living(ctx, map, params.at(0));
+            unit != () && (unit.room ?? 0) > 0
+        }
         _ => false,
     }
 }
@@ -1630,6 +1705,22 @@ fn map_area(ctx, named) {
         this.areas = ctx.map.markers("area");
     }
     this.areas[at]
+}
+
+// How many living, complete units of `types` the player of place `at` holds, of the frame's run
+// `this`: those the last tick ended with, and those made this frame.
+fn map_unit_count(ctx, at, types) {
+    let player = ctx.players[at];
+    let count = 0;
+    for unit_type in types {
+        count += ctx.unit_count(player, unit_type);
+    }
+    for made in this.fresh.values() {
+        if made.player == at && types.contains(made.unit_type) {
+            count += 1;
+        }
+    }
+    count
 }
 
 // The unit types `named` means, of the frame's run `this`: the one it names, or those its list
@@ -2370,7 +2461,8 @@ fn map_join(instance, made, named) {
 // it, else, where a body stands over it, at the room nearest `at` within 8 cells of 10, as the
 // original's push apart; `()` with no room (campaign.md, A made unit takes the room nearest its
 // point). The unit as the frame's run keeps it until it is read from the match: the `unit`, its
-// `unit_type`, where it spawns, `at`, and whether it `rides` inside a container.
+// `unit_type`, the place of its `player`, where it spawns, `at`, and whether it `rides` inside a
+// container.
 fn map_spawn(ctx, map, team, unit_type, at, angle) {
     let entry = map.data.get("teams").at(team);
     let player = entry.get("player");
@@ -2386,7 +2478,7 @@ fn map_spawn(ctx, map, team, unit_type, at, angle) {
     } else {
         ctx.spawn_unit(unit_type, entry.get("team"), room, ctx.players[player], angle)
     };
-    #{ unit: unit, unit_type: unit_type, at: room, rides: false }
+    #{ unit: unit, unit_type: unit_type, player: player, at: room, rides: false }
 }
 
 // A unit of the type `unit_type` inside the first of `holders` that takes it, each as `map_spawn`
@@ -2395,7 +2487,8 @@ fn map_spawn_rider(ctx, holders, unit_type) {
     for holder in holders {
         let unit = ctx.spawn_rider(holder.unit, unit_type);
         if unit != () {
-            return #{ unit: unit, unit_type: unit_type, at: holder.at, rides: true };
+            let player = holder.player;
+            return #{ unit: unit, unit_type: unit_type, player: player, at: holder.at, rides: true };
         }
     }
     ()

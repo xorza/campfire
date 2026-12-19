@@ -216,13 +216,12 @@ impl VeterancyImport {
     }
 
     /// The modifier of a level of `bonus`: what it adds to the damage and the rate of fire of
-    /// every weapon, its bonus less 1, as `WeaponBonusSet::appendBonuses` adds it, and the share
-    /// it raises the most life by, its health bonus less 1, each in the game's `f32`, and none of
-    /// a bonus of 1.
+    /// every weapon, its bonus less 1, and the share it raises the most life by, its health bonus
+    /// less 1, and none of a bonus of 1.
     fn level(bonus: VeterancyBonus, names: &RulesNames) -> Result<ImportedModifier, FloatError> {
         let less_one = |factor: f32| -> Result<Option<Number>, FloatError> {
-            let added = game_float::to_num(factor - 1.0)?;
-            Ok((added != Num::ZERO).then_some(Number::Value(Scalar::Decimal(added))))
+            let added = game_float::less_one(factor)?;
+            Ok(added.map(|added| Number::Value(Scalar::Decimal(added))))
         };
         let stats = [
             (

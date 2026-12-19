@@ -1,6 +1,6 @@
 use campfire_abilities::AbilitiesRefusal;
 use campfire_common::Tick;
-use campfire_progression::ProgressionRefusal;
+use campfire_progression::{PlayerExperience, ProgressionRefusal};
 use campfire_script::CapabilityRefusal;
 use campfire_values::Named;
 
@@ -200,6 +200,70 @@ fn on_level_up(ctx, unit, track, level) {
             Mode::failures(&mut game),
             [FailureKind::Api(error)],
             "{value:?}"
+        );
+    }
+}
+
+#[test]
+fn a_mode_caps_a_players_level_and_the_cap_takes_nothing_it_holds() {
+    // The players' track `rank` reaches level 2 at 50 and level 3, its last, at 80.
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    if value == "gain" {
+        ctx.add_player_levels(player, "rank", 5);
+    } else if value == "second" {
+        ctx.cap_player_level(player, "rank", 2);
+    } else if value == "first" {
+        ctx.cap_player_level(player, "rank", 1);
+    } else if value == "past" {
+        ctx.cap_player_level(player, "rank", 9);
+    } else if value == "none" {
+        ctx.cap_player_level(player, "rank", 0);
+    } else if value == "units" {
+        ctx.cap_player_level(player, "level", 2);
+    }
+}
+"#;
+    let mut tree = mode_packages(&format!("{script}{PICKING}"));
+    let rank = "\n[tracks.rank]\nholder = \"player\"\nlevels = [50, 80]\n";
+    tree.edit(DATA, Edit::Append(rank));
+    let mut game = started(&tree, ScriptLimits::ROOMY).unwrap();
+    let rank = |game: &Match, slot| {
+        let player = game.player_entity(PlayerSlot::new(slot)).unwrap();
+        let held = game.get::<PlayerExperience>(player).unwrap().get();
+        let rank = held.iter().next().unwrap();
+        (rank.xp, rank.level.get())
+    };
+    let give = |game: &mut Match, slot, value| {
+        Mode::tick_inputs(game, &[(slot, input("probe", value))]);
+    };
+    // A gain of five levels stops at the cap's; a lower cap takes nothing; one past the last
+    // level is the last.
+    let steps = [
+        ("second", (Num::int(50), 2)),
+        ("first", (Num::int(50), 2)),
+        ("past", (Num::int(80), 3)),
+    ];
+    for (cap, expected) in steps {
+        give(&mut game, 0, cap);
+        give(&mut game, 0, "gain");
+        assert_eq!(Mode::failures(&mut game), [], "{cap}");
+        assert_eq!(rank(&game, 0), expected, "{cap}");
+    }
+    // The cap is the one player's: another gains its track's last level.
+    assert_eq!(rank(&game, 1), (Num::ZERO, 1));
+    give(&mut game, 1, "gain");
+    assert_eq!(rank(&game, 1), (Num::int(80), 3));
+    let refused = [
+        ("none", ProgressionRefusal::NoLevel),
+        ("units", ProgressionRefusal::NoPlayerTrack),
+    ];
+    for (value, refusal) in refused {
+        give(&mut game, 0, value);
+        assert_eq!(
+            Mode::failures(&mut game),
+            [FailureKind::Api(refusal.refused())],
+            "{value}"
         );
     }
 }
