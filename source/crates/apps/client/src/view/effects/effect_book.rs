@@ -288,7 +288,7 @@ impl EffectBook {
 }
 
 impl SoundId {
-    fn at(at: usize) -> Self {
+    pub(crate) fn at(at: usize) -> Self {
         Self(u32::try_from(at).expect("a book's sounds fit u32"))
     }
 

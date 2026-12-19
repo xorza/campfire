@@ -52,7 +52,7 @@ const TAG_IMA_ADPCM: u16 = 17;
 
 impl<'a> WavFile<'a> {
     /// The WAV file `bytes`; an error for one of no RIFF `WAVE` header, of no `fmt ` or `data`
-    /// chunk, of another encoding than PCM of 16 bits or IMA ADPCM of 4, of no channel, of an
+    /// chunk, of another encoding than PCM of 16 bits or IMA ADPCM of 4, of no channel, of no rate, of an
     /// ADPCM block too short for its headers, or of more bytes a second of 16-bit PCM than a `u32`
     /// counts.
     pub(crate) fn read(bytes: &'a [u8]) -> Result<Self, WavError> {
@@ -116,7 +116,7 @@ impl<'a> WavFile<'a> {
             return Err(WavError::Layout);
         }
         let pcm_block = channels.checked_mul(2);
-        if pcm_block.is_none_or(|block| rate.checked_mul(u32::from(block)).is_none()) {
+        if rate == 0 || pcm_block.is_none_or(|block| rate.checked_mul(u32::from(block)).is_none()) {
             return Err(WavError::Rate);
         }
         Ok(Self {
@@ -189,6 +189,13 @@ impl<'a> WavFile<'a> {
             samples.truncate(frames * channels);
         }
         samples
+    }
+
+    /// How long `samples` of its channels together play, in milliseconds, rounded down.
+    pub(crate) fn millis(&self, samples: usize) -> u64 {
+        let frames =
+            u64::try_from(samples / usize::from(self.channels)).expect("a file's count fits");
+        frames * 1000 / u64::from(self.rate)
     }
 
     /// The size of the data chunk of `samples` 16-bit samples, when the file's sizes, each a

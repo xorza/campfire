@@ -16,6 +16,7 @@ use crate::zero_hour::format::ini::eva_ini::EvaIni;
 use crate::zero_hour::format::ini::fx_list_ini::FxListIni;
 use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::in_game_ui_ini::InGameUiIni;
+use crate::zero_hour::format::ini::language_ini::LanguageIni;
 use crate::zero_hour::format::ini::locomotor_ini::LocomotorIni;
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::format::ini::mouse_ini::MouseIni;
@@ -95,6 +96,7 @@ pub(crate) struct ZeroHourRules {
     pub(crate) chat_layout: Option<ArchiveLayout>,
     /// The diplomacy screen's layout; none in a test's rules, which converts no screen.
     pub(crate) diplomacy_layout: Option<ArchiveLayout>,
+    pub(crate) language: LanguageIni,
     pub(crate) names: RulesNames,
 }
 
@@ -142,6 +144,7 @@ impl ZeroHourRules {
             in_game_ui: install.read_inis("InGameUI", InGameUiIni::default(), InGameUiIni::read)?,
             chat_layout: Some(ArchiveLayout::read(install, "ingamechat.wnd")?),
             diplomacy_layout: Some(ArchiveLayout::read(install, "diplomacy.wnd")?),
+            language: Self::language(install)?,
             templates,
             sets: install.read_inis("CommandSet", CommandSetIni::default(), CommandSetIni::read)?,
             buttons: install.read_inis(
@@ -250,6 +253,14 @@ impl ZeroHourRules {
             install.read_ini_files(&bases, CommandMapIni::default(), CommandMapIni::read)?;
         map.generate();
         Ok(map)
+    }
+
+    /// The install's language's settings, of `Data\<language>\Language`'s files, as
+    /// `GlobalLanguage::init` reads them.
+    fn language(install: &Install) -> Result<LanguageIni, ZeroHourError> {
+        let language = install.language().ok_or(ZeroHourError::NoLanguage)?;
+        let base = ArchivePath::of(&format!("data\\{language}\\language"));
+        install.read_ini_files(&[base], LanguageIni::default(), LanguageIni::read)
     }
 
     /// The install's string table, `Data\<language>\generals.csf`, as the game reads its

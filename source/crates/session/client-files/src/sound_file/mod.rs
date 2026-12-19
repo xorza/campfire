@@ -12,7 +12,8 @@ use crate::error::SoundFileError;
 
 /// A mode's `client/sound.toml`: the volume of each class of sound, where the listener stands, how
 /// a near camera raises the positional sounds, the music, the sound of the effects a unit plays as
-/// its level rises, and the announcer (02-engine-core.md, The listener is the game's microphone;
+/// its level rises, the pieces of music the mode's scripts set, the sound of a caption's letter as it types,
+/// and the announcer (02-engine-core.md, The listener is the game's microphone;
 /// 02-engine-core.md, Music by a choice; 02-engine-core.md, A level's rise shows over its unit;
 /// 02-engine-core.md, An announcer tells the player's events). A mode of no file plays each class
 /// at its full volume, hears at the camera, raises nothing, and plays no music, no rise and no
@@ -29,6 +30,13 @@ pub struct SoundFile {
     pub music: Option<Music>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub promoted: Option<DeclaredName>,
+    /// The pieces of music the mode's scripts set, by name (03-game-scripting.md, A mode's scripts may set
+    /// the music).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub mode_music: BTreeMap<DeclaredName, ModeMusic>,
+    /// The sound each letter of a caption plays as it types.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typed: Option<DeclaredName>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub announcer: Option<Announcer>,
 }
@@ -74,10 +82,18 @@ pub struct Music {
     pub playlists: BTreeMap<DeclaredName, Vec<PackagePath>>,
 }
 
+/// A piece of music a mode's scripts set: its file, and its volume, from 0 to 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModeMusic {
+    pub file: PackagePath,
+    pub volume: f32,
+}
+
 impl SoundFile {
     /// Whether it holds; refused for a volume or a share past 0 to 1, a height below 0, a zoom
-    /// whose far is not past its near, a playlist of no track, each number finite, or an
-    /// announcer that does not hold.
+    /// whose far is not past its near, a playlist of no track, a piece of music of a volume past 0 to 1,
+    /// each number finite, or an announcer that does not hold.
     pub fn check(&self) -> Result<(), SoundFileError> {
         let share = |share: f32| (0.0..=1.0).contains(&share);
         let SoundVolumes {
@@ -102,6 +118,13 @@ impl SoundFile {
         let playlists = self.music.iter().flat_map(|music| &music.playlists);
         if let Some((value, _)) = playlists.into_iter().find(|(_, tracks)| tracks.is_empty()) {
             return Err(SoundFileError::Playlist(value.clone()));
+        }
+        if let Some((name, _)) = self
+            .mode_music
+            .iter()
+            .find(|(_, music)| !share(music.volume))
+        {
+            return Err(SoundFileError::ModeMusic(name.clone()));
         }
         self.announcer.as_ref().map_or(Ok(()), Announcer::check)
     }
@@ -145,6 +168,10 @@ impl<'de> Deserialize<'de> for SoundFile {
             #[serde(default)]
             promoted: Option<DeclaredName>,
             #[serde(default)]
+            mode_music: BTreeMap<DeclaredName, ModeMusic>,
+            #[serde(default)]
+            typed: Option<DeclaredName>,
+            #[serde(default)]
             announcer: Option<Announcer>,
         }
         let Fields {
@@ -153,6 +180,8 @@ impl<'de> Deserialize<'de> for SoundFile {
             zoom,
             music,
             promoted,
+            mode_music,
+            typed,
             announcer,
         } = Fields::deserialize(deserializer)?;
         let file = Self {
@@ -161,6 +190,8 @@ impl<'de> Deserialize<'de> for SoundFile {
             zoom,
             music,
             promoted,
+            mode_music,
+            typed,
             announcer,
         };
         file.check().map_err(D::Error::custom)?;

@@ -21,4 +21,6 @@ pub enum MapScriptDropCause {
     /// plane drops paratroopers: the team's units come at its destination, of no transport and
     /// no flight (09-zero-hour.md, A reinforcement's delivery from the air).
     Delivers,
+    /// A caption of a label the install's string table holds no text of, which shows none.
+    NoText,
 }

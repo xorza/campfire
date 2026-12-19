@@ -27,6 +27,7 @@ use campfire_sim::Capability;
 use campfire_stats::{ModeStatsData, ModifiersData};
 use campfire_values::{PackageName, PackagePath, Relation, Scalar, ScriptSource, Speed, TextId};
 
+use crate::zero_hour::client::cue_import::CueImport;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
@@ -228,7 +229,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) crush: &'a CrushImport,
     pub(crate) upgrades: &'a UpgradeImport,
     pub(crate) drones: &'a DroneImport,
-    pub(crate) sounds: &'a BTreeSet<DeclaredName>,
+    pub(crate) cues: &'a CueImport,
 }
 
 impl ModeImport<'_> {
@@ -242,8 +243,9 @@ impl ModeImport<'_> {
     /// `start_money`'s values (09-zero-hour.md, The import writes Zero Hour's money as an option);
     /// the armors, the weapons and the stats of their damage bonuses of `combat` (09-zero-hour.md),
     /// the trains, builds and researches of `production` (04-capabilities/production.md), the
-    /// modifiers the stages gave, `modifiers`, each under its name, and the sounds the maps'
-    /// scripts play, `sounds` (03-game-scripting.md, A mode's sounds are its declared ones).
+    /// modifiers the stages gave, `modifiers`, each under its name, and the sounds, the
+    /// music and the captions of the maps' scripts, `cues` (03-game-scripting.md, A mode's sounds
+    /// are its declared ones).
     pub(crate) fn data(self) -> String {
         let Self {
             start,
@@ -266,7 +268,7 @@ impl ModeImport<'_> {
             crush,
             upgrades,
             drones,
-            sounds,
+            cues,
         } = self;
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
         let text = |id: &str| TextId::new(id).expect("a message id the import gives");
@@ -439,7 +441,9 @@ impl ModeImport<'_> {
             options: Some(options),
             timers: Some(BTreeSet::from([declared(MapScripts::TIMER)])),
             state: Some(MapScripts::state()),
-            sounds: Some(sounds.clone()),
+            sounds: Some(cues.sounds()),
+            music: Some(cues.music()),
+            captions: Some(cues.captions()),
             choices: Some(BTreeMap::from([
                 (FactionStart::choice(), faction),
                 (declared("start"), start_choice),

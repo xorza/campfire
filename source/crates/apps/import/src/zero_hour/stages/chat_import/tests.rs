@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use campfire_client_files::{WindowDraw, WindowKind};
 
 use super::*;
@@ -79,7 +77,7 @@ fn the_messages_show_their_delay_then_fade_as_the_game_lowers_their_alpha() {
         message_at: [10, 12],
         message_points: NonZeroU8::new(11).unwrap(),
         message_delay_ms: delay_ms,
-        cursors: BTreeMap::new(),
+        ..InGameUiIni::default()
     };
     let lines = ChatImport::messages(&ui(75000));
     let retail = MessageLines {

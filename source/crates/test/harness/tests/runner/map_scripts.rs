@@ -2,17 +2,20 @@
 //! (09-zero-hour.md, A map's scripts run as its mode's).
 
 use bevy_ecs::world::World;
-use campfire_common::{PlayerSlot, StableNumber, Tick};
+use campfire_common::{PlayerSlot, StableNumber, Tick, Ticks};
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_interaction::Riders;
-use campfire_math::Num;
+use campfire_math::{Num, Vec3};
 use campfire_mode::internals::ModeWorldInternals;
-use campfire_mode::{MatchEnd, MatchResult, ModeWorld};
+use campfire_mode::{
+    CaptionId, Cue, MatchCaption, MatchCues, MatchEnd, MatchMix, MatchMusic, MatchResult,
+    MinimapMark, MixPart, ModeMusicId, ModeSoundId, ModeWorld, SoundVolume,
+};
 use campfire_script::StateValue;
 use campfire_sim::{Position, SimWorld, StableId};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Body, Destination, Facing, UnitsWorld};
-use campfire_values::{Allegiance, Relation, Relations, Team};
+use campfire_values::{Allegiance, NameId, Relation, Relations, Team};
 
 #[test]
 fn a_map_of_players_runs_its_scripts_at_the_picked_level_and_ends_by_them() {
@@ -832,6 +835,172 @@ fn a_maps_scripts_send_a_team_against_an_area_and_know_whom_it_sees_and_strikes(
     }
 }
 
+#[test]
+fn a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions() {
+    // The mode declares the sounds alarm, brief and rain, 0 to 2 in the order of their names, the
+    // music score and its own name as a caption; the map's places are its own: brief, 0, of 100 ms
+    // and a subtitle, one lost, alarm, 2, of 50 ms, and rain, 3. Play, one shot, gives each cue in
+    // the first frame; Mix, a frame on, and Later, 20 on, the mixes, the music and the captions.
+    let tank = "{ name = 0, unit = 0 }";
+    let play = [
+        ("speech_play", "0, false"),
+        ("speech_play", "0, true"),
+        ("speech_play", "1, false"),
+        ("play_sound_effect", "2"),
+        ("play_sound_effect", "1"),
+        ("play_sound_effect_at", "2, { waypoint = 1 }"),
+        ("play_sound_effect_at", "2, { lost = \"Nowhere\" }"),
+        ("sound_play_named", &format!("2, {tank}")),
+        ("sound_play_named", "2, { name = 1 }"),
+        ("sound_remove_type", "3"),
+        ("sound_remove_all_disabled", ""),
+        ("radar_create_event", "{ point = [3, 4] }, 3"),
+        ("object_create_radar_event", &format!("{tank}, 4")),
+        ("team_create_radar_event", "{ team = 0 }, 3"),
+        ("team_create_radar_event", "{ team = 1 }, 3"),
+        ("music_set_track", "0, 2000, 1000"),
+        ("set_timer", "0, 1"),
+        ("set_timer", "1, 20"),
+    ];
+    let mix = [
+        ("audio_override_volume_type", "0, \"0.5\""),
+        ("audio_override_volume_type", "2, 2"),
+        ("sound_disable_type", "3"),
+        ("audio_restore_volume_type", "0"),
+        ("sound_set_volume", "\"0.25\""),
+        ("speech_set_volume", "\"0.5\""),
+        ("music_set_volume", "0"),
+        ("eva_set_enabled_disabled", "false"),
+        ("show_military_caption", "0, 3000"),
+        ("show_military_caption", "1, 3000"),
+    ];
+    let later = [
+        ("sound_enable_type", "3"),
+        ("eva_set_enabled_disabled", "true"),
+        ("music_set_track", "1, 2000, 0"),
+    ];
+    // Of 20 frames: a speech of 100 ms, 3 frames, is done 3 after a frame asks, and again 4 after
+    // that, 5 times; a lost one in each; a sound of 50 ms, 1 frame, in every other; the music of
+    // 200 ms, 6 frames, once from the 6th on and twice from the 12th; and a lost piece never.
+    let conditions = [
+        ("has_finished_speech", "0", 5),
+        ("has_finished_speech", "1", 20),
+        ("has_finished_audio", "2", 10),
+        ("music_track_has_completed", "0, 1", 14),
+        ("music_track_has_completed", "0, 2", 8),
+        ("music_track_has_completed", "1, 0", 0),
+    ];
+    let call =
+        |(kind, params): &(&str, &str)| format!("{{ kind = \"{kind}\", params = [{params}] }}");
+    let calls = |of: &[(&str, &str)]| of.iter().map(call).collect::<Vec<_>>().join(", ");
+    let mut scripts = format!("counters = 8\nflags = 0\nnames = 2\n{CUES}");
+    let expired = |timer| format!("{{ kind = \"timer_expired\", params = [{timer}] }}");
+    let started = "{ kind = \"condition_true\" }";
+    scripts.push_str(&script(true, started, &calls(&play)));
+    scripts.push_str(&script(true, &expired(0), &calls(&mix)));
+    for (at, (kind, params, _)) in conditions.iter().enumerate() {
+        let counts = format!("1, {}", at + 2);
+        let counts = call(&("increment_counter", &counts));
+        scripts.push_str(&script(false, &call(&(kind, params)), &counts));
+    }
+    scripts.push_str(&script(true, &expired(1), &calls(&later)));
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    for added in [MAP_PLAYERS, TANK, ROAD] {
+        tree.edit(map, Edit::Append(added));
+    }
+    let mode = "test/engine/modes/skirmish/data/mode.toml";
+    tree.edit(mode, Edit::Set("sounds", r#"["rain", "brief", "alarm"]"#));
+    tree.edit(mode, Edit::Set("music", r#"["score"]"#));
+    tree.edit(mode, Edit::Set("captions", r#"["mode-name"]"#));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let [alarm, brief, rain] = [0, 1, 2].map(ModeSoundId::at);
+    // A map of players is silent from its start.
+    let music = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let music = world.get::<MatchMusic>(world.match_entity().unwrap());
+        let music = music.unwrap();
+        (music.music, music.rise.get(), music.fall.get())
+    };
+    assert_eq!(music(&fixed), (None, 0, 0));
+    let caption = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let caption = world.get::<MatchCaption>(world.match_entity().unwrap());
+        let MatchCaption { caption, lasts, .. } = *caption.unwrap();
+        (caption, lasts)
+    };
+    fixed.step();
+    let world = fixed.game();
+    let cues = world
+        .get::<MatchCues>(world.match_entity().unwrap())
+        .unwrap();
+    let ground = |x, z| Vec3::new(Num::int(x), Num::ZERO, Num::int(z));
+    let sound = |sound, at| Cue::Sound { sound, at };
+    let mark = |mark, at| Cue::Mark { mark, at };
+    assert_eq!(
+        cues.since(0).collect::<Vec<_>>(),
+        [
+            Cue::Speech(brief),
+            sound(brief, None),
+            sound(alarm, None),
+            sound(alarm, Some(ground(0, 15))),
+            sound(alarm, Some(ground(0, -10))),
+            Cue::StopSound(rain),
+            Cue::StopSilenced,
+            mark(MinimapMark::Attack, ground(3, 4)),
+            mark(MinimapMark::Information, ground(0, -10)),
+            mark(MinimapMark::Attack, ground(0, -10)),
+        ]
+    );
+    // The speech's subtitle, 8 s; the music rises over 1 s as what played falls over 2.
+    let shown = CaptionId::at(0);
+    assert_eq!(caption(&fixed), (shown, Ticks::new(240)));
+    assert_eq!(music(&fixed), (Some(ModeMusicId::at(0)), 30, 60));
+    fixed.step();
+    let mix = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let mix = world.get::<MatchMix>(world.match_entity().unwrap());
+        mix.unwrap().clone()
+    };
+    let held = mix(&fixed);
+    let volume = |sound, volume| SoundVolume {
+        sound,
+        volume: Num::int(volume),
+    };
+    assert_eq!(held.sounds(), [volume(alarm, 2), volume(rain, 0)]);
+    let parts = [MixPart::Effects, MixPart::Speech, MixPart::Music].map(|part| held.part(part));
+    let half = Num::HALF;
+    assert_eq!(parts, [half * half, half, Num::ZERO]);
+    assert!(!held.announces());
+    assert_eq!(caption(&fixed), (shown, Ticks::new(90)));
+    for _ in 2..20 {
+        fixed.step();
+    }
+    let state = fixed.game().mode_state();
+    let names = packages.data().state.keys();
+    let at = names
+        .into_iter()
+        .position(|field| field.as_str() == "map_counters");
+    let StateValue::IntList(counters) = &state[at.unwrap()] else {
+        panic!("the counters are whole numbers");
+    };
+    for ((kind, params, held), &counted) in conditions.iter().zip(&counters[2..]) {
+        assert_eq!(counted, *held, "{kind} of {params}");
+    }
+    // A piece the package made none of is silence, once what played fell over 2 s.
+    fixed.step();
+    let held = mix(&fixed);
+    assert_eq!(held.sounds(), [volume(alarm, 2)]);
+    assert!(held.announces());
+    assert_eq!(music(&fixed), (None, 0, 60));
+}
+
 /// The frames a condition holds in: so many, or all but so many.
 #[derive(Debug, Clone, Copy)]
 enum Frames {
@@ -901,6 +1070,25 @@ targeting = "none"
 unit_type = "truck"
 windup_ms = 1000
 cost = { money = 70 }
+"#;
+
+/// The cues and the teams of `a_maps_scripts_play_its_sounds_set_its_music_and_show_its_captions`:
+/// Raiders, of Tank, and None, of no unit.
+const CUES: &str = r#"
+sounds = [
+    { sound = "brief", ms = 100, caption = "mode-name" },
+    { lost = "Gone" },
+    { sound = "alarm", ms = 50 },
+    { sound = "rain", ms = 10 },
+]
+music = [{ music = "score", ms = 200 }, { lost = "Silence" }]
+captions = [{ caption = "mode-name" }, { lost = "MAP:None" }]
+regards = [[2, 0], [0, 2]]
+groups = []
+teams = [
+    { name = "Raiders", team = "player_2", player = 1, units = [0] },
+    { name = "None", team = "player_2", player = 1, units = [] },
+]
 "#;
 
 /// The units of `a_maps_scripts_send_a_team_against_an_area_and_know_whom_it_sees_and_strikes`.

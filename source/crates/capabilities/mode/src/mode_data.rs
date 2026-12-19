@@ -39,6 +39,12 @@ pub struct ModeData {
     /// The sounds its scripts play, each a sound of its effects by name, in order
     /// (03-game-scripting.md, A mode's sounds are its declared ones).
     pub sounds: BTreeSet<DeclaredName>,
+    /// The music its scripts set, each a piece of its sound file by name, in order
+    /// (03-game-scripting.md, A mode's scripts may set the music).
+    pub music: BTreeSet<DeclaredName>,
+    /// The captions its scripts show, each a message of its package's text, in order
+    /// (03-game-scripting.md, A caption is the match's).
+    pub captions: BTreeSet<TextId>,
     /// The params of its maps' markers its scripts read, which a map of the mode may lack, as a
     /// script serves every map of its mode.
     pub marker_params: BTreeSet<DeclaredName>,
@@ -83,6 +89,10 @@ pub struct ModePatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sounds: Option<BTreeSet<DeclaredName>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<BTreeSet<DeclaredName>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub captions: Option<BTreeSet<TextId>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub marker_params: Option<BTreeSet<DeclaredName>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub marker_tags: Option<BTreeSet<DeclaredName>>,
@@ -118,6 +128,8 @@ impl Patched for ModeData {
             inputs: patch.inputs.unwrap_or_default(),
             timers: patch.timers.unwrap_or_default(),
             sounds: patch.sounds.unwrap_or_default(),
+            music: patch.music.unwrap_or_default(),
+            captions: patch.captions.unwrap_or_default(),
             marker_params: patch.marker_params.unwrap_or_default(),
             marker_tags: patch.marker_tags.unwrap_or_default(),
             state_version: patch.state_version,
@@ -281,6 +293,8 @@ pub(crate) mod internals {
                 inputs: BTreeMap::new(),
                 timers: BTreeSet::new(),
                 sounds: BTreeSet::new(),
+                music: BTreeSet::new(),
+                captions: BTreeSet::new(),
                 marker_params: BTreeSet::new(),
                 marker_tags: BTreeSet::new(),
                 state_version: None,

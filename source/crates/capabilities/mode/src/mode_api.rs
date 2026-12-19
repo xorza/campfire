@@ -21,6 +21,7 @@ use campfire_visibility::DataKind;
 use serde::Deserialize;
 
 use crate::bounty_data::{BountyData, ModeBountyData};
+use crate::caption_id::CaptionId;
 use crate::choice_data::ChoiceData;
 use crate::choice_id::ChoiceId;
 use crate::error::ModeRefusal;
@@ -28,12 +29,17 @@ use crate::game_map::GameMap;
 use crate::map_unit::MapUnit;
 use crate::marker::Marker;
 use crate::marker_tag::MarkerTag;
+use crate::match_caption::MatchCaption;
+use crate::match_cues::{Cue, MinimapMark};
 use crate::match_end::MatchResult;
 use crate::match_fade::{FadeBlend, MatchFade};
+use crate::match_mix::MixPart;
+use crate::match_music::MatchMusic;
 use crate::mode_call::ModeCall;
 use crate::mode_ctx::ModeCtx;
 use crate::mode_data::ModeData;
 use crate::mode_effect::{ModeEffect, SlotGrant};
+use crate::mode_music_id::ModeMusicId;
 use crate::mode_sound_id::ModeSoundId;
 use crate::mode_spec::ModeSpec;
 use crate::option_data::OptionData;
@@ -101,12 +107,15 @@ impl ModeApi {
     pub(crate) fn register(api: &mut ApiBuilder<'_>) {
         api.engine_enum::<Relation>()
             .engine_enum::<PathEnd>()
-            .engine_enum::<FadeBlend>();
+            .engine_enum::<FadeBlend>()
+            .engine_enum::<MinimapMark>()
+            .engine_enum::<MixPart>();
         Self::register_map(api);
         Self::register_reads(api);
         Self::register_choices(api);
         Self::register_spawns(api);
         Self::register_changes(api);
+        Self::register_shows(api);
         Self::register_player(api);
         PlayerStateAccess::register(api);
         ResultHandle::register(api);
@@ -507,6 +516,173 @@ impl ModeApi {
         );
     }
 
+    /// What the mode's calls show and play to every player: the cues, the mix, the music, the
+    /// caption and the fade.
+    fn register_shows(api: &mut ApiBuilder<'_>) {
+        api.call(
+            MemberDecl::mode_call(
+                "play_sound",
+                &[&["sound"]],
+                "plays `sound`, one the mode declares, flat for every player; one that loops for as \
+                 long as it is held plays until `stop_sound`",
+            ),
+            |ctx: &mut Ctx, sound: ModeSoundId| {
+                ctx.queue(ModeEffect::Cue(Cue::Sound { sound, at: None }))
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "play_sound_at",
+                &[&["sound", "at"]],
+                "plays `sound`, one the mode declares, at the place `at`, as each player hears it \
+                 there, one that loops for as long as it is held until `stop_sound`",
+            ),
+            |ctx: &mut Ctx, sound: ModeSoundId, at: ScriptPosition| {
+                let at = Some(at.get());
+                ctx.queue(ModeEffect::Cue(Cue::Sound { sound, at }))
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "speak",
+                &[&["sound"]],
+                "plays `sound`, one the mode declares, flat for every player, a speech alone: the \
+                 speech playing stops, and none other plays until it ends",
+            ),
+            |ctx: &mut Ctx, sound: ModeSoundId| ctx.queue(ModeEffect::Cue(Cue::Speech(sound))),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "stop_sound",
+                &[&["sound"]],
+                "stops each play of `sound`, one the mode declares",
+            ),
+            |ctx: &mut Ctx, sound: ModeSoundId| ctx.queue(ModeEffect::Cue(Cue::StopSound(sound))),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "stop_silenced_sounds",
+                &[&[]],
+                "stops each play of a sound the mode set the volume of to 0",
+            ),
+            |ctx: &mut Ctx| ctx.queue(ModeEffect::Cue(Cue::StopSilenced)),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "mark_minimap",
+                &[&["mark", "at"]],
+                "makes `mark` on every player's minimap at the place `at`, the last event a player \
+                 looks at by its key",
+            ),
+            |ctx: &mut Ctx, mark: MinimapMark, at: ScriptPosition| {
+                let at = at.get();
+                ctx.queue(ModeEffect::Cue(Cue::Mark { mark, at }))
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_sound_volume",
+                &[&["sound", "volume"]],
+                "sets the volume of each play of `sound`, one the mode declares, those playing and \
+                 those to come, to `volume`, 0 or more, in place of its event's; at 0 none starts",
+            ),
+            |ctx: &mut Ctx, sound: ModeSoundId, volume: Num| {
+                let volume = Some(Self::volume(volume)?);
+                ctx.queue(ModeEffect::SoundVolume { sound, volume })
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "reset_sound_volume",
+                &[&["sound"]],
+                "sets the volume of each play of `sound`, one the mode declares, to its event's \
+                 again",
+            ),
+            |ctx: &mut Ctx, sound: ModeSoundId| {
+                let volume = None;
+                ctx.queue(ModeEffect::SoundVolume { sound, volume })
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "reset_sound_volumes",
+                &[&[]],
+                "sets the volume of each sound's plays to its event's again",
+            ),
+            |ctx: &mut Ctx| ctx.queue(ModeEffect::ResetSoundVolumes),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_volume",
+                &[&["part", "volume"]],
+                "sets what the sounds of `part` play at to `volume`, 0 or more, times their own, 1 \
+                 as the match starts",
+            ),
+            |ctx: &mut Ctx, part: MixPart, volume: Num| {
+                let volume = Self::volume(volume)?;
+                ctx.queue(ModeEffect::PartVolume { part, volume })
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "set_announcer",
+                &[&["speaks"]],
+                "lets each player's announcer tell its events while `speaks`, as it does as the \
+                 match starts",
+            ),
+            |ctx: &mut Ctx, speaks: bool| ctx.queue(ModeEffect::Announcer(speaks)),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "play_music",
+                &[&["music", "fall_ms", "rise_ms"]],
+                "plays `music`, one the mode declares, again and again to every player in place of \
+                 the music playing, which falls silent over `fall_ms` while `music` rises over \
+                 `rise_ms`, 0 for at once",
+            ),
+            |ctx: &mut Ctx, music: ModeMusicId, fall_ms: i64, rise_ms: i64| {
+                Self::music(ctx, Some(music), [fall_ms, rise_ms])
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "stop_music",
+                &[&["fall_ms"]],
+                "falls every player's music silent over `fall_ms`, 0 for at once, until \
+                 `play_music`",
+            ),
+            |ctx: &mut Ctx, fall_ms: i64| Self::music(ctx, None, [fall_ms, 0]),
+        )
+        .call(
+            MemberDecl::mode_call(
+                "show_caption",
+                &[&["caption", "ms"]],
+                "shows every player `caption`, a message of the mode's text it declares, for `ms` \
+                 milliseconds, in place of any",
+            ),
+            |ctx: &mut Ctx, caption: CaptionId, ms: ScriptTicks| {
+                let since = ctx.frame().now();
+                let lasts = ms.get();
+                ctx.queue(ModeEffect::Caption(MatchCaption {
+                    caption,
+                    since,
+                    lasts,
+                }))
+            },
+        )
+        .call(
+            MemberDecl::mode_call(
+                "fade",
+                &[&["blend", "fade"]],
+                "sets the match's one fade over every player's view by `blend`, in place of any: \
+                 `fade` is a table of `from` and `to`, levels from 0 to 1, and `rise_ms`, \
+                 `hold_ms` and `fall_ms`, each rounded up to whole ticks, 0 for 0; it rises from \
+                 `from` to `to`, holds `to`, then falls back",
+            ),
+            |ctx: &mut Ctx, blend: FadeBlend, fade: ScriptMap| Self::fade(ctx, blend, fade),
+        );
+    }
+
     /// What only the mode's calls do, but adding resources and setting relations, which every
     /// role does: timers and the match's end.
     fn register_changes(api: &mut ApiBuilder<'_>) {
@@ -568,36 +744,6 @@ impl ModeApi {
                  ends; nothing for a dead unit",
             ),
             |ctx: &mut Ctx, unit: Unit| ctx.queue(ModeEffect::Remove { unit: unit.id }),
-        )
-        .call(
-            MemberDecl::mode_call(
-                "play_sound",
-                &[&["sound"]],
-                "plays `sound`, one the mode declares, flat for every player",
-            ),
-            |ctx: &mut Ctx, sound: ModeSoundId| ctx.queue(ModeEffect::PlaySound(sound)),
-        )
-        .call(
-            MemberDecl::mode_call(
-                "set_sound_volume",
-                &[&["sound", "volume"]],
-                "sets the volume of each play of `sound`, one the mode declares, those playing and \
-                 those to come, to `volume`, 0 or more, in place of its event's",
-            ),
-            |ctx: &mut Ctx, sound: ModeSoundId, volume: Num| {
-                Self::set_sound_volume(ctx, sound, volume)
-            },
-        )
-        .call(
-            MemberDecl::mode_call(
-                "fade",
-                &[&["blend", "fade"]],
-                "sets the match's one fade over every player's view by `blend`, in place of any: \
-                 `fade` is a table of `from` and `to`, levels from 0 to 1, and `rise_ms`, \
-                 `hold_ms` and `fall_ms`, each rounded up to whole ticks, 0 for 0; it rises from \
-                 `from` to `to`, holds `to`, then falls back",
-            ),
-            |ctx: &mut Ctx, blend: FadeBlend, fade: ScriptMap| Self::fade(ctx, blend, fade),
         )
         .call(
             MemberDecl::mode_call(
@@ -1275,12 +1421,30 @@ impl ModeApi {
         }))
     }
 
-    /// Queues `volume`, 0 or more, as the volume of `sound`'s plays.
-    fn set_sound_volume(ctx: &Ctx, sound: ModeSoundId, volume: Num) -> Checked<()> {
+    /// `volume` as a volume; one below 0 fails the call.
+    fn volume(volume: Num) -> Checked<Num> {
         if volume < Num::ZERO {
             return Err(ModeRefusal::NegativeVolume.fail().into());
         }
-        ctx.queue(ModeEffect::SoundVolume { sound, volume })
+        Ok(volume)
+    }
+
+    /// Queues the piece `music`, silence for none, from the call's tick: `fall_ms` the fall of the
+    /// music before it, then its rise.
+    fn music(ctx: &Ctx, music: Option<ModeMusicId>, [fall_ms, rise_ms]: [i64; 2]) -> Checked<()> {
+        let rate = ctx.view().rate();
+        let ticks = |ms: i64| {
+            let ms = u64::try_from(ms).map_err(|_| ModeRefusal::NegativeFade.fail());
+            ms.map(|ms| rate.window(ms))
+        };
+        let [rise, fall] = [ticks(rise_ms)?, ticks(fall_ms)?];
+        let since = ctx.frame().now();
+        ctx.queue(ModeEffect::Music(MatchMusic {
+            music,
+            since,
+            rise,
+            fall,
+        }))
     }
 
     /// Queues the fade of `blend` that `fade` reads as, from the call's tick; a table that is no

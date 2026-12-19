@@ -200,3 +200,12 @@ type = "int_list"
 
 [state.map_listed]
 type = "bool_list"
+
+[state.map_sound_ends]
+type = "int_list"
+
+[state.map_music]
+type = "int"
+
+[state.map_music_from]
+type = "int"

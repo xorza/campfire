@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::mem;
 use std::num::NonZeroUsize;
 
 use bevy::app::{App, Plugin, PostStartup, Update};
@@ -23,12 +22,12 @@ use bevy::time::{Time, Virtual};
 use bevy::transform::components::{GlobalTransform, Transform};
 use campfire_actions::PublicTimers;
 use campfire_client_files::{
-    Hearers, Listener, Music, SoundClass, SoundCull, SoundEvent, SoundFile, SoundLimit, SoundLoops,
+    Hearers, Listener, SoundClass, SoundCull, SoundEvent, SoundFile, SoundLimit, SoundLoops,
     SoundRange, SoundVolumes, Whose, ZoomBoost,
 };
 use campfire_combat::TurretAim;
 use campfire_common::{DeclaredName, PlayerSlot};
-use campfire_mode::{ChoiceData, MatchPicks, ModeSounds};
+use campfire_mode::{ChoiceData, Cue, MatchCues, MatchMix, MatchPicks, MixPart, ModeSoundId};
 use campfire_names::MatchNames;
 use campfire_players::Player;
 use campfire_production::{MadeAt, PlayerPower};
@@ -42,6 +41,7 @@ use crate::client_packages::ClientPackages;
 use crate::own_player::OwnPlayer;
 use crate::player_settings;
 use crate::selection::{Selection, SelectionSystems, SelectionVoice};
+use crate::view::captions::CaptionTyped;
 use crate::view::client_data::ClientLoad;
 use crate::view::drawing::DrawingOf;
 use crate::view::effects::effect_book::{EffectBook, SoundId};
@@ -51,13 +51,16 @@ use crate::view::fog::MatchFog;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::level_rise::LevelRise;
 use crate::view::minimap::radar_events::AttackMarked;
+use crate::view::new_cues::NewCues;
 use crate::view::package_source::PackageAssets;
+use crate::view::sounds::asked_plays::{AskedBy, AskedPlay, AskedPlays};
+use crate::view::sounds::audio_load::AudioLoad;
 use crate::view::sounds::event_files::EventFiles;
 use crate::view::sounds::file_pick::FilePick;
 use crate::view::sounds::held_plays::{HeldPlay, HeldPlays};
 use crate::view::sounds::match_announcer::{AnnounceFrame, MatchAnnouncer};
+use crate::view::sounds::music_player::MusicPlayer;
 use crate::view::sounds::play_portions::{PlayDraw, PlayPortions};
-use crate::view::sounds::playlist::Playlist;
 use crate::view::sounds::sound_play::{PlayStop, SoundPlay};
 use crate::view::sounds::timer_watch::PlayerTimers;
 use crate::view::sounds::type_sounds::{TypeSounds, UnitPlay};
@@ -67,11 +70,14 @@ use crate::view::view_dice::ViewDice;
 use crate::view::view_systems::ViewSystems;
 
 mod announcer_queue;
+mod asked_plays;
+mod audio_load;
 mod event_files;
 mod file_pick;
 mod held_plays;
 mod low_pass;
 mod match_announcer;
+mod music_player;
 mod play_portions;
 mod playlist;
 mod sound_play;
@@ -98,11 +104,11 @@ pub(crate) struct SoundsPlugin;
 
 /// The match's sounds: each sound's files, by the sound's id, the turn of each sound of files in
 /// turn and the first file each play of it drew last, the mode's sound file, each type's voices and
-/// sounds, the sound of a unit's rise, the playlist of the player's pick, once known, and its next
-/// track, the plays started, which order them by age, the dice of the draws, and the mode's sounds
-/// (03-game-scripting.md, A mode's sounds are its declared ones): each one's sound, by its id, none
-/// for one the effects lack, the count of its plays the client heard, none before it held them, the
-/// volume of each sound in place of its event's, by the sound's id, and its plays the frame asks.
+/// sounds, the sound of a unit's rise and of a caption's letter, the plays started, which order them
+/// by age, the dice of the draws, and what the mode's scripts mix and cue (03-game-scripting.md, A
+/// mode's sounds are its declared ones): each of its sounds, by its id, none for one the effects
+/// lack, the volume of each sound in place of its event's, by the sound's id, and of each class,
+/// whether the announcer speaks, and the plays asked.
 #[derive(Resource, Debug)]
 struct MatchSounds {
     files: Vec<EventFiles>,
@@ -111,14 +117,14 @@ struct MatchSounds {
     voices: Vec<TypeVoices>,
     units: TypeSounds,
     promoted: Option<SoundId>,
-    playlist: Option<Playlist>,
-    track: usize,
+    typed: Option<SoundId>,
     started: u64,
     dice: ViewDice,
     mode: Vec<Option<SoundId>>,
-    heard: Option<u64>,
     volumes: Vec<Option<f32>>,
-    asked: Vec<SoundId>,
+    shares: SoundVolumes,
+    announces: bool,
+    asked: AskedPlays,
 }
 
 /// A type's voices, each by its sound's id.
@@ -142,16 +148,18 @@ struct PlayingSound {
     started: u64,
 }
 
-/// A play asked: its sound, its place, none for a play flat whatever its sound, as an
-/// announcement's, the entity that holds it, none for a play no holder holds, the entity whose
-/// place it follows, none for none, and the unit it plays for.
+/// A play to start: its sound, its place, none for a play flat whatever its sound, as an
+/// announcement's, whether it is held, by its holder or by the mode until it stops it, so one that
+/// loops for as long as it is held loops, the entity whose place it follows, none for none, the unit
+/// it plays for, and who asked it, none for the frame's effects, voices and units.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct PlayAsk {
     sound: SoundId,
     at: Option<Vec3>,
-    holder: Option<Entity>,
+    held: bool,
     follows: Option<Entity>,
     source: Option<SoundSource>,
+    by: Option<AskedBy>,
 }
 
 /// What the player sees as a play starts: the fog's grid, none in a mode of no vision, and the
@@ -237,6 +245,10 @@ type SoundingRoots<'w, 's> = Query<
 type PlayerTimerRows<'w, 's> =
     Query<'w, 's, (&'static Player, &'static Team, &'static PublicTimers), Allow<Unpredicted>>;
 
+/// The match's one entity, by its cues, with its mix, none before the first.
+type MatchMixes<'w, 's> =
+    Query<'w, 's, (Ref<'static, MatchCues>, Option<Ref<'static, MatchMix>>), Allow<Unpredicted>>;
+
 /// What says whether a play is heard, and whether it starts still: the player, the fog, where the
 /// listener hears from, and the frame's time, which a pause stops.
 type Listening<'w, 's> = (
@@ -249,15 +261,6 @@ type Listening<'w, 's> = (
 /// The cameras of the world's view, the one a play off the screen is muffled by.
 type ViewCameras<'w, 's> =
     Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera3d>>;
-
-/// A track of the music playing.
-#[derive(Component, Debug)]
-struct MusicTrack;
-
-/// On a play the announcer started, which speaks while it plays (02-engine-core.md, An
-/// announcement waits its turn).
-#[derive(Component, Debug)]
-struct Spoken;
 
 /// The listener's ears, which stand at the microphone and turn with the camera.
 #[derive(Component, Debug)]
@@ -296,6 +299,7 @@ impl Plugin for SoundsPlugin {
     fn build(&self, app: &mut App) {
         app.add_audio_source::<SoundPlay>();
         app.init_resource::<HeldPlays>();
+        app.add_message::<CaptionTyped>();
         app.insert_resource(Hearing {
             at: Vec3::ZERO,
             zoom: 1.0,
@@ -306,6 +310,7 @@ impl Plugin for SoundsPlugin {
             Update,
             (
                 Self::listen,
+                Self::mode_mix.run_if(resource_exists::<MatchSounds>),
                 // A mode of no effects holds no sound of theirs: its looks name none, and it plays
                 // its music alone.
                 (
@@ -315,7 +320,8 @@ impl Plugin for SoundsPlugin {
                         Self::announce
                             .run_if(resource_exists::<MatchAnnouncer>)
                             .run_if(resource_exists::<MatchRate>),
-                        Self::mode_plays,
+                        Self::mode_cues,
+                        Self::captions,
                         Self::play,
                         Self::release,
                         Self::mix,
@@ -323,7 +329,7 @@ impl Plugin for SoundsPlugin {
                     )
                         .chain()
                         .run_if(resource_exists::<EffectBook>),
-                    Self::music,
+                    (MusicPlayer::play, MusicPlayer::mix).chain(),
                 )
                     .chain()
                     .run_if(resource_exists::<MatchSounds>),
@@ -362,11 +368,16 @@ impl SoundsPlugin {
         mut commands: Commands<'_, '_>,
     ) {
         let book = book.as_deref();
-        let path = |path: &PackagePath| mode_audio(&assets, path);
         let sounds = book.map_or(&[][..], EffectBook::sounds);
         let files = sounds
             .iter()
-            .map(|sound| EventFiles::of(sound, path))
+            .map(|sound| {
+                let mut files = EventFiles::of(sound, |path| AudioLoad::of(path.clone()));
+                if sound.class == SoundClass::Effect {
+                    files.ask(&assets);
+                }
+                files
+            })
             .collect();
         let voices = origins
             .iter()
@@ -408,50 +419,44 @@ impl SoundsPlugin {
             });
             TypeSounds::of(types, book, &names)
         });
-        let promoted = load.sound.promoted.as_ref().and_then(|name| {
+        let named = |of: &str, name: &DeclaredName| {
             let id = book.and_then(|book| book.sound_id(name));
             if id.is_none() {
-                error!(
-                    sound = name.as_str(),
-                    "the sound of a rise is none of the effects file's"
-                );
+                let sound = name.as_str();
+                error!(of, sound, "a sound is none of the effects file's");
             }
             id
-        });
+        };
+        let promoted = (load.sound.promoted.as_ref()).and_then(|name| named("a rise", name));
+        let typed = (load.sound.typed.as_ref()).and_then(|name| named("a caption", name));
         let mode = (packages.packages.data().sounds.iter())
-            .map(|name| {
-                let id = book.and_then(|book| book.sound_id(name));
-                if id.is_none() {
-                    error!(
-                        sound = name.as_str(),
-                        "a sound of the mode's is none of the effects file's"
-                    );
-                }
-                id
-            })
+            .map(|name| named("the mode", name))
             .collect();
         if let (Some(announcer), Some(book)) = (&load.sound.announcer, book) {
             commands.insert_resource(MatchAnnouncer::of(announcer, book, &names));
         }
         commands.spawn((Ears, SpatialListener::new(EAR_GAP), Transform::default()));
+        let pieces = &packages.packages.data().music;
+        commands.insert_resource(MusicPlayer::new(&load.sound, pieces));
+        let volumes = player_settings::volumes(&load.settings, load.sound.volumes);
         commands.insert_resource(MatchSounds {
             files,
             picks: vec![FilePick::default(); sounds.len()],
             mix: SoundFile {
-                volumes: player_settings::volumes(&load.settings, load.sound.volumes),
+                volumes,
                 ..load.sound.clone()
             },
             voices,
             units,
             promoted,
-            playlist: None,
-            track: 0,
+            typed,
             started: 0,
             dice: ViewDice::new(0x5eed_50da),
             mode,
-            heard: None,
             volumes: vec![None; sounds.len()],
-            asked: Vec::new(),
+            shares: volumes,
+            announces: true,
+            asked: AskedPlays::default(),
         });
     }
 
@@ -655,10 +660,7 @@ impl SoundsPlugin {
             PlayerTimerRows<'_, '_>,
             Query<'_, '_, &UnitTags, Allow<Unpredicted>>,
         ),
-        (mut attacks, spoken): (
-            MessageReader<'_, '_, AttackMarked>,
-            Query<'_, '_, (), With<Spoken>>,
-        ),
+        (mut attacks, playing): (MessageReader<'_, '_, AttackMarked>, Query<'_, '_, &AskedBy>),
         (mut announcer, mut sounds): (ResMut<'_, MatchAnnouncer>, ResMut<'_, MatchSounds>),
     ) {
         let Some(own_slot) = own.player_slot() else {
@@ -692,90 +694,180 @@ impl SoundsPlugin {
                 timers,
             }
         });
+        let under_way = |by| sounds.asked.holds(by) || playing.iter().any(|&of| of == by);
         let frame = AnnounceFrame {
             now: tick.start(),
             rate: *rate,
             short: own.power().is_some_and(PlayerPower::is_short),
-            speaking: !spoken.is_empty(),
+            speaks: sounds.announces,
+            speaking: under_way(AskedBy::Announcer),
             timers,
         };
-        announcer.hear(frame, &mut sounds.dice);
+        // One told while a speech plays alone is not heard.
+        let alone = under_way(AskedBy::ModeAlone);
+        let told = announcer.hear(frame, &mut sounds.dice);
+        if let Some(sound) = told.filter(|_| !alone) {
+            sounds.asked.ask(AskedPlay {
+                sound,
+                at: None,
+                by: AskedBy::Announcer,
+            });
+        }
     }
 
-    /// Takes the match's sounds as they change (03-game-scripting.md, A mode's sounds are its
-    /// declared ones): asks each play past those the client heard, none at the first it holds,
-    /// which plays it missed; and takes their volumes, each flat play of a sound whose volume
-    /// changed set again.
-    fn mode_plays(
-        (book, match_sounds): (
-            Res<'_, EffectBook>,
-            Query<'_, '_, Ref<'_, ModeSounds>, Allow<Unpredicted>>,
-        ),
+    /// Takes the match's mix as it changes, and as the client comes to hold the match, at its join
+    /// or after a load (03-game-scripting.md, A mode's sounds are its declared ones): the volume of each sound and of each class, each flat play's volume set again by
+    /// them, and whether the announcer speaks.
+    fn mode_mix(
+        (book, mix): (Option<Res<'_, EffectBook>>, MatchMixes<'_, '_>),
         mut sounds: ResMut<'_, MatchSounds>,
         mut flat: Query<'_, '_, (&PlayingSound, &mut AudioSink)>,
     ) {
-        let Ok(mode) = match_sounds.single() else {
+        let Ok((cues, mix)) = mix.single() else {
             return;
         };
-        if !mode.is_changed() {
+        if !cues.is_added() && !mix.as_ref().is_some_and(DetectChanges::is_changed) {
             return;
         }
+        let unmixed = MatchMix::default();
+        let mix = mix.as_deref().unwrap_or(&unmixed);
         let sounds = &mut *sounds;
-        if let Some(heard) = sounds.heard {
-            let asked = mode
-                .since(heard)
-                .filter_map(|sound| sounds.mode[sound.index()]);
-            sounds.asked.extend(asked);
+        sounds.volumes.fill(None);
+        for held in mix.sounds() {
+            if let Some(sound) = sounds.mode[held.sound.index()] {
+                sounds.volumes[sound.index()] = Some(held.volume.float());
+            }
         }
-        sounds.heard = Some(mode.played());
-        let mut changed = false;
-        for (&sound, volume) in sounds.mode.iter().zip(mode.volumes()) {
-            let Some(sound) = sound else {
-                continue;
-            };
-            let volume = volume.map(FloatNum::float);
-            let held = &mut sounds.volumes[sound.index()];
-            changed |= *held != volume;
-            *held = volume;
-        }
-        if !changed {
+        sounds.shares = class_shares(sounds.mix.volumes, mix);
+        sounds.announces = mix.announces();
+        let Some(book) = book else {
             return;
-        }
+        };
         for (play, mut sink) in &mut flat {
             let event = book.sound(play.sound);
             let volume = sounds.volume(play.sound, event) * play.kept;
-            sink.set_volume(start_volume(volume, None, event.class, sounds.mix.volumes));
+            sink.set_volume(start_volume(volume, None, event.class, sounds.shares));
         }
     }
 
-    /// Starts each sound the frame's effects, fires, voices and units played, and each a holder
-    /// holds that plays for it no more, that the player hears there, its files loaded, and its
-    /// limit leaves room for among the plays alive and those the frame started, the oldest of an
-    /// interrupting sound stopped in its place; a play its holder holds still it holds to the later
-    /// time; the announcer's, flat, which speaks while it plays; and the mode's, flat.
+    /// Plays each new cue of the match's (03-game-scripting.md, A cue plays once): asks a sound's
+    /// play, and a speech's alone, which ends every speech playing or asked, and while which no
+    /// other speech is asked, where a sound of another class plays as any; ends each play of a
+    /// sound it stops, or of those at a volume of 0.
+    fn mode_cues(
+        (book, mut cues): (Res<'_, EffectBook>, NewCues<'_, '_>),
+        mut sounds: ResMut<'_, MatchSounds>,
+        playing: Query<'_, '_, (Entity, &PlayingSound, Option<&AskedBy>)>,
+        mut commands: Commands<'_, '_>,
+    ) {
+        let mut cues = cues.read().peekable();
+        if cues.peek().is_none() {
+            return;
+        }
+        let sounds = &mut *sounds;
+        let speaks = |sound| book.sound(sound).class == SoundClass::Speech;
+        let mut alone = sounds.asked.alone().or_else(|| {
+            let alone = |by: Option<&AskedBy>| by == Some(&AskedBy::ModeAlone);
+            let found = playing.iter().find(|&(.., by)| alone(by));
+            found.map(|(_, play, _)| play.sound)
+        });
+        let mut stop = |asked: &mut AskedPlays, goes: &dyn Fn(SoundId) -> bool| {
+            asked.drop_where(goes);
+            for (entity, ..) in playing.iter().filter(|(_, play, _)| goes(play.sound)) {
+                commands.entity(entity).try_despawn();
+            }
+        };
+        let sound_of = |sound: ModeSoundId| sounds.mode[sound.index()];
+        for cue in cues {
+            match cue {
+                Cue::Sound { sound, .. } | Cue::Speech(sound) => {
+                    let Some(sound) = sound_of(sound) else {
+                        continue;
+                    };
+                    let speech = speaks(sound);
+                    if speech && alone.is_some() {
+                        continue;
+                    }
+                    let mut ask = AskedPlay {
+                        sound,
+                        at: None,
+                        by: AskedBy::Mode,
+                    };
+                    if let Cue::Sound { at, .. } = cue {
+                        ask.at = at.map(|at| Vec3::new(at.x.float(), at.y.float(), at.z.float()));
+                    } else if speech {
+                        stop(&mut sounds.asked, &speaks);
+                        ask.by = AskedBy::ModeAlone;
+                        alone = Some(sound);
+                    }
+                    sounds.asked.ask(ask);
+                }
+                Cue::StopSound(sound) => {
+                    if let Some(sound) = sound_of(sound) {
+                        stop(&mut sounds.asked, &|of| of == sound);
+                        alone = alone.filter(|&alone| alone != sound);
+                    }
+                }
+                Cue::StopSilenced => {
+                    let volumes = &sounds.volumes;
+                    let silenced = |of: SoundId| volumes[of.index()] == Some(0.0);
+                    stop(&mut sounds.asked, &silenced);
+                    alone = alone.filter(|&alone| !silenced(alone));
+                }
+                Cue::Mark { .. } => {}
+            }
+        }
+    }
+
+    /// Asks the sound of a caption's letter for each that came (03-game-scripting.md, A caption is
+    /// the match's).
+    fn captions(
+        mut typed: MessageReader<'_, '_, CaptionTyped>,
+        mut sounds: ResMut<'_, MatchSounds>,
+    ) {
+        for CaptionTyped in typed.read() {
+            if let Some(sound) = sounds.typed {
+                sounds.asked.ask(AskedPlay {
+                    sound,
+                    at: None,
+                    by: AskedBy::Mode,
+                });
+            }
+        }
+    }
+
+    /// Starts each sound asked, once a speech's files load, each the frame's effects, fires, voices
+    /// and units played, and each a holder holds that plays for it no more, that the player hears
+    /// there, its files loaded, and its limit leaves room for among the plays alive and those the
+    /// frame started, the oldest of an interrupting sound stopped in its place; a play its holder
+    /// holds still it holds to the later time.
     fn play(
         (own, fog, hearing, frame): Listening<'_, '_>,
-        (book, mut run, announcer): (
-            Res<'_, EffectBook>,
-            ResMut<'_, ParticleRun>,
-            Option<ResMut<'_, MatchAnnouncer>>,
-        ),
+        (book, mut run): (Res<'_, EffectBook>, ResMut<'_, ParticleRun>),
         (mut sounds, mut held): (ResMut<'_, MatchSounds>, ResMut<'_, HeldPlays>),
-        (sources, mut plays): (Res<'_, Assets<AudioSource>>, ResMut<'_, Assets<SoundPlay>>),
+        (assets, sources, mut plays): (
+            Res<'_, AssetServer>,
+            Res<'_, Assets<AudioSource>>,
+            ResMut<'_, Assets<SoundPlay>>,
+        ),
         (playing, places, cameras): (
             Query<'_, '_, (Entity, &PlayingSound)>,
             Query<'_, '_, &GlobalTransform>,
             ViewCameras<'_, '_>,
         ),
         mut commands: Commands<'_, '_>,
-        mut live: Local<'_, Vec<LivePlay>>,
+        (mut live, mut ready): (Local<'_, Vec<LivePlay>>, Local<'_, Vec<AskedPlay>>),
     ) {
-        let told = announcer.and_then(|mut announcer| announcer.take_asked());
-        let mut spoken = None;
-        if run.is_silent() && told.is_none() && sounds.asked.is_empty() {
+        if run.is_silent() && sounds.asked.is_empty() {
             return;
         }
-        let mut asked = mem::take(&mut sounds.asked);
+        {
+            let MatchSounds { asked, files, .. } = &mut *sounds;
+            asked.take_ready(&mut ready, |sound| {
+                book.sound(sound).class == SoundClass::Speech
+                    && files[sound.index()].is_loading(&assets, &sources)
+            });
+        }
         live.clear();
         live.extend(playing.iter().map(|(entity, play)| LivePlay {
             entity,
@@ -791,7 +883,8 @@ impl SoundsPlugin {
         let camera = cameras.single().ok();
         let mut start = |ask: PlayAsk| {
             let event = book.sound(ask.sound);
-            if !hears(event.heard_by, ask.source, own.player_slot(), relation) {
+            let silenced = sounds.volumes[ask.sound.index()] == Some(0.0);
+            if silenced || !hears(event.heard_by, ask.source, own.player_slot(), relation) {
                 return None;
             }
             let at = ask.at.filter(|_| event.range.is_some());
@@ -801,7 +894,7 @@ impl SoundsPlugin {
                 return None;
             }
             // A sound whose files have not loaded is not heard: late, it would be wrong.
-            let event_sources = sounds.files[ask.sound.index()].sources(&sources)?;
+            let event_sources = sounds.files[ask.sound.index()].sources(&assets, &sources)?;
             let count = NonZeroUsize::new(event_sources.files.len()).expect("a sound of a file");
             let same = live
                 .iter()
@@ -825,9 +918,9 @@ impl SoundsPlugin {
             let [low, high] = event.pitch;
             let speed = low + (high - low) * rate;
             sounds.started += 1;
-            let loops = match (event.loops, ask.holder) {
-                (SoundLoops::Held, None) => SoundLoops::ONCE,
-                (loops, _) => loops,
+            let loops = match event.loops {
+                SoundLoops::Held if !ask.held => SoundLoops::ONCE,
+                loops => loops,
             };
             let draw = PlayDraw {
                 first,
@@ -851,10 +944,10 @@ impl SoundsPlugin {
                 kept,
                 started: sounds.started,
             };
-            let entity = commands.spawn((
+            let mut entity = commands.spawn((
                 AudioPlayer(source),
                 PlaybackSettings {
-                    volume: start_volume(volume, play.at, event.class, sounds.mix.volumes),
+                    volume: start_volume(volume, play.at, event.class, sounds.shares),
                     speed,
                     spatial: play.at.is_some(),
                     paused: frame.is_paused() && play.at.is_some(),
@@ -863,6 +956,9 @@ impl SoundsPlugin {
                 Transform::default(),
                 play,
             ));
+            if let Some(by) = ask.by {
+                entity.insert(by);
+            }
             let entity = entity.id();
             live.push(LivePlay {
                 entity,
@@ -871,32 +967,24 @@ impl SoundsPlugin {
             });
             Some(StartedPlay { entity, stop })
         };
-        if let Some(sound) = told {
-            let ask = PlayAsk {
-                sound,
-                at: None,
-                holder: None,
-                follows: None,
-                source: None,
-            };
-            spoken = start(ask).map(|started| started.entity);
-        }
-        for &sound in &asked {
+        for AskedPlay { sound, at, by } in ready.drain(..) {
             start(PlayAsk {
                 sound,
-                at: None,
-                holder: None,
+                at,
+                held: by != AskedBy::Announcer,
                 follows: None,
                 source: None,
+                by: Some(by),
             });
         }
         for heard in run.take_heard() {
             start(PlayAsk {
                 sound: heard.sound,
                 at: Some(heard.at),
-                holder: None,
+                held: false,
                 follows: heard.follows,
                 source: heard.source,
+                by: None,
             });
         }
         for asked in run.take_held() {
@@ -909,9 +997,10 @@ impl SoundsPlugin {
             let ask = PlayAsk {
                 sound: asked.sound,
                 at: Some(place.translation()),
-                holder: Some(asked.holder),
+                held: true,
                 follows: Some(asked.holder),
                 source: asked.source,
+                by: None,
             };
             if let Some(started) = start(ask) {
                 held.add(HeldPlay {
@@ -922,11 +1011,6 @@ impl SoundsPlugin {
                     until: asked.until,
                 });
             }
-        }
-        asked.clear();
-        sounds.asked = asked;
-        if let Some(spoken) = spoken {
-            commands.entity(spoken).insert(Spoken);
         }
     }
 
@@ -1002,7 +1086,7 @@ impl SoundsPlugin {
         (book, sounds, hearing): (Res<'_, EffectBook>, Res<'_, MatchSounds>, Res<'_, Hearing>),
         mut positional: Query<'_, '_, (&PlayingSound, &mut SpatialAudioSink, &mut Transform)>,
     ) {
-        let volumes = sounds.mix.volumes;
+        let volumes = sounds.shares;
         for (play, mut sink, mut transform) in &mut positional {
             let (Some(at), Some(range)) = (play.at, book.sound(play.sound).range) else {
                 continue;
@@ -1046,54 +1130,6 @@ impl SoundsPlugin {
                 turn(sink);
             }
         }
-    }
-
-    /// Plays the music: the playlist of the value the player holds of the music's choice, taken
-    /// once it holds one, none for a value of no playlist; each track after the last ends, from its
-    /// first again after its last.
-    fn music(
-        (own, picks, packages): (
-            OwnPlayer<'_, '_>,
-            Query<'_, '_, &MatchPicks, Allow<Unpredicted>>,
-            Res<'_, ClientPackages>,
-        ),
-        mut sounds: ResMut<'_, MatchSounds>,
-        playing: Query<'_, '_, (), With<MusicTrack>>,
-        assets: Res<'_, AssetServer>,
-        mut commands: Commands<'_, '_>,
-    ) {
-        if sounds.playlist.is_none() {
-            let (Some(music), Ok(picks), Some(player_slot)) =
-                (sounds.mix.music.as_ref(), picks.single(), own.player_slot())
-            else {
-                return;
-            };
-            let choices = &packages.packages.data().choices;
-            let Some(tracks) = held_tracks(music, choices, picks, player_slot) else {
-                return;
-            };
-            sounds.playlist = Some(Playlist::of(tracks));
-        }
-        if !playing.is_empty() {
-            return;
-        }
-        let sounds = &mut *sounds;
-        let Some(playlist) = sounds.playlist.as_mut() else {
-            return;
-        };
-        if playlist.len() == 0 {
-            return;
-        }
-        let track = playlist.handle(sounds.track % playlist.len(), &assets);
-        sounds.track = (sounds.track + 1) % playlist.len();
-        commands.spawn((
-            AudioPlayer(track),
-            PlaybackSettings {
-                volume: Volume::Linear(sounds.mix.volumes.music),
-                ..PlaybackSettings::DESPAWN
-            },
-            MusicTrack,
-        ));
     }
 }
 
@@ -1209,6 +1245,18 @@ fn start_volume(volume: f32, at: Option<Vec3>, class: SoundClass, volumes: Sound
     }
 }
 
+/// The volume each class plays at: its of `volumes` times its part's of the match's `mix`, the
+/// effects' part both the positional and the flat sounds'.
+fn class_shares(volumes: SoundVolumes, mix: &MatchMix) -> SoundVolumes {
+    let part = |part| mix.part(part).float();
+    SoundVolumes {
+        positional: volumes.positional * part(MixPart::Effects),
+        flat: volumes.flat * part(MixPart::Effects),
+        speech: volumes.speech * part(MixPart::Speech),
+        music: volumes.music * part(MixPart::Music),
+    }
+}
+
 /// The share of a positional sound's volume at `distance` from the listener: all of it up to
 /// `full`; past it `full / distance`, as the release game falls off, times `1 − ((distance − full)
 /// / (silent − full))⁴`, TheSuperHackers' fade in place of its cut; and none from `silent`
@@ -1282,19 +1330,6 @@ fn unknown_values<'a>(
             "a sound names no value of its choice"
         );
     }
-}
-
-/// The tracks of `music`'s playlist of the value the player of `player_slot` holds of its choice,
-/// of the mode's `choices` and the match's `picks`, empty for a value of no playlist; none until it
-/// holds one.
-fn held_tracks<'m>(
-    music: &'m Music,
-    choices: &BTreeMap<DeclaredName, ChoiceData>,
-    picks: &MatchPicks,
-    player_slot: PlayerSlot,
-) -> Option<&'m [PackagePath]> {
-    let value = picks.value(choices, player_slot, &music.choice)?;
-    Some(music.playlists.get(value).map_or(&[], Vec::as_slice))
 }
 
 #[cfg(test)]

@@ -46,6 +46,7 @@ use crate::shop_panel::ShopPanelPlugin;
 use crate::use_click::UseClickPlugin;
 use crate::view::ViewPlugin;
 use crate::view::area_view::AreaViewPlugin;
+use crate::view::captions::CaptionsPlugin;
 use crate::view::client_data::ClientFilesPlugin;
 use crate::view::effects::EffectsPlugin;
 use crate::view::effects::topple_plays::TopplePlaysPlugin;
@@ -106,6 +107,8 @@ pub(crate) enum ClientModule {
     WeatherFall,
     /// The match's fade over the world's view.
     ScreenFade,
+    /// The match's caption, of a HUD file that gives its look.
+    Captions,
     TopplePlays,
     Sounds,
     Hud,
@@ -236,6 +239,7 @@ impl ClientModule {
             | Self::GroundDecals
             | Self::WeatherFall
             | Self::ScreenFade
+            | Self::Captions
             | Self::Sounds
             | Self::Hud
             | Self::ControlBar
@@ -276,6 +280,7 @@ impl ClientModule {
             | Self::GroundDecals
             | Self::WeatherFall
             | Self::ScreenFade
+            | Self::Captions
             | Self::TopplePlays
             | Self::Sounds
             | Self::Hud
@@ -468,6 +473,9 @@ impl ClientModule {
             }
             Self::ScreenFade => {
                 app.add_plugins(ScreenFadePlugin);
+            }
+            Self::Captions => {
+                app.add_plugins(CaptionsPlugin);
             }
             Self::TopplePlays => {
                 app.add_plugins(TopplePlaysPlugin);

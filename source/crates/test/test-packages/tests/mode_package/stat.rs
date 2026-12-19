@@ -538,6 +538,12 @@ pub(super) static STAT_FLAWS: &[Flaw] = &[
     ),
     Flaw::of(
         MODE_DATA,
+        Edit::Set("captions", "[\"a-caption\"]"),
+        MODE,
+        |problem| matches!(problem, LoadProblem::Unknown { of: TextId::NAMES, at: Place::Mode, name } if name == "a-caption"),
+    ),
+    Flaw::of(
+        MODE_DATA,
         Edit::Replace("[teams.camps]\nname = \"team-camps\"\n", ""),
         MODE,
         |problem| matches!(problem, LoadProblem::UnnamedTeam(team) if team == "camps"),

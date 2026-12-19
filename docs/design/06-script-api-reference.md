@@ -56,6 +56,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `launch` | `(from: Vector, to: Vector or Unit)` or `(from: Vector, unit: Vector or Unit)` | action | projectiles | since 1.0 | launches one more of the action's projectiles from `from`, its own cast: along the direction `to` for a line type, homing on `unit` for a homing type, or on a curve or steered to `unit`'s center or to the point `to` for a curve or a steered type; the new projectile, which spawns later in the tick |
 | `learn` | `(avatar: Unit, slot: int)` | mode | abilities | since 1.0 | the ability in `slot` a rank more, up to its last |
 | `map` | read | every role | core | since 1.0 | the map: its paths and its markers |
+| `mark_minimap` | `(mark: MinimapMark, at: Vector)`, `mark` a `MinimapMark` | mode | core | since 1.0 | makes `mark` on every player's minimap at the place `at`, the last event a player looks at by its key |
 | `nearest_visible` | `(of: Unit, radius: Num, filter: text)`, `filter` a filter | every role | core | since 1.0 | the nearest living target, center to center, whose body `radius` from the edge of `of`'s reaches, as a weapon's range, that `filter` selects and `of`'s team sees, every unit in a match with no vision, `()` with none; a bot's `of` is of its team's vision group |
 | `offers` | `(choice: text)`, `choice` a choice | mode, bot | core | since 1.0 | the values `choice` offers, in order: the avatars in the order of the mode's dependencies, the loadout entries by id, or the values it lists |
 | `order` | `(units: array, directive: map)` | mode, bot | orders | since 1.0 | gives `units` the order `directive`, a table as an order script's `directive` writes it: a bot's to a list of its own, once the think returns; the mode's to each living unit of the list that a player owns, as its owner's command after the players' own at the next Inputs, its units named by id and its locations by their points |
@@ -68,7 +69,9 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `own_units` | `(type: text)`, `type` a unit type | bot | orders | since 1.0 | the bot's own living units of `type`, by stable id, its sites among them |
 | `params` | read | every role | core | since 1.0 | the params: an ability's at its rank, a modifier's then its ability's, the mode's, or a bot's then the mode's |
 | `pick` | `(list: array)` | every role of the sim | core | since 1.0 | an entry of `list`, each as likely, from the secret stream |
-| `play_sound` | `(sound: text)`, `sound` a sound | mode | core | since 1.0 | plays `sound`, one the mode declares, flat for every player |
+| `play_music` | `(music: text, fall_ms: int, rise_ms: int)`, `music` a piece of music | mode | core | since 1.0 | plays `music`, one the mode declares, again and again to every player in place of the music playing, which falls silent over `fall_ms` while `music` rises over `rise_ms`, 0 for at once |
+| `play_sound` | `(sound: text)`, `sound` a sound | mode | core | since 1.0 | plays `sound`, one the mode declares, flat for every player; one that loops for as long as it is held plays until `stop_sound` |
+| `play_sound_at` | `(sound: text, at: Vector)`, `sound` a sound | mode | core | since 1.0 | plays `sound`, one the mode declares, at the place `at`, as each player hears it there, one that loops for as long as it is held until `stop_sound` |
 | `player` | read | bot | orders | since 1.0 | the bot's own player |
 | `players` | read | every role | core | since 1.0 | the session's players, by slot, whatever controls each |
 | `purge` | `(unit, tag)` | every role of the sim | stats | planned | ends every modifier on `unit` that grants `tag` |
@@ -80,6 +83,8 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `remove_modifier` | `(m: Modifier)` | every role of the sim | stats | since 1.0 | ends the modifier of `m` at once |
 | `remove_player_modifier` | `(player: Player, id: text)`, `id` a modifier | every role of the sim | stats | since 1.0 | takes the modifier `id` of the package that names the script from `player`, and so from each unit it owns, if it holds it |
 | `remove_unit` | `(unit: Unit)` | mode | core | since 1.0 | takes `unit` out of the match as the tick ends, with no death, as a timed life ends; nothing for a dead unit |
+| `reset_sound_volume` | `(sound: text)`, `sound` a sound | mode | core | since 1.0 | sets the volume of each play of `sound`, one the mode declares, to its event's again |
+| `reset_sound_volumes` | `()` | mode | core | since 1.0 | sets the volume of each sound's plays to its event's again |
 | `respawn` | `(unit: Unit, ms: ms)` | mode | combat | since 1.0 | brings back `unit`, dead and of a type that stays, `ms` from the call |
 | `restore` | `(unit: Unit, pool: text, amount: Num)`, `pool` a pool | every role of the sim | stats | since 1.0 | gives `unit` back `amount` of its `pool`, unscaled, when it lives |
 | `result` | read | mode | core | since 1.0 | how the match ended, before the call or by its `ctx.win` or `ctx.draw`; `()` while it runs |
@@ -88,15 +93,22 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `room_near` | `(type: text, position: Vector, gap: Num, steps: int)` or `(type: text, position: Vector, gap: Num, steps: int, angle: Num)`, `type` a unit type | mode | core | since 1.0 | the nearest point to `position`, of the grid of `gap` round it, within `steps` gaps, at most 128, where a unit of `type`, facing `angle` degrees from +x, 0 if not given, spawns `gap` clear of each body and wall; by distance, then by angle from +x as a facing turns; `()` with none |
 | `save` | `()` | mode | core | since 1.0 | asks for a save at the end of the tick |
 | `scale_cooldowns` | `(unit: Unit, kind: text, fraction: Num)`, `kind` a slot kind | every role of the sim | abilities | since 1.0 | takes `fraction` of what is left off the cooldowns of `unit`'s abilities in the slot kind `kind` |
+| `set_announcer` | `(speaks: bool)` | mode | core | since 1.0 | lets each player's announcer tell its events while `speaks`, as it does as the match starts |
 | `set_bounty_share` | `(player: Player, share: text)` | mode | core | since 1.0 | sets `player`'s share of the cost of each unit its units kill that a death pays, `share` the text of a decimal from 0 to 1, as a power raises it, of a mode of a `[bounty]` |
 | `set_node_amount` | `(unit: Unit, amount: int)` | mode | production | since 1.0 | sets what the node `unit` holds to `amount`, a whole number from 0, as the call ends; nothing for a unit that is no node |
 | `set_out` | `(player: Player, out: bool)` | mode | core | since 1.0 | holds `player` out of play while `out`, as when every avatar it holds is dead |
 | `set_relation` | `(a: text, b: text, relation: Relation)`, `a` a team, `b` a team, `relation` a `Relation` | every role of the sim | core | since 1.0 | sets how teams `a` and `b` regard each other, their vision as it was |
-| `set_sound_volume` | `(sound: text, volume: Num)`, `sound` a sound | mode | core | since 1.0 | sets the volume of each play of `sound`, one the mode declares, those playing and those to come, to `volume`, 0 or more, in place of its event's |
+| `set_sound_volume` | `(sound: text, volume: Num)`, `sound` a sound | mode | core | since 1.0 | sets the volume of each play of `sound`, one the mode declares, those playing and those to come, to `volume`, 0 or more, in place of its event's; at 0 none starts |
+| `set_volume` | `(part: MixPart, volume: Num)`, `part` a `MixPart` | mode | core | since 1.0 | sets what the sounds of `part` play at to `volume`, 0 or more, times their own, 1 as the match starts |
+| `show_caption` | `(caption: text, ms: ms)`, `caption` a caption | mode | core | since 1.0 | shows every player `caption`, a message of the mode's text it declares, for `ms` milliseconds, in place of any |
 | `spawn_group` | `(team: text, path: text, from: PathEnd, types: array)`, `team` a team, `path` a path, `from` a `PathEnd` | mode | core | since 1.0 | spawns `types` of `team` in order at the end `from` of `path`, walking it from there |
 | `spawn_rider` | `(container: Unit, type: text)`, `type` a unit type | mode | interaction | since 1.0 | a new unit of `type` inside `container`, a unit the call spawned or one standing, of its team and its player, which spawns as the call applies; `()` when the container's entry does not take it, or has no room left for it, less the riders the call put in it already |
 | `spawn_unit` | `(type: text, team: text, position: Vector)` or `(type: text, team: text, position: Vector, angle: Num or Player)` or `(type: text, team: text, position: Vector, player: Num or Player)` or `(type: text, team: text, position: Vector, player: Num or Player, angle: Num)`, `type` a unit type, `team` a team | mode | core | since 1.0 | spawns a unit of `type` on `team` at `position`, within the map's bounds, owned by `player` if given, who plays on `team`, facing `angle` degrees from +x as a facing turns, 0 if not given, when the call ends, refused where its body would overlap a wall, a body that stands or one the call spawns; the new unit, for `grant` and its `.state` |
+| `speak` | `(sound: text)`, `sound` a sound | mode | core | since 1.0 | plays `sound`, one the mode declares, flat for every player, a speech alone: the speech playing stops, and none other plays until it ends |
 | `state` | read | mode's own script | core | since 1.0 | the mode's state fields, by name, to read and write |
+| `stop_music` | `(fall_ms: int)` | mode | core | since 1.0 | falls every player's music silent over `fall_ms`, 0 for at once, until `play_music` |
+| `stop_silenced_sounds` | `()` | mode | core | since 1.0 | stops each play of a sound the mode set the volume of to 0 |
+| `stop_sound` | `(sound: text)`, `sound` a sound | mode | core | since 1.0 | stops each play of `sound`, one the mode declares |
 | `take_resource` | `(player: Player, name: text, amount: int)`, `name` a player resource | every role of the sim | core | since 1.0 | takes `amount`, at least 0, of the player resource `name` from `player`, which must hold it |
 | `teams` | read, gives a list of team names | every role | core | since 1.0 | the playing teams' names, the teams with slots |
 | `teleport` | `(unit: Unit, position: Vector)` | every role of the sim | navigation | since 1.0 | puts `unit` at `position` at once, or at the nearest place it may stand |
@@ -302,6 +314,8 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `Relation` | `Hostile`, `Neutral`, `Friendly` |
 | `PathEnd` | `Start`, `End` |
 | `FadeBlend` | `Add`, `Subtract`, `Multiply`, `Saturate` |
+| `MinimapMark` | `Attack`, `Information` |
+| `MixPart` | `Effects`, `Speech`, `Music` |
 
 ## Hooks
 
@@ -452,6 +466,8 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `inputs` | core | since 1.0 |
 | `timers` | core | since 1.0 |
 | `sounds` | core | since 1.0 |
+| `music` | core | since 1.0 |
+| `captions` | core | since 1.0 |
 | `marker_params` | core | since 1.0 |
 | `marker_tags` | core | since 1.0 |
 | `state_version` | core | planned |

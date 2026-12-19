@@ -654,6 +654,7 @@ impl MapImport {
             units: &bridges,
             objects: &objects,
             box_value: rules.game_data.box_value,
+            music_fade_ms: rules.audio.settings.fade_ms,
             teams: &teams,
             templates: &file.teams,
             waypoints: &waypoint_names,

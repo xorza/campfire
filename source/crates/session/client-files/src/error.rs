@@ -87,6 +87,9 @@ pub enum SoundFileError {
     /// The playlist of this value holds no track.
     #[error("the playlist of `{0}` holds no track")]
     Playlist(DeclaredName),
+    /// This piece of music's volume is past 0 to 1.
+    #[error("the volume of the music `{0}` is past 0 to 1")]
+    ModeMusic(DeclaredName),
     /// The announcer holds this many announcements, past its most.
     #[error("the announcer holds {0} announcements, past its most")]
     Announcements(usize),

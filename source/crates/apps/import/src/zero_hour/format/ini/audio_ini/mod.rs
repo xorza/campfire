@@ -79,7 +79,8 @@ pub(crate) struct IniTrack {
 }
 
 /// What the import reads of `AudioSettings.ini` (`AudioSettings`), each a fraction of 1 but the
-/// distances: the ranges of a `GLOBAL` sound; the volumes of the flat sounds, the positional ones,
+/// distances and `TimeToFadeAudio`, the milliseconds a fade of the music takes, read as a duration:
+/// the ranges of a `GLOBAL` sound; the volumes of the flat sounds, the positional ones,
 /// the speech and the music, and the flat ones' share past the positional ones, `Relative2DVolume`; the
 /// microphone's height above the ground and its share of the way to the camera; and the zoom's
 /// distances and the share of the positional volume it raises.
@@ -95,6 +96,7 @@ pub(crate) struct AudioSettings {
     pub(crate) microphone_share: f32,
     pub(crate) zoom_range: [f32; 2],
     pub(crate) zoom_share: f32,
+    pub(crate) fade_ms: u32,
 }
 
 impl AudioIni {
@@ -164,6 +166,11 @@ impl AudioIni {
         {
             for line in &block?.fields {
                 let field = match line.word() {
+                    "timetofadeaudio" => {
+                        settings.fade_ms = u32::try_from(line.int()?)
+                            .map_err(|_| IniError::Range { line: line.number })?;
+                        continue;
+                    }
                     "globalminrange" => &mut settings.global_range[0],
                     "globalmaxrange" => &mut settings.global_range[1],
                     "microphonedesiredheightaboveterrain" => &mut settings.microphone_height,
@@ -274,6 +281,7 @@ impl Default for AudioSettings {
             microphone_share: 0.0,
             zoom_range: [0.0; 2],
             zoom_share: 0.0,
+            fade_ms: 0,
         }
     }
 }

@@ -136,6 +136,7 @@ pub use crate::fire_sound::FireSound;
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::attack_mark::AttackMark;
 pub use crate::hud_file::beacon_pulse::BeaconPulse;
+pub use crate::hud_file::caption_look::CaptionLook;
 pub use crate::hud_file::chat_entry::ChatEntry;
 pub use crate::hud_file::control_bar::{
     BarTexts, BarWindows, ControlBar, ShortcutBar, ShortcutButton,
@@ -200,7 +201,7 @@ pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellSc
 pub use crate::sound_event::{
     Hearers, SoundClass, SoundCull, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange,
 };
-pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};
+pub use crate::sound_file::{Listener, ModeMusic, Music, SoundFile, SoundVolumes, ZoomBoost};
 pub use crate::spread::Spread;
 pub use crate::state_animation::{
     AnimationMode, SpeedRange, StartFrame, StateAnimation, StateClip, StatePlay,

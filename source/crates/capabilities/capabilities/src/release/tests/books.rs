@@ -9,7 +9,7 @@ use campfire_common::SegmentSeed;
 use campfire_declarations::internals::BookLoad;
 use campfire_declarations::{Book, ById, Role};
 use campfire_math::Num;
-use campfire_mode::{ChoiceId, MarkerTag, ModeSoundId, TallyId, TimerId};
+use campfire_mode::{CaptionId, ChoiceId, MarkerTag, ModeMusicId, ModeSoundId, TallyId, TimerId};
 use campfire_orders::Ai;
 use campfire_script::{BudgetSetup, ScriptLimits};
 use campfire_sim::{Capability, SimWorld};
@@ -107,7 +107,7 @@ fn a_book_goes_in_only_for_its_owner_and_the_scripts_it_needs() {
 
 #[test]
 fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
-    // Of the 22 kinds the release's modules declare, each has a table in the names a match of
+    // Of the 24 kinds the release's modules declare, each has a table in the names a match of
     // stats alone builds, a module it does not run an empty one, as `combat`'s damage kinds.
     let books = stats_books();
     let tables = books.names.tables();
@@ -123,6 +123,8 @@ fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
         TypeId::of::<Team>(),
         TypeId::of::<TimerId>(),
         TypeId::of::<ModeSoundId>(),
+        TypeId::of::<ModeMusicId>(),
+        TypeId::of::<CaptionId>(),
         TypeId::of::<TallyId>(),
         TypeId::of::<DamageKind>(),
         TypeId::of::<DeathKind>(),
@@ -136,7 +138,7 @@ fn the_built_names_hold_a_table_of_each_kind_a_module_declares() {
         TypeId::of::<StatId>(),
         TypeId::of::<RegionId>(),
     ]);
-    assert_eq!(declared.len(), 22);
+    assert_eq!(declared.len(), 24);
     assert_eq!(held, declared);
     assert_eq!(books.names.count::<DamageKind>(), 0);
 }

@@ -158,6 +158,7 @@ impl Plugin for MinimapPlugin {
                 MinimapView::show,
                 RadarEvents::hear.run_if(resource_exists::<MatchRate>),
                 RadarEvents::hear_beacons,
+                RadarEvents::hear_cues,
                 MinimapView::draw,
                 MinimapView::click,
                 RadarEvents::view_last.run_if(InputMap::on(&[Act::ViewEvent])),

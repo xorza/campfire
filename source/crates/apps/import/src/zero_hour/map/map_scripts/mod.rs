@@ -22,26 +22,29 @@ use crate::zero_hour::format::map::map_side::MapSide;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::map::map_players::MapPlayers;
+use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
 use crate::zero_hour::rules::rules_names::RulesNames;
 
-/// The scripts a match of a map runs, as its data file holds them, in the order a frame runs
-/// them, their groups, how many counters and timers they name, how many flags, how many names
-/// they give units, the sounds they play, each by its place, as `S`: the game's name of each as
-/// the import reads them, then what the package made of it; the map's teams they name, by their
-/// first use; and how each of the
-/// map's players regards each, by their places, as the original's `Relationship` numbers it, none
-/// on a map of no players (campaign.md, A side's regard is its own); and the lists of unit types
-/// they fill (campaign.md, A list of types is filled as its scripts run).
+pub(crate) mod script_cues;
+
+/// The scripts a match of a map runs, as its data file holds them, in the order a frame runs them,
+/// their groups, how many counters and timers they name, how many flags, how many names they give
+/// units, what they play and show, as `C`, `ScriptCues` as the import reads them, then `NamedCues`,
+/// what the package made of them; the map's teams they name, by their first use; and how each of
+/// the map's players regards each, by their places, as the original's `Relationship` numbers it,
+/// none on a map of no players (campaign.md, A side's regard is its own); and the lists of unit
+/// types they fill (campaign.md, A list of types is filled as its scripts run).
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct MapScriptsFile<S> {
+pub(crate) struct MapScriptsFile<C> {
     pub(crate) scripts: Vec<ScriptEntry>,
     pub(crate) groups: Vec<GroupEntry>,
     pub(crate) counters: usize,
     pub(crate) flags: usize,
     pub(crate) names: usize,
-    pub(crate) sounds: Vec<S>,
+    #[serde(flatten)]
+    pub(crate) cues: C,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) teams: Vec<TeamEntry>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -102,19 +105,21 @@ pub(crate) struct CallEntry {
     pub(crate) params: Vec<MapParam>,
 }
 
-/// A parameter as the mode reads it: a whole number, which a counter's, a flag's and a sound's
-/// place and a relation's number are too; a truth; a decimal; a comparison's operator; a unit's
-/// name, a table `{ name = <place>, unit = <place> }`; a player, by its place among the map's
-/// players, a table `{ player = <place> }`; a team, by its place among the map's teams, a table
-/// `{ team = <place> }`; a waypoint, by its place among the map's markers of `waypoint`, a table
-/// `{ waypoint = <place> }`; an area, by its place among the map's markers of `area`, a table
-/// `{ area = <place> }`; a kind of `KindOf`, by its tag, a table `{ tag = "<tag>" }`; a list of unit
-/// types, by its place among the file's lists, a table `{ list = <place> }`, and a type in one, by
-/// its place among every list's, a table `{ member = <place> }`; a point of the engine's ground, a table `{ point = [<x>, <z>] }`, its
-/// height dropped; an angle, a decimal of degrees from `x`; a path's label, a table `{ path = "<label>" }`; a unit type, a table
-/// `{ unit_type = "<type>" }`; a name of nothing of the map, as the original names it, a table
-/// `{ lost = "<name>" }`, which names no place; or the places of the script and the group a
-/// script's name names, a table of `script` and `group`, each absent where none holds the name.
+/// A parameter as the mode reads it: a whole number, which the place of a counter, a flag, a sound,
+/// a piece of music and a caption and the number of a relation and a radar event are too; a truth;
+/// a decimal; a comparison's operator; a unit's name, a table `{ name = <place>, unit = <place> }`;
+/// a player, by its place among the map's players, a table `{ player = <place> }`; a team, by its
+/// place among the map's teams, a table `{ team = <place> }`; a waypoint, by its place among the
+/// map's markers of `waypoint`, a table `{ waypoint = <place> }`; an area, by its place among the
+/// map's markers of `area`, a table `{ area = <place> }`; a kind of `KindOf`, by its tag, a table
+/// `{ tag = "<tag>" }`; a list of unit types, by its place among the file's lists, a table `{ list
+/// = <place> }`, and a type in one, by its place among every list's, a table `{ member = <place>
+/// }`; a point of the engine's ground, a table `{ point = [<x>, <z>] }`, its height dropped; an
+/// angle, a decimal of degrees from `x`; a path's label, a table `{ path = "<label>" }`; a unit
+/// type, a table `{ unit_type = "<type>" }`; a name of nothing of the map, as the original names
+/// it, a table `{ lost = "<name>" }`, which names no place; or the places of the script and the
+/// group a script's name names, a table of `script` and `group`, each absent where none holds the
+/// name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
 pub(crate) enum MapParam {
@@ -273,16 +278,6 @@ pub(crate) struct ScriptPlaces {
     pub(crate) group: Option<i64>,
 }
 
-/// A sound of a map's scripts as its data file names it: a table `{ sound = "<name>" }` of the
-/// package's sound of the game's event, or `{ lost = "<name>" }` of the game's name of an event
-/// the import made none of.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
-pub(crate) enum NamedSound {
-    Sound { sound: DeclaredName },
-    Lost(LostName),
-}
-
 /// What the import made of a map's scripts: its data file, none for a map whose match runs no
 /// script, the kinds it keeps that the mode does not run, the names of the original's objects its
 /// scripts name that the map's import made no unit of, the templates its scripts create that the
@@ -292,7 +287,7 @@ pub(crate) enum NamedSound {
 /// of those its scripts ask who came into or left, for the mode to watch.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct MapScripts {
-    pub(crate) file: Option<MapScriptsFile<String>>,
+    pub(crate) file: Option<MapScriptsFile<ScriptCues>>,
     pub(crate) not_run: BTreeSet<String>,
     pub(crate) no_unit: BTreeSet<String>,
     pub(crate) no_type: BTreeSet<String>,
@@ -309,18 +304,20 @@ pub(crate) struct RunKind {
     params: &'static [ParamType],
 }
 
-/// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a
-/// unit by, the names the original's objects hold, units or not, the money of a supply box, the
-/// map's teams, the names of its waypoints and of its areas, each in the order of their markers,
-/// the unit type the package made of each template the scripts create or a team brings, by its
-/// name, none of one it made none of, the name of the unit type each template they only name would
-/// take, whether the package makes it or not, those of them that deliver their payload from the
-/// air, the template of each of the map's teams, and the tags of the rules package.
+/// What a map's scripts' parameters resolve by: the map's units, whose names a script calls a unit
+/// by, the names the original's objects hold, units or not, the money of a supply box, how long a
+/// fade of the music takes, the map's teams, the names of its waypoints and of its areas, each in
+/// the order of their markers, the unit type the package made of each template the scripts create
+/// or a team brings, by its name, none of one it made none of, the name of the unit type each
+/// template they only name would take, whether the package makes it or not, those of them that
+/// deliver their payload from the air, the template of each of the map's teams, and the tags of the
+/// rules package.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScriptNames<'a> {
     pub(crate) units: &'a [PlacedUnitData],
     pub(crate) objects: &'a BTreeSet<String>,
     pub(crate) box_value: NonZeroU32,
+    pub(crate) music_fade_ms: u32,
     pub(crate) teams: &'a [TeamEntry],
     pub(crate) templates: &'a [TeamTemplate],
     pub(crate) waypoints: &'a [String],
@@ -331,7 +328,7 @@ pub(crate) struct ScriptNames<'a> {
     pub(crate) rules: &'a RulesNames,
 }
 
-/// A name of a script, a group, a counter or a sound of one list: whether its list is the first
+/// A name of a script, a group or a counter of one list: whether its list is the first
 /// human's copy, whose names of scripts and counters its qualifier sets apart from the others'
 /// (`Parameter::qualify`), and its name.
 type ListName<'a> = (bool, &'a str);
@@ -349,8 +346,9 @@ struct RunList<'a> {
 /// place by its name, and the person's; each team by its name, and each waypoint's and each area's
 /// place by its name, the first of a name; each list of types by its name, and each type it may hold
 /// by its place among every list's; the places of the first script and the first group of each name;
-/// each counter's, each flag's, each team's, each unit's name's and each sound's place, by its
-/// first use, as `allocateCounter` and `allocateFlag` make one; and whether the list converting is
+/// each counter's, each flag's, each team's, each unit's name's, each sound's, each piece of
+/// music's and each caption's place, by its first use, as `allocateCounter` and `allocateFlag` make
+/// one; and whether the list converting is
 /// the copy, and whose it is.
 #[derive(Debug)]
 struct Resolve<'a> {
@@ -359,6 +357,7 @@ struct Resolve<'a> {
     person: Option<usize>,
     objects: &'a BTreeSet<String>,
     box_value: NonZeroU32,
+    music_fade_ms: u32,
     team_entries: BTreeMap<&'a str, &'a TeamEntry>,
     templates: BTreeMap<&'a str, &'a TeamTemplate>,
     teams: BTreeMap<&'a str, usize>,
@@ -376,6 +375,8 @@ struct Resolve<'a> {
     counters: BTreeMap<ListName<'a>, usize>,
     flags: BTreeMap<ListName<'a>, usize>,
     sounds: BTreeMap<&'a str, usize>,
+    music: BTreeMap<&'a str, usize>,
+    captions: BTreeMap<&'a str, usize>,
     copy: bool,
     this: Option<usize>,
 }
@@ -383,11 +384,11 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 102] = {
+    pub(crate) const RUN: [RunKind; 124] = {
         use ParamType::{
-            Angle, Boolean, Comparison, Counter, Flag, Int, KindOfParam, ObjectType,
-            ObjectTypeList, Point, Real, Relation, Script, ScriptSubroutine, Side, Sound,
-            SurfacesAllowed, Team, TriggerArea, Unit, Waypoint, WaypointPath,
+            Angle, Boolean, Comparison, Counter, Dialog, Flag, Int, KindOfParam, Music, ObjectType,
+            ObjectTypeList, Point, RadarEventType, Real, Relation, Script, ScriptSubroutine, Side,
+            Sound, SurfacesAllowed, Team, TextString, TriggerArea, Unit, Waypoint, WaypointPath,
         };
         const OF_TEAM: &[ParamType] = &[Team, TriggerArea, SurfacesAllowed];
         const FADE: &[ParamType] = &[Real, Real, Int, Int, Int];
@@ -435,6 +436,9 @@ impl MapScripts {
             kind("team_discovered", &[Team, Side]),
             kind("type_sighted", &[Unit, ObjectType, Side]),
             kind("enemy_sighted", &[Unit, Relation, Side]),
+            kind("has_finished_speech", &[Dialog]),
+            kind("has_finished_audio", &[Sound]),
+            kind("music_track_has_completed", &[Music, Int]),
             kind("named_kill", &[Unit]),
             kind("named_damage", &[Unit, Int]),
             kind("named_delete", &[Unit]),
@@ -456,6 +460,25 @@ impl MapScripts {
             kind("camera_fade_saturate", FADE),
             kind("play_sound_effect", &[Sound]),
             kind(Self::VOLUME, &[Sound, Real]),
+            kind("audio_restore_volume_type", &[Sound]),
+            kind("audio_restore_volume_all_type", &[]),
+            kind("play_sound_effect_at", &[Sound, Waypoint]),
+            kind(Self::SOUND_OF_UNIT, &[TextString, Unit]),
+            kind("sound_disable_type", &[Sound]),
+            kind("sound_enable_type", &[Sound]),
+            kind("sound_enable_all", &[]),
+            kind("sound_remove_type", &[Sound]),
+            kind("sound_remove_all_disabled", &[]),
+            kind(Self::CLASS_VOLUMES[0], &[Real]),
+            kind(Self::CLASS_VOLUMES[1], &[Real]),
+            kind(Self::CLASS_VOLUMES[2], &[Real]),
+            kind("speech_play", &[Dialog, Boolean]),
+            kind("eva_set_enabled_disabled", &[Boolean]),
+            kind(Self::MUSIC, &[Music, Boolean, Boolean]),
+            kind(Self::CAPTION, &[TextString, Int]),
+            kind("radar_create_event", &[Point, RadarEventType]),
+            kind("object_create_radar_event", &[Unit, RadarEventType]),
+            kind("team_create_radar_event", &[Team, RadarEventType]),
             kind("victory", &[]),
             kind("defeat", &[]),
             kind("set_flag", &[Flag, Boolean]),
@@ -564,6 +587,18 @@ impl MapScripts {
     /// The action that sets a sound's volume.
     const VOLUME: &str = "audio_override_volume_type";
 
+    /// The actions that set the volume of the sounds, the speech and the music.
+    const CLASS_VOLUMES: [&str; 3] = ["sound_set_volume", "speech_set_volume", "music_set_volume"];
+
+    /// The action that plays a sound, named by its text, at a unit.
+    const SOUND_OF_UNIT: &str = "sound_play_named";
+
+    /// The action that sets the music.
+    const MUSIC: &str = "music_set_track";
+
+    /// The action that shows a caption.
+    const CAPTION: &str = "show_military_caption";
+
     /// The prefix of the actions that set the fade.
     const FADE: &str = "camera_fade_";
 
@@ -577,7 +612,9 @@ impl MapScripts {
     /// player; the units the scripts keep, on a team or of a name: the id of each, each instance's
     /// first among them, each team's first instance, newest first, each instance's state, and
     /// whether one was set created, and the unit each name holds, -1 for none, as a unit gone
-    /// leaves the list of units alone; and whether each type of the lists is in its own
+    /// leaves the list of units alone; whether each type of the lists is in its own; the frame each
+    /// sound a condition asked the end of ends at, by its place, 0 for none asked; and the place
+    /// after the music's the scripts set, 0 for none, and the frame it was set at
     /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
     /// prototype's newest instance).
     pub(crate) fn state() -> BTreeMap<DeclaredName, StateFieldDecl> {
@@ -602,6 +639,9 @@ impl MapScripts {
             ("map_deliveries", StateType::IntList),
             ("map_name_holders", StateType::IntList),
             ("map_listed", StateType::BoolList),
+            ("map_sound_ends", StateType::IntList),
+            ("map_music", StateType::Int),
+            ("map_music_from", StateType::Int),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -754,6 +794,7 @@ impl MapScripts {
             person: (players.iter()).position(|player| player.plays == MapPlays::Person),
             objects: names.objects,
             box_value: names.box_value,
+            music_fade_ms: names.music_fade_ms,
             team_entries: BTreeMap::new(),
             templates: (names.templates.iter())
                 .map(|template| (template.name.as_str(), template))
@@ -773,6 +814,8 @@ impl MapScripts {
             counters: BTreeMap::new(),
             flags: BTreeMap::new(),
             sounds: BTreeMap::new(),
+            music: BTreeMap::new(),
+            captions: BTreeMap::new(),
             copy: false,
             this: None,
         };
@@ -794,7 +837,7 @@ impl MapScripts {
             counters: 0,
             flags: 0,
             names: 0,
-            sounds: Vec::new(),
+            cues: ScriptCues::default(),
             teams: Vec::new(),
             regards: Vec::new(),
             lists: type_lists,
@@ -812,15 +855,24 @@ impl MapScripts {
             teams[*place] = Some(converted.team(resolve.team_entries[name], &resolve));
         }
         file.teams = teams.into_iter().flatten().collect();
-        let mut sounds = vec![String::new(); resolve.sounds.len()];
-        for (name, place) in resolve.sounds {
-            name.clone_into(&mut sounds[place]);
-        }
-        file.sounds = sounds;
+        file.cues = ScriptCues {
+            sounds: Self::placed(resolve.sounds),
+            music: Self::placed(resolve.music),
+            captions: Self::placed(resolve.captions),
+        };
         if !file.scripts.is_empty() {
             converted.file = Some(file);
         }
         Ok(converted)
+    }
+
+    /// The names of `places`, each at its place.
+    fn placed(places: BTreeMap<&str, usize>) -> Vec<String> {
+        let mut names = vec![String::new(); places.len()];
+        for (name, place) in places {
+            name.clone_into(&mut names[place]);
+        }
+        names
     }
 
     /// The faction of the sides whose scripts a multiplayer match keeps.
@@ -832,7 +884,7 @@ impl MapScripts {
         &mut self,
         list: &'a MapScriptList,
         resolve: &mut Resolve<'a>,
-        file: &mut MapScriptsFile<String>,
+        file: &mut MapScriptsFile<ScriptCues>,
     ) -> Result<(), MapError> {
         for script in &list.scripts {
             if self.named(script) {
@@ -1071,10 +1123,15 @@ impl MapScripts {
                     MapParam::Int(place(*flag))
                 }
                 ParamType::Boolean => MapParam::Bool(*int != 0),
-                ParamType::Relation => MapParam::Int(i64::from(*int)),
-                ParamType::Sound => {
-                    let next = resolve.sounds.len();
-                    MapParam::Int(place(*resolve.sounds.entry(text).or_insert(next)))
+                ParamType::Relation | ParamType::RadarEventType => MapParam::Int(i64::from(*int)),
+                ParamType::Sound | ParamType::Dialog | ParamType::Music | ParamType::TextString => {
+                    let names = match kind {
+                        ParamType::Music => &mut resolve.music,
+                        ParamType::TextString if run.name == Self::CAPTION => &mut resolve.captions,
+                        _ => &mut resolve.sounds,
+                    };
+                    let next = names.len();
+                    MapParam::Int(place(*names.entry(text).or_insert(next)))
                 }
                 ParamType::Script | ParamType::ScriptSubroutine => {
                     let named = (resolve.copy, text.as_str());
@@ -1162,89 +1219,10 @@ impl MapScripts {
                 .map(|&at| MapParam::Member(MemberPlace { member: place(at) }));
             params = vec![member.unwrap_or_else(|| params.swap_remove(0))];
         }
-        Self::adjust(&kind, &call.params, &mut params, resolve.box_value).ok_or_else(refused)?;
+        resolve
+            .adjust(&kind, &call.params, &mut params)
+            .ok_or_else(refused)?;
         Ok(CallEntry { kind, params })
-    }
-
-    /// Turns `params`, of a call of `kind` whose parameters the file gives as `raw`, into what
-    /// the mode takes, none for a value it does not take: a dock's value into the money of its
-    /// boxes, `ceil(value / box_value)` of them, none below 0, as
-    /// `SupplyWarehouseDockUpdate::setCashValue` stores boxes (09-zero-hour.md, A dock's value is
-    /// its boxes' money); a timer's seconds into its frames, `ceil(s × 1000 × 0.03)` in `f32`, as
-    /// `setTimer` counts them; a random timer's seconds into whole seconds, cut toward 0, as
-    /// `GameLogicRandomValue` takes integers, of 0 to `RANDOM_SECONDS_MAX` (09-zero-hour.md, A draw
-    /// is the script's stream); a fade's levels, of 0 to 1, as they are, and its frames, 0 or
-    /// more, into milliseconds, `floor(f × 1000 / 30)`, which the mode's ticks of 30 a second
-    /// round up to the frames again; a volume's percent into a share, 0 or more, as
-    /// `doSoundOverrideVolume` divides it by 100; and a relation's number as it is, one of
-    /// `Relationship`'s three.
-    fn adjust(
-        kind: &str,
-        raw: &[ScriptParam],
-        params: &mut [MapParam],
-        box_value: NonZeroU32,
-    ) -> Option<()> {
-        let real = |at: usize| match raw.get(at)? {
-            ScriptParam::Value {
-                kind: ParamType::Real,
-                real,
-                ..
-            } => Some(*real),
-            _ => None,
-        };
-        match kind {
-            Self::WAREHOUSE => {
-                if let Some(MapParam::Int(value)) = params.get_mut(1) {
-                    let box_value = NonZeroU64::from(box_value);
-                    let boxes = u64::try_from(*value).unwrap_or(0).div_ceil(box_value.get());
-                    let money = boxes * box_value.get();
-                    *value = i64::try_from(money).expect("whole boxes of an `i32` value fit i64");
-                }
-            }
-            Self::MSEC_TIMER => {
-                let frames = (real(1)? * 1000.0 * Self::FRAMES_PER_MS).ceil();
-                *params.get_mut(1)? = MapParam::Int(Self::whole(frames)?);
-            }
-            Self::RANDOM_MSEC_TIMER => {
-                for at in [1, 2] {
-                    let seconds = Self::whole(real(at)?.trunc())?;
-                    if !(0..=Self::RANDOM_SECONDS_MAX).contains(&seconds) {
-                        return None;
-                    }
-                    *params.get_mut(at)? = MapParam::Int(seconds);
-                }
-            }
-            Self::RELATES => {
-                if !matches!(params.get(2)?, MapParam::Int(0..=2)) {
-                    return None;
-                }
-            }
-            Self::VOLUME => {
-                let share = real(1)? / 100.0;
-                if share < 0.0 {
-                    return None;
-                }
-                *params.get_mut(1)? = MapParam::Decimal(game_float::to_num(share).ok()?);
-            }
-            fade if fade.starts_with(Self::FADE) => {
-                for at in [0, 1] {
-                    if !(0.0..=1.0).contains(&real(at)?) {
-                        return None;
-                    }
-                }
-                for param in params.get_mut(2..5)? {
-                    let MapParam::Int(frames) = param else {
-                        return None;
-                    };
-                    if *frames < 0 {
-                        return None;
-                    }
-                    *frames = *frames * 1000 / Self::FRAMES_PER_SECOND;
-                }
-            }
-            _ => {}
-        }
-        Some(())
     }
 
     /// `value`, a whole `f32`, as the game's `Int`; none past one.
@@ -1261,6 +1239,102 @@ impl MapScripts {
 }
 
 impl<'a> Resolve<'a> {
+    /// Turns `params`, of a call of `kind` whose parameters the file gives as `raw`, into what
+    /// the mode takes, none for a value it does not take: a dock's value into the money of its
+    /// boxes, `ceil(value / box_value)` of them, none below 0, as
+    /// `SupplyWarehouseDockUpdate::setCashValue` stores boxes (09-zero-hour.md, A dock's value is
+    /// its boxes' money); a timer's seconds into its frames, `ceil(s × 1000 × 0.03)` in `f32`, as
+    /// `setTimer` counts them; a random timer's seconds into whole seconds, cut toward 0, as
+    /// `GameLogicRandomValue` takes integers, of 0 to `RANDOM_SECONDS_MAX` (09-zero-hour.md, A draw
+    /// is the script's stream); a fade's levels, of 0 to 1, as they are, and its frames, 0 or
+    /// more, into milliseconds, `floor(f × 1000 / 30)`, which the mode's ticks of 30 a second
+    /// round up to the frames again; a volume's percent into a share, 0 or more, as
+    /// `doSoundOverrideVolume` divides it by 100, a class's held within 0 to 1, as
+    /// `doAudioSetVolume` holds it; whether the music before fades out, and the music in, into the
+    /// milliseconds each fade takes, 0 for none; a caption's milliseconds, 0 or more; and a
+    /// relation's number as it is, one of `Relationship`'s three.
+    fn adjust(&self, kind: &str, raw: &[ScriptParam], params: &mut [MapParam]) -> Option<()> {
+        let real = |at: usize| match raw.get(at)? {
+            ScriptParam::Value {
+                kind: ParamType::Real,
+                real,
+                ..
+            } => Some(*real),
+            _ => None,
+        };
+        match kind {
+            MapScripts::WAREHOUSE => {
+                if let Some(MapParam::Int(value)) = params.get_mut(1) {
+                    let box_value = NonZeroU64::from(self.box_value);
+                    let boxes = u64::try_from(*value).unwrap_or(0).div_ceil(box_value.get());
+                    let money = boxes * box_value.get();
+                    *value = i64::try_from(money).expect("whole boxes of an `i32` value fit i64");
+                }
+            }
+            MapScripts::MSEC_TIMER => {
+                let frames = (real(1)? * 1000.0 * MapScripts::FRAMES_PER_MS).ceil();
+                *params.get_mut(1)? = MapParam::Int(MapScripts::whole(frames)?);
+            }
+            MapScripts::RANDOM_MSEC_TIMER => {
+                for at in [1, 2] {
+                    let seconds = MapScripts::whole(real(at)?.trunc())?;
+                    if !(0..=MapScripts::RANDOM_SECONDS_MAX).contains(&seconds) {
+                        return None;
+                    }
+                    *params.get_mut(at)? = MapParam::Int(seconds);
+                }
+            }
+            MapScripts::RELATES => {
+                if !matches!(params.get(2)?, MapParam::Int(0..=2)) {
+                    return None;
+                }
+            }
+            MapScripts::MUSIC => {
+                for param in params.get_mut(1..3)? {
+                    let MapParam::Bool(fades) = *param else {
+                        return None;
+                    };
+                    let ms = if fades { self.music_fade_ms } else { 0 };
+                    *param = MapParam::Int(ms.into());
+                }
+            }
+            MapScripts::CAPTION => {
+                if !matches!(params.get(1)?, MapParam::Int(0..)) {
+                    return None;
+                }
+            }
+            class if MapScripts::CLASS_VOLUMES.contains(&class) => {
+                let share = (real(0)? / 100.0).clamp(0.0, 1.0);
+                *params.first_mut()? = MapParam::Decimal(game_float::to_num(share).ok()?);
+            }
+            MapScripts::VOLUME => {
+                let share = real(1)? / 100.0;
+                if share < 0.0 {
+                    return None;
+                }
+                *params.get_mut(1)? = MapParam::Decimal(game_float::to_num(share).ok()?);
+            }
+            fade if fade.starts_with(MapScripts::FADE) => {
+                for at in [0, 1] {
+                    if !(0.0..=1.0).contains(&real(at)?) {
+                        return None;
+                    }
+                }
+                for param in params.get_mut(2..5)? {
+                    let MapParam::Int(frames) = param else {
+                        return None;
+                    };
+                    if *frames < 0 {
+                        return None;
+                    }
+                    *frames = *frames * 1000 / MapScripts::FRAMES_PER_SECOND;
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
     /// The place of the player `name` names, as `getPlayerFromAsciiString` finds one, by its exact
     /// name: `<Local Player>` the person, `<This Player>` the list's own; none of no player.
     fn player(&self, name: &str) -> Option<usize> {
@@ -1338,33 +1412,6 @@ impl<'a> Resolve<'a> {
                 self.groups.entry((copy, &group.name)).or_insert(groups);
                 groups += 1;
             }
-        }
-    }
-}
-
-impl MapScriptsFile<String> {
-    /// The file with each sound as the package names the game's, by `sounds`, and each the
-    /// package made none of lost.
-    pub(crate) fn named(
-        self,
-        sounds: &BTreeMap<String, Option<DeclaredName>>,
-    ) -> MapScriptsFile<NamedSound> {
-        let named = |lost: String| match sounds.get(&lost) {
-            Some(Some(sound)) => NamedSound::Sound {
-                sound: sound.clone(),
-            },
-            _ => NamedSound::Lost(LostName { lost }),
-        };
-        MapScriptsFile {
-            scripts: self.scripts,
-            groups: self.groups,
-            counters: self.counters,
-            flags: self.flags,
-            names: self.names,
-            sounds: self.sounds.into_iter().map(named).collect(),
-            teams: self.teams,
-            regards: self.regards,
-            lists: self.lists,
         }
     }
 }

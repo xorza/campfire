@@ -1,4 +1,4 @@
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU128};
 use std::time::Duration;
 
 use bevy_ecs::resource::Resource;
@@ -28,6 +28,12 @@ impl MatchRate {
     /// How long a tick lasts, to the nearest nanosecond.
     pub const fn length(self) -> Duration {
         self.0.period()
+    }
+
+    /// How long `ticks` last, to the nanosecond below; the longest a `Duration` holds past it.
+    pub fn lasts(self, ticks: Ticks) -> Duration {
+        let nanos = u128::from(ticks.get()) * 1_000_000_000 / NonZeroU128::from(self.hz());
+        u64::try_from(nanos).map_or(Duration::MAX, Duration::from_nanos)
     }
 
     /// `ms` milliseconds in ticks, rounded up, so nothing happens early; `None` when `ms` times

@@ -25,6 +25,7 @@ use campfire_values::{FilterTag, PackagePath, Speed, TagFilterData, TextId};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
+use crate::zero_hour::client::cue_import::CueImport;
 use crate::zero_hour::client::effects_import::{ActionSources, EffectSources, EffectsImport};
 use crate::zero_hour::client::press_import;
 use crate::zero_hour::client::sound_import::{
@@ -64,7 +65,8 @@ use crate::zero_hour::map::bridge_models::BridgeModels;
 use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
-use crate::zero_hour::map::map_scripts::{MapScripts, MapScriptsFile, NamedSound};
+use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
+use crate::zero_hour::map::map_scripts::{MapScripts, MapScriptsFile};
 use crate::zero_hour::map::road_pieces::RoadPieces;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
@@ -72,6 +74,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::beacon_import::BeaconImport;
+use crate::zero_hour::stages::caption_look;
 use crate::zero_hour::stages::chat_import::ChatImport;
 use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::combat_import::CombatImport;
@@ -174,11 +177,11 @@ struct Looked<'r> {
 /// The maps the import wrote, by name, the road pieces each draws, the bridges each lays, the
 /// files of the textures its bridges and its previews draw, the text of each skirmish map's
 /// name, by its id, and the scripts of each map that runs some, whose data file waits for the
-/// sounds they play.
+/// cues they name.
 #[derive(Debug)]
 struct WrittenMaps {
     maps: Vec<MapName>,
-    scripts: BTreeMap<MapName, MapScriptsFile<String>>,
+    scripts: BTreeMap<MapName, MapScriptsFile<ScriptCues>>,
     roads: BTreeMap<MapName, RoadPieces>,
     bridges: BTreeMap<MapName, MapBridgeCounts>,
     textures: BTreeSet<ArchivePath>,
@@ -194,17 +197,16 @@ struct LookSources<'a> {
     production: &'a ProductionImport,
     types: &'a ImportedTypes,
     start: &'a SkirmishStart,
-    maps: &'a BTreeMap<MapName, MapScriptsFile<String>>,
+    maps: &'a BTreeMap<MapName, MapScriptsFile<ScriptCues>>,
 }
 
 /// What the import's effects give past their file, which it wrote: the textures they draw, the
-/// looks of the actions, and what the package made of each sound a map's scripts play, by the
-/// game's name, none of one it dropped.
+/// looks of the actions, and what the package made of the cues of the maps' scripts.
 #[derive(Debug)]
 struct WrittenEffects {
     textures: BTreeSet<ArchivePath>,
     actions: BTreeMap<DeclaredName, ActionLook>,
-    map_sounds: BTreeMap<String, Option<DeclaredName>>,
+    cues: CueImport,
 }
 
 impl<'r> GameWrite<'r> {
@@ -342,15 +344,9 @@ impl<'r> GameWrite<'r> {
             maps: &maps.scripts,
         };
         let mut effects = self.write_effects(sources, &mut looks, &mut stores)?;
-        // Each map's scripts, the sounds they play as the package names them, and the mode's
-        // sounds, those of every map (03-game-scripting.md, A mode's sounds are its declared ones).
-        let mut mode_sounds = BTreeSet::new();
+        // Each map's scripts, their cues as the package names them.
         for (map, file) in maps.scripts {
-            let file = file.named(&effects.map_sounds);
-            mode_sounds.extend(file.sounds.iter().filter_map(|sound| match sound {
-                NamedSound::Sound { sound } => Some(sound.clone()),
-                NamedSound::Lost(_) => None,
-            }));
+            let file = effects.cues.name(file);
             self.writer
                 .write(MapFile::data_path(&map), Toml::write(&file).as_bytes())?;
         }
@@ -408,13 +404,19 @@ impl<'r> GameWrite<'r> {
             crush: &types.crush(),
             upgrades: &upgrades,
             drones: &drones,
-            sounds: &mode_sounds,
+            cues: &effects.cues,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(
             mode,
             &units,
-            &[&production.texts, &panel.texts, &layout_texts, &maps.texts],
+            &[
+                &production.texts,
+                &panel.texts,
+                &layout_texts,
+                &maps.texts,
+                &effects.cues.texts,
+            ],
         )?;
         let package = self.writer.finish()?;
         Ok(GameWritten {
@@ -919,6 +921,7 @@ impl<'r> GameWrite<'r> {
             idle_workers: IdleWorkers::Counted,
             control_bar: None,
             messages: Some(ChatImport::messages(&game.in_game_ui)),
+            captions: Some(caption_look::of(&game.in_game_ui, &game.language)),
             chat: None,
             diplomacy: None,
             promotion,
@@ -1334,14 +1337,7 @@ impl<'r> GameWrite<'r> {
             superweapons,
         };
         let announcer = sounds.announcer(&announcer, losses)?;
-        // Each sound the maps' scripts play (03-game-scripting.md, A mode's sounds are its declared
-        // ones).
-        let mut map_sounds = BTreeMap::new();
-        for name in maps.values().flat_map(|file| &file.sounds) {
-            if !map_sounds.contains_key(name) {
-                map_sounds.insert(name.clone(), sounds.event(name, losses)?);
-            }
-        }
+        let cues = CueImport::convert(maps, &game.strings, &mut sounds, losses)?;
         let sound_file = sounds.sound_file(Some(music), announcer, losses)?;
         let textures = std::mem::take(&mut effects.textures);
         let file = EffectsFile::new(EffectsFields {
@@ -1355,7 +1351,7 @@ impl<'r> GameWrite<'r> {
         Ok(WrittenEffects {
             textures,
             actions,
-            map_sounds,
+            cues,
         })
     }
 

@@ -55,7 +55,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             crush: &CrushImport::default(),
             upgrades: &UpgradeImport::default(),
             drones: &DroneImport::default(),
-            sounds: &BTreeSet::new(),
+            cues: &CueImport::new(),
         }
         .data()
     };
@@ -164,7 +164,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         crush: &CrushImport::default(),
         upgrades: &UpgradeImport::default(),
         drones: &DroneImport::default(),
-        sounds: &BTreeSet::new(),
+        cues: &CueImport::new(),
     }
     .data();
     assert!(

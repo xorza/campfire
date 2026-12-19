@@ -11,6 +11,9 @@ use crate::zero_hour::format::map::team_template::{TeamScripts, TeamUnits};
 /// A supply box's money, `ValuePerSupplyBox` of `GameData.ini`.
 const BOX: NonZeroU32 = NonZeroU32::new(75).unwrap();
 
+/// How long the music's fade takes, the retail file's.
+const FADE_MS: u32 = 2000;
+
 fn param(kind: ParamType, int: i32, text: &str) -> ScriptParam {
     ScriptParam::Value {
         kind,
@@ -163,6 +166,7 @@ fn a_match_runs_the_civilian_sides_and_the_first_again() {
         units: &units,
         objects: &objects,
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &[],
         templates: &[],
         waypoints: &[],
@@ -246,6 +250,7 @@ fn the_last_side_left_keeps_its_scripts_and_a_map_of_none_has_no_file() {
         units: &[],
         objects: &objects,
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &[],
         templates: &[],
         waypoints: &[],
@@ -300,6 +305,7 @@ fn a_docks_value_is_the_money_of_its_boxes() {
         units: &units,
         objects: &objects,
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &[],
         templates: &[],
         waypoints: &[],
@@ -422,6 +428,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
         units: &[],
         objects: &objects,
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &[],
         templates: &[],
         waypoints: &[],
@@ -435,7 +442,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
     let file = converted.file.unwrap();
     // Two counters and the lightning's timer of each list.
     assert_eq!(file.counters, 6);
-    assert_eq!(file.sounds, ["Thunder", "Rain"]);
+    assert_eq!(file.cues.sounds, ["Thunder", "Rain"]);
     let entry = |kind: &str, params: Vec<MapParam>| CallEntry {
         kind: kind.to_owned(),
         params,
@@ -483,19 +490,109 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
     );
     assert_eq!(file.scripts[2].conditions[0][1].params[0], int(4));
     assert_eq!(file.scripts[3].actions[0].params[0], int(5));
-    // Each sound is the package's of the game's, or lost.
-    let thunder = DeclaredName::new("thunder").unwrap();
-    let made = BTreeMap::from([
-        ("Thunder".to_owned(), Some(thunder.clone())),
-        ("Rain".to_owned(), None),
-    ]);
+}
+
+#[test]
+fn the_audio_and_the_captions_take_their_places_and_their_units() {
+    let on = |on: bool| param(ParamType::Boolean, i32::from(on), "");
+    let music = |name| param(ParamType::Music, 0, name);
+    let text = |text| param(ParamType::TextString, 0, text);
+    let speech = |name| param(ParamType::Dialog, 0, name);
+    let briefing = script(
+        "Briefing",
+        vec![vec![
+            call("HAS_FINISHED_SPEECH", vec![speech("Brief")]),
+            call(
+                "MUSIC_TRACK_HAS_COMPLETED",
+                vec![music("Score"), param(ParamType::Int, 1, "")],
+            ),
+        ]],
+        vec![
+            call("SPEECH_PLAY", vec![speech("Orders"), on(true)]),
+            call(
+                "SOUND_PLAY_NAMED",
+                vec![text("Alarm"), param(ParamType::Unit, 0, "Base")],
+            ),
+            call(
+                "MUSIC_SET_TRACK",
+                vec![music("Silence"), on(true), on(false)],
+            ),
+            call("MUSIC_SET_TRACK", vec![music("Score"), on(false), on(true)]),
+            call(
+                "SHOW_MILITARY_CAPTION",
+                vec![text("MAP:Brief"), param(ParamType::Int, 8000, "")],
+            ),
+            call("SOUND_SET_VOLUME", vec![real(25.0)]),
+            call("SPEECH_SET_VOLUME", vec![real(150.0)]),
+            call("MUSIC_SET_VOLUME", vec![real(-5.0)]),
+            call(
+                "RADAR_CREATE_EVENT",
+                vec![
+                    ScriptParam::Point([10.0, 20.0, 3.0]),
+                    param(ParamType::RadarEventType, 4, ""),
+                ],
+            ),
+        ],
+    );
+    let sides = [side(
+        "PlyrCivilian",
+        "FactionCivilian",
+        vec![briefing],
+        Vec::new(),
+    )];
+    let objects = BTreeSet::new();
+    let names = ScriptNames {
+        units: &[],
+        objects: &objects,
+        box_value: BOX,
+        music_fade_ms: FADE_MS,
+        teams: &[],
+        templates: &[],
+        waypoints: &[],
+        areas: &[],
+        types: &BTreeMap::new(),
+        named_types: &BTreeMap::new(),
+        delivers: &BTreeSet::new(),
+        rules: &RulesNames::default(),
+    };
+    let file = MapScripts::of_skirmish(&sides, names)
+        .unwrap()
+        .file
+        .unwrap();
+    // A speech and a sound named by its text are places of one list, the music and the captions
+    // each of their own, by their first use.
+    assert_eq!(file.cues.sounds, ["Brief", "Orders", "Alarm"]);
+    assert_eq!(file.cues.music, ["Score", "Silence"]);
+    assert_eq!(file.cues.captions, ["MAP:Brief"]);
+    let int = MapParam::Int;
+    let decimal = |text: &str| MapParam::Decimal(text.parse().unwrap());
+    let params = |calls: &[CallEntry]| {
+        let params = calls.iter().map(|call| call.params.clone());
+        params.collect::<Vec<_>>()
+    };
     assert_eq!(
-        file.named(&made).sounds,
+        params(&file.scripts[0].conditions[0]),
+        [vec![int(0)], vec![int(0), int(1)]]
+    );
+    let base = MapParam::Unit(UnitPlace {
+        name: 0,
+        unit: None,
+    });
+    // A fade takes the 2000 ms of the settings, and none of it 0; a class's volume is a share held
+    // within 0 to 1; and the point is on the engine's ground, whose `z` is the original's `-y`.
+    let point = [10, -20].map(Num::int);
+    assert_eq!(
+        params(&file.scripts[0].actions),
         [
-            NamedSound::Sound { sound: thunder },
-            NamedSound::Lost(LostName {
-                lost: "Rain".to_owned()
-            })
+            vec![int(1), MapParam::Bool(true)],
+            vec![int(2), base],
+            vec![int(1), int(2000), int(0)],
+            vec![int(0), int(0), int(2000)],
+            vec![int(0), int(8000)],
+            vec![decimal("0.25")],
+            vec![decimal("1")],
+            vec![decimal("0")],
+            vec![MapParam::Point(PointParam { point }), int(4)],
         ]
     );
 }
@@ -504,7 +601,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
 fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
     // A decimal where the kind reads a whole number, a parameter short, one too many, a fade's
     // level past 1, a fade's negative frames, a negative volume, a random timer's negative
-    // seconds, a timer's frames past an `i32`, a point past the world's bound, an angle past the
+    // seconds, a timer's frames past an `i32`, a caption's time below 0, a point past the world's bound, an angle past the
     // game's turns, and a point for a value or a value for a point.
     let fade = |level: f32, frames: i32| {
         call(
@@ -553,12 +650,20 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
             "SET_MILLISECOND_TIMER",
             vec![counter("Timer"), real(f32::MAX)],
         ),
+        call(
+            "SHOW_MILITARY_CAPTION",
+            vec![
+                param(ParamType::TextString, 0, "MAP:Brief"),
+                param(ParamType::Int, -1, ""),
+            ],
+        ),
     ];
     let objects = BTreeSet::new();
     let names = ScriptNames {
         units: &[],
         objects: &objects,
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &[],
         templates: &[],
         waypoints: &[],
@@ -637,6 +742,7 @@ fn a_map_of_players_runs_every_sides_list_and_names_its_players() {
         units: &[],
         objects: &objects,
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &[],
         templates: &[],
         waypoints: &[],
@@ -771,6 +877,7 @@ fn flags_subroutines_and_regards_take_their_places() {
         units: &units,
         objects: &objects,
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &[],
         templates: &[],
         waypoints: &[],
@@ -929,6 +1036,7 @@ fn units_the_scripts_make_and_move_name_their_teams_waypoints_and_types() {
         units: &[],
         objects: &objects,
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &teams,
         templates: &[],
         waypoints: &waypoints,
@@ -1120,6 +1228,7 @@ fn a_team_brings_its_reinforcement_runs_its_creation_and_holds_its_scripts_insta
         units: &[],
         objects: &objects,
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &teams,
         templates: &templates,
         waypoints: &waypoints,
@@ -1300,6 +1409,7 @@ fn areas_kinds_and_lists_of_types_take_their_places_and_the_entered_areas_are_wa
         units: &units,
         objects: &BTreeSet::new(),
         box_value: BOX,
+        music_fade_ms: FADE_MS,
         teams: &teams,
         templates: &[],
         waypoints: &[],

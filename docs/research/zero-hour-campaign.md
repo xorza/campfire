@@ -41,3 +41,16 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptConditions.cpp`
 - `NAMED_DISCOVERED` and `TEAM_DISCOVERED` skip an object of `DISABLED_HELD` and one stealthed, not detected and not disguised, and ask the player's shroud at the object.
 - `TYPE_SIGHTED` and `ENEMY_SIGHTED` search the named unit's vision range, center to center on the ground.
 - `TEAM_GUARD_AREA` guards the polygon (`AIGuardMachine` of an area), and `TEAM_ATTACK_AREA` ends once it holds no enemy (`AIAttackAreaState`).
+
+## The scripts' audio and captions
+
+Read on 2026-12-19 from each map of `MapsZH.big` and from `ScriptActions.cpp`, `ScriptConditions.cpp`, `ScriptEngine.cpp`, `GameAudio.cpp`, `MilesAudioManager.cpp`, `OpenALAudioManager.cpp` and `InGameUI.cpp` of GeneralsX.
+
+- The maps' scripts play 1,418 distinct speeches, 125 of them of no event, in 2,105 actions of `SPEECH_PLAY`; 139 of those name `UI_AllCheerSound`, a sound's event and no dialog's. They play 65 distinct sounds flat and 39 at a point, set 52 distinct tracks in 876 actions of `MUSIC_SET_TRACK`, 310 of `Game_Silent` and 89 of `Silence`, which is no track, and show 275 distinct captions in 424 actions, some of no text.
+- `HAS_FINISHED_SPEECH` is asked 242 times, `HAS_FINISHED_AUDIO` 3, and `MUSIC_TRACK_HAS_COMPLETED` 284, always of one time through. The maps make 209 radar events at an object, 106 at a point and 15 at a team, turn EVA off and on 124 times, turn a sound off 350 times and on 26, and set a sound's volume 148 times, the sounds' 302, the speech's 207 and the music's 37.
+- A speech that its action does not allow to overlap is uninterruptible: it stops every speech as it starts, and any other speech asked while it plays is dropped. A speech shows its subtitle, the label `DIALOGEVENT:<name>Subtitle`, for 8 s, but one whose text starts with `*`, as the English string table marks each for its translators.
+- `isSpeechComplete` and `isAudioComplete` note, the first time a name is asked, the frame its length ends at, the sum of its attack's, its first sound's and its decay's files, and hold once at or past it, then forget it. `hasMusicTrackCompleted` asks the audio manager how often the track played through.
+- A track starts as `doMusicTrackChange` removes the one before it, either fading over `AudioSettings.ini`'s `TimeToFadeAudio`, 2 s, as the action's two truths say; 813 of the 876 set both. A name of no track stops the music.
+- `AUDIO_OVERRIDE_VOLUME_TYPE` sets an event's volume in percent and `AUDIO_RESTORE_VOLUME_TYPE` sets −100 %, which takes the override off. `SOUND_DISABLE_TYPE` sets an override of 0, and `SOUND_REMOVE_ALL_DISABLED` stops each play of such a volume. `doAudioSetVolume` holds a class's volume within 0 to 1.
+- A caption types a letter at a time at `Language.ini`'s `MilitaryCaptionSpeed`, starting after `MilitaryCaptionDelayMS`, with a click of `MilitarySubtitlesTyping` for each, a block blinking where the next comes, at `InGameUI.ini`'s place, size and color. The captions last 3 to 16 s and hold at most 4 lines and 136 letters.
+- A radar event at a team is at its first member's place, and none for a team of structures alone. `ENABLE_OBJECT_SOUND` and `DISABLE_OBJECT_SOUND` turn one object's ambient sound on and off, 161 times, most of them of the scenes' props.

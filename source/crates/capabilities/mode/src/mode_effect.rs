@@ -1,5 +1,6 @@
 use std::slice;
 
+use bevy_ecs::component::Component;
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionSlots, SlotKind, SlotsMut, SlotsMutItem, TimedSlots};
 use campfire_common::PlayerSlot;
@@ -12,10 +13,13 @@ use campfire_units::{SpawnAt, Spawner, UnitsWorld};
 use campfire_values::{ActionId, Rank, Relation, Share, Team, UnitType};
 
 use crate::bounty_share::BountyShare;
+use crate::match_caption::MatchCaption;
+use crate::match_cues::{Cue, MatchCues};
 use crate::match_end::MatchResult;
 use crate::match_fade::MatchFade;
+use crate::match_mix::{MatchMix, MixPart};
+use crate::match_music::MatchMusic;
 use crate::mode_sound_id::ModeSoundId;
-use crate::mode_sounds::ModeSounds;
 use crate::mode_world::ModeWorldCrate;
 use crate::save_asked::SaveAsked;
 use crate::spawn_group::SpawnGroup;
@@ -70,12 +74,26 @@ pub(crate) enum ModeEffect {
     Remove {
         unit: StableId,
     },
-    PlaySound(ModeSoundId),
-    /// The volume of each play of `sound`, 0 or more, in place of its event's.
+    Cue(Cue),
+    /// The volume of each play of `sound`, 0 or more, in place of its event's, its event's again
+    /// for none.
     SoundVolume {
         sound: ModeSoundId,
+        volume: Option<Num>,
+    },
+    /// Every sound's volume its event's again.
+    ResetSoundVolumes,
+    /// The volume `part` of the mix plays at times its own, 0 or more.
+    PartVolume {
+        part: MixPart,
         volume: Num,
     },
+    /// Whether the announcer speaks.
+    Announcer(bool),
+    /// The match's music, in place of any.
+    Music(MatchMusic),
+    /// The match's caption, in place of any.
+    Caption(MatchCaption),
     /// The match's fade, in place of any.
     Fade(MatchFade),
 }
@@ -104,6 +122,13 @@ fn granted(slots: ActionSlots, grants: &[SlotGrant]) -> ActionSlots {
     grants
         .iter()
         .fold(slots, |slots, grant| grant.add_to(slots))
+}
+
+/// Puts `part` on the match's entity, in place of any of its type.
+fn put_on_match(world: &mut World, part: impl Component) {
+    let entity = world.match_entity();
+    let entity = entity.expect("a match that started has its entity");
+    world.entity_mut(entity).insert(part);
 }
 
 impl Effect for ModeEffect {
@@ -187,15 +212,18 @@ impl Effect for ModeEffect {
                     world.end_life(entity, now);
                 }
             }
-            Self::PlaySound(sound) => ModeSounds::of_match(world).play(sound),
+            Self::Cue(cue) => MatchCues::of_match(world).give(cue, now),
             Self::SoundVolume { sound, volume } => {
-                ModeSounds::of_match(world).set_volume(sound, volume);
+                MatchMix::of_match(world).set_sound(sound, volume);
             }
-            Self::Fade(fade) => {
-                let entity = world.match_entity();
-                let entity = entity.expect("a match that started has its entity");
-                world.entity_mut(entity).insert(fade);
+            Self::ResetSoundVolumes => MatchMix::of_match(world).reset_sounds(),
+            Self::PartVolume { part, volume } => {
+                MatchMix::of_match(world).set_part(part, volume);
             }
+            Self::Announcer(speaks) => MatchMix::of_match(world).set_announcer(speaks),
+            Self::Music(music) => put_on_match(world, music),
+            Self::Caption(caption) => put_on_match(world, caption),
+            Self::Fade(fade) => put_on_match(world, fade),
         }
     }
 }

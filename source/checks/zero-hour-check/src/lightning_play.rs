@@ -1,7 +1,8 @@
 use std::num::NonZeroU32;
 
-use campfire_mode::{MatchFade, ModeSounds};
+use campfire_mode::{MatchCues, MatchFade, MatchMix};
 use campfire_package::ModePackages;
+use campfire_sim::SimComponent;
 use campfire_units::UnitsWorld;
 
 use crate::failure::CheckFailure;
@@ -37,20 +38,16 @@ impl LightningPlay {
     fn steps(play: &mut MatchPlay<'_>, _: &ModePackages) -> Result<LightningSteps, CheckFailure> {
         let start = play.tick().get();
         play.step();
-        let volumes = Self::sounds(play)
-            .volumes()
-            .iter()
-            .flatten()
-            .copied()
-            .collect();
-        play.step_until("the first flash", |play| Self::sounds(play).played() > 0)?;
+        let mix = Self::held::<MatchMix>(play).expect("the rain's scripts mix its sounds");
+        let volumes = mix.sounds().iter().map(|held| held.volume).collect();
+        play.step_until("the first flash", |play| Self::cues(play) > 0)?;
         let first_flash = play.tick().get() - start;
-        let fade = Self::fade(play);
+        let fade = Self::held::<MatchFade>(play).copied();
         let mut last = play.tick().get();
         while play.tick().get() - last <= FLASH_GAP {
-            let played = Self::sounds(play).played();
+            let cues = Self::cues(play);
             play.step();
-            if Self::sounds(play).played() > played {
+            if Self::cues(play) > cues {
                 last = play.tick().get();
             }
         }
@@ -58,21 +55,18 @@ impl LightningPlay {
             volumes,
             first_flash,
             fade,
-            flashes: Self::sounds(play).played(),
+            flashes: Self::cues(play),
         })
     }
 
-    /// The mode's sounds of `play`'s match.
-    fn sounds<'a>(play: &'a MatchPlay<'_>) -> &'a ModeSounds {
-        let game = play.game();
-        let entity = game.match_entity().expect("a match has its entity");
-        game.get::<ModeSounds>(entity)
-            .expect("a mode of sounds plays them")
+    /// The count of the cues `play`'s match gave.
+    fn cues(play: &MatchPlay<'_>) -> u64 {
+        Self::held::<MatchCues>(play).map_or(0, MatchCues::given)
     }
 
-    /// The fade of `play`'s match, none before the first.
-    fn fade(play: &MatchPlay<'_>) -> Option<MatchFade> {
+    /// What `play`'s match holds of `T`, none before the first of it.
+    fn held<'a, T: SimComponent>(play: &'a MatchPlay<'_>) -> Option<&'a T> {
         let game = play.game();
-        game.get::<MatchFade>(game.match_entity()?).copied()
+        game.get::<T>(game.match_entity()?)
     }
 }

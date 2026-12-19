@@ -1316,6 +1316,20 @@ pub(crate) struct SidesSteps {
     pub(crate) units: BTreeMap<String, usize>,
     pub(crate) neutral: usize,
     pub(crate) regards: BTreeMap<String, Relation>,
+    pub(crate) opening: MissionOpening,
+}
+
+/// What a mission's scripts play and show in its opening, in order: its speeches, its other sounds,
+/// the pieces of music it sets, `silence` for none, the captions it shows, and how many marks it
+/// makes on the minimap (campaign.md, The campaign's cues are named by the mode once).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MissionOpening {
+    pub(crate) speeches: Vec<String>,
+    pub(crate) sounds: Vec<String>,
+    pub(crate) music: Vec<String>,
+    pub(crate) captions: Vec<String>,
+    pub(crate) marks: usize,
 }
 
 /// How GLA's tunnel guard played: how many rode its tunnels as America's army set out, the ms

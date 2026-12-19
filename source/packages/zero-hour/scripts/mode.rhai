@@ -316,6 +316,13 @@ fn start_map_scripts(ctx) {
     ctx.state.map_teams_created = states.contains(3);
     ctx.state.map_name_holders = holders;
     ctx.state.map_listed = listed;
+    let ends = [];
+    ends.pad(data.get("sounds").len(), 0);
+    ctx.state.map_sound_ends = ends;
+    // A map of players plays only the music its scripts set (`doMusicTrackChange`).
+    if rows != () {
+        ctx.stop_music(0);
+    }
     ctx.every("map_scripts", 1);
 }
 
@@ -355,6 +362,9 @@ fn run_map_scripts(ctx) {
         areas: (),
         lists: #{},
         listed: (),
+        ends: ctx.state.map_sound_ends,
+        music: ctx.state.map_music,
+        music_from: ctx.state.map_music_from,
     };
     let scripts = data.get("scripts");
     if ctx.state.map_teams_created {
@@ -395,6 +405,9 @@ fn run_map_scripts(ctx) {
     ctx.state.map_timers = run.timers;
     ctx.state.map_flags = run.flags;
     ctx.state.map_regards = run.regards;
+    ctx.state.map_sound_ends = run.ends;
+    ctx.state.map_music = run.music;
+    ctx.state.map_music_from = run.music_from;
     // The kept units, as many as the map's teams the scripts name place, are written back only
     // by a frame that read and changed them (`map_kept`).
     if run.kept_changed {
@@ -817,6 +830,106 @@ fn run_map_script(ctx, map, scripts, at, depth) {
                         ctx.set_sound_volume(sound, params.at(1));
                     }
                 }
+                // Its own volume again, of one sound or of each (`doSoundOverrideVolume`,
+                // `doSoundEnableType`).
+                "audio_restore_volume_type" | "sound_enable_type" => {
+                    let sound = sounds.at(params.at(0)).get("sound");
+                    if sound != () {
+                        ctx.reset_sound_volume(sound);
+                    }
+                }
+                "audio_restore_volume_all_type" | "sound_enable_all" => ctx.reset_sound_volumes(),
+                // A sound plays no more until it is enabled (`setAudioEventEnabled`).
+                "sound_disable_type" => {
+                    let sound = sounds.at(params.at(0)).get("sound");
+                    if sound != () {
+                        ctx.set_sound_volume(sound, num(0));
+                    }
+                }
+                // (`removeAudioEvent`, `removeDisabledEvents`)
+                "sound_remove_type" => {
+                    let sound = sounds.at(params.at(0)).get("sound");
+                    if sound != () {
+                        ctx.stop_sound(sound);
+                    }
+                }
+                "sound_remove_all_disabled" => ctx.stop_silenced_sounds(),
+                // A sound at a waypoint, or where a unit stands (`doPlaySoundEffectAt`,
+                // `doSoundPlayFromNamed`).
+                "play_sound_effect_at" => {
+                    let sound = sounds.at(params.at(0)).get("sound");
+                    let at = this.map_waypoint(ctx, params.at(1));
+                    if sound != () && at != () {
+                        ctx.play_sound_at(sound, at);
+                    }
+                }
+                "sound_play_named" => {
+                    let sound = sounds.at(params.at(0)).get("sound");
+                    let at = this.map_holder_point(ctx, map, params.at(1));
+                    if sound != () && at != () {
+                        ctx.play_sound_at(sound, at);
+                    }
+                }
+                // (`doAudioSetVolume`)
+                "sound_set_volume" => ctx.set_volume(MixPart::Effects, params.at(0)),
+                "speech_set_volume" => ctx.set_volume(MixPart::Speech, params.at(0)),
+                "music_set_volume" => ctx.set_volume(MixPart::Music, params.at(0)),
+                // A speech alone, or over the others, its subtitle shown for 8 seconds
+                // (`doSpeechPlay`, `SUBTITLE_DURATION`).
+                "speech_play" => {
+                    let speech = sounds.at(params.at(0));
+                    let sound = speech.get("sound");
+                    if sound != () {
+                        if params.at(1) {
+                            ctx.play_sound(sound);
+                        } else {
+                            ctx.speak(sound);
+                        }
+                        let caption = speech.get("caption");
+                        if caption != () {
+                            ctx.show_caption(caption, 8000);
+                        }
+                    }
+                }
+                // (`Eva::setEvaEnabled`)
+                "eva_set_enabled_disabled" => ctx.set_announcer(params.at(0)),
+                // One the package made none of, as the campaigns' track of silence, is silence
+                // (`doMusicTrackChange`).
+                "music_set_track" => {
+                    let at = params.at(0);
+                    let music = map.data.get("music").at(at).get("music");
+                    if music == () {
+                        ctx.stop_music(params.at(1));
+                    } else {
+                        ctx.play_music(music, params.at(1), params.at(2));
+                    }
+                    this.music = at + 1;
+                    this.music_from = this.frame;
+                }
+                // (`militarySubtitle`)
+                "show_military_caption" => {
+                    let caption = map.data.get("captions").at(params.at(0)).get("caption");
+                    if caption != () {
+                        ctx.show_caption(caption, params.at(1));
+                    }
+                }
+                // (`doRadarCreateEvent`, `doObjectRadarCreateEvent`, `doTeamRadarCreateEvent`)
+                "radar_create_event" => {
+                    let at = params.at(0).get("point");
+                    ctx.mark_minimap(map_mark(params.at(1)), vector(at.at(0), 0, at.at(1)));
+                }
+                "object_create_radar_event" => {
+                    let at = this.map_holder_point(ctx, map, params.at(0));
+                    if at != () {
+                        ctx.mark_minimap(map_mark(params.at(1)), at);
+                    }
+                }
+                "team_create_radar_event" => {
+                    let at = this.map_team_point(ctx, params.at(0));
+                    if at != () {
+                        ctx.mark_minimap(map_mark(params.at(1)), at);
+                    }
+                }
                 // The person's team wins, as the local player's victory ends the original's mission
                 // (`doVictory`); on a map of no person, nothing.
                 "victory" => {
@@ -1128,6 +1241,29 @@ fn map_condition(ctx, map, condition) {
                 this.map_regard(ctx, unit, at)
             };
             regards == params.at(1) && map_sights(unit, ctx.players[at], ())
+        }
+        // Once as many frames passed as the sound lasts since a condition first asked, then not
+        // until they pass again; a sound the package made none of lasts none (`isSpeechComplete`,
+        // `isAudioComplete`).
+        "has_finished_speech" | "has_finished_audio" => {
+            let at = params.at(0);
+            if this.ends[at] == 0 {
+                let ms = map.data.get("sounds").at(at).get("ms") ?? 0;
+                this.ends[at] = this.frame + ms * 30 / 1000;
+            }
+            let ended = this.frame >= this.ends[at];
+            if ended {
+                this.ends[at] = 0;
+            }
+            ended
+        }
+        // The music the scripts set last is of the name, and played through as often
+        // (`hasMusicTrackCompleted`).
+        "music_track_has_completed" => {
+            let at = params.at(0);
+            let ms = map.data.get("music").at(at).get("ms");
+            this.music == at + 1 && ms != ()
+                && (this.frame - this.music_from) * 1000 >= params.at(1) * ms * 30
         }
         _ => false,
     }
@@ -1478,6 +1614,24 @@ fn map_holder_id(ctx, map, named) {
     if place == () { () } else { map.unit(place).id }
 }
 
+// Where the unit that holds the name `named` gives stands, of the frame's run `this`, living or
+// dead, or where what it rides in stands; `()` for a name of no unit, or a unit gone.
+fn map_holder_point(ctx, map, named) {
+    let id = this.map_holder_id(ctx, map, named);
+    if id == () {
+        return ();
+    }
+    let unit = this.map_unit(ctx, id) ?? ctx.container_of(id);
+    if unit == () { () } else { unit.position }
+}
+
+// The mark of the original's radar event of the number `event`: an attack's of
+// `RADAR_EVENT_UNDER_ATTACK`, else an information's, whose color the minimap has alone
+// (09-zero-hour.md, A script's radar event is an attack or an information).
+fn map_mark(event) {
+    if event == 3 { MinimapMark::Attack } else { MinimapMark::Information }
+}
+
 // Whether a script made a unit of the name `named` gives, of the frame's run `this`.
 fn map_named_made(ctx, named) {
     this.map_kept(ctx);
@@ -1695,6 +1849,28 @@ fn map_instance_units(ctx, instance) {
 // its instance; none for a name of no team.
 fn map_team_units(ctx, named) {
     this.map_instance_units(ctx, this.map_instance(ctx, named))
+}
+
+// Where the first living unit of the team `named` names stands, one made this frame among them, of
+// the frame's run `this`, as `Team::getEstimateTeamPosition` takes its first member's; `()` for a
+// team of buildings alone, as `hasAnyUnits` counts it, or of none.
+fn map_team_point(ctx, named) {
+    let instance = this.map_instance(ctx, named);
+    if instance == () {
+        return ();
+    }
+    let point = ();
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        let unit = this.map_unit(ctx, this.ids[at]) ?? ctx.container_of(this.ids[at]);
+        if unit == () || !this.map_fresh(this.ids[at]) && !unit.is_alive {
+            continue;
+        }
+        point = point ?? unit.position;
+        if !unit.has_tag("structure") {
+            return point;
+        }
+    }
+    ()
 }
 
 // Each unit of the team `named` names that rides inside a container, of the frame's run `this`,
@@ -2259,8 +2435,7 @@ fn follow_map_path(ctx, units, way) {
     }
 }
 
-// The middle of `units`' positions on the ground plane, as `Team::getEstimateTeamPosition` and
-// the follow's center take it.
+// The middle of `units`' positions on the ground plane, as the follow's center takes it.
 fn map_middle(units) {
     let x = num(0);
     let z = num(0);
