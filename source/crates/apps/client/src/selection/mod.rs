@@ -5,6 +5,7 @@ use campfire_capabilities::{Directive, Order};
 use campfire_players::OrderUnits;
 use campfire_sim::StableId;
 
+pub(crate) mod marked_units;
 pub(crate) mod mob_leaders;
 
 /// The player's own units that a right click and the stop key order, in stable id order, each once

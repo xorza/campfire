@@ -48,6 +48,28 @@ fn a_disabled_unit_is_marked_dark_gray_and_stilled_and_a_flashed_one_blinks() {
 }
 
 #[test]
+fn a_selection_flashes_white_saturated_by_the_game_data_or_worn_as_a_loss() {
+    // The game's 0.5: `saturateRGB` gives 0.5 × 1 − 0.5 / 2, a quarter, over 4 frames, 133 ms.
+    let mut losses = LossLog::default();
+    let mut flash = ZeroHourRules::default().game_data.selection_flash;
+    let white = GameWrite::selection_flash(flash, &mut losses);
+    let quarter = Num::int(1) / Num::int(4);
+    assert_eq!(white.tint, MarkTint::Color([quarter; 3]));
+    assert_eq!(white.fade_ms, 133);
+    assert_eq!(losses.losses(), []);
+    // A factor of 2 gives 2 − 1, the whole white.
+    flash.saturation = 2.0;
+    let whole = GameWrite::selection_flash(flash, &mut losses).tint;
+    assert_eq!(whole, MarkTint::Color([Num::ONE; 3]));
+    // The house's color is the color worn, short of its saturation, written as a loss.
+    flash.house_color = true;
+    let worn = GameWrite::selection_flash(flash, &mut losses);
+    assert_eq!(worn.tint, MarkTint::Worn);
+    assert_eq!(worn.fade_ms, 133);
+    assert_eq!(losses.losses(), [ImportLoss::HouseFlash]);
+}
+
+#[test]
 fn a_rise_is_marked_by_the_game_datas_animation_for_its_whole_frames_or_none() {
     // No animation by default: no mark.
     let mut game = ZeroHourRules::default();

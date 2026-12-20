@@ -59,7 +59,7 @@ fn a_model_s_meshes_take_its_paint_s_tag_and_follow_its_unit_s_team_and_hiding()
     // team 1, the second place; hiding, the top bit too, and shown again, that bit alone gone.
     let mut app = App::new();
     let teams = ColorsFile::new(vec![[255, 0, 0], [0, 0, 255]], None).unwrap();
-    app.insert_resource(MatchColors::new(teams, 2, &[]));
+    app.insert_resource(MatchColors::new(teams, 2, []));
     app.add_systems(
         Update,
         (
@@ -260,7 +260,7 @@ fn a_model_that_replaces_another_shows_as_it_is_dressed_and_a_new_state_hides_ag
     );
     let (mut app, model) = loaded(&named);
     let teams = ColorsFile::new(vec![[255, 0, 0]], None).unwrap();
-    app.insert_resource(MatchColors::new(teams, 2, &[]));
+    app.insert_resource(MatchColors::new(teams, 2, []));
     // Its looks name its flag, its hull and a mast it holds none of, at places 0, 1 and 2.
     let mut scenes = LookScenes::default();
     let look = scenes.naming("model.gltf#Scene0", &["flag", "hull", "mast"]);
@@ -685,7 +685,7 @@ fn each_model_turns_the_turret_nodes_its_own_scene_holds_and_they_go_with_it() {
     dir.insert_asset_text(Path::new("plain.gltf"), &named("Hull"));
     let mut app = app_of(dir);
     let teams = ColorsFile::new(vec![[255, 0, 0]], None).unwrap();
-    app.insert_resource(MatchColors::new(teams, 2, &[]));
+    app.insert_resource(MatchColors::new(teams, 2, []));
     app.register_type::<MeshMaterial3d<FileMaterial>>();
     app.add_observer(UnitModelsPlugin::dress);
     app.add_systems(Update, UnitModelsPlugin::turn_turrets);

@@ -17,9 +17,9 @@ use campfire_sim::{EntityIndex, Position, Unpredicted};
 use campfire_units::{Destination, Owner};
 
 use crate::hud::HudPalette;
-use crate::hud::marked_units::MarkedUnits;
 use crate::input_map::InputMap;
 use crate::own_player::OwnPlayer;
+use crate::selection::marked_units::MarkedUnits;
 use crate::view::float_num::FloatNum;
 use crate::view::ground_heights::GroundHeights;
 use crate::view::scene_view::MARKS;

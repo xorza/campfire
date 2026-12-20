@@ -205,7 +205,7 @@ impl ClientLoad {
             load,
             heights,
             metric: MapMetric(packages.map().metric()),
-            colors: MatchColors::new(colors, player_slots, &hud.tag_marks),
+            colors: MatchColors::new(colors, player_slots, hud.tints()),
             hud: MatchHud(hud),
             picking: MatchPicking(Self::file(mode, &PickingFile::path()).unwrap_or_default()),
             selecting: MatchSelecting(Self::file(mode, &SelectingFile::path()).unwrap_or_default()),

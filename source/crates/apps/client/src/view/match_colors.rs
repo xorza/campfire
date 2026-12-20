@@ -7,7 +7,7 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Query, Res, ResMut};
 use bevy::mesh::MeshTag;
 use bevy::render::storage::ShaderBuffer;
-use campfire_client_files::{ColorsFile, MarkTint, TagMark};
+use campfire_client_files::{ColorsFile, MarkTint};
 use campfire_common::DeclaredName;
 use campfire_mode::MatchPicks;
 use campfire_players::Player;
@@ -20,9 +20,9 @@ use crate::view::float_num::FloatNum;
 use crate::view::wearer::Wearer;
 
 /// The colors the models are painted by, in one buffer every file material reads: each team's and
-/// each player's, then each tint, in linear light: the build preview's, then each step of each tag
-/// mark's fade, from its first to its whole tint, of each wearer's color for a mark of the color its
-/// unit wears. A mesh's tag names its wearer's place and its tint's in it, so one material serves
+/// each player's, then each tint, in linear light: the build preview's, then each step of the fade
+/// of each tag mark's and of the selection flash's tint, from its first to its whole tint, of each
+/// wearer's color for a tint of the color its unit wears. A mesh's tag names its wearer's place and its tint's in it, so one material serves
 /// every player, and a player's new color repaints no mesh (02-engine-core.md, Match colors in the
 /// one material; 02-engine-core.md, A tag marks its unit).
 #[derive(Resource, Debug, Clone, PartialEq)]
@@ -33,8 +33,8 @@ pub(crate) struct MatchColors {
     marks: Vec<MarkColors>,
 }
 
-/// A tag mark's tints in the buffer: what it tints by, and the place of its first step among the
-/// tints.
+/// A faded tint's steps in the buffer, a tag mark's or the selection flash's: what it tints by,
+/// and the place of its first step among the tints.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct MarkColors {
     tint: MarkTint,
@@ -61,7 +61,8 @@ pub(crate) enum Opacity {
 
 /// A tint over a whole model, which adds to its light: red over a build that may not stand there,
 /// as Zero Hour's `IllegalBuildColor` tints its placement's drawable; or the step `step`, from 0,
-/// of the fade of the tag mark `mark`, by the mark's place among the HUD file's.
+/// of the fade of the tint at `mark` of the HUD file's `HudFile::tints`, a tag mark's by its place
+/// or, past them, the selection flash's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tint {
     Blocked,
@@ -81,19 +82,20 @@ impl MatchColors {
     const HALF: u32 = 1 << 31;
 
     /// The colors of `file`, for `player_slots` player slots, each in its team's order's until its
-    /// own is known, and of the tints of `marks`.
-    pub(crate) fn new(file: ColorsFile, player_slots: usize, marks: &[TagMark]) -> Self {
+    /// own is known, and of the faded `tints`, as `HudFile::tints` gives them.
+    pub(crate) fn new(
+        file: ColorsFile,
+        player_slots: usize,
+        tints: impl IntoIterator<Item = MarkTint>,
+    ) -> Self {
         let teams = file.teams();
         let worn = teams.len() + player_slots;
         // The build preview's tint is the first.
         let mut start = 1;
-        let marks = marks.iter().map(|mark| {
-            let colors = MarkColors {
-                tint: mark.tint,
-                start,
-            };
+        let marks = tints.into_iter().map(|tint| {
+            let colors = MarkColors { tint, start };
             start += usize::from(Self::FADE_STEPS)
-                * match mark.tint {
+                * match tint {
                     MarkTint::Color(_) => 1,
                     MarkTint::Worn => worn,
                 };
@@ -275,7 +277,7 @@ impl Opacity {
 mod tests {
     use std::collections::BTreeMap;
 
-    use campfire_client_files::PlayerColors;
+    use campfire_client_files::{PlayerColors, TagMark};
     use campfire_common::PlayerSlot;
     use campfire_math::Num;
 
@@ -286,7 +288,7 @@ mod tests {
         // Two teams' colors and no player's, then the one tint: team 3 is the second's place, 2,
         // and the tint is third, so 3 in the high half.
         let file = || ColorsFile::new(vec![[255, 0, 0], [0, 0, 255]], None).unwrap();
-        let colors = MatchColors::new(file(), 0, &[]);
+        let colors = MatchColors::new(file(), 0, []);
         let tag = |team: Option<u8>, tint| {
             colors
                 .tag(Paint {
@@ -347,7 +349,7 @@ mod tests {
             tint: MarkTint::Worn,
             ..mark.clone()
         };
-        let colors = MatchColors::new(file(), 0, &[mark, worn]);
+        let colors = MatchColors::new(file(), 0, [mark.tint, worn.tint]);
         // A mark of the color worn follows, 30 steps of each team's: team 3's, the second's, first
         // step is the 30 + 30 + 1st past the build's tint and the two colors, 64. A model of no
         // wearer takes none.
@@ -391,7 +393,7 @@ mod tests {
             values: BTreeMap::from([(name("gold"), [255, 255, 0])]),
         };
         let file = ColorsFile::new(vec![[255, 0, 0], [0, 0, 255]], Some(own)).unwrap();
-        let mut colors = MatchColors::new(file, 3, &[]);
+        let mut colors = MatchColors::new(file, 3, []);
         let player = |player_slot| Wearer::Player(PlayerSlot::new(player_slot));
         // Two teams, then three players, whose places follow the teams'; the tint is the sixth.
         assert_eq!([player(0), player(2)].map(|at| colors.place(at)), [2, 4]);

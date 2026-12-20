@@ -150,6 +150,7 @@ pub use crate::hud_file::panel_grid::{ButtonLook, GridCell, PanelGrid, PlaceOrde
 pub use crate::hud_file::power_bar::{PowerBar, PowerFills};
 pub use crate::hud_file::promotion_mark::PromotionMark;
 pub use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
+pub use crate::hud_file::selection_flash::SelectionFlash;
 pub use crate::hud_file::tag_icon::TagIcon;
 pub use crate::hud_file::tag_mark::{MarkTint, TagMark};
 pub use crate::hud_file::{ButtonProgress, HitMark, HudFile, IdleWorkers, ShownBars};

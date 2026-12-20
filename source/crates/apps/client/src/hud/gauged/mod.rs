@@ -25,10 +25,10 @@ use campfire_units::{Dead, Life};
 use campfire_values::{Rank, Relation, Relations, Team};
 
 use crate::hud::gauge::{Cooling, Gauge, GaugeKind, Layout, SlotPlace};
-use crate::hud::marked_units::MarkedUnits;
 use crate::hud::{Allegiance, HudPalette};
 use crate::own_player::OwnPlayer;
 use crate::pointer::Pointer;
+use crate::selection::marked_units::MarkedUnits;
 use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::look::UnitShape;
 use crate::view::match_hud::MatchHud;

@@ -17,7 +17,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
-- **Client.** A unit does not flash as a player selects it, where `Drawable::friend_setSelected` tints it at once and fades the tint over 4 frames, white or in its house's color by `SelectionFlashHouseColor`, saturated by `SelectionFlashSaturationFactor`, with what shows inside it ([The scripts' sky, shakes and flashes](../docs/research/zero-hour-campaign.md#the-scripts-sky-shakes-and-flashes)).
 - **Client.** A view past a map's edge with no sky shows the client's dark blue, where `W3DDisplay` clears the frame to black.
 - **Import.** A train makes no sound, where `RailroadBehavior` whistles as it leaves, runs with a loop and clicks over the joints.
 - **Import.** A unit a map places at no health, as three named buildings of `MD_CHI01`, dies with its death's effects as the match starts, where the original stands it dead as its rubble from the first frame.

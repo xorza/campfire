@@ -11,9 +11,9 @@ use campfire_client_files::{
     KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapSky, MapWeather, MarkTint,
     Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
     PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
-    PromotionMark, RadarMark, RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars,
-    SizedDecal, SoundFile, SoundWhen, SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks,
-    TreadDust, WreckGround,
+    PromotionMark, RadarMark, RadarShown, RadarSpin, SelectingFile, SelectionFlash, ShellFile,
+    ShownBars, SizedDecal, SoundFile, SoundWhen, SpeedScale, TagIcon, TagMark, TerrainFile,
+    TrackMarks, TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -35,6 +35,7 @@ use crate::zero_hour::client::sound_import::{
 use crate::zero_hour::error::{NameClash, NameError, NameSpace, ZeroHourError};
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::game_frames;
+use crate::zero_hour::format::ini::game_data_ini::IniSelectionFlash;
 use crate::zero_hour::format::ini::object_ini::draw_module::DrawModule;
 use crate::zero_hour::format::ini::object_ini::ini_beacon_pulse::IniBeaconPulse;
 use crate::zero_hour::format::ini::object_ini::ini_damage_fx::IniDamageFx;
@@ -977,6 +978,10 @@ impl<'r> GameWrite<'r> {
                 Self::flash_mark(MapScripts::FLASHES[1], MarkTint::Color([Num::ONE; 3])),
                 Self::disabled_mark(&game.names, disabled),
             ],
+            selection_flash: Some(Self::selection_flash(
+                game.game_data.selection_flash,
+                losses,
+            )),
             idle_workers: IdleWorkers::Counted,
             control_bar: None,
             messages: Some(ChatImport::messages(&game.in_game_ui)),
@@ -1176,6 +1181,23 @@ impl<'r> GameWrite<'r> {
             stills: true,
             icon,
         }
+    }
+
+    /// The flash of a selected unit: its house's color, `MarkTint::Worn`, which loses the game's
+    /// saturation, or white saturated as `Drawable::saturateRGB` saturates it, each channel times
+    /// the factor less half of it; faded out over a tint envelope's 4 frames, as
+    /// `flashAsSelected` plays it with no attack and 4 frames of decay.
+    fn selection_flash(flash: IniSelectionFlash, losses: &mut LossLog) -> SelectionFlash {
+        let tint = if flash.house_color {
+            losses.drop(ImportLoss::HouseFlash);
+            MarkTint::Worn
+        } else {
+            let white = flash.saturation - flash.saturation / 2.0;
+            let white = game_float::to_num(white).expect("a factor from 0 to 4 is a number");
+            MarkTint::Color([white; 3])
+        };
+        let fade_ms = u32::try_from(game_time::frames_ms(4)).expect("4 frames' milliseconds");
+        SelectionFlash { tint, fade_ms }
     }
 
     /// The mark of a unit a script flashes, of the tag `tag`, in `tint`: whole each 15 frames,
