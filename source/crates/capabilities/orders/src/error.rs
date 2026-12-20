@@ -89,6 +89,15 @@ pub enum GuardError {
     Reach,
 }
 
+/// Why an action's `withdraw` does not load. Packages are untrusted, so each is an expected
+/// failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum WithdrawError {
+    /// Its distance lies at 0 or below, or past the world's bound.
+    #[error("a withdraw's distance lies past 0 and within the world's bound")]
+    Distance,
+}
+
 /// Why the mode's `[retaliation]` or a unit type's `retaliate` does not load. Packages are
 /// untrusted, so each is an expected failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

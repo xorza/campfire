@@ -10,7 +10,9 @@ use crate::zero_hour::format::ini::ini_text::IniLine;
 /// `SkipPackingWithNoTarget`, no by default; the milliseconds its effect lasts, `EffectDuration`,
 /// 0 by default, and its amount, `EffectValue`, 1 by default (`triggerAbilityEffect`); and the
 /// object it places, `SpecialObject`, and whether those it placed outlive its unit,
-/// `SpecialObjectsPersistWhenOwnerDies`, no by default (`createSpecialObject`).
+/// `SpecialObjectsPersistWhenOwnerDies`, no by default (`createSpecialObject`); and how far its
+/// unit walks back once it acted at a target, `FleeRangeAfterCompletion`, 0 by default
+/// (`finishAbility`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IniSpecialAbility {
     pub(crate) power: Option<String>,
@@ -24,6 +26,7 @@ pub(crate) struct IniSpecialAbility {
     pub(crate) skip_pack_untargeted: bool,
     pub(crate) special_object: Option<String>,
     pub(crate) objects_outlive_owner: bool,
+    pub(crate) flee_range: f32,
 }
 
 impl IniSpecialAbility {
@@ -44,6 +47,7 @@ impl IniSpecialAbility {
             "skippackingwithnotarget" => self.skip_pack_untargeted = at.yes()?,
             "specialobject" => self.special_object = at.named()?.map(str::to_owned),
             "specialobjectspersistwhenownerdies" => self.objects_outlive_owner = at.yes()?,
+            "fleerangeaftercompletion" => self.flee_range = at.real()?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -64,6 +68,7 @@ impl Default for IniSpecialAbility {
             skip_pack_untargeted: false,
             special_object: None,
             objects_outlive_owner: false,
+            flee_range: 0.0,
         }
     }
 }

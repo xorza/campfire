@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
@@ -258,6 +259,7 @@ impl AbilityImport {
                 reload_ms,
                 persists: None,
                 effect: AbilityEffect::Detonate { unit_type },
+                withdraw: None,
                 spending: Spending::Kept,
                 kind: AbilityKind::Cast,
             };
@@ -370,8 +372,10 @@ impl AbilityImport {
     /// The cast of `module`, its power ready again after `reload_ms`, that does `effect` at what
     /// `targeting` picks: its range its `StartAbilityRange`, everywhere for the original's of no
     /// bound, its windup its unpack and its preparation, and of a `PersistentPrepTime`, its
-    /// persistence, each in the game's frames; a cause for a range below 0 or a time below 0 or
-    /// past what the game counts.
+    /// persistence, each in the game's frames, and its unit's withdrawal of its
+    /// `FleeRangeAfterCompletion`, of none at 0 (04-capabilities/control.md, A caster may withdraw
+    /// from what it reached); a cause for a range or a flee below 0, a flee the original's would
+    /// walk through its target, or a time below 0 or past what the game counts.
     fn cast(
         module: &IniSpecialAbility,
         reload_ms: u32,
@@ -394,6 +398,16 @@ impl AbilityImport {
         } else {
             None
         };
+        let withdraw = if module.flee_range.partial_cmp(&0.0) == Some(Ordering::Equal) {
+            None
+        } else {
+            let meters = game_float::to_num(module.flee_range).ok();
+            Some(
+                meters
+                    .and_then(Distance::new)
+                    .ok_or(PowerDropCause::AbilityNumber)?,
+            )
+        };
         Ok(AbilityCast {
             targeting,
             range,
@@ -401,6 +415,7 @@ impl AbilityImport {
             reload_ms,
             persists,
             effect,
+            withdraw,
             spending: Spending::Kept,
             kind: AbilityKind::Cast,
         })
@@ -469,6 +484,7 @@ impl AbilityImport {
             reload_ms: 0,
             persists: None,
             effect: AbilityEffect::First(cases),
+            withdraw: None,
             spending: Spending::Spent,
             kind: AbilityKind::Cast,
         };
@@ -620,6 +636,7 @@ impl AbilityImport {
                 team: None,
                 modifier: Some(names.hijacked.clone()),
             },
+            withdraw: None,
             spending: Spending::Spent,
             kind: AbilityKind::Cast,
         })
@@ -691,6 +708,7 @@ impl AbilityImport {
                 team: None,
                 modifier: Some(names.car_bomb.clone()),
             },
+            withdraw: None,
             spending: Spending::Spent,
             kind: AbilityKind::Cast,
         })
@@ -776,6 +794,7 @@ impl AbilityImport {
             effect: AbilityEffect::Attack {
                 modifier: rules.names.weapon_lock(slot).clone(),
             },
+            withdraw: None,
             spending: Spending::Kept,
             kind: AbilityKind::Cast,
         };
@@ -815,6 +834,7 @@ impl AbilityImport {
                 reach,
                 scan_ms: game_time::frames_ms(1),
             },
+            withdraw: None,
             spending: Spending::Kept,
             kind: AbilityKind::Cast,
         })
@@ -877,6 +897,7 @@ impl AbilityImport {
                 team: Some(ImportTeam::Neutral.name()),
                 modifier: Some(names.unmanned.clone()),
             },
+            withdraw: None,
             spending: Spending::Kept,
             kind: AbilityKind::Shot,
         })
@@ -931,6 +952,7 @@ impl AbilityImport {
             effect: AbilityEffect::Crew {
                 tag: names.unmanned.clone(),
             },
+            withdraw: None,
             spending: Spending::Spent,
             kind: AbilityKind::Use,
         };

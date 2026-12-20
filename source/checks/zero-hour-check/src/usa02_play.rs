@@ -162,6 +162,7 @@ impl Usa02Play {
                 },
                 foes: &self.road_foes,
                 tag: "can_attack",
+                spares: &[],
                 types: &ARMY,
                 from: AssaultFrom::Map,
             };
@@ -176,6 +177,7 @@ impl Usa02Play {
             },
             foes: &self.road_foes,
             tag: "can_attack",
+            spares: &[],
             types: &ARMY,
             from: AssaultFrom::Map,
         };
@@ -212,6 +214,7 @@ impl Usa02Play {
             },
             foes: &self.base_foe,
             tag: "structure",
+            spares: &[],
             types: &ARMY,
             from: AssaultFrom::Map,
         };

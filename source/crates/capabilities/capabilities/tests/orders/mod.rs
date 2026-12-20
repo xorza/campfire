@@ -60,6 +60,7 @@ mod retaliation;
 mod think;
 mod walks;
 mod wander;
+mod withdraw;
 
 const fn raw(x: i64, y: i64, z: i64) -> Vec3 {
     Vec3::new(Num::from_bits(x), Num::from_bits(y), Num::from_bits(z))

@@ -1509,6 +1509,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                     team: None,
                     modifier: None,
                 },
+                withdraw: None,
                 spending: Spending::Kept,
                 kind: AbilityKind::Cast,
             },
@@ -1530,6 +1531,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                     modifier: declared("hacked"),
                     duration_ms: 2000,
                 },
+                withdraw: None,
                 spending: Spending::Kept,
                 kind: AbilityKind::Cast,
             },
@@ -1548,6 +1550,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                     resource: declared("money"),
                     amount: 1000,
                 },
+                withdraw: None,
                 spending: Spending::Kept,
                 kind: AbilityKind::Cast,
             },
@@ -1565,6 +1568,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                 effect: AbilityEffect::Attack {
                     modifier: declared("weapon_lock_secondary"),
                 },
+                withdraw: None,
                 spending: Spending::Kept,
                 kind: AbilityKind::Cast,
             },
@@ -1584,6 +1588,7 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
                 effect: AbilityEffect::Disguise {
                     reveal_range: Distance::new(Num::int(100)),
                 },
+                withdraw: None,
                 spending: Spending::Kept,
                 kind: AbilityKind::Cast,
             },
@@ -1675,22 +1680,27 @@ fn a_special_ability_is_a_cast_of_its_unit_at_its_targets_of_its_unpack_and_its_
 fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_detonates() {
     // A colonel's remote charge, of a target, plants its object, tethered to him as his charges do
     // not outlive him, after an unpack of 5500 ms, within touch, 0 m, on an enemy or a neutral
-    // building or vehicle; its button of no target detonates them at once, as it skips its unpack
-    // with no target. His timed charge plants one of a 20000 ms life that dies at its end, not
-    // tethered, as they outlive him. A hunter's TNT, ready again after 7500 ms, plants one of
-    // 10000 ms within 5 m, on no aircraft, and a rebel's booby trap, a trap, on an allied or a
-    // neutral building within 5 m; each trips the traps on its target. A detonation of a timed
-    // charge drops its button, and so does a charge of no object a file defines.
+    // building or vehicle, and he then withdraws 100 m from it, its flee; its button of no target
+    // detonates them at once, as it skips its unpack with no target, and withdraws from nothing.
+    // His timed charge plants one of a 20000 ms life that dies at its end, not tethered, as they
+    // outlive him, and withdraws its own flee, 50 m. A hunter's TNT, ready again after 7500 ms,
+    // plants one of 10000 ms within 5 m, on no aircraft, and a rebel's booby trap, a trap, on an
+    // allied or a neutral building within 5 m; each trips the traps on its target. A detonation of
+    // a timed charge drops its button, and so does a charge of no object a file defines, and one
+    // of a flee below 0, which the original's walks through its target.
     const OBJECTS: &str = "\
         Object Colonel\n CommandSet = ColonelSet\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Remote\n\
           StartAbilityRange = 0.0\n  UnpackTime = 5500\n  SkipPackingWithNoTarget = Yes\n\
-          SpecialObject = RemoteBomb\n  SpecialObjectsPersistWhenOwnerDies = No\n End\n\
+          SpecialObject = RemoteBomb\n  SpecialObjectsPersistWhenOwnerDies = No\n\
+          FleeRangeAfterCompletion = 100.0\n End\n\
          Behavior = SpecialAbilityUpdate M2\n  SpecialPowerTemplate = Timed\n\
           StartAbilityRange = 0.0\n  UnpackTime = 5500\n  SpecialObject = TimedBomb\n\
-          SpecialObjectsPersistWhenOwnerDies = Yes\n End\n\
+          SpecialObjectsPersistWhenOwnerDies = Yes\n  FleeRangeAfterCompletion = 50.0\n End\n\
          Behavior = SpecialAbilityUpdate M3\n  SpecialPowerTemplate = Lost\n\
-          SpecialObject = Nothing\n End\nEnd\n\
+          SpecialObject = Nothing\n End\n\
+         Behavior = SpecialAbilityUpdate M4\n  SpecialPowerTemplate = Back\n\
+          SpecialObject = TimedBomb\n  FleeRangeAfterCompletion = -50.0\n End\nEnd\n\
         Object Hunter\n CommandSet = HunterSet\n\
          Behavior = SpecialAbilityUpdate M1\n  SpecialPowerTemplate = Tnt\n\
           StartAbilityRange = 5.0\n  SpecialObject = Sticky\n\
@@ -1710,7 +1720,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
          Behavior = StickyBombUpdate S\n End\nEnd\n";
     const SETS: &str = "\
         CommandSet ColonelSet\n 1 = Command_Remote\n 2 = Command_Detonate\n\
-         3 = Command_Timed\n 4 = Command_TimedBlow\n 5 = Command_Lost\nEnd\n\
+         3 = Command_Timed\n 4 = Command_TimedBlow\n 5 = Command_Lost\n 6 = Command_Back\nEnd\n\
         CommandSet HunterSet\n 1 = Command_Tnt\n 2 = Command_Trap\nEnd\n";
     const BUTTONS: &str = "\
         CommandButton Command_Remote\n Command = SPECIAL_POWER\n SpecialPower = Remote\n\
@@ -1721,6 +1731,8 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         CommandButton Command_TimedBlow\n Command = SPECIAL_POWER\n SpecialPower = Timed\nEnd\n\
         CommandButton Command_Lost\n Command = SPECIAL_POWER\n SpecialPower = Lost\n\
          Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
+        CommandButton Command_Back\n Command = SPECIAL_POWER\n SpecialPower = Back\n\
+         Options = NEED_TARGET_ENEMY_OBJECT\nEnd\n\
         CommandButton Command_Tnt\n Command = SPECIAL_POWER\n SpecialPower = Tnt\n\
          Options = NEED_TARGET_ENEMY_OBJECT NEED_TARGET_NEUTRAL_OBJECT\nEnd\n\
         CommandButton Command_Trap\n Command = SPECIAL_POWER\n SpecialPower = Trap\n\
@@ -1729,6 +1741,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         SpecialPower Remote\n Enum = SPECIAL_REMOTE_CHARGES\nEnd\n\
         SpecialPower Timed\n Enum = SPECIAL_TIMED_CHARGES\nEnd\n\
         SpecialPower Lost\n Enum = SPECIAL_TIMED_CHARGES\nEnd\n\
+        SpecialPower Back\n Enum = SPECIAL_TIMED_CHARGES\nEnd\n\
         SpecialPower Tnt\n Enum = SPECIAL_TANKHUNTER_TNT_ATTACK\n ReloadTime = 7500\nEnd\n\
         SpecialPower Trap\n Enum = SPECIAL_BOOBY_TRAP\nEnd\n";
     let mut rules = ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]));
@@ -1768,20 +1781,25 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         reload_ms,
         persists: None,
         effect,
+        withdraw: None,
         spending: Spending::Kept,
         kind: AbilityKind::Cast,
     };
     let touch = ActionRange::meters(Num::ZERO);
+    let withdraw = |meters: i64| Some(Distance::new(Num::int(meters)).unwrap());
     let made = [
         (
             "remote_charge_colonel",
-            cast(
-                targets(""),
-                touch,
-                5500,
-                0,
-                plant("remotebomb", None, Some(Tether::Leaves)),
-            ),
+            AbilityCast {
+                withdraw: withdraw(100),
+                ..cast(
+                    targets(""),
+                    touch,
+                    5500,
+                    0,
+                    plant("remotebomb", None, Some(Tether::Leaves)),
+                )
+            },
         ),
         (
             "detonate_colonel",
@@ -1797,13 +1815,16 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         ),
         (
             "timed_charge_colonel",
-            cast(
-                targets(""),
-                touch,
-                5500,
-                0,
-                plant("timedbomb", Some([20_000; 2]), None),
-            ),
+            AbilityCast {
+                withdraw: withdraw(50),
+                ..cast(
+                    targets(""),
+                    touch,
+                    5500,
+                    0,
+                    plant("timedbomb", Some([20_000; 2]), None),
+                )
+            },
         ),
         (
             "tnt_hunter",
@@ -1861,6 +1882,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
     }
     let detonate = table("detonate_colonel");
     assert!(!detonate.contains("trips"), "{detonate}");
+    assert!(!detonate.contains("withdraw"), "{detonate}");
     for line in [
         "targeting = \"none\"",
         "[[on_resolve]]\nto = \"source\"\n\n[on_resolve.end_tethered]\nend = \"dies\"\nunit_type = \"remotebomb\"",
@@ -1868,8 +1890,12 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         assert!(detonate.contains(line), "{line} of {detonate}");
     }
     let timed = table("timed_charge_colonel");
-    let line = "[on_resolve.spawn]\ndies = true\nduration_ms = 20000\nstick = \"rider\"\nunit_type = \"timedbomb\"";
-    assert!(timed.contains(line), "{line} of {timed}");
+    for line in [
+        "[on_resolve.spawn]\ndies = true\nduration_ms = 20000\nstick = \"rider\"\nunit_type = \"timedbomb\"",
+        "[[on_resolve]]\n\n[on_resolve.withdraw]\ndistance = \"50\"",
+    ] {
+        assert!(timed.contains(line), "{line} of {timed}");
+    }
     let trap = table("booby_trap_hunter");
     let line = "[on_resolve.spawn]\nstick = \"trap\"\nunit_type = \"booby\"";
     assert!(trap.contains(line), "{line} of {trap}");
@@ -1882,6 +1908,7 @@ fn a_charge_is_a_cast_that_plants_its_object_on_its_target_and_a_remote_one_deto
         [
             ("Command_TimedBlow", PowerDropCause::Charge),
             ("Command_Lost", PowerDropCause::Charge),
+            ("Command_Back", PowerDropCause::AbilityNumber),
         ]
     );
 }
@@ -1936,6 +1963,7 @@ fn a_helix_bomb_is_a_cast_at_a_point_that_drops_its_bomb_from_where_it_stands() 
         effect: AbilityEffect::Drop {
             bomb: declared("napalmbomb"),
         },
+        withdraw: None,
         spending: Spending::Kept,
         kind: AbilityKind::Cast,
     };
@@ -2076,6 +2104,7 @@ fn a_sabotage_and_a_hijack_are_casts_that_spend_their_unit() {
             reload_ms: 0,
             persists: None,
             effect: AbilityEffect::First(cases),
+            withdraw: None,
             spending: Spending::Spent,
             kind: AbilityKind::Cast,
         }
@@ -2279,6 +2308,7 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
             team: Some(declared("neutral")),
             modifier: Some(declared("unmanned")),
         },
+        withdraw: None,
         spending: Spending::Kept,
         kind: AbilityKind::Shot,
     };
@@ -2322,6 +2352,7 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
         effect: AbilityEffect::Crew {
             tag: declared("unmanned"),
         },
+        withdraw: None,
         spending: Spending::Spent,
         kind: AbilityKind::Use,
     };
@@ -2465,6 +2496,7 @@ fn a_fire_at_a_point_is_a_cast_that_attacks_it_under_its_slots_lock_while_its_we
         effect: AbilityEffect::Attack {
             modifier: declared("weapon_lock_secondary"),
         },
+        withdraw: None,
         spending: Spending::Kept,
         kind: AbilityKind::Cast,
     };

@@ -90,6 +90,7 @@ mod wander_range;
 mod wandering;
 mod wanders;
 mod waypoints;
+mod withdraw_effect_data;
 
 pub use crate::acquire::{Acquire, NextScan};
 pub use crate::acquire_data::{AcquireData, AcquirePatch};
@@ -101,6 +102,7 @@ pub use crate::beacons::Beacons;
 pub use crate::destinations::Destinations;
 pub use crate::error::{
     AcquireError, AiError, GuardError, InvertedRange, OrdersRefusal, RetaliationError, WanderError,
+    WithdrawError,
 };
 pub use crate::formation::{Formation, FormationKey, FormationPlace};
 pub use crate::group_offset_book::GroupOffsetBook;
@@ -147,6 +149,7 @@ pub use crate::wander_data::WanderData;
 pub use crate::wander_range::WanderRange;
 pub use crate::wanders::Wanders;
 pub use crate::waypoints::Waypoints;
+pub use crate::withdraw_effect_data::WithdrawEffectData;
 
 /// The steps of `orders`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
@@ -217,6 +220,7 @@ impl Module for Orders {
         d.resource::<PrioritySets>();
         d.component::<TargetPriorities>();
         d.listed::<SweepEffectData>();
+        d.listed::<WithdrawEffectData>();
         d.section::<ModeRetaliationData>();
         d.section::<RetaliateData>();
         d.book::<RetaliationBook>(RetaliationBook::build);

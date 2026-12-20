@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "2ab74dc26d828e55aec026e180e77216ba3c3972f70ad14bbb75f51ed3addabb"
+game = "16faa72bb003122f39448a301c9efb500ce5177a7dafbc0fae2656d29c2b7e25"
 rules = "b29d7475b4557f8cdefc2b7232631527d793a6c9fc1791ae33dbd6be3a4735eb"
 
 [map]
@@ -1019,31 +1019,31 @@ ms = 65933
 
 [[missions.usa03]]
 step = "camp"
-ms = 138100
+ms = 141933
 
 [[missions.usa03]]
 step = "freed"
-ms = 163666
+ms = 201600
 
 [[missions.usa03]]
 step = "border"
-ms = 178200
+ms = 216133
 
 [[missions.usa03]]
 step = "second camp"
-ms = 431800
+ms = 422900
 
 [[missions.usa03]]
 step = "crewed"
-ms = 451800
+ms = 442900
 
 [[missions.usa03]]
 step = "stinger"
-ms = 485800
+ms = 478900
 
 [[missions.usa03]]
 step = "won"
-ms = 544166
+ms = 536500
 
 [work.skirmish]
 pairs = 118201
@@ -1638,20 +1638,20 @@ searches = 2500
 cells = 1751
 
 [work.demolitions]
-pairs = 291811
+pairs = 294345
 mode_tick_most = 10342
 
 [work.demolitions.scripts]
 action = 0
 modifier = 0
-mode = 2481359
+mode = 2507211
 ai = 0
 bot = 0
 
 [work.demolitions.routes]
-work = 4581815
-searches = 3042
-cells = 65781
+work = 4583896
+searches = 3059
+cells = 66042
 
 [work.mines]
 pairs = 2438
@@ -2134,20 +2134,20 @@ searches = 57643
 cells = 6864021
 
 [work.usa03]
-pairs = 721200
+pairs = 623126
 mode_tick_most = 269932
 
 [work.usa03.scripts]
 action = 0
 modifier = 0
-mode = 932342288
+mode = 901358745
 ai = 0
 bot = 0
 
 [work.usa03.routes]
-work = 18927728
-searches = 16691
-cells = 1261980
+work = 16336261
+searches = 14197
+cells = 1074779
 
 [work.drive]
 pairs = 27

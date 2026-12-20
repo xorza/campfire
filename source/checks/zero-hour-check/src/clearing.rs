@@ -1,3 +1,4 @@
+use bevy_ecs::world::EntityRef;
 use campfire_harness::MatchUnits;
 use campfire_interaction::Riding;
 use campfire_math::{Num, Vec3};
@@ -25,12 +26,14 @@ pub(crate) struct Clearing<'a> {
     ticks: u64,
 }
 
-/// Ground the person's units of `types` clear of the units of the sides `foes` that hold `tag`.
+/// Ground the person's units of `types` clear of the units of the sides `foes` that hold `tag`
+/// and none of `spares`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Assault<'a> {
     pub(crate) ground: AssaultGround,
     pub(crate) foes: &'a [u32],
     pub(crate) tag: &'static str,
+    pub(crate) spares: &'static [&'static str],
     pub(crate) types: &'static [&'static str],
     pub(crate) from: AssaultFrom,
 }
@@ -161,18 +164,26 @@ impl<'a> Clearing<'a> {
         Ok(false)
     }
 
-    /// The living units of its foes that hold its tag and stand on its ground, each that rides
-    /// by its container, which shields it from every attack but one on the container.
+    /// The living units of its foes that hold its tag and stand on its ground, each that rides by
+    /// its container, which shields it from every attack but one on the container; none of
+    /// those, its rider's container or itself, holds a tag it spares.
     fn foes(&self, play: &MatchPlay<'_>) -> Vec<StableId> {
         let units = MatchUnits::of(play.game());
         let tag = units.tag(self.assault.tag).expect("a tag of the mode");
+        let spared: Vec<_> = (self.assault.spares.iter())
+            .map(|name| units.tag(name).expect("a tag of the mode"))
+            .collect();
+        let held = |unit: &EntityRef<'_>, tag| {
+            (unit.get::<UnitTags>()).is_some_and(|tags| tags.tags.contains(tag))
+        };
         let mut foes: Vec<StableId> = (units.all())
             .filter(|(_, unit)| {
                 (self.assault.foes.iter()).any(|&foe| MatchUnits::owned_by(unit, foe))
-                    && (unit.get::<UnitTags>()).is_some_and(|tags| tags.tags.contains(tag))
+                    && held(unit, tag)
                     && unit.get::<Life>().is_none_or(|life| !life.is_empty())
             })
             .map(|(id, unit)| unit.get::<Riding>().map_or(id, |riding| riding.container()))
+            .filter(|&id| !spared.iter().any(|&tag| held(&units.unit(id), tag)))
             .filter(|&id| self.ground.holds(units.position(id)))
             .collect();
         foes.sort_unstable();
