@@ -2,6 +2,7 @@
 //! (04-capabilities/navigation.md, A railcar's place is its distance along its rail).
 
 use bevy_ecs::entity_disabling::Disabled;
+use bevy_ecs::world::World;
 use campfire_abilities::Abilities;
 use campfire_capabilities::Match;
 use campfire_capabilities::internals::*;
@@ -298,7 +299,7 @@ fn a_railcar_strikes_the_enemies_its_body_meets_and_pushes_what_drives_out_of_it
 }
 
 #[test]
-fn a_railcar_off_its_rail_meets_nothing_and_only_a_client_holds_it_out_of_its_world() {
+fn a_railcar_off_its_rail_meets_nothing_and_only_a_clients_match_holds_it_out_of_its_world() {
     // A car that stands, its front at 1 m and its rear before the rail's start, so its center at
     // half a meter, and one at 10 to 14 m, its center at 12. Beside each a circle of half a meter
     // stands a quarter of a meter in its body, whose side lies 1 m off the rail: the one on the
@@ -336,4 +337,11 @@ fn a_railcar_off_its_rail_meets_nothing_and_only_a_client_holds_it_out_of_its_wo
     let entity = client.entity_of(car).unwrap();
     client.entity_mut(entity).remove::<Offstage>();
     assert!(client.get::<Disabled>(entity).is_none());
+
+    // A copy of the state alone, as a server's checkpoints keep, holds no match's facts and holds
+    // the car as the server does.
+    let mut copy = World::new();
+    let car = copy.spawn(Offstage).id();
+    copy.flush();
+    assert!(copy.get::<Disabled>(car).is_none());
 }

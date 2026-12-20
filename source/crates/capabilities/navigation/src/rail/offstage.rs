@@ -12,18 +12,22 @@ use serde::{Deserialize, Serialize};
 
 /// Marks a railcar out of sight: before the start of its rail, past its end or on a covered
 /// stretch, where its body meets nothing (04-capabilities/navigation.md, A railcar off its rail is
-/// unseen). Its hooks give it Bevy's `Disabled` on a client and take it back, as a rider's do, so
-/// the client neither draws nor selects it, while the server's scripts reach it as ever.
+/// unseen). Its hooks give it Bevy's `Disabled` in a client's match and take it back, as a rider's
+/// do, so the client neither draws nor selects it, while the server's scripts reach it as ever, and
+/// a copy of the state alone, of no match's facts, as a server's checkpoints keep, holds it as the
+/// server does.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable, on_insert = Self::hide, on_remove = Self::show)]
 pub struct Offstage;
 
 impl Offstage {
     fn hide(mut world: DeferredWorld<'_>, context: HookContext) {
-        if world.resource::<MatchFacts>().role.computes_state() {
-            return;
+        let client = world
+            .get_resource::<MatchFacts>()
+            .is_some_and(|facts| !facts.role.computes_state());
+        if client {
+            world.commands().entity(context.entity).insert(Disabled);
         }
-        world.commands().entity(context.entity).insert(Disabled);
     }
 
     /// One that comes on, or is despawned, shows again; a despawned one is gone by then.
