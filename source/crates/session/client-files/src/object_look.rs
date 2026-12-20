@@ -56,11 +56,10 @@ impl ObjectLook {
         }
     }
 
-    /// Puts in its models, on a map of `conditions`, the models of its variant whose conditions
-    /// have the most in common with the map's, of a tie the one of the fewest the map lacks, of a
-    /// tie the first, its own models counted first as of no condition; and holds no variant
-    /// after.
-    pub fn settle(&mut self, conditions: &[DeclaredName]) {
+    /// The models it draws in `conditions`: those of its variant whose conditions have the most
+    /// in common with them, of a tie the one of the fewest they lack, of a tie the first, its own
+    /// models counted first as of no condition.
+    pub fn models_in(&self, conditions: &[DeclaredName]) -> &[ClientModel] {
         let mut best = None;
         let (mut most, mut fewest) = (0, 0);
         for (at, variant) in self.variants.iter().enumerate() {
@@ -74,9 +73,6 @@ impl ObjectLook {
                 (best, most, fewest) = (Some(at), common, lacked);
             }
         }
-        let mut variants = std::mem::take(&mut self.variants);
-        if let Some(at) = best {
-            self.models = variants.swap_remove(at).models;
-        }
+        best.map_or(&self.models, |at| &self.variants[at].models)
     }
 }

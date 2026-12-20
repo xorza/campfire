@@ -7,7 +7,7 @@ use campfire_values::{FilterTag, TagFilterData, TextId};
 use super::*;
 use crate::client_model::{ModelScale, ModelTop};
 use crate::client_unit::{BarrelFlash, FireBarrel, FireBone, MarkedClips, UnitVoices};
-use crate::condition_test::{LifeShare, SiteStage};
+use crate::condition_test::{LifeShare, OwnCondition, SiteStage};
 use crate::damage_look::{StagePlace, StagePlay, StageWhen, TagWhen};
 use crate::death_fall::{DeathFall, FallStage, GroundDeath, SelfSpin, Spiral};
 use crate::keys_file::Key;
@@ -78,6 +78,7 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
 
         [conditions]
         night = { test = "map" }
+        snow = { test = "map", own = { held = "own_snow", lacked = "own_clear" } }
         damaged = { test = "life", above = "0.25", at_most = "0.5" }
         moving = { test = "moving", still_ms = 250 }
         upgraded = { test = "tag", tag = "weapon_upgrade" }
@@ -445,7 +446,12 @@ fn units_write_and_read_back_their_states_conditions_and_models() {
     assert_eq!(Toml::write(&units).matches("placement_angle").count(), 1);
     // Each condition's test.
     let test = |name: &str| units.conditions[name].clone();
-    assert_eq!(test("night"), ConditionTest::Map);
+    assert_eq!(test("night"), ConditionTest::Map { own: None });
+    let own = OwnCondition {
+        held: DeclaredName::new("own_snow").unwrap(),
+        lacked: DeclaredName::new("own_clear").unwrap(),
+    };
+    assert_eq!(test("snow"), ConditionTest::Map { own: Some(own) });
     let quarter = Num::from_bits(Num::ONE.to_bits() / 4);
     let half = Num::from_bits(Num::ONE.to_bits() / 2);
     assert_eq!(
@@ -590,10 +596,8 @@ fn an_object_draws_its_variant_that_best_matches_the_maps_conditions() {
             .iter()
             .map(|condition| DeclaredName::new(condition).unwrap())
             .collect();
-        let mut look = units.objects["barracks"].clone();
-        look.settle(&conditions);
-        assert!(look.variants.is_empty());
-        look.models[0].model.as_str().to_owned()
+        let look = &units.objects["barracks"];
+        look.models_in(&conditions)[0].model.as_str().to_owned()
     };
     // A day map has no condition in common with a variant: the look's own. A night map: the
     // night variant, 1 in common and none lacked, before both, of 1 and 1 lacked, and the

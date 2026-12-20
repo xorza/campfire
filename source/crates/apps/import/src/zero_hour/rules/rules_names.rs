@@ -321,6 +321,12 @@ pub(crate) struct RulesNames {
     pub(crate) innate_stealth: AnyOf<TagFilterData>,
     /// The tag and the modifier of a unit a script lets hide no more.
     pub(crate) unstealthed: DeclaredName,
+    /// The tags and the modifiers of a placed unit's own night, day, snow and clear weather
+    /// (campaign.md, A map's object draws its own night and snow).
+    pub(crate) own_night: DeclaredName,
+    pub(crate) own_day: DeclaredName,
+    pub(crate) own_snow: DeclaredName,
+    pub(crate) own_clear: DeclaredName,
     pub(crate) camouflaged: AnyOf<TagFilterData>,
     pub(crate) shown: TagFilterData,
     /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding` nor
@@ -681,6 +687,10 @@ impl Default for RulesNames {
             })),
             can_stealth: name("can_stealth"),
             unstealthed,
+            own_night: name("own_night"),
+            own_day: name("own_day"),
+            own_snow: name("own_snow"),
+            own_clear: name("own_clear"),
             stealth_granted: name("stealth_granted"),
             detector: name("detector"),
             dozer: name("dozer"),

@@ -271,6 +271,17 @@ attackable = true
 
 [tags.unrecruitable]
 
+# A placed unit's own night, day, snow and clear weather, which its look draws in whatever the
+# map's, as an `objectTime` or an `objectWeather` sets or clears `NIGHT` or `SNOW` (campaign.md, A
+# map's object draws its own night and snow).
+[tags.own_night]
+
+[tags.own_day]
+
+[tags.own_snow]
+
+[tags.own_clear]
+
 # A unit of a map whose script froze time (campaign.md, A frozen time holds every unit).
 [tags.frozen]
 blocks = ["move", "attack", "cast", "use", "produce"]

@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "9132953a58b5d695d59118e12ebe7338eb986d1fa01aa6d81704d3627af5bb7d"
-rules = "c92e5dc1448c50da74658cc534d77a0b1474b4839b992c67d6bce9410f2c6609"
+game = "6d7eb38b5745187922eb1bf1b831afaed9560175d322615a9e460863f4aa5b92"
+rules = "bd0d05bab8397ab3fdbabca5260032f3f8c004fcbfcc8efd0f6bfc203d0b0bab"
 
 [map]
 heights = [270, 340]
@@ -2090,12 +2090,12 @@ cells = 263
 
 [work.sides]
 pairs = 323538
-mode_tick_most = 248629
+mode_tick_most = 249070
 
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 155718043
+mode = 155718484
 ai = 0
 bot = 0
 
@@ -2106,12 +2106,12 @@ cells = 1191673
 
 [work.usa01]
 pairs = 1875350
-mode_tick_most = 252422
+mode_tick_most = 252863
 
 [work.usa01.scripts]
 action = 0
 modifier = 0
-mode = 1734591725
+mode = 1734592166
 ai = 0
 bot = 0
 

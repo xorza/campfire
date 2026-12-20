@@ -28,6 +28,7 @@ use crate::zero_hour::format::ini::object_ini::ObjectIni;
 use crate::zero_hour::format::ini::object_ini::ini_object::{IniObject, PlacedAs};
 use crate::zero_hour::format::ini::object_ini::object_kinds::ObjectKind;
 use crate::zero_hour::format::ini::water_ini::WaterTransparency;
+use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::PATHFIND_CELL;
 use crate::zero_hour::format::map::map_file::{MapHeights, ZeroHourMap};
 use crate::zero_hour::format::map::map_object::ObjectPlace;
@@ -39,6 +40,7 @@ use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
 use crate::zero_hour::looks::axes::cell_frame::CellFrame;
 use crate::zero_hour::looks::model_import::laid_model::LaidMesh;
+use crate::zero_hour::looks::own_look::OwnLook;
 use crate::zero_hour::loss::bridge_drop_cause::BridgeDropCause;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::dropped_roads::DroppedRoads;
@@ -241,6 +243,16 @@ const PARTITION_CELL: i64 = 40;
 /// A step of height, 0.625 units (`MAP_HEIGHT_SCALE`): 5 · 2⁻³, exact in a `Num`.
 const STEP: Num = Num::from_bits(5 << (Num::FRAC_BITS - 3));
 
+/// A placed object as its unit's params read it: its state, its template, its unit type, and the
+/// conditions of the map it stands on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PlacedObject<'a> {
+    pub(crate) state: &'a ObjectState,
+    pub(crate) template: &'a IniObject,
+    pub(crate) body: &'a ImportedType,
+    pub(crate) map: LookConditions,
+}
+
 impl MapImport {
     /// The modifier that gives a placed unit its own most health, and its param, which its
     /// unit's params name too (campaign.md, A map's object holds its own most health).
@@ -376,6 +388,7 @@ impl MapImport {
                 position,
                 height: MapBridges::FLOAT,
                 angle: Num::ZERO,
+                conditions: None,
             });
             mesh
         });
@@ -449,11 +462,13 @@ impl MapImport {
                 if matches!(placed, PlacedAs::Tree | PlacedAs::Prop) {
                     let look = DeclaredName::from(names.take(template)?);
                     if object_looks.contains_key(&look) {
+                        let own = object.state.look(file.conditions);
                         client.objects.push(ClientObject {
                             look,
                             position: ground,
                             height,
                             angle: degrees,
+                            conditions: (own != file.conditions).then(|| own.names()),
                         });
                     }
                     continue;
@@ -495,7 +510,15 @@ impl MapImport {
                     name: (object.name.clone())
                         .filter(|name| holders.get(name.as_str()) == Some(&at)),
                     owner: None,
-                    params: Self::unit_params(&object.state, template, body, rules),
+                    params: Self::unit_params(
+                        PlacedObject {
+                            state: &object.state,
+                            template,
+                            body,
+                            map: file.conditions,
+                        },
+                        rules,
+                    ),
                 };
                 lost_properties.extend(&object.state.others);
                 if let Err(lost) = Self::life_gain(&object.state, body) {
@@ -565,12 +588,13 @@ impl MapImport {
                 error,
             };
             let placed_type = names.unit_type(template, rules).map_err(typed)?;
-            let params = Self::unit_params(
-                &ObjectState::default(),
+            let placed = PlacedObject {
+                state: &ObjectState::default(),
                 template,
-                placed_type.imported,
-                rules,
-            );
+                body: placed_type.imported,
+                map: file.conditions,
+            };
+            let params = Self::unit_params(placed, rules);
             Ok::<_, MapError>(Some(PlacedUnitData {
                 unit_type: placed_type.name.declared().clone(),
                 team: neutral.clone(),
@@ -607,6 +631,7 @@ impl MapImport {
         let built = if places == 0 {
             let held = holders.keys().copied().collect();
             let sources = BuildSources {
+                look: file.conditions,
                 sides: &file.sides,
                 teams: &file.teams,
                 rules,
@@ -940,17 +965,22 @@ impl MapImport {
         modifiers.insert(ModifierSource::MapScript, name, modifier)
     }
 
-    /// What the mode's script gives the unit of `state`, of `template` and the type `body`, as it
-    /// spawns (campaign.md, A placed unit's state is its params): the `modifiers` of its flags, of
-    /// one out of the selection only where its template is in it; its `life`, a share of its most,
+    /// What the mode's script gives the unit of `placed` as it spawns (campaign.md, A placed
+    /// unit's state is its params): the `modifiers` of its flags, of one out of the selection only
+    /// where its template is in it, of its upgrades and of its own look where it departs from the
+    /// map's; the `life_gain` of its own most health; its `life`, a share of its most,
     /// of one that lives, where it is less but some, as one of none stands dead; and the `levels`
     /// past the first it has on the `track` of the veterancy, of one that gains any.
     fn unit_params(
-        state: &ObjectState,
-        template: &IniObject,
-        body: &ImportedType,
+        placed: PlacedObject<'_>,
         rules: &ZeroHourRules,
     ) -> BTreeMap<DeclaredName, ModeParam> {
+        let PlacedObject {
+            state,
+            template,
+            body,
+            map,
+        } = placed;
         let selectable = template.kinds().holds(ObjectKind::Selectable);
         let flags = state.flags.iter().map(|(&flag, &value)| (flag, value));
         let mut held = FlagModifier::held(
@@ -958,6 +988,8 @@ impl MapImport {
         );
         let granted = Self::granted(state, rules).filter_map(Result::ok);
         held.extend(granted.map(ListEntry::Name));
+        let own = OwnLook::modifiers(state.look(map), map, &rules.names);
+        held.extend(own.map(ListEntry::Name));
         let wounded = (state.health_percent)
             .filter(|percent| (1..100).contains(percent) && body.life().is_some())
             .map(|percent| Num::int(i64::from(percent)) / Num::int(100));

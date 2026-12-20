@@ -303,8 +303,8 @@ impl ClientLoad {
     }
 
     /// Reads the mode's own package's files of `map` that the start reads: the camera, the map's
-    /// lights, its weather, its sky and its client objects; and its conditions, which each unit's look holds and by
-    /// which each client object's look takes its variant.
+    /// lights, its weather, its sky and its client objects; and its conditions, which each unit's
+    /// look holds and by which each client object's look of none of its own takes its variant.
     fn read_map(&mut self, mode: &PackageReader, map: &MapName) {
         self.camera = Self::file(mode, &CameraFile::path());
         self.effects = Self::file(mode, &EffectsFile::path());
@@ -314,15 +314,8 @@ impl ClientLoad {
         self.weather = Self::file(mode, &MapWeather::path(map));
         self.sky = Self::file(mode, &MapSky::path(map));
         self.objects = Self::file(mode, &ClientObjects::path(map)).unwrap_or_default();
-        // The map's conditions are fixed for the match, so each object's look takes its variant
-        // once.
-        let conditions = Self::file::<MapConditions>(mode, &MapConditions::path(map))
-            .unwrap_or_default()
-            .conditions;
-        for package in &mut self.packages {
-            package.units.settle_objects(&conditions);
-        }
-        self.map_conditions = conditions;
+        let conditions = Self::file::<MapConditions>(mode, &MapConditions::path(map));
+        self.map_conditions = conditions.unwrap_or_default().conditions;
     }
 
     fn read_package(&mut self, place: PackageIndex, files: &PackageReader) {

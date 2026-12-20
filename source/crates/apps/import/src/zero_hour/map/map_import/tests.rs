@@ -10,7 +10,6 @@ use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
-use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
@@ -320,6 +319,8 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
         ]),
         health_percent: Some(25),
         most_health: None,
+        night: None,
+        snow: None,
         veterancy: 2,
         grants: BTreeMap::from([(0, "Upgrade_A"), (1, "Upgrade_None"), (2, "Upgrade_B")])
             .into_iter()
@@ -423,8 +424,17 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
         most_health: Some(1200),
         ..ObjectState::default()
     };
-    let (params, lost, _, _) = params("Plain", "FortressWall", &wall);
-    assert_eq!((params, lost), (BTreeMap::new(), none));
+    let (walled, lost, _, _) = params("Plain", "FortressWall", &wall);
+    assert_eq!((walled, lost), (BTreeMap::new(), none));
+    // On the map of no night and no snow, a unit of its own night holds the modifier of it, and
+    // of its own clear weather none, as it is the map's.
+    let own_night = ObjectState {
+        night: Some(true),
+        snow: Some(false),
+        ..ObjectState::default()
+    };
+    let (held, ..) = params("Plain", "Plain", &own_night);
+    assert_eq!(held, BTreeMap::from([holds(&["own_night"])]));
 }
 
 #[test]
@@ -699,6 +709,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         position: [Num::int(x), Num::int(z)],
         height: Num::int(height),
         angle: Num::ZERO,
+        conditions: None,
     };
     assert_eq!(
         ClientObjects::decode(&imported.objects).unwrap(),
@@ -729,6 +740,36 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
             format!("conditions = {conditions}\n").into_bytes()
         );
     }
+    // On a night map, the oak of its own day draws in none, the rock of its own snow in night
+    // and snow, and the red rock of its own night in the map's, as its own is the map's.
+    dark.conditions = LookConditions {
+        night: true,
+        snow: false,
+    };
+    for placed in &mut dark.objects {
+        let (night, snow) = match placed.template.as_str() {
+            "Oak" => (Some(false), None),
+            "Rock" => (None, Some(true)),
+            "RockRed" => (Some(true), None),
+            _ => continue,
+        };
+        (placed.state.night, placed.state.snow) = (night, snow);
+    }
+    let written = fixture
+        .import(&dark, &mut ImportNames::default(), 3)
+        .unwrap();
+    let drawn = ClientObjects::decode(&written.objects).unwrap().objects;
+    let conditions = drawn.iter().map(|object| object.conditions.clone());
+    let named = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| DeclaredName::new(name).unwrap())
+            .collect()
+    };
+    assert_eq!(
+        conditions.collect::<Vec<_>>(),
+        [Some(vec![]), Some(named(&["night", "snow"])), None, None]
+    );
     // Its navigation's cells are the pathfinder's, of 10 m. Its cliffs, the game's cells
     // [0, 0] and [3, 2] of 4 × 3, grow over [0, 0] to [1, 1] and [2, 1] to [3, 2] but the
     // cells [0, 0] and [1, 0], a corner of each under the standing water, which stay water:

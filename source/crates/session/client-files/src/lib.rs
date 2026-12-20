@@ -117,7 +117,7 @@ pub use crate::client_unit::{
 pub use crate::client_units::{ClientUnits, ClientUnitsFields};
 pub use crate::colors_file::{ColorsFile, PlayerColors};
 pub use crate::condition_test::{
-    AttackPhase, ConditionTest, DoorStage, LifeShare, SiteStage, SteerStage,
+    AttackPhase, ConditionTest, DoorStage, LifeShare, OwnCondition, SiteStage, SteerStage,
 };
 pub use crate::damage_look::{
     DamageLook, DamageStage, NodeSpread, StageEffect, StagePlace, StagePlay, StageWhen, TagWhen,

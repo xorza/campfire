@@ -18,6 +18,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
-- **Import.** A map's units are placed without their own mood, sight, and look in snow or at night (`objectAggressiveness`, `objectVisualRange` and `objectShroudClearingDistance`, `objectWeather`, `objectTime`), each a loss the import writes down; and without their own most health beside a wound, whose share of the new most the mode's set of its life cannot give.
+- **Import.** A map's units are placed without their own mood and sight (`objectAggressiveness`, `objectVisualRange` and `objectShroudClearingDistance`), each a loss the import writes down; and without their own most health beside a wound, whose share of the new most the mode's set of its life cannot give.
 - **Zero Hour.** `PLAYER_DISABLE_UNIT_CONSTRUCTION` of a side a person plays bars nothing, where `Player::allowedToBuild` refuses its trains of every type that is no structure until `PLAYER_ENABLE_UNIT_CONSTRUCTION`.
 - **Zero Hour.** A computer side's base pass runs at each 2 s of the map's frames, where `AIPlayer::doBaseBuilding` runs it 2 s after its last, and at once after a building of its side completes or a unit it trained comes out.

@@ -8,8 +8,14 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "test", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ConditionTest {
-    /// The map holds a condition of its name, as a night map holds `night`.
-    Map,
+    /// The map holds a condition of its name, as a night map holds `night`; of a test of `own`,
+    /// unless the unit holds its `lacked` tag, or whatever the map holds while the unit holds its
+    /// `held` tag, as Zero Hour's placed object draws its own night or snow (02-engine-core.md, A
+    /// unit may hold or lack a map's condition of its own).
+    Map {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        own: Option<OwnCondition>,
+    },
     /// The unit holds `tag`.
     Tag { tag: DeclaredName },
     /// The unit walks to a destination, and its place moved within the last `still_ms`
@@ -47,6 +53,15 @@ pub enum ConditionTest {
     /// `CENTER_TO_RIGHT` and `RIGHT_TO_CENTER` hold, of a look that steers (02-engine-core.md, A
     /// look may steer).
     Steer { stage: SteerStage },
+}
+
+/// The tags by which a unit holds a map's condition whatever the map holds, `held`, or lacks it,
+/// `lacked`; a unit of both holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnCondition {
+    pub held: DeclaredName,
+    pub lacked: DeclaredName,
 }
 
 /// A stage of a door or a deploy that is not closed: opening, open, or closing.

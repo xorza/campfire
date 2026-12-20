@@ -109,6 +109,7 @@ impl BridgeTowers {
                 position: point,
                 height: top - ground.height(point[0], point[1]),
                 angle,
+                conditions: None,
             });
         }
         Ok(towers)

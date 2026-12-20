@@ -14,8 +14,8 @@ use bevy::image::{CompressedImageFormats, Image, ImageLoader};
 use bevy::mesh::{Indices, Mesh, MeshPlugin};
 use bevy::world_serialization::{WorldAssetRoot, WorldSerializationPlugin};
 use campfire_client_files::{
-    ClientModel, ClientObjects, ClientUnits, ClientUnitsFields, ColorsFile, ModelScale, ObjectLook,
-    SwayFrame, SwayLookFields,
+    ClientModel, ClientObjects, ClientUnits, ClientUnitsFields, ColorsFile, LookVariant,
+    ModelScale, ObjectLook, SwayFrame, SwayLookFields,
 };
 use campfire_common::PlayerSlot;
 use campfire_math::Num;
@@ -524,7 +524,13 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
         ),
         (
             name("bush"),
-            ObjectLook::new(vec![model("client/models/bush.glb", 1.0, &[])]),
+            ObjectLook {
+                variants: vec![LookVariant {
+                    conditions: vec![name("snow")],
+                    models: vec![model("client/models/bush_snow.glb", 2.0, &[])],
+                }],
+                ..ObjectLook::new(vec![model("client/models/bush.glb", 1.0, &[])])
+            },
         ),
     ]);
     let looks = ClientUnits::new(ClientUnitsFields {
@@ -532,13 +538,19 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
         ..ClientUnitsFields::default()
     })
     .unwrap();
-    // The oak at (3, −2), 1 m up, turned 90°; the bush at the origin; and a ghost, whose look
-    // the package lacks.
+    // On a snowy map, the oak at (3, −2), 1 m up, turned 90°; the bush at the origin, in the
+    // map's snow, and one at (−5, 0) in its own clear weather; and a ghost, whose look the
+    // package lacks.
     let object = |look: &str, x: i64, z: i64, height: i64, angle: i64| ClientObject {
         look: name(look),
         position: [Num::int(x), Num::int(z)],
         height: Num::int(height),
         angle: Num::int(angle),
+        conditions: None,
+    };
+    let clear = ClientObject {
+        conditions: Some(vec![]),
+        ..object("bush", -5, 0, 0, 0)
     };
     app.insert_resource(GroundHeights::of(grid, None));
     let data = ClientLoad {
@@ -546,9 +558,11 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
             objects: vec![
                 object("oak", 3, -2, 1, 90),
                 object("bush", 0, 0, 0, 0),
+                clear,
                 object("ghost", 1, 1, 0, 0),
             ],
         },
+        map_conditions: vec![name("snow")],
         ..ClientLoad::of_looks([looks])
     };
     app.insert_resource(data);
@@ -576,8 +590,9 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
         })
         .collect();
     placed.sort_by(|a, b| a.0.translation.x.total_cmp(&b.0.translation.x));
-    // The bush at the ground's 4 m, unturned; the oak at 4 + 1 = 5 m, turned a quarter about
-    // y; each model at its own scale, with the nodes its look hides; the ghost is none.
+    // The clear bush and the snowy one at the ground's 4 m, unturned, of their own model and of
+    // the snow's; the oak at 4 + 1 = 5 m, turned a quarter about y; each model at its own scale,
+    // with the nodes its look hides; the ghost is none.
     let scenes = world.resource::<LookScenes>();
     let scaled = |scale: f32| Transform::from_scale(Vec3::splat(scale));
     // Each model's scale and the names of the nodes its look hides.
@@ -585,17 +600,19 @@ fn each_client_object_stands_still_on_the_ground_turned_and_at_its_models_scales
         let hidden = |&(scale, nodes): &(Transform, LookNodes)| (scale, nodes.hidden(scenes));
         models.iter().map(hidden).collect()
     };
-    assert_eq!(placed.len(), 2);
-    assert_eq!(placed[0].0, Transform::from_xyz(0.0, 4.0, 0.0));
+    assert_eq!(placed.len(), 3);
+    assert_eq!(placed[0].0, Transform::from_xyz(-5.0, 4.0, 0.0));
     assert_eq!(models(&placed[0].1), [(scaled(1.0), vec![])]);
-    let oak = placed[1].0;
+    assert_eq!(placed[1].0, Transform::from_xyz(0.0, 4.0, 0.0));
+    assert_eq!(models(&placed[1].1), [(scaled(2.0), vec![])]);
+    let oak = placed[2].0;
     assert_eq!(oak.translation, Vec3::new(3.0, 5.0, -2.0));
     assert!(
         oak.rotation
             .abs_diff_eq(Quat::from_rotation_y(90.0_f32.to_radians()), 1e-6)
     );
     assert_eq!(
-        models(&placed[1].1),
+        models(&placed[2].1),
         [(scaled(1.5), vec![]), (scaled(1.0), vec!["leaves.stump"])]
     );
     // The oak sways from its turn at rest, by the first factors the objects' dice draw; the bush

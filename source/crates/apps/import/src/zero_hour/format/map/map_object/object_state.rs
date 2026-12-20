@@ -4,6 +4,7 @@ use std::fmt::{self, Display, Formatter};
 use serde::{Deserialize, Serialize};
 
 use crate::zero_hour::format::latin_1;
+use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_dict::DictValue;
 
 /// What a placed object's properties give it besides its place, as
@@ -17,6 +18,10 @@ pub(crate) struct ObjectState {
     /// Its own most health, `objectMaxHPs`, which the editor's −1 and another type of value
     /// leave none, as `updateObjValuesFromMapProperties` reads it.
     pub(crate) most_health: Option<i32>,
+    /// Its own night and snow, as an `objectTime` or an `objectWeather` of 2 sets its look's
+    /// `NIGHT` or `SNOW` and one of 1 clears it; none for the map's, as another value leaves it.
+    pub(crate) night: Option<bool>,
+    pub(crate) snow: Option<bool>,
     pub(crate) veterancy: i32,
     pub(crate) grants: BTreeMap<u32, String>,
     pub(crate) others: BTreeSet<ObjectProperty>,
@@ -42,8 +47,6 @@ pub enum ObjectProperty {
     Mood,
     Sight,
     Upgrade,
-    Weather,
-    Time,
     Script,
 }
 
@@ -98,14 +101,20 @@ impl Display for ObjectProperty {
             Self::Mood => "their mood",
             Self::Sight => "their sight",
             Self::Upgrade => "their upgrades of a name past what a name holds",
-            Self::Weather => "their look in snow",
-            Self::Time => "their look at night",
             Self::Script => "their script",
         })
     }
 }
 
 impl ObjectState {
+    /// The conditions its look draws in on a map of `map`: the map's, but its own night and snow.
+    pub(crate) fn look(&self, map: LookConditions) -> LookConditions {
+        LookConditions {
+            night: self.night.unwrap_or(map.night),
+            snow: self.snow.unwrap_or(map.snow),
+        }
+    }
+
     /// The `n` of a key `objectGrantUpgrade<n>`, as `updateObjValuesFromMapProperties` writes the
     /// keys it reads, of `n` in digits with no leading 0.
     fn grant_place(key: &[u8]) -> Option<u32> {
@@ -140,6 +149,16 @@ impl ObjectState {
             };
             return;
         }
+        let own = |value| match value {
+            DictValue::Int(1) => Some(false),
+            DictValue::Int(2) => Some(true),
+            _ => None,
+        };
+        match key {
+            b"objectTime" => return self.night = own(value),
+            b"objectWeather" => return self.snow = own(value),
+            _ => {}
+        }
         if key == b"objectMaxHPs" {
             self.most_health = match value {
                 DictValue::Int(most) if most >= 0 => Some(most),
@@ -147,8 +166,7 @@ impl ObjectState {
             };
             return;
         }
-        // A property at the value the editor gives every object changes nothing (an
-        // `objectTime` or an `objectWeather` of the map's).
+        // A property at the value the editor gives every object changes nothing.
         let (property, changes) = match (key, value) {
             (b"objectInitialHealth", DictValue::Int(percent)) => {
                 self.health_percent = Some(percent);
@@ -162,8 +180,6 @@ impl ObjectState {
             (b"objectVisualRange" | b"objectShroudClearingDistance", DictValue::Int(_)) => {
                 (ObjectProperty::Sight, true)
             }
-            (b"objectTime", DictValue::Int(time)) => (ObjectProperty::Time, time != 0),
-            (b"objectWeather", DictValue::Int(weather)) => (ObjectProperty::Weather, weather != 0),
             _ => return,
         };
         if changes {

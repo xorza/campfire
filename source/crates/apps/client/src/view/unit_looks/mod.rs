@@ -176,6 +176,13 @@ pub(crate) struct UnitTests {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnitTest {
     Tag(Tag),
+    /// A map's condition the map holds or not, `map`, which the unit holds whatever the map holds
+    /// while it holds `held`, and lacks while it holds `lacked` and not `held`.
+    Map {
+        map: bool,
+        held: Tag,
+        lacked: Tag,
+    },
     /// Its unit walks and moved within this long.
     Moving(Duration),
     Life(LifeShare),
@@ -672,20 +679,31 @@ impl UnitTests {
         let mut tests = Self::default();
         let mut known = BTreeMap::new();
         for (name, test) in conditions {
+            let tag = |tag: &DeclaredName| {
+                let found = names.named::<Tag>(tag.as_str());
+                if found.is_none() {
+                    let (condition, tag) = (name.as_str(), tag.as_str());
+                    error!(condition, tag, "a look's condition names a tag of no name");
+                }
+                found
+            };
             let tested = match test {
-                ConditionTest::Map => {
+                ConditionTest::Map { own } => {
                     let held = map.contains(name);
-                    known.insert(name.clone(), if held { Known::Held } else { Known::Lacked });
-                    continue;
+                    let own = own
+                        .as_ref()
+                        .and_then(|own| Some([tag(&own.held)?, tag(&own.lacked)?]));
+                    let Some([own_held, lacked]) = own else {
+                        known.insert(name.clone(), if held { Known::Held } else { Known::Lacked });
+                        continue;
+                    };
+                    Some(UnitTest::Map {
+                        map: held,
+                        held: own_held,
+                        lacked,
+                    })
                 }
-                ConditionTest::Tag { tag } => {
-                    let found = names.named::<Tag>(tag.as_str());
-                    if found.is_none() {
-                        let (condition, tag) = (name.as_str(), tag.as_str());
-                        error!(condition, tag, "a look's condition names a tag of no name");
-                    }
-                    found.map(UnitTest::Tag)
-                }
+                ConditionTest::Tag { tag: named } => tag(named).map(UnitTest::Tag),
                 ConditionTest::Moving { still_ms } => Some(UnitTest::Moving(
                     Duration::from_millis(u64::from(*still_ms)),
                 )),
@@ -744,6 +762,9 @@ impl UnitTests {
         for (bit, test) in self.tests.iter().enumerate() {
             let holds = match *test {
                 UnitTest::Tag(tag) => facts.tags.contains(tag),
+                UnitTest::Map { map, held, lacked } => {
+                    facts.tags.contains(held) || (map && !facts.tags.contains(lacked))
+                }
                 UnitTest::Moving(still) => facts.walks && facts.still_for <= still,
                 UnitTest::Life(share) => facts
                     .life

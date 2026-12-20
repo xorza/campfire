@@ -538,6 +538,74 @@ fn a_draw_draws_the_state_whose_set_best_matches_its_units_conditions() {
 }
 
 #[test]
+fn a_unit_holds_or_lacks_a_maps_condition_by_its_own_tags() {
+    let text = r#"
+        [units.hut]
+        draws = [{ states = [
+            { sets = [[]], models = [{ model = "clear.glb" }] },
+            { sets = [["snow"]], models = [{ model = "snow.glb" }] },
+        ] }]
+
+        [conditions]
+        snow = { test = "map", own = { held = "own_snow", lacked = "own_clear" } }
+    "#;
+    let mut tags = TagNames::default();
+    let own_snow = tags.names_mut().add("own_snow");
+    let own_clear = tags.names_mut().add("own_clear");
+    let mut names = MatchNames::default();
+    names.set_tags(tags);
+    let origins: TypeOriginBook = [TypeOrigin {
+        package: PackageIndex::MODE,
+        name: "hut".into(),
+    }]
+    .into_iter()
+    .collect();
+    let hut = origins.iter().next().unwrap().0;
+    let held_on = |map: &[&str]| {
+        let mut data = ClientLoad::of_looks([Toml::parse::<ClientUnits>(text).unwrap()]);
+        data.map_conditions = map
+            .iter()
+            .map(|name| DeclaredName::new(name).unwrap())
+            .collect();
+        let types = LookTypes {
+            origins: &origins,
+            variations: None,
+            names: &names,
+        };
+        let looks = UnitLooks::of(types, &data, &mut LookScenes::default());
+        let tests = looks.tests(hut).unwrap();
+        let of = |held: &[Tag]| {
+            let facts = UnitFacts {
+                tags: held.iter().copied().collect(),
+                walks: false,
+                still_for: Duration::ZERO,
+                life: None,
+                site: None,
+                dead: false,
+                owned: false,
+                attacking: false,
+                attacks: 0,
+                doors: 0,
+                deploy: None,
+                steer: None,
+            };
+            tests.held(facts)
+        };
+        [
+            of(&[]),
+            of(&[own_snow]),
+            of(&[own_clear]),
+            of(&[own_snow, own_clear]),
+        ]
+    };
+    // The snow is a tested condition, bit 0. On a snowy map a unit holds it but of its own clear
+    // weather; on a clear map, only of its own snow, which wins over its own clear weather.
+    let [none, snow] = [ConditionBits::NONE, ConditionBits::bit(0)];
+    assert_eq!(held_on(&["snow"]), [snow, snow, none, snow]);
+    assert_eq!(held_on(&[]), [none, snow, none, snow]);
+}
+
+#[test]
 fn a_package_tests_as_many_conditions_as_its_bits_hold_and_lacks_one_past_them() {
     // 257 conditions of a death, `c000` to `c256` in their names' order: the first 256 tested,
     // each by its place, past Zero Hour's 75 and the 64 of one word, and the last lacked, so a

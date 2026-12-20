@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
 use crate::zero_hour::format::map::map_object::object_state::{ObjectProperty, PanelFlag};
 use crate::zero_hour::format::map::map_object::samples::body;
@@ -173,6 +174,12 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
         entry("objectMaxHPs", 2, 1.0_f32.to_le_bytes().to_vec()),
         entry("objectMaxHPs", 1, int(0)),
     ];
+    let owns = [
+        entry("objectTime", 1, int(2)),
+        entry("objectWeather", 1, int(1)),
+        entry("objectTime", 1, int(3)),
+        entry("objectWeather", 2, 1.0_f32.to_le_bytes().to_vec()),
+    ];
     let mut grant = |place: &str, upgrade: &str| {
         let key = format!("objectGrantUpgrade{place}");
         entry(&key, 3, ChunkWriter::text(upgrade.as_bytes()))
@@ -215,13 +222,33 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
     assert_eq!(most(&mosts[0]), None);
     assert_eq!(most(&defaults[0]), None);
     assert_eq!(most(&mosts[1]), Some(0));
-    let every = [
-        ObjectProperty::Mood,
-        ObjectProperty::Sight,
-        ObjectProperty::Weather,
-        ObjectProperty::Time,
-    ];
-    assert_eq!(held.others, every.into());
+    assert_eq!(
+        held.others,
+        [ObjectProperty::Mood, ObjectProperty::Sight].into()
+    );
+    // Its own snow of a weather of 2 and its own day of a time of 1; the editor's 0, of
+    // neither, and a value past 2 or of another type, of neither too.
+    assert_eq!((held.snow, held.night), (Some(true), Some(false)));
+    assert_eq!((empty.snow, empty.night), (None, None));
+    let own = |entry: &Vec<u8>| {
+        let state = state(std::slice::from_ref(entry));
+        [state.night, state.snow]
+    };
+    assert_eq!(own(&owns[0]), [Some(true), None]);
+    assert_eq!(own(&owns[1]), [None, Some(false)]);
+    assert_eq!(own(&owns[2]), [None, None]);
+    assert_eq!(own(&owns[3]), [None, None]);
+    // A later default takes an earlier value back.
+    let back = [given[7].clone(), defaults[3].clone()];
+    assert_eq!(state(&back).snow, None);
+    // The conditions a look draws in: the map's, but its own.
+    let map = LookConditions {
+        night: true,
+        snow: false,
+    };
+    let drawn = held.look(map);
+    assert_eq!((drawn.night, drawn.snow), (false, true));
+    assert_eq!(empty.look(map), map);
     // A later default takes an earlier value back.
     let mood = [given[3].clone(), defaults[1].clone()];
     assert_eq!(state(&mood).others, BTreeSet::new());

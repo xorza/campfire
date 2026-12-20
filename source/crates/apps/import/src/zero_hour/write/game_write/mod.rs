@@ -55,6 +55,7 @@ use crate::zero_hour::looks::looks_import::{ImportedLooks, LooksImport};
 use crate::zero_hour::looks::model_assets::ModelAssets;
 use crate::zero_hour::looks::model_converter::ConvertedFiles;
 use crate::zero_hour::looks::model_import::laid_model::LaidModel;
+use crate::zero_hour::looks::own_look::OwnLook;
 use crate::zero_hour::looks::wreck_import::WreckSources;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::effect_drop_cause::EffectDropCause;
@@ -259,6 +260,7 @@ impl<'r> GameWrite<'r> {
         MapScripts::declare(&mut stores.modifiers, &game.names)?;
         FlagModifier::declare(&mut stores.modifiers, &game.names)?;
         MapImport::declare(&mut stores.modifiers, &game.names)?;
+        OwnLook::declare(&mut stores.modifiers, &game.names)?;
         SoloModifier::declare(&mut stores.modifiers, &game.game_data.solo, &game.names)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();

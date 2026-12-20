@@ -7,12 +7,13 @@ use campfire_units::MapPoint;
 
 use crate::zero_hour::error::MapError;
 use crate::zero_hour::format::ini::object_ini::ini_hole_expose::IniHoleExpose;
+use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::map_object::MapObject;
 use crate::zero_hour::format::map::map_object::object_state::ObjectProperty;
 use crate::zero_hour::format::map::map_side::{MapBuild, MapSide};
 use crate::zero_hour::format::map::team_template::TeamTemplate;
 use crate::zero_hour::looks::axes;
-use crate::zero_hour::map::map_import::MapImport;
+use crate::zero_hour::map::map_import::{MapImport, PlacedObject};
 use crate::zero_hour::map::map_players::MapPlayers;
 use crate::zero_hour::map::map_scripts::{AiEntry, BuildListEntry};
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
@@ -44,6 +45,8 @@ struct SideBuild {
 /// gives units and their types.
 #[derive(Debug)]
 pub(crate) struct BuildSources<'a, 'r> {
+    /// The conditions of the map, which a building's look draws in.
+    pub(crate) look: LookConditions,
     pub(crate) sides: &'a [MapSide],
     pub(crate) teams: &'a [TeamTemplate],
     pub(crate) rules: &'r ZeroHourRules,
@@ -67,6 +70,7 @@ impl MapBuilds {
         lost: &mut BTreeSet<ObjectProperty>,
     ) -> Result<Self, MapError> {
         let BuildSources {
+            look,
             sides,
             teams,
             rules,
@@ -139,7 +143,15 @@ impl MapBuilds {
                         dead: MapImport::placed_dead(&state, body),
                         name,
                         owner: None,
-                        params: MapImport::unit_params(&state, template, body, rules),
+                        params: MapImport::unit_params(
+                            PlacedObject {
+                                state: &state,
+                                template,
+                                body,
+                                map: look,
+                            },
+                            rules,
+                        ),
                     });
                     builds.teams.push(team.to_owned());
                     Some(builds.units.len() - 1)
