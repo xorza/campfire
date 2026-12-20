@@ -9,7 +9,7 @@ use campfire_values::{Team, UnitType};
 use campfire_vision::TeamSight;
 
 use crate::build_book::BuildBook;
-use crate::placement::Placement;
+use crate::placement::{Placement, Placer};
 use crate::search_order::SearchOrder;
 use crate::site::Site;
 
@@ -66,7 +66,7 @@ impl<S: TeamSight> BuildPlaces<'_, '_, S> {
             reach,
             angle,
         } = search;
-        let (from, &team, slots, _) = self.builders.get(self.index.get(builder)?).ok()?;
+        let (from, &team, slots, owner) = self.builders.get(self.index.get(builder)?).ok()?;
         let spec = self.builds.as_deref()?.of(slots.slot(slot)?.action?)?;
         let order = self.order.as_deref()?.get();
         let body = spec.form.at(angle);
@@ -74,7 +74,8 @@ impl<S: TeamSight> BuildPlaces<'_, '_, S> {
             position: Vec3::new(near.x, from.get().y, near.z),
             reach,
         };
-        let found = grid.nearest(order, |at| self.placement.passes(team, at, body, spec));
+        let placer = Placer { team, owner };
+        let found = grid.nearest(order, |at| self.placement.passes(placer, at, body, spec));
         found.map(GroundPoint::under)
     }
 

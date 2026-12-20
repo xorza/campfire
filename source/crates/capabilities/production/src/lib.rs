@@ -204,7 +204,7 @@ pub use crate::node::Node;
 pub use crate::node_book::{CrippleSpec, NodeBook, NodeSpec};
 pub use crate::node_data::{CrippleData, EmptyNode, NodeData};
 pub use crate::outage_effect_data::OutageEffectData;
-pub use crate::placement::Placement;
+pub use crate::placement::{Placement, Placer};
 pub use crate::placement_data::{PlacementData, PlacementRule};
 pub use crate::player_limits::PlayerLimits;
 pub use crate::player_power::PlayerPower;

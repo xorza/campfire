@@ -14,6 +14,7 @@ use campfire_geometry::{Bounds, Grid, GridReach, Polygon};
 use campfire_names::Filter;
 use campfire_navigation::{Navigation, Walker};
 use campfire_orders::OrdersDirective;
+use campfire_players::ModePlays;
 use campfire_production::internals::TestBuild;
 use campfire_sim::{EntityIndex, Position, SnapshotError};
 use campfire_units::{
@@ -1087,10 +1088,17 @@ fn a_build_at_a_point_its_team_does_not_see_is_refused() {
     // stage, as Zero Hour refuses a point under shroud. A builder at (−3, 0) of no sight sees no
     // cell: its build at the origin ends, pays nothing and places nothing. One of 4 m of sight
     // sees the origin's cell, whose center (0.5, 0.5) lies √(3.5² + 0.5²) ≈ 3.54 m off: it places
-    // its site, and pays 15 of its 100 gold.
+    // its site, and pays 15 of its 100 gold. One of no sight whose player the mode plays places it
+    // too, as a computer side builds unseen (04-capabilities/production.md, A side the mode plays
+    // places unseen).
     let mut declared = ORDERING.to_vec();
     declared.push(Capability::Vision);
-    for (sight, depots, gold) in [(None, 0, 100), (Some(4), 1, 85)] {
+    let cases = [
+        (None, false, 0, 100),
+        (Some(4), false, 1, 85),
+        (None, true, 1, 85),
+    ];
+    for (sight, played, depots, gold) in cases {
         let mut game = shop_match_of(&declared);
         let shop = Shop::place(&mut game);
         let yard = Yard::place(&mut game, shop, Rules::of(Style::Alone));
@@ -1100,10 +1108,13 @@ fn a_build_at_a_point_its_team_does_not_see_is_refused() {
             let sight = Sight::new(Num::int(range)).unwrap();
             Units::give_type(&mut game, yard.builder, sight);
         }
+        if played {
+            game.insert_parts(StableId::of_player(PlayerSlot::new(0)), ModePlays);
+        }
         let builder = yard.builder(&mut game, halves(-6, 0), Team::new(0), 0);
         Production::build_at(&mut game, builder, 0, 0);
         let placed = (shop.depots(&mut game).len(), shop.gold(&game));
-        assert_eq!(placed, (depots, gold), "{sight:?}");
+        assert_eq!(placed, (depots, gold), "{sight:?} {played}");
     }
 }
 
@@ -1637,6 +1648,26 @@ fn walkers_in_the_box_move_out_to_the_nearest_open_cell_and_a_hidden_enemy_does_
     assert_eq!(shop.depots(&mut game).len(), 1);
     let at = |id| game.part::<Position>(id).get();
     assert_eq!([at(hidden), at(friend)], [halves(1, 3), halves(-1, -3)]);
+
+    // A builder whose player the mode plays sees the hidden enemy, which refuses its build: it
+    // places nothing and pays nothing (04-capabilities/production.md, A side the mode plays
+    // places unseen).
+    let Building {
+        mut game,
+        shop,
+        yard,
+    } = Building::new(Rules::of(Style::Alone));
+    let hidden = Production::yard_walker(
+        &mut game,
+        halves(1, 1),
+        Team::new(1),
+        Some(TeamSet::of(Team::new(1))),
+    );
+    game.insert_parts(StableId::of_player(PlayerSlot::new(0)), ModePlays);
+    let builder = yard.builder(&mut game, halves(-6, 0), Team::new(0), 0);
+    Production::build_at(&mut game, builder, 0, 0);
+    assert_eq!((shop.depots(&mut game), shop.gold(&game)), (vec![], 100));
+    assert_eq!(game.part::<Position>(hidden).get(), halves(1, 1));
 
     // On a predicting client, an enemy walker in the box that it holds as the server sent it
     // refuses, though no team's vision sees it, which passes on the server, as the hidden enemy

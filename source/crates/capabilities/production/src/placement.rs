@@ -5,10 +5,10 @@ use bevy_ecs::query::{Allow, Has, With, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_geometry::Placed;
 use campfire_math::{Num, Vec3};
-use campfire_players::OnMatch;
+use campfire_players::{ModePlays, OnMatch, PlayerRows};
 use campfire_sim::{Position, Unpredicted};
 use campfire_units::{
-    Body, Dead, MapBook, MoveStep, Remains, Surfaces, UnitSight, UnitsNear, WallBook,
+    Body, Dead, MapBook, MoveStep, Owner, Remains, Surfaces, UnitSight, UnitsNear, WallBook,
 };
 use campfire_values::{Relation, Relations, TagSet, Team, UnitTags};
 use campfire_vision::{PointSight, TeamSight, VisionBook};
@@ -18,8 +18,9 @@ use crate::build_book::{BuildSpec, PlacementCheck};
 /// What a placement tests a building's body against: the bounds, the walls, whether the builder's
 /// team sees its point, the static bodies, seen or not, and the living units near it that the
 /// builder's team sees, by `S`, of a match with no vision every unit, the walkers among them,
-/// each found by the unit grid. A client tests the units it holds and does not predict too, where
-/// the server last had them.
+/// each found by the unit grid; a builder of a player the mode plays sees every point and unit
+/// (04-capabilities/production.md, A side the mode plays places unseen). A client tests the
+/// units it holds and does not predict too, where the server last had them.
 #[derive(SystemParam, Debug)]
 pub struct Placement<'w, 's, S: TeamSight> {
     walls: Option<Res<'w, WallBook>>,
@@ -27,9 +28,17 @@ pub struct Placement<'w, 's, S: TeamSight> {
     map: Res<'w, MapBook>,
     vision: Option<Res<'w, VisionBook>>,
     points: PointSight<'w, 's>,
+    played: PlayerRows<'w, 's, ModePlays>,
     near: UnitsNear<'w>,
     units: Query<'w, 's, PlacedUnit<S>, (Without<Dead>, Allow<Unpredicted>)>,
     remains: Query<'w, 's, RemainingUnit, (With<Dead>, With<Remains>, Allow<Unpredicted>)>,
+}
+
+/// Who places a building: its builder's team and player.
+#[derive(Debug, Clone, Copy)]
+pub struct Placer<'a> {
+    pub team: Team,
+    pub owner: Option<&'a Owner>,
 }
 
 /// What a placement reads of a dead unit that leaves its remains: where it lies, and its body.
@@ -47,16 +56,29 @@ type PlacedUnit<S> = (
 );
 
 impl<S: TeamSight> Placement<'_, '_, S> {
-    /// Whether `body`, the box or the circle of `spec`'s building, may stand at `position` for a
-    /// builder of `team`: it lies within the bounds, `team` saw its point in the last Vision stage,
-    /// as Zero Hour refuses a build point under shroud (04-capabilities/production.md, A build
-    /// point its team sees), and its inside shares no point with a wall of its layer, of any
+    /// Whether `body`, the box or the circle of `spec`'s building, may stand at `position` for
+    /// `placer`, of the team `team`: it lies within the bounds, `team` saw its point in the last
+    /// Vision stage, as Zero Hour refuses a build point under shroud (04-capabilities/production.md,
+    /// A build point its team sees), and its inside shares no point with a wall of its layer, of any
     /// surface, a static body of its layer, or the body on its layer of a walker that is not of a
     /// team friendly to `team`, but a unit a build clears (04-capabilities/production.md, A build
     /// clears what its tag says); and it meets its placement's rules. Each unit it tests is one
-    /// `team` sees, as `SeenNear` finds them. Touching is not overlap
-    /// (04-capabilities/production.md, A building may stand on a circle).
-    pub fn passes(&self, team: Team, position: Vec3, body: Body, spec: BuildSpec<'_>) -> bool {
+    /// `team` sees, as `SeenNear` finds them. A placer of a player the mode plays sees every point
+    /// and unit (04-capabilities/production.md, A side the mode plays places unseen). Touching is
+    /// not overlap (04-capabilities/production.md, A building may stand on a circle).
+    pub fn passes(
+        &self,
+        placer: Placer<'_>,
+        position: Vec3,
+        body: Body,
+        spec: BuildSpec<'_>,
+    ) -> bool {
+        let Placer { team, owner } = placer;
+        let sighted = if self.played.of(owner).is_some() {
+            Sighted::Any
+        } else {
+            Sighted::Seen
+        };
         let placed = Placed::new(position, body.shape());
         let bound = placed.shape.bound();
         let layer = body.layer();
@@ -69,7 +91,7 @@ impl<S: TeamSight> Placement<'_, '_, S> {
         }
         let grid = self.vision.as_deref().and_then(VisionBook::grid);
         let unseen = |grid| !S::sees_point(&self.points, grid, position, team);
-        if grid.is_some_and(unseen) {
+        if sighted == Sighted::Seen && grid.is_some_and(unseen) {
             return false;
         }
         let Self {
@@ -80,7 +102,12 @@ impl<S: TeamSight> Placement<'_, '_, S> {
             ..
         } = self;
         let relations = relations.get();
-        let seen = SeenNear::<S> { near, units, team };
+        let seen = SeenNear::<S> {
+            near,
+            units,
+            team,
+            sighted,
+        };
         // A static body blocks seen or not; a walker only when the team sees it, and is no
         // friend's; a unit a build clears neither.
         let overlaps = |unit: &NearUnit<'_>, walks: bool| {
@@ -152,13 +179,14 @@ struct NearUnit<'a> {
 }
 
 /// The search of the living units near a placement that its builder's team sees, by the unit
-/// grid: the one search every test of a placement reads, so no test tells the builder of a unit
-/// its team does not see, and none visits a unit far off.
+/// grid, or every one as `sighted` says: the one search every test of a placement reads, so no
+/// test tells the builder of a unit its team does not see, and none visits a unit far off.
 #[derive(Debug)]
 struct SeenNear<'p, 'w, 's, S: TeamSight> {
     near: &'p UnitsNear<'w>,
     units: &'p Query<'w, 's, PlacedUnit<S>, (Without<Dead>, Allow<Unpredicted>)>,
     team: Team,
+    sighted: Sighted,
 }
 
 /// Which of the units near a placement a search visits: those its builder's team sees, or all.
@@ -169,10 +197,10 @@ enum Sighted {
 }
 
 impl<S: TeamSight> SeenNear<'_, '_, '_, S> {
-    /// Whether `found` holds of a living unit whose bound comes within `reach` of `position`, that
-    /// the team sees, of a match with no vision every unit.
+    /// Whether `found` holds of a living unit whose bound comes within `reach` of `position`, of
+    /// those the search's `sighted` names, of a match with no vision every unit.
     fn any(&self, position: Vec3, reach: Num, found: impl FnMut(NearUnit<'_>) -> bool) -> bool {
-        self.visit(position, reach, Sighted::Seen, found)
+        self.visit(position, reach, self.sighted, found)
     }
 
     /// Whether `found` holds of a living unit whose bound comes within `reach` of `position`,

@@ -22,7 +22,7 @@ use crate::builder::{BuildOrder, Builder};
 use crate::construction::step::{StartingBuild, Step};
 use crate::holdings::{Holdings, OwnedUnits};
 use crate::limit_check::LimitCheck;
-use crate::placement::Placement;
+use crate::placement::{Placement, Placer};
 use crate::prices::Prices;
 use crate::requirement_book::RequirementBook;
 use crate::site::Site;
@@ -190,9 +190,13 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
             .holdings
             .meet(owner, modifiers, self.requirements.of(checked.id))
             && self.limits.admits(&self.holdings, owner, checked.id);
+        let placer = Placer {
+            team,
+            owner: by.owner,
+        };
         let room = self
             .placement
-            .passes(team, placed.position, placed.body, building.spec);
+            .passes(placer, placed.position, placed.body, building.spec);
         (met && room).then_some(StartingBuild {
             unit_type: building.spec.unit_type,
             position: placed.position,
