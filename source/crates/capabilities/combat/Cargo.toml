@@ -50,7 +50,6 @@ serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-campfire-combat = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

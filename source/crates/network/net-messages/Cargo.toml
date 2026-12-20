@@ -50,7 +50,6 @@ bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 bevy_replicon.workspace = true
 
 [dev-dependencies]
-campfire-net-messages = { workspace = true, features = ["internals"] }
 
 
 [[bench]]

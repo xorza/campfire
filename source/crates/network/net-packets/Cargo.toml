@@ -34,7 +34,6 @@ bevy_platform = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 campfire-math = { workspace = true, features = ["internals"] }
-campfire-net-packets = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

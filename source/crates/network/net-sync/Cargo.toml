@@ -35,7 +35,6 @@ bevy_reflect = { workspace = true, features = ["smallvec", "std"] }
 bevy_time.workspace = true
 
 [dev-dependencies]
-campfire-net-sync = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

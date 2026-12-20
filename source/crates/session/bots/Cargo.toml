@@ -57,7 +57,6 @@ serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-campfire-bots = { workspace = true, features = ["internals"] }
 campfire-harness.workspace = true
 # Its tests resolve scripts in the workspace's test packages.
 campfire-test-packages.workspace = true

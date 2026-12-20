@@ -36,7 +36,6 @@ zeroize = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 campfire-net-bytes = { workspace = true, features = ["internals"] }
-campfire-net-udp = { workspace = true, features = ["internals"] }
 
 
 [[bench]]

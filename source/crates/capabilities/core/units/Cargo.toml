@@ -37,7 +37,6 @@ thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 campfire-codec = { workspace = true, features = ["internals"] }
-campfire-units = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

@@ -52,6 +52,7 @@ Measured on 19 December 2026 at `ec435a899`, on a high-end laptop of 32 threads 
 - **In memory, with no debug info.** 15 s, the build directory 17 GB.
 - **No debug info on the system's drive.** 9 GB written and 23 to 26 s from a cooler drive, but two allocation audits fail, as their budgets name inlined frames: `a_battle_of_the_rules_allocates_nothing_a_tick` and `reliable_messages_over_a_lossy_link_stay_in_their_budget`.
 - **Debug info apart or compressed, on the system's drive.** `split-debuginfo = "unpacked"` wrote 13 GB and took 39 to 40 s; the linker's zlib compression 11 GB and 26 to 37 s.
+- **Debug info apart, on 20 December.** At `645acd175`, a new public constant in `orders` relinked 32 executables, 13.2 GB without `split-debuginfo = "unpacked"` and 6.5 GB with it; the build took 18.7 to 21.1 s without it and 22.6 to 25.1 s with it, under the load of an editor's language server.
 - **Other builds on the other drive, after the same change.** The Zero Hour check 7.3 s, the lint 8.1 to 8.3 s, the tests of `harness` by `--in` 7 to 10 s.
 
 ## The format
@@ -77,3 +78,11 @@ Read on 19 December 2026 from the command logs of four working sessions, 9 to 19
 
 - **Their time.** `lan` a median of 23.3 s, beside `ship`'s 10.0 s, `lan-build` 8.2 s, `benches` 2.6 s.
 - **The slow tests.** A whole run names 24 to 35 tests past 1 s, the longest 3.8 s, as they share the cores.
+
+## A crate's own dev-dependency
+
+Measured on 20 December 2026 at `645acd175`, on the same laptop, with `split-debuginfo = "unpacked"` in the dev profile and an editor's language server running.
+
+- **The build after an edit.** `cargo xtask test` of no test after a new public constant in `crates/capabilities/orders/src/lib.rs`, alternating five times each: with each crate's dev-dependency on itself with `internals`, 23.2, 25.2, 29.6, 30.4 and 32.1 s; without it, 22.9, 25.3, 25.4, 27.4 and 29.0 s.
+- **Its order.** Sampled every 0.1 s, with the dev-dependency the client's unit tests compiled from 16.2 to 20.7 s, after its library's 10.1 to 16.0 s; without it, from 6.9 to 14.4 s, beside its library's 6.4 to 12.4 s, and `campfire-import`'s unit tests started at 2.3 s instead of 10.0 s.
+- **Other crates.** Of the 2,557 crates in the registry's local cache, none lists itself under `[dev-dependencies]`, which is weak evidence, as a published manifest keeps only the dev-dependencies that name a version ([Cargo, Development dependencies](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#development-dependencies)); 75 gate code by `any(test, feature = "…")`, among them tracing-subscriber, hyper, wgpu-types, regex-automata and rand.

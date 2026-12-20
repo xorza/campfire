@@ -168,7 +168,6 @@ unic-langid.workspace = true
 wgpu = { workspace = true, features = ["counters"] }
 
 [dev-dependencies]
-campfire-client = { workspace = true, features = ["internals"] }
 campfire-harness.workspace = true
 campfire-net-channels = { workspace = true, features = ["internals"] }
 campfire-net-packets = { workspace = true, features = ["internals"] }

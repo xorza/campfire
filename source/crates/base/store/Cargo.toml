@@ -23,7 +23,6 @@ thiserror = { workspace = true, features = ["std"] }
 zeroize = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
-campfire-store = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

@@ -100,7 +100,6 @@ thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 
 [dev-dependencies]
-campfire-zero-hour-check = { workspace = true, features = ["internals"] }
 
 [[bench]]
 name = "zero-hour-check"

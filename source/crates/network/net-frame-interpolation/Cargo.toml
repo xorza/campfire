@@ -31,7 +31,6 @@ bevy_transform = { workspace = true, features = ["bevy-support"] }
 bevy_utils = { workspace = true, features = ["debug"] }
 
 [dev-dependencies]
-campfire-net-frame-interpolation = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

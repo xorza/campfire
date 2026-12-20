@@ -26,11 +26,13 @@ const PAST_THE_WORKSPACE: [[&str; 3]; 1] = [
     ["campfire-client", "naga", "wgpu"],
 ];
 
-/// What breaks the rule of a dev-dependency, by crate: one that is neither a dependency of the
-/// crate nor the crate itself adds to the crate's test build a test crate, a crate of
-/// `TEST_SUPPORT`, or a crate the build holds already, never a facade; a
-/// crate of kind `test` ships nothing, so its dev-dependencies keep only the rule that none builds
-/// on it, as its tests' build would hold a second copy of it.
+/// What breaks the rule of a dev-dependency, by crate: no crate dev-depends on itself, as every
+/// build task turns every feature on, so the edge would only make its unit tests wait for its
+/// library (02-engine-core.md, One test feature); one that is not a dependency of the crate adds
+/// to the crate's test build a test crate, a crate of `TEST_SUPPORT`, or a crate the build holds
+/// already, never a facade; a crate of kind `test` ships nothing, so its dev-dependencies keep only
+/// the rules that none is itself and none builds on it, as its tests' build would hold a second
+/// copy of it.
 fn dev_dependency_problems(manifests: &[Crate]) -> Vec<String> {
     let kinds: BTreeMap<&str, Option<CrateKind>> = manifests
         .iter()
@@ -40,8 +42,12 @@ fn dev_dependency_problems(manifests: &[Crate]) -> Vec<String> {
     for Crate { name, manifest, .. } in manifests {
         let mut second_copies = Vec::new();
         for (other, _) in manifest.dev_dependencies() {
+            if other == name {
+                problems.push(format!("{name} dev-depends on itself"));
+                second_copies.push(other);
+                continue;
+            }
             let builds_on = kinds.contains_key(other)
-                && other != name
                 && test_build(manifests, other, DevEdges::Left).contains(name.as_str());
             if builds_on {
                 problems.push(format!(
@@ -61,7 +67,7 @@ fn dev_dependency_problems(manifests: &[Crate]) -> Vec<String> {
         };
         for (other, _) in manifest.dev_dependencies() {
             let normal = manifest.dependencies().any(|(normal, _)| normal == other);
-            if other == name || normal || second_copies.contains(&other) {
+            if normal || second_copies.contains(&other) {
                 continue;
             }
             if FACADES.contains(&other) {
@@ -166,6 +172,7 @@ fn each_dev_dependency_problem_is_found() {
     assert_eq!(
         dev_dependency_problems(&crates),
         [
+            "a dev-depends on itself",
             "a dev-depends on t, which builds on it: a second copy",
             "a dev-depends on the facade bevy",
             "a dev-depends on d, past its tests' build",

@@ -32,7 +32,6 @@ tracing = { workspace = true, features = ["attributes", "std"] }
 
 
 [dev-dependencies]
-campfire-net-channels = { workspace = true, features = ["internals"] }
 
 
 [[bench]]

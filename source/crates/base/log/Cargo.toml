@@ -26,7 +26,6 @@ tracing-subscriber = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-campfire-log = { workspace = true, features = ["internals"] }
 campfire-threads = { workspace = true, features = ["internals"] }
 
 [lints]

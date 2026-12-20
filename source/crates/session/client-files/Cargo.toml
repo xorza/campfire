@@ -27,7 +27,6 @@ serde = { workspace = true, features = ["derive", "std"] }
 thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-campfire-client-files = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

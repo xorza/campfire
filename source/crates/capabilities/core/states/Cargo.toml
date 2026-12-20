@@ -19,7 +19,6 @@ campfire-visibility.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-campfire-states = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

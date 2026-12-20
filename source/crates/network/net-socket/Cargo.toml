@@ -31,7 +31,6 @@ thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 
 [dev-dependencies]
-campfire-net-socket = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

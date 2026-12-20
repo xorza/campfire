@@ -14,7 +14,6 @@ internals = []
 bevy_ecs = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-campfire-schedule = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

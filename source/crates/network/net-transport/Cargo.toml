@@ -43,7 +43,6 @@ serde = { workspace = true, features = ["derive", "std"] }
 
 [dev-dependencies]
 campfire-app-threads.workspace = true
-campfire-net-transport = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

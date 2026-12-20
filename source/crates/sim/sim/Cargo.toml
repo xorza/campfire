@@ -37,7 +37,6 @@ thiserror = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 campfire-log = { workspace = true, features = ["internals"] }
-campfire-sim = { workspace = true, features = ["internals"] }
 
 blake3 = { workspace = true, features = ["std"] }
 
