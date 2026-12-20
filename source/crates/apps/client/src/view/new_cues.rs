@@ -20,7 +20,7 @@ pub(crate) struct NewCues<'w, 's> {
 impl NewCues<'_, '_> {
     /// How far back the cues a client first holds still play: past a join's round trips, and short
     /// enough that a late joiner hears none of what it missed.
-    const JOINED_MS: u64 = 1000;
+    pub(crate) const JOINED_MS: u64 = 1000;
 
     /// The new cues, the oldest first.
     pub(crate) fn read(&mut self) -> impl Iterator<Item = Cue> + '_ {
