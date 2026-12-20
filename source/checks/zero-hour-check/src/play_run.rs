@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::panic::{self, AssertUnwindSafe};
 use std::time::Instant;
@@ -96,6 +98,8 @@ pub(crate) struct PlayRunner<'a> {
     pub(crate) dir: &'a PackageDir,
     pub(crate) selection: &'a PlaySelection,
     pub(crate) rate: NonZeroU32,
+    /// Each play's cost, which orders their start; one of none starts last.
+    pub(crate) costs: &'a BTreeMap<Play, u64>,
 }
 
 /// A play's run: the failures it found as it played, each as it displays, what it measured, none
@@ -188,20 +192,24 @@ pub(crate) enum PlayOutcome {
 
 impl PlayRunner<'_> {
     /// The run of each play the selection runs, in `Play`'s order: the plays share nothing, so
-    /// they run at once, one on each core, each log line under its play's span
-    /// (02-engine-core.md, The Zero Hour check plays on every core).
+    /// they run at once, one on each core, each log line under its play's span, the costliest
+    /// started first (02-engine-core.md, The Zero Hour check plays on every core;
+    /// 02-engine-core.md, The costliest play starts first).
     pub(crate) fn run_all(&self) -> Vec<PlayRun> {
-        let plays: Vec<Play> = (Play::value_variants().iter().copied())
+        let mut plays: Vec<Play> = (Play::value_variants().iter().copied())
             .filter(|&play| self.selection.runs(play))
             .collect();
-        Parallel::map_job(Job::CheckPlay, plays.len(), |index| {
+        plays.sort_by_key(|play| Reverse(self.costs.get(play).copied().unwrap_or(0)));
+        let mut runs = Parallel::map_job(Job::CheckPlay, plays.len(), |index| {
             let play = plays[index];
             let _span = info_span!("play", %play).entered();
             let started = Instant::now();
             let run = self.run(play);
             info!(seconds = started.elapsed().as_secs(), "the play ended");
             run
-        })
+        });
+        runs.sort_by_key(|run| run.play);
+        runs
     }
 
     /// `play` in a match of the mode read again on its map; with no outcome when its packages do

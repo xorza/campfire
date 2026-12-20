@@ -35,6 +35,29 @@ impl PlayWork {
             mode_tick_most,
         }
     }
+
+    /// Its work of every kind summed: the scripts' operations, the routes' work and the
+    /// broadphase's pairs, a play's cost as the check orders its plays by.
+    pub(crate) fn cost(&self) -> u64 {
+        let ScriptOperations {
+            action,
+            modifier,
+            mode,
+            ai,
+            bot,
+        } = self.scripts;
+        [
+            action,
+            modifier,
+            mode,
+            ai,
+            bot,
+            self.routes.work,
+            self.pairs,
+        ]
+        .into_iter()
+        .fold(0, u64::saturating_add)
+    }
 }
 
 impl WorkSlot {
@@ -47,5 +70,37 @@ impl WorkSlot {
     /// The work its match left; none when the play ended before its match did.
     pub(crate) fn take(&self) -> Option<PlayWork> {
         self.0.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use campfire_navigation::RouteWork;
+    use campfire_script::ScriptOperations;
+
+    use crate::play_work::PlayWork;
+
+    #[test]
+    fn a_plays_cost_sums_its_operations_its_routes_work_and_its_pairs() {
+        // 1 + 2 + 30 + 4 + 500 operations, 60 of route work and 7,000 pairs: 7,597; the
+        // searches, the cells and the tick's most are no work of their own and add nothing.
+        let work = |pairs| PlayWork {
+            scripts: ScriptOperations {
+                action: 1,
+                modifier: 2,
+                mode: 30,
+                ai: 4,
+                bot: 500,
+            },
+            routes: RouteWork {
+                work: 60,
+                searches: 9,
+                cells: 90,
+            },
+            pairs,
+            mode_tick_most: 900,
+        };
+        assert_eq!(work(7_000).cost(), 7_597);
+        assert_eq!(work(u64::MAX).cost(), u64::MAX);
     }
 }

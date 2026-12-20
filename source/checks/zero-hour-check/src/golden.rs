@@ -199,6 +199,13 @@ impl Golden {
         Ok(())
     }
 
+    /// Each play's cost, as its pinned work sums it.
+    pub(crate) fn costs(&self) -> BTreeMap<Play, u64> {
+        (self.work.iter())
+            .map(|(&play, work)| (play, work.cost()))
+            .collect()
+    }
+
     /// Whether the run writes the file again, in place of pinning its values.
     pub(crate) fn is_blessing() -> bool {
         PinnedFile::is_blessing()

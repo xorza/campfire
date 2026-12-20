@@ -6,6 +6,7 @@
 //! it writes to `~/zh-package` unless `out` names another directory. `CAMPFIRE_BLESS=1` before
 //! it writes the golden file again of what the run measured.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -157,10 +158,15 @@ pub fn run() -> ExitCode {
 /// new ones are whole, and checks Tournament Desert against the golden file, or, in a run that
 /// blesses, writes the file again; the failures it found.
 fn check(out: &Path, selection: &PlaySelection) -> Result<Vec<CheckFailure>, CheckError> {
+    let pinned = Golden::read();
+    // A run that blesses orders its plays by the file it writes again, where that still reads.
+    let costs = pinned
+        .as_ref()
+        .map_or_else(|_| BTreeMap::new(), Golden::costs);
     let golden = if Golden::is_blessing() {
         None
     } else {
-        Some(Golden::read()?)
+        Some(pinned?)
     };
     let imported = import(out)?;
     let map = MapName::parse(MAP).expect("a map's name");
@@ -177,6 +183,7 @@ fn check(out: &Path, selection: &PlaySelection) -> Result<Vec<CheckFailure>, Che
         measured: Measured::default(),
         failures: Vec::new(),
         selection,
+        costs: &costs,
     };
     // The packages the check loaded are the ones it pins, and the ones its import wrote, so a
     // kept import whose files changed since is caught here.
