@@ -1019,31 +1019,31 @@ ms = 65933
 
 [[missions.usa03]]
 step = "camp"
-ms = 136433
+ms = 138100
 
 [[missions.usa03]]
 step = "freed"
-ms = 162466
+ms = 163666
 
 [[missions.usa03]]
 step = "border"
-ms = 177000
+ms = 178200
 
 [[missions.usa03]]
 step = "second camp"
-ms = 396366
+ms = 431800
 
 [[missions.usa03]]
 step = "crewed"
-ms = 416366
+ms = 451800
 
 [[missions.usa03]]
 step = "stinger"
-ms = 458366
+ms = 485800
 
 [[missions.usa03]]
 step = "won"
-ms = 516166
+ms = 544166
 
 [work.skirmish]
 pairs = 118201
@@ -2134,20 +2134,20 @@ searches = 57643
 cells = 6864021
 
 [work.usa03]
-pairs = 763484
+pairs = 721200
 mode_tick_most = 240454
 
 [work.usa03.scripts]
 action = 0
 modifier = 0
-mode = 1387230501
+mode = 1457763533
 ai = 0
 bot = 0
 
 [work.usa03.routes]
-work = 21747992
-searches = 17489
-cells = 2116441
+work = 18927728
+searches = 16691
+cells = 1261980
 
 [work.drive]
 pairs = 27

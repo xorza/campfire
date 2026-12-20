@@ -17,7 +17,6 @@ use crate::mission_tools::MissionTools;
 use crate::pins::{HZ, MissionSteps};
 
 const BURTON: &str = "americainfantrycolonelburton";
-const FACTORY: &str = "americawarfactory";
 const BARRACKS: &str = "americabarracks";
 
 /// The fighters the map gives the person with Burton, who clear the first camp with him.
@@ -39,12 +38,11 @@ const VEHICLES: [&str; 2] = ["americatankpaladin", "americatankmicrowave"];
 
 /// The person's fighters but Burton: the squad's, those the prisoners bring, those it trains and
 /// those it crews.
-const ARMY: [&str; 7] = [
+const ARMY: [&str; 6] = [
     "americainfantrypathfinder",
     "americavehiclesentrydrone",
     "americainfantryranger",
     "americainfantrymissiledefender",
-    "americatankcrusader",
     "americatankpaladin",
     "americatankmicrowave",
 ];
@@ -70,13 +68,12 @@ const ROUTE: [([i32; 2], [i32; 2]); 7] = [
 ];
 
 /// The play on the USA's third mission, at its easy level, ordered as its player would: once the
-/// intro gives it the input, the factory trains crusaders and the barracks missile defenders, which
-/// the army's infantry needs against the tunnels that fire on it, while Burton's squad clears the
-/// first camp and his charges destroy its buildings, which frees its prisoners and opens the border;
-/// then the army clears the detectors on Burton's way while he walks it hidden, its infantry crews
-/// the second camp's vehicles, which storm the stinger site at the mountain's foot, and Burton
-/// walks up the mountain, where the scripts give the person the victory (campaign.md, A mission
-/// ends by its scripts).
+/// intro gives it the input, the barracks trains missile defenders, which the army's infantry needs
+/// against the tunnels that fire on it, while Burton's squad clears the first camp and his charges
+/// destroy its buildings, which frees its prisoners and opens the border; then the army clears the
+/// detectors on Burton's way while he walks it hidden, its infantry crews the second camp's
+/// vehicles, which storm the stinger site at the mountain's foot, and Burton walks up the mountain,
+/// where the scripts give the person the victory (campaign.md, A mission ends by its scripts).
 #[derive(Debug)]
 pub(crate) struct Usa03Play {
     tools: MissionTools,
@@ -100,9 +97,7 @@ impl Usa03Play {
     /// short ends there.
     const WALK_AGAIN: u64 = HZ * 15;
 
-    /// The crusaders the factory trains and the missile defenders the barracks trains, each
-    /// queued an order a tick.
-    const CRUSADERS: usize = 10;
+    /// The missile defenders the barracks trains, each queued an order a tick.
     const DEFENDERS: usize = 5;
 
     /// The radius round each point of the route the army clears, and how near Burton comes to
@@ -158,15 +153,6 @@ impl Usa03Play {
         play.step();
         play.step_until("the player's input", |play| !MissionTools::input_held(play))?;
         MissionTools::mark(play, &mut steps, "given");
-        let factory = play.first_owned(FACTORY, self.tools.person)?;
-        let train = OrdersDirective::Slot {
-            slot: match_play::slot(packages, FACTORY, "train_americatankcrusader")?,
-            target: ActionTarget::None,
-        };
-        for _ in 0..Self::CRUSADERS {
-            play.order_as(self.tools.person, &[Order::one(factory, train)]);
-            play.step();
-        }
         let barracks = play.first_owned(BARRACKS, self.tools.person)?;
         let defender = OrdersDirective::Slot {
             slot: match_play::slot(packages, BARRACKS, "train_americainfantrymissiledefender")?,

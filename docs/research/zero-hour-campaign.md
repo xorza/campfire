@@ -131,6 +131,17 @@ Read on 2026-12-19 from each map of `MapsZH.big` and from `Team.cpp`, `Player.cp
 - `Team::getRelationship` gives the team's override of the other team, else of the other team's player, else its player's regard: that player's override of the other team, else of its player.
 - An override is one team's instance's, by the id of the other's, and one way.
 
+## `MD_USA03`'s river and the person's base
+
+The map as the import lays it, on its ground plane of x east and z north, with the pathfinding cells the import makes of its cliffs and water as `Pathfinder::classifyMapCell` does, and GeneralsX's `AIPathfind.cpp`, `W3DView.cpp`, `W3DTerrainLogic.cpp` and `CommandXlat.cpp`, read 2026-12-20.
+
+- **A river cuts the play area in two.** Its water runs from the play area's north edge, at x 1,030 to 1,270, south past z −2,700 and west to the area's west edge; a fill of the clear cells within the play area from the west bank at (1015, −2185) reaches 2.6 km² and never the east bank, nor does it with the decks taken as ground. Its cells are water as `isUnderwater` makes them: a corner below the water's height.
+- **Neither bridge crosses it.** The map's two drawn bridges span its western reach, from (949, −2770) to (1049, −3050), whose two banks are both of the west, and a ravine east of it, from (2129, −1750) to (1849, −2480).
+- **Its head lies past every border.** The river rises at z ≈ 280, in the strip north of z 0 that every border the mission switches to leaves out, as each reaches z 0 at most; round its head a clear way joins the two banks.
+- **The person's base stands in that strip.** Its war factory at (1245, 607), barracks at (1311, 525), strategy center at (1204, 444), power plant at (1285, 343) and command center at (1358, 401).
+- **No player reaches it.** The camera keeps to the active boundary (`W3DView::calcCameraAreaConstraints`, from `W3DTerrainLogic::getExtent`), and the key that views the command center only looks there (`viewCommandCenter`); a human's path search examines no cell past the active boundary, which `processPathfindQueue` reads again each pass (`examineNeighboringCells`, `checkCellOutsideExtents`), so a unit the base made finds no way out of it.
+- **Its paradrop never comes.** `Spawn Paradrop Reinforcements`, five Rangers and five Missile Defenders of the person's on easy and normal, is enabled only by `BL Bridge Objective Completed`, which no script enables.
+
 ## The trains
 
 Read on 2026-12-19 from each map of `MapsZH.big`, from `INIZH.big` and from `RailroadGuideAIUpdate.cpp` and its header of GeneralsX.
