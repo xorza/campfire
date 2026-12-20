@@ -58,6 +58,8 @@ pub(crate) fn camera_file(data: &GameDataIni) -> Option<CameraFile> {
         drag_turn: DRAG_TURN,
         zoom_notch: ZOOM_HEIGHT,
         zoom_key: ZOOM_HEIGHT * game_frames::PER_SECOND,
+        // `W3DDisplay::draw` clears each frame to black, a constant of its code.
+        background: [0, 0, 0],
         edge: EDGE,
     }
     .checked()

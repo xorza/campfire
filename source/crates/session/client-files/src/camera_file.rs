@@ -32,6 +32,9 @@ pub struct CameraFile {
     pub zoom_key: f32,
     /// Pixels from the window's edge within which the cursor scrolls it.
     pub edge: f32,
+    /// The color it clears its view to, where nothing draws, in sRGB of 8 bits a channel
+    /// (02-engine-core.md, The camera clears to its background).
+    pub background: [u8; 3],
 }
 
 /// The least and the most height of a camera.
@@ -95,6 +98,7 @@ impl<'de> Deserialize<'de> for CameraFile {
             zoom_notch: f32,
             zoom_key: f32,
             edge: f32,
+            background: [u8; 3],
         }
         let Fields {
             pitch,
@@ -107,6 +111,7 @@ impl<'de> Deserialize<'de> for CameraFile {
             zoom_notch,
             zoom_key,
             edge,
+            background,
         } = Fields::deserialize(deserializer)?;
         let file = Self {
             pitch,
@@ -119,6 +124,7 @@ impl<'de> Deserialize<'de> for CameraFile {
             zoom_notch,
             zoom_key,
             edge,
+            background,
         };
         if file.holds() {
             Ok(file)
@@ -144,7 +150,7 @@ mod tests {
     fn a_camera_reads_only_with_values_a_camera_takes() {
         let text = |pitch: &str, least: &str| {
             format!(
-                "pitch = {pitch}\nyaw = 0.0\nfield_of_view = 50.0\nheight = {{ least = {least}, most = 310.0 }}\nscroll = [700.0, 875.0]\nturn = 3.0\ndrag_turn = 0.01\nzoom_notch = 10.0\nzoom_key = 300.0\nedge = 3.0\n"
+                "pitch = {pitch}\nyaw = 0.0\nfield_of_view = 50.0\nheight = {{ least = {least}, most = 310.0 }}\nscroll = [700.0, 875.0]\nturn = 3.0\ndrag_turn = 0.01\nzoom_notch = 10.0\nzoom_key = 300.0\nedge = 3.0\nbackground = [0, 0, 0]\n"
             )
         };
         let file = Toml::parse::<CameraFile>(&text("37.5", "120.0")).unwrap();
@@ -156,6 +162,7 @@ mod tests {
             }
         );
         assert_eq!(file.edge, 3.0);
+        assert_eq!(file.background, [0, 0, 0]);
         assert_eq!(
             Toml::parse::<CameraFile>(&Toml::write(&file)).unwrap(),
             file
@@ -175,6 +182,10 @@ mod tests {
         assert_eq!(
             refusal(&shipped.replace("edge = 3.0\n", "")),
             "missing field `edge`"
+        );
+        assert_eq!(
+            refusal(&shipped.replace("background = [0, 0, 0]\n", "")),
+            "missing field `background`"
         );
         let click = refusal(&shipped.replace("edge = 3.0\n", "edge = 3.0\nclick = 0.167\n"));
         assert!(click.starts_with("unknown field `click`"), "{click}");

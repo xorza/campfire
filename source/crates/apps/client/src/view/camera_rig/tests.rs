@@ -15,6 +15,7 @@ const SHIPPED: CameraFile = CameraFile {
     zoom_notch: 10.0,
     zoom_key: 300.0,
     edge: 3.0,
+    background: [0, 0, 0],
 };
 /// A click of up to 167 ms, the shipped `Mouse.ini`'s.
 const PRESS: Press = Press {

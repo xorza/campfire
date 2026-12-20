@@ -108,7 +108,8 @@ pub(crate) struct ScreenPoint {
 impl CameraRig {
     /// The camera a package with no camera file has: where the client's camera of old stood,
     /// 24 m above the point in view and 18 m south of it, zooming between 12 m and 24 m, the
-    /// cursor scrolling within 3 pixels of the edge, and a click a press of 0.2 s at most.
+    /// cursor scrolling within 3 pixels of the edge, and a click a press of 0.2 s at most,
+    /// clearing to a dark blue.
     pub(crate) const DEFAULT: CameraFile = CameraFile {
         pitch: 53.130_1,
         yaw: 0.0,
@@ -123,6 +124,7 @@ impl CameraRig {
         zoom_notch: 1.0,
         zoom_key: 12.0,
         edge: 3.0,
+        background: [20, 23, 28],
     };
 
     /// The camera of `file`, looking at `pivot` at its start's yaw and its most height, within
