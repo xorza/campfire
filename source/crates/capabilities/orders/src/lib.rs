@@ -552,12 +552,11 @@ pub mod internals {
             Distance::new(Num::int(meters)).expect("a test's length")
         }
 
-        /// Gives `unit_type` its `retaliate`, of `leash` and `reach` meters.
-        pub fn load_retaliate(world: &mut World, unit_type: UnitType, leash: i64, reach: i64) {
-            let retaliate = Retaliate {
-                leash: Self::meters(leash),
-                reach: Self::meters(reach),
-            };
+        /// Gives `unit_type` its `retaliate`, of `leash` and `reach` times its unit's watch.
+        pub fn load_retaliate(world: &mut World, unit_type: UnitType, [leash, reach]: [Num; 2]) {
+            assert!(leash >= Num::ZERO, "a test's ratio");
+            assert!(reach >= Num::ZERO, "a test's ratio");
+            let retaliate = Retaliate { leash, reach };
             ById::<UnitType, Retaliate>::amend(world, |_, book| book.set(unit_type, retaliate));
         }
     }

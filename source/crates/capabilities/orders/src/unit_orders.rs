@@ -20,7 +20,7 @@ use campfire_units::{
     MoveStep, Owner, RegionBook, TieDriver,
 };
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
-use campfire_vision::{SeenTargets, Sight, TeamSight};
+use campfire_vision::{SeenTargets, TeamSight, Watch};
 
 use crate::acquire::Acquire;
 use crate::attack_move::AttackMove;
@@ -114,10 +114,10 @@ impl UnitOrders {
             TickCommands<'_, '_, OrdersDirective>,
             PlayerRows<'_, '_, PlayerBars>,
         ),
-        (book, scans, sights, index): (
+        (book, scans, watches, index): (
             Res<'_, ActionBook>,
             Res<'_, ById<UnitType, Acquire>>,
-            Option<Res<'_, ById<UnitType, Sight>>>,
+            Option<Res<'_, ById<UnitType, Watch>>>,
             Res<'_, EntityIndex>,
         ),
         (targets, visible): (Targets<'_, '_, S>, SeenTargets<'_, '_, S>),
@@ -291,11 +291,11 @@ impl UnitOrders {
                 }
                 _ => None,
             };
-            // A guard's ranges scale its type's sight, which every role's books hold.
-            let sighted = |unit_type| {
-                sights
+            // A guard's ranges scale its type's watch, which every role's books hold.
+            let watches = |unit_type| {
+                watches
                     .as_ref()
-                    .is_some_and(|sights| sights.get(unit_type).is_some())
+                    .is_some_and(|watches| watches.get(unit_type).is_some())
             };
             let player = order.player_slot;
             // Where an order of a unit at `unit` that names the point `[x, z]` aims: at the point
@@ -387,7 +387,7 @@ impl UnitOrders {
                     }
                 };
                 let guards = |[x, z]: [Num; 2], targets, span| {
-                    match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
+                    match (walks, scans.get(unit_type).is_some() && watches(unit_type)) {
                         (false, _) => Err(OrderDropCause::NoWalker),
                         // With no target to ever take, its guard is the walk to its point
                         // (04-capabilities/control.md, A guard that can take nothing walks to its

@@ -1005,9 +1005,8 @@ impl MapImport {
             .filter(|percent| (1..100).contains(percent) && body.life().is_some())
             .map(|percent| Num::int(i64::from(percent)) / Num::int(100));
         let gain = Self::life_gain(state, body).ok().flatten();
-        let sight = state
-            .sight
-            .map(|range| Scalar::Decimal(Num::int(i64::from(range))));
+        let range =
+            |range: Option<i32>| range.map(|range| Scalar::Decimal(Num::int(i64::from(range))));
         let levels = (state.veterancy > 0 && VeterancyImport::trains(template, body))
             .then(|| Scalar::Int(i64::from(state.veterancy)));
         let track = levels.is_some().then(|| rules.names.veterancy.clone());
@@ -1019,7 +1018,8 @@ impl MapImport {
         let params = [
             (!held.is_empty()).then_some(("modifiers", ModeParam::List(held))),
             gain.map(|gain| (Self::LIFE_GAIN, ModeParam::Value(Scalar::Decimal(gain)))),
-            sight.map(|sight| ("sight", ModeParam::Value(sight))),
+            range(state.sight).map(|sight| ("sight", ModeParam::Value(sight))),
+            range(state.watch).map(|watch| ("watch", ModeParam::Value(watch))),
             wounded.map(|share| ("life", ModeParam::Value(Scalar::Decimal(share)))),
             track.map(|track| ("track", ModeParam::Name(track))),
             levels.map(|levels| ("levels", ModeParam::Value(levels))),

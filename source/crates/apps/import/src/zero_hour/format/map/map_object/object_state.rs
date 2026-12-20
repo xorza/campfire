@@ -26,6 +26,9 @@ pub(crate) struct ObjectState {
     /// How far it clears the shroud in place of its type's, `objectShroudClearingDistance`, at
     /// least 0, as `updateObjValuesFromMapProperties` takes one below for 0.
     pub(crate) sight: Option<i32>,
+    /// How far it watches for enemies in place of its type's, `objectVisualRange`, at least 0, as
+    /// `updateObjValuesFromMapProperties` takes one below for 0.
+    pub(crate) watch: Option<i32>,
     /// Its mood in place of its team's, `objectAggressiveness`, which the editor gives every
     /// object; none for one of another type of value, as `updateObjValuesFromMapProperties` reads
     /// none.
@@ -52,7 +55,6 @@ pub(crate) enum PanelFlag {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ObjectProperty {
     MostHealth,
-    VisionRange,
     Upgrade,
     Script,
 }
@@ -105,7 +107,6 @@ impl Display for ObjectProperty {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::MostHealth => "their most health of none",
-            Self::VisionRange => "their vision range, which their guard reads",
             Self::Upgrade => "their upgrades of a name past what a name holds",
             Self::Script => "their script",
         })
@@ -172,12 +173,14 @@ impl ObjectState {
             };
             return;
         }
-        if key == b"objectShroudClearingDistance" {
-            self.sight = match value {
-                DictValue::Int(range) => Some(range.max(0)),
-                _ => None,
-            };
-            return;
+        let range = |value| match value {
+            DictValue::Int(range) => Some(range.max(0)),
+            _ => None,
+        };
+        match key {
+            b"objectShroudClearingDistance" => return self.sight = range(value),
+            b"objectVisualRange" => return self.watch = range(value),
+            _ => {}
         }
         if key == b"objectMaxHPs" {
             self.most_health = match value {
@@ -186,23 +189,12 @@ impl ObjectState {
             };
             return;
         }
-        // A property at the value the editor gives every object changes nothing.
-        let (property, changes) = match (key, value) {
+        match (key, value) {
             (b"objectInitialHealth", DictValue::Int(percent)) => {
                 self.health_percent = Some(percent);
-                return;
             }
-            (b"objectVeterancy", DictValue::Int(level)) => {
-                self.veterancy = level;
-                return;
-            }
-            (b"objectVisualRange", DictValue::Int(_)) => (ObjectProperty::VisionRange, true),
-            _ => return,
-        };
-        if changes {
-            self.others.insert(property);
-        } else {
-            self.others.remove(&property);
+            (b"objectVeterancy", DictValue::Int(level)) => self.veterancy = level,
+            _ => {}
         }
     }
 }

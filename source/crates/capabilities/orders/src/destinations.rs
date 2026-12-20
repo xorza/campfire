@@ -8,11 +8,12 @@ use campfire_actions::{
 use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_geometry::Placed;
-use campfire_math::{Distance, Vec3};
+use campfire_math::{Distance, Num, Vec3};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::UnitStats;
 use campfire_units::{Acting, Body, Dead, OnWings, Owner, StatusTags, UnitSight, Walk, WalkGoal};
 use campfire_values::{ActionId, Team, UnitType};
+use campfire_vision::Watch;
 
 use crate::attack_move::AttackMove;
 use crate::retaliate::Retaliate;
@@ -56,7 +57,7 @@ impl Destinations {
                 (&ActionSlots, &mut ActionProgress),
                 (Option<Walk>, Option<&mut AttackMove>),
                 (Option<&Body>, Option<&StatusTags>, Option<&UnitStats>),
-                (Option<&UnitStance>, Option<&Owner>),
+                (Option<&UnitStance>, Option<&Owner>, Option<&Watch>),
             ),
             (Without<Dead>, Acting),
         >,
@@ -76,7 +77,7 @@ impl Destinations {
                 (slots, mut progress),
                 (mut walk, attack_move),
                 (body, status, stats),
-                (stance, owner),
+                (stance, owner, watch),
             )) = chasers.get_mut(entity)
             else {
                 continue;
@@ -110,15 +111,18 @@ impl Destinations {
             // unit walks back by an attack-move (04-capabilities/control.md, A retaliation's target
             // is chased to its leash).
             if let Some(TargetSource::Retaliation { from, until }) = progress.target_source() {
-                let retaliate = retaliates.get(*unit_type);
+                let watch = watch.map_or(Num::ZERO, |watch| watch.range());
+                let bounds = retaliates
+                    .get(*unit_type)
+                    .map(|retaliate| retaliate.bounds(watch));
                 let past = |bound: Distance, at: Vec3| {
                     !metric.reaches(Placed::point(from), bound, Placed::point(at))
                 };
                 let ended = now >= until
                     || aimed.is_none_or(|(unit, _)| {
-                        retaliate.is_some_and(|retaliate| past(retaliate.reach, unit.position))
+                        bounds.is_some_and(|bounds| past(bounds.reach, unit.position))
                     })
-                    || retaliate.is_some_and(|retaliate| past(retaliate.leash, position.get()));
+                    || bounds.is_some_and(|bounds| past(bounds.leash, position.get()));
                 if ended {
                     progress.set_attack_target(None, &mut indexes.of(id, entity));
                     if let Some(walk) = &mut walk {

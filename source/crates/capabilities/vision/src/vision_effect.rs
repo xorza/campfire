@@ -13,10 +13,12 @@ use campfire_values::{Team, UnitType};
 use crate::error::TooManyReveals;
 use crate::explored_cells::ExploredCells;
 use crate::own_sight::OwnSight;
+use crate::own_watch::OwnWatch;
 use crate::refused_reveals::RefusedReveals;
 use crate::reveals::{Reveal, RevealArea, RevealLasts, Reveals};
 use crate::sight::Sight;
 use crate::vision_book::VisionBook;
+use crate::watch::Watch;
 
 /// A change to what the teams see that a call queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,9 @@ pub(crate) enum VisionEffect {
     /// `unit` seeing `sight` in place of its type's sight (04-capabilities/vision.md, A call may
     /// give a unit its own sight).
     OwnSight { unit: StableId, sight: Sight },
+    /// `unit` watching to `watch` in place of its type's watch (04-capabilities/vision.md, A unit
+    /// watches to its own range).
+    OwnWatch { unit: StableId, watch: Watch },
 }
 
 impl Effect for VisionEffect {
@@ -67,6 +72,7 @@ impl Effect for VisionEffect {
                 reveal_range,
             } => Self::disguise(world, [unit, of], reveal_range),
             Self::OwnSight { unit, sight } => Self::own_sight(world, unit, sight),
+            Self::OwnWatch { unit, watch } => Self::own_watch(world, unit, watch),
         }
     }
 }
@@ -126,6 +132,21 @@ impl VisionEffect {
             Sight::new(range).expect("a scaled sight is at least 0")
         });
         world.entity_mut(unit).insert((OwnSight(sight), seen));
+    }
+
+    fn own_watch(world: &mut World, unit: StableId, watch: Watch) {
+        let Some(unit) = world.resource::<EntityIndex>().get(unit) else {
+            return;
+        };
+        let book = world.get_resource::<StatBook>();
+        let stats = world.get::<UnitStats>(unit);
+        let scaled = book
+            .zip(stats)
+            .and_then(|(book, stats)| book.sight(stats.values(), watch.range()));
+        let watching = scaled.map_or(watch, |range| {
+            Watch::new(range).expect("a scaled watch is at least 0")
+        });
+        world.entity_mut(unit).insert((OwnWatch(watch), watching));
     }
 
     // A unit that died since its call takes no disguise; one of a unit gone, none either. A

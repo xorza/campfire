@@ -9,8 +9,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::shown_range_data::ShownRangeData;
 use crate::sight::Sight;
 use crate::spy_data::SpyData;
+use crate::watch::Watch;
 
-/// A unit type's `vision` section: how far it sees, in meters, how far it detects when its tags
+/// A unit type's `vision` section: how far it sees, in meters, how far it watches for enemies
+/// (04-capabilities/vision.md, A unit watches to its own range), how far it detects when its tags
 /// detect, its sight when it names none (04-capabilities/vision.md, A detector has its own range),
 /// the tag of the hidden units it detects alone, every one when it names none
 /// (04-capabilities/vision.md, A detector may detect mines alone), and how every other group sees
@@ -20,6 +22,8 @@ use crate::spy_data::SpyData;
 pub struct VisionData {
     #[serde(rename = "sight_range")]
     pub sight: Sight,
+    #[serde(rename = "watch_range", skip_serializing_if = "Option::is_none")]
+    pub watch: Option<Watch>,
     #[serde(rename = "detect_range", skip_serializing_if = "Option::is_none")]
     pub detect: Option<Distance>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -38,6 +42,8 @@ impl<'de> Deserialize<'de> for VisionData {
         struct Fields {
             sight_range: Num,
             #[serde(default)]
+            watch_range: Option<Num>,
+            #[serde(default)]
             detect_range: Option<Distance>,
             #[serde(default)]
             detects: Option<DeclaredName>,
@@ -49,8 +55,17 @@ impl<'de> Deserialize<'de> for VisionData {
         let fields = Fields::deserialize(deserializer)?;
         let sight = Sight::new(fields.sight_range)
             .ok_or_else(|| D::Error::custom("a sight range is a number that is not negative"))?;
+        let watch = fields
+            .watch_range
+            .map(|range| {
+                Watch::new(range).ok_or_else(|| {
+                    D::Error::custom("a watch range is a number that is not negative")
+                })
+            })
+            .transpose()?;
         Ok(Self {
             sight,
+            watch,
             detect: fields.detect_range,
             detects: fields.detects,
             shown: fields.shown,

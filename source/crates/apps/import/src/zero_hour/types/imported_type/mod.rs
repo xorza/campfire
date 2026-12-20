@@ -22,7 +22,7 @@ use campfire_units::{
     BodyShape, CollisionData, LifespanData, TypeTagsData, VariationData, VariationsData,
 };
 use campfire_values::{EngineStat, FilterTag, Stat, TagFilterData};
-use campfire_vision::{ShownRangeData, Sight, VisionData};
+use campfire_vision::{ShownRangeData, Sight, VisionData, Watch};
 
 use crate::zero_hour::error::TypeError;
 use crate::zero_hour::format::game_float;
@@ -730,31 +730,29 @@ impl ImportedType {
     }
 
     /// The `retaliate` of `object`, by `ai`'s factors of a human player's guard, which `drives`
-    /// tells: of a type of an AI module that drives and answers, its leash its `VisionRange` times
-    /// `GuardInnerModifierHuman`, and its target's reach that and its range times
-    /// `GuardOuterModifierHuman`, each in the game's `f32`, as `GuardRetaliateExitConditions`
-    /// bounds the chase (`AIGuardRetaliateMachine::getStdGuardRange`); none for another, or with no
-    /// factor of `AIData`.
+    /// tells: of a type of an AI module that drives and answers, its leash `GuardInnerModifierHuman`
+    /// of its watch, and its target's reach that and `GuardOuterModifierHuman` of it, as
+    /// `GuardRetaliateExitConditions` bounds the chase by the unit's `VisionRange`
+    /// (`AIGuardRetaliateMachine::getStdGuardRange`); none for another, one that sees nothing,
+    /// whose watch the engine holds none of, as its bounds of none end its chase as it starts, or
+    /// with no factor of `AIData`, and an error for a factor below 0.
     fn retaliating(
         object: &IniObject,
         ai: HumanAi,
         drives: bool,
     ) -> Result<Option<RetaliatePatch>, TypeError> {
-        let answers = object.fight().ai && drives && object.may_retaliate();
+        let answers = object.fight().ai && drives && object.may_retaliate() && object.sees();
         let (Some(inner), Some(outer), true) = (ai.inner, ai.outer, answers) else {
             return Ok(None);
         };
-        let vision = object.vision_range();
-        let leash = vision * inner;
-        let reach = vision * outer + leash;
-        // A length below 0 is no length the engine holds, as a number past its bound is none.
-        let length = |value: f32| {
-            let meters = game_float::to_num(value).ok();
-            meters.and_then(Distance::new).ok_or(TypeError::Number)
+        // A ratio below 0 is no ratio the engine holds.
+        let ratio = |value: f32| num(value).ok().filter(|ratio| *ratio >= Num::ZERO);
+        let (Some(leash), Some(outer)) = (ratio(inner), ratio(outer)) else {
+            return Err(TypeError::Number);
         };
         Ok(Some(RetaliatePatch {
-            leash: Some(length(leash)?),
-            reach: Some(length(reach)?),
+            leash: Some(leash),
+            reach: Some(leash.checked_add(outer).ok_or(TypeError::Number)?),
         }))
     }
 
@@ -870,7 +868,8 @@ impl ImportedType {
         })
     }
 
-    /// The sight of `object`, of its range that clears the shroud, shown to the others within its
+    /// The sight of `object`, of its range that clears the shroud, its watch its `VisionRange`
+    /// (09-zero-hour.md, A type watches by its `VisionRange`), shown to the others within its
     /// `ShroudRevealToAllRange` above 0 while neither hiding nor constructing (09-zero-hour.md,
     /// `ShroudRevealToAllRange` shows its object); none for one of no range above 0, which
     /// reveals nothing, nor shows it, as `Object::look` skips both.
@@ -880,6 +879,7 @@ impl ImportedType {
         }
         let sight =
             Sight::new(num(object.sight_range())?).expect("a range above 0 is no negative sight");
+        let watch = Watch::new(num(object.vision_range())?).ok_or(TypeError::Number)?;
         let shown = object.reveal_to_all_range();
         let shown = if shown > 0.0 {
             let range = Distance::new(num(shown)?).expect("a range above 0 is a distance");
@@ -892,6 +892,7 @@ impl ImportedType {
         };
         Ok(Some(VisionData {
             sight,
+            watch: Some(watch),
             detect: None,
             detects: None,
             shown,

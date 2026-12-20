@@ -14,21 +14,33 @@ use campfire_math::{Num, Vec3};
 use campfire_names::MatchNames;
 use campfire_orders::{ModeRetaliationData, Orders, RetaliateData};
 use campfire_sim::internals::SimWorldInternals;
-use campfire_sim::{Position, StableId};
+use campfire_sim::{Capability, Position, StableId};
 use campfire_units::internals::Spawn;
 use campfire_units::{Destination, Life, UnitTypeCore, Units};
 use campfire_values::{DeathKind, FilterData, Rank, Team, UnitType};
+use campfire_vision::Watch;
 
 use crate::combatant;
-use crate::orders::{armed, meter, orders_match};
+use crate::orders::{armed, meter};
+
+/// The capabilities of a retaliation's match: an orders match's, and vision, whose watch its bounds
+/// scale.
+const RETALIATED: [Capability; 5] = [
+    Capability::Stats,
+    Capability::Combat,
+    Capability::Navigation,
+    Capability::Vision,
+    Capability::Orders,
+];
 
 /// A chase of 1,000 ms: 30 ticks at the tests' 30 a second.
 const CHASE_MS: u64 = 1000;
 
 /// A match of the mode's `[retaliation]` of every enemy within 20 m, its allies within 10 m
-/// answering for `CHASE_MS`, and its types: one that answers with a weapon of 2 m at every enemy,
-/// walking a meter a tick, of `leash` and `reach`; one alike that does not answer; one that
-/// answers with a weapon at its allies alone; and an aggressor.
+/// answering for `CHASE_MS`, and its types, each of a watch of `watch` meters: one that answers
+/// with a weapon of 2 m at every enemy, walking a meter a tick, of `leash` and `reach` times its
+/// watch; one alike that does not answer; one that answers with a weapon at its allies alone; and
+/// an aggressor.
 struct Scene {
     game: Match,
     answers: UnitType,
@@ -38,12 +50,16 @@ struct Scene {
 }
 
 impl Scene {
-    fn new([leash, reach]: [i64; 2]) -> Self {
-        let mut game = orders_match();
+    fn new(watch: i64, ratios: [i64; 2]) -> Self {
+        let mut game = Match::builder(&RETALIATED).players(2).build();
+        Combat::load_weapon_stats(&mut game);
+        let ratios = ratios.map(Num::int);
+        let watch = Watch::new(Num::int(watch)).unwrap();
         Orders::load_retaliation(&mut game, "enemies", [20, 10], CHASE_MS);
         let weapon = combatant(100, 2, 1, 30, 10);
         let answers = armed(&mut game, weapon.clone(), Some(meter()));
-        Orders::load_retaliate(&mut game, answers, leash, reach);
+        Orders::load_retaliate(&mut game, answers, ratios);
+        Units::give_type(&mut game, answers, watch);
         let silent = armed(&mut game, weapon, Some(meter()));
         let unarmed = Units::load_next_type(&mut game, &UnitTypeCore::default());
         Units::give_type(&mut game, unarmed, Life::full(Num::int(100)));
@@ -57,7 +73,8 @@ impl Scene {
         let heal = Combat::add_weapon(&mut game, heal);
         let slots = ActionSlots::new([(heal, SlotKind::new(0), Rank::new(1))]);
         Units::give_type(&mut game, unarmed, slots);
-        Orders::load_retaliate(&mut game, unarmed, leash, reach);
+        Orders::load_retaliate(&mut game, unarmed, ratios);
+        Units::give_type(&mut game, unarmed, watch);
         let aggressor = armed(&mut game, combatant(1000, 30, 1, 30, 10), None);
         Self {
             game,
@@ -89,7 +106,7 @@ impl Scene {
 /// One that dies of its hit still calls, and one struck from past 20 m calls none.
 #[test]
 fn a_damaged_unit_calls_its_idle_allies_within_the_radius_that_may_hit_its_aggressor() {
-    let mut scene = Scene::new([30, 40]);
+    let mut scene = Scene::new(10, [3, 4]);
     let damaged = scene.spawn(scene.answers, 0, 0);
     let near = scene.spawn(scene.answers, 5, 0);
     let far = scene.spawn(scene.answers, 12, 0);
@@ -156,27 +173,33 @@ fn a_damaged_unit_calls_its_idle_allies_within_the_radius_that_may_hit_its_aggre
 
 /// A retaliation ends at its time, past its reach and past its leash, each apart, and its unit
 /// walks back to where it stood; a save and a restore keep its point and its tick. Each unit chases
-/// an enemy, a meter a tick: one of a leash of 30 m and a reach of 40 m at an enemy 1 m off, in its
-/// weapon's reach, drops it in tick 30; one of a leash of 3 m at an enemy 10 m off drops it as it
-/// stands past 3 m, at x = 104 after tick 3, in tick 4; one of a reach of 5 m at an enemy 10 m off
-/// drops it in tick 0.
+/// an enemy, a meter a tick, its bounds its type's ratios of its watch (04-capabilities/control.md,
+/// A retaliation's bounds scale its unit's watch): one of a watch of 10 m, of a leash of 3 × 10 =
+/// 30 m and a reach of 4 × 10 = 40 m, at an enemy 1 m off, in its weapon's reach, drops it in tick
+/// 30; one of a watch of 3 m, of a leash of 1 × 3 = 3 m, at an enemy 10 m off drops it as it stands
+/// past 3 m, at x = 104 after tick 3, in tick 4; one of a watch of 1 m, of a reach of 5 × 1 = 5 m,
+/// at an enemy 10 m off drops it in tick 0.
 #[test]
 fn a_retaliation_ends_at_its_time_its_leash_and_its_reach_and_its_unit_walks_back() {
-    let units =
-        [([30, 40], 0, 1), ([3, 40], 100, 10), ([30, 5], 200, 10)].map(|(bounds, x, off)| {
-            let mut scene = Scene::new(bounds);
-            let unit = scene.spawn(scene.answers, x, 0);
-            let enemy = scene.spawn(scene.aggressor, x + off, 1);
-            let from = Vec3::from((x, 0, 0));
-            let target = AttackTarget::retaliated(enemy, from, Tick::new(30));
-            ProgressDues::change_unit(&mut scene.game, unit, |progress, dues| {
-                progress.set_attack_target(Some(target), dues);
-            });
-            // A save and a restore keep the retaliation's point and tick.
-            let progress = *scene.game.part::<ActionProgress>(unit);
-            assert!(Binary::decodes_again(&progress));
-            (scene, unit, from)
+    let units = [
+        (10, [3, 4], 0, 1),
+        (3, [1, 14], 100, 10),
+        (1, [30, 5], 200, 10),
+    ]
+    .map(|(watch, ratios, x, off)| {
+        let mut scene = Scene::new(watch, ratios);
+        let unit = scene.spawn(scene.answers, x, 0);
+        let enemy = scene.spawn(scene.aggressor, x + off, 1);
+        let from = Vec3::from((x, 0, 0));
+        let target = AttackTarget::retaliated(enemy, from, Tick::new(30));
+        ProgressDues::change_unit(&mut scene.game, unit, |progress, dues| {
+            progress.set_attack_target(Some(target), dues);
         });
+        // A save and a restore keep the retaliation's point and tick.
+        let progress = *scene.game.part::<ActionProgress>(unit);
+        assert!(Binary::decodes_again(&progress));
+        (scene, unit, from)
+    });
     let ended = units.map(|(mut scene, unit, from)| {
         let mut ended = None;
         for tick in 0..40 {
@@ -198,8 +221,8 @@ fn a_retaliation_ends_at_its_time_its_leash_and_its_reach_and_its_unit_walks_bac
 
 #[test]
 fn a_retaliations_lengths_read_from_0_and_a_negative_one_names_its_field() {
-    // The mode's rule and a type's read their lengths as distances, so a negative one fails as
-    // it is read, at its field's line, and 0 reads.
+    // The mode's rule reads its lengths as distances, so a negative one fails as it is read, at its
+    // field's line, and 0 reads; a type's ratios read as numbers, whose sign its book checks.
     let refused = |line: usize, field: &str, column: usize, written: &str| {
         let gap = " ".repeat(column - 1);
         let under = "^".repeat(written.len() + 2);
@@ -223,10 +246,8 @@ fn a_retaliations_lengths_read_from_0_and_a_negative_one_names_its_field() {
     let unit = |leash: &str, reach: &str| {
         let text = format!("leash = \"{leash}\"\nreach = \"{reach}\"\n");
         Toml::parse::<RetaliateData>(&text)
-            .map(|data| (data.leash.get(), data.reach.get()))
+            .map(|data| (data.leash, data.reach))
             .map_err(|error| error.to_string())
     };
-    assert_eq!(unit("0", "7"), Ok((Num::ZERO, Num::int(7))));
-    assert_eq!(unit("-1", "7"), refused(1, "leash", 9, "-1"));
-    assert_eq!(unit("3", "-7"), refused(2, "reach", 9, "-7"));
+    assert_eq!(unit("0", "7.5"), Ok((Num::ZERO, Num::int(15) / 2)));
 }

@@ -7,10 +7,13 @@ use campfire_stats::{StatBook, UnitStats};
 use campfire_values::UnitType;
 
 use crate::own_sight::OwnSight;
+use crate::own_watch::OwnWatch;
 use crate::sight::Sight;
+use crate::watch::Watch;
 
-/// Each unit's sight, its own or its type's, as its stats scale it (04-capabilities/vision.md, A
-/// stat scales a unit's sight; 04-capabilities/vision.md, A call may give a unit its own sight).
+/// Each unit's sight and watch, its own or its type's, as its stats scale them
+/// (04-capabilities/vision.md, A stat scales a unit's sight; 04-capabilities/vision.md, A call may
+/// give a unit its own sight; 04-capabilities/vision.md, A unit watches to its own range).
 #[derive(Debug)]
 pub(crate) struct SightScales;
 
@@ -35,6 +38,28 @@ impl SightScales {
             let range = book.sight(stats.values(), base.range());
             let range = range.expect("installed in a mode that declares a sight scale");
             sight.set_if_neq(Sight::new(range).expect("a scaled sight is at least 0"));
+        }
+    }
+
+    /// Writes the watch of each unit whose stats or own watch changed, as `scale` writes its
+    /// sight.
+    pub(crate) fn scale_watches(
+        (book, watches): (Res<'_, StatBook>, Res<'_, ById<UnitType, Watch>>),
+        mut units: Query<
+            '_,
+            '_,
+            (&UnitType, &UnitStats, Option<&OwnWatch>, &mut Watch),
+            (Or<(Changed<UnitStats>, Changed<OwnWatch>)>, Allow<Disabled>),
+        >,
+    ) {
+        for (&unit_type, stats, own, mut watch) in &mut units {
+            let base = own
+                .map(|&OwnWatch(own)| own)
+                .or_else(|| watches.get(unit_type).copied());
+            let base = base.expect("a unit of a watch has its own or its type's");
+            let range = book.sight(stats.values(), base.range());
+            let range = range.expect("installed in a mode that declares a sight scale");
+            watch.set_if_neq(Watch::new(range).expect("a scaled watch is at least 0"));
         }
     }
 }

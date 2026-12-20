@@ -10,6 +10,7 @@ use crate::sight::Sight;
 use crate::vision_column::VisionColumn;
 use crate::vision_data::VisionData;
 use crate::vision_effect::VisionEffect;
+use crate::watch::Watch;
 
 /// The script API and data of `vision` beside the queries the view answers: the sight range, the
 /// reveal, and the hidden and detects tag properties.
@@ -55,6 +56,20 @@ impl VisionApi {
                 ctx.queue(VisionEffect::OwnSight {
                     unit: unit.id,
                     sight,
+                })
+            },
+        )
+        .call(
+            MemberDecl::call(
+                "set_watch",
+                &[&["unit", "range"]],
+                "gives `unit` a watch of `range` in meters in place of its type's, the range its guard's and its retaliation's ranges scale, which its stats scale as they scale its type's, from this tick's Vision stage",
+            ),
+            |ctx: &mut Ctx, unit: Unit, range: Distance| {
+                let watch = Watch::new(range.get()).expect("a distance is no negative watch");
+                ctx.queue(VisionEffect::OwnWatch {
+                    unit: unit.id,
+                    watch,
                 })
             },
         )

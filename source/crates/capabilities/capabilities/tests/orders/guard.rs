@@ -6,13 +6,13 @@ use campfire_capabilities::internals::AbilitiesFixtures;
 use campfire_declarations::ById;
 use campfire_units::StatusTags;
 use campfire_values::Number;
-use campfire_vision::Sight;
+use campfire_vision::Watch;
 
 use crate::abilities::effect;
 
 use super::*;
 
-/// The capabilities of a guard's match: an orders match's, and vision, whose sight a guard's
+/// The capabilities of a guard's match: an orders match's, and vision, whose watch a guard's
 /// ranges scale.
 const GUARDED: [Capability; 5] = [
     Capability::Stats,
@@ -32,9 +32,9 @@ const SWEPT: [Capability; 6] = [
     Capability::Abilities,
 ];
 
-/// A guard's match: a guard of team 0 at the origin, walking a meter a tick, of sight 2 m and a
+/// A guard's match: a guard of team 0 at the origin, walking a meter a tick, of a watch of 2 m and a
 /// weapon of 1 m that deals nothing, so its target lives, scanning each 100 ms for enemies, and
-/// enemy dummies of team 1. With `[guard]`, its inner range is 2 sights, 4 m, its outer 3, 6 m,
+/// enemy dummies of team 1. With `[guard]`, its inner range is 2 watches, 4 m, its outer 3, 6 m,
 /// it chases 300 ms, 9 ticks at the tests' 30 a second, and scans each 100 ms, 3 ticks, at its
 /// point and each 200 ms, 6 ticks, on its way back.
 #[derive(Debug)]
@@ -54,15 +54,15 @@ struct Books {
 }
 
 impl Books {
-    fn load(guarded: bool, sight: bool) -> Self {
+    fn load(guarded: bool, watch: bool) -> Self {
         let mut game = Match::builder(&GUARDED).players(2).build();
         Combat::load_weapon_stats(&mut game);
         if guarded {
             Orders::load_guard(&mut game, [Num::int(2), Num::int(3)], [300, 100, 200]);
         }
         let guard = armed(&mut game, combatant(100, 1, 1, 5, 0), Some(meter()));
-        if sight {
-            Units::give_type(&mut game, guard, Sight::new(Num::int(2)).unwrap());
+        if watch {
+            Units::give_type(&mut game, guard, Watch::new(Num::int(2)).unwrap());
         }
         Orders::load_acquire(&mut game, guard, 100, &["enemies"]);
         let dummy = armed(&mut game, still_target(100), None);
@@ -71,12 +71,12 @@ impl Books {
 }
 
 impl Post {
-    fn place(guarded: bool, sight: bool, enemies: &[(i32, i32, i32)]) -> Self {
+    fn place(guarded: bool, watch: bool, enemies: &[(i32, i32, i32)]) -> Self {
         let Books {
             mut game,
             guard,
             dummy,
-        } = Books::load(guarded, sight);
+        } = Books::load(guarded, watch);
         let guard = Spawn::of(guard, (0, 0, 0))
             .team(Team::new(0))
             .owner(PlayerSlot::new(0))
@@ -298,7 +298,7 @@ fn a_guard_drops_for_a_mode_of_none_or_a_still_unit_and_any_other_order() {
 }
 
 #[test]
-fn a_guard_of_a_unit_with_no_sight_or_no_scan_walks_to_its_point_and_keeps_none() {
+fn a_guard_of_a_unit_with_no_watch_or_no_scan_walks_to_its_point_and_keeps_none() {
     // Beside a guard of both, each ordered from the origin to x = 3: all walk there, a meter a
     // tick, and the guard of both alone keeps its post and takes the enemy at 5 m.
     let Books {
@@ -309,7 +309,7 @@ fn a_guard_of_a_unit_with_no_sight_or_no_scan_walks_to_its_point_and_keeps_none(
     let blind = armed(&mut game, combatant(100, 1, 1, 5, 0), Some(meter()));
     Orders::load_acquire(&mut game, blind, 100, &["enemies"]);
     let idle = armed(&mut game, combatant(100, 1, 1, 5, 0), Some(meter()));
-    Units::give_type(&mut game, idle, Sight::new(Num::int(2)).unwrap());
+    Units::give_type(&mut game, idle, Watch::new(Num::int(2)).unwrap());
     let units = [(whole, 0), (blind, 2), (idle, 4)].map(|(unit_type, z)| {
         Spawn::of(unit_type, (0, 0, z))
             .team(Team::new(0))
@@ -343,7 +343,7 @@ fn a_guard_of_a_unit_with_no_sight_or_no_scan_walks_to_its_point_and_keeps_none(
 
 #[test]
 fn a_sweep_takes_what_lies_within_its_reach_of_its_point_and_ends_back_there_once_clear() {
-    // A guard of sight 5 m, of no `[guard]`, casts a sweep of 4 m about x = 10, scanning each
+    // A guard of a watch of 5 m, of no `[guard]`, casts a sweep of 4 m about x = 10, scanning each
     // 100 ms, 3 ticks; an enemy stands at x = 13, within the reach, and one at x = 15, past it.
     let mut game = Abilities::match_of(ScriptLimits::ROOMY, &SWEPT);
     Combat::load_weapon_stats(&mut game);
@@ -357,7 +357,7 @@ fn a_sweep_takes_what_lies_within_its_reach_of_its_point_and_ends_back_there_onc
     };
     let sweeping = Abilities::load_weapon(&mut game, "sweep", &data);
     let guard = armed(&mut game, combatant(100, 1, 1, 5, 100), Some(meter()));
-    Units::give_type(&mut game, guard, Sight::new(Num::int(5)).unwrap());
+    Units::give_type(&mut game, guard, Watch::new(Num::int(5)).unwrap());
     Orders::load_acquire(&mut game, guard, 100, &["enemies"]);
     let weapon = game
         .resource::<ById<UnitType, ActionSlots>>()

@@ -130,6 +130,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `set_tally_counting` | `(tally: text, counting: bool)`, `tally` a tally | mode | core | since 1.0 | sets whether `tally`, one of the mode's of units made, lost or killed, counts from now on, its count so far kept; one of gains fails the call |
 | `set_target_priority` | `(set: int, type: text, priority: int)`, `type` a unit type | mode | orders | since 1.0 | the units of `type` take `priority` in the set of target priorities `set`, from 0 to 255: a scan of a unit of the set takes the greatest priority, less a point each step of the mode's `[target_priority]` of its distance, but at least 1, never one of 0 |
 | `set_volume` | `(part: MixPart, volume: Num)`, `part` a `MixPart` | mode | core | since 1.0 | sets what the sounds of `part` play at to `volume`, 0 or more, times their own, 1 as the match starts |
+| `set_watch` | `(unit: Unit, range: Num)` | every role of the sim | vision | since 1.0 | gives `unit` a watch of `range` in meters in place of its type's, the range its guard's and its retaliation's ranges scale, which its stats scale as they scale its type's, from this tick's Vision stage |
 | `set_wreck_times` | `(stay_ms: int, sink_ms: int)` | mode | core | since 1.0 | each wreck thrown from now on that would stay a time of its look's stays `stay_ms`, then sinks for `sink_ms` and is gone, each 0 or more; a piece that goes as it rests keeps its own |
 | `shake` | `(strength: Num)` or `(strength: Num, at: Vector)` | mode | core | since 1.0 | shakes every player's view, as an effect's shake of `strength` world units does, at the place `at`, or whole wherever each player looks |
 | `show_caption` | `(caption: text, ms: ms)`, `caption` a caption | mode | core | since 1.0 | shows every player `caption`, a message of the mode's text it declares, for `ms` milliseconds, in place of any |
@@ -813,6 +814,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | Field | Capability | Status |
 | --- | --- | --- |
 | `sight_range` | vision | since 1.0 |
+| `watch_range` | vision | since 1.0 |
 | `detect_range` | vision | since 1.0 |
 | `detects` | vision | since 1.0 |
 | `shown` | vision | since 1.0 |

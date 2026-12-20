@@ -1383,12 +1383,13 @@ fn a_type_of_an_ai_module_that_drives_retaliates_by_its_vision_range() {
     };
     // No factor of `AIData`, no retaliation.
     assert_eq!(of(&rules, "Tank"), None);
-    // The tank's leash is 150 × 1.8 = 270, and its target's reach 150 × 2.2 + 270 = 600, each
-    // exact in the game's `f32`; an immobile one and one of no AI module answer none.
+    // The tank's leash is 1.8 of its watch, and its target's reach 1.8 + 2.2 = 4 of it, each of
+    // the game's `f32`; an immobile one and one of no AI module answer none.
     rules.ai.read(AI_DATA.as_bytes()).unwrap();
+    let [inner, outer] = [1.8_f32, 2.2].map(|ratio| game_float::to_num(ratio).unwrap());
     let tank = RetaliatePatch {
-        leash: Distance::new(Num::int(270)),
-        reach: Distance::new(Num::int(600)),
+        leash: Some(inner),
+        reach: Some(inner + outer),
     };
     assert_eq!(of(&rules, "Tank"), Some(tank));
     assert_eq!(of(&rules, "Fixed"), None);

@@ -96,10 +96,16 @@ pub enum RetaliationError {
     /// The chase is too long to count in ticks.
     #[error("retaliation's chase: {0}")]
     Time(#[from] TimeTooLarge),
+    /// A ratio of the unit's watch is below 0.
+    #[error("a retaliation's ratio is at least 0")]
+    Negative,
     /// The type has no weapon to answer with.
     #[error("a type that retaliates has a weapon")]
     NoWeapon,
     /// The type does not walk, so it cannot chase.
     #[error("a type that retaliates walks")]
     NoWalk,
+    /// The type has no watch to bound its chase by.
+    #[error("a type that retaliates watches")]
+    NoWatch,
 }

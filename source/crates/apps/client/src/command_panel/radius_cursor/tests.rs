@@ -6,7 +6,7 @@ use campfire_math::Num;
 use campfire_orders::{GuardBook, GuardTargets, Orders};
 use campfire_sim::{IdAllocator, MatchRate};
 use campfire_values::{ActionId, UnitType};
-use campfire_vision::Sight;
+use campfire_vision::Watch;
 
 use crate::command_panel::aimed_command::{AimedCommand, PointCommand};
 use crate::command_panel::radius_cursor::RadiusCursor;
@@ -43,16 +43,16 @@ fn an_aimed_cast_or_guard_shows_its_decal_in_place_of_the_aim_before() {
     assert_eq!(shown(world, cast(scan)), [0.0; 0]);
     let attack_move = AimedCommand::Point(PointCommand::AttackMove);
     assert_eq!(shown(world, attack_move), [0.0; 0]);
-    // A guard's decal is the mode's inner ratio of 1.5 of the sight of the selection's first
-    // unit, of a type that sees 100 m: 150 m; of no selection, of a type of no sight, or of a
-    // mode of no guard, none.
+    // A guard's decal is the mode's inner ratio of 1.5 of the watch of the selection's first
+    // unit, of a type that watches to 100 m: 150 m; of no selection, of a type of no watch, or of
+    // a mode of no guard, none.
     let guard = AimedCommand::Point(PointCommand::Guard(GuardTargets::All));
     world.insert_resource(MatchRate::new(30.try_into().unwrap()));
     world.insert_resource(GuardBook::default());
     Orders::load_guard(world, [Num::int(3) / 2, Num::int(2)], [1000; 3]);
-    let mut sights = ByIdBuilder::default();
-    sights.set(UnitType::new(0), Sight::new(Num::int(100)).unwrap());
-    world.insert_resource(sights.build());
+    let mut watches = ByIdBuilder::default();
+    watches.set(UnitType::new(0), Watch::new(Num::int(100)).unwrap());
+    world.insert_resource(watches.build());
     let [seer, blind] = [UnitType::new(0), UnitType::new(1)];
     let [first, second] = [ids.allocate(), ids.allocate()];
     world.spawn((first, seer));

@@ -191,6 +191,14 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
         MODE,
         |problem| rule_at(problem, &unit_type("tower"), &RetaliationError::NoWalk),
     ),
+    // A retaliation's ratios of its unit's watch are at least 0 (04-capabilities/control.md, A
+    // retaliation's bounds scale its unit's watch).
+    Flaw::of(
+        UNITS,
+        Edit::Set("units.wolf.retaliate", r#"{ leash = "1", reach = "-2" }"#),
+        MODE,
+        |problem| rule_at(problem, &unit_type("wolf"), &RetaliationError::Negative),
+    ),
     // A guard's ratios are at least 0, the outer at least the inner (04-capabilities/control.md,
     // The mode's `[guard]` gives its numbers).
     Flaw::of(

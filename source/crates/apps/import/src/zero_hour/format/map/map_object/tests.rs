@@ -1,7 +1,7 @@
 use super::*;
 use crate::zero_hour::format::look_conditions::LookConditions;
 use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
-use crate::zero_hour::format::map::map_object::object_state::{ObjectProperty, PanelFlag};
+use crate::zero_hour::format::map::map_object::object_state::PanelFlag;
 use crate::zero_hour::format::map::map_object::samples::body;
 use crate::zero_hour::format::map::mood::Mood;
 
@@ -181,6 +181,10 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
             1.0_f32.to_le_bytes().to_vec(),
         ),
     ];
+    let watches = [
+        entry("objectVisualRange", 1, int(-5)),
+        entry("objectVisualRange", 2, 1.0_f32.to_le_bytes().to_vec()),
+    ];
     let moods = [
         entry("objectAggressiveness", 1, int(7)),
         entry("objectAggressiveness", 2, 1.0_f32.to_le_bytes().to_vec()),
@@ -235,11 +239,16 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
     assert_eq!(empty.sight, None);
     assert_eq!(state(std::slice::from_ref(&sights[0])).sight, Some(0));
     assert_eq!(state(&[given[5].clone(), sights[1].clone()]).sight, None);
+    // Its own watch of 300, of `objectVisualRange` apart from its sight; one below 0 is 0, and of
+    // another type none.
+    let watch = |entry: &Vec<u8>| state(std::slice::from_ref(entry)).watch;
+    assert_eq!((held.watch, empty.watch), (Some(300), None));
+    assert_eq!(watches.each_ref().map(watch), [Some(0), None]);
     let most = |value: &Vec<u8>| state(&[given[2].clone(), value.clone()]).most_health;
     assert_eq!(most(&mosts[0]), None);
     assert_eq!(most(&defaults[0]), None);
     assert_eq!(most(&mosts[1]), Some(0));
-    assert_eq!(held.others, [ObjectProperty::VisionRange].into());
+    assert!(held.others.is_empty());
     // Its own snow of a weather of 2 and its own day of a time of 1; the editor's 0, of
     // neither, and a value past 2 or of another type, of neither too.
     assert_eq!((held.snow, held.night), (Some(true), Some(false)));

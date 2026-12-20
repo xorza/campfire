@@ -13,7 +13,7 @@ use campfire_navigation::Navigation;
 use campfire_sim::{DueIndex, DueUnit, SimTick, StableId};
 use campfire_units::{Dead, MapRegion, RegionBook, UnitsNear, Walk};
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
-use campfire_vision::{SeenTargets, Sight};
+use campfire_vision::{SeenTargets, Watch};
 
 use crate::acquire::Acquire;
 use crate::guard::{Guard, GuardPhase, GuardPost, GuardSpan, GuardTargets};
@@ -41,7 +41,7 @@ impl Guarding {
     /// end off by the chase's time while its target lies within the inner range, and drops it
     /// once it lies past the outer one, its time ends or it is gone, then walks back to its post
     /// and scans again a return's period later. A guard runs by the mode's `[guard]` and its
-    /// unit's sight, a sweep by its own (04-capabilities/control.md, A guard may sweep an area),
+    /// unit's watch, a sweep by its own (04-capabilities/control.md, A guard may sweep an area),
     /// and one of a region takes what lies within it and holds a target as far from its middle as
     /// the region reaches, or its outer range when it is farther, as `AIGuardOuterState` does. A
     /// unit that died since the last run drops its guard, and the index forgets each unit that
@@ -69,7 +69,7 @@ impl Guarding {
             (
                 ((&Team, &UnitType, &mut Guard), Option<&TargetPriorities>),
                 (&ActionSlots, &mut ActionProgress, Walk),
-                (Option<&Sight>, Option<&UnitTags>),
+                (Option<&Watch>, Option<&UnitTags>),
             ),
             Without<Dead>,
         >,
@@ -90,7 +90,7 @@ impl Guarding {
             let Ok((
                 ((&team, &unit_type, mut guard), held),
                 (slots, mut progress, mut walk),
-                (sight, tags),
+                (watch, tags),
             )) = units.get_mut(entity)
             else {
                 continue;
@@ -100,7 +100,7 @@ impl Guarding {
             };
             let mut run = match (post.span, book.0) {
                 (GuardSpan::Sweep(sweep), _) => sweep.run(),
-                (_, Some(rule)) => rule.run(sight.map_or(Num::ZERO, |sight| sight.range())),
+                (_, Some(rule)) => rule.run(watch.map_or(Num::ZERO, |watch| watch.range())),
                 (_, None) => unreachable!("a mode of no guard keeps no guard but a sweep"),
             };
             let within = match post.span {

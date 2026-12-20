@@ -28,7 +28,7 @@ use campfire_units::{Body, Destination, Facing, PlayArea, PoolId, Units, UnitsWo
 use campfire_values::{
     Allegiance, NameId, PackageIndex, Relation, Relations, Team, UnitTags, UnitType,
 };
-use campfire_vision::{ExploredCells, RevealArea, Reveals, Sight};
+use campfire_vision::{ExploredCells, RevealArea, Reveals, Sight, Watch};
 
 #[test]
 fn a_map_of_players_runs_its_scripts_at_the_picked_level_and_ends_by_them() {
@@ -832,8 +832,10 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     // Tank, a dozer of 5 life, starts switched off, a target of plain clicks, at half its life and
     // a level up; First, with no params but the 3 life its own most health adds, as its type makes
     // it but of 8 life, and a quarter of that 8, 2, its share taken of the new most a tick on
-    // (campaign.md, A map's object holds its own most health), and a sight of 7 m (campaign.md, A
-    // map's object sees by its own range). A frame on, the map's script switches
+    // (campaign.md, A map's object holds its own most health), and a sight of 7 m and a watch of
+    // 4 m (campaign.md, A map's object sees by its own range), where Tank watches as far as its
+    // type sees, 6 m, its type naming no watch of its own (04-capabilities/vision.md, A unit
+    // watches to its own range). A frame on, the map's script switches
     // Tank on, makes it and First, its team, take no damage, and leaves a flag the mode gives
     // nothing for; one more, First is out of the selection and takes damage again. Each of these
     // frames kills First while it takes none, in vain; the next, it dies (campaign.md, A panel flag
@@ -877,13 +879,17 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     let first = TANK
         .replace("Tank", "First")
         .replace("[0, -10]", "[10, -10]")
-        + "params = { life_gain = \"3\", life = \"0.25\", sight = \"7\" }\n";
+        + "params = { life_gain = \"3\", life = \"0.25\", sight = \"7\", watch = \"4\" }\n";
     for added in [MAP_PLAYERS, TANK, PARAMS, &first] {
         tree.edit(map, Edit::Append(added));
     }
     tree.edit(
         "test/engine/modes/skirmish/data/units.toml",
         Edit::Set("units.dozer.tracks", "[\"veterancy\"]"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.vision", "{ sight_range = \"6\" }"),
     );
     tree.edit(
         "test/engine/modes/skirmish/data/mode.toml",
@@ -925,6 +931,15 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
             .map(|sight| sight.range())
     };
     assert_eq!(sight(&fixed, first), Some(Num::int(7)));
+    let watch = |fixed: &FixedMatch, unit| {
+        fixed
+            .game()
+            .try_part::<Watch>(unit)
+            .map(|watch| watch.range())
+    };
+    assert_eq!(watch(&fixed, first), Some(Num::int(4)));
+    assert_eq!(sight(&fixed, tank), Some(Num::int(6)));
+    assert_eq!(watch(&fixed, tank), Some(Num::int(6)));
     assert_eq!([tank, first].map(|unit| levels(&fixed, unit)), [[2], [1]]);
     fixed.step();
     assert_eq!(held(&fixed, tank), [false, true, true, false]);

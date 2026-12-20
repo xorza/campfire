@@ -58,6 +58,7 @@ part BodyUnit Altitude
 part BodyUnit FlightGoal
 part BodyUnit HeldPlace
 part UnitEntity Sight
+part UnitEntity Watch
 part UnitEntity DetectRange
 part UnitEntity StealthClock
 part UnitEntity BreakTicks
@@ -192,6 +193,7 @@ book navigation ById<UnitType, Remains>
 book navigation ById<UnitType, Footing>
 book vision ById<UnitType, Sight>
 book vision VisionBook
+book vision ById<UnitType, Watch>
 book vision ById<UnitType, DetectRange>
 book vision ById<UnitType, ShownRange>
 book vision ById<UnitType, Spies>

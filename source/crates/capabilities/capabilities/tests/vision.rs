@@ -197,6 +197,12 @@ fn a_sight_scale_widens_a_units_sight_by_its_stats() {
     let range = |game: &Match, id| game.part::<Sight>(id).range();
     assert_eq!(range(&game, wide), Num::int(3));
     assert_eq!(range(&game, narrow), Num::int(2));
+    // Its watch scales alike (04-capabilities/vision.md, A unit watches to its own range).
+    let watch = |game: &Match, id| game.part::<Watch>(id).range();
+    assert_eq!(
+        [wide, narrow].map(|id| watch(&game, id)),
+        [3, 2].map(Num::int)
+    );
     let team = |index| TeamSet::of(Team::new(index));
     assert_eq!(Vision::seen_by(&game, seen), team(1).with(Team::new(0)));
     assert_eq!(Vision::seen_by(&game, unseen), team(1));
@@ -264,6 +270,47 @@ fn a_call_gives_a_unit_its_own_sight_which_its_stats_scale() {
     );
     // A range below 0 is refused.
     let refused = Vision::run(&mut game, None, wide, "ctx.set_sight(at, -1);");
+    assert!(refused.is_err(), "{refused:?}");
+}
+
+#[test]
+fn a_call_gives_a_unit_its_own_watch_which_its_stats_scale() {
+    // The scaled seer of 1 m, of `sight_scale` 2, given a watch of 2 m watches 2 × 3 = 6 m, its
+    // sight still 3 m; the blind unit, of no watch, given 4 m watches 4 m; a save keeps both, and
+    // a range below 0 is refused (04-capabilities/vision.md, A unit watches to its own range).
+    let mut game = vision_match();
+    let scale = Stat::Engine(EngineStat::SightScale);
+    let rules = BTreeMap::from([(scale, StatRule::default())]);
+    Stats::load_book(&mut game, StatBook::new(&rules, Num::MAX));
+    let scaled = Units::type_named(&game, &Vision::seer(Some(1))).unwrap();
+    Stats::give_type_stats(&mut game, scaled, &[Num::int(2)]);
+    let wide = Vision::spawn_seer(&mut game, 0, 0, Team::new(0), Some(1));
+    let blind = Vision::spawn_seer(&mut game, -9, 9, Team::new(2), None);
+    game.step();
+    assert_eq!(game.try_part::<Watch>(blind), None);
+    for (at, range) in [(wide, 2), (blind, 4)] {
+        let body = format!("ctx.set_watch(at, {range});");
+        assert_eq!(Vision::run(&mut game, None, at, &body), Ok(()));
+    }
+    game.step();
+    let watch = |game: &Match, id| game.part::<Watch>(id).range();
+    assert_eq!(
+        [wide, blind].map(|id| watch(&game, id)),
+        [6, 4].map(Num::int)
+    );
+    assert_eq!(game.part::<Sight>(wide).range(), Num::int(3));
+    assert_eq!(
+        *game.part::<OwnWatch>(wide),
+        OwnWatch(Watch::new(Num::int(2)).unwrap())
+    );
+    let mut restored = vision_match();
+    Stats::load_book(&mut restored, StatBook::new(&rules, Num::MAX));
+    Release::restore_into(&game, &mut restored);
+    assert_eq!(
+        [wide, blind].map(|id| watch(&restored, id)),
+        [6, 4].map(Num::int)
+    );
+    let refused = Vision::run(&mut game, None, wide, "ctx.set_watch(at, -1);");
     assert!(refused.is_err(), "{refused:?}");
 }
 
