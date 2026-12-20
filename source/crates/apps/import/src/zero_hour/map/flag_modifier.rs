@@ -8,7 +8,8 @@ use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, 
 use crate::zero_hour::rules::rules_names::RulesNames;
 
 /// The modifier a unit holds while a panel flag of its own is `when` (campaign.md, A panel flag is
-/// a modifier).
+/// a modifier); and the one a script's `NAMED_SET_STEALTH_ENABLED` gives, which every stealth
+/// requires the lack of (campaign.md, A script's stealth is a modifier).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) struct FlagModifier {
     pub(crate) modifier: &'static str,
@@ -54,7 +55,7 @@ impl FlagModifier {
     }
 
     /// Gives the mode each flag's modifier, of a tag of its own, or of `names`' of a disabled unit
-    /// for one that is off or has no power.
+    /// for one that is off or has no power, and the stealth's, of `names`' tag of its name.
     pub(crate) fn declare(
         modifiers: &mut ModeModifiers,
         names: &RulesNames,
@@ -68,6 +69,12 @@ impl FlagModifier {
             let modifier = ImportedModifier::tagged(tag);
             modifiers.insert(ModifierSource::MapScript, held, modifier)?;
         }
+        let unstealthed = ImportedModifier::tagged(&names.unstealthed);
+        modifiers.insert(
+            ModifierSource::MapScript,
+            names.unstealthed.clone(),
+            unstealthed,
+        )?;
         Ok(())
     }
 }

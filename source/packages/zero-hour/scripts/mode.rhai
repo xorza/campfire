@@ -341,9 +341,11 @@ fn start_map_scripts(ctx) {
     let starts = [0];
     let slots = [0];
     let states = [];
+    let players = [];
     let teams = data.get("teams") ?? [];
     for team in 0..teams.len() {
         let entry = teams.at(team);
+        players.push(entry.get("player") ?? -1);
         let places = entry.get("units");
         for at in 0..places.len() {
             let unit = ctx.map.unit(places.at(at)).unit;
@@ -376,6 +378,7 @@ fn start_map_scripts(ctx) {
     ctx.state.map_team_slots = slots;
     ctx.state.map_team_states = states;
     ctx.state.map_teams_created = states.contains(3);
+    ctx.state.map_team_players = players;
     ctx.state.map_name_holders = holders;
     ctx.state.map_listed = listed;
     let ends = [];
@@ -425,6 +428,7 @@ fn run_map_scripts(ctx) {
         starts: (),
         slots: (),
         states: (),
+        team_players: (),
         holders: (),
         conds: [],
         nexts: [],
@@ -529,10 +533,14 @@ fn run_map_scripts(ctx) {
         ctx.state.map_team_starts = run.starts;
         ctx.state.map_team_slots = run.slots;
         ctx.state.map_team_states = run.states;
+        ctx.state.map_team_players = run.team_players;
         ctx.state.map_name_holders = run.holders;
     }
     if run.listed != () {
         ctx.state.map_listed = run.listed;
+    }
+    if data.get("ai") != () {
+        learn_map_skills(ctx);
     }
     // Its base each 2 s.
     if run.frame % 60 == 0 {
@@ -540,6 +548,48 @@ fn run_map_scripts(ctx) {
         if ai != () && ai.get("bases") != () {
             run_map_bases(ctx, ai, run.frame);
         }
+    }
+}
+
+// Of each computer side whose points changed since it last looked, each perk of its skill set it
+// lacks, in the set's order, learned as it may, as `AIPlayer::doUpgradesAndSkills` buys its
+// sciences each frame: from the set a script selected, else the first, as a side of no skirmish
+// takes, none of a set its faction lacks (campaign.md, A side buys its skill set).
+fn learn_map_skills(ctx) {
+    let points = ctx.state.map_ai_points;
+    let changed = false;
+    for at in 0..points.len() {
+        let player = ctx.players[at];
+        if !player.is_bot {
+            continue;
+        }
+        let held = player.perk_points;
+        if held == points[at] {
+            continue;
+        }
+        points[at] = held;
+        changed = true;
+        let chosen = ctx.chosen(player, "faction");
+        if held == 0 || chosen.is_empty() {
+            continue;
+        }
+        let sets = ctx.params[`skill_sets_${chosen[0]}`] ?? [];
+        let pick = ctx.state.map_ai_skillsets[at];
+        // An out of the original's five takes the first (`doUpgradesAndSkills`).
+        if pick < 0 || pick > 4 {
+            pick = 0;
+        }
+        if pick >= sets.len() {
+            continue;
+        }
+        for perk in ctx.params[sets[pick]] {
+            if !player.has_perk(perk) {
+                ctx.learn_perk(player, perk);
+            }
+        }
+    }
+    if changed {
+        ctx.state.map_ai_points = points;
     }
 }
 
@@ -575,6 +625,12 @@ fn start_map_ai(ctx, ai, teams) {
         priority.push(if of == () { 0 } else { of.get("priority") });
     }
     ctx.state.map_ai_priority = priority;
+    let skillsets = [];
+    skillsets.pad(ctx.players.len(), 0);
+    ctx.state.map_ai_skillsets = skillsets;
+    let points = [];
+    points.pad(ctx.players.len(), -1);
+    ctx.state.map_ai_points = points;
     let checks = [];
     checks.pad(count, 0);
     ctx.state.map_ai_checks = checks;
@@ -1202,7 +1258,7 @@ fn map_queue_units(ctx, map, player) {
         let record = this.queue[at];
         let team = this.map_team_of(record.instance);
         let entry = teams.at(team);
-        if record.ready || entry.get("player") != player {
+        if record.ready || this.map_team_player(ctx, team) != player {
             continue;
         }
         let anchor = this.map_team_home(ctx, entry) ?? this.map_base_center(map, player);
@@ -1248,7 +1304,7 @@ fn build_map_team(ctx, map, scripts, named) {
         return;
     }
     let entry = map.data.get("teams").at(team);
-    let player = entry.get("player");
+    let player = this.map_team_player(ctx, team);
     if player == () || entry.get("ai") == () || !ctx.players[player].is_bot {
         return;
     }
@@ -1271,7 +1327,7 @@ fn build_map_team(ctx, map, scripts, named) {
 // actions of its conditions run, of a team whose conditions act. Whether it queued one.
 fn map_build_team(ctx, map, scripts, team, first) {
     let entry = map.data.get("teams").at(team);
-    let player = entry.get("player");
+    let player = this.map_team_player(ctx, team);
     let members = entry.get("members");
     let on = ctx.state.map_units_on;
     if members == () || player >= on.len() || !on[player] {
@@ -1327,7 +1383,7 @@ fn map_select_team(ctx, map, scripts, player) {
     let candidates = [];
     let high = ();
     for team in 0..teams.len() {
-        if teams.at(team).get("player") == player && this.map_good_team(ctx, map, scripts, team) {
+        if this.map_team_player(ctx, team) == player && this.map_good_team(ctx, map, scripts, team) {
             candidates.push(team);
             if high == () || priority[team] > high {
                 high = priority[team];
@@ -1410,8 +1466,8 @@ fn map_conditions_let(ctx, map, scripts, team, ai) {
 // else "yes".
 fn map_possible(ctx, map, team, idle) {
     let entry = map.data.get("teams").at(team);
-    let player = entry.get("player");
-    let members = entry.get("members");
+    let player = this.map_team_player(ctx, team);
+    let members = entry.get("members") ?? [];
     let any = false;
     let cost = 0;
     for each in 0..members.len() {
@@ -1447,7 +1503,7 @@ fn map_reinforce(ctx, map, player, least) {
     for team in 0..teams.len() {
         let entry = teams.at(team);
         let ai = entry.get("ai");
-        if entry.get("player") != player || ai == () || ai.get("reinforces") != true
+        if this.map_team_player(ctx, team) != player || ai == () || ai.get("reinforces") != true
             || priority[team] <= high {
             continue;
         }
@@ -1460,7 +1516,7 @@ fn map_reinforce(ctx, map, player, least) {
         if busy {
             continue;
         }
-        let members = entry.get("members");
+        let members = entry.get("members") ?? [];
         for instance in this.slots[team]..this.slots[team + 1] {
             let counts = #{};
             let any = false;
@@ -1537,7 +1593,7 @@ fn recruit_map_team(ctx, map, named, radius) {
         return;
     }
     let entry = map.data.get("teams").at(team);
-    let player = entry.get("player");
+    let player = this.map_team_player(ctx, team);
     let members = entry.get("members");
     if player == () || members == () || entry.get("ai") == () || !ctx.players[player].is_bot {
         return;
@@ -1593,14 +1649,14 @@ fn set_map_recruitable(ctx, named, value) {
 fn map_recruit(ctx, map, team, unit_type, anchor, reach) {
     let teams = map.data.get("teams");
     let entry = teams.at(team);
-    let at = entry.get("player");
+    let at = this.map_team_player(ctx, team);
     let priorities = ctx.state.map_ai_priority;
     let priority = priorities[team];
     let held = #{};
     let own = 0;
     for other in 0..teams.len() {
         let of = teams.at(other);
-        if of.get("player") != at {
+        if this.map_team_player(ctx, other) != at {
             continue;
         }
         if of.get("kept") == true {
@@ -1938,6 +1994,11 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                     let seconds = map_draw(ctx, params.at(1), params.at(2));
                     this.set_map_timer(params.at(0), seconds * 30);
                 }
+                // Frames, as the import converts the seconds, onto the counter, counting down or
+                // not (`adjustTimer`).
+                "add_to_msec_timer" => {
+                    this.counters[params.at(1)] += params.at(0);
+                }
                 // (`pauseTimer`)
                 "stop_timer" => {
                     this.timers[params.at(0)] = false;
@@ -1991,6 +2052,11 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                     this.make_map_unit(ctx, map, (), params.at(0), params.at(1), at, 0);
                 }
                 // At the point, turned (`doCreateObject`).
+                // An unnamed unit (`doCreateObject`).
+                "create_object" => {
+                    let at = ground_point(params.at(2).get("point"));
+                    this.make_map_unit(ctx, map, (), params.at(0), params.at(1), at, params.at(3));
+                }
                 "unit_spawn_named_location_orientation" => {
                     let at = ground_point(params.at(3).get("point"));
                     this.make_map_unit(ctx, map, params.at(0), params.at(1), params.at(2), at, params.at(4));
@@ -2739,6 +2805,42 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                         ctx.scale_player_xp(ctx.players[at], max(params.at(1), 0));
                     }
                 }
+                // The skill set its side buys from, from 1 (`Player::friend_setSkillset`)
+                // (campaign.md, A side buys its skill set).
+                "player_select_skillset" => {
+                    let at = params.at(0).get("player");
+                    if at != () {
+                        let sets = ctx.state.map_ai_skillsets;
+                        sets[at] = params.at(1) - 1;
+                        ctx.state.map_ai_skillsets = sets;
+                        let points = ctx.state.map_ai_points;
+                        points[at] = -1;
+                        ctx.state.map_ai_points = points;
+                    }
+                }
+                // A unit a script bars from hiding holds the modifier every stealth requires the
+                // lack of (`doNamedEnableStealth`) (campaign.md, A script's stealth is a modifier).
+                "named_set_stealth_enabled" => {
+                    for unit in this.map_takers(ctx, map, params.at(0)) {
+                        this.map_hold(ctx, unit, "script_unstealthed", !params.at(1));
+                    }
+                }
+                // Each unit of the team goes to the neutral side, unmanned, and leaves the team
+                // (`doTeamSetUnmanned`).
+                "team_set_unmanned_status" => {
+                    this.unman_map_team(ctx, params.at(0));
+                }
+                // (`Team::setControllingPlayer`)
+                "team_transfer_to_player" => {
+                    this.transfer_map_team(ctx, params.at(0), params.at(1));
+                }
+                // Each unit of the team walks to the unit of the type nearest the team's middle,
+                // within the area (`doMoveTeamTowardsNearest`).
+                "team_move_towards_nearest_object_type" => {
+                    this.move_map_team_toward(ctx, map, params);
+                }
+                // The weather falls or not, as the match's stage shows it (`doWeather`).
+                "show_weather" => ctx.set_stage(#{ weather: params.at(0) }),
                 // The person's minimap, as the original forces or hides the local player's radar
                 // (`Radar::forceOn`, `Radar::hide`).
                 "radar_force_enable" => ctx.set_stage(#{ minimap_forced: true }),
@@ -2902,6 +3004,17 @@ fn map_condition(ctx, map, condition) {
             } else {
                 let by = unit.last_damaged_by;
                 by != () && by == ctx.players[at]
+            }
+        }
+        // Its life as a share of its most, in whole percents, half up (`evaluateUnitHealth`).
+        "unit_health" => {
+            let unit = this.map_holder(ctx, map, params.at(0));
+            if unit == () || this.map_fresh(unit.id) || !unit.is_alive {
+                false
+            } else {
+                let most = unit.pool_max("life");
+                let percent = ((unit.pool("life") * 100 + most / 2) / most).floor();
+                map_compare(percent, params.at(1), params.at(2))
             }
         }
         // A side of the second's dealt damage to a unit of the first's in the match
@@ -3457,7 +3570,7 @@ fn set_map_team_apart(ctx, team) {
     if entry.get("kept") == true {
         return;
     }
-    let player = entry.get("player");
+    let player = this.map_team_player(ctx, team);
     if player != () {
         for at in this.starts[this.slots[team]]..this.starts[this.slots[team + 1]] {
             ctx.capture(this.ids[at], ctx.players[player], this.map_side(ctx, team));
@@ -3473,11 +3586,20 @@ fn map_side(ctx, team) {
     this.map_overrides(ctx);
     let entry = ctx.map.data.get("teams").at(team);
     let apart = this.apart.index_of(team);
-    if apart < 0 || entry.get("kept") == true {
-        entry.get("team")
-    } else {
-        ctx.params.apart_teams[apart]
+    if apart >= 0 && entry.get("kept") != true {
+        return ctx.params.apart_teams[apart];
     }
+    let player = this.map_team_player(ctx, team);
+    if player == entry.get("player") { entry.get("team") } else { ctx.players[player].team }
+}
+
+// The place of the player that controls the map's team `team`, of the frame's run `this`, `()` for
+// the neutral side's: its map's, until a script gives the team to another
+// (`TeamPrototype::setControllingPlayer`) (campaign.md, A transfer gives the team its player).
+fn map_team_player(ctx, team) {
+    this.map_kept(ctx);
+    let player = this.team_players[team];
+    if player < 0 { () } else { player }
 }
 
 // The map's parties that regard each other, of the frame's run `this`, each of an engine's team of
@@ -3491,7 +3613,7 @@ fn map_parties(ctx) {
     let teams = ctx.map.data.get("teams");
     for team in this.apart {
         let entry = teams.at(team);
-        let player = entry.get("player");
+        let player = this.map_team_player(ctx, team);
         if entry.get("kept") == true {
             parties[player].team = 16 + team;
         } else {
@@ -3838,6 +3960,7 @@ fn map_kept(ctx) {
         this.starts = ctx.state.map_team_starts;
         this.slots = ctx.state.map_team_slots;
         this.states = ctx.state.map_team_states;
+        this.team_players = ctx.state.map_team_players;
         this.holders = ctx.state.map_name_holders;
         let queue = ctx.state.map_ai_queue;
         if !queue.is_empty() {
@@ -3855,7 +3978,7 @@ fn map_others(ctx) {
     this.own = [];
     for team in 0..teams.len() {
         let entry = teams.at(team);
-        if entry.get("kept") == true && entry.get("player") != () {
+        if entry.get("kept") == true && this.map_team_player(ctx, team) != () {
             this.own.push(team);
         }
     }
@@ -3877,7 +4000,7 @@ fn map_others(ctx) {
 fn map_own(ctx, team) {
     this.own.remove(this.own.index_of(team));
     let units = [];
-    for unit in ctx.players[ctx.map.data.get("teams").at(team).get("player")].units {
+    for unit in ctx.players[this.map_team_player(ctx, team)].units {
         if unit.has_tag("projectile") {
             continue;
         }
@@ -4132,6 +4255,83 @@ fn map_instance_units(ctx, instance, made) {
     units
 }
 
+// Gives each unit of the instance of the team `named` names, of the frame's run `this`, the neutral
+// side and the modifier of an unmanned vehicle, then takes them off it (campaign.md, An unmanned
+// team is the neutral team's).
+fn unman_map_team(ctx, named) {
+    let instance = this.map_instance(ctx, named);
+    if instance == () {
+        return;
+    }
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        let id = this.ids[at];
+        ctx.capture(id, "neutral");
+        let unit = if this.map_fresh(id) { this.fresh[`${id}`].unit } else { ctx.unit(id) };
+        if unit != () {
+            this.map_hold(ctx, unit, "unmanned", true);
+        }
+    }
+    this.map_leave_instance(instance, []);
+}
+
+// Gives the team of the instance `named` names, of the frame's run `this`, to the player `side`
+// names, and each unit of its instances that player and the team's side, as the units it makes
+// later; nothing for a name of no player (campaign.md, A transfer gives the team its player).
+fn transfer_map_team(ctx, named, side) {
+    let at = side.get("player");
+    let instance = this.map_instance(ctx, named);
+    if at == () || instance == () {
+        return;
+    }
+    let team = this.map_team_of(instance);
+    this.team_players[team] = at;
+    this.kept_changed = true;
+    this.map_overrides(ctx);
+    let apart = this.apart.contains(team);
+    let to = this.map_side(ctx, team);
+    for each in this.starts[this.slots[team]]..this.starts[this.slots[team + 1]] {
+        if apart {
+            ctx.capture(this.ids[each], ctx.players[at], to);
+        } else {
+            ctx.capture(this.ids[each], ctx.players[at]);
+        }
+    }
+    if apart {
+        this.relate_map_parties(ctx, 16 + team, ());
+        this.relate_map_parties(ctx, (), 16 + team);
+    }
+}
+
+// Orders each unit of the team `params` names first, of the frame's run `this`, to walk to the
+// unit of the types it names second nearest the team's first unit, center to center, among those
+// within the area it names third; nothing for a team of no unit, or no such unit.
+fn move_map_team_toward(ctx, map, params) {
+    let units = this.map_team_takers(ctx, params.at(0));
+    let from = this.map_team_point(ctx, params.at(0));
+    let area = this.map_area(ctx, params.at(2));
+    if units.is_empty() || from == () || area == () {
+        return;
+    }
+    let types = this.map_types(ctx, map, params.at(1));
+    let nearest = ();
+    let least = ();
+    let reach = ctx.map.min.distance_to(ctx.map.max);
+    for unit in ctx.find(units[0], from, reach, "all") {
+        if types.contains(unit.unit_type) && area.has_point(unit.position) {
+            let far = unit.position.distance_to(from);
+            if least == () || far < least {
+                least = far;
+                nearest = unit;
+            }
+        }
+    }
+    if nearest != () {
+        for unit in units {
+            this.map_move(ctx, [unit], nearest.position);
+        }
+    }
+}
+
 // Whether the instance `instance` holds a unit of none of the tags `skips`, of the frame's run
 // `this`: a living one, one that rides a container, which is no building, or one made this frame,
 // as `map_team_point` counts it (`Team::hasAnyObjects`, `Team::hasAnyUnits`).
@@ -4259,7 +4459,7 @@ fn map_join(instance, made, named) {
 // it `rides` inside a container.
 fn map_spawn(ctx, map, team, unit_type, at, angle) {
     let entry = map.data.get("teams").at(team);
-    let player = entry.get("player");
+    let player = this.map_team_player(ctx, team);
     let room = ctx.room_near(unit_type, at, 1, 0, angle);
     if room == () {
         room = ctx.room_near(unit_type, at, 10, 8, angle);
@@ -4556,7 +4756,7 @@ fn merge_map_teams(ctx, from, into) {
 // the side of the team `team`, its player's, each of another player stopped; nothing for a team of
 // the neutral side, as no map of the game merges a team into one of its.
 fn map_give(ctx, ids, team) {
-    let at = ctx.map.data.get("teams").at(team).get("player");
+    let at = this.map_team_player(ctx, team);
     if at == () {
         return;
     }
@@ -4586,7 +4786,7 @@ fn disband_map_team(ctx, named) {
 // player's own team.
 fn map_disband(ctx, instance) {
     let team = this.map_team_of(instance);
-    let at = ctx.map.data.get("teams").at(team).get("player");
+    let at = this.map_team_player(ctx, team);
     this.map_overrides(ctx);
     if at != () && this.apart.contains(team) {
         for each in this.starts[instance]..this.starts[instance + 1] {

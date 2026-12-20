@@ -136,6 +136,17 @@ impl ProgressionApi {
                 ctx.queue(effect.map_err(CapabilityRefusal::fail)?)
             },
         )
+        .call(
+            MemberDecl::mode_call(
+                "learn_perk",
+                &[&["player", "id"]],
+                "`player` learns the perk `id` for its cost, as its order to learn it would; \
+                 nothing when it may not",
+            ),
+            |ctx: &mut Ctx, player: PlayerSlot, perk: PerkId| {
+                ctx.queue(ProgressionEffect::LearnPerk { player, perk })
+            },
+        )
         .engine_enum::<PerkBar>()
         .call(
             MemberDecl::mode_call(

@@ -548,7 +548,7 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 220] = {
+    pub(crate) const RUN: [RunKind; 229] = {
         use ParamType::{
             Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
             CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam,
@@ -616,6 +616,7 @@ impl MapScripts {
                 &[Side, Comparison, Int, ObjectType],
             ),
             kind("unit_has_object_status", &[Unit, ObjectStatus]),
+            kind("unit_health", &[Unit, Comparison, Int]),
             kind("named_has_free_container_slots", &[Unit]),
             kind("player_set_money", &[Side, Int]),
             kind("player_give_money", &[Side, Int]),
@@ -637,6 +638,15 @@ impl MapScripts {
             kind("radar_revert_to_normal", &[]),
             kind("radar_disable", &[]),
             kind("radar_enable", &[]),
+            kind("player_select_skillset", &[Side, Int]),
+            kind("named_set_stealth_enabled", &[Unit, Boolean]),
+            kind("team_set_unmanned_status", &[Team]),
+            kind("team_transfer_to_player", &[Team, Side]),
+            kind(
+                "team_move_towards_nearest_object_type",
+                &[Team, ObjectType, TriggerArea],
+            ),
+            kind("show_weather", &[Boolean]),
             kind("object_allow_bonuses", &[Boolean]),
             kind(Self::WRECK_TIME, &[Real]),
             kind("named_kill", &[Unit]),
@@ -645,6 +655,7 @@ impl MapScripts {
             kind(Self::WAREHOUSE, &[Unit, Int]),
             kind("set_timer", &[Counter, Int]),
             kind(Self::MSEC_TIMER, &[Counter, Real]),
+            kind(Self::ADD_MSEC_TIMER, &[Real, Counter]),
             kind("set_random_timer", &[Counter, Int, Int]),
             kind(Self::RANDOM_MSEC_TIMER, &[Counter, Real, Real]),
             kind("stop_timer", &[Counter]),
@@ -743,6 +754,7 @@ impl MapScripts {
                 "unit_spawn_named_location_orientation",
                 &[Unit, ObjectType, Team, Point, Angle],
             ),
+            kind(Self::CREATE, &[ObjectType, Team, Point, Angle]),
             kind("create_reinforcement_team", &[Team, Waypoint]),
             kind("team_delete", &[Team]),
             kind("team_merge_into_team", &[Team, Team]),
@@ -860,11 +872,15 @@ impl MapScripts {
 
     /// The kinds that make a unit of the type they name, whose types the package makes; every other
     /// kind only names one.
-    const MAKES: [&str; 3] = [
+    const MAKES: [&str; 4] = [
         "create_named_on_team_at_waypoint",
         "create_unnamed_on_team_at_waypoint",
         "unit_spawn_named_location_orientation",
+        Self::CREATE,
     ];
+
+    /// The action that makes an unnamed unit at a point, facing an angle.
+    const CREATE: &str = "create_object";
 
     /// The actions that put a type in a list and take it from it.
     const LISTS: [&str; 2] = ["objectlist_addobjecttype", "objectlist_removeobjecttype"];
@@ -909,6 +925,9 @@ impl MapScripts {
 
     /// The action that sets a timer of seconds.
     const MSEC_TIMER: &str = "set_millisecond_timer";
+
+    /// The action that adds seconds to a timer.
+    const ADD_MSEC_TIMER: &str = "add_to_msec_timer";
 
     /// The action that sets a timer of a random whole number of seconds.
     const RANDOM_MSEC_TIMER: &str = "set_random_msec_timer";
@@ -980,8 +999,9 @@ impl MapScripts {
     /// player; each team a script's relation override names, in the order they came, and each
     /// override, the pair of those it relates and how the first regards the second; the units the
     /// scripts keep, on a team or of a name: the id of each, each instance's first among them, each
-    /// team's first instance, newest first, each instance's state, and whether one was set created,
-    /// and the unit each name holds, -1 for none, as a unit gone leaves the list of units alone;
+    /// team's first instance, newest first, each instance's state, each team's player, -1 for the
+    /// neutral side, and whether one was set created, and the unit each name holds, -1 for none, as
+    /// a unit gone leaves the list of units alone;
     /// whether each type of the lists is in its own; the frame each sound a condition asked the end
     /// of ends at, by its place, 0 for none asked; and the place after the music's the scripts set,
     /// 0 for none, and the frame it was set at; and the frame each of the camera's changes of place
@@ -995,7 +1015,8 @@ impl MapScripts {
     /// not, as `map_ai_paused` keeps them, and its seconds between teams, the frame its sides'
     /// pass is next due at, the teams they build and recruit, as `map_queue_read` reads them, each
     /// unit a train made with its factory, by their ids, for the next frame to hand out, and of
-    /// each team its production priority and the frame its conditions next let it be built at
+    /// each team its production priority and the frame its conditions next let it be built at,
+    /// and of each player the skill set it buys from and its points as it last bought
     /// (09-zero-hour.md, The scripts' memory is the mode's state; campaign.md, A team is its
     /// prototype's newest instance; campaign.md, A side builds by its build list; campaign.md, A
     /// side builds and recruits its teams; campaign.md, A side builds the team its conditions call
@@ -1021,6 +1042,7 @@ impl MapScripts {
             ("map_team_starts", StateType::IntList),
             ("map_team_slots", StateType::IntList),
             ("map_team_states", StateType::IntList),
+            ("map_team_players", StateType::IntList),
             ("map_teams_created", StateType::Bool),
             ("map_deliveries", StateType::IntList),
             ("map_name_holders", StateType::IntList),
@@ -1043,6 +1065,8 @@ impl MapScripts {
             ("map_ai_trained", StateType::IntList),
             ("map_ai_priority", StateType::IntList),
             ("map_ai_checks", StateType::IntList),
+            ("map_ai_skillsets", StateType::IntList),
+            ("map_ai_points", StateType::IntList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -1916,9 +1940,10 @@ impl<'a> Resolve<'a> {
                     *value = i64::try_from(money).expect("whole boxes of an `i32` value fit i64");
                 }
             }
-            MapScripts::MSEC_TIMER => {
-                let frames = (real(1)? * 1000.0 * MapScripts::FRAMES_PER_MS).ceil();
-                *params.get_mut(1)? = MapParam::Int(MapScripts::whole(frames)?);
+            MapScripts::MSEC_TIMER | MapScripts::ADD_MSEC_TIMER => {
+                let at = usize::from(kind == MapScripts::MSEC_TIMER);
+                let frames = (real(at)? * 1000.0 * MapScripts::FRAMES_PER_MS).ceil();
+                *params.get_mut(at)? = MapParam::Int(MapScripts::whole(frames)?);
             }
             MapScripts::RANDOM_MSEC_TIMER => {
                 for at in [1, 2] {

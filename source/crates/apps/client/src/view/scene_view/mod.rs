@@ -63,7 +63,7 @@ const LETTERBOX_ASPECT: f32 = 9.0 / 16.0;
 const OVER_FADE: GlobalZIndex = GlobalZIndex(i32::MIN + 1);
 
 /// The match's stage, once a scene changed it.
-type Stages<'w, 's> = Query<'w, 's, &'static MatchStage, Allow<Unpredicted>>;
+pub(super) type MatchStages<'w, 's> = Query<'w, 's, &'static MatchStage, Allow<Unpredicted>>;
 
 impl Plugin for SceneViewPlugin {
     fn build(&self, app: &mut App) {
@@ -131,7 +131,10 @@ impl SceneViewPlugin {
 
     /// Takes the panels out of the layout while the letterbox is on, and puts them back at once as
     /// it ends, as `doLetterBoxMode` hides and shows the control bar.
-    fn show_panels(stages: Stages<'_, '_>, mut panels: Query<'_, '_, &mut Node, With<PanelRoot>>) {
+    fn show_panels(
+        stages: MatchStages<'_, '_>,
+        mut panels: Query<'_, '_, &mut Node, With<PanelRoot>>,
+    ) {
         let hidden = stages.single().is_ok_and(|stage| stage.letterbox.on);
         let display = if hidden { Display::None } else { Display::Flex };
         for mut panel in &mut panels {
@@ -144,7 +147,7 @@ impl SceneViewPlugin {
     /// Shows the layer of the marks over units, but while a scene hides them or the match's fade
     /// is drawn, as `Drawable::drawIconUI` draws none then.
     fn show_marks(
-        stages: Stages<'_, '_>,
+        stages: MatchStages<'_, '_>,
         fade: Option<Res<'_, ShownFade>>,
         cameras: Query<'_, '_, (Entity, Option<&RenderLayers>), With<Camera3d>>,
         mut commands: Commands<'_, '_>,
@@ -182,7 +185,7 @@ impl StageShares {
     /// time of the match's clock.
     fn step(
         (time, rate): (Res<'_, Time<ViewClock>>, Res<'_, MatchRate>),
-        stages: Stages<'_, '_>,
+        stages: MatchStages<'_, '_>,
         mut shares: ResMut<'_, Self>,
     ) {
         let stage = stages.single().copied().unwrap_or_default();

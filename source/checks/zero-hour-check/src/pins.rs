@@ -50,6 +50,9 @@ pub(crate) const MISSION_MAP: &str = "md_usa01";
 /// The map of the USA's second mission.
 pub(crate) const USA02_MAP: &str = "md_usa02";
 
+/// The map of the USA's third mission.
+pub(crate) const USA03_MAP: &str = "md_usa03";
+
 /// The ticks a second the plays run at.
 pub(crate) const HZ: u64 = 30;
 

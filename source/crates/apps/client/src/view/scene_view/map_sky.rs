@@ -11,7 +11,7 @@ use bevy::math::Quat;
 use crate::view::client_data::ClientLoad;
 use crate::view::package_source::PackageAssets;
 use crate::view::scene_lights::EXPOSURE;
-use crate::view::scene_view::Stages;
+use crate::view::scene_view::MatchStages;
 
 /// The map's sky, behind all the world, at the colors its file gives whatever the lights
 /// (02-engine-core.md, A map's sky is a cube of six pictures).
@@ -37,7 +37,7 @@ impl ShownSky {
     /// Draws the sky but while the match's stage hides it.
     pub(super) fn show(
         sky: Res<'_, Self>,
-        stages: Stages<'_, '_>,
+        stages: MatchStages<'_, '_>,
         cameras: Query<'_, '_, (Entity, Has<Skybox>), With<Camera3d>>,
         mut commands: Commands<'_, '_>,
     ) {

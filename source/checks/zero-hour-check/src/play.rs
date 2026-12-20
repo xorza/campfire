@@ -4,7 +4,8 @@ use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 use crate::pins::{
-    ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, LIGHTNING_MAP, MAP, MISSION_MAP, USA02_MAP, WALL_MAP,
+    ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, LIGHTNING_MAP, MAP, MISSION_MAP, USA02_MAP, USA03_MAP,
+    WALL_MAP,
 };
 
 /// A play of the check, by the name its command line gives it.
@@ -182,6 +183,8 @@ pub(crate) enum Play {
     Usa01,
     /// The USA's second mission, at its easy level, plays from its intro to its victory.
     Usa02,
+    /// The USA's third mission, at its easy level, plays from its intro to its victory.
+    Usa03,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
@@ -198,6 +201,7 @@ impl Play {
             Self::Lightning => LIGHTNING_MAP,
             Self::Sides | Self::Usa01 => MISSION_MAP,
             Self::Usa02 => USA02_MAP,
+            Self::Usa03 => USA03_MAP,
             _ => MAP,
         }
     }

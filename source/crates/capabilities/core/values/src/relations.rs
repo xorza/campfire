@@ -136,7 +136,7 @@ impl Relations {
     }
 
     /// The teams that see as one with `team`: those it shares vision with, those they share it
-    /// with, and so on, `team` among them.
+    /// with, and so on, but none an enemy of another, `team` among them.
     pub fn vision_group(&self, team: Team) -> TeamSet {
         let roots = &self.roots.0;
         let own = roots[team.index()];
@@ -155,7 +155,10 @@ impl Relations {
         self.roots.0
     }
 
-    /// The roots of the pairs, from one pass over those that share vision.
+    /// The roots of the pairs, from one pass over those that share vision, in their teams' order:
+    /// each joins its teams' groups but where the join would hold a team and one it or that
+    /// regards an enemy, so a group holds no enemy (04-capabilities/vision.md, A vision group holds
+    /// no enemy).
     fn find_roots(&self) -> VisionRoots {
         let VisionRoots(mut root) = VisionRoots::default();
         let find = |root: &mut [u8; Team::LIMIT], mut at: usize| {
@@ -166,9 +169,28 @@ impl Relations {
             }
             at
         };
+        let team = |at: usize| Team::new(u8::try_from(at).expect("a team index fits u8"));
+        // By a group's root: its teams, and the teams at peace with each of them, neither
+        // regarding the other an enemy.
+        let mut members: [TeamSet; Team::LIMIT] = array::from_fn(|at| TeamSet::NONE.with(team(at)));
+        let mut peace = members;
+        for pair in self
+            .pairs
+            .iter()
+            .filter(|pair| !pair.regards.contains(&Relation::Hostile))
+        {
+            peace[pair.a.index()] = peace[pair.a.index()].with(pair.b);
+            peace[pair.b.index()] = peace[pair.b.index()].with(pair.a);
+        }
         for (a, b) in self.vision_pairs() {
             let (a, b) = (find(&mut root, a.index()), find(&mut root, b.index()));
-            root[a.max(b)] = u8::try_from(a.min(b)).expect("a team index fits u8");
+            if a == b || peace[a].common(members[b]) != members[b] {
+                continue;
+            }
+            let (low, high) = (a.min(b), a.max(b));
+            root[high] = u8::try_from(low).expect("a team index fits u8");
+            members[low] = members[low].union(members[high]);
+            peace[low] = peace[low].common(peace[high]);
         }
         // Every link points to a lower team, so in order each team's link is final already.
         for at in 0..Team::LIMIT {
@@ -266,6 +288,35 @@ mod tests {
             let held = of_a != Relation::Hostile || of_b != Relation::Hostile;
             assert_eq!(relations.pairs.len(), usize::from(held));
         }
+    }
+
+    #[test]
+    fn a_vision_group_takes_a_friend_s_friend_only_at_peace_with_each_of_its_teams() {
+        let [a, b, c, d] = [0, 1, 2, 200].map(Team::new);
+        let mut relations = Relations::default();
+        // `d` the friend of `a` and of `b`, which are enemies: the pair of `a` comes first, so
+        // `d` sees with `a`, and `b` alone.
+        relations.set(a, d, Relation::Friendly, VisionShare::Shared);
+        relations.set(b, d, Relation::Friendly, VisionShare::Shared);
+        assert_eq!(relations.vision_group(a), TeamSet::NONE.with(a).with(d));
+        assert_eq!(relations.vision_group(b), TeamSet::NONE.with(b));
+        // One regard of an enemy is enough: `b` neutral to `a` while `a` holds `b` an enemy.
+        relations.regard(b, a, Relation::Neutral);
+        assert_eq!(relations.vision_group(b), TeamSet::NONE.with(b));
+        // At peace both ways, the three see as one.
+        relations.regard(a, b, Relation::Neutral);
+        let three = TeamSet::NONE.with(a).with(b).with(d);
+        assert_eq!(relations.vision_group(b), three);
+        // `c` the friend of `b`, an enemy of `a` and of `d`: the pair of `b` and `c` comes before
+        // that of `b` and `d`, so `b` sees with `c`, and `a` with `d`; at peace with `a` but an
+        // enemy of `d`, likewise; at peace with both, the four see as one.
+        relations.set(b, c, Relation::Friendly, VisionShare::Shared);
+        let pairs = [TeamSet::NONE.with(a).with(d), TeamSet::NONE.with(b).with(c)];
+        assert_eq!([a, c].map(|team| relations.vision_group(team)), pairs);
+        relations.set(a, c, Relation::Neutral, VisionShare::Shared);
+        assert_eq!([a, c].map(|team| relations.vision_group(team)), pairs);
+        relations.set(c, d, Relation::Neutral, VisionShare::Shared);
+        assert_eq!(relations.vision_group(a), three.with(c));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use bevy_ecs::entity::Entity;
+use bevy_ecs::query::QueryItem;
 use bevy_ecs::system::{Query, Res, ResMut};
 use campfire_actions::ActionSlots;
 use campfire_declarations::RoleForm;
@@ -21,7 +21,7 @@ use crate::progression_drop_cause::ProgressionDropCause;
 pub struct LearnOrders;
 
 /// The parts of a player a learn of a perk reads and changes.
-type PlayerLearns = (
+pub(crate) type PlayerLearns = (
     &'static mut PlayerPerks,
     Option<&'static mut PlayerPoints>,
     Option<&'static PlayerExperience>,
@@ -76,7 +76,13 @@ impl LearnOrders {
             ProgressionDirective::LearnPerk { perk } => {
                 dropped.open(order.player_slot, order.number);
                 let player = StableId::of_player(order.player_slot);
-                let learned = Self::learn_perk(&book, perk, index.get(player), &mut players);
+                let player = index.get(player).ok_or(ProgressionDropCause::NoUnit);
+                let learned = player.and_then(|player| {
+                    let held = players
+                        .get_mut(player)
+                        .expect("a player of a mode of perks holds its perks and modifiers");
+                    Self::learn_perk(&book, perk, held)
+                });
                 match learned {
                     Ok(()) => dropped.take(),
                     Err(cause) => dropped.refuse(None, cause),
@@ -86,20 +92,16 @@ impl LearnOrders {
         dropped.close();
     }
 
-    /// Gives the player `player` the perk `perk` of `book`, for its cost.
-    fn learn_perk(
+    /// Gives the player of `held` the perk `perk` of `book`, for its cost: the one way a perk is
+    /// learned, by an order or by the mode's `learn_perk`.
+    pub(crate) fn learn_perk(
         book: &PerkBook,
         perk: PerkId,
-        player: Option<Entity>,
-        players: &mut Query<'_, '_, PlayerLearns>,
+        (mut perks, mut points, experience, mut modifiers): QueryItem<'_, '_, PlayerLearns>,
     ) -> Result<(), ProgressionDropCause> {
         if !book.names().has(perk) {
             return Err(ProgressionDropCause::NoPerk);
         }
-        let player = player.ok_or(ProgressionDropCause::NoUnit)?;
-        let (mut perks, mut points, experience, mut modifiers) = players
-            .get_mut(player)
-            .expect("a player of a mode of perks holds its perks and modifiers");
         let held = Learner {
             perks: perks.get(),
             barred: perks.barred(),

@@ -756,7 +756,8 @@ impl ModeApi {
                  map's sky does, on at the start; `border`, whether the ground past the play \
                  area shows unshrouded, off at the start; `minimap`, whether the minimap may show, \
                  on at the start, and `minimap_forced`, whether it shows with no radar and past \
-                 `minimap`, off at the start",
+                 `minimap`, off at the start; `weather`, whether the map's weather falls, on at \
+                 the start",
             ),
             |ctx: &mut Ctx, change: ScriptMap| Self::set_stage(ctx, change),
         )

@@ -215,6 +215,13 @@ tags = ["unselectable"]
 [modifiers.targetable]
 tags = ["targetable"]
 
+[modifiers.script_unstealthed]
+tags = ["script_unstealthed"]
+
+# The modifier of a vehicle no pilot drives, as the import declares it.
+[modifiers.unmanned]
+tags = ["unmanned"]
+
 [modifiers.flash]
 tags = ["flash"]
 
@@ -264,6 +271,9 @@ type = "int_list"
 type = "int_list"
 
 [state.map_team_states]
+type = "int_list"
+
+[state.map_team_players]
 type = "int_list"
 
 [state.map_teams_created]
@@ -330,4 +340,10 @@ type = "int_list"
 type = "int_list"
 
 [state.map_ai_checks]
+type = "int_list"
+
+[state.map_ai_skillsets]
+type = "int_list"
+
+[state.map_ai_points]
 type = "int_list"

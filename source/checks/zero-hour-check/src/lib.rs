@@ -108,6 +108,7 @@ mod transport_play;
 mod tunnel_guard_play;
 mod tunnel_play;
 mod usa02_play;
+mod usa03_play;
 mod wall_play;
 mod worker_play;
 

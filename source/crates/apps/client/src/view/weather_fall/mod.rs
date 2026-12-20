@@ -21,6 +21,7 @@ use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::float_num::FloatNum;
 use crate::view::package_source::PackageAssets;
 use crate::view::pixel_scale::PixelScale;
+use crate::view::scene_view::MatchStages;
 use crate::view::view_clock::ViewClock;
 use crate::view::view_dice::ViewDice;
 
@@ -122,9 +123,11 @@ impl WeatherFall {
         }
     }
 
-    /// Lays the frame's flakes about the camera and shows them.
+    /// Lays the frame's flakes about the camera and shows them, none while the match's stage
+    /// hides the weather.
     fn draw(
         time: Res<'_, Time<ViewClock>>,
+        stages: MatchStages<'_, '_>,
         camera: Single<'_, '_, (&Transform, &Projection), With<Camera3d>>,
         window: Single<'_, '_, &Window, With<PrimaryWindow>>,
         mut fall: ResMut<'_, Self>,
@@ -139,7 +142,11 @@ impl WeatherFall {
             elapsed_s: time.elapsed_secs_f64(),
         };
         let fall = &mut *fall;
-        fall.lay(view);
+        if stages.single().is_ok_and(|stage| stage.weather_hidden) {
+            fall.quads.clear();
+        } else {
+            fall.lay(view);
+        }
         fall.mesh.show(&mut fall.quads, &mut meshes, &mut commands);
     }
 

@@ -431,6 +431,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
             call("ENABLE_SCRIPT", vec![param(ParamType::Script, 0, "Reset")]),
             call("DISABLE_SCRIPT", vec![param(ParamType::Script, 0, "Rain")]),
             call("ENABLE_SCRIPT", vec![param(ParamType::Script, 0, "None")]),
+            call("ADD_TO_MSEC_TIMER", vec![real(0.25), counter("Lightning")]),
         ],
     );
     let rain = ScriptGroup {
@@ -499,7 +500,8 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
             entry("play_sound_effect", vec![int(0)]),
         ]
     );
-    // 15.9 s is cut to 15; 0.25 s is `ceil(0.25 × 1000 × 0.03)`, 8 frames, as 7.5 rounds up.
+    // 15.9 s is cut to 15; 0.25 s is `ceil(0.25 × 1000 × 0.03)`, 8 frames, as 7.5 rounds up, set
+    // or added, whose seconds come first.
     assert_eq!(
         file.scripts[1].actions,
         [
@@ -508,6 +510,7 @@ fn counters_scripts_and_sounds_take_their_places_and_reals_their_units() {
             entry("enable_script", vec![places(Some(1), None)]),
             entry("disable_script", vec![places(None, Some(0))]),
             entry("enable_script", vec![places(None, None)]),
+            entry("add_to_msec_timer", vec![int(8), int(2)]),
         ]
     );
     // The copy's script of the name `Reset` is its own, 3, and its counters too.
@@ -686,6 +689,7 @@ fn a_parameter_or_a_value_a_kind_does_not_take_is_refused() {
             "SET_MILLISECOND_TIMER",
             vec![counter("Timer"), real(f32::MAX)],
         ),
+        call("ADD_TO_MSEC_TIMER", vec![real(f32::MAX), counter("Timer")]),
         call(
             "SHOW_MILITARY_CAPTION",
             vec![

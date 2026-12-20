@@ -107,10 +107,13 @@ const GUARD_TEAMS: &str = ", { name = \"Guards\", team = \"player_2\", player = 
      team = \"player_2\", player = 1, units = [4], \
      ai = { priority = 9, recruitable = true, most_instances = 1 } }";
 
-/// Pair, Enemy's team of one trooper, of no home, at priority 3, which Wanted lets its side build.
+/// Pair, Enemy's team of one trooper, of no home, at priority 3, which Wanted lets its side build;
+/// and Empty, of no unit type, at priority 2, which Wanted calls for too.
 const PAIR: &str = ", { name = \"Pair\", team = \"player_2\", player = 1, units = [], \
      members = [{ unit_type = \"trooper\", least = 1, most = 1 }], \
-     ai = { priority = 3, condition = 1, most_instances = 1 } }";
+     ai = { priority = 3, condition = 1, most_instances = 1 } }, { name = \"Empty\", \
+     team = \"player_2\", player = 1, units = [], \
+     ai = { priority = 2, condition = 1, most_instances = 1 } }";
 
 /// The field's scripts and Enemy's teams of a match.
 #[derive(Debug, Clone, Copy)]
@@ -439,7 +442,8 @@ fn a_side_builds_the_team_of_the_highest_priority_its_conditions_call_for_as_its
     // Enemy's units allowed at frame 0, its team timer of 2 frames ends at frame 1, when Wanted's
     // conditions hold for Squad, at priority 5, and Pair, at 3: Squad is built, behind the queue,
     // and recruits Idle and trains its other, and the timer runs again, 10 s at 100 money. At its
-    // end Squad holds its most instances, so Pair is built.
+    // end Squad holds its most instances, so Pair is built; Empty never is, as no idle factory
+    // trains a unit of its, as `AIPlayer::isPossibleToBuildTeam` finds none.
     let field = Field {
         actions: ALLOW,
         squad: WANTED,
@@ -461,9 +465,11 @@ fn a_side_builds_the_team_of_the_highest_priority_its_conditions_call_for_as_its
     );
     assert_eq!(play.ints("map_ai_timer")[1], 1 + 300);
     play.play(300);
-    assert_eq!(play.ints("map_team_slots"), [0, 1, 1]);
+    assert_eq!(play.ints("map_team_slots"), [0, 1, 1, 1]);
     play.play(301);
-    assert_eq!(play.ints("map_team_slots"), [0, 1, 2]);
+    assert_eq!(play.ints("map_team_slots"), [0, 1, 2, 2]);
+    play.play(1200);
+    assert_eq!(play.ints("map_team_slots"), [0, 1, 2, 2]);
     // Above 1000 money the timer halves, 150 frames; below 50 it doubles, 600.
     for (money, frames) in [(2000, 150), (30, 600)] {
         let money =
@@ -474,7 +480,7 @@ fn a_side_builds_the_team_of_the_highest_priority_its_conditions_call_for_as_its
             ..field
         });
         play.play(1);
-        assert_eq!(play.ints("map_team_slots"), [0, 1, 1]);
+        assert_eq!(play.ints("map_team_slots"), [0, 1, 1, 1]);
         assert_eq!(play.ints("map_ai_timer")[1], 1 + frames);
     }
 }

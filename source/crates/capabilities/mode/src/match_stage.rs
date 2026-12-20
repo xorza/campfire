@@ -32,6 +32,8 @@ pub struct MatchStage {
     pub minimap_forced: bool,
     /// The minimap does not show, but forced.
     pub minimap_hidden: bool,
+    /// The map's weather does not fall.
+    pub weather_hidden: bool,
     /// How long each wreck of a life thrown while it holds stays and sinks, in place of its look's
     /// own times; none for its own.
     pub wrecks: Option<WreckTimes>,
@@ -65,6 +67,7 @@ pub(crate) struct StageChange {
     border: Option<bool>,
     minimap: Option<bool>,
     minimap_forced: Option<bool>,
+    weather: Option<bool>,
     #[serde(default)]
     ms: u64,
 }
@@ -79,7 +82,8 @@ impl StageChange {
             || self.sky.is_some()
             || self.border.is_some()
             || self.minimap.is_some()
-            || self.minimap_forced.is_some();
+            || self.minimap_forced.is_some()
+            || self.weather.is_some();
         turns && (fades || self.ms == 0)
     }
 }
@@ -110,6 +114,9 @@ impl MatchStage {
             minimap_hidden: change
                 .minimap
                 .map_or(was.minimap_hidden, |minimap| !minimap),
+            weather_hidden: change
+                .weather
+                .map_or(was.weather_hidden, |weather| !weather),
             ..was
         });
     }

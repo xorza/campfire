@@ -572,6 +572,8 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
                  }\n\
                  ctx.bar_perk(ctx.players[1], \"march\", PerkBar::Dimmed);\n\
                  ctx.allow_perk(ctx.players[1], \"drill\");\n\
+                 ctx.learn_perk(ctx.players[1], \"drill\");\n\
+                 ctx.learn_perk(ctx.players[1], \"aim\");\n\
                  ctx.after(\"first_wave\", 1);\n",
             ),
         );
@@ -625,10 +627,13 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     };
     let free_only = [false, false, true, false, false];
     assert_eq!(held(fixed.game(), player), (Num::ZERO, 1, 1, free_only));
-    // Player 2 holds the experience of level 2, 50, and the points of both levels, 1 + 2.
+    // Player 2 holds the experience of level 2, 50, and the points of both levels, 1 + 2, less
+    // the 1 the mode's learn of the drill, allowed, spent; its learn of the aim, barred, takes
+    // nothing.
     assert_eq!(owner, PlayerSlot::new(0));
     let other = fixed.game().player_entity(PlayerSlot::new(1)).unwrap();
-    assert_eq!(held(fixed.game(), other), (Num::int(50), 2, 3, [false; 5]));
+    let drill_only = [false, true, false, false, false];
+    assert_eq!(held(fixed.game(), other), (Num::int(50), 2, 2, drill_only));
     // Player 2's start bars it three perks, one of them dimmed in its panel, and allows it one.
     let barred = |perk, shown| BarredPerk { perk, shown };
     assert_eq!(

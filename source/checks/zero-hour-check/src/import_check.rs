@@ -594,10 +594,8 @@ impl ImportCheck<'_> {
         for unit in self.packages.content().units.values() {
             if let Some(hides) = unit.section::<StealthData>() {
                 stealth.stealthy += 1;
-                let tagged = hides
-                    .requires
-                    .iter()
-                    .any(|filter| !filter.filter().tags.is_empty());
+                let tagged = (hides.requires.iter())
+                    .any(|filter| filter.filter().tags.iter().any(|tag| !tag.negated));
                 stealth.camouflaged += usize::from(tagged);
             }
             let tags = unit.section::<TypeTagsData>();

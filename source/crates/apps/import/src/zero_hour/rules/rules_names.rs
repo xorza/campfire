@@ -312,10 +312,15 @@ pub(crate) struct RulesNames {
     /// The tag of a unit a power granted its stealth, which a stealth of `InnateStealth = No`
     /// requires as it does `can_stealth` (09-zero-hour.md, A grant is a modifier of no end).
     pub(crate) stealth_granted: DeclaredName,
-    /// The test of a unit that holds `can_stealth` or `stealth_granted`, which a stealth of
-    /// `InnateStealth = No` requires; and of a unit that does not hide, of no engine tag `hiding`, which the idle scan
+    /// The tests of a unit a script lets hide, of no `script_unstealthed`, which an innate stealth
+    /// requires, and of one that also holds `can_stealth` or `stealth_granted`, which a stealth of
+    /// `InnateStealth = No` requires (campaign.md, A script's stealth is a modifier); and of a unit
+    /// that does not hide, of no engine tag `hiding`, which the idle scan
     /// of a type that hides requires but of `AutoAcquireEnemiesWhenIdle`'s `Stealthed`
     /// (04-capabilities/control.md, A hiding unit scans as its type allows).
+    pub(crate) innate_stealth: AnyOf<TagFilterData>,
+    /// The tag and the modifier of a unit a script lets hide no more.
+    pub(crate) unstealthed: DeclaredName,
     pub(crate) camouflaged: AnyOf<TagFilterData>,
     pub(crate) shown: TagFilterData,
     /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding` nor
@@ -606,6 +611,13 @@ impl Default for RulesNames {
         let armor_upgrade = name("armor_upgrade");
         let weapon_upgrade = name("weapon_upgrade");
         let second_life = name("second_life");
+        // The modifier, and its tag, of a unit a script lets hide no more
+        // (`OBJECT_STATUS_SCRIPT_UNSTEALTHED`).
+        let unstealthed = name("script_unstealthed");
+        let let_hide = FilterTag {
+            name: unstealthed.clone(),
+            negated: true,
+        };
         let tagged = |name: &DeclaredName, negated| {
             TagFilterData::new([FilterTag {
                 name: name.clone(),
@@ -646,10 +658,19 @@ impl Default for RulesNames {
             base_defense: name("base_defense"),
             tech_base_defense: name("tech_base_defense"),
             radar: name("radar"),
-            camouflaged: AnyOf::new(vec![
-                tagged(&name("can_stealth"), false),
-                tagged(&name("stealth_granted"), false),
-            ])
+            innate_stealth: AnyOf::new(vec![TagFilterData::new([let_hide.clone()])])
+                .expect("one filter"),
+            camouflaged: AnyOf::new(
+                ["can_stealth", "stealth_granted"]
+                    .map(|tag| {
+                        let held = FilterTag {
+                            name: name(tag),
+                            negated: false,
+                        };
+                        TagFilterData::new([held, let_hide.clone()])
+                    })
+                    .to_vec(),
+            )
             .expect("two filters"),
             shown: tagged(&name("hiding"), true),
             exposed: TagFilterData::new([&name("hiding"), &name("constructing")].map(|name| {
@@ -659,6 +680,7 @@ impl Default for RulesNames {
                 }
             })),
             can_stealth: name("can_stealth"),
+            unstealthed,
             stealth_granted: name("stealth_granted"),
             detector: name("detector"),
             dozer: name("dozer"),
@@ -921,8 +943,16 @@ mod tests {
             .map(|filter| filter.filter().to_string());
         assert_eq!(
             camouflaged.collect::<Vec<_>>(),
-            ["all:can_stealth", "all:stealth_granted"]
+            [
+                "all:can_stealth:!script_unstealthed",
+                "all:stealth_granted:!script_unstealthed"
+            ]
         );
+        let innate = names
+            .innate_stealth
+            .iter()
+            .map(|filter| filter.filter().to_string());
+        assert_eq!(innate.collect::<Vec<_>>(), ["all:!script_unstealthed"]);
         // The upgrade's tag is its kind's; a crate's level and a second life are one of both.
         let tag = |kind, condition| names.set_condition(kind, condition).as_str();
         assert_eq!(

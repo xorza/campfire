@@ -1,6 +1,6 @@
 use campfire_common::DeclaredName;
 use campfire_math::Distance;
-use campfire_values::{AnyOf, Speed};
+use campfire_values::Speed;
 use campfire_vision::{StealthBreak, StealthData};
 
 use crate::zero_hour::format::game_float;
@@ -117,7 +117,7 @@ impl StealthImport {
             None
         };
         let requires = if stealth.innate {
-            AnyOf::default()
+            rules.innate_stealth.clone()
         } else {
             rules.camouflaged.clone()
         };

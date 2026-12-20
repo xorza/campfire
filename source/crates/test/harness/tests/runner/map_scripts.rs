@@ -17,7 +17,7 @@ use campfire_mode::{
 };
 use campfire_names::MatchNames;
 use campfire_players::PlayersWorld;
-use campfire_progression::{Experience, PerkBar, PerkBook, PlayerPerks};
+use campfire_progression::{Experience, PerkBar, PerkBook, PlayerPerks, PlayerPoints};
 use campfire_script::StateValue;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{Position, SimWorld, StableId};
@@ -525,6 +525,171 @@ fn a_maps_scripts_turn_hold_and_hand_over_their_units() {
     assert_eq!(goal(fixed.game()), None);
     let step = Num::ONE / Num::int(30);
     assert_eq!(walked(&fixed), step * Num::int(5));
+}
+
+#[test]
+fn a_maps_scripts_give_away_unman_and_unhide_their_teams_and_make_units() {
+    // In the first frame the scripts give Crew, of B, to Hero, with Hero's team; unman Wrecks, of
+    // C, which goes to the neutral team of no player, with the modifier of an unmanned vehicle; bar
+    // A from hiding; make an unnamed trooper on Squad at (6, 6), facing 90°; stop the weather; add
+    // 2 s, 60 frames, to counter 1; and send Squad, of A at (2, 0), to the dozer nearest A within
+    // the area, Far at (0, -6), not Near at (3, 3) nor C at (8, 0), outside it. A frame on, they
+    // let A hide and the weather fall again, make a trooper on Crew at (-6, 6), Hero's as Crew is
+    // now, and set Crew apart for Enemy, its units Hero's still on a team of their own
+    // (campaign.md, A script's stealth is a modifier; campaign.md, An unmanned team is the neutral
+    // team's; campaign.md, A transfer gives the team its player).
+    const UNITS: &str = r#"
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "A"
+position = [2, 0]
+
+[[units]]
+unit_type = "trooper"
+team = "player_2"
+owner = 1
+name = "B"
+position = [4, 0]
+
+[[units]]
+unit_type = "dozer"
+team = "player_2"
+owner = 1
+name = "C"
+position = [8, 0]
+
+[[units]]
+unit_type = "dozer"
+team = "player_2"
+owner = 1
+name = "Far"
+position = [0, -6]
+
+[[units]]
+unit_type = "dozer"
+team = "player_2"
+owner = 1
+name = "Near"
+position = [3, 3]
+"#;
+    let of = |kind: &str, params: &str| format!("{{ kind = \"{kind}\", params = [{params}] }}");
+    let a = "{ name = 0, unit = 0 }";
+    let first = [
+        of("team_transfer_to_player", "{ team = 1 }, { player = 0 }"),
+        of("team_set_unmanned_status", "{ team = 2 }"),
+        of("named_set_stealth_enabled", &format!("{a}, false")),
+        of(
+            "create_object",
+            "{ unit_type = \"trooper\" }, { team = 0 }, { point = [\"6\", \"6\"] }, \"90\"",
+        ),
+        of("show_weather", "false"),
+        of("add_to_msec_timer", "60, 1"),
+        of(
+            "team_move_towards_nearest_object_type",
+            "{ team = 0 }, { unit_type = \"dozer\" }, { area = 0 }",
+        ),
+        of("set_timer", "0, 1"),
+    ];
+    let second = [
+        of("named_set_stealth_enabled", &format!("{a}, true")),
+        of("show_weather", "true"),
+        of(
+            "create_object",
+            "{ unit_type = \"trooper\" }, { team = 1 }, { point = [\"-6\", \"6\"] }, \"0\"",
+        ),
+        of(
+            "player_set_override_relation_to_team",
+            "{ player = 1 }, { team = 1 }, 1",
+        ),
+    ];
+    let mut scripts = "counters = 2\nflags = 0\nnames = 5\nsounds = []\ngroups = []\n\
+                       regards = [[2, 0], [0, 2]]\nteams = [\
+                       { name = \"Squad\", team = \"player_2\", player = 1, units = [0] }, \
+                       { name = \"Crew\", team = \"player_2\", player = 1, units = [1] }, \
+                       { name = \"Wrecks\", team = \"player_2\", player = 1, units = [2] }]\n"
+        .to_owned();
+    scripts.push_str(&script(
+        true,
+        "{ kind = \"condition_true\" }",
+        &first.join(", "),
+    ));
+    let expired = of("timer_expired", "0");
+    scripts.push_str(&script(true, &expired, &second.join(", ")));
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    for added in [MAP_PLAYERS, UNITS, AREA] {
+        tree.edit(map, Edit::Append(added));
+    }
+    let units = "test/engine/modes/skirmish/data/units.toml";
+    tree.edit(units, Edit::Append(GARRISONS));
+    let mode = "test/engine/modes/skirmish/data/mode.toml";
+    tree.edit(mode, Edit::Append(ENTRY));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let packages = tree.packages();
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let [a, b, c] = ["A", "B", "C"].map(|name| fixed.game().map_unit_named(name).unwrap());
+    let tagged = |fixed: &FixedMatch, unit, tag| {
+        let units = MatchUnits::of(fixed.game());
+        let held = units.unit(unit).get::<UnitTags>().unwrap().tags;
+        held.contains(units.tag(tag).unwrap())
+    };
+    let weather_hidden = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let stage = world.get::<MatchStage>(world.match_entity().unwrap());
+        stage.is_some_and(|stage| stage.weather_hidden)
+    };
+    fixed.step();
+    let world = fixed.game();
+    let hero = PlayerSlot::new(0);
+    let names = world.resource::<MatchNames>();
+    let team = |name: &str| names.named::<Team>(name).unwrap();
+    let crew = Allegiance {
+        team: team("player_1"),
+        owner: Some(hero),
+    };
+    assert_eq!(world.allegiance_of(b), Some(crew));
+    let wrecks = Allegiance {
+        team: team("neutral"),
+        owner: None,
+    };
+    assert_eq!(world.allegiance_of(c), Some(wrecks));
+    assert!(tagged(&fixed, c, "unmanned"));
+    assert!(tagged(&fixed, a, "script_unstealthed"));
+    assert!(weather_hidden(&fixed));
+    let units = MatchUnits::of(world);
+    let made = units.standing_at((6, 0, 6));
+    assert_eq!(made.len(), 1);
+    let facing = units.unit(made[0]).get::<Facing>().unwrap().degrees();
+    assert_eq!(facing, Num::int(90));
+    let enemy = world.allegiance_of(made[0]).unwrap().owner;
+    assert_eq!(enemy, Some(PlayerSlot::new(1)));
+    let names = packages.data().state.keys();
+    let at = (names.into_iter()).position(|field| field.as_str() == "map_counters");
+    let StateValue::IntList(counters) = &world.mode_state()[at.unwrap()] else {
+        panic!("the counters are a list");
+    };
+    assert_eq!(counters[1], 60);
+    // The move, ordered in the first frame, holds from the next tick on.
+    fixed.step();
+    let world = fixed.game();
+    let goal = world.get::<Destination>(world.entity_of(a).unwrap());
+    assert_eq!(
+        goal.unwrap().get().map(|at| (at.x, at.z)),
+        Some((Num::ZERO, Num::int(-6)))
+    );
+    assert!(!weather_hidden(&fixed));
+    assert!(!tagged(&fixed, a, "script_unstealthed"));
+    let made = MatchUnits::of(world).standing_at((-6, 0, 6))[0];
+    let apart = world.allegiance_of(b).unwrap();
+    assert_eq!(apart.owner, Some(hero));
+    assert_ne!(apart.team, crew.team);
+    assert_eq!(world.allegiance_of(made), Some(apart));
 }
 
 #[test]
@@ -1306,6 +1471,7 @@ fn a_maps_scripts_take_the_screen_and_freeze_time() {
         border_lit: false,
         minimap_forced: false,
         minimap_hidden: false,
+        weather_hidden: false,
         wrecks: None,
     };
     assert_eq!(stage(&fixed), taken);
@@ -2100,9 +2266,9 @@ fn a_maps_scripts_set_money_ranks_wrecks_and_the_difficultys_bonuses_and_count_u
     // On the easy level, Hero's bunker starts at its 10 life and half of it more, and Enemy's
     // trooper at its 5 and as much more. In the first frame the scripts set Hero's money to 500 and
     // take 200, take more than Enemy holds, make Enemy a second trooper, and have wrecks stay half a
-    // second and sink one; then each condition is asked, twelve of them, as it holds. A frame on,
-    // they take the bonuses and the wrecks' times back, and one more, give the bonuses again
-    // (campaign.md, A difficulty's bonuses are a player's modifier).
+    // second and sink one; then each condition is asked, fourteen of them, as it holds, the
+    // trooper's life at 100 %. A frame on, they take the bonuses and the wrecks' times back, and one
+    // more, give the bonuses again (campaign.md, A difficulty's bonuses are a player's modifier).
     const UNITS: &str = r#"
 [[units]]
 unit_type = "trooper"
@@ -2154,6 +2320,8 @@ position = [8, 0]
         (status("{ lost = \"IS_ATTACKING\" }"), false),
         (of("named_has_free_container_slots", bunker), true),
         (of("named_has_free_container_slots", trooper), false),
+        (of("unit_health", &format!("{trooper}, \">=\", 100")), true),
+        (of("unit_health", &format!("{trooper}, \"<\", 100")), false),
     ];
     let timer = |timer| of("timer_expired", timer);
     let second = [
@@ -2161,7 +2329,7 @@ position = [8, 0]
         of("scripting_override_hulk_lifetime", "-1"),
         of("set_timer", "1, 1"),
     ];
-    let mut scripts = "counters = 15\nflags = 0\nnames = 2\nsounds = []\ngroups = []\nteams = [{ \
+    let mut scripts = "counters = 17\nflags = 0\nnames = 2\nsounds = []\ngroups = []\nteams = [{ \
                        name = \"Squad\", team = \"player_2\", player = 1, units = [0] }]\n"
         .to_owned();
     scripts.push_str(&script(
@@ -2215,7 +2383,7 @@ position = [8, 0]
         let StateValue::IntList(counters) = &fixed.game().mode_state()[at.unwrap()] else {
             panic!("the counters are a list");
         };
-        counters[2..14].to_vec()
+        counters[2..16].to_vec()
     };
     let times = |frames: i64| {
         conditions
@@ -2241,6 +2409,81 @@ position = [8, 0]
         [taken, life(&fixed)],
         [[[10, 10], [5, 5]], [[15, 15], [10, 10]]]
     );
+}
+
+#[test]
+fn a_maps_computer_side_buys_the_skill_set_its_script_selects() {
+    // Each player starts at the rank's level 1, of 1 point. Enemy's script selects its second
+    // set, of the drill, for 1, and the march, for 2, which it buys in order: the drill, its point
+    // spent, and not the march. Hero, a person's, and Other, of no faction, buy none; Other's set
+    // would be the first, of the aim (campaign.md, A side buys its skill set).
+    const PLAYERS: &str = r#"
+[[players]]
+name = "Hero"
+team = "player_1"
+plays = "person"
+picks = { faction = "base" }
+
+[[players]]
+name = "Enemy"
+team = "player_2"
+picks = { faction = "base" }
+
+[[players]]
+name = "Other"
+team = "player_3"
+"#;
+    const PERKS: &str = "[perks.aim]\ncost = 1\nmodifier = \"aim\"\n\n\
+                         [perks.drill]\ncost = 1\nmodifier = \"drill\"\n\n\
+                         [perks.march]\ncost = 2\nmodifier = \"march\"\n\n\
+                         [modifiers.aim]\n\n[modifiers.drill]\n\n[modifiers.march]\n";
+    let select = "{ kind = \"player_select_skillset\", params = [{ player = 1 }, 2] }";
+    let mut scripts =
+        "counters = 0\nflags = 0\nnames = 0\nsounds = []\ngroups = []\nteams = []\n\n\
+                       [ai]\nvalues = { rebuild_delay_s = 1, recruit_radius = \"100\", \
+                       team_s = \"10\", wealthy = \"1000\", poor = \"50\", \
+                       teams_wealthy_rate = \"2\", teams_poor_rate = \"0.5\", \
+                       team_resources_to_start = \"0.5\" }\n"
+            .to_owned();
+    scripts.push_str(&script(true, "{ kind = \"condition_true\" }", select));
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    let map = "test/engine/modes/skirmish/map/field/map.toml";
+    tree.edit(map, Edit::Set("victory", "\"scripts\""));
+    tree.edit(map, Edit::Append(PLAYERS));
+    let mode = "test/engine/modes/skirmish/data/mode.toml";
+    tree.edit(
+        mode,
+        Edit::Replace(
+            "skill_sets_base = []",
+            "skill_sets_base = [\"skill_set_1_base\", \"skill_set_2_base\"]\n\
+             skill_set_1_base = [\"aim\"]\n\
+             skill_set_2_base = [\"drill\", \"march\"]",
+        ),
+    );
+    tree.edit(
+        mode,
+        Edit::Replace("levels = [100]\n", "levels = [100]\npoints = [1, 2]\n"),
+    );
+    tree.edit(mode, Edit::Append(PERKS));
+    tree.edit(
+        "test/engine/modes/skirmish/map/field/data.toml",
+        Edit::Create(&scripts),
+    );
+    let mut fixed = FixedSession::of_map(tree.packages()).start();
+    let held = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let names = world.resource::<PerkBook>().names();
+        [0, 1, 2].map(|slot| {
+            let player = world.player_entity(PlayerSlot::new(slot)).unwrap();
+            let perks = world.get::<PlayerPerks>(player).unwrap();
+            let points = world.get::<PlayerPoints>(player).unwrap().get();
+            let has = ["aim", "drill", "march"].map(|name| perks.holds(names.named(name).unwrap()));
+            (points, has)
+        })
+    };
+    fixed.step();
+    let none = (1, [false; 3]);
+    assert_eq!(held(&fixed), [none, (0, [false, true, false]), none]);
 }
 
 /// What `read` gives of the map's two players, Hero and Enemy.

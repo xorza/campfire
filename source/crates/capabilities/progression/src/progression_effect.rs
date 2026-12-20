@@ -1,4 +1,4 @@
-use bevy_ecs::world::World;
+use bevy_ecs::world::{Mut, World};
 use campfire_common::PlayerSlot;
 use campfire_math::Num;
 use campfire_players::PlayersWorld;
@@ -10,6 +10,7 @@ use campfire_values::{PerkId, TrackId};
 use crate::barred_perk::PerkBar;
 use crate::error::ProgressionRefusal;
 use crate::experience_grant::ExperienceGrant;
+use crate::learn_orders::{LearnOrders, PlayerLearns};
 use crate::level_ups::LevelUps;
 use crate::perk_book::PerkBook;
 use crate::player_experience::PlayerExperience;
@@ -58,6 +59,8 @@ pub(crate) enum ProgressionEffect {
     },
     /// A perk of the mode for a player, with no point and no requirement.
     GrantPerk { player: PlayerSlot, perk: PerkId },
+    /// A perk of the mode a player learns for its cost, as its order would; none when it may not.
+    LearnPerk { player: PlayerSlot, perk: PerkId },
     /// `player` barred from learning a perk of the mode, or, of no bar, allowed again
     /// (04-capabilities/progression.md, A perk may be barred).
     BarPerk {
@@ -280,6 +283,18 @@ impl Effect for ProgressionEffect {
                         .expect("a player holds its modifiers")
                         .add(modifier);
                 }
+            }
+            Self::LearnPerk { player, perk } => {
+                let entity = world
+                    .player_entity(player)
+                    .expect("a player of the session has its entity");
+                world.resource_scope(|world, book: Mut<'_, PerkBook>| {
+                    let mut players = world.query::<PlayerLearns>();
+                    let held = players
+                        .get_mut(world, entity)
+                        .expect("a player of a mode of perks holds its perks and modifiers");
+                    LearnOrders::learn_perk(&book, perk, held).ok();
+                });
             }
             Self::BarPerk { player, perk, bar } => {
                 let entity = world

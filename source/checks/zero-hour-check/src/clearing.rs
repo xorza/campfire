@@ -1,4 +1,5 @@
 use campfire_harness::MatchUnits;
+use campfire_interaction::Riding;
 use campfire_math::{Num, Vec3};
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
@@ -160,19 +161,23 @@ impl<'a> Clearing<'a> {
         Ok(false)
     }
 
-    /// The living units of its foes that hold its tag and stand on its ground.
+    /// The living units of its foes that hold its tag and stand on its ground, each that rides
+    /// by its container, which shields it from every attack but one on the container.
     fn foes(&self, play: &MatchPlay<'_>) -> Vec<StableId> {
         let units = MatchUnits::of(play.game());
         let tag = units.tag(self.assault.tag).expect("a tag of the mode");
-        (units.all())
+        let mut foes: Vec<StableId> = (units.all())
             .filter(|(_, unit)| {
                 (self.assault.foes.iter()).any(|&foe| MatchUnits::owned_by(unit, foe))
                     && (unit.get::<UnitTags>()).is_some_and(|tags| tags.tags.contains(tag))
                     && unit.get::<Life>().is_none_or(|life| !life.is_empty())
             })
-            .map(|(id, _)| id)
+            .map(|(id, unit)| unit.get::<Riding>().map_or(id, |riding| riding.container()))
             .filter(|&id| self.ground.holds(units.position(id)))
-            .collect()
+            .collect();
+        foes.sort_unstable();
+        foes.dedup();
+        foes
     }
 
     /// The one of `foes` nearest any of `army`, the first of those as near; none of no army.

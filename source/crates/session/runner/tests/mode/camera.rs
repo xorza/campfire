@@ -134,6 +134,10 @@ fn take_input(ctx, player, name, value) {
         ctx.set_stage(#{ minimap_forced: true });
     } else if value == "normal" {
         ctx.set_stage(#{ minimap: true, minimap_forced: false });
+    } else if value == "dry" {
+        ctx.set_stage(#{ weather: false });
+    } else if value == "wet" {
+        ctx.set_stage(#{ weather: true });
     } else if value == "wrecks" {
         ctx.set_wreck_times(0, 1000);
     } else if value == "unsunk" {
@@ -166,6 +170,7 @@ fn take_input(ctx, player, name, value) {
         border_lit: true,
         minimap_forced: false,
         minimap_hidden: false,
+        weather_hidden: false,
         wrecks: None,
     };
     assert_eq!(after(&mut game, "start"), start);
@@ -188,6 +193,7 @@ fn take_input(ctx, player, name, value) {
         border_lit: false,
         minimap_forced: false,
         minimap_hidden: false,
+        weather_hidden: false,
         wrecks: None,
     };
     assert_eq!(after(&mut game, "end"), end);
@@ -208,6 +214,13 @@ fn take_input(ctx, player, name, value) {
     assert!(forced.shows_minimap(true));
     assert!(forced.shows_minimap(false));
     assert_eq!(after(&mut game, "normal"), end);
+    // The weather stops falling, and falls again.
+    let dry = MatchStage {
+        weather_hidden: true,
+        ..end
+    };
+    assert_eq!(after(&mut game, "dry"), dry);
+    assert_eq!(after(&mut game, "wet"), end);
     // The wrecks stay no time and sink a second, 10 ticks, the rest of the stage as it was, until
     // they keep their own again.
     let wrecks = MatchStage {

@@ -20,8 +20,8 @@ use crate::interaction_effect::InteractionEffect;
 /// given; nothing to a unit of that side already, or to a container of `capture`, which takes its
 /// riders' side (04-capabilities/interaction.md, A capture is an effect).
 /// `ctx.capture(unit, by)` gives `unit` the side of `by`, `ctx.capture(id, player)` the unit of
-/// `id`, in the world or inside a container, the side of `player`, and `ctx.capture(id, player,
-/// team)` that player and the team `team`.
+/// `id`, in the world or inside a container, the side of `player`, `ctx.capture(id, player, team)`
+/// that player and the team `team`, and `ctx.capture(id, team)` the team `team` with no player.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaptureEffectData {
@@ -48,11 +48,12 @@ impl Listed for CaptureEffectData {
                 &["unit", "by"],
                 &["id", "player"],
                 &["id", "player", "team"],
+                &["id", "team"],
             ],
             "gives `unit` the side of the unit `by`, its player and team, or the unit of the \
              stable id `id`, one inside a container too, that of `player`, of its own team or of \
-             `team`, one that holds no player; nothing to a unit of that side, a container that \
-             takes its riders' side, or an id of no unit",
+             `team`, or of `team` alone with no player; nothing to a unit of that side, a \
+             container that takes its riders' side, or an id of no unit",
         );
         api.call(capture, |ctx: &mut Ctx, unit: Unit, by: Unit| {
             let side = by.read(|row| Allegiance {
@@ -80,7 +81,10 @@ impl Listed for CaptureEffectData {
                 let owner = Some(player);
                 Self::give(ctx, id, Allegiance { team, owner })
             },
-        );
+        )
+        .call(capture, |ctx: &mut Ctx, id: i64, team: Team| {
+            Self::give(ctx, id, Allegiance { team, owner: None })
+        });
     }
 }
 
