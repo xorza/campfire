@@ -90,6 +90,107 @@ fn a_tinted_material_is_white_under_its_wearer_s_color_and_says_so_in_its_extras
 }
 
 #[test]
+fn an_emissive_light_lights_the_texture_and_a_full_one_draws_it_alone() {
+    // A lit pass of a diffuse of (255, 128, 0) at half opacity, adding its texture over what is
+    // behind, on `Rock.tga`, of `emissive` light.
+    let key = |emissive, wearer, material_texture| MaterialKey {
+        material_texture,
+        source: Source::Pass {
+            shader: Shader {
+                dest_blend: DestBlend::One,
+                depth_write: false,
+                ..Shader::DEFAULT
+            },
+            material: VertexMaterial {
+                diffuse: [255, 128, 0],
+                emissive,
+                opacity: 0.5,
+                ..VertexMaterial::DEFAULT
+            },
+        },
+        two_sided: false,
+        depth_bias: 0,
+        wearer,
+    };
+    let rock = || MaterialTexture::Texture {
+        path: ArchivePath::of("Art\\Textures\\Rock.tga"),
+        flags: 0,
+    };
+    let model = PackagePath::parse("client/models/light.glb").unwrap();
+    let tint = WearerPaint {
+        tint: true,
+        hue_mask: false,
+    };
+    // Each material's base color, emissive light, whether it is unlit, whether its emissive light
+    // samples its texture, and the wearer's paint its extras name.
+    let convert = |key: MaterialKey| {
+        let converted = key.convert("light", &model).unwrap();
+        let gltf = converted.gltf;
+        let others = &gltf.extensions.as_ref().unwrap().others;
+        let extras: MaterialExtras =
+            Json::convert(others.get(MaterialExtras::EXTENSION).unwrap()).unwrap();
+        (
+            gltf.pbr_metallic_roughness.base_color_factor.0,
+            gltf.emissive_factor.0,
+            gltf.extensions.as_ref().unwrap().unlit.is_some(),
+            converted.emissive_textured,
+            extras.wearer,
+        )
+    };
+    let half = f32::from(u16::try_from(srgb::light(128)).unwrap()) / 65_536.0;
+    // No emissive light: lit by the diffuse, and its emissive light samples nothing.
+    assert_eq!(
+        convert(key([0; 3], WearerPaint::NONE, rock())),
+        (
+            [1.0, half, 0.0, 0.5],
+            [0.0; 3],
+            false,
+            false,
+            WearerPaint::NONE
+        )
+    );
+    // Red emissive light, full in one channel alone: lit, and red times the texture added.
+    assert_eq!(
+        convert(key([255, 0, 0], WearerPaint::NONE, rock())),
+        (
+            [1.0, half, 0.0, 0.5],
+            [1.0, 0.0, 0.0],
+            false,
+            true,
+            WearerPaint::NONE
+        )
+    );
+    // White: the vertex's light clamped to white whatever the diffuse and the wearer's tint, so
+    // the texture alone at the pass's opacity, unlit.
+    assert_eq!(
+        convert(key([255; 3], tint, rock())),
+        (
+            [1.0, 1.0, 1.0, 0.5],
+            [0.0; 3],
+            true,
+            false,
+            WearerPaint::NONE
+        )
+    );
+    // In place of a texture no archive holds, `MissingTexture`'s `0x7FFF00FF` multiplies the
+    // emissive light as the color: red and blue kept, green gone.
+    assert_eq!(
+        convert(key(
+            [255, 255, 0],
+            WearerPaint::NONE,
+            MaterialTexture::Missing
+        )),
+        (
+            [1.0, 0.0, 0.0, 0.5 * 127.0 / 255.0],
+            [1.0, 0.0, 0.0],
+            false,
+            false,
+            WearerPaint::NONE
+        )
+    );
+}
+
+#[test]
 fn each_shipped_blend_is_a_mode_and_another_is_none() {
     let shader = |src_blend, dest_blend, alpha_test| Shader {
         dest_blend,

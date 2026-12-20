@@ -56,11 +56,13 @@ pub(super) enum MaterialTexture {
     Missing,
 }
 
-/// A key's material: its glTF material, of no texture yet, and the texture it samples.
+/// A key's material: its glTF material, of no texture yet, the texture it samples, and whether its
+/// emissive light samples the texture too.
 #[derive(Debug)]
 pub(super) struct KeyMaterial {
     pub(super) gltf: Material,
     pub(super) texture: Option<KeyTexture>,
+    pub(super) emissive_textured: bool,
 }
 
 /// A texture a glTF material samples: its URI from the model's file, and its wraps along `s` and
@@ -89,11 +91,15 @@ const CLAMP_V: u16 = 0x0010;
 impl MaterialKey {
     /// Its material, of the name `name`, of the model whose file is at `model`. It is rough, not
     /// metallic, and of no specular, as no shader of the game turns its specular on; unlit, white
-    /// and of no emissive light, when its shader draws its texture alone; of `MissingTexture`'s
-    /// color times its own in place of a texture no archive holds (09-zero-hour.md, A W3D material
-    /// becomes the one material); and, for a triangle of no texture under a shader that textures,
-    /// of what its shader draws of the null vector. Its extras go in its extension when its shader
-    /// is more than glTF's material says (02-engine-core.md, Material extras in a glTF extension).
+    /// and of no emissive light, when its shader draws its texture alone; unlit, white, of its
+    /// opacity and of no wearer's tint, when its emissive light is full in each channel, as the
+    /// game clamps a vertex's light to one; its emissive light times its texture, as the game
+    /// modulates the texture by the whole of a vertex's light; of `MissingTexture`'s color times
+    /// its own in place of a texture no archive holds (09-zero-hour.md, A W3D material becomes
+    /// the one material; 09-zero-hour.md, A full emissive light draws the texture alone); and, for
+    /// a triangle of no texture under a shader that textures, of what its shader draws of the null
+    /// vector. Its extras go in its extension when its shader is more than glTF's material says
+    /// (02-engine-core.md, Material extras in a glTF extension).
     pub(super) fn convert(
         &self,
         name: &str,
@@ -118,13 +124,19 @@ impl MaterialKey {
         } else {
             blend
         };
-        let unlit = colors.is_none();
+        let saturated = colors.is_some_and(|material| material.emissive == [u8::MAX; 3]);
+        let wearer = WearerPaint {
+            tint: self.wearer.tint && !saturated,
+            ..self.wearer
+        };
+        let unlit = colors.is_none() || saturated;
         let (lit_color, lit_emissive) = match colors {
             None => ([1.0; 4], [0.0; 3]),
+            Some(material) if saturated => ([1.0, 1.0, 1.0, material.opacity], [0.0; 3]),
             Some(material) => {
                 // A tinted material's diffuse is its wearer's color, as the game sets it, which it
                 // takes as white before.
-                let [r, g, b] = if self.wearer.tint {
+                let [r, g, b] = if wearer.tint {
                     [1.0; 3]
                 } else {
                     material.diffuse.map(linear)
@@ -143,7 +155,7 @@ impl MaterialKey {
         let (base_color, emissive) = match (&self.material_texture, null) {
             (MaterialTexture::Missing, _) => (
                 [0, 1, 2, 3].map(|at| lit_color[at] * MISSING[at]),
-                lit_emissive,
+                [0, 1, 2].map(|at| lit_emissive[at] * MISSING[at]),
             ),
             (MaterialTexture::Untextured, NullTexture::Clear) => ([0.0; 4], [0.0; 3]),
             (MaterialTexture::Untextured, NullTexture::ClearLight) => {
@@ -178,12 +190,12 @@ impl MaterialKey {
         let says_all = matches!(blend, Blend::Opaque | Blend::Mask { .. } | Blend::Alpha)
             && gltf_depth_write == depth_write
             && self.depth_bias == 0
-            && self.wearer.is_none();
+            && wearer.is_none();
         let extras = (!says_all).then_some(MaterialExtras {
             blend,
             depth_write,
             depth_bias: self.depth_bias,
-            wearer: self.wearer,
+            wearer,
         });
         let others = extras
             .map(|extras| {
@@ -215,7 +227,12 @@ impl MaterialKey {
             }),
             ..Material::default()
         };
-        Ok(KeyMaterial { gltf, texture })
+        let emissive_textured = texture.is_some() && emissive.iter().any(|&light| light > 0.0);
+        Ok(KeyMaterial {
+            gltf,
+            texture,
+            emissive_textured,
+        })
     }
 }
 
