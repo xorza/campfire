@@ -111,11 +111,9 @@ impl<S: UnitSight> Targets<'_, '_, S> {
             AttackAim::Enemy(unit) => self
                 .enemy(team, unit)
                 .map(|unit| of(unit, self.relation(team, unit.team))),
-            AttackAim::Forced(unit) => {
-                let entity = self.index.get(unit)?;
-                let unit = self.target_at(entity)?;
-                (!self.hides_from(entity, team)).then(|| of(unit, Relation::Hostile))
-            }
+            AttackAim::Forced(unit) => self
+                .target_for(team, unit)
+                .map(|unit| of(unit, Relation::Hostile)),
             AttackAim::Ground(at) => {
                 let (relation, tags) = AttackAim::GROUND;
                 Some(AimedTarget {
@@ -151,8 +149,15 @@ impl<S: UnitSight> Targets<'_, '_, S> {
     /// from).
     fn hides_from(&self, entity: Entity, team: Team) -> bool {
         let tags = self.units.get(entity).ok().and_then(|row| row.5);
-        tags.is_some_and(|tags| tags.properties.is_hidden())
-            && (self.seen.get(entity).ok()).and_then(|seen| S::sees(seen, team)) == Some(false)
+        let sees = (self.seen.get(entity).ok()).and_then(|seen| S::sees(seen, team));
+        Self::hides(tags, sees)
+    }
+
+    /// Whether a unit of `tags` that a team `sees`, as `UnitSight::sees` tells, hides from that
+    /// team: its tags hide it and the team does not see it. This is the one rule of a hiding
+    /// target, which a script's cast reads too.
+    pub fn hides(tags: Option<&UnitTags>, sees: Option<bool>) -> bool {
+        tags.is_some_and(|tags| tags.properties.is_hidden()) && sees == Some(false)
     }
 
     pub fn metric(&self) -> Metric {
@@ -249,6 +254,15 @@ impl<S: UnitSight> Targets<'_, '_, S> {
     /// `target`, when it is a living unit that may be a target.
     pub fn target(&self, target: StableId) -> Option<LivingUnit> {
         self.target_at(self.index.get(target)?)
+    }
+
+    /// `target`, when it is a living unit that may be a target of a unit of `team`: one that does
+    /// not hide from `team` (04-capabilities/vision.md, A hiding unit is no target for those it
+    /// hides from).
+    pub fn target_for(&self, team: Team, target: StableId) -> Option<LivingUnit> {
+        let entity = self.index.get(target)?;
+        let unit = self.target_at(entity)?;
+        (!self.hides_from(entity, team)).then_some(unit)
     }
 
     /// Whether a unit, `dead` or not, of `life` and `tags`, may be a target: it has a life and

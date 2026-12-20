@@ -1097,8 +1097,8 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
     };
     let team = |index| TeamSet::of(Team::new(index));
     // Whether team 0 may attack the sneak, as an enemy and by a forced aim, and team 2 as an
-    // enemy: never a team it hides from (04-capabilities/vision.md, A hiding unit is no target
-    // for those it hides from).
+    // enemy, and whether team 0 and its own team 1 may cast at it: never a team it hides from
+    // (04-capabilities/vision.md, A hiding unit is no target for those it hides from).
     let targeted = |game: &mut Match| {
         let mut state = SystemState::<Targets<'_, '_>>::new(game);
         let targets = state.get(game).unwrap();
@@ -1106,18 +1106,20 @@ fn a_detector_shows_a_hidden_enemy_where_its_group_sees_and_it_detects() {
             targets.enemy(Team::new(0), sneak).is_some(),
             (targets.aimed(Team::new(0), AttackAim::Forced(sneak))).is_some(),
             targets.enemy(Team::new(2), sneak).is_some(),
+            targets.target_for(Team::new(0), sneak).is_some(),
+            targets.target_for(Team::new(1), sneak).is_some(),
         ]
     };
-    assert_eq!(targeted(&mut game), [true; 3]);
+    assert_eq!(targeted(&mut game), [true; 5]);
     let short = place(&mut game, "short");
     game.step();
     assert!(hiding(&game, sneak));
     assert_eq!(Vision::seen_by(&game, sneak), team(1));
-    assert_eq!(targeted(&mut game), [false; 3]);
+    assert_eq!(targeted(&mut game), [false, false, false, false, true]);
     let long = place(&mut game, "long");
     game.step();
     assert_eq!(Vision::seen_by(&game, sneak), team(1).with(Team::new(0)));
-    assert_eq!(targeted(&mut game), [true, true, false]);
+    assert_eq!(targeted(&mut game), [true, true, false, true, true]);
     for id in [short, long] {
         game.insert_parts(id, Dead);
     }

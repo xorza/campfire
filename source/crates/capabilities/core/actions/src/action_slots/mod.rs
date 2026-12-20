@@ -182,7 +182,7 @@ impl ActionSlots {
 
     /// Whether the action in `slot`, learned or not, takes the unit `target` of a unit of these
     /// slots on `test`'s team and of its tags, by its `when` and the start's rule of its target,
-    /// `Action::start_target`; whether the unit may start it then is the order's and the start's
+    /// `Action::start_target`, of one that does not hide from the team; whether the unit may start it then is the order's and the start's
     /// own test (04-capabilities/control.md, A bot's search runs its order's own test).
     pub fn may_aim<S: UnitSight>(
         &self,
@@ -201,7 +201,7 @@ impl ActionSlots {
             .filter(|action| action.usable_by(tags))
             .is_some_and(|action| {
                 let unit = |id| {
-                    let unit = targets.target(id)?;
+                    let unit = targets.target_for(team, id)?;
                     Some((targets.relation(team, unit.team), unit.tags))
                 };
                 action
