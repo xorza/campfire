@@ -57,6 +57,7 @@ pub use crate::events::join_refused::JoinRefused;
 pub use crate::events::journal_cut::JournalCut;
 pub use crate::events::journal_failed::JournalFailed;
 pub use crate::events::journal_refused::JournalRefused;
+pub use crate::events::journal_sync_slow::JournalSyncSlow;
 pub use crate::events::listening::Listening;
 pub use crate::events::load_failed::LoadFailed;
 pub use crate::events::log_filled::LogFilled;

@@ -7,7 +7,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Research
 
-- **LAN check.** A sync of the restarted server's journal that took 1.5 s, on a disk the build had kept busy, failed the check once, as it fails on every warning its processes log, and a run of it again passed.
 - **Net.** A dedicated or hosted server whose ticks take longer than its rate's period keeps its rate, as only a local match's pace follows what its server sustains: it runs bursts of up to 9 ticks a frame, and its remote clients hold at their rollback window past its newest packet.
 
 ## Ready

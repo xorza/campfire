@@ -191,3 +191,10 @@ How the stack is tested over an emulated network; the clocks are in [Time](time.
   it is not compared. Refused: a bound on the inputs' slack, a guess until its spread over many runs
   is measured; a budget of bytes a second, the stepper's goldens' job (11-net-stack/testing.md,
   Bytes are golden tests, not benches).
+- **The LAN check takes a slow disk.** A server's warning of a slow sync of its journal passes the
+  check, as its processes share the disk of the machine that runs it, which a build keeps busy, and
+  a sync that took 1.5 s there failed it once; a sync that fails or hangs still ends the server, and
+  a journal that falls behind still logs its bound near its end, each of which fails it. A line of
+  an excused event's message whose fields do not read as the event's is a warning still. Refused:
+  journals in memory, which no OS's file system offers alike; a longer bound of a slow sync, which a
+  busier disk still passes, and which an operator reads, not the check.

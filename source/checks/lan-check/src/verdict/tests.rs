@@ -322,12 +322,28 @@ fn the_impostor_and_each_process_fail_by_their_own_flaws() {
         );
     }
     // A process that did not end with success fails, and so does each warning or error it
-    // logged, and each bound near its end, at Info; other lines below a warning do not. Its
-    // last sample of its vitals is kept, not the one before it.
+    // logged, and each bound near its end, at Info; other lines below a warning do not, nor do a
+    // slow sync of its journal and its discarded inputs, but a line of their message whose fields
+    // do not read as theirs does. Its last sample of its vitals is kept, not the one before it.
     let near = r#"{"message":"a bound's peak passed three quarters of it","bound":"\"JournalBehind\"","peak":7,"limit":8}"#;
+    let slow = format!(
+        r#"{{"message":"{}","took_ns":1500000000}}"#,
+        JournalSyncSlow::MESSAGE
+    );
+    let discarded = format!(
+        r#"{{"message":"{}","player_slot":1,"count":2}}"#,
+        InputsDiscarded::MESSAGE
+    );
+    let unread = format!(
+        r#"{{"message":"{}","took_ns":"soon"}}"#,
+        JournalSyncSlow::MESSAGE
+    );
     let text = [
         r#"{"level":"INFO","target":"a","fields":{"message":"fine"}}"#,
         r#"{"level":"WARN","target":"campfire_net::lobby","fields":{"message":"refused a join"}}"#,
+        &format!(r#"{{"level":"WARN","target":"campfire_host","fields":{slow}}}"#),
+        &format!(r#"{{"level":"WARN","target":"campfire_host","fields":{discarded}}}"#),
+        &format!(r#"{{"level":"WARN","target":"campfire_host","fields":{unread}}}"#),
         r#"{"level":"INFO","target":"campfire_vitals","fields":{"message":"m","sample":"1"}}"#,
         &format!(r#"{{"level":"INFO","target":"campfire_host","fields":{near}}}"#),
         r#"{"level":"INFO","target":"campfire_vitals","fields":{"message":"m","sample":"2"}}"#,
@@ -349,6 +365,12 @@ fn the_impostor_and_each_process_fail_by_their_own_flaws() {
                 level: LogLevel::Warn,
                 target: "campfire_net::lobby".to_owned(),
                 fields: Json::parse(r#"{"message":"refused a join"}"#).unwrap(),
+            },
+            CheckFailure::Warned {
+                process: Process::Server,
+                level: LogLevel::Warn,
+                target: "campfire_host".to_owned(),
+                fields: Json::parse(&unread).unwrap(),
             },
             CheckFailure::NearBound {
                 process: Process::Server,
