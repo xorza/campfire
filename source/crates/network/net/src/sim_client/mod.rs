@@ -40,6 +40,7 @@ use crate::net_protocol::NetProtocolPlugin;
 use crate::sim_client::bot_leave::BotLeave;
 use crate::sim_client::client_chat::ClientChat;
 use crate::sim_client::client_console::ClientConsole;
+use crate::sim_client::client_pace::ClientPace;
 use crate::sim_client::client_reports::ClientReports;
 use crate::sim_client::join_link::{JoinLink, LeaveRequest, PendingJournalCommands};
 use crate::sim_client::pending_orders::PendingOrders;
@@ -49,6 +50,7 @@ use crate::sim_client::tick_follow::TickFollow;
 pub(crate) mod bot_leave;
 pub(crate) mod client_chat;
 pub(crate) mod client_console;
+mod client_pace;
 mod client_reports;
 pub(crate) mod join_link;
 pub(crate) mod pending_orders;
@@ -170,6 +172,7 @@ impl Plugin for SimClientPlugin {
             JoinLink::receive_dismissed,
             JoinLink::receive_match_start,
             JoinLink::receive_watch_start,
+            ClientPace::follow,
             JoinLink::receive_receipt,
         )
             .chain_ignore_deferred();

@@ -24,6 +24,7 @@ use campfire_host::JournalCommand;
 use campfire_host::LeaveMatch;
 use campfire_host::MatchLoaded;
 use campfire_host::MatchStart;
+use campfire_host::ServerRate;
 use campfire_host::SessionOffer;
 use campfire_host::WatchStart;
 use campfire_host::WatchTeams;
@@ -36,8 +37,8 @@ pub struct InputChannel;
 
 impl Channel for InputChannel {}
 
-/// Carries the offer, the match start and a spectator's, the receipts, and the word that the
-/// server ends the link, to the client.
+/// Carries the offer, the match start and a spectator's, the server's rate, the receipts, and the
+/// word that the server ends the link, to the client.
 #[derive(Debug)]
 pub(crate) struct MatchChannel;
 
@@ -96,6 +97,10 @@ impl NetProtocolPlugin {
         app.register_message::<MatchLoaded>()
             .add_direction(LinkDirection::ServerToClient);
         app.register_message::<SignedReceipt>()
+            .add_direction(LinkDirection::ServerToClient);
+        // A client's timelines run at its server's rate (08-sessions.md, A server plays at the
+        // rate it sustains, and its clients at its rate).
+        app.register_message::<ServerRate>()
             .add_direction(LinkDirection::ServerToClient);
         app.register_message::<Join>()
             .add_direction(LinkDirection::ClientToServer);

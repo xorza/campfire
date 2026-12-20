@@ -29,6 +29,7 @@ use crate::local_pace::{LocalPacePlugin, PaceSystems};
 use crate::paced_runner::PacedRunnerPlugin;
 use crate::sim_server::ServerFrameSystems;
 use crate::sim_server::server_load::ServerLoad;
+use crate::sim_server::server_pace::ServerPacePlugin;
 use crate::sim_server::server_vitals::ServerVitals;
 use crate::sim_server::sim_server_plugins::SimServerPlugins;
 use crate::sim_server::sim_server_world::{SessionOpening, SimServerWorld, StopRequest};
@@ -106,6 +107,18 @@ impl<E: Bundle> ServerAppSetup<E> {
             },
             PacedRunnerPlugin,
         ));
+        // A dedicated or hosted server's pace stays at the session's speed, which its load caps.
+        let pace = match &run {
+            ServerRun::Local { pace, .. } => Arc::clone(pace),
+            ServerRun::Dedicated { .. } | ServerRun::Hosted { .. } => Arc::new(Pace::default()),
+        };
+        app.insert_resource(ServerLoad::new(Arc::clone(&pace)));
+        app.add_systems(First, ServerLoad::start.before(PaceSystems));
+        app.add_systems(Last, ServerLoad::end);
+        app.add_plugins(ServerPacePlugin {
+            pace,
+            tick_rate: MatchRate::new(tick_hz).rate(),
+        });
         match run {
             ServerRun::Dedicated {
                 stop,
@@ -162,13 +175,7 @@ impl<E: Bundle> ServerAppSetup<E> {
                     console.hold_first_tick();
                     app.insert_resource(console);
                 }
-                app.insert_resource(ServerLoad::new(Arc::clone(&pace)));
-                app.add_systems(First, ServerLoad::start.before(PaceSystems));
-                app.add_systems(Last, ServerLoad::end);
-                app.add_plugins(LocalPacePlugin {
-                    pace,
-                    tick_rate: MatchRate::new(tick_hz).rate(),
-                });
+                app.add_plugins(LocalPacePlugin { pace });
                 app.insert_resource(ClientStop(stop));
                 app.insert_resource(Reports::new(reports));
                 app.add_systems(

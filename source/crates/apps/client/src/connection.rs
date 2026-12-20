@@ -15,7 +15,6 @@ use campfire_net_port_map::PortMap;
 use campfire_net_socket::{BindError, ClientSocket};
 use campfire_package::ModePackages;
 use campfire_platform::DefaultGateway;
-use campfire_sim::MatchRate;
 use campfire_store::DataDirError;
 
 use crate::client_module::WindowKeeps;
@@ -231,9 +230,8 @@ impl Connection {
 
     /// Links `client`, the client entity of `app`, to the server: over the stack's sealed UDP to a
     /// remote one, which takes only the TLS key the pin names, and to one it hosts over the
-    /// loopback; over the sealed emulated link to a
-    /// local one, whose pace the app then follows, at the session's rate, and whose link a load
-    /// keeps; an error when the client's socket does not open.
+    /// loopback; over the sealed emulated link to a local one, whose pause the app then follows,
+    /// and whose link a load keeps; an error when the client's socket does not open.
     pub(crate) fn link(&mut self, app: &mut App, client: Entity) -> Result<(), BindError> {
         match self {
             Self::Remote { pin, address, .. } => Self::link_udp(app, client, *pin, *address)?,
@@ -246,7 +244,6 @@ impl Connection {
                     .insert(server.take_link());
                 app.add_plugins(LocalPacePlugin {
                     pace: Arc::clone(pace),
-                    tick_rate: MatchRate::new(server.pin().tick_hz).rate(),
                 });
             }
         }

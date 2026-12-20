@@ -5,16 +5,16 @@ use campfire_common::EnumAll;
 use campfire_console::GameSpeed;
 use campfire_math::TickRate;
 
-/// The pause and the speed of a local match, which its player sets, and the rate its local server
-/// sustains, which caps the speed's: its client and its local server share it, and each applies
-/// it to its own clock every frame (08-sessions.md, A local match plays at the rate its server
-/// sustains). None of it enters the log.
+/// The pause and the speed of a match, which a local match's player sets, and the rate its server
+/// sustains, which caps the speed's: every server holds one, and a local match's client shares
+/// its server's, whose pause it applies to its own clock every frame (08-sessions.md, A server
+/// plays at the rate it sustains, and its clients at its rate). None of it enters the log.
 #[derive(Debug)]
 pub struct Pace {
     paused: AtomicBool,
     /// The speed's place in `PaceSpeed::ALL`.
     speed: AtomicU8,
-    /// The rate the local server sustains, in whole hertz; 0 until it measured one.
+    /// The rate the server sustains, in whole hertz; 0 until it measured one.
     sustained_hz: AtomicU32,
 }
 
@@ -85,13 +85,13 @@ impl Pace {
         self.speed.store(speed as u8, Ordering::Relaxed);
     }
 
-    /// The local server measured that it sustains `hz`.
+    /// The server measured that it sustains `hz`.
     pub fn sustain(&self, hz: NonZeroU32) {
         self.sustained_hz.store(hz.get(), Ordering::Relaxed);
     }
 
-    /// The rate a local match's timelines run at, whose session's rate is `session`: its speed's,
-    /// at most the rate its server sustains.
+    /// The rate a match's timelines run at, whose session's rate is `session`: its speed's, at
+    /// most the rate its server sustains.
     pub fn rate(&self, session: TickRate) -> TickRate {
         let speed = self.speed().rate(session);
         NonZeroU32::new(self.sustained_hz.load(Ordering::Relaxed))

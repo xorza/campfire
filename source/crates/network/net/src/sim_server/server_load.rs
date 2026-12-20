@@ -9,8 +9,8 @@ use bevy_time::{Real, Time};
 use campfire_host::Pace;
 use campfire_runner::Session;
 
-/// A local server's work over windows of its frames, which gives its pace the rate it sustains
-/// (08-sessions.md, A local match plays at the rate its server sustains).
+/// A server's work over windows of its frames, which gives its pace the rate it sustains
+/// (08-sessions.md, A server plays at the rate it sustains, and its clients at its rate).
 #[derive(Resource, Debug)]
 pub(super) struct ServerLoad {
     pace: Arc<Pace>,

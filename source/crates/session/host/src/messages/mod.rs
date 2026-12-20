@@ -12,5 +12,6 @@ pub(crate) mod leave_match;
 pub(crate) mod match_loaded;
 pub(crate) mod match_start;
 pub(crate) mod offer;
+pub(crate) mod server_rate;
 pub(crate) mod watch_start;
 pub(crate) mod watch_teams;
