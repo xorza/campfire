@@ -14,6 +14,9 @@ use crate::zero_hour::format::map::map_dict::DictValue;
 pub(crate) struct ObjectState {
     pub(crate) flags: BTreeMap<PanelFlag, bool>,
     pub(crate) health_percent: Option<i32>,
+    /// Its own most health, `objectMaxHPs`, which the editor's −1 and another type of value
+    /// leave none, as `updateObjValuesFromMapProperties` reads it.
+    pub(crate) most_health: Option<i32>,
     pub(crate) veterancy: i32,
     pub(crate) grants: BTreeMap<u32, String>,
     pub(crate) others: BTreeSet<ObjectProperty>,
@@ -91,7 +94,7 @@ impl PanelFlag {
 impl Display for ObjectProperty {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::MostHealth => "their most health",
+            Self::MostHealth => "their most health beside a wound, or of none",
             Self::Mood => "their mood",
             Self::Sight => "their sight",
             Self::Upgrade => "their upgrades of a name past what a name holds",
@@ -137,8 +140,15 @@ impl ObjectState {
             };
             return;
         }
-        // A property at the value the editor gives every object changes nothing
-        // (`objectMaxHPs` of −1, an `objectTime` or an `objectWeather` of the map's).
+        if key == b"objectMaxHPs" {
+            self.most_health = match value {
+                DictValue::Int(most) if most >= 0 => Some(most),
+                _ => None,
+            };
+            return;
+        }
+        // A property at the value the editor gives every object changes nothing (an
+        // `objectTime` or an `objectWeather` of the map's).
         let (property, changes) = match (key, value) {
             (b"objectInitialHealth", DictValue::Int(percent)) => {
                 self.health_percent = Some(percent);
@@ -148,7 +158,6 @@ impl ObjectState {
                 self.veterancy = level;
                 return;
             }
-            (b"objectMaxHPs", DictValue::Int(most)) => (ObjectProperty::MostHealth, most >= 0),
             (b"objectAggressiveness", DictValue::Int(mood)) => (ObjectProperty::Mood, mood != 0),
             (b"objectVisualRange" | b"objectShroudClearingDistance", DictValue::Int(_)) => {
                 (ObjectProperty::Sight, true)

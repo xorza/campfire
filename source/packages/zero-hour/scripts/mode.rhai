@@ -88,9 +88,9 @@ fn on_match_start(ctx) {
     start_map_scripts(ctx);
 }
 
-// Gives each unit the map places what its params say: the modifiers of its flags, its life, a share
-// of its most, and the levels it gains on a track (campaign.md, A placed unit's state is its
-// params).
+// Gives each unit the map places what its params say: the modifiers of its flags, the life its own
+// most health adds (campaign.md, A map's object holds its own most health), its life, a share of
+// its most, and the levels it gains on a track (campaign.md, A placed unit's state is its params).
 fn start_map_units(ctx) {
     for placed in ctx.map.units {
         let params = placed.params;
@@ -100,6 +100,10 @@ fn start_map_units(ctx) {
         let unit = placed.unit;
         for modifier in params.get("modifiers") ?? [] {
             ctx.add_modifier(unit, modifier);
+        }
+        let gain = params.get("life_gain");
+        if gain != () {
+            ctx.add_modifier(unit, "placed_life", #{ life_gain: gain });
         }
         let life = params.get("life");
         if life != () {

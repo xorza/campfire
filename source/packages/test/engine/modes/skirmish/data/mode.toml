@@ -218,6 +218,11 @@ tags = ["targetable"]
 [modifiers.script_unstealthed]
 tags = ["script_unstealthed"]
 
+# The modifier of a placed unit's own most health, as the import declares it.
+[modifiers.placed_life]
+given = ["life_gain"]
+stats = { life = { param = "life_gain" } }
+
 # The modifier of a vehicle no pilot drives, as the import declares it.
 [modifiers.unmanned]
 tags = ["unmanned"]

@@ -18,7 +18,7 @@ use campfire_navigation::{MapNavigationData, MapRailsData};
 use campfire_units::{
     BoundsData, CellSplit, CoarseSpan, Ground, GroundData, HeightGrid, MapPoint, PlayData,
 };
-use campfire_values::{PackagePath, Scalar};
+use campfire_values::{Number, PackagePath, ParamRef, Scalar};
 use campfire_vision::{GridData, GridLooks};
 
 use crate::zero_hour::error::{MapError, NameError};
@@ -60,7 +60,10 @@ use crate::zero_hour::map::terrain_atlas::{PackageTexture, TerrainAtlas};
 use crate::zero_hour::map::terrain_cells::TerrainCells;
 use crate::zero_hour::map::water_areas::WaterAreas;
 use crate::zero_hour::map::water_mesh::{WaterGround, WaterLook, WaterMesh};
+use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
+use crate::zero_hour::modifiers::mode_modifiers::{ModeModifiers, ModifierClash, ModifierSource};
 use crate::zero_hour::rules::import_name::ImportName;
+use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::skirmish_ai_file::AiValues;
@@ -239,6 +242,11 @@ const PARTITION_CELL: i64 = 40;
 const STEP: Num = Num::from_bits(5 << (Num::FRAC_BITS - 3));
 
 impl MapImport {
+    /// The modifier that gives a placed unit its own most health, and its param, which its
+    /// unit's params name too (campaign.md, A map's object holds its own most health).
+    const PLACED_LIFE: &str = "placed_life";
+    const LIFE_GAIN: &str = "life_gain";
+
     /// The files of `file`, of `sources`: its heights on the engine's axes, its terrain over them
     /// as a terrain file, its texture the atlas the game builds of its classes; its objects as a
     /// multiplayer game spawns them (09-zero-hour.md, The multiplayer rule for client objects),
@@ -490,6 +498,9 @@ impl MapImport {
                     params: Self::unit_params(&object.state, template, body, rules),
                 };
                 lost_properties.extend(&object.state.others);
+                if let Err(lost) = Self::life_gain(&object.state, body) {
+                    lost_properties.insert(lost);
+                }
                 if placed == PlacedAs::Bridge {
                     bridges.push(unit);
                     bridge_owners.push(object.owner.as_str());
@@ -890,6 +901,45 @@ impl MapImport {
         state.health_percent == Some(0) && body.life().is_some()
     }
 
+    /// The life the map's object of `state` adds to the most of the type `body` by its own most
+    /// health, as `ActiveBody::setMaxHealth` sets it before the object's health: none for one of
+    /// none of its own or its type's, of no life, or that stands dead; an error for one of none,
+    /// or beside a wound, whose share of the new most a script's set of its life, which takes the
+    /// most before the modifier's change, cannot give (campaign.md, A map's object holds its own
+    /// most health).
+    fn life_gain(state: &ObjectState, body: &ImportedType) -> Result<Option<Num>, ObjectProperty> {
+        let (Some(most), Some(base)) = (state.most_health, body.life()) else {
+            return Ok(None);
+        };
+        let gain = Num::int(i64::from(most)) - base;
+        if gain == Num::ZERO || Self::placed_dead(state, body) {
+            return Ok(None);
+        }
+        let wounded = state.health_percent.is_some_and(|percent| percent < 100);
+        if most == 0 || wounded {
+            return Err(ObjectProperty::MostHealth);
+        }
+        Ok(Some(gain))
+    }
+
+    /// Gives the mode the modifier of a placed unit's own most health, which adds to its life
+    /// what its call gives (campaign.md, A map's object holds its own most health).
+    pub(crate) fn declare(
+        modifiers: &mut ModeModifiers,
+        names: &RulesNames,
+    ) -> Result<(), ModifierClash> {
+        let gain = DeclaredName::new(Self::LIFE_GAIN).expect("a param's name");
+        let added = Number::Param(ParamRef {
+            param: gain.clone(),
+        });
+        let modifier = ImportedModifier {
+            given: BTreeSet::from([gain]),
+            ..ImportedModifier::adding([(names.life_stat.clone(), added)])
+        };
+        let name = DeclaredName::new(Self::PLACED_LIFE).expect("a modifier's name");
+        modifiers.insert(ModifierSource::MapScript, name, modifier)
+    }
+
     /// What the mode's script gives the unit of `state`, of `template` and the type `body`, as it
     /// spawns (campaign.md, A placed unit's state is its params): the `modifiers` of its flags, of
     /// one out of the selection only where its template is in it; its `life`, a share of its most,
@@ -911,11 +961,13 @@ impl MapImport {
         let wounded = (state.health_percent)
             .filter(|percent| (1..100).contains(percent) && body.life().is_some())
             .map(|percent| Num::int(i64::from(percent)) / Num::int(100));
+        let gain = Self::life_gain(state, body).ok().flatten();
         let levels = (state.veterancy > 0 && VeterancyImport::trains(template, body))
             .then(|| Scalar::Int(i64::from(state.veterancy)));
         let track = levels.is_some().then(|| rules.names.veterancy.clone());
         let params = [
             (!held.is_empty()).then_some(("modifiers", ModeParam::List(held))),
+            gain.map(|gain| (Self::LIFE_GAIN, ModeParam::Value(Scalar::Decimal(gain)))),
             wounded.map(|share| ("life", ModeParam::Value(Scalar::Decimal(share)))),
             track.map(|track| ("track", ModeParam::Name(track))),
             levels.map(|levels| ("levels", ModeParam::Value(levels))),

@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "21a9299f559ad4e56ba9afffd6a62e4e63cbe5eb0326d163d6184bf75eb00a85"
-rules = "5814fb1adaac46dfea5509f2b391b0e374141b409e5f2fbf7a4f22adedc03dea"
+game = "9132953a58b5d695d59118e12ebe7338eb986d1fa01aa6d81704d3627af5bb7d"
+rules = "c92e5dc1448c50da74658cc534d77a0b1474b4839b992c67d6bce9410f2c6609"
 
 [map]
 heights = [270, 340]
@@ -2042,12 +2042,12 @@ cells = 4212063
 
 [work.wall]
 pairs = 56541
-mode_tick_most = 25556
+mode_tick_most = 25956
 
 [work.wall.scripts]
 action = 0
 modifier = 0
-mode = 16884740
+mode = 16885140
 ai = 0
 bot = 0
 
@@ -2090,12 +2090,12 @@ cells = 263
 
 [work.sides]
 pairs = 323538
-mode_tick_most = 247149
+mode_tick_most = 248629
 
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 155716563
+mode = 155718043
 ai = 0
 bot = 0
 
@@ -2106,12 +2106,12 @@ cells = 1191673
 
 [work.usa01]
 pairs = 1875350
-mode_tick_most = 250942
+mode_tick_most = 252422
 
 [work.usa01.scripts]
 action = 0
 modifier = 0
-mode = 1734590245
+mode = 1734591725
 ai = 0
 bot = 0
 
@@ -2122,12 +2122,12 @@ cells = 11942480
 
 [work.usa02]
 pairs = 1917112
-mode_tick_most = 144352
+mode_tick_most = 145072
 
 [work.usa02.scripts]
 action = 0
 modifier = 0
-mode = 1370124876
+mode = 1370125596
 ai = 0
 bot = 0
 
@@ -2138,12 +2138,12 @@ cells = 12065962
 
 [work.usa03]
 pairs = 681018
-mode_tick_most = 222364
+mode_tick_most = 223140
 
 [work.usa03.scripts]
 action = 0
 modifier = 0
-mode = 1471863867
+mode = 1471864643
 ai = 0
 bot = 0
 

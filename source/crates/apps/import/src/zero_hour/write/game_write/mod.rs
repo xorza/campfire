@@ -258,6 +258,7 @@ impl<'r> GameWrite<'r> {
         start.declare(&mut stores.modifiers)?;
         MapScripts::declare(&mut stores.modifiers, &game.names)?;
         FlagModifier::declare(&mut stores.modifiers, &game.names)?;
+        MapImport::declare(&mut stores.modifiers, &game.names)?;
         SoloModifier::declare(&mut stores.modifiers, &game.game_data.solo, &game.names)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();

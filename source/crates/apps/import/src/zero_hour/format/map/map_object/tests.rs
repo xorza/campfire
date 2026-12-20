@@ -168,6 +168,11 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
         entry("objectWeather", 1, int(2)),
         entry("objectTime", 1, int(1)),
     ];
+    // A most health of another type, or the editor's −1 after one, is none; of 0, one.
+    let mosts = [
+        entry("objectMaxHPs", 2, 1.0_f32.to_le_bytes().to_vec()),
+        entry("objectMaxHPs", 1, int(0)),
+    ];
     let mut grant = |place: &str, upgrade: &str| {
         let key = format!("objectGrantUpgrade{place}");
         entry(&key, 3, ChunkWriter::text(upgrade.as_bytes()))
@@ -205,8 +210,12 @@ fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
     assert_eq!(state(&defaults).upgrades().count(), 0);
     let held = state(&given);
     assert_eq!((held.health_percent, held.veterancy), (Some(25), 2));
+    assert_eq!(held.most_health, Some(500));
+    let most = |value: &Vec<u8>| state(&[given[2].clone(), value.clone()]).most_health;
+    assert_eq!(most(&mosts[0]), None);
+    assert_eq!(most(&defaults[0]), None);
+    assert_eq!(most(&mosts[1]), Some(0));
     let every = [
-        ObjectProperty::MostHealth,
         ObjectProperty::Mood,
         ObjectProperty::Sight,
         ObjectProperty::Weather,

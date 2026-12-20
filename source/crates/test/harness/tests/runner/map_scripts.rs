@@ -830,7 +830,8 @@ teams = [
 #[test]
 fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     // Tank, a dozer of 5 life, starts switched off, a target of plain clicks, at half its life and
-    // a level up; First, with no params, as its type makes it. A frame on, the map's script switches
+    // a level up; First, with no params but the 3 life its own most health adds, as its type makes
+    // it but of 8 life (campaign.md, A map's object holds its own most health). A frame on, the map's script switches
     // Tank on, makes it and First, its team, take no damage, and leaves a flag the mode gives
     // nothing for; one more, First is out of the selection and takes damage again. Each of these
     // frames kills First while it takes none, in vain; the next, it dies (campaign.md, A panel flag
@@ -873,7 +874,8 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     tree.edit(map, Edit::Set("victory", "\"scripts\""));
     let first = TANK
         .replace("Tank", "First")
-        .replace("[0, -10]", "[10, -10]");
+        .replace("[0, -10]", "[10, -10]")
+        + "params = { life_gain = \"3\" }\n";
     for added in [MAP_PLAYERS, TANK, PARAMS, &first] {
         tree.edit(map, Edit::Append(added));
     }
@@ -913,7 +915,7 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     assert_eq!(held(&fixed, tank), [true, true, false, false]);
     assert_eq!(held(&fixed, first), [false; 4]);
     assert_eq!(life(&fixed, tank), Some(Num::int(5) / Num::int(2)));
-    assert_eq!(life(&fixed, first), Some(Num::int(5)));
+    assert_eq!(life(&fixed, first), Some(Num::int(8)));
     assert_eq!([tank, first].map(|unit| levels(&fixed, unit)), [[2], [1]]);
     fixed.step();
     assert_eq!(held(&fixed, tank), [false, true, true, false]);
@@ -921,7 +923,7 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     fixed.step();
     assert_eq!(held(&fixed, tank), [false, true, true, false]);
     assert_eq!(held(&fixed, first), [false, false, false, true]);
-    assert_eq!(life(&fixed, first), Some(Num::int(5)));
+    assert_eq!(life(&fixed, first), Some(Num::int(8)));
     fixed.step();
     assert_eq!(life(&fixed, first), Some(Num::ZERO));
 }

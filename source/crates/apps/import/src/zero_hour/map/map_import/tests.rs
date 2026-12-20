@@ -319,6 +319,7 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
             (PanelFlag::Targetable, false),
         ]),
         health_percent: Some(25),
+        most_health: None,
         veterancy: 2,
         grants: BTreeMap::from([(0, "Upgrade_A"), (1, "Upgrade_None"), (2, "Upgrade_B")])
             .into_iter()
@@ -385,6 +386,45 @@ fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params_and_one_of_no
     assert_eq!(of_life(100), (BTreeMap::new(), false));
     assert_eq!(of_life(600), (BTreeMap::new(), false));
     assert!(!params("Plain", "FortressWall", &healthy(0)).2);
+    // Its own most health adds to its type's 400 what it passes it by, or takes what it falls
+    // short: 1200 adds 800, 50 takes 350, 400 adds nothing. Beside a wound, or of none, the
+    // import makes nothing of it, a loss; dead, it stands dead; the wall, of no life, takes none.
+    let most = |most, percent| {
+        let state = ObjectState {
+            most_health: Some(most),
+            health_percent: percent,
+            ..ObjectState::default()
+        };
+        let (params, lost, _, _) = params("Plain", "Plain", &state);
+        (params, lost)
+    };
+    let gain = |life| {
+        (
+            named("life_gain"),
+            ModeParam::Value(Scalar::Decimal(Num::int(life))),
+        )
+    };
+    let none = BTreeSet::new();
+    assert_eq!(
+        most(1200, None),
+        (BTreeMap::from([gain(800)]), none.clone())
+    );
+    assert_eq!(
+        most(50, Some(100)),
+        (BTreeMap::from([gain(-350)]), none.clone())
+    );
+    let quarter = BTreeMap::from([life(Num::ONE / Num::int(4))]);
+    assert_eq!(most(400, Some(25)), (quarter.clone(), none.clone()));
+    let lost = BTreeSet::from([ObjectProperty::MostHealth]);
+    assert_eq!(most(1200, Some(25)), (quarter, lost.clone()));
+    assert_eq!(most(0, None), (BTreeMap::new(), lost));
+    assert_eq!(most(1200, Some(0)), (BTreeMap::new(), none.clone()));
+    let wall = ObjectState {
+        most_health: Some(1200),
+        ..ObjectState::default()
+    };
+    let (params, lost, _, _) = params("Plain", "FortressWall", &wall);
+    assert_eq!((params, lost), (BTreeMap::new(), none));
 }
 
 #[test]
