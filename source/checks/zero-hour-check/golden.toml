@@ -4,7 +4,7 @@ drive_ticks = 1600
 
 [fingerprints]
 game = "00a84fc19c9a28e244f875e275050359506c43dcba14680c058821ac188d703b"
-rules = "1fd2b60c3f0bdbd9bdb7c2465ed6711a539a8d310d7c33c3e78c8d303f076d75"
+rules = "5b844b22a0719a796bb0cfd26a2fd7efaec5b5d66c508e84b2b6a344e6e1570c"
 
 [map]
 heights = [270, 340]
@@ -1055,7 +1055,7 @@ mode_tick_most = 7402
 [work.skirmish.scripts]
 action = 0
 modifier = 0
-mode = 7174287
+mode = 7174791
 ai = 0
 bot = 0
 
@@ -1071,7 +1071,7 @@ mode_tick_most = 6941
 [work.supply.scripts]
 action = 0
 modifier = 0
-mode = 1346412
+mode = 1346454
 ai = 0
 bot = 0
 
@@ -1103,7 +1103,7 @@ mode_tick_most = 8776
 [work.jet.scripts]
 action = 0
 modifier = 0
-mode = 1268588
+mode = 1268609
 ai = 0
 bot = 0
 
@@ -1119,7 +1119,7 @@ mode_tick_most = 10245
 [work.aircraft.scripts]
 action = 0
 modifier = 0
-mode = 2423611
+mode = 2423632
 ai = 0
 bot = 0
 
@@ -1135,7 +1135,7 @@ mode_tick_most = 8310
 [work.science.scripts]
 action = 0
 modifier = 0
-mode = 428094
+mode = 428115
 ai = 0
 bot = 0
 
@@ -1151,7 +1151,7 @@ mode_tick_most = 7402
 [work.gattling.scripts]
 action = 0
 modifier = 0
-mode = 1800338
+mode = 1800380
 ai = 0
 bot = 0
 
@@ -1167,7 +1167,7 @@ mode_tick_most = 7402
 [work.patriot.scripts]
 action = 0
 modifier = 0
-mode = 1602210
+mode = 1602252
 ai = 0
 bot = 0
 
@@ -1183,7 +1183,7 @@ mode_tick_most = 7402
 [work.stinger.scripts]
 action = 0
 modifier = 0
-mode = 1740080
+mode = 1740122
 ai = 0
 bot = 0
 
@@ -1199,7 +1199,7 @@ mode_tick_most = 7402
 [work.power.scripts]
 action = 0
 modifier = 0
-mode = 1736553
+mode = 1736637
 ai = 0
 bot = 0
 
@@ -1215,7 +1215,7 @@ mode_tick_most = 7402
 [work.missile.scripts]
 action = 0
 modifier = 0
-mode = 1261101
+mode = 1261143
 ai = 0
 bot = 0
 
@@ -1231,7 +1231,7 @@ mode_tick_most = 10245
 [work.shield.scripts]
 action = 0
 modifier = 0
-mode = 1535080
+mode = 1535101
 ai = 0
 bot = 0
 
@@ -1407,7 +1407,7 @@ mode_tick_most = 10222
 [work.hole.scripts]
 action = 0
 modifier = 0
-mode = 892640
+mode = 892661
 ai = 0
 bot = 0
 
@@ -1423,7 +1423,7 @@ mode_tick_most = 8881
 [work.steal.scripts]
 action = 0
 modifier = 0
-mode = 1538823
+mode = 1538865
 ai = 0
 bot = 0
 
@@ -1439,7 +1439,7 @@ mode_tick_most = 8898
 [work.cash-hack.scripts]
 action = 0
 modifier = 0
-mode = 1344799
+mode = 1344841
 ai = 0
 bot = 0
 
@@ -1503,7 +1503,7 @@ mode_tick_most = 7412
 [work.tunnel.scripts]
 action = 0
 modifier = 0
-mode = 1686494
+mode = 1686557
 ai = 0
 bot = 0
 
@@ -1519,7 +1519,7 @@ mode_tick_most = 10222
 [work.worker.scripts]
 action = 0
 modifier = 0
-mode = 836462
+mode = 836483
 ai = 0
 bot = 0
 
@@ -1583,7 +1583,7 @@ mode_tick_most = 10245
 [work.deploy.scripts]
 action = 0
 modifier = 0
-mode = 818129
+mode = 818150
 ai = 0
 bot = 0
 
@@ -1695,7 +1695,7 @@ mode_tick_most = 10245
 [work.pathfinder.scripts]
 action = 0
 modifier = 0
-mode = 3388267
+mode = 3388330
 ai = 0
 bot = 0
 
@@ -1759,7 +1759,7 @@ mode_tick_most = 10222
 [work.toxin.scripts]
 action = 0
 modifier = 0
-mode = 2345459
+mode = 2345480
 ai = 0
 bot = 0
 
@@ -1775,7 +1775,7 @@ mode_tick_most = 10245
 [work.cannon.scripts]
 action = 0
 modifier = 0
-mode = 5605017
+mode = 5605101
 ai = 0
 bot = 0
 
@@ -1791,7 +1791,7 @@ mode_tick_most = 10245
 [work.nuke.scripts]
 action = 0
 modifier = 0
-mode = 6571606
+mode = 6571627
 ai = 0
 bot = 0
 
@@ -1887,7 +1887,7 @@ mode_tick_most = 10239
 [work.sneak-attack.scripts]
 action = 0
 modifier = 0
-mode = 87876
+mode = 87897
 ai = 0
 bot = 0
 
@@ -1967,7 +1967,7 @@ mode_tick_most = 10327
 [work.base.scripts]
 action = 0
 modifier = 0
-mode = 6460538
+mode = 6462995
 ai = 0
 bot = 1317927
 
@@ -1983,7 +1983,7 @@ mode_tick_most = 7402
 [work.attack.scripts]
 action = 0
 modifier = 0
-mode = 6916740
+mode = 6917727
 ai = 0
 bot = 362026
 
@@ -1999,7 +1999,7 @@ mode_tick_most = 2790
 [work.alliance.scripts]
 action = 0
 modifier = 0
-mode = 7998
+mode = 10329
 ai = 0
 bot = 509300
 
@@ -2015,7 +2015,7 @@ mode_tick_most = 2361
 [work.skirmish-ai.scripts]
 action = 0
 modifier = 0
-mode = 9623
+mode = 12899
 ai = 0
 bot = 62968849
 
@@ -2031,7 +2031,7 @@ mode_tick_most = 2361
 [work.tunnel-guard.scripts]
 action = 0
 modifier = 0
-mode = 11723
+mode = 15860
 ai = 0
 bot = 78642264
 
@@ -2111,7 +2111,7 @@ mode_tick_most = 293241
 [work.usa01.scripts]
 action = 0
 modifier = 0
-mode = 1508717338
+mode = 1508719802
 ai = 0
 bot = 0
 
@@ -2127,7 +2127,7 @@ mode_tick_most = 149068
 [work.usa02.scripts]
 action = 0
 modifier = 0
-mode = 1324785768
+mode = 1324813875
 ai = 0
 bot = 0
 
@@ -2143,7 +2143,7 @@ mode_tick_most = 240462
 [work.usa03.scripts]
 action = 0
 modifier = 0
-mode = 1366713972
+mode = 1366717623
 ai = 0
 bot = 0
 

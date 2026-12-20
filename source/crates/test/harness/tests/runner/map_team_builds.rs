@@ -1,16 +1,20 @@
 //! The teams a map's computer side builds and recruits, as Zero Hour's rules package's mode plays
 //! them, played by a test mode (campaign.md, A side builds and recruits its teams).
 
-use campfire_common::Tick;
+use campfire_actions::ActionTarget;
+use campfire_capabilities::Order;
+use campfire_common::{PlayerSlot, Tick};
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_math::Num;
 use campfire_mode::internals::ModeWorldInternals;
+use campfire_orders::{OrdersDirective, StanceId, UnitStance};
 use campfire_package::ModePackages;
+use campfire_protocol::ServerInput;
 use campfire_script::StateValue;
-use campfire_sim::Position;
+use campfire_sim::{Position, SimWorld, StableId};
 use campfire_test_packages::{Edit, PackageTree, TestMode};
 use campfire_units::{Dead, Units};
-use campfire_values::UnitType;
+use campfire_values::{NameId, UnitType};
 
 use crate::runner::map_scripts::MAP_PLAYERS;
 
@@ -115,6 +119,10 @@ const PAIR: &str = ", { name = \"Pair\", team = \"player_2\", player = 1, units 
      team = \"player_2\", player = 1, units = [], \
      ai = { priority = 2, condition = 1, most_instances = 1 } }";
 
+/// Enemy's own team, of the mood alert.
+const OWN: &str = ", { name = \"teamEnemy\", team = \"player_2\", player = 1, units = [], \
+     kept = true, stance = \"alert\" }";
+
 /// The field's scripts and Enemy's teams of a match.
 #[derive(Debug, Clone, Copy)]
 struct Field<'a> {
@@ -134,6 +142,8 @@ struct Field<'a> {
     squad_units: &'a str,
     /// Whether Pair stands among Enemy's teams, after Guards and Elite.
     pair: bool,
+    /// Whether Enemy's own team, of the mood alert, stands among its teams, last.
+    own: bool,
     /// What Wanted, the script of no run of its own whose conditions hold, runs.
     wanted: &'a str,
 }
@@ -149,6 +159,7 @@ impl Default for Field<'_> {
             squad: "",
             squad_units: "[]",
             pair: false,
+            own: false,
             wanted: "",
         }
     }
@@ -173,6 +184,7 @@ impl Field<'_> {
             squad,
             squad_units,
             pair,
+            own,
             wanted,
         } = self;
         let frames =
@@ -180,12 +192,13 @@ impl Field<'_> {
         let most = least.max(2);
         let guards = if guards { GUARD_TEAMS } else { "" };
         let pair = if pair { PAIR } else { "" };
+        let own = if own { OWN } else { "" };
         let home = if home { ", home = 0" } else { "" };
         format!(
             "counters = 1\nflags = 0\nnames = 0\nsounds = []\ngroups = []\n\
          teams = [{{ name = \"Squad\", team = \"player_2\", player = 1, units = {squad_units}, \
          members = [{{ unit_type = \"trooper\", least = {least}, most = {most} }}], \
-         ai = {{ priority = 5{home}{frames}{squad} }} }}{guards}{pair}]\n\n\
+         ai = {{ priority = 5{home}{frames}{squad} }} }}{guards}{pair}{own}]\n\n\
          [ai]\nvalues = {{ rebuild_delay_s = 1, recruit_radius = \"100\", team_s = \"10\", \
          wealthy = \"1000\", poor = \"50\", teams_wealthy_rate = \"2\", \
          teams_poor_rate = \"0.5\", team_resources_to_start = \"0.5\" }}\nbases = [\
@@ -561,4 +574,39 @@ fn a_team_that_reinforces_itself_takes_a_unit_short_of_its_most_ahead_of_any_bui
     assert_eq!(play.ints("map_unit_ids"), [idle, trained]);
     assert_eq!(play.ints("map_team_slots"), [0, 1]);
     assert_eq!(play.ints("map_ai_timer")[1], 1);
+}
+
+#[test]
+fn a_unit_its_side_trains_holds_its_own_teams_mood_as_it_comes_out() {
+    // Enemy's own team is of the mood alert. Enemy's order trains a trooper at Barracks in a
+    // second, of no team queued: it comes out on the own team, which no script names, and holds
+    // its mood, the rules package's stance alert, the second of their names in order
+    // (campaign.md, A unit's mood is a stance).
+    let mut play = TeamMatch::start(Field {
+        own: true,
+        ..Field::default()
+    });
+    let barracks = play.fixed.game().map_unit_named("Barracks").unwrap();
+    let train = OrdersDirective::Slot {
+        slot: 0,
+        target: ActionTarget::None,
+    };
+    let payload = Order::payload(&[Order::one(barracks, train)]);
+    let order = ServerInput::Bot {
+        player_slot: PlayerSlot::new(1),
+        payload: &payload,
+    };
+    play.fixed.serve(order).unwrap();
+    play.play(60);
+    let troopers = play.troopers();
+    let [idle, _, trained] = troopers[..] else {
+        panic!("a third trooper: {troopers:?}");
+    };
+    let stance = |id: i64| {
+        let game = play.fixed.game();
+        let unit = game.entity_of(StableId::from_int(id).unwrap()).unwrap();
+        game.get::<UnitStance>(unit).map(|stance| stance.id)
+    };
+    assert_eq!(stance(trained), Some(StanceId::at(1)));
+    assert_eq!(stance(idle), None);
 }

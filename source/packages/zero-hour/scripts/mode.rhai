@@ -894,6 +894,7 @@ fn map_base_builder(ctx, mine, action, point, busy) {
 // queued, which runs while the queue holds a team, so none is kept past it; none of a producer
 // gone, as no order trains there any more. Its side's pass runs at the next frame.
 fn on_unit_trained(ctx, unit, producer) {
+    map_own_made(ctx, unit);
     if producer == () {
         return;
     }
@@ -910,7 +911,35 @@ fn on_unit_trained(ctx, unit, producer) {
 // A building `unit` completed, whose side's pass runs at the next frame, as
 // `AIPlayer::onStructureProduced` cuts its delay.
 fn on_site_complete(ctx, unit) {
+    map_own_made(ctx, unit);
     map_ai_soon(ctx, unit.owner);
+}
+
+// Gives `unit`, which its player made, its player's own team's set of target priorities and, of a
+// computer's, its mood, as the unit starts on that team (`Player::getDefaultTeam`) and
+// `Object::setTeam` takes its prototype's, before a team it joins later gives it its own: nothing
+// in a match of no map's teams, or of no own team of its player.
+fn map_own_made(ctx, unit) {
+    let players = ctx.state.map_team_players;
+    let owner = unit.owner;
+    if players.is_empty() || owner == () {
+        return;
+    }
+    let teams = ctx.map.data.get("teams");
+    for team in 0..teams.len() {
+        let entry = teams.at(team);
+        if entry.get("kept") != true || players[team] != owner.player_slot {
+            continue;
+        }
+        let sets = ctx.state.map_priority_sets;
+        if team < sets.len() && sets[team] > 0 {
+            ctx.give_target_priorities(unit.id, sets[team] - 1);
+        }
+        if takes_mood(owner) {
+            ctx.set_stance(unit.id, entry.get("stance") ?? "normal");
+        }
+        return;
+    }
 }
 
 // Runs the pass of the side of `owner`, one the mode plays, at the next frame of the map's scripts,
