@@ -32,6 +32,7 @@ use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
 use crate::zero_hour::format::ini::multiplayer_ini::MoneyChoices;
+use crate::zero_hour::map::map_import::MapImport;
 use crate::zero_hour::map::map_scripts::MapScripts;
 use crate::zero_hour::modifiers::mode_modifiers::ModeModifiers;
 use crate::zero_hour::rules::rules_names::{self, RulesNames};
@@ -450,7 +451,10 @@ impl ModeImport<'_> {
             relations: Some(relations.collect()),
             params: Some(params),
             options: Some(options),
-            timers: Some(BTreeSet::from([declared(MapScripts::TIMER)])),
+            timers: Some(BTreeSet::from([
+                declared(MapScripts::TIMER),
+                declared(MapImport::LIVES_TIMER),
+            ])),
             state: Some(MapScripts::state()),
             sounds: Some(cues.sounds()),
             music: Some(cues.music()),

@@ -261,6 +261,10 @@ impl MapImport {
     const PLACED_LIFE: &str = "placed_life";
     const LIFE_GAIN: &str = "life_gain";
 
+    /// The mode's timer that sets the placed units' life a tick after the match starts, once their
+    /// stats give their most (campaign.md, A map's object holds its own most health).
+    pub(crate) const LIVES_TIMER: &str = "placed_lives";
+
     /// The files of `file`, of `sources`: its heights on the engine's axes, its terrain over them
     /// as a terrain file, its texture the atlas the game builds of its classes; its objects as a
     /// multiplayer game spawns them (09-zero-hour.md, The multiplayer rule for client objects),
@@ -935,10 +939,8 @@ impl MapImport {
 
     /// The life the map's object of `state` adds to the most of the type `body` by its own most
     /// health, as `ActiveBody::setMaxHealth` sets it before the object's health: none for one of
-    /// none of its own or its type's, of no life, or that stands dead; an error for one of none,
-    /// or beside a wound, whose share of the new most a script's set of its life, which takes the
-    /// most before the modifier's change, cannot give (campaign.md, A map's object holds its own
-    /// most health).
+    /// none of its own or its type's, of no life, or that stands dead; an error for a most of
+    /// none, which no unit's life holds (campaign.md, A map's object holds its own most health).
     fn life_gain(state: &ObjectState, body: &ImportedType) -> Result<Option<Num>, ObjectProperty> {
         let (Some(most), Some(base)) = (state.most_health, body.life()) else {
             return Ok(None);
@@ -947,8 +949,7 @@ impl MapImport {
         if gain == Num::ZERO || Self::placed_dead(state, body) {
             return Ok(None);
         }
-        let wounded = state.health_percent.is_some_and(|percent| percent < 100);
-        if most == 0 || wounded {
+        if most == 0 {
             return Err(ObjectProperty::MostHealth);
         }
         Ok(Some(gain))

@@ -4,7 +4,7 @@ name = "mode-name"
 scripts = [{ package = "zero-hour", path = "scripts/mode.rhai" }]
 # The timer and the state the rules package's mode runs a map's scripts by, as the import declares
 # them.
-timers = ["map_scripts"]
+timers = ["map_scripts", "placed_lives"]
 
 # The name players see of each team.
 [teams.player_1]

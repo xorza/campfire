@@ -90,9 +90,11 @@ fn on_match_start(ctx) {
 
 // Gives each unit the map places what its params say: the modifiers of its flags, the life its own
 // most health adds (campaign.md, A map's object holds its own most health), its own sight
-// (campaign.md, A map's object sees by its own range), its life, a share of its most, and the
-// levels it gains on a track (campaign.md, A placed unit's state is its params).
+// (campaign.md, A map's object sees by its own range), the levels it gains on a track, and, a tick
+// on, once its stats give its most, its life, a share of that most (campaign.md, A placed unit's
+// state is its params).
 fn start_map_units(ctx) {
+    let wounded = false;
     for placed in ctx.map.units {
         let params = placed.params;
         if params.is_empty() {
@@ -110,9 +112,8 @@ fn start_map_units(ctx) {
         if sight != () {
             ctx.set_sight(unit, sight);
         }
-        let life = params.get("life");
-        if life != () {
-            ctx.set_pool(unit, "life", unit.pool_max("life") * life);
+        if params.get("life") != () {
+            wounded = true;
         }
         let track = params.get("track");
         if track != () {
@@ -121,6 +122,21 @@ fn start_map_units(ctx) {
         let stance = params.get("stance");
         if stance != () && takes_mood(unit.owner) {
             ctx.set_stance(unit.id, stance);
+        }
+    }
+    if wounded {
+        ctx.after("placed_lives", 0);
+    }
+}
+
+// Sets each placed unit of a `life` param that is still about to that share of its most, as
+// `ActiveBody::setInitialHealth` takes it of the most `setMaxHealth` set before.
+fn set_placed_lives(ctx) {
+    for placed in ctx.map.units {
+        let life = placed.params.get("life");
+        let unit = placed.unit;
+        if life != () && unit != () {
+            ctx.set_pool(unit, "life", unit.pool_max("life") * life);
         }
     }
 }
@@ -419,6 +435,8 @@ fn start_map_scripts(ctx) {
 fn on_timer(ctx, name, data) {
     if name == "map_scripts" {
         run_map_scripts(ctx);
+    } else if name == "placed_lives" {
+        set_placed_lives(ctx);
     }
 }
 

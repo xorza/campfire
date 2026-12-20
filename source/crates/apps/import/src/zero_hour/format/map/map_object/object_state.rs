@@ -104,7 +104,7 @@ impl PanelFlag {
 impl Display for ObjectProperty {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::MostHealth => "their most health beside a wound, or of none",
+            Self::MostHealth => "their most health of none",
             Self::VisionRange => "their vision range, which their guard reads",
             Self::Upgrade => "their upgrades of a name past what a name holds",
             Self::Script => "their script",
