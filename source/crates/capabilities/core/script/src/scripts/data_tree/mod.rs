@@ -7,6 +7,7 @@ use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visit
 
 use crate::plain_script_arg;
 use crate::scripts::api_holder::ScriptHandle;
+use crate::scripts::handle_holds::HandleHolds;
 use crate::scripts::script_text::ScriptText;
 use crate::scripts::script_value::ScriptValue;
 use crate::scripts::script_value::script_list::ScriptList;
@@ -294,6 +295,7 @@ plain_script_arg!(DataNode);
 impl ScriptHandle for DataNode {
     const NAME: &'static str = "Data";
     const TITLE: &'static str = "Data, `ctx.data` and `ctx.map.data`";
+    const HOLDS: HandleHolds = HandleHolds::Data;
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use campfire_common::DeclaredName;
 use campfire_geometry::Bounds;
 use campfire_math::{Num, Vec3};
 use campfire_script::{
-    DataNode, DataTree, IdNames, ScriptHandle, ScriptList, ScriptText, ScriptValue,
+    DataNode, DataTree, HandleHolds, IdNames, ScriptHandle, ScriptList, ScriptText, ScriptValue,
     plain_script_arg,
 };
 use campfire_sim::StableId;
@@ -191,6 +191,7 @@ plain_script_arg!(GameMap);
 impl ScriptHandle for GameMap {
     const NAME: &'static str = "Map";
     const TITLE: &'static str = "Map, `ctx.map`";
+    const HOLDS: HandleHolds = HandleHolds::Data;
 }
 
 #[cfg(feature = "internals")]

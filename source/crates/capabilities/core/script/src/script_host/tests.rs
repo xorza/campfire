@@ -1,4 +1,4 @@
-use campfire_math::{Num, Vec3};
+use campfire_math::Vec3;
 use rhai::{EvalAltResult, INT, ImmutableString};
 
 use super::*;

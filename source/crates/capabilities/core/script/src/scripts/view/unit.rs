@@ -4,6 +4,7 @@ use campfire_visibility::DataKind;
 
 use crate::scripts::api_holder::ScriptHandle;
 use crate::scripts::error::{ApiError, Checked};
+use crate::scripts::handle_holds::HandleHolds;
 use crate::scripts::view::View;
 use crate::scripts::view::unit_row::UnitRow;
 
@@ -56,7 +57,14 @@ impl Unit {
     /// through `admit`.
     pub(crate) fn row_index(&self) -> Checked<usize> {
         match self.at {
-            UnitAt::Row(row) => Ok(row),
+            UnitAt::Row(row) => {
+                debug_assert_eq!(
+                    self.view.read_row(row, |read| read.id),
+                    self.id,
+                    "a handle's row is its unit's, as a handle lives only within its call"
+                );
+                Ok(row)
+            }
             UnitAt::Created(_) => Err(ApiError::Unspawned.fail().into()),
         }
     }
@@ -81,6 +89,7 @@ impl Unit {
 impl ScriptHandle for Unit {
     const NAME: &'static str = "Unit";
     const TITLE: &'static str = "Unit";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }
 
 #[cfg(feature = "internals")]

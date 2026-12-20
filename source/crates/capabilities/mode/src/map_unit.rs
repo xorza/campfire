@@ -1,6 +1,6 @@
 use campfire_common::StableNumber;
 use campfire_math::Vec3;
-use campfire_script::{ScriptHandle, ScriptMap, ScriptText, plain_script_arg};
+use campfire_script::{HandleHolds, ScriptHandle, ScriptMap, ScriptText, plain_script_arg};
 use campfire_sim::StableId;
 use campfire_values::{Team, UnitType};
 
@@ -51,4 +51,5 @@ plain_script_arg!(MapUnit);
 impl ScriptHandle for MapUnit {
     const NAME: &'static str = "MapUnit";
     const TITLE: &'static str = "Map unit, of `ctx.map.units`";
+    const HOLDS: HandleHolds = HandleHolds::Data;
 }

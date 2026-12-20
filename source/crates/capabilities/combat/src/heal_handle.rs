@@ -1,5 +1,5 @@
 use campfire_script::{
-    ApiBuilder, ApiHolder, MaybeName, MemberDecl, ScriptHandle, View, plain_script_arg,
+    ApiBuilder, ApiHolder, HandleHolds, MaybeName, MemberDecl, ScriptHandle, View, plain_script_arg,
 };
 use campfire_values::ActionId;
 
@@ -58,4 +58,5 @@ plain_script_arg!(HealHandle);
 impl ScriptHandle for HealHandle {
     const NAME: &'static str = "Heal";
     const TITLE: &'static str = "Heal `h`";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }

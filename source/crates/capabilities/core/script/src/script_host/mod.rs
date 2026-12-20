@@ -1,8 +1,10 @@
+use std::any::TypeId;
 use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use campfire_common::Tick;
+use campfire_math::Num;
 use rhai::config::hashing;
 use rhai::packages::{
     ArithmeticPackage, BasicArrayPackage, BasicIteratorPackage, BasicMapPackage,
@@ -93,6 +95,9 @@ pub struct ScriptHost {
     printed: Rc<RefCell<ScriptPrints>>,
     /// The scope each call runs in, which Rhai empties again after it, kept so its buffers stay.
     scope: Scope<'static>,
+    /// The types of the engine's own that hold data alone, besides Rhai's: a number, and each
+    /// engine enum and handle of data the API binds; no handle of its call's view or state.
+    values: Vec<TypeId>,
 }
 
 impl ScriptHost {
@@ -180,10 +185,33 @@ impl ScriptHost {
             properties: PropertyForwards::new(),
             printed,
             scope: Scope::new(),
+            values: vec![TypeId::of::<Num>()],
         };
         NumApi::register(&mut host.engine);
         ArraySearch::register(&mut host.engine, &host.meter);
         host
+    }
+
+    /// Marks `T`, a type the API binds that holds data alone, as a value a call may leave past
+    /// itself.
+    pub(crate) fn hold_value<T: 'static>(&mut self) {
+        let id = TypeId::of::<T>();
+        if !self.values.contains(&id) {
+            self.values.push(id);
+        }
+    }
+
+    /// Whether `value` holds data alone, no handle: what a value kept past its call may be, as
+    /// a handle reads only within it (03-game-scripting.md, A bot names a unit by its id).
+    pub(crate) fn is_data(&self, value: &Dynamic) -> bool {
+        value.is_unit()
+            || value.is_bool()
+            || value.is_int()
+            || value.is_char()
+            || value.is_string()
+            || value.is_array()
+            || value.is_map()
+            || self.values.contains(&value.type_id())
     }
 
     /// For the script API's binding and the `ctx` it tags the engine with.

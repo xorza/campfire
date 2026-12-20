@@ -7,7 +7,7 @@ use campfire_navigation::{NavigationColumn, PathEnd, RoomAsk, RoomSearch, Spawni
 use campfire_players::{PlayerResources, PlayersCall, ResourceAmount};
 use campfire_script::{
     ApiBuilder, ApiError, ApiHolder, ApiVersion, ArgCtx, CapabilityRefusal, Checked, Ctx,
-    DataTable, Frame, IdName, IdNames, ListPlace, Listing, MaybeName, MemberDecl,
+    DataTable, Frame, HandleHolds, IdName, IdNames, ListPlace, Listing, MaybeName, MemberDecl,
     PlannedCapability, PlayerHandle, RoleSet, ScriptCall, ScriptHandle, ScriptList, ScriptMap,
     ScriptNum, ScriptPosition, ScriptText, ScriptTicks, ScriptValue, StateField, StateType,
     StateValue, Status, TextArg, Unit, UnitAt,
@@ -1939,4 +1939,5 @@ impl ModeApi {
 impl ScriptHandle for StateAccess {
     const NAME: &'static str = "ModeState";
     const TITLE: &'static str = "The mode's state";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }

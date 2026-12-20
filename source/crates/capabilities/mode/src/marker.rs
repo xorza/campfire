@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use campfire_math::Vec3;
+use campfire_script::HandleHolds;
 use campfire_script::{ScriptHandle, ScriptMap, ScriptText, plain_script_arg};
 use campfire_units::MapRegion;
 use campfire_values::{RegionId, Team};
@@ -52,4 +53,5 @@ plain_script_arg!(Marker);
 impl ScriptHandle for Marker {
     const NAME: &'static str = "Marker";
     const TITLE: &'static str = "Marker, of `ctx.map.markers(tag)`";
+    const HOLDS: HandleHolds = HandleHolds::Data;
 }

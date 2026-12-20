@@ -1,4 +1,6 @@
-use campfire_script::{ApiBuilder, ApiError, Checked, Ctx, ScriptHandle, ScriptValue, StateSchema};
+use campfire_script::{
+    ApiBuilder, ApiError, Checked, Ctx, HandleHolds, ScriptHandle, ScriptValue, StateSchema,
+};
 use campfire_sim::StableId;
 use campfire_values::UnitType;
 
@@ -87,4 +89,5 @@ impl UnitStateAccess {
 impl ScriptHandle for UnitStateAccess {
     const NAME: &'static str = "UnitState";
     const TITLE: &'static str = "A unit's state";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }

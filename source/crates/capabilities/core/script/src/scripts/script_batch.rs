@@ -142,7 +142,7 @@ impl ScriptBatch<'_> {
             .map_err(CallError::from_script);
         self.count::<H>();
         let called = called.and_then(|value| {
-            memory.check().map_err(CallError::Memory)?;
+            memory.check(self.host).map_err(CallError::Memory)?;
             Ok(value)
         });
         if called.is_err() {

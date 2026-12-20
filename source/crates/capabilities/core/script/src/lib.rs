@@ -35,6 +35,7 @@ pub use crate::scripts::event_phase::EventPhase;
 pub use crate::scripts::frame::Frame;
 pub use crate::scripts::frame::effects::{Effect, EffectKind};
 pub use crate::scripts::given_names::{GivenNames, NameShape};
+pub use crate::scripts::handle_holds::HandleHolds;
 pub use crate::scripts::hook::{Hook, HookDecl};
 pub use crate::scripts::hook_set::HookSet;
 pub use crate::scripts::id_name::{IdName, MaybeName};

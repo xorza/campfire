@@ -11,6 +11,7 @@ use crate::scripts::ctx_fn::{CtxFn, GetFn, MethodFn};
 use crate::scripts::data_section::DataSection;
 use crate::scripts::data_table::DataTable;
 use crate::scripts::error::{ApiError, Checked};
+use crate::scripts::handle_holds::HandleHolds;
 use crate::scripts::hook::{Hook, HookDecl};
 use crate::scripts::member_decl::MemberDecl;
 use crate::scripts::member_kind::{GETTER, MemberKind};
@@ -67,9 +68,14 @@ impl<'a> ApiBuilder<'a> {
         decl
     }
 
-    /// Registers `T` under its name in scripts.
+    /// Registers `T` under its name in scripts, as a value a call may keep past itself when it
+    /// holds data alone.
     pub fn ty<T: ScriptHandle>(&mut self) -> &mut Self {
         self.host.engine_mut().register_type_with_name::<T>(T::NAME);
+        match T::HOLDS {
+            HandleHolds::Data => self.host.hold_value::<T>(),
+            HandleHolds::Call => {}
+        }
         self
     }
 
@@ -79,6 +85,7 @@ impl<'a> ApiBuilder<'a> {
     pub fn engine_enum<T: ScriptEnum + ScriptType>(&mut self) -> &mut Self {
         let name = T::ENUM.name();
         let [eq, ne, to_string] = EnumRecord::MEMBER_FUNCTIONS;
+        self.host.hold_value::<T>();
         self.host
             .engine_mut()
             .register_type_with_name::<T>(name)

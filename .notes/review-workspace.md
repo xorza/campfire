@@ -230,7 +230,7 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-1. **What a peer, a package or a save can trigger:** P03-B1, P03-B2, P05-B1, P02-B1, P04-B2, P03-B5.
+1. **What a peer, a package or a save can trigger:** P03-B2, P05-B1, P02-B1, P04-B2, P03-B5.
 2. **Wrong results in play:** P10-B1, then P10-B1b only if its probe fails; P07-B1, P06-B1, P06-B2, P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
 3. **Threads that must not wait:** P01-B1 → P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
@@ -268,10 +268,13 @@ The user took these, each folded into its part with its options refused:
 ## Changed
 
 ## Declined
+- **P03-B1, `view/unit.rs:344-346`, `Unit::read` split into `UnitFacts` and `read_admitted` (F8).** The one field past `DataKind::Unit` a handle's read reaches is `spawn`, read once and admitted first; nesting the row puts `row.facts.` before about a hundred reads of the unit's own facts in fourteen files, a cost to every reader past the one field it guards.
 
 - **Net, `net-messages/src/message_plugin/mod.rs:271-299`, the per-type message receivers' bound.** P11-B1 bounds each link's channel at its count, and this system drains each once a frame, so a type's receiver holds at most the links times their counts in a frame; a second bound would only repeat the first.
 
 ## Decisions
+
+- **A bot's memory holds data alone, by an allow-list the host keeps.** Rhai's own values, `Num`, each engine enum `engine_enum` binds, and each handle whose `ScriptHandle::HOLDS`, a constant with no default, is `HandleHolds::Data` (a point, a map's unit, marker or map, a player, a data node), which `ScriptHost::hold_value` records as the API binds them, so a new handle states its kind. Zero Hour's bot keeps map units in its memory, which the check's plays showed. Refused: a deny-list of the handle types, which a new handle forgets; `Send` as the mark of data, which Rhai's values do not carry at run time.
 
 - **A full reliable channel refuses everything, whole or in part, until its reader reads.** A fragment that completed into a full list could neither be stored past the count nor refused, as its other fragments were acknowledged and are never resent; refusing at the door, before the fragment receiver, keeps both true. An ordered channel's gap fill stops at the count, and the next frame's `update` moves what waits, still charged. Refused: letting completed fragments pass the count, bounded only by the budget's partials, which a peer refills each frame. Source: renet's unreliable channel drops past its memory bound ([unreliable.rs](https://github.com/lucaspoffo/renet/blob/master/renet/src/channel/unreliable.rs)); yojimbo's `messageReceiveQueueSize` ([yojimbo](https://github.com/mas-bandwidth/yojimbo)).
 
@@ -1311,14 +1314,6 @@ Manifest load (package)
 - **Windows' console devices are reserved names.** Source: CPython's `ntpath._reserved_names` ([ntpath.py](https://github.com/python/cpython/blob/main/Lib/ntpath.py)), which lists `CONIN$` and `CONOUT$` beside `CON`.
 
 #### 5. Plan
-
-##### Batch 1: a bot's memory holds no handle; reads name their kind
-
-Files: `script/src/scripts/script_memory.rs`, `script/src/scripts/view/{unit.rs,unit_row.rs,mod.rs}`, `script/src/scripts/view_api.rs`, the getters in other crates that read `UnitRow` past `UnitFacts`, `session/bots/src/thinking_bot/tests.rs`.
-
-- [ ] `script_memory.rs:37-61`: a handle passes the check (F1). Add `MemoryRefusal::Handle`; `count` admits data types only. Test: a think that stores `ctx.units_tagged(..)[0]` in `this` fails and leaves the memory as it found it; one that stores `unit.id` keeps it.
-- [ ] `view/unit.rs:344` and `view/mod.rs:138,305`: the row index is read without checking its id. `debug_assert_eq!(row.id, self.id)` as an internal contract.
-- [ ] `view/unit.rs:344-346`: `read` reaches every field without a kind (F8). Split into `UnitFacts` plus `read_admitted(kind, …)`, and move `spawn` and any non-`Unit`-kind reader to it.
 
 ##### Batch 2: limits have engine ceilings; the sandbox's bounds are pinned
 

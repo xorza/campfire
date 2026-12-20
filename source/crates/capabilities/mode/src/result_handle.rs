@@ -1,4 +1,6 @@
-use campfire_script::{ApiBuilder, ApiHolder, MaybeName, MemberDecl, ScriptHandle, View};
+use campfire_script::{
+    ApiBuilder, ApiHolder, HandleHolds, MaybeName, MemberDecl, ScriptHandle, View,
+};
 
 use crate::match_end::MatchResult;
 
@@ -39,4 +41,5 @@ impl ResultHandle {
 impl ScriptHandle for ResultHandle {
     const NAME: &'static str = "MatchResult";
     const TITLE: &'static str = "A match's result";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }

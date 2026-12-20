@@ -9,6 +9,7 @@ use crate::scripts::api_holder::ApiHolder;
 use crate::scripts::api_holder::ScriptHandle;
 use crate::scripts::ctx::Ctx;
 use crate::scripts::error::{ApiError, Checked};
+use crate::scripts::handle_holds::HandleHolds;
 use crate::scripts::id_name::IdName;
 use crate::scripts::member_decl::MemberDecl;
 use crate::scripts::player_handle::PlayerHandle;
@@ -240,4 +241,5 @@ impl UnitParams {
 impl ScriptHandle for UnitParams {
     const NAME: &'static str = "UnitParams";
     const TITLE: &'static str = "A unit's params";
+    const HOLDS: HandleHolds = HandleHolds::Call;
 }
