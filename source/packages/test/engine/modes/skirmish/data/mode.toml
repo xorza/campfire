@@ -242,6 +242,9 @@ type = "bool_list"
 [state.map_next]
 type = "int_list"
 
+[state.map_sleeping]
+type = "int_list"
+
 [state.map_groups]
 type = "bool_list"
 

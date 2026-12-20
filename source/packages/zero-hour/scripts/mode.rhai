@@ -339,6 +339,7 @@ fn start_map_scripts(ctx) {
         active.push(scripts.at(at).get("active"));
         next.push(0);
     }
+    ctx.state.map_sleeping = [];
     let groups = data.get("groups");
     let on = [];
     for at in 0..groups.len() {
@@ -454,6 +455,7 @@ fn run_map_scripts(ctx) {
         frame: ctx.state.map_frame,
         active: ctx.state.map_active,
         next: ctx.state.map_next,
+        sleeping: ctx.state.map_sleeping,
         groups: ctx.state.map_groups,
         counters: ctx.state.map_counters,
         timers: ctx.state.map_timers,
@@ -465,7 +467,7 @@ fn run_map_scripts(ctx) {
         overridden: false,
         ids: (),
         own: (),
-        others: #{},
+        others: [],
         starts: (),
         slots: (),
         states: (),
@@ -520,8 +522,8 @@ fn run_map_scripts(ctx) {
     }
     let groups = data.get("groups");
     for at in 0..scripts.len() {
-        // Of the checks `run_map_script` makes, the one that ends most scripts, ahead of its call.
-        if !run.active[at] {
+        // Of the checks `run_map_script` makes, those that end most scripts, ahead of its call.
+        if !run.active[at] || run.frame < run.next[at] {
             continue;
         }
         let script = scripts.at(at);
@@ -550,6 +552,7 @@ fn run_map_scripts(ctx) {
     ctx.state.map_frame = run.frame + 1;
     ctx.state.map_active = run.active;
     ctx.state.map_next = run.next;
+    ctx.state.map_sleeping = run.sleeping;
     ctx.state.map_groups = run.groups;
     ctx.state.map_counters = run.counters;
     ctx.state.map_timers = run.timers;
@@ -1886,7 +1889,7 @@ fn map_take(ctx, team, instance, id) {
     this.map_shift_starts(instance, 1);
     this.map_prioritize(ctx, team, [id]);
     this.map_moods(ctx, team, [id]);
-    this.others[`${id}`] = true;
+    this.others.push(id);
     this.kept_changed = true;
     this.map_overrides(ctx);
     if !this.apart.is_empty() {
@@ -2110,9 +2113,11 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
         this.conds.push(instance);
         this.nexts.push(if instance == () { () } else { instance + 1 });
     }
-    let sounds = map.data.get("sounds");
     loop {
         let holds = step != () || this.map_conditions_hold(ctx, map, script.get("conditions"));
+        if step == () && !holds && script.get("sleeps") == true {
+            this.map_sleep(at, script.get("conditions"));
+        }
         let actions = if holds { script.get("actions") } else { script.get("actions_false") };
         for place in 0..actions.len() {
             if step != () && place != step {
@@ -2166,32 +2171,39 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // not (`adjustTimer`).
                 "add_to_msec_timer" => {
                     this.counters[params.at(1)] += params.at(0);
+                    this.map_wake();
                 }
                 // (`pauseTimer`)
                 "stop_timer" => {
                     this.timers[params.at(0)] = false;
+                    this.map_wake();
                 }
                 // A timer of time left counts down again (`restartTimer`).
                 "restart_timer" => {
                     let counter = params.at(0);
                     if this.counters[counter] > 0 {
                         this.timers[counter] = true;
+                        this.map_wake();
                     }
                 }
                 // (`setCounter`)
                 "set_counter" => {
                     this.counters[params.at(0)] = params.at(1);
+                    this.map_wake();
                 }
                 // (`addCounter`, `subCounter`)
                 "increment_counter" => {
                     this.counters[params.at(1)] += params.at(0);
+                    this.map_wake();
                 }
                 "decrement_counter" => {
                     this.counters[params.at(1)] -= params.at(0);
+                    this.map_wake();
                 }
                 // (`setFlag`)
                 "set_flag" => {
                     this.flags[params.at(0)] = params.at(1);
+                    this.map_wake();
                 }
                 // The script and the group of its name (`enableScript`, `disableScript`).
                 "enable_script" => {
@@ -2788,7 +2800,7 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // A sound the package made, heard by everyone as the original plays it to each
                 // local player (`doPlaySoundEffect`).
                 "play_sound_effect" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.play_sound(sound);
                     }
@@ -2796,7 +2808,7 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // Its volume in place of its own, of each play to come and those playing
                 // (`doSoundOverrideVolume`).
                 "audio_override_volume_type" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.set_sound_volume(sound, params.at(1));
                     }
@@ -2804,7 +2816,7 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // Its own volume again, of one sound or of each (`doSoundOverrideVolume`,
                 // `doSoundEnableType`).
                 "audio_restore_volume_type" | "sound_enable_type" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.reset_sound_volume(sound);
                     }
@@ -2812,14 +2824,14 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 "audio_restore_volume_all_type" | "sound_enable_all" => ctx.reset_sound_volumes(),
                 // A sound plays no more until it is enabled (`setAudioEventEnabled`).
                 "sound_disable_type" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.set_sound_volume(sound, num(0));
                     }
                 }
                 // (`removeAudioEvent`, `removeDisabledEvents`)
                 "sound_remove_type" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     if sound != () {
                         ctx.stop_sound(sound);
                     }
@@ -2828,14 +2840,14 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // A sound at a waypoint, or where a unit stands (`doPlaySoundEffectAt`,
                 // `doSoundPlayFromNamed`).
                 "play_sound_effect_at" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     let at = this.map_waypoint(ctx, params.at(1));
                     if sound != () && at != () {
                         ctx.play_sound_at(sound, at);
                     }
                 }
                 "sound_play_named" => {
-                    let sound = sounds.at(params.at(0)).get("sound");
+                    let sound = map.data.get("sounds").at(params.at(0)).get("sound");
                     let at = this.map_holder_point(ctx, map, params.at(1));
                     if sound != () && at != () {
                         ctx.play_sound_at(sound, at);
@@ -2848,7 +2860,7 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // A speech alone, or over the others, its subtitle shown for 8 seconds
                 // (`doSpeechPlay`, `SUBTITLE_DURATION`).
                 "speech_play" => {
-                    let speech = sounds.at(params.at(0));
+                    let speech = map.data.get("sounds").at(params.at(0));
                     let sound = speech.get("sound");
                     if sound != () {
                         if params.at(1) {
@@ -3339,7 +3351,7 @@ fn map_condition(ctx, map, condition) {
             }
         }
         // (`Team::someInsideSomeOutside`, `Team::allInside`)
-        "team_inside_area_partially" => this.map_team_stands(ctx, params).inside,
+        "team_inside_area_partially" => this.map_team_inside(ctx, params),
         "team_inside_area_entirely" => {
             let stands = this.map_team_stands(ctx, params);
             stands.inside && !stands.outside
@@ -3347,8 +3359,7 @@ fn map_condition(ctx, map, condition) {
         // None of it inside, of a team of no unit too, as it is neither partially nor entirely
         // inside; not while one made this frame stands nowhere yet (`evaluateTeamOutsideArea`).
         "team_outside_area_entirely" => {
-            let stands = this.map_team_stands(ctx, params);
-            !stands.inside && !stands.fresh
+            !this.map_team_inside(ctx, params) && !this.map_team_fresh(ctx, params.at(0))
         }
         // (`Team::didPartialEnter`, `Team::didAllEnter`, `Team::didPartialExit`)
         "team_entered_area_partially" => this.map_team_moved(ctx, params).entered,
@@ -3651,50 +3662,88 @@ fn map_stands(ctx, map, params) {
 
 // The ids of the units of the team `params` names first whose surfaces it names third, of the
 // frame's run `this`, as `locoSetMatches` takes them: 1 those on the ground, those inside a
-// container among them, 2 those that fly, 3 both; none dead, inert or made this frame, whose
-// `fresh` then holds.
+// container among them, 2 those that fly, 3 both; none dead, inert or made this frame.
 fn map_team_movers(ctx, params) {
-    let movers = #{ ids: [], fresh: false };
+    let movers = [];
     let instance = this.map_instance(ctx, params.at(0));
     if instance == () {
         return movers;
     }
-    let surfaces = params.at(2);
     for at in this.starts[instance]..this.starts[instance + 1] {
         let id = this.ids[at];
-        if this.map_fresh(id) {
-            movers.fresh = true;
-            continue;
-        }
-        let unit = ctx.unit(id);
-        let surface = 1;
-        if unit != () {
-            if !unit.is_alive || unit.has_tag("inert") {
-                continue;
-            }
-            if unit.has_tag("aircraft") {
-                surface = 2;
-            }
-        }
-        if (surfaces & surface) != 0 {
-            movers.ids.push(id);
+        if !this.map_fresh(id) && map_mover(ctx, id, params.at(2)) {
+            movers.push(id);
         }
     }
     movers
 }
 
+// Whether the unit of the id `id`, made before this frame, is of `surfaces`, as
+// `map_team_movers` takes it: in the world, living, not inert, on the ground or flying by its tag;
+// else on the ground.
+fn map_mover(ctx, id, surfaces) {
+    let unit = ctx.unit(id);
+    let surface = 1;
+    if unit != () {
+        if !unit.is_alive || unit.has_tag("inert") {
+            return false;
+        }
+        if unit.has_tag("aircraft") {
+            surface = 2;
+        }
+    }
+    (surfaces & surface) != 0
+}
+
+// Whether a unit of the team `params` names stands in the area it names, of the frame's run
+// `this`, as `map_team_stands` finds one inside: of those the area holds, so a frame reads only
+// them (09-zero-hour.md, An area's units are the engine's to find).
+fn map_team_inside(ctx, params) {
+    let area = this.map_area(ctx, params.at(1));
+    if area == () {
+        return false;
+    }
+    let instance = this.map_instance(ctx, params.at(0));
+    if instance == () {
+        return false;
+    }
+    let from = this.starts[instance];
+    let to = this.starts[instance + 1];
+    for id in area.inside {
+        let at = this.ids.index_of(id);
+        if at >= from && at < to && map_mover(ctx, id, params.at(2)) {
+            return true;
+        }
+    }
+    false
+}
+
+// Whether a unit of the team `named` names was made this frame, of the frame's run `this`.
+fn map_team_fresh(ctx, named) {
+    if this.fresh.is_empty() {
+        return false;
+    }
+    let instance = this.map_instance(ctx, named);
+    if instance == () {
+        return false;
+    }
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        if this.map_fresh(this.ids[at]) {
+            return true;
+        }
+    }
+    false
+}
+
 // How the units of the team `params` names stand to the area it names, of the frame's run `this`:
-// whether one stands `inside`, one `outside`, and one, made this frame, nowhere yet; none of a
-// name of no area.
+// whether one stands `inside` and one `outside`; none of a name of no area.
 fn map_team_stands(ctx, params) {
-    let stands = #{ inside: false, outside: false, fresh: false };
+    let stands = #{ inside: false, outside: false };
     let area = this.map_area(ctx, params.at(1));
     if area == () {
         return stands;
     }
-    let movers = this.map_team_movers(ctx, params);
-    stands.fresh = movers.fresh;
-    for id in movers.ids {
+    for id in this.map_team_movers(ctx, params) {
         let at = map_place(ctx, id);
         if at != () {
             if area.has_point(at) {
@@ -3715,7 +3764,7 @@ fn map_team_moved(ctx, params) {
     if area == () {
         return moved;
     }
-    for id in this.map_team_movers(ctx, params).ids {
+    for id in this.map_team_movers(ctx, params) {
         moved.entered = moved.entered || area.has_entered(id);
         moved.left = moved.left || area.has_left(id);
     }
@@ -3723,7 +3772,8 @@ fn map_team_moved(ctx, params) {
 }
 
 // The living units in the world of the player `side` names that stand in the area `named` names,
-// but the inert, of the frame's run `this`; `()` for a name of no player or no area.
+// but the inert, of the frame's run `this`, as the area finds them; `()` for a name of no player
+// or no area (09-zero-hour.md, An area's units are the engine's to find).
 fn map_player_inside(ctx, side, named) {
     let at = side.get("player");
     let area = this.map_area(ctx, named);
@@ -3731,8 +3781,8 @@ fn map_player_inside(ctx, side, named) {
         return ();
     }
     let units = [];
-    for unit in ctx.players[at].units {
-        if area.has_point(unit.position) && !unit.has_tag("inert") {
+    for unit in area.units_of(ctx.players[at]) {
+        if !unit.has_tag("inert") {
             units.push(unit);
         }
     }
@@ -3915,6 +3965,46 @@ fn map_party_regard(ctx, a, b) {
 fn set_map_timer(counter, frames) {
     this.counters[counter] = frames;
     this.timers[counter] = true;
+    this.map_wake();
+}
+
+// Puts the script at `at`, which the import marks as one that sleeps, whose `conditions` did not
+// hold, to sleep, of the frame's run `this`: its next evaluation waits for the frame where a
+// counting timer it reads expires or a counter it compares counts down, or for a script's write
+// of a flag, a counter or a timer, as its frames between evaluations are none (09-zero-hour.md,
+// A script of the scripts' state sleeps until that state turns).
+fn map_sleep(at, conditions) {
+    let wake = 1 << 62;
+    for any in 0..conditions.len() {
+        let all = conditions.at(any);
+        for each in 0..all.len() {
+            let condition = all.at(each);
+            let kind = condition.get("kind");
+            if kind != "flag" {
+                let counter = condition.get("params").at(0);
+                if this.timers[counter] && this.counters[counter] >= 0 {
+                    if kind == "counter" {
+                        wake = min(wake, this.frame + 1);
+                    } else if this.counters[counter] >= 1 {
+                        wake = min(wake, this.frame + this.counters[counter]);
+                    }
+                }
+            }
+        }
+    }
+    this.next[at] = wake;
+    if !this.sleeping.contains(at) {
+        this.sleeping.push(at);
+    }
+}
+
+// Wakes each script asleep, of the frame's run `this`, as a script writes a flag, a counter or a
+// timer.
+fn map_wake() {
+    for at in this.sleeping {
+        this.next[at] = 0;
+    }
+    this.sleeping.clear();
 }
 
 // Sets the script and the group `places` names, of the frame's run `this`, active or not.
@@ -4131,7 +4221,7 @@ fn map_unhurt(unit) {
 
 // Whether the unit of the id `id` was made this frame, of the frame's run `this`.
 fn map_fresh(id) {
-    `${id}` in this.fresh
+    !this.fresh.is_empty() && `${id}` in this.fresh
 }
 
 // The unit of the id `id`, of the frame's run `this`, living or dead: one made this frame as its
@@ -4236,9 +4326,8 @@ fn map_others(ctx) {
     }
     for team in 0..teams.len() {
         if teams.at(team).get("kept") != true {
-            for at in this.starts[this.slots[team]]..this.starts[this.slots[team + 1]] {
-                this.others[`${this.ids[at]}`] = true;
-            }
+            let from = this.starts[this.slots[team]];
+            this.others += this.ids.extract(from, this.starts[this.slots[team + 1]] - from);
         }
     }
 }
@@ -4253,11 +4342,11 @@ fn map_own(ctx, team) {
         if unit.has_tag("projectile") {
             continue;
         }
-        if !(`${unit.id}` in this.others) {
+        if !this.others.contains(unit.id) {
             units.push(unit.id);
         }
         for rider in unit.passengers {
-            if !(`${rider}` in this.others) {
+            if !this.others.contains(rider) {
                 units.push(rider);
             }
         }
@@ -4268,13 +4357,9 @@ fn map_own(ctx, team) {
     let had = this.ids.extract(start, len);
     if had != units {
         this.map_prioritize(ctx, team, units);
-        let held = #{};
-        for id in had {
-            held[`${id}`] = true;
-        }
         let joined = [];
         for id in units {
-            if !(`${id}` in held) {
+            if !had.contains(id) {
                 joined.push(id);
             }
         }

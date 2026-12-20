@@ -8,6 +8,7 @@ use campfire_script::CapabilityRefusal;
 use campfire_sim::Position;
 use campfire_sim::internals::SimWorldInternals;
 use campfire_units::Deaths;
+use campfire_units::internals::UnitsWorldInternals;
 use campfire_values::Named;
 
 use super::*;
@@ -758,16 +759,17 @@ fn a_placed_unit_stands_at_its_height_and_faces_its_angle() {
 }
 
 #[test]
-fn a_mode_asks_who_came_into_and_who_left_a_region_its_map_watches() {
+fn a_mode_asks_who_came_into_who_left_and_who_stands_in_a_region_its_map_watches() {
     // The tower, unit 0, stands in the pad, 2 by 4 m from (4, 0), from tick 1, and out of it from
     // tick 3. An input runs ahead of its tick's visits, so it reads those of the tick before: the
-    // tower came in as tick 2's asks and left as tick 4's does, and in no other. An id of no unit
-    // came in and left never, and the yard, which the map does not watch, is refused.
+    // tower came in as tick 2's asks and left as tick 4's does, and in no other, and stands in it
+    // as ticks 2 and 3 ask. An id of no unit came in and left never, and the yard, which the map
+    // does not watch, is refused.
     let script = r#"
 fn take_input(ctx, player, name, value) {
     let marker = ctx.map.markers(if value == "yard" { "yard" } else { "pad" })[0];
     let id = if value == "none" { 999 } else { 0 };
-    ctx.state.phase = `${marker.has_entered(id)} ${marker.has_left(id)}`;
+    ctx.state.phase = `${marker.has_entered(id)} ${marker.has_left(id)} ${marker.inside}`;
 }
 "#;
     let mut set = mode_packages(&format!("{script}{PICKING}"));
@@ -793,14 +795,49 @@ fn take_input(ctx, player, name, value) {
         (phase, Mode::failures(&mut game))
     };
     let said = |text: &str| (text.to_owned(), Vec::new());
-    assert_eq!(asked(None, "tower"), said("false false"));
-    assert_eq!(asked(Some((5, 0, 2)), "tower"), said("false false"));
-    assert_eq!(asked(None, "tower"), said("true false"));
-    assert_eq!(asked(Some((9, 0, 2)), "tower"), said("false false"));
-    assert_eq!(asked(None, "tower"), said("false true"));
-    assert_eq!(asked(Some((5, 0, 2)), "none"), said("false false"));
+    assert_eq!(asked(None, "tower"), said("false false []"));
+    assert_eq!(asked(Some((5, 0, 2)), "tower"), said("false false []"));
+    assert_eq!(asked(None, "tower"), said("true false [0]"));
+    assert_eq!(asked(Some((9, 0, 2)), "tower"), said("false false [0]"));
+    assert_eq!(asked(None, "tower"), said("false true []"));
+    assert_eq!(asked(Some((5, 0, 2)), "none"), said("false false []"));
     let refused = vec![FailureKind::Api(ModeRefusal::Unwatched.refused())];
     assert_eq!(asked(None, "yard").1, refused);
+}
+
+#[test]
+fn a_region_finds_the_living_units_a_player_owns_in_it() {
+    // Player 0's hero spawns at team a's spawn, (0, −5), on the edge of the gate, 2 by 1 m north
+    // of it; player 1, who picks nothing, has none there, nor does a point. The hero dead, the
+    // gate holds none of player 0's either.
+    let script = "
+fn take_input(ctx, player, name, value) {
+    let marker = ctx.map.markers(value)[0];
+    ctx.state.phase = `${marker.units_of(player).len()}`;
+}
+";
+    let mut set = mode_packages(&format!("{script}{PICKING}"));
+    set.edit(
+        MAP,
+        Edit::Append(
+            "\n[[markers]]\nname = \"gate\"\ntags = [\"gate\"]\n\
+             region = [[-1, -5], [1, -5], [1, -4], [-1, -4]]\n",
+        ),
+    );
+    let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+    Mode::tick_inputs(&mut game, &[(0, input("hero", "hero-x"))]);
+    let asked = |game: &mut Match, player, value| {
+        Mode::tick_inputs(game, &[(player, input("phase", value))]);
+        assert_eq!(Mode::failures(game), []);
+        Mode::field(game, "phase")
+    };
+    let count = |count: &str| StateValue::Text(count.into());
+    assert_eq!(asked(&mut game, 0, "gate"), count("1"));
+    assert_eq!(asked(&mut game, 1, "gate"), count("0"));
+    assert_eq!(asked(&mut game, 0, "spawn"), count("0"));
+    let hero = game.avatar_of(PlayerSlot::new(0)).unwrap().entity;
+    game.entity_mut(hero).insert(Dead);
+    assert_eq!(asked(&mut game, 0, "gate"), count("0"));
 }
 
 #[test]

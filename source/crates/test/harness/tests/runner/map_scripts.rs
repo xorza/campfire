@@ -868,10 +868,14 @@ fn a_maps_units_hold_what_their_params_and_its_scripts_flags_give_them() {
     let mut scripts = "counters = 3\nflags = 0\nnames = 2\nsounds = []\ngroups = []\nteams = [{ \
                        name = \"Raiders\", team = \"player_2\", player = 1, units = [0, 1] }]\n"
         .to_owned();
+    // Each script of a timer sleeps, as the import marks it: until its timer expires, or a script
+    // sets a timer.
+    let sleeping =
+        |script: String| script.replace("delay_frames = 0\n", "delay_frames = 0\nsleeps = true\n");
     scripts.push_str(&script(true, "{ kind = \"condition_true\" }", &timer(0)));
-    scripts.push_str(&script(true, &expired(0), &make.join(", ")));
-    scripts.push_str(&script(true, &expired(1), &later.join(", ")));
-    scripts.push_str(&script(true, &expired(2), &kill));
+    scripts.push_str(&sleeping(script(true, &expired(0), &make.join(", "))));
+    scripts.push_str(&sleeping(script(true, &expired(1), &later.join(", "))));
+    scripts.push_str(&sleeping(script(true, &expired(2), &kill)));
     let mut tree = PackageTree::of(TestMode::Skirmish);
     let map = "test/engine/modes/skirmish/map/field/map.toml";
     tree.edit(map, Edit::Set("victory", "\"scripts\""));

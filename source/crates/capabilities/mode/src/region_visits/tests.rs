@@ -49,6 +49,10 @@ fn a_watched_region_knows_who_came_and_who_left_since_the_tick_before() {
     assert!(visits.has_entered(visit(second, both)));
     assert!(!visits.has_entered(visit(second, near)));
     assert!(!visits.has_entered(visit(unwatched, near)));
+    let inside = |visits: &RegionVisits, region| visits.inside(region).collect::<Vec<_>>();
+    assert_eq!(inside(&visits, first), [near, both]);
+    assert_eq!(inside(&visits, unwatched), []);
+    assert_eq!(inside(&visits, second), [both]);
     // A tick of no move came to nothing, and writes no more after it.
     let visits = step(&mut world);
     assert_eq!((visits.inside, visits.entered), (here, vec![]));
@@ -69,6 +73,9 @@ fn a_watched_region_knows_who_came_and_who_left_since_the_tick_before() {
     assert_eq!(visits.left, [visit(first, both)]);
     assert!(visits.has_left(visit(first, both)));
     assert!(!visits.has_left(visit(first, near)));
+    // The dead one stands in none, the rider where it rides.
+    assert_eq!(inside(&visits, first), [out]);
+    assert_eq!(inside(&visits, second), [both]);
     // A restore refuses a visit of a region no one watches, one twice, and one that came and is
     // not in.
     let one = |region| RegionVisits {
