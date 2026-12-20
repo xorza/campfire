@@ -2,13 +2,14 @@ use core::ops::ControlFlow;
 
 use campfire_actions::{ActionRange, Targets};
 use campfire_common::Tick;
+use campfire_declarations::ServerForm;
 use campfire_geometry::Placed;
 use campfire_math::Num;
 use campfire_script::LivingUnit;
 use campfire_sim::StableId;
 use campfire_units::UnitsNear;
 use campfire_values::Team;
-use campfire_vision::{ByVision, SeenTargets};
+use campfire_vision::SeenTargets;
 use serde::{Deserialize, Serialize};
 
 use crate::pulses::Defense;
@@ -22,7 +23,7 @@ pub(crate) struct DefenseScan<'a, 'w, 's> {
     pub(crate) team: Team,
     pub(crate) from: Placed,
     pub(crate) targets: &'a Targets<'w, 's>,
-    pub(crate) seen: &'a SeenTargets<'w, 's, ByVision>,
+    pub(crate) seen: &'a SeenTargets<'w, 's, ServerForm>,
     pub(crate) near: &'a UnitsNear<'w>,
 }
 

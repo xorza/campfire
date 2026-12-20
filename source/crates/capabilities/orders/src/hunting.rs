@@ -6,12 +6,12 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use campfire_actions::{
     ActionBook, ActionProgress, ActionSlots, AttackAim, AttackTarget, ProgressIndexes, Targets,
 };
-use campfire_declarations::ById;
+use campfire_declarations::{ById, ServerForm};
 use campfire_math::{Num, Vec3};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_units::{Dead, MapRegion, RegionBook, UnitsNear};
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
-use campfire_vision::{ByVision, SeenTargets};
+use campfire_vision::SeenTargets;
 
 use crate::acquire::Acquire;
 use crate::hunt::Hunt;
@@ -46,7 +46,7 @@ impl Hunting {
         ),
         (targets, seen, near): (
             Targets<'_, '_>,
-            SeenTargets<'_, '_, ByVision>,
+            SeenTargets<'_, '_, ServerForm>,
             UnitsNear<'_>,
         ),
         (sets, priorities, types): (
@@ -155,7 +155,7 @@ struct Seek<'a> {
 struct Hunted<'a, 'w, 's> {
     actions: &'a ActionBook,
     targets: &'a Targets<'w, 's>,
-    seen: &'a SeenTargets<'w, 's, ByVision>,
+    seen: &'a SeenTargets<'w, 's, ServerForm>,
     near: &'a UnitsNear<'w>,
     tags: &'a Query<'w, 's, &'static UnitTags, Without<Dead>>,
     types: &'a RankedTypes<'w, 's>,

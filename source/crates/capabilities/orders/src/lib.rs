@@ -11,7 +11,8 @@ use bevy_ecs::system::ScheduleSystem;
 use campfire_actions::{ActionSlots, ActionsSystems};
 use campfire_common::EnumAll;
 use campfire_declarations::{
-    ById, Declarations, InstallCx, Module, ModuleSystems, NamedScripts, SetPlace,
+    ById, ClientForm, Declarations, InstallCx, Module, ModuleSystems, NamedScripts, ServerForm,
+    SetPlace,
 };
 use campfire_navigation::NavigationSystems;
 use campfire_players::DroppedOrders;
@@ -20,7 +21,7 @@ use campfire_sim::{Capability, SimSystems};
 use campfire_stats::{ModifierAppliers, StatsSystems};
 use campfire_units::{BodyUnit, Due, MoveStep, UnitGrid};
 use campfire_values::UnitType;
-use campfire_vision::{ByHolding, ByVision, TeamSight};
+use campfire_vision::TeamSight;
 
 use crate::ai::OnThink;
 use crate::beacon_book::BeaconBook;
@@ -261,10 +262,14 @@ impl Module for Orders {
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.by_role(
             OrdersSystems::Commands,
-            Self::check_orders::<ByVision>(),
-            Self::check_orders::<ByHolding>(),
+            Self::check_orders::<ServerForm>(),
+            Self::check_orders::<ClientForm>(),
         );
-        cx.add(OrdersSystems::Chase, Destinations::chase);
+        cx.by_role(
+            OrdersSystems::Chase,
+            Destinations::chase::<ServerForm>,
+            Destinations::chase::<ClientForm>,
+        );
         // A predicting client walks its own units' attack-moves on as the server does, as it
         // predicts them (10-replication-audiences.md, A client writes only what it predicts or
         // derives).

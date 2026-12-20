@@ -974,23 +974,23 @@ ms = 104433
 
 [[missions.usa01]]
 step = "depot"
-ms = 369100
+ms = 375100
 
 [[missions.usa01]]
 step = "boarded"
-ms = 472333
+ms = 475333
 
 [[missions.usa01]]
 step = "arrived"
-ms = 501266
+ms = 503666
 
 [[missions.usa01]]
 step = "facility"
-ms = 817800
+ms = 958200
 
 [[missions.usa01]]
 step = "won"
-ms = 840600
+ms = 982200
 
 [[missions.usa02]]
 step = "given"
@@ -998,7 +998,7 @@ ms = 42966
 
 [[missions.usa02]]
 step = "road"
-ms = 130966
+ms = 138966
 
 [[missions.usa02]]
 step = "dozers"
@@ -1006,15 +1006,15 @@ ms = 520666
 
 [[missions.usa02]]
 step = "base"
-ms = 596500
+ms = 592766
 
 [[missions.usa02]]
 step = "attackers"
-ms = 1097166
+ms = 1047433
 
 [[missions.usa02]]
 step = "won"
-ms = 1102133
+ms = 1047466
 
 [[missions.usa03]]
 step = "given"
@@ -1026,27 +1026,27 @@ ms = 142266
 
 [[missions.usa03]]
 step = "freed"
-ms = 168100
+ms = 167833
 
 [[missions.usa03]]
 step = "border"
-ms = 182633
+ms = 182366
 
 [[missions.usa03]]
 step = "second camp"
-ms = 422600
+ms = 466566
 
 [[missions.usa03]]
 step = "crewed"
-ms = 432600
+ms = 486566
 
 [[missions.usa03]]
 step = "stinger"
-ms = 500600
+ms = 540566
 
 [[missions.usa03]]
 step = "won"
-ms = 556933
+ms = 596900
 
 [work.skirmish]
 pairs = 118201
@@ -2089,68 +2089,68 @@ searches = 32
 cells = 263
 
 [work.sides]
-pairs = 323538
+pairs = 323534
 mode_tick_most = 250630
 
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 155720044
+mode = 155720026
 ai = 0
 bot = 0
 
 [work.sides.routes]
-work = 6601463
-searches = 12009
-cells = 1191673
+work = 6597238
+searches = 12018
+cells = 1191662
 
 [work.usa01]
-pairs = 1875350
+pairs = 2076762
 mode_tick_most = 254423
 
 [work.usa01.scripts]
 action = 0
 modifier = 0
-mode = 1734593726
+mode = 1955462470
 ai = 0
 bot = 0
 
 [work.usa01.routes]
-work = 30114951
-searches = 54905
-cells = 11942480
+work = 39944734
+searches = 52825
+cells = 21433696
 
 [work.usa02]
-pairs = 1917112
+pairs = 1729369
 mode_tick_most = 145792
 
 [work.usa02.scripts]
 action = 0
 modifier = 0
-mode = 1370126316
+mode = 1324773609
 ai = 0
 bot = 0
 
 [work.usa02.routes]
-work = 63411929
-searches = 63009
-cells = 12065962
+work = 56847879
+searches = 55644
+cells = 8927653
 
 [work.usa03]
-pairs = 681018
+pairs = 789517
 mode_tick_most = 223670
 
 [work.usa03.scripts]
 action = 0
 modifier = 0
-mode = 1471865173
+mode = 1602078707
 ai = 0
 bot = 0
 
 [work.usa03.routes]
-work = 25117148
-searches = 17521
-cells = 3193476
+work = 24821666
+searches = 14025
+cells = 3848972
 
 [work.drive]
 pairs = 27

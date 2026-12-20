@@ -14,7 +14,7 @@ use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::{PoolBook, UnitPoolsReadOnly, UnitStats};
 use campfire_units::{
     Acting, Body, Dead, Destination, FaceGoals, Facing, ForcedMove, OnWings, Owner, StatusTags,
-    TurnPivot,
+    TurnPivot, UnitSight,
 };
 use campfire_values::{ActionId, Block, Motion, Team, UnitTags, UnitType};
 
@@ -43,7 +43,7 @@ impl Starts {
     /// (04-capabilities/combat.md, A type may deploy to attack). An attack in its windup stops when
     /// the unit's tags keep it from attacking, or it lives no more, and such a unit starts none. A
     /// target that is no living enemy any more is dropped, with the attack on it.
-    pub(crate) fn start_attacks(
+    pub(crate) fn start_attacks<S: UnitSight>(
         (tick, (book, weapons), (turrets, deploys, pivots), bonuses): (
             Res<'_, SimTick>,
             (Res<'_, ActionBook>, Res<'_, ById<ActionId, Weapon>>),
@@ -55,7 +55,7 @@ impl Starts {
             Option<Res<'_, ById<ActionId, RangeBonus>>>,
         ),
         (resources, life): (PlayerRows<'_, '_, PlayerResources>, Res<'_, PoolBook>),
-        targets: Targets<'_, '_>,
+        targets: Targets<'_, '_, S>,
         mut units: Query<
             '_,
             '_,
@@ -319,7 +319,7 @@ impl Starts {
                     // the action alone does not know.
                     let reached = *held_fit;
                     let started = times
-                        .start(check, Some(from))
+                        .start_from(check, from)
                         .filter(|_| reached == RangeFit::Within && *pitched)
                         .map(|started| now..=now.after(started.checked.values.windup));
                     if let Some(windup) = started {

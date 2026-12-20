@@ -8,6 +8,7 @@ use campfire_actions::{
 };
 use campfire_capabilities::BotFacts;
 use campfire_common::{PlayerSlot, Tick};
+use campfire_declarations::{ClientForm, ServerForm};
 use campfire_interaction::Using;
 use campfire_items::{Inventory, Shopping};
 use campfire_names::Filter;
@@ -16,7 +17,7 @@ use campfire_production::{BuildPlaces, Docking, GatherView, PlaceSearch, Repairi
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
 use campfire_units::{Commanded, Dead, GroundPoint, MapBook, PlayerUnits};
 use campfire_values::{Block, ItemId, Relations, TagSet, Team, UnitTags, UnitType};
-use campfire_vision::{ByHolding, ByVision, SeenTargets, TeamSight};
+use campfire_vision::{SeenTargets, TeamSight};
 
 use crate::loaded::ActionName;
 
@@ -40,7 +41,7 @@ pub struct BotView<'w, 's, S: TeamSight> {
     progresses: Query<'w, 's, &'static ActionProgress, Allow<Unpredicted>>,
     inventories: Query<'w, 's, &'static Inventory, Allow<Unpredicted>>,
     book: Res<'w, ActionBook>,
-    targets: Targets<'w, 's>,
+    targets: Targets<'w, 's, S>,
     gathers: Option<GatherView<'w, 's>>,
     using: Option<Using<'w, 's>>,
     shopping: Option<Shopping<'w, 's>>,
@@ -72,10 +73,10 @@ pub(crate) enum UnitRole {
 }
 
 /// A bot's view of a client's world: the units its client holds are those its team sees.
-pub type ClientBotView<'w, 's> = BotView<'w, 's, ByHolding>;
+pub type ClientBotView<'w, 's> = BotView<'w, 's, ClientForm>;
 
 /// A bot's view of a server's world: the units its team sees, by the match's vision.
-pub type ServerBotView<'w, 's> = BotView<'w, 's, ByVision>;
+pub type ServerBotView<'w, 's> = BotView<'w, 's, ServerForm>;
 
 /// What a `BotView` reads of each unit.
 type UnitRow = (

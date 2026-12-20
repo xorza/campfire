@@ -109,10 +109,10 @@ impl StartChecks<'_, '_> {
         if action.kind == ActionKind::Cast {
             return match action.aim {
                 Aim::Unit { .. } => times.ready_for(&check),
-                _ => times.start(check, None).is_some(),
+                _ => times.start(check).is_some(),
             };
         }
-        let Some(StartChecked { checked, .. }) = times.start(check, None) else {
+        let Some(StartChecked { checked, .. }) = times.start(check) else {
             return false;
         };
         let holdings = self

@@ -2,7 +2,7 @@ use bevy_ecs::query::Allow;
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_players::OnMatch;
 use campfire_sim::{EntityIndex, StableId, Unpredicted};
-use campfire_units::UnitFilter;
+use campfire_units::{UnitFilter, UnitSight};
 use campfire_values::{Relations, Team};
 
 use crate::team_sight::TeamSight;
@@ -18,7 +18,7 @@ pub struct SeenTargets<'w, 's, S: TeamSight> {
     index: Res<'w, EntityIndex>,
     vision: Option<Res<'w, VisionBook>>,
     relations: OnMatch<'w, 's, Relations>,
-    units: Query<'w, 's, (&'static Team, <S as TeamSight>::Seen), (UnitFilter, Allow<Unpredicted>)>,
+    units: Query<'w, 's, (&'static Team, <S as UnitSight>::Seen), (UnitFilter, Allow<Unpredicted>)>,
 }
 
 impl<S: TeamSight> SeenTargets<'_, '_, S> {

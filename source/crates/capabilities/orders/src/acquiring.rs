@@ -6,13 +6,13 @@ use campfire_actions::{
     ActionBook, ActionKind, ActionProgress, ActionRange, ActionSlots, AttackTarget,
     ProgressIndexes, RangeBonus, RangeFit, Stretch, Targets, TurretMount,
 };
-use campfire_declarations::ById;
+use campfire_declarations::{ById, ServerForm};
 use campfire_math::Num;
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick};
 use campfire_stats::UnitStats;
 use campfire_units::{Acting, AtWork, Body, Dead, UnitsNear, Walk};
 use campfire_values::{ActionId, TagSet, Team, UnitTags, UnitType};
-use campfire_vision::{ByVision, SeenTargets};
+use campfire_vision::SeenTargets;
 
 use crate::acquire::{Acquire, NextScan};
 use crate::attack_move::AttackMove;
@@ -69,7 +69,7 @@ impl Acquiring {
         ),
         (targets, seen, near): (
             Targets<'_, '_>,
-            SeenTargets<'_, '_, ByVision>,
+            SeenTargets<'_, '_, ServerForm>,
             UnitsNear<'_>,
         ),
         (sets, priorities, types): (

@@ -101,6 +101,11 @@ impl Usa03Play {
     /// The crusaders the factory trains, queued an order a tick.
     const CRUSADERS: usize = 10;
 
+    /// The step of the route through the gap by the second camp's tunnel, which the infantry
+    /// that stood there as it cleared the step before walks out of first, to the step's point,
+    /// as Burton, of a team of his own, moves none of the army's units aside.
+    const GAP_STEP: usize = 5;
+
     /// The radius round each point of the route the army clears, and how near Burton comes to
     /// his.
     const ROUTE_RADIUS: i32 = 300;
@@ -182,7 +187,11 @@ impl Usa03Play {
             PlayArea::of_match(play.game()).contains(mountain)
         })?;
         MissionTools::mark(play, &mut steps, "border");
-        for (at, to) in ROUTE {
+        for (step, (at, to)) in ROUTE.into_iter().enumerate() {
+            if step == Self::GAP_STEP {
+                let infantry = self.tools.army(play, &INFANTRY)?;
+                self.tools.order(play, &infantry, Self::walk(at));
+            }
             self.advance(play, packages, at, to)?;
         }
         MissionTools::mark(play, &mut steps, "second camp");

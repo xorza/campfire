@@ -1,11 +1,12 @@
 use bevy_ecs::system::{Local, Res};
 use campfire_actions::{ProgressIndexes, SlotsMut, UseGroup};
+use campfire_declarations::ServerForm;
 use campfire_players::{
     GainKind, OrderedUnits, PlayerResources, PlayerRowsMut, ResourceAmount, TickCommands,
 };
 use campfire_values::ItemId;
 use campfire_values::Team;
-use campfire_vision::{ByVision, SeenTargets};
+use campfire_vision::SeenTargets;
 
 use crate::inventory::{CarrierSlots, Inventory};
 use crate::item_book::ItemBook;
@@ -46,7 +47,7 @@ impl TradeOrders {
     /// predicts no trade, as its resources and slots come from the server.
     pub(super) fn trade_items(
         (mut orders, book): (TickCommands<'_, '_, ItemsDirective>, Res<'_, ItemBook>),
-        (shopping, visible): (Shopping<'_, '_>, SeenTargets<'_, '_, ByVision>),
+        (shopping, visible): (Shopping<'_, '_>, SeenTargets<'_, '_, ServerForm>),
         mut resources: PlayerRowsMut<'_, '_, PlayerResources>,
         mut units: OrderedUnits<'_, '_, Carrier>,
         mut indexes: ProgressIndexes<'_>,

@@ -8,7 +8,7 @@ use campfire_declarations::{BookCx, BookError, ById, ByIdBuilder, PerId};
 use campfire_math::Distance;
 use campfire_sim::{SimComponent, StableId};
 use campfire_states::{Replication, SentPredicted};
-use campfire_units::UnitEntity;
+use campfire_units::{UnitEntity, UnitSight};
 use campfire_values::{ActionId, Rank, Relation, TagSet, Team, UnitType};
 use campfire_visibility::DataKind;
 use serde::de::Error;
@@ -71,9 +71,9 @@ impl ActionSlot {
 /// What a unit's test of a target reads: the actions' book, the units that may be targets, and
 /// the unit's team and tags, which its actions' `when` test.
 #[derive(Debug, Clone, Copy)]
-pub struct TargetTest<'a, 'w, 's> {
+pub struct TargetTest<'a, 'w, 's, S: UnitSight> {
     pub book: &'a ActionBook,
-    pub targets: &'a Targets<'w, 's>,
+    pub targets: &'a Targets<'w, 's, S>,
     pub team: Team,
     pub tags: TagSet,
 }
@@ -156,7 +156,11 @@ impl ActionSlots {
     /// enemy, a forced unit or the ground, as `Targets::aimed` gives it, that one of its weapons
     /// selects, ready or not. The one test of an attack order, which a search for an attack's
     /// target runs too (04-capabilities/control.md, A bot's search runs its order's own test).
-    pub fn may_attack(&self, test: &TargetTest<'_, '_, '_>, aim: AttackAim) -> bool {
+    pub fn may_attack<S: UnitSight>(
+        &self,
+        test: &TargetTest<'_, '_, '_, S>,
+        aim: AttackAim,
+    ) -> bool {
         let TargetTest {
             book,
             targets,
@@ -180,7 +184,12 @@ impl ActionSlots {
     /// slots on `test`'s team and of its tags, by its `when` and the start's rule of its target,
     /// `Action::start_target`; whether the unit may start it then is the order's and the start's
     /// own test (04-capabilities/control.md, A bot's search runs its order's own test).
-    pub fn may_aim(&self, test: &TargetTest<'_, '_, '_>, slot: u8, target: StableId) -> bool {
+    pub fn may_aim<S: UnitSight>(
+        &self,
+        test: &TargetTest<'_, '_, '_, S>,
+        slot: u8,
+        target: StableId,
+    ) -> bool {
         let TargetTest {
             book,
             targets,

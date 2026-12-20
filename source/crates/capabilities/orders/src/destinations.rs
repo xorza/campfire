@@ -11,7 +11,7 @@ use campfire_geometry::Placed;
 use campfire_math::{Distance, Vec3};
 use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
 use campfire_stats::UnitStats;
-use campfire_units::{Acting, Body, Dead, OnWings, StatusTags, Walk, WalkGoal};
+use campfire_units::{Acting, Body, Dead, OnWings, StatusTags, UnitSight, Walk, WalkGoal};
 use campfire_values::{ActionId, Team, UnitType};
 
 use crate::attack_move::AttackMove;
@@ -36,14 +36,14 @@ impl Destinations {
     /// reach; 04-capabilities/actions.md, An action may keep a minimum range). A retaliation's
     /// target is chased as an ordered one until it ends, and its unit then attack-moves back to
     /// where it stood.
-    pub(super) fn chase(
+    pub(super) fn chase<S: UnitSight>(
         (tick, book, retaliates, bonuses): (
             Res<'_, SimTick>,
             Res<'_, ActionBook>,
             Res<'_, ById<UnitType, Retaliate>>,
             Option<Res<'_, ById<ActionId, RangeBonus>>>,
         ),
-        targets: Targets<'_, '_>,
+        targets: Targets<'_, '_, S>,
         mut chasers: Query<
             '_,
             '_,

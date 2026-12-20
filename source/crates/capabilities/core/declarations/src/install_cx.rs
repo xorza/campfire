@@ -110,6 +110,20 @@ impl<'a, S: ModuleSystems> InstallCx<'a, S> {
         }
     }
 
+    /// Adds `server`, in the module's `set`, to a match of the rules alone and `client` to a
+    /// predicting client's, as `by_role` chooses them, where they stand in for what scripts do, as
+    /// `unscripted` adds them.
+    pub fn unscripted_by_role<M, N>(
+        &mut self,
+        set: S,
+        server: impl IntoScheduleConfigs<ScheduleSystem, M>,
+        client: impl IntoScheduleConfigs<ScheduleSystem, N>,
+    ) {
+        if !self.role().scripts() {
+            self.by_role(set, server, client);
+        }
+    }
+
     /// Adds `server`, in the module's `set`, to a server's match and `client` to a predicting
     /// client's: two forms of the same systems, as a system of a `RoleForm` takes, or one that
     /// tests what a team sees by the server's vision or by the units a client holds, as it holds

@@ -88,7 +88,7 @@ pub use crate::stealth::Stealth;
 pub use crate::stealth_clock::StealthClock;
 pub use crate::stealth_data::{StealthBreak, StealthData};
 pub use crate::stealths::Stealths;
-pub use crate::team_sight::{ByHolding, ByVision, PointSight, TeamSight};
+pub use crate::team_sight::{PointSight, TeamSight};
 pub use crate::vision_api::VisionApi;
 pub use crate::vision_book::VisionBook;
 pub use crate::vision_column::VisionColumn;

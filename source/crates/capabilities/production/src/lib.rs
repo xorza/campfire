@@ -24,7 +24,7 @@ use campfire_units::{
     SpawnCallbacks, SpawnOf, TieDriver, UnitGrid, UnitTypes, UnitsSystems,
 };
 use campfire_values::{ActionId, Block, EngineTag, TagProperties, UnitType};
-use campfire_vision::{ByHolding, ByVision, TeamSight, VisionSystems};
+use campfire_vision::{TeamSight, VisionSystems};
 
 use crate::docks::Docks;
 use crate::drives::Drives;
@@ -534,8 +534,8 @@ impl Module for Production {
     fn install(cx: &mut InstallCx<'_, Self::Systems>) {
         cx.by_role(
             ProductionSystems::Commands,
-            ProductionOrders::apply::<ByVision>,
-            ProductionOrders::apply::<ByHolding>,
+            ProductionOrders::apply::<ServerForm>,
+            ProductionOrders::apply::<ClientForm>,
         );
         cx.server(
             ProductionSystems::Finish,
@@ -568,19 +568,19 @@ impl Module for Production {
         }
         cx.by_role(
             ProductionSystems::CheckBuilds,
-            Self::check_builds::<ByVision>(),
-            Self::check_builds::<ByHolding>(),
+            Self::check_builds::<ServerForm>(),
+            Self::check_builds::<ClientForm>(),
         );
         cx.by_role(
             ProductionSystems::Start,
-            Self::start_builds::<ByVision>(),
-            Self::start_builds::<ByHolding>(),
+            Self::start_builds::<ServerForm>(),
+            Self::start_builds::<ClientForm>(),
         );
         cx.server(
             ProductionSystems::Start,
             GatherLoop::cripple_nodes
                 .after(GatherLoop::forget_dead_gathers)
-                .before(GatherLoop::run::<ByVision>),
+                .before(GatherLoop::run::<ServerForm>),
         );
         cx.by_role(
             ProductionSystems::Finish,

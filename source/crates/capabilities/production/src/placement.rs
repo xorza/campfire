@@ -7,7 +7,9 @@ use campfire_geometry::Placed;
 use campfire_math::{Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_sim::{Position, Unpredicted};
-use campfire_units::{Body, Dead, MapBook, MoveStep, Remains, Surfaces, UnitsNear, WallBook};
+use campfire_units::{
+    Body, Dead, MapBook, MoveStep, Remains, Surfaces, UnitSight, UnitsNear, WallBook,
+};
 use campfire_values::{Relation, Relations, TagSet, Team, UnitTags};
 use campfire_vision::{PointSight, TeamSight, VisionBook};
 
@@ -41,7 +43,7 @@ type PlacedUnit<S> = (
     &'static Team,
     Option<&'static UnitTags>,
     Has<MoveStep>,
-    <S as TeamSight>::Seen,
+    <S as UnitSight>::Seen,
 );
 
 impl<S: TeamSight> Placement<'_, '_, S> {

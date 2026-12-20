@@ -74,8 +74,8 @@ fn server_only_systems(world: &World) -> Vec<String> {
 /// joins them unchecked.
 const EXCLUSIVE: [&str; 3] = [
     "campfire_deliveries::delivery_hooks::DeliveryHooks::end",
-    "campfire_production::construction::Construction::start_builds<campfire_vision::team_sight::ByHolding>",
-    "campfire_production::gather_loop::GatherLoop::run<campfire_vision::team_sight::ByHolding>",
+    "campfire_production::construction::Construction::start_builds<campfire_declarations::role_form::ClientForm>",
+    "campfire_production::gather_loop::GatherLoop::run<campfire_declarations::role_form::ClientForm>",
 ];
 
 #[test]

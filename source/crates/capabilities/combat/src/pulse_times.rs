@@ -7,7 +7,7 @@ use bevy_ecs::system::{Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, Targets};
 use campfire_common::{Tick, Ticks};
-use campfire_declarations::ById;
+use campfire_declarations::{ById, ServerForm};
 use campfire_geometry::Placed;
 use campfire_math::RngStream;
 use campfire_sim::{
@@ -19,7 +19,7 @@ use campfire_stats::UnitStats;
 use campfire_units::{Acting, Body, Dead, Due, Owner, Unfinished, UnitEntity, UnitsNear};
 use campfire_values::{ActionId, Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 use campfire_visibility::DataKind;
-use campfire_vision::{ByVision, SeenTargets};
+use campfire_vision::SeenTargets;
 use serde::{Deserialize, Serialize};
 
 use crate::defense_scan::{DefenseScan, Track};
@@ -154,7 +154,7 @@ impl PulseTimes {
         ),
         (targets, seen, near): (
             Targets<'_, '_>,
-            SeenTargets<'_, '_, ByVision>,
+            SeenTargets<'_, '_, ServerForm>,
             UnitsNear<'_>,
         ),
         mut units: Query<

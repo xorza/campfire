@@ -9,6 +9,7 @@ use campfire_actions::{
     ActionBook, ActionKind, ActionRange, Actions, Aim, PlayerCooldowns, SlotCooling, SlotTimes,
 };
 use campfire_combat::{Combat, DamageCause};
+use campfire_declarations::ServerForm;
 use campfire_geometry::{Bounds, Grid, GridReach, Polygon};
 use campfire_names::Filter;
 use campfire_navigation::{Navigation, Walker};
@@ -21,7 +22,7 @@ use campfire_units::{
     SeenBy, SpawnOf, StatId, Surface, Surfaces, UnitsWorld, Wall,
 };
 use campfire_values::{DeathKind, RelationSet, Share, TagProperties, TeamSet};
-use campfire_vision::{ByVision, Sight, Vision};
+use campfire_vision::{Sight, Vision};
 
 use super::*;
 use crate::{halves, share};
@@ -874,7 +875,7 @@ fn an_order_build_pays_and_places_its_site_as_it_applies_and_its_builder_walks_t
     // depot's site, of its building and its player; another player's builder's does not, nor
     // does it with a unit that is no site.
     let other = yard.builder(&mut game, halves(-20, -10), Team::new(1), 1);
-    let mut places = SystemState::<BuildPlaces<'_, '_, ByVision>>::new(&mut game);
+    let mut places = SystemState::<BuildPlaces<'_, '_, ServerForm>>::new(&mut game);
     let places = places.get(&game).unwrap();
     assert!(places.takes_site(builder, 0, depot));
     assert!(!places.takes_site(other, 0, depot));
@@ -1455,7 +1456,7 @@ fn a_place_search_takes_the_nearest_point_of_its_grid_where_its_build_passes() {
     // A tick runs first, in which the unit grid takes the units the case placed.
     let search = |game: &mut Match, builder, steps, angle| {
         game.step();
-        let mut places = SystemState::<BuildPlaces<'_, '_, ByVision>>::new(game);
+        let mut places = SystemState::<BuildPlaces<'_, '_, ServerForm>>::new(game);
         places.get(game).unwrap().nearest(PlaceSearch {
             builder,
             slot: 0,

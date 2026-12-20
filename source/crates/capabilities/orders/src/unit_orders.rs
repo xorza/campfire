@@ -119,7 +119,7 @@ impl UnitOrders {
             Option<Res<'_, ById<UnitType, Sight>>>,
             Res<'_, EntityIndex>,
         ),
-        (targets, visible): (Targets<'_, '_>, SeenTargets<'_, '_, S>),
+        (targets, visible): (Targets<'_, '_, S>, SeenTargets<'_, '_, S>),
         (units, gunners, drivers, aimers): (
             OrderedUnits<'_, '_, Commanded, (Without<Dead>, Without<Resetting>)>,
             Query<'_, '_, Gunner, (Allow<Disabled>, With<FiringRider>, Without<Dead>)>,

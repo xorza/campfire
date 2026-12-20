@@ -581,13 +581,22 @@ impl Module for Combat {
             .book::<ById<UnitType, Deploy>>()
             .is_some_and(|deploys| !deploys.is_empty());
         if turrets {
-            cx.add(
+            cx.by_role(
                 CombatSystems::Attack,
-                Aiming::aim.before(Starts::start_attacks),
+                Aiming::aim::<ServerForm>.before(Starts::start_attacks::<ServerForm>),
+                Aiming::aim::<ClientForm>.before(Starts::start_attacks::<ClientForm>),
             );
         }
-        cx.add(CombatSystems::Choose, Choosing::choose_weapons);
-        cx.add(CombatSystems::Attack, Starts::start_attacks);
+        cx.by_role(
+            CombatSystems::Choose,
+            Choosing::choose_weapons::<ServerForm>,
+            Choosing::choose_weapons::<ClientForm>,
+        );
+        cx.by_role(
+            CombatSystems::Attack,
+            Starts::start_attacks::<ServerForm>,
+            Starts::start_attacks::<ClientForm>,
+        );
         cx.add(CombatSystems::Respawn, Dying::respawn);
         // A slow weapon's hits land, a splash's as it reads the grid, before the deliveries', as
         // a detonation's, whose weapon splashes at once (04-capabilities/combat.md, A detonation
@@ -623,11 +632,14 @@ impl Module for Combat {
         }
         cx.add(CombatSystems::TypeHolds, InSecondLife::hold);
         if deploys {
-            cx.add(
+            cx.by_role(
                 CombatSystems::Attack,
                 Deployment::advance
-                    .before(Aiming::aim)
-                    .before(Starts::start_attacks),
+                    .before(Aiming::aim::<ServerForm>)
+                    .before(Starts::start_attacks::<ServerForm>),
+                Deployment::advance
+                    .before(Aiming::aim::<ClientForm>)
+                    .before(Starts::start_attacks::<ClientForm>),
             );
             cx.add(
                 CombatSystems::TypeHolds,

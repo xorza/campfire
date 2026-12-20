@@ -3,13 +3,15 @@ use std::cmp::Ordering;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::{Allow, Has, Or, With, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
-use campfire_declarations::ById;
+use campfire_declarations::{ById, ServerForm};
 use campfire_geometry::{Metric, Placed, Shape, Volume};
 use campfire_math::{Distance, Num, Vec3};
 use campfire_players::OnMatch;
 use campfire_script::LivingUnit;
 use campfire_sim::{EntityIndex, Position, StableId, Unpredicted};
-use campfire_units::{Body, BodyUnit, Dead, Disguise, Life, MatchDecks, MatchGround, UnitLife};
+use campfire_units::{
+    Body, BodyUnit, Dead, Disguise, Life, MatchDecks, MatchGround, UnitLife, UnitSight,
+};
 use campfire_values::{Block, Relation, Relations, TagSet, Team, UnitTags, UnitType};
 
 use crate::action_range::ActionRange;
@@ -21,9 +23,12 @@ use crate::reach_book::ReachBook;
 /// The units an attack may target: units with a life that live by `stats`' living test, whose
 /// tags let them be targets, those a client holds and does not predict among them, where the
 /// server last had them. Every capability that chooses or checks a target goes through it, so all
-/// agree on what a valid target is, a client that does not hold an enemy's life among them.
+/// agree on what a valid target is, a client that does not hold an enemy's life among them. A
+/// unit that hides is no target for a team that does not see it, as `S` tells: the server's form
+/// by its vision, a predicting client's by the units it holds, as the server sends it none its
+/// team does not see.
 #[derive(SystemParam, Debug)]
-pub struct Targets<'w, 's> {
+pub struct Targets<'w, 's, S: UnitSight = ServerForm> {
     index: Res<'w, EntityIndex>,
     relations: OnMatch<'w, 's, Relations>,
     ground: Res<'w, MatchGround>,
@@ -31,6 +36,7 @@ pub struct Targets<'w, 's> {
     reach: Res<'w, ReachBook>,
     lives: Option<Res<'w, ById<UnitType, Life>>>,
     disguises: Query<'w, 's, &'static Disguise, Allow<Unpredicted>>,
+    seen: Query<'w, 's, <S as UnitSight>::Seen, Allow<Unpredicted>>,
     units: Query<
         'w,
         's,
@@ -88,7 +94,7 @@ impl AimedTarget {
     }
 }
 
-impl Targets<'_, '_> {
+impl<S: UnitSight> Targets<'_, '_, S> {
     /// What `aim` names when a unit of `team` may attack it: a living enemy; a living unit that may
     /// be a target, which a forced aim regards as hostile whatever its team; or the ground's point,
     /// a target of no body and no tags regarded as hostile (04-capabilities/combat.md, A forced
@@ -105,7 +111,11 @@ impl Targets<'_, '_> {
             AttackAim::Enemy(unit) => self
                 .enemy(team, unit)
                 .map(|unit| of(unit, self.relation(team, unit.team))),
-            AttackAim::Forced(unit) => self.target(unit).map(|unit| of(unit, Relation::Hostile)),
+            AttackAim::Forced(unit) => {
+                let entity = self.index.get(unit)?;
+                let unit = self.target_at(entity)?;
+                (!self.hides_from(entity, team)).then(|| of(unit, Relation::Hostile))
+            }
             AttackAim::Ground(at) => {
                 let (relation, tags) = AttackAim::GROUND;
                 Some(AimedTarget {
@@ -121,16 +131,28 @@ impl Targets<'_, '_> {
 
     /// `target`, when it is a living unit `team` may attack: of a team it may attack, and, of a
     /// disguise, of a disguise's team it may attack too (04-capabilities/vision.md, A disguise is a
-    /// look and a pass).
+    /// look and a pass), that does not hide from `team` (04-capabilities/vision.md, A hiding unit
+    /// is no target for those it hides from).
     pub fn enemy(&self, team: Team, target: StableId) -> Option<LivingUnit> {
         let entity = self.index.get(target)?;
         let unit = self.target_at(entity)?;
-        let seen = self
+        let looks = self
             .disguises
             .get(entity)
             .map_or(unit.team, |disguise| disguise.team);
         let may = |of| self.relation(team, of).may_attack();
-        (may(unit.team) && may(seen)).then_some(unit)
+        (may(unit.team) && may(looks) && !self.hides_from(entity, team)).then_some(unit)
+    }
+
+    /// Whether the unit of `entity` hides from `team`: its tags hide it, and `S` tells that `team`
+    /// does not see it, as Zero Hour's `getAbleToAttackSpecificObject` refuses a stealthed victim
+    /// its attacker's side has not detected, whoever ordered the attack; one no stage has told of
+    /// hides from none (04-capabilities/vision.md, A hiding unit is no target for those it hides
+    /// from).
+    fn hides_from(&self, entity: Entity, team: Team) -> bool {
+        let tags = self.units.get(entity).ok().and_then(|row| row.5);
+        tags.is_some_and(|tags| tags.properties.is_hidden())
+            && (self.seen.get(entity).ok()).and_then(|seen| S::sees(seen, team)) == Some(false)
     }
 
     pub fn metric(&self) -> Metric {
@@ -277,7 +299,7 @@ impl Targets<'_, '_> {
         let (_, _, _, (body, unit_type, held), _, tags) = row;
         // The query holds no unit that died.
         let life = self.life(held, body, unit_type);
-        Targets::targetable(false, life, tags).then(|| Self::living_unit(row))
+        Self::targetable(false, life, tags).then(|| Self::living_unit(row))
     }
 
     /// The volume of `target`, when it is a living unit that may be a target, as `Body::volume`

@@ -8,7 +8,7 @@ use campfire_declarations::ById;
 use campfire_geometry::Volume;
 use campfire_sim::{DueUnit, EntityIndex, Position, SimTick};
 use campfire_stats::UnitStats;
-use campfire_units::{Acting, Body, Dead};
+use campfire_units::{Acting, Body, Dead, UnitSight};
 use campfire_values::{ActionId, TagSet, Team, UnitTags, UnitType};
 
 use crate::armed::Armed;
@@ -31,7 +31,7 @@ impl Choosing {
     /// it, or once the weapon chosen against it is one the unit's turret does not carry
     /// (04-capabilities/combat.md, A turret has its own target). Its owner's client chooses for its
     /// own units as the server does.
-    pub(crate) fn choose_weapons(
+    pub(crate) fn choose_weapons<S: UnitSight>(
         (tick, book, weapons, armors): (
             Res<'_, SimTick>,
             Res<'_, ActionBook>,
@@ -39,7 +39,7 @@ impl Choosing {
             Res<'_, ArmorBook>,
         ),
         (targets, types, turrets, bonuses): (
-            Targets<'_, '_>,
+            Targets<'_, '_, S>,
             Query<'_, '_, &UnitType>,
             Res<'_, ById<UnitType, Turret>>,
             Option<Res<'_, ById<ActionId, RangeBonus>>>,

@@ -2151,6 +2151,7 @@ dependencies = [
  "campfire-capabilities",
  "campfire-codec",
  "campfire-common",
+ "campfire-declarations",
  "campfire-geometry",
  "campfire-harness",
  "campfire-interaction",

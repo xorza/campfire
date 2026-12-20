@@ -185,7 +185,7 @@ impl<S: TeamSight> BuildView<'_, '_, S> {
             relation: no_target,
             living: |_| None,
         };
-        let checked = times.start(check, None)?.checked;
+        let checked = times.start(check)?.checked;
         let met = self
             .holdings
             .meet(owner, modifiers, self.requirements.of(checked.id))

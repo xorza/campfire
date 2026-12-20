@@ -30,7 +30,7 @@ use campfire_sim::{
 };
 use campfire_stats::{PoolBook, StatsWorld, UnitPools, UnitPoolsReadOnly};
 use campfire_units::{
-    Body, Casting, Dead, Due, ForcedMove, HostTraps, Life, NotCasting, Owner, PoolPayer,
+    Body, Casting, Dead, Due, ForcedMove, HostTraps, Life, NotCasting, Owner, PoolPayer, UnitSight,
     UnitsWorld, Walk, WalkGoal, WalkItem,
 };
 use campfire_values::{
@@ -144,12 +144,12 @@ impl Casts {
     /// forced move keep from casting, or that lives no more, keeps its order, and stands: a cast
     /// it started or walked in range for goes back to it, and a charge ends, spending nothing. A
     /// charge its order released, or that is full, resolves.
-    pub(super) fn start_casts(
+    pub(super) fn start_casts<S: UnitSight>(
         (tick, rng): (Res<'_, SimTick>, Res<'_, SimRng>),
         book: Res<'_, ActionBook>,
         (resources, life): (PlayerRows<'_, '_, PlayerResources>, Res<'_, PoolBook>),
         mut cooldowns: PlayerRowsMut<'_, '_, PlayerCooldowns>,
-        targets: Targets<'_, '_>,
+        targets: Targets<'_, '_, S>,
         mut units: Query<
             '_,
             '_,
@@ -278,7 +278,7 @@ impl Casts {
                 rank: CheckRank::Slots,
             };
             let check = reads.check(cast, relation, |id| targets.target(id));
-            let Some(StartChecked { checked, reach }) = times.start(check, Some(from)) else {
+            let Some(StartChecked { checked, reach }) = times.start_from(check, from) else {
                 Self::drop_cast(&mut progress, walk.as_mut(), approached, dues);
                 continue;
             };
@@ -550,12 +550,12 @@ impl Casts {
     /// runs: one that passes its checks again cools down, and every due cast stops; one whose
     /// caster's tags keep it from casting, or that lives no more, goes back to its order. Its
     /// cost and its effects come from the server.
-    pub(super) fn predict_casts(
+    pub(super) fn predict_casts<S: UnitSight>(
         clock: TickClock<'_>,
         book: Res<'_, ActionBook>,
         (resources, life): (PlayerRows<'_, '_, PlayerResources>, Res<'_, PoolBook>),
         mut cooldowns: PlayerRowsMut<'_, '_, PlayerCooldowns>,
-        targets: Targets<'_, '_>,
+        targets: Targets<'_, '_, S>,
         mut casters: Query<
             '_,
             '_,
@@ -624,7 +624,7 @@ impl Casts {
                 rank: CheckRank::Started(rank),
             };
             let check = reads.check(cast, relation, living);
-            let resolved = times.start(check, None).map(|started| {
+            let resolved = times.start(check).map(|started| {
                 started.checked.resolved(ActionCall {
                     aim: casting,
                     start,
@@ -786,9 +786,7 @@ impl Casts {
             aim: casting,
             rank: CheckRank::Started(rank),
         };
-        let checked = times
-            .start(reads.check(cast, relation, living), None)?
-            .checked;
+        let checked = times.start(reads.check(cast, relation, living))?.checked;
         let passed = PassedCast {
             caster,
             allegiance: Allegiance {

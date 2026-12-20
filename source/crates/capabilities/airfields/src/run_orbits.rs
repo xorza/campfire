@@ -10,6 +10,7 @@ use campfire_actions::{
     ActionBook, ActionSlots, ActionTarget, AttackAim, AttackTarget, ProgressDues, TargetTest,
     Targets, UnslottedCast,
 };
+use campfire_declarations::ServerForm;
 use campfire_deliveries::Deliveries;
 use campfire_geometry::Placed;
 use campfire_math::{Distance, Num, RngStream, Vec3};
@@ -17,7 +18,7 @@ use campfire_script::ScriptsWorld;
 use campfire_sim::{Position, SimRng, SimTick, StableId};
 use campfire_units::{Dead, FliesOff, GridBuild, MapBook, OrderKind, UnitOrdered, UnitsNear, Walk};
 use campfire_values::{TagSet, Team, UnitTags};
-use campfire_vision::{ByVision, SeenTargets};
+use campfire_vision::SeenTargets;
 
 use crate::run::Run;
 use crate::run_flights::RunFlights;
@@ -47,7 +48,7 @@ type OrbitScratch<'s> = (
 #[derive(SystemParam, Debug)]
 pub(crate) struct OrbitView<'w, 's> {
     targets: Targets<'w, 's>,
-    seen: SeenTargets<'w, 's, ByVision>,
+    seen: SeenTargets<'w, 's, ServerForm>,
     near: UnitsNear<'w>,
     book: Res<'w, ActionBook>,
     gunners: Query<

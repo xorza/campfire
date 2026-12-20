@@ -44,5 +44,6 @@ pub(crate) mod track_levels;
 pub(crate) mod turn_pivot;
 pub(crate) mod unfinished;
 pub(crate) mod unit_ordered;
+pub(crate) mod unit_sight;
 pub(crate) mod walk;
 pub(crate) mod walk_pace;

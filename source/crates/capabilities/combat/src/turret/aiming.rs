@@ -7,7 +7,7 @@ use campfire_actions::{ActionProgress, ActionSlots, AttackTargets, Targets};
 use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_sim::{DueIndex, DueUnit, Position, StableId, TickClock};
-use campfire_units::{Body, Dead, Facing};
+use campfire_units::{Body, Dead, Facing, UnitSight};
 use campfire_values::{Team, UnitType};
 
 use crate::deployment::Deployment;
@@ -43,10 +43,10 @@ impl Aiming {
     /// attack). It visits the units with an attack target and the turrets not at rest; a dead
     /// unit's turret keeps its aim. Its owner's client turns its own units' turrets as the server
     /// does.
-    pub(crate) fn aim(
+    pub(crate) fn aim<S: UnitSight>(
         clock: TickClock<'_>,
         turrets: Res<'_, ById<UnitType, Turret>>,
-        targets: Targets<'_, '_>,
+        targets: Targets<'_, '_, S>,
         attackers: Res<'_, DueIndex<AttackTargets>>,
         mut units: Query<
             '_,
