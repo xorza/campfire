@@ -20,8 +20,11 @@ pub struct UnitSound {
 /// to a destination, from each walk's start, of a life its share tested as the walk started
 /// (02-engine-core.md, A walk's sound is picked as it starts); while it lives and its place moved
 /// within the last `still_ms` milliseconds, or it holds one of `tags`; while it lives and its
-/// turret turned within the last two ticks (02-engine-core.md, A turret turns for two ticks); or
-/// while it lives and holds one of `tags`.
+/// turret turned within the last two ticks (02-engine-core.md, A turret turns for two ticks);
+/// while it lives and holds one of `tags`; or, of a railcar, while it lives and its engine drives it
+/// on, while it lives and waits at a stop with `before_ms` or less of its wait left, and while it
+/// lives at a step its front passed a point of its rail that opens a stretch not covered
+/// (02-engine-core.md, A railcar's sounds follow its run).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SoundWhen {
@@ -37,4 +40,9 @@ pub enum SoundWhen {
     Tags {
         tags: Vec<DeclaredName>,
     },
+    Hauls,
+    Departs {
+        before_ms: u32,
+    },
+    PassesPoint,
 }

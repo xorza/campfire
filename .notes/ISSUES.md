@@ -17,7 +17,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
-- **Import.** A train makes no sound, where `RailroadBehavior` whistles as it leaves, runs with a loop and clicks over the joints.
 - **Import.** A unit a map places at no health, as three named buildings of `MD_CHI01`, dies with its death's effects as the match starts, where the original stands it dead as its rubble from the first frame.
 - **Import.** A map's units are placed without their own most health, mood, sight, upgrades, and look in snow or at night (`objectMaxHPs`, `objectAggressiveness`, `objectVisualRange` and `objectShroudClearingDistance`, `objectGrantUpgrade`, `objectWeather`, `objectTime`), each a loss the import writes down.
 - **Zero Hour.** `PLAYER_DISABLE_UNIT_CONSTRUCTION` of a side a person plays bars nothing, where `Player::allowedToBuild` refuses its trains of every type that is no structure until `PLAYER_ENABLE_UNIT_CONSTRUCTION`.

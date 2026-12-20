@@ -1836,6 +1836,9 @@ fn a_trains_engine_and_cars_run_on_rails_as_their_boxes_and_kill_what_they_run_o
     Friction = 0.5
     WaitAtStationTime = 10000
     CarriageTemplateName = Car
+    RunningSound = TrainRunningLoop
+    WhistleSound = TrainWhistle
+    ClicketyClackSound = TrainClicketyClack
   End
 End
 Object Car
@@ -1865,6 +1868,17 @@ End
     let buildings = strike("all:faction_structure", 0);
     let third = game_float::to_num(0.1 * 30.0).unwrap();
     let engine = of("Engine");
+    // Its module's sounds, which its look plays.
+    let railroad = rules.objects.named("Engine").unwrap().railroad().unwrap();
+    let sounds = [&railroad.running, &railroad.whistle, &railroad.clack];
+    assert_eq!(
+        sounds.map(Option::as_deref),
+        [
+            Some("TrainRunningLoop"),
+            Some("TrainWhistle"),
+            Some("TrainClicketyClack")
+        ]
+    );
     assert_eq!(
         engine.railcar,
         Some(RailcarData {

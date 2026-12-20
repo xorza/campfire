@@ -5,7 +5,7 @@ use campfire_common::Tick;
 use campfire_declarations::ById;
 use campfire_math::{Num, Rounding, Vec3};
 use campfire_sim::SimComponent;
-use campfire_states::{NotSent, Replication};
+use campfire_states::{Replication, SentOnChange};
 use campfire_units::UnitEntity;
 use campfire_values::UnitType;
 use campfire_visibility::DataKind;
@@ -15,7 +15,9 @@ use crate::rail::rail_line::RailLine;
 use crate::rail::railcar_spec::RailcarSpec;
 
 /// How a railcar runs: how far its front lies along its rail, in meters, how far it goes in a
-/// tick, and what drives it. State of the server's.
+/// tick, and what drives it. Public, as a client hears from it an engine run, wait and whistle and
+/// its car's wheels pass its rail's points (04-capabilities/navigation.md, A railcar's run is
+/// public).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RailRun {
     pub front: Num,
@@ -133,6 +135,6 @@ impl SimComponent for RailRun {
 }
 
 impl Replication for RailRun {
-    const KIND: DataKind = DataKind::Server;
-    type Sending = NotSent;
+    const KIND: DataKind = DataKind::Unit;
+    type Sending = SentOnChange;
 }

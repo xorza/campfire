@@ -3,7 +3,7 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "feadce8b65b5fc09983f024c2e7aad1542aefcb728cdd3f13d495a051dd0e95d"
+game = "b0326b3ff0d29968a0eb663a007343068bbcfeeccc30e90ef249b8596df4ed4f"
 rules = "5814fb1adaac46dfea5509f2b391b0e374141b409e5f2fbf7a4f22adedc03dea"
 
 [map]
@@ -166,11 +166,11 @@ sliders = 4
 lobby = 14
 
 [sounds]
-sounds = 2186
+sounds = 2188
 lists = 278
 fires = 197
 voiced = 574
-files = 2694
+files = 2703
 tracks = 46
 playlists = 13
 dropped = [129, 21, 0, 0, 0]

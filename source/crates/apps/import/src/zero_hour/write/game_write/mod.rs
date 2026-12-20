@@ -1392,6 +1392,7 @@ impl<'r> GameWrite<'r> {
                     ambient,
                     burns: jet.then(|| afterburner.clone()),
                     bands,
+                    railroad: object.railroad(),
                 };
                 look.sounds = sounds.unit_sounds(sources, losses)?;
                 look.radar = match object.radar_priority() {

@@ -633,6 +633,7 @@ fn a_units_sounds_take_their_lives_bands_and_its_walk_its_start_before_its_loop(
         ambient: engines.clone(),
         burns: Some(burner.clone()),
         bands,
+        railroad: None,
     };
     let sound = |sound: &str, when: SoundWhen, life: Option<LifeShare>| UnitSound {
         sound: name(sound),
@@ -661,9 +662,44 @@ fn a_units_sounds_take_their_lives_bands_and_its_walk_its_start_before_its_loop(
         ambient: SoundWhen::Lives,
         burns: None,
         bands,
+        railroad: None,
     };
     assert_eq!(
         sounds.unit_sounds(sources, &mut losses).unwrap(),
         [sound("engine", SoundWhen::Lives, None)]
+    );
+    // An engine runs while it drives on, whistles at the 75th frame before the end of its wait of
+    // 10 s, 300 frames, 2.5 s, and clicks over its rail's points; a car, of the same module's
+    // sounds, clicks alone.
+    let mut railroad = IniRailroad {
+        locomotive: true,
+        wait_ms: 10_000.0,
+        running: event("Engine"),
+        whistle: event("Horn"),
+        clack: event("RangerWeapon"),
+        ..IniRailroad::default()
+    };
+    let none = IniUnitSounds::default();
+    let rail = |railroad| UnitSoundSources {
+        sounds: &none,
+        ambient: SoundWhen::Lives,
+        burns: None,
+        bands,
+        railroad: Some(railroad),
+    };
+    let departs = SoundWhen::Departs { before_ms: 2500 };
+    let engine = railroad.clone();
+    assert_eq!(
+        sounds.unit_sounds(rail(&engine), &mut losses).unwrap(),
+        [
+            sound("engine", SoundWhen::Hauls, None),
+            sound("horn", departs, None),
+            sound("rangerweapon", SoundWhen::PassesPoint, None),
+        ]
+    );
+    railroad.locomotive = false;
+    assert_eq!(
+        sounds.unit_sounds(rail(&railroad), &mut losses).unwrap(),
+        [sound("rangerweapon", SoundWhen::PassesPoint, None)]
     );
 }

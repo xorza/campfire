@@ -3,7 +3,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use campfire_declarations::ById;
 use campfire_sim::{SimComponent, StableId};
-use campfire_states::{NotSent, Replication};
+use campfire_states::{Replication, SentOnce};
 use campfire_units::UnitEntity;
 use campfire_values::UnitType;
 use campfire_visibility::DataKind;
@@ -15,7 +15,8 @@ use crate::rail::railcar_spec::RailcarSpec;
 /// The rail line a railcar runs on, by its place in the map's list, the engine it was placed
 /// behind, by stable id, its own for an engine, and its place behind it, 0 the engine's. It comes
 /// with its spawn and never changes: the car pulls on only while the one a place ahead lives.
-/// State of the server's.
+/// Public, as a client hears its car's wheels pass its rail's points
+/// (04-capabilities/navigation.md, A railcar's run is public).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[component(immutable)]
 pub struct OnRail {
@@ -32,6 +33,11 @@ impl OnRail {
             engine,
             place,
         }
+    }
+
+    /// The place of its rail line in the map's list.
+    pub const fn rail(self) -> u32 {
+        self.rail
     }
 
     /// Whether it is the next behind `ahead` on one engine's line.
@@ -56,6 +62,6 @@ impl SimComponent for OnRail {
 }
 
 impl Replication for OnRail {
-    const KIND: DataKind = DataKind::Server;
-    type Sending = NotSent;
+    const KIND: DataKind = DataKind::Unit;
+    type Sending = SentOnce;
 }
