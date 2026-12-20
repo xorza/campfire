@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bevy_app::{App, AppExit, Update};
+use bevy_app::{App, AppExit, First, Last, Update};
 use bevy_ecs::bundle::Bundle;
 use bevy_ecs::lifecycle::Add;
 use bevy_ecs::observer::On;
@@ -25,9 +25,10 @@ use campfire_platform::StopSignals;
 use campfire_sim::MatchRate;
 use campfire_vitals::ProcessVitals;
 
-use crate::local_pace::LocalPacePlugin;
+use crate::local_pace::{LocalPacePlugin, PaceSystems};
 use crate::paced_runner::PacedRunnerPlugin;
 use crate::sim_server::ServerFrameSystems;
+use crate::sim_server::server_load::ServerLoad;
 use crate::sim_server::server_vitals::ServerVitals;
 use crate::sim_server::sim_server_plugins::SimServerPlugins;
 use crate::sim_server::sim_server_world::{SessionOpening, SimServerWorld, StopRequest};
@@ -161,6 +162,9 @@ impl<E: Bundle> ServerAppSetup<E> {
                     console.hold_first_tick();
                     app.insert_resource(console);
                 }
+                app.insert_resource(ServerLoad::new(Arc::clone(&pace)));
+                app.add_systems(First, ServerLoad::start.before(PaceSystems));
+                app.add_systems(Last, ServerLoad::end);
                 app.add_plugins(LocalPacePlugin {
                     pace,
                     tick_rate: MatchRate::new(tick_hz).rate(),

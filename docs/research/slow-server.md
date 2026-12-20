@@ -13,3 +13,12 @@ What a local client's link and timelines do when its own server runs fewer ticks
 
 - **No loss.** The client probed 7 to 11 times a second, lost none and resent none, and its window stood at 12,000 bytes.
 - **The client still holds.** The server ran 27 to 43 ticks a second, and the client held 81 to 92 of its 120 frames a second, each held at its rollback window past the server's newest packet ([A client predicts no further than its rollback window](../design/11-net-stack/time.md)); its sim advanced 1 or 2 ticks a frame, and 11 once.
+
+## With the pace at the rate the server sustains
+
+- **The slowed server ran a tick a frame.** At quadruple speed its pace fell to 23 Hz, and the client ran 23 ticks a second, one a frame, sent 23 packets a second, lost, resent and held none, and its timeline neither stepped nor slewed.
+- **A run of the unslowed server played 3,000 ticks in 24.6 s,** 122 a second, from the match's start: the client ran 132 to 165 ticks a second over its last 8 seconds, at most 9 in a frame once, with no hold and no loss. At quadruple speed the same run takes 25 s, so `MD_USA01`'s server, which sustains some 165 Hz past its start, gains a run little.
+
+## The practice
+
+- **Age of Empires runs at the rate its slowest machine sustains.** Read on 2026-12-20 from Bettner and Terrano's [1500 Archers on a 28.8](https://www.gamedeveloper.com/programming/1500-archers-on-a-28-8-network-programming-in-age-of-empires-and-beyond), Speed Control: "Each client calculated a frame rate that it thought could be consistently maintained", sent it with its turn's end, and the host would "send out a new frame rate and communications turn length to be used"; a turn "was divided up into the number of simulation frames that on average could be done by the slowest machine in that period", as "the game can really only run as fast as the slowest machine can process the communications".

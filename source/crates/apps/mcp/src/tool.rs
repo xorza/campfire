@@ -106,8 +106,8 @@ impl Tool {
             ToolName::SimRun => Self::new::<RunParams>(
                 name,
                 "Run the match",
-                "Run a local match at four times its rate to a tick, a count of ticks or until a \
-                 condition holds, then pause; gives the tick it paused at and why.",
+                "Run a local match as fast as its server sustains to a tick, a count of ticks or \
+                 until a condition holds, then pause; gives the tick it paused at and why.",
                 ToolEffect::Changes,
             ),
             ToolName::SimPace => Self::new::<PaceParams>(

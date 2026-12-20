@@ -112,6 +112,22 @@ impl TickRate {
     }
 }
 
+/// Rates by value: `a/b` against `c/d` is `a·d` against `c·b`, exact in `u64`, and as a rate is in
+/// lowest terms, two of one value are equal.
+impl Ord for TickRate {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        let value =
+            |rate: &Self, by: &Self| u64::from(rate.ticks.get()) * u64::from(by.seconds.get());
+        value(self, other).cmp(&value(other, self))
+    }
+}
+
+impl PartialOrd for TickRate {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 /// A rate of `hz` ticks every second, which no rate of zero is.
 impl TryFrom<u32> for TickRate {
     type Error = TryFromIntError;

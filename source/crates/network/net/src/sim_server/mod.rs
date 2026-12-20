@@ -55,6 +55,7 @@ pub(crate) mod receipts;
 pub(crate) mod seat;
 pub(crate) mod server_app_setup;
 pub(crate) mod server_console;
+mod server_load;
 mod server_reports;
 pub(crate) mod server_session;
 pub(crate) mod server_vitals;
