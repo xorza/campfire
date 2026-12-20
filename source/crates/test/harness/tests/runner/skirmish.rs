@@ -11,11 +11,12 @@ use campfire_declarations::ById;
 use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
 use campfire_math::{Num, Vec3};
 use campfire_mode::{
-    Choices, MatchEnd, MatchPicks, ModeWorld, Offer, PlayerSlotPick, PlayerSlotPicks, TeamPick,
+    Choices, InputValue, MatchEnd, MatchPicks, ModeInput, ModeWorld, Offer, PlayerSlotPick,
+    PlayerSlotPicks, TeamPick,
 };
 use campfire_orders::{GuardTargets, OrderDropCause, OrdersDirective};
 use campfire_players::{DroppedOrders, HeldOut, PlayersWorld};
-use campfire_production::{Production, ProductionDirective, ProductionDropCause};
+use campfire_production::{Production, ProductionDirective, ProductionDropCause, TrainQueue};
 use campfire_progression::PlayerExperience;
 use campfire_protocol::{Outcome, PlayerSlotPlan, SessionLog};
 use campfire_runner::{MatchBuild, Replay, SessionWorld};
@@ -710,6 +711,128 @@ fn a_projectile_type_takes_its_life_armor_and_death_from_its_data() {
         armor.map(|armor| armor.take(explosion, Num::int(10))),
         Some(Num::int(5))
     );
+}
+
+#[test]
+fn a_script_bars_a_player_from_making_the_units_a_filter_selects_and_cancels_their_trains() {
+    // A center trains a dozer for 10 money of its player's 100. The start bars player 0 from
+    // making what counts for victory, which no action makes, and player 1, twice, from making what
+    // does not; the input `stop` bars its player from the latter too and cancels its trains of
+    // it, and `go` allows its player them again.
+    let mut tree = PackageTree::of(TestMode::Skirmish);
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Replace(
+            "stats = { life = { base = 10 } }",
+            "stats = { life = { base = 10 } }\nproduction = { queue = 1, exit = [\"0\", \"5\"] }\n\
+             slots = { command = [\"train_dozer\"] }",
+        ),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/units.toml",
+        Edit::Set("units.dozer.stats.move_speed", "{ base = 1 }"),
+    );
+    tree.edit(
+        "test/engine/modes/skirmish/data/mode.toml",
+        Edit::Append(
+            "[actions.train_dozer]\nname = \"mode-name\"\nkind = \"train\"\ntargeting = \"none\"\n\
+             unit_type = \"dozer\"\nwindup_ms = 10000\ncost = { money = 10 }\n",
+        ),
+    );
+    tree.edit(
+        "zero-hour/scripts/mode.rhai",
+        Edit::Replace(
+            "fn on_match_start(ctx) {\n",
+            "fn on_match_start(ctx) {\n\
+             ctx.bar_making(ctx.players[0], \"all:counts_for_victory\");\n\
+             ctx.bar_making(ctx.players[1], \"all:!counts_for_victory\");\n\
+             ctx.bar_making(ctx.players[1], \"all:!counts_for_victory\");\n",
+        ),
+    );
+    tree.edit(
+        "zero-hour/data/rules.toml",
+        Edit::Replace(
+            "give = \"int\"\n",
+            "give = \"int\"\nstop = \"int\"\ngo = \"int\"\n",
+        ),
+    );
+    tree.edit(
+        "zero-hour/scripts/mode.rhai",
+        Edit::Replace(
+            "fn on_input(ctx, player, name, value) {\n",
+            "fn on_input(ctx, player, name, value) {\n\
+             if name == \"stop\" {\n\
+             ctx.bar_making(player, \"all:!counts_for_victory\");\n\
+             ctx.cancel_trains(player, \"all:!counts_for_victory\");\n\
+             }\n\
+             if name == \"go\" { ctx.allow_making(player, \"all:!counts_for_victory\"); }\n",
+        ),
+    );
+    let packages = tree.load().unwrap();
+    let mut target = MatchBuild::test_target(&packages, 3);
+    let plan = [
+        PlayerSlotPlan::Player,
+        PlayerSlotPlan::Player,
+        PlayerSlotPlan::Bot,
+    ];
+    let mut fixed = FixedSession::planned(packages, plan)
+        .each_picked("faction", "base")
+        .start();
+    let train = OrdersDirective::Slot {
+        slot: 0,
+        target: ActionTarget::None,
+    };
+    let centers = [0, 1].map(|player| one(&fixed, "center", player));
+    for (player, center) in (0..).zip(centers) {
+        let tick = fixed.game().resource::<SimTick>().start();
+        let _ = fixed.send(player, tick, &Order::payload(&[Order::one(center, train)]));
+    }
+    fixed.step();
+    let barred = |game: &World| {
+        let center = Units::type_named(game, "center").unwrap();
+        let train = Actions::named(game, PackageIndex::MODE, "train_dozer").unwrap();
+        [0, 1].map(|slot| {
+            let player = game.player_entity(PlayerSlot::new(slot)).unwrap();
+            let bars = game.get::<PlayerBars>(player).unwrap();
+            bars.bars(center, BarredOrder::Action(train))
+        })
+    };
+    let held = |fixed: &FixedMatch| {
+        let game = fixed.game();
+        centers.map(|center| {
+            let center = game.entity_of(center).unwrap();
+            game.get::<TrainQueue>(center).unwrap().entries().len()
+        })
+    };
+    // Player 0's train joins its queue for 10 money; player 1's is barred.
+    let units = fixed.game().resource::<DroppedOrders<OrderDropCause>>();
+    let dropped: Vec<_> = units
+        .iter()
+        .map(|drop| (drop.player_slot.index(), drop.cause))
+        .collect();
+    assert_eq!(dropped, [(1, OrderDropCause::Barred)]);
+    assert_eq!(barred(fixed.game()), [false, true]);
+    assert_eq!(held(&fixed), [1, 0]);
+    assert_eq!([0, 1].map(|player| money(fixed.game(), player)), [90, 100]);
+    // Player 0's stop bars it and gives back its train's 10; player 1's go allows it.
+    let input = |name| {
+        ModeInput::payload(&[ModeInput {
+            name,
+            value: InputValue::Int(0),
+        }])
+    };
+    let tick = fixed.game().resource::<SimTick>().start();
+    let _ = fixed.send(0, tick, &input("stop"));
+    let _ = fixed.send(1, tick, &input("go"));
+    fixed.step();
+    assert_eq!(barred(fixed.game()), [true, false]);
+    assert_eq!(held(&fixed), [0, 0]);
+    assert_eq!([0, 1].map(|player| money(fixed.game(), player)), [100, 100]);
+    // A save and a restore keep each player's bars.
+    let mut snapshot = Vec::new();
+    fixed.game().snapshot(&mut snapshot);
+    target.restore_in_place(&snapshot).unwrap();
+    assert_eq!(barred(&target), [true, false]);
 }
 
 #[test]

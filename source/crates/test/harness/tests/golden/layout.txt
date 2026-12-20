@@ -1,6 +1,6 @@
-data_version 223
+data_version 224
 abilities.scripted_casts 0b2cfc0e80c51bb9
-actions.player_bars 03bd87b5ec7fc232
+actions.player_bars e2716b0d68b65468
 actions.player_cooldowns e392c93f37f118db
 actions.progress f66afd43f948a444
 actions.public_timers 1f551d6f3e1b3b39

@@ -1,26 +1,64 @@
+use bevy_ecs::change_detection::Mut;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use campfire_common::{DeclaredName, EnumIdents, NamedEnum, PlayerSlot};
 use campfire_declarations::{Book, BookCx, BookError, Section, SectionTable};
+use campfire_names::Filter;
 use campfire_players::{CommandSource, Player, PlayersWorld};
 use campfire_script::{ApiVersion, Status, enum_script_arg};
 use campfire_sim::SimComponent;
 use campfire_states::{Replication, SentOnChange};
 use campfire_units::UnitTypeBook;
-use campfire_values::{ActionId, EngineEnum, ScriptEnum, UnitType};
+use campfire_values::{ActionId, EngineEnum, RelationSet, ScriptEnum, UnitType};
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::action_book::ActionBook;
 
-/// What a player may not order of its units, on its entity, each once, in order: the mode's
-/// scripts bar it and allow it again (04-capabilities/actions.md, A player may be barred from an
-/// action). State, sent to its owner; a player of none barred yet may hold none.
+/// What a player may not order of its units, on its entity: each order of a type, once, in
+/// order, and each filter of the units it may not make, once, in the order the mode barred them;
+/// the mode's scripts bar each and allow it again (04-capabilities/actions.md, A player may be
+/// barred from an action; 04-capabilities/actions.md, A player may be barred from making units).
+/// State, sent to its owner; a player of none barred yet may hold none.
 #[derive(Component, Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PlayerBars(Vec<TypeBar>);
+pub struct PlayerBars {
+    types: Vec<TypeBar>,
+    making: Vec<MakingBar>,
+}
+
+/// A bar of making the units a filter selects by their types' own tags: the filter, and the
+/// trains and builds of the match of a type it selects, each once, in order, as a load fixed them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MakingBar {
+    filter: Filter,
+    actions: Box<[ActionId]>,
+}
+
+impl MakingBar {
+    /// The bar of `filter`, one of tags alone, of `actions`, the trains and builds of a type it
+    /// selects.
+    pub fn new(filter: Filter, actions: impl IntoIterator<Item = ActionId>) -> Self {
+        assert_eq!(
+            filter.relations(),
+            RelationSet::All,
+            "a filter of tags alone"
+        );
+        let mut actions: Vec<ActionId> = actions.into_iter().collect();
+        actions.sort_unstable();
+        actions.dedup();
+        Self {
+            filter,
+            actions: actions.into(),
+        }
+    }
+
+    /// Whether it bars `action`.
+    fn bars(&self, action: ActionId) -> bool {
+        self.actions.binary_search(&action).is_ok()
+    }
+}
 
 /// One thing a player may not order of the units of a type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -60,9 +98,16 @@ pub enum UnitCommand {
 }
 
 impl PlayerBars {
-    /// Whether its player may not order `order` of a unit of `unit_type`.
+    /// Whether its player may not order `order` of a unit of `unit_type`: a bar of the type names
+    /// it, or it is a train or a build of a unit a bar of making selects.
     pub fn bars(&self, unit_type: UnitType, order: BarredOrder) -> bool {
-        self.0.binary_search(&TypeBar { unit_type, order }).is_ok()
+        self.types
+            .binary_search(&TypeBar { unit_type, order })
+            .is_ok()
+            || match order {
+                BarredOrder::Action(action) => self.making.iter().any(|bar| bar.bars(action)),
+                BarredOrder::Command(_) => false,
+            }
     }
 
     /// Whether `bars`, the order's player's, refuse an order of `source` of `order` to a unit of
@@ -78,23 +123,47 @@ impl PlayerBars {
 
     /// Bars `bar` from `player` when `barred`, else allows it again.
     pub(crate) fn set(world: &mut World, player: PlayerSlot, bar: TypeBar, barred: bool) {
+        let Some(mut bars) = Self::of_player(world, player, barred) else {
+            return;
+        };
+        match (bars.types.binary_search(&bar), barred) {
+            (Err(at), true) => bars.types.insert(at, bar),
+            (Ok(at), false) => {
+                bars.types.remove(at);
+            }
+            (Ok(_), true) | (Err(_), false) => {}
+        }
+    }
+
+    /// Bars `player` from making what `bar` selects when `barred`, else allows the bar of its
+    /// filter again: a filter barred already stays as it was.
+    pub fn set_making(world: &mut World, player: PlayerSlot, bar: MakingBar, barred: bool) {
+        let Some(mut bars) = Self::of_player(world, player, barred) else {
+            return;
+        };
+        let held = bars
+            .making
+            .iter()
+            .position(|held| held.filter == bar.filter);
+        match (held, barred) {
+            (None, true) => bars.making.push(bar),
+            (Some(at), false) => {
+                bars.making.remove(at);
+            }
+            (Some(_), true) | (None, false) => {}
+        }
+    }
+
+    /// The bars of `player`, made when `made` and it holds none, else none when it holds none.
+    fn of_player(world: &mut World, player: PlayerSlot, made: bool) -> Option<Mut<'_, Self>> {
         let entity = world
             .player_entity(player)
             .expect("a player of the session has its entity");
         let mut player = world.entity_mut(entity);
-        if barred && !player.contains::<Self>() {
+        if made && !player.contains::<Self>() {
             player.insert(Self::default());
         }
-        let Some(mut bars) = player.get_mut::<Self>() else {
-            return;
-        };
-        match (bars.0.binary_search(&bar), barred) {
-            (Err(at), true) => bars.0.insert(at, bar),
-            (Ok(at), false) => {
-                bars.0.remove(at);
-            }
-            (Ok(_), true) | (Err(_), false) => {}
-        }
+        player.into_mut::<Self>()
     }
 }
 
@@ -102,18 +171,34 @@ impl SimComponent for PlayerBars {
     const NAME: &'static str = "actions.player_bars";
     type Host = Player;
 
-    // Each once, in order, as `bars` finds them, of a type and an action of the match.
+    // Each bar of a type once, in order, as `bars` finds them, of a type and an action of the
+    // match; each bar of making once, of tags alone, its actions the match's, in order.
     fn check(&self, world: &World, _: Entity) -> bool {
         let types = world.resource::<UnitTypeBook>();
         let actions = world.resource::<ActionBook>();
-        self.0.is_sorted_by(|a, b| a < b)
-            && self.0.iter().all(|bar| {
+        let made = |bar: &MakingBar| {
+            bar.filter.relations() == RelationSet::All
+                && bar.actions.is_sorted_by(|a, b| a < b)
+                && bar
+                    .actions
+                    .iter()
+                    .all(|&action| actions.get(action).is_some())
+        };
+        let once = self.making.iter().enumerate().all(|(at, bar)| {
+            self.making[..at]
+                .iter()
+                .all(|held| held.filter != bar.filter)
+        });
+        self.types.is_sorted_by(|a, b| a < b)
+            && self.types.iter().all(|bar| {
                 types.contains(bar.unit_type)
                     && match bar.order {
                         BarredOrder::Action(action) => actions.get(action).is_some(),
                         BarredOrder::Command(_) => true,
                     }
             })
+            && once
+            && self.making.iter().all(made)
     }
 }
 
@@ -170,12 +255,15 @@ impl StartBarBook {
         }
         bars.sort_unstable();
         bars.dedup();
-        Ok(Self(PlayerBars(bars)))
+        Ok(Self(PlayerBars {
+            types: bars,
+            making: Vec::new(),
+        }))
     }
 
     /// What a player starts with, none when no type bars any.
     pub(crate) fn at_start(&self) -> Option<PlayerBars> {
-        (!self.0.0.is_empty()).then(|| self.0.clone())
+        (!self.0.types.is_empty()).then(|| self.0.clone())
     }
 }
 
@@ -190,9 +278,12 @@ pub(crate) mod internals {
     impl PlayerBars {
         /// The bars of `bars`, as a test of what reads a player's gives them.
         pub fn of(bars: impl IntoIterator<Item = TypeBar>) -> Self {
-            let mut bars: Vec<TypeBar> = bars.into_iter().collect();
-            bars.sort_unstable();
-            Self(bars)
+            let mut types: Vec<TypeBar> = bars.into_iter().collect();
+            types.sort_unstable();
+            Self {
+                types,
+                making: Vec::new(),
+            }
         }
     }
 }

@@ -2,13 +2,14 @@ use campfire_values::{
     Article, FilterData, FilterSyntax, NameKind, NameScope, Named, Relation, RelationSet, Tag,
     TagSet, UnknownName,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::tag_names::TagNames;
 
 /// A filter as a match runs it: a set of relations, the tags a unit must have, and those it must
 /// not, among them each tag that a filter selects only when it names it, as a delivery's, but one
-/// it must have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// it must have. State holds one as a player's bar of making units does, of the match's tags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Filter {
     relations: RelationSet,
     all: TagSet,
@@ -70,6 +71,11 @@ impl Filter {
             }
         }
         Some(filter)
+    }
+
+    /// The relations it selects.
+    pub const fn relations(self) -> RelationSet {
+        self.relations
     }
 
     /// Whether it selects a unit with `tags` of a team regarded with `relation`, as the unit it

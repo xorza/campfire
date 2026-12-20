@@ -2777,20 +2777,32 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                     }
                 }
                 // (`doSetMoney`, `doGiveMoney`, which takes as far as none)
-                // Whether the player's `AIPlayer` builds its base (`Player::setCanBuildBase`).
+                // Whether the player builds its base (`Player::setCanBuildBase`): its `AIPlayer`
+                // builds it, and its orders may build a structure (`Player::allowedToBuild`).
                 "player_enable_base_construction" | "player_disable_base_construction" => {
                     let at = params.at(0).get("player");
                     let off = ctx.state.map_bases_off;
                     if at != () && at < off.len() {
-                        off[at] = action.get("kind") == "player_disable_base_construction";
+                        let barred = action.get("kind") == "player_disable_base_construction";
+                        off[at] = barred;
                         ctx.state.map_bases_off = off;
+                        map_bar_making(ctx, ctx.players[at], "all:structure", barred);
                     }
                 }
+                // Whether the player builds its units (`Player::setCanBuildUnits`): its `AIPlayer`
+                // builds its teams, and its orders may train a unit that is no structure
+                // (`Player::allowedToBuild`), as its factories cancel each such train they queue
+                // but a dozer's (`ProductionUpdate::update`).
                 "player_enable_unit_construction" | "player_disable_unit_construction" => {
                     let at = params.at(0).get("player");
-                    if at != () {
+                    if at != () && at < ctx.players.len() {
                         let on = action.get("kind") == "player_enable_unit_construction";
                         this.map_ai_paused(ctx, at, on);
+                        let player = ctx.players[at];
+                        map_bar_making(ctx, player, "all:!structure", !on);
+                        if !on {
+                            ctx.cancel_trains(player, "all:!structure:!dozer");
+                        }
                     }
                 }
                 "build_team" => {
@@ -3791,6 +3803,15 @@ fn enable_map_script(places, active) {
     let group = places.get("group");
     if group != () {
         this.groups[group] = active;
+    }
+}
+
+// Bars `player` from making the units `filter` selects when `barred`, else allows it again.
+fn map_bar_making(ctx, player, filter, barred) {
+    if barred {
+        ctx.bar_making(player, filter);
+    } else {
+        ctx.allow_making(player, filter);
     }
 }
 

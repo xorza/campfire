@@ -107,6 +107,8 @@ pub enum ProductionRefusal {
     NoPower,
     /// A node's amount below 0 or past the most a node holds.
     NotAnAmount,
+    /// A filter of making units of relations other than `all`.
+    NotTagsAlone,
 }
 
 impl CapabilityRefusal for ProductionRefusal {
@@ -118,6 +120,9 @@ impl CapabilityRefusal for ProductionRefusal {
             Self::NoSupply => "the mode counts no supply",
             Self::NoPower => "the mode counts no power",
             Self::NotAnAmount => "a node's amount is a whole number from 0 to 4,294,967,295",
+            Self::NotTagsAlone => {
+                "a filter of making units selects by tags alone, its relations all"
+            }
         }
     }
 }

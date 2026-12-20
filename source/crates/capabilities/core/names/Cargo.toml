@@ -17,6 +17,7 @@ campfire-common.workspace = true
 campfire-values = { workspace = true, features = ["ecs"] }
 
 bevy_ecs = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["derive", "std"] }
 
 [dev-dependencies]
 

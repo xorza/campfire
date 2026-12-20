@@ -2,11 +2,12 @@ use campfire_actions::ActionData;
 use campfire_codec::StructFields;
 use campfire_common::PlayerSlot;
 use campfire_math::Num;
+use campfire_names::Filter;
 use campfire_script::{
     ApiBuilder, ApiHolder, ApiVersion, CapabilityRefusal, Checked, Ctx, MemberDecl, PlayerHandle,
     Status, Unit,
 };
-use campfire_values::{Block, TagProperty, UnitType};
+use campfire_values::{Block, RelationSet, TagProperty, UnitType};
 use campfire_visibility::DataKind;
 
 use crate::build_data::BuildData;
@@ -164,7 +165,61 @@ impl ProductionApi {
                      call ends; nothing for a unit that is no node",
                 ),
                 |ctx: &mut Ctx, unit: Unit, amount: i64| Self::set_node_amount(ctx, &unit, amount),
+            )
+            .call(
+                MemberDecl::mode_call(
+                    "bar_making",
+                    &[&["player", "filter"]],
+                    "`player` may not order a train or a build of a unit type whose own tags \
+                     `filter`, of the relations `all`, selects, until the filter is allowed; the \
+                     mode's own orders it may",
+                ),
+                |ctx: &mut Ctx, player: PlayerSlot, filter: Filter| {
+                    Self::making(ctx, player, filter, true)
+                },
+            )
+            .call(
+                MemberDecl::mode_call(
+                    "allow_making",
+                    &[&["player", "filter"]],
+                    "`player` may order the trains and builds `filter` barred again",
+                ),
+                |ctx: &mut Ctx, player: PlayerSlot, filter: Filter| {
+                    Self::making(ctx, player, filter, false)
+                },
+            )
+            .call(
+                MemberDecl::mode_call(
+                    "cancel_trains",
+                    &[&["player", "filter"]],
+                    "cancels each train `player`'s units queue of a unit type whose own tags \
+                     `filter`, of the relations `all`, selects, as the call ends, each giving back \
+                     what it paid as a cancel does",
+                ),
+                |ctx: &mut Ctx, player: PlayerSlot, filter: Filter| {
+                    let filter = Self::tags_alone(filter)?;
+                    ctx.queue(ProductionEffect::CancelTrains { player, filter })
+                },
             );
+    }
+
+    /// Bars `player` from making what `filter` selects when `barred`, else allows it again.
+    fn making(ctx: &Ctx, player: PlayerSlot, filter: Filter, barred: bool) -> Checked<()> {
+        let filter = Self::tags_alone(filter)?;
+        ctx.queue(ProductionEffect::Making {
+            player,
+            filter,
+            barred,
+        })
+    }
+
+    /// `filter`, one of tags alone; one of other relations fails the call.
+    fn tags_alone(filter: Filter) -> Checked<Filter> {
+        if filter.relations() == RelationSet::All {
+            Ok(filter)
+        } else {
+            Err(ProductionRefusal::NotTagsAlone.fail().into())
+        }
     }
 
     /// Sets what the node `unit` holds to `amount`; an amount below 0 or past a node's most fails
