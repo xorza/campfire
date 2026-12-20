@@ -230,8 +230,8 @@ Each part's own decisions, with their sources, are in its section of Part 3. The
 
 The batches are those of Part 3, named `P<part>-B<n>`, in the order below. A batch keeps its part's files and items. Each batch ends as AGENTS.md's Workflow says: `cargo xtask check`, the tests of its packages, then `cargo xtask gate` before its commit. Waves go most impactful first. Within a wave, batches are independent unless an arrow says otherwise.
 
-1. **What a peer, a package or a save can trigger:** P03-B2, P05-B1, P02-B1, P04-B2, P03-B5.
-2. **Wrong results in play:** P10-B1, then P10-B1b only if its probe fails; P07-B1, P06-B1, P06-B2, P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
+1. **What a peer, a package or a save can trigger:** P04-B2.
+2. **Wrong results in play:** P07-B1, P06-B1, P06-B2, P04-B1, P14-B1, P14-B2, P12-B1, P13-B1, P13-B2.
 3. **Threads that must not wait:** P01-B1 → P08-B1, P08-B2; P10-B3 → P08-B3; P11-B3.
 4. **Checks that prove they ran:** P15-B1, P15-B2, P15-B3, P07-B2.
 5. **Deltas instead of rebuilds:** P02-B2 → P02-B2b, P05-B2, P05-B3, P07-B3, P07-B4, P04-B4, P10-B2, P14-B6, P14-B7, P09-B1, P08-B4, P08-B5, P08-B6.
@@ -267,7 +267,13 @@ The user took these, each folded into its part with its options refused:
 
 ## Changed
 
+- **P03-B2, `pending_calls.rs:124`, the queues' bound.** The bound is `ModeAnswer::MOST_WAITING`, and `ModeHooks::answer` passes each queue's length to `ModeAnswer::new`, which counts the events past it, in place of `PendingCalls::MOST` and a `ModeEvents::over` in each of the six queues: the answer knows the queue's length, so a method per queue would only repeat it. No decode or restore refuses a queue past the bound: a tick's events join past it until the next Mode stage, so a sound snapshot of a tick of many deaths holds more.
+- **P02-B1, `action_slots/mod.rs:308-321`, slot grants past the limit.** The grant's call refuses it, as it refused its own queued grants, by counting what the batch's earlier calls granted the unit, which `ModeCall` keeps as it keeps their spawned bodies, the batch's view holding the slots as the batch began; `insert`, `grant` and `with_granted` keep their assert, now an invariant. A refusal at the effect's apply would break a call's all or nothing, its other effects applied, and could name no hook, which an effect does not know.
+- **P05-B1, `unit_order.rs:562-574`, `UnitOrder::holds_in`.** It also checks a held wander against the mode's `[wander]`, as `wandering.rs` panics on a wander a mode keeps none of, and a slot's target and an attack's aim against the bound of a place, which the action they start holds; the hunt, guard and wander checks share one function each with their parts' checks.
+- **P03-B2, the engine ceilings.** `MOST_BUDGET` is the largest power of two of operations one budget runs in a tick of 30 Hz, 2^21, not ten budgets' share of it: at the measured 14.889 ns an operation, the share is 2^17, under the 410,000 Zero Hour's imported limits need, and the Zero Hour check at 2^17 failed its skirmish bot's think and its missions' plays; parity wins over the promise that every budget at its ceiling fits one tick.
+
 ## Declined
+
 - **P03-B1, `view/unit.rs:344-346`, `Unit::read` split into `UnitFacts` and `read_admitted` (F8).** The one field past `DataKind::Unit` a handle's read reaches is `spawn`, read once and admitted first; nesting the row puts `row.facts.` before about a hundred reads of the unit's own facts in fourteen files, a cost to every reader past the one field it guards.
 
 - **Net, `net-messages/src/message_plugin/mod.rs:271-299`, the per-type message receivers' bound.** P11-B1 bounds each link's channel at its count, and this system drains each once a frame, so a type's receiver holds at most the links times their counts in a frame; a second bound would only repeat the first.
@@ -277,6 +283,14 @@ The user took these, each folded into its part with its options refused:
 - **A bot's memory holds data alone, by an allow-list the host keeps.** Rhai's own values, `Num`, each engine enum `engine_enum` binds, and each handle whose `ScriptHandle::HOLDS`, a constant with no default, is `HandleHolds::Data` (a point, a map's unit, marker or map, a player, a data node), which `ScriptHost::hold_value` records as the API binds them, so a new handle states its kind. Zero Hour's bot keeps map units in its memory, which the check's plays showed. Refused: a deny-list of the handle types, which a new handle forgets; `Send` as the mark of data, which Rhai's values do not carry at run time.
 
 - **A full reliable channel refuses everything, whole or in part, until its reader reads.** A fragment that completed into a full list could neither be stored past the count nor refused, as its other fragments were acknowledged and are never resent; refusing at the door, before the fragment receiver, keeps both true. An ordered channel's gap fill stops at the count, and the next frame's `update` moves what waits, still charged. Refused: letting completed fragments pass the count, bounded only by the budget's partials, which a peer refills each frame. Source: renet's unreliable channel drops past its memory bound ([unreliable.rs](https://github.com/lucaspoffo/renet/blob/master/renet/src/channel/unreliable.rs)); yojimbo's `messageReceiveQueueSize` ([yojimbo](https://github.com/mas-bandwidth/yojimbo)).
+
+- **A call's check counts what its batch applied.** A grant counts the slots the batch's earlier calls granted the unit, kept in `ModeCall` for the batch, as it keeps their spawned bodies, and fails the call past the most; the effect's apply keeps its assert. Refused: `insert` returning a `GrantError` that the apply records, which applies the call's other effects, against all or nothing per call (02-engine-core.md), and names no hook, which an effect does not know; a view built again after each call, a cost to every call for the few checks that need it.
+
+- **A held order is checked as the parts it becomes.** `UnitOrder::holds_in` holds each rule of a part a given order makes, sharing one function with that part's check (`Hunt::admits`, `GuardSpan::runs_in`, `WanderAbout::admits`), so a restore refuses what the wind-down would give and then panic on, as the design's rule that every flaw of a restored state is an error asks (07-determinism-core.md).
+
+- **The engine's script ceiling is one budget's tick.** `ScriptLimits::MOST_BUDGET` is the largest power of two of operations that run in one tick of 30 Hz at the measured 14.889 ns an operation, 2^21, so a session's scripts take at most as many ticks as its budgets; the measurement is `docs/research/script-call-cost.md`'s. Refused: the ten budgets of an eight-player session within one tick, 2^17, under Zero Hour's 410,000, which failed the Zero Hour check's skirmish bot and missions; Ethereum's block gas bounds a block's whole work, but no shipped game fits that bound at its measured cost.
+
+- **A confirmed history orders a tick's states by their message.** Each explicit state holds the Replicon tick of its message, a diff's carried in its queued range, a seed the confirmation's, and a state at an equal tick replaces it only from a message as new, as Replicon applies a pass's messages newest first (`bevy_replicon` `client.rs`, `BufferedMutations::insert`). The A2 probe, a paused server's two sends of one tick, held the older value before it. Refused: the last write wins, which holds the older.
 
 ## Part 3 — Detail by part
 
@@ -812,13 +826,6 @@ The group graph must keep the crate rule "no sibling modules import each other i
 
 Batches, most impactful first; each leaves `cargo xtask check` and the touched packages' tests green.
 
-##### Batch 1 — slot grants refuse instead of panic (actions, mode)
-Files: `actions/action_slots/mod.rs`, `actions/action_slots/slots_mut.rs`, `actions/error.rs`, `actions/lib.rs`, `crates/capabilities/mode/src/mode_effect.rs`, the mode's tests.
-- [ ] `actions/action_slots/mod.rs:308-321` — `insert` asserts the limit — returns `Result<usize, GrantError>`; `with_granted`, `with_empty` return `Result<Self, GrantError>`.
-- [ ] `actions/action_slots/slots_mut.rs:33-39` — `grant` returns `Result<(), GrantError>`.
-- [ ] `mode/src/mode_effect.rs:137-151` — the grant's apply records the failure as a script failure of its call and grants nothing.
-- [ ] Test: two mode calls in one batch grant 129 actions each to a unit of 0 slots; the first grants, the second is refused, no panic (extends the mode's grant scripted match).
-
 ##### Batch 2 — incremental ground (units)
 Files: `units/map/match_ground.rs`, `units/map/map_book.rs`, `units/map/ground/mod.rs`, `units/map/map_space.rs`, `units/map/lowered_samples.rs`, their tests; `MapBook` readers that build it (mode crate).
 - [ ] `units/map/map_book.rs:25` — `space: MapSpace` — `Arc<MapSpace>`.
@@ -1315,16 +1322,6 @@ Manifest load (package)
 
 #### 5. Plan
 
-##### Batch 2: limits have engine ceilings; the sandbox's bounds are pinned
-
-Files: `script/src/scripts/script_limits.rs`, `script/src/script_host/bench.rs`, `script/src/scripts/pending_calls.rs`, `script/src/scripts/mode_events.rs`, the six `ModeEvents` queues, `script/src/script_host/tests.rs`, `docs/design/02-engine-core.md` (Operation budgets: the ceiling), `docs/research/script-call-cost.md` (the operation's cost), `import/zero_hour` (`SCRIPT_LIMIT`, when it passes the ceiling).
-
-- [ ] `script_host/bench.rs`: no measurement of one operation. Add `atomic/script_host/operations`, a hook of a loop whose operations are counted, and report ns per operation; run it (the user allowed this run with decision 2) and write the result, dated, with the machine by role, to `docs/research/script-call-cost.md`.
-- [ ] `script_limits.rs:191-198`: no upper bound (F2). Add `MOST_PER_CALL` and `MOST_BUDGET` from that figure, by the decision's formula written beside them, and `LimitsError::{CallOverMost, BudgetOverMost}`. Test each at its bound and one past it. If Zero Hour's `SCRIPT_LIMIT` of 410,000 passes `MOST_BUDGET`, the importer writes `MOST_BUDGET` and a loss of the difference, and the Zero Hour check's plays show whether a script now runs out.
-- [ ] `pending_calls.rs:124`: no stated bound (F21). `PendingCalls::MOST = 4_096` and `over`; `ModeEvents::over` in each of its six queues (`unanswered_deaths.rs`, `unanswered_player_slot_events.rs`, `path_arrivals.rs`, `completed_sites.rs`, `trained_units.rs`, `level_ups.rs`); `ModeAnswer::new` takes `over` and starts those calls unbudgeted; the restore check and `Deserialize` refuse past `MOST`. Tests: a queue of `MOST + 3` events with the mode's budget spent answers exactly the first 3 and keeps `MOST`; a decode of `MOST + 1` is refused.
-- [ ] `docs/design/03-game-scripting.md`, An event waits in the scripts that did not answer it: the queue's bound, and that the events past it run with no budget, refusing a drop (an event unanswered, as a bounty never paid) and a fault of the match (a large fight ends it).
-- [ ] `script_host/tests.rs`: no test of the size and count limits (F19). One table-driven test: a string of 64 KiB passes and one byte more fails; the same for array and map at 16 384; for 256 variables; for 256 functions at compile; and an `import` fails. State the worst-case memory of a call in `ScriptHost`'s doc comment.
-
 ##### Batch 3: `CallStart` as a sum; the frame's call only while it runs; purity a constant
 
 Files: `script/src/scripts/{call_start.rs,budget_of/mod.rs,budget_of/tests.rs,frame/mod.rs,ctx.rs,script_batch.rs,hook.rs,mode_events.rs,call_extension.rs}`, every `HookDecl` impl, the 8 construction sites listed in Proposal, `session/package/src/mode_packages/load_check.rs:198`, `session/bots/src/thinking_bot/mod.rs`.
@@ -1341,20 +1338,6 @@ Files: `units/src/{match_entity.rs,units.rs,lib.rs}`, `players/src/{players.rs,m
 - [ ] `players/src/players.rs:82-87,174`: a units part is declared by players (F9). Move `MatchEntity` and its spawn-time parts and check to `units`.
 - [ ] `names/src/typed_list.rs`: a general type in `names` (F10). Move it to `common`.
 - [ ] `players/src/players_call.rs:22-124`: four parallel vectors (F17). Make one `Vec<PlayerFacts>`.
-
-##### Batch 5: restore and boundary gaps, small cleanups
-
-Files: `players/src/player_resources.rs`, `values/src/package_path/{mod.rs,tests.rs}`, `script/src/scripts/{script_value/mod.rs,script_api/api_builder.rs,ctx_fn.rs,script_work.rs,role_set.rs}`, `deliveries/src/deliverers.rs`, `capabilities/src/release/tests/mod.rs`.
-
-- [ ] `player_resources.rs:134-140`: negative amounts pass the restore check (F3). Check `>= 0` for amounts and totals; add a restore flaw test.
-- [ ] `package_path/mod.rs:27-31`: `CONIN$`/`CONOUT$` are accepted (F4). Add them to `RESERVED`; extend the path test's refused table with `conin$`, `CONOUT$.txt`.
-- [ ] `script_value/mod.rs:70-72`: `as_num` deep-copies (F15). Read in place.
-- [ ] `api_builder.rs:213`: `debug_assert_eq!` (F13). Use `assert_eq!`.
-- [ ] `ctx_fn.rs:218` and the method forms: an `Rc` per binding (F16). Use an `F: Copy` bound.
-- [ ] `deliverers.rs:170,178`, `script_work.rs:28`, `role_set.rs:28,41`: `as usize` and `as u8` on enums (F14). Use named `index()`.
-- [ ] `capabilities/src/release/tests`: no test sees a hook recorded outside `Declarations::hook` (F12). Add a test that every hook in `ScriptApi::hooks()` is one a module's declarations name, which the binder walk already lists.
-
-F11 (`MatchNames` before teams) is left for research and goes to the issue log. The fix depends on whether any restore checks state before `with_teams`, which must be confirmed first.
 
 #### 6. Seen outside the part
 
@@ -1993,10 +1976,6 @@ navigation/src/
 - **Collide reads its own bodies.** It runs after `move_units`, the one system that moves walkers, so the stage's `TickBodies` holds their old positions; its query takes `Has<Leaving>`, so the leave loop reads leavers from the query it already runs, with no random `get_mut`. Refused: colliders built from `TickBodies`, which would collide units where they stood before the move.
 
 #### 5. Plan
-
-Batch 1 — the held-order restore (orders):
-- [ ] Add `UnitOrder::holds_in` covering slot, region (hunt and guard), the guard book's presence, and the move goal's bounds. `Hunt::check`, `Guard::check` and `HeldOrder::check` call it, or the field checks it shares.
-- [ ] Test: restore a snapshot with each doctored held order (unknown hunt region, unknown guard region, guard with no `[guard]`, out-of-bounds move goal) and expect a restore error, not a panic.
 
 Batch 2 — the Move stage's one read (navigation):
 - [ ] Add `moving/tick_bodies.rs` with `TickBodies::read` at the head of the Move chain. Move `IndexedBody` and `body_layers` resolution into it.
@@ -3909,29 +3888,6 @@ ServerLoad::end(Res<Clock>, Res<Time<Real>>, Option<Res<Session>>, Res<SharedPac
 - **`DisabledDuringRollback` stays table-stored.** Bevy warns that a disabling component makes every query of the world mix storages when it is sparse (`bevy_ecs` 0.20.1, `entity_disabling.rs`, Warnings). A rollback's two archetype moves per `DisableRollback` entity are the cheaper side.
 
 #### 5. Plan
-
-##### Batch 1: the confirmed history keeps what the server sent (A1, G1; A2 test)
-
-Files:
-
-- `crates/network/net-replication/src/confirmed_history/mod.rs`
-- `crates/network/net-replication/src/confirmed_history/tests.rs`
-- `crates/network/net-prediction/src/rollback_check/tests.rs` (or `prediction_history/tests.rs`)
-- a stepper case in `crates/network/net-prediction/src/rollback_plugin/tests/mod.rs`
-
-Items:
-
-- [ ] `confirmed_history/mod.rs:165-173` — `insert` turns an equal received state into an anchor, and a late earlier state then moves it. Target: `insert` always explicit; anchors only from `add_unchanged` and `push_unchanged`. Update the doc comment at `:20-27`.
-- [ ] `confirmed_history/tests.rs` — rewrite `an_equal_value_out_of_order_is_stored_unchanged` (`:186`) to the new shape. The expected entries become `(2, explicit(1.0))`; show the math.
-- [ ] `confirmed_history/tests.rs` — add to the out-of-order table: `A@0`, then `A@2` (explicit), then `B@1`; value at 2 is `A`, at 1 is `B`. Keep `an_insert_out_of_order_before_an_unchanged_tick_changes_its_value` for `push_unchanged` anchors.
-- [ ] `rollback_plugin/tests/mod.rs` — a stepper case in which the server sends A→B→A in two sends that the client receives in one frame. Before the fix the check rolls back; after it, it does not.
-- [ ] A2 probe: a stepper case with a paused server, two sends in one `NetTick`, and a predicted component changed between them. Assert that the client's confirmed state at that tick is the second value. If it fails, take batch 1b.
-
-##### Batch 1b (only if the A2 probe fails): the newest message of a tick wins (A2)
-
-Files: `crates/network/net-replication/src/confirmed_history/mod.rs` and its tests.
-
-- [ ] `explicit: TickBuffer<HistoryState<C>>` → `TickBuffer<Received<C>>`. `insert` takes `message_tick: RepliconTick` from `WriteCtx::message_tick` and `RemoveCtx::message_tick`, and replaces an explicit entry at an equal `NetTick` only when the message is newer. Seeds take the confirmation's tick.
 
 ##### Batch 2: install-time facts (B1)
 
