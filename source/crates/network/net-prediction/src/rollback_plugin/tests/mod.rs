@@ -17,7 +17,7 @@ use campfire_net_replication::internals::CompRepliconDiff;
 use campfire_net_replication::internals::PROPAGATION_FRAMES;
 use campfire_net_replication::{HistoryDiffReceiver, PredictionTarget, Replicate};
 use campfire_net_stepper::StepperSetup;
-use campfire_net_stepper::{StackLayer, Stepper};
+use campfire_net_stepper::{AppId, StackLayer, Stepper};
 use campfire_net_timeline::LocalTimelineShift;
 
 use bevy_app::prelude::*;
@@ -187,7 +187,7 @@ fn a_restore_takes_the_state_at_its_tick() {
         if let Some(states) = case.confirmed {
             let mut confirmed = ConfirmedHistory::<TestComponent>::default();
             for &(tick, value) in states {
-                confirmed.insert(NetTick::new(tick), state(value));
+                confirmed.insert(NetTick::new(tick), RepliconTick::new(tick), state(value));
             }
             entity.insert(confirmed);
         }
@@ -363,12 +363,13 @@ fn insert_confirmed<C: Component + PartialEq>(
         Some(value) => HistoryState::Updated(value),
         None => HistoryState::Removed,
     };
+    let message = RepliconTick::new(tick.get());
     let mut entity_mut = world.entity_mut(entity);
     if let Some(mut history) = entity_mut.get_mut::<ConfirmedHistory<C>>() {
-        history.insert(tick, state);
+        history.insert(tick, message, state);
     } else {
         let mut history = ConfirmedHistory::<C>::default();
-        history.insert(tick, state);
+        history.insert(tick, message, state);
         entity_mut.insert(history);
     }
 }
@@ -1300,6 +1301,82 @@ fn each_new_state_rolls_back_under_the_always_policy_and_none_matches_under_the_
         .mode = RollbackMode::Always;
     stepper.frame_step(10);
     assert_eq!(rollbacks(&stepper), settled + 10);
+}
+
+/// The server's value goes 1 → 2 → 1 over two sends, which the client, stalled, takes in one
+/// frame, and Replicon applies the newer first: the second 1 is kept as the server sent it, so
+/// the check finds the client's unchanged prediction of 1 right at the newest tick and rolls
+/// back no more than before, where an anchor at that tick would take the late 2 and roll back.
+#[test]
+fn a_value_sent_again_after_another_in_one_frame_is_confirmed_as_sent() {
+    let setup = StepperSetup::single();
+    let interval = setup.frame_interval;
+    let mut stepper = Stepper::new(PredictionStack::default(), setup);
+    let server = stepper
+        .server_world_mut()
+        .spawn((
+            CompFull(1.0),
+            Replicate::to_clients(NetworkTarget::All),
+            PredictionTarget::to_clients(NetworkTarget::All),
+        ))
+        .id();
+    stepper.frame_step(PROPAGATION_FRAMES + 10);
+    let rollbacks = |stepper: &Stepper<PredictionStack>| {
+        stepper
+            .client_world(0)
+            .resource::<PredictionVitals>()
+            .rollbacks()
+    };
+    let settled = rollbacks(&stepper);
+    stepper.stall(AppId::Client(0), interval * 3);
+    for value in [2.0, 1.0] {
+        stepper.server_fixed_update(move |world| {
+            world.get_mut::<CompFull>(server).unwrap().0 = value;
+        });
+        stepper.frame_step(1);
+    }
+    stepper.frame_step(PROPAGATION_FRAMES + 10);
+    assert_eq!(rollbacks(&stepper), settled);
+}
+
+/// A paused server runs no fixed step, so its two sends of one tick map to one `NetTick`: a value
+/// changed between them, 1 → 2 → 3, reaches a client that takes both in one frame, where
+/// Replicon applies the newer first, as the second, the newest the server holds.
+#[test]
+fn the_second_of_two_sends_of_a_paused_tick_is_the_confirmed_value() {
+    let mut stepper = Stepper::new(PredictionStack::default(), StepperSetup::single());
+    let server = stepper
+        .server_world_mut()
+        .spawn((
+            CompFull(1.0),
+            Replicate::to_clients(NetworkTarget::All),
+            PredictionTarget::to_clients(NetworkTarget::All),
+        ))
+        .id();
+    stepper.frame_step(PROPAGATION_FRAMES + 10);
+    stepper
+        .server_world_mut()
+        .resource_mut::<Time<Virtual>>()
+        .pause();
+    stepper.frame(AppId::Server);
+    for value in [2.0, 3.0] {
+        stepper
+            .server_world_mut()
+            .get_mut::<CompFull>(server)
+            .unwrap()
+            .0 = value;
+        stepper.frame(AppId::Server);
+    }
+    stepper.frame(AppId::Client(0));
+    let world = stepper.client_world_mut(0);
+    let mut predicted = world.query_filtered::<&ConfirmedHistory<CompFull>, With<Predicted>>();
+    let history = predicted.single(world).unwrap();
+    let newest = history.newest_present().unwrap();
+    let count = history.len();
+    let previous = history
+        .get_nth_present(count - 2)
+        .map(|value| value.value.0);
+    assert_eq!((previous, newest.value.0), (Some(1.0), 3.0));
 }
 
 /// When the globally latest completed confirmed tick S is in the local future, rollback checking

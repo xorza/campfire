@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::Component;
+use bevy_replicon::prelude::RepliconTick;
 
 use super::*;
 
@@ -32,8 +33,10 @@ fn history(entries: &[(u32, Entry)]) -> ConfirmedHistory<Value> {
     let mut history = ConfirmedHistory::default();
     for &(tick, entry) in entries {
         match entry {
-            Entry::Present(value) => history.insert_present(NetTick::new(tick), Value(value)),
-            Entry::Removed => history.insert_removed(NetTick::new(tick)),
+            Entry::Present(value) => {
+                history.insert_present(NetTick::new(tick), RepliconTick::new(tick), Value(value));
+            }
+            Entry::Removed => history.insert_removed(NetTick::new(tick), RepliconTick::new(tick)),
             Entry::Unchanged => {
                 assert!(history.add_unchanged(NetTick::new(tick)));
             }

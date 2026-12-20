@@ -125,7 +125,11 @@ fn a_prediction_history_is_pruned_to_its_rollback_horizon() {
     };
     let mut confirmed_history = ConfirmedHistory::default();
     for tick in [80, 90, 95, 100] {
-        confirmed_history.insert_present(NetTick::new(tick), TestValue(tick as f32));
+        confirmed_history.insert_present(
+            NetTick::new(tick),
+            RepliconTick::new(tick),
+            TestValue(tick as f32),
+        );
     }
     let entity = app
         .world_mut()
@@ -182,7 +186,11 @@ fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
     let confirmed_history = || {
         let mut confirmed_history = ConfirmedHistory::default();
         for tick in [80, 90, 95, 100] {
-            confirmed_history.insert_present(NetTick::new(tick), TestValue(tick as f32));
+            confirmed_history.insert_present(
+                NetTick::new(tick),
+                RepliconTick::new(tick),
+                TestValue(tick as f32),
+            );
         }
         confirmed_history
     };
@@ -234,7 +242,7 @@ fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
     app.world_mut()
         .get_mut::<ConfirmedHistory<TestValue>>(entity)
         .unwrap()
-        .insert_present(NetTick::new(120), TestValue(120.0));
+        .insert_present(NetTick::new(120), RepliconTick::new(120), TestValue(120.0));
     let history = app
         .world()
         .get::<ConfirmedHistory<TestValue>>(entity)
@@ -252,7 +260,7 @@ fn confirmed_history_is_not_pruned_past_the_latest_confirmed_tick() {
     app.insert_resource(ConfirmedTickMap::default());
     app.add_systems(Update, PredictionHistory::<TestValue>::prune_confirmed);
     let mut confirmed_history = ConfirmedHistory::default();
-    confirmed_history.insert_present(NetTick::new(80), TestValue(80.0));
+    confirmed_history.insert_present(NetTick::new(80), RepliconTick::new(80), TestValue(80.0));
     let entity = app
         .world_mut()
         .spawn((
@@ -368,7 +376,7 @@ fn a_snap_to_the_confirmed_value_matches_the_typed_query() {
 
     let present_history = |value| {
         let mut history = ConfirmedHistory::default();
-        history.insert_present(TICK, TestValue(value));
+        history.insert_present(TICK, RepliconTick::new(TICK.get()), TestValue(value));
         history
     };
 
@@ -386,7 +394,7 @@ fn a_snap_to_the_confirmed_value_matches_the_typed_query() {
         .id();
 
     let mut removed_history = ConfirmedHistory::<TestValue>::default();
-    removed_history.insert_removed(TICK);
+    removed_history.insert_removed(TICK, RepliconTick::new(TICK.get()));
     let removed = app
         .world_mut()
         .spawn((Predicted, TestValue(5.0), removed_history))
