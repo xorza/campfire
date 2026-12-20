@@ -173,6 +173,10 @@ pub enum ZeroHourError {
     /// A value of the guard of `AIData.ini` is no number the engine holds.
     #[error("the AI data's guard is no number the engine holds")]
     Guard,
+    /// The distance modifier of the attack priorities of `AIData.ini` is no number the engine
+    /// holds.
+    #[error("the AI data's distance modifier of attack priorities is no number the engine holds")]
+    Priority,
     /// A veterancy bonus of `GameData.ini` is no number the engine holds.
     #[error("the game data's veterancy bonus is no number the engine holds")]
     VeterancyBonus,

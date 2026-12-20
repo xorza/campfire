@@ -918,7 +918,9 @@ fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number
     // at place 3 another, 1; an add at no place of a set, 0 or 19, names none. The sciences take
     // their places by their first use, and an availability its number, whatever its case; one of
     // another word is refused. A press of a button and the firing of a power, of one name too, are
-    // each a press of its place, the button's the same at a unit's and at a team's.
+    // each a press of its place, the button's the same at a unit's and at a team's. A set of
+    // attack priorities takes its place by its first use too, of its name's case; past 255 sets,
+    // the script engine's 256 less its default, one is -1.
     let remove = || {
         let params = vec![
             param(ParamType::CommandButton, 0, "Command_Tank"),
@@ -942,6 +944,13 @@ fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number
     };
     let tank = || param(ParamType::Unit, 0, "Tank");
     let nowhere = || param(ParamType::Waypoint, 0, "Nowhere");
+    let default = |set: &str, priority| {
+        let params = vec![
+            param(ParamType::AttackPrioritySet, 0, set),
+            param(ParamType::Int, priority, ""),
+        ];
+        call("SET_DEFAULT_ATTACK_PRIORITY", params)
+    };
     let player = MapPlayerData {
         name: "The_Player".to_owned(),
         team: DeclaredName::new("player_1").unwrap(),
@@ -1010,6 +1019,12 @@ fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number
                 param(ParamType::Int, 5, ""),
             ],
         ),
+        default("Siege", 2),
+        default("siege", 3),
+        call(
+            "NAMED_APPLY_ATTACK_PRIORITY_SET",
+            vec![tank(), param(ParamType::AttackPrioritySet, 0, "Siege")],
+        ),
     ])
     .unwrap();
     let storm = || "Storm".to_owned();
@@ -1062,8 +1077,17 @@ fn buttons_sciences_and_presses_take_their_places_and_an_availability_its_number
             vec![unit(), press(1)],
             vec![gone("Gone"), press(1), gone("Nowhere")],
             vec![unit(), press(0), int(5)],
+            vec![int(0), int(2)],
+            vec![int(1), int(3)],
+            vec![unit(), int(0)],
         ]
     );
+    let sets = (0..=255)
+        .map(|at| default(&format!("Set{at}"), 1))
+        .collect();
+    let file = convert(sets).unwrap();
+    let last = |at: usize| file.scripts[0].actions[at].params[0].clone();
+    assert_eq!([last(254), last(255)], [int(254), int(-1)]);
     assert_eq!(
         convert(vec![science("SCIENCE_A", "Gone")]),
         Err(MapError::ScriptParam("Run".to_owned()))

@@ -20,8 +20,8 @@ use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
     Body, BreakTicks, Cargoes, Dead, Facing, FiringRider, FiringRiders, FlightGoal, LeaveCause,
     Leaving, Life, MapBook, MoveStep, OpenCellAsk, OpenCellRun, OpenCellStand, OrderKind, Owner,
-    RidersCalledOut, SeeingRider, SpawnAt, StatusTags, StealthRider, TagBook, TimedDeath,
-    UnitOrdered, UnitsWorld, Walk, WorkingRider,
+    RiderTypes, RidersCalledOut, SeeingRider, SpawnAt, StatusTags, StealthRider, TagBook,
+    TimedDeath, UnitOrdered, UnitsWorld, Walk, WorkingRider,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -190,8 +190,12 @@ type NetworkUnits<'w, 's> = Query<
     (With<Riders>, Without<Dead>),
 >;
 
+/// The containers whose riders changed, with the types of their riders.
+type ChangedRiders<'w, 's> =
+    Query<'w, 's, (&'static Riders, &'static mut RiderTypes), (Changed<Riders>, Without<Dead>)>;
+
 /// The riders' types, out of the world.
-type RiderTypes<'w, 's> = Query<'w, 's, &'static UnitType, (With<Riding>, Allow<Disabled>)>;
+type RidingTypes<'w, 's> = Query<'w, 's, &'static UnitType, (With<Riding>, Allow<Disabled>)>;
 
 /// The riders' places, out of the world.
 type RiderPlaces<'w, 's> = Query<'w, 's, &'static mut Position, (With<Riding>, Allow<Disabled>)>;
@@ -715,7 +719,7 @@ impl Containers {
     /// (04-capabilities/interaction.md, A rider may change its container).
     pub(crate) fn hold(
         containers: Query<'_, '_, (&StableId, &Riders, &UnitType), Without<Dead>>,
-        (index, rider_types): (Res<'_, EntityIndex>, RiderTypes<'_, '_>),
+        (index, rider_types): (Res<'_, EntityIndex>, RidingTypes<'_, '_>),
         specs: Res<'_, ById<UnitType, EnterSpec>>,
         held: Option<ResMut<'_, HeldModifiers>>,
     ) {
@@ -802,6 +806,23 @@ impl Containers {
             let ids = || riders.iter().filter(fires).map(|rider| rider.id);
             if !held.iter().eq(ids()) {
                 held.set(ids());
+            }
+        }
+    }
+
+    /// Records on each container whose riders changed this tick their types, in their order, for
+    /// orders to rank the container by (04-capabilities/control.md, A unit may rank its targets by a
+    /// set of priorities).
+    pub(crate) fn list_types(
+        index: Res<'_, EntityIndex>,
+        mut containers: ChangedRiders<'_, '_>,
+        types: RidingTypes<'_, '_>,
+    ) {
+        for (riders, mut held) in &mut containers {
+            let of = |rider: &Rider| types.get(index.get(rider.id)?).ok().copied();
+            let listed = || riders.iter().filter_map(of);
+            if !held.iter().eq(listed()) {
+                held.set(listed());
             }
         }
     }

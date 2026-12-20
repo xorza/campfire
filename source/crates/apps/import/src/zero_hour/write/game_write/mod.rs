@@ -397,6 +397,7 @@ impl<'r> GameWrite<'r> {
         self.textures.write_rest(&mut self.writer, files)?;
         let retaliation = rules_package::retaliation(game.ai.human, &game.names)?;
         let guard = rules_package::guard(game.ai.human)?;
+        let priority = rules_package::priority(game.ai.priority_step)?;
         let type_modifiers =
             types.modifiers(&game.names, &mut stores.modifiers, &mut stores.additions)?;
         let mode = ModeImport {
@@ -411,6 +412,7 @@ impl<'r> GameWrite<'r> {
             start_money: &money,
             retaliation: retaliation.as_ref(),
             guard: &guard,
+            priority: priority.as_ref(),
             beacons: beacons.as_ref().map(|beacons| &beacons.patch),
             heals: &heals,
             modifiers: &stores.modifiers,

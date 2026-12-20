@@ -13,8 +13,8 @@ use campfire_mode::{
     TeamData, TeamManifest,
 };
 use campfire_orders::{
-    ModeBeaconData, ModeBeaconPatch, ModeGuardData, ModeGuardPatch, ModeRetaliationData,
-    ModeRetaliationPatch,
+    ModeBeaconData, ModeBeaconPatch, ModeGuardData, ModeGuardPatch, ModePriorityData,
+    ModePriorityPatch, ModeRetaliationData, ModeRetaliationPatch,
 };
 use campfire_package::{
     BotData, BotList, Dependency, Language, ModeManifest, PackageHeader, ScriptOrder, TickRange,
@@ -220,6 +220,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) start_money: &'a MoneyChoices,
     pub(crate) retaliation: Option<&'a ModeRetaliationPatch>,
     pub(crate) guard: &'a ModeGuardPatch,
+    pub(crate) priority: Option<&'a ModePriorityPatch>,
     pub(crate) beacons: Option<&'a ModeBeaconPatch>,
     pub(crate) heals: &'a HealImport,
     pub(crate) modifiers: &'a ModeModifiers,
@@ -259,6 +260,7 @@ impl ModeImport<'_> {
             start_money,
             retaliation,
             guard,
+            priority,
             beacons,
             heals,
             modifiers,
@@ -468,6 +470,9 @@ impl ModeImport<'_> {
         if *guard != ModeGuardPatch::default() {
             writer.patch::<ModeGuardData>(guard);
         }
+        if let Some(priority) = priority {
+            writer.patch::<ModePriorityData>(priority);
+        }
         if let Some(beacons) = beacons {
             writer.patch::<ModeBeaconData>(beacons);
         }
@@ -628,6 +633,18 @@ pub(crate) fn guard(ai: HumanAi) -> Result<ModeGuardPatch, ZeroHourError> {
         scan_ms: ms(ai.scan_ms)?,
         return_scan_ms: ms(ai.return_scan_ms)?,
     })
+}
+
+/// The mode's `[target_priority]` of `AIData`'s `AttackPriorityDistanceModifier`, `step`; none for
+/// none or one not above 0, whose priorities stand at every distance, as `AI::findClosestEnemy`
+/// takes no point off for a modifier of 0 (04-capabilities/control.md, A unit may rank its targets
+/// by a set of priorities); an error for one the engine holds no number of.
+pub(crate) fn priority(step: Option<f32>) -> Result<Option<ModePriorityPatch>, ZeroHourError> {
+    let Some(step) = step.filter(|&step| step > 0.0) else {
+        return Ok(None);
+    };
+    let step = game_float::to_num(step).map_err(|_| ZeroHourError::Priority)?;
+    Ok(Some(ModePriorityPatch { step: Some(step) }))
 }
 
 /// The imported package's text in its own language: the names its mode data gives, and each text

@@ -62,6 +62,7 @@ pub use crate::contracts::pool_cost::PoolCost;
 pub use crate::contracts::pool_id::PoolId;
 pub use crate::contracts::pool_purse::{PoolPayer, PoolPurse};
 pub use crate::contracts::remains::Remains;
+pub use crate::contracts::rider_types::RiderTypes;
 pub use crate::contracts::riders_called_out::RidersCalledOut;
 pub use crate::contracts::seen_by::SeenBy;
 pub use crate::contracts::spawn_level::SpawnLevel;

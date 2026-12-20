@@ -16,6 +16,7 @@ use campfire_mode::{
     StageFade, TallyId, WreckTimes,
 };
 use campfire_names::MatchNames;
+use campfire_orders::{PrioritySetId, PrioritySets, TargetPriorities};
 use campfire_players::PlayersWorld;
 use campfire_progression::{Experience, PerkBar, PerkBook, PlayerPerks, PlayerPoints};
 use campfire_script::StateValue;
@@ -529,15 +530,18 @@ fn a_maps_scripts_turn_hold_and_hand_over_their_units() {
 
 #[test]
 fn a_maps_scripts_give_away_unman_and_unhide_their_teams_and_make_units() {
-    // In the first frame the scripts give Crew, of B, to Hero, with Hero's team; unman Wrecks, of
-    // C, which goes to the neutral team of no player, with the modifier of an unmanned vehicle; bar
-    // A from hiding; make an unnamed trooper on Squad at (6, 6), facing 90°; stop the weather; add
-    // 2 s, 60 frames, to counter 1; and send Squad, of A at (2, 0), to the dozer nearest A within
-    // the area, Far at (0, -6), not Near at (3, 3) nor C at (8, 0), outside it. A frame on, they
-    // let A hide and the weather fall again, make a trooper on Crew at (-6, 6), Hero's as Crew is
-    // now, and set Crew apart for Enemy, its units Hero's still on a team of their own
-    // (campaign.md, A script's stealth is a modifier; campaign.md, An unmanned team is the neutral
-    // team's; campaign.md, A transfer gives the team its player).
+    // In the first frame the scripts give the set of attack priorities 0 the dozers' 5, the
+    // infantry's 3 and the rest's 2, Squad and B the set; give Crew, of B, to Hero, with Hero's
+    // team; unman Wrecks, of C, which goes to the neutral team of no player, with the modifier of
+    // an unmanned vehicle; bar A from hiding; make an unnamed trooper on Squad at (6, 6), facing
+    // 90°, which takes Squad's set; stop the weather; add 2 s, 60 frames, to counter 1; and send
+    // Squad, of A at (2, 0), to the dozer nearest A within the area, Far at (0, -6), not Near at
+    // (3, 3) nor C at (8, 0), outside it. A frame on, they give Crew the set 3, which no script
+    // named, so B takes the mode's default, 255, and Crew's next unit none; let A hide and the weather fall again, make a
+    // trooper on Crew at (-6, 6), Hero's as Crew is now, and set Crew apart for Enemy, its units
+    // Hero's still on a team of their own (campaign.md, A script's stealth is a modifier;
+    // campaign.md, An unmanned team is the neutral team's; campaign.md, A transfer gives the team
+    // its player; campaign.md, A team's set of attack priorities is its units').
     const UNITS: &str = r#"
 [[units]]
 unit_type = "trooper"
@@ -577,6 +581,20 @@ position = [3, 3]
     let of = |kind: &str, params: &str| format!("{{ kind = \"{kind}\", params = [{params}] }}");
     let a = "{ name = 0, unit = 0 }";
     let first = [
+        of(
+            "set_attack_priority_thing",
+            "0, { unit_type = \"dozer\" }, 5",
+        ),
+        of(
+            "set_attack_priority_kind_of",
+            "0, { tag = \"infantry\" }, 3",
+        ),
+        of("set_default_attack_priority", "0, 2"),
+        of("team_apply_attack_priority_set", "{ team = 0 }, 0"),
+        of(
+            "named_apply_attack_priority_set",
+            "{ name = 1, unit = 1 }, 0",
+        ),
         of("team_transfer_to_player", "{ team = 1 }, { player = 0 }"),
         of("team_set_unmanned_status", "{ team = 2 }"),
         of("named_set_stealth_enabled", &format!("{a}, false")),
@@ -593,6 +611,7 @@ position = [3, 3]
         of("set_timer", "0, 1"),
     ];
     let second = [
+        of("team_apply_attack_priority_set", "{ team = 1 }, 3"),
         of("named_set_stealth_enabled", &format!("{a}, true")),
         of("show_weather", "true"),
         of(
@@ -675,6 +694,14 @@ position = [3, 3]
         panic!("the counters are a list");
     };
     assert_eq!(counters[1], 60);
+    let set = PrioritySetId::from_int(0).unwrap();
+    assert_eq!(
+        priorities(world, [a, made[0], b, c]),
+        [Some(set), Some(set), Some(set), None]
+    );
+    let sets = world.resource::<PrioritySets>().get(set);
+    let of = |name| sets.of(Units::type_named(world, name).unwrap());
+    assert_eq!([of("dozer"), of("trooper"), of("bunker")], [5, 3, 2]);
     // The move, ordered in the first frame, holds from the next tick on.
     fixed.step();
     let world = fixed.game();
@@ -690,6 +717,18 @@ position = [3, 3]
     assert_eq!(apart.owner, Some(hero));
     assert_ne!(apart.team, crew.team);
     assert_eq!(world.allegiance_of(made), Some(apart));
+    assert_eq!(
+        priorities(world, [b, made]),
+        [PrioritySetId::from_int(255), None]
+    );
+}
+
+/// The id of the set of target priorities each of `units` ranks by, none for a unit of none.
+fn priorities<const N: usize>(world: &World, units: [StableId; N]) -> [Option<PrioritySetId>; N] {
+    units.map(|unit| {
+        let held = world.get::<TargetPriorities>(world.entity_of(unit).unwrap());
+        held.map(|held| held.0)
+    })
 }
 
 #[test]

@@ -3,8 +3,8 @@
 drive_ticks = 1600
 
 [fingerprints]
-game = "1e4bf1034bd584e213da68b852e66dd4120da48366cbc5a774986c47b80e2f12"
-rules = "04251b3f968b5b4d1cf4a6b5dacdf6037388e8556032fb8bb3f52321e85cec95"
+game = "a34c90184650a46c55d2eed12d19346b076e4b9763eebae17d39f1ad26d4c796"
+rules = "5814fb1adaac46dfea5509f2b391b0e374141b409e5f2fbf7a4f22adedc03dea"
 
 [map]
 heights = [270, 340]
@@ -191,7 +191,7 @@ grouped = 15778
 groups = 1532
 conditions = 23147
 actions = 56275
-dropped = [626, 30, 11, 7623, 13, 80]
+dropped = [579, 30, 11, 7623, 13, 80]
 
 [fought]
 weapons = 307
@@ -2090,12 +2090,12 @@ cells = 263
 
 [work.sides]
 pairs = 323538
-mode_tick_most = 245412
+mode_tick_most = 247149
 
 [work.sides.scripts]
 action = 0
 modifier = 0
-mode = 155714826
+mode = 155716563
 ai = 0
 bot = 0
 
@@ -2106,12 +2106,12 @@ cells = 1191673
 
 [work.usa01]
 pairs = 1875350
-mode_tick_most = 249183
+mode_tick_most = 250942
 
 [work.usa01.scripts]
 action = 0
 modifier = 0
-mode = 1734565452
+mode = 1734590245
 ai = 0
 bot = 0
 
@@ -2127,7 +2127,7 @@ mode_tick_most = 144352
 [work.usa02.scripts]
 action = 0
 modifier = 0
-mode = 1370074572
+mode = 1370124876
 ai = 0
 bot = 0
 
@@ -2138,12 +2138,12 @@ cells = 12065962
 
 [work.usa03]
 pairs = 681018
-mode_tick_most = 221814
+mode_tick_most = 222364
 
 [work.usa03.scripts]
 action = 0
 modifier = 0
-mode = 1471821306
+mode = 1471863867
 ai = 0
 bot = 0
 

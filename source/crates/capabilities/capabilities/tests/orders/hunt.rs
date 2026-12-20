@@ -166,6 +166,37 @@ fn a_hunt_takes_the_nearest_enemy_anywhere_at_each_seek_but_one_hiding_unseen() 
 }
 
 #[test]
+fn a_hunt_ranks_its_enemies_by_its_set_of_priorities_which_a_restore_holds() {
+    // Of the set 7, in which the dummies' type takes 0 and the rest 1, the hunter passes over the
+    // enemy dummy at 3 m for an enemy of its own type at 30 m (04-capabilities/control.md, A unit
+    // may rank its targets by a set of priorities).
+    let mut hunters = Hunters::place(true, &[(3, 0, 0)]);
+    let [hunter_type, dummy_type] =
+        [hunters.hunter, hunters.dummy].map(|unit| *hunters.game.part::<UnitType>(unit));
+    let other = Spawn::of(hunter_type, (-30, 0, 0))
+        .team(Team::new(1))
+        .place(&mut hunters.game);
+    let set = PrioritySetId::from_int(7).unwrap();
+    Orders::load_priorities(&mut hunters.game, set, 1, &[(dummy_type, 0)]);
+    hunters
+        .game
+        .insert_parts(hunters.hunter, TargetPriorities(set));
+    hunters.hunt(&[hunters.hunter]);
+    assert_eq!(hunters.target(), Some(other));
+    // A restore holds the sets and the hunter's.
+    let mut restored = Books::load(true).game;
+    Release::restore_into(&hunters.game, &mut restored);
+    assert_eq!(
+        restored.resource::<PrioritySets>(),
+        hunters.game.resource::<PrioritySets>()
+    );
+    assert_eq!(
+        restored.part::<TargetPriorities>(hunters.hunter),
+        &TargetPriorities(set)
+    );
+}
+
+#[test]
 fn a_hunt_of_a_region_takes_only_what_stands_in_it_and_ends_once_none_does() {
     // The region reaches from -40 to -20 m: ordered in tick 0, the hunter passes over the enemy at
     // 3 m, which a hunt of the whole map takes first, for the nearest in the region, at -30 m, and

@@ -347,3 +347,9 @@ type = "int_list"
 
 [state.map_ai_points]
 type = "int_list"
+
+[state.map_priority_sets]
+type = "int_list"
+
+[state.map_priority_named]
+type = "bool_list"

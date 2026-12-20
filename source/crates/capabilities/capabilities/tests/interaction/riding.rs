@@ -31,7 +31,7 @@ use campfire_navigation::{
     FlightData, FlightRise, Gait, Navigation, Progress, RoutePlanner, UnitNavigationData, Walker,
 };
 use campfire_orders::Orders;
-use campfire_orders::{OrderDropCause, OrdersDirective};
+use campfire_orders::{OrderDropCause, OrdersDirective, PrioritySetId, TargetPriorities};
 use campfire_players::{DroppedOrders, GainKind, Players, PlayersWorld, ResourceAmount};
 use campfire_production::{
     ProducerSpec, Production, ProductionDirective, QueuePace, Queued, TrainQueue,
@@ -48,9 +48,9 @@ use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, BreakTicks, Dead, Destination, Facing, FiringRider, FiringRiders,
-    GroundPoint, Layer, Leaving, Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut,
-    SeeingRider, SeenBy, StatId, StatusTags, StealthRider, Surfaces, TimedDeath, UnitTypeCore,
-    Units, UnitsWorld, WorkingRider,
+    GroundPoint, Layer, Leaving, Life, Lifespan, MapBook, MoveStep, Owner, RiderTypes,
+    RidersCalledOut, SeeingRider, SeenBy, StatId, StatusTags, StealthRider, Surfaces, TimedDeath,
+    UnitTypeCore, Units, UnitsWorld, WorkingRider,
 };
 use campfire_values::{
     ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
@@ -2226,6 +2226,61 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     game.steps(6);
     assert_eq!(ground(&game, placed[0].1), (0, 2));
     assert_eq!(lives(&game), [480, 395, 500]);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_container_lists_its_riders_types_and_a_scan_ranks_it_by_its_best() {
+    // Three humvees of player 1, each 1 m past an armed walking caster of player 0 that scans for
+    // enemies within 2 m, and a foe 0.5 m past each caster; the second and the third humvee hold
+    // a walking caster of player 1. Of the set 0, in which each foe takes 5, each walking caster 9
+    // and each humvee 1, the first caster takes its foe over its empty humvee, and the second its
+    // humvee, which takes 9 of its rider; of the set 1, the same but each humvee 0, the third
+    // caster takes its foe, as a container of 0 is never taken, whatever it holds
+    // (04-capabilities/control.md, A unit may rank its targets by a set of priorities).
+    let (mut game, rides) = Rides::load();
+    let (slots, _) = arm(&mut game);
+    let [walking, combatant] =
+        ["walking caster", "combatant"].map(|name| Units::type_named(&game, name).unwrap());
+    let [lifted, flat] = [0, 1].map(|set| PrioritySetId::from_int(set).unwrap());
+    let types = [(combatant, 5), (walking, 9)];
+    Orders::load_priorities(&mut game, lifted, 1, &types);
+    Orders::load_priorities(&mut game, flat, 1, &[types[0], types[1], (rides.humvee, 0)]);
+    let humvees = [0, 20, 40].map(|x| container(&mut game, rides.humvee, x + 1, 1, Some(1)));
+    let listed = |game: &Match, humvee| game.part::<RiderTypes>(humvee).iter().collect::<Vec<_>>();
+    assert_eq!(listed(&game, humvees[0]), []);
+    let mut inside = Vec::new();
+    for (&humvee, x) in humvees[1..].iter().zip([21, 41]) {
+        let unit = rider(&mut game, "walking caster", x, 1, 1);
+        enter(&mut game, 1, unit, humvee);
+        inside.push(unit);
+    }
+    assert_eq!(riders(&game, humvees[1]), [inside[0]]);
+    assert_eq!(listed(&game, humvees[1]), [walking]);
+    let mut scans = Vec::new();
+    for (set, x) in [(lifted, 0), (lifted, 20), (flat, 40)] {
+        let caster = gunner(&mut game, &slots, x);
+        game.insert_parts(caster, TargetPriorities(set));
+        let target = foe(&mut game, i64::from(x) * 2 + 1, 0);
+        scans.push((caster, target));
+    }
+    game.steps(4);
+    let taken = |game: &Match, caster| {
+        let aim = game.part::<ActionProgress>(caster).attack_target();
+        aim.and_then(AttackAim::unit)
+    };
+    assert_eq!(
+        scans
+            .iter()
+            .map(|&(caster, _)| taken(&game, caster))
+            .collect::<Vec<_>>(),
+        [Some(scans[0].1), Some(humvees[1]), Some(scans[2].1)]
+    );
+    // An emptied humvee lists no rider.
+    order(&mut game, 1, humvees[1], OrdersDirective::Evacuate);
+    game.steps(3);
+    assert_eq!(riders(&game, humvees[1]), []);
+    assert_eq!(listed(&game, humvees[1]), []);
     assert_eq!(failed(&mut game), []);
 }
 

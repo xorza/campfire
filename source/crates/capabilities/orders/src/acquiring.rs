@@ -8,7 +8,7 @@ use campfire_actions::{
 };
 use campfire_declarations::ById;
 use campfire_math::Num;
-use campfire_sim::{DueIndex, DueUnit, Position, SimTick, StableId};
+use campfire_sim::{DueIndex, DueUnit, Position, SimTick};
 use campfire_stats::UnitStats;
 use campfire_units::{Acting, AtWork, Body, Dead, UnitsNear, Walk};
 use campfire_values::{ActionId, TagSet, Team, UnitTags, UnitType};
@@ -17,16 +17,16 @@ use campfire_vision::{ByVision, SeenTargets};
 use crate::acquire::{Acquire, NextScan};
 use crate::attack_move::AttackMove;
 use crate::guard::Guard;
+use crate::priority_book::PriorityBook;
+use crate::priority_sets::PrioritySets;
+use crate::ranking::{RankedTypes, RankedUnit, Ranking, TargetRank};
+use crate::target_priorities::TargetPriorities;
 use crate::wander_about::WanderAbout;
 
 /// The idle scans of the units of types that declare one (04-capabilities/control.md, An idle
 /// unit scans for a target, as its type declares).
 #[derive(Debug)]
 pub struct Acquiring;
-
-/// A unit a scan may take: how far its center lies, squared, in bits, and its stable id, which
-/// orders two at one distance.
-type Candidate = (u128, StableId);
 
 impl Acquiring {
     /// Whether a unit has nothing under way, no attack target, no guard's post, whose scan takes
@@ -47,8 +47,9 @@ impl Acquiring {
     /// Scans for each unit due this tick that stands idle, with no destination, nothing under way,
     /// no attack target and no work, its tags passing its type's requirement, or that attack-moves with
     /// nothing under way and no attack target: it
-    /// takes as its attack target, from its scan, the nearest unit its team sees, center to center,
-    /// that a filter of its type's targets selects and that a weapon of it that selects it reaches,
+    /// takes as its attack target, from its scan, the unit its team sees that a filter of its
+    /// type's targets selects and that a weapon of it that selects it reaches, the best as its set
+    /// of priorities ranks them by their distance center to center, the nearest for a unit of none,
     /// the lower stable id at one distance, and one that attack-moves stops its walk to attack it;
     /// one of a turret that walks with nothing under way and no target takes it as its turret
     /// target, as Zero Hour's turret takes its unit's mood target
@@ -56,7 +57,8 @@ impl Acquiring {
     /// idle or not (04-capabilities/control.md, The scan is the server's;
     /// 04-capabilities/control.md, An army attack-moves; 04-capabilities/control.md, The scan
     /// reaches by any weapon; 04-capabilities/control.md, A unit at work does not scan;
-    /// 04-capabilities/combat.md, A turret has its own target).
+    /// 04-capabilities/combat.md, A turret has its own target; 04-capabilities/control.md, A unit may
+    /// rank its targets by a set of priorities).
     pub(super) fn scan(
         (tick, actions, book, mounts, bonuses): (
             Res<'_, SimTick>,
@@ -70,11 +72,19 @@ impl Acquiring {
             SeenTargets<'_, '_, ByVision>,
             UnitsNear<'_>,
         ),
+        (sets, priorities, types): (
+            Res<'_, PrioritySets>,
+            Res<'_, PriorityBook>,
+            RankedTypes<'_, '_>,
+        ),
         mut units: Query<
             '_,
             '_,
             (
-                (&Position, &Team, &UnitType, &NextScan),
+                (
+                    (&Position, &Team, &UnitType, &NextScan),
+                    Option<&TargetPriorities>,
+                ),
                 (&ActionSlots, &mut ActionProgress),
                 (Option<Walk>, Option<&mut AttackMove>, Option<&Guard>),
                 (Option<&AtWork>, Has<WanderAbout>),
@@ -94,7 +104,7 @@ impl Acquiring {
         index.take_due(now, &mut taken);
         for &DueUnit { id, entity } in &*taken {
             let Ok((
-                (&position, &team, &unit_type, &next),
+                ((&position, &team, &unit_type, &next), held),
                 (slots, mut progress),
                 (walk, attack_move, guard),
                 (at_work, wanders),
@@ -148,7 +158,8 @@ impl Acquiring {
                 continue;
             };
             let metric = targets.metric();
-            let mut nearest: Option<Candidate> = None;
+            let ranking = Ranking::of(held, &sets, &priorities);
+            let mut best: Option<TargetRank> = None;
             let bound = reach
                 .checked_add(from.base().shape.bound())
                 .unwrap_or(Num::MAX);
@@ -161,7 +172,7 @@ impl Acquiring {
                     return ControlFlow::Continue(());
                 };
                 // The tests go in order of their cost, the weapons' reach last, each only for a
-                // unit nearer than the best so far, which gives the nearest all of them pass.
+                // unit ranked above the best so far, which gives the best all of them pass.
                 let relation = targets.relation(team, unit.team);
                 if !acquire.targets.selects(relation, unit.tags) {
                     return ControlFlow::Continue(());
@@ -169,8 +180,15 @@ impl Acquiring {
                 let distance = metric
                     .offset(position.get(), unit.position)
                     .length_squared_bits();
-                let candidate = (distance, other);
-                if nearest.is_some_and(|best| candidate >= best) || !seen.sees(team, other) {
+                let ranked = RankedUnit {
+                    id: other,
+                    entity: entry.key,
+                    distance,
+                };
+                let Some(candidate) = ranking.rank(ranked, &types) else {
+                    return ControlFlow::Continue(());
+                };
+                if best.is_some_and(|best| candidate >= best) || !seen.sees(team, other) {
                     return ControlFlow::Continue(());
                 }
                 let mut weapons = slots.weapons_in(&actions, holder, Some((relation, unit.tags)));
@@ -184,13 +202,14 @@ impl Acquiring {
                     targets.reach(from, &values, to) == RangeFit::Within
                 });
                 if reached {
-                    nearest = Some(candidate);
+                    best = Some(candidate);
                 }
                 ControlFlow::Continue(())
             });
-            if let Some((_, target)) = nearest.filter(|_| turret) {
+            let target = best.map(|best| best.id);
+            if let Some(target) = target.filter(|_| turret) {
                 progress.set_turret_target(Some(target), &mut indexes.of(id, entity));
-            } else if let Some((_, target)) = nearest {
+            } else if let Some(target) = target {
                 let target = Some(AttackTarget::scanned(target));
                 progress.set_attack_target(target, &mut indexes.of(id, entity));
                 if let (Some(mut walk), Some(mut attack_move)) = (walk, attack_move)

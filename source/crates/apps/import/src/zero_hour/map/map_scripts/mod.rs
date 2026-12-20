@@ -540,6 +540,7 @@ struct Resolve<'a> {
     captions: BTreeMap<&'a str, usize>,
     buttons: BTreeMap<ScriptButton, usize>,
     sciences: BTreeMap<&'a str, usize>,
+    priority_sets: BTreeMap<&'a str, usize>,
     presses: BTreeMap<ScriptPress, usize>,
     copy: bool,
     this: Option<usize>,
@@ -548,9 +549,9 @@ struct Resolve<'a> {
 impl MapScripts {
     /// The kinds of the conditions, then of the actions, that the rules package's mode runs,
     /// `packages/zero-hour/scripts/mode.rhai`, whose test finds each there.
-    pub(crate) const RUN: [RunKind; 229] = {
+    pub(crate) const RUN: [RunKind; 234] = {
         use ParamType::{
-            Angle, Boolean, Boundary, CommandButton, CommandButtonAbility,
+            Angle, AttackPrioritySet, Boolean, Boundary, CommandButton, CommandButtonAbility,
             CommandButtonAllAbilities, Comparison, Counter, Dialog, Flag, Int, KindOfParam,
             LeftOrRight, Music, ObjectPanelFlag, ObjectStatus, ObjectType, ObjectTypeList, Point,
             RadarEventType, Real, Relation, RevealName, Science, ScienceAvailability, Script,
@@ -807,6 +808,20 @@ impl MapScripts {
             kind("team_guard_area", &[Team, TriggerArea]),
             kind("team_attack_area", &[Team, TriggerArea]),
             kind("named_attack_area", &[Unit, TriggerArea]),
+            kind(
+                "set_attack_priority_thing",
+                &[AttackPrioritySet, ObjectType, Int],
+            ),
+            kind(
+                "set_attack_priority_kind_of",
+                &[AttackPrioritySet, KindOfParam, Int],
+            ),
+            kind("set_default_attack_priority", &[AttackPrioritySet, Int]),
+            kind("team_apply_attack_priority_set", &[Team, AttackPrioritySet]),
+            kind(
+                "named_apply_attack_priority_set",
+                &[Unit, AttackPrioritySet],
+            ),
             kind(Self::LISTS[0], &[ObjectTypeList, ObjectType]),
             kind(Self::LISTS[1], &[ObjectTypeList, ObjectType]),
             kind(Self::BUTTONS[0], &[CommandButton, ObjectType]),
@@ -947,6 +962,12 @@ impl MapScripts {
     /// The action that shows a caption.
     const CAPTION: &str = "show_military_caption";
 
+    /// The most sets of target priorities the scripts name, as the script engine's
+    /// `MAX_ATTACK_PRIORITIES` holds after its default, the first (`ScriptEngine::findAttackInfo`);
+    /// one past them is -1, whose calls the mode skips, as the engine makes none past them
+    /// (04-capabilities/control.md, A unit may rank its targets by a set of priorities).
+    const PRIORITY_SETS: usize = 255;
+
     /// The action the mode runs for each of the camera's moves but a turn toward a unit, of one
     /// parameter, the change it makes (campaign.md, A scene's camera is converted to meters and
     /// degrees).
@@ -1067,6 +1088,8 @@ impl MapScripts {
             ("map_ai_checks", StateType::IntList),
             ("map_ai_skillsets", StateType::IntList),
             ("map_ai_points", StateType::IntList),
+            ("map_priority_sets", StateType::IntList),
+            ("map_priority_named", StateType::BoolList),
         ]
         .into_iter()
         .map(|(name, kind)| {
@@ -1293,6 +1316,7 @@ impl MapScripts {
             captions: BTreeMap::new(),
             buttons: BTreeMap::new(),
             sciences: BTreeMap::new(),
+            priority_sets: BTreeMap::new(),
             presses: BTreeMap::new(),
             copy: false,
             this: None,
@@ -1727,6 +1751,19 @@ impl MapScripts {
                 ParamType::Science => {
                     let next = resolve.sciences.len();
                     MapParam::Int(place(*resolve.sciences.entry(text).or_insert(next)))
+                }
+                // A set is one of its name in every copy, as the script engine keeps its sets by
+                // name alone (`ScriptEngine::findAttackInfo`).
+                ParamType::AttackPrioritySet => {
+                    let next = resolve.priority_sets.len();
+                    match resolve.priority_sets.get(text.as_str()) {
+                        Some(&at) => MapParam::Int(place(at)),
+                        None if next < Self::PRIORITY_SETS => {
+                            resolve.priority_sets.insert(text, next);
+                            MapParam::Int(place(next))
+                        }
+                        None => MapParam::Int(-1),
+                    }
                 }
                 ParamType::CommandButtonAbility
                 | ParamType::CommandButtonAllAbilities

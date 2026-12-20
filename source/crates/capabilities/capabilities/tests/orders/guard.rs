@@ -245,6 +245,26 @@ fn a_guard_of_air_targets_passes_over_a_ground_unit_for_a_flier() {
 }
 
 #[test]
+fn a_guard_ranks_its_enemies_by_its_set_of_priorities() {
+    // Of a set in which the dummies' type takes 0 and the rest 1, a guard passes over the enemy
+    // dummy at 2 m for an enemy of its own type at 3 m, both within the inner 4 m and out of the
+    // weapon's reach, so the idle scan takes neither (04-capabilities/control.md, A unit may rank
+    // its targets by a set of priorities).
+    let mut post = Post::place(true, true, &[(2, 0, 0)]);
+    let guard_type = *post.game.part::<UnitType>(post.guard);
+    let other = Spawn::of(guard_type, (3, 0, 0))
+        .team(Team::new(1))
+        .place(&mut post.game);
+    let set = PrioritySetId::from_int(0).unwrap();
+    Orders::load_priorities(&mut post.game, set, 1, &[(post.dummy, 0)]);
+    post.game.insert_parts(post.guard, TargetPriorities(set));
+    post.game.steps(1);
+    assert_eq!(post.target(), None);
+    post.order(&[post.guard], GuardTargets::All);
+    assert_eq!(post.target(), Some(other));
+}
+
+#[test]
 fn a_guard_drops_for_a_mode_of_none_or_a_still_unit_and_any_other_order() {
     let mut post = Post::place(false, true, &[]);
     post.order(&[post.guard], GuardTargets::All);

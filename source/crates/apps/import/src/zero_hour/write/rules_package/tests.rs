@@ -47,6 +47,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             start_money: &money,
             retaliation: None,
             guard: &ModeGuardPatch::default(),
+            priority: None,
             beacons: None,
             heals: &HealImport::default(),
             modifiers,
@@ -154,6 +155,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         start_money: &money,
         retaliation: Some(&patch),
         guard: &guard(ai).unwrap(),
+        priority: priority(Some(100.0)).unwrap().as_ref(),
         beacons: Some(&beacons),
         heals: &HealImport {
             struck: Some(names.struck.clone()),
@@ -180,6 +182,23 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         "{written}"
     );
     assert!(!none.contains("[guard]"), "{none}");
+    // The priorities' step of the file's modifier, 100; one of 0 or below, or of none, writes no
+    // `[target_priority]`, as `AI::findClosestEnemy` takes off no point for a modifier of 0, nor
+    // does a mode of none.
+    assert!(
+        written.contains("[target_priority]\nstep = \"100\"\n"),
+        "{written}"
+    );
+    assert_eq!(
+        [0.0, -5.0].map(|step| priority(Some(step)).unwrap()),
+        [None, None]
+    );
+    assert_eq!(priority(None).unwrap(), None);
+    assert!(matches!(
+        priority(Some(f32::INFINITY)),
+        Err(ZeroHourError::Priority)
+    ));
+    assert!(!none.contains("[target_priority]"), "{none}");
     // The beacons, of their unit type and their most; a mode of none writes no `[beacons]`.
     assert!(
         written.contains("[beacons]\nmost = 3\nunit = \"multiplayerbeacon\"\n"),

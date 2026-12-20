@@ -1731,6 +1731,7 @@ fn map_take(ctx, team, instance, id) {
     }
     this.ids.insert(this.starts[instance + 1], id);
     this.map_shift_starts(instance, 1);
+    this.map_prioritize(ctx, team, [id]);
     this.others[`${id}`] = true;
     this.kept_changed = true;
     this.map_overrides(ctx);
@@ -2824,6 +2825,50 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                     for unit in this.map_takers(ctx, map, params.at(0)) {
                         this.map_hold(ctx, unit, "script_unstealthed", !params.at(1));
                     }
+                }
+                // A type's priority, or each type's of a list as it stands, in a set of target
+                // priorities, which the call names, as a valid type creates it
+                // (`ScriptEngine::setPriorityThing`) (04-capabilities/control.md, A unit may rank
+                // its targets by a set of priorities). A set of -1, past those the script engine
+                // holds, takes no call, as `findAttackInfo` makes none past them.
+                "set_attack_priority_thing" => {
+                    let set = params.at(0);
+                    let types = if set < 0 { [] } else { this.map_types(ctx, map, params.at(1)) };
+                    for unit_type in types {
+                        ctx.set_target_priority(set, unit_type, params.at(2));
+                    }
+                    if !types.is_empty() {
+                        name_map_priority_set(ctx, set);
+                    }
+                }
+                // (`ScriptEngine::setPriorityKind`)
+                "set_attack_priority_kind_of" => {
+                    let set = params.at(0);
+                    let tag = params.at(1).get("tag");
+                    if set >= 0 && tag != () {
+                        ctx.set_tag_target_priority(set, tag, params.at(2));
+                    }
+                    if set >= 0 {
+                        name_map_priority_set(ctx, set);
+                    }
+                }
+                // (`ScriptEngine::setPriorityDefault`)
+                "set_default_attack_priority" => {
+                    let set = params.at(0);
+                    if set >= 0 {
+                        ctx.set_default_target_priority(set, params.at(1));
+                        name_map_priority_set(ctx, set);
+                    }
+                }
+                // (`ScriptActions::updateNamedAttackPrioritySet`)
+                "named_apply_attack_priority_set" => {
+                    let set = map_given_set(ctx, params.at(1));
+                    for unit in this.map_takers(ctx, map, params.at(0)) {
+                        ctx.give_target_priorities(unit.id, set);
+                    }
+                }
+                "team_apply_attack_priority_set" => {
+                    this.prioritize_map_team(ctx, params.at(0), params.at(1));
                 }
                 // Each unit of the team goes to the neutral side, unmanned, and leaves the team
                 // (`doTeamSetUnmanned`).
@@ -4017,6 +4062,7 @@ fn map_own(ctx, team) {
     let start = this.starts[instance];
     let len = this.starts[instance + 1] - start;
     if this.ids.extract(start, len) != units {
+        this.map_prioritize(ctx, team, units);
         this.ids.splice(start, len, units);
         this.map_shift_starts(instance, units.len() - len);
         this.kept_changed = true;
@@ -4439,8 +4485,10 @@ fn map_leave_instance(instance, kept) {
 }
 
 // Puts the unit `made` holds, made this frame as `map_spawn` gives it, on the instance `instance`,
-// of the frame's run `this`, under the name `named` names unless `()`.
-fn map_join(instance, made, named) {
+// of the frame's run `this`, under the name `named` names unless `()`, with its team's set of target
+// priorities.
+fn map_join(ctx, instance, made, named) {
+    this.map_prioritize(ctx, this.map_team_of(instance), [made.unit.id]);
     this.ids.insert(this.starts[instance + 1], made.unit.id);
     this.map_shift_starts(instance, 1);
     if named != () {
@@ -4505,7 +4553,7 @@ fn make_map_unit(ctx, map, named, of_type, team_named, at, angle) {
     }
     let unit = this.map_spawn(ctx, map, team, unit_type, at, angle);
     if unit != () {
-        this.map_join(this.map_instance_made(ctx, team), unit, named);
+        this.map_join(ctx, this.map_instance_made(ctx, team), unit, named);
     }
 }
 
@@ -4544,7 +4592,7 @@ fn reinforce_map_team(ctx, map, named, way) {
     if carrier != () {
         let transport = this.map_spawn(ctx, map, team, carrier, from, 0);
         if transport != () {
-            this.map_join(instance, transport, ());
+            this.map_join(ctx, instance, transport, ());
             transports.push(transport);
         }
     }
@@ -4587,7 +4635,7 @@ fn reinforce_map_team(ctx, map, named, way) {
                 if unit == () && this.ids.len() < 16383 {
                     let transport = this.map_spawn(ctx, map, team, carrier, from, 0);
                     if transport != () {
-                        this.map_join(instance, transport, ());
+                        this.map_join(ctx, instance, transport, ());
                         transports.push(transport);
                         unit = map_spawn_rider(ctx, [transport], unit_type);
                     }
@@ -4600,7 +4648,7 @@ fn reinforce_map_team(ctx, map, named, way) {
                 }
             }
             if unit != () {
-                this.map_join(instance, unit, ());
+                this.map_join(ctx, instance, unit, ());
                 if full {
                     holders.push(unit);
                 }
@@ -4716,6 +4764,65 @@ fn delete_map_team(ctx, named) {
     this.map_leave_instance(instance, made);
 }
 
+// Marks the set of target priorities `set` named, as a script that sets one of its priorities
+// creates it (`ScriptEngine::findAttackInfo`), so a team keeps it.
+fn name_map_priority_set(ctx, set) {
+    let names = ctx.state.map_priority_named;
+    if set < names.len() && names[set] {
+        return;
+    }
+    while names.len() <= set {
+        names.push(false);
+    }
+    names[set] = true;
+    ctx.state.map_priority_named = names;
+}
+
+// The set of target priorities a unit given the set `set` ranks by: the set, once a script named
+// it, else the mode's default, 255, past the 255 sets the import gives the map's names, which no
+// script names, as `ScriptEngine::getAttackInfo` gives the default info for a name of no set made
+// so far, -1 among them.
+fn map_given_set(ctx, set) {
+    let names = ctx.state.map_priority_named;
+    if set >= 0 && set < names.len() && names[set] { set } else { 255 }
+}
+
+// Gives each unit of the instance the param `named` names the set of target priorities `set`, of
+// the frame's run `this`, as `map_given_set` gives it, and, once a script named the set, each unit
+// that joins its team later, as `ScriptActions::updateTeamAttackPrioritySet` sets the team
+// prototype's (campaign.md, A team's set of attack priorities is its units'); nothing for a team of
+// none.
+fn prioritize_map_team(ctx, named, set) {
+    let instance = this.map_instance(ctx, named);
+    if instance == () {
+        return;
+    }
+    let given = map_given_set(ctx, set);
+    for at in this.starts[instance]..this.starts[instance + 1] {
+        ctx.give_target_priorities(this.ids[at], given);
+    }
+    if given == set {
+        let team = this.map_team_of(instance);
+        let sets = ctx.state.map_priority_sets;
+        while sets.len() <= team {
+            sets.push(0);
+        }
+        sets[team] = set + 1;
+        ctx.state.map_priority_sets = sets;
+    }
+}
+
+// Gives each unit of the ids `ids`, which join the map's team `team`, the set of target priorities
+// a script gave the team, as `Object::setTeam` takes its prototype's; nothing for a team of none.
+fn map_prioritize(ctx, team, ids) {
+    let sets = ctx.state.map_priority_sets;
+    if team < sets.len() && sets[team] > 0 {
+        for id in ids {
+            ctx.give_target_priorities(id, sets[team] - 1);
+        }
+    }
+}
+
 // The units of the team `from` names join the team `into` names, of the frame's run `this`, and
 // its player, a unit of another player stopped, as `Object::onCapture` idles it, and the team
 // `into` names is set active: its first instance when `getTeamNamed` finds none, as `findTeam`
@@ -4748,6 +4855,7 @@ fn merge_map_teams(ctx, from, into) {
         this.map_leave_instance(source, []);
         this.ids.splice(this.starts[target + 1], 0, moved);
         this.map_shift_starts(target, len);
+        this.map_prioritize(ctx, team, moved);
     }
     this.map_activate(target);
 }

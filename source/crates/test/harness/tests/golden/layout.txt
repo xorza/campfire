@@ -1,4 +1,4 @@
-data_version 219
+data_version 220
 abilities.scripted_casts 0b2cfc0e80c51bb9
 actions.player_bars 03bd87b5ec7fc232
 actions.player_cooldowns e392c93f37f118db
@@ -98,7 +98,9 @@ orders.held_order 480418b7396f9b99
 orders.hunt 9335b1a0abab0404
 orders.next_scan a53661197d67a547
 orders.next_think fd16837f474306ba
+orders.priority_sets a74003dbde04fe91
 orders.resetting 38f27f78ec03c9db
+orders.target_priorities 26a9c9f9e3d6b1cf
 orders.wander_about 6bef41c0a92d3857
 orders.wanders 38f27f78ec03c9db
 orders.waypoints aaeb5e3cec901301
@@ -185,6 +187,7 @@ units.pace 4aba2b53627fb03f
 units.play_area 66263afa2af20188
 units.relations 2a97661a2655f39d
 units.remains e35d323879f1fee1
+units.rider_types 8a897614dd73d497
 units.seeing_rider 38f27f78ec03c9db
 units.seen_by 3fea01bd71fc6811
 units.spawn_of d0b47ccd9c60474c

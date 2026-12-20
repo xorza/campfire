@@ -54,6 +54,8 @@ pub enum OrdersRefusal {
     NotAnEnemy,
     /// An attack order on a target none of the unit's weapons selects.
     NoAttack,
+    /// A set of target priorities past the 256 a match holds.
+    NoPrioritySet,
 }
 
 impl CapabilityRefusal for OrdersRefusal {
@@ -64,6 +66,7 @@ impl CapabilityRefusal for OrdersRefusal {
         match self {
             Self::NotAnEnemy => "target is not a living enemy",
             Self::NoAttack => "unit has no attack for the target",
+            Self::NoPrioritySet => "a set of target priorities is 0 to 255",
         }
     }
 }

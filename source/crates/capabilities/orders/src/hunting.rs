@@ -16,23 +16,25 @@ use campfire_vision::{ByVision, SeenTargets};
 use crate::acquire::Acquire;
 use crate::hunt::Hunt;
 use crate::hunt_book::HuntBook;
+use crate::priority_book::PriorityBook;
+use crate::priority_sets::PrioritySets;
+use crate::ranking::{RankedTypes, RankedUnit, Ranking, TargetRank};
+use crate::target_priorities::TargetPriorities;
 
 /// The hunts of the units that keep one (04-capabilities/control.md, A hunt seeks the nearest
 /// enemy anywhere).
 #[derive(Debug)]
 pub struct Hunting;
 
-/// A unit a hunt may take: how far its center lies from the hunter on the ground plane, squared, in
-/// bits, and its stable id, which orders two at one distance.
-type Candidate = (u128, StableId);
-
 impl Hunting {
     /// Runs each hunt due this tick: a hunter with no action under way but its attack takes as its
-    /// attack target the nearest unit to it on the ground plane, anywhere on the map, that a filter
-    /// of its type's scan selects and a weapon of it selects, seen or not but a hidden one its team
-    /// does not see, the lower stable id at one distance, or none when none is, so it turns to a
-    /// nearer victim and leaves one that hid, as Zero Hour's `AIHuntState` sets its goal to
-    /// `findClosestEnemy` of no range and no line of sight each scan; then it seeks again the
+    /// attack target the unit anywhere on the map that a filter of its type's scan selects and a
+    /// weapon of it selects, seen or not but a hidden one its team does not see, the best as its
+    /// set of priorities ranks them by their distance to it on the ground plane, the nearest for a
+    /// unit of none, the lower stable id at one distance, or none when none is, so it turns to a
+    /// better victim and leaves one that hid, as Zero Hour's `AIHuntState` sets its goal to
+    /// `findClosestEnemy` of no range and no line of sight each scan (04-capabilities/control.md, A
+    /// unit may rank its targets by a set of priorities); then it seeks again the
     /// mode's period later. A hunt of a region takes only what stands within it, and ends at a seek
     /// that finds none, as `AIAttackAreaState` does. A unit that died since the last run drops its hunt.
     pub(super) fn seek(
@@ -47,13 +49,18 @@ impl Hunting {
             SeenTargets<'_, '_, ByVision>,
             UnitsNear<'_>,
         ),
+        (sets, priorities, types): (
+            Res<'_, PrioritySets>,
+            Res<'_, PriorityBook>,
+            RankedTypes<'_, '_>,
+        ),
         mut units: Query<
             '_,
             '_,
             (
                 (&Position, &Team, &UnitType, &mut Hunt),
                 (&ActionSlots, &mut ActionProgress),
-                Option<&UnitTags>,
+                (Option<&UnitTags>, Option<&TargetPriorities>),
             ),
             Without<Dead>,
         >,
@@ -78,12 +85,16 @@ impl Hunting {
             seen: &seen,
             near: &near,
             tags: &tags,
+            types: &types,
         };
         taken.clear();
         index.take_due(now, &mut taken);
         for &DueUnit { id, entity } in &*taken {
-            let Ok(((position, &team, &unit_type, mut hunt), (slots, mut progress), holder)) =
-                units.get_mut(entity)
+            let Ok((
+                (position, &team, &unit_type, mut hunt),
+                (slots, mut progress),
+                (holder, held),
+            )) = units.get_mut(entity)
             else {
                 continue;
             };
@@ -108,8 +119,9 @@ impl Hunting {
                     scan,
                     slots,
                     holder: holder.map_or(TagSet::NONE, |tags| tags.tags),
+                    ranking: Ranking::of(held, &sets, &priorities),
                 };
-                world.nearest(seek)
+                world.best(seek)
             });
             if found.is_none() && within.is_some() {
                 hunt.set_if_neq(Hunt::NONE);
@@ -134,9 +146,11 @@ struct Seek<'a> {
     scan: &'a Acquire,
     slots: &'a ActionSlots,
     holder: TagSet,
+    ranking: Ranking<'a>,
 }
 
-/// What a hunter looks over: the units, where they stand, which its team sees, and which hide.
+/// What a hunter looks over: the units, where they stand, which its team sees, which hide, and
+/// their types.
 #[derive(Debug, Clone, Copy)]
 struct Hunted<'a, 'w, 's> {
     actions: &'a ActionBook,
@@ -144,20 +158,22 @@ struct Hunted<'a, 'w, 's> {
     seen: &'a SeenTargets<'w, 's, ByVision>,
     near: &'a UnitsNear<'w>,
     tags: &'a Query<'w, 's, &'static UnitTags, Without<Dead>>,
+    types: &'a RankedTypes<'w, 's>,
 }
 
 impl Hunted<'_, '_, '_> {
-    /// The nearest unit to the hunter of `seek` that it takes, the lower stable id at one
-    /// distance.
-    fn nearest(self, seek: Seek<'_>) -> Option<StableId> {
+    /// The unit the hunter of `seek` takes, the best as its ranking ranks them by their distance to
+    /// it on the ground plane, the lower stable id at one distance.
+    fn best(self, seek: Seek<'_>) -> Option<StableId> {
         let Self {
             actions,
             targets,
             seen,
             near,
             tags,
+            types,
         } = self;
-        let mut nearest: Option<Candidate> = None;
+        let mut best: Option<TargetRank> = None;
         let (from, reach) = (seek.within).map_or((seek.at, Num::MAX), |region| {
             (region.center(), region.radius())
         });
@@ -174,9 +190,15 @@ impl Hunted<'_, '_, '_> {
             if !within || !seek.scan.targets.selects(relation, unit.tags) {
                 return ControlFlow::Continue(());
             }
-            let distance = Vec3::ground_offset(seek.at, unit.position).length_squared_bits();
-            let candidate = (distance, other);
-            if nearest.is_some_and(|best| candidate >= best) {
+            let ranked = RankedUnit {
+                id: other,
+                entity: entry.key,
+                distance: Vec3::ground_offset(seek.at, unit.position).length_squared_bits(),
+            };
+            let Some(candidate) = seek.ranking.rank(ranked, types) else {
+                return ControlFlow::Continue(());
+            };
+            if best.is_some_and(|best| candidate >= best) {
                 return ControlFlow::Continue(());
             }
             let hidden = (tags.get(entry.key)).is_ok_and(|tags| tags.properties.is_hidden());
@@ -189,10 +211,10 @@ impl Hunted<'_, '_, '_> {
                 .next()
                 .is_some();
             if selects {
-                nearest = Some(candidate);
+                best = Some(candidate);
             }
             ControlFlow::Continue(())
         });
-        nearest.map(|(_, target)| target)
+        best.map(|best| best.id)
     }
 }

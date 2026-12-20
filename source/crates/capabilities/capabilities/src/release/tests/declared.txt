@@ -89,6 +89,7 @@ part BodyUnit Inventory
 part BodyUnit UseGroup
 part BodyUnit Riders
 part BodyUnit FiringRiders
+part BodyUnit RiderTypes
 part UnitEntity Pickup
 part BodyUnit Boarding
 part BodyUnit NextTurn<Acquire>
@@ -236,6 +237,7 @@ book interaction ById<UnitType, PickupSpec>
 book orders GuardBook
 book orders HuntBook
 book orders ById<UnitType, Acquire>
+book orders PriorityBook
 book orders RetaliationBook
 book orders ById<UnitType, Retaliate>
 book orders ById<UnitType, WanderData>

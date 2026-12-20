@@ -55,6 +55,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `find_visible` | `(of: Unit, position: Vector, radius: Num, filter: text)`, `filter` a filter | every role | core | since 1.0 | as `find`, of the units `of`'s team sees, every unit in a match with no vision; a bot's `of` is of its team's vision group |
 | `generate` | `(region)` | mode | core | planned | builds the map's region `region` through `on_generate` |
 | `give_item` | `(unit, id)` | every role of the sim | items | planned | gives `unit` the item `id`, in its first slot that takes it |
+| `give_target_priorities` | `(id: int, set: int)` | mode | orders | since 1.0 | the unit of the stable id `id`, one inside a container too, ranks its targets by the set of target priorities `set`; nothing for an id of no unit |
 | `grant` | `(unit: Unit, kind: text, ids: array)`, `kind` a slot kind | mode | abilities | since 1.0 | puts the actions `ids`, loadout entries the mode depends on, in the slot kind `kind` of `unit`, after its slots of that kind, at the kind's first rank |
 | `grant_perk` | `(player: Player, id: text)`, `id` a perk | mode | progression | since 1.0 | gives `player` the perk `id`, with no point and no requirement, and its modifier |
 | `heal` | `(unit: Unit, amount: Num)` | every role of the sim | combat | since 1.0 | heals `unit`'s life pool, times one plus its `heal_scale` stat |
@@ -113,6 +114,7 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `set_announcer` | `(speaks: bool)` | mode | core | since 1.0 | lets each player's announcer tell its events while `speaks`, as it does as the match starts |
 | `set_bounty_share` | `(player: Player, share: text)` | mode | core | since 1.0 | sets `player`'s share of the cost of each unit its units kill that a death pays, `share` the text of a decimal from 0 to 1, as a power raises it, of a mode of a `[bounty]` |
 | `set_cooldown` | `(unit: Unit, action: text, ms: ms)`, `action` an action | every role of the sim | abilities | since 1.0 | sets the cooldown of `unit`'s action `action`, of the package that names the script, to end `ms` from the call, rounded up to whole ticks, at the call for 0 |
+| `set_default_target_priority` | `(set: int, priority: int)` | mode | orders | since 1.0 | the units of each type the set of target priorities `set` names none of take `priority`, 1 until set |
 | `set_node_amount` | `(unit: Unit, amount: int)` | mode | production | since 1.0 | sets what the node `unit` holds to `amount`, a whole number from 0, as the call ends; nothing for a unit that is no node |
 | `set_out` | `(player: Player, out: bool)` | mode | core | since 1.0 | holds `player` out of play while `out`, as when every avatar it holds is dead |
 | `set_play_area` | `(corner: Vector, opposite: Vector)` | mode | core | since 1.0 | plays in the rectangle of the ground between two opposite corners within the map's bounds, in place of the map's `[play]`: no team sees past it, the minimap shows it, and each player's camera stays over it |
@@ -122,7 +124,9 @@ Generated from the script API's registry ([One source](06-script-api.md#one-sour
 | `set_score_shown` | `(player: Player, shown: bool)` | mode | core | since 1.0 | sets whether the match's end shows `player`'s score, as it does until a call leaves it out |
 | `set_sound_volume` | `(sound: text, volume: Num)`, `sound` a sound | mode | core | since 1.0 | sets the volume of each play of `sound`, one the mode declares, those playing and those to come, to `volume`, 0 or more, in place of its event's; at 0 none starts |
 | `set_stage` | `(change: map)` | mode | core | since 1.0 | changes how a scene stands on every player's screen by `change`, a table of what it turns on or off: `letterbox`, the view in a frame of 16 to 9 with the panels out of it, and `gray`, the world in shades of gray, off at the start, each over `ms`, at once without it; `input`, whether a player's clicks and keys do anything, `marks`, whether the marks over units show, and `sky`, whether the map's sky does, on at the start; `border`, whether the ground past the play area shows unshrouded, off at the start; `minimap`, whether the minimap may show, on at the start, and `minimap_forced`, whether it shows with no radar and past `minimap`, off at the start; `weather`, whether the map's weather falls, on at the start |
+| `set_tag_target_priority` | `(set: int, tag: text, priority: int)`, `tag` a tag | mode | orders | since 1.0 | the units of each type whose own tags hold `tag` take `priority` in the set of target priorities `set`, as `set_target_priority` gives a type's |
 | `set_tally_counting` | `(tally: text, counting: bool)`, `tally` a tally | mode | core | since 1.0 | sets whether `tally`, one of the mode's of units made, lost or killed, counts from now on, its count so far kept; one of gains fails the call |
+| `set_target_priority` | `(set: int, type: text, priority: int)`, `type` a unit type | mode | orders | since 1.0 | the units of `type` take `priority` in the set of target priorities `set`, from 0 to 255: a scan of a unit of the set takes the greatest priority, less a point each step of the mode's `[target_priority]` of its distance, but at least 1, never one of 0 |
 | `set_volume` | `(part: MixPart, volume: Num)`, `part` a `MixPart` | mode | core | since 1.0 | sets what the sounds of `part` play at to `volume`, 0 or more, times their own, 1 as the match starts |
 | `set_wreck_times` | `(stay_ms: int, sink_ms: int)` | mode | core | since 1.0 | each wreck thrown from now on that would stay a time of its look's stays `stay_ms`, then sinks for `sink_ms` and is gone, each 0 or more; a piece that goes as it rests keeps its own |
 | `shake` | `(strength: Num)` or `(strength: Num, at: Vector)` | mode | core | since 1.0 | shakes every player's view, as an effect's shake of `strength` world units does, at the place `at`, or whole wherever each player looks |
@@ -497,6 +501,7 @@ Each enum's module holds its members, and the function `named`, which gives the 
 | `items` | items | since 1.0 |
 | `guard` | orders | since 1.0 |
 | `hunt` | orders | since 1.0 |
+| `target_priority` | orders | since 1.0 |
 | `retaliation` | orders | since 1.0 |
 | `wander` | orders | since 1.0 |
 | `scatter` | orders | since 1.0 |
