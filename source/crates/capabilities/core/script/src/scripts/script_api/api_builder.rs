@@ -199,7 +199,7 @@ impl<'a> ApiBuilder<'a> {
             writable: false,
             status: Status::Runs(decl.since),
             output: Some(output),
-            types: types.iter().map(|&ty| vec![ty]).collect(),
+            types: ApiMember::bound_types(decl, types),
         });
     }
 

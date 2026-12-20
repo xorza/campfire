@@ -12,7 +12,6 @@ The issue log: every open problem of the project, under the step it waits for. T
 - **Client.** `MD_USA01`'s oil derrick shows four opaque white quads at its top now and then, as at tick 5400; whether they are the blinking lights of its model, drawn with no texture or no blend, is not known.
 - **Mode.** A frame of `MD_USA01`'s scripts runs 69,000 operations of `mode.rhai` on average over the whole mission and 244,568 at the most, about 10 ms and 36 ms of a server's tick of 33 ms by the rate measured at 203,616, as the frame tests each active script's conditions from Rhai; which of its work the engine could do, or a script skip, is not known.
 - **Navigation.** In `MD_USA03`, the crusaders the person's factory trains reach no ground east of the river at x ≈ 1170 m between z ≈ −2050 m and −2400 m: ordered to the tunnel at (1604, −1838), they stand on its west bank at (1015, −2185); whether the map has a crossing the import or the pathing grid drops is not known.
-- **Script.** The script API's reference joins the types a call's forms take at a place of their arguments across every form, so `add_modifier`'s forms of three arguments read `duration_ms: ms or map` and `given: ms or map`, where each takes one; a binding is not tied to the form it serves.
 
 ## Ready
 

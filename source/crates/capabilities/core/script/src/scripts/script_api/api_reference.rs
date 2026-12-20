@@ -69,11 +69,11 @@ impl ApiReference<'_> {
                     (MemberKind::Field | MemberKind::Value, false) => "read".to_owned(),
                     (MemberKind::Operator, _) => "operator".to_owned(),
                     (MemberKind::Call | MemberKind::Method, _) => {
-                        let typed = |(at, name): (usize, &&str)| member.typed_arg(at, name);
-                        let forms: Vec<_> = spec
-                            .forms
-                            .iter()
-                            .map(|form| {
+                        let forms: Vec<_> = (spec.forms.iter().enumerate())
+                            .map(|(at_form, form)| {
+                                let typed = |(at, name): (usize, &&str)| {
+                                    member.typed_arg(at_form, at, name)
+                                };
                                 let args: Vec<_> = form.iter().enumerate().map(typed).collect();
                                 format!("`({})`", args.join(", "))
                             })
