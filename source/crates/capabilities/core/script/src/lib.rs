@@ -20,7 +20,7 @@ pub use crate::scripts::arg_ctx::ArgCtx;
 pub use crate::scripts::budget_of::BudgetOf;
 pub use crate::scripts::budget_setup::BudgetSetup;
 pub use crate::scripts::call_extension::{CallExtension, CallParams, Commit};
-pub use crate::scripts::call_start::{ActionCast, CallStart, Purity, Spent};
+pub use crate::scripts::call_start::{ActionCast, CallStart, DrawsFrom, Purity, Spent};
 pub use crate::scripts::capability_refusal::CapabilityRefusal;
 pub use crate::scripts::core_api::CoreApi;
 pub use crate::scripts::ctx::{Ctx, Params};

@@ -40,6 +40,17 @@ pub struct CallStart {
     /// The player whose view the call reads, a bot's player slot's; none for a call of the sim's
     /// roles, which read the match whole.
     pub sight: Option<PlayerView>,
+    /// Whether it draws from the budget its role picks, or from none.
+    pub draws_from: DrawsFrom,
+}
+
+/// Whether a call draws from the budget its role picks, or from none, as a mode's event past its
+/// queue's bound does, so no queue waits past its bound (03-game-scripting.md, An event waits in
+/// the scripts that did not answer it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrawsFrom {
+    Budget,
+    Nothing,
 }
 
 /// A cast of `action` of `package` at `rank` by `caster`, of `allegiance` as it began.
@@ -89,6 +100,7 @@ impl CallStart {
             listed: None,
             now,
             sight: None,
+            draws_from: DrawsFrom::Budget,
         }
     }
 

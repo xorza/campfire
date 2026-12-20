@@ -80,6 +80,12 @@ impl ScriptId {
 /// and `debug` record their text in a debug build, for the host to log as `ScriptPrints`, and
 /// nothing in a release one; either way they change no state and count the same operations. A
 /// capability adds its script API through `engine_mut`.
+///
+/// A call holds at most 256 variables, its arguments among them, as Rhai keeps every frame's in
+/// one scope, and each within the bounds of a value: 16,384 array items of 16 bytes, 256 KiB;
+/// 16,384 map entries of at most 90 bytes, a key of 24 and a value of 16 at a B-tree's half fill,
+/// 1.4 MiB; 64 KiB of text. So a call's values take under 2 MiB each and 512 MiB together, but
+/// the text of the maps' keys, which Rhai counts toward no bound.
 #[derive(Debug)]
 pub struct ScriptHost {
     engine: Engine,

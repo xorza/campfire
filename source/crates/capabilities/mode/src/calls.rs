@@ -49,11 +49,11 @@ impl<'w> Calls<'_, 'w> {
         Arc::clone(&self.book)
     }
 
-    /// The mode's scripts as the batch's events are answered through them, of whose first event
-    /// `resume` of the scripts that define its hook answered it before.
-    pub(crate) fn mode_answer(&mut self, resume: u8) -> ModeAnswer<'_, 'w> {
+    /// The mode's scripts as the batch's events, of a queue of `waiting`, are answered through
+    /// them, of whose first event `resume` of the scripts that define its hook answered it before.
+    pub(crate) fn mode_answer(&mut self, resume: u8, waiting: usize) -> ModeAnswer<'_, 'w> {
         let scripts = &self.book.schema.scripts;
-        ModeAnswer::new(self.batch, scripts, self.now, resume)
+        ModeAnswer::new(self.batch, scripts, self.now, resume, waiting)
     }
 
     /// Runs the hook `H` with the arguments `args` gives, from the mode's budget, in each of the
@@ -88,7 +88,7 @@ impl<'w> Calls<'_, 'w> {
     where
         H::Args: Clone,
     {
-        self.mode_answer(0)
+        self.mode_answer(0, 1)
             .call_from::<H>(id, payer, |_| Some(args.clone()))
     }
 
@@ -100,7 +100,7 @@ impl<'w> Calls<'_, 'w> {
         place: ListPlace,
         args: impl Fn(&Ctx) -> H::Args,
     ) -> ControlFlow<()> {
-        self.mode_answer(0)
+        self.mode_answer(0, 1)
             .call_in::<H>(place, None, |ctx| Some(args(ctx)))
     }
 
