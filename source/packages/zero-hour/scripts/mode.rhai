@@ -583,12 +583,9 @@ fn run_map_scripts(ctx) {
     if data.get("ai") != () {
         learn_map_skills(ctx);
     }
-    // Its base each 2 s.
-    if run.frame % 60 == 0 {
-        let ai = data.get("ai");
-        if ai != () && ai.get("bases") != () {
-            run_map_bases(ctx, ai, run.frame);
-        }
+    let ai = data.get("ai");
+    if ai != () && ai.get("bases") != () {
+        run_map_bases(ctx, ai, run.frame);
     }
 }
 
@@ -680,9 +677,10 @@ fn start_map_ai(ctx, ai, teams) {
 // The memory of the build lists' `entries`, as `AIPlayer::newMap` leaves them: each entry's
 // building, the unit of its place standing at the start, else none; its builds left, -1 for no
 // end; the frame its building fell at, the frame it was ordered at and its builder, none; each
-// side's construction allowed. The mode plays each side of a list a bot holds, a mission's
-// computer side, whose bot has no start to play from (campaign.md, A side builds by its build
-// list).
+// side's construction allowed, and its base pass due and ready at frame 1, as its `AIPlayer`'s
+// `m_structureTimer` of 2 readies it and its `m_buildDelay` of 0 runs it then. The mode plays each
+// side of a list a bot holds, a mission's computer side, whose bot has no start to play from
+// (campaign.md, A side builds by its build list).
 fn start_map_bases(ctx, entries) {
     let memory = [];
     let played = [];
@@ -705,22 +703,82 @@ fn start_map_bases(ctx, entries) {
     let off = [];
     off.pad(ctx.players.len(), false);
     ctx.state.map_bases_off = off;
+    let next = [];
+    next.pad(ctx.players.len(), 1);
+    ctx.state.map_base_next = next;
+    ctx.state.map_base_ready = next;
 }
 
-// A pass of the bases of the map's sides the mode plays, of the build lists of `ai` at `frame`,
-// as each side's `AIPlayer` builds its base every 2 s (`doBaseBuilding`, `processBaseBuilding`)
-// (campaign.md, A side builds by its build list). Each entry of a list holds its building while its
-// player owns it, else one of its type or of its hole's within a build's reach of its point that
-// no entry holds, as an entry holds what it built and the GLA hole its building left; an entry
-// that held one and holds none waits the rebuild delay. Then, of each player that may build its
-// base, a site whose builder fell or stands idle is resumed by another (`aiResumeConstruction`),
-// and the first entry with builds left and no building is built by its nearest idle builder that
-// may build it, at the nearest place round its point where the build passes its placement, once a
-// pass, as `buildStructureWithDozer` takes `findDozer`'s; an entry ordered waits 30 s for its site.
+// Runs the base pass of the side of `owner`, one the mode plays, at the next frame of the map's
+// scripts it is ready at, as `AIPlayer::onStructureProduced` sets `m_buildDelay` to 0; and, as
+// `onUnitProduced` of a dozer sets `m_structureTimer` to 1 too, of `readies`, at the next frame,
+// ready then. Of a side whose base is barred, its frames left from the frame it is allowed again
+// (campaign.md, A side builds by its build list).
+fn map_base_soon(ctx, owner, readies) {
+    let next = ctx.state.map_base_next;
+    if owner == () || !owner.is_bot || owner.player_slot >= next.len() {
+        return;
+    }
+    let player = owner.player_slot;
+    let ready = ctx.state.map_base_ready;
+    let from = if ctx.state.map_bases_off[player] { 0 } else { ctx.state.map_frame };
+    if readies {
+        ready[player] = min(ready[player], from);
+        ctx.state.map_base_ready = ready;
+    }
+    next[player] = min(next[player], max(ready[player], from));
+    ctx.state.map_base_next = next;
+}
+
+// Bars `player`'s side from building its base or allows it again, by `barred`, of the frame's run
+// `this`, as `Player::setCanBuildBase`: its base pass and its readiness run only while it may, as
+// `AIPlayer::doBaseBuilding` counts them down, so each is kept as the frame it comes at while it
+// may, and as the frames it has left while not (campaign.md, A side builds by its build list).
+fn map_bases_paused(ctx, player, barred) {
+    let off = ctx.state.map_bases_off;
+    if player >= off.len() || off[player] == barred {
+        return;
+    }
+    off[player] = barred;
+    ctx.state.map_bases_off = off;
+    let next = ctx.state.map_base_next;
+    let ready = ctx.state.map_base_ready;
+    if barred {
+        next[player] = max(next[player] - this.frame, 0);
+        ready[player] = max(ready[player] - this.frame, 0);
+    } else {
+        next[player] = this.frame + next[player];
+        ready[player] = this.frame + ready[player];
+    }
+    ctx.state.map_base_next = next;
+    ctx.state.map_base_ready = ready;
+}
+
+// A pass of the bases of the map's sides the mode plays that may build theirs and whose pass is
+// due at `frame`, of the build lists of `ai`, as each side's `AIPlayer` builds its base
+// (`doBaseBuilding`, `processBaseBuilding`) (campaign.md, A side builds by its build list). Each
+// entry of a side's list holds its building while its player owns it, else one of its type or of
+// its hole's within a build's reach of its point that no entry holds, as an entry holds what it
+// built and the GLA hole its building left; an entry that held one and holds none waits the
+// rebuild delay. Then a site whose builder fell or stands idle is resumed by another
+// (`aiResumeConstruction`), and the first entry with builds left and no building is built by its
+// nearest idle builder that may build it, at the nearest place round its point where the build
+// passes its placement, once a pass, as `buildStructureWithDozer` takes `findDozer`'s; an entry
+// ordered waits 30 s for its site. A side that built is ready again, and due, after
+// `StructureSeconds`, cut by `StructuresWealthyRate` or `StructuresPoorRate` by its money, a frame at
+// least; any other, due 2 s on.
 fn run_map_bases(ctx, ai, frame) {
+    let off = ctx.state.map_bases_off;
+    let next = ctx.state.map_base_next;
+    let due = [];
+    for player in 0..next.len() {
+        due.push(!off[player] && frame >= next[player] && ctx.players[player].is_bot);
+    }
+    if !due.contains(true) {
+        return;
+    }
     let entries = ai.get("bases");
     let memory = ctx.state.map_bases;
-    let off = ctx.state.map_bases_off;
     let delay = ai.get("values").get("rebuild_delay_s") * 30;
     // The original wiggles a place within 10 cells of 10 (`buildStructureWithDozer`); an entry
     // takes a building within the corners of that grid.
@@ -731,7 +789,7 @@ fn run_map_bases(ctx, ai, frame) {
     let busy = #{};
     for at in 0..entries.len() {
         let builder = memory[at * 5 + 4];
-        if builder >= 0 {
+        if builder >= 0 && due[entries.at(at).get("player")] {
             let unit = ctx.unit(builder);
             if unit != () && unit.is_alive && !ctx.is_idle(unit) {
                 busy[`${builder}`] = true;
@@ -744,10 +802,10 @@ fn run_map_bases(ctx, ai, frame) {
     let needing = [];
     for at in 0..entries.len() {
         let player = entries.at(at).get("player");
-        let me = ctx.players[player];
-        if !me.is_bot {
+        if !due[player] {
             continue;
         }
+        let me = ctx.players[player];
         let key = `${player}`;
         if !(key in owned) {
             owned[key] = map_units_by_type(me.units);
@@ -802,7 +860,7 @@ fn run_map_bases(ctx, ai, frame) {
         let entry = entries.at(at);
         let player = entry.get("player");
         let key = `${player}`;
-        if !(key in owned) || off[player] {
+        if !(key in owned) {
             continue;
         }
         let mine = owned[key];
@@ -850,6 +908,28 @@ fn run_map_bases(ctx, ai, frame) {
         built[key] = true;
     }
     ctx.state.map_bases = memory;
+    let values = ai.get("values");
+    let ready = ctx.state.map_base_ready;
+    for player in 0..due.len() {
+        if !due[player] {
+            continue;
+        }
+        if `${player}` in built {
+            let frames = (values.get("structure_s") * 30).floor();
+            let money = ctx.players[player].resource("money");
+            if money < values.get("poor") {
+                frames = (frames / values.get("structures_poor_rate")).floor();
+            } else if money > values.get("wealthy") {
+                frames = (frames / values.get("structures_wealthy_rate")).floor();
+            }
+            ready[player] = frame + max(frames, 1);
+            next[player] = ready[player];
+        } else {
+            next[player] = frame + 60;
+        }
+    }
+    ctx.state.map_base_ready = ready;
+    ctx.state.map_base_next = next;
 }
 
 // `units` by their unit types.
@@ -892,11 +972,15 @@ fn map_base_builder(ctx, mine, action, point, busy) {
 // A unit a train made, `unit` of `producer`, which an order of a computer side's team may take, as
 // `AIPlayer::onUnitProduced` hands it out: kept for the next pass of the teams, while any is
 // queued, which runs while the queue holds a team, so none is kept past it; none of a producer
-// gone, as no order trains there any more. Its side's pass runs at the next frame.
+// gone, as no order trains there any more. Its side's pass runs at the next frame, and its base
+// pass too once a dozer comes out.
 fn on_unit_trained(ctx, unit, producer) {
     map_own_made(ctx, unit);
     if producer == () {
         return;
+    }
+    if unit.has_tag("dozer") {
+        map_base_soon(ctx, producer.owner, true);
     }
     map_ai_soon(ctx, producer.owner);
     if ctx.state.map_ai_queue.is_empty() {
@@ -908,10 +992,11 @@ fn on_unit_trained(ctx, unit, producer) {
     ctx.state.map_ai_trained = trained;
 }
 
-// A building `unit` completed, whose side's pass runs at the next frame, as
-// `AIPlayer::onStructureProduced` cuts its delay.
+// A building `unit` completed, whose side's pass runs at the next frame, and its base pass at the
+// next it is ready at, as `AIPlayer::onStructureProduced` cuts both delays.
 fn on_site_complete(ctx, unit) {
     map_own_made(ctx, unit);
+    map_base_soon(ctx, unit.owner, false);
     map_ai_soon(ctx, unit.owner);
 }
 
@@ -2810,11 +2895,9 @@ fn run_map_script(ctx, map, scripts, at, depth, step) {
                 // builds it, and its orders may build a structure (`Player::allowedToBuild`).
                 "player_enable_base_construction" | "player_disable_base_construction" => {
                     let at = params.at(0).get("player");
-                    let off = ctx.state.map_bases_off;
-                    if at != () && at < off.len() {
+                    if at != () && at < ctx.players.len() {
                         let barred = action.get("kind") == "player_disable_base_construction";
-                        off[at] = barred;
-                        ctx.state.map_bases_off = off;
+                        this.map_bases_paused(ctx, at, barred);
                         map_bar_making(ctx, ctx.players[at], "all:structure", barred);
                     }
                 }

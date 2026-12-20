@@ -18,4 +18,3 @@ The issue log: every open problem of the project, under the step it waits for. T
 
 ## Ready
 
-- **Zero Hour.** A computer side's base pass runs at each 2 s of the map's frames, where `AIPlayer::doBaseBuilding` runs it 2 s after its last, and at once after a building of its side completes or a unit it trained comes out.

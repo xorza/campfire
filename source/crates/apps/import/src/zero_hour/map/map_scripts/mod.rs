@@ -1092,6 +1092,8 @@ impl MapScripts {
             ("map_tunnel_guards", StateType::IntList),
             ("map_bases", StateType::IntList),
             ("map_bases_off", StateType::BoolList),
+            ("map_base_next", StateType::IntList),
+            ("map_base_ready", StateType::IntList),
             ("map_units_on", StateType::BoolList),
             ("map_ai_next", StateType::IntList),
             ("map_ai_timer", StateType::IntList),

@@ -320,6 +320,12 @@ type = "int_list"
 [state.map_bases_off]
 type = "bool_list"
 
+[state.map_base_next]
+type = "int_list"
+
+[state.map_base_ready]
+type = "int_list"
+
 [state.map_units_on]
 type = "bool_list"
 
