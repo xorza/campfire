@@ -435,9 +435,9 @@ fn internals_entries(manifest: &CargoManifest) -> &[String] {
     manifest.feature("internals").unwrap_or_default()
 }
 
-/// What breaks the rule of the `internals` feature, by crate: a test build turns it on through
-/// the dev-dependencies alone, so the code a test or a bench reaches has one gate,
-/// `feature = "internals"`. A crate with the feature dev-depends on itself with it, and its
+/// What breaks the rule of the `internals` feature, by crate: every build task turns every
+/// feature on, so the code a test or a bench reaches has one gate, `feature = "internals"`, and a
+/// crate's own feature is on in its tests' build (02-engine-core.md, One test feature). A crate's
 /// feature turns on the feature of each dependency that has it; each dev-dependency on a crate
 /// with it turns it on, as a test of one crate uses another's helpers; and no crate has a `bench`
 /// feature beside it, nor a dev-dependency on a dependency whose `internals` its own turns on
@@ -478,18 +478,13 @@ fn internals_problems(manifests: &[Crate]) -> Vec<String> {
                 ));
             }
         }
-        let itself = manifest
-            .dev_dependencies()
-            .any(|(other, dependency)| other == name && dependency.turns_internals_on());
-        if own && !itself {
-            problems.push(format!("{name} dev-depends on itself with no internals"));
-        }
     }
     problems
 }
 
-/// The crates whose `internals` the build of `name`'s tests turns on: each dependency of any kind
-/// that turns it on, and each crate whose `internals` one of those passes it on to. A weak entry,
+/// The crates whose `internals` the build of `name`'s tests turns on: the crate's own, which every
+/// build task turns on with every feature, each dependency of any kind that turns it on, and each
+/// crate whose `internals` one of those passes it on to. A weak entry,
 /// `x?/internals`, counts for none, as it holds only where another feature turns `x` on.
 fn internals_on(manifests: &[Crate], name: &str) -> Vec<String> {
     let manifest = |crate_name: &str| {
@@ -499,10 +494,15 @@ fn internals_on(manifests: &[Crate], name: &str) -> Vec<String> {
             .map(|krate| &krate.manifest)
     };
     let own = manifest(name).unwrap();
-    let mut on: Vec<String> = (own.dependencies())
-        .chain(own.dev_dependencies())
-        .filter(|(_, dependency)| dependency.turns_internals_on())
-        .map(|(other, _)| other.to_owned())
+    let itself = own.feature("internals").map(|_| name.to_owned());
+    let mut on: Vec<String> = itself
+        .into_iter()
+        .chain(
+            (own.dependencies())
+                .chain(own.dev_dependencies())
+                .filter(|(_, dependency)| dependency.turns_internals_on())
+                .map(|(other, _)| other.to_owned()),
+        )
         .collect();
     let mut at = 0;
     while let Some(next) = on.get(at) {
@@ -614,8 +614,8 @@ pub(crate) fn a_test_build_turns_internals_on_and_code_has_one_gate_for_it(works
 
 #[test]
 fn the_internals_rule_names_each_crate_that_breaks_it() {
-    // `a` has the feature and no dev-dependency on itself, and dev-depends on `b` and `c`; `b` has
-    // it on itself, and on `a` without it, and a `bench` feature beside it; `c` has none, and
+    // `a` has the feature, and dev-depends on `b` and `c`; `b` has it, dev-depends on `a` without
+    // it, and has a `bench` feature beside it; `c` has none, and
     // dev-depends on `b`, its dependency, with it. `d` has the feature, leaves its dependency
     // `b`'s off, and dev-depends on it, on `c` and on `campfire-store`. `e` depends on `c` and
     // turns `c`'s on through its own, so its dev-dependency on `c` turns on nothing new.
@@ -628,7 +628,7 @@ fn the_internals_rule_names_each_crate_that_breaks_it() {
             "b",
             concat!(
                 "[features]\ninternals = []\nbench = []\n\n[dev-dependencies]\n",
-                "a.workspace = true\nb = { workspace = true, features = [\"internals\"] }\n"
+                "a.workspace = true\n"
             ),
         ),
         (
@@ -645,7 +645,6 @@ fn the_internals_rule_names_each_crate_that_breaks_it() {
                 "[dependencies]\nb.workspace = true\n\n[dev-dependencies]\n",
                 "b = { workspace = true, features = [\"internals\"] }\nc.workspace = true\n",
                 "campfire-store = { workspace = true, features = [\"internals\"] }\n",
-                "d = { workspace = true, features = [\"internals\"] }\n"
             ),
         ),
         (
@@ -653,7 +652,6 @@ fn the_internals_rule_names_each_crate_that_breaks_it() {
             concat!(
                 "[features]\ninternals = [\"c/internals\"]\n\n[dependencies]\nc.workspace = true\n\n",
                 "[dev-dependencies]\nc = { workspace = true, features = [\"internals\"] }\n",
-                "e = { workspace = true, features = [\"internals\"] }\n"
             ),
         ),
     ]
@@ -673,13 +671,12 @@ fn the_internals_rule_names_each_crate_that_breaks_it() {
     assert_eq!(internals_read_off(&crates, "d", &on, &weak), ["c"]);
     assert_eq!(
         internals_on(&crates, "d"),
-        ["b", "campfire-store", "d", "a"]
+        ["d", "b", "campfire-store", "a"]
     );
     assert_eq!(
         internals_problems(&crates),
         [
             "a dev-depends on b with no internals",
-            "a dev-depends on itself with no internals",
             "b has a bench feature",
             "b dev-depends on a with no internals",
             "d's internals leaves b's off",
@@ -721,7 +718,7 @@ fn tests_only_optional<'a>(
 }
 
 /// The dev-dependencies of `manifest` that `code`, the crates all its crate's code names, holds
-/// none of, the crate itself aside, which a crate lists to turn its own `internals` on.
+/// none of.
 fn unnamed_dev_dependencies<'a>(
     manifest: &'a CargoManifest,
     code: &BTreeSet<String>,
@@ -729,7 +726,7 @@ fn unnamed_dev_dependencies<'a>(
     manifest
         .dev_dependencies()
         .map(|(name, _)| name)
-        .filter(|name| *name != manifest.name() && !NamedCrates::names(code, name))
+        .filter(|name| !NamedCrates::names(code, name))
         .collect()
 }
 
@@ -746,11 +743,11 @@ pub(crate) fn a_dev_dependency_is_named_by_its_crates_code(workspace: &Workspace
 }
 
 #[test]
-fn an_unnamed_dev_dependency_is_found_and_the_crates_own_is_not() {
-    // A dev-dependency no code names is found, and one only a comment names; the crate's own
-    // entry, which turns its `internals` on, and one a test names are not.
+fn an_unnamed_dev_dependency_is_found() {
+    // A dev-dependency no code names is found, and one only a comment names; one a test names is
+    // not.
     let manifest = CargoManifest::parse(
-        "[package]\nname = \"a\"\n\n[dev-dependencies]\na = { workspace = true, features = [\"internals\"] }\nb.workspace = true\nc-d.workspace = true\n",
+        "[package]\nname = \"a\"\n\n[dev-dependencies]\nb.workspace = true\nc-d.workspace = true\n",
     );
     let file = SourceFile::new(
         "src/a.rs",

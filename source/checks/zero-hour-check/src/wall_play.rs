@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use campfire_capabilities::Order;
+use campfire_common::Tick;
 use campfire_math::Num;
 use campfire_orders::OrdersDirective;
 use campfire_package::ModePackages;
@@ -15,19 +16,17 @@ const CRUSADER: &str = "americatankcrusader";
 /// America's slot in the play's match.
 const AMERICA: u32 = 0;
 
-/// The wall the Crusader fells, the arch its script kills, and the wall its script damages, by
-/// their names on the map.
-const FELLED: &str = "Wall 02";
+/// The wall the Crusader fires at, and the arch the map's scripts kill as it falls, by their names
+/// on the map.
+const WALL: &str = "Wall 02";
 const ARCH: &str = "Arch 1-2";
-const NEIGHBOUR: &str = "Wall 03";
 
-/// The most ticks the play runs past the wall's fall, past the tick the scripts' kill lands in.
-const AFTER_FALL: u64 = 3;
+/// The shots the Crusader fires at the wall.
+const SHOTS: usize = 4;
 
-/// The wall play on Fallen Empire (09-zero-hour.md, A map's scripts run as its mode's;
-/// 09-zero-hour.md, The civilians' scripts run twice): player 1, America, and player 2, GLA, each
-/// from its base start. America's Crusader fires at `FELLED` until it falls; the map's scripts
-/// then kill `ARCH` and damage `NEIGHBOUR` by 600, once of each of the civilian list's two runs.
+/// The wall play on Fallen Empire (campaign.md, A placed unit's state is its params): player 1,
+/// America, and player 2, GLA, each from its base start. America's Crusader fires at `WALL`, which
+/// the map places indestructible, so it stands whole, and `ARCH` with it.
 #[derive(Debug)]
 pub(crate) struct WallPlay;
 
@@ -48,23 +47,22 @@ impl WallPlay {
     fn steps(play: &mut MatchPlay<'_>, _: &ModePackages) -> Result<WallSteps, CheckFailure> {
         play.step();
         let crusader = play.first_owned(CRUSADER, AMERICA)?;
-        let felled = play.map_unit(FELLED)?;
+        let wall = play.map_unit(WALL)?;
         let arch = play.map_unit(ARCH)?;
-        let neighbour = play.map_unit(NEIGHBOUR)?;
-        let fire = OrdersDirective::ForceAttack { target: felled };
+        let ready = |play: &MatchPlay<'_>| -> Vec<Tick> {
+            let times = play.times(crusader).iter();
+            times.map(|time| time.ready_at).collect()
+        };
+        let mut before = ready(play);
+        let fire = OrdersDirective::ForceAttack { target: wall };
         play.order_as(AMERICA, &[Order::one(crusader, fire)]);
-        play.step_until("the wall's fall", |play| play.dead(felled))?;
-        let fall = play.tick().get();
-        let mut arch_ticks = None;
-        while play.tick().get() <= fall + AFTER_FALL {
-            if arch_ticks.is_none() && play.dead(arch) {
-                arch_ticks = Some(play.tick().get() - fall);
-            }
-            play.step();
+        for _ in 0..SHOTS {
+            play.step_until("a shot at the wall", |play| ready(play) != before)?;
+            before = ready(play);
         }
         Ok(WallSteps {
-            arch_ticks,
-            neighbour_life: play.life(neighbour).map(Num::floor),
+            wall_life: play.life(wall).map(Num::floor),
+            arch_stands: !play.dead(arch),
         })
     }
 }

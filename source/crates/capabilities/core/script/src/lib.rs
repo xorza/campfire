@@ -67,6 +67,7 @@ pub use crate::scripts::script_failures::{FailureText, ScriptFailure, ScriptFail
 pub use crate::scripts::script_lasting::ScriptLasting;
 pub use crate::scripts::script_limits::{LimitsError, ScriptLimits, ScriptLimitsData};
 pub use crate::scripts::script_memory::{MemoryRefusal, ScriptMemory};
+pub use crate::scripts::script_num::ScriptNum;
 pub use crate::scripts::script_position::ScriptPosition;
 pub use crate::scripts::script_role::{ParamScope, ScriptRole};
 pub use crate::scripts::script_text::ScriptText;
@@ -75,6 +76,7 @@ pub use crate::scripts::script_uses::{AppliedModifier, ScriptUse, ScriptUses};
 pub use crate::scripts::script_value::script_list::ScriptList;
 pub use crate::scripts::script_value::script_map::ScriptMap;
 pub use crate::scripts::script_value::{ScriptType, ScriptValue};
+pub use crate::scripts::script_wait::ScriptWait;
 pub use crate::scripts::script_window::ScriptWindow;
 pub use crate::scripts::script_work::{ScriptOperations, ScriptWork};
 pub use crate::scripts::scripts_world::ScriptsWorld;

@@ -1,5 +1,6 @@
 //! The idle scan of `orders` (04-capabilities/control.md, An idle unit scans for a target, as
-//! its type declares).
+//! its type declares; 04-capabilities/control.md, A unit may rank its targets by a set of
+//! priorities).
 
 use campfire_actions::ActionProgress;
 use campfire_actions::{ActionRange, ActionSlots, AttackAim, SlotKind, TurretMount};
@@ -15,7 +16,7 @@ use campfire_declarations::Role;
 use campfire_declarations::internals::BookLoad;
 use campfire_math::{Num, Vec3};
 use campfire_names::Filter;
-use campfire_orders::{AttackMove, Orders, OrdersDirective};
+use campfire_orders::{AttackMove, Orders, OrdersDirective, PrioritySetId, TargetPriorities};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{MatchRate, Position, SimComponent, StableId};
 use campfire_stats::Stats;
@@ -121,6 +122,71 @@ fn each_idle_unit_scans_in_its_turn_and_takes_the_nearest_target_in_reach() {
         [scene.target(first), scene.target(second)],
         [Some(tied), Some(near)]
     );
+}
+
+/// Which of its dummy and its tank a case's scan takes.
+#[derive(Debug, Clone, Copy)]
+enum Takes {
+    Dummy,
+    Tank,
+    Neither,
+}
+
+/// A scan ranks its targets by the set of priorities its unit holds, of reach 10 m and a point off
+/// each 2 m: of the set `0`, each dummy 5 and each tank 3, and of the set `1`, each tank 0 and the
+/// rest 2. Each scanner stands 100 m from the next, its targets on x, each scanning in its turn.
+/// With no set, the tank at 2 m over the dummy at 3 m, the nearer; with the set `0`, the dummy, 5 -
+/// ⌊3 / 2⌋ = 4 over 3 - ⌊2 / 2⌋ = 2; at 9 m and the tank at 1 m, the tank, 3 - 0 = 3 over
+/// 5 - 4 = 1; at 8 m and the tank at 7 m, the dummy, of the greater priority, both down to their
+/// least, 1; with the set `1`, the dummy at 6 m over the tank at 1 m, of priority 0, and nothing
+/// of a tank alone.
+#[test]
+fn a_scan_ranks_its_targets_by_its_set_of_priorities_less_a_point_a_step() {
+    let mut scene = Scene::armed(
+        orders_match(),
+        combatant(100, 10, 1, 30, 10),
+        &["enemies"],
+        None,
+    );
+    let tank = armed(&mut scene.game, still_target(100), None);
+    let [first, second] = [0, 1].map(|set| PrioritySetId::from_int(set).unwrap());
+    Orders::load_priorities(&mut scene.game, first, 1, &[(scene.dummy, 5), (tank, 3)]);
+    Orders::load_priorities(&mut scene.game, second, 2, &[(tank, 0)]);
+    Orders::load_priority_step(&mut scene.game, Num::int(2));
+    // Each case's set, where its dummy and its tank stand on x, and which it takes.
+    let cases = [
+        (None, Some(3), 2, Takes::Tank),
+        (Some(first), Some(3), 2, Takes::Dummy),
+        (Some(first), Some(9), 1, Takes::Tank),
+        (Some(first), Some(8), 7, Takes::Dummy),
+        (Some(second), Some(6), 1, Takes::Dummy),
+        (Some(second), None, 1, Takes::Neither),
+    ];
+    let mut placed = Vec::new();
+    for (at, (set, dummy, tank_at, takes)) in cases.into_iter().enumerate() {
+        let x = i32::try_from(at).unwrap() * 100;
+        let scanner = scene.scanner((x, 0, 0));
+        if let Some(set) = set {
+            scene.game.insert_parts(scanner, TargetPriorities(set));
+        }
+        let dummy = dummy.map(|meters| scene.dummy((x + meters, 0, 0), 1));
+        let tank = scene.spawn(tank, (x + tank_at, 0, 0), 1);
+        let taken = match takes {
+            Takes::Dummy => dummy,
+            Takes::Tank => Some(tank),
+            Takes::Neither => None,
+        };
+        placed.push((scanner, taken));
+    }
+    for _ in 0..3 {
+        scene.tick();
+    }
+    let taken: Vec<_> = placed
+        .iter()
+        .map(|&(scanner, _)| scene.target(scanner))
+        .collect();
+    let expected: Vec<_> = placed.iter().map(|&(_, taken)| taken).collect();
+    assert_eq!(taken, expected);
 }
 
 /// A scan takes what a filter selects and its team sees: of a neutral and an unseen hostile at

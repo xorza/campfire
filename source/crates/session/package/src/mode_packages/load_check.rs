@@ -213,6 +213,9 @@ impl<'a> LoadCheck<'a> {
         let base = self.base;
         let (data, mode) = (&base.data, &base.mode);
         text(mode, &data.name, &Place::Mode)?;
+        for caption in &data.captions {
+            text(mode, caption, &Place::Mode)?;
+        }
         for team in &base.manifest.teams {
             let Some(named) = data.teams.get(&team.name) else {
                 return Err(LoadProblem::UnnamedTeam(team.name.clone()));

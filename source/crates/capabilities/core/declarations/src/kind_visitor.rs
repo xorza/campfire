@@ -9,6 +9,6 @@ pub trait KindVisitor {
 
     /// `S`, the part of a state that an event starts and ends on an entity of the kind `K`, as
     /// `Dead` marks a death: it comes and goes by command after the entity spawned, where every
-    /// other part comes with the spawn and stays.
+    /// other part comes with the spawn and stays. A timed life is both: a type may give it.
     fn state<K: EntityKind, S: Component>(&mut self);
 }

@@ -2,11 +2,15 @@ use std::f32::consts::TAU;
 
 use bevy::asset::AssetPath;
 use bevy::ecs::entity::Entity;
+use bevy::ecs::query::{Allow, Changed};
 use bevy::ecs::resource::Resource;
+use bevy::ecs::system::{Query, Res, ResMut};
 use bevy::gltf::GltfAssetLabel;
 use bevy::math::{Affine3A, EulerRot, Quat, Vec3};
 use bevy::transform::components::Transform;
 use campfire_client_files::{Wreck, WreckGround, WreckLaunch, WreckList};
+use campfire_mode::MatchStage;
+use campfire_sim::{MatchRate, Unpredicted};
 use campfire_values::PackageIndex;
 
 use crate::view::float_num::FloatNum;
@@ -22,6 +26,16 @@ use crate::view::view_dice::ViewDice;
 pub(crate) struct WreckRun {
     pieces: Vec<WreckPiece>,
     rng: ViewDice,
+    /// How long a hulk thrown now stays and sinks, as the match's stage sets it, none for its
+    /// look's own.
+    times: Option<HulkTimes>,
+}
+
+/// How long a hulk stays, then how long it sinks before it is gone, in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct HulkTimes {
+    pub(crate) stay: f32,
+    pub(crate) sink: f32,
 }
 
 /// A look's wreck as the client throws it: the scenes of its models, one drawn for each piece,
@@ -76,7 +90,28 @@ impl WreckRun {
         Self {
             pieces: Vec::new(),
             rng: ViewDice::new(seed),
+            times: None,
         }
+    }
+
+    /// Follows how long the match's stage has a wreck stay and sink (02-engine-core.md, A scene may
+    /// time its wrecks).
+    pub(crate) fn follow_stage(
+        stages: Query<'_, '_, &MatchStage, (Changed<MatchStage>, Allow<Unpredicted>)>,
+        rate: Res<'_, MatchRate>,
+        mut run: ResMut<'_, Self>,
+    ) {
+        if let Ok(stage) = stages.single() {
+            run.set_times(stage.wrecks.map(|times| HulkTimes {
+                stay: rate.lasts(times.stay).as_secs_f32(),
+                sink: rate.lasts(times.sink).as_secs_f32(),
+            }));
+        }
+    }
+
+    /// Has each hulk thrown from now on stay and sink `times`, none for its look's own.
+    const fn set_times(&mut self, times: Option<HulkTimes>) {
+        self.times = times;
     }
 
     /// Throws one of `lists`, drawn at random, as `throw` throws it; none of no list.
@@ -157,7 +192,7 @@ impl WreckRun {
                     before,
                     age: 0.0,
                     stage: PieceStage::Moving,
-                    end: play.end,
+                    end: play.end.timed(self.times),
                 });
             }
         }
@@ -222,6 +257,22 @@ impl WreckPlay {
                 rate: wreck.sink.rate.float(),
                 gone: wreck.sink.gone.float(),
             },
+        }
+    }
+}
+
+impl WreckEnd {
+    /// The end of a piece thrown while a hulk has `times`: a hulk's of them, sinking at its own
+    /// rate from its life's end on, and debris' its own.
+    const fn timed(self, times: Option<HulkTimes>) -> Self {
+        match (self.life, times) {
+            (Some(_), Some(times)) => Self {
+                life: Some(times.stay),
+                delay: 0.0,
+                gone: times.sink,
+                ..self
+            },
+            _ => self,
         }
     }
 }

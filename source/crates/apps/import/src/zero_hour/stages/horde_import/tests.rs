@@ -67,7 +67,7 @@ Object Ghost
   KindOf = INFANTRY
   Behavior = HordeUpdate ModuleTag_01
     Radius = 30
-    KindOf = SELECTABLE
+    KindOf = DRAWABLE_ONLY
     Count = 5
   End
 End
@@ -139,7 +139,7 @@ fn a_horde_is_the_aura_of_its_presence_its_count_of_sources_and_the_reach_of_a_t
         modifiers,
         losses,
     } = hordes(1.5).unwrap();
-    // The Ghost's `SELECTABLE` no tag takes alike: its horde drops, counted, and the others stay.
+    // The Ghost's `DRAWABLE_ONLY` no tag takes alike: its horde drops, counted, and the others stay.
     assert_eq!(
         losses,
         [ImportLoss::Upgrade(Dropped::of(

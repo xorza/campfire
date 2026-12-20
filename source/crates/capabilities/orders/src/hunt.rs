@@ -6,30 +6,39 @@ use bevy_ecs::world::World;
 use campfire_common::Tick;
 use campfire_sim::{DueIndex, SimComponent, StableId, TimedKept, TimedProcess, TimedRuns};
 use campfire_states::{NotSent, Replication};
-use campfire_units::{Dead, UnitEntity};
+use campfire_units::{Dead, RegionBook, UnitEntity};
+use campfire_values::RegionId;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
 use crate::hunt_book::HuntBook;
 
-/// The hunt a unit with an idle scan keeps, a part of it from its spawn: none, or the tick it next
-/// seeks a target at, until another order (04-capabilities/control.md, A hunt seeks the nearest
+/// The hunt a unit with an idle scan keeps, a part of it from its spawn: none, or when and where it
+/// next seeks a target, until another order (04-capabilities/control.md, A hunt seeks the nearest
 /// enemy anywhere).
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Hunt(Option<Tick>);
+pub struct Hunt(Option<Seeking>);
+
+/// A hunt under way: the tick it next seeks a target at, and the region it keeps to, none for the
+/// whole map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seeking {
+    pub next: Tick,
+    pub region: Option<RegionId>,
+}
 
 impl Hunt {
     /// No hunt.
     pub const NONE: Self = Self(None);
 
-    /// A hunt that seeks first at `now`.
-    pub(crate) const fn at(now: Tick) -> Self {
-        Self(Some(now))
+    /// A hunt within `region`, or anywhere for none, that seeks next at `next`.
+    pub(crate) const fn at(next: Tick, region: Option<RegionId>) -> Self {
+        Self(Some(Seeking { next, region }))
     }
 
-    /// The tick it next seeks a target at; none for no hunt.
-    pub const fn next_seek(self) -> Option<Tick> {
+    /// What it seeks next; none for no hunt.
+    pub const fn seeking(self) -> Option<Seeking> {
         self.0
     }
 
@@ -57,7 +66,7 @@ impl TimedProcess for Hunt {
     type Books = ();
 
     fn due((): &(), (hunt, dead): (&Self, bool)) -> Option<Tick> {
-        hunt.0.filter(|_| !dead)
+        hunt.0.filter(|_| !dead).map(|seeking| seeking.next)
     }
 }
 
@@ -65,12 +74,15 @@ impl SimComponent for Hunt {
     const NAME: &'static str = "orders.hunt";
     type Host = UnitEntity;
 
-    // A unit hunts only in a mode that keeps hunts.
+    // A unit hunts only in a mode that keeps hunts, and within a region of the map.
     fn check(&self, world: &World, _: Entity) -> bool {
-        self.0.is_none()
-            || world
+        self.0.is_none_or(|seeking| {
+            let hunts = world
                 .get_resource::<HuntBook>()
-                .is_some_and(|book| book.0.is_some())
+                .is_some_and(|book| book.0.is_some());
+            let regions = world.resource::<RegionBook>();
+            hunts && (seeking.region).is_none_or(|region| regions.get(region).is_some())
+        })
     }
 }
 

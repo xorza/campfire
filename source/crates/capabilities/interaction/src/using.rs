@@ -8,6 +8,7 @@ use campfire_sim::{EntityIndex, StableId, Unpredicted};
 use campfire_units::{Dead, Life, Owner};
 use campfire_values::{ActionId, Relations, TagSet, Team, UnitTags, UnitType};
 
+use crate::Interaction;
 use crate::enter_spec::EnterSpec;
 use crate::rider_size::RiderSize;
 use crate::use_slot::UseSlot;
@@ -96,19 +97,21 @@ impl Using<'_, '_> {
     /// The entry of the living unit `container` by the living unit of `rider`: none when the
     /// container's type has no `enter`, the container's tags do not open it, the rider's no `uses`
     /// or no size, the container's riders' filters do not select the rider, the container is
-    /// another player's, or it heals and the rider is whole (04-capabilities/interaction.md, A
-    /// container may heal its riders whole). Whether the container takes it, its room among it, its
-    /// resolve tests (04-capabilities/interaction.md, An entry is an action of the container's;
-    /// 04-capabilities/interaction.md, A bunker is an entry a tag opens).
+    /// another player's and no empty building, or it heals and the rider is whole
+    /// (04-capabilities/interaction.md, A container may heal its riders whole). Whether the
+    /// container takes it, its room among it, its resolve tests (04-capabilities/interaction.md, An
+    /// entry is an action of the container's; 04-capabilities/interaction.md, A bunker is an entry
+    /// a tag opens).
     pub fn entry(&self, rider: Entity, container: StableId) -> Option<UnitUse> {
         let (&container_type, &container_team, held_by, container_tags) =
             self.objects.get(self.index.get(container)?).ok()?;
-        let spec = self.entries.get(container_type).filter(|spec| {
-            spec.opens(container_tags.map_or_else(TagSet::default, |tags| tags.tags))
-        })?;
+        let container_tags = container_tags.map_or_else(TagSet::default, |tags| tags.tags);
+        let spec = self.entries.get(container_type);
+        let spec = spec.filter(|spec| spec.opens(container_tags))?;
         let (&rider_type, &team, tags, held, owner, life) = self.users.get(rider).ok()?;
         let player = |owner: Option<&Owner>| owner.map(|owner| owner.player_slot());
-        if !spec.sides(player(held_by), player(owner)) || !spec.takes_life(life) {
+        let holding = container_tags.contains(Interaction::HOLDING.tag());
+        if !spec.sides(player(held_by), holding, player(owner)) || !spec.takes_life(life) {
             return None;
         }
         self.sizes.get(rider_type)?;

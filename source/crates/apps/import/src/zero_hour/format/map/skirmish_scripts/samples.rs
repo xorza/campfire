@@ -170,6 +170,7 @@ pub(crate) fn skirmish_scripts_of(sides: &[&[u8]]) -> Vec<u8> {
         text(&mut writer, "teamOnIdleScript", b"Inner"),
         text(&mut writer, "teamGenericScriptHook1", b"Hook"),
         writer.entry("teamIsAIRecruitable", 0, &[1]),
+        text(&mut writer, "teamHome", b"Base"),
         writer.entry("teamAggressiveness", 1, &2_i32.to_le_bytes()),
         writer.entry("teamInitialIdleFrames", 1, &60_i32.to_le_bytes()),
         writer.entry("teamDestroyedThreshold", 2, &0.5_f32.to_le_bytes()),

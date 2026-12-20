@@ -32,13 +32,19 @@ fn the_power_bar_is_the_game_datas_of_its_four_icons_or_none() {
 }
 
 #[test]
-fn a_disabled_unit_is_marked_dark_gray_over_a_second_and_stilled() {
+fn a_disabled_unit_is_marked_dark_gray_and_stilled_and_a_flashed_one_blinks() {
     // `DARK_GRAY_DISABLED_COLOR`, −0.5 on each channel, over the tint envelope's 30 frames.
     let names = RulesNames::default();
     let mark = GameWrite::disabled_mark(&names, None);
     assert_eq!(mark.tag, names.disabled);
-    assert_eq!(mark.tint, [Num::int(-1) / Num::int(2); 3]);
+    assert_eq!(mark.tint, MarkTint::Color([Num::int(-1) / Num::int(2); 3]));
     assert_eq!((mark.fade_ms, mark.stills, &mark.icon), (1000, true, &None));
+    assert_eq!(mark.blink_ms, None);
+    // A flash each 15 frames, gone in 4 of 30 a second: 133 ms.
+    let flash = GameWrite::flash_mark(MapScripts::FLASHES[0], MarkTint::Worn);
+    assert_eq!((flash.tag.as_str(), flash.tint), ("flash", MarkTint::Worn));
+    assert_eq!((flash.fade_ms, flash.blink_ms), (133, NonZeroU32::new(500)));
+    assert!(!flash.stills);
 }
 
 #[test]

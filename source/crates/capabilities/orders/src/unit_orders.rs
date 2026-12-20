@@ -5,19 +5,19 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
 use campfire_actions::{
-    ActionBook, ActionKind, ActionProgress, ActionSlots, ActionTarget, AttackAim, ProgressIndexes,
-    TargetTest, Targets,
+    ActionBook, ActionKind, ActionProgress, ActionSlots, ActionTarget, AttackAim, BarredOrder,
+    PlayerBars, ProgressIndexes, TargetTest, Targets, UnitCommand,
 };
 use campfire_common::Ticks;
 use campfire_declarations::{ById, Role, Scratch};
 use campfire_geometry::Metric;
 use campfire_math::{Num, Vec3};
 use campfire_navigation::{Altitude, PartyKey, Route};
-use campfire_players::{CommandSource, DroppedOrders, OrderedUnits, TickCommands};
+use campfire_players::{CommandSource, DroppedOrders, OrderedUnits, PlayerRows, TickCommands};
 use campfire_sim::{DueIndex, DueUnit, EntityIndex, Position, SimTick, UnitDues};
 use campfire_units::{
     AimOnly, Body, BuildTarget, Dead, Destination, FiringRider, FiringRiders, GroundPoint, MapBook,
-    MoveStep, Owner, TieDriver,
+    MoveStep, Owner, RegionBook, TieDriver,
 };
 use campfire_values::{TagSet, Team, UnitTags, UnitType};
 use campfire_vision::{SeenTargets, Sight, TeamSight};
@@ -27,6 +27,7 @@ use crate::attack_move::AttackMove;
 use crate::beacon_book::BeaconBook;
 use crate::beacons::{BeaconQueue, Beacons};
 use crate::formation::{Formation, FormationKey};
+use crate::guard::GuardSpan;
 use crate::guard_book::GuardBook;
 use crate::hunt_book::HuntBook;
 use crate::order_drop_cause::OrderDropCause;
@@ -35,6 +36,7 @@ use crate::orders_directive::OrdersDirective;
 use crate::resetting::Resetting;
 use crate::scatter_book::ScatterBook;
 use crate::unit_order::{HeldOrder, OrderDues, OrderedUnit, UnitOrder};
+use crate::wander_book::WanderBook;
 use crate::waypoints::Waypoints;
 
 /// The orders the tick's inputs give, in input order, each checked as a player's order needs, for
@@ -85,27 +87,32 @@ impl UnitOrders {
     /// (04-capabilities/combat.md, A forced attack regards its target as an enemy), a slot's action
     /// of a kind other than a cast, a train or a gather, a gather at no unit, a build of a slot
     /// that holds none, and a player's order whose unit target its player's vision group does not
-    /// see: a client can send anything. A move of a driver that walks not, or of a unit that aims only, is
-    /// an aim, alone. A use goes on to `interaction`, which drops one by a unit with no use slot or
-    /// that the object's users do not select. A move, an attack-move, a waypoint, a scatter or a
-    /// formation goes to the units that walk as a group, as `OrderGroup` orders it, a scatter of a
-    /// mode of no `[scatter]` to none. An attack of a container goes to each of its player's riders
-    /// that fire from it and whose weapons select its aim too, and to the container only when its
-    /// own do, as Zero Hour's `TransportAIUpdate` passes its attack to its riders
+    /// see: a client can send anything. A move of a driver that walks not, or of a unit that aims
+    /// only, is an aim, alone. A use goes on to `interaction`, which drops one by a unit with no
+    /// use slot or that the object's users do not select. A move, an attack-move, a waypoint, a
+    /// scatter or a formation goes to the units that walk as a group, as `OrderGroup` orders it, a
+    /// scatter of a mode of no `[scatter]` to none. An attack of a container goes to each of its
+    /// player's riders that fire from it and whose weapons select its aim too, and to the container
+    /// only when its own do, as Zero Hour's `TransportAIUpdate` passes its attack to its riders
     /// (04-capabilities/interaction.md, A container's attack is its riders'). A beacon's place goes
     /// to its player, whose beacons, standing and placed before in the tick, are fewer than the
     /// mode's most, and its removal to each of its units that holds the beacon's tag; a mode of no
     /// `[beacons]` drops both, and a match that computes no state places and removes none
-    /// (04-capabilities/control.md, Beacons). Each drop goes in `dropped`, with its cause.
+    /// (04-capabilities/control.md, Beacons). A player's order of an action or a command it is
+    /// barred from is dropped (04-capabilities/actions.md, A player may be barred from an action).
+    /// Each drop goes in `dropped`, with its cause.
     pub(super) fn check_player_orders<S: TeamSight>(
-        (tick, map, scatter, (guard, hunt), beacon): (
+        (tick, (map, regions), scatter, (guard, hunt, wander), beacon): (
             Res<'_, SimTick>,
-            Res<'_, MapBook>,
+            (Res<'_, MapBook>, Res<'_, RegionBook>),
             Res<'_, ScatterBook>,
-            (Res<'_, GuardBook>, Res<'_, HuntBook>),
+            (Res<'_, GuardBook>, Res<'_, HuntBook>, Res<'_, WanderBook>),
             Res<'_, BeaconBook>,
         ),
-        mut orders: TickCommands<'_, '_, OrdersDirective>,
+        (mut orders, bars): (
+            TickCommands<'_, '_, OrdersDirective>,
+            PlayerRows<'_, '_, PlayerBars>,
+        ),
         (book, scans, sights, index): (
             Res<'_, ActionBook>,
             Res<'_, ById<UnitType, Acquire>>,
@@ -165,6 +172,7 @@ impl UnitOrders {
                 dropped.refuse(None, OrderDropCause::NoUnit);
                 return;
             }
+            let player_bars = bars.of_player_slot(order.player_slot);
             let key = PartyKey::Order {
                 tick: now,
                 player_slot: order.player_slot,
@@ -198,7 +206,21 @@ impl UnitOrders {
             };
             if let Some(grouped) = grouped {
                 group.clear();
-                for (id, entity, (_, &at, walks, _, _, walking, _, _)) in controlled {
+                let attack_moves = matches!(
+                    grouped,
+                    GroupOrder::Walk {
+                        walk: GroupWalk::AttackMove,
+                        ..
+                    }
+                );
+                for (id, entity, (_, &at, walks, _, _, walking, &unit_type, _)) in controlled {
+                    let command = BarredOrder::Command(UnitCommand::AttackMove);
+                    if attack_moves
+                        && PlayerBars::refuse(player_bars, order.source, unit_type, command)
+                    {
+                        dropped.refuse(Some(id), OrderDropCause::Barred);
+                        continue;
+                    }
                     let (step, flies, body, formation, path) = walking;
                     // A move of a unit that walks not but drives the units tied to it, or of one
                     // its player commands only by aims, is an aim, alone, and any other order of
@@ -240,14 +262,34 @@ impl UnitOrders {
                 }
                 return;
             }
-            if matches!(order.directive, OrdersDirective::Guard { .. }) && guard.0.is_none() {
+            if S::PREDICTS && order.directive.is_servers() {
+                return;
+            }
+            let ruled = match order.directive {
+                OrdersDirective::Guard { .. } | OrdersDirective::GuardRegion { .. } => {
+                    guard.0.is_some()
+                }
+                OrdersDirective::Hunt | OrdersDirective::HuntRegion { .. } => hunt.0.is_some(),
+                OrdersDirective::Wander => wander.0.is_some(),
+                _ => true,
+            };
+            if !ruled {
                 dropped.refuse(None, OrderDropCause::NoRule);
                 return;
             }
-            if order.directive == OrdersDirective::Hunt && hunt.0.is_none() {
-                dropped.refuse(None, OrderDropCause::NoRule);
-                return;
-            }
+            // A client can send a region past the map's.
+            let region = match order.directive {
+                OrdersDirective::GuardRegion { region, .. }
+                | OrdersDirective::HuntRegion { region } => {
+                    let region = regions.get(region);
+                    if region.is_none() {
+                        dropped.refuse(None, OrderDropCause::NoRegion);
+                        return;
+                    }
+                    region
+                }
+                _ => None,
+            };
             // A guard's ranges scale its type's sight, which every role's books hold.
             let sighted = |unit_type| {
                 sights
@@ -276,6 +318,22 @@ impl UnitOrders {
                     order.source == CommandSource::Mode
                         || team.is_some_and(|&team| visible.sees(team, target))
                 };
+                let ordered = match order.directive {
+                    OrdersDirective::Slot { slot, .. } | OrdersDirective::Build { slot, .. } => {
+                        let held = slots.and_then(|slots| slots.slot(slot));
+                        held.and_then(|held| held.action).map(BarredOrder::Action)
+                    }
+                    OrdersDirective::Guard { .. } | OrdersDirective::GuardRegion { .. } => {
+                        Some(BarredOrder::Command(UnitCommand::Guard))
+                    }
+                    _ => None,
+                };
+                if ordered.is_some_and(|ordered| {
+                    PlayerBars::refuse(player_bars, order.source, unit_type, ordered)
+                }) {
+                    dropped.refuse(Some(id), OrderDropCause::Barred);
+                    continue;
+                }
                 let holder = tags.map_or(TagSet::NONE, |tags| tags.tags);
                 if order.directive == OrdersDirective::RemoveBeacon {
                     match beacons.as_deref_mut() {
@@ -326,6 +384,31 @@ impl UnitOrders {
                         (false, true, false) => Err(OrderDropCause::Hidden),
                         (false, true, true) => Ok(UnitOrder::Attack { aim }),
                     }
+                };
+                let guards = |[x, z]: [Num; 2], targets, span| {
+                    match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
+                        (false, _) => Err(OrderDropCause::NoWalker),
+                        // With no target to ever take, its guard is the walk to its point
+                        // (04-capabilities/control.md, A guard that can take nothing walks to its
+                        // point).
+                        (true, false) => Ok(UnitOrder::Move {
+                            x,
+                            z,
+                            party: None,
+                            pace: None,
+                        }),
+                        (true, true) => Ok(UnitOrder::Guard {
+                            x,
+                            z,
+                            targets,
+                            span,
+                        }),
+                    }
+                };
+                let hunts = |region| match (walks, scans.get(unit_type).is_some()) {
+                    (false, _) => Err(OrderDropCause::NoWalker),
+                    (true, false) => Err(OrderDropCause::NoScan),
+                    (true, true) => Ok(UnitOrder::Hunt { region }),
                 };
                 let unit_order = match order.directive {
                     OrdersDirective::Attack { target } => attack(AttackAim::Enemy(target)),
@@ -383,29 +466,19 @@ impl UnitOrders {
                     OrdersDirective::Guard {
                         at: GroundPoint { x, z },
                         targets,
-                    } => match (walks, scans.get(unit_type).is_some() && sighted(unit_type)) {
-                        (false, _) => Err(OrderDropCause::NoWalker),
-                        // With no target to ever take, its guard is the walk to its point
-                        // (04-capabilities/control.md, A guard that can take nothing walks to its
-                        // point).
-                        (true, false) => Ok(UnitOrder::Move {
-                            x,
-                            z,
-                            party: None,
-                            pace: None,
-                        }),
-                        (true, true) => Ok(UnitOrder::Guard {
-                            x,
-                            z,
-                            targets,
-                            sweep: None,
-                        }),
-                    },
-                    OrdersDirective::Hunt => match (walks, scans.get(unit_type).is_some()) {
-                        (false, _) => Err(OrderDropCause::NoWalker),
-                        (true, false) => Err(OrderDropCause::NoScan),
-                        (true, true) => Ok(UnitOrder::Hunt),
-                    },
+                    } => guards([x, z], targets, GuardSpan::Ranges),
+                    OrdersDirective::GuardRegion {
+                        region: id,
+                        targets,
+                    } => {
+                        let middle = region.expect("the region was checked").center();
+                        guards([middle.x, middle.z], targets, GuardSpan::Region(id))
+                    }
+                    OrdersDirective::Hunt => hunts(None),
+                    OrdersDirective::HuntRegion { region } => hunts(Some(region)),
+                    OrdersDirective::Wander => walks
+                        .then_some(UnitOrder::Wander)
+                        .ok_or(OrderDropCause::NoWalker),
                     OrdersDirective::Use { target } => sees(target)
                         .then_some(UnitOrder::Use { target })
                         .ok_or(OrderDropCause::Hidden),

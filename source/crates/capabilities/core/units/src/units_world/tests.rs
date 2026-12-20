@@ -130,4 +130,10 @@ fn a_unit_leaves_through_each_capability_s_callback_then_goes() {
         assert_eq!(unit.get::<Owner>().copied(), owner);
         assert_eq!(unit.get::<Team>().copied(), Some(team));
     }
+
+    // A change of team alone leaves no player, so no callback runs.
+    world.change_side(c, None, first);
+    assert_eq!(world.resource::<Calls>().0, []);
+    assert_eq!(world.get::<Team>(c).copied(), Some(first));
+    assert_eq!(world.get::<Owner>(c), None);
 }

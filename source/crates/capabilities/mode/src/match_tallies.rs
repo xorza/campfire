@@ -25,6 +25,8 @@ pub struct MatchTallies {
     counts: Box<[i64]>,
     /// By player slot, one at least.
     scores: Box<[i64]>,
+    /// Whether the end shows each score, by player slot.
+    shown: Box<[bool]>,
 }
 
 impl MatchTallies {
@@ -38,7 +40,7 @@ impl MatchTallies {
             .resource::<MatchNames>()
             .teams()
             .map_or(0, Teams::players);
-        let (mut counts, mut scores) = (Vec::new(), Vec::new());
+        let (mut counts, mut scores, mut shown) = (Vec::new(), Vec::new(), Vec::new());
         for player_slot in (0..players).map(PlayerSlot::new) {
             let resources = world.player_resources(player_slot);
             let mut score = 0_i64;
@@ -57,11 +59,13 @@ impl MatchTallies {
                 score = score.saturating_add(count.saturating_mul(i64::from(spec.score)));
             }
             scores.push(score);
+            shown.push(tallies.shows(player_slot));
         }
         assert!(!scores.is_empty(), "a match holds a player at least");
         Some(Self {
             counts: counts.into_boxed_slice(),
             scores: scores.into_boxed_slice(),
+            shown: shown.into_boxed_slice(),
         })
     }
 
@@ -73,6 +77,12 @@ impl MatchTallies {
     /// The score of player `player_slot`.
     pub fn score(&self, player_slot: PlayerSlot) -> i64 {
         self.scores[player_slot.index()]
+    }
+
+    /// Whether the end shows the score of player `player_slot`, which the mode's script may leave
+    /// out (04-capabilities/games.md, A player's score may be left out).
+    pub fn shows(&self, player_slot: PlayerSlot) -> bool {
+        self.shown[player_slot.index()]
     }
 
     /// The count of player `player_slot` of `tally`.
@@ -93,6 +103,7 @@ impl SimComponent for MatchTallies {
         let players = names.teams().map_or(0, Teams::players);
         !self.scores.is_empty()
             && usize::try_from(players).is_ok_and(|players| players == self.scores.len())
+            && self.shown.len() == self.scores.len()
             && self.counts.len() == self.scores.len() * names.count::<TallyId>()
     }
 }
@@ -100,6 +111,24 @@ impl SimComponent for MatchTallies {
 impl Replication for MatchTallies {
     const KIND: DataKind = DataKind::Match;
     type Sending = SentOnce;
+}
+
+#[cfg(feature = "internals")]
+pub(crate) mod internals {
+    use crate::match_tallies::MatchTallies;
+
+    impl MatchTallies {
+        /// A match of one tally at its end, a row of `rows` a player slot: its count of the tally,
+        /// which is its score, and whether the end shows it.
+        pub fn of_rows(rows: &[(i64, bool)]) -> Self {
+            let counts: Box<[i64]> = rows.iter().map(|&(count, _)| count).collect();
+            Self {
+                scores: counts.clone(),
+                counts,
+                shown: rows.iter().map(|&(_, shown)| shown).collect(),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -116,10 +145,15 @@ mod tests {
         let tallies = MatchTallies {
             counts: Box::new([1, 2, 3, 4, 5, 6]),
             scores: Box::new([10, 20]),
+            shown: Box::new([true, false]),
         };
         assert_eq!(tallies.player_slots(), 2);
         assert_eq!(tallies.count(PlayerSlot::new(1), TallyId::at(0)), 4);
         assert_eq!(tallies.count(PlayerSlot::new(0), TallyId::at(2)), 3);
         assert_eq!(tallies.score(PlayerSlot::new(1)), 20);
+        assert_eq!(
+            [0, 1].map(|at| tallies.shows(PlayerSlot::new(at))),
+            [true, false]
+        );
     }
 }

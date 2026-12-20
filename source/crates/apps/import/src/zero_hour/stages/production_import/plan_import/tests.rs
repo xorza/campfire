@@ -61,7 +61,7 @@ fn a_battle_plan_is_three_casts_of_its_center_and_a_chain_of_modifiers_on_its_me
         names: &mut names,
         stores: &mut stores,
     };
-    let import = ProductionImport::of(cx).unwrap();
+    let import = ProductionImport::of(cx, &BTreeSet::new()).unwrap();
     let names = names.into_projectiles();
     import
         .plans

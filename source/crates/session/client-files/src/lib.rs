@@ -46,6 +46,7 @@ mod lobby_menu;
 mod map_conditions;
 mod map_lights;
 mod map_preview;
+mod map_sky;
 mod map_weather;
 mod material_extras;
 mod model_sink;
@@ -65,6 +66,7 @@ mod player_setting;
 mod radius_decal;
 mod ridden;
 mod scorch_marks;
+mod score_picks;
 mod selecting_file;
 mod set_match;
 mod settings_file;
@@ -125,7 +127,7 @@ pub use crate::death_wrecks::DeathWrecks;
 pub use crate::die_look::DieLook;
 pub use crate::effect_list::{EffectList, ListedSystem};
 pub use crate::effects_file::{EffectsFields, EffectsFile};
-pub use crate::end_file::{Banners, EndFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen};
+pub use crate::end_file::{Banners, EndFile, ScoreCell, ScoreRow, ScoreScreen};
 pub use crate::error::{
     ClientFileError, ColorsFileError, CrowdedPlace, EffectsError, EmptyUpgrade, EndFileError,
     FogFileError, LayoutError, LobbyMenuError, MapPreviewError, MapWeatherError, OptionsMenuError,
@@ -136,6 +138,7 @@ pub use crate::fire_sound::FireSound;
 pub use crate::fog_file::{FogFile, FogLevel};
 pub use crate::hud_file::attack_mark::AttackMark;
 pub use crate::hud_file::beacon_pulse::BeaconPulse;
+pub use crate::hud_file::caption_look::CaptionLook;
 pub use crate::hud_file::chat_entry::ChatEntry;
 pub use crate::hud_file::control_bar::{
     BarTexts, BarWindows, ControlBar, ShortcutBar, ShortcutButton,
@@ -148,10 +151,10 @@ pub use crate::hud_file::power_bar::{PowerBar, PowerFills};
 pub use crate::hud_file::promotion_mark::PromotionMark;
 pub use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
 pub use crate::hud_file::tag_icon::TagIcon;
-pub use crate::hud_file::tag_mark::TagMark;
+pub use crate::hud_file::tag_mark::{MarkTint, TagMark};
 pub use crate::hud_file::{ButtonProgress, HitMark, HudFile, IdleWorkers, ShownBars};
 pub use crate::keys_file::{Chord, ChordLabel, Key, KeyModifiers, KeysFile, Press};
-pub use crate::ktx2_image::Ktx2Image;
+pub use crate::ktx2_image::{ImageShape, Ktx2Image};
 pub use crate::layout_file::window_kind::{
     CheckBox, ComboBox, EntryChars, EntryField, ListBox, RadioButton, ScrollBar, Slider,
     SliderBoxes, WindowKind,
@@ -166,6 +169,7 @@ pub use crate::lobby_menu::{LobbyChat, LobbyMenu, LobbyMenuFields, LobbyName, Lo
 pub use crate::map_conditions::MapConditions;
 pub use crate::map_lights::{MapLight, MapLights};
 pub use crate::map_preview::MapPreview;
+pub use crate::map_sky::MapSky;
 pub use crate::map_weather::{MapWeather, MapWeatherFields};
 pub use crate::material_extras::{Blend, MaterialExtras, WearerPaint};
 pub use crate::model_sink::ModelSink;
@@ -187,6 +191,7 @@ pub use crate::player_setting::PlayerSetting;
 pub use crate::radius_decal::{RadiusDecal, RadiusDecalFields, SizedDecal};
 pub use crate::ridden::Ridden;
 pub use crate::scorch_marks::{ScorchCell, ScorchMarks};
+pub use crate::score_picks::{ScorePicks, ScoreSides, SideGroup};
 pub use crate::selecting_file::SelectingFile;
 pub use crate::set_match::SetMatch;
 pub use crate::settings_file::SettingsFile;
@@ -200,7 +205,7 @@ pub use crate::shell_file::{MainMenu, MenuAction, MenuButton, ShellFile, ShellSc
 pub use crate::sound_event::{
     Hearers, SoundClass, SoundCull, SoundEvent, SoundLimit, SoundLoops, SoundPick, SoundRange,
 };
-pub use crate::sound_file::{Listener, Music, SoundFile, SoundVolumes, ZoomBoost};
+pub use crate::sound_file::{Listener, ModeMusic, Music, SoundFile, SoundVolumes, ZoomBoost};
 pub use crate::spread::Spread;
 pub use crate::state_animation::{
     AnimationMode, SpeedRange, StartFrame, StateAnimation, StateClip, StatePlay,

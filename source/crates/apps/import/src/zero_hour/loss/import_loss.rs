@@ -3,6 +3,7 @@ use std::fmt::{self, Display, Formatter};
 use campfire_common::MapName;
 use serde::{Deserialize, Serialize};
 
+use crate::zero_hour::format::map::map_object::object_state::ObjectProperty;
 use crate::zero_hour::loss::animation_drop_cause::AnimationDropCause;
 use crate::zero_hour::loss::bone_drop_cause::BoneDropCause;
 use crate::zero_hour::loss::bridge_drop_cause::BridgeDropCause;
@@ -49,6 +50,9 @@ pub enum ImportLoss {
     /// A map's weather of a number no weather holds, by the map's name, which falls nowhere
     /// (02-engine-core.md, Weather falls about the camera).
     Weather(MapName),
+    /// A map's sky whose five pictures are not squares of one size and one block format, by the
+    /// map's name, which draws none (02-engine-core.md, A map's sky is a cube of six pictures).
+    Sky(MapName),
     /// The looks of objects of no unit type, which nothing draws, by their count, with each model,
     /// animation and texture no other look draws (09-zero-hour.md, A look is a unit type's).
     UnnamedLooks { looks: usize },
@@ -60,10 +64,6 @@ pub enum ImportLoss {
     /// A map's path label that reads as a number, which the import drops from each waypoint, as a
     /// marker's text is no number.
     Label { map: MapName, label: String },
-    /// Two of a map's sides that regard each other apart, one of them an enemy or an ally the
-    /// other is not, which play as the relation of either, an enemy's first (campaign.md, A pair's
-    /// relation is either side's, an enemy's first).
-    Relation { map: MapName, sides: String },
     /// A campaign of no mission, or of a mission whose map the import does not write, by its name
     /// and the map's path, which no button plays (campaign.md, A campaign is the shell's list of
     /// missions).
@@ -158,6 +158,12 @@ pub enum ImportLoss {
     /// A part of a map's scripts the mode does not run, by the map's name and the part's
     /// (09-zero-hour.md, A map's scripts run as its mode's).
     MapScript(Dropped<MapScriptDropCause>),
+    /// A property the units of a map are placed with that the import makes nothing of, by the
+    /// map's name (campaign.md, A placed unit's state is its params).
+    Placed {
+        map: MapName,
+        property: ObjectProperty,
+    },
     /// An object's contain module, or a part of one, by the object's name, the import does not
     /// convert (09-zero-hour.md, Transports and garrisons).
     Contain(Dropped<ContainDropCause>),
@@ -223,6 +229,10 @@ impl Display for ImportLoss {
             Self::Weather(map) => {
                 write!(f, "a map's weather holds a number no weather holds: {map}")
             }
+            Self::Sky(map) => write!(
+                f,
+                "a map's sky is of pictures no cube holds, not five DDS squares alike: {map}"
+            ),
             Self::Waypoint { map, waypoint } => write!(
                 f,
                 "a map's waypoint past its bounds is dropped: {map}, {waypoint}"
@@ -231,14 +241,13 @@ impl Display for ImportLoss {
                 f,
                 "a map's area past its bounds or of crossed edges is dropped: {map}, {area}"
             ),
+            Self::Placed { map, property } => write!(
+                f,
+                "a map's units are placed without a property of theirs: {map}, {property}"
+            ),
             Self::Label { map, label } => write!(
                 f,
                 "a map's path label of a number is dropped: {map}, {label}"
-            ),
-            Self::Relation { map, sides } => write!(
-                f,
-                "two of a map's sides that regard each other apart play as one relation: {map}, \
-                 {sides}"
             ),
             Self::Campaign { campaign, map } => write!(
                 f,

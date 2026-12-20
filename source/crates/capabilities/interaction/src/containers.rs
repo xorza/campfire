@@ -20,8 +20,8 @@ use campfire_stats::{Held, HeldModifiers};
 use campfire_units::{
     Body, BreakTicks, Cargoes, Dead, Facing, FiringRider, FiringRiders, FlightGoal, LeaveCause,
     Leaving, Life, MapBook, MoveStep, OpenCellAsk, OpenCellRun, OpenCellStand, OrderKind, Owner,
-    RidersCalledOut, SeeingRider, SpawnAt, StatusTags, StealthRider, TagBook, TimedDeath,
-    UnitOrdered, UnitsWorld, Walk, WorkingRider,
+    RiderTypes, RidersCalledOut, SeeingRider, SpawnAt, StatusTags, StealthRider, TagBook,
+    TimedDeath, UnitOrdered, UnitsWorld, Walk, WorkingRider,
 };
 use campfire_values::{Allegiance, Rank, TagSet, Team, UnitTags, UnitType};
 
@@ -190,8 +190,12 @@ type NetworkUnits<'w, 's> = Query<
     (With<Riders>, Without<Dead>),
 >;
 
+/// The containers whose riders changed, with the types of their riders.
+type ChangedRiders<'w, 's> =
+    Query<'w, 's, (&'static Riders, &'static mut RiderTypes), (Changed<Riders>, Without<Dead>)>;
+
 /// The riders' types, out of the world.
-type RiderTypes<'w, 's> = Query<'w, 's, &'static UnitType, (With<Riding>, Allow<Disabled>)>;
+type RidingTypes<'w, 's> = Query<'w, 's, &'static UnitType, (With<Riding>, Allow<Disabled>)>;
 
 /// The riders' places, out of the world.
 type RiderPlaces<'w, 's> = Query<'w, 's, &'static mut Position, (With<Riding>, Allow<Disabled>)>;
@@ -715,7 +719,7 @@ impl Containers {
     /// (04-capabilities/interaction.md, A rider may change its container).
     pub(crate) fn hold(
         containers: Query<'_, '_, (&StableId, &Riders, &UnitType), Without<Dead>>,
-        (index, rider_types): (Res<'_, EntityIndex>, RiderTypes<'_, '_>),
+        (index, rider_types): (Res<'_, EntityIndex>, RidingTypes<'_, '_>),
         specs: Res<'_, ById<UnitType, EnterSpec>>,
         held: Option<ResMut<'_, HeldModifiers>>,
     ) {
@@ -802,6 +806,23 @@ impl Containers {
             let ids = || riders.iter().filter(fires).map(|rider| rider.id);
             if !held.iter().eq(ids()) {
                 held.set(ids());
+            }
+        }
+    }
+
+    /// Records on each container whose riders changed this tick their types, in their order, for
+    /// orders to rank the container by (04-capabilities/control.md, A unit may rank its targets by a
+    /// set of priorities).
+    pub(crate) fn list_types(
+        index: Res<'_, EntityIndex>,
+        mut containers: ChangedRiders<'_, '_>,
+        types: RidingTypes<'_, '_>,
+    ) {
+        for (riders, mut held) in &mut containers {
+            let of = |rider: &Rider| types.get(index.get(rider.id)?).ok().copied();
+            let listed = || riders.iter().filter_map(of);
+            if !held.iter().eq(listed()) {
+                held.set(listed());
             }
         }
     }
@@ -924,12 +945,12 @@ impl Containers {
     /// Puts `left`, a rider that left the container of `entity`, out at the center of the free
     /// cell nearest the container that its walker may stand in, else where the container stands,
     /// leaving through its team's units, and walking out of the container's body to its place of
-    /// the container's `ExitBlock`, where it comes out in the body; or, of a container of exit
-    /// paths, at the free cell nearest the start of the next one in turn, faced as the container,
-    /// walking to its end, as Zero Hour's `OpenContain::exitObjectViaDoor` puts it at `ExitStart`
-    /// and walks it to `ExitEnd` (04-capabilities/interaction.md, A rider leaves by its container's
-    /// exit path). Its entity, of a rider the match holds. A rider that worked inside ends its work
-    /// at once, as Zero Hour's hacker packs nothing as it leaves a building
+    /// the container's `ExitBlock`, where it comes out in the body; or, of a container of an exit
+    /// path open to its tags, at the free cell nearest the start of the next one in turn, faced as
+    /// the container, walking to its end, as Zero Hour's `OpenContain::exitObjectViaDoor` puts it
+    /// at `ExitStart` and walks it to `ExitEnd` (04-capabilities/interaction.md, A rider leaves by
+    /// its container's exit path). Its entity, of a rider the match holds. A rider that worked
+    /// inside ends its work at once, as Zero Hour's hacker packs nothing as it leaves a building
     /// (04-capabilities/interaction.md, A rider may work inside).
     fn put_out(world: &mut World, entity: Entity, left: LeftRider) -> Option<Entity> {
         let LeftRider { id: rider, inside } = left;
@@ -940,13 +961,16 @@ impl Containers {
         let unit = world.resource::<EntityIndex>().get(rider)?;
         let unit_type = *world.get::<UnitType>(unit).expect("a rider has a type");
         let facing = world.get::<Facing>(entity).copied();
-        let paths = Self::spec(world, entity).map_or(0, |spec| spec.exit_paths.len());
-        let path = (paths > 0).then(|| {
+        let tags = world.get::<UnitTags>(entity);
+        let tags = tags.map_or(TagSet::NONE, |tags| tags.tags);
+        let paths = Self::spec(world, entity).map_or(&[][..], |spec| &spec.exit_paths);
+        let count = paths.len();
+        let riders = world.get::<Riders>(entity).expect("a container");
+        let path = riders.next_path(paths, tags).map(|at| (at, paths[at]));
+        let path = path.map(|(at, path)| {
             let mut riders = world.get_mut::<Riders>(entity).expect("a container");
-            let at = riders.take_path(paths);
-            Self::spec(world, entity)
-                .expect("a container of paths")
-                .exit_paths[at]
+            riders.took_path(at, count);
+            path
         });
         let bounds = world.resource::<MapBook>().bounds;
         let (position, way_out) = if let Some(path) = path {
@@ -1059,8 +1083,8 @@ impl Containers {
     }
 
     /// Takes the `holding` tag from the container of `entity` once its riders left, and gives a
-    /// free building back to the player and the team it had (04-capabilities/interaction.md, A free
-    /// building takes its riders' side).
+    /// building back to the player and the team it had (04-capabilities/interaction.md, A building
+    /// takes its riders' side).
     fn emptied(world: &mut World, entity: Entity) {
         let mut riders = world.get_mut::<Riders>(entity).expect("a container");
         if !riders.is_empty() {

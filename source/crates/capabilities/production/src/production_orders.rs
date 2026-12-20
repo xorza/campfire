@@ -4,12 +4,13 @@ use bevy_ecs::observer::On;
 use bevy_ecs::query::{Allow, Has, QueryData};
 use bevy_ecs::system::{Commands, Local, Query, Res, ResMut};
 use bevy_ecs::world::World;
+use campfire_actions::{BarredOrder, PlayerBars, UnitCommand};
 use campfire_common::{PlayerSlot, Tick};
 use campfire_declarations::ById;
 use campfire_math::Rounding;
 use campfire_players::{
-    DroppedOrders, GainKind, OrderedUnits, PlayerResources, PlayerRowsMut, ResourceAmount,
-    TickCommands,
+    DroppedOrders, GainKind, OrderedUnits, PlayerResources, PlayerRows, PlayerRowsMut,
+    ResourceAmount, TickCommands,
 };
 use campfire_sim::{DueIndex, SimTick, StableId, UnitDues, Unpredicted};
 use campfire_units::{
@@ -136,8 +137,9 @@ impl ProductionOrders {
             ResMut<'_, DroppedOrders<ProductionDropCause>>,
         ),
         (builds, sales): (Res<'_, BuildBook>, Res<'_, ById<UnitType, SellSpec>>),
-        (mut resources, visible): (
+        (mut resources, bars, visible): (
             PlayerRowsMut<'_, '_, PlayerResources>,
+            PlayerRows<'_, '_, PlayerBars>,
             SeenTargets<'_, '_, S>,
         ),
         mut units: OrderedUnits<'_, '_, Ordered<S>>,
@@ -186,6 +188,16 @@ impl ProductionOrders {
                             unit @ RallyTarget::Unit(_) => unit,
                         });
                         Self::rally::<S>(parts, target, &visible)
+                    }
+                    ProductionDirective::Sell
+                        if PlayerBars::refuse(
+                            bars.of_player_slot(order.player_slot),
+                            order.source,
+                            *parts.0.0,
+                            BarredOrder::Command(UnitCommand::Sell),
+                        ) =>
+                    {
+                        Err(ProductionDropCause::Barred)
                     }
                     ProductionDirective::Sell => {
                         applying.sell::<S>(parts, &sales, &mut commands, &mut sold)

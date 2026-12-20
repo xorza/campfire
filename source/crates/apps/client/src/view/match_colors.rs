@@ -7,7 +7,7 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Query, Res, ResMut};
 use bevy::mesh::MeshTag;
 use bevy::render::storage::ShaderBuffer;
-use campfire_client_files::{ColorsFile, TagMark};
+use campfire_client_files::{ColorsFile, MarkTint, TagMark};
 use campfire_common::DeclaredName;
 use campfire_mode::MatchPicks;
 use campfire_players::Player;
@@ -21,15 +21,24 @@ use crate::view::wearer::Wearer;
 
 /// The colors the models are painted by, in one buffer every file material reads: each team's and
 /// each player's, then each tint, in linear light: the build preview's, then each step of each tag
-/// mark's fade, from its first to its whole tint. A mesh's tag names its wearer's place and its
-/// tint's in it, so one material serves every player, and a player's new color repaints no mesh
-/// (02-engine-core.md, Match colors in the one material; 02-engine-core.md, A tag marks its unit).
+/// mark's fade, from its first to its whole tint, of each wearer's color for a mark of the color its
+/// unit wears. A mesh's tag names its wearer's place and its tint's in it, so one material serves
+/// every player, and a player's new color repaints no mesh (02-engine-core.md, Match colors in the
+/// one material; 02-engine-core.md, A tag marks its unit).
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub(crate) struct MatchColors {
     file: ColorsFile,
     /// The color each player slot of the match wears, by its index: its pick's, or its team's.
     players: Vec<[u8; 3]>,
-    marks: Vec<[f32; 3]>,
+    marks: Vec<MarkColors>,
+}
+
+/// A tag mark's tints in the buffer: what it tints by, and the place of its first step among the
+/// tints.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct MarkColors {
+    tint: MarkTint,
+    start: usize,
 }
 
 /// How a model is painted: in its unit's wearer's color, none for a model of no unit's, by its
@@ -75,13 +84,25 @@ impl MatchColors {
     /// own is known, and of the tints of `marks`.
     pub(crate) fn new(file: ColorsFile, player_slots: usize, marks: &[TagMark]) -> Self {
         let teams = file.teams();
+        let worn = teams.len() + player_slots;
+        // The build preview's tint is the first.
+        let mut start = 1;
+        let marks = marks.iter().map(|mark| {
+            let colors = MarkColors {
+                tint: mark.tint,
+                start,
+            };
+            start += usize::from(Self::FADE_STEPS)
+                * match mark.tint {
+                    MarkTint::Color(_) => 1,
+                    MarkTint::Worn => worn,
+                };
+            colors
+        });
         Self {
+            marks: marks.collect(),
             players: (0..player_slots)
                 .map(|at| teams[at % teams.len()])
-                .collect(),
-            marks: marks
-                .iter()
-                .map(|mark| mark.tint.map(FloatNum::float))
                 .collect(),
             file,
         }
@@ -161,19 +182,31 @@ impl MatchColors {
 
     /// The colors, in linear light, in the buffer's order.
     fn linear(&self) -> Vec<[f32; 4]> {
-        let worn = self.worn().map(|[r, g, b]| {
-            let color = Color::srgb_u8(r, g, b).to_linear();
-            color.to_f32_array()
-        });
-        let blocked = [LinearRgba::RED.to_f32_array()];
-        let steps = f32::from(Self::FADE_STEPS);
-        let marks = self.marks.iter().flat_map(|&tint| {
+        let mut colors: Vec<[f32; 4]> = self
+            .worn()
+            .map(|[r, g, b]| Color::srgb_u8(r, g, b).to_linear().to_f32_array())
+            .collect();
+        let worn = colors.len();
+        colors.push(LinearRgba::RED.to_f32_array());
+        let steps = |[r, g, b]: [f32; 3]| {
             (1..=Self::FADE_STEPS).map(move |step| {
-                let [r, g, b] = tint.map(|channel| channel * f32::from(step) / steps);
-                [r, g, b, 1.0]
+                let share = f32::from(step) / f32::from(Self::FADE_STEPS);
+                [r * share, g * share, b * share, 1.0]
             })
-        });
-        worn.chain(blocked).chain(marks).collect()
+        };
+        for mark in &self.marks {
+            debug_assert_eq!(colors.len(), worn + mark.start, "a mark's first step");
+            match mark.tint {
+                MarkTint::Color(tint) => colors.extend(steps(tint.map(FloatNum::float))),
+                MarkTint::Worn => {
+                    for at in 0..worn {
+                        let [r, g, b, _] = colors[at];
+                        colors.extend(steps([r, g, b]));
+                    }
+                }
+            }
+        }
+        colors
     }
 
     /// The tag of a mesh of `paint`: its wearer's place, from 1, in its low 16 bits, and its
@@ -182,13 +215,10 @@ impl MatchColors {
         let worn = self.file.teams().len() + self.players.len();
         let wearer = paint.wearer.map_or(0, |wearer| self.place(wearer) + 1);
         debug_assert!(wearer <= worn, "a player of the match");
-        let tint = paint.tint.map_or(0, |tint| worn + tint.place() + 1);
-        debug_assert!(
-            paint.tint.is_none_or(
-                |tint| tint.place() < 1 + self.marks.len() * usize::from(Self::FADE_STEPS)
-            ),
-            "a tint of a mark the match holds"
-        );
+        let tint = paint
+            .tint
+            .and_then(|tint| self.tint_place(tint, paint.wearer));
+        let tint = tint.map_or(0, |place| worn + place + 1);
         debug_assert!(
             tint < 1 << 15,
             "a tint's place below the bit of half opacity"
@@ -199,6 +229,23 @@ impl MatchColors {
             Opacity::Half => Self::HALF,
         };
         MeshTag::new(tag | half)
+    }
+}
+
+impl MatchColors {
+    /// The place among the tints of `tint` over a model of `wearer`'s; none for a mark of the color
+    /// worn over a model of no wearer.
+    fn tint_place(&self, tint: Tint, wearer: Option<Wearer>) -> Option<usize> {
+        let (mark, step) = match tint {
+            Tint::Blocked => return Some(0),
+            Tint::Mark { mark, step } => (self.marks[usize::from(mark)], step),
+        };
+        debug_assert!(step < Self::FADE_STEPS, "a step of the fade");
+        let color = match mark.tint {
+            MarkTint::Color(_) => 0,
+            MarkTint::Worn => self.place(wearer?),
+        };
+        Some(mark.start + color * usize::from(Self::FADE_STEPS) + usize::from(step))
     }
 }
 
@@ -220,18 +267,6 @@ impl Opacity {
             Self::Half
         } else {
             Self::Full
-        }
-    }
-}
-
-impl Tint {
-    /// Its place among the tints of the buffer.
-    const fn place(self) -> usize {
-        match self {
-            Self::Blocked => 0,
-            Self::Mark { mark, step } => {
-                1 + mark as usize * MatchColors::FADE_STEPS as usize + step as usize
-            }
         }
     }
 }
@@ -302,12 +337,30 @@ mod tests {
         // mark's first step, the third color past the two teams', 4, and its last, 33.
         let mark = TagMark {
             tag: DeclaredName::new("disabled").unwrap(),
-            tint: [-Num::HALF; 3],
+            tint: MarkTint::Color([-Num::HALF; 3]),
             fade_ms: 1000,
+            blink_ms: None,
             stills: true,
             icon: None,
         };
-        let colors = MatchColors::new(file(), 0, &[mark]);
+        let worn = TagMark {
+            tint: MarkTint::Worn,
+            ..mark.clone()
+        };
+        let colors = MatchColors::new(file(), 0, &[mark, worn]);
+        // A mark of the color worn follows, 30 steps of each team's: team 3's, the second's, first
+        // step is the 30 + 30 + 1st past the build's tint and the two colors, 64. A model of no
+        // wearer takes none.
+        let worn_tag = |team: Option<u8>| {
+            let paint = Paint {
+                wearer: team.map(|team| Wearer::Team(Team::new(team))),
+                tint: Some(Tint::Mark { mark: 1, step: 0 }),
+                opacity: Opacity::Full,
+            };
+            colors.tag(paint).value
+        };
+        assert_eq!(worn_tag(Some(3)), 2 | (64 << 16));
+        assert_eq!(worn_tag(None), 0);
         let tag = |step| {
             let tint = Some(Tint::Mark { mark: 0, step });
             let opacity = Opacity::Full;
@@ -322,11 +375,14 @@ mod tests {
         assert_eq!(tag(0), 4 << 16);
         assert_eq!(tag(29), 33 << 16);
         let linear = colors.linear();
-        assert_eq!(linear.len(), 2 + 1 + 30);
-        let first = -0.5 * 1.0 / 30.0;
+        assert_eq!(linear.len(), 2 + 1 + 30 + 2 * 30);
+        assert_eq!(linear[63], [0.0, 0.0, 1.0 / 30.0, 1.0]);
+        assert_eq!(linear[92], [0.0, 0.0, 1.0, 1.0]);
+        let first = -0.5 * (1.0 / 30.0);
         assert_eq!(linear[3], [first, first, first, 1.0]);
         assert_eq!(linear[32], [-0.5, -0.5, -0.5, 1.0]);
     }
+
     #[test]
     fn a_player_wears_the_color_it_holds_or_its_team_s() {
         let name = |text: &str| DeclaredName::new(text).unwrap();

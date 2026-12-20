@@ -109,6 +109,26 @@ fn a_unit_that_deploys_attacks_once_unpacked_and_packs_to_walk_mirroring_a_turn_
 }
 
 #[test]
+fn a_turn_back_that_ends_past_its_unpack_packs_at_its_own_end() {
+    // An unpack of 3 ticks from tick 0, turned back in tick 2 with 2 of its 3 ticks done, packs
+    // two thirds of a pack of 9, 6 ticks, to tick 8: past tick 3, where the unpack would have
+    // ended, it packs on, and stands packed in tick 8.
+    let mut game = fight_match();
+    let [gunner, _] = deploy_fight(&mut game, 3, 9, |_, _| {});
+    game.steps(2);
+    walk(&mut game, gunner, Some((0, 0, 10)));
+    game.step();
+    let packing = Deployment::Packing {
+        done_at: Tick::new(8),
+    };
+    assert_eq!(deployed(&game, gunner), (packing, true));
+    game.steps(5);
+    assert_eq!(deployed(&game, gunner), (packing, true));
+    game.step();
+    assert_eq!(deployed(&game, gunner), (Deployment::Packed, false));
+}
+
+#[test]
 fn an_unpack_of_no_time_attacks_at_once_and_a_restored_unpack_comes_due() {
     // An unpack of no ticks deploys it in tick 0, where its attack starts.
     let mut game = fight_match();

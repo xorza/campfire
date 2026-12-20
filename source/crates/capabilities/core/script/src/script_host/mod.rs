@@ -22,7 +22,7 @@ pub(crate) mod bench;
 pub(crate) mod budget;
 pub(crate) mod call_meter;
 pub(crate) mod error;
-mod num_api;
+pub(crate) mod num_api;
 mod property_forwards;
 pub(crate) mod script_prints;
 

@@ -8,11 +8,12 @@ use campfire_client_files::{
     ActionLook, AttackMark, BeaconPulse, ButtonLook, ButtonProgress, CameraFile, ClientFile,
     ClientModel, ClientObjects, ClientUnit, ClientUnits, ClientUnitsFields, ColorsFile,
     EffectsFields, EffectsFile, EndFile, FogFile, FogLevel, HitMark, HudFile, IdleWorkers, Key,
-    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapWeather, Minimap, ModelScale,
-    ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage, PerkPlace, PerksFile,
-    PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills, PromotionMark, RadarMark,
-    RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars, SizedDecal, SoundFile, SoundWhen,
-    SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks, TreadDust, WreckGround,
+    KeysFile, LayoutFile, MapConditions, MapLights, MapPreview, MapSky, MapWeather, MarkTint,
+    Minimap, ModelScale, ModelTop, ObjectLook, PanelGrid, PanelIcon, PanelPlaces, PerkPage,
+    PerkPlace, PerksFile, PickingFile, PixelRadius, PlaceOrder, PowerBar, PowerFills,
+    PromotionMark, RadarMark, RadarShown, RadarSpin, SelectingFile, ShellFile, ShownBars,
+    SizedDecal, SoundFile, SoundWhen, SpeedScale, TagIcon, TagMark, TerrainFile, TrackMarks,
+    TreadDust, WreckGround,
 };
 use campfire_codec::Toml;
 use campfire_common::{DeclaredName, MapName};
@@ -25,6 +26,7 @@ use campfire_values::{FilterTag, PackagePath, Speed, TagFilterData, TextId};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::client::camera_import;
+use crate::zero_hour::client::cue_import::CueImport;
 use crate::zero_hour::client::effects_import::{ActionSources, EffectSources, EffectsImport};
 use crate::zero_hour::client::press_import;
 use crate::zero_hour::client::sound_import::{
@@ -61,17 +63,21 @@ use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::map_script_drop_cause::MapScriptDropCause;
 use crate::zero_hour::loss::panel_drop_cause::PanelDropCause;
 use crate::zero_hour::map::bridge_models::BridgeModels;
+use crate::zero_hour::map::flag_modifier::FlagModifier;
 use crate::zero_hour::map::map_bridge_counts::MapBridgeCounts;
 use crate::zero_hour::map::map_import::{MapImport, MapSources};
 use crate::zero_hour::map::map_roads::MapRoads;
-use crate::zero_hour::map::map_scripts::{MapScriptsFile, NamedSound};
+use crate::zero_hour::map::map_scripts::script_cues::ScriptCues;
+use crate::zero_hour::map::map_scripts::{MapScripts, MapScriptsFile};
 use crate::zero_hour::map::road_pieces::RoadPieces;
+use crate::zero_hour::map::solo_modifier::SoloModifier;
 use crate::zero_hour::rules::game_time;
 use crate::zero_hour::rules::import_name::ImportName;
 use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::stages::beacon_import::BeaconImport;
+use crate::zero_hour::stages::caption_look;
 use crate::zero_hour::stages::chat_import::ChatImport;
 use crate::zero_hour::stages::color_choice::ColorChoice;
 use crate::zero_hour::stages::combat_import::CombatImport;
@@ -92,13 +98,14 @@ use crate::zero_hour::stages::limit_import::LimitImport;
 use crate::zero_hour::stages::panel_import::{DISABLED_ANIMATION, FoundImage, PanelImport};
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
+use crate::zero_hour::stages::production_import::script_button::ScriptButton;
 use crate::zero_hour::stages::propaganda_import::PropagandaImport;
 use crate::zero_hour::stages::science_import::{ScienceImport, ScienceSources};
 use crate::zero_hour::stages::shell_import::options_import::OptionsSources;
 use crate::zero_hour::stages::shell_import::setup_import::SetupSources;
 use crate::zero_hour::stages::shell_import::{ShellImport, ShellSources};
 use crate::zero_hour::stages::shortcut_import::ShortcutImport;
-use crate::zero_hour::stages::skirmish_ai_file::{SkirmishAiFile, SkirmishAiSources};
+use crate::zero_hour::stages::skirmish_ai_file::{AiValues, SkirmishAiFile, SkirmishAiSources};
 use crate::zero_hour::stages::skirmish_start::{FactionStart, SkirmishStart};
 use crate::zero_hour::stages::stealth_import::StealthImport;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
@@ -174,11 +181,11 @@ struct Looked<'r> {
 /// The maps the import wrote, by name, the road pieces each draws, the bridges each lays, the
 /// files of the textures its bridges and its previews draw, the text of each skirmish map's
 /// name, by its id, and the scripts of each map that runs some, whose data file waits for the
-/// sounds they play.
+/// cues they name.
 #[derive(Debug)]
 struct WrittenMaps {
     maps: Vec<MapName>,
-    scripts: BTreeMap<MapName, MapScriptsFile<String>>,
+    scripts: BTreeMap<MapName, MapScriptsFile<ScriptCues>>,
     roads: BTreeMap<MapName, RoadPieces>,
     bridges: BTreeMap<MapName, MapBridgeCounts>,
     textures: BTreeSet<ArchivePath>,
@@ -194,17 +201,16 @@ struct LookSources<'a> {
     production: &'a ProductionImport,
     types: &'a ImportedTypes,
     start: &'a SkirmishStart,
-    maps: &'a BTreeMap<MapName, MapScriptsFile<String>>,
+    maps: &'a BTreeMap<MapName, MapScriptsFile<ScriptCues>>,
 }
 
 /// What the import's effects give past their file, which it wrote: the textures they draw, the
-/// looks of the actions, and what the package made of each sound a map's scripts play, by the
-/// game's name, none of one it dropped.
+/// looks of the actions, and what the package made of the cues of the maps' scripts.
 #[derive(Debug)]
 struct WrittenEffects {
     textures: BTreeSet<ArchivePath>,
     actions: BTreeMap<DeclaredName, ActionLook>,
-    map_sounds: BTreeMap<String, Option<DeclaredName>>,
+    cues: CueImport,
 }
 
 impl<'r> GameWrite<'r> {
@@ -245,6 +251,9 @@ impl<'r> GameWrite<'r> {
         let start = SkirmishStart::of(game, &mut names)?;
         let beacons = BeaconImport::of(game, &mut names, &mut stores.losses)?;
         start.declare(&mut stores.modifiers)?;
+        MapScripts::declare(&mut stores.modifiers, &game.names)?;
+        FlagModifier::declare(&mut stores.modifiers, &game.names)?;
+        SoloModifier::declare(&mut stores.modifiers, &game.game_data.solo, &game.names)?;
         let money = game.multiplayer.money()?;
         let mut names = names.into_production();
         let cx = ProductionCx {
@@ -252,7 +261,12 @@ impl<'r> GameWrite<'r> {
             names: &mut names,
             stores: &mut stores,
         };
-        let production = ProductionImport::of(cx)?;
+        let added: BTreeSet<ScriptButton> = (maps.scripts.values())
+            .flat_map(|file| &file.cues.buttons)
+            .filter(|button| button.place.is_some())
+            .cloned()
+            .collect();
+        let production = ProductionImport::of(cx, &added)?;
         let crates = CrateImport::plan(game, &mut names, &mut stores.losses)?;
         WeaponEnd::plan(game, &mut names)?;
         Ejection::plan(game, &mut names)?;
@@ -341,15 +355,14 @@ impl<'r> GameWrite<'r> {
             maps: &maps.scripts,
         };
         let mut effects = self.write_effects(sources, &mut looks, &mut stores)?;
-        // Each map's scripts, the sounds they play as the package names them, and the mode's
-        // sounds, those of every map (03-game-scripting.md, A mode's sounds are its declared ones).
-        let mut mode_sounds = BTreeSet::new();
+        // Each map's scripts, their cues as the package names them.
         for (map, file) in maps.scripts {
-            let file = file.named(&effects.map_sounds);
-            mode_sounds.extend(file.sounds.iter().filter_map(|sound| match sound {
-                NamedSound::Sound { sound } => Some(sound.clone()),
-                NamedSound::Lost(_) => None,
-            }));
+            let file = effects.cues.name(
+                file,
+                |button| production.script_button(game, button),
+                |science| sciences.perk(science),
+                |press| production.script_press(game, press),
+            );
             self.writer
                 .write(MapFile::data_path(&map), Toml::write(&file).as_bytes())?;
         }
@@ -384,6 +397,7 @@ impl<'r> GameWrite<'r> {
         self.textures.write_rest(&mut self.writer, files)?;
         let retaliation = rules_package::retaliation(game.ai.human, &game.names)?;
         let guard = rules_package::guard(game.ai.human)?;
+        let priority = rules_package::priority(game.ai.priority_step)?;
         let type_modifiers =
             types.modifiers(&game.names, &mut stores.modifiers, &mut stores.additions)?;
         let mode = ModeImport {
@@ -398,6 +412,7 @@ impl<'r> GameWrite<'r> {
             start_money: &money,
             retaliation: retaliation.as_ref(),
             guard: &guard,
+            priority: priority.as_ref(),
             beacons: beacons.as_ref().map(|beacons| &beacons.patch),
             heals: &heals,
             modifiers: &stores.modifiers,
@@ -407,13 +422,19 @@ impl<'r> GameWrite<'r> {
             crush: &types.crush(),
             upgrades: &upgrades,
             drones: &drones,
-            sounds: &mode_sounds,
+            cues: &effects.cues,
         };
         let units = types.units_file(&stores.additions, &type_modifiers, &game.names);
         self.write_mode(
             mode,
             &units,
-            &[&production.texts, &panel.texts, &layout_texts, &maps.texts],
+            &[
+                &production.texts,
+                &panel.texts,
+                &layout_texts,
+                &maps.texts,
+                &effects.cues.texts,
+            ],
         )?;
         let package = self.writer.finish()?;
         Ok(GameWritten {
@@ -520,6 +541,7 @@ impl<'r> GameWrite<'r> {
         };
         let mut paths = BTreeMap::<MapName, ArchivePath>::new();
         let mut bridge_models = BridgeModels::default();
+        let ai = AiValues::of(&game.ai.skirmish, &game.ai.human)?;
         for (place, map) in self.install.maps().into_iter().enumerate() {
             let name = ImportName::of(map.dir.as_bytes()).map()?;
             if let Some(first) = paths.insert(name.clone(), map.path.clone()) {
@@ -593,6 +615,7 @@ impl<'r> GameWrite<'r> {
                 road_textures: &road_textures,
                 water: &water,
                 water_texture,
+                ai: &ai,
             };
             let imported = MapImport::new(&file, sources).map_err(in_map)?;
             self.writer
@@ -612,6 +635,9 @@ impl<'r> GameWrite<'r> {
                 .write(ClientObjects::path(&name), &imported.objects)?;
             let scripts = imported.scripts;
             if let Some(file) = scripts.file {
+                if file.shows_sky() {
+                    self.write_sky(&name, &water.sky, losses)?;
+                }
                 written.scripts.insert(name.clone(), file);
             }
             let parts = [
@@ -659,10 +685,10 @@ impl<'r> GameWrite<'r> {
                     area,
                 });
             }
-            for [side, other] in imported.split_relations {
-                losses.drop(ImportLoss::Relation {
+            for property in imported.lost_properties {
+                losses.drop(ImportLoss::Placed {
                     map: name.clone(),
-                    sides: format!("{side} and {other}"),
+                    property,
                 });
             }
             for label in imported.dropped_labels {
@@ -752,6 +778,38 @@ impl<'r> GameWrite<'r> {
         };
         written.textures.insert(path);
         self.writer.write(MapWeather::path(map), &fall.encode())?;
+        Ok(())
+    }
+
+    /// Writes the sky of the map `map`, of the pictures `names` names, as one cube, which the package
+    /// holds once for the maps of one sky; a picture no archive holds, and pictures no cube holds,
+    /// join `losses` and draw none (02-engine-core.md, A map's sky is a cube of six pictures).
+    fn write_sky(
+        &mut self,
+        map: &MapName,
+        names: &[String; 5],
+        losses: &mut LossLog,
+    ) -> Result<(), ZeroHourError> {
+        let paths = names.each_ref().map(|name| {
+            let path = self.art.texture(name);
+            if path.is_none() {
+                losses.drop(ImportLoss::Texture(name.clone()));
+            }
+            path
+        });
+        let [Some(north), Some(east), Some(south), Some(west), Some(top)] = paths else {
+            return Ok(());
+        };
+        let paths = [north, east, south, west, top];
+        let Some(cube) = TextureWrite::new(self.install, self.art).sky(&paths)? else {
+            losses.drop(ImportLoss::Sky(map.clone()));
+            return Ok(());
+        };
+        let image = PackagePath::parse(&format!("client/maps/{map}/sky.ktx2"))
+            .expect("a map's name names a directory");
+        self.writer.write(image.clone(), &cube.ktx2())?;
+        self.writer
+            .write(MapSky::path(map), &MapSky { image }.encode())?;
         Ok(())
     }
 
@@ -914,10 +972,15 @@ impl<'r> GameWrite<'r> {
             },
             level_icons: panel.level_icons.clone(),
             power_bar: Self::power_bar(game, &panel.power_icons),
-            tag_marks: vec![Self::disabled_mark(&game.names, disabled)],
+            tag_marks: vec![
+                Self::flash_mark(MapScripts::FLASHES[0], MarkTint::Worn),
+                Self::flash_mark(MapScripts::FLASHES[1], MarkTint::Color([Num::ONE; 3])),
+                Self::disabled_mark(&game.names, disabled),
+            ],
             idle_workers: IdleWorkers::Counted,
             control_bar: None,
             messages: Some(ChatImport::messages(&game.in_game_ui)),
+            captions: Some(caption_look::of(&game.in_game_ui, &game.language)),
             chat: None,
             diplomacy: None,
             promotion,
@@ -1107,10 +1170,25 @@ impl<'r> GameWrite<'r> {
         let dark = -Num::HALF;
         TagMark {
             tag: names.disabled.clone(),
-            tint: [dark; 3],
+            tint: MarkTint::Color([dark; 3]),
             fade_ms: 1000,
+            blink_ms: None,
             stills: true,
             icon,
+        }
+    }
+
+    /// The mark of a unit a script flashes, of the tag `tag`, in `tint`: whole each 15 frames,
+    /// `DRAWABLE_FRAMES_PER_FLASH`, and faded out over a tint envelope's 4, `DEF_DECAY_FRAMES`
+    /// (campaign.md, A flash is a modifier).
+    fn flash_mark(tag: &str, tint: MarkTint) -> TagMark {
+        TagMark {
+            tag: DeclaredName::new(tag).expect("a flash's tag is a declared name"),
+            tint,
+            fade_ms: 133,
+            blink_ms: NonZeroU32::new(500),
+            stills: false,
+            icon: None,
         }
     }
 
@@ -1296,6 +1374,12 @@ impl<'r> GameWrite<'r> {
                     RadarPriority::LocalUnitOnly => RadarShown::Owner,
                     RadarPriority::Shown => RadarShown::Everyone,
                 };
+                // The unit its maps' scripts make of it looks as it does.
+                let scripted = TypeName::scripted(object).map(DeclaredName::from);
+                if let Some(scripted) = scripted.ok().filter(|name| types.holds(name)) {
+                    let look = look.clone();
+                    looks.units.insert(scripted, look);
+                }
             }
         }
         let factions = start.factions.iter().filter_map(|faction| {
@@ -1333,14 +1417,7 @@ impl<'r> GameWrite<'r> {
             superweapons,
         };
         let announcer = sounds.announcer(&announcer, losses)?;
-        // Each sound the maps' scripts play (03-game-scripting.md, A mode's sounds are its declared
-        // ones).
-        let mut map_sounds = BTreeMap::new();
-        for name in maps.values().flat_map(|file| &file.sounds) {
-            if !map_sounds.contains_key(name) {
-                map_sounds.insert(name.clone(), sounds.event(name, losses)?);
-            }
-        }
+        let cues = CueImport::convert(maps, &game.strings, &mut sounds, losses)?;
         let sound_file = sounds.sound_file(Some(music), announcer, losses)?;
         let textures = std::mem::take(&mut effects.textures);
         let file = EffectsFile::new(EffectsFields {
@@ -1354,7 +1431,7 @@ impl<'r> GameWrite<'r> {
         Ok(WrittenEffects {
             textures,
             actions,
-            map_sounds,
+            cues,
         })
     }
 

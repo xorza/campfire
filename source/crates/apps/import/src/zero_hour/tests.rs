@@ -1,6 +1,5 @@
-use std::num::NonZeroU32;
-
-use std::num::NonZeroU8;
+use std::collections::BTreeSet;
+use std::num::{NonZeroU8, NonZeroU32};
 
 use bevy_math::UVec2;
 use campfire_actions::{
@@ -108,6 +107,7 @@ use crate::zero_hour::stages::crate_import::CrateImport;
 use crate::zero_hour::stages::heal_import::HealImport;
 use crate::zero_hour::stages::production_cx::ProductionCx;
 use crate::zero_hour::stages::production_import::ProductionImport;
+use crate::zero_hour::stages::skirmish_ai_file::AiValues;
 use crate::zero_hour::stages::skirmish_start::SkirmishStart;
 use crate::zero_hour::stages::upgrade_import::{UpgradeImport, UpgradeSources};
 use crate::zero_hour::stages::veterancy_import::VeterancyImport;
@@ -381,6 +381,14 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
                 declared("start_units_america"),
                 ModeParam::List(vec![ListEntry::Name(declared("americavehicledozer"))])
             ),
+            (
+                declared("apart_teams"),
+                ModeParam::List(
+                    (1..=48)
+                        .map(|place| ListEntry::Name(declared(&format!("apart_{place}"))))
+                        .collect()
+                )
+            ),
         ])
     );
     let choice = |name: &str, values: &[&str]| ChoiceData {
@@ -439,13 +447,16 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
         ])
     );
     // Each of the fifteen players regards the neutral team as neutral, as the original's players
-    // regard its neutral player.
+    // regard its neutral player; each of the 48 teams apart sees as one with it, their friend.
+    let neutral = |team: String, relation, vision| RelationData {
+        teams: [declared(&team), declared("neutral")],
+        relation,
+        back: None,
+        vision,
+    };
     let neutral: Vec<RelationData> = (1..=15)
-        .map(|player| RelationData {
-            teams: [declared(&format!("player_{player}")), declared("neutral")],
-            relation: Relation::Neutral,
-            vision: false,
-        })
+        .map(|player| neutral(format!("player_{player}"), Relation::Neutral, false))
+        .chain((1..=48).map(|place| neutral(format!("apart_{place}"), Relation::Friendly, true)))
         .collect();
     assert_eq!(data.relations, neutral);
     let slots = data.section::<SlotKinds>().unwrap().kinds();
@@ -470,7 +481,7 @@ fn an_imported_mode_reads_its_types_its_start_and_its_choices() {
     let expected: Vec<[u32; 2]> = [[1, 8]; 8]
         .into_iter()
         .chain([[0, 1]; 7])
-        .chain([[0, 0]])
+        .chain([[0, 0]; 1 + 48])
         .collect();
     assert_eq!(counts, expected);
     assert!(
@@ -775,8 +786,13 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
     // format string and the site's, whose label the table lacks, of its percent alone, the
     // labels the end's windows show, and the texts of the setup's rows, none of them in the
     // table.
+    let apart: Vec<String> = (1..=48)
+        .map(|place| format!("team-apart-{place} = Apart {place}\n"))
+        .collect();
     assert_eq!(
-        test_dir.read_text("one/game/locale/en.ftl"),
+        test_dir
+            .read_text("one/game/locale/en.ftl")
+            .replace(&apart.concat(), ""),
         "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\nteam-player-1 = Player 1\nteam-player-2 = Player 2\n\
          team-player-3 = Player 3\nteam-player-4 = Player 4\nteam-player-5 = Player 5\n\
          team-player-6 = Player 6\nteam-player-7 = Player 7\nteam-player-8 = Player 8\n\
@@ -798,6 +814,7 @@ fn an_imported_mode_holds_the_command_sets_actions_and_the_starting_weapons() {
          diplomacy-alive = PlayerAlive\ndiplomacy-dead = PlayerDead\n\
          label-gui-mainmenu = Main Menu\n\
          label-gui-unitsbuilt = Units Built\n\
+         score-player = Player\nscore-usa-allies = USAAllies\nscore-usa-enemies = USAEnemies\n\
          setup-color-gold = Gold\n\
          setup-color-random = ???\n\
          setup-color-red = red\n\
@@ -1310,6 +1327,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         bridge_look: &DeclaredName::new("bridges_0").unwrap(),
         water: &WaterTransparency::default(),
         water_texture: None,
+        ai: &AiValues::of(&rules.ai.skirmish, &rules.ai.human).unwrap(),
     };
     let expected = MapImport::new(&file, sources).unwrap();
     assert_eq!(
@@ -1347,7 +1365,7 @@ fn an_imported_map_and_units_file_are_their_stages_own() {
         names: &mut names,
         stores: &mut stores,
     };
-    let production = ProductionImport::of(cx).unwrap();
+    let production = ProductionImport::of(cx, &BTreeSet::new()).unwrap();
     let crates = CrateImport::plan(&rules, &mut names, &mut stores.losses).unwrap();
     let mut names = names.into_projectiles();
     let combat =
@@ -1503,7 +1521,7 @@ fn an_import_writes_the_client_files_and_each_drawn_texture_once() {
     let end = Toml::parse::<EndFile>(&test_dir.read_text("one/game/client/end.toml")).unwrap();
     assert_eq!(end.banners.shown_ms, 4000);
     assert_eq!(end.score.rows().len(), 1);
-    assert_eq!(end.score.icons().unwrap().icons.len(), 1);
+    assert_eq!(end.score.picks().unwrap().icons.len(), 1);
     let shell =
         Toml::parse::<ShellFile>(&test_dir.read_text("one/game/client/shell.toml")).unwrap();
     assert_eq!(shell.main_menu().buttons().len(), 11);

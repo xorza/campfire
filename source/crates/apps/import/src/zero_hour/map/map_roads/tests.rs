@@ -1,5 +1,6 @@
 use super::*;
 use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
+use crate::zero_hour::format::map::map_object::object_state::ObjectState;
 
 /// The flags of a road's ends.
 const START: u32 = 0x02;
@@ -18,6 +19,7 @@ fn object(template: &str, [x, y]: [f32; 2], flags: u32) -> MapObject {
         name: None,
         waypoint: None,
         owner: String::new(),
+        state: ObjectState::default(),
     }
 }
 

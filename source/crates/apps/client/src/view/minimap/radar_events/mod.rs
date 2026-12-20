@@ -10,6 +10,7 @@ use bevy::math::{FloatExt, Vec2};
 use campfire_client_files::{AttackMark, BeaconPulse, Minimap, RadarMark, RadarShown, RadarSpin};
 use campfire_common::{Tick, Ticks};
 use campfire_math::Num;
+use campfire_mode::{Cue, MinimapMark};
 use campfire_orders::Beacons;
 use campfire_sim::{MatchRate, Position, SimTick, Unpredicted};
 use campfire_units::{Life, Owner, StatusTags};
@@ -19,6 +20,7 @@ use crate::own_player::OwnPlayer;
 use crate::view::camera_rig::CameraRig;
 use crate::view::float_num::FloatNum;
 use crate::view::minimap::{MinimapGround, MinimapView, line};
+use crate::view::new_cues::NewCues;
 
 /// The units whose status tags changed, any of which may have come a beacon.
 type NewTags<'w, 's> = Query<
@@ -30,9 +32,10 @@ type NewTags<'w, 's> = Query<
 
 /// The minimap's events (02-engine-core.md, Radar events; 04-capabilities/control.md, Beacons): the
 /// HUD's marks of an attack, of a beacon that comes and of a beacon's pulse, each none for no mark;
-/// the attacks on its player's units and the beacons that came, up to `MOST`, the oldest replaced,
-/// as Zero Hour's `Radar` keeps its `MAX_RADAR_EVENTS`; the place of the last, which a key looks at
-/// however long ago it came; and the beacons the client holds, up to `MOST`, which pulse.
+/// the attacks on its player's units, the beacons that came and the marks of the mode's scripts, up
+/// to `MOST`, the oldest replaced, as Zero Hour's `Radar` keeps its `MAX_RADAR_EVENTS`; the place of
+/// the last, which a key looks at however long ago it came; and the beacons the client holds, up to
+/// `MOST`, which pulse.
 #[derive(Resource, Debug)]
 pub(crate) struct RadarEvents {
     attack: Option<AttackMark>,
@@ -53,7 +56,8 @@ struct RadarEvent {
     kind: EventKind,
 }
 
-/// What an event marks: an attack on a unit of the player's, or a beacon that came.
+/// What an event marks: an attack on a unit of the player's, or a beacon that came, or either as a
+/// script marks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EventKind {
     Attack,
@@ -208,6 +212,31 @@ impl RadarEvents {
                     at,
                     tick: now,
                     kind: EventKind::Information,
+                });
+            }
+        }
+    }
+
+    /// Marks each place a new cue of the match's marks, by the HUD's mark of its kind, the last
+    /// event (03-game-scripting.md, A cue plays once), as `Radar::createEvent` makes one for every
+    /// player; it neither waits for an attack's quiet nor is told by the announcer.
+    pub(super) fn hear_cues(
+        (tick, mut cues): (Res<'_, SimTick>, NewCues<'_, '_>),
+        mut events: ResMut<'_, Self>,
+    ) {
+        for cue in cues.read() {
+            let Cue::Mark { mark, at } = cue else {
+                continue;
+            };
+            let kind = match mark {
+                MinimapMark::Attack => EventKind::Attack,
+                MinimapMark::Information => EventKind::Information,
+            };
+            if events.mark_of(kind).is_some() {
+                events.push(RadarEvent {
+                    at: Vec2::new(at.x.float(), at.z.float()),
+                    tick: tick.start(),
+                    kind,
                 });
             }
         }

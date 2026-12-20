@@ -19,8 +19,12 @@ pub enum AbilitiesRefusal {
     NotAFraction,
     /// `ctx.charged` of an action that does not charge.
     NotCharged,
+    /// An ability to cast at once that is no cast, or that channels or toggles.
+    NotAtOnce,
     /// An ability the unit does not hold.
     NotHeld,
+    /// A cast at once at another kind of target than its ability aims at.
+    OtherTarget,
 }
 
 impl CapabilityRefusal for AbilitiesRefusal {
@@ -35,6 +39,8 @@ impl CapabilityRefusal for AbilitiesRefusal {
             Self::NoStart => "the call's action did not start",
             Self::NotAFraction => "fraction is below 0 or above 1",
             Self::NotCharged => "the call's action does not charge",
+            Self::NotAtOnce => "the ability is no cast, or channels or toggles",
+            Self::OtherTarget => "the ability aims at another kind of target",
             Self::NotHeld => "the unit does not hold the ability",
         }
     }

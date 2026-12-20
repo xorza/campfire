@@ -6,6 +6,7 @@ use campfire_declarations::SectionReaders;
 use campfire_units::{GroundError, MetricData};
 
 use super::*;
+use crate::zero_hour::format::ini::ai_data_ini::samples::AI_DATA;
 use crate::zero_hour::format::ini::locomotor_ini::samples::LOCOMOTORS;
 use crate::zero_hour::format::ini::object_ini::samples::{DEFAULT_OBJECTS, MORE_OBJECTS, OBJECTS};
 use crate::zero_hour::format::ini::roads_ini::samples::ROADS;
@@ -14,9 +15,12 @@ use crate::zero_hour::format::map::map_file::samples::map;
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::map_script_list::map_script::{MapScript, MapScriptCall};
 use crate::zero_hour::format::map::map_script_list::script_param::{ParamType, ScriptParam};
+use crate::zero_hour::format::map::map_side::MapBuild;
 use crate::zero_hour::format::map::terrain::{BlendShape, BlendTile};
 use crate::zero_hour::format::map::trigger_area::TriggerArea;
-use crate::zero_hour::map::map_scripts::{LostName, MapParam, TeamPlace, TypeName, WaypointPlace};
+use crate::zero_hour::map::map_scripts::{
+    AiEntry, BuildListEntry, LostName, MapParam, TeamAi, TeamPlace, TypeName, WaypointPlace,
+};
 use crate::zero_hour::samples::declared;
 
 /// The map of `text`, read as the engine reads the sections the import writes.
@@ -92,6 +96,7 @@ fn objects() -> ObjectIni {
 struct MapFixture {
     rules: ZeroHourRules,
     object_looks: BTreeMap<DeclaredName, ObjectLook>,
+    ai: AiValues,
 }
 
 impl MapFixture {
@@ -101,6 +106,8 @@ impl MapFixture {
         };
         rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
         rules.roads.read(ROADS.as_bytes()).unwrap();
+        rules.ai.read(AI_DATA.as_bytes()).unwrap();
+        let ai = AiValues::of(&rules.ai.skirmish, &rules.ai.human).unwrap();
         let object_looks = ["oak", "rock", "rockred", "bush"].map(|look| {
             (
                 DeclaredName::new(look).unwrap(),
@@ -110,6 +117,7 @@ impl MapFixture {
         Self {
             rules,
             object_looks: object_looks.into(),
+            ai,
         }
     }
 
@@ -148,6 +156,7 @@ impl MapFixture {
             bridge_look: &DeclaredName::new("bridges_0").unwrap(),
             water: &WaterTransparency::default(),
             water_texture: None,
+            ai: &self.ai,
         };
         MapImport::new(file, sources)
     }
@@ -248,6 +257,98 @@ fn a_name_stays_on_the_last_object_of_it_the_game_makes() {
             ("rocks1", Some("Twin")),
         ]
     );
+}
+
+#[test]
+fn a_placed_unit_holds_its_flags_its_life_and_its_levels_as_params() {
+    // A unit the player may pick that gains levels, one of neither, and the wall, of no life.
+    let mut fixture = MapFixture::new();
+    let body = "Body = ActiveBody ModuleTag_01\n MaxHealth = 400.0\n InitialHealth = 400.0\n End\n";
+    let added = format!(
+        "Object Veteran\n KindOf = VEHICLE SELECTABLE\n ExperienceRequired = 0 200 300 600\n \
+         IsTrainable = Yes\n {body}End\nObject Plain\n KindOf = VEHICLE\n {body}End\n"
+    );
+    (fixture.rules).set_objects(ObjectIni::of(&[
+        DEFAULT_OBJECTS,
+        MORE_OBJECTS,
+        OBJECTS,
+        &added,
+    ]));
+    let params = |tank: &str, object: &str, state: &ObjectState| {
+        let mut file = ZeroHourMap::read(&map(8)).unwrap();
+        for placed in &mut file.objects {
+            if placed.template == "AmericaTankCrusader" {
+                placed.template = tank.to_owned();
+            }
+            if placed.template == object {
+                placed.state = state.clone();
+            }
+        }
+        let imported = fixture
+            .import(&file, &mut ImportNames::default(), 3)
+            .unwrap();
+        let units = read_map(&imported.map).units.into_iter();
+        let unit = units.filter(|unit| unit.unit_type.as_str() == object.to_lowercase());
+        (
+            unit.map(|unit| unit.params).next().unwrap(),
+            imported.lost_properties,
+        )
+    };
+    let named = |name: &str| DeclaredName::new(name).unwrap();
+    let holds = |names: &[&str]| {
+        let names = names.iter().map(|name| ListEntry::Name(named(name)));
+        (named("modifiers"), ModeParam::List(names.collect()))
+    };
+    let life = |share| (named("life"), ModeParam::Value(Scalar::Decimal(share)));
+    let state = ObjectState {
+        flags: BTreeMap::from([
+            (PanelFlag::Enabled, false),
+            (PanelFlag::Powered, true),
+            (PanelFlag::Indestructible, true),
+            (PanelFlag::Unsellable, true),
+            (PanelFlag::Selectable, false),
+            (PanelFlag::Recruitable, false),
+            (PanelFlag::Targetable, false),
+        ]),
+        health_percent: Some(25),
+        veterancy: 2,
+        others: [ObjectProperty::Mood].into(),
+    };
+    let quarter = life(Num::ONE / Num::int(4));
+    let (veteran, lost) = params("Veteran", "Veteran", &state);
+    assert_eq!(
+        veteran,
+        BTreeMap::from([
+            holds(&[
+                "script_disabled",
+                "indestructible",
+                "unselectable",
+                "unrecruitable"
+            ]),
+            quarter.clone(),
+            (named("track"), ModeParam::Name(named("veterancy"))),
+            (named("levels"), ModeParam::Value(Scalar::Int(2))),
+        ])
+    );
+    assert_eq!(lost, [ObjectProperty::Mood].into());
+    let held = holds(&["script_disabled", "indestructible", "unrecruitable"]);
+    let plain = BTreeMap::from([held.clone(), quarter]);
+    assert_eq!(params("Plain", "Plain", &state).0, plain);
+    assert_eq!(
+        params("Plain", "FortressWall", &state).0,
+        BTreeMap::from([held])
+    );
+    // A life of none is kept, and one of the whole, or past it, which the game keeps to its most,
+    // is as its type makes it; as is a flag of the editor's own value.
+    let healthy = |percent| ObjectState {
+        flags: BTreeMap::from([(PanelFlag::Selectable, true)]),
+        health_percent: Some(percent),
+        ..ObjectState::default()
+    };
+    let of_life = |percent| params("Veteran", "Veteran", &healthy(percent)).0;
+    assert_eq!(of_life(0), BTreeMap::from([life(Num::ZERO)]));
+    assert_eq!(of_life(100), BTreeMap::new());
+    assert_eq!(of_life(600), BTreeMap::new());
 }
 
 #[test]
@@ -415,9 +516,11 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
         height,
         path: None,
         from: None,
+        rail: None,
         variation: None,
         name: None,
         owner: None,
+        params: BTreeMap::new(),
     };
     assert_eq!(
         map.units,
@@ -448,6 +551,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
                 tags: vec![DeclaredName::new("waypoint").unwrap()],
                 position: Some(ground("12.5", "-7.5")),
                 region: None,
+                watched: false,
                 team: None,
                 params: [(
                     DeclaredName::new("name").unwrap(),
@@ -460,6 +564,7 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
                 tags: vec![DeclaredName::new("area").unwrap()],
                 position: None,
                 region: Some(RegionData(vec![point(0, 0), point(10, 0), point(0, -10)])),
+                watched: false,
                 team: None,
                 params: [(
                     DeclaredName::new("name").unwrap(),
@@ -500,13 +605,13 @@ fn a_map_imports_to_its_heights_units_and_markers_computed_by_hand() {
     };
     assert_eq!(map.ground_data(), Some(ground));
     let mut wide = file.clone();
-    wide.heights.boundary = Some([9, 1]);
+    wide.heights.boundaries = vec![[9, 1]];
     let wide_map = read_map(&fixture.import(&wide, &mut names, 3).unwrap().map);
     assert_eq!(
         wide_map.section::<PlayData>().copied(),
         play([0, -10], [35, 0])
     );
-    wide.heights.boundary = Some([100, 100]);
+    wide.heights.boundaries = vec![[2, 1], [100, 100]];
     let refused = fixture.import(&wide, &mut names, 3).map(drop);
     assert_eq!(refused, Err(MapError::Ground(GroundError::CoarseCount)));
     // The tree, the prop 1 above the ground, its reskin and the fluff are client objects, in
@@ -783,7 +888,9 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
     // A map of one side, The_Player, whose script makes a tank of Convoy at Fixture_Center, the
     // map's one waypoint, 0, and a unit of `Nowhere`, a template no object defines, then deletes
     // Wild. Convoy, The_Player's, holds the tank, the map's unit 1, and Wild, of the neutral
-    // side, the rock of 2,000 m up, 2; teamThe_Player, which no script names, is left out.
+    // side, the rock of 2,000 m up, 2; teamThe_Player, which no script names, is left out. The
+    // side's build list stands a tank, Base1, at the start at (20, 30) of the game's ground,
+    // rebuilt twice, its fourth unit, then builds one of no end and drops a type of no object.
     let fixture = MapFixture::new();
     let mut file = ZeroHourMap::read(&map(8)).unwrap();
     let mut own = |template: &str, owner: &str| {
@@ -812,6 +919,14 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         kind: "TEAM_DELETE".to_owned(),
         params: vec![text(ParamType::Team, "Wild")],
     };
+    let entered = MapScriptCall {
+        kind: "TEAM_ENTERED_AREA_PARTIALLY".to_owned(),
+        params: vec![
+            text(ParamType::Team, "Convoy"),
+            text(ParamType::TriggerArea, "Script"),
+            text(ParamType::SurfacesAllowed, ""),
+        ],
+    };
     let script = MapScript {
         name: "Make".to_owned(),
         active: true,
@@ -821,13 +936,29 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         hard: true,
         subroutine: false,
         delay_s: 0,
-        conditions: Vec::new(),
+        conditions: vec![vec![entered]],
         actions: vec![create("AmericaTankCrusader"), create("Nowhere"), delete],
         actions_false: Vec::new(),
         unnamed: None,
     };
+    let build = |name: &str, kind: &str, initially_built, rebuilds| MapBuild {
+        name: name.to_owned(),
+        kind: kind.to_owned(),
+        point: [20.0, 30.0],
+        angle: 0.0,
+        initially_built,
+        rebuilds,
+        script: String::new(),
+        health_percent: 100,
+        unsellable: false,
+    };
     file.sides = vec![MapSide {
         name: "The_Player".to_owned(),
+        build_list: vec![
+            build("Base1", "AmericaTankCrusader", true, 2),
+            build("", "AmericaTankCrusader", false, MapBuild::UNLIMITED),
+            build("", "Nowhere", false, 1),
+        ],
         scripts: MapScriptList {
             scripts: vec![script],
             groups: Vec::new(),
@@ -851,7 +982,23 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
     let units: Vec<&str> = (map.units.iter())
         .map(|unit| unit.unit_type.as_str())
         .collect();
-    assert_eq!(units, ["fortresswall", "americatankcrusader", "rocks1"]);
+    assert_eq!(
+        units,
+        [
+            "fortresswall",
+            "americatankcrusader",
+            "rocks1",
+            "americatankcrusader"
+        ]
+    );
+    let base = &map.units[3];
+    assert_eq!(base.name.as_deref(), Some("Base1"));
+    assert_eq!(base.owner, Some(0));
+    assert_eq!(base.team, declared("player_1"));
+    assert_eq!(
+        base.position,
+        MapPoint::Ground([Num::int(20), Num::int(-30)])
+    );
     let scripts = imported.scripts;
     assert_eq!(scripts.no_type, BTreeSet::from(["Nowhere".to_owned()]));
     let file = scripts.file.unwrap();
@@ -863,14 +1010,46 @@ fn a_maps_scripts_name_the_teams_they_use_its_waypoints_and_the_types_they_make(
         singleton: false,
         kept: false,
         on_create: None,
+        members: Vec::new(),
         reinforcement: None,
+        ai: None,
+    };
+    // Convoy, of its player's, holds how its side builds it, of its template's defaults.
+    let convoy = TeamEntry {
+        ai: Some(TeamAi {
+            priority: 0,
+            rise: 0,
+            fall: 0,
+            recruitable: false,
+            home: None,
+            idle_frames: None,
+            condition: None,
+            acts: false,
+            most_instances: 0,
+            reinforces: false,
+        }),
+        ..entry("Convoy", "player_1", Some(0), vec![1])
     };
     assert_eq!(
         file.teams,
-        [
-            entry("Convoy", "player_1", Some(0), vec![1]),
-            entry("Wild", "neutral", None, vec![2]),
-        ]
+        [convoy, entry("Wild", "neutral", None, vec![2])]
+    );
+    // A side's default team's buildings are its player's; the values are the game's `AIData`'s.
+    let entry = |builds, unit| BuildListEntry {
+        player: 0,
+        unit_type: declared("americatankcrusader"),
+        point: [Num::int(20), Num::int(-30)],
+        angle: Num::ZERO,
+        builds,
+        unit,
+        hole: None,
+    };
+    assert_eq!(
+        file.ai,
+        Some(AiEntry {
+            values: fixture.ai,
+            bases: vec![entry(Some(2), Some(3)), entry(None, None)],
+        })
     );
     let params: Vec<&[MapParam]> = (file.scripts[0].actions.iter())
         .map(|call| call.params.as_slice())
@@ -932,11 +1111,11 @@ fn a_map_whose_waypoints_or_objects_the_engine_cannot_hold_is_refused() {
 
 #[test]
 fn a_maps_starts_are_shares_of_its_play_area_from_its_north_west() {
-    let heights = |boundary| MapHeights {
+    let heights = |boundary: Option<[i32; 2]>| MapHeights {
         width: 0,
         depth: 0,
         border: 0,
-        boundary,
+        boundaries: boundary.into_iter().collect(),
         samples: Vec::new(),
     };
     let point = |x: i32, z: i32| Some([Num::int(x.into()), Num::int(z.into())]);

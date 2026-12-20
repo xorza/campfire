@@ -403,9 +403,10 @@ fn the_join_plays_the_chosen_session_by_the_players_key() {
         place: 0,
     });
     app.update();
-    // The test's own program refuses the line, so the match ends at once, and the lobby reads
-    // again after its first frame.
-    click(&mut app, LobbyControl::Join);
+    // The test's own program refuses the line, so the match ends at once, held through its first
+    // frame alone, the click's, and the lobby reads again after it.
+    let join = window(&mut app, LobbyControl::Join);
+    test_app::click(&mut app, join, PointerButton::Primary);
     assert!(app.world().contains_resource::<MatchProcess>());
     assert!(state(&mut app).reader.is_none());
     let bound = Instant::now() + Duration::from_secs(10);

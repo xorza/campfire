@@ -290,7 +290,7 @@ fn skirmish(ctx, me, faction, home, ai) {
     this.seen = #{
         ai: ai, me: me, home: home, foe: (), own: #{}, own_n: #{}, foe_n: (), base: [],
         units: #{}, fresh: [], team_of: #{}, money: me.resource("money"), busy: [], areas: #{},
-        ways: (), data: ctx.data, eye: (), inside: #{}, foes: (),
+        ways: (), data: ctx.data, eye: (), inside: #{}, foes: (), tunnels: [],
     };
     let known = #{};
     for unit in me.units {
@@ -301,6 +301,9 @@ fn skirmish(ctx, me, faction, home, ai) {
         } else {
             this.seen.own[kind] = [unit];
             this.seen.own_n[kind] = 1;
+        }
+        if unit.has_tag("tunnel") {
+            this.seen.tunnels.push(unit);
         }
         let key = `${unit.id}`;
         this.seen.units[key] = unit;
@@ -364,7 +367,7 @@ fn skirmish(ctx, me, faction, home, ai) {
 // by its unit type; the units the map places under a name, the first of each name, as `getUnitNamed`
 // finds one; the length of the map's diagonal, a search of which reaches the whole map, as
 // `REALLY_FAR` does; the unit types of the holes its structures leave; the tech buildings the map
-// places, the unit types of a tunnel, each test of a tech building near by its script and params,
+// places, each test of a tech building near by its script and params,
 // as the condition keeps its first answer, the script that runs, the foe its tunnels share, as
 // `TunnelTracker` keeps its nemesis, the power of each action whose trigger its scripts test, the
 // powers its units triggered and the actions they began, and whether a wait holds. The scripts
@@ -459,11 +462,6 @@ fn begin(ctx, ai) {
     for at in 0..listed.len() {
         techs[listed.at(at)] = true;
     }
-    let tunnels = #{};
-    let listed = ctx.data.get("tunnels");
-    for at in 0..listed.len() {
-        tunnels[listed.at(at)] = true;
-    }
     let holes = [];
     let structures = ctx.data.get("structures");
     for kind in structures.keys() {
@@ -499,7 +497,7 @@ fn begin(ctx, ai) {
         team_at: 90, team_check: 0, known: #{}, given: false, sources: sources, supplies: #{},
         warehouse: (), defense: #{ front: 0, flank: 0, angles: angles }, costs: #{},
         garrisons: garrisons, named: named, far: ctx.map.min.distance_to(ctx.map.max),
-        hole_kinds: holes, tech_sites: tech_sites, tunnel_kinds: tunnels, cached: #{},
+        hole_kinds: holes, tech_sites: tech_sites, cached: #{},
         script_i: -1, tunnel_foe: (), trigger_of: trigger_of, triggered: [], begun: #{},
         waits: false,
     };
@@ -956,8 +954,7 @@ fn act_one(ctx, action) {
             let units = this.units_of(id);
             if area != () && !units.is_empty() {
                 this.team_order(ctx, id, "");
-                let to = [area.center.x, area.center.z];
-                ctx.order(units, #{ orders: #{ attack_move: #{ to: to } } });
+                ctx.order(units, #{ orders: #{ hunt_region: #{ region: area.name } } });
                 this.given = true;
             }
         }
@@ -2395,16 +2392,16 @@ fn area(ctx, name) {
     found
 }
 
-// Orders the instance `id` to guard the area `name`: each member keeps the area's center, as
-// `groupGuardArea` guards its polygon.
+// Orders the instance `id` to guard the area `name`, the whole of it, as `groupGuardArea` guards
+// its polygon.
 fn guard_area(ctx, id, name) {
     let area = this.area(ctx, name);
     if id < 0 || area == () {
         return;
     }
     this.team_order(ctx, id, "");
-    let at = [area.center.x, area.center.z];
-    this.order_team(ctx, id, #{ orders: #{ guard: #{ at: at, targets: "all" } } });
+    let guard = #{ region: area.name, targets: "all" };
+    this.order_team(ctx, id, #{ orders: #{ guard_region: guard } });
 }
 
 // Whether a tech building of neither `player` nor its allies stands within `distance` past the
@@ -2505,11 +2502,9 @@ fn move_towards(ctx, id, what, name) {
 fn guard_tunnels(ctx) {
     let now = ctx.time_ms;
     let tunnels = [];
-    for kind in this.tunnel_kinds.keys() {
-        for unit in this.seen.own[kind] ?? [] {
-            if unit.site_progress == () {
-                tunnels.push(unit);
-            }
+    for unit in this.seen.tunnels {
+        if unit.site_progress == () {
+            tunnels.push(unit);
         }
     }
     let foe = ();
@@ -2523,7 +2518,7 @@ fn guard_tunnels(ctx) {
         let inside = [];
         for member in team.members {
             let host = this.seen.inside[`${member}`];
-            if host != () && host.unit_type in this.tunnel_kinds {
+            if host != () && host.has_tag("tunnel") {
                 inside.push(member);
             }
         }

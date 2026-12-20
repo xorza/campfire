@@ -1,9 +1,11 @@
 use std::num::NonZeroU32;
 
-use bevy::app::App;
+use bevy::app::{App, Update};
 use bevy::asset::Handle;
 use bevy::ecs::message::Messages;
 use campfire_common::PlayerSlot;
+use campfire_math::Vec3;
+use campfire_mode::MatchCues;
 use campfire_sim::IdAllocator;
 
 use super::*;
@@ -339,4 +341,63 @@ fn a_beacon_held_marks_where_it_came_and_pulses_until_it_goes() {
     assert_eq!(events.beacons, []);
     assert!(!events.shows(time));
     assert_eq!(drawn(events, 60), vec![0; 16 * 16 * 4]);
+}
+
+#[test]
+fn a_modes_mark_is_an_event_of_its_kind_past_those_the_client_held() {
+    // The minimap marks an attack, and an information or none.
+    let informed = |information| {
+        RadarEvents::new(&Minimap {
+            attack: Some(AttackMark {
+                mark: red(),
+                quiet_ms: 10_000,
+            }),
+            information,
+            ..Minimap::default()
+        })
+    };
+    let mark = |mark, x, z| Cue::Mark {
+        mark,
+        at: Vec3::new(Num::int(x), Num::ONE, Num::int(z)),
+    };
+    let marked = |information: Option<RadarMark>| {
+        let mut app = App::new();
+        app.insert_resource(SimTick::new(Tick::new(40)));
+        app.insert_resource(MatchRate::new(NonZeroU32::new(10).unwrap()));
+        app.insert_resource(informed(information));
+        Unpredicted::register(app.world_mut());
+        // At tick 40 of 10 a second the client first holds a mark of more than a second ago, which
+        // it missed, and one of a second.
+        let mut cues = MatchCues::default();
+        cues.hold(mark(MinimapMark::Attack, 9, 9), Tick::new(29));
+        cues.hold(mark(MinimapMark::Attack, 7, 8), Tick::new(30));
+        let entity = app.world_mut().spawn(cues).id();
+        app.add_systems(Update, RadarEvents::hear_cues);
+        app.update();
+        // Two attacks, the second within the quiet an attack of a player's unit would wait, and an
+        // information.
+        let mut cues = app.world_mut().get_mut::<MatchCues>(entity).unwrap();
+        for cue in [
+            mark(MinimapMark::Attack, 1, 2),
+            mark(MinimapMark::Attack, 3, 4),
+            mark(MinimapMark::Information, 5, 6),
+        ] {
+            cues.hold(cue, Tick::new(41));
+        }
+        app.update();
+        app.update();
+        let events = app.world().resource::<RadarEvents>();
+        let kinds = events.events.iter().map(|event| (event.kind, event.at));
+        (kinds.collect::<Vec<_>>(), events.last)
+    };
+    let attacks = [
+        (EventKind::Attack, Vec2::new(7.0, 8.0)),
+        (EventKind::Attack, Vec2::new(1.0, 2.0)),
+        (EventKind::Attack, Vec2::new(3.0, 4.0)),
+    ];
+    let information = (EventKind::Information, Vec2::new(5.0, 6.0));
+    let all = [attacks[0], attacks[1], attacks[2], information];
+    assert_eq!(marked(Some(red())), (all.to_vec(), Some(information.1)));
+    // A minimap of no mark of an information keeps none of it.
+    assert_eq!(marked(None), (attacks.to_vec(), Some(attacks[2].1)));
 }

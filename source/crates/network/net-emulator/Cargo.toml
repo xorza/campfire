@@ -22,7 +22,6 @@ criterion = { workspace = true, features = ["cargo_bench_support"], optional = t
 bevy_platform = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-campfire-net-emulator = { workspace = true, features = ["internals"] }
 
 
 [[bench]]

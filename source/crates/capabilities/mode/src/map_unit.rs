@@ -1,15 +1,16 @@
 use campfire_common::StableNumber;
 use campfire_math::Vec3;
-use campfire_script::{ScriptHandle, ScriptText, plain_script_arg};
+use campfire_script::{ScriptHandle, ScriptMap, ScriptText, plain_script_arg};
 use campfire_sim::StableId;
 use campfire_values::{Team, UnitType};
 
+use crate::mode_data::ModeParam;
 use crate::placed_unit::PlacedUnit;
 
 /// A unit the map places at the start, as `ctx.map.units` lists it: its unit type, its team, its
 /// point, which the map's file holds for every client, whether the unit still lives or not, the
-/// stable id the load set aside for it, which the start spawns it with, and the name its map's
-/// scripts call it by, if it has one
+/// stable id the load set aside for it, which the start spawns it with, the name its map's scripts
+/// call it by, if it has one, and its params as scripts read them
 /// (04-capabilities/00-overview.md, A script reads what the map places).
 #[derive(Debug, Clone)]
 pub(crate) struct MapUnit {
@@ -18,6 +19,7 @@ pub(crate) struct MapUnit {
     pub(crate) position: Vec3,
     pub(crate) id: StableId,
     pub(crate) name: Option<ScriptText>,
+    pub(crate) params: ScriptMap,
 }
 
 impl MapUnit {
@@ -29,6 +31,7 @@ impl MapUnit {
             position: placed.position,
             id: Self::id_of(first, at),
             name: placed.name.as_deref().map(ScriptText::from),
+            params: ModeParam::table(&placed.params),
         }
     }
 

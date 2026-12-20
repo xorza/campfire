@@ -170,7 +170,7 @@ fn an_event_starts_from_the_default_and_takes_its_own_fields() {
 }
 
 #[test]
-fn the_settings_give_the_ranges_volumes_speech_microphone_and_zoom() {
+fn the_settings_give_the_ranges_volumes_speech_microphone_zoom_and_fade() {
     let mut ini = AudioIni::default();
     ini.read_settings(
         b"AudioSettings
@@ -186,6 +186,7 @@ fn the_settings_give_the_ranges_volumes_speech_microphone_and_zoom() {
   ZoomMinDistance = 130.0
   ZoomMaxDistance = 425.0
   ZoomSoundVolumePercentageAmount = 20%
+  TimeToFadeAudio = 2000  ; ms
   SampleCount3D = 25
 End
 ",
@@ -204,6 +205,11 @@ End
             microphone_share: 33.3 / 100.0,
             zoom_range: [130.0, 425.0],
             zoom_share: 0.2,
+            fade_ms: 2000,
         }
+    );
+    assert_eq!(
+        ini.read_settings(b"AudioSettings\n  TimeToFadeAudio = -1\nEnd\n"),
+        Err(IniError::Range { line: 2 })
     );
 }

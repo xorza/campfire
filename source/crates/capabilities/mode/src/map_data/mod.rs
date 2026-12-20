@@ -97,8 +97,10 @@ impl<'de> Deserialize<'de> for MapData {
 
 /// A unit that stands on the map from the start, of a team; turned by `angle` degrees if it has
 /// a box body; `height` meters above the ground beneath `position`; on a path if it guards one, and
-/// walking it from the end `from` names if it walks one; of the place among its type's variations
-/// `variation` names, if it names one, else of one its spawn draws
+/// walking it from the end `from` names if it walks one; on the line of the map's `[[rails]]` of the
+/// place `rail` if it is a railcar, behind the engine placed before it there
+/// (04-capabilities/navigation.md, A map's railcars couple by their order); of the place among its
+/// type's variations `variation` names, if it names one, else of one its spawn draws
 /// (04-capabilities/00-overview.md, A placement may give its variation).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,6 +117,8 @@ pub struct PlacedUnitData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<PathEnd>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub rail: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub variation: Option<u8>,
     /// The name its map's scripts call it by, as an outside format names it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -122,10 +126,16 @@ pub struct PlacedUnitData {
     /// The place of its owner among the map's players, of its team; none for a unit of no owner.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<u32>,
+    /// What the mode's scripts read of it, as a marker's
+    /// (04-capabilities/00-overview.md, A placed unit may carry params).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub params: BTreeMap<DeclaredName, ModeParam>,
 }
 
 /// A named place of the map, which scripts read by its tags: a point, or the polygon of `region`,
-/// with a team and params when it names them, such as a team's spawn, a camp or a trigger area.
+/// with a team and params when it names them, such as a team's spawn, a camp or a trigger area. The
+/// mode keeps which units stand in a region it `watched`s, so a script asks who came and who left
+/// (04-capabilities/games.md, A watched region knows who came and who left).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkerData {
@@ -135,6 +145,8 @@ pub struct MarkerData {
     pub position: Option<MapPoint>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<RegionData>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub watched: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub team: Option<DeclaredName>,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -245,6 +257,7 @@ pub(crate) mod internals {
                 tags: tags.iter().map(|&tag| name(tag)).collect(),
                 position: Some(point),
                 region: None,
+                watched: false,
                 team: None,
                 params: BTreeMap::new(),
             }
@@ -262,9 +275,11 @@ pub(crate) mod internals {
                 height: Num::ZERO,
                 path: None,
                 from: None,
+                rail: None,
                 variation: None,
                 name: None,
                 owner: None,
+                params: BTreeMap::new(),
             }
         }
     }

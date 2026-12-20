@@ -33,6 +33,7 @@ use crate::held_places::ProducerPlaces;
 use crate::holdings::Holdings;
 use crate::kept_spawns::KeptSpawns;
 use crate::leaders::Leaders;
+use crate::played_starts::PlayedStarts;
 use crate::power_count::PowerCount;
 use crate::production_column::RowReads;
 use crate::rebuild_of::RebuildOf;
@@ -96,6 +97,7 @@ mod orders_form;
 mod outage_effect_data;
 mod placement;
 mod placement_data;
+mod played_starts;
 mod player_limits;
 mod player_power;
 mod player_supply;
@@ -260,6 +262,9 @@ pub struct Production;
 /// The steps of `production`.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash, EnumAll)]
 pub enum ProductionSystems {
+    /// Before the first stage: the holdings follow the units, so each script of the tick counts
+    /// them, the first after a restore too.
+    Count,
     /// The tick's orders cancel trains and builds, and set rally points.
     Commands,
     /// The build orders that changed are checked, after the orders apply.
@@ -291,6 +296,9 @@ impl ModuleSystems for ProductionSystems {
     fn place(self) -> SetPlace {
         let inputs = || SetPlace::stage(SimSystems::Inputs);
         match self {
+            // After the stats refreshed, as the holdings count power by them.
+            Self::Count => SetPlace::gap(SimEdgeSystems::Start)
+                .after(StatsSystems::Refresh(SimEdgeSystems::Start)),
             Self::Commands => SetPlace::at(ActionsSystems::Queue),
             // After the actions' last step of Inputs too, as a match without stats has no grant
             // to order through.
@@ -351,6 +359,7 @@ impl Module for Production {
         d.timed::<TrainQueue>();
         d.observer(TrainQueue::revived);
         d.cache::<Holdings>();
+        d.cache::<PlayedStarts>();
         d.report::<DroppedOrders<ProductionDropCause>>();
         d.report::<MadeUnits>();
         d.cache::<SearchOrder>();
@@ -531,6 +540,11 @@ impl Module for Production {
         cx.server(
             ProductionSystems::Finish,
             Sales::end_sales.before(Trains::finish_trains),
+        );
+        cx.server(ProductionSystems::Count, Holdings::refresh);
+        cx.server(
+            ProductionSystems::Count,
+            PlayedStarts::refresh.after(Holdings::refresh),
         );
         if cx.book::<SupplyBook>().is_some_and(|book| book.counts()) {
             cx.server(ProductionSystems::Supply, PlayerSupply::refresh);

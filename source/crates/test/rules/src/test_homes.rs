@@ -34,8 +34,8 @@ fn module_file<'s>(
 }
 
 /// The files of an integration test's target that `file`, one of them under `root`, the target's
-/// directory, reads its helpers from: the parent module for `super::`, and the module or the root
-/// for `crate::`, each with the files it reads from in turn.
+/// directory, reads its helpers from: the parent module for `super::`, and each module of the path,
+/// or the root, for `crate::`, each with the files it reads from in turn.
 fn helper_files<'s>(
     files: &BTreeMap<&str, &'s SourceFile>,
     root: &str,
@@ -58,10 +58,18 @@ fn helper_files<'s>(
         for (start, _) in code.match_indices("crate::") {
             let rest = &code[start + "crate::".len()..];
             let end = rest
-                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
                 .unwrap_or(rest.len());
-            let module = module_file(files, root, &format!("{root}/{}", &rest[..end]));
-            read.extend(module.or_else(|| module_file(files, root, root)));
+            let mut dir = root.to_owned();
+            let modules = rest[..end].split("::").map_while(|segment| {
+                dir = format!("{dir}/{segment}");
+                module_file(files, root, &dir)
+            });
+            let before = read.len();
+            read.extend(modules);
+            if read.len() == before {
+                read.extend(module_file(files, root, root));
+            }
         }
         for helper in read {
             if helper.path != file.path && !found.iter().any(|seen| seen.path == helper.path) {
@@ -169,8 +177,8 @@ const KEPT_BY_DECISION: [&str; 1] = [
 fn a_test_that_names_a_lower_crate_alone_is_found() {
     // `high` depends on `low`. Of its test files, `a.rs` and `y/tests.rs` name `low` alone, so
     // `low` can hold them; `b.rs` names `high`, `c.rs` reads its helpers from the target's root,
-    // which names `high`, `x/tests.rs` reads `super::`, and `e.rs` runs `high`'s binary, so each
-    // stays; `d.rs` holds no test.
+    // which names `high`, `g.rs` from a module of a module, which does, `x/tests.rs` reads
+    // `super::`, and `e.rs` runs `high`'s binary, so each stays; `d.rs` holds no test.
     let crates = [
         Crate::sample("high", "[dependencies]\nlow.workspace = true\n"),
         Crate::sample("low", ""),
@@ -191,6 +199,12 @@ fn a_test_that_names_a_lower_crate_alone_is_found() {
         (
             "crates/high/tests/e.rs",
             format!("const BIN: &str = env!(\"CARGO_BIN_EXE_high\");\n{test}"),
+        ),
+        ("crates/high/tests/f/mod.rs", "pub mod deep;\n".to_owned()),
+        ("crates/high/tests/f/deep.rs", "use high::Y;\n".to_owned()),
+        (
+            "crates/high/tests/g.rs",
+            format!("use crate::f::deep::Helper;\nuse low::X;\n{test}"),
         ),
         (
             "crates/high/src/x/tests.rs",

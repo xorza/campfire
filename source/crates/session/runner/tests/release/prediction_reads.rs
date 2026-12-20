@@ -206,6 +206,7 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_interaction::containers::Containers::land",
         "campfire_interaction::containers::Containers::lead",
         "campfire_interaction::containers::Containers::let_out",
+        "campfire_interaction::containers::Containers::list_types",
         "campfire_interaction::containers::Containers::muster",
         "campfire_items::trade_orders::TradeOrders::trade_items",
         "campfire_orders::acquiring::Acquiring::scan",
@@ -223,8 +224,12 @@ fn prediction_reads_only_what_its_client_derives_or_every_client_that_holds_the_
         "campfire_production::followers::Followers::run",
         "campfire_production::gather_loop::GatherLoop::cripple_nodes",
         "campfire_production::gather_loop::GatherLoop::despawn_empty_nodes",
+        // The count of the units a script reads by type, which no client's script reads.
+        "campfire_production::holdings::Holdings::refresh",
         "campfire_production::kept_spawns::KeptSpawns::bring_back",
         "campfire_production::kept_spawns::KeptSpawns::follow_deaths",
+        // The starts of the players the mode plays, which no client's script reads.
+        "campfire_production::played_starts::PlayedStarts::refresh",
         "campfire_production::player_supply::PlayerSupply::refresh",
         "campfire_production::rebuilding::Rebuilding::bring",
         "campfire_production::rebuilding::Rebuilding::complete",

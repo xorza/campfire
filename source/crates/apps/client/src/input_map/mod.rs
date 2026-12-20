@@ -150,6 +150,16 @@ impl InputMap {
             && keys.clear_just_pressed(code(chord.key))
     }
 
+    /// Lets go of every key, the modifiers held but, which a chord of a later frame still counts.
+    pub(crate) fn drop_keys(keys: &mut ButtonInput<KeyCode>) {
+        let held = MODIFIERS.map(|key| keys.pressed(key).then_some(key));
+        keys.reset_all();
+        for key in held.into_iter().flatten() {
+            keys.press(key);
+            keys.clear_just_pressed(key);
+        }
+    }
+
     /// Whether the modifiers that orbit the camera are exactly the ones held.
     pub(crate) fn orbits(&self, keys: &ButtonInput<KeyCode>) -> bool {
         held_modifiers(keys) == self.file.orbit
@@ -228,6 +238,16 @@ impl InputMap {
         }
     }
 }
+
+/// The keys of the modifiers, of either side.
+const MODIFIERS: [KeyCode; 6] = [
+    KeyCode::ShiftLeft,
+    KeyCode::ShiftRight,
+    KeyCode::ControlLeft,
+    KeyCode::ControlRight,
+    KeyCode::AltLeft,
+    KeyCode::AltRight,
+];
 
 /// The modifiers held, each of either side.
 fn held_modifiers(keys: &ButtonInput<KeyCode>) -> KeyModifiers {

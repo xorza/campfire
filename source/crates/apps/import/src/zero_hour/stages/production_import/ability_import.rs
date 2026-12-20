@@ -878,7 +878,7 @@ impl AbilityImport {
                 modifier: Some(names.unmanned.clone()),
             },
             spending: Spending::Kept,
-            kind: AbilityKind::Cast,
+            kind: AbilityKind::Shot,
         })
     }
 

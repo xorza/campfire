@@ -475,6 +475,43 @@ fn take_input(ctx, player, name, value) {
 }
 
 #[test]
+fn a_search_for_room_and_a_spawn_take_a_bodys_angle() {
+    // A crate of 2 by 2 m at (0, 0), and a slab of 4 by 2 m near (3, 0), 1 m clear: unturned, its
+    // 2 m and 1 m of gap reach x = 0, past the crate's side at 1, so it stands at (4, 0); turned to
+    // 90°, its 1 m and the gap reach x = 1, which touches, so it stands at (3, 0)
+    // (04-capabilities/navigation.md, A script finds room near a point).
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    ctx.spawn_unit("crate", "a", vector(0, 0, 0));
+    let at = vector(3, 0, 0);
+    if value == "unturned" {
+        ctx.spawn_unit("slab", "a", ctx.room_near("slab", at, 1, 4));
+    } else {
+        ctx.spawn_unit("slab", "a", ctx.room_near("slab", at, 1, 4, 90), 90);
+    }
+}
+"#;
+    let mut set = mode_packages(&format!("{script}{PICKING}"));
+    set.edit(
+        UNITS,
+        Edit::Append(
+            "\n[units.slab]\npools = [\"health\"]\nstats = { health = { base = 10 } }\n\
+         combat = { on_death = \"stay\" }\ncollision = { box = [\"4\", \"2\"] }\n",
+        ),
+    );
+    for (value, x, degrees) in [("unturned", 4, 0), ("turned", 3, 90)] {
+        let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+        Mode::tick_inputs(&mut game, &[(0, input("phase", value))]);
+        assert!(Mode::failures(&mut game).is_empty(), "{value}");
+        let mut bodies = game.query_filtered::<(&StableId, &Position, &Facing), With<Body>>();
+        let slab = bodies.iter(&game).max_by_key(|(id, ..)| **id);
+        let (_, at, facing) = slab.expect("the slab, spawned last");
+        assert_eq!(at.get(), Vec3::from((x, 0, 0)), "{value}");
+        assert_eq!(facing.degrees(), Num::int(degrees), "{value}");
+    }
+}
+
+#[test]
 fn a_search_for_room_keeps_a_way_for_a_walker() {
     // A hauler of 1.5 m walks, the ground's widest walker, and a U of crates of 2 by 2 m stands
     // from x = 1 to 9 and z = −5 to 3, open at z = 3 from x = 3 to 7. Inside it a hauler stands
@@ -696,6 +733,52 @@ fn a_placed_unit_stands_at_its_height_and_faces_its_angle() {
         map.placed_at(&space, Num::int(3)),
         Err(ModeError::SpatialHeight)
     );
+}
+
+#[test]
+fn a_mode_asks_who_came_into_and_who_left_a_region_its_map_watches() {
+    // The tower, unit 0, stands in the pad, 2 by 4 m from (4, 0), from tick 1, and out of it from
+    // tick 3. An input runs ahead of its tick's visits, so it reads those of the tick before: the
+    // tower came in as tick 2's asks and left as tick 4's does, and in no other. An id of no unit
+    // came in and left never, and the yard, which the map does not watch, is refused.
+    let script = r#"
+fn take_input(ctx, player, name, value) {
+    let marker = ctx.map.markers(if value == "yard" { "yard" } else { "pad" })[0];
+    let id = if value == "none" { 999 } else { 0 };
+    ctx.state.phase = `${marker.has_entered(id)} ${marker.has_left(id)}`;
+}
+"#;
+    let mut set = mode_packages(&format!("{script}{PICKING}"));
+    set.edit(
+        MAP,
+        Edit::Append(
+            "\n[[markers]]\nname = \"pad\"\ntags = [\"pad\"]\n\
+             region = [[4, 0], [6, 0], [6, 4], [4, 4]]\nwatched = true\n\
+             \n[[markers]]\nname = \"yard\"\ntags = [\"yard\"]\n\
+             region = [[4, 0], [6, 0], [6, 4], [4, 4]]\n",
+        ),
+    );
+    let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+    let tower = Mode::entity_by_id(&game, 0);
+    let mut asked = |to: Option<(i32, i32, i32)>, value| {
+        if let Some(to) = to {
+            game.entity_mut(tower).insert(Position::from(to));
+        }
+        Mode::tick_inputs(&mut game, &[(0, input("phase", value))]);
+        let StateValue::Text(phase) = Mode::field(&game, "phase") else {
+            panic!("the phase is a text");
+        };
+        (phase, Mode::failures(&mut game))
+    };
+    let said = |text: &str| (text.to_owned(), Vec::new());
+    assert_eq!(asked(None, "tower"), said("false false"));
+    assert_eq!(asked(Some((5, 0, 2)), "tower"), said("false false"));
+    assert_eq!(asked(None, "tower"), said("true false"));
+    assert_eq!(asked(Some((9, 0, 2)), "tower"), said("false false"));
+    assert_eq!(asked(None, "tower"), said("false true"));
+    assert_eq!(asked(Some((5, 0, 2)), "none"), said("false false"));
+    let refused = vec![FailureKind::Api(ModeRefusal::Unwatched.refused())];
+    assert_eq!(asked(None, "yard").1, refused);
 }
 
 #[test]

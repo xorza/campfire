@@ -16,6 +16,7 @@ use crate::hud::marked_units::MarkedUnits;
 use crate::own_player::OwnPlayer;
 use crate::view::drawing::Drawing;
 use crate::view::look::UnitShape;
+use crate::view::scene_view::MARKS;
 
 /// A ring under a unit, a child of the root of its drawing, which the unit's despawn takes along:
 /// the unit, what the ring marks, the root it stands under, and the ring.
@@ -108,6 +109,7 @@ impl UnitRing {
             let ring = commands
                 .spawn((
                     Mesh3d(palette.unit_ring.clone()),
+                    MARKS,
                     MeshMaterial3d(material.clone()),
                     Transform::from_translation(Vec3::Y * lift)
                         .with_rotation(Quat::from_rotation_x(-FRAC_PI_2))

@@ -60,6 +60,16 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
         at: R::Ground,
         targets: GuardTargets,
     },
+    /// Walk to the middle of a region of the map and guard it, taking what lies within it
+    /// (04-capabilities/control.md, A guard or a hunt may keep to a region).
+    GuardRegion {
+        region: R::Region,
+        targets: GuardTargets,
+    },
+    /// Seek the nearest enemy within a region of the map and attack it, again after each, until it
+    /// holds none or another order (04-capabilities/control.md, A guard or a hunt may keep to a
+    /// region).
+    HuntRegion { region: R::Region },
     /// Repair the unit `target`, as the unit's repair does (04-capabilities/production.md, Repair
     /// is a builder's own).
     Repair { target: R::Unit },
@@ -74,6 +84,9 @@ pub enum OrdersDirective<R: OrderRefs = Ids> {
     /// Seek the nearest enemy anywhere and attack it, again after each, until another order
     /// (04-capabilities/control.md, A hunt seeks the nearest enemy anywhere).
     Hunt,
+    /// Walk about the place each of its units stands at, again at each arrival, until another order
+    /// (04-capabilities/control.md, A wander may be ordered about a place).
+    Wander,
 }
 
 impl Copy for OrdersDirective {}
@@ -86,6 +99,12 @@ impl<R: OrderRefs> OrdersDirective<R> {
     /// Whether its player carries it out, whatever units its order names: a beacon's place.
     pub const fn is_players(&self) -> bool {
         matches!(self, Self::PlaceBeacon { .. })
+    }
+
+    /// Whether the server alone carries it out: a wander's walks are drawn from the server's
+    /// streams, so its player's client predicts none.
+    pub(crate) const fn is_servers(&self) -> bool {
+        matches!(self, Self::Wander)
     }
 
     /// The same directive with each reference as `refs` gives it.
@@ -140,9 +159,17 @@ impl<R: OrderRefs> OrdersDirective<R> {
             Self::Scatter => OrdersDirective::Scatter,
             Self::Formation => OrdersDirective::Formation,
             Self::Hunt => OrdersDirective::Hunt,
+            Self::Wander => OrdersDirective::Wander,
             Self::Guard { at, targets } => OrdersDirective::Guard {
                 at: refs.ground(at)?,
                 targets,
+            },
+            Self::GuardRegion { region, targets } => OrdersDirective::GuardRegion {
+                region: refs.region(region)?,
+                targets,
+            },
+            Self::HuntRegion { region } => OrdersDirective::HuntRegion {
+                region: refs.region(region)?,
             },
             Self::PlaceBeacon { at } => OrdersDirective::PlaceBeacon {
                 at: refs.ground(at)?,

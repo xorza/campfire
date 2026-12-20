@@ -20,7 +20,8 @@ give = "int"
 # moves by its movement model), the life they live by, the rate of fire a stage of continuous fire
 # adds to, which a weapon of one divides its period by, plus 1, the damage and the rate of fire a
 # level of veterancy adds to every weapon, as `Object::onVeterancyLevelChanged` sets its weapon
-# bonus condition, the range and the damage a garrison adds to every weapon of its riders, as
+# bonus condition, the rate of fire a map's difficulty adds to every weapon of a side, as
+# `Player::friend_applyDifficultyBonusesForObject` sets `SOLO_*`, the range and the damage a garrison adds to every weapon of its riders, as
 # `GarrisonContain::onContaining` sets `GARRISONED`, the rate of fire a propaganda tower adds to
 # every weapon, as `PropagandaTowerBehavior::effectLogic` sets `ENTHUSIASTIC` and `SUBLIMINAL`,
 # the rate of fire a shot at a designated unit adds to every weapon, as `FiringTracker::shotFired`
@@ -38,6 +39,7 @@ life = {}
 rate_of_fire = {}
 veterancy_damage = {}
 veterancy_rate = {}
+solo_rate = {}
 garrison_range = {}
 garrison_damage = {}
 propaganda_rate = {}
@@ -236,6 +238,49 @@ damage_scale = { stat = "damage_taken", spares = [
 [tags.deployed]
 blocks = ["move"]
 
+# A unit a map's script holds, `DISABLED_HELD`, which moves nowhere and still attacks.
+[tags.held]
+blocks = ["move"]
+
+# A train's engine a map's script holds at its stations, and a train's car whose riders it lets out
+# on its left and on its right (campaign.md, A held train is a modifier; campaign.md, A car's side is
+# a modifier).
+[tags.train_held]
+
+[tags.evac_left]
+
+[tags.evac_right]
+
+# A unit whose special power's countdown a map's script stopped, which waits and fires nothing until
+# a script starts it again (campaign.md, A stopped countdown is a modifier).
+[tags.power_paused]
+blocks = ["cast"]
+
+# A unit of a map's panel flags: one no damage hurts, `m_indestructible`, one out of the selection,
+# `OBJECT_STATUS_UNSELECTABLE`, one a player's plain click attacks, `OBJECT_STATUS_SCRIPT_TARGETABLE`,
+# and one no team recruits, `AIUpdateInterface::isRecruitable` (campaign.md, A panel flag is a
+# modifier).
+[tags.indestructible]
+blocks = ["damage"]
+
+[tags.unselectable]
+unselectable = true
+
+[tags.targetable]
+attackable = true
+
+[tags.unrecruitable]
+
+# A unit of a map whose script froze time (campaign.md, A frozen time holds every unit).
+[tags.frozen]
+blocks = ["move", "attack", "cast", "use", "produce"]
+
+# A unit a map's script flashes, in its player's color and in white (campaign.md, A flash is a
+# modifier).
+[tags.flash]
+
+[tags.flash_white]
+
 # A pilot, of `VeterancyCrateCollide`'s `IsPilot`, which enters an allied vehicle and gives it its
 # levels.
 [tags.pilot]
@@ -266,6 +311,10 @@ blocks = ["target"]
 # A garrison a missile's garrison kill clears, of a `GarrisonContain` not
 # `ImmuneToClearBuildingAttacks`.
 [tags.clearable]
+
+# A tunnel of its player's network, of a `TunnelContain`, which a tunnel guard waits in
+# (09-zero-hour.md, A tunnel guard waits inside).
+[tags.tunnel]
 
 # A dozer, a harvester, a hero, a unit select all passes over and a command center, of `KindOf =
 # DOZER`, `HARVESTER`, `HERO`, `IGNORES_SELECT_ALL` and `COMMANDCENTER`, which the selection's keys
@@ -553,6 +602,13 @@ return_scan_ms = 1000
 # (04-capabilities/control.md, A hunt seeks the nearest enemy anywhere).
 [hunt]
 scan_ms = 1000
+
+# An ordered wanderer walks to its place plus up to 30 units on each axis, the
+# `WanderAboutPointRadius` of every locomotor of the retail game that gives one
+# (04-capabilities/control.md, A wander may be ordered about a place).
+[wander]
+x = [-30, 30]
+z = [-30, 30]
 
 # The slot kinds of its units' weapons, of their command buttons, and of the entry a rider runs.
 [[slots]]

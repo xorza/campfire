@@ -78,7 +78,7 @@ impl NumApi {
         engine.register_fn(
             "vector",
             |x: Dynamic, y: Dynamic, z: Dynamic| -> Checked<Vec3> {
-                Ok(Vec3::new(coordinate(x)?, coordinate(y)?, coordinate(z)?))
+                Ok(Vec3::new(number(x)?, number(y)?, number(z)?))
             },
         );
         engine.register_fn("round", |n: Num| n.round());
@@ -118,8 +118,8 @@ fn from_int(value: INT) -> Checked<Num> {
     Num::from_int(value).ok_or_else(|| Raised::error(NumError::IntegerBeyondNum).into())
 }
 
-/// A vector's coordinate, a `Num` or an integer; any other value fails the call.
-fn coordinate(value: Dynamic) -> Checked<Num> {
+/// A `Num` or an integer, as a vector's coordinate; any other value fails the call.
+pub(crate) fn number(value: Dynamic) -> Checked<Num> {
     match value.as_int() {
         Ok(int) => from_int(int),
         Err(_) => value

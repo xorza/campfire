@@ -1,14 +1,27 @@
 use crate::texture_format::TextureFormat;
 
-/// A 2D texture as a KTX2 file of no supercompression (the Khronos KTX 2.0 specification): its
-/// format, its base size, and its levels from the base down, each `format.level_bytes` of its
-/// size, which `TextureLevels` reads.
+/// A texture as a KTX2 file of no supercompression (the Khronos KTX 2.0 specification): its
+/// format, its shape, its base size, and its levels from the base down, each `format.level_bytes`
+/// of its size for each of its shape's pictures, one after another. `TextureLevels` reads a flat
+/// one.
 #[derive(Debug)]
 pub struct Ktx2Image<'a> {
     pub format: TextureFormat,
+    pub shape: ImageShape,
     pub width: u32,
     pub height: u32,
     pub levels: &'a [&'a [u8]],
+}
+
+/// How many pictures a texture is of, and what they make.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageShape {
+    /// One picture.
+    Flat,
+    /// The six sides of a cube, each a square as a camera inside it sees it: those towards +X, −X,
+    /// up, down, −Z and +Z of the world, as a cube map, of a left hand, keeps its +X, −X, +Y, −Y, +Z
+    /// and −Z; the side above and the one below as the camera turns up or down from −Z.
+    Cube,
 }
 
 /// KTX2's identifier: `«KTX 20»\r\n\x1A\n`.
@@ -43,10 +56,14 @@ impl Ktx2Image<'_> {
         for level in self.levels {
             assert_eq!(
                 Some(level.len()),
-                self.format.level_bytes(width, height),
+                (self.format.level_bytes(width, height))
+                    .and_then(|picture| picture.checked_mul(self.shape.pictures() as usize)),
                 "a level holds the bytes of its {width} × {height} texels"
             );
             (width, height) = ((width / 2).max(1), (height / 2).max(1));
+        }
+        if self.shape == ImageShape::Cube {
+            assert_eq!(self.width, self.height, "a cube's sides are squares");
         }
         let samples = self.format.samples();
         let block = BLOCK_HEAD + SAMPLE * u32::try_from(samples.len()).expect("few samples");
@@ -80,7 +97,7 @@ impl Ktx2Image<'_> {
             self.height,
             0,
             0,
-            1,
+            self.shape.pictures(),
             u32::try_from(count).expect("few levels"),
             0,
         ] {
@@ -131,5 +148,15 @@ impl Ktx2Image<'_> {
         }
         debug_assert_eq!(out.len(), at, "the levels end the file");
         out
+    }
+}
+
+impl ImageShape {
+    /// The pictures of each level, `faceCount`.
+    const fn pictures(self) -> u32 {
+        match self {
+            Self::Flat => 1,
+            Self::Cube => 6,
+        }
     }
 }

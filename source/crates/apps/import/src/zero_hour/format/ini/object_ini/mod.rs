@@ -70,6 +70,7 @@ pub(crate) mod ini_poisoned;
 pub(crate) mod ini_power;
 pub(crate) mod ini_power_module;
 pub(crate) mod ini_propaganda;
+pub(crate) mod ini_railroad;
 pub(crate) mod ini_rebuild_hole;
 pub(crate) mod ini_recoil;
 pub(crate) mod ini_repair;

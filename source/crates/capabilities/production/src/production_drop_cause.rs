@@ -15,4 +15,7 @@ pub enum ProductionDropCause {
     Hidden,
     /// A sale of a unit of a type with none, of a site, or of a unit sold or dead.
     NoSale,
+    /// A sale of a unit of a type its player is barred from selling (04-capabilities/actions.md,
+    /// A player may be barred from an action).
+    Barred,
 }

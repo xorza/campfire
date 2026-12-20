@@ -5,6 +5,7 @@ use campfire_script::{CallError, CallExtension, CallStart, Commit};
 
 use crate::bot_plays::BotPlays;
 use crate::held_at_start::HeldAtStart;
+use crate::mode_plays::ModePlays;
 use crate::out_of_play::OutOfPlay;
 use crate::player::Player;
 use crate::player_resources::PlayerResources;
@@ -13,10 +14,10 @@ use crate::players_world::PlayersWorld;
 /// The players' part of a call: their resources as the call sees them, by player slot, none in a
 /// match with no mode, and whether the call changed them, which commit before its effects apply, so
 /// an effect that pays from them pays from what the call left; whether each player slot was held as
-/// the match started, whether a bot plays it, and whether each player is out of play. It reads the
-/// resources as each call begins, and the holders, the bots and the outs, which no call changes, as
-/// each batch begins, through one query of the players, each in the place it held at the last
-/// read, so a call allocates none.
+/// the match started, whether a bot plays it, whether each player is out of play and whether the
+/// mode plays it. It reads the resources as each call begins, and the rest, whose changes a call's
+/// effects make after it, as each batch begins, through one query of the players, each in the place
+/// it held at the last read, so a call allocates none.
 #[derive(Debug, Default)]
 pub struct PlayersCall {
     /// The players, their resources, whether each player slot was held and whether each is out of
@@ -26,6 +27,7 @@ pub struct PlayersCall {
     held: Vec<bool>,
     bots: Vec<bool>,
     outs: Vec<bool>,
+    played: Vec<bool>,
     written: bool,
 }
 
@@ -36,6 +38,7 @@ type PlayerParts = (
     Has<HeldAtStart>,
     Has<BotPlays>,
     Has<OutOfPlay>,
+    Has<ModePlays>,
 );
 
 impl PlayersCall {
@@ -69,6 +72,12 @@ impl PlayersCall {
     pub fn is_out(&self, player_slot: PlayerSlot) -> Option<bool> {
         self.outs.get(player_slot.index()).copied()
     }
+
+    /// Whether the mode plays player `player_slot`, as `ModePlays` marks it; `None` for a player
+    /// the session lacks, or in a match with no mode.
+    pub fn is_played(&self, player_slot: PlayerSlot) -> Option<bool> {
+        self.played.get(player_slot.index()).copied()
+    }
 }
 
 impl PlayersCall {
@@ -85,28 +94,33 @@ impl PlayersCall {
 impl CallExtension for PlayersCall {
     const COMMITS: Commit = Commit::BeforeEffects;
 
-    /// Reads the holders, the bots and the outs, which no call of the batch changes.
+    /// Reads the holders, the bots, the outs and the players the mode plays, as the batch begins.
     fn begin_batch(&mut self, world: &World) {
         let mut held = std::mem::take(&mut self.held);
         let mut bots = std::mem::take(&mut self.bots);
         let mut outs = std::mem::take(&mut self.outs);
+        let mut played = std::mem::take(&mut self.played);
         held.clear();
         bots.clear();
         outs.clear();
-        for (player, _, is_held, is_bot, out) in self.players(world).iter_manual(world) {
+        played.clear();
+        for (player, _, is_held, is_bot, out, is_played) in self.players(world).iter_manual(world) {
             let at = player.player_slot().index();
             if at >= held.len() {
                 held.resize(at + 1, false);
                 bots.resize(at + 1, false);
                 outs.resize(at + 1, false);
+                played.resize(at + 1, false);
             }
             held[at] = is_held;
             bots[at] = is_bot;
             outs[at] = out;
+            played[at] = is_played;
         }
         self.held = held;
         self.bots = bots;
         self.outs = outs;
+        self.played = played;
     }
 
     /// Reads the resources, which an earlier call's effects of the batch change.

@@ -1,6 +1,7 @@
 use campfire_mode::internals::ProbeRole;
 use campfire_script::{CapabilityRefusal, Ctx, RoleSet, ScriptList, ScriptValue};
 use campfire_sim::internals::SimWorldInternals;
+use campfire_stats::StatsRefusal;
 use campfire_values::Named;
 use campfire_visibility::DataKind;
 
@@ -141,7 +142,45 @@ fn every_role_reads_the_match_and_all_but_the_ai_deal_damage_heal_and_restore() 
 }
 
 #[test]
-fn a_script_turns_a_neutral_pair_hostile_and_filters_follow_it() {
+fn a_mode_sets_a_units_pool_up_to_its_maximum_and_a_life_of_0_dies() {
+    // A dummy of 1000 life, with 50 of 100 mana given: each call sets an amount, kept to the
+    // maximum, whatever the pool held; a negative one fails; and a life of 0 is its death,
+    // after which no call raises it.
+    let mut game = started(&roles_set(), ScriptLimits::ROOMY).unwrap();
+    Mode::tick_inputs(&mut game, &[]);
+    let unit = spawn_of(&mut game, "dummy", Team::new(0));
+    let mut pools = Pools::new([(MANA, Num::int(100))]).unwrap();
+    pools.take(MANA, Num::int(50));
+    game.insert_parts(unit, (Life::full(Num::int(1000)), pools));
+    let mut set = |target: StableId, pool: &str, amount: &str| {
+        let call = format!("fn probe(ctx, unit) {{ ctx.set_pool(unit, \"{pool}\", {amount}); }}");
+        let mode = probe_role(ScriptRole::Mode);
+        let failed = Mode::probe_as(&mut game, &call, mode, target, target).err();
+        let life = game.part::<Life>(target).current();
+        let mana =
+            (game.get::<Pools>(game.unit_entity(target))).and_then(|pools| pools.current(MANA));
+        (failed.map(|failed| failed.kind()), life, mana)
+    };
+    let life = Num::int(1000);
+    assert_eq!(set(unit, "mana", "30"), (None, life, Some(Num::int(30))));
+    assert_eq!(set(unit, "mana", "101"), (None, life, Some(Num::int(100))));
+    assert_eq!(set(unit, "mana", "0"), (None, life, Some(Num::ZERO)));
+    let negative = FailureKind::Api(StatsRefusal::NegativePool.refused());
+    assert_eq!(
+        set(unit, "health", "-1"),
+        (Some(negative), life, Some(Num::ZERO))
+    );
+    let quarter = Num::int(250);
+    assert_eq!(set(unit, "health", "250"), (None, quarter, Some(Num::ZERO)));
+    assert_eq!(set(unit, "health", "0"), (None, Num::ZERO, Some(Num::ZERO)));
+    assert_eq!(
+        set(unit, "health", "10"),
+        (None, Num::ZERO, Some(Num::ZERO))
+    );
+}
+
+#[test]
+fn a_script_turns_a_neutral_regard_hostile_and_filters_follow_it() {
     // Team a and the neutral team regard each other neutral, as the mode declares; b is hostile to
     // both. At the origin: a's and b's fighters, and the map's neutral grunt.
     let mut game = started(&roles_set(), ScriptLimits::ROOMY).unwrap();
@@ -156,19 +195,21 @@ fn probe(ctx, unit) {
     }
     counts.push(ctx.relation("a", "neutral") == Relation::Hostile);
     counts.push(ctx.relation("neutral", "b") == Relation::Hostile);
+    counts.push(ctx.relation("neutral", "a") == Relation::Hostile);
     counts.push(ctx.enemies("a"));
     counts
 }
 "#;
-    // The counts of each filter, whether a regards the neutral team hostile and the neutral
-    // team b, and the playing teams a may attack, b alone, as the neutral team does not play.
-    let count = |game: &mut Match| -> (Vec<i64>, [bool; 2], Vec<String>) {
+    // The counts of each filter, whether a regards the neutral team hostile, the neutral team b,
+    // and the neutral team a, and the playing teams a may attack, b alone, as the neutral team
+    // does not play.
+    let count = |game: &mut Match| -> (Vec<i64>, [bool; 3], Vec<String>) {
         let read: ScriptList = Mode::probe_as(game, counts, probe_role(ScriptRole::Mode), a, a)
             .unwrap()
             .cast();
         let counts = read[..3].iter().map(|count| count.as_int().unwrap());
-        let hostile = [3, 4].map(|at| read[at].as_bool().unwrap());
-        let enemies: ScriptList = read[5].clone().cast();
+        let hostile = [3, 4, 5].map(|at| read[at].as_bool().unwrap());
+        let enemies: ScriptList = read[6].clone().cast();
         let enemies = enemies
             .into_iter()
             .map(|team| team.into_text().unwrap().to_string());
@@ -177,15 +218,16 @@ fn probe(ctx, unit) {
     // From a: b's fighter is hostile, the grunt neutral, and both are enemies a may attack.
     assert_eq!(
         count(&mut game),
-        (vec![1, 1, 2], [false, true], vec!["b".to_owned()])
+        (vec![1, 1, 2], [false, true, false], vec!["b".to_owned()])
     );
-    // A unit's script, as a modifier's, turns the pair hostile; the grunt is a hostile then.
-    let turn = r#"fn probe(ctx, unit) { ctx.set_relation("neutral", "a", Relation::Hostile) }"#;
+    // A unit's script, as a modifier's, turns a's regard hostile; the grunt is a hostile then, and
+    // regards a as before.
+    let turn = r#"fn probe(ctx, unit) { ctx.set_relation("a", "neutral", Relation::Hostile) }"#;
     let turned = Mode::probe_as(&mut game, turn, probe_role(ScriptRole::Modifier), a, a).unwrap();
     assert!(turned.is_unit());
     assert_eq!(
         count(&mut game),
-        (vec![2, 0, 2], [true, true], vec!["b".to_owned()])
+        (vec![2, 0, 2], [true, true, false], vec!["b".to_owned()])
     );
     // A member is its data name as text, the member `named` reads, and equal only to itself.
     let members = r#"fn probe(ctx, unit) {

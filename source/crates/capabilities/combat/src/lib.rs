@@ -17,6 +17,7 @@ use campfire_declarations::{
 };
 use campfire_deliveries::DeliverySystems;
 use campfire_math::RngStream;
+use campfire_players::Player;
 use campfire_script::{ApiVersion, EventPhase, Status};
 use campfire_sim::{Capability, SimSystems, SimTick};
 use campfire_stats::{LifePool, ModifierAppliers, StatsSystems, TypePools};
@@ -92,6 +93,7 @@ mod held_hits;
 mod in_second_life;
 mod kept;
 mod kill_effect_data;
+mod last_damage;
 mod mine_data;
 mod mine_spec;
 mod mines;
@@ -103,6 +105,7 @@ mod own_shot;
 mod part_hold;
 mod pass_queue;
 mod per_rank;
+mod player_attackers;
 mod pulse_data;
 mod pulse_spread;
 mod pulse_times;
@@ -190,6 +193,7 @@ pub use crate::heal_handle::HealHandle;
 pub use crate::in_second_life::InSecondLife;
 pub use crate::kept::Kept;
 pub use crate::kill_effect_data::KillEffectData;
+pub use crate::last_damage::LastDamage;
 pub use crate::mine_data::MineData;
 pub use crate::mine_spec::MineSpec;
 pub use crate::mines::Mines;
@@ -198,6 +202,7 @@ pub use crate::on_death::{DeathWay, OnDeath};
 pub use crate::on_death_data::OnDeathData;
 pub use crate::pass_queue::{PassEntry, PassQueue};
 pub use crate::per_rank::PerRank;
+pub use crate::player_attackers::PlayerAttackers;
 pub use crate::pulse_data::{PulseData, SpreadData, SwellData};
 pub use crate::pulse_spread::PulseSpread;
 pub use crate::pulse_times::PulseTimes;
@@ -378,6 +383,8 @@ impl Module for Combat {
         d.component::<Kept>();
         d.component::<Life>();
         d.component::<RecentAttackers>();
+        d.component::<PlayerAttackers>();
+        d.part::<Player, PlayerAttackers>(|_| Some(PlayerAttackers::default()));
         d.component::<ClipShots>();
         // A unit with slots counts the shots of its weapons with a clip, from its spawn or a
         // grant of slots on; a client receives its own units' counts, as it predicts them.

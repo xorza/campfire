@@ -37,6 +37,9 @@ pub(crate) struct RulesNames {
     /// (04-capabilities/combat.md, A weapon's bonus is a sum of stats).
     pub(crate) veterancy_damage: Stat,
     pub(crate) veterancy_rate: Stat,
+    /// The stat a map's difficulty adds to every weapon's rate of fire (campaign.md, A difficulty's
+    /// bonuses are a player's modifier).
+    pub(crate) solo_rate: Stat,
     /// The stats a garrison's modifier adds to its riders' weapons' range and damage, and the
     /// modifier, which the import gives of `GameData.ini`'s `GARRISONED` bonuses
     /// (04-capabilities/combat.md, A container's modifier holds on its riders).
@@ -95,6 +98,9 @@ pub(crate) struct RulesNames {
     /// The tag of a garrison a missile's garrison kill clears
     /// (04-capabilities/interaction.md, A hit may clear a container).
     pub(crate) clearable: DeclaredName,
+    /// The tag of a tunnel of its player's network, a structure of a `TunnelContain`
+    /// (09-zero-hour.md, A tunnel guard waits inside).
+    pub(crate) tunnel: DeclaredName,
     /// The tags of a dozer, a harvester, a hero, a unit select all passes over and a command
     /// center, of the objects' `KindOf`, which the selection's keys take by
     /// (09-zero-hour.md, The import tags what the keys select).
@@ -146,6 +152,11 @@ pub(crate) struct RulesNames {
     /// and of a container that holds riders, which a hijack passes over in a transport.
     pub(crate) constructing: DeclaredName,
     pub(crate) holding: DeclaredName,
+    /// The tag and the modifier of a train's engine a script holds at its stations (campaign.md, A
+    /// held train is a modifier), and those of a train's car whose riders a script lets out on its
+    /// left and on its right (campaign.md, A car's side is a modifier).
+    pub(crate) train_held: DeclaredName,
+    pub(crate) evacuates: [DeclaredName; 2],
     /// The tag of a vehicle whose pilot a shot killed, which infantry crews
     /// (09-zero-hour.md, A pilot's death leaves its vehicle to any infantry).
     pub(crate) unmanned: DeclaredName,
@@ -250,6 +261,9 @@ pub(crate) struct RulesNames {
     /// The tag of a parachute, of `KindOf = PARACHUTE`, which no crate's pickup takes, as
     /// `CrateCollide::isValidToExecute` refuses it.
     pub(crate) parachute: DeclaredName,
+    /// The tag of an object a player may select, of `KindOf = SELECTABLE`, which a map's scripts
+    /// count.
+    pub(crate) selectable: DeclaredName,
     /// The tag of a unit that may attack, of `KindOf = CAN_ATTACK`, which a frenzy takes.
     pub(crate) can_attack: DeclaredName,
     /// The tags of an object an EMP spares in the air, of `KindOf = EMP_HARDENED`, of one whose
@@ -298,10 +312,15 @@ pub(crate) struct RulesNames {
     /// The tag of a unit a power granted its stealth, which a stealth of `InnateStealth = No`
     /// requires as it does `can_stealth` (09-zero-hour.md, A grant is a modifier of no end).
     pub(crate) stealth_granted: DeclaredName,
-    /// The test of a unit that holds `can_stealth` or `stealth_granted`, which a stealth of
-    /// `InnateStealth = No` requires; and of a unit that does not hide, of no engine tag `hiding`, which the idle scan
+    /// The tests of a unit a script lets hide, of no `script_unstealthed`, which an innate stealth
+    /// requires, and of one that also holds `can_stealth` or `stealth_granted`, which a stealth of
+    /// `InnateStealth = No` requires (campaign.md, A script's stealth is a modifier); and of a unit
+    /// that does not hide, of no engine tag `hiding`, which the idle scan
     /// of a type that hides requires but of `AutoAcquireEnemiesWhenIdle`'s `Stealthed`
     /// (04-capabilities/control.md, A hiding unit scans as its type allows).
+    pub(crate) innate_stealth: AnyOf<TagFilterData>,
+    /// The tag and the modifier of a unit a script lets hide no more.
+    pub(crate) unstealthed: DeclaredName,
     pub(crate) camouflaged: AnyOf<TagFilterData>,
     pub(crate) shown: TagFilterData,
     /// The test of a unit shown to its enemies and the neutrals, of neither engine tag `hiding` nor
@@ -443,7 +462,7 @@ impl RulesNames {
 
     /// The tag of each kind of `KindOf` that a tag of its own says, which a type of the kind
     /// holds and a container's filters test.
-    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 54] {
+    pub(crate) const fn kind_tags(&self) -> [(ObjectKind, &DeclaredName); 55] {
         [
             (ObjectKind::Structure, &self.structure),
             (ObjectKind::FsBaseDefense, &self.base_defense),
@@ -492,6 +511,7 @@ impl RulesNames {
             (ObjectKind::MoneyHacker, &self.money_hacker),
             (ObjectKind::Parachutable, &self.parachutable),
             (ObjectKind::Parachute, &self.parachute),
+            (ObjectKind::Selectable, &self.selectable),
             (ObjectKind::CanAttack, &self.can_attack),
             (ObjectKind::EmpHardened, &self.emp_hardened),
             (
@@ -591,6 +611,13 @@ impl Default for RulesNames {
         let armor_upgrade = name("armor_upgrade");
         let weapon_upgrade = name("weapon_upgrade");
         let second_life = name("second_life");
+        // The modifier, and its tag, of a unit a script lets hide no more
+        // (`OBJECT_STATUS_SCRIPT_UNSTEALTHED`).
+        let unstealthed = name("script_unstealthed");
+        let let_hide = FilterTag {
+            name: unstealthed.clone(),
+            negated: true,
+        };
         let tagged = |name: &DeclaredName, negated| {
             TagFilterData::new([FilterTag {
                 name: name.clone(),
@@ -603,6 +630,7 @@ impl Default for RulesNames {
             rate_of_fire: stat(&name("rate_of_fire")),
             veterancy_damage: stat(&name("veterancy_damage")),
             veterancy_rate: stat(&name("veterancy_rate")),
+            solo_rate: stat(&name("solo_rate")),
             garrison_range: stat(&name("garrison_range")),
             garrison_damage: stat(&name("garrison_damage")),
             garrisoned: name("garrisoned"),
@@ -623,16 +651,26 @@ impl Default for RulesNames {
             huge_vehicle: name("huge_vehicle"),
             no_garrison: name("no_garrison"),
             clearable: name("clearable"),
+            tunnel: name("tunnel"),
             use_slot: name("use"),
             enter: name("enter"),
             counts_for_victory: name("counts_for_victory"),
             base_defense: name("base_defense"),
             tech_base_defense: name("tech_base_defense"),
             radar: name("radar"),
-            camouflaged: AnyOf::new(vec![
-                tagged(&name("can_stealth"), false),
-                tagged(&name("stealth_granted"), false),
-            ])
+            innate_stealth: AnyOf::new(vec![TagFilterData::new([let_hide.clone()])])
+                .expect("one filter"),
+            camouflaged: AnyOf::new(
+                ["can_stealth", "stealth_granted"]
+                    .map(|tag| {
+                        let held = FilterTag {
+                            name: name(tag),
+                            negated: false,
+                        };
+                        TagFilterData::new([held, let_hide.clone()])
+                    })
+                    .to_vec(),
+            )
             .expect("two filters"),
             shown: tagged(&name("hiding"), true),
             exposed: TagFilterData::new([&name("hiding"), &name("constructing")].map(|name| {
@@ -642,6 +680,7 @@ impl Default for RulesNames {
                 }
             })),
             can_stealth: name("can_stealth"),
+            unstealthed,
             stealth_granted: name("stealth_granted"),
             detector: name("detector"),
             dozer: name("dozer"),
@@ -666,6 +705,8 @@ impl Default for RulesNames {
             tech_building: name("tech_building"),
             constructing: name("constructing"),
             holding: name("holding"),
+            train_held: name("train_held"),
+            evacuates: ["evac_left", "evac_right"].map(name),
             unmanned: name("unmanned"),
             hijacked: name("hijacked"),
             pilot: name("pilot"),
@@ -737,6 +778,7 @@ impl Default for RulesNames {
             money_hacker: name("money_hacker"),
             parachutable: name("parachutable"),
             parachute: name("parachute"),
+            selectable: name("selectable"),
             can_attack: name("can_attack"),
             emp_hardened: name("emp_hardened"),
             spawns_are_the_weapons: name("spawns_are_the_weapons"),
@@ -901,8 +943,16 @@ mod tests {
             .map(|filter| filter.filter().to_string());
         assert_eq!(
             camouflaged.collect::<Vec<_>>(),
-            ["all:can_stealth", "all:stealth_granted"]
+            [
+                "all:can_stealth:!script_unstealthed",
+                "all:stealth_granted:!script_unstealthed"
+            ]
         );
+        let innate = names
+            .innate_stealth
+            .iter()
+            .map(|filter| filter.filter().to_string());
+        assert_eq!(innate.collect::<Vec<_>>(), ["all:!script_unstealthed"]);
         // The upgrade's tag is its kind's; a crate's level and a second life are one of both.
         let tag = |kind, condition| names.set_condition(kind, condition).as_str();
         assert_eq!(

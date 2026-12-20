@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bevy_ecs::change_detection::DetectChanges;
 use bevy_ecs::entity_disabling::Disabled;
@@ -12,7 +13,7 @@ use campfire_declarations::ById;
 use campfire_deliveries::{Deliveries, Delivering};
 use campfire_geometry::{Bounds, Grid, Polygon};
 use campfire_math::{Distance, Num, Vec3};
-use campfire_names::{Filter, Filters};
+use campfire_names::{Filter, Filters, MatchNames, Teams};
 use campfire_players::{Players, PlayersWorld};
 use campfire_production::Production;
 use campfire_script::FailureKind;
@@ -22,18 +23,30 @@ use campfire_sim::{Capability, Position, SimResource, SimWorld, SnapshotError, S
 use campfire_stats::{StatBook, StatRule, Stats};
 use campfire_units::internals::Spawn;
 use campfire_units::{
-    BodyForm, BodyShape, BreakTicks, Dead, Disguise, Layer, Life, MoveStep, Orphaned, SeeingRider,
-    StatusTags, StealthRider, UnitTypeCore, Units, UnitsWorld,
+    BodyForm, BodyShape, BreakTicks, Dead, Disguise, Layer, Life, MoveStep, Orphaned, PlayArea,
+    SeeingRider, StatusTags, StealthRider, UnitTypeCore, Units, UnitsWorld,
 };
 use campfire_values::{
-    EngineStat, PackageIndex, Rank, Relation, RelationSet, Stat, TagProperties, Team, TeamSet,
-    TypeScope, UnitTags, UnitType, VisionShare,
+    EngineStat, Names, PackageIndex, Rank, Relation, RelationSet, Stat, TagProperties, Team,
+    TeamSet, TypeScope, UnitTags, UnitType, VisionShare,
 };
 use campfire_vision::*;
 
 /// A match of three teams.
 fn vision_match() -> Match {
     vision_match_of_teams(3)
+}
+
+/// A match of three teams, whose names scripts read, the first of a player slot.
+fn vision_match_of_named_teams() -> Match {
+    let mut game = vision_match();
+    let mut names = Names::default();
+    for name in ["north", "south", "west"] {
+        names.add(name);
+    }
+    let teams = Teams::new(Arc::new(names), [1, 0, 0], vec![Team::new(0)]);
+    MatchNames::amend(&mut game, |_, names| names.set_teams(Arc::new(teams)));
+    game
 }
 
 /// A match of `teams` teams.
@@ -358,6 +371,129 @@ fn a_reveal_shows_its_cells_to_the_caster_group_alone_for_its_time_and_no_hidden
     game.step();
     assert_eq!(game.resource::<RefusedReveals>().get(), 0);
     assert!(!game.resource::<Reveals>().is_empty());
+}
+
+#[test]
+fn a_held_reveal_shows_its_cells_until_a_script_ends_it() {
+    // Team 2 shares its vision with team 0, which the reveals to team 0 pass by.
+    let mut game = vision_match_of_named_teams();
+    for (of, other) in [(0, 2), (2, 0)] {
+        let (of, other) = (Team::new(of), Team::new(other));
+        let mut relations = game.relations_mut();
+        relations.set(of, other, Relation::Friendly, VisionShare::Shared);
+    }
+    Players::spawn(&mut game, 1, 0);
+    let team = |index| TeamSet::of(Team::new(index));
+    let caster = Vision::spawn_seer(&mut game, -9, -9, Team::new(0), None);
+    let target = Vision::spawn_seer(&mut game, 5, 0, Team::new(1), None);
+    let far = Vision::spawn_seer(&mut game, 9, 9, Team::new(1), None);
+    let run_at = |game: &mut Match, at, body: &str| {
+        assert_eq!(Vision::run(game, None, at, body), Ok(()));
+        game.step();
+        [target, far].map(|id| Vision::seen_by(game, id))
+    };
+    let run = |game: &mut Match, body: &str| run_at(game, caster, body);
+    let (own, shown) = (team(1), team(1).with(Team::new(0)));
+    let cells = |game: &Match| {
+        let player = game.player_entity(PlayerSlot::new(0)).unwrap();
+        let cells = game.get::<SeenCells>(player).unwrap().cells();
+        (0..400).filter(|&cell| cells.holds(cell)).count()
+    };
+    // 2 m round (5, 0) shows the target alone, for as long as it holds, also in a restored match.
+    let disc = "ctx.hold_reveal(vector(5, 0, 0), 2, at.team);";
+    assert_eq!(run(&mut game, disc), [shown, own]);
+    for _ in 0..50 {
+        game.step();
+    }
+    assert_eq!(run(&mut game, ""), [shown, own]);
+    let mut restored = vision_match_of_named_teams();
+    Players::spawn(&mut restored, 1, 0);
+    Release::restore_into(&game, &mut restored);
+    assert_eq!(run(&mut restored, ""), [shown, own]);
+    // Every cell, beside it; then the disc's end leaves the whole area's, whose end leaves none.
+    // An end of another radius, or of another team, ends none.
+    let whole = "ctx.hold_reveal(at.team);";
+    assert_eq!(run(&mut game, whole), [shown, shown]);
+    assert_eq!(cells(&game), 400);
+    let other = "ctx.end_reveal(vector(5, 0, 0), 3, at.team);";
+    assert_eq!(run(&mut game, other), [shown, shown]);
+    let other = "ctx.end_reveal(at.team);";
+    assert_eq!(run_at(&mut game, target, other), [shown, shown]);
+    assert_eq!(game.resource::<Reveals>().len(), 2);
+    let ends = "ctx.end_reveal(vector(5, 0, 0), 2, at.team);";
+    assert_eq!(run(&mut game, ends), [shown, shown]);
+    assert_eq!(game.resource::<Reveals>().len(), 1);
+    assert_eq!(run(&mut game, "ctx.end_reveal(at.team);"), [own, own]);
+    assert_eq!(*game.resource::<Reveals>(), Reveals::default());
+    assert_eq!(cells(&game), 0);
+    // Two alike each end by a call of their own.
+    assert_eq!(run(&mut game, &disc.repeat(2)), [shown, own]);
+    assert_eq!(run(&mut game, ends), [shown, own]);
+    assert_eq!(run(&mut game, ends), [own, own]);
+}
+
+#[test]
+fn no_team_sees_past_the_play_area() {
+    let mut game = vision_match_of_named_teams();
+    let team = |index| TeamSet::of(Team::new(index));
+    // Team 0 sees 20 m from the origin, so the whole map of 20 m by 20 m; a unit of team 1 stands
+    // at (5, 0), one at (−5, 0).
+    let seer = Vision::spawn_seer(&mut game, 0, 0, Team::new(0), Some(20));
+    let units = [5, -5].map(|x| Vision::spawn_seer(&mut game, x, 0, Team::new(1), None));
+    let (own, shown) = (team(1), team(1).with(Team::new(0)));
+    let seen = |game: &mut Match| {
+        game.step();
+        units.map(|id| Vision::seen_by(game, id))
+    };
+    assert_eq!(seen(&mut game), [shown, shown]);
+    // In the half of x 0 to 10, the unit at (−5, 0) lies past the area; a reveal of it shows none
+    // of it either. The area back over the map shows both.
+    let area = |least| Bounds::new([Num::int(least), Num::int(-10)], [Num::int(10); 2]).unwrap();
+    PlayArea::set(&mut game, area(0));
+    assert_eq!(seen(&mut game), [shown, own]);
+    let held = "ctx.hold_reveal(at.team); ctx.hold_reveal(vector(-5, 0, 0), 2, at.team);";
+    assert_eq!(Vision::run(&mut game, None, seer, held), Ok(()));
+    assert_eq!(seen(&mut game), [shown, own]);
+    PlayArea::set(&mut game, area(-10));
+    assert_eq!(seen(&mut game), [shown, shown]);
+}
+
+#[test]
+fn a_script_explores_and_shrouds_cells_for_a_teams_players() {
+    let mut game = vision_match_of_named_teams();
+    Vision::shroud_grid(&mut game);
+    Players::spawn(&mut game, 2, 0);
+    let seer = Vision::spawn_seer(&mut game, 0, 0, Team::new(0), Some(1));
+    let other = Vision::spawn_seer(&mut game, 0, 5, Team::new(1), None);
+    game.step();
+    let explored = |game: &Match| {
+        let player = game.player_entity(PlayerSlot::new(0)).unwrap();
+        let cells = game.get::<ExploredCells>(player).unwrap().cells();
+        (0..400).filter(|&cell| cells.holds(cell)).count()
+    };
+    let mut run = |at, body: &str| {
+        assert_eq!(Vision::run(&mut game, None, at, body), Ok(()));
+        let applied = explored(&game);
+        game.step();
+        [applied, explored(&game)]
+    };
+    // The seer's team sees the 4 cells round it. 1 m round (5, 5) are 4 more; all of the map 400.
+    let near = |call: &str| format!("ctx.{call}(vector(5, 0, 5), 1, at.team);");
+    assert_eq!(run(seer, ""), [4, 4]);
+    assert_eq!(run(seer, &near("explore")), [8, 8]);
+    assert_eq!(run(other, "ctx.explore(at.team);"), [8, 8]);
+    // Shrouded 1 m round (5, 5), those 4 are gone; all of the map, all but what the tick's Vision
+    // stage sees.
+    assert_eq!(run(seer, &near("shroud")), [4, 4]);
+    assert_eq!(run(seer, "ctx.explore(at.team);"), [400, 400]);
+    assert_eq!(run(seer, "ctx.shroud(at.team);"), [0, 4]);
+    // A map that starts known keeps none explored.
+    let mut known = vision_match_of_named_teams();
+    Players::spawn(&mut known, 1, 0);
+    let seer = Vision::spawn_seer(&mut known, 0, 0, Team::new(0), Some(1));
+    let body = "ctx.explore(at.team);";
+    assert_eq!(Vision::run(&mut known, None, seer, body), Ok(()));
+    assert_eq!(explored(&known), 0);
 }
 
 #[test]

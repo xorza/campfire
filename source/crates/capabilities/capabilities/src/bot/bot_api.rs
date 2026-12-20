@@ -1,10 +1,12 @@
 use std::num::NonZeroU128;
 use std::sync::Arc;
 
-use campfire_actions::Aim;
+use campfire_actions::{ActionsColumn, Aim};
 use campfire_codec::TomlValue;
 use campfire_common::{DeclaredName, PlayerSlot};
 use campfire_mode::InputData;
+use campfire_players::PlayersCall;
+use campfire_production::ProductionColumn;
 use campfire_script::{
     ApiBuilder, ApiError, Checked, Ctx, DataNode, HookDecl, MemberDecl, PlayerHandle, RoleSet,
     ScriptList, ScriptMap, ScriptRole, ScriptText, ScriptValue, Unit,
@@ -13,6 +15,7 @@ use campfire_sim::Capability;
 use campfire_values::{ResourceId, UnitType};
 
 use crate::bot::bot_call::{BotCall, ThinkInput, ThinkOrder};
+use crate::bot::bot_column::BotColumn;
 use crate::order::directive::Directive;
 use crate::order::named_refs::NamedRefs;
 use crate::order::order_effect::OrderEffect;
@@ -86,11 +89,7 @@ impl BotApi {
                      package gives an action",
             )),
             |ctx: &mut Ctx, action: ScriptText| -> Checked<ScriptValue> {
-                let frame = ctx.frame();
-                let call = frame
-                    .extension::<BotCall>()
-                    .expect("a bot's think runs in a frame of its call");
-                let word = call.aim(action.as_str()).map(|aim| match aim {
+                let word = ActionsColumn::named(ctx.view(), &action, |action| match &action.aim {
                     Aim::None => "none",
                     Aim::Point { .. } => "point",
                     Aim::Direction => "direction",
@@ -102,41 +101,47 @@ impl BotApi {
             },
         )
         .call(
-            bot(MemberDecl::call(
+            MemberDecl::call(
                 "cost",
                 &[&["action", "resource"]],
                 "what the action `action`, of any package, the first of its name, costs of the \
                      player resource `resource` at its first rank, 0 when it costs none of it; \
                      `()` for a name no package gives an action",
-            )),
+            )
+            .roles(RoleSet::BOT.and(RoleSet::MODE))
+            .capability(Capability::Orders),
             |ctx: &mut Ctx, action: ScriptText, resource: ResourceId| -> Checked<ScriptValue> {
-                let frame = ctx.frame();
-                let call = frame
-                    .extension::<BotCall>()
-                    .expect("a bot's think runs in a frame of its call");
-                let cost = call.cost(action.as_str(), resource);
+                let cost = ActionsColumn::named(ctx.view(), &action, |action| {
+                    ActionsColumn::first_cost(action, resource)
+                });
                 Ok(cost.map_or(ScriptValue::UNIT, ScriptValue::of))
             },
         )
         .call(
-            bot(MemberDecl::call(
+            MemberDecl::call(
                 "can_start",
                 &[&["unit", "action"]],
-                "whether `unit`, the bot's own, may start the train, the build or the cast of \
-                     its slot that holds the action `action`, of any package, as the think \
-                     began, as the order's own checks find it; a build's place and a cast's \
-                     point or unit its order finds, so a cast at a unit is ready but for its \
-                     target",
-            )),
+                "whether `unit` may start the train, the build or the cast of its slot that \
+                     holds the action `action`, of any package, as the order's own checks find \
+                     it: a bot's own, as the think began; of the mode, a unit of a player it plays, \
+                     its trains, researches and builds alone, as the tick began; a build's \
+                     place and a cast's point or unit its order finds, so a cast at a unit is \
+                     ready but for its target",
+            )
+            .roles(RoleSet::of(&[ScriptRole::Bot, ScriptRole::Mode]))
+            .capability(Capability::Orders),
             |ctx: &mut Ctx, unit: Unit, action: ScriptText| Self::can_start(ctx, &unit, &action),
         )
         .call(
-            bot(MemberDecl::call(
+            MemberDecl::call(
                 "is_idle",
                 &[&["unit"]],
-                "whether `unit`, the bot's own, stood idle as the think began: no action \
-                     under way, no target, nowhere to walk, no gather, no build and no guard",
-            )),
+                "whether `unit`, a bot's own, stood idle as the units were read: no action \
+                     under way, no target, nowhere to walk, no gather, no build, no guard, no \
+                     hunt and no wander",
+            )
+            .roles(RoleSet::of(&[ScriptRole::Bot, ScriptRole::Mode]))
+            .capability(Capability::Orders),
             |ctx: &mut Ctx, unit: Unit| Self::is_idle(ctx, &unit),
         )
         .call(
@@ -156,8 +161,9 @@ impl BotApi {
                 "gives `units` the order `directive`, a table as an order script's `directive` \
                      writes it: a bot's to a list of its own, once the think returns; the mode's \
                      to each living unit of the list that a player owns, as its owner's command \
-                     after the players' own at the next Inputs, its units named by id and its \
-                     locations by their points",
+                     after the players' own at the next Inputs, its units named by id, its \
+                     locations by their points and a slot by its action, of the package that \
+                     names the script, as each unit holds it",
             )
             .roles(RoleSet::of(&[ScriptRole::Bot, ScriptRole::Mode]))
             .capability(Capability::Orders),
@@ -193,10 +199,22 @@ impl BotApi {
         i64::try_from(ms).expect("a match's time in ms fits an i64")
     }
 
-    /// Whether the bot's own `unit` may start the action named `action`; one not its own fails.
+    /// Whether `unit` may start the action named `action`: a bot's of one not its own, and the
+    /// mode's of a unit of a player it plays not, fail.
     fn can_start(ctx: &Ctx, unit: &Unit, action: &ScriptText) -> Checked<bool> {
-        Self::own(ctx, unit)?;
         let names = ctx.view().names();
+        if ctx.frame().role() == Some(ScriptRole::Mode) {
+            let owner = unit.read(|row| row.owner)?;
+            let frame = ctx.frame();
+            let players = frame.extension::<PlayersCall>();
+            let played = owner.and_then(|owner| players?.is_played(owner));
+            if played != Some(true) {
+                return Err(ApiError::NotForRole.fail().into());
+            }
+            let named = |held| ScriptText::from(names.name(held)) == *action;
+            return Ok(ProductionColumn::may_start(ctx.view(), unit.id, named));
+        }
+        Self::own(ctx, unit)?;
         let frame = ctx.frame();
         let call = frame
             .extension::<BotCall>()
@@ -205,14 +223,12 @@ impl BotApi {
         Ok(startable.any(|held| ScriptText::from(names.name(held)) == *action))
     }
 
-    /// Whether the bot's own `unit` stood idle; one not its own fails.
+    /// Whether `unit` stood idle; a bot's of one not its own fails.
     fn is_idle(ctx: &Ctx, unit: &Unit) -> Checked<bool> {
-        Self::own(ctx, unit)?;
-        let frame = ctx.frame();
-        let call = frame
-            .extension::<BotCall>()
-            .expect("a bot's think runs in a frame of its call");
-        Ok(call.idle(unit.id))
+        if ctx.frame().role() == Some(ScriptRole::Bot) {
+            Self::own(ctx, unit)?;
+        }
+        BotColumn::idle(ctx.view(), unit)
     }
 
     /// The name of the action the bot's own `unit` had begun, `()` with none; one not its own

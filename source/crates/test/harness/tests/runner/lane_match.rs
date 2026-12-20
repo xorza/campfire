@@ -23,7 +23,7 @@ use campfire_package::ModePackages;
 use campfire_players::{DroppedOrders, OrderUnits, PlayersWorld};
 use campfire_production::Production;
 use campfire_progression::{
-    Experience, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, Points,
+    BarredPerk, Experience, PerkBar, PerkBook, PlayerExperience, PlayerPerks, PlayerPoints, Points,
     ProgressionDirective, ProgressionDropCause,
 };
 use campfire_runner::{MatchBuild, ScriptCallFailed};
@@ -565,7 +565,15 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
             Edit::Replace(
                 "    ctx.after(\"first_wave\", 1);\n",
                 "    ctx.grant_perk(ctx.players[0], \"free\");\n\
+                 ctx.scale_player_xp(ctx.players[0], num(3) / 2);\n\
                  ctx.add_player_levels(ctx.players[1], \"rank\", 5);\n\
+                 for perk in [\"aim\", \"drill\"] {\n\
+                     ctx.bar_perk(ctx.players[1], perk, PerkBar::Hidden);\n\
+                 }\n\
+                 ctx.bar_perk(ctx.players[1], \"march\", PerkBar::Dimmed);\n\
+                 ctx.allow_perk(ctx.players[1], \"drill\");\n\
+                 ctx.learn_perk(ctx.players[1], \"drill\");\n\
+                 ctx.learn_perk(ctx.players[1], \"aim\");\n\
                  ctx.after(\"first_wave\", 1);\n",
             ),
         );
@@ -619,10 +627,19 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     };
     let free_only = [false, false, true, false, false];
     assert_eq!(held(fixed.game(), player), (Num::ZERO, 1, 1, free_only));
-    // Player 2 holds the experience of level 2, 50, and the points of both levels, 1 + 2.
+    // Player 2 holds the experience of level 2, 50, and the points of both levels, 1 + 2, less
+    // the 1 the mode's learn of the drill, allowed, spent; its learn of the aim, barred, takes
+    // nothing.
     assert_eq!(owner, PlayerSlot::new(0));
     let other = fixed.game().player_entity(PlayerSlot::new(1)).unwrap();
-    assert_eq!(held(fixed.game(), other), (Num::int(50), 2, 3, [false; 5]));
+    let drill_only = [false, true, false, false, false];
+    assert_eq!(held(fixed.game(), other), (Num::int(50), 2, 2, drill_only));
+    // Player 2's start bars it three perks, one of them dimmed in its panel, and allows it one.
+    let barred = |perk, shown| BarredPerk { perk, shown };
+    assert_eq!(
+        fixed.game().get::<PlayerPerks>(other).unwrap().barred(),
+        [barred(aim, PerkBar::Hidden), barred(march, PerkBar::Dimmed)]
+    );
     for perk in [march, free, drill, aim] {
         learn_perk(&mut fixed, 1, perk);
     }
@@ -652,14 +669,15 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
         },
     );
     fixed.step();
-    assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 2, drilled));
+    // The kill's 60, scaled by the player's 1.5.
+    assert_eq!(held(fixed.game(), player), (Num::int(90), 2, 2, drilled));
     // A learn of a perk the mode lacks, its sixth of five, is dropped as such; the march's, at
     // level 2 with its 2 points, is taken.
     learn_perk(&mut fixed, 3, PerkId::at(5));
     learn_perk(&mut fixed, 3, march);
     fixed.step();
     let marched = [false, true, true, true, false];
-    assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 0, marched));
+    assert_eq!(held(fixed.game(), player), (Num::int(90), 2, 0, marched));
     let no_perk = (0, None, ProgressionDropCause::NoPerk, true);
     assert_eq!(drops(fixed.game()), [no_perk]);
     // The walker's `gifted` starts: its player has `gift`, no point paid.
@@ -670,12 +688,12 @@ fn a_player_track_rises_by_its_share_and_pays_for_perks() {
     Stats::apply(fixed.game_mut(), walker, gifted, None);
     fixed.step();
     let marched = [false, true, true, true, true];
-    assert_eq!(held(fixed.game(), player), (Num::int(60), 2, 0, marched));
+    assert_eq!(held(fixed.game(), player), (Num::int(90), 2, 0, marched));
     let mut snapshot = Vec::new();
     fixed.game().snapshot(&mut snapshot);
     target.restore_in_place(&snapshot).unwrap();
     let restored = target.player_entity(owner).unwrap();
-    assert_eq!(held(&target, restored), (Num::int(60), 2, 0, marched));
+    assert_eq!(held(&target, restored), (Num::int(90), 2, 0, marched));
 }
 
 /// The stable ids of the units the table of `probe`'s last record holds, in its order.

@@ -18,7 +18,6 @@ serde = { workspace = true, features = ["derive", "std"] }
 bevy_reflect = { workspace = true, features = ["smallvec", "std"], optional = true }
 
 [dev-dependencies]
-campfire-net-payload = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

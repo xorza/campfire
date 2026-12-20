@@ -1,17 +1,23 @@
 use std::collections::BTreeMap;
 
-use crate::zero_hour::format::latin_1;
+use campfire_math::Num;
+
 use crate::zero_hour::format::map::chunk_file::ChunkFile;
 use crate::zero_hour::format::map::chunk_reader::{ChunkReader, RawChunk};
 use crate::zero_hour::format::map::error::{Chunk, MapReadError};
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
+use crate::zero_hour::format::map::map_object::object_state::{
+    ObjectProperty, ObjectState, PanelFlag,
+};
 use crate::zero_hour::format::map::map_script_list::MapScriptList;
 use crate::zero_hour::format::map::team_template::TeamTemplate;
+use crate::zero_hour::format::{game_float, latin_1};
 
 /// A side of a map's `SidesList`, as `SidesList::ParseSidesDataChunk` reads one: its player's
 /// name, empty for the neutral side, its faction's, its player template's name, whether a person
 /// plays it, the names of the sides it regards as allies and as enemies, in the order its lists
-/// give them, and its scripts, none for a side the file gives no list of.
+/// give them, its build list, in the file's order, and its scripts, none for a side the file gives
+/// no list of.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct MapSide {
     pub(crate) name: String,
@@ -19,7 +25,27 @@ pub(crate) struct MapSide {
     pub(crate) is_human: bool,
     pub(crate) allies: Vec<String>,
     pub(crate) enemies: Vec<String>,
+    pub(crate) build_list: Vec<MapBuild>,
     pub(crate) scripts: MapScriptList,
+}
+
+/// A structure of a side's build list, as `ParseSidesDataChunk` reads one: the name a script
+/// knows its building by, empty for none, its object's template, its point on the ground, its
+/// height forced to 0, its angle in radians, whether it stands at the start, its rebuilds,
+/// `u32::MAX` for unlimited (`UNLIMITED_REBUILDS`), the script its building runs as it is built,
+/// its health in percent, and whether it may not be sold; the game's defaults where the chunk is
+/// of a version before 3.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MapBuild {
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    pub(crate) point: [f32; 2],
+    pub(crate) angle: f32,
+    pub(crate) initially_built: bool,
+    pub(crate) rebuilds: u32,
+    pub(crate) script: String,
+    pub(crate) health_percent: i32,
+    pub(crate) unsellable: bool,
 }
 
 /// A map's `SidesList`: its sides, in the file's order, and its teams, each side's default one
@@ -64,7 +90,7 @@ impl MapSide {
                     _ => {}
                 }
             })?;
-            Self::skip_build_list(&mut body, chunk.version)?;
+            side.build_list = MapBuild::read_all(&mut body, chunk.version)?;
             sides.push(side);
         }
         let mut teams = Vec::new();
@@ -94,23 +120,73 @@ impl MapSide {
             .map(str::to_owned)
             .collect()
     }
+}
 
-    /// Passes over a side's build list, of a chunk of `version`.
-    fn skip_build_list(body: &mut ChunkReader<'_>, version: u16) -> Result<(), MapReadError> {
-        for _ in 0..body.count()? {
-            // Its building's name, its template's, its point, its angle, whether it is initially
-            // built, and its rebuilds.
-            body.text()?;
-            body.text()?;
-            body.cursor.take(4 * 4 + 1 + 4)?;
+impl MapBuild {
+    /// The rebuilds of an entry that rebuilds its building with no end (`UNLIMITED_REBUILDS`).
+    pub(crate) const UNLIMITED: u32 = u32::MAX;
+
+    /// The build list at the front of `body`, of a `SidesList` of `version`.
+    fn read_all(body: &mut ChunkReader<'_>, version: u16) -> Result<Vec<Self>, MapReadError> {
+        let count = body.count()?;
+        let mut builds = Vec::with_capacity(count);
+        for _ in 0..count {
+            let name = latin_1::text(body.text()?);
+            let kind = latin_1::text(body.text()?);
+            let point = [body.cursor.f32()?, body.cursor.f32()?];
+            body.cursor.f32()?;
+            let angle = body.cursor.f32()?;
+            let initially_built = body.cursor.u8()? != 0;
+            let rebuilds = body.cursor.u32()?;
+            let mut build = Self {
+                name,
+                kind,
+                point,
+                angle,
+                initially_built,
+                rebuilds,
+                script: String::new(),
+                health_percent: 100,
+                unsellable: false,
+            };
             if version >= 3 {
-                // Its script, its health, and whether it whines, is unsellable and repairable.
-                body.text()?;
-                body.cursor.take(4 + 3)?;
+                build.script = latin_1::text(body.text()?);
+                build.health_percent = body.cursor.i32()?;
+                // Whether it whines, then whether it may not be sold, then whether it may be
+                // repaired.
+                body.cursor.u8()?;
+                build.unsellable = body.cursor.u8()? != 0;
+                body.cursor.u8()?;
             }
+            builds.push(build);
         }
-        Ok(())
+        Ok(builds)
     }
+
+    /// Where its building stands on the game's ground, exactly; `None` for a coordinate no `Num`
+    /// holds.
+    pub(crate) fn ground(&self) -> Option<[Num; 2]> {
+        let [x, y] = self.point.map(|axis| game_float::to_num(axis).ok());
+        Some([x?, y?])
+    }
+
+    /// What its building is given as it stands, as `buildStructureNow` gives it: its health and
+    /// whether it may not be sold, and its script, a property the import makes nothing of, which
+    /// names none as `<none>` or empty.
+    pub(crate) fn state(&self) -> ObjectState {
+        let mut state = ObjectState {
+            flags: BTreeMap::from([(PanelFlag::Unsellable, self.unsellable)]),
+            health_percent: Some(self.health_percent),
+            ..ObjectState::default()
+        };
+        if !self.script.is_empty() && self.script != Self::NO_SCRIPT {
+            state.others.insert(ObjectProperty::Script);
+        }
+        state
+    }
+
+    /// The script a build list's entry names as it names none, as the editor writes it.
+    const NO_SCRIPT: &str = "<none>";
 }
 
 #[cfg(test)]

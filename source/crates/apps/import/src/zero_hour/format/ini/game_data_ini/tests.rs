@@ -102,6 +102,29 @@ fn a_field_keeps_the_default_until_a_file_sets_it_and_the_last_file_wins() {
         ..VeterancyBonus::NONE
     };
     assert_eq!(ini.veterancy, [veteran, VeterancyBonus::NONE, heroic]);
+    // A difficulty's rate of fire and health, not its damage, of a person's and of an AI's, each 1
+    // until it reads.
+    let mut solo = ini.solo;
+    assert_eq!(
+        solo,
+        SoloBonuses {
+            person: [SoloBonus::NONE; 3],
+            ai: [SoloBonus::NONE; 3],
+        }
+    );
+    ini.read(
+        b"GameData\n  WeaponBonus = SOLO_AI_EASY RATE_OF_FIRE 80%\n  \
+          WeaponBonus = SOLO_AI_HARD DAMAGE 300%\n  \
+          WeaponBonus = SOLO_HUMAN_HARD RATE_OF_FIRE 120%\n  \
+          HumanSoloPlayerHealthBonus_Easy = 150%\n  \
+          AISoloPlayerHealthBonus_Normal = 75%\nEnd\n",
+    )
+    .unwrap();
+    solo.ai[0].rate_of_fire = 0.8;
+    solo.person[2].rate_of_fire = 1.2;
+    solo.person[0].health = 1.5;
+    solo.ai[1].health = 0.75;
+    assert_eq!(ini.solo, solo);
     // A horde's rate of fire, not its damage, and Nationalism's and Fanaticism's, each 1 until
     // it reads.
     let morale = |horde, nationalism, fanaticism| MoraleRates {
@@ -278,17 +301,18 @@ End
     // The shipped camera's fields, which the camera's conversion reads.
     let mut shipped = GameDataIni::default();
     shipped
-            .read(b"GameData\n CameraPitch = 37.5\n MaxCameraHeight = 310.0\n MinCameraHeight = 120.0\n HorizontalScrollSpeedFactor = 1.6;\n VerticalScrollSpeedFactor = 2.0\nEnd\n")
+            .read(b"GameData\n CameraPitch = 37.5\n CameraHeight = 232.0\n MaxCameraHeight = 310.0\n MinCameraHeight = 120.0\n HorizontalScrollSpeedFactor = 1.6;\n VerticalScrollSpeedFactor = 2.0\nEnd\n")
             .unwrap();
     assert_eq!(
         [
             shipped.camera_pitch,
+            shipped.camera_height,
             shipped.min_camera_height,
             shipped.max_camera_height,
             shipped.horizontal_scroll,
             shipped.vertical_scroll,
         ],
-        [37.5, 120.0, 310.0, 1.6, 2.0]
+        [37.5, 232.0, 120.0, 310.0, 1.6, 2.0]
     );
 
     let fails = |text: &[u8]| GameDataIni::default().read(text).unwrap_err();

@@ -18,6 +18,7 @@ use campfire_values::{PerkId, TrackId, UnitType};
 use crate::experience_book::ExperienceShare;
 use crate::progression_column::RowReads;
 
+mod barred_perk;
 mod error;
 mod experience;
 mod experience_book;
@@ -45,6 +46,7 @@ mod track_modifier_book;
 mod tracks;
 mod xp_effect_data;
 
+pub use crate::barred_perk::{BarredPerk, PerkBar};
 pub use crate::error::{ExperienceError, PerkError, ProgressionRefusal, TrackError};
 pub use crate::experience::{Experience, TrackRaise, TrackXp};
 pub use crate::experience_book::ExperienceBook;
@@ -126,7 +128,7 @@ impl Module for Progression {
         d.component::<PlayerPoints>();
         d.part::<Player, PlayerExperience>(|at| {
             let tracks = at.world().get_resource::<TrackBook>()?.player_tracks();
-            (!tracks.is_empty()).then(|| PlayerExperience(Experience::new(tracks)))
+            (!tracks.is_empty()).then(|| PlayerExperience::new(tracks))
         });
         d.part::<Player, PlayerPoints>(|at| {
             PlayerPoints::at_start(at.world().get_resource::<TrackBook>()?)

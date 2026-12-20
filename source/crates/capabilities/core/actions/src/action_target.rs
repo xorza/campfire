@@ -45,7 +45,7 @@ impl ActionTarget {
     }
 
     /// Whether its point, when it is one, lies within the world's bound, as a restore checks it.
-    pub(crate) const fn within_bound(self) -> bool {
+    pub const fn within_bound(self) -> bool {
         match self {
             Self::Point(at) => at.within_bound(),
             Self::None | Self::Unit(_) => true,

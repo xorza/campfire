@@ -16,6 +16,8 @@ pub(crate) struct GameDataIni {
     /// `CameraPitch` and `CameraYaw`, in degrees.
     pub(crate) camera_pitch: f32,
     pub(crate) camera_yaw: f32,
+    /// `CameraHeight`: how far over the ground it starts at the game's view is.
+    pub(crate) camera_height: f32,
     pub(crate) min_camera_height: f32,
     pub(crate) max_camera_height: f32,
     pub(crate) horizontal_scroll: f32,
@@ -65,6 +67,10 @@ pub(crate) struct GameDataIni {
     /// lines and `HealthBonus_Veteran`, `_Elite` and `_Heroic`, each 1 by default, as the
     /// game's `WeaponBonusSet` and `GlobalData` start them.
     pub(crate) veterancy: [VeterancyBonus; 3],
+    /// The bonuses of a single player match's objects, of the global `WeaponBonus` lines of
+    /// `SOLO_HUMAN_*` and `SOLO_AI_*`, and `HumanSoloPlayerHealthBonus_*` and
+    /// `AISoloPlayerHealthBonus_*`.
+    pub(crate) solo: SoloBonuses,
     /// The bonus of a garrisoned object, of the global `WeaponBonus` lines of `GARRISONED`.
     pub(crate) garrison: GarrisonBonus,
     /// What a propaganda tower multiplies its units' rate of fire by, of the global `WeaponBonus`
@@ -214,6 +220,58 @@ impl VeterancyBonus {
     };
 }
 
+/// What a single player match's difficulty multiplies of an object's: its weapons' rate of fire and
+/// its most health, each 1 by default (`Player::friend_applyDifficultyBonusesForObject`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SoloBonus {
+    pub(crate) rate_of_fire: f32,
+    pub(crate) health: f32,
+}
+
+/// What each difficulty, easy, normal and hard, multiplies of a person's objects and of an AI's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SoloBonuses {
+    pub(crate) person: [SoloBonus; 3],
+    pub(crate) ai: [SoloBonus; 3],
+}
+
+impl SoloBonus {
+    /// No bonus.
+    const NONE: Self = Self {
+        rate_of_fire: 1.0,
+        health: 1.0,
+    };
+}
+
+impl SoloBonuses {
+    /// The bonus of the weapons' `condition`; none of a condition of no difficulty.
+    const fn of_condition(&mut self, condition: BonusCondition) -> Option<&mut SoloBonus> {
+        match condition {
+            BonusCondition::SoloHumanEasy => Some(&mut self.person[0]),
+            BonusCondition::SoloHumanNormal => Some(&mut self.person[1]),
+            BonusCondition::SoloHumanHard => Some(&mut self.person[2]),
+            BonusCondition::SoloAiEasy => Some(&mut self.ai[0]),
+            BonusCondition::SoloAiNormal => Some(&mut self.ai[1]),
+            BonusCondition::SoloAiHard => Some(&mut self.ai[2]),
+            _ => None,
+        }
+    }
+
+    /// The bonus whose health the field `word` gives; none of another field.
+    fn of_health(&mut self, word: &str) -> Option<&mut SoloBonus> {
+        let (side, level) = word.split_once("soloplayerhealthbonus_")?;
+        let side = match side {
+            "human" => &mut self.person,
+            "ai" => &mut self.ai,
+            _ => return None,
+        };
+        let at = ["easy", "normal", "hard"]
+            .iter()
+            .position(|&of| of == level)?;
+        Some(&mut side[at])
+    }
+}
+
 /// What the terrain's conversion reads of `GameData.ini`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TerrainDraw {
@@ -234,6 +292,7 @@ impl Default for GameDataIni {
             },
             camera_pitch: 0.0,
             camera_yaw: 0.0,
+            camera_height: 0.0,
             min_camera_height: 100.0,
             max_camera_height: 300.0,
             horizontal_scroll: 1.0,
@@ -256,6 +315,10 @@ impl Default for GameDataIni {
             shroud_color: [u8::MAX; 3],
             shroud_levels: [255, 127, 0],
             veterancy: [VeterancyBonus::NONE; 3],
+            solo: SoloBonuses {
+                person: [SoloBonus::NONE; 3],
+                ai: [SoloBonus::NONE; 3],
+            },
             garrison: GarrisonBonus {
                 range: 1.0,
                 damage: 1.0,
@@ -384,6 +447,11 @@ impl GameDataIni {
                                 BonusField::Radius | BonusField::PreAttack => {}
                             }
                         }
+                        if let (Some(solo), BonusField::RateOfFire) =
+                            (self.solo.of_condition(condition), field)
+                        {
+                            solo.rate_of_fire = value;
+                        }
                         let level = match condition {
                             BonusCondition::Veteran => Some(0),
                             BonusCondition::Elite => Some(1),
@@ -447,6 +515,10 @@ impl GameDataIni {
                         // `INI::parsePercentToReal`.
                         self.veterancy[at].health = line.real()? / 100.0;
                     }
+                    word if let Some(solo) = self.solo.of_health(word) => {
+                        // `INI::parsePercentToReal`.
+                        solo.health = line.real()? / 100.0;
+                    }
                     word if word.starts_with("auto")
                         && BodySystem::WORDS.iter().any(|head| word.starts_with(head)) =>
                     {
@@ -474,6 +546,7 @@ impl GameDataIni {
                         let field = match word {
                             "camerapitch" => &mut self.camera_pitch,
                             "camerayaw" => &mut self.camera_yaw,
+                            "cameraheight" => &mut self.camera_height,
                             "mincameraheight" => &mut self.min_camera_height,
                             "maxcameraheight" => &mut self.max_camera_height,
                             "horizontalscrollspeedfactor" => &mut self.horizontal_scroll,

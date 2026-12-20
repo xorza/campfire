@@ -38,11 +38,11 @@ impl Riders {
     /// filter selects and its room fits, while it lives above its `full` share of life
     /// (04-capabilities/interaction.md, A container says who rides), a hurt one alone of a
     /// container that heals (04-capabilities/interaction.md, A container may heal its riders
-    /// whole), of the rider's player, or of a free building no other player's rider holds
-    /// (04-capabilities/interaction.md, A rider may enter its own player's container, or a free
-    /// one). The rider leaves the world with its stable id and parts, its team alone sees it, and
-    /// it walks nowhere; the container holds the `holding` tag, and a free building takes its first
-    /// rider's player and team (04-capabilities/interaction.md, A free building takes its riders'
+    /// whole), of the rider's player, or an empty building that takes its riders' side
+    /// (04-capabilities/interaction.md, A rider may enter its own player's container, or an empty
+    /// building). The rider leaves the world with its stable id and parts, its team alone sees it,
+    /// and it walks nowhere; the container holds the `holding` tag, and such a building takes its
+    /// first rider's player and team (04-capabilities/interaction.md, A building takes its riders'
     /// side).
     pub(crate) fn enter(world: &mut World, rider: Entity, container: Entity) -> bool {
         // The rider walked on into its container until now, and stands whether it enters or not
@@ -91,7 +91,7 @@ impl Riders {
             .get::<Self>(container)
             .expect("a container holds its riders")
             .is_empty();
-        let takes_side = first && spec.capture && held_owner.is_none() && owner.is_some();
+        let takes_side = first && spec.capture && owner.is_some() && held_owner != owner;
         let tags = rider_unit
             .get::<UnitTags>()
             .map_or(TagSet::NONE, |tags| tags.tags);
@@ -126,7 +126,7 @@ impl Riders {
         }
         .give(&mut unit);
         if takes_side {
-            let owner = owner.expect("a free building takes a player's side");
+            let owner = owner.expect("a building takes a player's side");
             world.change_side(container, Some(owner), team);
         }
         Containers::holding(world, container, true);
@@ -184,7 +184,7 @@ impl Riders {
         let held_by = container_unit
             .get::<Owner>()
             .map(|owner| owner.player_slot());
-        let side = spec.sides(held_by, owner);
+        let side = spec.sides(held_by, !riders.is_empty(), owner);
         let room = spec.counts.room_of(size.get());
         // A container of changes takes a rider of a change alone (04-capabilities/interaction.md,
         // A rider may change its container).

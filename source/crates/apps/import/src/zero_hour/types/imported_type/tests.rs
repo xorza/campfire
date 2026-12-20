@@ -1,7 +1,7 @@
 use campfire_codec::Toml;
 use campfire_combat::UnitOffset;
-use campfire_navigation::{LocomotorAppearance, ZeroHourLocomotor};
-use campfire_values::{AnyOf, FilterData, FilterTag, TagFilterData};
+use campfire_navigation::{LocomotorAppearance, RailStrikeData, ZeroHourLocomotor};
+use campfire_values::{AnyOf, FilterData};
 use campfire_vision::StealthData;
 
 use super::*;
@@ -270,6 +270,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             flattens: false,
             crush: None,
             topple: None,
+            railcar: None,
             mover: None,
             second_life: None,
             undying: None,
@@ -279,6 +280,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             retaliate: None,
             vision: None,
             wander: None,
+            lifespan: None,
             trampled: false,
             remains: None,
         })
@@ -300,6 +302,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             flattens: false,
             crush: None,
             topple: None,
+            railcar: None,
             mover: None,
             second_life: None,
             undying: None,
@@ -309,6 +312,7 @@ fn an_objects_type_drives_by_its_ground_locomotor_and_has_its_body_of_its_height
             retaliate: None,
             vision: None,
             wander: None,
+            lifespan: None,
             trampled: false,
             remains: None,
         })
@@ -924,6 +928,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             remains: None,
             crush: None,
             topple: None,
+            railcar: None,
             mover: None,
             second_life: None,
             undying: None,
@@ -933,6 +938,7 @@ fn a_living_object_lives_by_its_body_and_takes_its_starting_armor_its_tags_and_i
             retaliate: None,
             vision: None,
             wander: None,
+            lifespan: None,
         })
     };
     // The soldier lives by its active body, 180, in the armor of its set of no condition,
@@ -1805,4 +1811,97 @@ End
     assert_eq!(left("Kiosk"), (None, None));
     assert_eq!(left("Sign"), (Some(OnDeathData::Stay), None));
     assert_eq!(left("Bomb"), (None, None));
+}
+
+#[test]
+fn a_trains_engine_and_cars_run_on_rails_as_their_boxes_and_kill_what_they_run_over() {
+    // An engine of `SpeedMax` 5 a frame, 150 a second, which gains 0.02 a frame each frame, 18 a
+    // second squared, and then a half of its speed, leaves a station at 0.05 a frame, 1.5 a second,
+    // stands below 0.1, 3 a second, and loses a quarter of its speed a frame braking and a half
+    // coasting; it waits 10 s. Of its box's half length 40 and half width 10, 80 by 20. It runs
+    // over a faction's buildings at any speed, and all that is no building from 30 a second on. A
+    // car of no line of its module has the module's own friction, 1 less 0.97, and runs over the
+    // buildings alone. A train's ornament of no such module stands as no body.
+    let rules = ZeroHourRules::of_objects(ObjectIni::of(&["Object Engine
+  Geometry = BOX
+  GeometryMajorRadius = 40.0
+  GeometryMinorRadius = 10.0
+  GeometryHeight = 20.0
+  Behavior = RailroadBehavior ModuleTag_01
+    IsLocomotive = Yes
+    SpeedMax = 5
+    KillSpeedMin = 1
+    Acceleration = 1.5
+    Braking = 0.75
+    Friction = 0.5
+    WaitAtStationTime = 10000
+    CarriageTemplateName = Car
+  End
+End
+Object Car
+  Geometry = BOX
+  GeometryMajorRadius = 40.0
+  GeometryMinorRadius = 10.0
+  GeometryHeight = 20.0
+  Behavior = RailroadBehavior ModuleTag_01
+  End
+End
+Object Ornament
+  Geometry = BOX
+  GeometryMajorRadius = 40.0
+  GeometryMinorRadius = 10.0
+  GeometryHeight = 20.0
+End
+"]));
+    let of = |name: &str| {
+        let object = rules.objects.named(name).unwrap();
+        ImportedType::of(object, &rules).unwrap().into_unit()
+    };
+    let strike = |units: &str, speed: i64| RailStrikeData {
+        units: vec![FilterData::parse(units).unwrap()],
+        speed: Num::int(speed),
+        action: declared("run_over"),
+    };
+    let buildings = strike("all:faction_structure", 0);
+    let third = game_float::to_num(0.1 * 30.0).unwrap();
+    let engine = of("Engine");
+    assert_eq!(
+        engine.railcar,
+        Some(RailcarData {
+            friction: Num::HALF,
+            rest_speed: third,
+            engine: Some(RailEngineData {
+                speed: Num::int(150),
+                acceleration: game_float::to_num(0.02 * 30.0 * 30.0).unwrap(),
+                growth: Num::HALF,
+                start_speed: game_float::to_num(0.05 * 30.0).unwrap(),
+                braking: Num::QUARTER,
+                wait_ms: 10_000,
+                leaves: Some(TagFilterData::new([FilterTag {
+                    name: declared("train_held"),
+                    negated: true,
+                }])),
+            }),
+            strikes: vec![buildings.clone(), strike("all:!structure", 30)],
+        })
+    );
+    let shape = BodyShape::box_sized([80, 20].map(Num::int)).unwrap();
+    let body = Some(CollisionData {
+        shape: shape.raised(Num::int(20)).unwrap(),
+        layer: None,
+    });
+    assert_eq!(engine.collision, body);
+    let car = of("Car");
+    assert_eq!(car.collision, body);
+    assert_eq!(
+        car.railcar,
+        Some(RailcarData {
+            friction: Num::ONE - game_float::to_num(0.97).unwrap(),
+            rest_speed: third,
+            engine: None,
+            strikes: vec![buildings],
+        })
+    );
+    let ornament = of("Ornament");
+    assert_eq!((ornament.collision, ornament.railcar), (None, None));
 }

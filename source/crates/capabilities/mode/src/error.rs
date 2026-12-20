@@ -207,6 +207,13 @@ pub enum ModeError {
     /// A placed unit of the type walks from an end of no path.
     #[error("a placed \"{0}\" walks from an end of no path")]
     NoPathToWalk(DeclaredName),
+    /// A placed unit of the type names a rail the map lacks, or a rail and a path, is of no
+    /// railcar's type, or is a car no engine of its rail stands before in the map's order.
+    #[error(
+        "a placed \"{unit_type}\" on rail {rail} is no railcar of a line of the map, behind an \
+         engine placed before it"
+    )]
+    Railcar { unit_type: DeclaredName, rail: u32 },
     /// A placed unit of the type names a variation its type does not have.
     #[error("a placed \"{unit_type}\" is of variation {variation}, which its type does not have")]
     NoVariation {
@@ -222,6 +229,9 @@ pub enum ModeError {
         "marker \"{0}\": the region is no simple polygon within the bounds, or has a point too"
     )]
     Region(DeclaredName),
+    /// The marker is watched and has no region.
+    #[error("marker \"{0}\" is watched and has no region")]
+    Watched(DeclaredName),
     /// A placed unit of a spatial map gives a height, which its point holds.
     #[error("a placed unit of a spatial map gives a height")]
     SpatialHeight,
@@ -267,10 +277,14 @@ pub enum ModeRefusal {
     ChoiceCount,
     /// A value of a unique choice another player chose.
     ChoiceTaken,
-    /// A resource amount to add or take below 0.
+    /// A resource amount to add, take or set below 0.
     NegativeAmount,
-    /// A sound's volume below 0.
+    /// A sound's volume or a part of the mix's below 0.
     NegativeVolume,
+    /// A fade of the music's of less than 0 milliseconds.
+    NegativeFade,
+    /// A time of the wrecks' of less than 0 milliseconds.
+    NegativeWreckTime,
     /// A body with no room where it would spawn: past the bounds, or over a wall, a body that
     /// stands or one the call spawns.
     NoRoom,
@@ -278,8 +292,8 @@ pub enum ModeRefusal {
     NotAnAmount,
     /// A point outside the map's bounds.
     OutOfBounds,
-    /// A unit owned by a player of another team: a player's units play on its team, so its
-    /// vision group is theirs.
+    /// A unit of a player on another player's team: a player's units stand on its team, or on one
+    /// that holds no player.
     PlayerOffTeam,
     /// A value chosen twice in one choice.
     RepeatedChoiceValue,
@@ -290,6 +304,16 @@ pub enum ModeRefusal {
     /// A fade's table that reads as no fade, of a level outside 0 to 1, or of a phase past
     /// `u32::MAX` ticks.
     NotAFade,
+    /// A camera's table that reads as no change of it, as `CameraTable::change` refuses one.
+    NotACamera,
+    /// A stage's table that turns no part, as `StageChange::is_valid` refuses one.
+    NotAStage,
+    /// A play area of no area, or past the map's bounds.
+    NotAPlayArea,
+    /// A shake of a strength below 0.
+    NoShake,
+    /// A tremor's table of no tremor, or of a radius or degrees below 0.
+    NotATremor,
     /// A bounty share's text that writes no decimal from 0 to 1 of at most 9 digits.
     NotAShare,
     /// A bounty share in a mode of no `[bounty]`.
@@ -306,6 +330,8 @@ pub enum ModeRefusal {
     SelfRelation,
     /// An action whose ranks are not those of the slot kind it goes in.
     SlotKindRanks,
+    /// A tally of gains to pause or to count again, which the players' resources total.
+    TallyOfGains,
     /// Timer data that is not `()`, a bool, an integer, a `Num`, a string, a unit, a position, or
     /// a list of units, bools, integers, `Num`s or strings.
     TimerData,
@@ -313,6 +339,9 @@ pub enum ModeRefusal {
     TooManySlots,
     /// A value the choice does not offer.
     UnknownChoiceValue,
+    /// Who came into or left a marker that is not watched, or asked in a call of no script of the
+    /// mode.
+    Unwatched,
 }
 
 impl CapabilityRefusal for ModeRefusal {
@@ -324,7 +353,9 @@ impl CapabilityRefusal for ModeRefusal {
             Self::ChoiceCount => "count of values is not the choice's",
             Self::ChoiceTaken => "value is another player's choice",
             Self::NegativeAmount => "resource amount is below 0",
-            Self::NegativeVolume => "sound's volume is below 0",
+            Self::NegativeVolume => "volume is below 0",
+            Self::NegativeFade => "music's fade is below 0",
+            Self::NegativeWreckTime => "wreck's time is below 0",
             Self::NoRoom => {
                 "the body has no room there: past the bounds, or over a wall, a body that stands \
                  or one the call spawns"
@@ -339,6 +370,20 @@ impl CapabilityRefusal for ModeRefusal {
                 "fade is no table of `from` and `to` from 0 to 1 and `rise_ms`, `hold_ms` and \
                  `fall_ms` of at most 4,294,967,295 ticks"
             }
+            Self::NoShake => "shake's strength is below 0",
+            Self::NotATremor => {
+                "tremor is no table of `radius`, `degrees` and `ms`, each 0 or more"
+            }
+            Self::NotAStage => {
+                "stage is no table of `letterbox`, `gray`, `input`, `marks`, `sky` and `border`, at \
+                 least one of them, each on or off, with `ms` for the first two"
+            }
+            Self::NotAPlayArea => "play area is no rectangle within the map's bounds",
+            Self::NotACamera => {
+                "camera is no table of a change: `at`, one of `yaw`, `turn` and `toward`, `height` \
+                 and `tilt`, at least one of them, with `ms`, `ease_in_ms` and `ease_out_ms` \
+                 within it, and `hold_ms` toward a unit"
+            }
             Self::NotAShare => "bounty share is no decimal from 0 to 1 of at most 9 digits",
             Self::NoBounty => "the mode gives no [bounty]",
             Self::RoomSearch => {
@@ -351,9 +396,13 @@ impl CapabilityRefusal for ModeRefusal {
             Self::RulesScript => "only the mode's own script ends the match or records a choice",
             Self::SelfRelation => "a team's relation to itself is friendly",
             Self::SlotKindRanks => "action's ranks are not its slot kind's",
+            Self::TallyOfGains => "a tally of gains counts for as long as the match runs",
             Self::TimerData => "timer data is not a value state can hold",
             Self::TooManySlots => "a unit holds at most 256 slots",
             Self::UnknownChoiceValue => "value is not one the choice offers",
+            Self::Unwatched => {
+                "only a script of the mode asks who came or left, of a watched marker"
+            }
         }
     }
 }

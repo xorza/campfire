@@ -39,7 +39,6 @@ bevy_ecs = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 
 [dev-dependencies]
-campfire-abilities = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

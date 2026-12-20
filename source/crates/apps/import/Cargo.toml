@@ -96,7 +96,6 @@ thiserror = { workspace = true, features = ["std"] }
 tracing = { workspace = true, features = ["attributes", "std"] }
 
 [dev-dependencies]
-campfire-import = { workspace = true, features = ["internals"] }
 
 fluent-syntax.workspace = true
 

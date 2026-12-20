@@ -1,24 +1,33 @@
 use std::slice;
 
+use bevy_ecs::component::Component;
 use bevy_ecs::world::World;
 use campfire_actions::{ActionBook, ActionSlots, SlotKind, SlotsMut, SlotsMutItem, TimedSlots};
 use campfire_common::PlayerSlot;
 use campfire_declarations::ById;
+use campfire_geometry::Bounds;
 use campfire_math::Num;
-use campfire_players::{HeldOut, PlayersWorld};
+use campfire_players::{HeldOut, ModePlays, PlayersWorld};
 use campfire_script::{Effect, EffectKind, Frame, ListPlace};
 use campfire_sim::{SimTick, SimWorld, StableId};
-use campfire_units::{SpawnAt, Spawner, UnitsWorld};
+use campfire_units::{PlayArea, SpawnAt, Spawner, UnitsWorld};
 use campfire_values::{ActionId, Rank, Relation, Share, Team, UnitType};
 
 use crate::bounty_share::BountyShare;
+use crate::match_camera::{CameraChange, MatchCamera};
+use crate::match_caption::MatchCaption;
+use crate::match_cues::{Cue, MatchCues};
 use crate::match_end::MatchResult;
 use crate::match_fade::MatchFade;
+use crate::match_mix::{MatchMix, MixPart};
+use crate::match_music::MatchMusic;
+use crate::match_stage::{MatchStage, StageChange, WreckTimes};
 use crate::mode_sound_id::ModeSoundId;
-use crate::mode_sounds::ModeSounds;
 use crate::mode_world::ModeWorldCrate;
 use crate::save_asked::SaveAsked;
 use crate::spawn_group::SpawnGroup;
+use crate::tallies::Tallies;
+use crate::tally_id::TallyId;
 use crate::timer_id::TimerId;
 use crate::timers::{TimerStart, Timers};
 
@@ -54,6 +63,20 @@ pub(crate) enum ModeEffect {
         player_slot: PlayerSlot,
         out: bool,
     },
+    /// The mode plays `player_slot` from now on.
+    Play {
+        player_slot: PlayerSlot,
+    },
+    /// Shows `player_slot`'s score at the match's end, or leaves it out.
+    SetScoreShown {
+        player_slot: PlayerSlot,
+        shown: bool,
+    },
+    /// Whether `tally`, one the server counts, counts from now on.
+    SetTallyCounting {
+        tally: TallyId,
+        counting: bool,
+    },
     /// Sets `slot`'s bounty share, 0 or more, of a mode of a `[bounty]`.
     SetBountyShare {
         player_slot: PlayerSlot,
@@ -70,14 +93,36 @@ pub(crate) enum ModeEffect {
     Remove {
         unit: StableId,
     },
-    PlaySound(ModeSoundId),
-    /// The volume of each play of `sound`, 0 or more, in place of its event's.
+    Cue(Cue),
+    /// The volume of each play of `sound`, 0 or more, in place of its event's, its event's again
+    /// for none.
     SoundVolume {
         sound: ModeSoundId,
+        volume: Option<Num>,
+    },
+    /// Every sound's volume its event's again.
+    ResetSoundVolumes,
+    /// The volume `part` of the mix plays at times its own, 0 or more.
+    PartVolume {
+        part: MixPart,
         volume: Num,
     },
+    /// Whether the announcer speaks.
+    Announcer(bool),
+    /// The match's music, in place of any.
+    Music(MatchMusic),
+    /// The match's caption, in place of any.
+    Caption(MatchCaption),
     /// The match's fade, in place of any.
     Fade(MatchFade),
+    /// A change of every player's camera.
+    Camera(CameraChange),
+    /// A change of how a scene stands on every player's screen.
+    Stage(StageChange),
+    /// How long the wrecks thrown from now on stay and sink, each its own times again for none.
+    Wrecks(Option<WreckTimes>),
+    /// The area the match plays in, within the map's bounds, in place of the one before.
+    PlayArea(Bounds),
 }
 
 /// Actions a grant puts in one slot kind of a unit, after the slots of that kind it has.
@@ -104,6 +149,13 @@ fn granted(slots: ActionSlots, grants: &[SlotGrant]) -> ActionSlots {
     grants
         .iter()
         .fold(slots, |slots, grant| grant.add_to(slots))
+}
+
+/// Puts `part` on the match's entity, in place of any of its type.
+fn put_on_match(world: &mut World, part: impl Component) {
+    let entity = world.match_entity();
+    let entity = entity.expect("a match that started has its entity");
+    world.entity_mut(entity).insert(part);
 }
 
 impl Effect for ModeEffect {
@@ -149,7 +201,17 @@ impl Effect for ModeEffect {
                 }
             }
             Self::SetRelation { a, b, relation } => {
-                world.relations_mut().set_keeping_vision(a, b, relation);
+                let mut relations = world.relations_mut();
+                // One it holds marks nothing changed, as a change is sent and builds vision anew.
+                if relations.between(a, b) != relation {
+                    relations.regard(a, b, relation);
+                }
+            }
+            Self::SetScoreShown { player_slot, shown } => {
+                (world.resource_mut::<Tallies>()).set_shown(player_slot, shown);
+            }
+            Self::SetTallyCounting { tally, counting } => {
+                (world.resource_mut::<Tallies>()).set_counting(tally, counting);
             }
             Self::SetOut { player_slot, out } => {
                 let player = world.player_entity(player_slot);
@@ -159,6 +221,12 @@ impl Effect for ModeEffect {
                 } else {
                     player.remove::<HeldOut>();
                 }
+            }
+            Self::Play { player_slot } => {
+                let player = world.player_entity(player_slot);
+                world
+                    .entity_mut(player.expect("every slot has its entity"))
+                    .insert(ModePlays);
             }
             Self::SetBountyShare { player_slot, share } => {
                 let player = world
@@ -187,15 +255,22 @@ impl Effect for ModeEffect {
                     world.end_life(entity, now);
                 }
             }
-            Self::PlaySound(sound) => ModeSounds::of_match(world).play(sound),
+            Self::Cue(cue) => MatchCues::of_match(world).give(cue, now),
             Self::SoundVolume { sound, volume } => {
-                ModeSounds::of_match(world).set_volume(sound, volume);
+                MatchMix::of_match(world).set_sound(sound, volume);
             }
-            Self::Fade(fade) => {
-                let entity = world.match_entity();
-                let entity = entity.expect("a match that started has its entity");
-                world.entity_mut(entity).insert(fade);
+            Self::ResetSoundVolumes => MatchMix::of_match(world).reset_sounds(),
+            Self::PartVolume { part, volume } => {
+                MatchMix::of_match(world).set_part(part, volume);
             }
+            Self::Announcer(speaks) => MatchMix::of_match(world).set_announcer(speaks),
+            Self::Music(music) => put_on_match(world, music),
+            Self::Caption(caption) => put_on_match(world, caption),
+            Self::Fade(fade) => put_on_match(world, fade),
+            Self::Camera(change) => MatchCamera::give(world, change, now),
+            Self::Stage(change) => MatchStage::turn(world, change),
+            Self::Wrecks(times) => MatchStage::set_wrecks(world, times),
+            Self::PlayArea(area) => PlayArea::set(world, area),
         }
     }
 }

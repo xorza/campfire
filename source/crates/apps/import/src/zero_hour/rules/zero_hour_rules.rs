@@ -16,10 +16,12 @@ use crate::zero_hour::format::ini::eva_ini::EvaIni;
 use crate::zero_hour::format::ini::fx_list_ini::FxListIni;
 use crate::zero_hour::format::ini::game_data_ini::GameDataIni;
 use crate::zero_hour::format::ini::in_game_ui_ini::InGameUiIni;
+use crate::zero_hour::format::ini::language_ini::LanguageIni;
 use crate::zero_hour::format::ini::locomotor_ini::LocomotorIni;
 use crate::zero_hour::format::ini::mapped_image_ini::MappedImageIni;
 use crate::zero_hour::format::ini::mouse_ini::MouseIni;
 use crate::zero_hour::format::ini::multiplayer_ini::MultiplayerIni;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::{ObjectFiles, ObjectIni};
 use crate::zero_hour::format::ini::particle_system_ini::ParticleSystemIni;
 use crate::zero_hour::format::ini::player_template_ini::PlayerTemplateIni;
@@ -94,10 +96,18 @@ pub(crate) struct ZeroHourRules {
     pub(crate) chat_layout: Option<ArchiveLayout>,
     /// The diplomacy screen's layout; none in a test's rules, which converts no screen.
     pub(crate) diplomacy_layout: Option<ArchiveLayout>,
+    pub(crate) language: LanguageIni,
     pub(crate) names: RulesNames,
 }
 
 impl ZeroHourRules {
+    /// The object whose unit type one placed by `template` takes: a variation's parent, else its
+    /// own (09-zero-hour.md, A chassis converts to the parent of its file).
+    pub(crate) fn placed_type<'r>(&'r self, template: &'r IniObject) -> &'r IniObject {
+        let variation = self.variations.placed(template);
+        variation.map_or(template, |placed| &self.objects[placed.parent])
+    }
+
     /// The rules of `install`; an error for a file that does not read as the game reads it.
     pub(crate) fn read(install: &Install) -> Result<Self, ZeroHourError> {
         // `Crate.ini`'s templates and crate objects load after every object file, as
@@ -134,6 +144,7 @@ impl ZeroHourRules {
             in_game_ui: install.read_inis("InGameUI", InGameUiIni::default(), InGameUiIni::read)?,
             chat_layout: Some(ArchiveLayout::read(install, "ingamechat.wnd")?),
             diplomacy_layout: Some(ArchiveLayout::read(install, "diplomacy.wnd")?),
+            language: Self::language(install)?,
             templates,
             sets: install.read_inis("CommandSet", CommandSetIni::default(), CommandSetIni::read)?,
             buttons: install.read_inis(
@@ -242,6 +253,14 @@ impl ZeroHourRules {
             install.read_ini_files(&bases, CommandMapIni::default(), CommandMapIni::read)?;
         map.generate();
         Ok(map)
+    }
+
+    /// The install's language's settings, of `Data\<language>\Language`'s files, as
+    /// `GlobalLanguage::init` reads them.
+    fn language(install: &Install) -> Result<LanguageIni, ZeroHourError> {
+        let language = install.language().ok_or(ZeroHourError::NoLanguage)?;
+        let base = ArchivePath::of(&format!("data\\{language}\\language"));
+        install.read_ini_files(&[base], LanguageIni::default(), LanguageIni::read)
     }
 
     /// The install's string table, `Data\<language>\generals.csf`, as the game reads its

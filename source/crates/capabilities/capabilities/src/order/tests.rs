@@ -10,7 +10,7 @@ use campfire_production::{ProductionDirective, RallyTarget};
 use campfire_progression::ProgressionDirective;
 use campfire_sim::Capability;
 use campfire_units::{BuildTarget, GroundPoint};
-use campfire_values::{ItemId, PerkId};
+use campfire_values::{ItemId, PerkId, RegionId};
 
 use crate::release::Release;
 
@@ -269,6 +269,9 @@ const fn variant(directive: &Directive) -> usize {
             OrdersDirective::PlaceBeacon { .. } => 27,
             OrdersDirective::RemoveBeacon => 28,
             OrdersDirective::Hunt => 29,
+            OrdersDirective::GuardRegion { .. } => 30,
+            OrdersDirective::HuntRegion { .. } => 31,
+            OrdersDirective::Wander => 32,
         },
         Directive::Progression(directive) => match directive {
             ProgressionDirective::Learn { .. } => 7,
@@ -387,8 +390,18 @@ fn every_directive() -> Vec<Directive> {
         OrdersDirective::PlaceBeacon { at: ground }.into(),
         OrdersDirective::RemoveBeacon.into(),
         OrdersDirective::Hunt.into(),
+        OrdersDirective::GuardRegion {
+            region: RegionId::new(300),
+            targets: GuardTargets::All,
+        }
+        .into(),
+        OrdersDirective::HuntRegion {
+            region: RegionId::new(0),
+        }
+        .into(),
+        OrdersDirective::Wander.into(),
     ];
     let listed: Vec<usize> = directives.iter().map(variant).collect();
-    assert_eq!(listed, (0..30).collect::<Vec<_>>());
+    assert_eq!(listed, (0..33).collect::<Vec<_>>());
     directives
 }

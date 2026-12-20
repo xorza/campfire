@@ -484,3 +484,38 @@ fn a_walker_on_a_decks_end_and_one_on_the_ground_there_keep_apart() {
     assert_eq!(at, Vec3::from((130, 0, 5)));
     assert_eq!(game.part::<Position>(behind).get(), Vec3::from((90, 0, 5)));
 }
+
+#[test]
+fn a_raised_body_leaves_its_ground_free() {
+    // A box across the whole map from x = −2 to 2, over the ground by the deck layer's clearance,
+    // 1 m, and just under it. From (−100, 75), 2 m a tick, a walker of 14 m passes under the first
+    // and stands at (100, 75) after 100 ticks; the second closes the ground, whose nearest cell
+    // its room of 15 m keeps is centered at x = −25, 23 m off the box.
+    let ends = [Num::ONE, Num::ONE - Num::EPSILON].map(|height| {
+        let mut game = walk_match();
+        game.insert_resource(DeckBook {
+            layer: Some(DeckLayer {
+                layer: AIR,
+                over: Layer::FIRST,
+                clearance: Num::ONE,
+                decks: Vec::new(),
+            }),
+        });
+        let bounds = Bounds::new([Num::int(-150); 2], [Num::int(150); 2]).unwrap();
+        let grid = Grid::new(Num::int(10), bounds).unwrap();
+        let kinds = WalkerKinds::from([ground(Num::int(14))]);
+        Navigation::load_pathing(&mut game, grid, kinds);
+        let over = Vec3::new(Num::ZERO, height, Num::ZERO);
+        Navigation::walker_at(&mut game, over)
+            .body(boxed(4, 300))
+            .place(&mut game);
+        let walker = Navigation::walker_at(&mut game, (-100, 0, 75))
+            .circle(Num::int(14))
+            .walks(Num::int(2), Some(Vec3::from((100, 0, 75))))
+            .place(&mut game);
+        game.steps(100);
+        game.part::<Position>(walker).get()
+    });
+    assert_eq!(ends[0], Vec3::from((100, 0, 75)));
+    assert_eq!(ends[1], Vec3::from((-25, 0, 75)));
+}

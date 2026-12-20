@@ -92,6 +92,7 @@ fn a_perk_is_learnable_for_its_cost_held_or_dimmed_short_of_its_level() {
     at_two.add(rank, Num::int(50), tracks.thresholds(rank));
     let learner = |perks, experience| Learner {
         perks,
+        barred: &[],
         points: Some(2),
         experience: Some(experience),
     };
@@ -107,6 +108,14 @@ fn a_perk_is_learnable_for_its_cost_held_or_dimmed_short_of_its_level() {
         state(march, learner(&drilled, &at_two)),
         PerkState::Learnable(2)
     );
+    // Barred, `march` is dimmed or leaves the panel, as its bar says; held, it stays.
+    let barred = |shown| [BarredPerk { perk: march, shown }];
+    let (dimmed, hidden) = (barred(PerkBar::Dimmed), barred(PerkBar::Hidden));
+    let met = learner(&drilled, &at_two);
+    let of = |barred| Learner { barred, ..met };
+    assert_eq!(state(march, of(&dimmed)), PerkState::Locked);
+    assert_eq!(state(march, of(&hidden)), PerkState::Hidden);
+    assert_eq!(state(drill, of(&hidden)), PerkState::Held);
     // A click learns the perk by an order of no units.
     let order = PerkPanelPlugin::order(march);
     assert!(order.units.get().is_empty());

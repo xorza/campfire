@@ -43,11 +43,38 @@ impl Default for VisionRoots {
 struct RelationPair {
     a: Team,
     b: Team,
-    relation: Relation,
+    /// How `a` regards `b`, then how `b` regards `a`.
+    regards: [Relation; 2],
     vision: VisionShare,
 }
 
-/// Whether two friendly teams see as one, sharing what each sees, or each alone.
+impl RelationPair {
+    /// The pair of `of` and `other` as it is where none is held.
+    fn unheld(of: Team, other: Team) -> Self {
+        Self {
+            a: of.min(other),
+            b: of.max(other),
+            regards: [Relation::Hostile; 2],
+            vision: VisionShare::Shared,
+        }
+    }
+
+    /// Whether it is as a pair that is not held: hostile both ways, and would share vision.
+    const fn is_default(self) -> bool {
+        matches!(self.regards, [Relation::Hostile, Relation::Hostile])
+            && matches!(self.vision, VisionShare::Shared)
+    }
+
+    /// Whether the two share vision: either regards the other a friend, and neither an enemy
+    /// (04-capabilities/vision.md, One friend's regard shares vision).
+    fn shares_vision(self) -> bool {
+        self.vision == VisionShare::Shared
+            && self.regards.contains(&Relation::Friendly)
+            && !self.regards.contains(&Relation::Hostile)
+    }
+}
+
+/// Whether two teams, friends, see as one, sharing what each sees, or each alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VisionShare {
     Shared,
@@ -55,49 +82,44 @@ pub enum VisionShare {
 }
 
 impl Relations {
-    /// How `of` regards `other`, and so `other` regards `of`.
+    /// How `of` regards `other`, which may regard `of` otherwise.
     pub fn between(&self, of: Team, other: Team) -> Relation {
         if of == other {
             return Relation::Friendly;
         }
-        self.find(of, other)
-            .ok()
-            .map_or(Relation::Hostile, |at| self.pairs[at].relation)
+        self.find(of, other).ok().map_or(Relation::Hostile, |at| {
+            self.pairs[at].regards[usize::from(of > other)]
+        })
     }
 
     /// Sets how the two teams, which differ, regard each other, and whether, friendly, they
     /// share `vision`.
     pub fn set(&mut self, of: Team, other: Team, relation: Relation, vision: VisionShare) {
-        assert_ne!(of, other, "a team's relation to itself is friendly");
-        let (a, b) = (of.min(other), of.max(other));
-        let default = relation == Relation::Hostile && vision == VisionShare::Shared;
-        match (self.find(a, b), default) {
+        self.hold(RelationPair {
+            regards: [relation; 2],
+            vision,
+            ..RelationPair::unheld(of, other)
+        });
+    }
+
+    /// Sets how `of` alone regards `other`, another team, their vision as it was.
+    pub fn regard(&mut self, of: Team, other: Team, relation: Relation) {
+        let held = self.find(of, other);
+        let mut pair = held.map_or_else(|_| RelationPair::unheld(of, other), |at| self.pairs[at]);
+        pair.regards[usize::from(of > other)] = relation;
+        self.hold(pair);
+    }
+
+    /// Holds `pair` in place of what its teams had, unless it is the default.
+    fn hold(&mut self, pair: RelationPair) {
+        assert_ne!(pair.a, pair.b, "a team's relation to itself is friendly");
+        match (self.find(pair.a, pair.b), pair.is_default()) {
             (Ok(at), true) => drop(self.pairs.remove(at)),
-            (Ok(at), false) => {
-                self.pairs[at].relation = relation;
-                self.pairs[at].vision = vision;
-            }
-            (Err(at), false) => self.pairs.insert(
-                at,
-                RelationPair {
-                    a,
-                    b,
-                    relation,
-                    vision,
-                },
-            ),
+            (Ok(at), false) => self.pairs[at] = pair,
+            (Err(at), false) => self.pairs.insert(at, pair),
             (Err(_), true) => {}
         }
         self.roots = self.find_roots();
-    }
-
-    /// Sets how the two teams regard each other, their vision as it was.
-    pub fn set_keeping_vision(&mut self, of: Team, other: Team, relation: Relation) {
-        let vision = self
-            .find(of, other)
-            .ok()
-            .map_or(VisionShare::Shared, |at| self.pairs[at].vision);
-        self.set(of, other, relation, vision);
     }
 
     /// Each team a pair it holds names, as a restore checks them against the mode's.
@@ -109,14 +131,12 @@ impl Relations {
     pub(crate) fn vision_pairs(&self) -> impl Iterator<Item = (Team, Team)> + '_ {
         self.pairs
             .iter()
-            .filter(|pair| {
-                pair.relation == Relation::Friendly && pair.vision == VisionShare::Shared
-            })
+            .filter(|pair| pair.shares_vision())
             .map(|pair| (pair.a, pair.b))
     }
 
     /// The teams that see as one with `team`: those it shares vision with, those they share it
-    /// with, and so on, `team` among them.
+    /// with, and so on, but none an enemy of another, `team` among them.
     pub fn vision_group(&self, team: Team) -> TeamSet {
         let roots = &self.roots.0;
         let own = roots[team.index()];
@@ -135,7 +155,10 @@ impl Relations {
         self.roots.0
     }
 
-    /// The roots of the pairs, from one pass over those that share vision.
+    /// The roots of the pairs, from one pass over those that share vision, in their teams' order:
+    /// each joins its teams' groups but where the join would hold a team and one it or that
+    /// regards an enemy, so a group holds no enemy (04-capabilities/vision.md, A vision group holds
+    /// no enemy).
     fn find_roots(&self) -> VisionRoots {
         let VisionRoots(mut root) = VisionRoots::default();
         let find = |root: &mut [u8; Team::LIMIT], mut at: usize| {
@@ -146,9 +169,28 @@ impl Relations {
             }
             at
         };
+        let team = |at: usize| Team::new(u8::try_from(at).expect("a team index fits u8"));
+        // By a group's root: its teams, and the teams at peace with each of them, neither
+        // regarding the other an enemy.
+        let mut members: [TeamSet; Team::LIMIT] = array::from_fn(|at| TeamSet::NONE.with(team(at)));
+        let mut peace = members;
+        for pair in self
+            .pairs
+            .iter()
+            .filter(|pair| !pair.regards.contains(&Relation::Hostile))
+        {
+            peace[pair.a.index()] = peace[pair.a.index()].with(pair.b);
+            peace[pair.b.index()] = peace[pair.b.index()].with(pair.a);
+        }
         for (a, b) in self.vision_pairs() {
             let (a, b) = (find(&mut root, a.index()), find(&mut root, b.index()));
-            root[a.max(b)] = u8::try_from(a.min(b)).expect("a team index fits u8");
+            if a == b || peace[a].common(members[b]) != members[b] {
+                continue;
+            }
+            let (low, high) = (a.min(b), a.max(b));
+            root[high] = u8::try_from(low).expect("a team index fits u8");
+            members[low] = members[low].union(members[high]);
+            peace[low] = peace[low].common(peace[high]);
         }
         // Every link points to a lower team, so in order each team's link is final already.
         for at in 0..Team::LIMIT {
@@ -172,10 +214,7 @@ impl<'de> Deserialize<'de> for Relations {
         let ordered = pairs
             .windows(2)
             .all(|two| (two[0].a, two[0].b) < (two[1].a, two[1].b));
-        let held = |pair: &RelationPair| {
-            pair.a < pair.b
-                && !(pair.relation == Relation::Hostile && pair.vision == VisionShare::Shared)
-        };
+        let held = |pair: &RelationPair| pair.a < pair.b && !pair.is_default();
         if !ordered || !pairs.iter().all(held) {
             return Err(D::Error::custom(
                 "relations out of order or held needlessly",
@@ -223,6 +262,64 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_regard_is_one_team_s_and_a_friend_s_shares_vision_unless_either_is_an_enemy() {
+        let [a, b] = [3, 7].map(Team::new);
+        // Each case: how `a` is set to regard `b`, how `b` regards `a`, and whether they see as
+        // one.
+        let cases = [
+            (Relation::Hostile, Relation::Hostile, false),
+            (Relation::Hostile, Relation::Neutral, false),
+            (Relation::Hostile, Relation::Friendly, false),
+            (Relation::Neutral, Relation::Hostile, false),
+            (Relation::Neutral, Relation::Neutral, false),
+            (Relation::Neutral, Relation::Friendly, true),
+            (Relation::Friendly, Relation::Hostile, false),
+            (Relation::Friendly, Relation::Neutral, true),
+            (Relation::Friendly, Relation::Friendly, true),
+        ];
+        let mut relations = Relations::default();
+        for (of_a, of_b, one) in cases {
+            relations.regard(a, b, of_a);
+            relations.regard(b, a, of_b);
+            assert_eq!(relations.between(a, b), of_a);
+            assert_eq!(relations.between(b, a), of_b);
+            assert_eq!(relations.see_as_one(a, b), one, "{of_a:?} {of_b:?}");
+            // A pair hostile both ways is the default, so not held.
+            let held = of_a != Relation::Hostile || of_b != Relation::Hostile;
+            assert_eq!(relations.pairs.len(), usize::from(held));
+        }
+    }
+
+    #[test]
+    fn a_vision_group_takes_a_friend_s_friend_only_at_peace_with_each_of_its_teams() {
+        let [a, b, c, d] = [0, 1, 2, 200].map(Team::new);
+        let mut relations = Relations::default();
+        // `d` the friend of `a` and of `b`, which are enemies: the pair of `a` comes first, so
+        // `d` sees with `a`, and `b` alone.
+        relations.set(a, d, Relation::Friendly, VisionShare::Shared);
+        relations.set(b, d, Relation::Friendly, VisionShare::Shared);
+        assert_eq!(relations.vision_group(a), TeamSet::NONE.with(a).with(d));
+        assert_eq!(relations.vision_group(b), TeamSet::NONE.with(b));
+        // One regard of an enemy is enough: `b` neutral to `a` while `a` holds `b` an enemy.
+        relations.regard(b, a, Relation::Neutral);
+        assert_eq!(relations.vision_group(b), TeamSet::NONE.with(b));
+        // At peace both ways, the three see as one.
+        relations.regard(a, b, Relation::Neutral);
+        let three = TeamSet::NONE.with(a).with(b).with(d);
+        assert_eq!(relations.vision_group(b), three);
+        // `c` the friend of `b`, an enemy of `a` and of `d`: the pair of `b` and `c` comes before
+        // that of `b` and `d`, so `b` sees with `c`, and `a` with `d`; at peace with `a` but an
+        // enemy of `d`, likewise; at peace with both, the four see as one.
+        relations.set(b, c, Relation::Friendly, VisionShare::Shared);
+        let pairs = [TeamSet::NONE.with(a).with(d), TeamSet::NONE.with(b).with(c)];
+        assert_eq!([a, c].map(|team| relations.vision_group(team)), pairs);
+        relations.set(a, c, Relation::Neutral, VisionShare::Shared);
+        assert_eq!([a, c].map(|team| relations.vision_group(team)), pairs);
+        relations.set(c, d, Relation::Neutral, VisionShare::Shared);
+        assert_eq!(relations.vision_group(a), three.with(c));
+    }
+
+    #[test]
     fn a_pair_is_hostile_until_set_and_only_friends_share_vision() {
         let [a, b, c] = [0, 1, 200].map(Team::new);
         let mut relations = Relations::default();
@@ -241,8 +338,8 @@ mod tests {
         // Vision off holds through a change of relation; back to hostile with vision on, the pair
         // is the default and no longer held.
         relations.set(a, c, Relation::Friendly, VisionShare::Apart);
-        relations.set_keeping_vision(c, a, Relation::Neutral);
-        relations.set_keeping_vision(c, a, Relation::Friendly);
+        relations.regard(c, a, Relation::Neutral);
+        relations.regard(c, a, Relation::Friendly);
         assert_eq!(relations.vision_pairs().count(), 0);
         assert!(!relations.see_as_one(a, c));
         relations.set(a, b, Relation::Hostile, VisionShare::Shared);
@@ -250,7 +347,7 @@ mod tests {
         assert_eq!(relations.between(a, b), Relation::Hostile);
         assert_eq!(relations.between(b, b), Relation::Friendly);
         // A snapshot that holds a default pair fails to decode.
-        let bytes = Binary::encode(&vec![(a, b, Relation::Hostile, VisionShare::Shared)]);
+        let bytes = Binary::encode(&vec![(a, b, [Relation::Hostile; 2], VisionShare::Shared)]);
         assert_eq!(
             Binary::decode::<Relations>(&bytes).err(),
             Some(BinaryError::REFUSED)

@@ -12,14 +12,16 @@ pub(crate) struct WaterIni {
 }
 
 /// The `WaterTransparency` block (`WaterTransparencySetting`): the depth over which a shore
-/// fades, the least opacity of the water, the standing water's color, red, green and blue, and
-/// its texture's name.
+/// fades, the least opacity of the water, the standing water's color, red, green and blue, its
+/// texture's name, and the names of the pictures of the sky's box, of its north, east, south, west
+/// and top.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WaterTransparency {
     pub(crate) depth: f32,
     pub(crate) min_opacity: f32,
     pub(crate) color: [u8; 3],
     pub(crate) texture: String,
+    pub(crate) sky: [String; 5],
 }
 
 impl Default for WaterTransparency {
@@ -30,6 +32,14 @@ impl Default for WaterTransparency {
             min_opacity: 1.0,
             color: [255; 3],
             texture: "TWWater01.tga".to_owned(),
+            sky: [
+                "TSMorningN.tga",
+                "TSMorningE.tga",
+                "TSMorningS.tga",
+                "TSMorningW.tga",
+                "TSMorningT.tga",
+            ]
+            .map(str::to_owned),
         }
     }
 }
@@ -89,6 +99,11 @@ impl WaterTransparency {
                 "transparentwaterminopacity" => self.min_opacity = line.real()?,
                 "standingwatercolor" => self.color = line.rgb()?,
                 "standingwatertexture" => line.value()?.clone_into(&mut self.texture),
+                "skyboxtexturen" => line.value()?.clone_into(&mut self.sky[0]),
+                "skyboxtexturee" => line.value()?.clone_into(&mut self.sky[1]),
+                "skyboxtextures" => line.value()?.clone_into(&mut self.sky[2]),
+                "skyboxtexturew" => line.value()?.clone_into(&mut self.sky[3]),
+                "skyboxtexturet" => line.value()?.clone_into(&mut self.sky[4]),
                 _ => {}
             }
         }
@@ -118,13 +133,14 @@ mod tests {
             min_opacity: 1.0,
             color: [255; 3],
             texture: "Pond.tga".to_owned(),
+            ..WaterTransparency::default()
         };
         assert_eq!(ini.transparency, read);
         // A map's block, after an object's of a module of its own, overrides what it gives.
         let map = read
             .of_map(
                 b"Object Tank\n  Behavior = Body ModuleTag_01\n    MaxHealth = 1\n  End\nEnd\n\
-                  WaterTransparency\n  TransparentWaterMinOpacity = 0.6\n  StandingWaterColor = R:85 G:85 B:100\nEnd\n",
+                  WaterTransparency\n  TransparentWaterMinOpacity = 0.6\n  StandingWaterColor = R:85 G:85 B:100\n  SkyboxTextureN = MoonN.tga\n  SkyboxTextureE = MoonE.tga\n  SkyboxTextureS = MoonS.tga\n  SkyboxTextureW = MoonW.tga\n  SkyboxTextureT = MoonT.tga\nEnd\n",
             )
             .unwrap();
         assert_eq!(
@@ -132,6 +148,14 @@ mod tests {
             WaterTransparency {
                 min_opacity: 0.6,
                 color: [85, 85, 100],
+                sky: [
+                    "MoonN.tga",
+                    "MoonE.tga",
+                    "MoonS.tga",
+                    "MoonW.tga",
+                    "MoonT.tga"
+                ]
+                .map(str::to_owned),
                 ..read.clone()
             }
         );

@@ -1,4 +1,5 @@
-use bevy::math::Vec3;
+use bevy::math::{Rect, Vec2, Vec3};
+use campfire_geometry::Bounds;
 use campfire_math::{Num, Vec3 as SimVec3};
 use campfire_units::GroundPoint;
 
@@ -35,6 +36,12 @@ pub(crate) fn to_num(value: f32) -> Option<Num> {
     (-BITS_LIMIT..BITS_LIMIT)
         .contains(&bits)
         .then(|| Num::from_bits(bits as i64))
+}
+
+/// The rectangle of the ground plane `area` covers, its `x` and `z` as the rectangle's `x` and `y`.
+pub(crate) fn rect(area: Bounds) -> Rect {
+    let [min, max] = [area.min(), area.max()].map(|corner| Vec2::from(corner.map(FloatNum::float)));
+    Rect { min, max }
 }
 
 /// The ground point under `point`, its `x` and `z` each as `to_num` takes it, its height

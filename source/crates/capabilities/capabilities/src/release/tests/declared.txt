@@ -6,13 +6,16 @@ part BodyUnit Body
 part BodyUnit MoveStep
 part BodyUnit TurnStep
 part BodyUnit AccelStep
+part BodyUnit Lifespan
 part BodyUnit Destination
 part BodyUnit Leaving
 part BodyUnit WalkPace
 part MatchEntity LoweredSamples
+part MatchEntity PlayArea
 part Player PlayerResources
 part Player CommandedUnits
 part Player PlayerCooldowns
+part Player PlayerBars
 part Player PublicTimers
 part BodyUnit ActionSlots
 part BodyUnit SlotTimes
@@ -28,6 +31,7 @@ part Player PlayerPerks
 part BodyUnit Experience
 part BodyUnit Points
 part BodyUnit TurretAim
+part Player PlayerAttackers
 part UnitEntity Life
 part BodyUnit PulseTimes
 part BodyUnit Swelling
@@ -85,6 +89,7 @@ part BodyUnit Inventory
 part BodyUnit UseGroup
 part BodyUnit Riders
 part BodyUnit FiringRiders
+part BodyUnit RiderTypes
 part UnitEntity Pickup
 part BodyUnit Boarding
 part BodyUnit NextTurn<Acquire>
@@ -99,7 +104,7 @@ part MatchEntity TypeLimits
 part MatchEntity Relations
 part MatchEntity ModeState<AudienceNone>
 part MatchEntity ModeState<AudienceAll>
-part MatchEntity ModeSounds
+part MatchEntity MatchCues
 part MatchEntity MatchPicks
 part Player PlayerState<AudienceNone>
 part Player PlayerState<AudienceOwner>
@@ -118,6 +123,8 @@ book core ById<UnitType, TurnStep>
 book core ById<UnitType, AccelStep>
 book core ById<UnitType, BodyForm>
 book core ById<UnitType, Variations>
+book core ById<UnitType, TypeLifespan>
+book mode RegionBook
 book mode BountyBook
 book mode ById<UnitType, TypeIncome>
 book mode VictoryBook
@@ -125,6 +132,7 @@ book mode TallyBook
 book mode InputBook
 book core ResourceBook
 book core ReachBook
+book core StartBarBook
 book core ActionBook
 book core EffectListBook
 book core SlotKindBook
@@ -167,6 +175,8 @@ book navigation WalkerBook
 book navigation ById<UnitType, UnitNavigationData>
 book navigation ById<UnitType, CrushSpec>
 book navigation ById<UnitType, ToppleData>
+book navigation RailBook
+book navigation ById<UnitType, RailcarSpec>
 book navigation ById<UnitType, FlightData>
 book navigation ById<UnitType, MovementModel>
 book navigation ById<UnitType, TurnPivot>
@@ -227,9 +237,11 @@ book interaction ById<UnitType, PickupSpec>
 book orders GuardBook
 book orders HuntBook
 book orders ById<UnitType, Acquire>
+book orders PriorityBook
 book orders RetaliationBook
 book orders ById<UnitType, Retaliate>
 book orders ById<UnitType, WanderData>
+book orders WanderBook
 book orders ScatterBook
 book orders BeaconBook
 book orders ById<UnitType, Ai>
@@ -256,6 +268,8 @@ observer StaticBodies::part_removed
 observer StaticBodies::state_inserted
 observer StaticBodies::state_removed
 observer StaticBodies::felled
+observer StaticBodies::rolled
+observer StaticBodies::stood
 observer Route::rewritten
 observer Flying::lose_teleported
 observer Flying::lose_died

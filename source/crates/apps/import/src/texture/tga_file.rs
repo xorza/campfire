@@ -1,5 +1,5 @@
 use bevy_math::UVec2;
-use campfire_client_files::{Ktx2Image, TextureFormat};
+use campfire_client_files::{ImageShape, Ktx2Image, TextureFormat};
 
 use crate::texture::error::TextureError;
 use crate::texture::mip_chain::MipChain;
@@ -168,6 +168,7 @@ impl TgaFile {
         let levels: Vec<&[u8]> = chain.levels.iter().map(Vec::as_slice).collect();
         Ktx2Image {
             format: TextureFormat::Rgba8,
+            shape: ImageShape::Flat,
             width: self.width,
             height: self.height,
             levels: &levels,

@@ -93,6 +93,22 @@ impl Action {
         self.ranks.iter().any(|values| values.channel.is_some())
     }
 
+    /// Whether it is a cast that ends as it resolves, which a script may run at once: none that
+    /// channels or toggles (04-capabilities/actions.md, A script may cast at once).
+    pub fn casts_at_once(&self) -> bool {
+        self.kind == ActionKind::Cast && !self.channels() && !self.toggles()
+    }
+
+    /// Whether `target` is of the kind it aims at: nothing, a point, or a unit, whichever.
+    pub const fn aims_at(&self, target: ActionTarget) -> bool {
+        matches!(
+            (&self.aim, target),
+            (Aim::None, ActionTarget::None)
+                | (Aim::Point { .. } | Aim::Direction, ActionTarget::Point(_))
+                | (Aim::Unit { .. }, ActionTarget::Unit(_))
+        )
+    }
+
     /// Whether `rank` is one of its ranks, from 1 to its last.
     pub const fn has_rank(&self, rank: Rank) -> bool {
         rank.index() < self.ranks.len()

@@ -20,7 +20,7 @@ const RANGER: &str = "americainfantryranger";
 const CRUSADER: &str = "americatankcrusader";
 const REBEL: &str = "glainfantryrebel";
 
-/// The garrison play on Tournament Desert (04-capabilities/interaction.md, A free building takes
+/// The garrison play on Tournament Desert (04-capabilities/interaction.md, A building takes
 /// its riders' side; 04-capabilities/combat.md, A container's modifier holds on its riders;
 /// 04-capabilities/interaction.md, A container's fall hurts its riders): player 1, America, and
 /// player 2, GLA, each from its base start, ordered nothing but the play's orders. Two Rebels

@@ -8,6 +8,7 @@ pub(crate) mod location;
 pub(crate) mod mode_refs;
 pub(crate) mod named_refs;
 pub(crate) mod order_effect;
+pub(crate) mod queued_place;
 pub(crate) mod rider_ref;
 pub(crate) mod unit_ref;
 

@@ -48,14 +48,21 @@ mod hunting;
 mod mode_beacon_data;
 mod mode_guard_data;
 mod mode_hunt_data;
+mod mode_priority_data;
 mod mode_retaliation_data;
 mod mode_scatter_data;
+mod mode_wander_data;
 mod next_turn;
 mod order_drop_cause;
 mod order_group;
 mod orders_api;
 mod orders_directive;
 mod orders_effect;
+mod priority_book;
+mod priority_effect;
+mod priority_set_id;
+mod priority_sets;
+mod ranking;
 mod resetting;
 mod retaliate;
 mod retaliate_data;
@@ -63,9 +70,12 @@ mod retaliating;
 mod retaliation_book;
 mod scatter_book;
 mod sweep_effect_data;
+mod target_priorities;
 mod thinking;
 mod unit_order;
 mod unit_orders;
+mod wander_about;
+mod wander_book;
 mod wander_data;
 mod wander_range;
 mod wandering;
@@ -84,21 +94,26 @@ pub use crate::error::{
     AcquireError, AiError, GuardError, InvertedRange, OrdersRefusal, RetaliationError, WanderError,
 };
 pub use crate::formation::{Formation, FormationKey, FormationPlace};
-pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSweep, GuardTargets};
+pub use crate::guard::{Guard, GuardPhase, GuardPost, GuardSpan, GuardSweep, GuardTargets};
 pub use crate::guard_book::GuardBook;
 pub use crate::guarding::Guarding;
-pub use crate::hunt::Hunt;
+pub use crate::hunt::{Hunt, Seeking};
 pub use crate::hunt_book::HuntBook;
 pub use crate::hunting::Hunting;
 pub use crate::mode_beacon_data::{ModeBeaconData, ModeBeaconPatch};
 pub use crate::mode_guard_data::{ModeGuardData, ModeGuardPatch};
 pub use crate::mode_hunt_data::{ModeHuntData, ModeHuntPatch};
+pub use crate::mode_priority_data::{ModePriorityData, ModePriorityPatch};
 pub use crate::mode_retaliation_data::{ModeRetaliationData, ModeRetaliationPatch};
 pub use crate::mode_scatter_data::{ModeScatterData, ModeScatterPatch};
+pub use crate::mode_wander_data::{ModeWanderData, ModeWanderPatch};
 pub use crate::next_turn::{NextTurn, TurnSpec};
 pub use crate::order_drop_cause::OrderDropCause;
 pub use crate::orders_api::OrdersApi;
 pub use crate::orders_directive::OrdersDirective;
+pub use crate::priority_book::PriorityBook;
+pub use crate::priority_set_id::PrioritySetId;
+pub use crate::priority_sets::{PrioritySet, PrioritySets};
 pub use crate::resetting::Resetting;
 pub use crate::retaliate::Retaliate;
 pub use crate::retaliate_data::{RetaliateData, RetaliatePatch};
@@ -106,9 +121,12 @@ pub use crate::retaliating::Retaliating;
 pub use crate::retaliation_book::RetaliationBook;
 pub use crate::scatter_book::ScatterBook;
 pub use crate::sweep_effect_data::SweepEffectData;
+pub use crate::target_priorities::TargetPriorities;
 pub use crate::thinking::Thinking;
 pub use crate::unit_order::{HeldOrder, UnitOrder};
 pub use crate::unit_orders::{OrderQueue, UnitOrders};
+pub use crate::wander_about::WanderAbout;
+pub use crate::wander_book::WanderBook;
 pub use crate::wander_data::WanderData;
 pub use crate::wander_range::WanderRange;
 pub use crate::wanders::Wanders;
@@ -178,6 +196,10 @@ impl Module for Orders {
         d.timed::<Hunt>();
         d.part::<BodyUnit, Hunt>(|at| at.of_type::<Acquire>().map(|_| Hunt::NONE));
         d.book::<ById<UnitType, Acquire>>(Acquire::book);
+        d.section::<ModePriorityData>();
+        d.book::<PriorityBook>(PriorityBook::build);
+        d.resource::<PrioritySets>();
+        d.component::<TargetPriorities>();
         d.listed::<SweepEffectData>();
         d.section::<ModeRetaliationData>();
         d.section::<RetaliateData>();
@@ -191,6 +213,10 @@ impl Module for Orders {
         d.book::<ById<UnitType, WanderData>>(WanderData::book);
         d.component::<Wanders>();
         d.part::<BodyUnit, Wanders>(|at| at.of_type::<WanderData>().map(|_| Wanders));
+        d.section::<ModeWanderData>();
+        d.book::<WanderBook>(WanderBook::build);
+        d.component::<WanderAbout>();
+        d.state::<BodyUnit, WanderAbout>();
         d.section::<ModeScatterData>();
         d.book::<ScatterBook>(ScatterBook::build);
         d.section::<ModeBeaconData>();
@@ -255,7 +281,8 @@ impl Module for Orders {
         );
         let wanders = cx
             .book::<ById<UnitType, WanderData>>()
-            .is_some_and(|book| !book.is_empty());
+            .is_some_and(|book| !book.is_empty())
+            || cx.book::<WanderBook>().is_some_and(|book| book.0.is_some());
         if wanders {
             cx.server(
                 OrdersSystems::Scan,
@@ -335,9 +362,14 @@ pub mod internals {
     use crate::error::AiError;
     use crate::guard_book::{GuardBook, GuardRule};
     use crate::hunt_book::HuntBook;
+    use crate::priority_book::PriorityBook;
+    use crate::priority_set_id::PrioritySetId;
+    use crate::priority_sets::PrioritySets;
     use crate::retaliate::Retaliate;
     use crate::retaliation_book::{RetaliationBook, RetaliationRule};
     use crate::scatter_book::ScatterBook;
+    use crate::wander_book::WanderBook;
+    use crate::wander_data::WanderData;
 
     impl Orders {
         /// Gives `unit_type`, of the mode's package, its AI, with its compiled script: the think
@@ -361,6 +393,27 @@ pub mod internals {
     }
 
     impl Orders {
+        /// Sets the priority of each type of `types` in the set `set`, and its default to
+        /// `default`, as the mode's `set_target_priority` and `set_default_target_priority` would.
+        pub fn load_priorities(
+            world: &mut World,
+            set: PrioritySetId,
+            default: i64,
+            types: &[(UnitType, i64)],
+        ) {
+            let mut sets = world.resource_mut::<PrioritySets>();
+            sets.set_default(set, default);
+            for &(unit_type, priority) in types {
+                sets.set_type(set, unit_type, priority);
+            }
+        }
+
+        /// Sets the distance that takes a point off a target's priority, as the mode's
+        /// `[target_priority] step` would.
+        pub fn load_priority_step(world: &mut World, step: Num) {
+            world.insert_resource(PriorityBook(Some(step)));
+        }
+
         /// Gives `unit_type` its idle scan, as its `acquire` section would: each `scan_ms`, at
         /// the match's rate, of the units any of `targets` selects.
         pub fn load_acquire(
@@ -446,6 +499,11 @@ pub mod internals {
             let rate = *world.resource::<MatchRate>();
             let scan = rate.duration(scan_ms).expect("a test's time");
             HuntBook::amend(world, |_, book| book.0 = Some(scan));
+        }
+
+        /// Gives the match the mode's `[wander]`, of `ranges`.
+        pub fn load_wander(world: &mut World, ranges: WanderData) {
+            WanderBook::amend(world, |_, book| book.0 = Some(ranges));
         }
 
         /// Gives the match the mode's `[scatter]`, of `radii`.

@@ -2,7 +2,7 @@ use std::fmt::Debug;
 
 use campfire_math::{Num, Vec3};
 use campfire_sim::StableId;
-use campfire_values::{ItemId, PerkId};
+use campfire_values::{ItemId, PerkId, RegionId};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -28,6 +28,8 @@ pub trait OrderRefs: Debug + Clone + Copy + PartialEq + Eq {
     type Carried: Debug + Clone + PartialEq + Eq;
     /// A perk its player learns.
     type Perk: Debug + Clone + PartialEq + Eq;
+    /// A region of the map.
+    type Region: Debug + Clone + PartialEq + Eq;
 }
 
 /// References that serde writes and reads, which each action's serde form names as its bound.
@@ -44,6 +46,7 @@ pub trait SerdeRefs:
         Item: Serialize + DeserializeOwned,
         Carried: Serialize + DeserializeOwned,
         Perk: Serialize + DeserializeOwned,
+        Region: Serialize + DeserializeOwned,
     >
 {
 }
@@ -59,13 +62,14 @@ impl<R> SerdeRefs for R where
             Item: Serialize + DeserializeOwned,
             Carried: Serialize + DeserializeOwned,
             Perk: Serialize + DeserializeOwned,
+            Region: Serialize + DeserializeOwned,
         >
 {
 }
 
 /// The references of an order as a command carries it: a unit by its stable id, a slot by its
 /// place among the unit's, a place by its coordinates, an item type by its id, a carried stack
-/// by its place in the unit's inventory, and a perk by its id.
+/// by its place in the unit's inventory, and a perk and a region by its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ids;
 
@@ -79,6 +83,7 @@ impl OrderRefs for Ids {
     type Item = ItemId;
     type Carried = u8;
     type Perk = PerkId;
+    type Region = RegionId;
 }
 
 /// Gives the references of `To` for those of `From`, each in its turn as an action's map of
@@ -135,4 +140,6 @@ pub trait RefMap<From: OrderRefs, To: OrderRefs> {
     fn carried(&mut self, carried: From::Carried) -> Result<To::Carried, Self::Error>;
 
     fn perk(&mut self, perk: From::Perk) -> Result<To::Perk, Self::Error>;
+
+    fn region(&mut self, region: From::Region) -> Result<To::Region, Self::Error>;
 }

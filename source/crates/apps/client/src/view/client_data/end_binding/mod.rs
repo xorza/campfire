@@ -1,13 +1,13 @@
 use core::time::Duration;
 
-use campfire_client_files::{EndFile, LayoutFile, PickIcons};
+use campfire_client_files::{EndFile, LayoutFile, ScorePicks};
 use campfire_common::DeclaredName;
 
 use crate::layout_bind_error::LayoutBindError;
 
 /// The mode's own package's end, `client/end.toml`, bound to the layouts it names: its banners'
 /// layouts and how long one shows, the score screen's, the place of each window its rows, its
-/// cells and its leave button take there, and its icons by a choice's pick, each window found
+/// cells and its leave button take there, and what it shows of the players' picks, each window found
 /// once, as the client starts (02-engine-core.md, The end's screens are client data).
 #[derive(Debug)]
 pub(crate) struct EndBinding {
@@ -17,7 +17,7 @@ pub(crate) struct EndBinding {
     pub(crate) score: LayoutFile,
     pub(crate) rows: Vec<RowPlaces>,
     pub(crate) leave: usize,
-    pub(crate) icons: Option<PickIcons>,
+    pub(crate) picks: Option<ScorePicks>,
 }
 
 /// The places of a score row's windows in the score screen's layout: its player's name, its icon,
@@ -81,7 +81,7 @@ impl EndBinding {
             shown: Duration::from_millis(u64::from(file.banners.shown_ms)),
             rows,
             leave,
-            icons: file.score.icons().cloned(),
+            picks: file.score.picks().cloned(),
             score,
         })
     }

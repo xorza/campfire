@@ -120,6 +120,8 @@ pub enum StatsRefusal {
     NoPool,
     /// A negative amount to restore.
     NegativeRestore,
+    /// A negative amount to set a pool to.
+    NegativePool,
     /// A stat or level field of a unit that has no stats.
     NoStats,
 }
@@ -141,6 +143,7 @@ impl CapabilityRefusal for StatsRefusal {
             Self::StacksAboveMax => "a count of a modifier's stacks is above its limit",
             Self::NoPool => "unit has no such pool",
             Self::NegativeRestore => "amount to restore is negative",
+            Self::NegativePool => "amount to set a pool to is negative",
             Self::NoStats => "unit has no stats",
         }
     }

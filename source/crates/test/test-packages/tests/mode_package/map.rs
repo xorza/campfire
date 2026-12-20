@@ -68,6 +68,18 @@ pub(super) static MAP_FLAWS: &[Flaw] = &[
             )
         },
     ),
+    // A mode watches who stands in a region, and a point has none.
+    Flaw::of(
+        MAP,
+        Edit::Set("markers.0.watched", "true"),
+        MODE,
+        |problem| {
+            rule(
+                problem,
+                &ModeError::Watched(DeclaredName::new("north_spawn").unwrap()),
+            )
+        },
+    ),
     Flaw::of(
         MAP,
         Edit::Set("units.2.path", r#""middle""#),

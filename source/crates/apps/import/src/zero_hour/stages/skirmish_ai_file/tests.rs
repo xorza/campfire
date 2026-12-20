@@ -274,9 +274,8 @@ fn a_faction_keeps_its_sides_build_list_scripts_and_teams() {
     // type, nor the wagon, no structure; and none of them among the structures the scripts name.
     assert_eq!(file.garrisons, BTreeMap::from([(name("house"), 5)]));
     // The tech buildings: the derrick, a structure of `TECH_BUILDING`; not the hut, no structure,
-    // nor the shack, of no type. The tunnels: the network, not the cart, no structure.
+    // nor the shack, of no type.
     assert_eq!(file.tech_buildings, [name("techoilderrick")]);
-    assert_eq!(file.tunnels, [name("glatunnelnetwork")]);
     // Each parameter by its type: the counter's name, the comparison's operator, the integer,
     // the object type's unit type, the point, the perk, the science of no perk lost, the
     // upgrade's modifier, the upgrade of no research lost, the flag, the real, the paths in

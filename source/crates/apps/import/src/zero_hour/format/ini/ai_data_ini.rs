@@ -6,13 +6,15 @@ use crate::zero_hour::format::ini::ini_text::IniText;
 /// What Zero Hour's `AIData.ini` files give: each side's information, as `AI::parseSideInfo` reads
 /// it, and its skirmish build list, as `AI::parseSkirmishBuildList` reads it, each by the side's
 /// name, of its case; the values of a skirmish AI's timing, and of a human player's retaliation
-/// and guard, each its last line's.
+/// and guard, and its `AttackPriorityDistanceModifier`, each its last line's, none when no file
+/// gives it.
 #[derive(Debug, Default)]
 pub(crate) struct AiDataIni {
     sides: BTreeMap<String, SideAi>,
     pub(crate) build_lists: BTreeMap<String, Vec<BuildEntry>>,
     pub(crate) skirmish: SkirmishAi,
     pub(crate) human: HumanAi,
+    pub(crate) priority_step: Option<f32>,
 }
 
 /// A side's information: its resource gatherers at the easy, the normal and the hard level, its
@@ -75,6 +77,13 @@ pub(crate) struct HumanAi {
     pub(crate) outer: Option<f32>,
     pub(crate) scan_ms: Option<i32>,
     pub(crate) return_scan_ms: Option<i32>,
+}
+
+impl HumanAi {
+    /// Its `GuardChaseUnitsDuration`, 0 as `TAiData` starts when no file gives it one above.
+    pub(crate) fn guard_chase_ms(&self) -> u32 {
+        (self.chase_ms.and_then(|ms| u32::try_from(ms).ok())).unwrap_or_default()
+    }
 }
 
 /// The block a line of an `AIData` file is inside.
@@ -155,6 +164,9 @@ impl AiDataIni {
                         "guardoutermodifierhuman" => human.outer = Some(line.real()?),
                         "guardenemyscanrate" => human.scan_ms = Some(line.int()?),
                         "guardenemyreturnscanrate" => human.return_scan_ms = Some(line.int()?),
+                        "attackprioritydistancemodifier" => {
+                            self.priority_step = Some(line.real()?);
+                        }
                         _ => {}
                     }
                     None
@@ -253,9 +265,9 @@ impl AiDataIni {
 
 #[cfg(test)]
 pub(crate) mod samples {
-    /// `Data\INI\Default\AIData.ini` of the fixture install: the values of a skirmish AI's timing
-    /// and of retaliation, America's side, its two skill sets, and its build list of a command
-    /// center and a power plant.
+    /// `Data\INI\Default\AIData.ini` of the fixture install: the values of a skirmish AI's timing,
+    /// of retaliation and of the attack priorities' distance, America's side, its two skill sets,
+    /// and its build list of a command center and a power plant.
     pub(crate) const AI_DATA: &str = "AIData\r
   StructureSeconds = 0.0 ;  every N seconds\r
   TeamSeconds = 10\r
@@ -276,6 +288,7 @@ pub(crate) mod samples {
   GuardEnemyScanRate = 500\r
   MaxRetaliationDistance = 200.0\r
   RetaliationFriendsRadius = 120.0\r
+  AttackPriorityDistanceModifier = 100.0   ;The distance required to reduce attack priority by 1.\r
   SideInfo America\r
     ResourceGatherersEasy = 2\r
     ResourceGatherersNormal = 3\r
@@ -389,6 +402,7 @@ mod tests {
                 return_scan_ms: None,
             }
         );
+        assert_eq!(ini.priority_step, Some(100.0));
         // A set read again starts again, and a build list read again replaces the side's; a side
         // read again keeps what the new file does not give.
         ini.read(

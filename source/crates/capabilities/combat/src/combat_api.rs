@@ -2,10 +2,10 @@ use campfire_actions::{ActionData, ActionsColumn};
 use campfire_codec::StructFields;
 use campfire_math::Num;
 use campfire_script::{
-    ApiBuilder, ApiHolder, ApiVersion, CapabilityRefusal, Checked, Ctx, MemberDecl, PlayerHandle,
-    RoleSet, ScriptTicks, ScriptValue, ScriptWindow, Status, Unit,
+    ApiBuilder, ApiHolder, ApiVersion, CapabilityRefusal, Checked, Ctx, MaybeName, MemberDecl,
+    PlayerHandle, RoleSet, ScriptTicks, ScriptValue, ScriptWindow, Status, Unit,
 };
-use campfire_values::{Block, TagProperty};
+use campfire_values::{Block, TagProperty, UnitType};
 use campfire_visibility::DataKind;
 
 use crate::attack_data::AttackData;
@@ -28,6 +28,20 @@ impl CombatApi {
         DamageHandle::register(api);
         HealHandle::register(api);
         Self::register_unit(api);
+        api.method(
+            MemberDecl::method(
+                ApiHolder::of::<PlayerHandle>(),
+                "has_been_attacked_by",
+                &[&["player"]],
+                "whether the side of `player` dealt damage to one of its units in the match",
+            ),
+            |ctx: &Ctx, player: PlayerHandle, by: PlayerHandle| -> Checked<bool> {
+                let player = player.player_slot();
+                ctx.view().admit_player(player, DataKind::Server)?;
+                let by = by.player_slot();
+                Ok(CombatColumn::attacked_by(ctx.view(), player, by))
+            },
+        );
         let call = |name, signature, description| MemberDecl::call(name, signature, description);
         let respawn = MemberDecl::mode_call(
             "respawn",
@@ -90,10 +104,25 @@ impl CombatApi {
                  damage was of no player's side",
             ),
             |unit: &mut Unit| -> Checked<ScriptValue> {
-                let last = CombatColumn::last_damaged_by(unit)?;
-                Ok(last.map_or(ScriptValue::UNIT, |slot| {
+                let last = CombatColumn::last_damage(unit)?;
+                Ok(last.player.map_or(ScriptValue::UNIT, |slot| {
                     ScriptValue::of(PlayerHandle::new(slot))
                 }))
+            },
+        )
+        .bind(
+            MemberDecl::field(
+                ApiHolder::of::<Unit>(),
+                "last_damaged_by_type",
+                "the unit type's name of the unit the last damage it took was from, `()` before \
+                 any or when that damage was of no unit, or of one gone as it struck",
+            ),
+            |unit: &mut Unit| -> Checked<MaybeName<UnitType>> {
+                let last = CombatColumn::last_damage(unit)?;
+                let names = unit.view().names();
+                Ok(MaybeName::from(
+                    last.unit_type.map(|unit_type| names.name(unit_type)),
+                ))
             },
         )
         .bind(

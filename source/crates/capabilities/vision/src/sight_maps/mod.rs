@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use campfire_geometry::RunChange;
-use campfire_values::{Tag, TagSet};
+use campfire_values::{Tag, TagSet, Team};
 
 use crate::brush_map::Hidden;
 use crate::sight_maps::counted_maps::CountedMaps;
@@ -16,6 +16,10 @@ mod counted_maps;
 pub(crate) struct SightMaps {
     /// Each group's sight, by its number.
     revealed: CountedMaps,
+    /// The sight of each team that a reveal showed cells its group does not share, in the order of
+    /// `alone_teams`: a map once its first one counts.
+    alone: CountedMaps,
+    alone_teams: Vec<Team>,
     /// The detection maps, as their first detectors came: at most one for each group and each
     /// tag of the match or none.
     detection: Vec<DetectionMap>,
@@ -63,6 +67,8 @@ impl SightMaps {
     /// Empty maps of `cells` cells for `groups` groups, none detecting.
     pub(crate) fn reset(&mut self, cells: usize, groups: usize) {
         self.revealed.reset(cells, groups);
+        self.alone.reset(cells, 0);
+        self.alone_teams.clear();
         self.detection.clear();
         self.detected.reset(cells, 0);
     }
@@ -80,6 +86,16 @@ impl SightMaps {
                 self.detected.count(map, cells, looker.hidden, change);
             }
         }
+    }
+
+    /// Counts a reveal on `cells`, a run that is not empty, for `team` alone, as `look` does.
+    pub(crate) fn look_alone(&mut self, team: Team, cells: Range<usize>, change: RunChange) {
+        let held = self.alone_teams.iter().position(|&held| held == team);
+        let map = held.unwrap_or_else(|| {
+            self.alone_teams.push(team);
+            self.alone.push()
+        });
+        self.alone.count(map, cells, None, change);
     }
 
     /// Counts `looker`'s sight on each of `runs`, as `look` does.
@@ -114,15 +130,47 @@ impl SightMaps {
         self.revealed.bits(group)
     }
 
+    /// The words of the cells shown to `team` alone; none when no reveal showed it any.
+    pub(crate) fn alone(&self, team: Team) -> Option<&[u64]> {
+        let map = self.alone_teams.iter().position(|&held| held == team);
+        map.map(|map| self.alone.bits(map))
+    }
+
+    /// The teams a reveal showed cells alone.
+    pub(crate) fn alone_teams(&self) -> &[Team] {
+        &self.alone_teams
+    }
+
     /// Whether `group` sees a cell of `cells`, a run: with its sight, and for a unit its tags
     /// hide, `hidden`, its tags, with a detection of every hidden unit or of one of its tags on
     /// the same cell, as a detection shows only what its group sees (04-capabilities/vision.md, A
     /// detector has its own range; 04-capabilities/vision.md, A detector may detect mines alone).
     pub(crate) fn sees(&self, group: usize, cells: Range<usize>, hidden: Option<TagSet>) -> bool {
+        self.sees_by(self.revealed.bits(group), group, cells, hidden)
+    }
+
+    /// Whether `team`, of `group`, sees a cell of `cells` by those shown to it alone, as `sees`.
+    pub(crate) fn sees_alone(
+        &self,
+        (team, group): (Team, usize),
+        cells: Range<usize>,
+        hidden: Option<TagSet>,
+    ) -> bool {
+        let alone = self.alone(team);
+        alone.is_some_and(|seen| self.sees_by(seen, group, cells, hidden))
+    }
+
+    /// Whether `seen`, a bitmap of cells, holds a cell of `cells`, one `group` detects `hidden` on.
+    fn sees_by(
+        &self,
+        seen: &[u64],
+        group: usize,
+        cells: Range<usize>,
+        hidden: Option<TagSet>,
+    ) -> bool {
         let Some(tags) = hidden else {
-            return self.revealed.any(group, cells);
+            return counted_maps::any(seen, cells);
         };
-        let seen = self.revealed.bits(group);
         self.detection
             .iter()
             .filter(|held| held.group == group && held.of.is_none_or(|of| tags.contains(of)))

@@ -14,6 +14,7 @@ use crate::zero_hour::format::error::FloatError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::game_data_ini::VeterancyBonus;
 use crate::zero_hour::format::ini::object_ini::ini_experience::IniExperience;
+use crate::zero_hour::format::ini::object_ini::ini_object::IniObject;
 use crate::zero_hour::format::ini::object_ini::set_condition::{SetCondition, SetKind};
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::modifiers::imported_modifier::{ImportedModifier, ImportedStat};
@@ -23,6 +24,7 @@ use crate::zero_hour::rules::rules_names::RulesNames;
 use crate::zero_hour::rules::type_name::TypeName;
 use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::types::import_names::{NamedType, ProjectileNames};
+use crate::zero_hour::types::imported_type::ImportedType;
 use crate::zero_hour::types::stores::Stores;
 
 /// The names of the modifiers of a veteran, an elite and a heroic unit, levels 2 to 4 of the
@@ -50,6 +52,13 @@ pub(crate) struct VeterancyImport {
 }
 
 impl VeterancyImport {
+    /// Whether a unit of `object`, imported as `imported`, gains levels: one that lives and is
+    /// trainable, of thresholds the import converts.
+    pub(crate) fn trains(object: &IniObject, imported: &ImportedType) -> bool {
+        let experience = object.experience();
+        imported.life().is_some() && experience.trainable && Self::thresholds(experience).is_some()
+    }
+
     /// The veterancy of the types of `names`, of the bonuses of `rules`' game data, its stats and
     /// its life its names', each type's track and experience given it in the additions of
     /// `stores`. An error for a bonus of the game data that is no number the engine holds.
@@ -207,13 +216,12 @@ impl VeterancyImport {
     }
 
     /// The modifier of a level of `bonus`: what it adds to the damage and the rate of fire of
-    /// every weapon, its bonus less 1, as `WeaponBonusSet::appendBonuses` adds it, and the share
-    /// it raises the most life by, its health bonus less 1, each in the game's `f32`, and none of
-    /// a bonus of 1.
+    /// every weapon, its bonus less 1, and the share it raises the most life by, its health bonus
+    /// less 1, and none of a bonus of 1.
     fn level(bonus: VeterancyBonus, names: &RulesNames) -> Result<ImportedModifier, FloatError> {
         let less_one = |factor: f32| -> Result<Option<Number>, FloatError> {
-            let added = game_float::to_num(factor - 1.0)?;
-            Ok((added != Num::ZERO).then_some(Number::Value(Scalar::Decimal(added))))
+            let added = game_float::less_one(factor)?;
+            Ok(added.map(|added| Number::Value(Scalar::Decimal(added))))
         };
         let stats = [
             (

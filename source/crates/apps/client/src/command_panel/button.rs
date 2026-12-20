@@ -6,7 +6,8 @@ use bevy::color::Color;
 use bevy::ui::AngularColorStop;
 
 use campfire_actions::{
-    Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTime,
+    Action, ActionBook, ActionSlots, ActionTarget, BarredOrder, PlayerBars, PlayerCooldowns, Price,
+    SlotTime,
 };
 use campfire_capabilities::Order;
 use campfire_client_files::{Chord, GridCell, Key, PanelCommand};
@@ -76,12 +77,14 @@ pub(super) struct MakingBooks<'a> {
     pub(super) sales: &'a ById<UnitType, SellSpec>,
 }
 
-/// What the panel reads of a unit: its type, its slots, its train queue, its site, its tags, and
-/// its riders' ids and types, in the order they entered, of a container.
+/// What the panel reads of a unit: its type, its slots, what its player is barred from, its train
+/// queue, its site, its tags, and its riders' ids and types, in the order they entered, of a
+/// container.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct PanelUnit<'a> {
     pub(super) unit_type: UnitType,
     pub(super) slots: Option<&'a ActionSlots>,
+    pub(super) bars: Option<&'a PlayerBars>,
     pub(super) queue: Option<&'a TrainQueue>,
     pub(super) site: Option<&'a Site>,
     pub(super) tags: TagSet,
@@ -123,6 +126,14 @@ pub(super) struct ButtonTip<'a> {
     pub(super) key: Option<Key>,
     pub(super) value: ButtonValue<'a>,
     pub(super) description: Option<&'a str>,
+}
+
+impl PanelUnit<'_> {
+    /// Whether its player is barred from `order` of it.
+    pub(super) fn barred(self, order: BarredOrder) -> bool {
+        self.bars
+            .is_some_and(|bars| bars.bars(self.unit_type, order))
+    }
 }
 
 impl Button {

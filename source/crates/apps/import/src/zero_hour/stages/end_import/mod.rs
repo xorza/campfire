@@ -1,9 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use campfire_client_files::{
-    Banners, EndFile, LayoutFile, PickIcons, ScoreCell, ScoreRow, ScoreScreen,
+    Banners, EndFile, LayoutFile, PanelIcon, ScoreCell, ScorePicks, ScoreRow, ScoreScreen,
+    ScoreSides, SideGroup,
 };
 use campfire_common::DeclaredName;
+use campfire_values::{Relation, TextId};
 
 use crate::zero_hour::archive_path::ArchivePath;
 use crate::zero_hour::error::ZeroHourError;
@@ -66,6 +68,9 @@ const CELLS: [&str; 7] = [
 const ROOT: &str = "ParentScoreScreen";
 const BACKDROP: &str = "MutiPlayer_ScoreScreen";
 
+/// The base sides a single player's score screen sums, in its order.
+const SIDES: [&str; 3] = ["USA", "China", "GLA"];
+
 /// The button that leaves the score screen, `GUI:MainMenu`.
 const LEAVE: &str = "ButtonOk";
 
@@ -127,8 +132,12 @@ impl EndImport {
                 cells,
             });
         }
-        let icons = Self::icons(rules, import)?;
-        let score_screen = ScoreScreen::new(score.clone(), rows, named(LEAVE), icons)?;
+        let picks = ScorePicks {
+            choice: FactionStart::choice(),
+            icons: Self::icons(rules, import)?,
+            sides: Some(Self::sides(rules, import)?),
+        };
+        let score_screen = ScoreScreen::new(score.clone(), rows, named(LEAVE), Some(picks))?;
         let mut converted = BTreeMap::new();
         converted.insert(victory.clone(), import.layout(&layouts.victory)?);
         converted.insert(defeat.clone(), import.layout(&layouts.defeat)?);
@@ -149,11 +158,11 @@ impl EndImport {
     }
 
     /// The icon of each playable faction, its template's `SideIconImage`, by its faction's name;
-    /// none when no faction has one, a faction of none written to the losses.
+    /// a faction of none written to the losses.
     fn icons<F: Fn(&str) -> Option<ArchivePath>>(
         rules: &ZeroHourRules,
         import: &mut LayoutImport<'_, F>,
-    ) -> Result<Option<PickIcons>, ZeroHourError> {
+    ) -> Result<BTreeMap<DeclaredName, PanelIcon>, ZeroHourError> {
         let mut icons = BTreeMap::new();
         for (template_name, template) in rules.templates.playable() {
             let found = PanelImport::found(
@@ -171,10 +180,41 @@ impl EndImport {
                     .drop(Dropped::of(template_name, WindowDropCause::from(miss))),
             }
         }
-        Ok((!icons.is_empty()).then(|| PickIcons {
-            choice: FactionStart::choice(),
-            icons,
-        }))
+        Ok(icons)
+    }
+
+    /// The sides a mission's players are summed by, as `grabSinglePlayerInfo` sums them: the
+    /// person's own, `GUI:Player`, then the allies and then the enemies of each of the base sides
+    /// it lists, `GUI:USAAllies` and its kin, of the playable factions of its `BaseSide`.
+    fn sides<F: Fn(&str) -> Option<ArchivePath>>(
+        rules: &ZeroHourRules,
+        import: &mut LayoutImport<'_, F>,
+    ) -> Result<ScoreSides, ZeroHourError> {
+        let id = |text: &str| TextId::new(text).expect("a side's text is an id");
+        let mut groups = Vec::new();
+        for (relation, plural) in [
+            (Relation::Friendly, "Allies"),
+            (Relation::Hostile, "Enemies"),
+        ] {
+            for side in SIDES {
+                let of_side = (rules.templates.playable())
+                    .filter(|(_, template)| template.base_side.as_deref() == Some(side));
+                let picks = of_side
+                    .map(|(name, _)| FactionStart::name_of(name))
+                    .collect::<Result<BTreeSet<_>, _>>()?;
+                if picks.is_empty() {
+                    continue;
+                }
+                let text = format!("score-{side}-{plural}").to_ascii_lowercase();
+                groups.push(SideGroup {
+                    name: import.row_text(id(&text), &format!("GUI:{side}{plural}")),
+                    relation,
+                    picks,
+                });
+            }
+        }
+        let player = import.row_text(id("score-player"), "GUI:Player");
+        Ok(ScoreSides::new(player, groups)?)
     }
 }
 

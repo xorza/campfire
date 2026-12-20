@@ -8,12 +8,15 @@ use crate::zero_hour::format::latin_1;
 use crate::zero_hour::format::map::chunk_reader::ChunkReader;
 use crate::zero_hour::format::map::error::MapReadError;
 use crate::zero_hour::format::map::map_dict::{self, DictValue};
+use crate::zero_hour::format::map::map_object::object_state::ObjectState;
+
+pub(crate) mod object_state;
 
 /// An object of a map's `ObjectsList`, as `WorldHeightMap::ParseObjectData` reads it: its
 /// position, `z` above the ground, its angle in radians, its flags, its template's name, as
 /// `handleNameChange` renames it before the game spawns it, the name scripts call it by, its
-/// `objectName` in Latin-1, as the scripts' texts read, when it has one, and whether its
-/// properties make it a waypoint.
+/// `objectName` in Latin-1, as the scripts' texts read, when it has one, whether its properties
+/// make it a waypoint, and what else they give it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MapObject {
     pub(crate) position: [f32; 3],
@@ -24,6 +27,7 @@ pub(crate) struct MapObject {
     pub(crate) waypoint: Option<Waypoint>,
     /// The name of the team or the side it is placed on (`originalOwner`), empty for none.
     pub(crate) owner: String,
+    pub(crate) state: ObjectState,
 }
 
 /// A waypoint's id, its name, empty when its properties give none, the labels of the paths it is
@@ -103,6 +107,7 @@ impl MapObject {
         let mut owner = None;
         let mut labels = [None; 3];
         let mut both_ways = false;
+        let mut state = ObjectState::default();
         map_dict::read(body, names, |key, value| match (key, value) {
             (b"waypointID", DictValue::Int(value)) => id = Some(value),
             (b"waypointID", _) => id = None,
@@ -117,7 +122,7 @@ impl MapObject {
             (b"waypointPathBiDirectional", value) => {
                 both_ways = matches!(value, DictValue::Bool(true));
             }
-            _ => {}
+            (key, value) => state.take(key, value),
         })?;
         Ok(Self {
             position,
@@ -126,6 +131,7 @@ impl MapObject {
             template,
             name: (object_name.filter(|name| !name.is_empty())).map(latin_1::text),
             owner: owner.map_or_else(String::new, latin_1::text),
+            state,
             waypoint: id.map(|id| Waypoint {
                 id,
                 name: name.unwrap_or_default().to_vec(),

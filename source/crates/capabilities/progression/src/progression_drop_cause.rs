@@ -8,6 +8,7 @@ pub enum ProgressionDropCause {
     NotLearnable,
     /// A learn of a perk the mode lacks.
     NoPerk,
-    /// A learn of a perk its player holds, cannot pay, or lacks the level or the perks for.
+    /// A learn of a perk its player holds, is barred from, cannot pay, or lacks the level or the
+    /// perks for.
     PerkRefused,
 }

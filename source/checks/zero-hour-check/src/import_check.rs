@@ -366,7 +366,8 @@ impl ImportCheck<'_> {
             match loss {
                 ImportLoss::Waypoint { .. }
                 | ImportLoss::Area { .. }
-                | ImportLoss::Label { .. } => {
+                | ImportLoss::Label { .. }
+                | ImportLoss::Placed { .. } => {
                     info!("{loss}");
                 }
                 ImportLoss::Road { dropped, .. } if dropped.cause == RoadDropCause::NoType => {
@@ -593,10 +594,8 @@ impl ImportCheck<'_> {
         for unit in self.packages.content().units.values() {
             if let Some(hides) = unit.section::<StealthData>() {
                 stealth.stealthy += 1;
-                let tagged = hides
-                    .requires
-                    .iter()
-                    .any(|filter| !filter.filter().tags.is_empty());
+                let tagged = (hides.requires.iter())
+                    .any(|filter| filter.filter().tags.iter().any(|tag| !tag.negated));
                 stealth.camouflaged += usize::from(tagged);
             }
             let tags = unit.section::<TypeTagsData>();
@@ -724,6 +723,8 @@ impl ImportCheck<'_> {
             layouts.push(client_file::<LayoutFile>(files, &LayoutFile::path(name))?);
         }
         let windows = layouts.iter().flat_map(LayoutFile::windows);
+        let picks = file.score.picks();
+        let sides = picks.and_then(|picks| picks.sides.as_ref());
         let end = EndCounts {
             layouts: layouts.len(),
             windows: windows.clone().count(),
@@ -731,7 +732,8 @@ impl ImportCheck<'_> {
                 .filter(|window| window.text.as_ref().is_some_and(|text| text.id.is_some()))
                 .count(),
             rows: file.score.rows().len(),
-            icons: file.score.icons().map_or(0, |icons| icons.icons.len()),
+            icons: picks.map_or(0, |picks| picks.icons.len()),
+            sides: sides.map_or(0, |sides| sides.groups().len()),
             dropped: self.dropped(WindowDropCause::ALL, |loss| match loss {
                 ImportLoss::Window(window) => Some(window.cause),
                 _ => None,
@@ -1102,7 +1104,7 @@ impl ImportCheck<'_> {
                 self.work(play, work);
             }
             if let Some(outcome) = outcome {
-                self.judge(outcome);
+                self.judge(play, outcome);
             }
         }
         if self.golden.is_none() {
@@ -1141,8 +1143,8 @@ impl ImportCheck<'_> {
             .extend(Differs::of(steps, expected).map(CheckFailure::SuperweaponPlay));
     }
 
-    /// What a play measured, against what the golden file pins of it or the play expects.
-    fn judge(&mut self, outcome: PlayOutcome) {
+    /// What `play` measured, against what the golden file pins of it or the play expects.
+    fn judge(&mut self, play: Play, outcome: PlayOutcome) {
         match outcome {
             PlayOutcome::Skirmish(SkirmishSteps {
                 production,
@@ -1920,6 +1922,20 @@ impl ImportCheck<'_> {
                 self.failures
                     .extend(Differs::of(sides.clone(), expected).map(CheckFailure::Sides));
                 self.measured.sides = Some(sides);
+            }
+            PlayOutcome::Mission(steps) => {
+                info!(%play, ?steps, "the mission ended");
+                if let Some(golden) = &self.golden {
+                    match golden.missions.get(&play) {
+                        Some(pinned) => self.failures.extend(
+                            Differs::of(steps.clone(), pinned.clone())
+                                .map(|steps| CheckFailure::Mission { play, steps }),
+                        ),
+                        None => self.failures.push(CheckFailure::MissionUnpinned { play }),
+                    }
+                }
+                let held = self.measured.missions.insert(play, steps);
+                debug_assert!(held.is_none(), "a play runs once");
             }
             PlayOutcome::TunnelGuard(steps) => {
                 info!(?steps, "the tunnel guard played");

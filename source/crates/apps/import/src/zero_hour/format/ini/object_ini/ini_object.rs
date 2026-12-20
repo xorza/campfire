@@ -56,6 +56,7 @@ use crate::zero_hour::format::ini::object_ini::ini_poisoned::IniPoisoned;
 use crate::zero_hour::format::ini::object_ini::ini_power::IniPowers;
 use crate::zero_hour::format::ini::object_ini::ini_power_module::IniPowerModule;
 use crate::zero_hour::format::ini::object_ini::ini_propaganda::IniPropaganda;
+use crate::zero_hour::format::ini::object_ini::ini_railroad::IniRailroad;
 use crate::zero_hour::format::ini::object_ini::ini_rebuild_hole::IniRebuildHole;
 use crate::zero_hour::format::ini::object_ini::ini_repair::IniRepair;
 use crate::zero_hour::format::ini::object_ini::ini_repair_dock::IniRepairDock;
@@ -226,6 +227,8 @@ pub(crate) struct IniObject {
     pub(super) minefield: Option<IniMinefield>,
     pub(super) crush: IniCrush,
     pub(super) topple: Option<IniTopple>,
+    /// Its `RailroadBehavior`, which runs it on rails.
+    pub(super) railroad: Option<IniRailroad>,
     /// Its last `FloatUpdate`, which rocks its drawing.
     pub(super) float: Option<IniFloat>,
     pub(super) collapse: Option<IniCollapse>,
@@ -393,6 +396,7 @@ impl IniObject {
             minefield: None,
             crush: IniCrush::default(),
             topple: None,
+            railroad: None,
             float: None,
             collapse: None,
             die_end: DieEnd::default(),
@@ -594,6 +598,11 @@ impl IniObject {
         &self.damage_fx
     }
 
+    /// How it runs on rails, of a train's engine or car; none of another object.
+    pub(crate) const fn railroad(&self) -> Option<&IniRailroad> {
+        self.railroad.as_ref()
+    }
+
     /// How it falls once felled, of an object of a `ToppleUpdate`, whatever its life, with the
     /// slow death its death by toppling most likely takes, as `slow_death` chooses one of a normal
     /// death; none of no slow death of `TOPPLED` (09-zero-hour.md, `ToppleUpdate` fells for a
@@ -766,6 +775,19 @@ impl IniObject {
                 ..
             })
         )
+    }
+
+    /// Whether it is a tunnel of its player's network, a structure of a `TunnelContain`, as
+    /// `TunnelTracker` counts one.
+    pub(crate) const fn is_tunnel(&self) -> bool {
+        let contains = matches!(
+            &self.contain,
+            Some(IniContain {
+                class: ContainClass::Tunnel,
+                ..
+            })
+        );
+        contains && self.kinds().holds(ObjectKind::Structure)
     }
 
     /// The power it gives above 0 and takes below, its `EnergyProduction`

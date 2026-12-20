@@ -3,7 +3,10 @@ use std::fmt::{self, Display, Formatter};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use crate::pins::{ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, LIGHTNING_MAP, MAP, SIDES_MAP, WALL_MAP};
+use crate::pins::{
+    ALLIANCE_MAP, DOCK_MAP, FENCE_MAP, LIGHTNING_MAP, MAP, MISSION_MAP, USA02_MAP, USA03_MAP,
+    WALL_MAP,
+};
 
 /// A play of the check, by the name its command line gives it.
 /// The golden file keys a play's work by the same name.
@@ -167,8 +170,8 @@ pub(crate) enum Play {
     /// GLA's hard skirmish AI keeps its tunnel guard in its tunnels, lets it out at America's
     /// tanks, and takes it back.
     TunnelGuard,
-    /// America's Crusader fells a fortress wall of Fallen Empire, whose map's scripts then kill
-    /// the arch beside it and damage the wall past it.
+    /// America's Crusader fires at a fortress wall of Fallen Empire, which the map places
+    /// indestructible.
     Wall,
     /// Tournament Desert's scripts set its supply docks' values as the match starts.
     Docks,
@@ -176,6 +179,12 @@ pub(crate) enum Play {
     Lightning,
     /// The USA's first mission starts each side as a player of its own team.
     Sides,
+    /// The USA's first mission, at its easy level, plays from its intro to its victory.
+    Usa01,
+    /// The USA's second mission, at its easy level, plays from its intro to its victory.
+    Usa02,
+    /// The USA's third mission, at its easy level, plays from its intro to its victory.
+    Usa03,
     /// A dozer drives from player 1's start to player 2's.
     Drive,
 }
@@ -190,7 +199,9 @@ impl Play {
             Self::Wall => WALL_MAP,
             Self::Docks => DOCK_MAP,
             Self::Lightning => LIGHTNING_MAP,
-            Self::Sides => SIDES_MAP,
+            Self::Sides | Self::Usa01 => MISSION_MAP,
+            Self::Usa02 => USA02_MAP,
+            Self::Usa03 => USA03_MAP,
             _ => MAP,
         }
     }

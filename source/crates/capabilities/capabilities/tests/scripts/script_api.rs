@@ -36,7 +36,7 @@ use campfire_sim::Capability;
 use campfire_stats::{AuraData, ModifierData, ModifierHandle};
 use campfire_store::internals::PinnedFile;
 use campfire_store::{DirEntries, EntryKind, InputFile};
-use campfire_units::{CollisionData, PoolId, TagData};
+use campfire_units::{CollisionData, LifespanData, PoolId, TagData};
 use campfire_values::{ActionId, DamageKind, Named, PathId, TagProperty, Team, UnitType};
 use campfire_vision::VisionData;
 use serde::Deserialize;
@@ -625,6 +625,7 @@ fn the_data_fields_are_the_schemas() {
         table::<DropOffData>(),
         table::<VisionData>(),
         table::<CollisionData>(),
+        table::<LifespanData>(),
         table::<AiData>(),
         table::<TagData>(),
         table::<ItemData>(),
@@ -655,13 +656,11 @@ fn the_data_fields_are_the_schemas() {
 /// The names the registry binds that no package's script uses yet, in the registry's order: each
 /// is a capability's rule an engine test's script proves, which a mode of the genre it serves
 /// calls, as a mode's end, a player's resources and supply, or a unit's pools and level.
-const UNUSED: [&str; 24] = [
+const UNUSED: [&str; 20] = [
     "Ctx.cancel_timer",
-    "Ctx.capture",
     "Ctx.land",
     "Ctx.origin",
     "Ctx.range",
-    "Ctx.remove_player_modifier",
     "Ctx.set_bounty_share",
     "Ctx.set_out",
     "Ctx.take_resource",
@@ -675,9 +674,7 @@ const UNUSED: [&str; 24] = [
     "Player.supply_cap",
     "Player.supply_used",
     "Unit.load",
-    "Unit.modifier",
     "Unit.points",
-    "Unit.pool",
     "Unit.track_level",
     "Unit.xp",
 ];

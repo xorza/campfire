@@ -117,3 +117,88 @@ fn on_input(ctx, player, name, value) {
     let problem = error.problem.source().unwrap();
     assert_eq!(problem.to_string(), "two tallies named lost");
 }
+
+#[test]
+fn a_script_pauses_a_tally_and_leaves_a_players_score_out() {
+    // Each input names what the script does: pauses or counts the losses, shows or hides its
+    // player's score, pauses the gains, or ends the match.
+    let script = r#"
+fn on_input(ctx, player, name, value) {
+    if name == "gold" {
+        ctx.set_tally_counting("lost", value == "on");
+    } else if name == "out" {
+        ctx.set_score_shown(player, value == "on");
+    } else if name == "probe" {
+        ctx.set_tally_counting("earned", false);
+    } else if name == "hero" {
+        ctx.win(value);
+    }
+}
+"#;
+    let tallies = "\n[[tallies]]\nname = \"lost\"\nlost = \"all:grunt\"\nscore = 10\n\n\
+                   [[tallies]]\nname = \"killed\"\nkilled = \"all:grunt\"\n\n\
+                   [[tallies]]\nname = \"earned\"\nearned = { resource = \"gold\", from = \
+                   [\"script\"] }\n";
+    let mut set = mode_packages(script);
+    set.edit(DATA, Edit::Append(tallies));
+    let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+    let [first, second, third] = [0, 1, 2].map(PlayerSlot::new);
+    let place = |game: &mut Match, slot: PlayerSlot, team| {
+        Spawn::named(game, "grunt", Vec3::ZERO)
+            .team(Team::new(team))
+            .owner(slot)
+            .place(game)
+    };
+    let killer = place(&mut game, first, 0);
+    let [before, paused, after, spared, hunted] = [0; 5].map(|_| place(&mut game, third, 1));
+    Mode::tick_inputs(&mut game, &[]);
+    let kill = |game: &mut Match, victim| {
+        let cause = DamageCause::Effect {
+            death: DeathKind::FIRST,
+            allegiance: None,
+        };
+        Mode::damage_of_kind(game, Some(killer), victim, 1000, "true", cause);
+    };
+    // One grunt dies with the losses counted, one with them paused, and one with them counted
+    // again: the count holds through the pause, and the kills, never paused, count all three.
+    kill(&mut game, before);
+    Mode::tick_inputs(&mut game, &[]);
+    Mode::tick_inputs(
+        &mut game,
+        &[(0, input("gold", "off")), (1, input("out", "off"))],
+    );
+    kill(&mut game, paused);
+    Mode::tick_inputs(&mut game, &[(2, input("out", "off"))]);
+    Mode::tick_inputs(
+        &mut game,
+        &[(0, input("gold", "on")), (2, input("out", "on"))],
+    );
+    kill(&mut game, after);
+    Mode::tick_inputs(&mut game, &[]);
+    // A kill counts by how the killer's team regards the fallen's, not by how that regards it.
+    for (victim, regards) in [
+        (spared, [Relation::Neutral, Relation::Hostile]),
+        (hunted, [Relation::Hostile, Relation::Neutral]),
+    ] {
+        let [a, b] = [0, 1].map(Team::new);
+        let mut relations = game.relations_mut();
+        relations.regard(a, b, regards[0]);
+        relations.regard(b, a, regards[1]);
+        kill(&mut game, victim);
+        Mode::tick_inputs(&mut game, &[]);
+    }
+    assert_eq!(Mode::failures(&mut game), []);
+    // A tally of gains is the player's resources' own, so the call to pause it fails.
+    Mode::tick_inputs(&mut game, &[(0, input("probe", ""))]);
+    let failures = Mode::failures(&mut game);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    Mode::tick_inputs(&mut game, &[(0, input("hero", "a"))]);
+    let ended = (game.get::<MatchTallies>(game.match_entity().unwrap())).unwrap();
+    let names = game.resource::<MatchNames>();
+    let [lost, killed] = ["lost", "killed"].map(|name| names.named::<TallyId>(name).unwrap());
+    assert_eq!(ended.count(third, lost), 4);
+    assert_eq!(ended.count(first, killed), 4);
+    assert_eq!(ended.score(third), 40);
+    let shown = [first, second, third].map(|slot| ended.shows(slot));
+    assert_eq!(shown, [true, false, true]);
+}

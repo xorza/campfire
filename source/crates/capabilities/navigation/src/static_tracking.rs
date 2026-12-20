@@ -11,6 +11,7 @@ use campfire_units::{
 
 use crate::body_index::opening::BodyOpening;
 use crate::body_index::{BodyIndex, IndexedBody};
+use crate::deck_book::DeckBook;
 use crate::decked::Decked;
 use crate::footing::Footing;
 use crate::path_walker::PathWalker;
@@ -103,8 +104,9 @@ impl StaticTracking {
         mut statics: Tracking<'_, '_, StaticBodies>,
         mut walkers: RoutedWalkers<'_, '_>,
         (mut taken, mut asks): (Local<'_, Vec<IndexedBody>>, ResMut<'_, DueIndex<Route>>),
-        (ground, mut match_decks, marks, mut decks): (
+        (ground, deck_book, mut match_decks, marks, mut decks): (
             Res<'_, MatchGround>,
+            Res<'_, DeckBook>,
             ResMut<'_, MatchDecks>,
             StaticMarks<'_, '_>,
             Local<'_, Vec<UnitDeck>>,
@@ -121,6 +123,7 @@ impl StaticTracking {
                 marks.get(unit.entity).expect("a static body is a unit's");
             let opening = BodyOpening {
                 trampled,
+                raised: deck_book.raises(unit.position.y),
                 surface: remains.filter(|_| dead).map(|remains| remains.0),
             };
             taken.push(IndexedBody {

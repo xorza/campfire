@@ -30,6 +30,7 @@ pub(crate) mod pool_cost;
 pub(crate) mod pool_id;
 pub(crate) mod pool_purse;
 pub(crate) mod remains;
+pub(crate) mod rider_types;
 pub(crate) mod riders_called_out;
 pub(crate) mod seen_by;
 pub(crate) mod spawn_level;

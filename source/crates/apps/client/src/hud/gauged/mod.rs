@@ -33,6 +33,7 @@ use crate::view::drawing::{Drawing, DrawingOf};
 use crate::view::look::UnitShape;
 use crate::view::match_hud::MatchHud;
 use crate::view::pixel_scale::PixelScale;
+use crate::view::scene_view::MARKS;
 
 /// On the root of a unit's drawing, the client's own entity: its gauges are made, on their stand,
 /// when it has any; and on the own avatar's, the rows of the ability slots they were made for.
@@ -352,6 +353,7 @@ impl Gauged {
                 let back = commands
                     .spawn((
                         Mesh3d(palette.quad.clone()),
+                        MARKS,
                         MeshMaterial3d(palette.back.clone()),
                         layout.back(),
                     ))
@@ -360,6 +362,7 @@ impl Gauged {
                     .spawn((
                         GaugeFill,
                         Mesh3d(palette.quad.clone()),
+                        MARKS,
                         MeshMaterial3d(palette.fill(kind, allegiance).clone()),
                         layout.fill(0.0),
                     ))
@@ -382,6 +385,7 @@ impl Gauged {
     ) -> Entity {
         let quad = (
             Mesh3d(palette.quad.clone()),
+            MARKS,
             MeshMaterial3d(palette.back.clone()),
             Visibility::Hidden,
         );

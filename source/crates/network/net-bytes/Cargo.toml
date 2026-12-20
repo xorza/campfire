@@ -25,7 +25,6 @@ thiserror = { workspace = true, features = ["std"] }
 
 
 [dev-dependencies]
-campfire-net-bytes = { workspace = true, features = ["internals"] }
 
 
 [[bench]]

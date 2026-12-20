@@ -8,6 +8,7 @@ use campfire_values::{Number, Share, Stat};
 
 use super::*;
 use crate::zero_hour::format::ini::damage_type::DamageType;
+use crate::zero_hour::map::map_scripts::scene_stage::SceneStage;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
 use crate::zero_hour::modifiers::mode_modifiers::ModifierSource;
 use crate::zero_hour::stages::skirmish_ai_file::ai_script::AiCall;
@@ -46,6 +47,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             start_money: &money,
             retaliation: None,
             guard: &ModeGuardPatch::default(),
+            priority: None,
             beacons: None,
             heals: &HealImport::default(),
             modifiers,
@@ -55,7 +57,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
             crush: &CrushImport::default(),
             upgrades: &UpgradeImport::default(),
             drones: &DroneImport::default(),
-            sounds: &BTreeSet::new(),
+            cues: &CueImport::new(),
         }
         .data()
     };
@@ -153,6 +155,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         start_money: &money,
         retaliation: Some(&patch),
         guard: &guard(ai).unwrap(),
+        priority: priority(Some(100.0)).unwrap().as_ref(),
         beacons: Some(&beacons),
         heals: &HealImport {
             struck: Some(names.struck.clone()),
@@ -164,7 +167,7 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         crush: &CrushImport::default(),
         upgrades: &UpgradeImport::default(),
         drones: &DroneImport::default(),
-        sounds: &BTreeSet::new(),
+        cues: &CueImport::new(),
     }
     .data();
     assert!(
@@ -179,6 +182,23 @@ fn a_mode_of_no_weapon_armor_or_action_writes_none_of_their_tables() {
         "{written}"
     );
     assert!(!none.contains("[guard]"), "{none}");
+    // The priorities' step of the file's modifier, 100; one of 0 or below, or of none, writes no
+    // `[target_priority]`, as `AI::findClosestEnemy` takes off no point for a modifier of 0, nor
+    // does a mode of none.
+    assert!(
+        written.contains("[target_priority]\nstep = \"100\"\n"),
+        "{written}"
+    );
+    assert_eq!(
+        [0.0, -5.0].map(|step| priority(Some(step)).unwrap()),
+        [None, None]
+    );
+    assert_eq!(priority(None).unwrap(), None);
+    assert!(matches!(
+        priority(Some(f32::INFINITY)),
+        Err(ZeroHourError::Priority)
+    ));
+    assert!(!none.contains("[target_priority]"), "{none}");
     // The beacons, of their unit type and their most; a mode of none writes no `[beacons]`.
     assert!(
         written.contains("[beacons]\nmost = 3\nunit = \"multiplayerbeacon\"\n"),
@@ -284,6 +304,7 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
         &names.rate_of_fire,
         &names.veterancy_damage,
         &names.veterancy_rate,
+        &names.solo_rate,
         &names.garrison_range,
         &names.garrison_damage,
         &names.power,
@@ -396,17 +417,21 @@ fn the_rules_package_s_data_declares_each_name_the_import_gives_its_types() {
 
 #[test]
 fn a_mode_s_text_holds_its_names_then_each_text() {
-    // A mode's text holds its names, each of its fifteen players' teams among them, then
-    // each action's.
+    // A mode's text holds its names, each of its fifteen players' teams and its 48 teams apart
+    // among them, then each action's.
     let texts = [("action-train-a".to_owned(), TextPattern::from("A & {B}"))].into();
     let mut teams = String::new();
     for player in 1..=15 {
         writeln!(teams, "team-player-{player} = Player {player}").unwrap();
     }
+    teams.push_str("team-neutral = Neutral\n");
+    for place in 1..=48 {
+        writeln!(teams, "team-apart-{place} = Apart {place}").unwrap();
+    }
     assert_eq!(
         mode_text(&[&texts]),
         format!(
-            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\n{teams}team-neutral = Neutral\n\
+            "mode-name = Zero Hour\nchoice-faction = Faction\nchoice-start = Start\nchoice-rank = Rank\nchoice-start-place = Start place\nchoice-color = Color\n{teams}\
                  action-train-a = A & {{\"{{\"}}B{{\"}}\"}}\n"
         )
     );
@@ -438,7 +463,8 @@ fn the_bot_and_the_mode_run_each_kind_the_import_counts_as_run() {
     for kind in AiCall::RUN {
         assert!(bot.contains(&format!("\"{kind}\"")), "{kind}");
     }
-    for kind in MapScripts::RUN.map(|kind| kind.name) {
+    let camera = [MapScripts::CAMERA, SceneStage::WATCH];
+    for kind in MapScripts::RUN.iter().map(|kind| kind.name).chain(camera) {
         assert!(mode.contains(&format!("\"{kind}\"")), "{kind}");
     }
     // A kind neither names is none of them.

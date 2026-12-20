@@ -44,9 +44,9 @@ pub trait UnitsWorld {
     fn remove_units(&mut self, entities: &[Entity]);
 
     /// Gives the unit of `entity` to `team` and `owner`, none for no player, in a match that
-    /// computes its state: the leave callbacks run on it with `LeaveCause::Owner` while it holds
-    /// the owner it leaves, then the two are written. The one way a unit's side changes after
-    /// its spawn.
+    /// computes its state: where its owner changes, the leave callbacks run on it with
+    /// `LeaveCause::Owner` while it holds the owner it leaves, then the two are written. The one way
+    /// a unit's side changes after its spawn.
     fn change_side(&mut self, entity: Entity, owner: Option<Owner>, team: Team);
 
     /// Ends the life of the unit of `entity` with the tick that starts at `now`: it leaves the
@@ -143,7 +143,9 @@ impl UnitsWorld for World {
             team,
             owner: owner.map(Owner::player_slot),
         };
-        LeaveCallbacks::run(self, &[entity], LeaveCause::Owner(to));
+        if self.get::<Owner>(entity).copied() != owner {
+            LeaveCallbacks::run(self, &[entity], LeaveCause::Owner(to));
+        }
         let mut unit = self.entity_mut(entity);
         match owner {
             Some(owner) => drop(unit.insert((owner, team))),

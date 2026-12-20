@@ -67,11 +67,9 @@ impl Experience {
     /// Whether each of its tracks is one of `book`, at a level the track has: what a check tests
     /// before it reads a level's points or thresholds.
     pub(crate) fn fits(&self, book: &TrackBook) -> bool {
-        self.tracks.iter().all(|held| {
-            book.names().has(held.track)
-                && usize::try_from(held.level.get())
-                    .is_ok_and(|level| level <= book.levels(held.track))
-        })
+        self.tracks
+            .iter()
+            .all(|held| book.names().has(held.track) && held.level <= book.last_level(held.track))
     }
 
     /// Shows each unit's levels in its `TrackLevels` once its experience changed, as a server's

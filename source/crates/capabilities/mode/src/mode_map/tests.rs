@@ -1,16 +1,16 @@
-use std::collections::BTreeMap;
-
+use campfire_common::Ticks;
+use campfire_declarations::ByIdBuilder;
 use campfire_geometry::{Bounds, PolygonError};
-use campfire_math::{Distance, Num};
+use campfire_math::Distance;
 use campfire_navigation::{
     DeckBook, DeckData, DeckLayer, DeckLayerData, MapNavigationData, MapPathsData, MapProblem,
-    ModeNavigationData, Navigation, NavigationDataError, PathData, PathWalk, WalkCheck, Walker,
-    WalkerKinds, WallData, WallNames,
+    ModeNavigationData, Navigation, NavigationDataError, PathData, PathWalk, RailEngineSpec,
+    RailLineData, WalkCheck, Walker, WalkerKinds, WallData, WallNames,
 };
 use campfire_units::{
     BodyShape, DeckProblem, Layer, MapBook, MapPointError, Surface, Surfaces, WallBook,
 };
-use campfire_values::{NameId, Relation};
+use campfire_values::Relation;
 
 use super::*;
 use crate::map_data::{MarkerData, PlacedUnitData};
@@ -106,6 +106,7 @@ fn check_walkable(
         relations: &[],
         teams: Arc::new(ModeMap::team_names(&teams).unwrap()),
         paths: Some(&navigation.paths),
+        rails: None,
         variations: None,
     };
     let map = ModeMap::of(input, unit_type).unwrap();
@@ -619,10 +620,10 @@ fn a_team_table_refuses_a_name_twice_and_a_most_below_the_player_slots() {
 #[test]
 fn a_map_declares_its_players_owns_its_units_by_them_and_sets_its_teams_relations_again() {
     // Teams west, east and wild. The mode makes west and east friends, sharing vision, and wild
-    // neutral to west; the map makes west and east hostile, which wins, and declares two players,
-    // the first of west, the second of east. A tower of west owned by the first player resolves
-    // to player slot 0; one of west owned by the second, of east, and one owned by a third, past
-    // the players, are refused, as a player of a team the mode lacks is.
+    // neutral to west, which is hostile back; the map makes west and east hostile, which wins, and
+    // declares two players, the first of west, the second of east. A tower of west owned by the
+    // first player resolves to player slot 0; one of west owned by the second, of east, and one
+    // owned by a third, past the players, are refused, as a player of a team the mode lacks is.
     let teams = ["west", "east", "wild"].map(|name| TeamManifest {
         name: DeclaredName::new(name).unwrap(),
         player_slots: 0,
@@ -631,11 +632,15 @@ fn a_map_declares_its_players_owns_its_units_by_them_and_sets_its_teams_relation
     let pair = |a: &str, b: &str, relation, vision| RelationData {
         teams: [DeclaredName::new(a).unwrap(), DeclaredName::new(b).unwrap()],
         relation,
+        back: None,
         vision,
     };
     let mode = [
         pair("west", "east", Relation::Friendly, true),
-        pair("west", "wild", Relation::Neutral, true),
+        RelationData {
+            back: Some(Relation::Hostile),
+            ..pair("west", "wild", Relation::Neutral, true)
+        },
     ];
     let player = |team: &str| MapPlayerData {
         name: format!("Player of {team}"),
@@ -657,6 +662,7 @@ fn a_map_declares_its_players_owns_its_units_by_them_and_sets_its_teams_relation
             relations: &mode,
             teams: Arc::new(ModeMap::team_names(&teams).unwrap()),
             paths: None,
+            rails: None,
             variations: None,
         };
         ModeMap::of(input, |_| Some(UnitType::new(0)))
@@ -679,7 +685,8 @@ fn a_map_declares_its_players_owns_its_units_by_them_and_sets_its_teams_relation
     assert_eq!(resolved.placed[0].owner, Some(PlayerSlot::new(0)));
     assert_eq!(resolved.relations.between(west, east), Relation::Hostile);
     assert!(!resolved.relations.see_as_one(west, east));
-    assert_eq!(resolved.relations.between(wild, west), Relation::Neutral);
+    assert_eq!(resolved.relations.between(west, wild), Relation::Neutral);
+    assert_eq!(resolved.relations.between(wild, west), Relation::Hostile);
     assert_eq!(resolved.relations.between(wild, east), Relation::Hostile);
     let tower = || ModeError::Owner(DeclaredName::new("tower").unwrap());
     let players = || vec![player("west"), player("east")];
@@ -689,4 +696,112 @@ fn a_map_declares_its_players_owns_its_units_by_them_and_sets_its_teams_relation
         resolve(0, vec![player("west"), player("north")]).unwrap_err(),
         ModeError::UnknownTeam(DeclaredName::new("north").unwrap())
     );
+}
+
+#[test]
+fn a_maps_railcars_couple_behind_the_engine_before_them_and_stand_apart_from_the_walk_check() {
+    const TYPES: [&str; 4] = ["engine", "car", "longcar", "tower"];
+    // Two rails. An engine of 4 m, a car of 2 and a car of 3 on the first, with an engine of the
+    // second between them: the first engine's front at 0, the first car's at −4 and the second's at
+    // −6, the second engine's at 0 again. None of them is a body the map's walk check meets.
+    let bounds = Bounds::new([Num::int(0), Num::int(0)], [Num::int(10), Num::int(4)]).unwrap();
+    let line = || RailLineData {
+        points: vec![MapPoint::ground(0, 0), MapPoint::ground(9, 0)],
+        closed: false,
+        stops: Vec::new(),
+        covered: Vec::new(),
+    };
+    let ground = MapBook::of(MapData::planar(bounds).sections(), None).unwrap();
+    let rails = RailBook::of_lines(&ground, vec![line(), line()]);
+    let spec = |length: i64, engine: bool| RailcarSpec {
+        length: Num::int(length),
+        friction: Num::ZERO,
+        rest: Num::ONE,
+        engine: engine.then_some(RailEngineSpec {
+            top: Num::ONE,
+            gain: Num::ONE,
+            growth: Num::ZERO,
+            start: Num::ONE,
+            braking: Num::ONE,
+            wait: Ticks::ZERO,
+            leaves: None,
+        }),
+        strikes: Vec::new(),
+    };
+    let unit_type = |name: &str| {
+        let at = TYPES.iter().position(|&held| held == name)?;
+        Some(UnitType::new(u16::try_from(at).unwrap()))
+    };
+    let mut railcars = ByIdBuilder::default();
+    for (name, spec) in [
+        ("engine", spec(4, true)),
+        ("car", spec(2, false)),
+        ("longcar", spec(3, false)),
+    ] {
+        railcars.set(unit_type(name).unwrap(), spec);
+    }
+    let railcars = railcars.build();
+    let teams = [TeamManifest {
+        name: DeclaredName::new("west").unwrap(),
+        player_slots: 0,
+        most: None,
+    }];
+    let placed = |name: &str, rail: u32| PlacedUnitData {
+        rail: Some(rail),
+        ..PlacedUnitData::new(name, "west", MapPoint::ground(1, 1))
+    };
+    let resolve = |units: Vec<PlacedUnitData>| {
+        let mut map = MapData::planar(bounds);
+        map.units = units;
+        let input = MapInput {
+            map: &map,
+            relations: &[],
+            teams: Arc::new(ModeMap::team_names(&teams).unwrap()),
+            paths: None,
+            rails: Some(MapRails {
+                lines: &rails,
+                railcars: &railcars,
+            }),
+            variations: None,
+        };
+        ModeMap::of(input, unit_type)
+    };
+    let map = resolve(vec![
+        placed("engine", 0),
+        placed("engine", 1),
+        placed("car", 0),
+        placed("longcar", 0),
+    ]);
+    let map = map.unwrap();
+    let couples: Vec<PlacedRailcar> = map.placed.iter().filter_map(|unit| unit.rail).collect();
+    let coupled = |rail, engine, place, front: i64| PlacedRailcar {
+        rail,
+        engine,
+        place,
+        front: Num::int(front),
+    };
+    assert_eq!(
+        couples,
+        [
+            coupled(0, 0, 0, 0),
+            coupled(1, 1, 0, 0),
+            coupled(0, 0, 1, -4),
+            coupled(0, 0, 2, -6),
+        ]
+    );
+    let circle = BodyShape::circle(Num::ONE).unwrap();
+    let bodies = map.placed_bodies(|_, _| Some(BodyForm::new(circle, Layer::FIRST)), |_| false);
+    assert_eq!(bodies.len(), 0);
+    // A car before any engine of its rail, a rail the map lacks and a type of no railcar are
+    // refused.
+    let refused = |units: Vec<PlacedUnitData>, name: &str, rail: u32| {
+        let error = ModeError::Railcar {
+            unit_type: DeclaredName::new(name).unwrap(),
+            rail,
+        };
+        assert_eq!(resolve(units).unwrap_err(), error);
+    };
+    refused(vec![placed("engine", 0), placed("car", 1)], "car", 1);
+    refused(vec![placed("engine", 2)], "engine", 2);
+    refused(vec![placed("engine", 0), placed("tower", 0)], "tower", 0);
 }

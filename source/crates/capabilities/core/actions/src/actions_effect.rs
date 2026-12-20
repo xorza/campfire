@@ -2,7 +2,7 @@ use bevy_ecs::bundle::{Bundle, NoBundleEffect};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::query::Without;
 use bevy_ecs::world::World;
-use campfire_common::Ticks;
+use campfire_common::{PlayerSlot, Ticks};
 use campfire_declarations::Scratch;
 use campfire_math::{Distance, Num, Vec3};
 use campfire_script::{Effect, EffectKind, Frame};
@@ -13,6 +13,7 @@ use campfire_units::{
 };
 use campfire_values::{TrackId, UnitType};
 
+use crate::player_bars::{PlayerBars, TypeBar};
 use crate::tethered_end::TetheredEnd;
 
 /// A change of the match's units a listed effect queued.
@@ -59,6 +60,13 @@ pub(crate) enum ActionsEffect {
         maker: StableId,
         unit_type: UnitType,
         end: TetheredEnd,
+    },
+    /// `bar` barred from `player`, or allowed again (04-capabilities/actions.md, A player may be
+    /// barred from an action).
+    Bar {
+        player: PlayerSlot,
+        bar: TypeBar,
+        barred: bool,
     },
 }
 
@@ -208,6 +216,11 @@ impl Effect for ActionsEffect {
                     }
                 }
             }
+            Self::Bar {
+                player,
+                bar,
+                barred,
+            } => PlayerBars::set(world, player, bar, barred),
         }
     }
 }

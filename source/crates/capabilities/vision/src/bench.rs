@@ -50,7 +50,7 @@ fn fog(c: &mut Criterion) {
     };
     let range = Num::from_int(SIGHT).unwrap();
     let mut fog = Fog::default();
-    fog.rebuild(&vision, &Relations::default());
+    fog.rebuild(&vision, &Relations::default(), bounds);
     let mut seen = Vec::with_capacity(KernelScene::UNITS);
 
     let moved: Vec<(Vec3, Team)> = units

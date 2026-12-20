@@ -26,7 +26,7 @@ use crate::view::view_dice::ViewDice;
 /// player's events): its choice, each announcement's test, times and voices, each voice by the
 /// value of the choice it is of; the value the player holds, once known; the queue and the watch
 /// of the public cooldowns; what was due, attacked and lost since the queue last stepped, and the
-/// tick it stepped at; and the sound the announcer asks to play, which the play takes.
+/// tick it stepped at.
 #[derive(Resource, Debug)]
 pub(super) struct MatchAnnouncer {
     choice: DeclaredName,
@@ -40,16 +40,17 @@ pub(super) struct MatchAnnouncer {
     attacked: TagSet,
     lost: TagSet,
     stepped: Option<Tick>,
-    asked: Option<SoundId>,
 }
 
 /// What a frame tells the announcer: its tick, the match's rate, whether the player's power is
-/// short, whether an announcement speaks still, and every player's public cooldowns.
+/// short, whether the announcer may speak, whether an announcement speaks still, and every player's
+/// public cooldowns.
 #[derive(Debug)]
 pub(super) struct AnnounceFrame<I> {
     pub(super) now: Tick,
     pub(super) rate: MatchRate,
     pub(super) short: bool,
+    pub(super) speaks: bool,
     pub(super) speaking: bool,
     pub(super) timers: I,
 }
@@ -159,7 +160,6 @@ impl MatchAnnouncer {
             attacked: TagSet::NONE,
             lost: TagSet::NONE,
             stepped: None,
-            asked: None,
         }
     }
 
@@ -204,13 +204,14 @@ impl MatchAnnouncer {
     }
 
     /// Takes `frame`: watches the cooldowns, and marks due each announcement its events meet since
-    /// the last step; once the tick moved on, steps the queue of what was due, and asks a sound of
-    /// the voice of the one told, drawn by `dice`, of none for a value of no voice.
+    /// the last step; once the tick moved on, steps the queue of what was due, and gives a sound of
+    /// the voice of the one told, drawn by `dice`, none for a value of no voice. One that may not
+    /// speak forgets what was due, as `Eva::setEvaEnabled` does.
     pub(super) fn hear<'a>(
         &mut self,
         frame: AnnounceFrame<impl IntoIterator<Item = PlayerTimers<'a>>>,
         dice: &mut ViewDice,
-    ) {
+    ) -> Option<SoundId> {
         self.watch.step(frame.now, frame.timers);
         let moments = self.watch.moments();
         for (at, test) in self.tests.iter().enumerate() {
@@ -234,8 +235,12 @@ impl MatchAnnouncer {
         }
         self.attacked = TagSet::NONE;
         self.lost = TagSet::NONE;
+        if !frame.speaks {
+            self.due = 0;
+            return None;
+        }
         if self.stepped == Some(frame.now) {
-            return;
+            return None;
         }
         self.stepped = Some(frame.now);
         let step = QueueStep {
@@ -244,22 +249,10 @@ impl MatchAnnouncer {
             due: std::mem::take(&mut self.due),
             speaking: frame.speaking,
         };
-        let Some(told) = self.queue.step(&self.times, step) else {
-            return;
-        };
-        let Some(voice) = (self.value.as_ref()).and_then(|value| self.voices[told].get(value))
-        else {
-            return;
-        };
-        let Some(count) = NonZeroUsize::new(voice.len()) else {
-            return;
-        };
-        self.asked = Some(voice[dice.below(count)]);
-    }
-
-    /// The sound the announcer asks to play, which the take empties.
-    pub(super) const fn take_asked(&mut self) -> Option<SoundId> {
-        self.asked.take()
+        let told = self.queue.step(&self.times, step)?;
+        let voice = self.voices[told].get(self.value.as_ref()?)?;
+        let count = NonZeroUsize::new(voice.len())?;
+        Some(voice[dice.below(count)])
     }
 }
 

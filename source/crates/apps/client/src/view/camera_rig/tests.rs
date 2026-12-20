@@ -75,6 +75,53 @@ fn the_camera_starts_at_its_most_height_back_along_its_pitch_looking_at_the_pivo
 }
 
 #[test]
+fn a_scene_stands_the_camera_at_its_own_level_and_leans_its_look_off_its_pivot() {
+    let mut rig = CameraRig::new(SHIPPED, Vec2::ZERO, None);
+    let rest = 37.5_f32.to_radians();
+    let stage = |tilt: f32| CameraStage {
+        pivot: Vec3::new(100.0, 50.0, -50.0),
+        eye: 200.0,
+        pitch: rest,
+        yaw: 0.0,
+        tilt,
+    };
+    // Its eye 150 m over the pivot's level, whatever the ground: back 150 / 0.7673270 = 195.4838
+    // m, looking at the pivot at a tilt of 1, level at 0, and by half the slope at a half. Of twice
+    // the slope it looks at the pivot too, from half as far back.
+    for (tilt, back, look) in [
+        (1.0, 195.483_8, -0.767_327),
+        (0.0, 195.483_8, 0.0),
+        (0.5, 195.483_8, -0.383_663_5),
+        (2.0, 97.741_9, -1.534_654),
+    ] {
+        rig.set_stage(stage(tilt));
+        assert_eq!(rig.stage(20.0), stage(tilt));
+        let eye = rig.transform(20.0);
+        assert!(near(eye.translation, Vec3::new(100.0, 200.0, -50.0 + back)));
+        let forward = Vec3::new(0.0, look, -1.0).normalize();
+        assert!(near(eye.forward().into(), forward), "{tilt}");
+    }
+    // A report holds its level and its tilt.
+    let mut put = CameraRig::new(SHIPPED, Vec2::ZERO, None);
+    put.put(&rig.report(&rig.transform(20.0)));
+    assert_eq!(put, rig);
+    // Once a player moves it, its pivot stands on the ground, 20 m high, and its eye where it was.
+    assert!(rig.is_staged());
+    rig.unstage(20.0);
+    assert!(!rig.is_staged());
+    assert_eq!(rig.pose().height, 180.0);
+    assert!(near(
+        rig.transform(20.0).translation,
+        Vec3::new(100.0, 200.0, -50.0 + 180.0 / (0.767_327 * 2.0))
+    ));
+    // A reset looks at the pivot again, as the rig starts.
+    rig.reset();
+    let mut start = CameraRig::new(SHIPPED, Vec2::ZERO, None);
+    start.look_at(Vec2::new(100.0, -50.0));
+    assert_eq!(rig, start);
+}
+
+#[test]
 fn zoom_stops_at_each_limit_and_a_click_sets_the_view_back() {
     let mut rig = CameraRig::new(SHIPPED, Vec2::ZERO, None).with_press(PRESS);
     // Out from the most stays at it; 20 notches in, 200 m, stop at the least, 120 m.
@@ -215,6 +262,16 @@ fn scrolling_moves_the_pivot_across_and_along_the_screen_within_the_map() {
     rig.turn_to(0.0);
     rig.scroll(0.0, 1.0, 2.0);
     assert_eq!(rig.pivot().y, -1000.0);
+    // The match's area, half past the map's east edge, holds the pivot at its north edge, and one
+    // off the map all of the map.
+    let area = |least: [f32; 2], most: [f32; 2]| [least, most].map(Vec2::from);
+    rig.keep_within(area([500.0, -200.0], [1500.0, 200.0]));
+    assert_eq!(rig.pivot(), Vec2::new(500.0, -200.0));
+    rig.look_at(Vec2::splat(5000.0));
+    assert_eq!(rig.pivot(), Vec2::new(1000.0, 200.0));
+    rig.keep_within(area([2000.0, 0.0], [3000.0, 100.0]));
+    rig.look_at(Vec2::splat(-5000.0));
+    assert_eq!(rig.pivot(), Vec2::splat(-1000.0));
 }
 
 #[test]

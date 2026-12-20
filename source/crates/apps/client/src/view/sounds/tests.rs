@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::num::{NonZeroU8, NonZeroU16};
+use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,8 +7,8 @@ use bevy::asset::AssetApp;
 use bevy::audio::Decodable;
 use bevy::ecs::world::World;
 use campfire_client_files::{ClientFile, EffectsFile, LifeShare, SoundPick, SoundWhen, UnitSound};
+use campfire_common::Tick;
 use campfire_math::Num;
-use campfire_mode::{ModeSoundId, Offers, PlayerSlotPicks};
 use campfire_names::TagNames;
 use campfire_sim::IdAllocator;
 use campfire_units::WalkGoal;
@@ -39,34 +39,9 @@ fn a_flat_play_starts_at_its_volume_and_a_positional_one_silent() {
     assert_eq!(speech, Volume::Linear(0.125));
 }
 
-#[test]
-fn a_track_is_asked_for_at_its_first_play_and_kept() {
-    let mut app = test_app::assets();
-    app.init_asset::<AudioSource>();
-    let assets = app.world().resource::<AssetServer>().clone();
-    let paths = ["a", "b", "c"].map(|name| {
-        let path = format!("client/music/{name}.mp3");
-        PackagePath::parse(&path).unwrap()
-    });
-    let mut playlist = Playlist::of(&paths);
-    assert_eq!((playlist.len(), playlist.asked()), (3, vec![]));
-    // Its second track plays first: that one alone is asked for, and again gives the same handle.
-    let second = playlist.handle(1, &assets);
-    assert_eq!(playlist.asked(), [1]);
-    assert_eq!(playlist.handle(1, &assets), second);
-    let path = second.path().unwrap().to_string();
-    assert_eq!(path, "package://0/client/music/b.mp3");
-    // A round asks for each, the second not again.
-    let round = [0, 1, 2].map(|track| playlist.handle(track, &assets));
-    assert_eq!(playlist.asked(), [0, 1, 2]);
-    assert_eq!(round[1], second);
-    assert_ne!(round[0], round[2]);
-    assert_eq!(Playlist::of(&[]).len(), 0);
-}
-
 /// A view app of the sounds of `effects`, an effects file, each file loaded, loud by half at a
 /// place, three quarters flat, its listener at the origin, its clock at 0.
-fn sounds_app(effects: &str) -> App {
+pub(super) fn sounds_app(effects: &str) -> App {
     let mut app = test_app::view();
     app.init_asset::<AudioSource>();
     app.init_asset::<SoundPlay>();
@@ -77,10 +52,8 @@ fn sounds_app(effects: &str) -> App {
     let files: Vec<_> = (book.sounds().iter())
         .map(|sound: &SoundEvent| {
             EventFiles::of(sound, |path| {
-                let bytes = path.as_str().as_bytes();
-                sources.add(AudioSource {
-                    bytes: bytes.into(),
-                })
+                let bytes = path.as_str().as_bytes().into();
+                AudioLoad::held(path.clone(), sources.add(AudioSource { bytes }))
             })
         })
         .collect();
@@ -96,18 +69,18 @@ fn sounds_app(effects: &str) -> App {
     app.insert_resource(MatchSounds {
         files,
         picks: vec![FilePick::default(); book.sounds().len()],
+        shares: mix.volumes,
         mix,
         voices: Vec::new(),
         units: TypeSounds::default(),
         promoted: None,
-        playlist: None,
-        track: 0,
+        typed: None,
         started: 0,
         dice: ViewDice::new(1),
         mode: Vec::new(),
-        heard: None,
         volumes: vec![None; book.sounds().len()],
-        asked: Vec::new(),
+        announces: true,
+        asked: AskedPlays::default(),
     });
     app.insert_resource(ParticleRun::new(1));
     app.insert_resource(Hearing {
@@ -149,7 +122,11 @@ fn hear(app: &mut App, names: &[&str]) {
 /// their ages.
 fn played(app: &mut App, names: &[&'static str]) -> Vec<Alive> {
     hear(app, names);
-    let ids = ["once", "newest", "shot"].map(|name| (id(app, name), name));
+    let book = app.world().resource::<EffectBook>();
+    let ids: Vec<_> = CUED_NAMES
+        .into_iter()
+        .filter_map(|name| Some((book.sound_id(&DeclaredName::new(name)?)?, name)))
+        .collect();
     let world = app.world_mut();
     let mut playing = world.query::<(&PlayingSound, &PlaybackSettings)>();
     let mut alive: Vec<Alive> = playing
@@ -1074,102 +1051,290 @@ fn a_sound_is_heard_by_its_owner_its_allies_its_enemies_or_everyone() {
     ));
 }
 
-#[test]
-fn the_music_plays_the_playlist_of_the_value_its_player_holds() {
-    let name = |text: &str| DeclaredName::new(text).unwrap();
-    let path = |text: &str| PackagePath::parse(text).unwrap();
-    let choice = ChoiceData {
-        name: campfire_values::TextId::new("choice-faction").unwrap(),
-        offers: Offers::Values,
-        unique: false,
-        count: NonZeroU8::MIN,
-        slot: None,
-        values: ["america", "china"].map(name).into(),
-    };
-    let choices = BTreeMap::from([(name("faction"), choice)]);
-    let usa = vec![
-        path("client/music/usa_01.mp3"),
-        path("client/music/silence60.mp3"),
-    ];
-    let music = Music {
-        choice: name("faction"),
-        playlists: BTreeMap::from([(name("america"), usa.clone())]),
-    };
-    // Player slot 0 holds America, player slot 1 China, of no playlist, player slot 2 none yet.
-    let picks = MatchPicks::of_places(vec![0, 1, PlayerSlotPicks::NONE]);
-    let played = |player_slot| held_tracks(&music, &choices, &picks, PlayerSlot::new(player_slot));
-    assert_eq!(played(0), Some(&*usa));
-    assert_eq!(played(1), Some(&[][..]));
-    assert_eq!(played(2), None);
+/// The mode's sounds of the cues' tests: `once`, flat, and `shot`, of a place, both of volume
+/// 0.5; `newest`, a loop for as long as it is held; and the speeches `first` and `second`.
+const CUED: &str = r#"
+    step = 0.03125
+    cap = 100
+
+    [lists.all]
+    sounds = ["once", "newest", "shot", "first", "second"]
+
+    [sounds.once]
+    files = ["client/sounds/once.wav"]
+    volume = 0.5
+    heard_by = "everyone"
+
+    [sounds.newest]
+    files = ["client/sounds/newest.wav"]
+    volume = 1.0
+    loops = "held"
+    heard_by = "everyone"
+
+    [sounds.shot]
+    files = ["client/sounds/shot.wav"]
+    volume = 0.5
+    range = { full = 10.0, silent = 20.0 }
+    heard_by = "everyone"
+    cull = "far"
+
+    [sounds.first]
+    files = ["client/speech/first.wav"]
+    volume = 1.0
+    class = "speech"
+    heard_by = "everyone"
+
+    [sounds.second]
+    files = ["client/speech/second.wav"]
+    volume = 1.0
+    class = "speech"
+    heard_by = "everyone"
+"#;
+
+/// The sounds of `CUED`, in the order of their ids of the mode's.
+const CUED_NAMES: [&str; 5] = ["once", "newest", "shot", "first", "second"];
+
+/// The mode's id of the sound `name` of `CUED`.
+fn mode_id(name: &str) -> ModeSoundId {
+    let at = CUED_NAMES.iter().position(|of| *of == name);
+    ModeSoundId::at(at.unwrap())
+}
+
+/// A cue of a sound of `CUED`, at `at`, flat for none.
+fn sound_cue(name: &str, at: Option<campfire_math::Vec3>) -> Cue {
+    Cue::Sound {
+        sound: mode_id(name),
+        at,
+    }
+}
+
+/// An app of the sounds of `CUED`, each the mode's, at tick 40 of 10 a second, whose client comes
+/// to hold the match's `cues`, and the match's entity of them.
+fn cued_app(cues: MatchCues) -> (App, Entity) {
+    let mut app = sounds_app(CUED);
+    let mode = CUED_NAMES.map(|name| Some(id(&app, name)));
+    app.world_mut().resource_mut::<MatchSounds>().mode = mode.into();
+    app.insert_resource(SimTick::new(Tick::new(40)));
+    test_app::at_rate(&mut app, 10);
+    let entity = app.world_mut().spawn(cues).id();
+    (app, entity)
+}
+
+/// Gives the match's cues `cues`, plays them, and gives the plays alive: each one's sound, its
+/// age, whether at a place, and the volume it started at.
+fn cued(app: &mut App, entity: Entity, cues: &[Cue]) -> Vec<Alive> {
+    let world = app.world_mut();
+    if !cues.is_empty() {
+        let mut held = world.get_mut::<MatchCues>(entity).unwrap();
+        for &cue in cues {
+            held.hold(cue, Tick::new(40));
+        }
+    }
+    world.run_system_cached(SoundsPlugin::mode_cues).unwrap();
+    played(app, &[])
+}
+
+/// Mixes the match's sounds by `mix`.
+fn mix_by(app: &mut App, entity: Entity, mix: MatchMix) {
+    let world = app.world_mut();
+    world.entity_mut(entity).insert(mix);
+    world.run_system_cached(SoundsPlugin::mode_mix).unwrap();
 }
 
 #[test]
-fn the_modes_plays_sound_flat_each_once_past_those_the_client_heard_at_its_volume() {
-    // The mode's sounds are `once` and `shot`, of volume 0.5 each, the flat class's three
-    // quarters; `shot` has a range, which a play of the mode's does not take.
-    let effects = r#"
-        step = 0.03125
-        cap = 100
-
-        [lists.all]
-        sounds = ["once", "newest", "shot"]
-
-        [sounds.once]
-        files = ["client/sounds/once.wav"]
-        volume = 0.5
-        heard_by = "everyone"
-
-        [sounds.newest]
-        files = ["client/sounds/newest.wav"]
-        volume = 1.0
-        heard_by = "everyone"
-
-        [sounds.shot]
-        files = ["client/sounds/shot.wav"]
-        volume = 0.5
-        range = { full = 10.0, silent = 20.0 }
-        heard_by = "everyone"
-    "#;
-    let mut app = sounds_app(effects);
-    let [once, shot] = ["once", "shot"].map(|name| id(&app, name));
-    app.world_mut().resource_mut::<MatchSounds>().mode = vec![Some(once), Some(shot)];
-    let [first, second] = [0, 1].map(ModeSoundId::at);
-    // The client first holds the sounds with a play it missed, which it does not play.
-    let mut sounds = ModeSounds::of_mode(2);
-    sounds.hold_play(first);
-    let entity = app.world_mut().spawn(sounds).id();
-    let mode_played = |app: &mut App, change: &dyn Fn(&mut ModeSounds)| {
-        let world = app.world_mut();
-        change(&mut world.get_mut::<ModeSounds>(entity).unwrap());
-        world.run_system_cached(SoundsPlugin::mode_plays).unwrap();
-        played(app, &[])
-    };
-    assert_eq!(mode_played(&mut app, &|_| {}), []);
-    // Two plays past it play flat, each once, `shot` too, at 0.5 times 0.75.
-    let both = |sounds: &mut ModeSounds| {
-        sounds.hold_play(second);
-        sounds.hold_play(first);
-    };
-    let flat = Volume::Linear(0.375);
-    let started = [("shot", 1, false, flat), ("once", 2, false, flat)];
-    assert_eq!(mode_played(&mut app, &both), started);
-    assert_eq!(mode_played(&mut app, &|_| {}), started);
+fn the_modes_cues_play_each_once_past_those_the_client_held_at_its_mix() {
+    // The client first holds the cues with a play of 11 ticks ago, more than a second, which it
+    // missed, and one of a second, which it plays.
+    let mut cues = MatchCues::default();
+    cues.hold(sound_cue("once", None), Tick::new(29));
+    cues.hold(sound_cue("newest", None), Tick::new(30));
+    let (mut app, entity) = cued_app(cues);
+    let first = cued(&mut app, entity, &[]);
+    assert_eq!(first, [("newest", 1, false, Volume::Linear(0.75))]);
+    let stop = [Cue::StopSound(mode_id("newest"))];
+    assert_eq!(cued(&mut app, entity, &stop), []);
+    // Two plays past it, flat, `shot` too, each once, at 0.5 times the flat class's 0.75.
+    let (flat, silent) = (Volume::Linear(0.375), Volume::Linear(0.0));
+    let both = [sound_cue("shot", None), sound_cue("once", None)];
+    let started = [("shot", 2, false, flat), ("once", 3, false, flat)];
+    assert_eq!(cued(&mut app, entity, &both), started);
+    assert_eq!(cued(&mut app, entity, &[]), started);
+    // `shot` at a place within its range plays there; past it, not at all.
+    let at = |x| Some(campfire_math::Vec3::new(Num::int(x), Num::ZERO, Num::ZERO));
+    let placed = [sound_cue("shot", at(5)), sound_cue("shot", at(25))];
+    let alive = cued(&mut app, entity, &placed);
+    assert_eq!(alive[2..], [("shot", 4, true, silent)]);
     // `once` at a volume of 2 in place of its 0.5 plays at 2 times 0.75, at most 1; `shot` at
-    // 0.25 plays at 0.25 times 0.75.
-    let louder = |sounds: &mut ModeSounds| {
-        sounds.hold_volume(first, Num::int(2));
-        sounds.hold_volume(second, Num::from_bits(Num::ONE.to_bits() / 4));
-        sounds.hold_play(first);
-        sounds.hold_play(second);
-    };
-    let alive = mode_played(&mut app, &louder);
+    // 0.25 plays at 0.25 times 0.75; with the effects' part at a half, half of that.
+    let quarter = Num::ONE / Num::int(4);
+    let mix = MatchMix::default()
+        .with_sound(mode_id("once"), Num::int(2))
+        .with_sound(mode_id("shot"), quarter);
+    mix_by(&mut app, entity, mix.clone());
+    let alive = cued(&mut app, entity, &both);
+    let loud = Volume::Linear(1.0);
+    let quiet = Volume::Linear(0.1875);
     assert_eq!(
-        alive[2..],
-        [
-            ("once", 3, false, Volume::Linear(1.0)),
-            ("shot", 4, false, Volume::Linear(0.1875))
-        ]
+        alive[3..],
+        [("shot", 5, false, quiet), ("once", 6, false, loud)]
     );
+    let half = mix.with_part(MixPart::Effects, Num::ONE / Num::int(2));
+    mix_by(&mut app, entity, half);
+    let alive = cued(&mut app, entity, &both);
+    let quieter = Volume::Linear(0.09375);
+    let quiet_loud = Volume::Linear(0.75);
+    assert_eq!(
+        alive[5..],
+        [("shot", 7, false, quieter), ("once", 8, false, quiet_loud)]
+    );
+    // One of a volume of 0 starts no play, and at its event's again it does.
+    mix_by(
+        &mut app,
+        entity,
+        MatchMix::default().with_sound(mode_id("once"), Num::ZERO),
+    );
+    assert_eq!(
+        cued(&mut app, entity, &both)[7..],
+        [("shot", 9, false, flat)]
+    );
+    mix_by(&mut app, entity, MatchMix::default());
+    let alive = cued(&mut app, entity, &both);
+    assert_eq!(
+        alive[8..],
+        [("shot", 10, false, flat), ("once", 11, false, flat)]
+    );
+    // A load puts a match of no mix in place of one that silenced `once` and the announcer.
+    let silent = MatchMix::default()
+        .with_sound(mode_id("once"), Num::ZERO)
+        .with_announcer(false);
+    mix_by(&mut app, entity, silent);
+    assert!(!app.world().resource::<MatchSounds>().announces);
+    app.world_mut().despawn(entity);
+    let world = app.world_mut();
+    let entity = world.spawn(MatchCues::default()).id();
+    world.run_system_cached(SoundsPlugin::mode_mix).unwrap();
+    assert!(world.resource::<MatchSounds>().announces);
+    let once = [sound_cue("once", None)];
+    assert_eq!(
+        cued(&mut app, entity, &once)[10..],
+        [("once", 12, false, flat)]
+    );
+}
+
+#[test]
+fn a_stop_ends_a_sounds_plays_and_a_silenced_stop_those_at_no_volume() {
+    let (mut app, entity) = cued_app(MatchCues::default());
+    let all = ["once", "newest", "shot"].map(|name| sound_cue(name, None));
+    assert_eq!(cued(&mut app, entity, &all).len(), 3);
+    let names = |alive: &[Alive]| alive.iter().map(|&(name, ..)| name).collect::<Vec<_>>();
+    let alive = cued(&mut app, entity, &[Cue::StopSound(mode_id("newest"))]);
+    assert_eq!(names(&alive), ["once", "shot"]);
+    // A sound asked and stopped in one tick never starts.
+    let brief = [sound_cue("newest", None), Cue::StopSound(mode_id("newest"))];
+    assert_eq!(names(&cued(&mut app, entity, &brief)), ["once", "shot"]);
+    // `shot` at no volume plays on, unheard, until the silenced stop.
+    let silenced = MatchMix::default().with_sound(mode_id("shot"), Num::ZERO);
+    mix_by(&mut app, entity, silenced);
+    assert_eq!(names(&cued(&mut app, entity, &[])), ["once", "shot"]);
+    let alive = cued(&mut app, entity, &[Cue::StopSilenced]);
+    assert_eq!(names(&alive), ["once"]);
+}
+
+#[test]
+fn a_speech_alone_stops_the_speeches_before_it_and_refuses_those_after() {
+    let (mut app, entity) = cued_app(MatchCues::default());
+    let names = |alive: &[Alive]| alive.iter().map(|&(name, ..)| name).collect::<Vec<_>>();
+    let speech = |name| Cue::Speech(mode_id(name));
+    // Two speeches over each other, and a flat sound.
+    let over = [
+        sound_cue("first", None),
+        sound_cue("second", None),
+        sound_cue("once", None),
+    ];
+    let alive = cued(&mut app, entity, &over);
+    assert_eq!(names(&alive), ["first", "second", "once"]);
+    // A sound of another class asked alone plays as any, and refuses none after it.
+    let alive = cued(&mut app, entity, &[speech("shot")]);
+    assert_eq!(names(&alive), ["first", "second", "once", "shot"]);
+    // A speech alone ends both, and not the sounds; while it plays, a speech of either kind is
+    // refused, and a sound is not.
+    let alive = cued(&mut app, entity, &[speech("second")]);
+    assert_eq!(names(&alive), ["once", "shot", "second"]);
+    let refused = [
+        speech("first"),
+        sound_cue("first", None),
+        sound_cue("once", None),
+    ];
+    let alive = cued(&mut app, entity, &refused);
+    assert_eq!(names(&alive), ["once", "shot", "second", "once"]);
+    // Once it is stopped, the speech after it in the same tick plays.
+    let next = [Cue::StopSound(mode_id("second")), sound_cue("first", None)];
+    let alive = cued(&mut app, entity, &next);
+    assert_eq!(names(&alive), ["once", "shot", "once", "first"]);
+}
+
+#[test]
+fn a_speech_waits_for_its_files_and_a_sound_does_not() {
+    let (mut app, entity) = cued_app(MatchCues::default());
+    // The files of `first`, a speech, and of `once` loading still, as none of this app's load.
+    let [first, once] = ["first", "once"].map(|name| id(&app, name));
+    let assets = app.world().resource::<AssetServer>().clone();
+    for sound in [first, once] {
+        let event = app.world().resource::<EffectBook>().sound(sound).clone();
+        let loading = EventFiles::of(&event, |path| {
+            let pending = assets.add_async(std::future::pending::<
+                Result<AudioSource, std::convert::Infallible>,
+            >());
+            AudioLoad::held(path.clone(), pending)
+        });
+        app.world_mut().resource_mut::<MatchSounds>().files[sound.index()] = loading;
+    }
+    let cues = [Cue::Speech(mode_id("first")), sound_cue("once", None)];
+    assert_eq!(cued(&mut app, entity, &cues), []);
+    let asked = |app: &App| {
+        let sounds = app.world().resource::<MatchSounds>();
+        sounds
+            .asked
+            .asks()
+            .iter()
+            .map(|ask| ask.sound)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(asked(&app), [first]);
+    // It is alone as it waits: another speech is refused.
+    assert_eq!(cued(&mut app, entity, &[sound_cue("second", None)]), []);
+    // Its files loaded, it plays.
+    let event = app.world().resource::<EffectBook>().sound(first).clone();
+    let mut sources = app.world_mut().resource_mut::<Assets<AudioSource>>();
+    let loaded = EventFiles::of(&event, |path| {
+        let bytes = path.as_str().as_bytes().into();
+        AudioLoad::held(path.clone(), sources.add(AudioSource { bytes }))
+    });
+    app.world_mut().resource_mut::<MatchSounds>().files[first.index()] = loaded;
+    let half = Volume::Linear(0.5);
+    assert_eq!(cued(&mut app, entity, &[]), [("first", 1, false, half)]);
+    assert_eq!(asked(&app), []);
+}
+
+#[test]
+fn each_letter_of_a_caption_plays_its_sound() {
+    let (mut app, _) = cued_app(MatchCues::default());
+    let letters = |app: &mut App, count: usize| {
+        for _ in 0..count {
+            app.world_mut().write_message(CaptionTyped);
+        }
+        app.world_mut()
+            .run_system_cached(SoundsPlugin::captions)
+            .unwrap();
+        played(app, &[]).len()
+    };
+    app.add_message::<CaptionTyped>();
+    // None of a mode of no such sound.
+    assert_eq!(letters(&mut app, 2), 0);
+    let once = id(&app, "once");
+    app.world_mut().resource_mut::<MatchSounds>().typed = Some(once);
+    assert_eq!(letters(&mut app, 2), 2);
+    assert_eq!(letters(&mut app, 0), 2);
 }
 
 #[test]

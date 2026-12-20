@@ -27,7 +27,7 @@ use campfire_sim::{
 };
 use campfire_states::{NotSent, Replication, StateTypes};
 use campfire_store::internals::PinnedFile;
-use campfire_units::{BodyUnit, DeliveryEntity, UnitEntity};
+use campfire_units::{BodyUnit, DeliveryEntity, Lifespan, UnitEntity};
 use campfire_values::{EngineTag, NameId, TagProperties};
 use campfire_visibility::DataKind;
 use campfire_vision::VisionColumn;
@@ -184,7 +184,9 @@ impl DeclarationAudit {
             self.call_extensions.iter().map(|ty| ty.name).collect(),
         );
         once("part", self.parts.iter().map(|(.., ty)| ty.name).collect());
-        // A state part sits on a declared kind, and never comes with the spawn as well.
+        // A state part sits on a declared kind, and comes with no spawn as well but a timed life,
+        // which a type of a lifespan gives its units and a drive starts on a unit of none.
+        let timed = TypeId::of::<Lifespan>();
         for (kind, state) in &self.kind_states {
             if !self.kinds.contains(&kind.id) {
                 problems.push(format!(
@@ -192,7 +194,8 @@ impl DeclarationAudit {
                     state.name, kind.name
                 ));
             }
-            if self.parts.iter().any(|(.., part)| part.id == state.id) {
+            let spawned = self.parts.iter().any(|(.., part)| part.id == state.id);
+            if spawned && state.id != timed {
                 problems.push(format!("{} is a state and a part of a spawn", state.name));
             }
         }

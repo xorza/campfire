@@ -22,7 +22,7 @@ use crate::view::client_data::ClientLoad;
 use crate::view::file_material::{FileBlend, FileMaterial, FileMaterialPlugin};
 use crate::view::ground_heights::GroundHeights;
 use crate::view::match_hud::MatchHud;
-use crate::view::minimap::{MinimapGround, TerrainSource};
+use crate::view::minimap::terrain_raster::{TerrainRaster, TerrainSource};
 use crate::view::package_source::PackageAssets;
 use crate::view::scene_lights::EXPOSURE;
 use crate::view::terrain_meshes::TerrainMeshes;
@@ -89,7 +89,7 @@ impl TerrainViewPlugin {
                 quads: file.quads(),
                 grid,
             };
-            let minimap = MinimapGround::of(terrain, &look);
+            let minimap = TerrainRaster::of(terrain, &look);
             let TerrainMeshes {
                 ground,
                 overlay,

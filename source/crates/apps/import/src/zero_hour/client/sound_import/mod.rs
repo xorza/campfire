@@ -1,11 +1,12 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::num::{NonZeroU16, NonZeroU32};
 
 use campfire_client_files::LifeShare;
 use campfire_client_files::{
-    AnnounceWhen, Announcement, Announcer, Hearers, Listener, Music, SoundClass, SoundCull,
-    SoundEvent, SoundFile, SoundLimit, SoundLoops, SoundPick, SoundRange, SoundVolumes, SoundWhen,
-    UnitSound, UnitVoices, Whose, ZoomBoost,
+    AnnounceWhen, Announcement, Announcer, Hearers, Listener, ModeMusic, Music, SoundClass,
+    SoundCull, SoundEvent, SoundFile, SoundLimit, SoundLoops, SoundPick, SoundRange, SoundVolumes,
+    SoundWhen, UnitSound, UnitVoices, Whose, ZoomBoost,
 };
 use campfire_common::DeclaredName;
 use campfire_math::Num;
@@ -19,11 +20,13 @@ use crate::zero_hour::format::ini::eva_ini::EvaIni;
 use crate::zero_hour::format::ini::object_ini::ini_unit_sounds::IniUnitSounds;
 use crate::zero_hour::format::ini::object_ini::ini_voices::IniVoices;
 use crate::zero_hour::format::ini::special_power_ini::Superweapon;
+use crate::zero_hour::format::mp3::Mp3Length;
 use crate::zero_hour::format::wav::{WavEncoding, WavFile};
 use crate::zero_hour::install::game_path;
 use crate::zero_hour::loss::dropped::Dropped;
 use crate::zero_hour::loss::loss_log::LossLog;
 use crate::zero_hour::loss::sound_drop_cause::SoundDropCause;
+use crate::zero_hour::map::map_scripts::script_cues::NamedMusic;
 use crate::zero_hour::rules::claimed_names::ClaimedNames;
 
 /// The install's audio events as the effects file's sounds, each converted once as a weapon, an
@@ -44,8 +47,12 @@ pub(crate) struct SoundImport<'a, R, W> {
     named: BTreeMap<String, Option<DeclaredName>>,
     /// The names its events took, which two events of one name would share.
     taken: ClaimedNames,
-    /// Each file a sound plays, by where the package holds it: whether it read, and so was written.
-    files: BTreeMap<PackagePath, bool>,
+    /// The pieces of music the maps' scripts set, by their package's names, and the names they took.
+    mode_music: BTreeMap<DeclaredName, ModeMusic>,
+    taken_music: ClaimedNames,
+    /// Each file a sound or a track plays, by where the package holds it: how long it plays, in
+    /// milliseconds, none for one that did not read, which was not written.
+    files: BTreeMap<PackagePath, Option<u64>>,
 }
 
 /// What a type's unit sounds convert of: its object's sounds; when its ambient sound holds; the
@@ -89,6 +96,18 @@ type Timed = fn(Vec<DeclaredName>, Whose) -> AnnounceWhen;
 /// take (`SkirmishScripts.scb`).
 const SIDE_TRACKS: [(&str, &str); 3] = [("USA", "USA"), ("China", "CHI"), ("GLA", "GLA")];
 
+/// The sound a caption's letter plays, `InGameUI::militarySubtitle`'s.
+const CAPTION_LETTER: &str = "MilitarySubtitlesTyping";
+
+/// A track of the install the package holds: its file, its volume, and how long it plays, in
+/// milliseconds.
+#[derive(Debug)]
+struct ReadTrack {
+    file: PackagePath,
+    volume: f32,
+    ms: u64,
+}
+
 /// The track the skirmish scripts play between two of a side's.
 const SILENCE: &str = "Game_Silent";
 
@@ -114,6 +133,8 @@ where
             events: BTreeMap::new(),
             named: BTreeMap::new(),
             taken: ClaimedNames::new(NameSpace::Sound),
+            mode_music: BTreeMap::new(),
+            taken_music: ClaimedNames::new(NameSpace::Music),
             files: BTreeMap::new(),
         }
     }
@@ -272,17 +293,47 @@ where
             };
             let mut playlist = Vec::new();
             for at in 1.. {
-                let Some(track) = self.track(&format!("Game_{tracks}_{at:02}"))? else {
+                let Ok(track) = self.track(&format!("Game_{tracks}_{at:02}"))? else {
                     break;
                 };
-                playlist.push(track);
-                playlist.extend(self.track(SILENCE)?);
+                playlist.push(track.file);
+                playlist.extend(self.track(SILENCE)?.map(|track| track.file));
             }
             if !playlist.is_empty() {
                 playlists.insert(faction, playlist);
             }
         }
         Ok(Music { choice, playlists })
+    }
+
+    /// The piece of music of the track the game names `name`, for the mode's scripts to set, of the
+    /// track's volume (03-game-scripting.md, A mode's scripts may set the music); none for a track
+    /// that does not read, written to `losses`.
+    pub(crate) fn mode_music(
+        &mut self,
+        name: &str,
+        losses: &mut LossLog,
+    ) -> Result<Option<NamedMusic>, ZeroHourError> {
+        let ReadTrack { file, volume, ms } = match self.track(name)? {
+            Ok(track) => track,
+            Err(cause) => {
+                losses.drop(Dropped::of(name, cause));
+                return Ok(None);
+            }
+        };
+        let music = self.taken_music.claim(name)?;
+        self.mode_music
+            .insert(music.clone(), ModeMusic { file, volume });
+        Ok(Some(NamedMusic { music, ms }))
+    }
+
+    /// How long the converted event `name` plays, in milliseconds: its first attack, its first file
+    /// and its first decay, as `AudioManager::getAudioLengthMS` adds up the files of one play.
+    pub(crate) fn millis(&self, name: &DeclaredName) -> u64 {
+        let event = &self.events[name];
+        let parts = [&event.attack, &event.files, &event.decay];
+        let firsts = parts.into_iter().filter_map(|files| files.first());
+        firsts.filter_map(|file| self.files[file]).sum()
     }
 
     /// The announcer of `of` (02-engine-core.md, An announcer tells the player's events): each of
@@ -404,8 +455,9 @@ where
     /// The sound file of its settings, `music` and `announcer`: the positional sounds at their
     /// volume, the flat ones at theirs less their share past the positional ones, as the options
     /// apply `Relative2DVolume`, the speech and the music at theirs; the microphone; the zoom's
-    /// boost; and the event of a unit's rise, converted, none written to `losses`
-    /// (02-engine-core.md, A level's rise shows over its unit).
+    /// boost; the events of a unit's rise and of a caption's letter, converted, none written to
+    /// `losses` (02-engine-core.md, A level's rise shows over its unit; 03-game-scripting.md, A
+    /// caption is the match's); and the pieces of music the mode's scripts set.
     pub(crate) fn sound_file(
         &mut self,
         music: Option<Music>,
@@ -415,6 +467,11 @@ where
         let promoted = match self.audio.unit_promoted.as_deref() {
             Some(name) => self.event(name, losses)?,
             None => None,
+        };
+        let typed = if self.audio.event(CAPTION_LETTER).is_some() {
+            self.event(CAPTION_LETTER, losses)?
+        } else {
+            None
         };
         let settings = &self.audio.settings;
         let relative = settings.relative_2d_volume.clamp(-1.0, 1.0);
@@ -447,6 +504,8 @@ where
             }),
             music,
             promoted,
+            mode_music: std::mem::take(&mut self.mode_music),
+            typed,
             announcer,
         })
     }
@@ -639,10 +698,10 @@ where
         };
         let path = game_path::package_path(format!("client/{folder}/{stem}.wav"))?;
         if let Some(&read) = self.files.get(&path) {
-            if !read {
+            if read.is_none() {
                 losses.drop(Dropped::of(event, SoundDropCause::Encoding));
             }
-            return Ok(read.then_some(path));
+            return Ok(read.map(|_| path));
         }
         let localized = self.language.map(|language| {
             ArchivePath::of(&format!("data\\audio\\{folder}\\{language}\\{stem}.wav"))
@@ -659,42 +718,58 @@ where
             losses.drop(Dropped::of(event, SoundDropCause::NoFile));
             return Ok(None);
         };
-        let pcm = match WavFile::read(&bytes) {
+        let mut ms = None;
+        if let Ok(file) = WavFile::read(&bytes) {
+            let samples = file.decode();
             // A PCM file whose chunks hold their sizes is copied as the game holds it; one cut
             // short is written again with its sizes exact, as every decoder reads them.
-            Ok(file) if file.encoding == WavEncoding::Pcm16 && file.whole => Some(bytes),
-            Ok(file) => file.pcm_file(&file.decode()),
-            Err(_) => None,
-        };
-        let read = pcm.is_some();
-        if let Some(pcm) = pcm {
-            (self.write)(&path, &pcm)?;
+            let pcm = if file.encoding == WavEncoding::Pcm16 && file.whole {
+                Some(Cow::Borrowed(bytes.as_slice()))
+            } else {
+                file.pcm_file(&samples).map(Cow::Owned)
+            };
+            if let Some(pcm) = pcm {
+                (self.write)(&path, &pcm)?;
+                ms = Some(file.millis(samples.len()));
+            }
         }
-        self.files.insert(path.clone(), read);
-        if !read {
+        self.files.insert(path.clone(), ms);
+        if ms.is_none() {
             losses.drop(Dropped::of(event, SoundDropCause::Encoding));
         }
-        Ok(read.then_some(path))
+        Ok(ms.map(|_| path))
     }
 
-    /// The package's path of the track `name`, its MP3 read as it is first named; none for a
-    /// track no file defines or no archive holds.
-    fn track(&mut self, name: &str) -> Result<Option<PackagePath>, ZeroHourError> {
+    /// The track `name`, its MP3 read and written as it is first named; the cause of none for a
+    /// track no file defines, or whose file no archive holds or is no MP3.
+    fn track(&mut self, name: &str) -> Result<Result<ReadTrack, SoundDropCause>, ZeroHourError> {
         let Some(track) = self.audio.track(name) else {
-            return Ok(None);
+            return Ok(Err(SoundDropCause::NoEvent));
         };
         let file = track.file.to_ascii_lowercase();
         let path = game_path::package_path(format!("client/music/{file}"))?;
-        if self.files.contains_key(&path) {
-            return Ok(Some(path));
-        }
-        let Some(bytes) = (self.read)(&ArchivePath::of(&format!("data\\audio\\tracks\\{file}")))?
-        else {
-            return Ok(None);
+        let ms = if let Some(&ms) = self.files.get(&path) {
+            ms
+        } else {
+            let from = ArchivePath::of(&format!("data\\audio\\tracks\\{file}"));
+            let Some(bytes) = (self.read)(&from)? else {
+                return Ok(Err(SoundDropCause::NoFile));
+            };
+            let length = Mp3Length::read(&bytes);
+            if length.is_some() {
+                (self.write)(&path, &bytes)?;
+            }
+            let ms = length.map(Mp3Length::millis);
+            self.files.insert(path.clone(), ms);
+            ms
         };
-        (self.write)(&path, &bytes)?;
-        self.files.insert(path.clone(), true);
-        Ok(Some(path))
+        Ok(ms.map_or(Err(SoundDropCause::Encoding), |ms| {
+            Ok(ReadTrack {
+                file: path,
+                volume: track.volume.clamp(0.0, 1.0),
+                ms,
+            })
+        }))
     }
 }
 

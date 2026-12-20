@@ -19,7 +19,6 @@ campfire-values = { workspace = true, features = ["ecs"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
-campfire-names = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

@@ -114,10 +114,14 @@ pub enum ApiError {
     #[error("table is no directive")]
     NotADirective,
     /// A mode's order of a directive its player carries out, or that names a unit by a filter, a
-    /// location by a marker, a slot, a place, an item or a perk, which a mode's order does not
-    /// resolve (04-capabilities/control.md, A mode orders units as their owner does).
+    /// location by a marker, an item or a perk, which a mode's order does not resolve
+    /// (04-capabilities/control.md, A mode orders units as their owner does).
     #[error("directive is no mode's order")]
     NotAModeDirective,
+    /// A search of a build's place whose gap is not above 0, or whose steps pass the most a search
+    /// takes.
+    #[error("a place's search reaches no grid")]
+    SearchReach,
     /// A bot's mode input whose name is no name or whose value is no integer, text or list of
     /// texts.
     #[error("no mode input")]

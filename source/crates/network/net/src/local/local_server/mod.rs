@@ -15,7 +15,7 @@ use campfire_host::ServerSetup;
 use campfire_host::{ClientLayout, PlannedBot, ServerBots};
 use campfire_mode::{OptionValue, PlayerSlotPick, TeamPick};
 use campfire_package::ModePackages;
-use campfire_protocol::SessionLog;
+use campfire_protocol::{PlayerSlotPlan, SessionLog};
 use campfire_runner::SessionRules;
 use campfire_threads::{Job, Worker};
 use campfire_visibility::{HostVisibility, SettingValue, SpectatorFog};
@@ -210,7 +210,9 @@ impl LocalLobby {
     /// The lobby of a new session of `packages` on `server`, its files in `dir`: the client's
     /// player in player slot 0, or watching, the bots in their player slots, the player slots
     /// `waits` names the players' whom its match waits for, of a hosted session, every other open,
-    /// for a late join (02-engine-core.md, A host's Open waits for a player); an error when a wait
+    /// for a late join (02-engine-core.md, A host's Open waits for a player), and on a map of
+    /// players the client's player in the first person's and no slot of no one's open
+    /// (campaign.md, A map declares its players); an error when a wait
     /// names a player slot the mode does not have or a bot's, or when a bot or the session does
     /// not open.
     pub(crate) fn open(
@@ -228,13 +230,18 @@ impl LocalLobby {
             teams,
         } = self;
         let bots = ServerBots::new(bots, None, packages).map_err(LocalServerError::Bots)?;
-        let player_slots =
-            u32::try_from(packages.manifest().player_slots()).expect("player slots fit u32");
+        let player_slots = packages.manifest().player_slots();
+        let player_slots = usize::try_from(player_slots).expect("player slots fit usize");
+        let map = SessionRules::of(packages).map_players(PlayerSlotPlan::Player);
+        let plans = map.map_or_else(
+            || vec![PlayerSlotPlan::Player; player_slots],
+            |map| map.plans,
+        );
         let is_bots = |player_slot: PlayerSlot| {
             (bots.player_slots.iter()).any(|bot| bot.player_slot == player_slot)
         };
         for &wait in waits {
-            if wait.get() >= player_slots {
+            if wait.index() >= plans.len() {
                 return Err(LocalServerError::WaitPastSlots(wait));
             }
             if is_bots(wait) {
@@ -243,7 +250,7 @@ impl LocalLobby {
         }
         // A client that watches holds no player slot, so player slot 0 is a bot's or open; and the
         // local server admits it as its one spectator, who sees every unit.
-        let (first_open, host, start) = match role {
+        let (own, host, start) = match role {
             JoinRole::Play => (1, HostVisibility::default(), LobbyStart::Players),
             JoinRole::Watch { .. } => {
                 let host = HostVisibility {
@@ -253,8 +260,11 @@ impl LocalLobby {
                 (0, host, LobbyStart::Watched)
             }
         };
-        let open = (first_open..player_slots)
-            .map(PlayerSlot::new)
+        let players = (0..).map(PlayerSlot::new).zip(&plans);
+        let open = players
+            .filter(|&(_, plan)| *plan == PlayerSlotPlan::Player)
+            .map(|(player_slot, _)| player_slot)
+            .skip(own)
             .filter(|&player_slot| !is_bots(player_slot) && !waits.contains(&player_slot))
             .collect();
         let opening = LobbyOpening {

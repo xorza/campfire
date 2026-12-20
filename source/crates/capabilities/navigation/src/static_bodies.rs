@@ -6,11 +6,15 @@ use bevy_ecs::system::{Query, ResMut};
 use campfire_sim::{Position, StableId, Unpredicted};
 use campfire_units::{Body, Dead, MoveStep, Remains, TrackedUnits, UnitTracker};
 
+use crate::rail::offstage::Offstage;
+use crate::rail::rolling::Rolling;
 use crate::toppled::Toppled;
 
 /// The static bodies: the units with a body that cannot walk and stand unfelled, those the client
 /// only holds among them, which the static index and the pathing grid hold, as a felled unit's
 /// body goes as it falls (04-capabilities/navigation.md, A felled unit's body goes as it falls),
+/// but a railcar's as it rolls (04-capabilities/navigation.md, A standing railcar is a static body)
+/// or is off its rail (04-capabilities/navigation.md, A railcar off its rail is unseen),
 /// and a dead unit's as it dies, but one of a type of remains
 /// (04-capabilities/navigation.md, A dead body leaves ground of its remains). A static body that
 /// moves or changes its body shows in the change ticks; one that comes or goes changes no part
@@ -37,6 +41,8 @@ impl TrackedUnits for StaticBodies {
         With<Body>,
         Without<MoveStep>,
         Without<Toppled>,
+        Without<Rolling>,
+        Without<Offstage>,
         Or<(Without<Dead>, With<Remains>)>,
     );
 }
@@ -62,6 +68,22 @@ impl StaticBodies {
         if Self::stands(felled.entity, &parts) {
             tracker.mark();
         }
+    }
+
+    /// A railcar starts to roll or leaves its rail, and its body is static no more.
+    pub(super) fn rolled(
+        _: On<'_, '_, Insert<(Rolling, Offstage)>>,
+        mut tracker: ResMut<'_, UnitTracker<Self>>,
+    ) {
+        tracker.mark();
+    }
+
+    /// A railcar stands or comes on its rail, and its body may be static.
+    pub(super) fn stood(
+        _: On<'_, '_, Remove<(Rolling, Offstage)>>,
+        mut tracker: ResMut<'_, UnitTracker<Self>>,
+    ) {
+        tracker.mark();
     }
 
     /// Whether the body of `entity`, unfelled, stands: it cannot walk, and lives or leaves its

@@ -35,7 +35,7 @@ use bevy::ui::{
     UiRect, Val,
 };
 use campfire_actions::{
-    Action, ActionBook, ActionSlots, ActionTarget, PlayerCooldowns, Price, SlotTimes,
+    Action, ActionBook, ActionSlots, ActionTarget, PlayerBars, PlayerCooldowns, Price, SlotTimes,
 };
 use campfire_capabilities::Order;
 use campfire_client_files::{BarTexts, Chord};
@@ -468,9 +468,10 @@ impl CommandPanelPlugin {
         ),
         (tick, rate, text): (Res<'_, SimTick>, Res<'_, MatchRate>, Res<'_, EngineText>),
         (packages, assets): (Res<'_, ClientPackages>, Res<'_, AssetServer>),
-        (requirements, cooldowns, prices, limits): (
+        (requirements, cooldowns, player_bars, prices, limits): (
             Res<'_, RequirementBook>,
             PlayerRows<'_, '_, PlayerCooldowns>,
+            PlayerRows<'_, '_, PlayerBars>,
             Prices<'_, '_>,
             PlayerLimits<'_, '_>,
         ),
@@ -523,6 +524,7 @@ impl CommandPanelPlugin {
             let held = PanelUnit {
                 unit_type,
                 slots,
+                bars: player_bars.of(owner),
                 queue,
                 site,
                 tags: tags.map_or_else(TagSet::default, |tags| tags.tags),

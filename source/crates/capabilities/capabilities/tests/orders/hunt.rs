@@ -61,8 +61,12 @@ impl Hunters {
 
     /// Orders `units` to hunt in the next tick.
     fn hunt(&mut self, units: &[StableId]) {
+        self.order(units, OrdersDirective::Hunt);
+    }
+
+    fn order(&mut self, units: &[StableId], directive: OrdersDirective) {
         self.game
-            .step_with(&[(PlayerSlot::new(0), &order_to(units, OrdersDirective::Hunt))]);
+            .step_with(&[(PlayerSlot::new(0), &order_to(units, directive))]);
     }
 
     fn target(&self) -> Option<StableId> {
@@ -73,7 +77,8 @@ impl Hunters {
     }
 
     fn next_seek(&self) -> Option<Tick> {
-        self.game.part::<Hunt>(self.hunter).next_seek()
+        let seeking = self.game.part::<Hunt>(self.hunter).seeking();
+        seeking.map(|seeking| seeking.next)
     }
 }
 
@@ -158,6 +163,83 @@ fn a_hunt_takes_the_nearest_enemy_anywhere_at_each_seek_but_one_hiding_unseen() 
     )]);
     assert_eq!(hunters.next_seek(), None);
     assert_eq!(hunters.target(), None);
+}
+
+#[test]
+fn a_hunt_ranks_its_enemies_by_its_set_of_priorities_which_a_restore_holds() {
+    // Of the set 7, in which the dummies' type takes 0 and the rest 1, the hunter passes over the
+    // enemy dummy at 3 m for an enemy of its own type at 30 m (04-capabilities/control.md, A unit
+    // may rank its targets by a set of priorities).
+    let mut hunters = Hunters::place(true, &[(3, 0, 0)]);
+    let [hunter_type, dummy_type] =
+        [hunters.hunter, hunters.dummy].map(|unit| *hunters.game.part::<UnitType>(unit));
+    let other = Spawn::of(hunter_type, (-30, 0, 0))
+        .team(Team::new(1))
+        .place(&mut hunters.game);
+    let set = PrioritySetId::from_int(7).unwrap();
+    Orders::load_priorities(&mut hunters.game, set, 1, &[(dummy_type, 0)]);
+    hunters
+        .game
+        .insert_parts(hunters.hunter, TargetPriorities(set));
+    hunters.hunt(&[hunters.hunter]);
+    assert_eq!(hunters.target(), Some(other));
+    // A restore holds the sets and the hunter's.
+    let mut restored = Books::load(true).game;
+    Release::restore_into(&hunters.game, &mut restored);
+    assert_eq!(
+        restored.resource::<PrioritySets>(),
+        hunters.game.resource::<PrioritySets>()
+    );
+    assert_eq!(
+        restored.part::<TargetPriorities>(hunters.hunter),
+        &TargetPriorities(set)
+    );
+}
+
+#[test]
+fn a_hunt_of_a_region_takes_only_what_stands_in_it_and_ends_once_none_does() {
+    // The region reaches from -40 to -20 m: ordered in tick 0, the hunter passes over the enemy at
+    // 3 m, which a hunt of the whole map takes first, for the nearest in the region, at -30 m, and
+    // once that one is gone, for the one at -34 m at the seek of tick 6. That one steps out in tick
+    // 8, so the seek of tick 12 finds none, and the hunt ends with its target.
+    let mut hunters = Hunters::place(true, &[(3, 0, 0), (-30, 0, 0), (-34, 0, 0)]);
+    let region = RegionId::new(0);
+    hunters
+        .game
+        .insert_resource(RegionBook::new(vec![block([-40, -10], [-20, 10])]));
+    let [_, first, second] = hunters.enemies[..] else {
+        unreachable!("three enemies")
+    };
+    hunters.order(&[hunters.hunter], OrdersDirective::HuntRegion { region });
+    let mut trace = vec![(hunters.target(), hunters.next_seek())];
+    while hunters.game.now().get() <= 12 {
+        match hunters.game.now().get() {
+            2 => {
+                let entity = hunters.game.unit_entity(first);
+                hunters.game.despawn(entity);
+            }
+            8 => *hunters.game.part_mut::<Position>(second) = Position::from((-41, 0, 0)),
+            _ => {}
+        }
+        hunters.game.steps(1);
+        if hunters.game.now().get() % 6 == 1 {
+            trace.push((hunters.target(), hunters.next_seek()));
+        }
+    }
+    let seek = |tick| Some(Tick::new(tick));
+    assert_eq!(
+        trace,
+        [
+            (Some(first), seek(6)),
+            (Some(second), seek(12)),
+            (None, None)
+        ]
+    );
+    // A region past the map's drops the order.
+    let region = RegionId::new(1);
+    hunters.order(&[hunters.hunter], OrdersDirective::HuntRegion { region });
+    assert_eq!(dropped(&hunters.game), [(None, OrderDropCause::NoRegion)]);
+    assert_eq!(hunters.next_seek(), None);
 }
 
 #[test]

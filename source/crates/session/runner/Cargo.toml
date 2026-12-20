@@ -73,7 +73,6 @@ campfire-package-format = { workspace = true, features = ["internals"] }
 campfire-production = { workspace = true, features = ["internals"] }
 campfire-progression = { workspace = true, features = ["internals"] }
 campfire-projectiles = { workspace = true, features = ["internals"] }
-campfire-runner = { workspace = true, features = ["internals"] }
 # Its tests read the workspace's test packages from disk.
 campfire-test-packages.workspace = true
 

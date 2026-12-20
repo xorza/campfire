@@ -12,11 +12,12 @@ use campfire_navigation::{
 };
 use campfire_script::Audience;
 use campfire_sim::Capability;
-use campfire_units::{BodyForm, MapBook, Variation, Variations, WallBook};
-use campfire_values::{Named, Names, Team, UnitType, UnknownName};
+use campfire_units::{BodyForm, MapBook, RegionBook, Variation, Variations, WallBook};
+use campfire_values::{Named, Names, RegionId, Team, TextId, UnitType, UnknownName};
 
 use crate::bounty_book::BountyBook;
 use crate::bounty_data::{BountyData, ModeBountyData};
+use crate::caption_id::CaptionId;
 use crate::choice_data::Offers;
 use crate::choice_id::ChoiceId;
 use crate::error::ModeDataError;
@@ -29,6 +30,7 @@ use crate::match_end::MatchEnd;
 use crate::match_tallies::MatchTallies;
 use crate::mode_data::ModeData;
 use crate::mode_map::ModeMap;
+use crate::mode_music_id::ModeMusicId;
 use crate::mode_queue::ModeQueues;
 use crate::mode_sound_id::ModeSoundId;
 use crate::mode_units::ModeUnits;
@@ -57,13 +59,17 @@ impl Module for ModeCore {
     fn declare<D: Declarations>(d: &mut D) {
         d.names::<Team>(ModeMap::team_table);
         d.names::<MarkerTag>(Self::marker_tags);
+        d.names::<RegionId>(ModeMap::region_names);
         d.names::<ChoiceId>(Self::choice_names);
         d.names::<TimerId>(Self::timer_names);
         d.names::<ModeSoundId>(Self::sound_names);
+        d.names::<ModeMusicId>(Self::music_names);
+        d.names::<CaptionId>(Self::caption_names);
         d.names::<TallyId>(TallyBook::names);
         d.own::<ModeQueues>();
         d.fact::<LoadoutRanks>(Self::loadout_ranks);
         d.fact::<ModeMap>(ModeMap::build);
+        d.book::<RegionBook>(ModeMap::region_book);
         d.fact::<ModeUnits>(ModeUnits::build);
         d.section::<VictoryData>();
         d.section::<ModeBountyData>();
@@ -143,6 +149,32 @@ impl ModeCore {
             .given::<ModeData>()
             .expect("the load gives the mode's data");
         let names = data.sounds.iter().map(DeclaredName::as_str);
+        Ok(Arc::new(Names::unique(names)))
+    }
+
+    /// The names of the mode's music, in their order.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a table's builder takes the build's signature"
+    )]
+    fn music_names(cx: &BookCx<'_>) -> Result<Arc<Names<ModeMusicId>>, BookError> {
+        let data = cx
+            .given::<ModeData>()
+            .expect("the load gives the mode's data");
+        let names = data.music.iter().map(DeclaredName::as_str);
+        Ok(Arc::new(Names::unique(names)))
+    }
+
+    /// The names of the mode's captions, each its message's, in their order.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "a table's builder takes the build's signature"
+    )]
+    fn caption_names(cx: &BookCx<'_>) -> Result<Arc<Names<CaptionId>>, BookError> {
+        let data = cx
+            .given::<ModeData>()
+            .expect("the load gives the mode's data");
+        let names = data.captions.iter().map(TextId::as_str);
         Ok(Arc::new(Names::unique(names)))
     }
 

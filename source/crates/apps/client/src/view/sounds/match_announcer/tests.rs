@@ -112,17 +112,16 @@ fn the_announcer_tells_the_highest_of_its_due_in_the_players_voice_once_a_tick()
             now: Tick::new(now),
             rate,
             short,
+            speaks: true,
             speaking: false,
             timers: timers.iter().copied(),
         };
-        announcer.hear(frame, &mut dice);
-        announcer.take_asked()
+        announcer.hear(frame, &mut dice)
     };
     // An attack on a victory's building and low power at once: the attack first, flat
-    // though its sound is of a place, which the take empties.
+    // though its sound is of a place.
     announcer.attacked(TagSet::NONE.with(victory));
     assert_eq!(hear(&mut announcer, 1, true, &[]), sound("base"));
-    assert_eq!(announcer.take_asked(), None);
     // A second frame of the tick steps not; the tick after, the attack speaking, nothing is
     // told, and at tick 3 low power, due since tick 1, is dropped, its 2 ticks up.
     assert_eq!(hear(&mut announcer, 1, true, &[]), None);
@@ -130,16 +129,29 @@ fn the_announcer_tells_the_highest_of_its_due_in_the_players_voice_once_a_tick()
         now: Tick::new(2),
         rate,
         short: true,
+        speaks: true,
         speaking: true,
         timers: [].into_iter(),
     };
-    announcer.hear(speaking, &mut ViewDice::new(0));
-    assert_eq!(announcer.take_asked(), None);
+    assert_eq!(announcer.hear(speaking, &mut ViewDice::new(0)), None);
     assert_eq!(hear(&mut announcer, 3, true, &[]), None);
     // Due again at tick 4, it is told; at 23, quiet still, it is not, and at 24 it is again.
     assert_eq!(hear(&mut announcer, 4, true, &[]), sound("lowpower"));
     assert_eq!(hear(&mut announcer, 23, true, &[]), None);
     assert_eq!(hear(&mut announcer, 24, true, &[]), sound("lowpower"));
+    // One that may not speak tells nothing and forgets what was due: the attack is not told once
+    // it may.
+    announcer.attacked(TagSet::NONE.with(victory));
+    let silenced = AnnounceFrame {
+        now: Tick::new(25),
+        rate,
+        short: false,
+        speaks: false,
+        speaking: false,
+        timers: [].into_iter(),
+    };
+    assert_eq!(announcer.hear(silenced, &mut ViewDice::new(0)), None);
+    assert_eq!(hear(&mut announcer, 26, false, &[]), None);
     // An infantry lost is told in no voice of the player's: nothing plays.
     announcer.lost = TagSet::NONE.with(infantry);
     assert_eq!(hear(&mut announcer, 30, false, &[]), None);

@@ -11,11 +11,13 @@ fn marks() -> TagMarks {
         ResolvedMark {
             tag: Some(Tag::new(3)),
             fade_seconds: 1.0,
+            blink_seconds: None,
             stills: true,
         },
         ResolvedMark {
             tag: Some(Tag::new(5)),
             fade_seconds: 0.0,
+            blink_seconds: None,
             stills: false,
         },
     ])
@@ -53,6 +55,33 @@ fn a_mark_fades_in_while_its_tag_is_held_and_out_after_and_tints_by_its_step() {
 }
 
 #[test]
+fn a_blinking_mark_comes_whole_each_span_and_fades_out_each_time() {
+    // Whole each 0.5 s, faded out over 0.125 s.
+    let mark = ResolvedMark {
+        tag: Some(Tag::new(3)),
+        fade_seconds: 0.125,
+        blink_seconds: Some(0.5),
+        stills: false,
+    };
+    let mut fade = 0.0;
+    let mut shown = |held, seconds| mark.advance(&mut fade, held, seconds);
+    // Whole in the frame the unit takes the tag, half 1/16 s on, gone at 1/8 and at 7/16, whole
+    // again at 1/2.
+    assert_eq!(shown(true, 0.25), 1.0);
+    assert_eq!(shown(true, 0.0625), 0.5);
+    assert_eq!(shown(true, 0.0625), 0.0);
+    assert_eq!(shown(true, 0.3125), 0.0);
+    assert_eq!(shown(true, 0.0625), 1.0);
+    // A frame of 1 1/16 s passes two more and stands 1/16 s into the third.
+    assert_eq!(shown(true, 1.0625), 0.5);
+    // The tag gone, the blink fades out, and none comes after it.
+    assert_eq!(shown(false, 0.03125), 0.25);
+    assert_eq!(shown(false, 0.03125), 0.0);
+    assert_eq!(shown(false, 0.5), 0.0);
+    assert_eq!(fade, 0.0);
+}
+
+#[test]
 fn a_mark_stills_a_unit_of_its_tag_only_when_it_says_so() {
     let marks = marks();
     assert!(marks.stills(TagSet::from([Tag::new(3)])));
@@ -64,6 +93,7 @@ fn a_mark_stills_a_unit_of_its_tag_only_when_it_says_so() {
     let lacked = TagMarks(vec![ResolvedMark {
         tag: None,
         fade_seconds: 1.0,
+        blink_seconds: None,
         stills: true,
     }]);
     assert!(!lacked.stills(TagSet::from([Tag::new(3)])));

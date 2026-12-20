@@ -59,7 +59,6 @@ campfire-projectiles = { workspace = true, features = ["internals"] }
 campfire-test-packages.workspace = true
 campfire-threads = { workspace = true, features = ["internals"] }
 campfire-values = { workspace = true, features = ["ecs", "internals"] }
-campfire-verifier = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

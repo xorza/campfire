@@ -98,6 +98,34 @@ fn a_cut_of_any_cooldown_keeps_its_share_rounded_up_to_a_tick() {
 }
 
 #[test]
+fn a_set_puts_each_slot_of_the_action_and_its_player_at_the_tick() {
+    // Slots K, U, K, all to tick 30; the player keeps K's cooldown alone, to tick 30.
+    let slots = slots_of([0, 1, 0], SlotKind::new(0));
+    let k = ActionId::new(0);
+    let mut times = SlotTimes::ready(&slots);
+    let mut player = PlayerCooldowns::default();
+    player.cool_down(k, Tick::new(30));
+    let mut cooldowns = Cooldowns::of(&mut times, Some(&mut player));
+    for slot in 0..3 {
+        cooldowns.commit(SlotCommit::cooling(slot, Tick::ZERO, Tick::new(30)));
+    }
+    let set = |action, player, ready_at| CooldownSet {
+        action,
+        player,
+        now: Tick::new(5),
+        ready_at: Tick::new(ready_at),
+    };
+    cooldowns.set(&slots, set(k, Some(k), 12));
+    assert_eq!(ready(cooldowns.times), [12, 30, 12]);
+    // U is its unit's own, and a time later than what is left sets it as well.
+    cooldowns.set(&slots, set(ActionId::new(1), None, 90));
+    assert_eq!(ready(cooldowns.times), [12, 90, 12]);
+    let mut kept = PlayerCooldowns::default();
+    kept.cool_down(k, Tick::new(12));
+    assert_eq!(player, kept);
+}
+
+#[test]
 fn a_cut_reaches_the_player_that_keeps_the_cooldown_once_an_action() {
     // Slots K, U, K of one kind, each to tick 30. The player keeps K's cooldown, to tick 30, and
     // that of L, which the unit does not hold; U is the unit's own.

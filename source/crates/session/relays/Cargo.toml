@@ -32,7 +32,6 @@ webpki-roots.workspace = true
 
 [dev-dependencies]
 campfire-net-core.workspace = true
-campfire-relays = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

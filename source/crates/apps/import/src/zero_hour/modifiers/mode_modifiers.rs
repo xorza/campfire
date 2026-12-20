@@ -89,6 +89,10 @@ pub enum ModifierSource {
     Spy,
     #[display("a faction")]
     Faction,
+    #[display("a map's script")]
+    MapScript,
+    #[display("a difficulty")]
+    Difficulty,
 }
 
 /// Two modifiers of one name in the mode's one table, where each would replace the other: what

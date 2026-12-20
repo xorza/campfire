@@ -13,8 +13,8 @@ use campfire_mode::{
     TeamData, TeamManifest,
 };
 use campfire_orders::{
-    ModeBeaconData, ModeBeaconPatch, ModeGuardData, ModeGuardPatch, ModeRetaliationData,
-    ModeRetaliationPatch,
+    ModeBeaconData, ModeBeaconPatch, ModeGuardData, ModeGuardPatch, ModePriorityData,
+    ModePriorityPatch, ModeRetaliationData, ModeRetaliationPatch,
 };
 use campfire_package::{
     BotData, BotList, Dependency, Language, ModeManifest, PackageHeader, ScriptOrder, TickRange,
@@ -27,6 +27,7 @@ use campfire_sim::Capability;
 use campfire_stats::{ModeStatsData, ModifiersData};
 use campfire_values::{PackageName, PackagePath, Relation, Scalar, ScriptSource, Speed, TextId};
 
+use crate::zero_hour::client::cue_import::CueImport;
 use crate::zero_hour::error::ZeroHourError;
 use crate::zero_hour::format::game_float;
 use crate::zero_hour::format::ini::ai_data_ini::HumanAi;
@@ -56,9 +57,9 @@ use crate::zero_hour::types::import_team::ImportTeam;
 use crate::zero_hour::types::text_pattern::TextPattern;
 
 /// The operations of a script call, and of each pool's calls of a tick: twice the most one think
-/// of the Zero Hour check's bots runs, rounded up, as a longer match's bases grow
-/// (09-zero-hour.md, The bots' limits are measured).
-const BOT_LIMIT: u64 = 170_000;
+/// of the Zero Hour check's bots or one frame of its missions' scripts runs, rounded up, as a
+/// longer match's bases and teams grow (09-zero-hour.md, The scripts' limits are measured).
+const SCRIPT_LIMIT: u64 = 410_000;
 
 /// How many of each unit type a player slot that starts with a base gets (09-zero-hour.md, A base
 /// start).
@@ -147,17 +148,18 @@ fn bots() -> BotList {
 /// The imported package's manifest: a mode of eight players, each on a team of its own unless its
 /// host puts up to all eight on one, as a lobby's team makes allies (09-zero-hour.md, Eight teams,
 /// one player each by default), beside a team for each further side a map no skirmish plays holds
-/// (campaign.md, A side is a player of its own team) and the `neutral` team, whose
-/// units drive, are made and fight with shells and missiles: of `stats`, `orders`, `navigation`,
-/// `abilities`, `production`, `combat` and `projectiles`, no unit faster than `max_move_speed`, at
-/// the game's 30 logic frames a second, depending on the rules package beside it
-/// (03-game-scripting.md, The manifest writes as it reads).
+/// (campaign.md, A side is a player of its own team), the `neutral` team and the teams apart
+/// (campaign.md, A map's team that regards apart is a team of its own), whose units drive, are made
+/// and fight with shells and missiles: of `stats`, `orders`, `navigation`, `abilities`,
+/// `production`, `combat` and `projectiles`, no unit faster than `max_move_speed`, at the game's 30
+/// logic frames a second, depending on the rules package beside it (03-game-scripting.md, The
+/// manifest writes as it reads).
 pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capability>> {
     let teams = ImportTeam::all()
         .map(|team| TeamManifest {
             name: team.name(),
             player_slots: team.player_slots(),
-            most: (team != ImportTeam::Neutral).then_some(team.most()),
+            most: Some(team.most()).filter(|&most| most > 0),
         })
         .collect();
     let package = |name| PackageName::new(name).expect("a package's name");
@@ -190,13 +192,12 @@ pub(crate) fn mode_manifest(max_move_speed: Speed) -> ModeManifest<Vec<Capabilit
             .expect("a range of one rate holds it"),
         teams,
         max_move_speed,
-        // A bot's think of the check's plays runs up to 82,711 operations, the skirmish AI's first,
-        // and each pool holds a whole call (09-zero-hour.md, The bots' limits are measured).
+        // Each pool holds a whole call (09-zero-hour.md, The scripts' limits are measured).
         script_limits: ScriptLimits::new(ScriptLimitsData {
-            per_call: NonZeroU64::new(BOT_LIMIT).expect("a limit is no zero"),
-            player: BOT_LIMIT,
-            think: BOT_LIMIT,
-            mode: BOT_LIMIT,
+            per_call: NonZeroU64::new(SCRIPT_LIMIT).expect("a limit is no zero"),
+            player: SCRIPT_LIMIT,
+            think: SCRIPT_LIMIT,
+            mode: SCRIPT_LIMIT,
         })
         .unwrap(),
         dependencies: BTreeMap::from([(package("zero-hour"), dependency)]),
@@ -219,6 +220,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) start_money: &'a MoneyChoices,
     pub(crate) retaliation: Option<&'a ModeRetaliationPatch>,
     pub(crate) guard: &'a ModeGuardPatch,
+    pub(crate) priority: Option<&'a ModePriorityPatch>,
     pub(crate) beacons: Option<&'a ModeBeaconPatch>,
     pub(crate) heals: &'a HealImport,
     pub(crate) modifiers: &'a ModeModifiers,
@@ -228,7 +230,7 @@ pub(crate) struct ModeImport<'a> {
     pub(crate) crush: &'a CrushImport,
     pub(crate) upgrades: &'a UpgradeImport,
     pub(crate) drones: &'a DroneImport,
-    pub(crate) sounds: &'a BTreeSet<DeclaredName>,
+    pub(crate) cues: &'a CueImport,
 }
 
 impl ModeImport<'_> {
@@ -242,8 +244,9 @@ impl ModeImport<'_> {
     /// `start_money`'s values (09-zero-hour.md, The import writes Zero Hour's money as an option);
     /// the armors, the weapons and the stats of their damage bonuses of `combat` (09-zero-hour.md),
     /// the trains, builds and researches of `production` (04-capabilities/production.md), the
-    /// modifiers the stages gave, `modifiers`, each under its name, and the sounds the maps'
-    /// scripts play, `sounds` (03-game-scripting.md, A mode's sounds are its declared ones).
+    /// modifiers the stages gave, `modifiers`, each under its name, and the sounds, the
+    /// music and the captions of the maps' scripts, `cues` (03-game-scripting.md, A mode's sounds
+    /// are its declared ones).
     pub(crate) fn data(self) -> String {
         let Self {
             start,
@@ -257,6 +260,7 @@ impl ModeImport<'_> {
             start_money,
             retaliation,
             guard,
+            priority,
             beacons,
             heals,
             modifiers,
@@ -266,7 +270,7 @@ impl ModeImport<'_> {
             crush,
             upgrades,
             drones,
-            sounds,
+            cues,
         } = self;
         let declared = |name: &str| DeclaredName::new(name).expect("a name the import gives");
         let text = |id: &str| TextId::new(id).expect("a message id the import gives");
@@ -350,7 +354,10 @@ impl ModeImport<'_> {
         );
         let open = start.open().map(|faction| faction.name.clone());
         let drawn = (declared("drawn_factions"), list(&open.collect::<Vec<_>>()));
-        let params = params.chain([base_count, drawn]).collect();
+        // The teams a map's script gives the map's teams that regard apart.
+        let apart: Vec<DeclaredName> = ImportTeam::apart().map(ImportTeam::name).collect();
+        let apart = (declared("apart_teams"), list(&apart));
+        let params = params.chain([base_count, drawn, apart]).collect();
         let start_choice = ChoiceData {
             name: text("choice-start"),
             offers: Offers::Values,
@@ -422,12 +429,18 @@ impl ModeImport<'_> {
         };
         // Each player regards the neutral team as neutral, as `PlayerList::newGame` sets every
         // player's relation to the neutral player (09-zero-hour.md, Players regard the
-        // neutral team as neutral).
-        let relations = ImportTeam::players().map(|player| RelationData {
-            teams: [player.name(), ImportTeam::Neutral.name()],
-            relation: Relation::Neutral,
-            vision: false,
-        });
+        // neutral team as neutral). A team apart sees as one with the neutral team until a script
+        // gives it units, so it costs no sight of its own.
+        let neutral = |team: ImportTeam, relation, vision| RelationData {
+            teams: [team.name(), ImportTeam::Neutral.name()],
+            relation,
+            back: None,
+            vision,
+        };
+        let players = ImportTeam::players();
+        let relations = players
+            .map(|player| neutral(player, Relation::Neutral, false))
+            .chain(ImportTeam::apart().map(|team| neutral(team, Relation::Friendly, true)));
         let mut writer = SectionWriter::default();
         writer.key(ScriptOrder::KEY, &ScriptOrder::one(rules));
         writer.key(BotList::KEY, &bots());
@@ -439,7 +452,9 @@ impl ModeImport<'_> {
             options: Some(options),
             timers: Some(BTreeSet::from([declared(MapScripts::TIMER)])),
             state: Some(MapScripts::state()),
-            sounds: Some(sounds.clone()),
+            sounds: Some(cues.sounds()),
+            music: Some(cues.music()),
+            captions: Some(cues.captions()),
             choices: Some(BTreeMap::from([
                 (FactionStart::choice(), faction),
                 (declared("start"), start_choice),
@@ -454,6 +469,9 @@ impl ModeImport<'_> {
         }
         if *guard != ModeGuardPatch::default() {
             writer.patch::<ModeGuardData>(guard);
+        }
+        if let Some(priority) = priority {
+            writer.patch::<ModePriorityData>(priority);
         }
         if let Some(beacons) = beacons {
             writer.patch::<ModeBeaconData>(beacons);
@@ -615,6 +633,18 @@ pub(crate) fn guard(ai: HumanAi) -> Result<ModeGuardPatch, ZeroHourError> {
         scan_ms: ms(ai.scan_ms)?,
         return_scan_ms: ms(ai.return_scan_ms)?,
     })
+}
+
+/// The mode's `[target_priority]` of `AIData`'s `AttackPriorityDistanceModifier`, `step`; none for
+/// none or one not above 0, whose priorities stand at every distance, as `AI::findClosestEnemy`
+/// takes no point off for a modifier of 0 (04-capabilities/control.md, A unit may rank its targets
+/// by a set of priorities); an error for one the engine holds no number of.
+pub(crate) fn priority(step: Option<f32>) -> Result<Option<ModePriorityPatch>, ZeroHourError> {
+    let Some(step) = step.filter(|&step| step > 0.0) else {
+        return Ok(None);
+    };
+    let step = game_float::to_num(step).map_err(|_| ZeroHourError::Priority)?;
+    Ok(Some(ModePriorityPatch { step: Some(step) }))
 }
 
 /// The imported package's text in its own language: the names its mode data gives, and each text

@@ -77,6 +77,7 @@ mod nearest_effect_data;
 mod payer;
 mod pipeline_field;
 mod planned_effect;
+mod player_bars;
 mod player_cooldowns;
 mod price;
 mod public_timers;
@@ -147,7 +148,7 @@ pub use crate::channel_call::{ChannelCall, ChannelStep, CutChannels};
 pub use crate::channel_pay::ChannelPay;
 pub use crate::checked_action::CheckedAction;
 pub use crate::cooldown_holder::CooldownHolder;
-pub use crate::cooldowns::{Cooldowns, SlotCommit, SlotSelect};
+pub use crate::cooldowns::{CooldownSet, Cooldowns, SlotCommit, SlotSelect};
 pub use crate::cost_target::CostTarget;
 pub use crate::cut::Cut;
 pub use crate::delivery::{Delivery, DeliveryAim, DeliveryAims};
@@ -177,6 +178,9 @@ pub use crate::nearest_effect_data::NearestEffectData;
 pub use crate::payer::Payer;
 pub use crate::pipeline_field::PipelineField;
 pub use crate::planned_effect::PlannedEffect;
+pub use crate::player_bars::{
+    BarredOrder, PlayerBars, StartBarBook, TypeBar, TypeBarredData, UnitCommand,
+};
 pub use crate::player_cooldowns::{PlayerCooldown, PlayerCooldowns};
 pub use crate::price::Price;
 pub use crate::public_timers::{PublicTimer, PublicTimers};
@@ -313,6 +317,10 @@ impl Module for Actions {
             let book = at.world().get_resource::<ActionBook>()?;
             PlayerCooldowns::any(book).then(PlayerCooldowns::default)
         });
+        d.section::<TypeBarredData>();
+        d.book::<StartBarBook>(StartBarBook::build);
+        d.component::<PlayerBars>();
+        d.part::<Player, PlayerBars>(|at| at.world().get_resource::<StartBarBook>()?.at_start());
         d.component::<PublicTimers>();
         d.removals::<Owner>();
         d.removals::<Unfinished>();

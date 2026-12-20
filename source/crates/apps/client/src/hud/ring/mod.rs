@@ -18,6 +18,7 @@ use crate::hud::gauge::{Gauge, GaugeKind};
 use crate::hud::gauged::{Bars, GaugeStand, Roots};
 use crate::view::drawing::Drawing;
 use crate::view::look::UnitShape;
+use crate::view::scene_view::MARKS;
 
 /// A ring on the ground where a hit landed, as wide as its unit's reach at first: it widens for
 /// `RING_TIME`, then goes.
@@ -79,6 +80,7 @@ impl Ring {
                 if shown.is_some_and(|shown| current < shown) {
                     commands.spawn((
                         Mesh3d(palette.ring.clone()),
+                        MARKS,
                         MeshMaterial3d(palette.hit.clone()),
                         Transform::from_translation(root.translation + Vec3::Y * 0.05)
                             .with_rotation(Quat::from_rotation_x(-FRAC_PI_2))

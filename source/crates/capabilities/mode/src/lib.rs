@@ -30,8 +30,8 @@ use campfire_script::{
 };
 use campfire_sim::{Breach, Capability, IdAllocator, SimSystems, SimTick};
 use campfire_units::{
-    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, MapBook, Owner, ScriptBook,
-    SpawnAt, Spawner, UnitEntity, UnitsSystems,
+    AudienceAll, AudienceNone, AudienceOwner, AudienceTeam, BodyForm, MapBook, Owner, RegionBook,
+    ScriptBook, SpawnAt, Spawner, UnitEntity, UnitsSystems,
 };
 use campfire_values::{Allegiance, Relations, Scalar, UnitType};
 use campfire_vision::VisionSystems;
@@ -57,6 +57,8 @@ mod bounty_data;
 mod bounty_share;
 mod bounty_share_effect_data;
 mod calls;
+mod camera_table;
+mod caption_id;
 mod choice_data;
 mod choice_id;
 mod choice_specs;
@@ -78,10 +80,16 @@ mod map_victory;
 mod marker;
 mod marker_spec;
 mod marker_tag;
+mod match_camera;
+mod match_caption;
+mod match_cues;
 mod match_end;
 mod match_fade;
+mod match_mix;
 mod match_mode;
+mod match_music;
 mod match_picks;
+mod match_stage;
 mod match_tallies;
 mod mode_api;
 mod mode_call;
@@ -94,12 +102,12 @@ mod mode_input;
 mod mode_inputs;
 mod mode_load;
 mod mode_map;
+mod mode_music_id;
 mod mode_queue;
 mod mode_schema;
 mod mode_script;
 mod mode_setup;
 mod mode_sound_id;
-mod mode_sounds;
 mod mode_spec;
 mod mode_state;
 mod mode_teams;
@@ -118,7 +126,9 @@ mod player_state;
 mod player_state_access;
 mod player_states;
 mod players_data;
+mod recent_log;
 mod region_data;
+mod region_visits;
 mod relation_data;
 mod resource_effect_data;
 mod result_handle;
@@ -147,6 +157,7 @@ pub use crate::bounty_data::{BountyData, ModeBountyData, Pays};
 pub use crate::bounty_share::BountyShare;
 pub use crate::bounty_share_effect_data::BountyShareEffectData;
 pub use crate::calls::Calls;
+pub use crate::caption_id::CaptionId;
 pub use crate::choice_data::{ChoiceData, Offers};
 pub use crate::choice_id::ChoiceId;
 pub use crate::choices::Choices;
@@ -165,24 +176,32 @@ pub use crate::map_data::{MapData, MapPatch, MapSeed, MarkerData, PlacedUnitData
 pub use crate::map_player::MapPlayer;
 pub use crate::map_player_data::{MapPlayerData, MapPlays};
 pub use crate::map_victory::MapVictory;
-pub use crate::marker::{Marker, MarkerInfo};
+pub use crate::marker::{Marker, MarkerInfo, MarkerRegion};
 pub use crate::marker_spec::MarkerSpec;
 pub use crate::marker_tag::MarkerTag;
+pub use crate::match_camera::{
+    CameraChange, CameraFacing, CameraPlace, CameraSpan, CameraSpot, MatchCamera,
+};
+pub use crate::match_caption::MatchCaption;
+pub use crate::match_cues::{Cue, CueTremor, MatchCues, MinimapMark};
 pub use crate::match_end::{MatchEnd, MatchResult};
 pub use crate::match_fade::{FadeBlend, MatchFade};
+pub use crate::match_mix::{MatchMix, MixPart, SoundVolume};
 pub use crate::match_mode::MatchMode;
+pub use crate::match_music::MatchMusic;
 pub use crate::match_picks::MatchPicks;
+pub use crate::match_stage::{MatchStage, StageFade, WreckTimes};
 pub use crate::match_tallies::MatchTallies;
 pub use crate::mode_core::ModeCore;
 pub use crate::mode_data::{InputType, ListEntry, ModeData, ModeParam, ModePatch, ModeSeed};
 pub use crate::mode_input::{InputValue, ModeInput};
 pub use crate::mode_inputs::ModeInputs;
 pub use crate::mode_load::ModeLoad;
-pub use crate::mode_map::{MapInput, ModeMap};
+pub use crate::mode_map::{MapInput, MapRails, ModeMap};
+pub use crate::mode_music_id::ModeMusicId;
 pub use crate::mode_queue::{ModeQueue, ModeQueues};
 pub use crate::mode_setup::ModeSetup;
 pub use crate::mode_sound_id::ModeSoundId;
-pub use crate::mode_sounds::ModeSounds;
 pub use crate::mode_spec::{MapStart, ModeSpec, SpecLoad};
 pub use crate::mode_state::{ModeAudience, ModeState};
 pub use crate::mode_teams::ModeTeams;
@@ -198,7 +217,9 @@ pub use crate::player_slot_pick::PlayerSlotPick;
 pub use crate::player_slot_picks::PlayerSlotPicks;
 pub use crate::player_state::{PlayerAudience, PlayerState};
 pub use crate::players_data::PlayersData;
+pub use crate::recent_log::{Logged, RecentLog};
 pub use crate::region_data::RegionData;
+pub use crate::region_visits::RegionVisits;
 pub use crate::relation_data::RelationData;
 pub use crate::resource_effect_data::ResourceEffectData;
 pub use crate::saves_data::{SaveBy, SavesData};
@@ -234,6 +255,9 @@ pub enum ModeSystems {
     Deaths,
     /// Then the units of an income pay their owners.
     Income,
+    /// Then the units of the regions the mode watches are found, before any hook asks who came and
+    /// who left.
+    Regions,
     /// Then the player slots' events and the due timers run the mode's hooks, which read how the
     /// match ended.
     Hooks,
@@ -257,7 +281,8 @@ impl ModuleSystems for ModeSystems {
                 .after(ProductionSystems::Finish)
                 .after(VisionSystems::Hide),
             Self::Income => SetPlace::stage(SimSystems::Mode).after(Self::Deaths),
-            Self::Hooks => SetPlace::stage(SimSystems::Mode).after(Self::Income),
+            Self::Regions => SetPlace::stage(SimSystems::Mode).after(Self::Income),
+            Self::Hooks => SetPlace::stage(SimSystems::Mode).after(Self::Regions),
             Self::Events => SetPlace::stage(SimSystems::Mode).after(Self::Hooks),
             Self::OutOfPlay => SetPlace::at(UnitsSystems::End),
         }
@@ -287,8 +312,13 @@ impl Module for Mode {
         d.component::<ModeState<AudienceNone>>();
         d.component::<ModeState<AudienceAll>>();
         d.component::<MatchPicks>();
-        d.component::<ModeSounds>();
+        d.component::<MatchCues>();
+        d.component::<MatchMix>();
+        d.component::<MatchMusic>();
+        d.component::<MatchCaption>();
         d.component::<MatchFade>();
+        d.component::<MatchCamera>();
+        d.component::<MatchStage>();
         d.component::<PlayerState<AudienceNone>>();
         d.component::<PlayerState<AudienceOwner>>();
         d.component::<PlayerState<AudienceTeam>>();
@@ -297,6 +327,7 @@ impl Module for Mode {
         d.resource::<Timers>();
         d.resource::<VictoryHolders>();
         d.resource::<Tallies>();
+        d.resource::<RegionVisits>();
         d.resource::<UnansweredPlayerSlotEvents>();
         d.report::<SaveAsked>();
         d.loaded::<MatchMode>();
@@ -314,9 +345,7 @@ impl Module for Mode {
         });
         d.part::<MatchEntity, ModeState<AudienceNone>>(ModeState::spawned);
         d.part::<MatchEntity, ModeState<AudienceAll>>(ModeState::spawned);
-        d.part::<MatchEntity, ModeSounds>(|at| {
-            ModeSounds::spawned(at.world().resource::<MatchNames>().count::<ModeSoundId>())
-        });
+        d.part::<MatchEntity, MatchCues>(|_| Some(MatchCues::default()));
         d.part::<MatchEntity, MatchPicks>(|at| {
             let book = at.world().resource::<MatchMode>();
             let choices = at.world().resource::<Choices>();
@@ -397,6 +426,10 @@ impl Module for Mode {
         if incomes.is_some_and(|incomes| !incomes.is_empty()) {
             cx.add(ModeSystems::Income, IncomeClock::pay);
         }
+        let regions = cx.book::<RegionBook>();
+        if regions.is_some_and(|regions| regions.watched().next().is_some()) {
+            cx.add(ModeSystems::Regions, RegionVisits::follow);
+        }
         let defines = |hook| hooks.contains(hook);
         let timers = (ModeHooks::run_timers, ModeHooks::fire_timers);
         if defines(Hook::of::<OnInput>()) {
@@ -443,6 +476,7 @@ impl Mode {
             relations,
             placed,
             markers,
+            regions: _,
             players,
         } = map;
         // The map's units take their ids at the load, before any unit spawns, so a script reads
@@ -459,6 +493,7 @@ impl Mode {
         let bounds = world.resource::<MapBook>().bounds;
         let parts = GameMapParts {
             markers: &markers,
+            regions: world.resource::<RegionBook>(),
             tags,
             placed: &placed,
             first,
@@ -485,6 +520,7 @@ impl Mode {
             walkers: world.get_resource::<ById<UnitType, Walker>>(),
             slots: world.resource::<ById<UnitType, ActionSlots>>(),
             bounty: world.resource::<BountyBook>().bounty().is_some(),
+            gains: world.resource::<TallyBook>().gains(),
             limits: Self::limits(world, &setup),
         };
         let book = ModeSpec::new(setup, load);
@@ -565,9 +601,10 @@ impl Mode {
 
     /// Starts the match, before its first tick: the players spawn, each player slot held or open as
     /// `holders` gives it, one for each player slot in order; the map's placed units spawn, on
-    /// their paths and walking them as they name; then `on_match_start` runs, and the victory
-    /// counts the players that hold a unit of its tag. A timer it sets counts from the start. An
-    /// error when the call fails: a match its mode cannot start would run without its rules.
+    /// their paths, walking them as they name, or their rails; then `on_match_start` runs, and the
+    /// victory counts the players that hold a unit of its tag. A timer it sets counts from the
+    /// start. An error when the call fails: a match its mode cannot start would run without its
+    /// rules.
     pub fn start(world: &mut World, holders: &[PlayerSlotHolder]) -> Result<(), CallError> {
         let book = world.resource::<MatchMode>().clone();
         let teams = &book.teams;
@@ -599,13 +636,22 @@ impl Mode {
                     angle: placed.angle,
                     variation: placed.variation,
                 };
-                match placed.path {
-                    None => batch.unit(at, ()),
-                    Some(PlacedPath { path, from: None }) => batch.unit(at, OnPath::new(path)),
-                    Some(PlacedPath {
-                        path,
-                        from: Some(from),
-                    }) => batch.unit(at, WalkerOnPath::new(path, from, at.id)),
+                match (placed.path, placed.rail) {
+                    (_, Some(railcar)) => {
+                        let engine = MapUnit::id_of(book.first, railcar.engine);
+                        batch.unit(at, railcar.parts(engine))
+                    }
+                    (None, None) => batch.unit(at, ()),
+                    (Some(PlacedPath { path, from: None }), None) => {
+                        batch.unit(at, OnPath::new(path))
+                    }
+                    (
+                        Some(PlacedPath {
+                            path,
+                            from: Some(from),
+                        }),
+                        None,
+                    ) => batch.unit(at, WalkerOnPath::new(path, from, at.id)),
                 };
             }
         });

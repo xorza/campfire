@@ -7,7 +7,7 @@ use campfire_players::OrderUnits;
 use campfire_production::PlaceSearch;
 use campfire_sim::StableId;
 use campfire_units::{GroundPoint, Ids, RefMap};
-use campfire_values::{ItemId, PerkId, UnitType};
+use campfire_values::{ItemId, PerkId, RegionId, UnitType};
 use campfire_vision::TeamSight;
 
 use crate::bot_script::bot_buffers::{BotBuffers, OrderScratch};
@@ -454,6 +454,10 @@ impl<S: TeamSight> RefMap<Loaded, Ids> for DueRefs<'_, '_, '_, S> {
 
     fn perk(&mut self, perk: PerkId) -> Result<PerkId, OrderUnsent> {
         Ok(perk)
+    }
+
+    fn region(&mut self, region: RegionId) -> Result<RegionId, OrderUnsent> {
+        Ok(region)
     }
 }
 

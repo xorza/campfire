@@ -1,5 +1,5 @@
 use bevy_math::UVec2;
-use campfire_client_files::{Ktx2Image, TextureFormat};
+use campfire_client_files::{ImageShape, Ktx2Image, TextureFormat};
 
 use crate::texture::error::TextureError;
 use crate::texture::mip_chain::MipChain;
@@ -93,6 +93,16 @@ impl<'a> DdsFile<'a> {
         })
     }
 
+    /// Its block format.
+    pub(crate) const fn format(&self) -> TextureFormat {
+        self.format
+    }
+
+    /// Its levels' blocks, from the base down.
+    pub(crate) fn levels(&self) -> &[&'a [u8]] {
+        &self.levels
+    }
+
     /// Its base size, in texels.
     pub(crate) const fn size(&self) -> UVec2 {
         UVec2::new(self.width, self.height)
@@ -109,6 +119,7 @@ impl<'a> DdsFile<'a> {
             .collect();
         Ktx2Image {
             format: self.format,
+            shape: ImageShape::Flat,
             width: self.width,
             height: self.height,
             levels: &levels,

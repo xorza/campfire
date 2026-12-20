@@ -1,5 +1,8 @@
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::zero_hour::format::map::chunk_reader::samples::ChunkWriter;
+use crate::zero_hour::format::map::map_object::object_state::{ObjectProperty, PanelFlag};
 use crate::zero_hour::format::map::map_object::samples::body;
 
 #[test]
@@ -128,6 +131,88 @@ fn an_object_keeps_each_keys_last_value_and_its_height_unless_past_the_games_bou
 }
 
 #[test]
+fn an_object_keeps_the_properties_that_make_it_other_than_its_template() {
+    let mut writer = ChunkWriter::default();
+    let int = |value: i32| value.to_le_bytes().to_vec();
+    let mut entry = |key: &str, kind: u8, value: Vec<u8>| writer.entry(key, kind, &value);
+    // Each flag is kept at its last value, at its default too; as another type it is none.
+    let flags = [
+        entry("objectEnabled", 0, vec![0]),
+        entry("objectPowered", 0, vec![1]),
+        entry("objectIndestructible", 0, vec![0]),
+        entry("objectIndestructible", 0, vec![1]),
+        entry("objectUnsellable", 0, vec![1]),
+        entry("objectSelectable", 0, vec![0]),
+        entry("objectRecruitableAI", 0, vec![0]),
+        entry("objectTargetable", 0, vec![1]),
+        entry("objectTargetable", 1, int(1)),
+    ];
+    // The editor's own values change nothing: a most health of -1, and a mood, a time and a
+    // weather of 0.
+    let defaults = [
+        entry("objectMaxHPs", 1, int(-1)),
+        entry("objectAggressiveness", 1, int(0)),
+        entry("objectTime", 1, int(0)),
+        entry("objectWeather", 1, int(0)),
+        entry("objectGrantUpgrade0", 3, ChunkWriter::text(b"")),
+        entry("objectStoppingDistance", 2, 1.0_f32.to_le_bytes().to_vec()),
+    ];
+    let given = [
+        entry("objectInitialHealth", 1, int(25)),
+        entry("objectVeterancy", 1, int(2)),
+        entry("objectMaxHPs", 1, int(500)),
+        entry("objectAggressiveness", 1, int(-2)),
+        entry("objectVisualRange", 1, int(300)),
+        entry("objectShroudClearingDistance", 1, int(300)),
+        entry("objectGrantUpgrade1", 3, ChunkWriter::text(b"Upgrade_X")),
+        entry("objectWeather", 1, int(2)),
+        entry("objectTime", 1, int(1)),
+    ];
+    let state = |entries: &[Vec<u8>]| {
+        let bytes = body([0.0; 3], 0.0, 0, "Rock", entries);
+        let object = MapObject::read(&mut ChunkReader::new(&bytes), &writer.table());
+        object.unwrap().state
+    };
+    assert_eq!(
+        state(&flags).flags,
+        BTreeMap::from([
+            (PanelFlag::Enabled, false),
+            (PanelFlag::Powered, true),
+            (PanelFlag::Indestructible, true),
+            (PanelFlag::Unsellable, true),
+            (PanelFlag::Selectable, false),
+            (PanelFlag::Recruitable, false),
+        ])
+    );
+    assert_eq!(state(&defaults), ObjectState::default());
+    let held = state(&given);
+    assert_eq!((held.health_percent, held.veterancy), (Some(25), 2));
+    let every = [
+        ObjectProperty::MostHealth,
+        ObjectProperty::Mood,
+        ObjectProperty::Sight,
+        ObjectProperty::Upgrade,
+        ObjectProperty::Weather,
+        ObjectProperty::Time,
+    ];
+    assert_eq!(held.others, every.into());
+    // A later default takes an earlier value back.
+    let mood = [given[3].clone(), defaults[1].clone()];
+    assert_eq!(state(&mood).others, BTreeSet::new());
+
+    // A script's name of a flag is whole and of its case.
+    assert_eq!(
+        PanelFlag::named("Player Targetable"),
+        Some(PanelFlag::Targetable)
+    );
+    assert_eq!(
+        PanelFlag::named("AI Recruitable"),
+        Some(PanelFlag::Recruitable)
+    );
+    assert_eq!(PanelFlag::named("enabled"), None);
+}
+
+#[test]
 fn a_position_reads_exactly_in_the_game_s_frame() {
     let object = MapObject {
         position: [30.0, 20.0, -4.5],
@@ -137,6 +222,7 @@ fn a_position_reads_exactly_in_the_game_s_frame() {
         name: None,
         waypoint: None,
         owner: String::new(),
+        state: ObjectState::default(),
     };
     let placement = object.placement().unwrap();
     assert_eq!(placement.ground, [Num::int(30), Num::int(20)]);

@@ -21,7 +21,6 @@ thiserror = { workspace = true, features = ["std"] }
 toml = { workspace = true, features = ["display", "parse", "serde", "std"] }
 
 [dev-dependencies]
-campfire-codec = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

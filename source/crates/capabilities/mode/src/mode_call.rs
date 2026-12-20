@@ -18,10 +18,12 @@ use crate::mode_script::ModeScript;
 use crate::mode_spec::ModeSpec;
 use crate::mode_world::{ModeWorld, ModeWorldCrate};
 use crate::player_states::PlayerStates;
+use crate::region_visits::RegionVisits;
 
 /// What the mode adds to the call frame: the mode's params, which a mode's or an AI's call reads;
 /// the players' state, which every call reads and writes back; as a call of the mode's scripts
-/// sees them, the players' choices and how the match ended, before the call or in it; as a call of
+/// sees them, who came into and left each region it watches, the players' choices and how the match
+/// ended, before the call or in it; as a call of
 /// the mode's own script sees it, the mode's state, which it writes and reads back, and which
 /// commits with the choices it makes before its effects apply; the bodies the batch's calls
 /// spawned, which a body spawned next needs room from, as the batch's view holds none of them;
@@ -44,6 +46,7 @@ pub(crate) struct ModeCall {
     /// The bodies the batch's committed calls spawned, then the running call's.
     pub(crate) bodies: Vec<SpawningBody>,
     pub(crate) players: PlayerStates,
+    visits: RegionVisits,
     /// How many of `bodies` the batch's committed calls spawned.
     committed: usize,
     pub(crate) search_order: GridOrder,
@@ -83,6 +86,7 @@ impl CallExtension for ModeCall {
             self.book.schema.merge_state(none, all, &mut self.state);
         }
         self.choices.clone_from(world.resource::<Choices>());
+        self.visits.clone_from(world.resource::<RegionVisits>());
         self.result = world.match_end().map(MatchEnd::result);
         self.bodies.truncate(self.committed);
         Ok(())
@@ -138,6 +142,7 @@ impl ModeCall {
             bodies: Vec::new(),
             committed: 0,
             players: PlayerStates::default(),
+            visits: RegionVisits::default(),
             search_order: GridOrder::build(),
         }
     }
@@ -145,6 +150,12 @@ impl ModeCall {
     /// The place in the mode's list of the script the running call is of, when it is a mode's.
     pub(crate) const fn running(&self) -> Option<ListPlace> {
         self.running
+    }
+
+    /// Who came into and left each region the mode watches, as a call of its scripts sees them;
+    /// none in another's.
+    pub(crate) fn visits(&self) -> Option<&RegionVisits> {
+        self.running.map(|_| &self.visits)
     }
 
     /// Whether the running call is of the mode's own script, which holds the mode's state and

@@ -25,7 +25,7 @@ use crate::engine_text::{EngineMessage, EngineText};
 use crate::input_map::{ChordRow, InputMap};
 use crate::name_texts::NameTexts;
 use crate::own_player::OwnPlayer;
-use crate::ui_style::{self, BACK, TEXT};
+use crate::ui_style::{self, BACK, PanelRoot, TEXT};
 use crate::view::view_systems::ViewSystems;
 
 /// The inventory bar, always shown : each of the own avatar's inventory slots,
@@ -69,7 +69,7 @@ impl InventoryBarPlugin {
             column_gap: Val::Px(6.0),
             ..Node::default()
         };
-        let bar = commands.spawn(bar).id();
+        let bar = commands.spawn((bar, PanelRoot)).id();
         // A slot for each chord that casts an inventory slot's action.
         for at in (0..=u8::MAX).take(input.row(ChordRow::Items).len()) {
             let slot = Node {

@@ -21,9 +21,9 @@ use campfire_declarations::ByIdBuilder;
 use campfire_declarations::internals::BookLoad;
 use campfire_geometry::{Bounds, Grid};
 use campfire_interaction::{
-    Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, ExitPathData,
-    FirePoint, FireSpec, HeldFrom, Interaction, Rider, RiderChange, RiderCount, RiderPayload,
-    RiderSize, RiderWork, Riders, Riding, UseSlot, Using,
+    Boarding, CaptureEffectData, ClearEffectData, EnterActionData, EnterSpec, ExitPathSpec,
+    FirePoint, FireSpec, HeldFrom, Interaction, InteractionRefusal, Rider, RiderChange, RiderCount,
+    RiderPayload, RiderSize, RiderWork, Riders, Riding, UseSlot, Using,
 };
 use campfire_math::{Distance, Num, Vec3};
 use campfire_names::{Filter, Filters, MatchNames, Teams};
@@ -31,13 +31,13 @@ use campfire_navigation::{
     FlightData, FlightRise, Gait, Navigation, Progress, RoutePlanner, UnitNavigationData, Walker,
 };
 use campfire_orders::Orders;
-use campfire_orders::{OrderDropCause, OrdersDirective};
+use campfire_orders::{OrderDropCause, OrdersDirective, PrioritySetId, TargetPriorities};
 use campfire_players::{DroppedOrders, GainKind, Players, PlayersWorld, ResourceAmount};
 use campfire_production::{
     ProducerSpec, Production, ProductionDirective, QueuePace, Queued, TrainQueue,
 };
-use campfire_script::ScriptFailures;
 use campfire_script::internals::FailedCall;
+use campfire_script::{CapabilityRefusal, FailureKind, ScriptFailures};
 use campfire_sim::internals::SimWorldInternals;
 use campfire_sim::{
     Capability, MatchRate, Position, SimComponent, SimTick, SimWorld, SnapshotError, StableId,
@@ -48,13 +48,14 @@ use campfire_stats::Stats;
 use campfire_units::internals::Spawn;
 use campfire_units::{
     BodyForm, BodyShape, BreakTicks, Dead, Destination, Facing, FiringRider, FiringRiders,
-    GroundPoint, Layer, Leaving, Life, Lifespan, MapBook, MoveStep, Owner, RidersCalledOut,
-    SeeingRider, SeenBy, StatId, StatusTags, StealthRider, Surfaces, TimedDeath, UnitTypeCore,
-    Units, UnitsWorld, WorkingRider,
+    GroundPoint, Layer, Leaving, Life, Lifespan, MapBook, MoveStep, Owner, RiderTypes,
+    RidersCalledOut, SeeingRider, SeenBy, StatId, StatusTags, StealthRider, Surfaces, TimedDeath,
+    UnitTypeCore, Units, UnitsWorld, WorkingRider,
 };
 use campfire_values::{
     ActionId, FilterData, FilterTag, ModifierId, Names, Number, PackageIndex, PackagePath, Rank,
-    Ranked, ResourceId, Scalar, Share, TagFilterData, Team, TeamSet, TypeScope, UnitType,
+    Ranked, ResourceId, Scalar, Share, TagFilterData, TagSet, Team, TeamSet, TypeScope, UnitTags,
+    UnitType,
 };
 
 use crate::halves;
@@ -567,51 +568,53 @@ fn an_entry_opens_only_while_its_container_holds_the_tags_it_names() {
 }
 
 #[test]
-fn a_free_building_takes_its_first_riders_side_until_it_empties_and_none_at_its_full_share() {
-    let (mut game, rides) = Rides::load();
-    // A bunker of no player, on team 2, takes player 0's rider and its side, then a second of
-    // player 0, and refuses player 1's.
-    let bunker = container(&mut game, rides.bunker, 0, 2, None);
-    let first = rider(&mut game, "walking caster", 1, 0, 0);
-    let second = rider(&mut game, "walking caster", -1, 0, 0);
-    let foe = rider(&mut game, "walking caster", 0, 1, 1);
-    // An order checks the side as the entry does: the free bunker takes either player's rider,
-    // and once player 0's first rider holds it, player 0's alone.
-    let entry = |game: &mut Match, rider: StableId| {
-        let entity = game.unit_entity(rider);
-        let read = move |using: Using<'_, '_>| using.entry(entity, bunker).is_some();
-        game.run_system_once(read).unwrap()
-    };
-    assert!(entry(&mut game, first));
-    assert!(entry(&mut game, foe));
-    enter(&mut game, 0, first, bunker);
-    assert!(entry(&mut game, second));
-    assert!(!entry(&mut game, foe));
-    let side = |game: &Match| {
-        let owner = game
-            .try_part::<Owner>(bunker)
-            .map(|owner| owner.player_slot().get());
-        (owner, game.part::<Team>(bunker).get())
-    };
-    assert_eq!(side(&game), (Some(0), 0));
-    // Its rider sees from it, as a bunker's sight says.
-    assert!(game.try_part::<SeeingRider>(first).is_some());
-    enter(&mut game, 1, foe, bunker);
-    enter(&mut game, 0, second, bunker);
-    assert_eq!(riders(&game, bunker), [first, second]);
-    // Its riders leave at once, of its exit of no time, and it goes back to no player.
-    order(&mut game, 0, bunker, OrdersDirective::Evacuate);
-    assert_eq!(riders(&game, bunker), []);
-    assert_eq!(side(&game), (None, 2));
-    assert!(!holding(&game, bunker));
-    assert!(game.try_part::<SeeingRider>(first).is_none());
-    // At its `full` share, 35 % of 500, it takes none.
-    Combat::queue_damage(&mut game, None, bunker, Num::int(325), "true");
-    game.step();
-    assert_eq!(Stats::health(&game, bunker), 175);
-    enter(&mut game, 1, foe, bunker);
-    assert_eq!(riders(&game, bunker), []);
-    assert_eq!(failed(&mut game), []);
+fn a_building_takes_its_first_riders_side_until_it_empties_and_none_at_its_full_share() {
+    for (owner, team) in [(None, 2), (Some(1), 1)] {
+        // A bunker of no player, on team 2, or one of player 1's that stands empty, takes player 0's
+        // rider and its side, then a second of player 0, and refuses player 1's.
+        let (mut game, rides) = Rides::load();
+        let bunker = container(&mut game, rides.bunker, 0, team, owner);
+        let first = rider(&mut game, "walking caster", 1, 0, 0);
+        let second = rider(&mut game, "walking caster", -1, 0, 0);
+        let foe = rider(&mut game, "walking caster", 0, 1, 1);
+        // An order checks the side as the entry does: the empty bunker takes either player's rider,
+        // and once player 0's first rider holds it, player 0's alone.
+        let entry = |game: &mut Match, rider: StableId| {
+            let entity = game.unit_entity(rider);
+            let read = move |using: Using<'_, '_>| using.entry(entity, bunker).is_some();
+            game.run_system_once(read).unwrap()
+        };
+        assert!(entry(&mut game, first));
+        assert!(entry(&mut game, foe));
+        enter(&mut game, 0, first, bunker);
+        assert!(entry(&mut game, second));
+        assert!(!entry(&mut game, foe));
+        let side = |game: &Match| {
+            let owner = game
+                .try_part::<Owner>(bunker)
+                .map(|owner| owner.player_slot().get());
+            (owner, game.part::<Team>(bunker).get())
+        };
+        assert_eq!(side(&game), (Some(0), 0));
+        // Its rider sees from it, as a bunker's sight says.
+        assert!(game.try_part::<SeeingRider>(first).is_some());
+        enter(&mut game, 1, foe, bunker);
+        enter(&mut game, 0, second, bunker);
+        assert_eq!(riders(&game, bunker), [first, second]);
+        // Its riders leave at once, of its exit of no time, and it goes back to the side it had.
+        order(&mut game, 0, bunker, OrdersDirective::Evacuate);
+        assert_eq!(riders(&game, bunker), []);
+        assert_eq!(side(&game), (owner, team));
+        assert!(!holding(&game, bunker));
+        assert!(game.try_part::<SeeingRider>(first).is_none());
+        // At its `full` share, 35 % of 500, it takes none.
+        Combat::queue_damage(&mut game, None, bunker, Num::int(325), "true");
+        game.step();
+        assert_eq!(Stats::health(&game, bunker), 175);
+        enter(&mut game, 1, foe, bunker);
+        assert_eq!(riders(&game, bunker), []);
+        assert_eq!(failed(&mut game), []);
+    }
 }
 
 #[test]
@@ -1089,6 +1092,16 @@ struct PathsOut {
 
 impl PathsOut {
     fn load(game: &mut Match, rides: Rides, radius: Option<i16>) -> Self {
+        Self::load_when(game, rides, radius, &[None; 2])
+    }
+
+    /// The same, each path open while the humvee holds the tags `when` gives it.
+    fn load_when(
+        game: &mut Match,
+        rides: Rides,
+        radius: Option<i16>,
+        when: &[Option<Filter>; 2],
+    ) -> Self {
         grid(game, rides);
         if let Some(radius) = radius {
             let body = BodyShape::circle(Num::from(radius)).unwrap();
@@ -1096,13 +1109,15 @@ impl PathsOut {
         }
         let point = |x: i64, z: i64| [Num::int(x), Num::int(z)];
         let paths = [
-            ExitPathData {
+            ExitPathSpec {
                 start: point(3, 0),
                 end: point(6, 0),
+                when: when[0],
             },
-            ExitPathData {
+            ExitPathSpec {
                 start: point(0, 3),
                 end: point(0, 6),
+                when: when[1],
             },
         ];
         let mut specs = ByIdBuilder::default();
@@ -1193,6 +1208,40 @@ fn riders_leave_by_their_containers_exit_paths_in_turn() {
     };
     assert_eq!(left, [first(units[0]), second, first(units[2])]);
     assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_container_lets_its_riders_out_by_the_paths_its_tags_open() {
+    // The humvee of two exit paths, the first open while it holds `left` and the second while it
+    // holds `right`: with `right` alone each rider takes the second, with `left` the first, and
+    // with neither the way out of a container of no path, at the cell nearest it (a container's
+    // frame turned as the humvee's is; 04-capabilities/interaction.md, An exit path may wait for
+    // its container's tags).
+    let out = |held: Option<&str>| {
+        let (mut game, rides) = Rides::books();
+        Units::declare_tags(&mut game, ["left", "right"]);
+        Players::spawn(&mut game, 2, 1);
+        let when =
+            ["left", "right"].map(|tag| Some(Filter::of_match(&game, &format!("all:{tag}"))));
+        let PathsOut { humvee, units, .. } = PathsOut::load_when(&mut game, rides, None, &when);
+        let tags = game.resource::<MatchNames>().tags();
+        let tags = held.map(|held| TagSet::from([tags.named(held).unwrap()]));
+        game.insert_parts(
+            humvee,
+            UnitTags {
+                tags: tags.unwrap_or(TagSet::NONE),
+                ..UnitTags::default()
+            },
+        );
+        order(&mut game, 0, humvee, OrdersDirective::Evacuate);
+        let first = outside(&game, &units[..1])[0];
+        assert_eq!(failed(&mut game), []);
+        (first, game.part::<Destination>(units[0]).get())
+    };
+    let end = |x: i64, z: i64| Some(Vec3::new(Num::int(x), Num::ZERO, Num::int(z)));
+    assert_eq!(out(Some("left")), (Some((-1, -7)), end(0, -6)));
+    assert_eq!(out(Some("right")), (Some((5, -1)), end(6, 0)));
+    assert_eq!(out(None).1, None);
 }
 
 #[test]
@@ -1733,12 +1782,17 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
         ..ActionData::of(unit(), CastData::default())
     };
     let seize = "fn on_resolve(ctx, caster, target) { ctx.capture(target, caster); }";
+    let pressed = "fn on_resolve(ctx, caster, target) {
+        let team = if target.owner == caster.owner { \"free\" } else { \"one\" };
+        ctx.capture(target.id, caster.owner, team);
+    }";
+    let pressed = Abilities::load(&mut game, "press", &scripted, pressed);
     let scripted = Abilities::load(&mut game, "seize", &scripted, seize);
     let mut names = Names::default();
     for name in ["zero", "one", "free"] {
         names.add(name);
     }
-    let teams = Teams::new(Arc::new(names), [2, 0, 0], vec![Team::new(0); 2]);
+    let teams = Teams::new(Arc::new(names), [1, 1, 0], vec![Team::new(0), Team::new(1)]);
     MatchNames::amend(&mut game, |_, names| names.set_teams(Arc::new(teams)));
     let release = ActionData {
         on_resolve: vec![EffectData {
@@ -1781,6 +1835,18 @@ fn a_capture_gives_its_target_its_casters_side_but_never_a_free_building() {
     Abilities::cast(&mut game, releaser, ActionTarget::Unit(humvee));
     assert_eq!(side(&game, humvee), (None, 2));
     assert_eq!(failed(&mut game), []);
+    // A script's `ctx.capture(id, player, team)` keeps player 0's humvee its on `free`, which holds
+    // no player, and fails on `one`, player 1's.
+    let presser = caster(&mut game, pressed);
+    Abilities::cast(&mut game, presser, ActionTarget::Unit(second));
+    assert_eq!(side(&game, second), (Some(0), 2));
+    assert_eq!(failed(&mut game), []);
+    Abilities::cast(&mut game, presser, ActionTarget::Unit(humvee));
+    assert_eq!(side(&game, humvee), (None, 2));
+    let refused = FailureKind::Api(InteractionRefusal::PlayerOffTeam.refused());
+    let failures = failed(&mut game);
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].kind, refused);
 }
 
 #[test]
@@ -2160,6 +2226,61 @@ fn a_rider_fires_from_its_container_as_its_fire_lets_it_with_the_containers_modi
     game.steps(6);
     assert_eq!(ground(&game, placed[0].1), (0, 2));
     assert_eq!(lives(&game), [480, 395, 500]);
+    assert_eq!(failed(&mut game), []);
+}
+
+#[test]
+fn a_container_lists_its_riders_types_and_a_scan_ranks_it_by_its_best() {
+    // Three humvees of player 1, each 1 m past an armed walking caster of player 0 that scans for
+    // enemies within 2 m, and a foe 0.5 m past each caster; the second and the third humvee hold
+    // a walking caster of player 1. Of the set 0, in which each foe takes 5, each walking caster 9
+    // and each humvee 1, the first caster takes its foe over its empty humvee, and the second its
+    // humvee, which takes 9 of its rider; of the set 1, the same but each humvee 0, the third
+    // caster takes its foe, as a container of 0 is never taken, whatever it holds
+    // (04-capabilities/control.md, A unit may rank its targets by a set of priorities).
+    let (mut game, rides) = Rides::load();
+    let (slots, _) = arm(&mut game);
+    let [walking, combatant] =
+        ["walking caster", "combatant"].map(|name| Units::type_named(&game, name).unwrap());
+    let [lifted, flat] = [0, 1].map(|set| PrioritySetId::from_int(set).unwrap());
+    let types = [(combatant, 5), (walking, 9)];
+    Orders::load_priorities(&mut game, lifted, 1, &types);
+    Orders::load_priorities(&mut game, flat, 1, &[types[0], types[1], (rides.humvee, 0)]);
+    let humvees = [0, 20, 40].map(|x| container(&mut game, rides.humvee, x + 1, 1, Some(1)));
+    let listed = |game: &Match, humvee| game.part::<RiderTypes>(humvee).iter().collect::<Vec<_>>();
+    assert_eq!(listed(&game, humvees[0]), []);
+    let mut inside = Vec::new();
+    for (&humvee, x) in humvees[1..].iter().zip([21, 41]) {
+        let unit = rider(&mut game, "walking caster", x, 1, 1);
+        enter(&mut game, 1, unit, humvee);
+        inside.push(unit);
+    }
+    assert_eq!(riders(&game, humvees[1]), [inside[0]]);
+    assert_eq!(listed(&game, humvees[1]), [walking]);
+    let mut scans = Vec::new();
+    for (set, x) in [(lifted, 0), (lifted, 20), (flat, 40)] {
+        let caster = gunner(&mut game, &slots, x);
+        game.insert_parts(caster, TargetPriorities(set));
+        let target = foe(&mut game, i64::from(x) * 2 + 1, 0);
+        scans.push((caster, target));
+    }
+    game.steps(4);
+    let taken = |game: &Match, caster| {
+        let aim = game.part::<ActionProgress>(caster).attack_target();
+        aim.and_then(AttackAim::unit)
+    };
+    assert_eq!(
+        scans
+            .iter()
+            .map(|&(caster, _)| taken(&game, caster))
+            .collect::<Vec<_>>(),
+        [Some(scans[0].1), Some(humvees[1]), Some(scans[2].1)]
+    );
+    // An emptied humvee lists no rider.
+    order(&mut game, 1, humvees[1], OrdersDirective::Evacuate);
+    game.steps(3);
+    assert_eq!(riders(&game, humvees[1]), []);
+    assert_eq!(listed(&game, humvees[1]), []);
     assert_eq!(failed(&mut game), []);
 }
 

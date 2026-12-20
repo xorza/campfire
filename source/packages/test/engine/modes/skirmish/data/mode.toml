@@ -19,10 +19,24 @@ name = "team-player-3"
 [teams.neutral]
 name = "team-neutral"
 
+[teams.apart_1]
+name = "team-apart"
+
+[teams.apart_2]
+name = "team-apart"
+
+[teams.apart_3]
+name = "team-apart"
+
+[teams.apart_4]
+name = "team-apart"
+
 # What each player starts with, by its faction, as Zero Hour's skirmish gives it: a base its
 # center, turned to 90°, and its dozer on rings 1, 6 and 11 m off its rally, 2 m along +z, an
 # outpost its center alone.
 [params]
+# The teams apart a map's scripts give its teams.
+apart_teams = ["apart_1", "apart_2", "apart_3", "apart_4"]
 start_building_base = "center"
 start_units_base = ["dozer"]
 start_angle_base = "90"
@@ -149,6 +163,71 @@ params = { army = 30, gatherers = 3, guard = 400, sight = 5000, reach = 300, pla
 
 [modifiers.faction_outpost]
 
+# What each difficulty gives a person's units and an AI's on a map that declares its players; of
+# the easy level alone anything.
+[modifiers.solo_person_easy]
+stats = { life = { pct = "0.5" } }
+
+[modifiers.solo_person_normal]
+
+[modifiers.solo_person_hard]
+
+[modifiers.solo_ai_easy]
+stats = { life = { pct = "1" } }
+
+[modifiers.solo_ai_normal]
+
+[modifiers.solo_ai_hard]
+
+# The modifier a map's script holds a unit by.
+[modifiers.held]
+tags = ["held"]
+
+# Those of a train it holds, and of a train's car whose side it sets.
+[modifiers.train_held]
+tags = ["train_held"]
+
+[modifiers.evac_left]
+tags = ["evac_left"]
+
+[modifiers.evac_right]
+tags = ["evac_right"]
+
+[modifiers.frozen]
+tags = ["frozen"]
+
+[modifiers.power_paused]
+tags = ["power_paused"]
+
+# The modifiers of a map's panel flags, as the import declares them.
+[modifiers.script_disabled]
+tags = ["disabled"]
+
+[modifiers.script_unpowered]
+tags = ["disabled"]
+
+[modifiers.indestructible]
+tags = ["indestructible"]
+
+[modifiers.unselectable]
+tags = ["unselectable"]
+
+[modifiers.targetable]
+tags = ["targetable"]
+
+[modifiers.script_unstealthed]
+tags = ["script_unstealthed"]
+
+# The modifier of a vehicle no pilot drives, as the import declares it.
+[modifiers.unmanned]
+tags = ["unmanned"]
+
+[modifiers.flash]
+tags = ["flash"]
+
+[modifiers.flash_white]
+tags = ["flash_white"]
+
 [state.map_frame]
 type = "int"
 
@@ -173,6 +252,15 @@ type = "bool_list"
 [state.map_regards]
 type = "int_list"
 
+[state.map_teams_apart]
+type = "int_list"
+
+[state.map_override_pairs]
+type = "int_list"
+
+[state.map_override_regards]
+type = "int_list"
+
 [state.map_unit_ids]
 type = "int_list"
 
@@ -185,6 +273,9 @@ type = "int_list"
 [state.map_team_states]
 type = "int_list"
 
+[state.map_team_players]
+type = "int_list"
+
 [state.map_teams_created]
 type = "bool"
 
@@ -193,3 +284,72 @@ type = "int_list"
 
 [state.map_name_holders]
 type = "int_list"
+
+[state.map_listed]
+type = "bool_list"
+
+[state.map_sound_ends]
+type = "int_list"
+
+[state.map_music]
+type = "int"
+
+[state.map_music_from]
+type = "int"
+
+[state.map_camera_ends]
+type = "int_list"
+
+[state.map_frozen]
+type = "bool"
+
+[state.map_runs]
+type = "int_list"
+
+[state.map_tunnel_guards]
+type = "int_list"
+
+[state.map_bases]
+type = "int_list"
+
+[state.map_bases_off]
+type = "bool_list"
+
+[state.map_units_on]
+type = "bool_list"
+
+[state.map_ai_next]
+type = "int_list"
+
+[state.map_ai_timer]
+type = "int_list"
+
+[state.map_ai_seconds]
+type = "int_list"
+
+[state.map_ai_due]
+type = "int"
+
+[state.map_ai_queue]
+type = "int_list"
+
+[state.map_ai_trained]
+type = "int_list"
+
+[state.map_ai_priority]
+type = "int_list"
+
+[state.map_ai_checks]
+type = "int_list"
+
+[state.map_ai_skillsets]
+type = "int_list"
+
+[state.map_ai_points]
+type = "int_list"
+
+[state.map_priority_sets]
+type = "int_list"
+
+[state.map_priority_named]
+type = "bool_list"

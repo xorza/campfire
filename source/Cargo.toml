@@ -147,7 +147,6 @@ campfire-app-threads = { path = "crates/base/app-threads" }
 campfire-codec = { path = "crates/base/codec" }
 campfire-common = { path = "crates/base/common" }
 campfire-common-derive = { path = "crates/base/common-derive" }
-campfire-client = { path = "crates/apps/client" }
 campfire-import = { path = "crates/apps/import" }
 campfire-log = { path = "crates/base/log" }
 campfire-logging = { path = "crates/base/logging" }
@@ -195,7 +194,6 @@ campfire-threads = { path = "crates/base/threads" }
 campfire-vitals = { path = "crates/base/vitals" }
 campfire-test-packages = { path = "crates/test/test-packages" }
 campfire-verifier = { path = "crates/apps/verifier" }
-campfire-zero-hour-check = { path = "checks/zero-hour-check" }
 
 arrayvec = { version = "=0.7.9", default-features = false }
 async-lock = { version = "=3.5.0", default-features = false }
@@ -272,6 +270,7 @@ bevy_replicon = { git = "https://github.com/xorza/bevy_replicon", rev = "39ec0a2
 opt-level = 1
 debug = "line-tables-only"
 lto = "off"
+split-debuginfo = "unpacked"
 
 [profile.dev.package."*"]
 opt-level = 3

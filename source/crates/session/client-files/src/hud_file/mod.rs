@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::client_file::{ClientFile, ClientFormat};
 use crate::client_path;
+use crate::hud_file::caption_look::CaptionLook;
 use crate::hud_file::chat_entry::ChatEntry;
 use crate::hud_file::control_bar::ControlBar;
 use crate::hud_file::diplomacy_screen::DiplomacyScreen;
@@ -18,12 +19,12 @@ use crate::radius_decal::RadiusDecal;
 /// A mode's `client/hud.toml`: which units show their bars, how a hit shows, the command panel's
 /// grid, how a button shows the progress of its work, the minimap, the icon each level from 2
 /// shows beside its unit's bars, the power bar, the marks of tags, the idle workers' button, and
-/// the control bar its parts show in, the lines of its messages, where a player writes a line of
+/// the control bar its parts show in, the lines of its messages, its captions, where a player writes a line of
 /// chat, the diplomacy screen, what shows over a unit as its level rises, and the decal of the
 /// radius a guard's aim shows; a mode of no file, or
 /// a field the file does not give, shows every unit's bars, a ring for each hit, the default grid,
 /// a bar of progress, the default minimap, no level, no power bar, no button and no control bar,
-/// each part in its corner, no message, no chat, no diplomacy screen, nothing over a unit that
+/// each part in its corner, no message, no caption, no chat, no diplomacy screen, nothing over a unit that
 /// rises and no guard's radius (02-engine-core.md, Bars in screen space;
 /// 02-engine-core.md, The mode chooses its hit mark; 02-engine-core.md, A look places its buttons;
 /// 02-engine-core.md, A level shows its icon; 02-engine-core.md, The panel shows the power bar;
@@ -51,6 +52,8 @@ pub struct HudFile {
     pub control_bar: Option<ControlBar>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub messages: Option<MessageLines>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub captions: Option<CaptionLook>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat: Option<ChatEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -145,6 +148,7 @@ impl ClientFile for HudFile {
 
 pub(crate) mod attack_mark;
 pub(crate) mod beacon_pulse;
+pub(crate) mod caption_look;
 pub(crate) mod chat_entry;
 pub(crate) mod control_bar;
 pub(crate) mod diplomacy_screen;

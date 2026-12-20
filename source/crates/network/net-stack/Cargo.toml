@@ -64,7 +64,6 @@ campfire-net-channels = { workspace = true, features = ["internals"] }
 campfire-net-core.workspace = true
 campfire-net-emulator = { workspace = true, features = ["internals"] }
 campfire-net-payload = { workspace = true, features = ["internals"] }
-campfire-net-stack = { workspace = true, features = ["internals"] }
 campfire-threads = { workspace = true, features = ["internals"] }
 
 bevy_ecs = { workspace = true, features = ["std"] }

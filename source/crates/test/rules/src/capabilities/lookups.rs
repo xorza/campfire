@@ -16,7 +16,7 @@ const BOTS: &str = "crates/session/bots";
 /// Each runs in a script call, which resolves the names it is given once, as its arguments' types
 /// take them, in the load, which resolves the packages' names once, or as a bot starts. The test
 /// fails when a lookup appears and when one listed here is gone.
-const LOOKUPS: [(&str, &str); 163] = [
+const LOOKUPS: [(&str, &str); 170] = [
     // The load, each module's books by their builders.
     ("abilities/recharge_effect_data.rs", "try_named"),
     ("actions/action_book.rs", "named"),
@@ -34,6 +34,7 @@ const LOOKUPS: [(&str, &str); 163] = [
     ("actions/end_tethered_effect_data.rs", "try_named"),
     ("actions/listed_effect/effect_data.rs", "named"),
     ("actions/loaded_action.rs", "named"),
+    ("actions/player_bars.rs", "try_named"),
     ("actions/slot_claims.rs", "named"),
     ("actions/slot_kinds.rs", "named"),
     ("actions/replace_effect_data.rs", "try_named"),
@@ -96,6 +97,7 @@ const LOOKUPS: [(&str, &str); 163] = [
     ("navigation/deck_book.rs", "named"),
     ("navigation/footing.rs", "named"),
     ("navigation/navigation_books.rs", "named"),
+    ("navigation/rail/railcar_spec.rs", "try_named"),
     ("navigation/remains_data.rs", "named"),
     ("orders/beacon_book.rs", "type_named"),
     ("production/book_builders.rs", "named"),
@@ -155,8 +157,12 @@ const LOOKUPS: [(&str, &str); 163] = [
     ("bots/bot_script/bot_names.rs", "actions_named"),
     ("bots/bot_script/bot_names.rs", "named"),
     ("bots/bot_script/bot_names.rs", "try_named"),
-    // A bot's `ctx.cost`, a script call, the action it names by the action book's index.
-    ("bot/bot_call.rs", "actions_named"),
+    // `ctx.cost` and a bot's `ctx.aim`, script calls, the action each names by the action book's
+    // index.
+    ("actions/actions_column.rs", "actions_named"),
+    ("bot/bot_api.rs", "named"),
+    // A mode's order of a region, a script call, the region its marker names.
+    ("order/mode_refs.rs", "named"),
     // The load, and a filter a script names.
     ("names/filter.rs", "named"),
     ("names/match_names.rs", "named"),
@@ -168,6 +174,7 @@ const LOOKUPS: [(&str, &str); 163] = [
     // players' inputs.
     ("actions/slot_kind.rs", "named"),
     ("mode/bounty_book.rs", "try_named"),
+    ("mode/caption_id.rs", "named"),
     ("mode/choice_id.rs", "named"),
     ("mode/marker_tag.rs", "named"),
     ("mode/mode_api.rs", "loadout_ability_named"),
@@ -175,10 +182,12 @@ const LOOKUPS: [(&str, &str); 163] = [
     ("mode/mode_call.rs", "param_named"),
     ("mode/mode_core.rs", "named"),
     ("mode/mode_hooks.rs", "input_type_named"),
+    ("mode/mode_music_id.rs", "named"),
     ("mode/mode_schema.rs", "named"),
     ("mode/mode_script.rs", "named"),
     ("mode/mode_sound_id.rs", "named"),
     ("mode/roster.rs", "named"),
+    ("mode/tally_id.rs", "named"),
     ("mode/timer_id.rs", "named"),
     ("mode/type_income.rs", "try_named"),
     ("mode/victory.rs", "try_named"),

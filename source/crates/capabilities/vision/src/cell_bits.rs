@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use serde::{Deserialize, Serialize};
 
 /// Cells of a vision grid, by their places on it, a bit for each, 64 to a word; none before its
@@ -48,6 +50,19 @@ impl CellBits {
             *word |= more;
         }
         new
+    }
+
+    /// Holds each cell of `run` when `held`, else none of them; whether a cell changed.
+    pub(crate) fn put(&mut self, run: Range<usize>, held: bool) -> bool {
+        let mut changed = false;
+        for cell in run {
+            let bit = 1 << (cell % 64);
+            let word = &mut self.0[cell / 64];
+            let put = if held { *word | bit } else { *word & !bit };
+            changed |= put != *word;
+            *word = put;
+        }
+        changed
     }
 }
 

@@ -49,7 +49,6 @@ bevy_utils = { workspace = true, features = ["debug"] }
 
 [dev-dependencies]
 campfire-net-emulator = { workspace = true, features = ["internals"] }
-campfire-net-prediction = { workspace = true, features = ["internals"] }
 
 [lints]
 workspace = true

@@ -1,8 +1,8 @@
 use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
 
-use campfire_actions::{ChannelData, ChannelPaysData, CooldownHolder, SpawnScatter};
+use campfire_actions::{ChannelData, ChannelPaysData, SpawnScatter};
 use campfire_airfields::{AirfieldPlace, ApproachData, RunEdge, RunEnd, RunwayData};
-use campfire_client_files::{PanelButton, PanelPlace, PanelPlaces, PanelUpgrade};
+use campfire_client_files::{PanelButton, PanelCommand, PanelPlace, PanelPlaces, PanelUpgrade};
 use campfire_codec::Toml;
 use campfire_interaction::{EnterData, FireData, RiderCount, UseData};
 use campfire_math::Distance;
@@ -30,7 +30,6 @@ use crate::zero_hour::loss::hole_drop_cause::HoleDropCause;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::loss::variation_drop_cause::VariationDropCause;
 use crate::zero_hour::modifiers::imported_modifier::ImportedModifier;
-use crate::zero_hour::rules::zero_hour_rules::ZeroHourRules;
 use crate::zero_hour::samples::declared;
 use crate::zero_hour::stages::combat_import::CombatImport;
 use crate::zero_hour::stages::production_import::ability_cast::{
@@ -82,7 +81,7 @@ impl Produced {
             names: &mut names,
             stores: &mut stores,
         };
-        let import = ProductionImport::of(cx).unwrap();
+        let import = ProductionImport::of(cx, &BTreeSet::new()).unwrap();
         let types = names.typed_objects().into_iter().map(|typed| typed.name);
         Self {
             import,
@@ -835,7 +834,7 @@ fn a_dropped_button_leaves_no_type_text_or_science_and_a_button_twice_gives_its_
         names: &mut names,
         stores: &mut stores,
     };
-    let import = ProductionImport::of(cx).unwrap();
+    let import = ProductionImport::of(cx, &BTreeSet::new()).unwrap();
     let dropped = stores.losses.dropped(|loss| match loss {
         ImportLoss::Button(dropped) => Some(dropped),
         _ => None,
@@ -886,6 +885,143 @@ fn a_dropped_button_leaves_no_type_text_or_science_and_a_button_twice_gives_its_
     assert_eq!(made(), (None, jeep));
 }
 
+/// A button a map's script adds to a type's panel is an action of each type of its set, barred from
+/// every player and at its place, or, where the set holds a button there, at its first free place;
+/// one the set holds already adds nothing. What a script's button orders is each such type's, a
+/// train a bot's too, a build and a command no bot's, and the button at its place replaced; a
+/// button that made nothing and a type of no set order nothing.
+#[test]
+fn a_scripts_button_is_barred_on_each_type_of_its_set_and_orders_what_it_made() {
+    const SETS: &str = "CommandSet CenterSet\n 1 = Command_Jeep\n 3 = Command_Sell\nEnd\n\
+                        CommandSet DozerSet\n 2 = Command_Hut\nEnd\n";
+    const BUTTONS: &str = "\
+        CommandButton Command_Jeep\n Command = UNIT_BUILD\n Object = Jeep\nEnd\n\
+        CommandButton Command_Tank\n Command = UNIT_BUILD\n Object = Tank\nEnd\n\
+        CommandButton Command_Truck\n Command = UNIT_BUILD\n Object = Truck\nEnd\n\
+        CommandButton Command_Sell\n Command = SELL\nEnd\n\
+        CommandButton Command_Hut\n Command = DOZER_CONSTRUCT\n Object = Hut\nEnd\n";
+    const OBJECTS: &str = "\
+        Object Center\n CommandSet = CenterSet\n Behavior = ProductionUpdate M1\n End\nEnd\n\
+        Object Hut\n KindOf = STRUCTURE\n CommandSet = CenterSet\n\
+         Behavior = ProductionUpdate M1\n End\n Geometry = BOX\n GeometryMajorRadius = 10.0\n GeometryMinorRadius = 10.0\n\
+         GeometryHeight = 10.0\n BuildTime = 1.0\nEnd\n\
+        Object Dozer\n CommandSet = DozerSet\n Locomotor = SET_NORMAL TankTreads\nEnd\n\
+        Object Jeep\n Locomotor = SET_NORMAL TankTreads\n BuildTime = 1.0\nEnd\n\
+        Object Tank\n Locomotor = SET_NORMAL TankTreads\n BuildTime = 1.0\nEnd\n\
+        Object Truck\n Locomotor = SET_NORMAL TankTreads\n BuildTime = 1.0\nEnd\n";
+    let mut rules = ZeroHourRules {
+        ..ZeroHourRules::of_objects(ObjectIni::of(&[OBJECTS]))
+    };
+    rules.locomotors.read(LOCOMOTORS.as_bytes()).unwrap();
+    rules.sets.read(SETS.as_bytes()).unwrap();
+    rules.buttons.read(BUTTONS.as_bytes()).unwrap();
+    let mut names = ImportNames::default();
+    for object in ["Center", "Dozer"] {
+        let object = rules.objects.named(object).unwrap();
+        names.unit_type(object, &rules).unwrap();
+    }
+    let mut names = names.into_production();
+    let mut stores = Stores::default();
+    let cx = ProductionCx {
+        rules: &rules,
+        names: &mut names,
+        stores: &mut stores,
+    };
+    let button = |object: &str, button: &str, place| ScriptButton {
+        object: object.to_owned(),
+        button: button.to_owned(),
+        place,
+    };
+    let added = BTreeSet::from([
+        button("Center", "Command_Jeep", Some(5)),
+        button("Center", "Command_Tank", Some(3)),
+        button("Center", "Command_Truck", Some(9)),
+    ]);
+    let import = ProductionImport::of(cx, &added).unwrap();
+    let action = |name| PanelButton::Action(declared(name));
+    for building in ["center", "hut"].map(TypeName::named) {
+        let added = stores.additions.get(&building).unwrap();
+        let [jeep, tank, truck] = ["train_jeep", "train_tank", "train_truck"].map(declared);
+        assert_eq!(added.commands, [jeep, tank.clone(), truck.clone()]);
+        assert_eq!(added.barred, [tank, truck]);
+        let places: Vec<(u8, PanelButton)> = (import.panel.places[&building].iter())
+            .map(|placed| (placed.place.get(), placed.button.clone()))
+            .collect();
+        assert_eq!(
+            places,
+            [
+                (1, action("train_jeep")),
+                (3, PanelButton::Command(PanelCommand::Sell)),
+                (2, action("train_tank")),
+                (9, action("train_truck")),
+            ]
+        );
+    }
+    let dozer = stores.additions.get(&TypeName::named("dozer")).unwrap();
+    assert!(dozer.barred.is_empty());
+    let orders = |of: &ScriptButton| import.script_button(&rules, of);
+    let each = |gives: ButtonGives, bots| -> Vec<NamedOrder> {
+        let types = ["center", "hut"].map(declared);
+        (types.into_iter())
+            .map(|unit_type| NamedOrder {
+                unit_type,
+                gives: gives.clone(),
+                bots,
+            })
+            .collect()
+    };
+    let acts = |name: &str| ButtonGives::Action {
+        action: declared(name),
+    };
+    let sell = ButtonGives::Command {
+        command: UnitCommand::Sell,
+    };
+    assert_eq!(
+        orders(&button("Hut", "Command_Tank", Some(3))),
+        ButtonOrders {
+            orders: each(acts("train_tank"), true),
+            replaced: each(sell.clone(), false),
+        }
+    );
+    assert_eq!(
+        orders(&button("Center", "Command_Sell", None)),
+        ButtonOrders {
+            orders: each(sell, false),
+            replaced: Vec::new(),
+        }
+    );
+    let jeep = orders(&button("Center", "Command_Jeep", Some(1)));
+    assert_eq!(jeep.replaced, []);
+    assert_eq!(
+        orders(&button("Dozer", "Command_Hut", None)).orders,
+        [NamedOrder {
+            unit_type: declared("dozer"),
+            gives: acts("build_hut"),
+            bots: false,
+        }]
+    );
+    for nothing in [
+        button("Dozer", "Command_Jeep", None),
+        button("Jeep", "Command_Jeep", None),
+        button("Gone", "Command_Jeep", None),
+    ] {
+        assert_eq!(orders(&nothing), ButtonOrders::default());
+    }
+    // A script's press of a train is each such type's, at none; a sale, a build, and a button no
+    // set holds, though a script adds it, are none's.
+    let press = |name: &str| import.script_press(&rules, &ScriptPress::Button(name.to_owned()));
+    let trains = ["center", "hut"].map(|unit_type| PressedOrder {
+        unit_type: declared(unit_type),
+        gives: acts("train_jeep"),
+        takes: PressTakes::None,
+        power: None,
+    });
+    assert_eq!(press("Command_Jeep").orders, trains);
+    for nothing in ["Command_Sell", "Command_Hut", "Command_Tank", "Gone"] {
+        assert_eq!(press(nothing), PressedOrders::default(), "{nothing}");
+    }
+}
+
 /// A type a button makes whose name another object took stops the import, as a second object of
 /// a name does wherever a type is made.
 #[test]
@@ -912,7 +1048,7 @@ fn a_button_of_a_type_whose_name_another_object_took_stops_the_import() {
         names: &mut names,
         stores: &mut Stores::default(),
     };
-    let clash = ProductionImport::of(cx).unwrap_err();
+    let clash = ProductionImport::of(cx, &BTreeSet::new()).unwrap_err();
     let taken = NameClash {
         space: NameSpace::UnitType,
         first: "JEEP".to_owned(),
@@ -2144,7 +2280,7 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
             modifier: Some(declared("unmanned")),
         },
         spending: Spending::Kept,
-        kind: AbilityKind::Cast,
+        kind: AbilityKind::Shot,
     };
     let id = declared("snipe_sniper");
     let commands = produced
@@ -2157,6 +2293,18 @@ fn a_pilots_shot_is_a_cast_that_leaves_its_vehicle_unmanned_for_any_infantry_to_
         made: MadeSection::Ability(snipe),
     };
     assert_eq!(produced.import.actions[&id], expected);
+    // Loaded as its sniper comes, where a special power's cast charges; pressed at a unit alone.
+    assert!(!expected.keys.starts_cooling);
+    let press = ScriptPress::Button("Command_Snipe".to_owned());
+    assert_eq!(
+        produced.import.script_press(&rules, &press).orders,
+        [PressedOrder {
+            unit_type: declared("sniper"),
+            gives: ButtonGives::Action { action: id.clone() },
+            takes: PressTakes::Unit,
+            power: None,
+        }]
+    );
     let table = Toml::write(&produced.import.actions[&id].table());
     assert!(
         table.contains(
@@ -3352,6 +3500,35 @@ fn a_power_of_a_list_of_units_spawns_its_level_s_count_at_its_aim() {
     let produced = Produced::of(&rules, names, Additions::default());
     let import = &produced.import;
     let [ambush, drone] = [declared("power_ambush"), declared("power_drone")];
+    // A script fires the power, or presses its button, of either object at a point, at once, its
+    // cooldown its player's; a power that dropped its button is none's.
+    let pressed = ["center", "demo"].map(|unit_type| PressedOrder {
+        unit_type: declared(unit_type),
+        gives: ButtonGives::Action {
+            action: produced
+                .stores
+                .additions
+                .commands(&TypeName::named(unit_type))[0]
+                .clone(),
+        },
+        takes: PressTakes::Point,
+        power: Some(PressedPower {
+            at_once: true,
+            own: false,
+        }),
+    });
+    for press in [
+        ScriptPress::Power("Ambush".to_owned()),
+        ScriptPress::Button("Command_Ambush".to_owned()),
+    ] {
+        assert_eq!(
+            import.script_press(&rules, &press).orders,
+            pressed,
+            "{press:?}"
+        );
+    }
+    let pair = ScriptPress::Power("Pair".to_owned());
+    assert_eq!(import.script_press(&rules, &pair), PressedOrders::default());
     assert_eq!(
         produced
             .stores
@@ -3894,6 +4071,14 @@ fn a_cannons_power_is_a_cast_of_its_beam_which_its_building_drives() {
         names.unit_type(building, &rules).unwrap();
     }
     let produced = Produced::of(&rules, names, Additions::default());
+    let fired = ScriptPress::Power("Uplink".to_owned());
+    let fired = produced.import.script_press(&rules, &fired).orders;
+    let own = PressedPower {
+        at_once: true,
+        own: true,
+    };
+    assert_eq!(fired.len(), 3);
+    assert!(fired.iter().all(|press| press.power.as_ref() == Some(&own)));
     let id = declared("power_uplink");
     for building in ["uplink", "violet", "xray"] {
         let commands = produced
@@ -4276,7 +4461,7 @@ fn a_power_at_the_edge_is_a_cast_of_a_run_whose_drops_deliver_its_bombs() {
         names: &mut names,
         stores: &mut stores,
     };
-    let import = ProductionImport::of(cx).unwrap();
+    let import = ProductionImport::of(cx, &BTreeSet::new()).unwrap();
     let carpet = PowerNames::of("Carpet").unwrap();
     let levels = PowerNames::of("Levels").unwrap();
     let daisy = PowerNames::of("Daisy").unwrap();
@@ -4910,7 +5095,7 @@ fn a_gunship_power_is_a_cast_of_a_run_that_orbits_and_fires_its_howitzers_shell(
         names: &mut names,
         stores: &mut stores,
     };
-    let import = ProductionImport::of(cx).unwrap();
+    let import = ProductionImport::of(cx, &BTreeSet::new()).unwrap();
     let dropped = stores.losses.dropped(|loss| match loss {
         ImportLoss::Power(dropped) => Some(dropped),
         _ => None,

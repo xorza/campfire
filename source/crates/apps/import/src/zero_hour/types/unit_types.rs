@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use campfire_actions::TypeSlotsData;
+use campfire_actions::{TypeBarredData, TypeSlotsData};
 use campfire_areas::AreaData;
 use campfire_codec::{Toml, TomlTable, TomlValue};
 use campfire_common::DeclaredName;
@@ -52,13 +52,10 @@ impl ImportedTypes {
         self.types.contains_key(name)
     }
 
-    /// The crush's import: its action, when a type crushes.
+    /// The crush's import: the actions of its types that crush and that run on rails.
     pub(crate) fn crush(&self) -> CrushImport {
-        if self.types.values().any(ImportedType::crushes) {
-            CrushImport::held()
-        } else {
-            CrushImport::default()
-        }
+        let any = |of: fn(&ImportedType) -> bool| self.types.values().any(of);
+        CrushImport::of(any(ImportedType::crushes), any(ImportedType::rails))
     }
 
     /// The second lives of its types and the hurts of its movers, their modifiers, of `names`'
@@ -153,6 +150,7 @@ impl ImportedTypes {
             weapons: _,
             weapon_slots: _,
             commands: _,
+            barred,
             bones: _,
             helipad: _,
             airfield_bones: _,
@@ -198,6 +196,9 @@ impl ImportedTypes {
             detects: _,
             spies: _,
         } = added;
+        if !barred.is_empty() {
+            writer.section(&TypeBarredData(barred.clone()));
+        }
         if let Some(production) = production {
             writer.section(production);
         }

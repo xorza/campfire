@@ -22,6 +22,8 @@ pub(crate) enum ModuleClass {
     Minefield,
     SquishCollide,
     Topple,
+    /// A `RailroadBehavior`, whose object is a train's engine or car.
+    Railroad,
     /// A `FloatUpdate`, whose object's drawing rocks as it floats.
     Float,
     Poisoned,
@@ -244,6 +246,7 @@ impl ModuleClass {
         ("minefieldbehavior", Self::Minefield),
         ("squishcollide", Self::SquishCollide),
         ("toppleupdate", Self::Topple),
+        ("railroadbehavior", Self::Railroad),
         ("floatupdate", Self::Float),
         ("poisonedbehavior", Self::Poisoned),
         ("animationsteeringupdate", Self::Steering),

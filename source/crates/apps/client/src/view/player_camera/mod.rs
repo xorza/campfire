@@ -11,26 +11,31 @@ use bevy::ecs::system::{Commands, Local, Query, Res, ResMut, Single};
 use bevy::input::ButtonInput;
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::{MouseButton, MouseScrollUnit, MouseWheel};
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{Rect, Vec2, Vec3};
 use bevy::pbr::ScreenSpaceTransmission;
+use bevy::state::condition::in_state;
 use bevy::time::Time;
 use bevy::transform::components::Transform;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use campfire_host::ReportCamera;
-use campfire_sim::{Position, StableId, Unpredicted};
-use campfire_units::Owner;
+use campfire_sim::{MatchRate, Position, StableId, Unpredicted};
+use campfire_units::{Owner, PlayArea};
 
 use crate::input_map::{Act, ChordRow, InputMap};
+use crate::input_mode::InputMode;
 use crate::own_player::OwnPlayer;
 use crate::player_settings;
 use crate::view::camera_rig::{CameraRig, CameraTurn, ScreenPoint, Zoom};
 use crate::view::client_data::ClientLoad;
-use crate::view::float_num::FloatNum;
+use crate::view::float_num::{self, FloatNum};
 use crate::view::ground_heights::GroundHeights;
+use crate::view::homed::Homed;
 use crate::view::saved_views::SavedViews;
+use crate::view::scene_camera::SceneCamera;
 use crate::view::scene_lights::EXPOSURE;
 use crate::view::view_shake::ViewShake;
 use crate::view::view_systems::ViewSystems;
+use crate::view::view_tremor::ViewTremor;
 
 /// The player's camera, as its package's camera file and the key map move it: the scroll chords and
 /// the window's edges scroll it, the wheel and the zoom chords zoom it, the turn chords turn it, a
@@ -41,9 +46,9 @@ use crate::view::view_systems::ViewSystems;
 /// heightmap, or the origin, then over the player's first unit as the client first holds one, as
 /// Zero Hour starts its camera over the player's start, which a shrouded map's middle hides; or
 /// where a replayed report's camera stood, `start` (02-engine-core.md, The camera starts over the
-/// player's first unit). It stays over the heightmap. The window keeps the cursor within it while
-/// it has the focus, so the cursor reaches the edges that scroll, and lets it go when it loses the
-/// focus.
+/// player's first unit). A scene of the match's moves it too, until the player does. It stays over
+/// the match's play area on the heightmap. The window keeps the cursor within it while it has the focus, so the cursor
+/// reaches the edges that scroll, and lets it go when it loses the focus.
 #[derive(Debug)]
 pub(crate) struct PlayerCameraPlugin {
     pub(crate) start: Option<ReportCamera>,
@@ -53,11 +58,6 @@ pub(crate) struct PlayerCameraPlugin {
 /// opens a report).
 #[derive(Resource, Debug)]
 struct CameraStart(ReportCamera);
-
-/// Marks the camera put over the player's first unit, once, or standing where a replayed report's
-/// stood.
-#[derive(Resource, Debug)]
-struct Homed;
 
 /// The primary window and its cursor, in a frame the window changed.
 type FocusChanged<'w, 's> = Query<
@@ -77,13 +77,19 @@ impl Plugin for PlayerCameraPlugin {
             app.insert_resource(Homed);
         }
         app.init_resource::<SavedViews>();
+        app.init_resource::<SceneCamera>();
+        app.init_resource::<ViewTremor>();
         app.add_systems(Startup, Self::spawn);
         app.add_systems(
             Update,
             (
+                Self::keep_within,
                 Self::home.run_if(not(resource_exists::<Homed>)),
                 Self::views,
-                Self::steer,
+                Self::steer.run_if(not(in_state(InputMode::Off))),
+                SceneCamera::direct.run_if(resource_exists::<MatchRate>),
+                ViewTremor::play.run_if(resource_exists::<MatchRate>),
+                ViewTremor::step.run_if(resource_exists::<MatchRate>),
                 Self::place.run_if(Self::is_moved),
             )
                 .chain()
@@ -128,6 +134,18 @@ impl PlayerCameraPlugin {
             rig.transform(0.0),
         ));
         commands.insert_resource(rig);
+    }
+
+    /// Keeps the camera over the match's play area, as that changes
+    /// (03-game-scripting.md, A mode moves the play area).
+    fn keep_within(
+        area: Query<'_, '_, &PlayArea, (Changed<PlayArea>, Allow<Unpredicted>)>,
+        mut rig: ResMut<'_, CameraRig>,
+    ) {
+        if let Ok(area) = area.single() {
+            let Rect { min, max } = float_num::rect(area.bounds());
+            rig.keep_within([min, max]);
+        }
     }
 
     /// Puts the camera over the player's first unit, of the least stable id, as the client first
@@ -253,14 +271,21 @@ impl PlayerCameraPlugin {
     /// Whether the camera's place or field of view may differ from the rig's: the rig moved, or
     /// the window changed its size, not merely its cursor.
     fn is_moved(
-        (rig, shake): (Res<'_, CameraRig>, Option<Res<'_, ViewShake>>),
+        (rig, shake, tremor): (
+            Res<'_, CameraRig>,
+            Option<Res<'_, ViewShake>>,
+            Res<'_, ViewTremor>,
+        ),
         window: Option<Single<'_, '_, &Window, With<PrimaryWindow>>>,
         mut shown_size: Local<'_, Vec2>,
     ) -> bool {
         let size = window.map_or(Vec2::ZERO, |window| window.size());
         let resized = *shown_size != size;
         *shown_size = size;
-        rig.is_changed() || resized || shake.is_some_and(|shake| shake.is_changed())
+        rig.is_changed()
+            || resized
+            || tremor.is_changed()
+            || shake.is_some_and(|shake| shake.is_changed())
     }
 
     /// Keeps the cursor within the window while the window has the focus, and lets it go when
@@ -279,10 +304,15 @@ impl PlayerCameraPlugin {
     }
 
     /// Puts the camera where the rig says, its pivot on the ground, moved with its pivot by the
-    /// view's shake, in a mode of effects (02-engine-core.md, A shake is an effect's), and its
-    /// field of view on the window's shape.
+    /// view's shake, in a mode of effects (02-engine-core.md, A shake is an effect's), and turned by
+    /// its tremors, its field of view on the window's shape, and its far plane past the map's far
+    /// corner, a power of two, so it seldom moves.
     fn place(
-        (rig, shake): (Res<'_, CameraRig>, Option<Res<'_, ViewShake>>),
+        (rig, shake, tremor): (
+            Res<'_, CameraRig>,
+            Option<Res<'_, ViewShake>>,
+            Res<'_, ViewTremor>,
+        ),
         heights: Option<Res<'_, GroundHeights>>,
         window: Single<'_, '_, &Window, With<PrimaryWindow>>,
         camera: Single<'_, '_, (&mut Transform, &mut Projection), With<Camera3d>>,
@@ -297,18 +327,22 @@ impl PlayerCameraPlugin {
             let offset = shake.offset();
             placed.translation += Vec3::new(offset.x, 0.0, offset.y);
         }
+        placed.rotation *= tremor.rotation();
         if *transform != placed {
             *transform = placed;
         }
         let aspect = window.width() / window.height().max(1.0);
         let fov = rig.vertical_fov(aspect);
-        if let Projection::Perspective(PerspectiveProjection { fov: shown, .. }) = &*projection
-            && shown.to_bits() == fov.to_bits()
+        let least = PerspectiveProjection::default().far;
+        let far = rig.reach().max(least).log2().ceil().exp2();
+        if let Projection::Perspective(shown) = &*projection
+            && [shown.fov, shown.far].map(f32::to_bits) == [fov, far].map(f32::to_bits)
         {
             return;
         }
         *projection = Projection::Perspective(PerspectiveProjection {
             fov,
+            far,
             ..PerspectiveProjection::default()
         });
     }

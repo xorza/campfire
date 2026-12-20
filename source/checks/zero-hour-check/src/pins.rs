@@ -34,7 +34,7 @@ pub(crate) const ALLIANCE_MAP: &str = "tournament_tundra";
 /// The map the fence play plays, of chain-link fences.
 pub(crate) const FENCE_MAP: &str = "tournament_urban";
 
-/// The map the wall play plays, of fortress walls its scripts fell together.
+/// The map the wall play plays, of fortress walls it places indestructible.
 pub(crate) const WALL_MAP: &str = "fallen_empire";
 
 /// The lightning play's map, whose scripts flash and thunder in its rain.
@@ -43,8 +43,15 @@ pub(crate) const LIGHTNING_MAP: &str = "eastern_everglades";
 /// The dock play's map, whose scripts set its supply docks' values.
 pub(crate) const DOCK_MAP: &str = "tournament_desert";
 
-/// The sides play's map, the USA's first mission, of fourteen named sides.
-pub(crate) const SIDES_MAP: &str = "md_usa01";
+/// The map of the sides play and the mission play, the USA's first mission, of fourteen named
+/// sides.
+pub(crate) const MISSION_MAP: &str = "md_usa01";
+
+/// The map of the USA's second mission.
+pub(crate) const USA02_MAP: &str = "md_usa02";
+
+/// The map of the USA's third mission.
+pub(crate) const USA03_MAP: &str = "md_usa03";
 
 /// The ticks a second the plays run at.
 pub(crate) const HZ: u64 = 30;
@@ -295,8 +302,8 @@ pub(crate) struct BotBase {
 /// and the perks it held, its faction's among them (09-zero-hour.md, A bot buys its skill set), the
 /// most operations one think of its bots ran, which the mode's call limit bounds, the times a
 /// walker stood stuck 1 s, which crowds that yield keep few, its bots' drops, and the cells sent
-/// each bot's player (09-zero-hour.md, A bots' match that ends; 09-zero-hour.md, The bots' limits
-/// are measured).
+/// each bot's player (09-zero-hour.md, A bots' match that ends; 09-zero-hour.md, The scripts'
+/// limits are measured).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BotMatchEnd {
@@ -371,6 +378,7 @@ pub(crate) struct ProductionDropCounts {
     pub(crate) no_rally: u64,
     pub(crate) hidden: u64,
     pub(crate) no_sale: u64,
+    pub(crate) barred: u64,
 }
 
 /// The drops of progression's orders, by `ProgressionDropCause`.
@@ -404,9 +412,11 @@ pub(crate) struct DroppedCounts {
     pub(crate) path_full: u64,
     pub(crate) no_rule: u64,
     pub(crate) no_scan: u64,
+    pub(crate) no_region: u64,
     pub(crate) aim_only: u64,
     pub(crate) too_many_beacons: u64,
     pub(crate) no_beacon: u64,
+    pub(crate) barred: u64,
 }
 
 impl UnsentCounts {
@@ -450,9 +460,11 @@ impl DropCause for OrderDropCause {
             Self::PathFull => &mut counts.path_full,
             Self::NoRule => &mut counts.no_rule,
             Self::NoScan => &mut counts.no_scan,
+            Self::NoRegion => &mut counts.no_region,
             Self::AimOnly => &mut counts.aim_only,
             Self::TooManyBeacons => &mut counts.too_many_beacons,
             Self::NoBeacon => &mut counts.no_beacon,
+            Self::Barred => &mut counts.barred,
         };
         *counted += 1;
     }
@@ -469,6 +481,7 @@ impl DropCause for ProductionDropCause {
             Self::NoRally => &mut counts.no_rally,
             Self::Hidden => &mut counts.hidden,
             Self::NoSale => &mut counts.no_sale,
+            Self::Barred => &mut counts.barred,
         };
         *counted += 1;
     }
@@ -765,14 +778,12 @@ pub(crate) struct FenceSteps {
     pub(crate) crossed: bool,
 }
 
-/// The wall play's steps (09-zero-hour.md, A map's scripts run as its mode's; 09-zero-hour.md,
-/// The civilians' scripts run twice): the ticks from the wall's fall to the arch's that the
-/// scripts kill, none when it stands, and the life left of the wall they damage, none once it is
-/// gone.
+/// The wall play's steps (campaign.md, A placed unit's state is its params): the life left of the
+/// wall fired at, none once it is gone, and whether the arch beside it stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WallSteps {
-    pub(crate) arch_ticks: Option<u64>,
-    pub(crate) neighbour_life: Option<i64>,
+    pub(crate) wall_life: Option<i64>,
+    pub(crate) arch_stands: bool,
 }
 
 /// The lightning play's steps (09-zero-hour.md, A map's scripts run as its mode's): each volume
@@ -1207,7 +1218,7 @@ pub(crate) enum TechnicalWeapon {
     Rockets,
 }
 
-/// The garrison play's steps (04-capabilities/interaction.md, A free building takes its riders'
+/// The garrison play's steps (04-capabilities/interaction.md, A building takes its riders'
 /// side; 04-capabilities/combat.md, A container's modifier holds on its riders;
 /// 04-capabilities/interaction.md, A container's fall hurts its riders): its ticks; whether the
 /// building turned its Rebels' player's; whether the Ranger took their fire before it fired;
@@ -1314,6 +1325,49 @@ pub(crate) struct SidesSteps {
     pub(crate) units: BTreeMap<String, usize>,
     pub(crate) neutral: usize,
     pub(crate) regards: BTreeMap<String, Relation>,
+    pub(crate) opening: MissionOpening,
+}
+
+/// How a mission play went (campaign.md, A mission ends by its scripts): the time of each of its
+/// steps in ms of the match, in its order, the first when the intro gave the person the input
+/// and the last when the scripts gave the person the victory.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct MissionSteps(Vec<MissionStep>);
+
+/// A step of a mission play, named by the play, and its time in ms of the match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MissionStep {
+    pub(crate) step: String,
+    pub(crate) ms: u64,
+}
+
+impl MissionSteps {
+    /// Appends `step`, reached at `ms`.
+    pub(crate) fn push(&mut self, step: &str, ms: u64) {
+        self.0.push(MissionStep {
+            step: step.to_owned(),
+            ms,
+        });
+    }
+}
+
+/// What a mission's scripts play and show in its opening, in order: its speeches, its other sounds,
+/// the pieces of music it sets, `silence` for none, the captions it shows, how many marks it makes
+/// on the minimap (campaign.md, The campaign's cues are named by the mode once), how many times it
+/// shakes the view (03-game-scripting.md, A script shakes the view), and how many changes it makes
+/// to the camera (campaign.md, A scene's camera is converted to meters and degrees).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MissionOpening {
+    pub(crate) speeches: Vec<String>,
+    pub(crate) sounds: Vec<String>,
+    pub(crate) music: Vec<String>,
+    pub(crate) captions: Vec<String>,
+    pub(crate) marks: usize,
+    pub(crate) shakes: usize,
+    pub(crate) camera: u64,
 }
 
 /// How GLA's tunnel guard played: how many rode its tunnels as America's army set out, the ms
@@ -1716,14 +1770,14 @@ pub(crate) struct PanelCounts {
 }
 
 /// How many layouts the end's screens draw, how many windows they hold, how many of them show a
-/// text of the package's, how many rows the score screen fills and how many factions' icons its
-/// rows show, and how many windows of every layout the import drops or draws in part for each
-/// cause, in the order of `WindowDropCause::ALL` (09-zero-hour.md, A layout converts what the
-/// client draws).
+/// text of the package's, how many rows the score screen fills, how many factions' icons its rows
+/// show, how many sides it sums a mission's players by, and how many windows of every layout the
+/// import drops or draws in part for each cause, in the order of `WindowDropCause::ALL`
+/// (09-zero-hour.md, A layout converts what the client draws).
 #[derive(Debug, Display, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[display(
     "{layouts} layouts, {windows} windows, {labels} labels, {rows} rows, {icons} icons, \
-     dropped {:?}",
+     {sides} sides, dropped {:?}",
     dropped
 )]
 #[serde(deny_unknown_fields)]
@@ -1733,6 +1787,7 @@ pub(crate) struct EndCounts {
     pub(crate) labels: usize,
     pub(crate) rows: usize,
     pub(crate) icons: usize,
+    pub(crate) sides: usize,
     pub(crate) dropped: CauseCounts<{ WindowDropCause::ALL.len() }>,
 }
 
@@ -2062,14 +2117,11 @@ impl FenceSteps {
 }
 
 impl WallSteps {
-    /// The play's measures: the arch falls in the wall's tick, as the scripts run after the
-    /// tick's deaths (09-zero-hour.md, A map's scripts see a death in its tick), and the wall
-    /// past, of a fortress wall's 2000, took 600 of each of the two runs of the civilian list:
-    /// 2000 - 2 * 600 = 800.
+    /// The play's measures: the wall keeps a fortress wall's 2000, and its arch stands.
     pub(crate) const fn expected() -> Self {
         Self {
-            arch_ticks: Some(0),
-            neighbour_life: Some(800),
+            wall_life: Some(2000),
+            arch_stands: true,
         }
     }
 }

@@ -63,3 +63,14 @@ fn milliseconds_become_whole_ticks_up_or_down() {
         )
     );
 }
+
+#[test]
+fn ticks_last_their_whole_time() {
+    // 60 ticks at 30 Hz are 2 s, though each rounds to 33 333 333 ns; 8 are 266 666 666.6, down.
+    let rate = MatchRate::new(NonZeroU32::new(30).unwrap());
+    assert_eq!(rate.lasts(Ticks::ZERO), Duration::ZERO);
+    assert_eq!(rate.lasts(Ticks::new(60)), Duration::from_secs(2));
+    assert_eq!(rate.lasts(Ticks::new(8)), Duration::from_nanos(266_666_666));
+    // `Ticks::LIMIT` is past what a `Duration` of nanoseconds in a `u64` counts.
+    assert_eq!(rate.lasts(Ticks::LIMIT), Duration::MAX);
+}

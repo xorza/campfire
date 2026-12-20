@@ -2,7 +2,6 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use bevy_ecs::world::World;
-use campfire_actions::ActionBook;
 use campfire_capabilities::{BotCall, OnBotThink, ThinkInput};
 use campfire_common::{DeclaredName, PlayerSlot, Tick, Ticks};
 use campfire_mode::{ModeParam, ModeWorld};
@@ -109,12 +108,11 @@ impl ThinkingBot {
         };
         {
             let ctx = world.non_send::<Ctx>().clone();
-            let actions = world.resource::<ActionBook>().clone();
             let mut frame = ctx.frame();
             let call = frame
                 .extension_mut::<BotCall>()
                 .expect("a match that runs scripts holds a bot's call");
-            call.ready(&self.params, self.data.as_ref(), &actions);
+            call.ready(&self.params, self.data.as_ref());
             view.get(world)
                 .facts(player_slot, now, &mut buffers.owned, call.facts_mut());
         }

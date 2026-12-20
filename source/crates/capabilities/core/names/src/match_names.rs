@@ -150,13 +150,20 @@ impl MatchNames {
             .is_none_or(|teams| teams.of(player_slot) == Some(team))
     }
 
-    /// Whether `allegiance` is one of the match's: a team of the mode's, and an owner who plays
-    /// for it.
+    /// Whether a unit of `player_slot` may stand on `team`, as `Teams::fields` says; any may before
+    /// a mode sets the teams.
+    pub fn fields(&self, player_slot: PlayerSlot, team: Team) -> bool {
+        self.teams()
+            .is_none_or(|teams| teams.fields(player_slot, team))
+    }
+
+    /// Whether `allegiance` is one of the match's: a team of the mode's, and an owner whose units
+    /// may stand on it.
     pub fn has_allegiance(&self, allegiance: Allegiance) -> bool {
         self.has_team(allegiance.team)
             && allegiance
                 .owner
-                .is_none_or(|player_slot| self.plays_for(player_slot, allegiance.team))
+                .is_none_or(|player_slot| self.fields(player_slot, allegiance.team))
     }
 
     /// Whether a player's `resources` amounts make one of each resource the mode declares; any do

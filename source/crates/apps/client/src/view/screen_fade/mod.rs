@@ -31,15 +31,16 @@ pub(crate) struct ScreenFadePlugin;
 
 /// The fade the client shows: the tick of the client's it first held the match's fade in, from
 /// which it steps it, as the client sees the fade a while after the server set it, so it shows
-/// the whole of a short one.
+/// the whole of a short one; and whether it drew any the last frame.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
-struct ShownFade {
+pub(crate) struct ShownFade {
     begun: Tick,
+    drawn: bool,
 }
 
 /// A pass of the fade's: the second draws only a saturating fade's.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-struct FadePass {
+pub(crate) struct FadePass {
     second: bool,
 }
 
@@ -57,7 +58,10 @@ impl Plugin for ScreenFadePlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "fade.wesl");
         app.add_plugins(UiMaterialPlugin::<FadeMaterial>::default());
-        app.insert_resource(ShownFade { begun: Tick::ZERO });
+        app.insert_resource(ShownFade {
+            begun: Tick::ZERO,
+            drawn: false,
+        });
         app.add_systems(Startup, Self::spawn);
         app.add_systems(Update, Self::draw.after(ViewSystems));
     }
@@ -86,7 +90,7 @@ impl ScreenFadePlugin {
 
     /// Draws the match's fade at the client's tick, from the tick it first held it in: each pass
     /// shows its look, or hides of none; a pass whose look stays as it was is left as it was.
-    fn draw(
+    pub(crate) fn draw(
         (tick, fades): (
             Res<'_, SimTick>,
             Query<'_, '_, Ref<'_, MatchFade>, Allow<Unpredicted>>,
@@ -101,6 +105,7 @@ impl ScreenFadePlugin {
             shown.begun = now;
         }
         let look = fade.and_then(|fade| FadeLook::of(&fade, shown.begun, now));
+        shown.drawn = look.is_some();
         for (pass, node, mut visibility) in &mut passes {
             let look = look.filter(|look| !pass.second || look.blend == FadeBlend::Saturate);
             let Some(look) = look else {
@@ -115,6 +120,13 @@ impl ScreenFadePlugin {
                 *held = material;
             }
         }
+    }
+}
+
+impl ShownFade {
+    /// Whether the match's fade is drawn over the world.
+    pub(crate) const fn is_drawn(self) -> bool {
+        self.drawn
     }
 }
 

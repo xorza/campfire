@@ -21,6 +21,8 @@ fn a_sound_file_gives_its_volumes_listener_zoom_playlists_and_announcer_and_refu
         zoom = { near = 130.0, far = 425.0, boost = 0.2 }
 
         promoted = "unitpromoted"
+        typed = "click"
+        mode_music = { end_usa = { file = "client/music/end_usa.mp3", volume = 0.75 } }
         [music]
         choice = "faction"
         playlists = { america = ["client/music/usa_01.mp3", "client/music/silence60.mp3"] }
@@ -73,6 +75,14 @@ fn a_sound_file_gives_its_volumes_listener_zoom_playlists_and_announcer_and_refu
                 )]),
             }),
             promoted: Some(name("unitpromoted")),
+            mode_music: BTreeMap::from([(
+                name("end_usa"),
+                ModeMusic {
+                    file: path("client/music/end_usa.mp3"),
+                    volume: 0.75,
+                }
+            )]),
+            typed: Some(name("click")),
             announcer: Some(Announcer {
                 choice: name("faction"),
                 announcements: vec![
@@ -107,7 +117,7 @@ fn a_sound_file_gives_its_volumes_listener_zoom_playlists_and_announcer_and_refu
     assert_eq!(empty.volumes.positional, 1.0);
 
     // A volume past 1, a listener's share past 1 or a height below 0, a zoom whose far is not
-    // past its near, a playlist of no track, an announcement of a test of no action, of a voice
+    // past its near, a playlist of no track, music of a volume past 1, an announcement of a test of no action, of a voice
     // of no sound or of priority 0, and 65 announcements are refused.
     let refused = |from: &str, to: &str| {
         let text = text.replacen(from, to, 1);
@@ -122,6 +132,8 @@ fn a_sound_file_gives_its_volumes_listener_zoom_playlists_and_announcer_and_refu
         "[]",
     );
     assert!(silent.contains("`america`"), "{silent}");
+    let loud = refused("volume = 0.75", "volume = 1.5");
+    assert!(loud.contains("`end_usa`"), "{loud}");
     assert!(refused("speech = 0.7", "speech = 1.5").contains("volume"));
     assert!(refused("[\"power_nuke\"]", "[]").contains("announcement at 1 tests nothing"));
     let voiceless = refused("[\"evausa_lowpower\"]", "[]");

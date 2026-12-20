@@ -1,9 +1,13 @@
 use campfire_capabilities::Order;
-use campfire_harness::{FixedMatch, FixedSession};
+use campfire_harness::{FixedMatch, FixedSession, MatchUnits};
+use campfire_math::Num;
 use campfire_mode::InputType;
+use campfire_orders::{OrdersDirective, Waypoints};
 use campfire_package::{LoadProblem, ModePackages, ScriptProblem};
 use campfire_script::{ApiError, FailureKind, MemoryRefusal};
+use campfire_sim::SimWorld;
 use campfire_test_packages::{Edit, PackageTree, TestMode};
+use campfire_units::{Destination, GroundPoint};
 use campfire_visibility::DataKind;
 
 use super::*;
@@ -461,4 +465,63 @@ fn on_bot_think(ctx) {
     let _ = fixed.send(0, Tick::new(0), &Order::payload(&first.sent));
     fixed.step();
     assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 0);
+}
+
+#[test]
+fn a_unit_between_the_points_of_its_path_stands_not_idle() {
+    // The hero walks to (2, 0) with a waypoint at (4, 0) after it. Once it stands at (2, 0), its
+    // destination reached and its path's point left, the think finds it busy, as its path takes
+    // the point the tick after; once it stands at (4, 0), its path done, the think finds it idle
+    // (03-game-scripting.md, A unit of a standing order is not idle).
+    let script = "
+fn on_bot_think(ctx) {
+    let hero = ctx.own_units(ctx.params.hero);
+    if ctx.is_idle(hero[0]) {
+        ctx.order(hero, #{ orders: #{ move: #{ to: [5, 5] } } });
+    }
+}
+";
+    let tree = proving(script);
+    let (packages, mut fixed) = (
+        tree.packages(),
+        FixedSession::new(tree.packages(), 2).start(),
+    );
+    let hero = MatchUnits::of(fixed.game()).hero(0);
+    let to = |x| GroundPoint {
+        x: Num::int(x),
+        z: Num::ZERO,
+    };
+    let orders = [
+        Order::one(hero, OrdersDirective::Move { to: to(2) }),
+        Order::one(hero, OrdersDirective::Waypoint { to: to(4) }),
+    ];
+    let next = fixed.next_tick();
+    let _ = fixed.send(0, next, &Order::payload(&orders));
+    // The destination and the path's points left, as the hero holds them.
+    let walk = |fixed: &FixedMatch| {
+        let world = fixed.game();
+        let entity = world.entity_of(hero).unwrap();
+        let goal = world.get::<Destination>(entity).unwrap().goal();
+        let left = world
+            .get::<Waypoints>(entity)
+            .unwrap()
+            .path()
+            .map(<[_]>::len);
+        (goal.is_some(), left)
+    };
+    let mut between = false;
+    for _ in 0..600 {
+        fixed.step();
+        match walk(&fixed) {
+            (false, Some(1)) => {
+                between = true;
+                assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 0);
+            }
+            (false, None) => break,
+            _ => (),
+        }
+    }
+    assert!(between);
+    assert_eq!(walk(&fixed), (false, None));
+    assert_eq!(think(&packages, &mut fixed, 100_000).unwrap().sent.len(), 1);
 }

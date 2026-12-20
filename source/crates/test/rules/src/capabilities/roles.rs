@@ -19,8 +19,9 @@ const ROLES: [(&str, &str, &str); 3] = [
 const API_ROLE: (&str, &str) = ("Api", "api");
 
 /// The types that hold a role but are named for what they are: the core's script API, which spans
-/// `units`, `scripts` and `players`.
-const ROLE_EXCEPTIONS: [&str; 1] = ["CoreApi"];
+/// `units`, `scripts` and `players`; and the changes of `orders` to its sets of target priorities,
+/// apart from its effect, an order, as an effect's kind is its type's.
+const ROLE_EXCEPTIONS: [&str; 2] = ["CoreApi", "PriorityEffect"];
 
 /// A type that holds a role: its name, the suffix of its role, and its file's.
 #[derive(Debug)]

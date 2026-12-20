@@ -142,6 +142,7 @@ fn a_side_keeps_its_scripts_its_groups_and_its_teams() {
             },
             executes_actions_on_create: false,
             recruitable: true,
+            home: "Base".to_owned(),
             aggressiveness: 2,
             initial_idle_frames: 60,
             destroyed_threshold: 0.5,

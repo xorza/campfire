@@ -2,8 +2,8 @@ use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::query::{Allow, Has, Without};
 use bevy_ecs::system::{Query, Res, SystemParam};
 use campfire_actions::{
-    ActionBook, ActionCheck, ActionKind, ActionSlots, ActionTarget, Aim, Caster, CheckRank,
-    PlayerCooldowns, Purse, SlotAim, SlotTimes, StartChecked, UseGroup,
+    ActionBook, ActionCheck, ActionKind, ActionSlots, ActionTarget, Aim, BarredOrder, Caster,
+    CheckRank, PlayerBars, PlayerCooldowns, Purse, SlotAim, SlotTimes, StartChecked, UseGroup,
 };
 use campfire_common::Tick;
 use campfire_players::{PlayerResources, PlayerRows};
@@ -31,6 +31,7 @@ pub struct StartChecks<'w, 's> {
     resources: PlayerRows<'w, 's, PlayerResources>,
     modifiers: PlayerRows<'w, 's, PlayerModifiers>,
     cooldowns: PlayerRows<'w, 's, PlayerCooldowns>,
+    bars: PlayerRows<'w, 's, PlayerBars>,
     life: Option<Res<'w, PoolBook>>,
     units: Query<
         'w,
@@ -62,9 +63,10 @@ impl StartChecks<'_, '_> {
     /// train with supply room under its player's cap and, at a place, a free place, a research its
     /// modifier neither held nor queued, and a train, a research or a build its player meeting its
     /// `requires`. A build's place, a cast's point and a cast's unit are their orders', which this
-    /// tests not, so a cast at a unit may start when it is ready but for its target. False for any
-    /// other action, a unit that is gone, and a train, a research or a build in a match with no
-    /// production or before its first tick, whose holdings count no unit yet.
+    /// tests not, so a cast at a unit may start when it is ready but for its target. False for an
+    /// action its player is barred from, any other action, a unit that is gone, and a train, a
+    /// research or a build in a match with no production or before its first tick, whose holdings
+    /// count no unit yet.
     pub fn may_start(&self, id: StableId, slot: u8, now: Tick) -> bool {
         let Some(entity) = self.index.get(id) else {
             return false;
@@ -75,7 +77,14 @@ impl StartChecks<'_, '_> {
             return false;
         };
         let held = slots.slot(slot).and_then(|held| held.action);
-        let Some(action) = held.and_then(|action| self.actions.get(action)) else {
+        let barred = |action| {
+            let bars = self.bars.of(owner);
+            bars.is_some_and(|bars| bars.bars(unit_type, BarredOrder::Action(action)))
+        };
+        let Some(action) = held
+            .filter(|&action| !barred(action))
+            .and_then(|action| self.actions.get(action))
+        else {
             return false;
         };
         let target = match action.kind {

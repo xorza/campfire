@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 use super::*;
+use crate::zero_hour::format::mp3::samples::mp3;
 use crate::zero_hour::format::wav::samples::wav;
 use crate::zero_hour::loss::import_loss::ImportLoss;
 use crate::zero_hour::samples::declared;
@@ -66,6 +67,16 @@ End
 MusicTrack Game_USA_02
   Filename = USA_02.mp3
 End
+MusicTrack Score
+  Filename = usa_01.mp3
+  Volume = 80
+End
+MusicTrack Lost
+  Filename = lost.mp3
+End
+MusicTrack Wrong
+  Filename = wrong.mp3
+End
 MusicTrack Game_Silent
   Filename = Silence60.mp3
 End
@@ -91,9 +102,10 @@ fn archives() -> BTreeMap<ArchivePath, Vec<u8>> {
         ("data\\audio\\sounds\\iransea.wav", pcm.clone()),
         ("data\\audio\\sounds\\vengine.wav", pcm.clone()),
         ("data\\audio\\sounds\\vengstart.wav", pcm.clone()),
-        ("data\\audio\\tracks\\usa_01.mp3", b"ID3 one".to_vec()),
-        ("data\\audio\\tracks\\usa_02.mp3", b"ID3 two".to_vec()),
-        ("data\\audio\\tracks\\silence60.mp3", b"ID3 hush".to_vec()),
+        ("data\\audio\\tracks\\usa_01.mp3", mp3(100)),
+        ("data\\audio\\tracks\\wrong.mp3", b"no MP3".to_vec()),
+        ("data\\audio\\tracks\\usa_02.mp3", mp3(50)),
+        ("data\\audio\\tracks\\silence60.mp3", mp3(10)),
         ("data\\audio\\speech\\english\\eupower.wav", pcm),
     ]
     .into_iter()
@@ -266,7 +278,7 @@ fn an_event_converts_once_its_files_read_once_its_language_first_and_adpcm_decod
         written[&path("client/sounds/iranweaa.wav")],
         archives()[&ArchivePath::of("data\\audio\\sounds\\english\\iranweaa.wav")]
     );
-    assert_eq!(written[&path("client/music/usa_02.mp3")], b"ID3 two");
+    assert_eq!(written[&path("client/music/usa_02.mp3")], mp3(50));
     let dropped = |name: &str, cause| ImportLoss::Sound(Dropped::of(name, cause));
     assert_eq!(
         losses.finish(),
@@ -362,8 +374,90 @@ fn voices_take_the_made_units_create_first_and_the_settings_make_the_sound_file(
             }),
             music: None,
             promoted: Some(name("rangervoiceselect")),
+            mode_music: BTreeMap::new(),
+            typed: None,
             announcer: None,
         }
+    );
+}
+
+#[test]
+fn a_scripts_music_and_a_captions_letter_join_the_sound_file_and_a_play_is_its_files_long() {
+    let mut audio = AudioIni::default();
+    audio.read(AUDIO.as_bytes()).unwrap();
+    audio
+        .read(
+            b"AudioEvent MilitarySubtitlesTyping\n  Sounds = click\nEnd\n\
+              AudioEvent Whole\n  Attack = start\n  Sounds = body click\n  Decay = stop\nEnd\n",
+        )
+        .unwrap();
+    // At 1000 samples a second, a sample a millisecond: 20, 300, 5 and 40 ms.
+    let long = |count: usize| wav([1, 1, 2, 16], 1000, None, &vec![0; count * 2]);
+    let mut held = archives();
+    for (stem, count) in [("start", 20), ("body", 300), ("click", 5), ("stop", 40)] {
+        let path = ArchivePath::of(&format!("data\\audio\\sounds\\{stem}.wav"));
+        held.insert(path, long(count));
+    }
+    let mut written = Vec::new();
+    let mut losses = LossLog::default();
+    let mut sounds = SoundImport::new(
+        &audio,
+        None,
+        |path: &ArchivePath| Ok(held.get(path).cloned()),
+        |path: &PackagePath, _: &[u8]| {
+            written.push(path.as_str().to_owned());
+            Ok(())
+        },
+    );
+    // The attack, the first file and the decay: 20 + 300 + 40.
+    let whole = sounds.event("Whole", &mut losses).unwrap().unwrap();
+    assert_eq!(sounds.millis(&whole), 360);
+    // A track of 100 frames of 1152 samples at 44.1 kHz, 2612 ms, at its volume of 80 %; a track
+    // the playlists read is read once; and one of no block, of no file and of no MP3 are lost.
+    let mut music = |name: &str| sounds.mode_music(name, &mut losses).unwrap();
+    let made = |name: &str, ms| {
+        Some(NamedMusic {
+            music: declared(name),
+            ms,
+        })
+    };
+    assert_eq!(music("Score"), made("score", 2612));
+    assert_eq!(music("Game_USA_01"), made("game_usa_01", 2612));
+    for lost in ["Nothing", "Lost", "Wrong"] {
+        assert_eq!(music(lost), None);
+    }
+    let file = sounds.sound_file(None, None, &mut losses).unwrap();
+    assert_eq!(file.typed, Some(declared("militarysubtitlestyping")));
+    let piece = |volume| ModeMusic {
+        file: PackagePath::parse("client/music/usa_01.mp3").unwrap(),
+        volume,
+    };
+    assert_eq!(
+        file.mode_music,
+        BTreeMap::from([
+            (declared("game_usa_01"), piece(0.0)),
+            (declared("score"), piece(0.8))
+        ])
+    );
+    drop(sounds);
+    assert_eq!(
+        written,
+        [
+            "client/sounds/body.wav",
+            "client/sounds/click.wav",
+            "client/sounds/start.wav",
+            "client/sounds/stop.wav",
+            "client/music/usa_01.mp3",
+        ]
+    );
+    let dropped = |name: &str, cause| ImportLoss::Sound(Dropped::of(name, cause));
+    assert_eq!(
+        losses.finish(),
+        [
+            dropped("Nothing", SoundDropCause::NoEvent),
+            dropped("Lost", SoundDropCause::NoFile),
+            dropped("Wrong", SoundDropCause::Encoding),
+        ]
     );
 }
 

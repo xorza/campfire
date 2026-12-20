@@ -337,6 +337,14 @@ impl ActionSlots {
         first.then(|| u8::try_from(at).expect("a slot's index fits u8"))
     }
 
+    /// The first slot that holds `action`, learned or not; none for an action it does not hold.
+    pub fn slot_of(&self, action: ActionId) -> Option<u8> {
+        let mut slots = self.indexed();
+        slots
+            .find(|&(_, slot)| slot.action == Some(action))
+            .map(|(at, _)| at)
+    }
+
     pub fn slot(&self, slot: u8) -> Option<ActionSlot> {
         self.slots.get(usize::from(slot)).copied()
     }

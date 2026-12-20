@@ -41,13 +41,12 @@ fn a_units_tags_take_their_properties_from_the_modes_data() {
     let tower = types.load(TypeScope::Mode, origin, &tower).unwrap();
     let data = |blocks: &[Block], detects, immune: &[&str]| TagData {
         blocks: blocks.to_vec(),
-        hidden: false,
         detects,
-        cleared: false,
         immune: immune
             .iter()
             .map(|&name| DeclaredName::new(name).unwrap())
             .collect(),
+        ..TagData::default()
     };
     let stun = [Block::Move, Block::Attack, Block::Cast, Block::Use];
     let data = BTreeMap::from(

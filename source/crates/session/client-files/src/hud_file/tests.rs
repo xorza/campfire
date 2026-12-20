@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::num::{NonZeroU8, NonZeroU32};
+use std::num::{NonZeroU8, NonZeroU16, NonZeroU32};
 
 use campfire_codec::Toml;
 use campfire_common::DeclaredName;
@@ -14,6 +14,7 @@ use crate::hud_file::diplomacy_screen::{DiplomacyRow, PickTexts, StateText};
 use crate::hud_file::panel_grid::{ButtonLook, GridCell};
 use crate::hud_file::radar_mark::{RadarMark, RadarSpin};
 use crate::hud_file::tag_icon::TagIcon;
+use crate::hud_file::tag_mark::MarkTint;
 use crate::keys_file::Key;
 use crate::panel_place::PanelCommand;
 use crate::pixel_rect::PixelRect;
@@ -33,6 +34,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         idle_workers: IdleWorkers::Hidden,
         control_bar: None,
         messages: None,
+        captions: None,
         chat: None,
         diplomacy: None,
         promotion: None,
@@ -141,7 +143,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     plain.control_bar.as_mut().unwrap().shortcuts.clear();
     assert!(!Toml::write(&plain).contains("shortcuts"));
     assert_eq!(Toml::parse::<HudFile>(&Toml::write(&plain)).unwrap(), plain);
-    // The chat's lines and its entry; none writes nothing.
+    // The chat's lines, the captions and the chat's entry; none writes nothing.
     let text = r#"
         [messages]
         at = [10, 10]
@@ -149,6 +151,15 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         most = 6
         life_ms = 75000
         fade_ms = 400
+        [captions]
+        at = ["0.25", "0.5"]
+        points = 12
+        color = [255, 255, 255, 255]
+        lines = 4
+        letters_per_min = 900
+        delay_ms = 750
+        blink_ms = 333
+        fade_ms = 2533
         [chat]
         layout = "in_game_chat"
         entry = "text_entry_chat"
@@ -166,6 +177,17 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         fade_ms: 400,
     };
     assert_eq!(chatty.messages, Some(lines));
+    let captions = CaptionLook {
+        at: [Num::ONE / Num::int(4), Num::ONE / Num::int(2)],
+        points: count(12),
+        color: [255; 4],
+        lines: count(4),
+        letters_per_min: NonZeroU16::new(900).unwrap(),
+        delay_ms: 750,
+        blink_ms: NonZeroU32::new(333).unwrap(),
+        fade_ms: 2533,
+    };
+    assert_eq!(chatty.captions, Some(captions));
     let entry = ChatEntry {
         layout: name("in_game_chat"),
         entry: name("text_entry_chat"),
@@ -179,6 +201,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         chatty
     );
     assert!(!Toml::write(&selected).contains("messages"));
+    assert!(!Toml::write(&selected).contains("captions"));
     assert!(!Toml::write(&selected).contains("chat"));
     // The diplomacy screen, its sides' texts by the values of its choice; one of no sides writes
     // none, and none writes nothing.
@@ -250,13 +273,13 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
         selected
     );
     // A disabled unit's mark: −0.5 over 1 s, stilling clips; a mark stills none by default.
-    let text =
-        "[[tag_marks]]\ntag = \"disabled\"\ntint = [\"-0.5\", \"-0.5\", \"-0.5\"]\nfade_ms = 1000";
+    let text = "[[tag_marks]]\ntag = \"disabled\"\ntint = { color = [\"-0.5\", \"-0.5\", \"-0.5\"] }\nfade_ms = 1000";
     let marked = Toml::parse::<HudFile>(text).unwrap();
     let mark = TagMark {
         tag: DeclaredName::new("disabled").unwrap(),
-        tint: [-Num::HALF; 3],
+        tint: MarkTint::Color([-Num::HALF; 3]),
         fade_ms: 1000,
+        blink_ms: None,
         stills: false,
         icon: None,
     };
@@ -279,6 +302,16 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     assert_eq!(
         Toml::parse::<HudFile>(&Toml::write(&stilling)).unwrap(),
         stilling
+    );
+    // One of the color its unit wears, which blinks each half second.
+    let text = "[[tag_marks]]\ntag = \"flash\"\ntint = \"worn\"\nfade_ms = 133\nblink_ms = 500";
+    let blinking = Toml::parse::<HudFile>(text).unwrap();
+    let flash = &blinking.tag_marks[0];
+    assert_eq!(flash.tint, MarkTint::Worn);
+    assert_eq!(flash.blink_ms, NonZeroU32::new(500));
+    assert_eq!(
+        Toml::parse::<HudFile>(&Toml::write(&blinking)).unwrap(),
+        blinking
     );
     // A rise's mark of the icon, shown 4 s, fading over its last 1, rising 15 a second, drawn at
     // 1.3 pixels for each of its own; a fade past its show and a scale of none are refused.
@@ -333,7 +366,7 @@ fn a_hud_shows_every_unit_s_bars_and_hits_unless_its_file_says_otherwise() {
     );
     assert_eq!(
         refusal("rings = \"all\""),
-        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `chat`, `diplomacy`, `promotion`, `guard_cursor`"
+        "unknown field `rings`, expected one of `bars`, `hit_mark`, `panel`, `progress`, `minimap`, `level_icons`, `power_bar`, `tag_marks`, `idle_workers`, `control_bar`, `messages`, `captions`, `chat`, `diplomacy`, `promotion`, `guard_cursor`"
     );
 }
 

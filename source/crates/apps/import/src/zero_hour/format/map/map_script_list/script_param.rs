@@ -78,6 +78,10 @@ impl ParamType {
     /// `NOT_EQUAL`).
     pub(crate) const COMPARISONS: [&str; 6] = ["<", "<=", "==", ">=", ">", "!="];
 
+    /// What a player may do of a science, in the order of their numbers
+    /// (`ScienceAvailabilityNames`).
+    pub(crate) const SCIENCE_AVAILABILITIES: [&str; 3] = ["Available", "Disabled", "Hidden"];
+
     /// Every type, by its number in a file.
     const ALL: [Self; 52] = [
         Self::Int,
@@ -144,6 +148,26 @@ impl ParamType {
 }
 
 impl ScriptParam {
+    /// The list and the type that `params`, of a call that puts a type in a list or takes one from
+    /// it, name; none of other parameters.
+    pub(crate) fn listing(params: &[Self]) -> Option<(&str, &str)> {
+        match params {
+            [
+                Self::Value {
+                    kind: ParamType::ObjectTypeList,
+                    text: list,
+                    ..
+                },
+                Self::Value {
+                    kind: ParamType::ObjectType,
+                    text: of_type,
+                    ..
+                },
+            ] => Some((list, of_type)),
+            _ => None,
+        }
+    }
+
     /// The parameter at the front of `body`: its type, then a point of three reals for
     /// `Coord3D`, and an integer, a real and a text for every other type, as the game writes
     /// them; the names the game changed since, as `Fundamentalist` to `GLA`, stay as written.

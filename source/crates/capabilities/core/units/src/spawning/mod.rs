@@ -9,5 +9,6 @@ pub(crate) mod spawn_callbacks;
 pub(crate) mod spawn_of;
 pub(crate) mod spawn_point;
 pub(crate) mod spawner;
+pub(crate) mod type_lifespan;
 pub(crate) mod variation;
 pub(crate) mod variations;

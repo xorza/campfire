@@ -120,6 +120,17 @@ Object Chapel
     ContainMax = 10
   End
 End
+Object Boxcar
+  KindOf = TRANSPORT
+  Geometry = BOX
+  GeometryMajorRadius = 40.0
+  GeometryMinorRadius = 4.0
+  Behavior = RailroadBehavior ModuleTag_02
+  End
+  Behavior = GarrisonContain ModuleTag_03
+    ContainMax = 8
+  End
+End
 Object Bunker
   KindOf = STRUCTURE FS_BASE_DEFENSE GARRISONABLE_UNTIL_DESTROYED
   Behavior = GarrisonContain ModuleTag_03
@@ -409,6 +420,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         .map(|x| ExitPathData {
             start: [Num::int(x), Num::int(-1)],
             end: [Num::int(x), Num::int(2)],
+            when: None,
         })
         .collect();
     assert_eq!(
@@ -667,6 +679,20 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
             ..bunker
         }
     );
+    // A train's car of 80 by 8 lets its riders out by four paths on each side, while it holds the
+    // side's tag: at 30 and 10 either way along it, from 5 beside its middle, 1 off it, to 40. Its
+    // left is the game's north, the engine's −z.
+    let path = |x: i64, side: i64, tag: &str| ExitPathData {
+        start: point(x, 5 * side),
+        end: point(x, 40 * side),
+        when: Some(TagFilterData::new([FilterTag {
+            name: DeclaredName::new(tag).unwrap(),
+            negated: false,
+        }])),
+    };
+    let sides = [("evac_left", -1), ("evac_right", 1)];
+    let paths = sides.map(|(tag, side)| [-30, 10, -10, 30].map(|x| path(x, side, tag)));
+    assert_eq!(enter("boxcar").exit_paths, paths.concat());
     // Each other module, and each container no tag of the mode can say who rides, goes: the clinic,
     // which heals in no time; the bomber, which takes no unit that rides; the locked, which takes
     // no ally; the empty, of no room; the odd, of a rider kind no tag says, the wreck's. The fire
@@ -701,6 +727,7 @@ fn transports_and_garrisons_convert_to_their_entries_and_riders_to_their_sizes()
         converted,
         [
             "bike",
+            "boxcar",
             "bunker",
             "chapel",
             "chinook",

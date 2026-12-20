@@ -1,3 +1,4 @@
+use campfire_sim::SimWorld;
 use campfire_units::{AudienceOwner, UnitState};
 
 use super::*;
@@ -130,5 +131,29 @@ fn on_input(ctx, player, name, value) {
     assert_eq!(
         Mode::failures(&mut game),
         [FailureKind::Api(ApiError::Unspawned)]
+    );
+}
+
+#[test]
+fn a_type_of_a_lifespan_ends_each_units_life_but_one_spawned_with_its_own() {
+    // The test mode runs 10 ticks a second, so 250 ms are 3 ticks: a unit that spawns before a
+    // tick lives through it and the two after. One given a life of one tick lives through it alone.
+    let mut set = mode_packages("");
+    let brief = "\n[units.brief]\ntags = [\"grunt\"]\nlifespan = { ms = 250 }\n";
+    set.edit(UNITS, Edit::Append(brief));
+    let mut game = started(&set, ScriptLimits::ROOMY).unwrap();
+    let now = game.resource::<SimTick>().start();
+    let brief = Spawn::named(&game, "brief", (0, 0, 0)).place(&mut game);
+    let briefer = Spawn::named(&game, "brief", (0, 0, 0))
+        .parts(Lifespan::until(now.after(Ticks::new(1))))
+        .place(&mut game);
+    let mut alive = Vec::new();
+    for _ in 0..4 {
+        alive.push([brief, briefer].map(|id| game.entity_of(id).is_some()));
+        game.step();
+    }
+    assert_eq!(
+        alive,
+        [[true, true], [true, false], [true, false], [false, false]]
     );
 }

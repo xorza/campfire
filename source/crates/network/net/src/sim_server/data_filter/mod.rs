@@ -125,6 +125,8 @@ filtered_kinds! {
     PlayerCooldownsKind: PlayerCooldowns;
     /// A container's riders.
     RidersKind: Riders;
+    /// What a player may not order of its units.
+    PlayerBarsKind: PlayerBars;
 }
 
 /// The types of `K`'s kind in the state lists of every capability of the release, as one scope,

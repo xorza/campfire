@@ -73,7 +73,7 @@ pub use crate::fog::Fog;
 pub use crate::grid_data::{BrushData, GridData};
 pub use crate::grid_looks::GridLooks;
 pub use crate::refused_reveals::RefusedReveals;
-pub use crate::reveals::{Reveal, Reveals};
+pub use crate::reveals::{Reveal, RevealArea, Reveals};
 pub use crate::seeing::Seeing;
 pub use crate::seen_cells::SeenCells;
 pub use crate::seen_targets::SeenTargets;
@@ -232,8 +232,8 @@ pub mod internals {
     use campfire_script::{ActionCast, Budget, CallError, CallStart, Ctx, ScriptHost, ScriptRole};
     use campfire_sim::internals::SimWorldInternals;
     use campfire_sim::{SimTick, StableId};
-    use campfire_units::{SeenBy, UnitsWorld};
-    use campfire_values::{ActionId, PackageIndex, Rank, Team, TeamSet};
+    use campfire_units::UnitsWorld;
+    use campfire_values::{ActionId, PackageIndex, Rank, TeamSet};
 
     use crate::Vision;
     use crate::brush_map::BrushMap;
@@ -332,7 +332,7 @@ pub mod internals {
             ms: i64,
         ) -> Result<(), FailureKind> {
             let call = format!("ctx.reveal(at.position, {radius}, {ms})");
-            Self::run_reveals(world, actor, at, &call)
+            Self::run(world, actor, at, &call)
         }
 
         /// Runs `ctx.reveal(at.position, 1, 100)` `times` times in one call of `actor`'s, then
@@ -344,11 +344,12 @@ pub mod internals {
             times: u32,
         ) -> Result<(), FailureKind> {
             let call = format!("for nth in 0..{times} {{ ctx.reveal(at.position, 1, 100); }}");
-            Self::run_reveals(world, Some(actor), at, &call)
+            Self::run(world, Some(actor), at, &call)
         }
 
-        /// Runs `body`, a script's statements over `ctx` and `at`, as `reveal` runs its call.
-        fn run_reveals(
+        /// Runs `body`, a script's statements over `ctx` and the unit `at`, as `reveal` runs its
+        /// call.
+        pub fn run(
             world: &mut World,
             actor: Option<StableId>,
             at: StableId,
@@ -387,8 +388,8 @@ pub mod internals {
 
         pub fn seen_by(world: &World, id: StableId) -> TeamSet {
             let relations = world.relations();
-            let parts = (world.try_part::<SeenBy>(id), world.try_part::<Team>(id));
-            VisionColumn::seen_by(parts, relations)
+            let (seen, team) = (world.try_part(id), world.try_part(id));
+            VisionColumn::seen_by(seen, team, relations)
         }
     }
 }

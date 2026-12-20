@@ -8,7 +8,7 @@ fn ground(width: usize, samples: Vec<u8>, flip: bool) -> (MapHeights, Vec<Ground
         width,
         depth,
         border: 0,
-        boundary: None,
+        boundaries: Vec::new(),
         samples,
     };
     let quad = GroundQuad {

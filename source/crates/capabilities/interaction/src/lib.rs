@@ -11,8 +11,8 @@ use campfire_declarations::{ById, Declarations, InstallCx, Module, ModuleSystems
 use campfire_sim::{Breach, Capability, EntityIndex, SimEdgeSystems, SimSystems, StableId};
 use campfire_stats::StatsSystems;
 use campfire_units::{
-    BodyUnit, FiringRiders, LeaveCallbacks, SpawnCallbacks, StealthRider, UnitEntity, UnitGrid,
-    UnitsSystems,
+    BodyUnit, FiringRiders, LeaveCallbacks, RiderTypes, SpawnCallbacks, StealthRider, UnitEntity,
+    UnitGrid, UnitsSystems,
 };
 use campfire_values::{EngineTag, TagProperties, UnitType};
 
@@ -59,8 +59,10 @@ pub use crate::enter_action_data::EnterActionData;
 pub use crate::enter_data::{
     ChangeData, EnterData, ExitPathData, FireData, PayloadData, RiderCount, WorkData,
 };
-pub use crate::enter_spec::{EnterSpec, FireSpec, RiderChange, RiderPayload, RiderWork};
-pub use crate::error::{EnterError, InsideError, PickupError, UseError};
+pub use crate::enter_spec::{
+    EnterSpec, ExitPathSpec, FireSpec, RiderChange, RiderPayload, RiderWork,
+};
+pub use crate::error::{EnterError, InsideError, InteractionRefusal, PickupError, UseError};
 pub use crate::fire_point::FirePoint;
 pub use crate::interaction_api::InteractionApi;
 pub use crate::interaction_column::InteractionColumn;
@@ -256,6 +258,10 @@ impl Module for Interaction {
             let spec = at.of_type::<EnterSpec>()?;
             (spec.fire != FireSpec::None).then(FiringRiders::default)
         });
+        d.component::<RiderTypes>();
+        d.part::<BodyUnit, RiderTypes>(|at| {
+            at.of_type::<EnterSpec>().map(|_| RiderTypes::default())
+        });
         d.component::<Pickup>();
         d.part::<UnitEntity, Pickup>(|at| at.of_type::<PickupSpec>().map(|_| Pickup));
         d.component::<Boarding>();
@@ -327,6 +333,7 @@ impl Module for Interaction {
             (
                 Containers::lead.run_if(any_with_component::<StealthRider>),
                 Containers::muster.run_if(any_with_component::<FiringRiders>),
+                Containers::list_types,
             ),
         );
     }

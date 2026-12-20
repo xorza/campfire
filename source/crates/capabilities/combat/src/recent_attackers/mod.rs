@@ -1,34 +1,37 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use campfire_common::{PlayerSlot, Ticks};
+use campfire_common::Ticks;
+use campfire_names::MatchNames;
 use campfire_sim::{EntityIndex, SimComponent, StableId};
 use campfire_states::{NotSent, Replication};
 use campfire_units::UnitEntity;
+use campfire_values::{NameId, UnitType};
 use campfire_visibility::DataKind;
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::last_damage::LastDamage;
 use crate::recent_attack::RecentAttack;
 
-/// Who struck a unit, and the last tick each did, by stable id, and the player whose side dealt
-/// the last damage it took. An attacker that no longer exists, and a strike older than the mode
+/// Who struck a unit, and the last tick each did, by stable id, and who dealt the last damage it
+/// took. An attacker that no longer exists, and a strike older than the mode
 /// remembers one, is forgotten as a new attacker comes, so the list never holds more than the
 /// units that lived, or that struck within that time, since then (04-capabilities/combat.md, A
 /// mode may bound how long a strike is remembered); each reader skips those gone. The last damage's
-/// player is kept once its source is gone (04-capabilities/combat.md, A unit keeps whose damage
-/// was last).
+/// player and unit type are kept once its source is gone (04-capabilities/combat.md, A unit keeps
+/// whose damage was last).
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct RecentAttackers {
     attacks: Vec<RecentAttack>,
-    last: Option<PlayerSlot>,
+    last: LastDamage,
 }
 
 /// `RecentAttackers` as a snapshot holds it, before its order is checked.
 #[derive(Debug, Deserialize)]
 struct Decoded {
     attacks: Vec<RecentAttack>,
-    last: Option<PlayerSlot>,
+    last: LastDamage,
 }
 
 impl RecentAttackers {
@@ -36,16 +39,14 @@ impl RecentAttackers {
         self.attacks.iter().copied()
     }
 
-    /// The player whose side dealt the last damage the unit took, none before any or when that
-    /// damage was of no player's side.
-    pub const fn last(&self) -> Option<PlayerSlot> {
+    /// Who dealt the last damage the unit took, no one before any.
+    pub const fn last(&self) -> LastDamage {
         self.last
     }
 
-    /// Records that the unit took damage dealt for the side of `owner`, none for a side of no
-    /// player or no side.
-    pub const fn take_damage(&mut self, owner: Option<PlayerSlot>) {
-        self.last = owner;
+    /// Records that the unit took damage dealt by `last`.
+    pub const fn take_damage(&mut self, last: LastDamage) {
+        self.last = last;
     }
 
     /// Records `strike`, of a source `index` holds. A new attacker first makes it forget each
@@ -78,11 +79,11 @@ impl RecentAttackers {
             .binary_search_by_key(&source, |attack| attack.source)
     }
 
-    /// Forgets every attacker and the last damage's player, as the unit comes back, and keeps the
+    /// Forgets every attacker and who dealt the last damage, as the unit comes back, and keeps the
     /// buffer.
     pub fn clear(&mut self) {
         self.attacks.clear();
-        self.last = None;
+        self.last = LastDamage::default();
     }
 }
 
@@ -103,9 +104,10 @@ impl SimComponent for RecentAttackers {
     type Host = UnitEntity;
 
     // Each attacker may be gone, which every reader allows, and its decode keeps each tick
-    // within the limit.
-    fn check(&self, _: &World, _: Entity) -> bool {
-        true
+    // within the limit; the last damage's unit type is the match's, as its name is read.
+    fn check(&self, world: &World, _: Entity) -> bool {
+        let types = world.resource::<MatchNames>().count::<UnitType>();
+        (self.last.unit_type).is_none_or(|unit_type| unit_type.index() < types)
     }
 }
 

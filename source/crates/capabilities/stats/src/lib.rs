@@ -521,18 +521,26 @@ impl Stats {
     /// Restores `amount` of unit `id`'s `pool`, unscaled, when the unit lives: it is not dead, and
     /// its life, if it has one, is above zero, as a unit with no life lives until it dies.
     pub fn restore(world: &mut World, id: StableId, pool: PoolId, amount: Num) {
+        if amount > Num::ZERO {
+            Self::with_living_pools(world, id, |pools| pools.add(pool, amount));
+        }
+    }
+
+    /// Runs `change` on unit `id`'s pools, when it lives, as `restore` says.
+    pub(crate) fn with_living_pools(
+        world: &mut World,
+        id: StableId,
+        change: impl FnOnce(&mut PoolMetersMut<'_>),
+    ) {
         let Some(entity) = world.entity_of(id) else {
             return;
         };
-        if amount <= Num::ZERO {
-            return;
-        }
         let life = world.life_pool();
         let mut unit = world.entity_mut(entity);
         if let Ok(pools) = unit.get_components_mut::<UnitPools>()
             && pools.lives()
         {
-            pools.of(life).add(pool, amount);
+            change(&mut pools.of(life));
         }
     }
 

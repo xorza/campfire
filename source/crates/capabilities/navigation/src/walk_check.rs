@@ -69,6 +69,7 @@ impl WalkCheck<'_> {
             .map(|placed| {
                 let opening = BodyOpening {
                     trampled: placed.trampled,
+                    raised: self.decks.raises(placed.position.y),
                     surface: None,
                 };
                 IndexedBody {

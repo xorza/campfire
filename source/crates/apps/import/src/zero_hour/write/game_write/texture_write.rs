@@ -4,6 +4,7 @@ use bevy_math::UVec2;
 use campfire_package_disk::PackageWriter;
 use campfire_values::PackagePath;
 
+use crate::texture::sky_cube::SkyCube;
 use crate::texture::texture_file::TextureFile;
 use crate::texture::texture_kind::TextureKind;
 use crate::texture::tga_file::TgaAlpha;
@@ -109,6 +110,22 @@ impl<'r> TextureWrite<'r> {
             }
         }
         Ok(())
+    }
+
+    /// The cube of the sky of the pictures at `paths`, as `SkyCube::of` takes them; none of pictures
+    /// no cube holds.
+    pub(super) fn sky(&self, paths: &[ArchivePath; 5]) -> Result<Option<SkyCube>, ZeroHourError> {
+        let files =
+            (paths.iter().map(|path| self.install.read(path))).collect::<Result<Vec<_>, _>>()?;
+        let mut pictures = Vec::with_capacity(files.len());
+        for (path, bytes) in paths.iter().zip(&files) {
+            let TextureFile::Dds(picture) = Self::read(path, bytes)? else {
+                return Ok(None);
+            };
+            pictures.push(picture);
+        }
+        let pictures = pictures.try_into().expect("a sky's five pictures");
+        Ok(SkyCube::of(&pictures))
     }
 
     /// Where each texture of `drawn` goes in the package, each once; an error for two that go to

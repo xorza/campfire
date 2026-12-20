@@ -9,14 +9,18 @@ use crate::zero_hour::format::ini::radius_cursor_type::RadiusCursorType;
 /// What the import reads of Zero Hour's `InGameUI.ini` files, as `InGameUI`'s field parse table
 /// reads them: `MessagePosition`, where the messages' column starts on the screen;
 /// `MessagePointSize`, their font's points; and `MessageDelayMS`, how long each shows before it
-/// fades, below 0 none, as `InGameUI::validate` clamps it; each `InGameUI`'s constructor's until a
-/// file sets it; and the decal of each radius cursor whose block a file gives, a block read again
+/// fades, below 0 none, as `InGameUI::validate` clamps it; `MilitaryCaptionPosition`,
+/// `MilitaryCaptionPointSize` and `MilitaryCaptionColor`, where the mission's captions stand, their
+/// points and their color; each `InGameUI`'s constructor's until a file sets it; and the decal of each radius cursor whose block a file gives, a block read again
 /// setting its fields over those read before.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct InGameUiIni {
     pub(crate) message_at: [u16; 2],
     pub(crate) message_points: NonZeroU8,
     pub(crate) message_delay_ms: u32,
+    pub(crate) caption_at: [u16; 2],
+    pub(crate) caption_points: NonZeroU8,
+    pub(crate) caption_color: [u8; 4],
     pub(crate) cursors: BTreeMap<RadiusCursorType, IniDecal>,
 }
 
@@ -26,6 +30,9 @@ impl Default for InGameUiIni {
             message_at: [10, 10],
             message_points: NonZeroU8::new(10).expect("10 is not 0"),
             message_delay_ms: 5000,
+            caption_at: [10, 380],
+            caption_points: NonZeroU8::new(12).expect("12 is not 0"),
+            caption_color: [200, 200, 30, 255],
             cursors: BTreeMap::new(),
         }
     }
@@ -66,17 +73,31 @@ impl InGameUiIni {
                 (Within::Ui, word) if word.ends_with("radiuscursor") => {
                     Within::Cursor(RadiusCursorType::of_block(word))
                 }
-                (Within::Ui, "messageposition") => {
+                (Within::Ui, word @ ("messageposition" | "militarycaptionposition")) => {
                     let [x, y] = line.int_coord(["X", "Y"])?;
                     let pixel = |at: i32| u16::try_from(at).map_err(|_| range());
-                    self.message_at = [pixel(x)?, pixel(y)?];
+                    let at = if word == "messageposition" {
+                        &mut self.message_at
+                    } else {
+                        &mut self.caption_at
+                    };
+                    *at = [pixel(x)?, pixel(y)?];
                     Within::Ui
                 }
-                (Within::Ui, "messagepointsize") => {
-                    self.message_points = u8::try_from(line.int()?)
+                (Within::Ui, word @ ("messagepointsize" | "militarycaptionpointsize")) => {
+                    let points = if word == "messagepointsize" {
+                        &mut self.message_points
+                    } else {
+                        &mut self.caption_points
+                    };
+                    *points = u8::try_from(line.int()?)
                         .ok()
                         .and_then(NonZeroU8::new)
                         .ok_or_else(range)?;
+                    Within::Ui
+                }
+                (Within::Ui, "militarycaptioncolor") => {
+                    self.caption_color = line.color_int()?;
                     Within::Ui
                 }
                 (Within::Ui, "messagedelayms") => {
@@ -100,7 +121,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_in_game_ui_block_gives_the_messages_place_size_and_delay() {
+    fn the_in_game_ui_block_gives_the_messages_and_the_captions_looks() {
         // The constructor's until a file sets them; the retail file's 10, 10, 10 points and its
         // 75000 ms, a radius cursor's block holding its decal's fields alone, and one of no type
         // passed over; a delay below 0 shows none.
@@ -110,19 +131,27 @@ mod tests {
             message_at: [10, 10],
             message_points: points(10),
             message_delay_ms: 5000,
+            caption_at: [10, 380],
+            caption_points: points(12),
+            caption_color: [200, 200, 30, 255],
             cursors: BTreeMap::new(),
         };
         assert_eq!(ini, constructed);
         let text = b"InGameUI\n  MessagePosition = X:12 Y:30\n  \
                      AmbushRadiusCursor\n    MessagePointSize = 3\n    Texture = SCCAmbush\n  End\n  \
                      ToyRadiusCursor\n    Texture = Toy\n  End\n  \
-                     MessagePointSize = 11\n  MessageDelayMS = 75000\n  MaxSelectionSize = 0\n\
+                     MessagePointSize = 11\n  MessageDelayMS = 75000\n  MaxSelectionSize = 0\n  \
+                     MilitaryCaptionPosition = X:20 Y:340\n  MilitaryCaptionPointSize = 13\n  \
+                     MilitaryCaptionColor = R:255 G:254 B:253 A:252\n\
                      End\n";
         ini.read(text).unwrap();
         let read = InGameUiIni {
             message_at: [12, 30],
             message_points: points(11),
             message_delay_ms: 75000,
+            caption_at: [20, 340],
+            caption_points: points(13),
+            caption_color: [255, 254, 253, 252],
             cursors: BTreeMap::from([(
                 RadiusCursorType::Ambush,
                 IniDecal {
@@ -138,6 +167,9 @@ mod tests {
             "MessagePosition = X:-1 Y:10",
             "MessagePointSize = 0",
             "MessagePointSize = 256",
+            "MilitaryCaptionPosition = X:1 Y:-1",
+            "MilitaryCaptionPointSize = 0",
+            "MilitaryCaptionColor = R:256 G:0 B:0",
         ] {
             let text = format!("InGameUI\n  {wrong}\nEnd\n");
             assert_eq!(ini.read(text.as_bytes()), Err(IniError::Range { line: 2 }));

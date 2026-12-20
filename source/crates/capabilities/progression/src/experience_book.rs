@@ -21,6 +21,7 @@ use crate::experience::Experience;
 use crate::experience_data::{ExperienceData, ExperienceTo, Gives, ModeExperienceData};
 use crate::experience_grant::ExperienceGrant;
 use crate::level_ups::LevelUps;
+use crate::player_experience::PlayerExperience;
 use crate::tracks::track_book::TrackBook;
 use crate::tracks::track_data::TrackHolder;
 
@@ -322,6 +323,9 @@ impl ExperienceShare {
             amount,
         } in &*players
         {
+            let held = world.get::<PlayerExperience>(player);
+            let held = held.expect("a player of a player track holds its experience");
+            let amount = held.scaled(amount);
             LevelUps::grant_player(world, player, track, amount);
         }
     }

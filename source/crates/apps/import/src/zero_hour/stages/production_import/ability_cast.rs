@@ -27,12 +27,14 @@ pub(crate) struct AbilityCast {
     pub(crate) kind: AbilityKind,
 }
 
-/// The action kind of an ability's action: a cast its unit's command runs, or the use of an object
-/// a user's use slot runs at it (09-zero-hour.md, A pilot's death leaves its vehicle
-/// to any infantry).
+/// What an ability's action is: a special power's cast its unit's command runs, which charges as its
+/// unit comes, a weapon's one shot its command fires, a cast too, loaded as its unit comes, or the
+/// use of an object a user's use slot runs at it (09-zero-hour.md, A pilot's death leaves its
+/// vehicle to any infantry).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AbilityKind {
     Cast,
+    Shot,
     Use,
 }
 
@@ -352,7 +354,7 @@ impl AbilityCast {
                 let delivery = ProjectileDeliveryData::one(bomb.clone());
                 keys.table_delivering(&CastData {}, &delivery)
             }
-            (AbilityKind::Cast, _) => keys.table(&CastData {}),
+            (AbilityKind::Cast | AbilityKind::Shot, _) => keys.table(&CastData {}),
             (AbilityKind::Use, _) => keys.table(&UseActionData {}),
         };
         let mut list = self.effect.list();

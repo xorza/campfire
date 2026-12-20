@@ -4,7 +4,7 @@ use campfire_actions::{ActionProgress, AttackAim, LaunchId};
 use campfire_capabilities::{Match, Release};
 use campfire_codec::{Binary, BinaryError};
 use campfire_combat::internals::Armed;
-use campfire_combat::{Combat, OnDeath, ROLL_STREAM, RecentAttack, RecentAttackers};
+use campfire_combat::{Combat, LastDamage, OnDeath, ROLL_STREAM, RecentAttack, RecentAttackers};
 use campfire_common::{PlayerSlot, SegmentSeed, Tick};
 use campfire_declarations::ById;
 use campfire_declarations::internals::BookLoad;
@@ -517,7 +517,8 @@ fn a_projectile_that_outlives_its_source_kills_with_no_killer() {
     // strike in tick 12, 30 damage each, the lower id's first. The first shooter despawns in tick
     // 5, as a dead creep does, so its strike has no source that exists: the second one's strike
     // kills, and it alone is the killer's. Were the second shooter gone too, no one would be. The
-    // shooters are players 1 and 2's, and the last damage player 2's, gone or not.
+    // shooters are players 1 and 2's, and the last damage player 2's, gone or not, and of their
+    // type when the second lives.
     for second_goes in [false, true] {
         let mut game = volley_match();
         let volley = Volley::place(&mut game);
@@ -570,7 +571,11 @@ fn a_projectile_that_outlives_its_source_kills_with_no_killer() {
             .collect();
         assert_eq!(attackers, killer.into_iter().collect::<Vec<_>>());
         let attackers = game.get::<RecentAttackers>(victim_entity).unwrap();
-        assert_eq!(attackers.last(), Some(PlayerSlot::new(2)));
+        let last = LastDamage {
+            player: Some(PlayerSlot::new(2)),
+            unit_type: (!second_goes).then_some(volley.shooter),
+        };
+        assert_eq!(attackers.last(), last);
     }
 }
 

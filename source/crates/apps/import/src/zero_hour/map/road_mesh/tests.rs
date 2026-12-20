@@ -8,7 +8,7 @@ fn heights(width: usize, rows: &[&[u8]]) -> MapHeights {
         width,
         depth: rows.len(),
         border: 0,
-        boundary: None,
+        boundaries: Vec::new(),
         samples: rows.concat(),
     }
 }

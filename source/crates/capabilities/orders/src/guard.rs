@@ -7,7 +7,8 @@ use campfire_common::{Tick, Ticks};
 use campfire_math::{Distance, Vec3};
 use campfire_sim::{DueIndex, SimComponent, StableId, TimedKept, TimedProcess, TimedRuns};
 use campfire_states::{NotSent, Replication};
-use campfire_units::{Dead, UnitEntity};
+use campfire_units::{Dead, RegionBook, UnitEntity};
+use campfire_values::RegionId;
 use campfire_visibility::DataKind;
 use serde::{Deserialize, Serialize};
 
@@ -19,14 +20,23 @@ use crate::guard_book::{GuardBook, GuardRun};
 #[serde(transparent)]
 pub struct Guard(Option<GuardPost>);
 
-/// A guard's post: the point it keeps, the targets it takes, what it does, and its sweep, none
-/// for a guard by the mode's `[guard]`.
+/// A guard's post: the point it keeps, the targets it takes, what it does, and what it spans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuardPost {
     pub at: Vec3,
     pub targets: GuardTargets,
     pub phase: GuardPhase,
-    pub sweep: Option<GuardSweep>,
+    pub span: GuardSpan,
+}
+
+/// What a guard spans round its post: the ranges of the mode's `[guard]`; a region of the map, about
+/// whose middle it stands (04-capabilities/control.md, A guard or a hunt may keep to a region); or
+/// its sweep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GuardSpan {
+    Ranges,
+    Region(RegionId),
+    Sweep(GuardSweep),
 }
 
 /// A guard that sweeps its post's area: it takes what lies within `reach` of its post, holds it
@@ -74,18 +84,13 @@ impl Guard {
     /// No guard.
     pub const NONE: Self = Self(None);
 
-    /// A guard of `at`, taking `targets`, of `sweep`, that scans first at `now`.
-    pub(crate) const fn at(
-        at: Vec3,
-        targets: GuardTargets,
-        sweep: Option<GuardSweep>,
-        now: Tick,
-    ) -> Self {
+    /// A guard of `at`, taking `targets`, over `span`, that scans first at `now`.
+    pub(crate) const fn at(at: Vec3, targets: GuardTargets, span: GuardSpan, now: Tick) -> Self {
         Self(Some(GuardPost {
             at,
             targets,
             phase: GuardPhase::Watching { next_scan: now },
-            sweep,
+            span,
         }))
     }
 
@@ -149,15 +154,18 @@ impl SimComponent for Guard {
     type Host = UnitEntity;
 
     // Its point lies within the world's bound, as a place does, and it sweeps or the mode keeps
-    // guards; a sweep scans at least each tick.
+    // guards; a sweep scans at least each tick, and a region is the map's.
     fn check(&self, world: &World, _: Entity) -> bool {
         let guards = world
             .get_resource::<GuardBook>()
             .is_some_and(|book| book.0.is_some());
         self.0.is_none_or(|post| {
-            let runs = match post.sweep {
-                Some(sweep) => sweep.scan >= Ticks::ONE,
-                None => guards,
+            let runs = match post.span {
+                GuardSpan::Sweep(sweep) => sweep.scan >= Ticks::ONE,
+                GuardSpan::Region(region) => {
+                    guards && world.resource::<RegionBook>().get(region).is_some()
+                }
+                GuardSpan::Ranges => guards,
             };
             runs && post.at.within_bound()
         })

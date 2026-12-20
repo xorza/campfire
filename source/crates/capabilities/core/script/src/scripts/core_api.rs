@@ -65,7 +65,9 @@ impl CoreApi {
         .tag_property(
             TagProperty::Blocks(Block::Use),
             Status::Runs(ApiVersion::FIRST),
-        );
+        )
+        .tag_property(TagProperty::Unselectable, Status::Runs(ApiVersion::FIRST))
+        .tag_property(TagProperty::Attackable, Status::Runs(ApiVersion::FIRST));
         api.ty::<Params>()
             .index(|_, params: &mut Params, name: &str| params.get(name));
         let data = |name, forms, description| {

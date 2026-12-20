@@ -104,6 +104,19 @@ pub enum NavigationDataError {
     /// A unit type of `deck = true` walks, or its body is no box.
     #[error("a deck on a type whose body is no box that stands")]
     DeckNotBox,
+    /// Rail line `0`, counted from 0, has fewer than two points, two points in a row at one place,
+    /// a stop or a covered point past its last, or a length past the longest.
+    #[error("rail line {0} is no line of points apart, with its stops and covers among them")]
+    RailLine(usize),
+    /// A unit type of a `railcar` walks, or its body is no box.
+    #[error("a railcar on a type whose body is no box that stands")]
+    RailcarNotBox,
+    /// A `railcar`'s speeds, acceleration or shares make no drive that starts and ends.
+    #[error(
+        "a railcar's speeds and shares need a top speed, an acceleration, a braking and a rest \
+         speed above 0 and shares of at most 1"
+    )]
+    RailcarDrive,
     /// The mode's deck layer lies over itself.
     #[error("the deck layer \"{0}\" lies over itself")]
     DeckOverItself(DeclaredName),

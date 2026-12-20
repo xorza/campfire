@@ -173,9 +173,16 @@ pub enum ZeroHourError {
     /// A value of the guard of `AIData.ini` is no number the engine holds.
     #[error("the AI data's guard is no number the engine holds")]
     Guard,
+    /// The distance modifier of the attack priorities of `AIData.ini` is no number the engine
+    /// holds.
+    #[error("the AI data's distance modifier of attack priorities is no number the engine holds")]
+    Priority,
     /// A veterancy bonus of `GameData.ini` is no number the engine holds.
     #[error("the game data's veterancy bonus is no number the engine holds")]
     VeterancyBonus,
+    /// A difficulty's bonus of `GameData.ini` is no number the engine holds.
+    #[error("the game data's bonus of a difficulty is no number the engine holds")]
+    SoloBonus,
     /// The base regeneration of `GameData.ini`, its share a second or its delay, is no number the
     /// engine holds.
     #[error("the game data's base regeneration is no number the engine holds")]
@@ -370,6 +377,9 @@ pub enum TypeError {
     /// It is a bridge of no box that stands, which no deck the engine holds is.
     #[error("it is a bridge of no box that stands")]
     Deck,
+    /// A map's scripts make it, a ping whose scan lasts no time a unit type's lifespan holds.
+    #[error("its scan lasts no time a unit type's lifespan holds")]
+    Lifespan,
 }
 
 /// How an install's archive differs from a version's.
@@ -413,6 +423,10 @@ pub enum MapError {
     /// engine holds.
     #[error("object {0} lies at no position or angle the engine holds")]
     Placement(usize),
+    /// An entry of a side's build list, by its index in the list, lies at no position or angle the
+    /// engine holds.
+    #[error("entry {at} of side {side}'s build list lies at no position or angle the engine holds")]
+    BuildPlacement { side: String, at: usize },
     /// A waypoint's id is negative.
     #[error("waypoint id {0} is negative")]
     WaypointId(i32),
@@ -495,6 +509,10 @@ pub enum NameSpace {
     Sound,
     #[display("control bar schemes")]
     Scheme,
+    #[display("music tracks")]
+    Music,
+    #[display("captions")]
+    Caption,
 }
 
 /// A path the import made of the game's names that no package path spells, as a name of `:`,
